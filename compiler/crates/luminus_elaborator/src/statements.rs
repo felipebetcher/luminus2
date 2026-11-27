@@ -530,7 +530,7 @@ pub(crate) fn alone(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<Option<u3
     match check.alone(type_) {
         Ok(alone) => Ok(alone),
         Err(Refusal::Stuck(_)) => Ok(None),
-        Err(Refusal::Wrong(wrong)) => Err(wrong.into()),
+        Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => Err(wrong.into()),
     }
 }
 

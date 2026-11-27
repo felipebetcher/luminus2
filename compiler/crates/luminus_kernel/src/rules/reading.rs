@@ -2773,7 +2773,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 return Ok(None);
             }
             Err(crate::rules::run::Refusal::Stuck(_)) => return Ok(Some(Err(Unread))),
-            Err(crate::rules::run::Refusal::Wrong(wrong)) => return Err(wrong),
+            Err(
+                crate::rules::run::Refusal::Wrong(wrong)
+                | crate::rules::run::Refusal::Differs(wrong, _),
+            ) => return Err(wrong),
         };
         reader.depth = true;
         let mut largest: Option<Form> = None;

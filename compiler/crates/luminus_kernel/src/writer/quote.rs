@@ -95,7 +95,7 @@ impl From<Refusal<Unknown>> for Escape {
     fn from(refusal: Refusal<Unknown>) -> Self {
         match refusal {
             Refusal::Stuck(unknown) => Self::Waits(unknown),
-            Refusal::Wrong(wrong) => Self::Wrong(wrong),
+            Refusal::Wrong(wrong) | Refusal::Differs(wrong, _) => Self::Wrong(wrong),
         }
     }
 }

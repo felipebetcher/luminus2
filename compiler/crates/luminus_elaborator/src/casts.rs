@@ -378,10 +378,9 @@ pub(crate) fn equation_goal(
     }
     match equal_of_role(check, at, [of, one, other]) {
         Ok(goal) => Ok(Some(goal)),
-        Err(Stop::Refusal(Refusal::Wrong(Wrong::Unfitted | Wrong::Level))) => {
-            check.run_mut().differ = None;
-            Ok(None)
-        }
+        Err(Stop::Refusal(
+            Refusal::Wrong(Wrong::Unfitted | Wrong::Level) | Refusal::Differs(Wrong::Unfitted, _),
+        )) => Ok(None),
         Err(stop) => Err(stop),
     }
 }

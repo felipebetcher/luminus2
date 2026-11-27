@@ -1214,7 +1214,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 match self.kind_read(closure) {
                     Ok(kind) => Kinded::Is(kind),
                     Err(Refusal::Stuck(unknown)) => Kinded::Waits(unknown),
-                    Err(Refusal::Wrong(wrong)) => return Err(wrong.into()),
+                    Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => {
+                        return Err(wrong.into());
+                    }
                 }
             }
         };

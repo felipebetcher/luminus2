@@ -48,8 +48,10 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   the telescope (`typing.rs`), the rule of a call and of a tuple
   (`call.rs`), the rules that bind binders (`binders.rs`), and the rules
   of a declaration (`admit.rs`). Each is written once. `Run` gives the
-  terms of the block in work and the solution of an unknown, and is
-  told each read of another block; it is handed no comparison to solve. What a later rule
+  terms of the block in work and the solution of an unknown; it is
+  handed no comparison to solve, and what a rule tells is kept on the
+  check, where the driver reads it: the reads of other blocks
+  (`take_reads`) and the leans (`take_leans`). What a later rule
   needs of whoever runs it, as a fact about levels, is a method of `Run`.
 - Conversion answers equal, apart, or blocked, and calls no one
   (`convert.rs`, `undecided.rs`). Blocked is the pairs it could not
@@ -148,9 +150,11 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   refuses there. A part of another type is given back (`Mismatched`)
   for whoever casts, where the two are apart at once or once the driver
   answered (`GoesOn::refused`).
-  `Check::fits` tells its run the two types it refuses (`Run::fitted`,
-  `Differ`), since `Wrong::Mismatch` carries none: a run that writes
-  errors names them where it blames the refusal.
+  A fit that refuses answers the two types with its refusal
+  (`Refusal::Differs`), and a part given back carries the type asked
+  (`Mismatched`), so whoever blames the refusal names them; a refusal
+  that leaves an attempt given up is `bare`, since the values the attempt
+  made are released.
 - A statement of a sequence is written in one place
   (`Sequence::push_written`), each of its terms taken where the sequence
   says the statement stands (`Check::statement_part`): the depth the
@@ -383,7 +387,8 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   work has not decided a member (`Read::acts`, which a builder answers
   none until `set_acts`), a rule reads it as no
   action and says where it leaned on that: the verdict `Undecided`, the
-  binding marked provisional, and `Run::leans`. A run that writes the
+  binding marked provisional, and `Check::lean`, a list on the check
+  taken back with a checkpoint. A run that writes the
   block sets the value of such a binding aside until the block ends
   (`Check::decide_late`, `settle_late`): its value is an unknown, so no
   rule opens it meanwhile. What a verdict leans on is a `Leaned`: such a

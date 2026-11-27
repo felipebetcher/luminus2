@@ -468,7 +468,7 @@ fn one_token(check: &mut Ck<'_>, parameter: &Parameter<Unknown>) -> Elab<bool> {
             && class.in_program == luminus_kernel::Answer::No
             && class.used_once == luminus_kernel::Answer::Yes),
         Err(Refusal::Stuck(_)) => Ok(false),
-        Err(Refusal::Wrong(wrong)) => Err(wrong.into()),
+        Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => Err(wrong.into()),
     }
 }
 
@@ -535,7 +535,7 @@ fn left_out(
             owed: (sign.asked == Asked::Written)
                 .then_some((parameter.mark, parameter.expected.type_())),
         },
-        Err(Refusal::Wrong(wrong)) => return Err(wrong.into()),
+        Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => return Err(wrong.into()),
     };
     Ok(Answer::Given(
         crate::expression::unknown_at(check, parameter.expected, at_node(call), role)?.1,
@@ -598,7 +598,7 @@ pub(crate) fn hole(
         Ok(Held::Free | Held::Linear) | Err(Refusal::Stuck(_)) => {
             Purpose::Hole { owed: owed(check) }
         }
-        Err(Refusal::Wrong(wrong)) => return Err(wrong.into()),
+        Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => return Err(wrong.into()),
     };
     let expected = match expected {
         Some(expected) => expected,

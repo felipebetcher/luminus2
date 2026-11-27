@@ -1096,7 +1096,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Ok(class) => Ok(class.single()),
             Err(crate::rules::run::Refusal::Stuck(_)) => Ok(false),
             Err(crate::rules::run::Refusal::Wrong(Wrong::NotAType)) => Ok(false),
-            Err(crate::rules::run::Refusal::Wrong(wrong)) => Err(wrong),
+            Err(
+                crate::rules::run::Refusal::Wrong(wrong)
+                | crate::rules::run::Refusal::Differs(wrong, _),
+            ) => Err(wrong),
         }
     }
 
@@ -1122,7 +1125,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     Ok(class) => positions.push(class.single()),
                     // Not known yet: nothing is kept.
                     Err(crate::rules::run::Refusal::Stuck(_)) => return Ok(None),
-                    Err(crate::rules::run::Refusal::Wrong(wrong)) => return Err(wrong),
+                    Err(
+                        crate::rules::run::Refusal::Wrong(wrong)
+                        | crate::rules::run::Refusal::Differs(wrong, _),
+                    ) => return Err(wrong),
                 }
                 self.bind(&mut telescope)?;
             }
@@ -2162,7 +2168,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let one = match self.walk(&mut OneValue, type_) {
             Ok(one) => one,
             Err(Refusal::Stuck(_)) => false,
-            Err(Refusal::Wrong(wrong)) => return Err(wrong),
+            Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => return Err(wrong),
         };
         Ok(self.equal_if(one))
     }
@@ -2200,7 +2206,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
         match self.call_result(Value::Rigid(rigid), &telescope) {
             Ok(result) => Ok(Some(result)),
-            Err(Refusal::Wrong(wrong)) => Err(wrong),
+            Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => Err(wrong),
             Err(Refusal::Stuck(_)) => Ok(None),
         }
     }
@@ -2403,7 +2409,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     }
                     match self.call_result(eliminated, &telescope) {
                         Ok(result) => result,
-                        Err(Refusal::Wrong(wrong)) => return Err(wrong),
+                        Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => {
+                            return Err(wrong);
+                        }
                         Err(Refusal::Stuck(_)) => return Ok(None),
                     }
                 }
@@ -2946,7 +2954,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         match answered {
             Ok(one) => Ok(self.equal_if(one)),
             Err(crate::rules::run::Refusal::Stuck(unknown)) => self.blocked_on(unknown),
-            Err(crate::rules::run::Refusal::Wrong(wrong)) => Err(wrong),
+            Err(
+                crate::rules::run::Refusal::Wrong(wrong)
+                | crate::rules::run::Refusal::Differs(wrong, _),
+            ) => Err(wrong),
         }
     }
 
@@ -2957,8 +2968,20 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         right: Result<luminus_terms::Kind, crate::rules::run::Refusal<R::Unknown>>,
     ) -> Answer<Conversion<R::Unknown, A>> {
         match (left, right) {
-            (Err(crate::rules::run::Refusal::Wrong(wrong)), _)
-            | (_, Err(crate::rules::run::Refusal::Wrong(wrong))) => Err(wrong),
+            (
+                Err(
+                    crate::rules::run::Refusal::Wrong(wrong)
+                    | crate::rules::run::Refusal::Differs(wrong, _),
+                ),
+                _,
+            )
+            | (
+                _,
+                Err(
+                    crate::rules::run::Refusal::Wrong(wrong)
+                    | crate::rules::run::Refusal::Differs(wrong, _),
+                ),
+            ) => Err(wrong),
             (Err(crate::rules::run::Refusal::Stuck(unknown)), _)
             | (_, Err(crate::rules::run::Refusal::Stuck(unknown))) => self.blocked_on(unknown),
             (Ok(left), Ok(right)) if left == right => Ok(Conversion::Equal),

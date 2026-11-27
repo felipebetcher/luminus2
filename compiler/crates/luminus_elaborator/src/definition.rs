@@ -1188,7 +1188,9 @@ fn state_instance(
                 "`instance` stands before a definition or an `external` whose type is a trait at a type whose head is a declared former",
             ));
         }
-        Err(luminus_kernel::Refusal::Wrong(wrong)) => return Err(wrong.into()),
+        Err(luminus_kernel::Refusal::Wrong(wrong) | luminus_kernel::Refusal::Differs(wrong, _)) => {
+            return Err(wrong.into());
+        }
     };
     let names = check.run().names;
     let own = |address: usize| address == 0 || names.holds(address);
@@ -2418,7 +2420,7 @@ fn positivity(check: &mut Ck<'_>) -> bool {
         Ok(broken) => broken,
         // What a field waits on was said where it was written.
         Err(luminus_kernel::Refusal::Stuck(_)) => None,
-        Err(luminus_kernel::Refusal::Wrong(wrong)) => {
+        Err(luminus_kernel::Refusal::Wrong(wrong) | luminus_kernel::Refusal::Differs(wrong, _)) => {
             let at = check.run().statement.root();
             blame(check, wrong.into(), at_node(at));
             return false;
@@ -2448,7 +2450,7 @@ fn of_its_thread(check: &mut Ck<'_>, formers: &[Member]) -> bool {
         Ok(stored) => stored,
         // What a field waits on was said where it was written.
         Err(luminus_kernel::Refusal::Stuck(_)) => None,
-        Err(luminus_kernel::Refusal::Wrong(wrong)) => {
+        Err(luminus_kernel::Refusal::Wrong(wrong) | luminus_kernel::Refusal::Differs(wrong, _)) => {
             let at = check.run().statement.root();
             blame(check, wrong.into(), at_node(at));
             return false;

@@ -1350,8 +1350,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
     }
 
-    /// What a comparison of a type found with a type expected answers,
-    /// told to the run (`Run::fitted`): the one place a fit refuses.
+    /// What a comparison of a type found with a type expected answers:
+    /// the one place a fit refuses, with the two types where they differ.
     ///
     /// # Errors
     ///
@@ -1362,14 +1362,15 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         Comparison { found, expected }: Comparison<R::Unknown>,
         answer: Conversion<R::Unknown>,
     ) -> Rule<'s, (), R> {
-        let differ = answer.differs() && !self.level_refused;
-        R::fitted(self, differ.then_some(Differ { found, expected }));
         match answer {
             Conversion::Equal => Ok(()),
             // A comparison that a fact about levels refused is refused
             // over the levels.
             Conversion::Apart(_) if self.level_refused => Err(Wrong::Level.into()),
-            Conversion::Apart(_) => Err(Wrong::Mismatch.into()),
+            Conversion::Apart(_) => Err(Refusal::Differs(
+                Wrong::Mismatch,
+                Differ { found, expected },
+            )),
             Conversion::Blocked(blocked) => Err(self.refusal_of(blocked)),
         }
     }
@@ -1511,7 +1512,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             match self.kind_read(node) {
                 Ok(Kind::Erased) => self.erased_mention(),
                 Ok(_) | Err(Refusal::Stuck(_)) => {}
-                Err(Refusal::Wrong(wrong)) => return Err(wrong),
+                Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => return Err(wrong),
             }
         }
         // A declared value whose name holds it erased is mentioned where
@@ -1529,7 +1530,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
         match self.mention_runs(global) {
             Ok(()) | Err(Refusal::Stuck(_)) => {}
-            Err(Refusal::Wrong(wrong)) => return Err(wrong),
+            Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => return Err(wrong),
         }
         self.mention_in_cycle(global);
         Ok(type_)

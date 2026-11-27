@@ -185,7 +185,9 @@ impl<'s> Reading<'s> for Trying<'s> {
             check.run_mut().reading.answers[index] = match (spoiled, walked) {
                 (true, _) => Tried::Read,
                 (false, Ok(())) => Tried::Stood,
-                (false, Err(Refusal::Wrong(reason))) => Tried::Refused(reason),
+                (false, Err(Refusal::Wrong(reason) | Refusal::Differs(reason, _))) => {
+                    Tried::Refused(reason)
+                }
             };
         }
     }

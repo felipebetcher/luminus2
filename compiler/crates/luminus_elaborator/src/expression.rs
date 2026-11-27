@@ -681,7 +681,7 @@ pub(crate) fn unapplied<'s>(
     let own = check.telescope(declared)?;
     let kinds = (check.telescope_kind(&own), check.telescope_kind(&telescope));
     let same_kind = matches!(kinds, (Ok(one), Ok(other)) if one == other);
-    if !matches!(fits, Err(Refusal::Wrong(_))) || !same_kind {
+    if !matches!(fits, Err(Refusal::Wrong(_) | Refusal::Differs(..))) || !same_kind {
         if !redirected {
             return Ok(None);
         }
@@ -862,7 +862,7 @@ fn met(
     let wanted = expected.type_();
     let typed = match by_rule(check, typed, expected)? {
         Ok(checked) => return Ok(checked),
-        Err(luminus_kernel::Mismatched(typed)) => typed,
+        Err(luminus_kernel::Mismatched(typed, _)) => typed,
     };
     let typed = match crate::arrays::cells_where_array(check, node, typed, expected)? {
         Ok(sized) => return Ok(sized),
@@ -1789,7 +1789,7 @@ pub(crate) fn builds(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<Callee> 
         Ok(true) => Callee::Erased,
         // A class that waits on an unknown counts as one used once.
         Ok(false) | Err(Refusal::Stuck(_)) => Callee::Counted,
-        Err(Refusal::Wrong(wrong)) => return Err(wrong.into()),
+        Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => return Err(wrong.into()),
     })
 }
 

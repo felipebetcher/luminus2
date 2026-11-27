@@ -103,13 +103,6 @@ pub trait Run<'s>: Sized {
         None
     }
 
-    /// The answer of the one rule that asks a type found to fit a type
-    /// expected (`Check::fits`): the two types where they differ, none
-    /// where they fit or wait. The rule refuses with a bare `Mismatch`,
-    /// so a run that writes errors keeps the two to name them where the
-    /// refusal is blamed; the kernel's run keeps nothing.
-    fn fitted(_check: &mut Check<'s, Self>, _differ: Option<Differ<Self::Unknown>>) {}
-
     /// Where the kernel's driver begins to walk a term of the block in
     /// work, before it reads it, with the type it is checked against: a
     /// run that tries alternatives of the term walks them here
@@ -330,8 +323,8 @@ impl<U: Copy> KindQuestion<U> {
     }
 }
 
-/// A type found and the type expected that do not fit (`Run::fitted`).
-#[derive(Clone, Copy, Debug)]
+/// A type found and the type expected that do not fit (`Refusal::Differs`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Differ<U> {
     pub found: Value<U>,
     pub expected: Value<U>,
@@ -503,6 +496,44 @@ pub enum Refusal<U> {
     /// It waits on this unknown.
     Stuck(U),
     Wrong(Wrong),
+    /// A type found that does not fit the type expected, with the two:
+    /// `Mismatch`, or `Unfitted` where the checker built the value. The
+    /// one place a fit refuses gives them (`Check::fitted_after`), and a
+    /// part given back for a cast carries them (`Mismatched`), so whoever
+    /// blames the refusal names them.
+    Differs(Wrong, Differ<U>),
+}
+
+impl<U> Refusal<U> {
+    /// The same refusal of a value the checker built and gave a binder:
+    /// a mismatch is `Unfitted`, with the two types where it has them.
+    #[must_use]
+    pub(crate) fn unfitted(self) -> Self {
+        match self {
+            Self::Wrong(Wrong::Mismatch) => Self::Wrong(Wrong::Unfitted),
+            Self::Differs(Wrong::Mismatch, differ) => Self::Differs(Wrong::Unfitted, differ),
+            refusal => refusal,
+        }
+    }
+
+    /// The same refusal with no value of the region: the two types a
+    /// mismatch carries are dropped. What leaves an attempt given up is
+    /// bare, since the values the attempt made are released.
+    #[must_use]
+    pub fn bare(self) -> Self {
+        match self {
+            Self::Differs(wrong, _) => Self::Wrong(wrong),
+            refusal => refusal,
+        }
+    }
+
+    /// Whether it is a mismatch, with its two types or none.
+    pub fn is_mismatch(&self) -> bool {
+        matches!(
+            self,
+            Self::Wrong(Wrong::Mismatch) | Self::Differs(Wrong::Mismatch, _)
+        )
+    }
 }
 
 impl<U> From<Wrong> for Refusal<U> {

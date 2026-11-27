@@ -557,7 +557,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             match self.judge_captures(captures) {
                 Ok(()) => {}
                 Err(Refusal::Stuck(_)) => self.fault(FaultKind::Waits, None, None),
-                Err(Refusal::Wrong(wrong)) => outcome = Err(wrong),
+                Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => outcome = Err(wrong),
             }
         }
         let faults = std::mem::take(&mut self.count.faults);
@@ -641,7 +641,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     engine.ended = true;
                     break;
                 }
-                Err(Refusal::Wrong(wrong)) => {
+                Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => {
                     engine.outcome = Err(wrong);
                     engine.ended = true;
                     break;

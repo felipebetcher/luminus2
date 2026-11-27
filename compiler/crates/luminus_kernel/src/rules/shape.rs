@@ -1515,7 +1515,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 let mut parameters = Vec::new();
                 if let Some(names) = names {
                     let mut telescope = self.telescope(type_).map_err(|refusal| match refusal {
-                        crate::rules::run::Refusal::Wrong(wrong) => wrong,
+                        crate::rules::run::Refusal::Wrong(wrong)
+                        | crate::rules::run::Refusal::Differs(wrong, _) => wrong,
                         crate::rules::run::Refusal::Stuck(_) => Wrong::Malformed,
                     })?;
                     for name in names {

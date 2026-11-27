@@ -990,7 +990,9 @@ pub(crate) fn from_table(
     let slot = match slot_of(check, type_) {
         Ok(Some(slot)) => slot,
         Ok(None) | Err(luminus_kernel::Refusal::Stuck(_)) => return Ok(false),
-        Err(luminus_kernel::Refusal::Wrong(wrong)) => return Err(wrong.into()),
+        Err(luminus_kernel::Refusal::Wrong(wrong) | luminus_kernel::Refusal::Differs(wrong, _)) => {
+            return Err(wrong.into());
+        }
     };
     let (block, member) = match check.run().instance(slot) {
         InTable::Absent => return Ok(false),

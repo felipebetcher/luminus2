@@ -403,7 +403,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let class = |check: &mut Self, type_| match check.class_of(type_) {
             Ok(class) => Ok(Some(class)),
             Err(Refusal::Stuck(_)) => Ok(None),
-            Err(Refusal::Wrong(wrong)) => Err(wrong),
+            Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => Err(wrong),
         };
         let (Some(one), Some(other)) = (class(self, left.1)?, class(self, right.1)?) else {
             return Ok(None);

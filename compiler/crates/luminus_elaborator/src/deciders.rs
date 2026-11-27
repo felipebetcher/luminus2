@@ -1702,7 +1702,9 @@ fn written(check: &mut Ck<'_>, goal: &Goal<'_>, proof: &Proof, when: When) -> El
         Ok(Err(Escape::Occurs)) => Ok(Written::Occurs),
         Ok(Err(Escape::Waits(on))) if on != hole => Ok(Written::Waits(on)),
         Ok(Err(_)) | Err(Refusal::Stuck(_)) => Ok(Written::Refused),
-        Err(Refusal::Wrong(wrong)) => Err(blame(check, wrong.into(), goal.at)),
+        Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => {
+            Err(blame(check, wrong.into(), goal.at))
+        }
     }
 }
 

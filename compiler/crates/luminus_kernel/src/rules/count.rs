@@ -2012,7 +2012,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     });
                     return Ok(());
                 }
-                Err(Refusal::Wrong(wrong)) => return Err(wrong),
+                Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => return Err(wrong),
             }
         }
         self.count.erased += 1;
@@ -2051,7 +2051,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         Ok(match self.held(mark, type_, inside) {
             Ok(Held::Tracked) => Held::Tracked,
             Ok(_) | Err(Refusal::Stuck(_)) => Held::Linear,
-            Err(Refusal::Wrong(wrong)) => return Err(wrong),
+            Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => return Err(wrong),
         })
     }
 
@@ -2942,7 +2942,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 self.count.push(Event::Oblige(obligation, place));
                 Ok(())
             }
-            Err(Refusal::Wrong(wrong)) => Err(wrong),
+            Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => Err(wrong),
         }
     }
 
@@ -3254,7 +3254,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 Ok(None) => {}
                 Ok(Some(kind)) => self.fault(kind, None, None),
                 Err(Refusal::Stuck(_)) => self.fault(FaultKind::Waits, None, None),
-                Err(Refusal::Wrong(wrong)) => return Err(wrong),
+                Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => return Err(wrong),
             }
         }
         self.count.place = place;

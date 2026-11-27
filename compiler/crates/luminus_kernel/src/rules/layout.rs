@@ -322,7 +322,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         match self.class_of(type_) {
             Ok(class) => Ok(Some(class.in_program)),
             Err(Refusal::Stuck(_)) => Ok(None),
-            Err(Refusal::Wrong(wrong)) => Err(wrong),
+            Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => Err(wrong),
         }
     }
 
@@ -530,7 +530,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         .map(Some),
                     Ok(_) => Ok(None),
                     Err(Refusal::Stuck(_)) => Ok(None),
-                    Err(Refusal::Wrong(wrong)) => Err(wrong),
+                    Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => Err(wrong),
                 }
             }
             Value::TupleType(closure) => {
@@ -585,7 +585,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                             .map(Some)
                     }
                     Err(Refusal::Stuck(_)) => Ok(None),
-                    Err(Refusal::Wrong(wrong)) => Err(wrong),
+                    Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => Err(wrong),
                     Ok(_) => Ok(self.stuck_on(type_)),
                 };
             }
@@ -714,7 +714,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Err(Refusal::Stuck(_)) => {
                 return Ok(None);
             }
-            Err(Refusal::Wrong(wrong)) => return Err(wrong),
+            Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => return Err(wrong),
         };
         let count = |which: Built| built.iter().filter(|&&each| each == which).count();
         // Whether some layout holds wherever the type is used asks no
@@ -753,7 +753,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Err(Refusal::Stuck(_)) => {
                 return Ok(None);
             }
-            Err(Refusal::Wrong(wrong)) => return Err(wrong),
+            Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => return Err(wrong),
         };
         let tag = match self.state.declaration(&self.run, global, Part::Kind) {
             Some(Declaration::Former { tag, .. }) => tag.map(luminus_terms::TagWidth::bytes),

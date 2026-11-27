@@ -417,7 +417,9 @@ fn inverted_any(
         match inverted(check, unknown, flexible, other) {
             Ok(true) => return Ok(true),
             Ok(false) | Err(Stop::Reported | Stop::Refusal(Refusal::Stuck(_))) => {}
-            Err(Stop::Refusal(Refusal::Wrong(wrong))) => return Err(wrong),
+            Err(Stop::Refusal(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _))) => {
+                return Err(wrong);
+            }
         }
     }
     Ok(false)
@@ -467,7 +469,7 @@ fn solved_with(
             Ok(false) => {}
             Ok(true) => return Ok(Solving::Waits(unknown)),
             Err(Refusal::Stuck(on)) => return Ok(Solving::Waits(on)),
-            Err(Refusal::Wrong(wrong)) => return Err(wrong),
+            Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => return Err(wrong),
         }
     }
     let (Shape::Unknown { environment, .. }, flexible) = check.shape(flexible)? else {
@@ -699,7 +701,7 @@ fn compare(
             }
             Ok(())
         }
-        Err(Refusal::Wrong(Wrong::Mismatch)) => {
+        Err(refusal) if refusal.is_mismatch() => {
             Err(crate::printer::mismatch(check, found, expected, place.at))
         }
         Err(refusal) => Err(blame(check, Stop::Refusal(refusal), place.at)),
@@ -1332,7 +1334,9 @@ fn one_value(check: &mut Ck<'_>, open: &Open) -> Elab<bool> {
     match only {
         Ok(Some(_)) => Ok(solved?),
         Ok(None) | Err(Refusal::Stuck(_)) => Ok(false),
-        Err(Refusal::Wrong(wrong)) => Err(blame(check, wrong.into(), open.at)),
+        Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => {
+            Err(blame(check, wrong.into(), open.at))
+        }
     }
 }
 

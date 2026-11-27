@@ -170,7 +170,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }) => luminus_structures::natural::bits(bits) <= u64::from(width),
             Ok(_) => false,
             Err(crate::rules::run::Refusal::Stuck(_)) => false,
-            Err(crate::rules::run::Refusal::Wrong(wrong)) => return Err(wrong),
+            Err(
+                crate::rules::run::Refusal::Wrong(wrong)
+                | crate::rules::run::Refusal::Differs(wrong, _),
+            ) => return Err(wrong),
         };
         if !fits {
             return Ok(None);

@@ -937,9 +937,10 @@ A comparison that is tried and given up is rolled back, the region of
 values and the solutions together, and no walk is taken up inside one.
 
 The elaborator reads a member of another block as it was proposed, and
-every such read goes through one function of the rules, which tells
-`Run::read` the part read: the kind of the member, its type, its body or
-its constructors.
+every such read goes through one function of the rules, which keeps the
+part read on the check, each once in the order it was first read, where
+the driver asks for it (`Check::keep_reads`): the kind of the member,
+its type, its body or its constructors.
 
 ## Limits
 

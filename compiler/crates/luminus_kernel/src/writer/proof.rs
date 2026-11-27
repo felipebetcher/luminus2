@@ -176,7 +176,7 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
                 self.converts_as_it_stands(variable_type, scrutinee_type)?
             }
             Ok(None) | Err(Refusal::Stuck(_)) => false,
-            Err(Refusal::Wrong(wrong)) => return Err(wrong.into()),
+            Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => return Err(wrong.into()),
         };
         if same {
             return Ok(Some(over));
@@ -285,7 +285,7 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
             }
             Err(refusal) => {
                 R::give_up(self, trial);
-                Err(refusal)
+                Err(refusal.bare())
             }
         }
     }

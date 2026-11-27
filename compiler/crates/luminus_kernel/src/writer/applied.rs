@@ -68,8 +68,8 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
     ///
     /// # Errors
     ///
-    /// `Unfitted` where a value is not of its binder's type, the run told
-    /// both (`Run::fitted`); `ArgumentCount` where the values are not one
+    /// `Unfitted` where a value is not of its binder's type, with both
+    /// (`Refusal::Differs`); `ArgumentCount` where the values are not one
     /// for each binder.
     pub fn applied(
         &mut self,
@@ -268,7 +268,7 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
                 waits.push((blocked, comparison));
                 Ok(())
             }
-            Err(Refusal::Wrong(Wrong::Mismatch)) => Err(Wrong::Unfitted.into()),
+            Err(refusal) if refusal.is_mismatch() => Err(refusal.unfitted()),
             Err(refusal) => Err(refusal),
         }
     }
@@ -312,7 +312,7 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         self.body_awaited_again(held);
         match checked {
             Ok(_) => Ok(()),
-            Err(Refusal::Wrong(Wrong::Mismatch)) => Err(Wrong::Unfitted.into()),
+            Err(refusal) if refusal.is_mismatch() => Err(refusal.unfitted()),
             Err(other) => Err(other),
         }
     }
@@ -322,8 +322,10 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         found: Value<Unknown>,
         expected: Value<Unknown>,
     ) -> Result<(), Refusal<Unknown>> {
-        R::fitted(self, Some(Differ { found, expected }));
-        Err(Wrong::Unfitted.into())
+        Err(Refusal::Differs(
+            Wrong::Unfitted,
+            Differ { found, expected },
+        ))
     }
 
     /// The type of a value, read off its head: a variable's, a neutral's

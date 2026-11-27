@@ -358,17 +358,23 @@ impl<U: Copy> Typed<U> {
 }
 
 /// A part whose type differs from the one asked of it (`Check::checked`):
-/// given back whole, for whoever may cast between the two types, and a
-/// mismatch for any other.
+/// given back whole with the type asked, for whoever may cast between
+/// the two types, and a mismatch of the two for any other.
 #[must_use]
-pub struct Mismatched<U>(pub Typed<U>);
+pub struct Mismatched<U>(pub Typed<U>, pub Value<U>);
 
 /// A part at the type asked, or given back where its type differs.
 pub type Checked<U> = Result<Typed<U>, Mismatched<U>>;
 
 impl<U> From<Mismatched<U>> for Refusal<U> {
-    fn from(_: Mismatched<U>) -> Self {
-        Refusal::Wrong(Wrong::Mismatch)
+    fn from(Mismatched(part, expected): Mismatched<U>) -> Self {
+        Refusal::Differs(
+            Wrong::Mismatch,
+            crate::rules::run::Differ {
+                found: part.type_,
+                expected,
+            },
+        )
     }
 }
 
@@ -412,7 +418,7 @@ impl<'s, R: Run<'s>> GoesOn<'s, R> for CheckedWaits<R::Unknown> {
         refusal: Refusal<R::Unknown>,
     ) -> Result<Checked<R::Unknown>, Refusal<R::Unknown>> {
         match refusal {
-            Refusal::Wrong(Wrong::Mismatch) => Ok(Err(Mismatched(self.found))),
+            refusal if refusal.is_mismatch() => Ok(Err(Mismatched(self.found, self.expected.0))),
             refusal => Err(refusal),
         }
     }
@@ -724,7 +730,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Ok(Compared::Waits(blocked, comparison)) => Ok(Next::Waits(Box::new(Waiting::new(
                 waits, blocked, comparison,
             )))),
-            Err(Refusal::Wrong(Wrong::Mismatch)) => Ok(Next::Step(Err(Mismatched(waits.found)))),
+            Err(refusal) if refusal.is_mismatch() => {
+                let expected = waits.expected.0;
+                Ok(Next::Step(Err(Mismatched(waits.found, expected))))
+            }
             Err(refusal) => Err(refusal),
         }
     }

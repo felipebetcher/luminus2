@@ -341,8 +341,8 @@ impl<U: Copy, T> Fitted<U, T> {
         for ((_, comparison), answer) in self.waiting.into_iter().zip(answers) {
             match check.fitted_after(comparison, answer) {
                 Ok(()) => {}
-                Err(Refusal::Wrong(Wrong::Mismatch)) if self.of_values => {
-                    return Err(Wrong::Unfitted.into());
+                Err(refusal) if self.of_values && refusal.is_mismatch() => {
+                    return Err(refusal.unfitted());
                 }
                 Err(refusal) => return Err(refusal),
             }

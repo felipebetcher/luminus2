@@ -239,7 +239,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Err(crate::rules::run::Refusal::Stuck(_)) => {
                 return Ok(None);
             }
-            Err(crate::rules::run::Refusal::Wrong(wrong)) => return Err(wrong),
+            Err(
+                crate::rules::run::Refusal::Wrong(wrong)
+                | crate::rules::run::Refusal::Differs(wrong, _),
+            ) => return Err(wrong),
             Ok(Numeric::Other) => return self.named_by_constructor(closure),
             // A number of a type whose sign, width or precision is open
             // is named by no constructor: the call stays as it is, and a

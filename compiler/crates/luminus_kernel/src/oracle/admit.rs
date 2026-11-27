@@ -1129,7 +1129,7 @@ impl Kernel {
     ) -> Result<(), Refused> {
         let refused = |member| {
             move |refusal| {
-                let Refusal::Wrong(reason) = refusal;
+                let (Refusal::Wrong(reason) | Refusal::Differs(reason, _)) = refusal;
                 Refused {
                     member: Some(member),
                     reason,

@@ -1545,7 +1545,7 @@ fn invariant_erased(check: &mut Ck<'_>, part: &BinderPart<Unknown>, item: Item) 
             ),
         )),
         Err(luminus_kernel::Refusal::Stuck(_)) => Ok(()),
-        Err(luminus_kernel::Refusal::Wrong(wrong)) => Err(wrong.into()),
+        Err(luminus_kernel::Refusal::Wrong(wrong) | luminus_kernel::Refusal::Differs(wrong, _)) => Err(wrong.into()),
     }
 }
 

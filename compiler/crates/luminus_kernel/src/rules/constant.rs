@@ -531,7 +531,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 let mut telescope = match self.telescope(type_) {
                     Ok(telescope) => telescope,
                     Err(Refusal::Stuck(_)) => return Ok(false),
-                    Err(Refusal::Wrong(wrong)) => return Err(wrong),
+                    Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => return Err(wrong),
                 };
                 while telescope.given() < telescope.count() {
                     self.bind(&mut telescope)?;
@@ -579,7 +579,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Value::FunctionType(closure) => match self.chooses_at_compile_time(closure) {
                 Ok(chooses) => Ok(chooses),
                 Err(Refusal::Stuck(_)) => Ok(false),
-                Err(Refusal::Wrong(wrong)) => Err(wrong),
+                Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => Err(wrong),
             },
             _ => Ok(false),
         }

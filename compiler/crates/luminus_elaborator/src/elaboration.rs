@@ -377,10 +377,6 @@ pub(crate) struct Elaboration<'s> {
     /// The refinement in force, as the rules last told the walk
     /// (`sync_refinement`).
     pub(crate) refined: Option<Refinement<Unknown>>,
-    /// The two types the last comparison of a type found with a type
-    /// expected found to differ, to name where a bare mismatch is blamed
-    /// (`Run::fitted`); none once an attempt is given up.
-    pub(crate) differ: Option<luminus_kernel::Differ<Unknown>>,
     /// Which sequences written so far have ended, by their serial
     /// (`Writing::serial`), and what a statement reserved in front of a
     /// statement of one gave once its part was walked, for the sequence
@@ -488,7 +484,6 @@ impl<'s> Elaboration<'s> {
             own_types: Map::default(),
             shapes: Vec::new(),
             refined: None,
-            differ: None,
             fields: Map::default(),
             scope: Vec::new(),
             innermost: Map::default(),
@@ -1053,10 +1048,6 @@ impl<'s> Run<'s> for Elaboration<'s> {
         self.writer.solution(unknown)
     }
 
-    fn fitted(check: &mut Ck<'s>, differ: Option<luminus_kernel::Differ<Unknown>>) {
-        check.run_mut().differ = differ;
-    }
-
     fn kind_unknown(&mut self) -> Option<Unknown> {
         let unknown = self.writer.kind_unknown();
         let place = self.place(self.standing_at);
@@ -1178,7 +1169,7 @@ fn role_applied(
     let target = check.run_mut().import(block, member);
     match crate::unify::applied(check, luminus_kernel::Callee::Member(target), values) {
         Ok((value, _)) => Ok(Some(value)),
-        Err(Refusal::Wrong(wrong)) => Err(wrong),
+        Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => Err(wrong),
         Err(Refusal::Stuck(_)) => Err(Wrong::Malformed),
     }
 }
@@ -1262,8 +1253,15 @@ pub(crate) enum Tried<T, L> {
 /// held values of an attempt given up, and the checker crashed). An
 /// `Unknown` may leave: one the attempt made is dead, never released, so
 /// what reads it reads that it is gone. Implemented here alone, each for
-/// a type that holds no value (`structure.rs`, `DECIDERS`).
-pub(crate) trait Leaves {}
+/// a type that holds no value (`structure.rs`, `DECIDERS`), or one that
+/// drops what holds a value as it leaves (`left`): a refusal leaves bare.
+pub(crate) trait Leaves: Sized {
+    /// What of it leaves an attempt given up.
+    #[must_use]
+    fn left(self) -> Self {
+        self
+    }
+}
 
 impl Leaves for () {}
 impl Leaves for bool {}
@@ -1279,18 +1277,52 @@ impl Leaves for crate::roles::Role {}
 impl Leaves for Member {}
 impl Leaves for &Arc<Block> {}
 impl Leaves for luminus_kernel::No {}
-impl<T: Leaves> Leaves for Option<T> {}
-impl<T: Leaves> Leaves for Vec<T> {}
-impl<A: Leaves, B: Leaves> Leaves for (A, B) {}
+impl<T: Leaves> Leaves for Option<T> {
+    fn left(self) -> Self {
+        self.map(Leaves::left)
+    }
+}
+impl<T: Leaves> Leaves for Vec<T> {
+    fn left(self) -> Self {
+        self.into_iter().map(Leaves::left).collect()
+    }
+}
+impl<A: Leaves, B: Leaves> Leaves for (A, B) {
+    fn left(self) -> Self {
+        (self.0.left(), self.1.left())
+    }
+}
 impl Leaves for crate::deciders::GivenUp {}
 impl Leaves for crate::deciders::Unproved {}
-impl<R: Leaves> Leaves for crate::deciders::Unanswered<R> {}
+impl<R: Leaves> Leaves for crate::deciders::Unanswered<R> {
+    fn left(self) -> Self {
+        match self {
+            Self::Refuted(refuted) => Self::Refuted(refuted.left()),
+            other => other,
+        }
+    }
+}
 impl Leaves for crate::measure::Down {}
 impl Leaves for crate::measure::Step {}
-impl Leaves for Stop {}
-impl Leaves for Refusal<Unknown> {}
+impl Leaves for Stop {
+    fn left(self) -> Self {
+        match self {
+            Self::Refusal(refusal) => Self::Refusal(refusal.bare()),
+            Self::Reported => Self::Reported,
+        }
+    }
+}
+impl Leaves for Refusal<Unknown> {
+    fn left(self) -> Self {
+        self.bare()
+    }
+}
 impl Leaves for Wrong {}
-impl<T: Leaves, E: Leaves> Leaves for Result<T, E> {}
+impl<T: Leaves, E: Leaves> Leaves for Result<T, E> {
+    fn left(self) -> Self {
+        self.map(Leaves::left).map_err(Leaves::left)
+    }
+}
 
 /// Runs `body` as an attempt: what it does is kept where it answers
 /// `Kept`, and taken back where it answers `GivenUp`, which is all that
@@ -1308,9 +1340,9 @@ pub(crate) fn attempt<'s, T, L: Leaves>(
             keep(check, trial);
             Ok(Tried::Kept(kept))
         }
-        Ok(Tried::GivenUp(left)) => {
+        Ok(Tried::GivenUp(leaving)) => {
             give_up(check, trial);
-            Ok(Tried::GivenUp(left))
+            Ok(Tried::GivenUp(leaving.left()))
         }
         Err(stop) => Err(stopped(check, trial, stop)),
     }
@@ -1351,8 +1383,6 @@ pub(crate) fn give_up<'s>(check: &mut Ck<'s>, attempt: Attempt<'s>) {
     let (depth, environment) = attempt.writer;
     run.writer.abandon(depth);
     run.writer.stand_in(luminus_kernel::Fresh::NEW, environment);
-    // Its values may be among those the attempt made.
-    run.differ = None;
     run.unknowns.give_up(&mut run.writer, attempt.unknowns);
     run.logs.truncate(attempt.logs);
     check.rollback(attempt.kernel);
@@ -1367,10 +1397,15 @@ pub(crate) fn give_up<'s>(check: &mut Ck<'s>, attempt: Attempt<'s>) {
 /// refused, which no place was blamed for yet, is given up. The stop.
 fn stopped<'s>(check: &mut Ck<'s>, attempt: Attempt<'s>, stop: Stop) -> Stop {
     match stop {
-        Stop::Reported => keep(check, attempt),
-        Stop::Refusal(_) => give_up(check, attempt),
+        Stop::Reported => {
+            keep(check, attempt);
+            stop
+        }
+        Stop::Refusal(_) => {
+            give_up(check, attempt);
+            stop.left()
+        }
     }
-    stop
 }
 
 /// The place of a node, and of a token.
@@ -1439,34 +1474,34 @@ pub(crate) fn blame(check: &mut Ck<'_>, stop: Stop, at: At) -> Stop {
             );
             return run.error(Code::CannotInfer, at, message);
         }
-        Refusal::Wrong(wrong) => match wrong {
+        Refusal::Differs(Wrong::Mismatch, differ) => {
+            return crate::printer::mismatch(check, differ.found, differ.expected, at);
+        }
+        Refusal::Differs(Wrong::Unfitted, differ) => {
+            let found = crate::printer::printed(check, differ.found);
+            let expected = crate::printer::printed(check, differ.expected);
+            let message = Message::new(
+                "the checker built a value whose argument is not of the type of its binder: expected `{expected}`, found `{found}`",
+            )
+            .with("expected", luminus_diagnostics::Value::Text(expected))
+            .with("found", luminus_diagnostics::Value::Text(found));
+            return check.run_mut().error(Code::CompilerFault, at, message);
+        }
+        Refusal::Wrong(wrong) | Refusal::Differs(wrong, _) => match wrong {
             Wrong::Bound(budget) => {
                 return check
                     .run_mut()
                     .error(Code::BudgetPassed, at, passed("the check", budget));
             }
-            Wrong::Mismatch => {
-                if let Some(differ) = check.run_mut().differ.take() {
-                    return crate::printer::mismatch(check, differ.found, differ.expected, at);
-                }
-                (Code::TypeMismatch, "")
-            }
+            Wrong::Mismatch => (Code::TypeMismatch, ""),
             Wrong::Unfitted => {
-                let Some(differ) = check.run_mut().differ.take() else {
-                    return check.run_mut().error(
-                        Code::CompilerFault,
-                        at,
-                        Message::new("the checker built a value whose argument is not of the type of its binder"),
-                    );
-                };
-                let found = crate::printer::printed(check, differ.found);
-                let expected = crate::printer::printed(check, differ.expected);
-                let message = Message::new(
-                    "the checker built a value whose argument is not of the type of its binder: expected `{expected}`, found `{found}`",
-                )
-                .with("expected", luminus_diagnostics::Value::Text(expected))
-                .with("found", luminus_diagnostics::Value::Text(found));
-                return check.run_mut().error(Code::CompilerFault, at, message);
+                return check.run_mut().error(
+                    Code::CompilerFault,
+                    at,
+                    Message::new(
+                        "the checker built a value whose argument is not of the type of its binder",
+                    ),
+                );
             }
             Wrong::NotRefuted => (
                 Code::CompilerFault,

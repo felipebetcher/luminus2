@@ -660,7 +660,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         match self.class_of(type_) {
             Ok(class) => Ok(class.proposition),
             Err(Refusal::Stuck(_) | Refusal::Wrong(Wrong::NotAType)) => Ok(false),
-            Err(Refusal::Wrong(wrong)) => Err(wrong),
+            Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => Err(wrong),
         }
     }
 
@@ -680,7 +680,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 match self.kind_read(node) {
                     Ok(kind) => Some(TypeHead::Function(kind, count)),
                     Err(Refusal::Stuck(_)) => None,
-                    Err(Refusal::Wrong(wrong)) => return Err(wrong),
+                    Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => return Err(wrong),
                 }
             }
             Value::TupleType(closure) => {
@@ -725,7 +725,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 ..
             }) => false,
             Ok(_) | Err(Refusal::Stuck(_)) => true,
-            Err(Refusal::Wrong(wrong)) => return Err(wrong),
+            Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => return Err(wrong),
         };
         let stating = if signed {
             Stating::IntegerOf

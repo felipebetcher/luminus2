@@ -240,7 +240,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 match self.stuck_at(argument, Some(type_)) {
                     Ok(None) if !self.names_a_constant(argument)? => {}
                     Ok(_) => return Ok(None),
-                    Err(Refusal::Wrong(wrong)) => return Err(wrong),
+                    Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => return Err(wrong),
                     Err(Refusal::Stuck(_)) => return Ok(None),
                 }
                 values.push(Some(argument));
@@ -333,7 +333,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             let walked = self.walk_copy(layout, &copy, &mut work, &mut crossed);
             let fails = match walked {
                 Ok(fails) => fails,
-                Err(Refusal::Wrong(wrong)) => return Err(wrong),
+                Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => return Err(wrong),
                 Err(Refusal::Stuck(_)) => Some(CopyFails::Stuck(StuckAt::Unknown)),
             };
             copies.walked.push((copy, fails));

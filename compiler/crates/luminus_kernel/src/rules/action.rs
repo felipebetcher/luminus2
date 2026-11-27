@@ -45,7 +45,7 @@
 //! (`Read::acts`), and a rule then goes on as if
 //! the member were none and says where it leaned on that: the verdict
 //! `Undecided` with the members, the binding marked provisional and
-//! whether its value was opened (`Check::relied`), and `Run::leans` where
+//! whether its value was opened (`Check::relied`), and `Check::lean` where
 //! the call stands where nothing runs. A frozen block decides every
 //! member, so none of this is reached in the kernel's run.
 

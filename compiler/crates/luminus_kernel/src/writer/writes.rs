@@ -303,7 +303,7 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         let read = self.read_back(term, environment);
         match read {
             Ok(_) | Err(Refusal::Stuck(_)) => Ok(()),
-            Err(Refusal::Wrong(wrong)) => Err(wrong),
+            Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => Err(wrong),
         }
     }
 

@@ -1134,7 +1134,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     ) -> Result<crate::rules::termination::Instances<R::Unknown>, Wrong> {
         let mut telescope = match self.telescope(function_type) {
             Ok(telescope) => telescope,
-            Err(Refusal::Wrong(wrong)) => return Err(wrong),
+            Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => return Err(wrong),
             Err(Refusal::Stuck(_)) => return Ok(Box::default()),
         };
         let mut instances = Vec::new();
