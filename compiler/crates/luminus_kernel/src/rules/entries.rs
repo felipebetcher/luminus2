@@ -329,14 +329,28 @@ impl<U: Numbered + Eq + std::hash::Hash> Entries<U> {
 impl<'s, R: Run<'s>> Check<'s, R> {
     /// Makes the row of an open entry of a type, in the scope whose
     /// environment is given. Only the writer makes an unknown, and each
-    /// of its makers makes the row with it. O(1).
+    /// of its makers makes the row with it. The environment holds a value
+    /// at each level the writer had a binder where it made the unknown:
+    /// a solution is written over those binders and read in that
+    /// environment, so the two are one scope. O(1).
+    ///
+    /// # Errors
+    ///
+    /// `Malformed` where the environment holds more or fewer values than
+    /// the unknown has binders around it.
     pub(crate) fn entry_made(
         &mut self,
         unknown: R::Unknown,
         type_: Value<R::Unknown>,
         environment: Environment,
-    ) {
+    ) -> Result<(), Wrong> {
+        if self.state.region.depth(environment)
+            != Writing::unknown_depth(&*self.run.writing(), unknown)
+        {
+            return Err(Wrong::Malformed);
+        }
         self.entries.make(unknown, Entry::Of { type_, environment });
+        Ok(())
     }
 
     /// Makes the row of an entry that stands for the kind of a function
@@ -747,7 +761,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         type_: Value<R::Unknown>,
         environment: Environment,
     ) {
-        self.entry_made(unknown, type_, environment);
+        // Given at once, so no solution is ever written over its depth:
+        // its row is the part's, and `entry_made`'s check is for an entry
+        // that stays open.
+        self.entries.make(unknown, Entry::Of { type_, environment });
         self.filled(unknown, term);
     }
 }

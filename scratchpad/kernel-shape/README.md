@@ -157,3 +157,10 @@ was seen on the way and left, for a round that will be about speed:
   still make their message under a quiet question.
 - The oracle never tries an `OwnSort` mutant in place, so each is
   checked whole.
+- The tables of the region past 2^32 entries: a magnitude refuses where
+  the table of words cannot index it (`State::magnitude`), but the other
+  tables and the runs of values (`Region::reserve`) stop with a fault
+  there, as `luminus_structures::Id` does. The bound of space is asked
+  at the turns of the machine, and between two a table grows by what one
+  step makes; for them to refuse, each maker of a value answers a
+  `Result`.

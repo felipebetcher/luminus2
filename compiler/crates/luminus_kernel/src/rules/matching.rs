@@ -1812,12 +1812,24 @@ impl<'s, R: Run<'s>> AskingMotive<'s, R> {
         check.run.writing().stand_in(node, split.environment);
         let motive_term = match &motive {
             Motive::Constant(expected) => match motive_variable {
-                Some(_) => Some(R::written_back(
-                    check,
-                    expected.type_(),
-                    Value::sort(None),
-                    &[],
-                )?),
+                // Written under the motive's binder, which whoever runs
+                // the rules has not in scope: its variable is named there.
+                Some(_) => {
+                    let naming: Vec<_> = match variable {
+                        Value::Local(local) => check.state.region.locals[local.0]
+                            .level
+                            .map(|level| (local, level))
+                            .into_iter()
+                            .collect(),
+                        _ => Vec::new(),
+                    };
+                    Some(R::written_back(
+                        check,
+                        expected.type_(),
+                        Value::sort(None),
+                        &naming,
+                    )?)
+                }
                 None => None,
             },
             Motive::Family(family) => {

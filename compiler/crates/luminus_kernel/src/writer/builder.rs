@@ -511,7 +511,6 @@ impl<'s, R: crate::rules::run::Run<'s, Unknown = Unknown, Writing = Writer<'s>>>
         {
             return Err(crate::rules::run::Wrong::Malformed);
         }
-        self.entry_made(unknown, type_, Environment::EMPTY);
-        Ok(())
+        self.entry_made(unknown, type_, Environment::EMPTY)
     }
 }

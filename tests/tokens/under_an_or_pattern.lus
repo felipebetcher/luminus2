@@ -1,0 +1,28 @@
+// A body both sides of an or-pattern take is a join point, and a `match`
+// in it states its type under its own binder: an unknown made there
+// stands in that binder's scope, and is solved there. The meeting of the
+// writes to a cell, and the token a call leaves out, are found so
+// (`luminus_kernel`, `matching.rs`, the motive written back).
+(Pointer, Access, Allocator) = std.memory;
+Choice = free type { Left, Right };
+Side = free type { Here, There };
+external side: function () -> Side;
+
+read_back_cell = function (choice: Choice, at: Pointer(u64), value: ghost u64, held: Access(at, value))
+    -> (got: u64, held: Access(at, _)) { match side() { .Here | .There {
+    match choice {
+        .Left { mutable at.dereference = 1; }
+        .Right { mutable at.dereference = 2; }
+    };
+    match choice {
+        .Left { known: Access(at, 1) = _; (got = 1, held = known) }
+        .Right { known: Access(at, 2) = _; (got = 2, held = known) }
+    }
+} } };
+
+take = function (A: constant Allocator, instance: A.Instance, T: Type, at: Pointer(T), allocation: A.Owned(instance, at, 1) = _)
+    -> (allocation: A.Owned(instance, at, 1)) { (allocation) };
+by_key = function (A: constant Allocator, instance: A.Instance, T: Type, at: Pointer(T), allocation: A.Owned(instance, at, 1))
+    -> (allocation: A.Owned(instance, at, 1)) {
+    match side() { .Here | .There { match Choice.Left { .Left { take(A, instance, T, at) } .Right { take(A, instance, T, at) } } } }
+};
