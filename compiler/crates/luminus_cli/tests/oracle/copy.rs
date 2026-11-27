@@ -37,6 +37,15 @@ pub enum Other {
     Once,
     /// `Grow`, a declared former of one type.
     Grow,
+    /// `OfItsThread`, a `tracked Type` with no instance: of one thread,
+    /// since no `NoMask` holds of it.
+    OfItsThread,
+    /// `Unshared`, a `ghost Type` with no instance: no lambda captures a
+    /// value of it, since no `Capturable` holds of it.
+    Unshared,
+    /// `step`, an external function of no binder that runs and gives a
+    /// `Poison`.
+    Step,
 }
 
 /// A change at one occurrence of a term.
@@ -63,6 +72,12 @@ pub enum Edit {
     Grown,
     /// A function with one binder more than it has, of type `Poison`.
     ExtraBinder,
+    /// A function type gives `Unit`, and a function gives its value.
+    GivesUnit,
+    /// A function type, and a function, with one binder more, held
+    /// `ghost`, of type `Unshared`; the first lambda that runs in the
+    /// body of the function reads it first.
+    Captures,
     /// The branch of a `match` for one constructor given to another.
     BranchNumber { from: u32, to: u32 },
     /// The branch of a `match` for a constructor binds one name more
@@ -105,6 +120,11 @@ pub enum Edit {
     /// A statement that binds a join point states it goes down by no
     /// list.
     JoinOrder { statement: usize },
+    /// A statement `_: Poison = step()` stands just before the statement
+    /// of that place.
+    StepBefore { statement: usize },
+    /// A list with no item.
+    NoItems,
     /// A binder of the function of a join point, and of its type, made
     /// a key.
     JoinKey { statement: usize, binder: usize },
@@ -144,6 +164,11 @@ pub enum Change {
     Nothing,
     /// An edit at the occurrence of that number.
     Term { at: usize, edit: Edit },
+    /// Every list, in the terms of a member, of the binders at these
+    /// places of the scope, in this order, is the list of no item. The
+    /// places of the binders of a member are the same in its type and in
+    /// its body, so the list is one wherever it is written.
+    NoItemsOf { member: Member, binders: Vec<usize> },
     /// A definition stated to be an action or not.
     Acts(Member, luminus_terms::Acts),
     /// A definition stated to end by another list.
@@ -181,6 +206,12 @@ pub enum Change {
     /// A binder of a definition of type `Poison`, in its type and in its
     /// body alike.
     BinderTypeMember { member: Member, binder: usize },
+    /// A definition gives the value of `Unit`, in its type and in its
+    /// body alike.
+    GivesUnitMember(Member),
+    /// A definition takes one binder more, of type `Unshared`, which the
+    /// first lambda that runs in its body reads.
+    CapturesMember(Member),
 }
 
 /// Members of other blocks the edits write.
@@ -190,7 +221,12 @@ pub struct Others {
     pub poison_type: (Arc<Block>, Member),
     pub once: (Arc<Block>, Member),
     pub grow: (Arc<Block>, Member),
+    pub of_its_thread: (Arc<Block>, Member),
+    pub unshared: (Arc<Block>, Member),
+    pub step: (Arc<Block>, Member),
     pub unit: Option<(Arc<Block>, Member)>,
+    /// The one value of `Unit`, its constructor.
+    pub unit_value: Option<(Arc<Block>, Member)>,
 }
 
 /// What the copy knows of a binder open in the block.
@@ -236,8 +272,9 @@ pub struct Seen<'b> {
     /// The former of the constructor in whose type it stands, where it
     /// stands in the type of a field.
     pub in_field: Option<Member>,
-    /// Whether it is the whole type of a binder.
-    pub binder_type: bool,
+    /// Where it is the whole type of a binder: the place of the binder
+    /// among those of its form, and its mark.
+    pub binder: Option<(usize, Option<Class>)>,
     /// Whether it is the whole declared type of its member.
     pub root: bool,
     /// The former of the constructor in whose type it stands.
@@ -255,6 +292,11 @@ pub struct Seen<'b> {
     pub runs: bool,
     /// How many bodies of functions stand around it.
     pub lambdas: usize,
+    /// Whether it is the function of a join point.
+    pub join: bool,
+    /// The places in the scope of the binders a list of variables reads,
+    /// in its order.
+    pub lists: Option<Vec<usize>>,
     /// For a call, each argument that is a variable: the type and the
     /// mark of its binder, where the binder states a type that sees no
     /// other binder.
@@ -311,8 +353,9 @@ pub struct Copy<'b> {
     /// How many arguments of a declared former stated `unused` it stands
     /// in.
     in_unused: u32,
-    /// Whether the next occurrence is the whole type of a binder.
-    binder_type: bool,
+    /// Where the next occurrence is the whole type of a binder, its place
+    /// and its mark.
+    binder_next: Option<(usize, Option<Class>)>,
     /// Whether the next occurrence is the whole declared type.
     root_next: bool,
     /// Where the next occurrence is an argument of a call.
@@ -326,6 +369,9 @@ pub struct Copy<'b> {
     within: Option<(&'static str, usize)>,
     /// Whoever looks at each occurrence.
     seen: Option<&'b mut dyn FnMut(Seen<'b>)>,
+    /// The binder of type `Unshared` the next lambda that runs reads
+    /// first (`Edit::Captures`).
+    captured: Option<Variable>,
     /// The occurrences being written, the innermost last.
     open: Vec<usize>,
     /// For each occurrence a try is at, the changes written in its place
@@ -405,6 +451,7 @@ impl<'b> Copy<'b> {
             kinds: Vec::new(),
             join_bodies: 0,
             join_next: false,
+            captured: None,
             ahead: Map::default(),
             next: 0,
             member: None,
@@ -412,7 +459,7 @@ impl<'b> Copy<'b> {
             in_constructor: None,
             in_binder: 0,
             in_unused: 0,
-            binder_type: false,
+            binder_next: None,
             root_next: false,
             argument_next: None,
             forced: None,
@@ -561,6 +608,8 @@ impl<'b> Copy<'b> {
                 member: changed,
                 binder,
             } if changed == member => Some(Edit::BinderType { binder }),
+            Change::GivesUnitMember(changed) if changed == member => Some(Edit::GivesUnit),
+            Change::CapturesMember(changed) if changed == member => Some(Edit::Captures),
             _ => None,
         }
     }
@@ -699,17 +748,40 @@ impl<'b> Copy<'b> {
             Other::PoisonType => &self.others.poison_type,
             Other::Once => &self.others.once,
             Other::Grow => &self.others.grow,
+            Other::OfItsThread => &self.others.of_its_thread,
+            Other::Unshared => &self.others.unshared,
+            Other::Step => &self.others.step,
         };
         self.mention_of(member)
     }
 
     /// The edit at this occurrence, where the change is one.
-    fn edit_here(&mut self, at: usize) -> Option<Edit> {
+    /// The places in the scope of the binders a list of variables reads,
+    /// in its order; none for any other term.
+    fn lists(&self, term: Term) -> Option<Vec<usize>> {
+        let Form::List { items, .. } = self.from.form(term) else {
+            return None;
+        };
+        items
+            .iter()
+            .map(|item| match self.from.form(item) {
+                Form::Variable(index) => self.scope.len().checked_sub(index as usize + 1),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn edit_here(&mut self, at: usize, term: Term) -> Option<Edit> {
         if let Some(forced) = self.forced.take() {
             return Some(forced);
         }
         match &self.change {
             Change::Term { at: here, edit } if *here == at => Some(edit.clone()),
+            Change::NoItemsOf { member, binders }
+                if self.member == Some(*member) && self.lists(term).as_ref() == Some(binders) =>
+            {
+                Some(Edit::NoItems)
+            }
             _ => None,
         }
     }
@@ -760,7 +832,7 @@ impl<'b> Copy<'b> {
         for (index, change) in tries {
             let state = (
                 self.within,
-                self.binder_type,
+                self.binder_next,
                 self.root_next,
                 self.argument_next,
                 self.body_of,
@@ -772,7 +844,7 @@ impl<'b> Copy<'b> {
             self.next = at;
             (
                 self.within,
-                self.binder_type,
+                self.binder_next,
                 self.root_next,
                 self.argument_next,
                 self.body_of,
@@ -801,7 +873,7 @@ impl<'b> Copy<'b> {
         self.next += 1;
         let from = self.from;
         let form = from.form(term);
-        let binder_type = std::mem::replace(&mut self.binder_type, false);
+        let binder = self.binder_next.take();
         let root = std::mem::replace(&mut self.root_next, false);
         let argument_of = self.argument_next.take();
         let body_of = self.body_of.take();
@@ -846,9 +918,11 @@ impl<'b> Copy<'b> {
                 in_type: self.in_type > 0,
                 in_field: self.in_constructor.filter(|_| self.in_binder > 0),
                 in_unused: self.in_unused > 0,
-                binder_type,
+                binder,
                 runs,
                 lambdas: self.kinds.len() - self.join_bodies,
+                join: self.join_next,
+                lists: self.lists(term),
                 held,
                 variable,
                 within,
@@ -857,7 +931,7 @@ impl<'b> Copy<'b> {
                 look(seen);
             }
         }
-        let edit = self.edit_here(at);
+        let edit = self.edit_here(at, term);
         match &edit {
             Some(Edit::Poison) => return self.mention_of(&self.others.poison),
             Some(Edit::Other(other)) => return self.other(*other),
@@ -948,8 +1022,17 @@ impl<'b> Copy<'b> {
                         None,
                     )
                 });
-                let result = self.typed(|copy| copy.term(result));
-                self.close(binders.len());
+                let captures = edit == Some(Edit::Captures);
+                let mut binders = binders;
+                if captures {
+                    let type_ = self.other(Other::Unshared);
+                    binders.push((self.builder.bind(), ghostly(type_)));
+                }
+                let result = match (&edit, &self.others.unit) {
+                    (Some(Edit::GivesUnit), Some(unit)) => self.mention_of(unit),
+                    _ => self.typed(|copy| copy.term(result)),
+                };
+                self.close(binders.len() - usize::from(captures));
                 self.builder.function_type(kind, &binders, result)
             }
             Form::Function {
@@ -973,6 +1056,20 @@ impl<'b> Copy<'b> {
                     let type_ = self.other(Other::PoisonType);
                     written.push((self.builder.bind(), plain(type_)));
                 }
+                if edit == Some(Edit::Captures) {
+                    let type_ = self.other(Other::Unshared);
+                    let variable = self.builder.bind();
+                    written.push((variable, ghostly(type_)));
+                    self.captured = Some(variable);
+                }
+                // The first lambda that runs reads the binder first.
+                let captures = match self.captured {
+                    Some(captured) if !join && kind == Kind::Runs && !self.kinds.is_empty() => {
+                        self.captured = None;
+                        Some(captured)
+                    }
+                    _ => None,
+                };
                 self.kinds.push(kind);
                 self.join_bodies += usize::from(join);
                 let body = match edit {
@@ -980,7 +1077,25 @@ impl<'b> Copy<'b> {
                         let site = self.site(site);
                         self.builder.sort(class, Some(site))
                     }
-                    _ => self.term(body),
+                    Some(Edit::GivesUnit) if let Some(value) = &self.others.unit_value => {
+                        self.mention_of(value)
+                    }
+                    _ => match captures {
+                        None => self.term(body),
+                        Some(captured) => {
+                            let type_ = self.other(Other::Unshared);
+                            let value = self.builder.variable(captured);
+                            let read = self.builder.bind();
+                            let body = self.term(body);
+                            let statement = Bound::Bind {
+                                type_,
+                                mark: Some(Class::Ghost),
+                                constant: false,
+                                value,
+                            };
+                            self.builder.sequence(&[statement], &[(read, None)], body)
+                        }
+                    },
                 };
                 self.join_bodies -= usize::from(join);
                 self.kinds.pop();
@@ -1062,7 +1177,27 @@ impl<'b> Copy<'b> {
             Form::Sequence { statements, result } => {
                 let mut bound = Vec::new();
                 let mut names = Vec::new();
+                // The statements an edit writes, which no term of the
+                // block reads: they hold no binder of the copy.
+                let mut written = 0;
                 for (position, statement) in statements.iter().enumerate() {
+                    if edit
+                        == Some(Edit::StepBefore {
+                            statement: position,
+                        })
+                    {
+                        let step = self.other(Other::Step);
+                        let value = self.builder.application(step, &[]);
+                        let type_ = self.other(Other::PoisonType);
+                        names.push((self.builder.bind(), None));
+                        bound.push(Bound::Bind {
+                            type_,
+                            mark: None,
+                            constant: false,
+                            value,
+                        });
+                        written += 1;
+                    }
                     match statement {
                         SequenceStatement::Bind {
                             type_,
@@ -1230,7 +1365,7 @@ impl<'b> Copy<'b> {
                     }
                 }
                 let result = self.term(result);
-                self.close(names.len());
+                self.close(names.len() - written);
                 self.builder.sequence(&bound, &names, result)
             }
             Form::TupleType { binders } => {
@@ -1369,7 +1504,10 @@ impl<'b> Copy<'b> {
             Form::List { type_, items } => {
                 let type_ = self.typed(|copy| copy.term(type_));
                 let type_ = self.number_type(type_, edit.as_ref());
-                let items: Vec<Term> = items.iter().map(|item| self.term(item)).collect();
+                let items: Vec<Term> = match edit {
+                    Some(Edit::NoItems) => Vec::new(),
+                    _ => items.iter().map(|item| self.term(item)).collect(),
+                };
                 self.builder.list(type_, &items)
             }
             Form::Array {
@@ -1420,7 +1558,7 @@ impl<'b> Copy<'b> {
         let mut written = Vec::new();
         for (index, binder) in binders.enumerate() {
             self.in_binder += 1;
-            self.binder_type = true;
+            self.binder_next = Some((index, binder.mark));
             let type_ = match (self.term(binder.type_), edit) {
                 (_, Some(Edit::BinderType { binder })) if *binder == index => {
                     self.other(Other::PoisonType)
@@ -1512,6 +1650,14 @@ enum Event {
     Ahead(Member),
     Declare(Member),
     Close(Vec<Member>),
+}
+
+/// A binder held `ghost` of a type, with no name.
+fn ghostly(type_: Term) -> Binder {
+    Binder {
+        mark: Some(Class::Ghost),
+        ..plain(type_)
+    }
 }
 
 fn plain(type_: Term) -> Binder {

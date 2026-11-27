@@ -343,9 +343,12 @@ fn plain() -> Limits {
 }
 
 /// The block that declares `Poison`, a `free Type`, `poison`, its one
-/// value, `Once`, a `linear Type`, and `Grow`, a declared former of one
-/// type, admitted: the members the edits write. Each member is by its
-/// place: `Poison`, `poison`, `Once`, `Grow`.
+/// value, `Once`, a `linear Type`, `Grow`, a declared former of one
+/// type, `OfItsThread`, a `tracked Type` with no instance, `Unshared`, a
+/// `ghost Type` with no instance, and `step`, a function of no binder that
+/// runs and gives a `Poison`, admitted: the members the edits write. Each
+/// member is by its place: `Poison`, `poison`, `Once`, `Grow`,
+/// `OfItsThread`, `Unshared`, `step`.
 pub fn poison(kernel: &mut Kernel) -> Arc<Block> {
     let mut builder = TermBuilder::new();
     let (type_, value, once) = (builder.reserve(), builder.reserve(), builder.reserve());
@@ -381,6 +384,21 @@ pub fn poison(kernel: &mut Kernel) -> Arc<Block> {
     };
     let grows = builder.function_type(luminus_terms::Kind::Erased, &[(variable, binder)], result);
     builder.external(grow, grows);
+    // No instance of `NoMask` holds of it: of one thread.
+    let of_its_thread = builder.reserve();
+    let site = builder.site();
+    let sort = builder.sort(Some(Class::Tracked), Some(site));
+    builder.external(of_its_thread, sort);
+    // No instance of `Capturable` holds of it: no lambda captures it.
+    let unshared = builder.reserve();
+    let site = builder.site();
+    let sort = builder.sort(Some(Class::Ghost), Some(site));
+    builder.external(unshared, sort);
+    // `step: function () -> Poison`, which runs.
+    let step = builder.reserve();
+    let gives = builder.mention(Target::Own(type_), None);
+    let steps = builder.function_type(luminus_terms::Kind::Runs, &[], gives);
+    builder.external(step, steps);
     let shown = kernel.admit(
         builder.freeze().expect("poison freezes"),
         RowsInForce::default(),
@@ -409,14 +427,22 @@ pub fn units(name: &str, kernel: Kernel, poison: &Arc<Block>, options: &Options)
         poison
             .members()
             .nth(index)
-            .expect("poison has four members")
+            .expect("poison has seven members")
     };
+    let unit = unit_of(&kernel.admitted()).or_else(|| unit_of(&kernel.beneath().blocks()));
     let others = Arc::new(Others {
         poison_type: (Arc::clone(poison), member(0)),
         poison: (Arc::clone(poison), member(1)),
         once: (Arc::clone(poison), member(2)),
         grow: (Arc::clone(poison), member(3)),
-        unit: unit_of(&kernel.admitted()).or_else(|| unit_of(&kernel.beneath().blocks())),
+        of_its_thread: (Arc::clone(poison), member(4)),
+        unshared: (Arc::clone(poison), member(5)),
+        step: (Arc::clone(poison), member(6)),
+        unit: unit.clone(),
+        unit_value: unit.and_then(|(block, former)| {
+            let value = *block.constructors(former).first()?;
+            Some((block, value))
+        }),
     });
     let kernel = Arc::new(kernel);
     let mut units = Vec::new();
