@@ -998,6 +998,30 @@ pub(crate) fn decide(check: &mut Elaborator<'_>, node: Node, meeting: usize) -> 
             meeting.ends.len(),
         )
     };
+    // A part that names a local of the meeting is opened, read now that
+    // every end is walked: a part of a loop's head an end held is decided
+    // only once the body is (`heads.rs`).
+    let depth = check.elaboration.meetings[meeting].depth;
+    for at in 0..count {
+        let type_ = check.elaboration.meetings[meeting]
+            .crossing
+            .as_ref()
+            .unwrap()[at]
+            .type_;
+        let mut opened = Vec::new();
+        if let Some(arguments) = arguments(check, type_)? {
+            for (position, argument) in arguments.into_iter().enumerate() {
+                inside(check, argument, depth, vec![position as u32], &mut opened)?;
+            }
+        }
+        if let Some(crossing) = check.elaboration.meetings[meeting].crossing.as_mut() {
+            for path in opened {
+                if !crossing[at].opened.contains(&path) {
+                    crossing[at].opened.push(path);
+                }
+            }
+        }
+    }
     // An outside token every end left as it was does not cross.
     let mut crosses = Vec::with_capacity(count);
     for at in 0..count {

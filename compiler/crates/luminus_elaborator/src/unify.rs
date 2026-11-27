@@ -499,6 +499,24 @@ fn solved_with(
         if let Some(spine) = spine(check, unknown, flexible, home)?
             && let Some(type_) = check.entry_type(unknown)
         {
+            // Of two unknowns the one of the deeper scope is solved, to
+            // the function applied, before the function is pruned to what
+            // the deeper one could be: a callee's binder left out, met
+            // with a part of a loop's head (`heads.rs`).
+            if let (
+                Shape::Unknown {
+                    unknown: found,
+                    environment: read_in,
+                },
+                _,
+            ) = check.shape(other)?
+                && found != unknown
+                && Some(read_in) == check.entry_environment(found)
+                && check.scope_within(unknown, found)
+                && check.solve_to(found, flexible, None)?.is_ok()
+            {
+                return Ok(Solving::Solved);
+            }
             return Ok(match check.solve_to_spine(unknown, type_, &spine, other)? {
                 Ok(()) => Solving::Solved,
                 Err(Escape::Waits(on)) => Solving::Waits(on),

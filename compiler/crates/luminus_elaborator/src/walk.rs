@@ -193,6 +193,8 @@ pub(crate) fn postpone<'s>(
                 None => (typed, None),
             }
         }
+        // A call of a loop is a jump at the end of its path: nothing stands
+        // in front of it.
         Step::Check { .. }
         | Step::Project { .. }
         | Step::Meet { .. }
@@ -272,6 +274,8 @@ fn take_up_alone(check: &mut Elaborator<'_>, kept: u32, chosen: Option<Choice>) 
     let walk = *walk;
     let at = waiting.place.at;
     let refined = waiting.refined;
+    // A call of a loop ends its path: no statement binds what it gives.
+    let jump = matches!(walk.step, Step::Turn { .. });
 
     let standing = standing_of(check, walk.placeholder);
     let depth = check.writer().unknown_depth(walk.placeholder);
@@ -307,7 +311,7 @@ fn take_up_alone(check: &mut Elaborator<'_>, kept: u32, chosen: Option<Choice>) 
     if let Some(reservation) = walk.reservation {
         crate::front::settle(check, reservation, (raised, members))?;
     }
-    if !reserved && raised != luminus_kernel::Verdict::Term {
+    if !reserved && !jump && raised != luminus_kernel::Verdict::Term {
         // The call gives a new value: the statement that binds it must
         // know before its name is bound.
         if walk.statement.is_some()

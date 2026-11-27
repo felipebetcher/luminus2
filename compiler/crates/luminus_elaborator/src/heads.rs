@@ -45,7 +45,7 @@
 //! a conversion or a decided goal; at most the parts times (the written
 //! variables + 2) rounds. Space: for each call, a value for each part.
 
-use luminus_kernel::{Fresh, Typed, Value};
+use luminus_kernel::Value;
 use luminus_syntax::Node;
 use luminus_terms::Read as _;
 use luminus_terms::Unknown;
@@ -62,12 +62,14 @@ pub(crate) struct Head<'s> {
     pub(crate) join: luminus_kernel::Local,
     pub(crate) written: Vec<&'s str>,
     pub(crate) carried: Vec<Handed<'s>>,
-    /// The binder of the opened parts, and its type, an unknown.
+    /// The binder of the parts, as the signature holds it, and what the
+    /// calls wait on, an unknown type the decision solves.
     opened: Option<(luminus_kernel::Local, Unknown)>,
     parts: Vec<Part<'s>>,
     paths: Vec<Path>,
     /// For each part, where the decision left it; none before it.
     decided: Option<Vec<Choice>>,
+    body: Option<Body>,
 }
 
 /// The written variables a part's value at the entry is, as `Part`
@@ -88,17 +90,25 @@ pub(crate) struct Part<'s> {
     /// of their bindings: the name, the local around the loop, and the view
     /// of its type where its number is the part.
     pub(crate) follows: Follows<'s>,
-    /// How the scope around reads as the telescope, where the part's
-    /// binder stands: the first `open` binders, the first at `level`.
-    pub(crate) rebinding: Rebinding,
-    pub(crate) level: WriterLevel,
-    pub(crate) open: usize,
+}
+
+/// The body of the loop as the decision reads it: how the scope around
+/// reads over its binders (the binders a call gives, the first at
+/// `level`), and the binders each part is a function of, the written
+/// variables and the opened binder.
+struct Body {
+    rebinding: Rebinding,
+    level: WriterLevel,
+    given: usize,
+    spine: Vec<luminus_kernel::Local>,
 }
 
 /// A call of the loop: where it stood, by the unknown that stands for
 /// it, and the value of each part there, none where no token answers.
 struct Path {
     at: Option<Unknown>,
+    /// The token that answers each value carried with parts, by its place.
+    answers: Vec<(usize, crate::tokens::Held)>,
     values: Vec<Option<Value>>,
 }
 
@@ -130,8 +140,32 @@ impl<'s> Head<'s> {
             parts,
             paths: Vec::new(),
             decided: None,
+            body: None,
         }
     }
+}
+
+/// The body of the loop begins: how it reads the scope around, and the
+/// binders each part is a function of.
+pub(crate) fn enters(
+    check: &mut Elaborator<'_>,
+    head: usize,
+    (rebinding, level, given): (Rebinding, WriterLevel, usize),
+    binders: &[Value],
+) {
+    let spine = binders
+        .iter()
+        .filter_map(|binder| match binder {
+            Value::Local(local) => Some(*local),
+            _ => None,
+        })
+        .collect();
+    check.elaboration.heads[head].body = Some(Body {
+        rebinding,
+        level,
+        given,
+        spine,
+    });
 }
 
 /// Whether a head has parts the decision has not decided yet: a call of
@@ -163,13 +197,6 @@ pub(crate) fn path(check: &mut Elaborator<'_>, head: usize) -> Elab<usize> {
     let mut taken: Vec<crate::tokens::Held> = Vec::new();
     for (index, handed) in carried {
         let held = answering(check, handed, &taken)?;
-        if let Some(h) = &held {
-            eprintln!(
-                "ZZ path answer {}: {}",
-                h.path.len(),
-                crate::printer::printed(check, h.type_)
-            );
-        }
         if let Some(held) = &held {
             taken.push(held.clone());
         }
@@ -194,8 +221,27 @@ pub(crate) fn path(check: &mut Elaborator<'_>, head: usize) -> Elab<usize> {
         });
     }
     let paths = &mut check.elaboration.heads[head].paths;
-    paths.push(Path { at: None, values });
+    let answers = answers
+        .into_iter()
+        .filter_map(|(index, held)| held.map(|held| (index, held)))
+        .collect();
+    paths.push(Path {
+        at: None,
+        answers,
+        values,
+    });
     Ok(paths.len() - 1)
+}
+
+/// The token that answered each value carried with parts on a path, by
+/// the value's place: the call gives it, cast where its type is proved
+/// the binder's (`expression::checked`).
+pub(crate) fn answers(
+    check: &Elaborator<'_>,
+    head: usize,
+    path: usize,
+) -> Vec<(usize, crate::tokens::Held)> {
+    check.elaboration.heads[head].paths[path].answers.clone()
 }
 
 /// Where a path's call stands: the unknown that stands for it, which
@@ -246,7 +292,6 @@ pub(crate) fn decide(check: &mut Elaborator<'_>, head: usize) -> Elab<()> {
     // down, until none fails.
     loop {
         let failing = failing(check, head, &choices)?;
-        eprintln!("ZZ round {:?} failing {:?}", choices, failing);
         if failing.is_empty() {
             break;
         }
@@ -254,33 +299,28 @@ pub(crate) fn decide(check: &mut Elaborator<'_>, head: usize) -> Elab<()> {
             choices[part] = next(check, head, part, choices[part]);
         }
     }
-    // The opened parts are the fields of the opened binder, in order.
-    let mut field = 0;
-    for choice in &mut choices {
-        if let Choice::Opened(_) = choice {
-            *choice = Choice::Opened(field);
-            field += 1;
+    // What the solutions wake, the calls first, is taken up here, held or
+    // not, before the join point's function ends.
+    let woken = crate::unknowns::woken_so_far(check);
+    let unsolved = applied(check, head, &choices)?;
+    if !unsolved.is_empty() {
+        return Err(luminus_kernel::Wrong::Malformed.into());
+    }
+    opens(check, head)?;
+    check.elaboration.heads[head].decided = Some(choices);
+    crate::unify::part_ends(check, woken)?;
+    Ok(())
+}
+
+/// Every part solved as `choices` say: the parts that could not be.
+fn applied(check: &mut Elaborator<'_>, head: usize, choices: &[Choice]) -> Elab<Vec<usize>> {
+    let mut unsolved = Vec::new();
+    for (part, &choice) in choices.iter().enumerate() {
+        if !solve(check, head, part, choice)? {
+            unsolved.push(part);
         }
     }
-    eprintln!(
-        "ZZ decided {:?} paths={}",
-        choices,
-        check.elaboration.heads[head].paths.len()
-    );
-    for path in &check.elaboration.heads[head].paths {
-        eprintln!(
-            "ZZ path at={:?} values={}",
-            path.at.is_some(),
-            path.values.len()
-        );
-    }
-    solve_opened(check, head, &choices)?;
-    for part in 0..count {
-        solve(check, head, part, choices[part])?;
-    }
-    check.elaboration.heads[head].decided = Some(choices);
-    crate::unify::drain(check)?;
-    Ok(())
+    Ok(unsolved)
 }
 
 /// The candidate after `choice` for a part.
@@ -289,7 +329,7 @@ fn next(check: &Elaborator<'_>, head: usize, part: usize, choice: Choice) -> Cho
     match choice {
         Choice::Kept if follows > 0 => Choice::Follows(0),
         Choice::Follows(at) if at + 1 < follows => Choice::Follows(at + 1),
-        _ => Choice::Opened(0),
+        _ => Choice::Opened(part as u32),
     }
 }
 
@@ -298,12 +338,7 @@ fn next(check: &Elaborator<'_>, head: usize, part: usize, choice: Choice) -> Cho
 fn failing(check: &mut Elaborator<'_>, head: usize, choices: &[Choice]) -> Elab<Vec<usize>> {
     use crate::elaboration::Tried;
     let tried = crate::elaboration::attempt(check, |check| {
-        for (part, &choice) in choices.iter().enumerate() {
-            if matches!(choice, Choice::Kept | Choice::Follows(_)) {
-                solve(check, head, part, choice)?;
-            }
-        }
-        let mut failing = Vec::new();
+        let mut failing = applied(check, head, choices)?;
         let paths = check.elaboration.heads[head].paths.len();
         for path in 0..paths {
             let Some(at) = check.elaboration.heads[head].paths[path].at else {
@@ -370,31 +405,7 @@ fn holds(
         }
         Choice::Fixed | Choice::Opened(_) => return Ok(true),
     };
-    let forced = check.force(value)?;
-    let app = check.application(forced)?;
-    if let Some((_, args)) = app {
-        for a in args {
-            let w = check.waits_on(a)?;
-            eprintln!(
-                "ZZ arg waits on {:?}; parts {:?}",
-                w,
-                check.elaboration.heads[head]
-                    .parts
-                    .iter()
-                    .map(|p| p.unknown)
-                    .collect::<Vec<_>>()
-            );
-        }
-    }
-    let same = crate::tokens::same_part(check, node, type_, value, asked)?;
-    eprintln!(
-        "ZZ holds {:?}: {} vs {} = {}",
-        choice,
-        crate::printer::printed(check, value),
-        crate::printer::printed(check, asked),
-        same
-    );
-    Ok(same)
+    crate::tokens::same_part(check, node, type_, value, asked)
 }
 
 /// The number of a value through the view of its type.
@@ -403,124 +414,103 @@ fn number(check: &mut Elaborator<'_>, view: crate::views::ViewOf, value: Value) 
     Ok(crate::unify::applied(check, callee, &[value])?.0)
 }
 
-/// The type of the opened binder solved to the tuple of the opened
-/// parts' types.
-fn solve_opened(check: &mut Elaborator<'_>, head: usize, choices: &[Choice]) -> Elab<()> {
-    let Some((_, unknown)) = check.elaboration.heads[head].opened else {
+/// What the calls wait on solved, once the parts are: they are taken up.
+fn opens(check: &mut Elaborator<'_>, head: usize) -> Elab<()> {
+    let Some((binder, gate)) = check.elaboration.heads[head].opened else {
         return Ok(());
     };
-    let types: Vec<Value> = choices
-        .iter()
-        .enumerate()
-        .filter(|(_, choice)| matches!(choice, Choice::Opened(_)))
-        .map(|(part, _)| check.elaboration.heads[head].parts[part].type_)
-        .collect();
     let node = check.elaboration.heads[head].node;
-    let there = surroundings(check, unknown);
+    let type_ = check.local_type(binder);
+    let there = surroundings(check, gate);
     crate::elaboration::elsewhere(check, there, |check| {
-        let depth = check.elaboration.scope.len();
-        let typed = crate::signatures::tuple_type_driven(
-            check,
-            types.len(),
-            |check, position, _| {
-                Ok(luminus_kernel::BinderPart {
-                    name: None,
-                    mark: Some(luminus_terms::Class::Ghost),
-                    constant: false,
-                    type_: check.written_typed(types[position])?,
-                })
-            },
-            |_, _, _, _| Ok(luminus_kernel::DefaultPart::Written),
-            |check, _, local| check.elaboration.enter(None, local),
-        );
-        check.elaboration.leave(depth);
-        let fitted = check.fill_unknown(unknown, typed?)?;
+        let typed = check.written_typed(type_)?;
+        let fitted = check.fill_unknown(gate, typed)?;
         crate::unify::fitted_at(check, fitted, at_node(node))
     })
 }
 
-/// A part solved to what its choice makes it, in its scope.
-fn solve(check: &mut Elaborator<'_>, head: usize, part: usize, choice: Choice) -> Elab<()> {
-    let (unknown, node, opened) = {
-        let at = &check.elaboration.heads[head];
-        (at.parts[part].unknown, at.node, at.opened)
-    };
+/// A part solved to what its choice makes it, a function of the binders
+/// it is applied to, where the body stands: whether it could be.
+fn solve(check: &mut Elaborator<'_>, head: usize, part: usize, choice: Choice) -> Elab<bool> {
     if choice == Choice::Fixed {
-        return Ok(());
+        return Ok(true);
     }
-    let there = surroundings(check, unknown);
-    crate::elaboration::elsewhere(check, there, |check| {
-        let typed = value_of(check, head, part, (choice, opened))?;
-        let v = check.value(&typed)?;
-        eprintln!(
-            "ZZ solve {part} {:?} to {}",
-            choice,
-            crate::printer::printed(check, v)
-        );
-        let fitted = check.fill_unknown(unknown, typed)?;
-        let r = crate::unify::fitted_at(check, fitted, at_node(node));
-        eprintln!(
-            "ZZ solved {part}: {} ok={}",
-            check.writer().solution(unknown).is_some(),
-            r.is_ok()
-        );
-        r
-    })
+    let unknown = check.elaboration.heads[head].parts[part].unknown;
+    let Some(value) = value_of(check, head, part, choice)? else {
+        return Ok(false);
+    };
+    let (Some(type_), Some(spine)) = (
+        check.entry_type(unknown),
+        check.elaboration.heads[head]
+            .body
+            .as_ref()
+            .map(|body| body.spine.clone()),
+    ) else {
+        return Err(luminus_kernel::Wrong::Malformed.into());
+    };
+    Ok(check.solve_to_spine(unknown, type_, &spine, value)?.is_ok())
 }
 
-/// What a part is where its binder stands, as its choice makes it.
+/// What a part is where the body stands, as its choice makes it: none
+/// where it cannot be written there.
 fn value_of(
     check: &mut Elaborator<'_>,
     head: usize,
     part: usize,
-    (choice, opened): (Choice, Option<(luminus_kernel::Local, Unknown)>),
-) -> Elab<Typed> {
-    let (entry, rebinding, level, open) = {
-        let at = &check.elaboration.heads[head].parts[part];
-        (at.entry, at.rebinding.clone(), at.level, at.open)
+    choice: Choice,
+) -> Elab<Option<Value>> {
+    let entry = check.elaboration.heads[head].parts[part].entry;
+    let Some((rebinding, level, given, opened)) =
+        check.elaboration.heads[head].body.as_ref().map(|body| {
+            let opened = body.spine.last().copied();
+            (body.rebinding.clone(), body.level, body.given, opened)
+        })
+    else {
+        return Err(luminus_kernel::Wrong::Malformed.into());
     };
-    match choice {
-        Choice::Kept => rebinding.written(check, entry, level, open),
+    let typed = match choice {
+        Choice::Kept => match rebinding.written(check, entry, level, given) {
+            Ok(typed) => typed,
+            Err(Stop::Refusal(_)) => return Ok(None),
+            Err(stop) => return Err(stop),
+        },
         Choice::Follows(at) => {
             let (_, outside, view) = check.elaboration.heads[head].parts[part].follows[at];
-            let binder = rebinding.written(check, outside, level, open)?;
+            let binder = rebinding.written(check, outside, level, given)?;
             match view {
-                None => Ok(binder),
+                None => binder,
                 Some(view) => {
                     let binder = check.value(&binder)?;
                     let number = number(check, view, binder)?;
-                    Ok(check.written_typed(number)?)
+                    check.written_typed(number)?
                 }
             }
         }
         Choice::Opened(field) => {
-            let Some((binder, _)) = opened else {
+            let Some(binder) = opened else {
                 return Err(luminus_kernel::Wrong::Malformed.into());
             };
-            let subject = check.subject();
-            let whole = check.variable(Fresh::NEW, binder)?;
-            Ok(check.projection(Fresh::NEW, whole, &subject, field)?)
+            // A value, read where no use is counted: the part stands in
+            // types.
+            let field = check.field_of(Value::Local(binder), field)?;
+            return Ok(Some(field));
         }
-        Choice::Fixed => Err(luminus_kernel::Wrong::Malformed.into()),
-    }
+        Choice::Fixed => return Err(luminus_kernel::Wrong::Malformed.into()),
+    };
+    Ok(Some(check.value(&typed)?))
 }
 
-/// The values of the opened parts on a path: at a call, its values; at
-/// the entry, none, and the entry's values are read.
+/// The values of the parts on a path, the fields of the opened binder:
+/// at a call, its values, none where no token answered; at the entry,
+/// where `path` is none, the entry's.
 pub(crate) fn opened_values(
     check: &Elaborator<'_>,
     head: usize,
     path: Option<usize>,
 ) -> Vec<Option<Value>> {
     let at = &check.elaboration.heads[head];
-    let Some(choices) = &at.decided else {
-        return Vec::new();
-    };
-    choices
-        .iter()
-        .enumerate()
-        .filter(|(_, choice)| matches!(choice, Choice::Opened(_)))
-        .map(|(part, _)| match path {
+    (0..at.parts.len())
+        .map(|part| match path {
             Some(path) => at.paths[path].values[part],
             None => Some(at.parts[part].entry),
         })
