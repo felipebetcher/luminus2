@@ -269,8 +269,9 @@ unreachable. A forced suspension is its value. A neutral whose steps
 end at a value that is no neutral, with nothing read that a refinement
 gave, has that value for its cell; the steps were a shortcut for
 conversion, which makes a step again where it wants one, and what a
-rule of computation reads of a value that still waits. A definition
-mentioned under one reading is one neutral, so its value is held once.
+rule of computation reads of a value that still waits. A member
+mentioned under one reading is one value, so the body of a definition is
+held once.
 
 A check keeps answers to read again: the pairs conversion found one,
 the types it found, what an elimination gives through a spine, that a

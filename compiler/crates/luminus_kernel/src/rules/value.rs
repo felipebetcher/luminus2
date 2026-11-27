@@ -86,8 +86,9 @@
 //! the region holds what the rules made outside the machine, what each
 //! run gave back or wrote into a cell, and, while a run is in work,
 //! what its stack holds: the steps of evaluation do not count, and
-//! `Limits::space` bounds the bytes. A definition mentioned under one
-//! reading is one neutral (`mentions`), so its value is held once. What
+//! `Limits::space` bounds the bytes. A member mentioned under one
+//! reading is one value (`mentions`), so the body of a definition is held
+//! once. What
 //! the rules made outside a run is released when the check ends, when
 //! the region is cleared whole and keeps its memory, and by `rollback`,
 //! for a comparison that is given up: it empties every cell written
@@ -934,12 +935,14 @@ pub struct Region<U> {
     /// the weak head of what it eliminates (`evaluate.rs`, `Weak`), where
     /// no cell keeps it: it read what a refinement gave, or is a neutral.
     pub(crate) through: Answers<Neutral<U>, Value<U>, U, Stable>,
-    /// The neutral of each definition mentioned, by the instance and
-    /// the site of the mention, the block and the member: a definition
-    /// mentioned twice under one reading is one neutral, so its body is
-    /// opened once and the value is held once (`evaluate.rs`,
-    /// `mention`). No answer: a cell is taken back by the trail.
-    pub(crate) mentions: Memo<(Instance, u32, u32, Member), Neutral<U>>,
+    /// The value of each member mentioned, by the instance and the site
+    /// of the mention, the block and the member: a member mentioned
+    /// twice under one reading is one value, a neutral for a definition,
+    /// whose body is then opened once and held once, and a rigid for any
+    /// other member, which every answer kept of it serves (`evaluate.rs`,
+    /// `mention`). No answer: a cell is taken back by the trail, and
+    /// whether the member unfolds is read at each mention.
+    pub(crate) mentions: Memo<(Instance, u32, u32, Member), Value<U>>,
     /// The suspension of each term read as an argument, by the instance,
     /// the term and its environment: a term written twice in one
     /// environment, as `self(w1) + self(w1)`, is one suspension, forced

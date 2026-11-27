@@ -58,10 +58,11 @@
 //! began at holds that value (`Pending::Opening`), and the steps
 //! between are held by nothing: a collection drops them (`collect.rs`).
 //! A comparison that wants the step makes it again (`stepped`). A
-//! definition mentioned under one reading is one neutral, so its body
-//! is opened once and its value held once (`mention`; Rocq keeps one
-//! value for each constant of a conversion, `kernel/cClosure.ml`,
-//! `Table`).
+//! member mentioned under one reading is one value: a definition one
+//! neutral, so its body is opened once and its value held once (Rocq
+//! keeps one value for each constant of a conversion,
+//! `kernel/cClosure.ml`, `Table`), and a member that never unfolds one
+//! rigid, so an answer kept of it serves every mention (`mention`).
 //!
 //! Time: O(1) for each step, and for a variable one step for each frame
 //! between it and its binder; a collection costs what it keeps, and
@@ -1512,11 +1513,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                 };
                 match natural {
                     Some((target, site)) => {
-                        let mention = self.mention_of(run, instance, target, site)?;
-                        let Value::Rigid(of) = self.region.rigid(RigidNode {
-                            mention,
-                            arguments: None,
-                        }) else {
+                        let Value::Rigid(of) = self.mention(run, instance, target, site)? else {
                             return Err(Wrong::Malformed);
                         };
                         self.region.literal(LiteralNode::Natural { of, magnitude })
@@ -1539,11 +1536,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                 if self.known(run, global) != Some(Known::Natural) {
                     return Err(Wrong::Malformed);
                 }
-                let mention = self.mention_of(run, instance, target, site)?;
-                let Value::Rigid(of) = self.region.rigid(RigidNode {
-                    mention,
-                    arguments: None,
-                }) else {
+                let Value::Rigid(of) = self.mention(run, instance, target, site)? else {
                     return Err(Wrong::Malformed);
                 };
                 let by = self.region.magnitude(by);
@@ -2443,35 +2436,41 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         site: Option<Site>,
     ) -> Result<Value<U>, Wrong> {
         let global = self.resolve(run, at, target);
-        match self
-            .declaration(run, global, Part::Kind)
-            .ok_or(Wrong::Undeclared)?
+        // Whether it unfolds is read at each mention: a member of the
+        // block in work declared ahead is a definition, or no member
+        // that unfolds, only from where it is written.
+        let unfolds = matches!(
+            self.declaration(run, global, Part::Kind)
+                .ok_or(Wrong::Undeclared)?,
+            Declaration::Definition { .. } | Declaration::Declared { .. }
+        );
+        let key = (
+            at,
+            site.map_or(0, |site| site.index() as u32 + 1),
+            global.source.0,
+            global.member,
+        );
+        let shared = self.shortcuts.mentions;
+        if shared
+            && let Some(value) = self.region.mentions.get(key)
+            && matches!(value, Value::Neutral(_)) == unfolds
         {
-            Declaration::Definition { .. } | Declaration::Declared { .. } => {
-                let key = (
-                    at,
-                    site.map_or(0, |site| site.index() as u32 + 1),
-                    global.source.0,
-                    global.member,
-                );
-                if let Some(neutral) = self.region.mentions.get(key) {
-                    return Ok(Value::Neutral(neutral));
-                }
-                let head = Head::Definition(self.mention_of(run, at, target, site)?);
-                let value = self.region.neutral(head, None, None);
-                if let Value::Neutral(neutral) = value {
-                    self.region.mentions.insert(key, neutral);
-                }
-                Ok(value)
-            }
-            _ => {
-                let mention = self.mention_of(run, at, target, site)?;
-                Ok(self.region.rigid(RigidNode {
-                    mention,
-                    arguments: None,
-                }))
-            }
+            return Ok(value);
         }
+        let mention = self.mention_of(run, at, target, site)?;
+        let value = if unfolds {
+            self.region.neutral(Head::Definition(mention), None, None)
+        } else {
+            self.region.rigid(RigidNode {
+                mention,
+                arguments: None,
+            })
+        };
+        if shared {
+            // Over a value of the other kind, kept before the member was written.
+            self.region.mentions.insert_since(key, value, usize::MAX);
+        }
+        Ok(value)
     }
 
     /// The neutral that eliminates a value whose head does not reduce.

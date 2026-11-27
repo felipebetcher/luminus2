@@ -777,10 +777,12 @@ pub struct Shortcuts {
     /// a tag, the binders a function type calls through, the positions of
     /// a member skipped by conversion, and what the elaborator keeps
     /// across steps of its walk. Off, each is found again where it is
-    /// asked. What is shared rather than answered (the neutral of a
-    /// mention, the instance of a path, the level of a site) is not a
-    /// shortcut.
+    /// asked. What is shared rather than answered (the instance of a
+    /// path, the level of a site) is not a shortcut.
     pub kept: bool,
+    /// A member mentioned under one reading is one value (`evaluate.rs`,
+    /// `mention`). Off, each mention evaluated is a new neutral or rigid.
+    pub mentions: bool,
     /// Two values found one are read again as one (`Region::pairs`).
     pub pairs: bool,
     /// The type found for a term is read again (`Region::types`).
@@ -813,6 +815,7 @@ impl Shortcuts {
     /// Every shortcut taken.
     pub const ALL: Self = Self {
         kept: true,
+        mentions: true,
         pairs: true,
         types: true,
         neutral_types: true,
@@ -825,6 +828,7 @@ impl Shortcuts {
     /// None taken.
     pub const NONE: Self = Self {
         kept: false,
+        mentions: false,
         pairs: false,
         types: false,
         neutral_types: false,
