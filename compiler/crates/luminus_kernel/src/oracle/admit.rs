@@ -46,7 +46,7 @@
 use std::sync::{Arc, Mutex};
 
 use luminus_terms::{
-    Block, Class, Declaration, Form, Import, Known, Levels, Member, Never, Read, Shape, Site,
+    Block, Class, Declaration, Form, Imports, Known, Levels, Member, Never, Read, Shape, Site,
     Stating, Tag, Target, Term,
 };
 
@@ -536,7 +536,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 /// itself, or the block with tries (`tries.rs`), which the check is then
 /// given to try where its driver first walks a term.
 pub(crate) trait Reading<'s>: Copy {
-    type Root: Read<Unknown = Never>;
+    type Root: Read<Unknown = Never> + Imports<'s>;
 
     fn root(&self) -> &Self::Root;
 
@@ -545,9 +545,9 @@ pub(crate) trait Reading<'s>: Copy {
 }
 
 impl<'s> Reading<'s> for &'s Block {
-    type Root = Block;
+    type Root = &'s Block;
 
-    fn root(&self) -> &Block {
+    fn root(&self) -> &&'s Block {
         self
     }
 
@@ -570,8 +570,7 @@ impl<'s> Reading<'s> for &'s Trying<'s> {
 
 /// The kernel's run of the rules: over a frozen block, with no unknown.
 pub(crate) struct Admission<'s, T = &'s Block> {
-    block: &'s Block,
-    /// Who reads its terms.
+    /// Who reads its terms and the slots of its imports.
     reading: T,
     /// The rules of computation the block states it reads.
     stated: Option<&'s Stated>,
@@ -632,9 +631,8 @@ impl Stated {
 }
 
 impl<'s, T: Reading<'s>> Admission<'s, T> {
-    fn new(block: &'s Block, reading: T) -> Self {
+    fn new(reading: T) -> Self {
         Self {
-            block,
             reading,
             stated: None,
             reads: Reads,
@@ -659,10 +657,6 @@ impl<'s, T: Reading<'s>> Run<'s> for Admission<'s, T> {
 
     fn writing(&mut self) -> &mut Reads {
         &mut self.reads
-    }
-
-    fn imported(&self, import: Import) -> (&'s Arc<Block>, Member) {
-        self.block.imported(import)
     }
 
     fn solution(&self, unknown: Never) -> Option<Term> {
@@ -978,7 +972,7 @@ impl Kernel {
         keeping: Keeping<'s>,
     ) -> (Result<(), Refused>, Keeping<'s>) {
         let tries = reading.tries();
-        let run = Admission::new(block, reading).reading(stated);
+        let run = Admission::new(reading).reading(stated);
         let region = std::mem::take(&mut self.region);
         let (walked, _, region, keeping) =
             Check::keeping(run, region, self.limits, keeping, tries, |check| {

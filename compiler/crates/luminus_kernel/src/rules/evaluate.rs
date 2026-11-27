@@ -1278,7 +1278,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             return *global;
         }
         let (block, member) = match node.block {
-            None => run.imported(import),
+            None => luminus_terms::Imports::imported(run.root(), import),
             Some(block) => {
                 let block: &'s Block = block;
                 block.imported(import)

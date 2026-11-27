@@ -16,12 +16,12 @@ use crate::rules::value::Environment;
 /// and the environment of the scope the next node stands in. Whoever
 /// runs the rules holds it and reaches through it what writes no term:
 /// names, imports, what a block states, and the frozen block.
-pub struct Writer {
-    pub(crate) builder: TermBuilder,
+pub struct Writer<'s> {
+    pub(crate) builder: TermBuilder<'s>,
     environment: Environment,
 }
 
-impl sealed::Sealed for Writer {}
+impl sealed::Sealed for Writer<'_> {}
 
 /// The node of a rule run by a writer: one to write, where it stands now
 /// (`Fresh::NEW`), or one the kernel's driver read again.
@@ -33,7 +33,7 @@ impl Fresh {
     pub const NEW: Self = Self(None);
 }
 
-impl Writing for Writer {
+impl Writing for Writer<'_> {
     type Unknown = Unknown;
     type Node = Fresh;
     const WRITES: bool = true;
@@ -54,7 +54,7 @@ impl Writing for Writer {
         Fresh(Some((term, environment)))
     }
 
-    fn write(&mut self, node: Fresh, make: impl FnOnce(&mut TermBuilder) -> Term) -> Term {
+    fn write(&mut self, node: Fresh, make: impl FnOnce(&mut TermBuilder<'_>) -> Term) -> Term {
         match node.0 {
             Some((term, _)) => term,
             None => make(&mut self.builder),
@@ -117,13 +117,13 @@ impl Writing for Writer {
     }
 }
 
-impl Default for Writer {
+impl Default for Writer<'_> {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl Writer {
+impl<'s> Writer<'s> {
     #[must_use]
     pub fn new() -> Self {
         Self {
@@ -135,7 +135,7 @@ impl Writer {
     /// The writer of a block written by hand, as the kernel's tests
     /// write one.
     #[must_use]
-    pub fn over(builder: TermBuilder) -> Self {
+    pub fn over(builder: TermBuilder<'s>) -> Self {
         Self {
             builder,
             environment: Environment::EMPTY,
@@ -196,12 +196,12 @@ impl Writer {
         self.builder.reserve()
     }
 
-    pub fn import(&mut self, block: &Arc<Block>, member: Member) -> Target {
+    pub fn import(&mut self, block: &'s Arc<Block>, member: Member) -> Target {
         self.builder.import(block, member)
     }
 
     #[must_use]
-    pub fn imported(&self, import: Import) -> (&Arc<Block>, Member) {
+    pub fn imported(&self, import: Import) -> (&'s Arc<Block>, Member) {
         self.builder.imported(import)
     }
 
@@ -387,7 +387,13 @@ impl Writer {
     }
 }
 
-impl Read for Writer {
+impl<'s> luminus_terms::Imports<'s> for Writer<'s> {
+    fn imported(&self, import: Import) -> (&'s Arc<Block>, Member) {
+        self.builder.imported(import)
+    }
+}
+
+impl Read for Writer<'_> {
     type Unknown = Unknown;
 
     fn form(&self, term: Term) -> Form<'_, Unknown> {

@@ -1468,7 +1468,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             None => match target {
                 Target::Own(_) => None,
                 Target::Imported(import) => {
-                    let (block, _) = self.run.imported(import);
+                    let (block, _) = luminus_terms::Imports::imported(self.run.root(), import);
                     match block.has_levels() {
                         true => Some(self.new_site()?),
                         false => None,

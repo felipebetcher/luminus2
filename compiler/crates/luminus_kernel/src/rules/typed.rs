@@ -87,7 +87,7 @@ pub trait Writing: sealed::Sealed {
 
     /// The node of a rule that is done: written, or the one read.
     #[doc(hidden)]
-    fn write(&mut self, node: Self::Node, make: impl FnOnce(&mut TermBuilder) -> Term) -> Term;
+    fn write(&mut self, node: Self::Node, make: impl FnOnce(&mut TermBuilder<'_>) -> Term) -> Term;
 
     /// The environment a node stands in.
     #[doc(hidden)]
@@ -184,7 +184,7 @@ impl Writing for Reads {
     fn write(
         &mut self,
         (term, _): (Term, Environment),
-        _make: impl FnOnce(&mut TermBuilder) -> Term,
+        _make: impl FnOnce(&mut TermBuilder<'_>) -> Term,
     ) -> Term {
         term
     }
@@ -497,7 +497,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         node: Over<'s, R>,
         type_: Value<R::Unknown>,
         holding: Option<Box<Holding>>,
-        make: impl FnOnce(&mut TermBuilder) -> Term,
+        make: impl FnOnce(&mut TermBuilder<'_>) -> Term,
     ) -> Typed<R::Unknown> {
         let writing = self.run.writing();
         let environment = writing.environment(node);

@@ -1127,15 +1127,6 @@ external Grid: function (n: Natural, m: Natural) -> free Type;
 ",
         Limits::default(),
     );
-    let named = |name: &str| -> (Arc<luminus_terms::Block>, Member) {
-        prelude
-            .iter()
-            .find_map(|found| {
-                let export = found.exports.iter().find(|export| export.name == name)?;
-                Some((found.block.clone()?, export.member()?))
-            })
-            .unwrap()
-    };
     #[derive(Clone, Copy, PartialEq)]
     enum Written {
         Right,
@@ -1144,58 +1135,69 @@ external Grid: function (n: Natural, m: Natural) -> free Type;
         FamilyOfTwo,
         SideOfAnother,
     }
-    let admitted = |written: Written| -> Result<(), Wrong> {
+    // The block written so, its builder holding the blocks of `prelude`.
+    fn block<'p>(prelude: &'p [Elaborated], written: Written) -> luminus_terms::Block {
+        let named = |name: &str| -> (&'p Arc<luminus_terms::Block>, Member) {
+            prelude
+                .iter()
+                .find_map(|found| {
+                    let export = found.exports.iter().find(|export| export.name == name)?;
+                    Some((found.block.as_ref()?, export.member()?))
+                })
+                .unwrap()
+        };
         let mut builder = TermBuilder::new();
-        let mention = |builder: &mut TermBuilder, name: &str| -> Term {
+        let mention = |builder: &mut TermBuilder<'p>, name: &str| -> Term {
             let (block, member) = named(name);
-            let target: Target = builder.import(&block, member);
+            let target: Target = builder.import(block, member);
             let site = block.has_levels().then(|| builder.site());
             builder.mention(target, site)
         };
         // `(a: Natural, b: Natural, e: Equal(Natural, a, b), v: Family(a))`,
         // and what stands under them.
-        let binders = |builder: &mut TermBuilder,
-                       under: &dyn Fn(&mut TermBuilder, [Term; 4]) -> Term| {
-            let plain = |type_| Binder {
-                type_,
-                name: None,
-                mark: None,
-                constant: false,
-                default: Default::Written,
+        let binders =
+            |builder: &mut TermBuilder<'p>,
+             under: &dyn Fn(&mut TermBuilder<'p>, [Term; 4]) -> Term| {
+                let plain = |type_| Binder {
+                    type_,
+                    name: None,
+                    mark: None,
+                    constant: false,
+                    default: Default::Written,
+                };
+                let natural = mention(builder, "Natural");
+                let a = builder.bind();
+                let b = builder.bind();
+                let (at_a, at_b) = (builder.variable(a), builder.variable(b));
+                let equal = mention(builder, "Equal");
+                let right = if written == Written::ProofOfAnother {
+                    at_a
+                } else {
+                    at_b
+                };
+                let proved = builder.application(equal, &[natural, at_a, right]);
+                let e = builder.bind();
+                let family = mention(builder, "Family");
+                // A variable is written where it stands: under one more
+                // binder it is another term.
+                let held = if written == Written::ValueOfAnother {
+                    b
+                } else {
+                    a
+                };
+                let held = builder.variable(held);
+                let held = builder.application(family, &[held]);
+                let v = builder.bind();
+                let variables = [a, b, e, v].map(|variable| builder.variable(variable));
+                let inside = under(builder, variables);
+                let bound = [
+                    (a, plain(natural)),
+                    (b, plain(natural)),
+                    (e, plain(proved)),
+                    (v, plain(held)),
+                ];
+                (bound, inside)
             };
-            let natural = mention(builder, "Natural");
-            let a = builder.bind();
-            let b = builder.bind();
-            let (at_a, at_b) = (builder.variable(a), builder.variable(b));
-            let equal = mention(builder, "Equal");
-            let right = if written == Written::ProofOfAnother {
-                at_a
-            } else {
-                at_b
-            };
-            let proved = builder.application(equal, &[natural, at_a, right]);
-            let e = builder.bind();
-            let family = mention(builder, "Family");
-            // A variable is written where it stands: under one more
-            // binder it is another term.
-            let held = if written == Written::ValueOfAnother {
-                b
-            } else {
-                a
-            };
-            let held = builder.variable(held);
-            let held = builder.application(family, &[held]);
-            let v = builder.bind();
-            let variables = [a, b, e, v].map(|variable| builder.variable(variable));
-            let inside = under(builder, variables);
-            let bound = [
-                (a, plain(natural)),
-                (b, plain(natural)),
-                (e, plain(proved)),
-                (v, plain(held)),
-            ];
-            (bound, inside)
-        };
         let (bound, result) = binders(&mut builder, &|builder, [_, b, _, _]| {
             let family = mention(builder, "Family");
             builder.application(family, &[b])
@@ -1221,7 +1223,10 @@ external Grid: function (n: Natural, m: Natural) -> free Type;
         let function = builder.function(Kind::Runs, &bound, body);
         let member = builder.reserve();
         builder.define(member, type_, function);
-        let block = builder.freeze().unwrap();
+        builder.freeze().unwrap()
+    }
+    let admitted = |written: Written| -> Result<(), Wrong> {
+        let block = block(&prelude, written);
         let shown = kernel
             .beside()
             .admit(block, LeastRanks::new(Limits::default()));

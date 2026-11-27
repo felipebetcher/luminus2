@@ -165,6 +165,7 @@ context holds.
 | step 1 | 21.77 G | 46.1 to 46.3 MB |
 | step 2 | 21.71 to 21.77 G | 45.3 to 46.2 MB |
 | step 3, with step 6 | 21.78 to 21.82 G | 45.2 to 46.3 MB |
+| the imports (of step 7) | 21.82 to 21.85 G | 46.6 to 46.9 MB |
 
 The footprint moves by about a megabyte between two runs of the same
 binary, so step 1 holds nothing new: a `Standing` is twelve bytes in
@@ -368,25 +369,45 @@ and its methods `walks`, `fact`, `one`, `field`, `definable`,
 and `Checkpoint`, and `Check::keeping`. The elaborator's run and the
 run of the kernel's tests did not change.
 
+## The imports
+
+**Done**, a piece of step 7 brought forward. `Run::imported` and
+`Writes::import` are gone, and so are the tables beside the builder's
+in the elaborator, in `Proposal` (`rule_stands.rs`) and in the run of
+the kernel's tests.
+
+- The builder's table is the one table of imports: it holds each block
+  as the program shares it, `&'s Arc<Block>` (`TermBuilder<'s>`,
+  `Writer<'s>`), and freezing gives the frozen block a hold of its own,
+  as it did. An import goes through the writer, the one door, whoever
+  makes it: the elaborator, `Proposal`, quote.
+- Whoever reads the block in work reads its slots: `Run::Root` is
+  `Read + Imports<'s>` (`luminus_terms`, `form.rs`), which a frozen block
+  shared for `'s` (`&'s Block`), a builder, a writer and the oracle's
+  tries each answer from their one table. So the plain admission's root
+  is `&'s Block`, read through a reference (`Read for &R`), and
+  `Admission` holds no block beside its reader.
+
+**What it settled that this file had not.** "One table the check holds"
+is the builder's, read through the block in work: the frozen block is
+its own table, so a second one held by the check would be a copy. The
+check holds it once step 7 makes the block in work the check's `Work`.
+The cost is the lifetime on the builder: a test that writes a block by
+hand holds the blocks it imports as long as its builder, and a closure
+that writes into such a builder is given its type by a function
+(`writing`, `known_as`), since a closure's own annotation would make it
+hold for every lifetime.
+
+**Costs.** Nothing a run of one binary does not move: a slot holds a
+reference where it held an `Arc`, and the elaborator's table of
+references is gone.
+
 ## What the next step needs
 
 **Step 4, roles and instances, and the sites made.** Not begun, and it
 needs one piece of step 7 first.
 
-- *The imports go first.* Made data, a stated member and a role
-  applied (`content_of`, `cells_of`) are members of other blocks that
-  the kernel itself must write a mention of, which imports them into
-  the block in work. Today every import is written twice: in the
-  builder's table and in a table of `&'s` references beside it that
-  `Run::imported` reads (`Elaboration::import`, `imported`; the same in
-  `rule_stands.rs`, `Proposal`). A rule of the kernel that imports
-  through the writer leaves the second table short, and one that
-  imports through `Run` is a call up. So the import through the check,
-  one table the check holds and `Run::imported` gone (of step 7), comes
-  before step 4. The kernel's own run has no writer: where it is given
-  a member it reads the mention its block states (`Stated::mentions`),
-  and its `cells_of` reads the companions the role `Array` states.
-
+- *The imports go first.* Done; see "The imports" below.
 - `stated` answers the mention of a member the block states it read,
   in the role `Stating` of a member: the lemma of a rule names itself;
   the instance of a judgment at a former and the instance of `View` at

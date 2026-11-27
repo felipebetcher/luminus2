@@ -66,9 +66,7 @@ use luminus_kernel::{
 };
 use luminus_structures::PersistentMap;
 use luminus_syntax::{Node, Statement, Token};
-use luminus_terms::{
-    Acts, Block, Class, Import, Kind, Member, Read as _, Site, Target, Term, Unknown,
-};
+use luminus_terms::{Acts, Block, Class, Kind, Member, Read as _, Site, Target, Term, Unknown};
 
 use crate::context::Context;
 use crate::logs::Logs;
@@ -269,7 +267,7 @@ pub(crate) type Held<'s> = (&'s Arc<Block>, Member, bool);
 pub(crate) struct Elaboration<'s> {
     /// The block written, and the environment of the scope the next
     /// node stands in.
-    pub(crate) writer: Writer,
+    pub(crate) writer: Writer<'s>,
     pub(crate) statement: Statement<'s>,
     pub(crate) statement_index: u32,
     /// Where the walk last said it stands.
@@ -315,7 +313,6 @@ pub(crate) struct Elaboration<'s> {
     /// The role whose expected type the walk reads, where it reads one
     /// (`roles.rs`, `fits_expected`): its names are roles.
     pub(crate) reading_role: Option<crate::roles::Reading>,
-    imported: Vec<(&'s Arc<Block>, Member)>,
     pub(crate) own: Map<&'s str, Own>,
     pub(crate) own_types: Map<Member, Vec<Constructor>>,
     /// Each `type` that nothing binds and mentions no other member of the
@@ -479,7 +476,6 @@ impl<'s> Elaboration<'s> {
             statement_index: 0,
             standing_at: At::Node(statement.root()),
             names,
-            imported: Vec::new(),
             own: Map::default(),
             own_types: Map::default(),
             shapes: Vec::new(),
@@ -850,13 +846,7 @@ impl<'s> Elaboration<'s> {
 
     /// What a mention of a member of another block names.
     pub(crate) fn import(&mut self, block: &'s Arc<Block>, member: Member) -> Target {
-        let target = self.writer.import(block, member);
-        if let Target::Imported(import) = target
-            && import.index() == self.imported.len()
-        {
-            self.imported.push((block, member));
-        }
-        target
+        self.writer.import(block, member)
     }
 
     /// The constructors of a `type`, where the member is one.
@@ -996,14 +986,14 @@ impl<'s> Elaboration<'s> {
 impl<'s> Run<'s> for Elaboration<'s> {
     type Unknown = Unknown;
     /// None before the first place is said.
-    type Root = Writer;
-    type Writing = Writer;
+    type Root = Writer<'s>;
+    type Writing = Writer<'s>;
 
-    fn root(&self) -> &Writer {
+    fn root(&self) -> &Writer<'s> {
         &self.writer
     }
 
-    fn writing(&mut self) -> &mut Writer {
+    fn writing(&mut self) -> &mut Writer<'s> {
         &mut self.writer
     }
 
@@ -1038,10 +1028,6 @@ impl<'s> Run<'s> for Elaboration<'s> {
         let place = self.place(self.standing_at);
         let entry = self.entry(unknown, Some(type_), place, Purpose::Made);
         self.unknowns.push(entry, false);
-    }
-
-    fn imported(&self, import: Import) -> (&'s Arc<Block>, Member) {
-        self.imported[import.index()]
     }
 
     fn solution(&self, unknown: Unknown) -> Option<Term> {
@@ -1218,10 +1204,6 @@ impl<'s> Writes<'s> for Elaboration<'s> {
         value: Value<Unknown>,
     ) -> Result<(), Refusal<Unknown>> {
         crate::unify::fits_or_waits(check, written, value)
-    }
-
-    fn import(&mut self, block: &'s Arc<Block>, member: Member) -> Target {
-        Elaboration::import(self, block, member)
     }
 
     type Trial = Attempt<'s>;

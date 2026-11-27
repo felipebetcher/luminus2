@@ -34,11 +34,11 @@ fn binder(type_: Term) -> Binder {
 struct Named(Arc<Block>, Member);
 
 impl Named {
-    fn target(&self, builder: &mut TermBuilder) -> Target {
+    fn target<'s>(&'s self, builder: &mut TermBuilder<'s>) -> Target {
         builder.import(&self.0, self.1)
     }
 
-    fn mention(&self, builder: &mut TermBuilder) -> Term {
+    fn mention<'s>(&'s self, builder: &mut TermBuilder<'s>) -> Term {
         let target = self.target(builder);
         builder.mention(target, None)
     }
@@ -122,32 +122,37 @@ fn library(kernel: &mut Kernel) -> Library {
 }
 
 /// The body of a function over numbers, as it is written.
-enum Body {
+enum Body<'a> {
     /// A parameter, or a name a branch bound.
     Name(&'static str),
     /// A member of another block, at its arguments.
-    At(Named, Vec<Body>),
+    At(&'a Named, Vec<Body<'a>>),
     /// The function itself, at its arguments.
-    Itself(Vec<Body>),
+    Itself(Vec<Body<'a>>),
     /// `match name { .Zero { first } .Successor(bound) { second } }`.
-    Match(&'static str, Box<Body>, &'static str, Box<Body>),
+    Match(&'static str, Box<Body<'a>>, &'static str, Box<Body<'a>>),
 }
 
 use Body::{At, Itself, Name};
 
-fn matched(name: &'static str, zero: Body, bound: &'static str, successor: Body) -> Body {
+fn matched<'a>(
+    name: &'static str,
+    zero: Body<'a>,
+    bound: &'static str,
+    successor: Body<'a>,
+) -> Body<'a> {
     Body::Match(name, Box::new(zero), bound, Box::new(successor))
 }
 
 struct Writer<'a> {
-    builder: TermBuilder,
+    builder: TermBuilder<'a>,
     names: Vec<(&'static str, Variable)>,
     itself: Member,
     /// What the function gives: a value of this type, or a proposition.
     result: Option<&'a Named>,
 }
 
-impl Writer<'_> {
+impl<'a> Writer<'a> {
     fn name(&mut self, name: &str) -> Term {
         let (_, variable) = self
             .names
@@ -158,7 +163,7 @@ impl Writer<'_> {
         self.builder.variable(*variable)
     }
 
-    fn write(&mut self, body: &Body) -> Term {
+    fn write(&mut self, body: &Body<'a>) -> Term {
         match body {
             Name(name) => self.name(name),
             At(member, arguments) => {
@@ -203,13 +208,13 @@ impl Writer<'_> {
 /// to be a function the kernel computes: what the kernel says of it, and
 /// the function where it is admitted. It gives a value of `result`, or
 /// a proposition where there is none.
-fn stated(
+fn stated<'a>(
     kernel: &mut Kernel,
-    library: &Library,
+    library: &'a Library,
     parameters: &[&'static str],
-    result: Option<&Named>,
-    body: &Body,
-    known: &dyn Fn(&mut TermBuilder) -> Known,
+    result: Option<&'a Named>,
+    body: &Body<'a>,
+    known: &dyn Fn(&mut TermBuilder<'a>) -> Known,
 ) -> Result<Named, Refused> {
     let mut builder = TermBuilder::new();
     let itself = builder.reserve();
@@ -251,6 +256,13 @@ fn stated(
     admit(kernel, builder).map(|block| Named(block, itself))
 }
 
+/// What a function is stated to be, written into a builder whose blocks
+/// are held for `'a`: the type a closure's own annotation would make
+/// hold for every lifetime.
+fn known_as<'a, F: Fn(&mut TermBuilder<'a>) -> Known>(known: F) -> F {
+    known
+}
+
 fn is_refused(answer: Result<Named, Refused>) -> bool {
     matches!(
         answer,
@@ -266,26 +278,25 @@ fn a_function_stated_as_one_the_kernel_computes_is_checked_by_its_equations() {
     let mut kernel = Kernel::new(Limits::default());
     let library = library(&mut kernel);
     let lib = &library;
-    let zero = || At(lib.zero.clone(), vec![]);
-    let next = |of: Body| At(lib.successor.clone(), vec![of]);
+    let zero = || At(&lib.zero, vec![]);
+    let next = |of| At(&lib.successor, vec![of]);
     let natural = Some(&lib.natural);
-    let of = |builder: &mut TermBuilder| lib.natural.target(builder);
 
     // The sum, and three functions that are not it: one more, the
     // recursion on the other operand, and the first operand alone.
-    let sum_body = |base: Body| matched("a", base, "p", next(Itself(vec![Name("p"), Name("b")])));
-    let as_sum = |builder: &mut TermBuilder| Known::Operation {
+    let sum_body = |base| matched("a", base, "p", next(Itself(vec![Name("p"), Name("b")])));
+    let as_sum = known_as(|builder| Known::Operation {
         operation: Operation::Sum,
-        of: of(builder),
-    };
-    let mut state = |parameters: &[&'static str],
-                     result: Option<&Named>,
-                     body: &Body,
-                     known: &dyn Fn(&mut TermBuilder) -> Known| {
-        stated(&mut kernel, lib, parameters, result, body, known)
-    };
-    let sum = state(&["a", "b"], natural, &sum_body(Name("b")), &as_sum).unwrap();
-    assert!(is_refused(state(
+        of: lib.natural.target(builder),
+    });
+    // A macro, not a closure: each statement holds its bodies for itself.
+    macro_rules! state {
+        ($($argument:expr),* $(,)?) => {
+            stated(&mut kernel, lib, $($argument),*)
+        };
+    }
+    let sum = state!(&["a", "b"], natural, &sum_body(Name("b")), &as_sum).unwrap();
+    assert!(is_refused(state!(
         &["a", "b"],
         natural,
         &sum_body(next(Name("b"))),
@@ -297,14 +308,14 @@ fn a_function_stated_as_one_the_kernel_computes_is_checked_by_its_equations() {
         "q",
         next(Itself(vec![Name("a"), Name("q")])),
     );
-    assert!(is_refused(state(
+    assert!(is_refused(state!(
         &["a", "b"],
         natural,
         &on_the_other,
         &as_sum
     )));
     let first_alone = matched("a", zero(), "p", next(Itself(vec![Name("p"), Name("b")])));
-    assert!(is_refused(state(
+    assert!(is_refused(state!(
         &["a", "b"],
         natural,
         &first_alone,
@@ -313,18 +324,18 @@ fn a_function_stated_as_one_the_kernel_computes_is_checked_by_its_equations() {
 
     // The product goes by the sum: the product is no sum, the sum no
     // product, and a product that adds its factor twice is none.
-    let add = |left: Body, right: Body| At(sum.clone(), vec![left, right]);
-    let product_body = |step: Body| matched("a", zero(), "p", step);
+    let add = |left, right| At(&sum, vec![left, right]);
+    let product_body = |step| matched("a", zero(), "p", step);
     let product = product_body(add(Name("b"), Itself(vec![Name("p"), Name("b")])));
-    let as_product = |builder: &mut TermBuilder| Known::Operation {
+    let as_product = known_as(|builder| Known::Operation {
         operation: Operation::Product {
             sum: sum.target(builder),
         },
-        of: of(builder),
-    };
-    state(&["a", "b"], natural, &product, &as_product).unwrap();
-    assert!(is_refused(state(&["a", "b"], natural, &product, &as_sum)));
-    assert!(is_refused(state(
+        of: lib.natural.target(builder),
+    });
+    state!(&["a", "b"], natural, &product, &as_product).unwrap();
+    assert!(is_refused(state!(&["a", "b"], natural, &product, &as_sum)));
+    assert!(is_refused(state!(
         &["a", "b"],
         natural,
         &sum_body(Name("b")),
@@ -334,10 +345,15 @@ fn a_function_stated_as_one_the_kernel_computes_is_checked_by_its_equations() {
         Name("b"),
         add(Name("b"), Itself(vec![Name("p"), Name("b")])),
     ));
-    assert!(is_refused(state(&["a", "b"], natural, &twice, &as_product)));
+    assert!(is_refused(state!(
+        &["a", "b"],
+        natural,
+        &twice,
+        &as_product
+    )));
 
     // The truncated difference, and one that is zero from the start.
-    let difference_body = |base: Body| {
+    let difference_body = |base| {
         matched(
             "b",
             base,
@@ -345,25 +361,25 @@ fn a_function_stated_as_one_the_kernel_computes_is_checked_by_its_equations() {
             matched("a", zero(), "p", Itself(vec![Name("p"), Name("q")])),
         )
     };
-    let as_difference = |builder: &mut TermBuilder| Known::Operation {
+    let as_difference = known_as(|builder| Known::Operation {
         operation: Operation::Difference,
-        of: of(builder),
-    };
+        of: lib.natural.target(builder),
+    });
     // It goes down on both operands: the list names the first.
-    state(
+    state!(
         &["a", "b"],
         natural,
         &difference_body(Name("a")),
         &as_difference,
     )
     .unwrap();
-    assert!(is_refused(state(
+    assert!(is_refused(state!(
         &["a", "b"],
         natural,
         &difference_body(zero()),
         &as_difference
     )));
-    assert!(is_refused(state(
+    assert!(is_refused(state!(
         &["a", "b"],
         natural,
         &sum_body(Name("b")),
@@ -371,7 +387,7 @@ fn a_function_stated_as_one_the_kernel_computes_is_checked_by_its_equations() {
     )));
 
     // Half, and half rounded up.
-    let half_body = |of_one: Body| {
+    let half_body = |of_one| {
         matched(
             "n",
             zero(),
@@ -379,12 +395,12 @@ fn a_function_stated_as_one_the_kernel_computes_is_checked_by_its_equations() {
             matched("m", of_one, "k", next(Itself(vec![Name("k")]))),
         )
     };
-    let as_half = |builder: &mut TermBuilder| Known::Operation {
+    let as_half = known_as(|builder| Known::Operation {
         operation: Operation::Half,
-        of: of(builder),
-    };
-    state(&["n"], natural, &half_body(zero()), &as_half).unwrap();
-    assert!(is_refused(state(
+        of: lib.natural.target(builder),
+    });
+    state!(&["n"], natural, &half_body(zero()), &as_half).unwrap();
+    assert!(is_refused(state!(
         &["n"],
         natural,
         &half_body(next(zero())),
@@ -392,7 +408,7 @@ fn a_function_stated_as_one_the_kernel_computes_is_checked_by_its_equations() {
     )));
 
     // The power of two, and one that starts at two.
-    let power_body = |base: Body| {
+    let power_body = |base| {
         matched(
             "w",
             base,
@@ -400,14 +416,14 @@ fn a_function_stated_as_one_the_kernel_computes_is_checked_by_its_equations() {
             add(Itself(vec![Name("v")]), Itself(vec![Name("v")])),
         )
     };
-    let as_power = |builder: &mut TermBuilder| Known::Operation {
+    let as_power = known_as(|builder| Known::Operation {
         operation: Operation::PowerOfTwo {
             sum: sum.target(builder),
         },
-        of: of(builder),
-    };
-    state(&["w"], natural, &power_body(next(zero())), &as_power).unwrap();
-    assert!(is_refused(state(
+        of: lib.natural.target(builder),
+    });
+    state!(&["w"], natural, &power_body(next(zero())), &as_power).unwrap();
+    assert!(is_refused(state!(
         &["w"],
         natural,
         &power_body(next(next(zero()))),
@@ -415,7 +431,7 @@ fn a_function_stated_as_one_the_kernel_computes_is_checked_by_its_equations() {
     )));
 
     // The count of quotients, and one that forgets to count.
-    let quotient_body = |counted: Body| {
+    let quotient_body = |counted| {
         matched(
             "a",
             Name("q"),
@@ -428,19 +444,19 @@ fn a_function_stated_as_one_the_kernel_computes_is_checked_by_its_equations() {
             ),
         )
     };
-    let as_quotient = |builder: &mut TermBuilder| Known::Operation {
+    let as_quotient = known_as(|builder| Known::Operation {
         operation: Operation::QuotientCount,
-        of: of(builder),
-    };
+        of: lib.natural.target(builder),
+    });
     let parameters = ["a", "d", "q", "u"];
-    state(
+    state!(
         &parameters,
         natural,
         &quotient_body(next(Name("q"))),
         &as_quotient,
     )
     .unwrap();
-    assert!(is_refused(state(
+    assert!(is_refused(state!(
         &parameters,
         natural,
         &quotient_body(Name("q")),
@@ -449,7 +465,7 @@ fn a_function_stated_as_one_the_kernel_computes_is_checked_by_its_equations() {
 
     // The countdown of the remainder, and one that starts again a unit
     // short.
-    let remainder_body = |again: Body| {
+    let remainder_body = |again| {
         matched(
             "a",
             Name("u"),
@@ -462,25 +478,25 @@ fn a_function_stated_as_one_the_kernel_computes_is_checked_by_its_equations() {
             ),
         )
     };
-    let as_remainder = |builder: &mut TermBuilder| Known::Operation {
+    let as_remainder = known_as(|builder| Known::Operation {
         operation: Operation::RemainderCount,
-        of: of(builder),
-    };
+        of: lib.natural.target(builder),
+    });
     let parameters = ["a", "d", "u"];
-    state(
+    state!(
         &parameters,
         natural,
         &remainder_body(Name("d")),
         &as_remainder,
     )
     .unwrap();
-    assert!(is_refused(state(
+    assert!(is_refused(state!(
         &parameters,
         natural,
         &remainder_body(zero()),
         &as_remainder
     )));
-    assert!(is_refused(state(
+    assert!(is_refused(state!(
         &["a", "d", "q", "u"],
         natural,
         &quotient_body(next(Name("q"))),
@@ -488,27 +504,27 @@ fn a_function_stated_as_one_the_kernel_computes_is_checked_by_its_equations() {
     )));
 
     // The order, and the strict one stated as it.
-    let order_body = |of_zero: Body| {
+    let order_body = |of_zero| {
         matched(
             "m",
-            At(lib.unit.clone(), vec![]),
+            At(&lib.unit, vec![]),
             "p",
             matched("n", of_zero, "q", Itself(vec![Name("p"), Name("q")])),
         )
     };
-    let as_order = |builder: &mut TermBuilder| Known::Operation {
+    let as_order = known_as(|builder| Known::Operation {
         operation: Operation::LessOrEqual {
             unit: lib.unit.target(builder),
             empty: lib.empty.target(builder),
         },
-        of: of(builder),
-    };
-    let empty = || At(lib.empty.clone(), vec![]);
-    state(&["m", "n"], None, &order_body(empty()), &as_order).unwrap();
-    assert!(is_refused(state(
+        of: lib.natural.target(builder),
+    });
+    let empty = || At(&lib.empty, vec![]);
+    state!(&["m", "n"], None, &order_body(empty()), &as_order).unwrap();
+    assert!(is_refused(state!(
         &["m", "n"],
         None,
-        &order_body(At(lib.unit.clone(), vec![])),
+        &order_body(At(&lib.unit, vec![])),
         &as_order
     )));
     let strict = matched(
@@ -517,41 +533,41 @@ fn a_function_stated_as_one_the_kernel_computes_is_checked_by_its_equations() {
         "q",
         matched(
             "m",
-            At(lib.unit.clone(), vec![]),
+            At(&lib.unit, vec![]),
             "p",
             Itself(vec![Name("p"), Name("q")]),
         ),
     );
-    assert!(is_refused(state(&["m", "n"], None, &strict, &as_order)));
+    assert!(is_refused(state!(&["m", "n"], None, &strict, &as_order)));
 
     // The signed difference, and one that is a unit off below zero.
-    let signed_body = |below: Body| {
+    let signed_body = |below| {
         matched(
             "b",
-            At(lib.non_negative.clone(), vec![Name("a")]),
+            At(&lib.non_negative, vec![Name("a")]),
             "q",
             matched(
                 "a",
-                At(lib.negative.clone(), vec![below]),
+                At(&lib.negative, vec![below]),
                 "p",
                 Itself(vec![Name("p"), Name("q")]),
             ),
         )
     };
-    let as_signed = |builder: &mut TermBuilder| Known::Operation {
+    let as_signed = known_as(|builder| Known::Operation {
         operation: Operation::SignedDifference {
             integer: lib.integer.target(builder),
         },
-        of: of(builder),
-    };
-    state(
+        of: lib.natural.target(builder),
+    });
+    state!(
         &["a", "b"],
         Some(&lib.integer),
         &signed_body(Name("q")),
         &as_signed,
     )
     .unwrap();
-    assert!(is_refused(state(
+    assert!(is_refused(state!(
         &["a", "b"],
         Some(&lib.integer),
         &signed_body(next(Name("q"))),

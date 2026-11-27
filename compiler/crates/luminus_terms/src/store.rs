@@ -239,6 +239,9 @@ pub(crate) struct Entry {
 pub(crate) struct Store {
     pub(crate) nodes: Table<Node>,
     pub(crate) extra: Vec<u32>,
+    /// The block and the member each slot of a frozen block's imports
+    /// names. A builder holds its own (`TermBuilder::imports`), and this
+    /// is empty there.
     pub(crate) imports: Vec<(Arc<Block>, Member)>,
     pub(crate) names: Names,
     pub(crate) members: Vec<Option<Entry>>,

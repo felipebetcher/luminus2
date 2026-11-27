@@ -95,7 +95,10 @@ pub enum JoinEnds {
     Rest(u32),
 }
 
-pub struct TermBuilder {
+/// `'s` is how long the blocks it imports are held: its table of
+/// imports holds each as the program shares it, and freezing gives the
+/// block a hold of its own.
+pub struct TermBuilder<'s> {
     pub(crate) store: Store,
     table: InternTable<Node>,
     /// The serial of each open binder, outermost first.
@@ -108,6 +111,9 @@ pub struct TermBuilder {
     pub(crate) solutions: Vec<Option<Term>>,
     /// The kind each unknown that stands for one was found to be.
     pub(crate) kinds: Vec<Option<Kind>>,
+    /// The block and the member each slot of the imports names, the one
+    /// table of them: whoever reads the block in work reads it here.
+    pub(crate) imports: Vec<(&'s Arc<Block>, Member)>,
     slots: Map<(usize, Member), Import>,
     paths: Map<(u32, u32), Site>,
     /// The clock of the block: it advances at each declaration, at each
@@ -129,7 +135,7 @@ pub struct Detached {
     base: u32,
 }
 
-impl TermBuilder {
+impl<'s> TermBuilder<'s> {
     #[must_use]
     pub fn new() -> Self {
         Self {
@@ -140,6 +146,7 @@ impl TermBuilder {
             serials: 0,
             solutions: Vec::new(),
             kinds: Vec::new(),
+            imports: Vec::new(),
             slots: Map::default(),
             paths: Map::default(),
             clock: 0,
@@ -182,11 +189,11 @@ impl TermBuilder {
     }
 
     /// What a mention of a member of another block names.
-    pub fn import(&mut self, block: &Arc<Block>, member: Member) -> Target {
+    pub fn import(&mut self, block: &'s Arc<Block>, member: Member) -> Target {
         let key = (Arc::as_ptr(block) as usize, member);
-        let imports = &mut self.store.imports;
+        let imports = &mut self.imports;
         let import = *self.slots.entry(key).or_insert_with(|| {
-            imports.push((Arc::clone(block), member));
+            imports.push((block, member));
             Import(u32::try_from(imports.len() - 1).expect("too many imports"))
         });
         Target::Imported(import)
@@ -194,9 +201,8 @@ impl TermBuilder {
 
     /// The block and the member a slot of the table of imports names.
     #[must_use]
-    pub fn imported(&self, import: Import) -> (&Arc<Block>, Member) {
-        let (block, member) = &self.store.imports[import.index()];
-        (block, *member)
+    pub fn imported(&self, import: Import) -> (&'s Arc<Block>, Member) {
+        self.imports[import.index()]
     }
 
     /// The members reserved so far, in their order.
@@ -1265,7 +1271,7 @@ impl TermBuilder {
     }
 }
 
-impl std::default::Default for TermBuilder {
+impl std::default::Default for TermBuilder<'_> {
     fn default() -> Self {
         Self::new()
     }
@@ -1278,7 +1284,7 @@ fn count(length: usize) -> u32 {
         .expect("a form holds fewer than 2^24 parts")
 }
 
-impl Read for TermBuilder {
+impl Read for TermBuilder<'_> {
     type Unknown = Unknown;
 
     fn form(&self, term: Term) -> Form<'_, Unknown> {

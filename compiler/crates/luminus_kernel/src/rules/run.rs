@@ -6,7 +6,7 @@ use std::hash::Hash;
 
 use std::sync::Arc;
 
-use luminus_terms::{Block, Import, Member, Read, Site, Stating, Term};
+use luminus_terms::{Block, Imports, Member, Read, Site, Stating, Term};
 
 use crate::rules::check::Check;
 use crate::rules::convert::No;
@@ -23,8 +23,10 @@ pub trait Run<'s>: Sized {
     /// What an unknown is. The kernel's has no value.
     type Unknown: Copy + Eq + Ord + Hash + Debug;
 
-    /// Where the terms of the block in work are read.
-    type Root: Read<Unknown = Self::Unknown>;
+    /// Where the terms of the block in work are read, and the slots of
+    /// its imports, each from the one table of the block or of its
+    /// builder.
+    type Root: Read<Unknown = Self::Unknown> + Imports<'s>;
 
     fn root(&self) -> &Self::Root;
 
@@ -78,10 +80,6 @@ pub trait Run<'s>: Sized {
     /// Told of an unknown the writer made to stand for a term written
     /// under fewer binders, solved to it already (`Writing::raise`).
     fn made(&mut self, _unknown: Self::Unknown, _type_: Value<Self::Unknown>) {}
-
-    /// The block and the member a slot of the imports of the block in work
-    /// names.
-    fn imported(&self, import: Import) -> (&'s Arc<Block>, Member);
 
     /// The term an unknown was solved to, of the block in work, under the
     /// binders the unknown was made under.
