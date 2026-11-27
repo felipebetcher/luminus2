@@ -50,7 +50,7 @@ pub(crate) fn as_written(binders: &[Node]) -> Vec<Item> {
 /// The binders of a signature: each `_` in the place of an argument in
 /// the type of a binder is a binder of its own before it. O(the nodes of
 /// the types down to their arguments).
-pub(crate) fn of_signature(check: &Elaborator<'_, '_>, binders: &[Node]) -> Vec<Item> {
+pub(crate) fn of_signature(check: &Elaborator<'_>, binders: &[Node]) -> Vec<Item> {
     let statement = check.elaboration.statement;
     let mut items = Vec::with_capacity(binders.len());
     let mut holes = Vec::new();
@@ -72,11 +72,7 @@ pub(crate) fn of_signature(check: &Elaborator<'_, '_>, binders: &[Node]) -> Vec<
 
 /// The node of a binder of the function type written at `node`, by its
 /// number among the binders of the type: a binder or a `_`.
-pub(crate) fn signature_binder(
-    check: &Elaborator<'_, '_>,
-    node: Node,
-    position: u32,
-) -> Option<Node> {
+pub(crate) fn signature_binder(check: &Elaborator<'_>, node: Node, position: u32) -> Option<Node> {
     let statement = check.elaboration.statement;
     let Expression::Function { binders, .. } = statement.expression(node) else {
         return None;
@@ -91,7 +87,7 @@ pub(crate) fn signature_binder(
 /// How many binders of the function type written at `node` stand before
 /// its `...`, where it writes one: those its signature has, `_` in the
 /// place of an argument included.
-pub(crate) fn variadic_place(check: &Elaborator<'_, '_>, node: Node) -> Option<u32> {
+pub(crate) fn variadic_place(check: &Elaborator<'_>, node: Node) -> Option<u32> {
     let statement = check.elaboration.statement;
     let Expression::Function { binders, .. } = statement.expression(node) else {
         return None;
@@ -150,7 +146,7 @@ pub(crate) struct SourceBinders<'a> {
 }
 
 impl<'a> SourceBinders<'a> {
-    pub(crate) fn new(check: &mut Elaborator<'_, '_>, binders: &'a [Item]) -> Self {
+    pub(crate) fn new(check: &mut Elaborator<'_>, binders: &'a [Item]) -> Self {
         Self {
             binders,
             parameters: check.elaboration.of_statement.result_parameters.take(),
@@ -160,7 +156,7 @@ impl<'a> SourceBinders<'a> {
     /// The name of a binder, as the block holds it.
     pub(crate) fn name(
         &self,
-        check: &mut Elaborator<'_, '_>,
+        check: &mut Elaborator<'_>,
         position: usize,
     ) -> Option<luminus_terms::Name> {
         let written = self.written_name(check, position)?;
@@ -168,7 +164,7 @@ impl<'a> SourceBinders<'a> {
     }
 
     /// The name a binder writes, where it writes one.
-    fn written_name<'s>(&self, check: &Elaborator<'_, 's>, position: usize) -> Option<&'s str> {
+    fn written_name<'s>(&self, check: &Elaborator<'s>, position: usize) -> Option<&'s str> {
         let statement = check.elaboration.statement;
         match self.binders[position] {
             Item::Hole(_) => None,
@@ -184,11 +180,7 @@ impl<'a> SourceBinders<'a> {
 
     /// The type of a binder: the one it writes, or, for a bare name of a
     /// result, the type and the mark of the parameter of that name.
-    pub(crate) fn binder(
-        &self,
-        check: &mut Elaborator<'_, '_>,
-        position: usize,
-    ) -> Elab<BinderPart> {
+    pub(crate) fn binder(&self, check: &mut Elaborator<'_>, position: usize) -> Elab<BinderPart> {
         let statement = check.elaboration.statement;
         let name = self.name(check, position);
         let binder = match self.binders[position] {
@@ -210,7 +202,7 @@ impl<'a> SourceBinders<'a> {
             // binders before it that stand for locals, a key a key and
             // any other erased; a call fills it, so it has no name.
             Item::Closed(index, _) => {
-                let run = &*check.elaboration;
+                let run = &check.elaboration;
                 let closed = run.closed[index as usize];
                 let naming: Vec<(luminus_kernel::Local, u32)> = run.closed[..index as usize]
                     .iter()
@@ -248,7 +240,7 @@ impl<'a> SourceBinders<'a> {
                 })
             }
             BinderForm::Given { name: given, .. } => {
-                let run = &*check.elaboration;
+                let run = &check.elaboration;
                 let written = statement.token_text(given);
                 let parameter = run
                     .find_depth(written)
@@ -288,7 +280,7 @@ impl<'a> SourceBinders<'a> {
     /// or a default, which has the type of the binder.
     pub(crate) fn default(
         &self,
-        check: &mut Elaborator<'_, '_>,
+        check: &mut Elaborator<'_>,
         position: usize,
         asked: Expected,
     ) -> Elab<DefaultPart> {
@@ -320,13 +312,13 @@ impl<'a> SourceBinders<'a> {
 
     /// Brings the variable of a binder into scope, with the mark it
     /// writes.
-    pub(crate) fn bound(&self, check: &mut Elaborator<'_, '_>, position: usize, local: Value) {
+    pub(crate) fn bound(&self, check: &mut Elaborator<'_>, position: usize, local: Value) {
         let written = self.written_name(check, position);
         let mark = match self.binders[position] {
             Item::Binder(binder) => match check.elaboration.statement.binder(binder) {
                 BinderForm::Binder { declared_type, .. } => marked_type(check, declared_type).0,
                 BinderForm::Given { name, .. } => {
-                    let run = &*check.elaboration;
+                    let run = &check.elaboration;
                     let text = run.statement.token_text(name);
                     run.find(text)
                         .and_then(|entry| run.binders[entry.binder as usize].mark)
@@ -335,14 +327,14 @@ impl<'a> SourceBinders<'a> {
             },
             Item::Hole(_) => Some(Class::Ghost),
             Item::Closed(index, _) => {
-                let run = &mut *check.elaboration;
+                let run = &mut check.elaboration;
                 let level = run.scope.len() as u32;
                 let closed = &mut run.closed[index as usize];
                 closed.level = Some(level);
                 (!closed.constant && !closed.of_former).then_some(Class::Ghost)
             }
         };
-        let run = &mut *check.elaboration;
+        let run = &mut check.elaboration;
         if let (Item::Hole(hole), Value::Local(local)) = (self.binders[position], local) {
             run.of_statement
                 .signature_holes
@@ -360,14 +352,14 @@ impl<'a> SourceBinders<'a> {
 /// its kind.
 #[expect(clippy::too_many_arguments, reason = "the parts of a function type")]
 pub(crate) fn function_type_driven<'s>(
-    check: &mut Elaborator<'_, 's>,
+    check: &mut Elaborator<'s>,
     count: usize,
     stated: Option<Kind>,
     builds: Option<usize>,
-    mut binder: impl FnMut(&mut Elaborator<'_, 's>, usize, Environment) -> Elab<BinderPart>,
-    mut default: impl FnMut(&mut Elaborator<'_, 's>, usize, Environment, Expected) -> Elab<DefaultPart>,
-    mut bound: impl FnMut(&mut Elaborator<'_, 's>, usize, Value),
-    result: impl FnOnce(&mut Elaborator<'_, 's>, Environment) -> Elab<Typed>,
+    mut binder: impl FnMut(&mut Elaborator<'s>, usize, Environment) -> Elab<BinderPart>,
+    mut default: impl FnMut(&mut Elaborator<'s>, usize, Environment, Expected) -> Elab<DefaultPart>,
+    mut bound: impl FnMut(&mut Elaborator<'s>, usize, Value),
+    result: impl FnOnce(&mut Elaborator<'s>, Environment) -> Elab<Typed>,
 ) -> Elab<(Typed, Kinded<Unknown>)> {
     let step = check.function_type(Fresh::NEW, count, stated, builds)?;
     let asking = binders_driven(check, step, &mut binder, &mut default, &mut bound)?;
@@ -382,11 +374,11 @@ pub(crate) fn function_type_driven<'s>(
 /// The rule of a tuple type, driven as `function_type_driven` drives the
 /// binders of a function type.
 pub(crate) fn tuple_type_driven<'s>(
-    check: &mut Elaborator<'_, 's>,
+    check: &mut Elaborator<'s>,
     count: usize,
-    mut binder: impl FnMut(&mut Elaborator<'_, 's>, usize, Environment) -> Elab<BinderPart>,
-    mut default: impl FnMut(&mut Elaborator<'_, 's>, usize, Environment, Expected) -> Elab<DefaultPart>,
-    mut bound: impl FnMut(&mut Elaborator<'_, 's>, usize, Value),
+    mut binder: impl FnMut(&mut Elaborator<'s>, usize, Environment) -> Elab<BinderPart>,
+    mut default: impl FnMut(&mut Elaborator<'s>, usize, Environment, Expected) -> Elab<DefaultPart>,
+    mut bound: impl FnMut(&mut Elaborator<'s>, usize, Value),
 ) -> Elab<Typed> {
     let step = check.tuple_type(Fresh::NEW, count)?;
     binders_driven(check, step, &mut binder, &mut default, &mut bound)
@@ -395,11 +387,11 @@ pub(crate) fn tuple_type_driven<'s>(
 /// The steps of a telescope of binders, each answered until every binder
 /// is bound: the step after the last.
 fn binders_driven<'s, E: Closing>(
-    check: &mut Elaborator<'_, 's>,
+    check: &mut Elaborator<'s>,
     mut step: BindersStep<E>,
-    binder: &mut impl FnMut(&mut Elaborator<'_, 's>, usize, Environment) -> Elab<BinderPart>,
-    default: &mut impl FnMut(&mut Elaborator<'_, 's>, usize, Environment, Expected) -> Elab<DefaultPart>,
-    bound: &mut impl FnMut(&mut Elaborator<'_, 's>, usize, Value),
+    binder: &mut impl FnMut(&mut Elaborator<'s>, usize, Environment) -> Elab<BinderPart>,
+    default: &mut impl FnMut(&mut Elaborator<'s>, usize, Environment, Expected) -> Elab<DefaultPart>,
+    bound: &mut impl FnMut(&mut Elaborator<'s>, usize, Value),
 ) -> Elab<E::Closed> {
     loop {
         step = match step {
@@ -425,13 +417,13 @@ fn binders_driven<'s, E: Closing>(
 /// constructor, with how many of them are the binders of its former. The
 /// scope is left as it was found.
 pub(crate) fn binders_to<'s>(
-    check: &mut Elaborator<'_, 's>,
+    check: &mut Elaborator<'s>,
     stated: Option<Kind>,
     builds: Option<usize>,
     binders: &[Item],
-    result: impl FnOnce(&mut Elaborator<'_, 's>) -> Elab<Typed>,
+    result: impl FnOnce(&mut Elaborator<'s>) -> Elab<Typed>,
 ) -> Elab<(Typed, Kinded<Unknown>)> {
-    let run = &mut *check.elaboration;
+    let run = &mut check.elaboration;
     let depth = run.scope.len();
     let holes = run.of_statement.signature_holes.len();
     let source = SourceBinders::new(check, binders);
@@ -455,7 +447,7 @@ pub(crate) fn binders_to<'s>(
             Ok::<_, Stop>(result)
         },
     );
-    let run = &mut *check.elaboration;
+    let run = &mut check.elaboration;
     run.leave(depth);
     run.of_statement.signature_holes.truncate(holes);
     typed

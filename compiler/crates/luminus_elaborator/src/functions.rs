@@ -25,7 +25,7 @@ use crate::statements::{unit_typed, writing};
 use crate::unify::{Since, settle_statement};
 
 /// What is told the type of a function before its body is read.
-pub(crate) type Declare<'a, 's> = &'a mut dyn FnMut(&mut Elaborator<'_, 's>, &Typed) -> Elab<()>;
+pub(crate) type Declare<'a, 's> = &'a mut dyn FnMut(&mut Elaborator<'s>, &Typed) -> Elab<()>;
 
 /// What a function written with its signature meets before its body is
 /// read. The signature is the declared type of the function: compared
@@ -59,7 +59,7 @@ pub(crate) struct Written {
 /// where it has no body, and otherwise a function, whose type is the one
 /// its binders and its result write, read before the body (`Before`).
 pub(crate) fn function<'s>(
-    check: &mut Elaborator<'_, 's>,
+    check: &mut Elaborator<'s>,
     node: Node,
     kind: Option<Kind>,
     before: Before<'_, 's>,
@@ -70,7 +70,7 @@ pub(crate) fn function<'s>(
 /// A function written in a body that is a member of its own, whose
 /// first binders stand for the locals it closes over (`local.rs`).
 pub(crate) fn function_over<'s>(
-    check: &mut Elaborator<'_, 's>,
+    check: &mut Elaborator<'s>,
     node: Node,
     closed: Vec<Item>,
     declare: Declare<'_, 's>,
@@ -81,7 +81,7 @@ pub(crate) fn function_over<'s>(
 /// The type the binders and the result of a function write, with its
 /// binders as its rule sees them, those it closes over first.
 fn signature(
-    check: &mut Elaborator<'_, '_>,
+    check: &mut Elaborator<'_>,
     node: Node,
     kind: Option<Kind>,
     closed: Vec<Item>,
@@ -147,7 +147,7 @@ fn signature(
 }
 
 fn function_with<'s>(
-    check: &mut Elaborator<'_, 's>,
+    check: &mut Elaborator<'s>,
     node: Node,
     kind: Option<Kind>,
     before: Before<'_, 's>,
@@ -261,11 +261,11 @@ fn function_with<'s>(
 /// is walked, and `body` walks the body under every binder at the result
 /// type.
 pub(crate) fn driven<'s>(
-    check: &mut Elaborator<'_, 's>,
+    check: &mut Elaborator<'s>,
     mut step: FunctionStep,
-    mut name: impl FnMut(&mut Elaborator<'_, 's>, usize) -> Option<luminus_terms::Name>,
-    mut entered: impl FnMut(&mut Elaborator<'_, 's>, usize, Value, Option<luminus_terms::Class>),
-    body: impl FnOnce(&mut Elaborator<'_, 's>, Environment, Expected) -> Elab<Typed>,
+    mut name: impl FnMut(&mut Elaborator<'s>, usize) -> Option<luminus_terms::Name>,
+    mut entered: impl FnMut(&mut Elaborator<'s>, usize, Value, Option<luminus_terms::Class>),
+    body: impl FnOnce(&mut Elaborator<'s>, Environment, Expected) -> Elab<Typed>,
 ) -> Elab<Typed> {
     let mut body = Some(body);
     loop {
@@ -295,13 +295,13 @@ pub(crate) fn driven<'s>(
 /// `stated` where it states one and of `count` binders, driven
 /// (`driven`).
 pub(crate) fn function_driven<'s>(
-    check: &mut Elaborator<'_, 's>,
+    check: &mut Elaborator<'s>,
     expected: Expected,
     stated: Option<Kind>,
     count: usize,
-    name: impl FnMut(&mut Elaborator<'_, 's>, usize) -> Option<luminus_terms::Name>,
-    entered: impl FnMut(&mut Elaborator<'_, 's>, usize, Value, Option<luminus_terms::Class>),
-    body: impl FnOnce(&mut Elaborator<'_, 's>, Environment, Expected) -> Elab<Typed>,
+    name: impl FnMut(&mut Elaborator<'s>, usize) -> Option<luminus_terms::Name>,
+    entered: impl FnMut(&mut Elaborator<'s>, usize, Value, Option<luminus_terms::Class>),
+    body: impl FnOnce(&mut Elaborator<'s>, Environment, Expected) -> Elab<Typed>,
 ) -> Elab<Typed> {
     let step = check.function(Fresh::NEW, expected, stated, count)?;
     driven(check, step, name, entered, body)
@@ -312,7 +312,7 @@ pub(crate) fn function_driven<'s>(
 /// expected type fixes is filled by it and not by a later stage. Where
 /// the two differ nothing is kept: the rule of the function, once its
 /// body is read, says so.
-fn compared_ahead(check: &mut Elaborator<'_, '_>, written: Value, expected: Value) -> Elab<()> {
+fn compared_ahead(check: &mut Elaborator<'_>, written: Value, expected: Value) -> Elab<()> {
     use crate::elaboration::Tried;
     let tried = crate::elaboration::attempt(check, |check| {
         Ok(
@@ -334,7 +334,7 @@ fn compared_ahead(check: &mut Elaborator<'_, '_>, written: Value, expected: Valu
 /// does not list is in scope with no name
 /// (`language/syntax.md`, Lambdas).
 pub(crate) fn lambda<'s>(
-    check: &mut Elaborator<'_, 's>,
+    check: &mut Elaborator<'s>,
     node: Node,
     parameters: Children<'s>,
     body: Node,
@@ -446,7 +446,7 @@ pub(crate) fn lambda<'s>(
 /// Warns of each binder of a function type that writes `= _` and that
 /// no call can find (LUS2053), with the fix that takes `= _` off: of a
 /// function, and of a constructor, whose fields are its binders.
-pub(crate) fn warn_defaults(check: &mut Elaborator<'_, '_>, binders: &[Item], type_: Value) {
+pub(crate) fn warn_defaults(check: &mut Elaborator<'_>, binders: &[Item], type_: Value) {
     let Ok(found_by_no_rule) = check.defaults_no_call_finds(type_) else {
         return;
     };
@@ -477,7 +477,7 @@ pub(crate) fn warn_defaults(check: &mut Elaborator<'_, '_>, binders: &[Item], ty
         let Some(equals) = hole.index().checked_sub(1) else {
             continue;
         };
-        let run = &mut *check.elaboration;
+        let run = &mut check.elaboration;
         let place = run.place(at_node(default));
         let equals = run.place(crate::At::Token(luminus_syntax::Token::from_index(equals)));
         let diagnostic = luminus_diagnostics::Diagnostic::new(

@@ -394,10 +394,6 @@ built yet, and what is open.
     each rule branches on it. A wait made where the value is read and
     carried by its type to the step that waits would make the branch one
     that cannot be forgotten.
-  - The elaborator borrows the check and the elaboration side by side
-    (`Ck`, two references) because a callback of the kernel once had to
-    make one again from the two; none does now, so it could own both
-    and drop a lifetime.
   - A branch of cases refuted at closed values, and a failure that
     crosses an attempt inside a decision, still make their message
     under a quiet question.

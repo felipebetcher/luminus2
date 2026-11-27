@@ -70,7 +70,7 @@ use crate::names::At;
 use crate::roles::Role;
 
 /// The decider of `Valid(T, bytes)` (`deciders.rs`).
-pub(crate) fn valid(check: &mut Elaborator<'_, '_>, goal: &Goal<'_>) -> Elab<Answer> {
+pub(crate) fn valid(check: &mut Elaborator<'_>, goal: &Goal<'_>) -> Elab<Answer> {
     let parts = Parts::of(goal);
     let (own, at) = (&parts, goal.at());
     let Some((constructor, held, bytes)) = asked(check, goal.type_())? else {
@@ -102,7 +102,7 @@ fn fails(asked: &str, reason: &str) -> Answer {
 
 /// A proof of `Valid(T, bytes)`, or why there is none.
 fn valid_proof(
-    check: &mut Elaborator<'_, '_>,
+    check: &mut Elaborator<'_>,
     own: &Parts<'_, '_>,
     at: At,
     constructor: Target,
@@ -119,7 +119,7 @@ fn valid_proof(
 /// `.Exact` at the value the bytes are read as, `Valid` of them giving
 /// the value and that it is filled, and `bytes_of_valid_value` that its
 /// bytes are those. LUS3005 where none holds.
-pub(crate) fn kept(check: &mut Elaborator<'_, '_>, goal: &Goal<'_>) -> Elab<Answer> {
+pub(crate) fn kept(check: &mut Elaborator<'_>, goal: &Goal<'_>) -> Elab<Answer> {
     let parts = Parts::of(goal);
     let (own, type_, at) = (&parts, goal.type_(), goal.at());
     let (Some((block, kept)), Some((valid_block, valid))) = (
@@ -248,7 +248,7 @@ impl<'g, 'a> Parts<'g, 'a> {
     /// A part of the goal under the hints, named by a local.
     fn named(
         &self,
-        check: &mut Elaborator<'_, '_>,
+        check: &mut Elaborator<'_>,
         type_: Value,
         hints: &[Hint],
     ) -> Elab<Option<Value>> {
@@ -264,7 +264,7 @@ const KEPT_PADS: &str = "below part 1 the bytes are to be those of the value exa
 /// `.Alone` at the values given first: `whole` proved, and `alone` where
 /// its sides convert; none otherwise.
 fn alone_proved(
-    check: &mut Elaborator<'_, '_>,
+    check: &mut Elaborator<'_>,
     own: &Parts<'_, '_>,
     at: At,
     constructor: Target,
@@ -327,7 +327,7 @@ fn reading<'h, 'o>(own: &'o Parts<'o, 'o>, at: At, hints: &'h mut Vec<Hint>) -> 
 /// binder after them, with its type, kept as a hint; nothing where a
 /// binder is not proved.
 fn hint(
-    check: &mut Elaborator<'_, '_>,
+    check: &mut Elaborator<'_>,
     reading: &mut Reading<'_, '_>,
     name: Role,
     first: &[Value],
@@ -360,7 +360,7 @@ fn hint(
 
 /// The constructor of `Valid`, `T` and the bytes, where the type is
 /// `Valid(T, bytes)`.
-fn asked(check: &mut Elaborator<'_, '_>, type_: Value) -> Elab<Option<Asked>> {
+fn asked(check: &mut Elaborator<'_>, type_: Value) -> Elab<Option<Asked>> {
     let Some((block, valid)) = check.elaboration.role(Role::Valid) else {
         return Ok(None);
     };
@@ -391,15 +391,15 @@ fn asked(check: &mut Elaborator<'_, '_>, type_: Value) -> Elab<Option<Asked>> {
 }
 
 /// A member of `bytes.lus`, of the file itself or of that module.
-fn bytes_member(check: &mut Elaborator<'_, '_>, name: Role) -> Option<Target> {
-    let (run, writer) = (&mut *check.elaboration, check.check.writer_mut());
+fn bytes_member(check: &mut Elaborator<'_>, name: Role) -> Option<Target> {
+    let (run, writer) = (&mut check.elaboration, check.check.writer_mut());
     let (block, member) = run.role(name)?;
     Some(writer.import(block, member))
 }
 
 /// The item where the bytes are `to_bytes(item)` at a type that converts
 /// with `T`.
-fn to_bytes_item(check: &mut Elaborator<'_, '_>, held: Value, bytes: Value) -> Elab<Option<Value>> {
+fn to_bytes_item(check: &mut Elaborator<'_>, held: Value, bytes: Value) -> Elab<Option<Value>> {
     let Some((block, to_bytes)) = check.elaboration.role(Role::ToBytes) else {
         return Ok(None);
     };
@@ -421,7 +421,7 @@ fn to_bytes_item(check: &mut Elaborator<'_, '_>, held: Value, bytes: Value) -> E
 
 /// The proof where the bytes are `to_bytes(item)`.
 fn of_value(
-    check: &mut Elaborator<'_, '_>,
+    check: &mut Elaborator<'_>,
     own: &Parts<'_, '_>,
     at: At,
     constructor: Target,
@@ -491,7 +491,7 @@ const NOT_LONG: &str = "the length of the bytes is not shown to be the size of t
 
 /// The proof where the bytes are read as they are written.
 fn read(
-    check: &mut Elaborator<'_, '_>,
+    check: &mut Elaborator<'_>,
     own: &Parts<'_, '_>,
     at: At,
     constructor: Target,
@@ -563,7 +563,7 @@ fn read(
 /// A member called at the values given first and at a proof of each
 /// binder after them, each found by `proved`.
 fn proved_call(
-    check: &mut Elaborator<'_, '_>,
+    check: &mut Elaborator<'_>,
     own: &Parts<'_, '_>,
     at: At,
     hints: &[Hint],
@@ -612,7 +612,7 @@ fn reason(field: usize) -> &'static str {
 /// equality. None where none is found. Nests once for each tuple inside
 /// a tuple, which the layout of a type bounds.
 fn proved(
-    check: &mut Elaborator<'_, '_>,
+    check: &mut Elaborator<'_>,
     own: &Parts<'_, '_>,
     hints: &[Hint],
     goal: Value,
@@ -622,7 +622,7 @@ fn proved(
 }
 
 fn proved_here(
-    check: &mut Elaborator<'_, '_>,
+    check: &mut Elaborator<'_>,
     own: &Parts<'_, '_>,
     hints: &[Hint],
     goal: Value,
@@ -680,7 +680,7 @@ fn proved_here(
 }
 
 /// `layout(T)`, as the kernel computes it; none where it is stuck.
-fn layout_of(check: &mut Elaborator<'_, '_>, held: Value) -> Elab<Option<Value>> {
+fn layout_of(check: &mut Elaborator<'_>, held: Value) -> Elab<Option<Value>> {
     let Some(layout) = contents::library_value(check, Role::LayoutOf, &[held])? else {
         return Ok(None);
     };
@@ -690,7 +690,7 @@ fn layout_of(check: &mut Elaborator<'_, '_>, held: Value) -> Elab<Option<Value>>
 
 /// The number of the constructor a value is; none where it is no
 /// constructor.
-fn constructor_number(check: &mut Elaborator<'_, '_>, value: Value) -> Elab<Option<u32>> {
+fn constructor_number(check: &mut Elaborator<'_>, value: Value) -> Elab<Option<u32>> {
     let weak = check.weak_head(value)?;
     let (Shape::Rigid(mentioned, _), _) = check.shape(weak)? else {
         return Ok(None);
@@ -719,7 +719,7 @@ fn constructor_number(check: &mut Elaborator<'_, '_>, value: Value) -> Elab<Opti
 /// The number a value is, where it is a closed `Natural`, `.Successor`
 /// of one, or an integer of a fixed type, and fits a word. A
 /// `.Successor` is read in a loop.
-fn closed_number(check: &mut Elaborator<'_, '_>, value: Value) -> Elab<Option<u64>> {
+fn closed_number(check: &mut Elaborator<'_>, value: Value) -> Elab<Option<u64>> {
     let mut above = 0u64;
     let mut value = value;
     loop {
@@ -759,7 +759,7 @@ fn closed_number(check: &mut Elaborator<'_, '_>, value: Value) -> Elab<Option<u6
 
 /// Whether `whole(layout(T))` computes to `.Yes`, the first constructor
 /// of `Bool`.
-fn is_whole(check: &mut Elaborator<'_, '_>, held: Value) -> Elab<bool> {
+fn is_whole(check: &mut Elaborator<'_>, held: Value) -> Elab<bool> {
     let Some(layout) = layout_of(check, held)? else {
         return Ok(false);
     };
@@ -771,7 +771,7 @@ fn is_whole(check: &mut Elaborator<'_, '_>, held: Value) -> Elab<bool> {
 }
 
 /// `size(T)` as a closed number.
-fn closed_size(check: &mut Elaborator<'_, '_>, held: Value) -> Elab<Option<u64>> {
+fn closed_size(check: &mut Elaborator<'_>, held: Value) -> Elab<Option<u64>> {
     let Some(layout) = layout_of(check, held)? else {
         return Ok(None);
     };
@@ -780,7 +780,7 @@ fn closed_size(check: &mut Elaborator<'_, '_>, held: Value) -> Elab<Option<u64>>
 }
 
 /// `size_of(layout)`.
-fn size_of(check: &mut Elaborator<'_, '_>, layout: Value) -> Elab<Value> {
+fn size_of(check: &mut Elaborator<'_>, layout: Value) -> Elab<Value> {
     contents::library_value(check, Role::SizeOf, &[layout])?
         .ok_or_else(|| luminus_kernel::Wrong::Malformed.into())
 }
@@ -794,7 +794,7 @@ enum Cells {
 }
 
 /// `values` where the bytes are `contents(numbers(values))`.
-fn numbers_of(check: &mut Elaborator<'_, '_>, bytes: Value) -> Elab<Option<Value>> {
+fn numbers_of(check: &mut Elaborator<'_>, bytes: Value) -> Elab<Option<Value>> {
     let Some(call) = contents::library_call(check, bytes, &[Role::Contents])? else {
         return Ok(None);
     };
@@ -809,11 +809,7 @@ fn numbers_of(check: &mut Elaborator<'_, '_>, bytes: Value) -> Elab<Option<Value
 
 /// The first `count` contents of a list, each at its weak head; none
 /// where the list does not show that many, or shows more.
-fn written_cells(
-    check: &mut Elaborator<'_, '_>,
-    bytes: Value,
-    count: u64,
-) -> Elab<Option<Vec<Value>>> {
+fn written_cells(check: &mut Elaborator<'_>, bytes: Value, count: u64) -> Elab<Option<Vec<Value>>> {
     let mut cells = Vec::with_capacity(count as usize);
     let mut rest = bytes;
     loop {
@@ -840,7 +836,7 @@ fn written_cells(
 /// The value a layout reads from the cells at `start`, of the type
 /// `held`; none where a byte does not give it.
 fn value_at(
-    check: &mut Elaborator<'_, '_>,
+    check: &mut Elaborator<'_>,
     reading: &mut Reading<'_, '_>,
     layout: Value,
     held: Value,
@@ -851,7 +847,7 @@ fn value_at(
 }
 
 fn value_here(
-    check: &mut Elaborator<'_, '_>,
+    check: &mut Elaborator<'_>,
     reading: &mut Reading<'_, '_>,
     layout: Value,
     held: Value,
@@ -1004,7 +1000,7 @@ fn value_here(
 
 /// The chain of fields of the record of the constructor `chosen` in a
 /// chain of choices.
-fn chosen_record(check: &mut Elaborator<'_, '_>, chain: Value, chosen: u64) -> Elab<Option<Value>> {
+fn chosen_record(check: &mut Elaborator<'_>, chain: Value, chosen: u64) -> Elab<Option<Value>> {
     let mut chain = chain;
     let mut at = 0u64;
     let record = loop {
@@ -1025,7 +1021,7 @@ fn chosen_record(check: &mut Elaborator<'_, '_>, chain: Value, chosen: u64) -> E
 }
 
 /// The closed numbers of full bytes `number(n)`.
-fn closed_bytes(check: &mut Elaborator<'_, '_>, contents: &[Value]) -> Elab<Option<Vec<u8>>> {
+fn closed_bytes(check: &mut Elaborator<'_>, contents: &[Value]) -> Elab<Option<Vec<u8>>> {
     let mut digits = Vec::with_capacity(contents.len());
     for content in contents {
         let Some(byte) = contents::initialized_value(check, *content)? else {
@@ -1040,7 +1036,7 @@ fn closed_bytes(check: &mut Elaborator<'_, '_>, contents: &[Value]) -> Elab<Opti
 }
 
 /// The closed `n` of a byte `number(n)`.
-fn number_of_byte(check: &mut Elaborator<'_, '_>, byte: Value) -> Elab<Option<u8>> {
+fn number_of_byte(check: &mut Elaborator<'_>, byte: Value) -> Elab<Option<u8>> {
     let Some(call) = bytes_call(check, byte, Role::Number)? else {
         return Ok(None);
     };
@@ -1051,11 +1047,7 @@ fn number_of_byte(check: &mut Elaborator<'_, '_>, byte: Value) -> Elab<Option<u8
 }
 
 /// The arguments of a call of a member of `bytes.lus`, as it stands.
-fn bytes_call(
-    check: &mut Elaborator<'_, '_>,
-    value: Value,
-    name: Role,
-) -> Elab<Option<Vec<Value>>> {
+fn bytes_call(check: &mut Elaborator<'_>, value: Value, name: Role) -> Elab<Option<Vec<Value>>> {
     let Some((block, member)) = check.elaboration.role(name) else {
         return Ok(None);
     };
@@ -1084,7 +1076,7 @@ fn bytes_call(
 /// An integer of the type `held` from bytes `number(n)`, the lowest
 /// first: `from_numbers` of the `n`, read by `numbers_read_as_integer`.
 fn integer(
-    check: &mut Elaborator<'_, '_>,
+    check: &mut Elaborator<'_>,
     reading: &mut Reading<'_, '_>,
     held: Value,
     contents: &[Value],
@@ -1161,7 +1153,7 @@ fn words(number: u64) -> Vec<u32> {
 /// `from_numbers` of the `size` of them there, read by
 /// `numbers_at_read_as_integer`.
 fn numbered_integer(
-    check: &mut Elaborator<'_, '_>,
+    check: &mut Elaborator<'_>,
     reading: &mut Reading<'_, '_>,
     held: Value,
     values: Value,
@@ -1219,7 +1211,7 @@ fn numbered_integer(
 /// A byte from the numbers `values` at `at`: `number_at`, read by
 /// `number_at_reads_as_byte`.
 fn numbered_byte(
-    check: &mut Elaborator<'_, '_>,
+    check: &mut Elaborator<'_>,
     reading: &mut Reading<'_, '_>,
     values: Value,
     at: Value,
@@ -1242,7 +1234,7 @@ fn numbered_byte(
 /// An address of the type `held`, `Pointer(T)`, from the eight pieces of
 /// one address `of`, in order: `address_as(of, T = T)`.
 fn address(
-    check: &mut Elaborator<'_, '_>,
+    check: &mut Elaborator<'_>,
     reading: &mut Reading<'_, '_>,
     held: Value,
     contents: &[Value],
@@ -1317,7 +1309,7 @@ fn address(
 }
 
 /// `T` of a former of one argument at it, as `Pointer(T)` or `List(T)`.
-fn pointed_type(check: &mut Elaborator<'_, '_>, held: Value) -> Elab<Option<Value>> {
+fn pointed_type(check: &mut Elaborator<'_>, held: Value) -> Elab<Option<Value>> {
     let weak = check.weak_head(held)?;
     let (Shape::Rigid(_, Some(arguments)), _) = check.shape(weak)? else {
         return Ok(None);
@@ -1329,12 +1321,12 @@ fn pointed_type(check: &mut Elaborator<'_, '_>, held: Value) -> Elab<Option<Valu
 }
 
 /// `T` and `n` of an `Array(T, n)`.
-fn array_parts(check: &mut Elaborator<'_, '_>, held: Value) -> Elab<Option<(Value, Value)>> {
+fn array_parts(check: &mut Elaborator<'_>, held: Value) -> Elab<Option<(Value, Value)>> {
     Ok(crate::arrays::array_type(check, held)?.map(|array| (array.held, array.length)))
 }
 
 /// A list of these values, of the type `held`.
-fn list_value(check: &mut Elaborator<'_, '_>, held: Value, items: &[Value]) -> Elab<Option<Value>> {
+fn list_value(check: &mut Elaborator<'_>, held: Value, items: &[Value]) -> Elab<Option<Value>> {
     let Some((list_block, list)) = check.elaboration.role(Role::List) else {
         return Ok(None);
     };
@@ -1372,7 +1364,7 @@ fn list_value(check: &mut Elaborator<'_, '_>, held: Value, items: &[Value]) -> E
 
 /// The cells `.Initialized` of each value, a list of `Content(T)`.
 fn initialized_cells(
-    check: &mut Elaborator<'_, '_>,
+    check: &mut Elaborator<'_>,
     held: Value,
     items: &[Value],
 ) -> Elab<Option<Value>> {
@@ -1382,7 +1374,7 @@ fn initialized_cells(
     ) else {
         return Ok(None);
     };
-    let constructor = |check: &mut Elaborator<'_, '_>, block, former, number: usize| {
+    let constructor = |check: &mut Elaborator<'_>, block, former, number: usize| {
         check
             .elaboration
             .constructors(Some(block), former)
@@ -1428,7 +1420,7 @@ fn initialized_cells(
 /// A record read from the cells, along the links of its layout: the
 /// constructor `chosen` of the type, or its one constructor or tuple.
 fn record(
-    check: &mut Elaborator<'_, '_>,
+    check: &mut Elaborator<'_>,
     reading: &mut Reading<'_, '_>,
     held: Value,
     chain: Value,

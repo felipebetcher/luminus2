@@ -96,10 +96,10 @@ trusted for nothing. It and the proposer's own search whether a lemma
 states a rule, which the kernel never runs, are listed with their reason
 (`luminus_cli/tests/structure.rs`, `HANDED_CODE`).
 
-The elaborator holds the check and its own state side by side (`Elaborator`,
-`luminus_elaborator`, `elaboration.rs`): two borrows of what
-`elaborate` owns, the check, which it freezes once the walk is done, and
-the elaboration. A function of the elaborator is given both; a function
+The elaborator holds the check and its own state side by side
+(`Elaborator`, `luminus_elaborator`, `elaboration.rs`), which
+`elaborate` makes, walks the block with, and takes apart once the walk
+is done to freeze the check. A function of the elaborator is given both; a function
 of the kernel is given the check alone, and reaches nothing of the
 elaborator by its type. Each bracket the elaborator runs its code inside
 is a method of `Elaborator`, which opens it, runs the code and closes it on

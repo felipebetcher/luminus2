@@ -222,7 +222,7 @@ struct Reader {
 
 /// The decider of `Equal` (`deciders.rs`): the arithmetic where it reads
 /// the goal, then the closure of the equations in scope.
-pub(crate) fn equal(check: &mut Elaborator<'_, '_>, goal: &deciders::Goal<'_>) -> Elab<Answer> {
+pub(crate) fn equal(check: &mut Elaborator<'_>, goal: &deciders::Goal<'_>) -> Elab<Answer> {
     let arithmetic = crate::decided::arithmetic(check, goal)?;
     if matches!(arithmetic, Answer::Proved(_) | Answer::Waits(_)) || check.elaboration.closing {
         return Ok(arithmetic);
@@ -231,7 +231,7 @@ pub(crate) fn equal(check: &mut Elaborator<'_, '_>, goal: &deciders::Goal<'_>) -
 }
 
 /// The type `Empty`, where the run has its role.
-pub(crate) fn empty_type(check: &mut Elaborator<'_, '_>) -> Elab<Option<Value>> {
+pub(crate) fn empty_type(check: &mut Elaborator<'_>) -> Elab<Option<Value>> {
     let Some((block, member)) = check.elaboration.role(Role::Empty) else {
         return Ok(None);
     };
@@ -244,7 +244,7 @@ pub(crate) fn empty_type(check: &mut Elaborator<'_, '_>) -> Elab<Option<Value>> 
 /// A goal `Equal(a, b)` or `Empty` decided by the closure of the
 /// equations, the differences and the exclusions of the hypotheses
 /// (LUS3002 where it is not proved); not mine for any other goal.
-pub(crate) fn closure(check: &mut Elaborator<'_, '_>, goal: &deciders::Goal<'_>) -> Elab<Answer> {
+pub(crate) fn closure(check: &mut Elaborator<'_>, goal: &deciders::Goal<'_>) -> Elab<Answer> {
     let type_ = goal.type_();
     if let Some(on) = check.unknown_held(type_)? {
         return Ok(match on == goal.hole() {
@@ -334,7 +334,7 @@ pub(crate) fn closure(check: &mut Elaborator<'_, '_>, goal: &deciders::Goal<'_>)
 /// Each proof is a hole the closure solves. `atoms` holds each atom with
 /// whether it is of the `Integer`.
 pub(crate) fn of_atoms(
-    check: &mut Elaborator<'_, '_>,
+    check: &mut Elaborator<'_>,
     (atoms, fractions, calls): ReadAtoms<'_>,
     hypotheses: &[(Value, Value)],
 ) -> Elab<Of> {
@@ -421,7 +421,7 @@ pub(crate) type Of = (Vec<(Value, Value)>, Vec<Split>);
 pub(crate) type ReadAtoms<'a> = (&'a [(Value, bool)], &'a [Value], &'a [Value]);
 
 /// A reader with nothing read.
-fn new_reader(check: &mut Elaborator<'_, '_>) -> Reader {
+fn new_reader(check: &mut Elaborator<'_>) -> Reader {
     let quotient = check
         .elaboration
         .role(Role::Quotient)
@@ -449,11 +449,7 @@ fn new_reader(check: &mut Elaborator<'_, '_>) -> Reader {
 /// A node of the class of a node that is a closed value: a number, or a
 /// constructor whose fields are closed. O(the class and what its
 /// constructors hold).
-fn closed_in_class(
-    check: &mut Elaborator<'_, '_>,
-    reader: &Reader,
-    node: Node,
-) -> Elab<Option<Node>> {
+fn closed_in_class(check: &mut Elaborator<'_>, reader: &Reader, node: Node) -> Elab<Option<Node>> {
     for &member in reader.closure.class_of(node) {
         if closed(check, reader, member)? {
             return Ok(Some(member));
@@ -464,7 +460,7 @@ fn closed_in_class(
 
 /// Whether a node is a closed value: a number written in binary, or a
 /// constructor at closed fields.
-fn closed(check: &mut Elaborator<'_, '_>, reader: &Reader, node: Node) -> Elab<bool> {
+fn closed(check: &mut Elaborator<'_>, reader: &Reader, node: Node) -> Elab<bool> {
     let mut work = vec![node];
     while let Some(at) = work.pop() {
         match reader.closure.applied(at) {
@@ -492,7 +488,7 @@ fn closed(check: &mut Elaborator<'_, '_>, reader: &Reader, node: Node) -> Elab<b
 /// The proof of an equation of two nodes of one class, a hole the closure
 /// solves, with its type: none where the hole is not solved.
 fn stated_equal(
-    check: &mut Elaborator<'_, '_>,
+    check: &mut Elaborator<'_>,
     reader: &Reader,
     lemmas: &Lemmas,
     left: Node,
@@ -510,7 +506,7 @@ fn stated_equal(
 /// A hole of a type solved by the steps written, the last at `place`:
 /// its value and its type, or none where the rules refuse the proof.
 fn solved_hole(
-    check: &mut Elaborator<'_, '_>,
+    check: &mut Elaborator<'_>,
     type_: Value,
     writing: &Writing,
     place: usize,
@@ -528,7 +524,7 @@ fn solved_hole(
 /// The compared arguments of a call that the closure proves equal to
 /// closed values, each with its position, its node and the closed node.
 fn closed_arguments(
-    check: &mut Elaborator<'_, '_>,
+    check: &mut Elaborator<'_>,
     reader: &Reader,
     node: Node,
 ) -> Elab<Vec<(usize, Node, Node)>> {
@@ -561,7 +557,7 @@ fn closed_arguments(
 /// equation, which conversion reads. None where it computes to nothing
 /// new, or where the rules refuse the proof.
 fn on_values(
-    check: &mut Elaborator<'_, '_>,
+    check: &mut Elaborator<'_>,
     reader: &mut Reader,
     lemmas: &Lemmas,
     node: Node,
@@ -647,7 +643,7 @@ fn on_values(
 /// with each choice of values once; whether one was made. O(the calls,
 /// each argument's class, and what a call made computes to).
 fn reduced(
-    check: &mut Elaborator<'_, '_>,
+    check: &mut Elaborator<'_>,
     reader: &mut Reader,
     lemmas: &Lemmas,
     exchange: &mut Exchange,
@@ -715,8 +711,8 @@ fn reduced(
 
 /// The lemmas of the library a proof is written with; none where the
 /// library has them not.
-fn lemmas(check: &mut Elaborator<'_, '_>) -> Elab<Option<Lemmas>> {
-    let mention = |check: &mut Elaborator<'_, '_>, name: Role| -> Elab<Option<(Import, Value)>> {
+fn lemmas(check: &mut Elaborator<'_>) -> Elab<Option<Lemmas>> {
+    let mention = |check: &mut Elaborator<'_>, name: Role| -> Elab<Option<(Import, Value)>> {
         let Some((block, member)) = check.elaboration.role(name) else {
             return Ok(None);
         };
@@ -752,7 +748,7 @@ fn lemmas(check: &mut Elaborator<'_, '_>) -> Elab<Option<Lemmas>> {
 }
 
 /// Whether a value is a member of the library, unapplied.
-fn is_member(check: &mut Elaborator<'_, '_>, value: Value, name: Role) -> Elab<bool> {
+fn is_member(check: &mut Elaborator<'_>, value: Value, name: Role) -> Elab<bool> {
     let Some((block, member)) = check.elaboration.role(name) else {
         return Ok(false);
     };
@@ -780,7 +776,7 @@ enum Searched {
 
 /// The closure of the hypotheses and the goal, and the proof it finds.
 fn search(
-    check: &mut Elaborator<'_, '_>,
+    check: &mut Elaborator<'_>,
     lemmas: &Lemmas,
     opened: &Opened,
     hypotheses: &[(Value, Value)],
@@ -927,7 +923,7 @@ impl Exchange {
         true
     }
 
-    fn is_number(&mut self, check: &mut Elaborator<'_, '_>, reader: &Reader, node: Node) -> bool {
+    fn is_number(&mut self, check: &mut Elaborator<'_>, reader: &Reader, node: Node) -> bool {
         if let Some(&number) = self.numbers.get(&node) {
             return number;
         }
@@ -939,7 +935,7 @@ impl Exchange {
 
 /// Whether a type is a number the arithmetic reads: the `Natural`, the
 /// `Integer`, a fraction type.
-fn is_number_type(check: &mut Elaborator<'_, '_>, type_: Value) -> bool {
+fn is_number_type(check: &mut Elaborator<'_>, type_: Value) -> bool {
     matches!(
         check.numeric(type_),
         Ok(Numeric::Natural | Numeric::Integer | Numeric::Part | Numeric::Rational)
@@ -965,7 +961,7 @@ fn is_number_type(check: &mut Elaborator<'_, '_>, type_: Value) -> bool {
 /// stated. It ends where the goal's two sides meet, at a contradiction,
 /// or at the budget of merges.
 fn exchanged(
-    check: &mut Elaborator<'_, '_>,
+    check: &mut Elaborator<'_>,
     reader: &mut Reader,
     lemmas: &Lemmas,
     hypotheses: &[(Value, Value)],
@@ -1066,7 +1062,7 @@ fn below_roots(reader: &Reader, roots: &[Node]) -> Vec<bool> {
 /// closure did not make one, under the roots (`below_roots`). O(the calls in a class with a constructor, each inverted
 /// once by `cases::inverse`, and the pairs).
 fn splits_named(
-    check: &mut Elaborator<'_, '_>,
+    check: &mut Elaborator<'_>,
     reader: &Reader,
     lemmas: &Lemmas,
     hypotheses: &[(Value, Value)],
@@ -1120,7 +1116,7 @@ fn splits_named(
 /// recorded the equations of the hypotheses, which it reads. O(the nodes, and the explanation of each
 /// equation stated).
 fn shared(
-    check: &mut Elaborator<'_, '_>,
+    check: &mut Elaborator<'_>,
     reader: &Reader,
     lemmas: &Lemmas,
     exchange: &mut Exchange,
@@ -1158,7 +1154,7 @@ fn shared(
 }
 
 /// The proof of a goal whose two sides are one node: `.Reflexivity`.
-fn reflexivity(check: &mut Elaborator<'_, '_>, lemmas: &Lemmas, opened: &Opened) -> Elab<Value> {
+fn reflexivity(check: &mut Elaborator<'_>, lemmas: &Lemmas, opened: &Opened) -> Elab<Value> {
     let Goal::Equal { of, left, .. } = opened.goal else {
         unreachable!("an equation");
     };
@@ -1174,12 +1170,7 @@ fn reflexivity(check: &mut Elaborator<'_, '_>, lemmas: &Lemmas, opened: &Opened)
 }
 
 /// Gives the closure a hypothesis that is an equation or a difference.
-fn given(
-    check: &mut Elaborator<'_, '_>,
-    reader: &mut Reader,
-    proof: Value,
-    type_: Value,
-) -> Elab<()> {
+fn given(check: &mut Elaborator<'_>, reader: &mut Reader, proof: Value, type_: Value) -> Elab<()> {
     // A record of facts is read by its fields, each a record met once on
     // the way down: a hypothesis that is a proposition is in scope whole,
     // and a lemma of several facts gives one.
@@ -1245,7 +1236,7 @@ fn given(
 /// .C(fields))) -> Empty` with a field or more: the type of `s`, `s`, and
 /// `.C` at new variables for its fields. With no field it is a
 /// difference, read as one.
-fn exclusion(check: &mut Elaborator<'_, '_>, type_: Value) -> Elab<Option<[Value; 3]>> {
+fn exclusion(check: &mut Elaborator<'_>, type_: Value) -> Elab<Option<[Value; 3]>> {
     if !matches!(check.weak_head(type_)?, Value::FunctionType(_)) {
         return Ok(None);
     }
@@ -1296,7 +1287,7 @@ fn exclusion(check: &mut Elaborator<'_, '_>, type_: Value) -> Elab<Option<[Value
 /// Of an equation of two tuples, the type of the last field and the last
 /// field of each; none where the type has no field.
 fn indexed_last(
-    check: &mut Elaborator<'_, '_>,
+    check: &mut Elaborator<'_>,
     [of, left, right]: [Value; 3],
 ) -> Elab<Option<[Value; 3]>> {
     let Some((fields, _)) = crate::expression::field_signs(check, of)? else {
@@ -1321,7 +1312,7 @@ fn indexed_last(
 /// The node of a value of a type, brought to its normal form one level at
 /// a time.
 fn intern<'s>(
-    check: &mut Elaborator<'_, 's>,
+    check: &mut Elaborator<'s>,
     reader: &mut Reader,
     value: Value,
     type_: Value,
@@ -1332,7 +1323,7 @@ fn intern<'s>(
 /// The node of a value as it stands, a value of a record not read as its
 /// constructor: what a field of it is the field of.
 fn intern_plain<'s>(
-    check: &mut Elaborator<'_, 's>,
+    check: &mut Elaborator<'s>,
     reader: &mut Reader,
     value: Value,
     type_: Value,
@@ -1345,7 +1336,7 @@ fn intern_plain<'s>(
 /// as elsewhere, so that reading is not kept; any other is, inside an
 /// expansion as outside.
 fn intern_level<'s>(
-    check: &mut Elaborator<'_, 's>,
+    check: &mut Elaborator<'s>,
     reader: &mut Reader,
     value: Value,
     type_: Value,
@@ -1366,7 +1357,7 @@ fn intern_level<'s>(
 }
 
 fn intern_once<'s>(
-    check: &mut Elaborator<'_, 's>,
+    check: &mut Elaborator<'s>,
     reader: &mut Reader,
     value: Value,
     type_: Value,
@@ -1469,7 +1460,7 @@ fn intern_once<'s>(
 /// The leaf of a value that is no variable: one with a leaf of its type
 /// it converts with.
 fn other_leaf(
-    check: &mut Elaborator<'_, '_>,
+    check: &mut Elaborator<'_>,
     reader: &mut Reader,
     value: Value,
     type_: Value,
@@ -1501,7 +1492,7 @@ pub(crate) type Call<'s> = (
 /// `external`: a head the closure reads as any call that does not
 /// unfold. None for any other neutral.
 fn without_body<'s>(
-    check: &mut Elaborator<'_, 's>,
+    check: &mut Elaborator<'s>,
     neutral: luminus_kernel::Neutral,
 ) -> Elab<Option<Call<'s>>> {
     let shape = check.neutral(neutral);
@@ -1521,7 +1512,7 @@ fn without_body<'s>(
 /// whose arguments are then read (`language/proofs.md`, Decided
 /// arithmetic, Terms: a stuck call is an atom), read as written
 /// (`Check::read_through`).
-fn computed(check: &mut Elaborator<'_, '_>, value: Value) -> Elab<Value> {
+fn computed(check: &mut Elaborator<'_>, value: Value) -> Elab<Value> {
     let mut at = check.read_through(value)?;
     let mut last_call = None;
     let mut operation = None;
@@ -1587,7 +1578,7 @@ fn computed(check: &mut Elaborator<'_, '_>, value: Value) -> Elab<Value> {
 
 /// Whether a value a step gave is the stuck value it was given, made
 /// again: one head, one elimination of one kind, of one value.
-fn same_stuck(check: &Elaborator<'_, '_>, before: Value, after: Value) -> bool {
+fn same_stuck(check: &Elaborator<'_>, before: Value, after: Value) -> bool {
     if before == after {
         return true;
     }
@@ -1624,7 +1615,7 @@ fn same_stuck(check: &Elaborator<'_, '_>, before: Value, after: Value) -> bool {
 /// The member and the arguments of a call of a definition, where a
 /// neutral is one.
 pub(crate) fn called<'s>(
-    check: &Elaborator<'_, 's>,
+    check: &Elaborator<'s>,
     neutral: luminus_kernel::Neutral,
 ) -> Option<Call<'s>> {
     let shape = check.neutral(neutral);
@@ -1648,7 +1639,7 @@ pub(crate) fn called<'s>(
 /// value of any other type, of a proposition, or of a record the reading
 /// is already inside, which reaches itself through its fields.
 fn eta<'s>(
-    check: &mut Elaborator<'_, 's>,
+    check: &mut Elaborator<'s>,
     reader: &mut Reader,
     value: Value,
     type_: Value,
@@ -1722,7 +1713,7 @@ fn eta<'s>(
 /// The node of a tuple written out: the head of the tuples of its type
 /// at the nodes of its fields. None where its type is no tuple type.
 fn tuple_node<'s>(
-    check: &mut Elaborator<'_, 's>,
+    check: &mut Elaborator<'s>,
     reader: &mut Reader,
     value: Value,
     type_: Value,
@@ -1761,7 +1752,7 @@ fn tuple_node<'s>(
 /// which takes apart each field whose type reads no other; a field a
 /// later one reads is fixed. One head for types that convert.
 fn tuple_head(
-    check: &mut Elaborator<'_, '_>,
+    check: &mut Elaborator<'_>,
     reader: &mut Reader,
     type_: Value,
     count: usize,
@@ -1831,7 +1822,7 @@ fn tuple_head(
 /// takes it). None for a neutral that is no field, or a field of a value
 /// whose type is not found.
 fn field_node<'s>(
-    check: &mut Elaborator<'_, 's>,
+    check: &mut Elaborator<'s>,
     reader: &mut Reader,
     neutral: luminus_kernel::Neutral,
     value: Value,
@@ -1869,7 +1860,7 @@ fn field_node<'s>(
 /// field's type reads no field before it, so that it does not read the
 /// value. One head for types that convert.
 fn field_head(
-    check: &mut Elaborator<'_, '_>,
+    check: &mut Elaborator<'_>,
     reader: &mut Reader,
     field: u32,
     type_: Value,
@@ -1932,7 +1923,7 @@ fn leaf(reader: &mut Reader, value: Value, type_: Value) -> Node {
 /// The head of a member, read off its type once: none where it is no
 /// head the closure reads, whose calls are then leaves.
 fn head_of<'s>(
-    check: &mut Elaborator<'_, 's>,
+    check: &mut Elaborator<'s>,
     reader: &mut Reader,
     block: Option<&'s std::sync::Arc<luminus_terms::Block>>,
     member: Member,
@@ -1962,7 +1953,7 @@ fn head_of<'s>(
 }
 
 fn read_head<'s>(
-    check: &mut Elaborator<'_, 's>,
+    check: &mut Elaborator<'s>,
     reader: &mut Reader,
     import: Import,
     block: Option<&'s std::sync::Arc<luminus_terms::Block>>,
@@ -2076,7 +2067,7 @@ fn read_head<'s>(
 /// with its position. None where a cast does not compute: a cast holds
 /// its proof as a term, and the node of one that waits would hold none.
 fn arguments_cast(
-    check: &mut Elaborator<'_, '_>,
+    check: &mut Elaborator<'_>,
     reader: &mut Reader,
     left: Node,
     right: Node,
@@ -2113,7 +2104,7 @@ fn arguments_cast(
 /// A proof that two numbers are equal, which the arithmetic decides,
 /// quietly, from the hypotheses: none where it does not.
 fn numbers_equal(
-    check: &mut Elaborator<'_, '_>,
+    check: &mut Elaborator<'_>,
     reader: &Reader,
     lemmas: &Lemmas,
     hypotheses: &[(Value, Value)],
@@ -2144,7 +2135,7 @@ fn numbers_equal(
 /// Whether the arithmetic decides, quietly, from the hypotheses, that two
 /// numbers differ.
 fn numbers_apart(
-    check: &mut Elaborator<'_, '_>,
+    check: &mut Elaborator<'_>,
     reader: &Reader,
     lemmas: &Lemmas,
     hypotheses: &[(Value, Value)],
@@ -2192,7 +2183,7 @@ impl Writing {
 /// Writes the steps of an explanation up to `last`, each once, and gives
 /// the place of the last.
 fn written(
-    check: &mut Elaborator<'_, '_>,
+    check: &mut Elaborator<'_>,
     reader: &Reader,
     lemmas: &Lemmas,
     writing: &mut Writing,
@@ -2211,7 +2202,7 @@ fn written(
 
 /// The type of an equation of two nodes, at the type of the first.
 fn equation_of(
-    check: &mut Elaborator<'_, '_>,
+    check: &mut Elaborator<'_>,
     reader: &Reader,
     lemmas: &Lemmas,
     left: Node,
@@ -2229,7 +2220,7 @@ fn equation_of(
 
 /// Writes one step of an explanation, every step it names written.
 fn written_step(
-    check: &mut Elaborator<'_, '_>,
+    check: &mut Elaborator<'_>,
     reader: &Reader,
     lemmas: &Lemmas,
     writing: &mut Writing,
@@ -2306,7 +2297,7 @@ fn written_step(
 /// its two arguments equal: `congruence` over the function of one
 /// argument, in turn for each, joined by `transitivity`.
 fn congruence(
-    check: &mut Elaborator<'_, '_>,
+    check: &mut Elaborator<'_>,
     reader: &Reader,
     lemmas: &Lemmas,
     writing: &mut Writing,
@@ -2369,7 +2360,7 @@ fn congruence(
 /// equality of the tuples being the proof of each argument that differs
 /// and the value of `Unit` for each proposition, whose equality it is.
 fn congruence_of_tuple(
-    check: &mut Elaborator<'_, '_>,
+    check: &mut Elaborator<'_>,
     reader: &Reader,
     lemmas: &Lemmas,
     writing: &mut Writing,
@@ -2498,7 +2489,7 @@ fn congruence_of_tuple(
 /// equalities of their fields, which is what `Equal` at a tuple type is,
 /// each the proof of fields that differ or `.Reflexivity`.
 fn congruence_of_tuples(
-    check: &mut Elaborator<'_, '_>,
+    check: &mut Elaborator<'_>,
     reader: &Reader,
     lemmas: &Lemmas,
     writing: &mut Writing,
@@ -2536,7 +2527,7 @@ fn congruence_of_tuples(
 /// The congruence of a field of two values: `congruence` over the
 /// function that takes the field.
 fn congruence_of_field(
-    check: &mut Elaborator<'_, '_>,
+    check: &mut Elaborator<'_>,
     reader: &Reader,
     lemmas: &Lemmas,
     writing: &mut Writing,
@@ -2579,7 +2570,7 @@ fn congruence_of_field(
 /// The head of a call alone, unapplied: for a call of a definition the
 /// mention the call holds, which is no new mention; for a member that
 /// never unfolds, its mention. None for any other value.
-fn head_alone(check: &mut Elaborator<'_, '_>, call: Value, import: Import) -> Elab<Option<Value>> {
+fn head_alone(check: &mut Elaborator<'_>, call: Value, import: Import) -> Elab<Option<Value>> {
     match check.force(call)? {
         Value::Neutral(neutral) => {
             let shape = check.neutral(neutral);
@@ -2604,7 +2595,7 @@ struct Called {
 /// and the same call at `right`, whose arguments differ at the positions
 /// of `proofs`.
 fn congruence_over(
-    check: &mut Elaborator<'_, '_>,
+    check: &mut Elaborator<'_>,
     lemmas: &Lemmas,
     writing: &mut Writing,
     called: &Called,
@@ -2695,10 +2686,7 @@ fn congruence_over(
 /// type, or the evidence passes through a value of several constructors
 /// that is no variable. O(the depth of the evidence, and the constructors
 /// at each level).
-pub(crate) fn refuted_by_scope(
-    check: &mut Elaborator<'_, '_>,
-    motive: Value,
-) -> Elab<Option<Part>> {
+pub(crate) fn refuted_by_scope(check: &mut Elaborator<'_>, motive: Value) -> Elab<Option<Part>> {
     let Some((value, type_)) = crate::unify::never_built_here(check)? else {
         return Ok(None);
     };
@@ -2715,7 +2703,7 @@ pub(crate) fn refuted_by_scope(
 /// The refutation of a value of a type no constructor of which can be
 /// built, written as `part` (`refuted_by_scope`).
 fn refutation(
-    check: &mut Elaborator<'_, '_>,
+    check: &mut Elaborator<'_>,
     value: Value,
     part: Part,
     type_: Value,
@@ -2749,7 +2737,7 @@ fn refutation(
 
 /// `refutation` one level down, under the formers met on the way.
 fn refutation_at(
-    check: &mut Elaborator<'_, '_>,
+    check: &mut Elaborator<'_>,
     value: Value,
     part: Part,
     type_: Value,
@@ -2757,7 +2745,7 @@ fn refutation_at(
     path: &mut Vec<(usize, Member)>,
 ) -> Elab<Option<Part>> {
     check.nested(|check| {
-        let never = |check: &mut Elaborator<'_, '_>, type_| {
+        let never = |check: &mut Elaborator<'_>, type_| {
             Ok::<_, crate::elaboration::Stop>(matches!(
                 check.built(type_),
                 Ok(luminus_kernel::Built::Never)
@@ -2854,7 +2842,7 @@ fn refutation_at(
 
 /// The proof of `Empty` from a contradiction the closure found.
 fn refuted(
-    check: &mut Elaborator<'_, '_>,
+    check: &mut Elaborator<'_>,
     reader: &mut Reader,
     lemmas: &Lemmas,
     writing: &mut Writing,
@@ -2917,7 +2905,7 @@ fn refuted(
 /// closure proves its two sides equal, or by `.Reflexivity` where they
 /// convert.
 fn excluded_equality(
-    check: &mut Elaborator<'_, '_>,
+    check: &mut Elaborator<'_>,
     reader: &mut Reader,
     lemmas: &Lemmas,
     writing: &mut Writing,
@@ -2972,7 +2960,7 @@ fn excluded_equality(
 /// The step that proves two nodes of one class equal, written with the
 /// steps it needs.
 fn proof_of(
-    check: &mut Elaborator<'_, '_>,
+    check: &mut Elaborator<'_>,
     reader: &Reader,
     lemmas: &Lemmas,
     writing: &mut Writing,
@@ -3007,7 +2995,7 @@ fn proof_of(
 /// `function (z, same: Equal(z, t[z])) -> Empty { match same { } }`,
 /// whose `z` is a variable, is applied to `x` and that proof.
 fn cycle_refuted(
-    check: &mut Elaborator<'_, '_>,
+    check: &mut Elaborator<'_>,
     reader: &mut Reader,
     lemmas: &Lemmas,
     writing: &mut Writing,
@@ -3220,7 +3208,7 @@ pub(crate) struct NotEqual {
 
 impl NotEqual {
     /// The message, the two sides printed where the walk stands.
-    pub(crate) fn message(&self, check: &mut Elaborator<'_, '_>) -> Message {
+    pub(crate) fn message(&self, check: &mut Elaborator<'_>) -> Message {
         let left = crate::printer::printed(check, self.left);
         let right = crate::printer::printed(check, self.right);
         Message::new(

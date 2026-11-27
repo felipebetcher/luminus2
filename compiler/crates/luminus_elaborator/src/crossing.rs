@@ -22,7 +22,7 @@ use crate::roles::Role;
 /// crosses to C, says what does not cross, and keeps its symbol: the
 /// string after `=` where one is written, else the name.
 pub(crate) fn declared(
-    check: &mut Elaborator<'_, '_>,
+    check: &mut Elaborator<'_>,
     (member, name, symbol): (luminus_terms::Member, Token, Option<Token>),
     node: Node,
     type_: Value,
@@ -68,7 +68,7 @@ pub(crate) fn declared(
         Some(symbol) => luminus_syntax::string_bytes(statement.token_text(symbol)),
         None => statement.token_text(name).as_bytes().to_vec(),
     };
-    let run = &mut *check.elaboration;
+    let run = &mut check.elaboration;
     let place = run.place(at_token(symbol.unwrap_or(name)));
     run.logs.symbols.push(ExternalSymbol {
         symbol: written,

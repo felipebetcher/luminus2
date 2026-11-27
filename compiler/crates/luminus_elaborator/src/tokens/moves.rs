@@ -11,7 +11,7 @@ use super::*;
 
 /// Two pieces at one address joined into one by `join_part`.
 pub(super) fn joined(
-    check: &mut Elaborator<'_, '_>,
+    check: &mut Elaborator<'_>,
     node: Node,
     address: Value,
     left: Held,
@@ -41,7 +41,7 @@ pub(super) fn joined(
 /// way, guarded by `0 < t < g` (`assertions.ml`, `match_coef`). Two
 /// decided goals at most.
 pub(super) fn part_taken(
-    check: &mut Elaborator<'_, '_>,
+    check: &mut Elaborator<'_>,
     node: Node,
     asked: &Asked,
     address: Value,
@@ -110,7 +110,7 @@ pub(super) fn part_taken(
 
 /// `a / b` less `c / d`, where both are closed: `(a d - c b) / (b d)`.
 fn closed_rest(
-    check: &mut Elaborator<'_, '_>,
+    check: &mut Elaborator<'_>,
     node: Node,
     has: Value,
     wanted: Value,
@@ -136,7 +136,7 @@ fn closed_rest(
 
 /// The top and the bottom of a closed part, in lowest terms.
 pub(super) fn closed_part(
-    check: &mut Elaborator<'_, '_>,
+    check: &mut Elaborator<'_>,
     part: Value,
 ) -> Elab<Option<(Vec<u32>, Vec<u32>)>> {
     let (Some(top), Some(bottom)) = (
@@ -155,7 +155,7 @@ pub(super) fn closed_part(
 
 /// A closed `Natural` as a value.
 pub(super) fn natural(
-    check: &mut Elaborator<'_, '_>,
+    check: &mut Elaborator<'_>,
     node: Node,
     words: &[u32],
 ) -> Elab<Option<Value>> {
@@ -171,7 +171,7 @@ pub(super) fn natural(
 
 /// A member of the module of memory at its arguments, as a value.
 pub(crate) fn memory_value(
-    check: &mut Elaborator<'_, '_>,
+    check: &mut Elaborator<'_>,
     name: Role,
     arguments: &[Value],
 ) -> Elab<Option<Value>> {
@@ -187,7 +187,7 @@ pub(crate) fn memory_value(
 /// The arguments of a value that is a call of a member of the module of
 /// memory, read as written; none for any other value.
 pub(super) fn memory_call(
-    check: &mut Elaborator<'_, '_>,
+    check: &mut Elaborator<'_>,
     value: Value,
     name: Role,
 ) -> Elab<Option<Vec<Value>>> {
@@ -232,7 +232,7 @@ pub(super) fn memory_call(
 /// LUS3002 where decided equality does not prove it
 /// (`language/tokens.md`, The address).
 pub(super) fn content_taken(
-    check: &mut Elaborator<'_, '_>,
+    check: &mut Elaborator<'_>,
     node: Node,
     asked: &Asked,
     address: Value,
@@ -296,7 +296,7 @@ pub(super) fn content_taken(
 /// it where decided equality proves the two the same, and LUS3002 where
 /// it does not.
 fn content_proved(
-    check: &mut Elaborator<'_, '_>,
+    check: &mut Elaborator<'_>,
     node: Node,
     asked: &Asked,
     held: Held,
@@ -315,7 +315,7 @@ fn content_proved(
 }
 
 /// Whether a content is `.Uninitialized`.
-pub(super) fn is_empty(check: &mut Elaborator<'_, '_>, content: Value) -> Elab<bool> {
+pub(super) fn is_empty(check: &mut Elaborator<'_>, content: Value) -> Elab<bool> {
     let weak = check.weak_head(content)?;
     let (Shape::Rigid(written, _), _) = check.shape(weak)? else {
         return Ok(false);
@@ -332,7 +332,7 @@ pub(super) fn is_empty(check: &mut Elaborator<'_, '_>, content: Value) -> Elab<b
 }
 
 /// What the address of a request points to: `T` of its `Pointer(T)`.
-pub(super) fn pointed(check: &mut Elaborator<'_, '_>, asked: &Asked) -> Elab<Option<Value>> {
+pub(super) fn pointed(check: &mut Elaborator<'_>, asked: &Asked) -> Elab<Option<Value>> {
     let Some(at) = asked.roles.address else {
         return Ok(None);
     };
@@ -345,7 +345,7 @@ pub(super) fn pointed(check: &mut Elaborator<'_, '_>, asked: &Asked) -> Elab<Opt
 
 /// A token as a part, walked where it is asked: the local and the fields
 /// read of it.
-pub(crate) fn written(check: &mut Elaborator<'_, '_>, held: &Held) -> Elab<Typed> {
+pub(crate) fn written(check: &mut Elaborator<'_>, held: &Held) -> Elab<Typed> {
     let subjects: Vec<luminus_kernel::Subject> =
         held.path.iter().map(|_| check.subject()).collect();
     let mut part = check.variable(Fresh::NEW, held.local)?;
@@ -356,34 +356,26 @@ pub(crate) fn written(check: &mut Elaborator<'_, '_>, held: &Held) -> Elab<Typed
 }
 
 /// A token as the operand of a move.
-pub(super) fn token_operand(
-    check: &mut Elaborator<'_, '_>,
-    node: Node,
-    held: &Held,
-) -> Elab<Operand> {
+pub(super) fn token_operand(check: &mut Elaborator<'_>, node: Node, held: &Held) -> Elab<Operand> {
     let part = token_walked(check, held)?;
     Ok(Operand::Walked { node, part })
 }
 
 /// A token walked apart, so that its use stands where the statement in
 /// front that takes it does, as a move takes its tokens.
-pub(crate) fn token_walked(check: &mut Elaborator<'_, '_>, held: &Held) -> Elab<Typed> {
+pub(crate) fn token_walked(check: &mut Elaborator<'_>, held: &Held) -> Elab<Typed> {
     let held = held.clone();
     check.walked_apart(|check| written(check, &held))
 }
 
 /// A value as the operand of a move.
-pub(crate) fn value_operand(
-    check: &mut Elaborator<'_, '_>,
-    node: Node,
-    value: Value,
-) -> Elab<Operand> {
+pub(crate) fn value_operand(check: &mut Elaborator<'_>, node: Node, value: Value) -> Elab<Operand> {
     let part = check.walked_apart(|check| Ok::<_, Stop>(check.written_typed(value)?))?;
     Ok(Operand::Walked { node, part })
 }
 
 /// A local a move gave, as a token in hand.
-pub(crate) fn held_local(check: &mut Elaborator<'_, '_>, local: Local) -> Elab<Held> {
+pub(crate) fn held_local(check: &mut Elaborator<'_>, local: Local) -> Elab<Held> {
     let type_ = check.local_type(local);
     Ok(Held {
         local,
@@ -396,7 +388,7 @@ pub(crate) fn held_local(check: &mut Elaborator<'_, '_>, local: Local) -> Elab<H
 /// bound in front of the statement and opened into `count` names with
 /// none written, or the one name where it gives no tuple.
 pub(super) fn moved(
-    check: &mut Elaborator<'_, '_>,
+    check: &mut Elaborator<'_>,
     node: Node,
     name: Role,
     operands: Vec<(&'static str, Operand)>,

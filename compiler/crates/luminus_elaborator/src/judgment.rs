@@ -52,7 +52,7 @@ type Held = (Value, Value);
 /// The decider of a judgment read off a type (`deciders.rs`), from the
 /// facts of the goal: the `decided` term of the instances used, with no
 /// certificate.
-pub(crate) fn judged<'s>(check: &mut Elaborator<'_, 's>, goal: &Goal<'_>) -> Elab<Answer> {
+pub(crate) fn judged<'s>(check: &mut Elaborator<'s>, goal: &Goal<'_>) -> Elab<Answer> {
     let type_ = goal.type_();
     let Some((judgment, part)) = check.judgment_goal(type_)? else {
         return Ok(Answer::NotMine);
@@ -129,7 +129,7 @@ pub(crate) fn judged<'s>(check: &mut Elaborator<'_, 's>, goal: &Goal<'_>) -> Ela
 /// What a refusal of the walk or of a premise answers: a wait on an
 /// unknown other than the goal's own, which is no goal of this decider
 /// yet, and otherwise what is blamed where the goal stands.
-fn refused(check: &mut Elaborator<'_, '_>, goal: &Goal<'_>, refusal: Refusal) -> Elab<Answer> {
+fn refused(check: &mut Elaborator<'_>, goal: &Goal<'_>, refusal: Refusal) -> Elab<Answer> {
     match refusal {
         Refusal::Stuck(on) if on != goal.hole() => Ok(Answer::Waits(on)),
         Refusal::Stuck(_) => Ok(Answer::NotMine),
@@ -140,7 +140,7 @@ fn refused(check: &mut Elaborator<'_, '_>, goal: &Goal<'_>, refusal: Refusal) ->
 /// The head a fact of a judgment is kept under: its former, read at
 /// `part`, where the file reaches it.
 fn judgment_head(
-    check: &mut Elaborator<'_, '_>,
+    check: &mut Elaborator<'_>,
     judgment: Judgment,
     part: Value,
 ) -> Elab<Option<(usize, u32)>> {
@@ -148,7 +148,7 @@ fn judgment_head(
     let Some(name) = crate::roles::Role::of_judgment(judgment) else {
         return Ok(None);
     };
-    let (run, writer) = (&mut *check.elaboration, check.check.writer_mut());
+    let (run, writer) = (&mut check.elaboration, check.check.writer_mut());
     let Some((block, member)) = run.role(name) else {
         return Ok(None);
     };
@@ -186,7 +186,7 @@ pub(crate) struct Judged {
 
 impl Judged {
     /// The message, the type and the part printed where the walk stands.
-    pub(crate) fn message(&self, check: &mut Elaborator<'_, '_>) -> Message {
+    pub(crate) fn message(&self, check: &mut Elaborator<'_>) -> Message {
         let type_ = crate::printer::printed(check, self.judged);
         let part = crate::printer::printed(check, self.failing);
         Message::new(self.template)
@@ -244,7 +244,7 @@ fn said(judgment: Judgment) -> (Code, &'static str, &'static str) {
 /// Each is a hypothesis the term holds, read by the arithmetic as it
 /// stands. O(the atoms of `depth` times the facts of function type).
 pub(crate) fn depth_bounds(
-    check: &mut Elaborator<'_, '_>,
+    check: &mut Elaborator<'_>,
     goal: &crate::deciders::Goal<'_>,
     reading: &luminus_kernel::Reading,
 ) -> Elab<Vec<Held>> {
@@ -273,7 +273,7 @@ pub(crate) fn depth_bounds(
 }
 
 /// The type `P` of a value `depth(P)`; none for any other value.
-fn depth_of(check: &mut Elaborator<'_, '_>, value: Value) -> Elab<Option<Value>> {
+fn depth_of(check: &mut Elaborator<'_>, value: Value) -> Elab<Option<Value>> {
     let weak = check.weak_head(value)?;
     let (luminus_kernel::Shape::Rigid(_, Some(arguments)), _) = check.shape(weak)? else {
         return Ok(None);
@@ -292,7 +292,7 @@ fn depth_of(check: &mut Elaborator<'_, '_>, value: Value) -> Elab<Option<Value>>
 /// result bounds `depth(P)` on the left and `P` compared with `part`
 /// fixes every binder: the instance and its type.
 fn bound_at(
-    check: &mut Elaborator<'_, '_>,
+    check: &mut Elaborator<'_>,
     value: Value,
     type_: Value,
     part: Value,

@@ -15,7 +15,7 @@ use super::*;
 /// the statement (`refrozen`). None where no `Frozen` is at the address
 /// or above it.
 pub(super) fn thawed(
-    check: &mut Elaborator<'_, '_>,
+    check: &mut Elaborator<'_>,
     node: Node,
     asked: &Asked,
     at: usize,
@@ -91,10 +91,10 @@ pub(super) fn thawed(
 /// Freezes again, after the statement that thawed them, the accesses a
 /// `Frozen` gave since `since`: each `freeze` at its address, a statement
 /// whose access the search finds, given back by the call that read it.
-pub(crate) fn refrozen<'s>(check: &mut Elaborator<'_, 's>, since: usize) -> Elab<()> {
+pub(crate) fn refrozen<'s>(check: &mut Elaborator<'s>, since: usize) -> Elab<()> {
     let thawed = check.elaboration.logs.thawed.split_off(since);
     for (address, node) in thawed {
-        let mut walk = move |check: &mut Elaborator<'_, 's>| frozen_again(check, node, address);
+        let mut walk = move |check: &mut Elaborator<'s>| frozen_again(check, node, address);
         let since = crate::unify::Since::begin(check);
         crate::statements::bind_walked(check, node, &mut walk)?;
         crate::unify::settle_statement(check, since)?;
@@ -106,7 +106,7 @@ pub(crate) fn refrozen<'s>(check: &mut Elaborator<'_, 's>, since: usize) -> Elab
 /// `Frozen` gave since `since` to a read, which gave them back: so a read
 /// through a `Frozen` is whole wherever it stands, at the end of a path
 /// as well as in a statement.
-pub(crate) fn refrozen_in_front(check: &mut Elaborator<'_, '_>, since: usize) -> Elab<()> {
+pub(crate) fn refrozen_in_front(check: &mut Elaborator<'_>, since: usize) -> Elab<()> {
     let thawed = check.elaboration.logs.thawed.split_off(since);
     for (address, node) in thawed {
         let began = check.began();
@@ -119,11 +119,7 @@ pub(crate) fn refrozen_in_front(check: &mut Elaborator<'_, '_>, since: usize) ->
 }
 
 /// The call `freeze(at = address)`, its access found by the search.
-pub(super) fn frozen_again(
-    check: &mut Elaborator<'_, '_>,
-    node: Node,
-    address: Value,
-) -> Elab<Typed> {
+pub(super) fn frozen_again(check: &mut Elaborator<'_>, node: Node, address: Value) -> Elab<Typed> {
     let freeze = crate::cells::role(check, node, Role::Freeze)?.clone_walked(check)?;
     let at = value_operand(check, node, address)?;
     crate::expression::call_written(check, node, freeze, vec![(Some("at"), at)])

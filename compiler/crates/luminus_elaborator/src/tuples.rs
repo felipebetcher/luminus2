@@ -21,8 +21,8 @@ use luminus_kernel::{QuoteTarget, quote_naming};
 /// The rule of a tuple type over the binders of the source: the type
 /// typed. Where it is the result of a function, a `_` in the place of an
 /// argument is a field with no name. The scope is left as it was found.
-pub(crate) fn tuple_type(check: &mut Elaborator<'_, '_>, binders: &[Node]) -> Elab<Typed> {
-    let run = &mut *check.elaboration;
+pub(crate) fn tuple_type(check: &mut Elaborator<'_>, binders: &[Node]) -> Elab<Typed> {
+    let run = &mut check.elaboration;
     let depth = run.scope.len();
     let holes = run.of_statement.signature_holes.len();
     let binders = &if run.of_statement.result_parameters.is_some() {
@@ -38,7 +38,7 @@ pub(crate) fn tuple_type(check: &mut Elaborator<'_, '_>, binders: &[Node]) -> El
         |check, position, _, asked| source.default(check, position, asked),
         |check, position, local| source.bound(check, position, local),
     );
-    let run = &mut *check.elaboration;
+    let run = &mut check.elaboration;
     run.leave(depth);
     run.of_statement.signature_holes.truncate(holes);
     typed
@@ -47,7 +47,7 @@ pub(crate) fn tuple_type(check: &mut Elaborator<'_, '_>, binders: &[Node]) -> El
 /// The rule of a tuple over the entries of the source, against the tuple
 /// type expected.
 pub(crate) fn tuple<'s>(
-    check: &mut Elaborator<'_, 's>,
+    check: &mut Elaborator<'s>,
     node: Node,
     entries: impl Iterator<Item = Node>,
     expected: Expected,
@@ -114,7 +114,7 @@ pub(crate) fn tuple<'s>(
 /// first (`language/syntax.md`, Tuple types). O(the fields and the types
 /// written).
 pub(crate) fn tuple_of_its_fields<'s>(
-    check: &mut Elaborator<'_, 's>,
+    check: &mut Elaborator<'s>,
     node: Node,
     entries: impl Iterator<Item = Node>,
 ) -> Elab<Typed> {
@@ -180,7 +180,7 @@ pub(crate) enum FieldPart {
 /// says that no walk said yet that a field holds its local: the tuple
 /// says it where the field stands.
 pub(crate) fn tuple_of<'s>(
-    check: &mut Elaborator<'_, 's>,
+    check: &mut Elaborator<'s>,
     node: Node,
     mut fields: Vec<TupleField<'s>>,
     uses: bool,
@@ -217,7 +217,7 @@ pub(crate) fn tuple_of<'s>(
             types.push(type_value);
             // A field whose value is a local held `ghost` is marked so,
             // where its type does not already say it.
-            let run = &*check.elaboration;
+            let run = &check.elaboration;
             let held_ghost = fields[position]
                 .held
                 .and_then(|local| run.locals.get(&local))

@@ -34,8 +34,8 @@ pub(crate) struct Written {
 }
 
 /// The fields written of a local that still stand in scope.
-fn written_of(check: &Elaborator<'_, '_>, local: Local) -> Vec<(u32, Local)> {
-    let run = &*check.elaboration;
+fn written_of(check: &Elaborator<'_>, local: Local) -> Vec<(u32, Local)> {
+    let run = &check.elaboration;
     run.logs
         .written_fields
         .iter()
@@ -52,7 +52,7 @@ fn written_of(check: &Elaborator<'_, '_>, local: Local) -> Vec<(u32, Local)> {
 
 /// The local that holds what was written to a field of a local; none
 /// where the field was not written.
-pub(crate) fn field_read(check: &Elaborator<'_, '_>, local: Local, field: u32) -> Option<Local> {
+pub(crate) fn field_read(check: &Elaborator<'_>, local: Local, field: u32) -> Option<Local> {
     written_of(check, local)
         .into_iter()
         .rev()
@@ -63,7 +63,7 @@ pub(crate) fn field_read(check: &Elaborator<'_, '_>, local: Local, field: u32) -
 /// The number of a field of a local's record by its name; none where its
 /// type has no such field.
 pub(crate) fn field_number(
-    check: &mut Elaborator<'_, '_>,
+    check: &mut Elaborator<'_>,
     local: Local,
     name: Token,
 ) -> Elab<Option<u32>> {
@@ -79,17 +79,13 @@ pub(crate) fn field_number(
 }
 
 /// Whether fields of a local were written since it was bound.
-pub(crate) fn any_written(check: &Elaborator<'_, '_>, local: Local) -> bool {
+pub(crate) fn any_written(check: &Elaborator<'_>, local: Local) -> bool {
     !written_of(check, local).is_empty()
 }
 
 /// The number of a field of a record by its name, and the type the field
 /// has under the fields before it as they are now.
-fn field_of(
-    check: &mut Elaborator<'_, '_>,
-    local: Local,
-    name: Token,
-) -> Elab<Option<(u32, Value)>> {
+fn field_of(check: &mut Elaborator<'_>, local: Local, name: Token) -> Elab<Option<(u32, Value)>> {
     let type_ = check.local_type(local);
     let Some((fields, signs)) = crate::expression::field_signs(check, type_)? else {
         return Ok(None);
@@ -116,7 +112,7 @@ fn field_of(
 
 /// `mutable v.field = e;` of a local with no address.
 pub(crate) fn field_written(
-    check: &mut Elaborator<'_, '_>,
+    check: &mut Elaborator<'_>,
     item: Node,
     local: Local,
     field: Token,
@@ -158,7 +154,7 @@ pub(crate) fn field_written(
 /// second, built of its fields as they are and the one written, and so
 /// on down. O(the fields of the records the path crosses).
 pub(crate) fn path_written(
-    check: &mut Elaborator<'_, '_>,
+    check: &mut Elaborator<'_>,
     item: Node,
     local: Local,
     fields: &[Token],
@@ -184,7 +180,7 @@ pub(crate) fn path_written(
     };
     let rest = rest.to_vec();
     let mut walk =
-        |check: &mut Elaborator<'_, '_>| rebuilt(check, item, (base, &path), type_, &rest, value);
+        |check: &mut Elaborator<'_>| rebuilt(check, item, (base, &path), type_, &rest, value);
     let held = crate::statements::bind_walked_value(check, item, &mut walk)?;
     let Value::Local(held) = held else {
         return Err(luminus_kernel::Wrong::Malformed.into());
@@ -203,7 +199,7 @@ pub(crate) fn path_written(
 /// field `fields` names written: the value, or, where more fields
 /// follow, the record it holds rebuilt the same way.
 fn rebuilt(
-    check: &mut Elaborator<'_, '_>,
+    check: &mut Elaborator<'_>,
     node: Node,
     (base, path): (Local, &[u32]),
     type_: Value,
@@ -230,7 +226,7 @@ fn rebuilt(
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
     // The record as it is, read along the path where a field is asked.
-    let along = |check: &mut Elaborator<'_, '_>, field: u32| -> Elab<Typed> {
+    let along = |check: &mut Elaborator<'_>, field: u32| -> Elab<Typed> {
         let mut at = check.variable(Fresh::NEW, base)?;
         for &step in path.iter().chain(std::iter::once(&field)) {
             at = crate::expression::field_written(check, at, step)?;
@@ -266,7 +262,7 @@ fn rebuilt(
     crate::constructors::record_of(check, node, type_, parts)
 }
 
-fn private(check: &mut Elaborator<'_, '_>, field: Token) -> crate::elaboration::Stop {
+fn private(check: &mut Elaborator<'_>, field: Token) -> crate::elaboration::Stop {
     check.elaboration.error_found_by(
         Code::TokensOpenedOutsideModule,
         "memory.md#the-cut",
@@ -275,7 +271,7 @@ fn private(check: &mut Elaborator<'_, '_>, field: Token) -> crate::elaboration::
     )
 }
 
-fn no_field(check: &mut Elaborator<'_, '_>, field: Token) -> crate::elaboration::Stop {
+fn no_field(check: &mut Elaborator<'_>, field: Token) -> crate::elaboration::Stop {
     check.elaboration.error_found_by(
         Code::NoSuchField,
         "memory.md",
@@ -288,7 +284,7 @@ fn no_field(check: &mut Elaborator<'_, '_>, field: Token) -> crate::elaboration:
 /// over its fields as they are, bound in front of the statement under
 /// its name, which then stands for it. None where no field was written.
 pub(crate) fn whole<'s>(
-    check: &mut Elaborator<'_, 's>,
+    check: &mut Elaborator<'s>,
     node: Node,
     name: &'s str,
     local: Local,
@@ -377,7 +373,7 @@ pub(crate) fn whole<'s>(
 /// The part a name stands for where it is used whole: the local, or the
 /// record of its fields where some were written.
 pub(crate) fn used_whole<'s>(
-    check: &mut Elaborator<'_, 's>,
+    check: &mut Elaborator<'s>,
     node: Node,
     name: &'s str,
     local: Local,

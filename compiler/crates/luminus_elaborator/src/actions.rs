@@ -43,8 +43,8 @@ use crate::names::Place;
 /// States on each definition of the block whether it is an action, from
 /// the reasons its walk found, decides each binding that waited for it,
 /// and asks again each comparison that waited on one.
-pub(crate) fn settle(check: &mut Elaborator<'_, '_>) {
-    let (run, writer) = (&mut *check.elaboration, check.check.writer_mut());
+pub(crate) fn settle(check: &mut Elaborator<'_>) {
+    let (run, writer) = (&mut check.elaboration, check.check.writer_mut());
     let count = run.places.len();
     let mut rank: Vec<u32> = vec![0; count];
     let mut users: Vec<Vec<u32>> = vec![Vec::new(); count];
@@ -111,7 +111,7 @@ pub(crate) fn settle(check: &mut Elaborator<'_, '_>) {
     let leans = check.take_leans();
     for (leaned, spot) in leans {
         let gives = check.leaned_decided_as(leaned, &acts);
-        let run = &mut *check.elaboration;
+        let run = &mut check.elaboration;
         // A lean is told where the driver said a part stands.
         let place = Place::of_spot(spot).unwrap_or_else(|| run.place(run.standing_at));
         if gives {

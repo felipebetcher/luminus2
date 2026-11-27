@@ -105,7 +105,7 @@ enum Waited {
 /// proof, the answer of the first branch not proved, or none where
 /// nothing is split.
 pub(crate) fn split(
-    check: &mut Elaborator<'_, '_>,
+    check: &mut Elaborator<'_>,
     goal: &Goal<'_>,
     when: When,
     read: &[Value],
@@ -297,11 +297,7 @@ pub(crate) fn split(
 /// is sought again under it. None where no atom has bounds or the goal
 /// is not proved with them. So independent `match`es cost the sum of
 /// their cases, not the product, where their bounds are enough.
-fn by_bounds(
-    check: &mut Elaborator<'_, '_>,
-    goal: &Goal<'_>,
-    read: &[Value],
-) -> Elab<Option<Answer>> {
+fn by_bounds(check: &mut Elaborator<'_>, goal: &Goal<'_>, read: &[Value]) -> Elab<Option<Answer>> {
     let mut facts = Vec::new();
     for &atom in read {
         let Some((least, greatest)) = bounds(check, atom)? else {
@@ -360,7 +356,7 @@ type Bounds = (Option<Value>, Value);
 /// constructor that fits: each the value in its case, the least none
 /// where it is zero. None for any other atom. O(the constructors), a
 /// probe and a weak head each.
-fn bounds(check: &mut Elaborator<'_, '_>, atom: Value) -> Elab<Option<Bounds>> {
+fn bounds(check: &mut Elaborator<'_>, atom: Value) -> Elab<Option<Bounds>> {
     let weak = check.weak_head(atom)?;
     let (Shape::Neutral(neutral), _) = check.shape(weak)? else {
         return Ok(None);
@@ -427,12 +423,12 @@ fn below(left: &[u32], right: &[u32]) -> bool {
 
 /// One question of the budget of cases of the question in work spent:
 /// whether one was left (`deciders::budget`).
-fn spent(check: &mut Elaborator<'_, '_>, goal: &Goal<'_>) -> Elab<bool> {
+fn spent(check: &mut Elaborator<'_>, goal: &Goal<'_>) -> Elab<bool> {
     Ok(crate::deciders::budget(check, goal)?.split())
 }
 
 /// The former at the weak head of a type.
-fn former_of(check: &mut Elaborator<'_, '_>, type_: Value) -> Elab<Option<Former>> {
+fn former_of(check: &mut Elaborator<'_>, type_: Value) -> Elab<Option<Former>> {
     let weak = check.weak_head(type_)?;
     Ok(match check.shape(weak)? {
         (Shape::Rigid(mentioned, _), _) => Some((
@@ -448,7 +444,7 @@ fn former_of(check: &mut Elaborator<'_, '_>, type_: Value) -> Elab<Option<Former
 /// arguments of a call or a constructor, the fields of a tuple and the
 /// value a neutral eliminates, and not under a binder. O(the values
 /// read).
-fn waited(check: &mut Elaborator<'_, '_>, roots: &[Value]) -> Elab<Vec<Waited>> {
+fn waited(check: &mut Elaborator<'_>, roots: &[Value]) -> Elab<Vec<Waited>> {
     let mut seen = Set::default();
     let mut found = Vec::new();
     let mut work: Vec<Value> = roots.iter().rev().copied().collect();
@@ -529,7 +525,7 @@ struct Split {
 /// what `base` holds and the fields. The proof is the `match` on the
 /// variable at `motive`.
 fn split_variable(
-    check: &mut Elaborator<'_, '_>,
+    check: &mut Elaborator<'_>,
     goal: &Goal<'_>,
     when: When,
     motive: Value,
@@ -632,7 +628,7 @@ fn split_variable(
 /// one inside another each add theirs, the outermost first. A
 /// refutation with no case as it is.
 fn in_case(
-    check: &mut Elaborator<'_, '_>,
+    check: &mut Elaborator<'_>,
     refutation: deciders::Refutation,
     (name, case): (String, Option<String>),
     asked: String,
@@ -677,7 +673,7 @@ fn in_case(
 /// where the proposition was split on already on this path, or has no
 /// decision.
 fn split_decision(
-    check: &mut Elaborator<'_, '_>,
+    check: &mut Elaborator<'_>,
     goal: &Goal<'_>,
     when: When,
     base: Within,
@@ -786,7 +782,7 @@ pub(crate) type ConstructorHead = (usize, luminus_terms::Member, u32);
 /// The constructor a value is written with at its weak head, a list
 /// literal read as its constructors; none for any other value.
 pub(crate) fn constructor_head(
-    check: &mut Elaborator<'_, '_>,
+    check: &mut Elaborator<'_>,
     value: Value,
 ) -> Elab<Option<ConstructorHead>> {
     let mut weak = check.weak_head(value)?;
@@ -833,7 +829,7 @@ pub(crate) fn constructor_head(
 /// reads the cases as the kernel computes them. O(the constructors, a
 /// probe and a weak head each).
 pub(crate) fn inverse(
-    check: &mut Elaborator<'_, '_>,
+    check: &mut Elaborator<'_>,
     call: Value,
 ) -> Elab<Option<(Local, Vec<ConstructorHead>)>> {
     let weak = check.weak_head(call)?;
@@ -875,7 +871,7 @@ pub(crate) fn inverse(
 /// split. None where nothing reads `e` but `e`, which no split reduces.
 /// O(the hypotheses), and the split.
 fn generalized(
-    check: &mut Elaborator<'_, '_>,
+    check: &mut Elaborator<'_>,
     goal: &Goal<'_>,
     when: When,
     base: Within,

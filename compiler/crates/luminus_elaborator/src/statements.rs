@@ -75,11 +75,11 @@ impl<'s> Writing<'s> {
     /// A sequence of `names` names or more, of the type expected of it
     /// where one is.
     pub(crate) fn new(
-        check: &mut Elaborator<'_, 's>,
+        check: &mut Elaborator<'s>,
         names: usize,
         expected: Option<Expected>,
     ) -> Self {
-        let run = &mut *check.elaboration;
+        let run = &mut check.elaboration;
         let serial = run.sequences_ended.len() as u32;
         run.sequences_ended.push(false);
         Self {
@@ -96,7 +96,7 @@ impl<'s> Writing<'s> {
 
     /// Makes room for `names` more names: where the frame has none left,
     /// a frame twice as large goes on inside it.
-    pub(crate) fn reserve(&mut self, check: &mut Elaborator<'_, 's>, names: usize) {
+    pub(crate) fn reserve(&mut self, check: &mut Elaborator<'s>, names: usize) {
         check.room(&mut self.sequence, names);
     }
 
@@ -105,8 +105,8 @@ impl<'s> Writing<'s> {
     /// The answer is the level of its binder.
     pub(crate) fn bind_place(
         &mut self,
-        check: &mut Elaborator<'_, 's>,
-        value: impl FnOnce(&mut Elaborator<'_, 's>) -> Elab<Typed>,
+        check: &mut Elaborator<'s>,
+        value: impl FnOnce(&mut Elaborator<'s>) -> Elab<Typed>,
         type_: Value,
         mark: Option<Class>,
         name: Option<Token>,
@@ -122,7 +122,7 @@ impl<'s> Writing<'s> {
     /// variable is bound to the value.
     pub(crate) fn bind_in_place_of(
         &mut self,
-        check: &mut Elaborator<'_, 's>,
+        check: &mut Elaborator<'s>,
         value: Value,
         type_: Value,
         written: &'s str,
@@ -148,8 +148,8 @@ impl<'s> Writing<'s> {
     /// gives it.
     fn bound(
         &mut self,
-        check: &mut Elaborator<'_, 's>,
-        value: impl FnOnce(&mut Elaborator<'_, 's>) -> Elab<Typed>,
+        check: &mut Elaborator<'s>,
+        value: impl FnOnce(&mut Elaborator<'s>) -> Elab<Typed>,
         type_: Value,
         mark: Option<Class>,
         written: Option<&'s str>,
@@ -169,10 +169,10 @@ impl<'s> Writing<'s> {
     /// it twice.
     pub(crate) fn written(
         &mut self,
-        check: &mut Elaborator<'_, 's>,
+        check: &mut Elaborator<'s>,
         name: Option<Token>,
     ) -> Elab<Option<&'s str>> {
-        let run = &mut *check.elaboration;
+        let run = &mut check.elaboration;
         let written = name.map(|name| run.statement.token_text(name));
         if let (Some(name), Some(written)) = (name, written) {
             if self.in_statement.contains(&written) {
@@ -194,11 +194,11 @@ impl<'s> Writing<'s> {
     /// which it is mentioned.
     pub(crate) fn entered(
         &mut self,
-        check: &mut Elaborator<'_, 's>,
+        check: &mut Elaborator<'s>,
         written: Option<&'s str>,
         binding: Value,
     ) -> u32 {
-        let run = &mut *check.elaboration;
+        let run = &mut check.elaboration;
         let level = run.scope.len() as u32;
         run.enter(written, binding);
         level
@@ -208,7 +208,7 @@ impl<'s> Writing<'s> {
     /// on (`loops.rs`, `Handed`).
     pub(crate) fn entered_standing_for(
         &mut self,
-        check: &mut Elaborator<'_, 's>,
+        check: &mut Elaborator<'s>,
         written: Option<&'s str>,
         binding: Value,
         origin: luminus_kernel::Local,
@@ -222,7 +222,7 @@ impl<'s> Writing<'s> {
     /// was at `depth`.
     pub(crate) fn finish(
         self,
-        check: &mut Elaborator<'_, 's>,
+        check: &mut Elaborator<'s>,
         depth: usize,
         result: Typed,
     ) -> Elab<Typed> {
@@ -232,7 +232,7 @@ impl<'s> Writing<'s> {
         // is a new one: what holds a new value gives one, and what
         // leans on a member not decided yet leans on it too.
         let mut holds = self.holds;
-        let run = &mut *check.elaboration;
+        let run = &mut check.elaboration;
         run.sequences_ended[self.serial as usize] = true;
         let serial = self.serial;
         run.logs.held_late.retain(|(of, verdict, members)| {
@@ -271,7 +271,7 @@ impl<'s> Writing<'s> {
 /// one. O(1) for each statement beside its walk, and no nesting for their
 /// number.
 pub(crate) fn block<'s>(
-    check: &mut Elaborator<'_, 's>,
+    check: &mut Elaborator<'s>,
     node: Node,
     items: Children<'s>,
     has_value: bool,
@@ -299,7 +299,7 @@ pub(crate) fn block<'s>(
 /// walked, and every unknown made so far is solved, so no class it reads
 /// waits. Else it is replayed with a later statement, or where the
 /// definition is whole. O(the sequences open), beside the replay.
-fn count_finished(check: &mut Elaborator<'_, '_>) {
+fn count_finished(check: &mut Elaborator<'_>) {
     if check.limits().tuning.replayed != luminus_kernel::Replayed::AtEachStatement {
         return;
     }
@@ -320,7 +320,7 @@ fn count_finished(check: &mut Elaborator<'_, '_>) {
 /// A block's statements, then its value: where it is an end of a part in
 /// work, what that part's end gives (`paths.rs`, `leave`).
 fn block_in<'s>(
-    check: &mut Elaborator<'_, 's>,
+    check: &mut Elaborator<'s>,
     node: Node,
     items: Vec<Node>,
     value: Option<Node>,
@@ -341,7 +341,7 @@ fn block_in<'s>(
         crate::unify::settle_hypotheses(check, since)?;
         return written;
     }
-    let run = &*check.elaboration;
+    let run = &check.elaboration;
     let depth = run.scope.len();
     // A name the block binds to a module is bound to the end of the
     // block.
@@ -411,7 +411,7 @@ fn block_in<'s>(
 
 /// Says whether the sequence in work is lent to a block with no
 /// statement of its own (`Writing::lent`), and gives what it said before.
-fn lend(check: &mut Elaborator<'_, '_>, lent: bool) -> bool {
+fn lend(check: &mut Elaborator<'_>, lent: bool) -> bool {
     match check.elaboration.context.last_mut::<crate::front::Front>() {
         Some(Front::Writing(writing)) => std::mem::replace(&mut writing.lent, lent),
         Some(Front::Body(_, _, _, body)) => std::mem::replace(body, lent),
@@ -420,7 +420,7 @@ fn lend(check: &mut Elaborator<'_, '_>, lent: bool) -> bool {
 }
 
 /// The sequence of the block in work, taken to add a statement to it.
-pub(crate) fn writing<'s>(check: &mut Elaborator<'_, 's>) -> Elab<Writing<'s>> {
+pub(crate) fn writing<'s>(check: &mut Elaborator<'s>) -> Elab<Writing<'s>> {
     front::take(check).ok_or_else(|| luminus_kernel::Wrong::Malformed.into())
 }
 
@@ -429,7 +429,7 @@ pub(crate) fn writing<'s>(check: &mut Elaborator<'_, 's>) -> Elab<Writing<'s>> {
 /// do, and a block and a `match` hand the type on to what they end in,
 /// which is asked there. Any other is walked first and LUS2027 where it
 /// is no `Unit`.
-pub(crate) fn takes_its_type(check: &Elaborator<'_, '_>, value: Node) -> bool {
+pub(crate) fn takes_its_type(check: &Elaborator<'_>, value: Node) -> bool {
     matches!(
         check.elaboration.statement.expression(value),
         Expression::Constructor { .. }
@@ -452,7 +452,7 @@ pub(crate) fn takes_its_type(check: &Elaborator<'_, '_>, value: Node) -> bool {
 /// `match`, The motive), and a tuple, which waits for the type expected
 /// of it elsewhere, would wait on what only it fixes.
 pub(crate) fn block_value(
-    check: &mut Elaborator<'_, '_>,
+    check: &mut Elaborator<'_>,
     node: Node,
     value: Option<Node>,
     expected: Option<Expected>,
@@ -523,7 +523,7 @@ pub(crate) fn block_value(
 /// The constructor a value of a type is of, told by the type alone: the
 /// one it has, or the one its indices leave that can be built
 /// (`Check::alone`). None where it waits.
-pub(crate) fn alone(check: &mut Elaborator<'_, '_>, type_: Value) -> Elab<Option<u32>> {
+pub(crate) fn alone(check: &mut Elaborator<'_>, type_: Value) -> Elab<Option<u32>> {
     match check.alone(type_) {
         Ok(alone) => Ok(alone),
         Err(Refusal::Stuck(_)) => Ok(None),
@@ -540,7 +540,7 @@ pub(crate) fn alone(check: &mut Elaborator<'_, '_>, type_: Value) -> Elab<Option
 /// end of the statement, as it decides the binder of `absurd()`: `dead`
 /// says the body is in such a branch. None elsewhere.
 pub(crate) fn refuted_body(
-    check: &mut Elaborator<'_, '_>,
+    check: &mut Elaborator<'_>,
     node: Node,
     expected: Expected,
     dead: bool,
@@ -581,7 +581,7 @@ pub(crate) fn refuted_body(
 
 /// The error of a block with no value where the type expected has no
 /// value with every entry left out.
-pub(crate) fn no_value(check: &mut Elaborator<'_, '_>, node: Node) -> Stop {
+pub(crate) fn no_value(check: &mut Elaborator<'_>, node: Node) -> Stop {
     check.elaboration.error_found_by(
         Code::BlockHasNoValue,
         "syntax.md#blocks",
@@ -591,7 +591,7 @@ pub(crate) fn no_value(check: &mut Elaborator<'_, '_>, node: Node) -> Stop {
 }
 
 /// The prelude's `Unit` as a type, typed by the rule of a mention.
-pub(crate) fn unit_typed(check: &mut Elaborator<'_, '_>, node: Node) -> Elab<Typed> {
+pub(crate) fn unit_typed(check: &mut Elaborator<'_>, node: Node) -> Elab<Typed> {
     match role_mention(check, Role::Unit)? {
         Some(unit) => Ok(unit),
         None => Err(check.elaboration.error_found_by(
@@ -607,7 +607,7 @@ pub(crate) fn unit_typed(check: &mut Elaborator<'_, '_>, node: Node) -> Elab<Typ
 
 /// The value of `Unit` and its type: what a block with no value is where
 /// nothing is expected of it.
-pub(crate) fn unit(check: &mut Elaborator<'_, '_>, node: Node) -> Elab<Typed> {
+pub(crate) fn unit(check: &mut Elaborator<'_>, node: Node) -> Elab<Typed> {
     let type_ = unit_typed(check, node)?;
     let expected = check.as_expected(&type_)?;
     construct(check, node, expected, Which::Only, None)
@@ -616,7 +616,7 @@ pub(crate) fn unit(check: &mut Elaborator<'_, '_>, node: Node) -> Elab<Typed> {
 /// One statement of a block.
 /// Whether a value a block binds by name is a member of its own: a
 /// `type`, or a function with a key where code runs (`local.rs`).
-fn member_of_its_own(check: &mut Elaborator<'_, '_>, value: Node) -> Elab<bool> {
+fn member_of_its_own(check: &mut Elaborator<'_>, value: Node) -> Elab<bool> {
     let statement = check.elaboration.statement;
     let form = match marking(statement, value) {
         Marking::Type(_, operand) => operand,
@@ -636,7 +636,7 @@ fn member_of_its_own(check: &mut Elaborator<'_, '_>, value: Node) -> Elab<bool> 
 }
 
 /// A member a block binds by name (`member_of_its_own`).
-fn member_in_block(check: &mut Elaborator<'_, '_>, name: Token, value: Node) -> Elab<()> {
+fn member_in_block(check: &mut Elaborator<'_>, name: Token, value: Node) -> Elab<()> {
     let statement = check.elaboration.statement;
     let (class, form) = match marking(statement, value) {
         Marking::Type(class, operand) => (Some(class), operand),
@@ -651,7 +651,7 @@ fn member_in_block(check: &mut Elaborator<'_, '_>, name: Token, value: Node) -> 
 /// A local just bound that has a cell (`places.rs`, `has_cell`), which
 /// its name stands for from here on.
 pub(crate) fn addressed<'s>(
-    check: &mut Elaborator<'_, 's>,
+    check: &mut Elaborator<'s>,
     item: Node,
     name: Token,
     binding: Value,
@@ -665,7 +665,7 @@ pub(crate) fn addressed<'s>(
     crate::cells::bind(check, item, name, local)
 }
 
-pub(crate) fn statement<'s>(check: &mut Elaborator<'_, 's>, item: Node) -> Elab<()> {
+pub(crate) fn statement<'s>(check: &mut Elaborator<'s>, item: Node) -> Elab<()> {
     let source = check.elaboration.statement;
     if module_bound(check, item)? {
         return Ok(());
@@ -821,7 +821,7 @@ pub(crate) fn statement<'s>(check: &mut Elaborator<'_, 's>, item: Node) -> Elab<
 /// by a pattern on a module: each name is bound, to the end of the
 /// block, to what the path ends in, and the sequence gets no statement,
 /// since a module has no term. Answers whether the statement was one.
-fn module_bound<'s>(check: &mut Elaborator<'_, 's>, item: Node) -> Elab<bool> {
+fn module_bound<'s>(check: &mut Elaborator<'s>, item: Node) -> Elab<bool> {
     let source = check.elaboration.statement;
     let (pattern, value) = match source.statement(item) {
         StatementForm::Definition {
@@ -844,7 +844,7 @@ fn module_bound<'s>(check: &mut Elaborator<'_, 's>, item: Node) -> Elab<bool> {
     let Some(stands) = crate::resolve::stands_for(check, value)? else {
         return Ok(false);
     };
-    let run = &mut *check.elaboration;
+    let run = &mut check.elaboration;
     match (pattern, stands) {
         (Err(name), stands) => run.bind_alias(source.token_text(name), stands),
         (Ok(fields), Stands::Module(module)) => {
@@ -899,7 +899,7 @@ pub(crate) enum Declared {
 /// In a sequence lent to a block with no statement of its own, the value
 /// is a part of the statement in work, and is bound in front of it.
 pub(crate) fn bind_unnamed(
-    check: &mut Elaborator<'_, '_>,
+    check: &mut Elaborator<'_>,
     value: Node,
     type_: Option<Value>,
 ) -> Elab<Value> {
@@ -917,7 +917,7 @@ pub(crate) fn bind_unnamed(
 /// The statement of a write, `mutable name = value;`: a new local of the
 /// name, of the type of the local it hides (`loops.rs`, `write`).
 pub(crate) fn bind_written(
-    check: &mut Elaborator<'_, '_>,
+    check: &mut Elaborator<'_>,
     name: Token,
     (type_, constant): (Value, bool),
     value: Node,
@@ -933,10 +933,10 @@ pub(crate) fn bind_written(
 
 /// What gives the value of a statement the checker writes, in place of
 /// the walk of its node.
-pub(crate) type Walk<'a, 's> = &'a mut dyn FnMut(&mut Elaborator<'_, 's>) -> Elab<Typed>;
+pub(crate) type Walk<'a, 's> = &'a mut dyn FnMut(&mut Elaborator<'s>) -> Elab<Typed>;
 
 pub(crate) fn bind<'s>(
-    check: &mut Elaborator<'_, 's>,
+    check: &mut Elaborator<'s>,
     name: Option<Token>,
     declared: Option<Declared>,
     value: Node,
@@ -948,7 +948,7 @@ pub(crate) fn bind<'s>(
 /// part the checker writes where the source writes another form, as a
 /// write of a cell (`loops.rs`, `write`). `node` is where it is blamed.
 pub(crate) fn bind_walked<'s>(
-    check: &mut Elaborator<'_, 's>,
+    check: &mut Elaborator<'s>,
     node: Node,
     walk: Walk<'_, 's>,
 ) -> Elab<()> {
@@ -957,7 +957,7 @@ pub(crate) fn bind_walked<'s>(
 
 /// As `bind_walked`, and the value of the binding.
 pub(crate) fn bind_walked_value<'s>(
-    check: &mut Elaborator<'_, 's>,
+    check: &mut Elaborator<'s>,
     node: Node,
     walk: Walk<'_, 's>,
 ) -> Elab<Value> {
@@ -968,7 +968,7 @@ pub(crate) fn bind_walked_value<'s>(
 /// tuple into a name for each field, as `names` writes them, a field with
 /// none written given none: the locals.
 pub(crate) fn opened_statement<'s>(
-    check: &mut Elaborator<'_, 's>,
+    check: &mut Elaborator<'s>,
     whole: luminus_kernel::Local,
     names: &[Option<&'s str>],
 ) -> Elab<Vec<luminus_kernel::Local>> {
@@ -1000,7 +1000,7 @@ pub(crate) fn opened_statement<'s>(
 }
 
 fn bind_with<'s>(
-    check: &mut Elaborator<'_, 's>,
+    check: &mut Elaborator<'s>,
     name: Option<Token>,
     declared: Option<Declared>,
     value: Node,
@@ -1039,7 +1039,7 @@ fn bind_with<'s>(
     };
     let binding = declaring.answer(check, written)?;
     settle_statement(check, since)?;
-    let run = &mut *check.elaboration;
+    let run = &mut check.elaboration;
     run.statements_made += 1;
     run.context
         .push(crate::context::OpenStatement(run.statements_made));
@@ -1079,7 +1079,7 @@ fn bind_with<'s>(
 /// Gives the block in work a type, which the other branches of a
 /// statement that takes a value apart give: the type expected of the
 /// block, or one left to be found.
-fn block_type(check: &mut Elaborator<'_, '_>, writing: &mut Writing<'_>) -> Elab<()> {
+fn block_type(check: &mut Elaborator<'_>, writing: &mut Writing<'_>) -> Elab<()> {
     check.sequence_type(&mut writing.sequence)?;
     Ok(())
 }

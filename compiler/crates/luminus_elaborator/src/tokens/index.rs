@@ -107,7 +107,7 @@ enum Undo {
 impl Index {
     /// Reads the log from where the last reading stopped, after it undid
     /// what it took from events a checkpoint took back.
-    fn read_log(&mut self, check: &Elaborator<'_, '_>) {
+    fn read_log(&mut self, check: &Elaborator<'_>) {
         let kept = check.log_kept_through(self.stamp).min(self.read);
         while let Some((event, _)) = self.undo.last()
             && *event >= kept
@@ -156,7 +156,7 @@ impl Index {
     }
 
     /// Takes in one event.
-    fn take(&mut self, check: &Elaborator<'_, '_>, at: u32) {
+    fn take(&mut self, check: &Elaborator<'_>, at: u32) {
         let undo = match check.logged(at) {
             LoggedEvent::Use { local, .. } => {
                 let stands = stands_for_later(check, at).unwrap_or(at);
@@ -218,7 +218,7 @@ impl Index {
         })
     }
 
-    fn opened_into_names(&self, check: &Elaborator<'_, '_>, local: Local) -> bool {
+    fn opened_into_names(&self, check: &Elaborator<'_>, local: Local) -> bool {
         let Some(uses) = self.uses.get(&local) else {
             return false;
         };
@@ -238,7 +238,7 @@ impl Index {
     /// field of it on the way.
     fn spent(
         &self,
-        check: &Elaborator<'_, '_>,
+        check: &Elaborator<'_>,
         local: Local,
         path: &[u32],
         whole: bool,
@@ -258,7 +258,7 @@ impl Index {
     /// `after` alone where it is given.
     fn spent_after(
         &self,
-        check: &Elaborator<'_, '_>,
+        check: &Elaborator<'_>,
         local: Local,
         path: &[u32],
         whole: bool,
@@ -304,7 +304,7 @@ impl Index {
 /// event at `at`, the innermost: a record placed before its first event
 /// is one, placed where it was marked (`Check::later`). None where the
 /// event stands where it was logged. O(the records around it).
-fn stands_for_later(check: &Elaborator<'_, '_>, at: u32) -> Option<u32> {
+fn stands_for_later(check: &Elaborator<'_>, at: u32) -> Option<u32> {
     let mut record = check.logged_in(at);
     loop {
         if let Some(part) = check.record_placed(record)
@@ -319,7 +319,7 @@ fn stands_for_later(check: &Elaborator<'_, '_>, at: u32) -> Option<u32> {
 /// Whether the event at `at` is counted on a path: no record around it
 /// was placed nowhere, or where nothing is counted. O(the records around
 /// it).
-fn counted(check: &Elaborator<'_, '_>, at: u32) -> bool {
+fn counted(check: &Elaborator<'_>, at: u32) -> bool {
     let mut record = Some(check.logged_in(at));
     while let Some(inside) = record {
         if !check.record_counted(inside) {
@@ -335,7 +335,7 @@ fn counted(check: &Elaborator<'_, '_>, at: u32) -> bool {
 /// apart or later, the one before the `Part` event that places the part.
 /// None at the start of the log, and for a part not placed yet or placed
 /// nowhere. O(the walks apart the event begins).
-fn stands_after(check: &Elaborator<'_, '_>, mut at: u32) -> Option<u32> {
+fn stands_after(check: &Elaborator<'_>, mut at: u32) -> Option<u32> {
     loop {
         match check.logged_before(at) {
             Some(before) => return Some(before),
@@ -345,10 +345,7 @@ fn stands_after(check: &Elaborator<'_, '_>, mut at: u32) -> Option<u32> {
 }
 
 /// Reads the log as far as it is, and answers a question of the index.
-fn asked<T>(
-    check: &mut Elaborator<'_, '_>,
-    question: impl FnOnce(&Index, &Elaborator<'_, '_>) -> T,
-) -> T {
+fn asked<T>(check: &mut Elaborator<'_>, question: impl FnOnce(&Index, &Elaborator<'_>) -> T) -> T {
     let mut index = std::mem::take(&mut check.elaboration.index);
     index.read_log(check);
     let answer = question(&index, check);
@@ -360,7 +357,7 @@ fn asked<T>(
 /// it that holds the field path `path`: a use of the local, or of a field
 /// read of it on the way to the path, that stands on the path and not in
 /// an earlier branch of a `match` whose branches are still being walked.
-pub(crate) fn spent(check: &mut Elaborator<'_, '_>, local: Local, path: &[u32]) -> Option<Spot> {
+pub(crate) fn spent(check: &mut Elaborator<'_>, local: Local, path: &[u32]) -> Option<Spot> {
     asked(check, |index, check| index.spent(check, local, path, true))
 }
 
@@ -368,7 +365,7 @@ pub(crate) fn spent(check: &mut Elaborator<'_, '_>, local: Local, path: &[u32]) 
 /// field at `path` of a record a statement opened is the name it gave the
 /// field, and a use of the record whole is the opening's.
 pub(crate) fn spent_through_field(
-    check: &mut Elaborator<'_, '_>,
+    check: &mut Elaborator<'_>,
     local: Local,
     path: &[u32],
 ) -> Option<Spot> {
@@ -378,13 +375,13 @@ pub(crate) fn spent_through_field(
 /// Whether a statement on the path to where the search stands opened
 /// `local` into names, one for each field: its fields are those names,
 /// and a search reads them and not the local.
-pub(crate) fn opened_into_names(check: &mut Elaborator<'_, '_>, local: Local) -> bool {
+pub(crate) fn opened_into_names(check: &mut Elaborator<'_>, local: Local) -> bool {
     asked(check, |index, check| index.opened_into_names(check, local))
 }
 
 /// Marks where a part stands that is walked later (`Check::later`), and
 /// keeps the `match`es open there, for a search answered there.
-pub(crate) fn later(check: &mut Elaborator<'_, '_>) -> Later {
+pub(crate) fn later(check: &mut Elaborator<'_>) -> Later {
     let later = check.later();
     let mut index = std::mem::take(&mut check.elaboration.index);
     index.read_log(check);
@@ -399,12 +396,12 @@ pub(crate) fn later(check: &mut Elaborator<'_, '_>) -> Later {
 /// Where the search in work stands from here: where `later` marked the
 /// part it fills, or, with none, where the walk stands. The answer is
 /// where it stood, to stand there again.
-pub(crate) fn stand_at(check: &mut Elaborator<'_, '_>, later: Option<&Later>) -> Option<u32> {
+pub(crate) fn stand_at(check: &mut Elaborator<'_>, later: Option<&Later>) -> Option<u32> {
     let at = later.and_then(Later::stands_at);
     std::mem::replace(&mut check.elaboration.index.standing_at, at)
 }
 
 /// Stands the search where `stand_at` answered it stood.
-pub(crate) fn stand_back(check: &mut Elaborator<'_, '_>, stood: Option<u32>) {
+pub(crate) fn stand_back(check: &mut Elaborator<'_>, stood: Option<u32>) {
     check.elaboration.index.standing_at = stood;
 }

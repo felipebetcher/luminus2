@@ -15,9 +15,9 @@ use crate::elaboration::{Elab, Elaborator};
 /// each part the rule asks, given which part and the type it asks the
 /// part at, where it asks one.
 pub(crate) fn driven<'s, P: Parts>(
-    check: &mut Elaborator<'_, 's>,
+    check: &mut Elaborator<'s>,
     mut step: PartStep<P>,
-    mut part: impl FnMut(&mut Elaborator<'_, 's>, P::Part, Option<Expected>) -> Elab<Typed>,
+    mut part: impl FnMut(&mut Elaborator<'s>, P::Part, Option<Expected>) -> Elab<Typed>,
 ) -> Elab<Typed> {
     loop {
         step = match step {
