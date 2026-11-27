@@ -33,8 +33,10 @@
 //! a sum of products. It owns what every property needs alike:
 //!
 //! - **the memo**: one memo of the region by the property and the type
-//!   value (`Region::walked`), where the property is kept, forgotten at
-//!   the end of a refinement as what was found under it is;
+//!   value (`Region::walked`), where the property is kept, with what the
+//!   walk read (`answers.rs`): an answer that may compute further once
+//!   more is known, so one found before a refinement came into force is
+//!   not read under it;
 //! - **the stack** of the `type`s and the `match`es being read, of every
 //!   property at once (`Check::walking`), so a walk that a property asks
 //!   from inside another reading of it, as the class of a function type
@@ -601,15 +603,19 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         property: &mut P,
         type_: Value<R::Unknown>,
     ) -> Rule<'s, P::Answer, R> {
+        // What the weak head of the type read is read for the answer too.
+        let start = self.reading_starts();
         let (type_, shape) = self.shape_of(type_)?;
         let asked = property.asked();
-        let floor = self.state.region.walk_floor();
         let keeps = property.kept(property.assumed()).is_some();
         if keeps
-            && self.state.shortcuts.kept
-            && let Some(kept) = self.state.region.walked.get_since((asked, type_), floor)
-            && let Some(answer) = property.unkept(kept)
+            && self.state.shortcuts.walked
+            && let Some(kept) = self.state.region.walked.get((asked, type_), |unknown| {
+                self.run.solution(unknown).is_none()
+            })
+            && let Some(answer) = property.unkept(kept.answer)
         {
+            self.state.region.answer(kept);
             return Ok(answer);
         }
         let depth = self.walking.inside.len();
@@ -621,10 +627,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if self.walking.leaned >= depth {
             self.walking.leaned = usize::MAX;
             if !unwhole && let Some(kept) = property.kept(answer) {
-                self.state
-                    .region
-                    .walked
-                    .insert_since((asked, type_), kept, floor);
+                let reads = self.reads_since(start);
+                self.state.region.walked.keep((asked, type_), kept, reads);
             }
         }
         Ok(answer)

@@ -89,8 +89,8 @@ use crate::rules::collect::Visitor;
 use crate::rules::run::{Collection, Limits, Part, Run, Shortcuts, Wrong};
 use crate::rules::value::{
     Arguments, Closure, ClosureNode, Elimination, Environment, Flexible, FlexibleNode, Frame,
-    Global, Head, Instance, InstanceNode, LiteralNode, Mention, Neutral, Region, RigidNode, Since,
-    Source, Suspended, SuspensionNode, Value,
+    Global, Head, Instance, InstanceNode, LiteralNode, Mention, Neutral, ReadingStart, Region,
+    RigidNode, Since, Source, Suspended, SuspensionNode, Value,
 };
 use luminus_structures::Set;
 
@@ -114,7 +114,6 @@ pub(crate) struct StateMark<'s, U> {
     running: bool,
     at_last: bool,
     levels_aside: u32,
-    solved_seen: u64,
     rows_in_work: Vec<[Value<U>; 2]>,
     rows_depth: u32,
     _sources: std::marker::PhantomData<&'s ()>,
@@ -165,9 +164,6 @@ pub(crate) struct State<'s, U> {
     /// How many comparisons that set levels aside are in work
     /// (`Check::levels_aside`).
     pub(crate) levels_aside: u32,
-    /// What `Run::solved` answered when it was last asked
-    /// (`towards_weak_head`).
-    solved_seen: u64,
     /// The pairs of equalities of types whose rows a comparison is
     /// inside of, the outermost first (`convert.rs`, `compare_equalities`).
     pub(crate) rows_in_work: Vec<[Value<U>; 2]>,
@@ -250,12 +246,18 @@ enum Pending<U> {
     Opened { neutral: Neutral<U>, since: Since },
     /// The value is the weak head of what the neutral eliminates: the
     /// neutral's own elimination is run on it, unless nothing opened.
-    /// `since` is where the opening began.
-    Weak { neutral: Neutral<U>, since: Since },
+    /// `start` is where the reading of the opening began.
+    Weak {
+        neutral: Neutral<U>,
+        start: ReadingStart,
+    },
     /// Keeps the value as the answer of `Weak` for the neutral: in its
     /// cell where it is a value that is no neutral and nothing read
-    /// since `since` rests on a refinement, and as an answer otherwise.
-    Through { neutral: Neutral<U>, since: Since },
+    /// since `start` rests on a refinement, and as an answer otherwise.
+    Through {
+        neutral: Neutral<U>,
+        start: ReadingStart,
+    },
     /// Keeps the value in the cell of a neutral, as the neutral opened,
     /// where nothing read since `since` rests on a refinement.
     Unfolded { neutral: Neutral<U>, since: Since },
@@ -395,7 +397,6 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             rows_in_work: Vec::new(),
             rows_depth: 0,
             levels_aside: 0,
-            solved_seen: 0,
         }
     }
 
@@ -424,7 +425,6 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             at_last,
             own_blocks: _,
             levels_aside,
-            solved_seen,
             rows_in_work,
             rows_depth,
         } = self;
@@ -440,7 +440,6 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             running: *running,
             at_last: *at_last,
             levels_aside: *levels_aside,
-            solved_seen: *solved_seen,
             rows_in_work: rows_in_work.clone(),
             rows_depth: *rows_depth,
             _sources: std::marker::PhantomData,
@@ -460,7 +459,6 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             running,
             at_last,
             levels_aside,
-            solved_seen,
             rows_in_work,
             rows_depth,
             _sources: _,
@@ -476,7 +474,6 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         self.running = running;
         self.at_last = at_last;
         self.levels_aside = levels_aside;
-        self.solved_seen = solved_seen;
         self.rows_in_work = rows_in_work;
         self.rows_depth = rows_depth;
     }
@@ -534,7 +531,10 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
     /// is not decided yet is read as none.
     pub(crate) fn is_action<R: Run<'s, Unknown = U>>(&self, run: &R, global: Global) -> bool {
         match self.sources[global.source.0 as usize].block {
-            None => run.acts(global.member) == Some(true),
+            None => {
+                self.region.read_position();
+                run.acts(global.member) == Some(true)
+            }
             Some(block) => {
                 run.read(block, global.member, Part::Acts);
                 block.acts(global.member).is_action()
@@ -1128,7 +1128,10 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         part: Part,
     ) -> Option<Declaration> {
         match self.sources[global.source.0 as usize].block {
-            None => run.declared(global.member),
+            None => {
+                self.region.read_position();
+                run.declared(global.member)
+            }
             Some(block) => {
                 run.read(block, global.member, part);
                 block.declaration(global.member)
@@ -1786,29 +1789,26 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                 Control::Return(value)
             }
             Pending::Opened { neutral, since } => self.opened(neutral, value, since),
-            Pending::Weak { neutral, since } => {
+            Pending::Weak { neutral, start } => {
                 let node = self.region.neutrals[neutral.0];
                 match node.elimination {
                     Some(elimination) if node.of.map(Value::Neutral) != Some(value) => {
-                        self.pending.push(Pending::Through { neutral, since });
+                        self.pending.push(Pending::Through { neutral, start });
                         self.pending.push(Pending::Eliminate(elimination));
                         Control::Deliver(value)
                     }
                     // Nothing of what it eliminates opened: it waits,
-                    // until what a value may wait on changes.
+                    // while what it read holds.
                     _ => {
-                        let now = self.region.settled;
-                        if self.region.stuck.get(neutral).map(|kept| kept >> 1) != Some(now) {
-                            let floor = self.region.stuck.len();
-                            self.region.stuck.insert_since(neutral, now << 1, floor);
-                        }
+                        self.keep_waiting(run, neutral, start, false);
                         Control::Kept(neutral)
                     }
                 }
             }
-            Pending::Through { neutral, since } => {
-                if !self.region.keep_weak_head(neutral, value, since) {
-                    self.region.through.insert(neutral, value);
+            Pending::Through { neutral, start } => {
+                if !self.region.keep_weak_head(neutral, value, start.since()) {
+                    let reads = self.reads_since(run, start);
+                    self.region.through.keep(neutral, value, reads);
                 }
                 Control::Return(value)
             }
@@ -2936,8 +2936,10 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             // Nor does a definition of the block in work whose cycle of
             // calls is not whole: it is not known to end yet.
             (None, Head::Definition(mention))
-                if self.block_of(mention.global()).is_none()
-                    && !run.whole(mention.global().member) =>
+                if self.block_of(mention.global()).is_none() && {
+                    self.region.read_position();
+                    !run.whole(mention.global().member)
+                } =>
             {
                 Control::Kept(neutral)
             }
@@ -2958,15 +2960,71 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         })
     }
 
-    /// The count of the times what a value may wait on changed, with the
-    /// unknowns solved since it was last asked counted in.
-    pub(crate) fn settled<R: Run<'s, Unknown = U>>(&mut self, run: &R) -> u64 {
-        let solved = run.solved();
-        if solved != self.solved_seen {
-            self.solved_seen = solved;
-            self.region.settled += 1;
+    /// What a reading that began at `start` read that may change, the
+    /// unknowns asked of `run` (`Region::reads_since`).
+    pub(crate) fn reads_since<R: Run<'s, Unknown = U>>(
+        &self,
+        run: &R,
+        start: ReadingStart,
+    ) -> Option<crate::rules::answers::Reads<U>> {
+        self.region
+            .reads_since(start, |unknown| run.solution(unknown).is_none())
+    }
+
+    /// Whether a neutral is kept as waiting, while what was read when it
+    /// was found to still holds: by evaluation, or, where `compared`, by
+    /// every rule that compares too (`Region::stuck`). What it rested on
+    /// is read again. A neutral whose head is an unknown hangs on it.
+    pub(crate) fn waits<R: Run<'s, Unknown = U>>(
+        &mut self,
+        run: &R,
+        neutral: Neutral<U>,
+        compared: bool,
+    ) -> bool {
+        if !self.shortcuts.stuck {
+            return false;
         }
-        self.region.settled
+        let kept = self
+            .region
+            .stuck
+            .get(neutral, |unknown| run.solution(unknown).is_none());
+        match kept {
+            Some(kept) if kept.answer || !compared => {
+                self.region.answer(kept);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Keeps that a neutral waits, with what was read since `start`, and
+    /// the unknown at its head where one is: by evaluation, or, where
+    /// `compared`, by every rule that compares too. One kept as waiting by
+    /// every rule stays so.
+    pub(crate) fn keep_waiting<R: Run<'s, Unknown = U>>(
+        &mut self,
+        run: &R,
+        neutral: Neutral<U>,
+        start: ReadingStart,
+        compared: bool,
+    ) {
+        let unsolved = |unknown| run.solution(unknown).is_none();
+        if !compared
+            && self
+                .region
+                .stuck
+                .get(neutral, unsolved)
+                .is_some_and(|kept| kept.answer)
+        {
+            return;
+        }
+        let mut reads = self.reads_since(run, start);
+        if let (Some(reads), Head::Unknown(flexible)) =
+            (&mut reads, self.region.neutrals[neutral.0].head)
+        {
+            reads.wait_on(self.region.flexibles[flexible.0].unknown);
+        }
+        self.region.stuck.keep(neutral, compared, reads);
     }
 
     /// A neutral opened towards its weak head, for `Opening`. A neutral
@@ -2994,24 +3052,23 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         let Some(of) = spine else {
             return Control::Unfold(neutral);
         };
-        if self.shortcuts.kept
-            && let Some(kept) = self.region.through.get(neutral)
+        if self.shortcuts.through
+            && let Some(kept) = self
+                .region
+                .through
+                .get(neutral, |unknown| run.solution(unknown).is_none())
         {
-            // An answer may have read what a refinement gave.
-            self.region.read_refined(None);
-            return Control::Return(kept);
+            return Control::Return(self.region.answer(kept));
         }
-        // A spine found to wait is told so again while no variable was
-        // defined and no unknown solved since: without it, each level of
-        // a spine that waits is walked to its head each time it is
-        // asked, and a comparison asks at each level.
-        let now = self.settled(run);
-        if self.shortcuts.stuck && self.region.stuck.get(neutral).map(|kept| kept >> 1) == Some(now)
-        {
+        // A spine found to wait is told so again while nothing it read
+        // changed: without it, each level of a spine that waits is
+        // walked to its head each time it is asked, and a comparison
+        // asks at each level.
+        if self.waits(run, neutral, false) {
             return Control::Kept(neutral);
         }
-        let since = self.region.since();
-        self.pending.push(Pending::Weak { neutral, since });
+        let start = self.region.reading_starts();
+        self.pending.push(Pending::Weak { neutral, start });
         self.pending.push(self.opening());
         Control::Return(Value::Neutral(of))
     }

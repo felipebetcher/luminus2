@@ -45,8 +45,12 @@
 //! make an answer depend on the order of the questions (Lean,
 //! `src/kernel/type_checker.h`, the comment on its caches). A pair is kept
 //! because a local is never used for two variables and a solved unknown
-//! stays solved; a comparison that is given up takes its pairs with it
-//! (`Check::rollback`). Another way of comparing than conversion would
+//! stays solved, with what its comparison read (`answers.rs`); a
+//! comparison that is given up takes its pairs with it
+//! (`Check::rollback`). The key is the pair in its direction, and a fit is
+//! another key than a conversion, so no answer follows which side was
+//! written first (Lean's issue 15706 is an unordered key over a comparison
+//! that is not symmetric). Another way of comparing than conversion would
 //! keep its pairs apart.
 //!
 //! Time: the nodes of the two values it reads, each pair of values with a
@@ -195,7 +199,7 @@ pub struct RestsOn<U> {
 #[derive(Clone, Copy)]
 struct Trial {
     facts: usize,
-    pairs: usize,
+    pairs: crate::rules::answers::AnswersMark,
     met: usize,
 }
 
@@ -470,6 +474,15 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.state.region.reading_starts()
     }
 
+    /// What a reading that began at `start` read that may change, for an
+    /// answer to be kept with (`answers.rs`).
+    pub(crate) fn reads_since(
+        &self,
+        start: crate::rules::value::ReadingStart,
+    ) -> Option<crate::rules::answers::Reads<R::Unknown>> {
+        self.state.reads_since(&self.run, start)
+    }
+
     /// Forgets the unknowns met and the refinements read so far: no
     /// reading is open, as at the head of a statement or a stage of
     /// whoever drives the rules.
@@ -553,7 +566,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     fn trial(&mut self) -> Trial {
         Trial {
             facts: self.run.facts_mark(),
-            pairs: self.state.region.equal.len(),
+            pairs: self.state.region.pairs.mark(),
             met: self.state.region.met_length(),
         }
     }
@@ -561,7 +574,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// Gives up what a comparison kept since a mark.
     fn give_up(&mut self, trial: Trial) {
         self.run.facts_undo(trial.facts);
-        self.state.region.equal.truncate(trial.pairs);
+        self.state.region.pairs.truncate(trial.pairs);
     }
 
     /// Gives up a comparison tried first, whose answer is not the one
@@ -580,9 +593,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         mut fit: bool,
     ) -> Answer<Conversion<R::Unknown, A>> {
         let mut answer = Conversion::Equal;
+        // The pair asked, as it was first found, and where the reading of
+        // its answer began: every turn after reads from there on.
         let mut first = None;
-        // A pair that fits is not kept as a pair that is equal.
-        let keeps_pairs = !fit && self.state.levels_aside == 0;
+        let start = self.state.region.reading_starts();
+        // A pair compared with its levels aside says nothing of levels.
+        let keeps_pairs = self.state.levels_aside == 0;
         // The arithmetic is asked of the first pair with a head it
         // reads, and not again of the pairs that come of it.
         let mut linear_asked = false;
@@ -625,9 +641,17 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     break;
                 }
             }
-            let pair = (left.min(right), left.max(right));
+            let pair = (left, right, fit);
             let kept = left.has_node() && right.has_node();
-            if kept && self.state.shortcuts.kept && self.state.region.equal.get(pair).is_some() {
+            if kept
+                && self.state.shortcuts.pairs
+                && let Some(kept) = self
+                    .state
+                    .region
+                    .pairs
+                    .get(pair, |unknown| self.run.solution(unknown).is_none())
+            {
+                self.state.region.answer(kept);
                 break;
             }
             if kept && keeps_pairs && first.is_none() {
@@ -662,7 +686,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
         }
         if let (Conversion::Equal, Some(pair)) = (&answer, first) {
-            self.state.region.equal.insert(pair, ());
+            let reads = self.reads_since(start);
+            self.state.region.pairs.keep(pair, (), reads);
         }
         Ok(answer)
     }
@@ -1567,16 +1592,15 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// open. A call that is stuck is read by a rule of computation
     /// before it is opened to what it waits on (`computation.rs`).
     ///
-    /// A neutral that nothing opens is kept as such until a variable is
-    /// defined or an unknown solved (`Region::stuck`): finding it out
-    /// walks its spine to the head, and a comparison of two spines asks
-    /// at each level, the square of the depth where each level walked.
+    /// A neutral that nothing opens is kept as such while what it read
+    /// holds (`Region::stuck`): finding it out walks its spine to the
+    /// head, and a comparison of two spines asks at each level, the
+    /// square of the depth where each level walked.
     fn opened(&mut self, neutral: Neutral<R::Unknown>) -> Result<Option<Value<R::Unknown>>, Wrong> {
-        let now = self.state.settled(&self.run);
-        if self.state.shortcuts.stuck && self.state.region.stuck.get(neutral) == Some(now << 1 | 1)
-        {
+        if self.state.waits(&self.run, neutral, true) {
             return Ok(None);
         }
+        let start = self.reading_starts();
         if let Some(read) = self.rule_step_where_stuck(neutral)? {
             return Ok(Some(read));
         }
@@ -1584,35 +1608,37 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Ok(Some(opened));
         }
         let opened = self.compared_step(neutral)?;
-        if opened.is_none() && self.state.settled(&self.run) == now {
-            self.waits_whole(neutral, now);
+        if opened.is_none() {
+            self.waits_whole(neutral, start);
         }
         Ok(opened)
     }
 
-    /// Keeps that nothing opens a neutral, found at the count `now` of
-    /// `settled`. What it eliminates has the same head, the same calls
-    /// on the way to it and the same `match` nearest it, so nothing
-    /// opens that either: the spine is marked to where it was marked
-    /// before, once for all its levels. A cast computes with what
+    /// Keeps that nothing opens a neutral, with what was read since
+    /// `start`. What it eliminates has the same head, the same calls on
+    /// the way to it and the same `match` nearest it, so nothing opens
+    /// that either: the spine is marked down to where it is marked
+    /// already, once for all its levels. A cast computes with what
     /// eliminates it, and a rule of computation reads what is on the
     /// way from where it is asked: there only the neutral asked is
     /// known not to open.
-    pub(crate) fn waits_whole(&mut self, neutral: Neutral<R::Unknown>, now: u64) {
+    pub(crate) fn waits_whole(
+        &mut self,
+        neutral: Neutral<R::Unknown>,
+        start: crate::rules::value::ReadingStart,
+    ) {
         // A rule of computation reads the calls on the way from the
         // neutral asked, so where rules are in force only that one is
         // known not to open.
         let rules = self.run.any_rules();
-        let region = &mut self.state.region;
-        let whole = !rules && !matches!(region.neutrals[neutral.0].head, Head::Cast(_));
+        let whole = !rules && !matches!(self.state.region.neutrals[neutral.0].head, Head::Cast(_));
         let mut at = Some(neutral);
         while let Some(here) = at {
-            if region.stuck.get(here) == Some(now << 1 | 1) {
+            if here != neutral && self.state.waits(&self.run, here, true) {
                 break;
             }
-            let floor = region.stuck.len();
-            region.stuck.insert_since(here, now << 1 | 1, floor);
-            at = region.neutrals[here.0].of.filter(|_| whole);
+            self.state.keep_waiting(&self.run, here, start, true);
+            at = self.state.region.neutrals[here.0].of.filter(|_| whole);
         }
     }
 
@@ -2249,15 +2275,21 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             _ => return Ok(None),
         };
         // The eliminations from the neutral in to its head, or to one
-        // whose type is kept.
+        // whose type is kept. The type of each rests on what was read
+        // for those below it.
+        let start = self.reading_starts();
         let mut pending = Vec::new();
         let mut at = Some(neutral);
         let mut type_ = None;
         while let Some(neutral) = at {
-            if self.state.shortcuts.kept
-                && let Some(kept) = self.state.region.neutral_types.get(neutral)
+            if self.state.shortcuts.neutral_types
+                && let Some(kept) = self
+                    .state
+                    .region
+                    .neutral_types
+                    .get(neutral, |unknown| self.run.solution(unknown).is_none())
             {
-                type_ = Some(kept);
+                type_ = Some(self.state.region.answer(kept));
                 break;
             }
             pending.push(neutral);
@@ -2376,7 +2408,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     self.parameter(&telescope)?
                 }
             };
-            self.state.region.neutral_types.insert(neutral, after);
+            let reads = self.reads_since(start);
+            self.state.region.neutral_types.keep(neutral, after, reads);
             type_ = Some(after);
         }
         Ok(type_)

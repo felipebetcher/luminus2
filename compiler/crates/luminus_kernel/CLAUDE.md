@@ -656,8 +656,8 @@ reach the writer, and no file of `rules/` or `oracle/` names it
 - A variable a branch learns the value of is a binding for the extent of
   the branch (`value.rs`, Refinements): nothing is substituted in the
   context. The refinements are a tree, of which those in force are one
-  path; ending one forgets what was found under it, and a class found
-  before one is not read under it. The count's log holds each, and its
+  path; ending one forgets what read it, and a class found before one
+  is not read under it (`answers.rs`). The count's log holds each, and its
   replay defines the variable again where the branch stands. A driver
   that leaves work for later keeps `Check::refinement` and stands under
   it again with `refine_to`.
@@ -1074,14 +1074,14 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   with its head opened one step, which reads no variable; towards a
   weak head a neutral that eliminates an elimination waits on the stack
   while what it eliminates is opened, and what its elimination then
-  gives is an answer of the region (`Region::through`), forgotten as
-  the pairs found equal are. A rule of computation reads the calls
+  gives is an answer of the region (`Region::through`), kept with what
+  it read. A rule of computation reads the calls
   opened on the way through both (`computation.rs`, `read_until`).
   Conversion opens a value that waits through a spine to its weak head
-  in one pass, and a call one step (`convert.rs`, `opened_side`); a
-  neutral that nothing opens is kept as waiting until a variable is
-  defined or an unknown solved (`Region::stuck`, `Run::solved`), so a
-  spine that waits is walked to its head once and not once a level.
+  in one pass, and a call one step (`convert.rs`, `opened_side`). A
+  neutral that nothing opens is kept as waiting while what it read
+  holds (`Region::stuck`), its levels below marked with it, so a spine
+  that waits is walked to its head once and not once a level.
   A rule that computes a new form adds a case to `enter`, and where the
   form waits for a value, a variant of `Pending` with its case in
   `resume`; it never calls `evaluate` or `force` from inside the machine.
@@ -1174,6 +1174,19 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   plain path it stands for, and the programs of `tests/` are checked
   again with each off (`luminus_cli/tests/runner`). A new memo or a new
   shortcut gets its switch there.
+- What the region keeps to answer again is an `Answers` (`answers.rs`):
+  the pairs found one, the types of terms and of values that wait, what
+  an elimination gives through a spine, that a neutral waits, and what
+  the walk of a type found. An answer is kept only through
+  `Answers::keep`, which takes what its reading read (`Reads`, made by
+  `Region::reads_since`), and is read only through `Region::answer`,
+  which tells the reading in work what it rested on. It lasts the check
+  where it read nothing that may change, lives in the innermost
+  refinement it read, goes when the position moves where it read a
+  member of the block in work, and, where more knowledge may change it
+  (`Waiting`), hangs on each unknown it met and is not read under a
+  refinement that came in after it. A memo states its kind by its type,
+  so a new one cannot leave out what may change.
 - The cell of a neutral holds one step, or, once an opening ended at a
   value that is no neutral with nothing read that rests on a refinement,
   that value (`NeutralNode::whole`). A step whose evaluation read what a
@@ -1189,10 +1202,14 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   place, never by a rule: each unknown a read finds unsolved where a
   rule reads its head (`Region::met`, written by `State::force`,
   `weak_head` and `eliminate_value`), beside the reads that rest on a
-  refinement (`dependent`), and which refinement each read
-  (`refined_reads`). A reading begins with `Check::reading_starts` and
-  ends with `rests_on`, or `read_under`, the deepest refinement in force
-  it read, where what it found holds; nested readings save nothing. That two values differ whatever is solved later is made
+  refinement (`dependent`), which refinement each read
+  (`refined_reads`), and the reads of a member of the block in work,
+  which rest on the position (`positional`, written by
+  `State::declaration`, `is_action` and the unfolding of a definition of
+  the block). A reading begins with `Check::reading_starts` and ends
+  with `rests_on`, `read_under`, the deepest refinement in force it
+  read, where what it found holds, or `reads_since`, all it read, which
+  an answer is kept with; nested readings save nothing. That two values differ whatever is solved later is made
   by one function (`convert.rs`, `different_after`, the only maker of
   `No`), from the reading of the turn of conversion in work: the pair of
   the turn, blocked, where it met an unknown not solved yet. A probe of a

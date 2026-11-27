@@ -217,8 +217,7 @@ a few bytes a link, and the steps of the check are their bound. Two
 values that both wait are compared in their depth: a side that waits
 through a spine of eliminations is opened to its weak head once, each
 elimination run once on what its head comes to, and a level found to
-wait is not walked to its head again while nothing it waits on
-changed. The
+wait is not walked to its head again while nothing it read changed. The
 parser, the scan of a file into blocks, freeze and the cycles of
 termination loop over stacks of their own. Every other walk nests as
 what it reads nests, a term, a value or a type, and is a recursion: the
@@ -255,6 +254,13 @@ gave, has that value for its cell; the steps were a shortcut for
 conversion, which makes a step again where it wants one, and what a
 rule of computation reads of a value that still waits. A definition
 mentioned under one reading is one neutral, so its value is held once.
+
+A check keeps answers to read again: the pairs conversion found one,
+the types it found, what an elimination gives through a spine, that a
+neutral waits, what the walk of a type found (`luminus_kernel`,
+`answers.rs`). Each is kept with what it read that may change, a
+refinement, an unknown not solved or the position in the block, and
+lives as long as that holds; one that read nothing lasts the check.
 
 So a check holds what its rules made outside the machine, what each
 run gave back, and the stack of the run in work: a recursion that is
@@ -881,7 +887,10 @@ where each binder whose value differs holds a variable met once: the
 other side is written with each such variable named as its binder.
 
 What waits on an unknown hangs on a list of that unknown, and solving it
-wakes that list and nothing else. A comparison that waits is asked
+wakes that list and nothing else. An answer a check keeps that more
+knowledge may change, that a value waits or the class of a type, hangs
+on the unknowns it met in the same way, and solving one drops those
+answers and no others (`luminus_kernel`, `answers.rs`). A comparison that waits is asked
 again. Conversion solves none: an unknown is solved from a pair a
 blocked answer holds, or the question of where two types differ gives
 (`unify.rs`, `undecided`), alone, applied to variables, or inverted,

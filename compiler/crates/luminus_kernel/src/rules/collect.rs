@@ -548,7 +548,7 @@ impl<U: Copy + Eq + std::hash::Hash> Marker<'_, U> {
         node.each(self);
         self.region.neutrals[neutral.0] = node;
         if self.through
-            && let Some(mut answer) = self.region.through.get(neutral)
+            && let Some(mut answer) = self.region.through.holds(neutral)
         {
             self.value(&mut answer);
         }

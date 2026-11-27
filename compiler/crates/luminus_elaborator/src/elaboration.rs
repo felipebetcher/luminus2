@@ -1069,10 +1069,6 @@ impl<'s> Run<'s> for Elaboration<'s> {
         self.writer.solution(unknown)
     }
 
-    fn solved(&self) -> u64 {
-        self.unknowns.solved()
-    }
-
     fn acts(&self, member: Member) -> Option<bool> {
         self.decided.get(&member).copied()
     }
