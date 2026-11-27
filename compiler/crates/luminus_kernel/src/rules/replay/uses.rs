@@ -71,6 +71,9 @@ struct Node {
     stamp: u32,
     agree: u32,
     joined: Option<Spot>,
+    /// Whether a pattern opened the record here into names, which hold
+    /// its fields from there.
+    opened: bool,
 }
 
 /// What the count keeps of a `match` whose branches run.
@@ -188,6 +191,7 @@ impl Uses {
             stamp: 0,
             agree: 0,
             joined: None,
+            opened: false,
         });
         self.nodes.len() as u32 - 1
     }
@@ -294,6 +298,22 @@ impl Uses {
             }
         }
         self.used_in_a_whole(node)
+    }
+
+    /// How far along a path of a binder the first record a pattern
+    /// opened into names stands: a token at the path is held by those
+    /// names where it stands before the end, and is that record where it
+    /// stands at the end. None where none was opened on the way.
+    /// O(the fields of the path).
+    pub(super) fn opened_on_the_way(&self, binder: u32, path: &[u32]) -> Option<usize> {
+        let mut node = *self.slots.get(binder as usize)?;
+        for (at, &field) in path.iter().enumerate() {
+            if self.nodes[node as usize].opened {
+                return Some(at);
+            }
+            node = self.child(node, field)?;
+        }
+        self.nodes[node as usize].opened.then_some(path.len())
     }
 
     /// The fields from a local to a node.
@@ -432,6 +452,7 @@ impl<'s, R: Run<'s>> Analysis<'s, R> for Uses {
                     .is_some_and(|record| record.fields() == 0);
                 let node = self.locate(binder, &path);
                 self.opened.insert(event, node);
+                self.change(node, |entry| entry.opened = true);
                 if !no_field {
                     return Ok(());
                 }

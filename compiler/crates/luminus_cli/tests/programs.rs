@@ -193,8 +193,13 @@ fn main() -> ExitCode {
     };
 
     // Every check of the run keeps its records in a store of the run's
-    // own, and takes them where they hold.
-    runner::keep_records();
+    // own, and takes them where they hold; but a run that compares the
+    // reading of the count with the index of uses, where a block taken
+    // from its record would ask nothing (`luminus_elaborator`, `unify.rs`,
+    // `compared`).
+    if std::env::var_os("LUMINUS_SPENT_COMPARED").is_none() {
+        runner::keep_records();
+    }
     // A panic is written with its program, not when it happens.
     std::panic::set_hook(Box::new(|_| {}));
     let firsts = in_parallel(&programs, available_threads(), |(name, path)| {

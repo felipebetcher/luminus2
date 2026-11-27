@@ -139,37 +139,37 @@ impl<'s, R: Run<'s, Unknown = Unknown>> Check<'s, R> {
         local: Local<R::Unknown>,
         path: &[u32],
     ) -> Result<Option<Spot>, Refusal<R::Unknown>> {
-        let until = match self.count.reading_at {
+        let until = self.until();
+        self.used_ahead(until, local, path)
+    }
+
+    /// As `opened_into_names`, read off the count: how far along `path`
+    /// of `local` the first record a pattern opened into names stands. A
+    /// token at the path is held by those names where it stands before
+    /// the end, and is that record where it stands at the end.
+    ///
+    /// # Errors
+    ///
+    /// The unknown the count waits on there.
+    pub fn opened_ahead_at(
+        &mut self,
+        local: Local<R::Unknown>,
+        path: &[u32],
+    ) -> Result<Option<usize>, Refusal<R::Unknown>> {
+        let until = self.until();
+        self.opened_ahead(until, local, path)
+    }
+
+    /// Where a reading of the count stops: where the walk stands, or
+    /// where the part walked later that `as_at` reads at stands.
+    fn until(&self) -> crate::rules::replay::Until {
+        match self.count.reading_at {
             Some((splice, _)) => match self.count.events[splice as usize] {
                 Event::Part { record, .. } => crate::rules::replay::Until::Later(record),
                 _ => crate::rules::replay::Until::Here,
             },
             None => crate::rules::replay::Until::Here,
-        };
-        self.used_ahead(until, local, path)
-    }
-
-    /// `spent`, with the reading of the count asked beside it where the
-    /// environment names `LUMINUS_SPENT_COMPARED`, in a build with
-    /// assertions: the two must agree where the reading does not wait.
-    /// The comparison of the piece that replaces the index
-    /// (`scratchpad/kernel-shape/wave4.md`).
-    pub fn spent_compared(&mut self, local: Local<R::Unknown>, path: &[u32]) -> Option<Spot> {
-        let indexed = self.spent(local, path);
-        if cfg!(debug_assertions)
-            && std::env::var_os("LUMINUS_SPENT_COMPARED").is_some()
-            && let Ok(read) = self.spent_ahead(local, path)
-        {
-            // The count reads the opening of a record into names as a use
-            // of it whole, which the index answers apart.
-            let opened = path.is_empty() && self.opened_into_names(local);
-            assert_eq!(
-                read.is_some(),
-                indexed.is_some() || opened,
-                "the reading of the count and the index of uses differ on whether a path used a local"
-            );
         }
-        indexed
     }
 
     /// As `spent`, of a use that read a field of the local on the way:

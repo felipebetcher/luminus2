@@ -234,6 +234,37 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         answer
     }
 
+    /// Reads the log ahead of where the engine stopped, to `until`, and
+    /// answers how far along `path` of `local` the first record a pattern
+    /// opened into names stands (`Uses::opened_on_the_way`).
+    ///
+    /// # Errors
+    ///
+    /// The unknown a class the reading reads waits on.
+    pub(crate) fn opened_ahead(
+        &mut self,
+        until: Until,
+        local: Local<R::Unknown>,
+        path: &[u32],
+    ) -> Result<Option<usize>, Refusal<R::Unknown>> {
+        let mut engine = self
+            .count
+            .engine
+            .take()
+            .unwrap_or_else(|| Box::new(Engine::new()));
+        let read = self.read_ahead(&mut engine, until);
+        let answer = read.map(|()| {
+            engine
+                .replay
+                .paths
+                .of_local
+                .get(&local)
+                .and_then(|&binder| engine.replay.uses.opened_on_the_way(binder, path))
+        });
+        self.count.engine = Some(engine);
+        answer
+    }
+
     /// Brings the reading ahead to `until`, from where the last one
     /// stopped, after it is taken back to the first point that changed.
     fn read_ahead(
