@@ -32,7 +32,8 @@
 use luminus_diagnostics::{Code, Message};
 
 use luminus_kernel::{
-    Asked, AwaitedBody, Environment, Expected, Fresh, FunctionStep, Refusal, Typed, Value,
+    Asked, AwaitedBody, AwaitedSignature, Environment, Expected, Fresh, FunctionStep, Refusal,
+    Typed, Value,
 };
 use luminus_syntax::{BinderForm, Children, Expression, Node, Pattern};
 use luminus_terms::{Kind, Unknown};
@@ -66,6 +67,17 @@ pub(crate) enum Before<'a, 's> {
     /// signature leaves open is filled as at the end of a statement: a
     /// member a block binds (`local.rs`).
     Settled(Declare<'a, 's>),
+}
+
+/// What a function the source writes is of the member in work, each
+/// given by the step that begins it (`luminus_kernel`, `AwaitedBody` and
+/// `AwaitedSignature`): the body, whose binders are the parameters of the
+/// member, and the signature, its declared type, whose binders stand at
+/// the same positions. Each is moved into the one rule it is for.
+#[derive(Default)]
+pub(crate) struct Awaited {
+    pub(crate) body: Option<AwaitedBody>,
+    pub(crate) signature: Option<AwaitedSignature>,
 }
 
 /// What a `function` of the source gives.
@@ -109,9 +121,15 @@ impl Signature {
     /// scope it closes over (`local.rs`): a binder before its own for each,
     /// and each of those locals read as its binder, written back from the
     /// value read where the function is written (`Check::written_over_locals`),
-    /// which stands nowhere and is given up. The writer stands where the
+    /// which stands nowhere and is given up. It is read as the declared
+    /// type `awaited` of that member in work. The writer stands where the
     /// member is written. O(the type written).
-    pub(crate) fn over_locals(self, check: &mut Elaborator<'_>, closed: Vec<Item>) -> Elab<Self> {
+    pub(crate) fn over_locals(
+        self,
+        check: &mut Elaborator<'_>,
+        closed: Vec<Item>,
+        awaited: AwaitedSignature,
+    ) -> Elab<Self> {
         let since = Since::begin(check);
         check.given_up(self.typed);
         let mut binders = Vec::with_capacity(closed.len());
@@ -127,7 +145,7 @@ impl Signature {
                 constant,
             });
         }
-        let typed = check.written_over_locals(self.type_, &binders)?;
+        let typed = check.written_over_locals(self.type_, &binders, awaited)?;
         let type_ = check.value(&typed)?;
         let mut items = closed;
         items.extend(self.binders);
@@ -143,18 +161,17 @@ impl Signature {
 /// A `function` with its binders and its result written: a function type
 /// where it has no body, and otherwise a function, whose type is the one
 /// its binders and its result write, read before the body (`Before`).
-/// `awaited` is given where it is the body a member in work awaits
-/// (`luminus_kernel`, `AwaitedBody`).
+/// `awaited` says what it is of the member in work, where it is its value.
 pub(crate) fn function<'s>(
     check: &mut Elaborator<'s>,
     node: Node,
     kind: Option<Kind>,
     before: Before<'_, 's>,
-    awaited: Option<AwaitedBody>,
+    awaited: Awaited,
 ) -> Elab<Written> {
     // With no body it is the function type its signature writes.
     if let Some(Form { body: None, .. }) = form(check.elaboration.statement, node) {
-        let (typed, binders) = signature_walked(check, node, kind)?;
+        let (typed, binders) = signature_walked(check, node, kind, awaited.signature)?;
         let type_ = check.value(&typed)?;
         warn_defaults(check, &binders, type_);
         let type_ = typed.type_();
@@ -164,8 +181,8 @@ pub(crate) fn function<'s>(
             signature: None,
         });
     }
-    let signature = signature(check, node, kind)?;
-    function_read(check, node, (before, awaited), signature)
+    let signature = signature(check, node, kind, awaited.signature)?;
+    function_read(check, node, (before, awaited.body), signature)
 }
 
 /// A `function` as its rule reads it. A lambda of no parameter where
@@ -208,11 +225,12 @@ pub(crate) fn signature(
     check: &mut Elaborator<'_>,
     node: Node,
     kind: Option<Kind>,
+    awaited: Option<AwaitedSignature>,
 ) -> Elab<Signature> {
     let since = Since::begin(check);
     let mut binders = Vec::new();
     let typed = check.walked_apart(|check| {
-        let (typed, read) = signature_walked(check, node, kind)?;
+        let (typed, read) = signature_walked(check, node, kind, awaited)?;
         binders = read;
         Ok::<_, Stop>(typed)
     })?;
@@ -231,6 +249,7 @@ fn signature_walked(
     check: &mut Elaborator<'_>,
     node: Node,
     kind: Option<Kind>,
+    awaited: Option<AwaitedSignature>,
 ) -> Elab<(Typed, Vec<Item>)> {
     let statement = check.elaboration.statement;
     let Some(Form {
@@ -264,15 +283,20 @@ fn signature_walked(
         false => kind.or(result.is_none().then_some(Kind::Runs)),
     };
     let binders = of_signature(check, &binders);
-    let (signature, _) = binders_to(check, stated, None, &binders, |check| match result {
-        Some(result) => {
-            // A result that is no tuple has no field to add.
-            let mut holes = Vec::new();
-            if !matches!(statement.expression(result), Expression::TupleType { .. }) {
-                argument_holes(statement, result, &mut holes);
-            }
-            if let Some(&hole) = holes.first() {
-                return Err(check.elaboration.error_found_by(
+    let (signature, _) = binders_to(
+        check,
+        stated,
+        (None, awaited),
+        &binders,
+        |check| match result {
+            Some(result) => {
+                // A result that is no tuple has no field to add.
+                let mut holes = Vec::new();
+                if !matches!(statement.expression(result), Expression::TupleType { .. }) {
+                    argument_holes(statement, result, &mut holes);
+                }
+                if let Some(&hole) = holes.first() {
+                    return Err(check.elaboration.error_found_by(
                         Code::CannotInfer,
                         "syntax.md#application",
                         at_node(hole),
@@ -280,12 +304,13 @@ fn signature_walked(
                             "a result that is no tuple has no field to add for this `_`: write the result as a tuple type, or the argument",
                         ),
                     ));
+                }
+                written_type(check, result)
             }
-            written_type(check, result)
-        }
-        // A function with no `->` gives a `Unit`.
-        None => unit_typed(check, node),
-    })?;
+            // A function with no `->` gives a `Unit`.
+            None => unit_typed(check, node),
+        },
+    )?;
     Ok((signature, binders))
 }
 

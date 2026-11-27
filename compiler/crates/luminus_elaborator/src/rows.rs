@@ -1558,7 +1558,7 @@ impl Rows {
             check,
             given.len() + facts.len(),
             Some(kind),
-            None,
+            (None, None),
             |check, position, _| {
                 // A fact of the paths, after the names, is no name.
                 if let Some(&fact) = position
@@ -2399,7 +2399,7 @@ fn excluded(check: &mut Elaborator<'_>, node: Node, exclusion: &Exclusion) -> El
         check,
         count + 1,
         Some(luminus_terms::Kind::Erased),
-        None,
+        (None, None),
         |check, position, _| {
             let type_ = {
                 let (fields, bound) = &*state.borrow();
@@ -2696,7 +2696,7 @@ fn difference(check: &mut Elaborator<'_>, node: Node, sides: [Value; 3]) -> Elab
         check,
         1,
         Some(luminus_terms::Kind::Erased),
-        None,
+        (None, None),
         |check, _, _| {
             let equal = crate::expression::equal_of_role(check, at_node(node), sides)?;
             Ok::<_, Stop>(BinderPart {

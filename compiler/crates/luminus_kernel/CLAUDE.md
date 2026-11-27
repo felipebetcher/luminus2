@@ -606,7 +606,10 @@ arm of the work (`luminus_cli/tests/structure.rs`).
   whole at. The rule of a mention logs a mention, in a declared type or
   a body, of a definition of the block whose cycle is not whole
   where the rules stand (`Check::stand_at`); the binders of a declared type that is a function type
-  as written are the parameters there (`signature_first`). A
+  as written are the parameters there: the rule of that function type
+  is given the `AwaitedSignature` that `signature_first` makes, read
+  from the source or from a type written back (`written_signature`,
+  `written_over_locals`). A
   value the writer writes back as a part where nothing is counted, and
   a type it writes back, are read there by the kernel's driver
   (`Check::written_back`, `written_typed`) where they mention a member
@@ -615,8 +618,8 @@ arm of the work (`luminus_cli/tests/structure.rs`).
   is the body of a member or of a join point is the one whose rule is
   given the `AwaitedBody` the step that begins that body makes
   (`function_caller_begins`, `DeclaringJoin::answer`; `Check::function`,
-  `function_of`): a value moved into one rule, so a function read back,
-  or one written inside a type, is no body;
+  `function_of`). Each is a value moved into one rule, so a function or
+  a function type read back, or written inside a type, is neither;
   the rule of a call adds what each argument is of the parameters of the
   definition in work, read off its value where the call stands, or,
   for an argument still an unknown, when the mentions are taken;

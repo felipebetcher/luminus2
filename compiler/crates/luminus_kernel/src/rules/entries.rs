@@ -64,6 +64,16 @@ pub trait Numbered: Copy {
     fn number(self) -> usize;
 }
 
+/// How a term written back is read (`Check::read_at`).
+pub(crate) enum ReadAs {
+    /// Its type found.
+    Inferred,
+    /// Checked against a type.
+    Checked(Value),
+    /// Found, as the declared type of the member in work.
+    Signature(crate::rules::termination::AwaitedSignature),
+}
+
 impl Numbered for luminus_terms::Unknown {
     fn number(self) -> usize {
         self.index()
@@ -724,7 +734,7 @@ impl<'s> Check<'s> {
         // A value given is checked here, and a comparison that waits says
         // what it waits on: none is handed back.
         let reading = std::mem::replace(&mut self.reading_back, false);
-        let read = self.read_at(value, environment, Some(type_));
+        let read = self.read_at(value, environment, ReadAs::Checked(type_));
         self.reading_back = reading;
         self.give_up_tentative(trial);
         match read.map_err(Refusal::bare) {
@@ -760,9 +770,10 @@ impl<'s> Check<'s> {
     }
 
     /// Reads a term written back by the kernel's driver, where nothing is
-    /// counted: inferred, or checked against `expected`. A function in it
-    /// is no body in work, since no rule of it is given the body awaited
-    /// (`termination.rs`, `AwaitedBody`). It is no position of the
+    /// counted, as `read` says. A function in it is no body in work, since
+    /// no rule of it is given the body awaited (`termination.rs`,
+    /// `AwaitedBody`), and a function type in it is no signature unless
+    /// it is the term, read as one. It is no position of the
     /// program: a call there of a member not decided yet leans on nothing
     /// (`Count::read_back`). The term stands in the block where it is
     /// written, so it is taken where it is read: nothing of it is
@@ -771,13 +782,14 @@ impl<'s> Check<'s> {
         &mut self,
         term: Term,
         environment: Environment,
-        expected: Option<Value>,
+        read: ReadAs,
     ) -> Result<crate::rules::typed::Typed, Refusal> {
         self.enter_erased();
         self.count.read_back += 1;
-        let typed = match expected {
-            Some(expected) => self.check(term, environment, expected),
-            None => self.infer(term, environment),
+        let typed = match read {
+            ReadAs::Checked(expected) => self.check(term, environment, expected),
+            ReadAs::Inferred => self.infer(term, environment),
+            ReadAs::Signature(signature) => self.infer_signature(term, environment, signature),
         };
         if let Ok(typed) = &typed {
             self.stands_inside(typed);
