@@ -45,7 +45,7 @@ use luminus_terms::{
     SequenceStatement, Target, Term, Unknown,
 };
 
-use crate::elaboration::Ck;
+use crate::elaboration::Elaborator;
 use luminus_structures::Set;
 
 /// How a mention is written where the error stands.
@@ -952,7 +952,7 @@ impl<'a> Reader<'a> {
 
 impl<'r, 's> Spelling<'r, 's> {
     /// The names where the walk stands now. O(the scope).
-    fn new(check: &'r Ck<'_, 's>) -> Self {
+    fn new(check: &'r Elaborator<'_, 's>) -> Self {
         let run = &*check.elaboration;
         let names = run.scope.iter().map(|entry| {
             let name = run.binders[entry.binder as usize].name;
@@ -964,7 +964,7 @@ impl<'r, 's> Spelling<'r, 's> {
     /// The names of the scope an unknown was made in, which may have
     /// closed since: of the binder of each local of its environment.
     /// O(the scope).
-    fn of_unknown(check: &'r Ck<'_, 's>, unknown: Unknown) -> Self {
+    fn of_unknown(check: &'r Elaborator<'_, 's>, unknown: Unknown) -> Self {
         let run = &*check.elaboration;
         let depth = check.scope_depth(unknown).unwrap_or(0);
         let names = (0..depth).map(|level| {
@@ -975,7 +975,7 @@ impl<'r, 's> Spelling<'r, 's> {
     }
 
     /// The names of a scope by level.
-    fn named(check: &'r Ck<'_, 's>, mut levels: Vec<Option<String>>) -> Self {
+    fn named(check: &'r Elaborator<'_, 's>, mut levels: Vec<Option<String>>) -> Self {
         // A name an inner binder hides is written with `✝`, as Lean writes
         // one that cannot be reached: two binders of one name are told
         // apart, the innermost bare.
@@ -1148,7 +1148,7 @@ fn named_by_number(members: &[Member], known: &[crate::names::Constructor]) -> V
 /// binder of the scope a term reads a field of or takes apart, by its
 /// level, from the type of its local. O(the term as a tree, and the type
 /// of each such binder).
-fn local_names(check: &mut Ck<'_, '_>, term: Term) -> Vec<(u32, LocalNames)> {
+fn local_names(check: &mut Elaborator<'_, '_>, term: Term) -> Vec<(u32, LocalNames)> {
     let depth = check.writer().depth();
     let mut levels = Vec::new();
     let mut work = vec![(term, 0u32)];
@@ -1233,7 +1233,7 @@ fn binders_of<R: Read>(terms: &R, declaration: Option<Declaration>) -> Vec<(bool
 
 /// A value written as a term where the walk stands, to name it in a
 /// message: `_` where it does not write back in the scope.
-pub(crate) fn printed(check: &mut Ck<'_, '_>, value: Value) -> String {
+pub(crate) fn printed(check: &mut Elaborator<'_, '_>, value: Value) -> String {
     let Ok(term) = luminus_kernel::quote_settled(check, value, luminus_kernel::QuoteTarget::Here)
     else {
         return "_".to_owned();
@@ -1255,7 +1255,7 @@ pub(crate) fn printed(check: &mut Ck<'_, '_>, value: Value) -> String {
 
 /// A value written as a term of the scope an unknown was made in, which
 /// may have closed since: `_` where it does not write back there.
-pub(crate) fn printed_in(check: &mut Ck<'_, '_>, value: Value, unknown: Unknown) -> String {
+pub(crate) fn printed_in(check: &mut Elaborator<'_, '_>, value: Value, unknown: Unknown) -> String {
     let target = luminus_kernel::QuoteTarget::ScopeOf(unknown);
     let Ok(term) = luminus_kernel::quote_settled(check, value, target) else {
         return "_".to_owned();
@@ -1274,7 +1274,7 @@ pub(crate) fn printed_in(check: &mut Ck<'_, '_>, value: Value, unknown: Unknown)
 
 /// The solution of an unknown written where the walk stands, where it
 /// has one. O(the solution as a term).
-pub(crate) fn printed_solution(check: &mut Ck<'_, '_>, unknown: Unknown) -> Option<String> {
+pub(crate) fn printed_solution(check: &mut Elaborator<'_, '_>, unknown: Unknown) -> Option<String> {
     let term = check.writer().solution(unknown)?;
     let spelling = Spelling::of_unknown(check, unknown);
     let writer = &check.writer();
@@ -1294,13 +1294,13 @@ pub(crate) fn printed_solution(check: &mut Ck<'_, '_>, unknown: Unknown) -> Opti
 /// syntax.md`, Messages), found by the rule of `section`. O(the two
 /// types as terms).
 pub(crate) fn mismatch(
-    check: &mut Ck<'_, '_>,
+    check: &mut Elaborator<'_, '_>,
     found: Value,
     expected: Value,
     section: &str,
     at: crate::names::At,
 ) -> crate::elaboration::Stop {
-    let quoted = |check: &mut Ck<'_, '_>, value| {
+    let quoted = |check: &mut Elaborator<'_, '_>, value| {
         luminus_kernel::quote_settled(check, value, luminus_kernel::QuoteTarget::Here).ok()
     };
     let (found_term, expected_term) = (quoted(check, found), quoted(check, expected));

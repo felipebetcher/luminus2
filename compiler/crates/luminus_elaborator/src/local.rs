@@ -57,7 +57,7 @@ use luminus_syntax::{BinderForm, Children, Expression, Node, Token};
 use luminus_terms::Member;
 
 use crate::elaboration::{
-    Ck, Elab, Parts, Stop, Surroundings, elsewhere, node as at_node, token as at_token,
+    Elab, Elaborator, Parts, Stop, Surroundings, elsewhere, node as at_node, token as at_token,
 };
 use crate::expression::{Operand, call_with, own};
 use crate::names::At;
@@ -100,7 +100,7 @@ pub(crate) struct LocalMember<'s> {
 /// not read ahead: the function is then no member, and a binder chosen
 /// there is LUS2018. A function type is a type, and no member. O(the
 /// binders).
-pub(crate) fn chooses_at_compile_time(check: &mut Ck<'_, '_>, node: Node) -> Elab<bool> {
+pub(crate) fn chooses_at_compile_time(check: &mut Elaborator<'_, '_>, node: Node) -> Elab<bool> {
     let statement = check.elaboration.statement;
     let Expression::Function {
         binders,
@@ -174,7 +174,7 @@ fn holds_a_block(statement: luminus_syntax::Statement<'_>, node: Node) -> bool {
 
 /// Whether a function is one the checker runs: its result is written
 /// `constant U`.
-fn runs_in_checker(check: &Ck<'_, '_>, node: Node) -> bool {
+fn runs_in_checker(check: &Elaborator<'_, '_>, node: Node) -> bool {
     let statement = check.elaboration.statement;
     let Expression::Function {
         result: Some(result),
@@ -193,7 +193,7 @@ fn runs_in_checker(check: &Ck<'_, '_>, node: Node) -> bool {
 /// scope, nor the label of a `type` that closes over one (LUS2018): the
 /// checker decides it at its end, and it is the same function wherever it
 /// is called. The answer is the first such name.
-fn names_a_local(check: &Ck<'_, '_>, node: Node) -> Option<Token> {
+fn names_a_local(check: &Elaborator<'_, '_>, node: Node) -> Option<Token> {
     let statement = check.elaboration.statement;
     let mut first = None;
     crate::blocks::walk_from(
@@ -215,7 +215,7 @@ fn names_a_local(check: &Ck<'_, '_>, node: Node) -> Option<Token> {
 /// the order of the scope. The label of a `type` around it names the
 /// locals that `type` closes over, since the label stands for the former
 /// at them.
-fn mentioned<'s>(check: &mut Ck<'_, 's>, node: Node) -> Elab<Vec<Closed<'s>>> {
+fn mentioned<'s>(check: &mut Elaborator<'_, 's>, node: Node) -> Elab<Vec<Closed<'s>>> {
     let statement = check.elaboration.statement;
     let mut named: Vec<&'s str> = Vec::new();
     crate::blocks::walk_from(
@@ -282,7 +282,7 @@ fn mentioned<'s>(check: &mut Ck<'_, 's>, node: Node) -> Elab<Vec<Closed<'s>>> {
 /// for, by the items of its prefix: the depth of the binder, the name of
 /// the local it closes over, and the binder.
 fn standing_for<'s>(
-    check: &Ck<'_, 's>,
+    check: &Elaborator<'_, 's>,
     items: &[crate::signatures::Item],
 ) -> Elab<Vec<(usize, &'s str, Local)>> {
     let run = &*check.elaboration;
@@ -301,7 +301,7 @@ fn standing_for<'s>(
     Ok(locals)
 }
 
-fn closed_local<'s>(check: &mut Ck<'_, 's>, name: &'s str, local: Local) -> Closed<'s> {
+fn closed_local<'s>(check: &mut Elaborator<'_, 's>, name: &'s str, local: Local) -> Closed<'s> {
     Closed {
         name,
         local,
@@ -315,7 +315,7 @@ fn closed_local<'s>(check: &mut Ck<'_, 's>, name: &'s str, local: Local) -> Clos
 /// A function a block binds by name, `name = function ...`, that is a
 /// member of its own (`chooses_at_compile_time`): written at the top of the block, over
 /// the locals it closes over, and its name the member's from here on.
-pub(crate) fn function(check: &mut Ck<'_, '_>, name: Token, node: Node) -> Elab<()> {
+pub(crate) fn function(check: &mut Elaborator<'_, '_>, name: Token, node: Node) -> Elab<()> {
     if runs_in_checker(check, node)
         && let Some(local) = names_a_local(check, node)
     {
@@ -364,7 +364,7 @@ pub(crate) fn function(check: &mut Ck<'_, '_>, name: Token, node: Node) -> Elab<
 
 /// The function of a member a block binds, over the binders of `prefix`.
 fn function_member<'s>(
-    check: &mut Ck<'_, 's>,
+    check: &mut Elaborator<'_, 's>,
     member: Member,
     node: Node,
     prefix: Vec<crate::signatures::Item>,
@@ -376,7 +376,7 @@ fn function_member<'s>(
     // have keys.
     // The signature is the member's declared type before the body is
     // read, so a call of `self` there is a call of the member.
-    let mut declare = |check: &mut Ck<'_, 's>, signature: &Typed| {
+    let mut declare = |check: &mut Elaborator<'_, 's>, signature: &Typed| {
         check.writer_mut().declare(member, signature);
         let type_ = check.value(signature)?;
         crate::definition::decide_by_type(check, member, type_);
@@ -407,7 +407,7 @@ fn function_member<'s>(
 /// types mention, before its declared parameters; its name and `Self`
 /// are the former at those locals.
 pub(crate) fn type_(
-    check: &mut Ck<'_, '_>,
+    check: &mut Elaborator<'_, '_>,
     name: Token,
     class: Option<luminus_terms::Class>,
     node: Node,
@@ -420,7 +420,7 @@ pub(crate) fn type_(
 /// whose value where it is written is the former at the locals it closes
 /// over. It belongs to no module (`definition.rs`, `type_over`).
 pub(crate) fn unbound_type(
-    check: &mut Ck<'_, '_>,
+    check: &mut Elaborator<'_, '_>,
     class: Option<luminus_terms::Class>,
     node: Node,
 ) -> Elab<Typed> {
@@ -440,7 +440,7 @@ pub(crate) fn unbound_type(
 /// block is in a cycle with it and stays its own.
 ///
 /// Time: the freeze of its members and a lookup of their words.
-fn shaped<'s>(check: &mut Ck<'_, 's>, former: Member) -> Elab<Typed> {
+fn shaped<'s>(check: &mut Elaborator<'_, 's>, former: Member) -> Elab<Typed> {
     let (run, writer) = (&mut *check.elaboration, check.check.writer_mut());
     let constructors = run.own_types.get(&former).map(Vec::as_slice).unwrap_or(&[]);
     let group: Vec<Member> = std::iter::once(former)
@@ -492,7 +492,7 @@ fn shaped<'s>(check: &mut Ck<'_, 's>, former: Member) -> Elab<Typed> {
 /// former: of an earlier block of the file, or of a module below it
 /// (`outside::shape`), asked as a question of the block.
 fn held<'s>(
-    check: &Ck<'_, 's>,
+    check: &Elaborator<'_, 's>,
     block: &std::sync::Arc<luminus_terms::Block>,
 ) -> Option<(&'s std::sync::Arc<luminus_terms::Block>, Member)> {
     let run = &*check.elaboration;
@@ -506,7 +506,7 @@ fn held<'s>(
 }
 
 fn former_over_locals(
-    check: &mut Ck<'_, '_>,
+    check: &mut Elaborator<'_, '_>,
     (name, at, class, node): (Option<Token>, At, Option<luminus_terms::Class>, Node),
 ) -> Elab<(Member, Vec<Local>)> {
     let self_type = check.elaboration.of_statement.self_type;
@@ -526,9 +526,9 @@ fn former_over_locals(
 /// mentions, by `write`, and binds its name, where it has one, to it from
 /// here on. The answer is the member and the locals it closes over.
 fn over_locals<'s>(
-    check: &mut Ck<'_, 's>,
+    check: &mut Elaborator<'_, 's>,
     (name, node, former): (Option<Token>, Node, bool),
-    write: impl FnOnce(&mut Ck<'_, 's>, Vec<crate::signatures::Item>) -> Elab<Member>,
+    write: impl FnOnce(&mut Elaborator<'_, 's>, Vec<crate::signatures::Item>) -> Elab<Member>,
 ) -> Elab<(Member, Vec<Local>)> {
     let mut closed = mentioned(check, node)?;
     for closed in &mut closed {
@@ -613,7 +613,10 @@ fn over_locals<'s>(
 
 /// The member a name stands for, where a block bound it so and no local
 /// bound since hides it.
-pub(crate) fn find<'r, 's>(check: &'r Ck<'_, 's>, name: &str) -> Option<&'r LocalMember<'s>> {
+pub(crate) fn find<'r, 's>(
+    check: &'r Elaborator<'_, 's>,
+    name: &str,
+) -> Option<&'r LocalMember<'s>> {
     let run = &*check.elaboration;
     let found = run
         .local_members
@@ -629,7 +632,7 @@ pub(crate) fn find<'r, 's>(check: &'r Ck<'_, 's>, name: &str) -> Option<&'r Loca
 /// A call of a member a block bound: the member at the locals it closes
 /// over, then at the entries written.
 pub(crate) fn called<'s>(
-    check: &mut Ck<'_, 's>,
+    check: &mut Elaborator<'_, 's>,
     node: Node,
     name: &str,
     entries: Option<Children<'s>>,
@@ -645,7 +648,7 @@ pub(crate) fn called<'s>(
 
 /// A member at the locals it closes over, then at the entries written.
 fn callee_at_locals<'s>(
-    check: &mut Ck<'_, 's>,
+    check: &mut Elaborator<'_, 's>,
     node: Node,
     function: Typed,
     closed: &[Local],
@@ -672,7 +675,7 @@ fn callee_at_locals<'s>(
 }
 
 /// A member a block bound, named where it is no callee (LUS2018).
-pub(crate) fn not_called(check: &mut Ck<'_, '_>, name: Token) -> Stop {
+pub(crate) fn not_called(check: &mut Elaborator<'_, '_>, name: Token) -> Stop {
     check.elaboration.error_found_by(
         Code::MarkDoesNotFit,
         "values.md#constants-and-keys",
@@ -695,7 +698,7 @@ pub(crate) struct TypeLabel<'s> {
 
 /// The label of a `type` being written that a name is, where no binder
 /// hides it: the innermost of that name.
-pub(crate) fn label<'s>(check: &Ck<'_, 's>, name: &str) -> Option<TypeLabel<'s>> {
+pub(crate) fn label<'s>(check: &Elaborator<'_, 's>, name: &str) -> Option<TypeLabel<'s>> {
     let run = &*check.elaboration;
     if run.find(name).is_some() {
         return None;
@@ -710,7 +713,7 @@ pub(crate) fn label<'s>(check: &Ck<'_, 's>, name: &str) -> Option<TypeLabel<'s>>
 /// `Self` inside a `type` a block binds: the former at the binders that
 /// stand for the locals it closes over, then at the entries written.
 pub(crate) fn self_called<'s>(
-    check: &mut Ck<'_, 's>,
+    check: &mut Elaborator<'_, 's>,
     node: Node,
     entries: Option<Children<'s>>,
     subject: Subject,
@@ -729,7 +732,7 @@ pub(crate) fn self_called<'s>(
 /// the binders that stand for the locals it closes over, then at the
 /// entries written.
 pub(crate) fn member_at<'s>(
-    check: &mut Ck<'_, 's>,
+    check: &mut Elaborator<'_, 's>,
     node: Node,
     (former, closed): (Member, &[crate::signatures::Item]),
     entries: Option<Children<'s>>,

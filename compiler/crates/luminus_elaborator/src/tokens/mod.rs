@@ -128,7 +128,7 @@ use luminus_kernel::{Budget, Fresh, Local, Parameter, Shape, Typed, Value};
 use luminus_syntax::Node;
 use luminus_terms::Unknown;
 
-use crate::elaboration::{Ck, Elab, Stop, node as at_node};
+use crate::elaboration::{Elab, Elaborator, Stop, node as at_node};
 use crate::expression::Operand;
 use crate::roles::Role;
 use crate::unknowns::Purpose;
@@ -214,7 +214,7 @@ impl Rooted {
 }
 
 /// The head of the former that plays a role of the library.
-pub(crate) fn role_head(check: &mut Ck<'_, '_>, role: Role) -> Option<Head> {
+pub(crate) fn role_head(check: &mut Elaborator<'_, '_>, role: Role) -> Option<Head> {
     let (block, member) = check.elaboration.role(role)?;
     Some(Head::former(Some(block), member))
 }
@@ -312,7 +312,7 @@ pub(super) enum Answer {
 /// their types read (`luminus_kernel`, `Check::given_last`). None where
 /// none is left out.
 pub(crate) fn given_last(
-    check: &mut Ck<'_, '_>,
+    check: &mut Elaborator<'_, '_>,
     telescope: &luminus_kernel::Telescope,
     left_out: &[bool],
 ) -> Elab<Vec<bool>> {
@@ -331,7 +331,7 @@ pub(crate) fn given_last(
 
 /// The variable that stands for a binder the call in work gives last,
 /// until the rule asks it again.
-pub(crate) fn stands_for(check: &mut Ck<'_, '_>, variable: Value) {
+pub(crate) fn stands_for(check: &mut Elaborator<'_, '_>, variable: Value) {
     if let Some(call) = check.elaboration.context.last_mut::<CallInWork>() {
         call.standing.push(variable);
     }
@@ -340,7 +340,7 @@ pub(crate) fn stands_for(check: &mut Ck<'_, '_>, variable: Value) {
 /// Whether a value is a variable that stands for a binder given last of
 /// a call in work, while its other arguments are walked: what the search
 /// reads there is open. O(the calls in work and what they give last).
-pub(crate) fn stands_for_last(check: &Ck<'_, '_>, value: Value) -> bool {
+pub(crate) fn stands_for_last(check: &Elaborator<'_, '_>, value: Value) -> bool {
     check
         .elaboration
         .context
@@ -349,7 +349,7 @@ pub(crate) fn stands_for_last(check: &Ck<'_, '_>, value: Value) -> bool {
 }
 
 /// Whether the call in work gives a binder last.
-pub(crate) fn goes_last(check: &Ck<'_, '_>, position: usize) -> bool {
+pub(crate) fn goes_last(check: &Elaborator<'_, '_>, position: usize) -> bool {
     check
         .elaboration
         .context
@@ -364,7 +364,7 @@ pub(crate) fn goes_last(check: &Ck<'_, '_>, position: usize) -> bool {
 /// is not known there, as `inside: P` with `P` fixed by a later argument,
 /// which the search reads once the other arguments are walked.
 pub(crate) fn asked_last(
-    check: &mut Ck<'_, '_>,
+    check: &mut Elaborator<'_, '_>,
     position: usize,
     type_: Value,
     mark: Option<luminus_terms::Class>,
@@ -378,7 +378,7 @@ pub(crate) fn asked_last(
 /// whose type is held `tracked` or is a fact, or is still not known, in
 /// which case the request waits. One whose type turned out to hold no
 /// token is left to its driver.
-fn requests(check: &mut Ck<'_, '_>) -> Elab<Vec<(usize, Value)>> {
+fn requests(check: &mut Elaborator<'_, '_>) -> Elab<Vec<(usize, Value)>> {
     let Some(call) = check.elaboration.context.last::<CallInWork>() else {
         return Ok(Vec::new());
     };
@@ -410,7 +410,7 @@ fn requests(check: &mut Ck<'_, '_>) -> Elab<Vec<(usize, Value)>> {
 /// found has fixed it. This is the frame inference of Steel, the atoms
 /// with one candidate first and no backtracking (Fromherz et al., ICFP
 /// 2021, 4). O(the requests squared) counts of candidates.
-pub(crate) fn search_call(check: &mut Ck<'_, '_>, node: Node) -> Elab<()> {
+pub(crate) fn search_call(check: &mut Elaborator<'_, '_>, node: Node) -> Elab<()> {
     if check.elaboration.context.last::<CallInWork>().is_none() {
         return Ok(());
     }
@@ -507,7 +507,7 @@ pub(crate) fn search_call(check: &mut Ck<'_, '_>, node: Node) -> Elab<()> {
 }
 
 /// Whether a request is at an address and fixes its part.
-fn part_fixed_at_address(check: &mut Ck<'_, '_>, type_: Value) -> Elab<bool> {
+fn part_fixed_at_address(check: &mut Elaborator<'_, '_>, type_: Value) -> Elab<bool> {
     let Some(asked) = read(check, type_)? else {
         return Ok(false);
     };
@@ -528,7 +528,7 @@ fn part_fixed_at_address(check: &mut Ck<'_, '_>, type_: Value) -> Elab<bool> {
 /// off after (`assertions.ml`, `match_coef`). O(the requests squared)
 /// beside the moves.
 fn shared(
-    check: &mut Ck<'_, '_>,
+    check: &mut Elaborator<'_, '_>,
     node: Node,
     asked: &[(usize, Value)],
     answers: &mut [Option<Answer>],
@@ -590,7 +590,7 @@ fn shared(
 /// it, with the steps down. None where the address is open, the former
 /// has no part, or only decided equality would place a token there.
 fn source_of(
-    check: &mut Ck<'_, '_>,
+    check: &mut Elaborator<'_, '_>,
     type_: Value,
 ) -> Elab<Option<(Held, Vec<crate::addresses::Step>)>> {
     let Some(asked) = read(check, type_)? else {
@@ -621,7 +621,12 @@ fn source_of(
 /// What the search answers a request of a call, with the moves it takes
 /// written in front, no token taken whole by an earlier request of the
 /// call among its candidates.
-fn answered(check: &mut Ck<'_, '_>, node: Node, type_: Value, taken: &[Held]) -> Elab<Answer> {
+fn answered(
+    check: &mut Elaborator<'_, '_>,
+    node: Node,
+    type_: Value,
+    taken: &[Held],
+) -> Elab<Answer> {
     Ok(match find_among(check, node, type_, true, taken)? {
         Found::Token(held) => Answer::Held(held),
         Found::Fact(value) => Answer::Fact(value),
@@ -636,7 +641,12 @@ fn answered(check: &mut Ck<'_, '_>, node: Node, type_: Value, taken: &[Held]) ->
 /// no move: a fact, or a token of a former with no address, that one
 /// candidate answers, those taken whole aside. A former with an address
 /// is chosen by its address, which `answered` reads in order.
-fn answered_by_one(check: &mut Ck<'_, '_>, node: Node, type_: Value, taken: &[Held]) -> Elab<bool> {
+fn answered_by_one(
+    check: &mut Elaborator<'_, '_>,
+    node: Node,
+    type_: Value,
+    taken: &[Held],
+) -> Elab<bool> {
     let Some(asked) = read(check, type_)? else {
         return Ok(false);
     };
@@ -655,7 +665,7 @@ fn answered_by_one(check: &mut Ck<'_, '_>, node: Node, type_: Value, taken: &[He
 }
 
 /// Whether a token is taken whole by a request: its former has no part.
-fn taken_whole(check: &mut Ck<'_, '_>, held: &Held) -> Elab<bool> {
+fn taken_whole(check: &mut Elaborator<'_, '_>, held: &Held) -> Elab<bool> {
     Ok(read(check, held.type_)?.is_some_and(|asked| asked.roles.part.is_none()))
 }
 
@@ -666,7 +676,7 @@ pub(super) fn same_token(one: &Held, other: &Held) -> bool {
 
 /// Whether an argument a request leaves open, a binder of its call given
 /// last, is read by another request of the call, whose token fixes it.
-fn fixed_by_another(check: &mut Ck<'_, '_>, type_: Value, others: &[Value]) -> Elab<bool> {
+fn fixed_by_another(check: &mut Elaborator<'_, '_>, type_: Value, others: &[Value]) -> Elab<bool> {
     let Some(asked) = read(check, type_)? else {
         return Ok(false);
     };
@@ -686,7 +696,7 @@ fn fixed_by_another(check: &mut Ck<'_, '_>, type_: Value, others: &[Value]) -> E
 
 /// The binders of the call in work given last that stand in a value, as
 /// `is_open` finds them. O(the nodes of the value down to them).
-fn given_last_in(check: &mut Ck<'_, '_>, value: Value, found: &mut Vec<Local>) -> Elab<()> {
+fn given_last_in(check: &mut Elaborator<'_, '_>, value: Value, found: &mut Vec<Local>) -> Elab<()> {
     let forced = check.force(value)?;
     if stands_for_last(check, forced) {
         if let Value::Local(local) = forced {
@@ -705,7 +715,7 @@ fn given_last_in(check: &mut Ck<'_, '_>, value: Value, found: &mut Vec<Local>) -
 }
 
 /// An access split into two halves of its part by `split_part`.
-pub(super) fn halved(check: &mut Ck<'_, '_>, node: Node, held: Held) -> Elab<(Held, Held)> {
+pub(super) fn halved(check: &mut Elaborator<'_, '_>, node: Node, held: Held) -> Elab<(Held, Held)> {
     let Some(asked) = read(check, held.type_)? else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
@@ -734,7 +744,7 @@ pub(super) fn halved(check: &mut Ck<'_, '_>, node: Node, held: Held) -> Elab<(He
 /// the token the search found, or an unknown where it waits. None where
 /// the binder is no token the call asked, which its driver then answers.
 pub(crate) fn answered_last(
-    check: &mut Ck<'_, '_>,
+    check: &mut Elaborator<'_, '_>,
     node: Node,
     parameter: Parameter,
     name: Option<String>,
@@ -813,7 +823,11 @@ pub(crate) enum Settled {
 
 /// Answers a request that waited, at the end of its statement, where it
 /// stands, with no move: what answers it, or none where it still waits.
-pub(crate) fn settled(check: &mut Ck<'_, '_>, node: Node, type_: Value) -> Elab<Option<Settled>> {
+pub(crate) fn settled(
+    check: &mut Elaborator<'_, '_>,
+    node: Node,
+    type_: Value,
+) -> Elab<Option<Settled>> {
     match find(check, node, type_, false)? {
         Found::Token(held) => Ok(Some(Settled::Token(held.local, held.path))),
         Found::Fact(value) => Ok(Some(Settled::Fact(value))),
@@ -825,7 +839,7 @@ pub(crate) fn settled(check: &mut Ck<'_, '_>, node: Node, type_: Value) -> Elab<
 /// takes written in front: none where no token answers, and nothing is
 /// built (`meetings.rs`).
 pub(crate) fn answer(
-    check: &mut Ck<'_, '_>,
+    check: &mut Elaborator<'_, '_>,
     node: Node,
     type_: Value,
     given: Option<luminus_kernel::Local>,
@@ -859,13 +873,18 @@ pub(crate) fn answer(
 
 /// The search: the token that answers a request, with the moves it takes
 /// written in front where `moves` allows them.
-pub(super) fn find(check: &mut Ck<'_, '_>, node: Node, type_: Value, moves: bool) -> Elab<Found> {
+pub(super) fn find(
+    check: &mut Elaborator<'_, '_>,
+    node: Node,
+    type_: Value,
+    moves: bool,
+) -> Elab<Found> {
     find_among(check, node, type_, moves, &[])
 }
 
 /// The search, with the tokens `taken` aside.
 pub(super) fn find_among(
-    check: &mut Ck<'_, '_>,
+    check: &mut Elaborator<'_, '_>,
     node: Node,
     type_: Value,
     moves: bool,
@@ -883,7 +902,7 @@ pub(super) fn find_among(
             found => Ok(found),
         };
     }
-    let answer = |check: &mut Ck<'_, '_>| match asked.roles.address {
+    let answer = |check: &mut Elaborator<'_, '_>| match asked.roles.address {
         Some(at) => by_address(
             check,
             node,
@@ -944,7 +963,7 @@ pub(super) fn find_among(
 /// Whether the hypotheses in scope contradict: decided arithmetic or
 /// decided equality proves `Empty` where the search stands. Asked only
 /// where no token answers, so it costs nothing where one does.
-fn contradicts(check: &mut Ck<'_, '_>, node: Node) -> Elab<bool> {
+fn contradicts(check: &mut Elaborator<'_, '_>, node: Node) -> Elab<bool> {
     let decided = check.aside(|check| {
         let Some(empty) = crate::contents::library_value(check, Role::Empty, &[])? else {
             return Ok::<_, Stop>(false);
@@ -956,7 +975,11 @@ fn contradicts(check: &mut Ck<'_, '_>, node: Node) -> Elab<bool> {
 
 /// Cuts an access in scope whose content holds, in a field, a token of
 /// the former `head`: whether one was cut.
-pub(super) fn opened_content(check: &mut Ck<'_, '_>, node: Node, head: &Head) -> Elab<bool> {
+pub(super) fn opened_content(
+    check: &mut Elaborator<'_, '_>,
+    node: Node,
+    head: &Head,
+) -> Elab<bool> {
     let Some(access) = role_head(check, Role::Access) else {
         return Ok(false);
     };
@@ -994,7 +1017,7 @@ pub(super) fn opened_content(check: &mut Ck<'_, '_>, node: Node, head: &Head) ->
 /// (`language/tokens.md`, Opening): whether one was. A value of one
 /// constructor needs none, since its fields are read through it. O(the
 /// tokens live in scope, and the fields of the constructor of each).
-pub(super) fn opened_alone(check: &mut Ck<'_, '_>, node: Node, head: &Head) -> Elab<bool> {
+pub(super) fn opened_alone(check: &mut Elaborator<'_, '_>, node: Node, head: &Head) -> Elab<bool> {
     for (_, local) in crate::unify::live_tokens(check)?.into_iter().rev() {
         let weak = check.local_type(local);
         let weak = check.weak_head(weak)?;
@@ -1029,7 +1052,12 @@ pub(super) fn opened_alone(check: &mut Ck<'_, '_>, node: Node, head: &Head) -> E
 /// walk down the fields, each former met once on the way (`seen`), so a
 /// token is opened at any depth one level at a time. O(the fields of the
 /// formers met).
-fn reaches(check: &mut Ck<'_, '_>, type_: Value, head: &Head, seen: &mut Vec<Head>) -> Elab<bool> {
+fn reaches(
+    check: &mut Elaborator<'_, '_>,
+    type_: Value,
+    head: &Head,
+    seen: &mut Vec<Head>,
+) -> Elab<bool> {
     let Some(former) = token_head(check, type_)? else {
         return Ok(false);
     };
@@ -1067,7 +1095,7 @@ fn reaches(check: &mut Ck<'_, '_>, type_: Value, head: &Head, seen: &mut Vec<Hea
 /// Whether a value of a type is built where no token answers: a tuple
 /// type, or a `type` that its indices leave one constructor of that can
 /// be built (`Check::alone`), which the module may write.
-pub(super) fn buildable(check: &mut Ck<'_, '_>, type_: Value) -> Elab<bool> {
+pub(super) fn buildable(check: &mut Elaborator<'_, '_>, type_: Value) -> Elab<bool> {
     let weak = check.weak_head(type_)?;
     match check.shape(weak)? {
         (Shape::TupleType, _) => Ok(true),

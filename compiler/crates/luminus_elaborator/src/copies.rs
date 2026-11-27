@@ -14,11 +14,11 @@
 use luminus_diagnostics::{Code, Diagnostic, Message};
 use luminus_kernel::{CopyFails, CopyStopped, CrossingRefused};
 
-use crate::elaboration::Ck;
+use crate::elaboration::Elaborator;
 
 /// Walks the copies the block demanded and says what stops each. Whether
 /// none stopped.
-pub(crate) fn settle(check: &mut Ck<'_, '_>) -> bool {
+pub(crate) fn settle(check: &mut Elaborator<'_, '_>) -> bool {
     if check.elaboration.cycles.copies_without_end {
         check.take_demanded();
         return true;

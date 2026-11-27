@@ -37,13 +37,13 @@ use luminus_terms::{Acts, Declaration, Member, Read};
 
 use luminus_kernel::{Conversion, Wrong};
 
-use crate::elaboration::{Ck, Stop, blame, stand_under};
+use crate::elaboration::{Elaborator, Stop, blame, stand_under};
 use crate::names::Place;
 
 /// States on each definition of the block whether it is an action, from
 /// the reasons its walk found, decides each binding that waited for it,
 /// and asks again each comparison that waited on one.
-pub(crate) fn settle(check: &mut Ck<'_, '_>) {
+pub(crate) fn settle(check: &mut Elaborator<'_, '_>) {
     let (run, writer) = (&mut *check.elaboration, check.check.writer_mut());
     let count = run.places.len();
     let mut rank: Vec<u32> = vec![0; count];

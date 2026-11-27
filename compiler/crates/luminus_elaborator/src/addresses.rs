@@ -23,7 +23,7 @@
 
 use luminus_kernel::{Local, Shape, Value};
 
-use crate::elaboration::{Ck, Elab};
+use crate::elaboration::{Elab, Elaborator};
 use luminus_structures::Set;
 
 /// The key the tokens of the scope are kept under: the local an address
@@ -51,7 +51,7 @@ pub(crate) struct Address {
 
 /// Reads an address: through what it is bound to, then each step taken
 /// off, until what is left is no step. O(the steps).
-pub(crate) fn read(check: &mut Ck<'_, '_>, address: Value) -> Elab<Address> {
+pub(crate) fn read(check: &mut Elaborator<'_, '_>, address: Value) -> Elab<Address> {
     let mut steps = Vec::new();
     let mut at = check.read_through(address)?;
     while let Some((of, field)) = check.address_of_field(at)? {
@@ -79,7 +79,11 @@ pub(crate) enum Relation {
 /// How the address `held` of a token stands to the address `asked`:
 /// by the roots, by conversion, then step by step from the root.
 /// O(the steps).
-pub(crate) fn relation(check: &mut Ck<'_, '_>, asked: &Address, held: &Address) -> Elab<Relation> {
+pub(crate) fn relation(
+    check: &mut Elaborator<'_, '_>,
+    asked: &Address,
+    held: &Address,
+) -> Elab<Relation> {
     if !check.converts_as_it_stands(asked.root, held.root)? {
         return Ok(Relation::Other);
     }
@@ -97,21 +101,25 @@ pub(crate) fn relation(check: &mut Ck<'_, '_>, asked: &Address, held: &Address) 
 }
 
 /// Whether an address is the one `target` reads as.
-pub(crate) fn is_at(check: &mut Ck<'_, '_>, address: Value, target: &Address) -> Elab<bool> {
+pub(crate) fn is_at(
+    check: &mut Elaborator<'_, '_>,
+    address: Value,
+    target: &Address,
+) -> Elab<bool> {
     let read = read(check, address)?;
     Ok(matches!(relation(check, target, &read)?, Relation::Same))
 }
 
 /// The root of an address: the value it starts from once read through
 /// what it is bound to and its steps taken off.
-pub(crate) fn root(check: &mut Ck<'_, '_>, address: Value) -> Elab<Value> {
+pub(crate) fn root(check: &mut Elaborator<'_, '_>, address: Value) -> Elab<Value> {
     Ok(read(check, address)?.root)
 }
 
 /// The key of a token of the head `head` whose address is `address`, or
 /// that has none.
 pub(crate) fn key(
-    check: &mut Ck<'_, '_>,
+    check: &mut Elaborator<'_, '_>,
     head: &crate::tokens::Head,
     address: Option<Value>,
 ) -> Elab<Root> {
@@ -134,9 +142,14 @@ pub(crate) struct Link {
 
 /// The link an equation of two addresses makes, where one side is a
 /// local and the other starts from a local; none otherwise.
-pub(crate) fn link(check: &mut Ck<'_, '_>, left: Value, right: Value) -> Elab<Option<Link>> {
+pub(crate) fn link(
+    check: &mut Elaborator<'_, '_>,
+    left: Value,
+    right: Value,
+) -> Elab<Option<Link>> {
     let (left, right) = (root(check, left)?, root(check, right)?);
-    let order = |check: &Ck<'_, '_>, local: Local| check.elaboration.locals.get(&local).copied();
+    let order =
+        |check: &Elaborator<'_, '_>, local: Local| check.elaboration.locals.get(&local).copied();
     Ok(match (left, right) {
         (Value::Local(one), Value::Local(other)) if one != other => {
             // Of two locals, the one bound later is defined.
@@ -154,7 +167,7 @@ pub(crate) fn link(check: &mut Ck<'_, '_>, left: Value, right: Value) -> Elab<Op
 /// The roots whose tokens a request at an address starting from `root`
 /// reads: the root its links lead up to, then every local the links
 /// define under that one, each once.
-pub(crate) fn class(check: &mut Ck<'_, '_>, root: Local) -> Elab<Vec<Local>> {
+pub(crate) fn class(check: &mut Elaborator<'_, '_>, root: Local) -> Elab<Vec<Local>> {
     let mut seen: Set<Local> = Set::default();
     seen.insert(root);
     let mut top = root;
@@ -182,7 +195,7 @@ pub(crate) fn class(check: &mut Ck<'_, '_>, root: Local) -> Elab<Vec<Local>> {
 }
 
 /// Whether a type is `Pointer(T)` of the module of memory.
-pub(crate) fn is_address_type(check: &mut Ck<'_, '_>, type_: Value) -> Elab<bool> {
+pub(crate) fn is_address_type(check: &mut Elaborator<'_, '_>, type_: Value) -> Elab<bool> {
     let weak = check.weak_head(type_)?;
     let (Shape::Rigid(of, _), _) = check.shape(weak)? else {
         return Ok(false);

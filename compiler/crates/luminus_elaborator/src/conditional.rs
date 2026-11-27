@@ -67,7 +67,7 @@
 use luminus_kernel::{Budget, ProofPart, ProofStep, Shape, Value};
 
 use crate::deciders::{Answer, Goal, Proof};
-use crate::elaboration::{Ck, Elab};
+use crate::elaboration::{Elab, Elaborator};
 use crate::roles::Role;
 use luminus_structures::Set;
 
@@ -93,7 +93,7 @@ pub(crate) type Visited = Set<Value>;
 /// The instances of the rules with a condition at the values and at what
 /// they hold, and at the right side of each instance in turn.
 pub(crate) fn steps(
-    check: &mut Ck<'_, '_>,
+    check: &mut Elaborator<'_, '_>,
     goal: &Goal<'_>,
     roots: &[Value],
     visited: &mut Visited,
@@ -162,7 +162,7 @@ enum Instance {
 /// A rule at a call: its conditions decided, the lemma applied, and the
 /// call compared with its left side.
 fn instance<'s>(
-    check: &mut Ck<'_, 's>,
+    check: &mut Elaborator<'_, 's>,
     goal: &Goal<'_>,
     matched: &luminus_kernel::Matched<'s>,
     call: Value,
@@ -207,7 +207,7 @@ pub(crate) enum Applied {
 /// the goal, its proof a step of `proof`. One mention of the lemma, so
 /// the goals of its conditions are read at its levels.
 pub(crate) fn applied<'s>(
-    check: &mut Ck<'_, 's>,
+    check: &mut Elaborator<'_, 's>,
     goal: &Goal<'_>,
     matched: &luminus_kernel::Matched<'s>,
     proof: &mut Vec<ProofStep>,
@@ -243,7 +243,10 @@ pub(crate) fn applied<'s>(
 /// what the lemma states at those values. The proof, or the conditions
 /// neither proved nor refuted, which cases splits on. A goal asked again
 /// while the conditions of a rule on it are asked is not read again.
-pub(crate) fn by_rules(check: &mut Ck<'_, '_>, goal: &Goal<'_>) -> Elab<Result<Proof, Vec<Value>>> {
+pub(crate) fn by_rules(
+    check: &mut Elaborator<'_, '_>,
+    goal: &Goal<'_>,
+) -> Elab<Result<Proof, Vec<Value>>> {
     let value = goal.type_();
     let matches = check.conditional_matches(value)?;
     let mut undecided = Vec::new();
@@ -282,7 +285,7 @@ pub(crate) fn by_rules(check: &mut Ck<'_, '_>, goal: &Goal<'_>) -> Elab<Result<P
 /// a step of `proof`, where it holds; none inside where neither it nor
 /// its negation is proved; none where its negation is.
 fn decided(
-    check: &mut Ck<'_, '_>,
+    check: &mut Elaborator<'_, '_>,
     goal: &Goal<'_>,
     condition: Value,
     proof: &mut Vec<ProofStep>,
@@ -302,7 +305,7 @@ fn decided(
 /// Whether the conditions of the rules at a call are being decided
 /// already, further out: the same call read again through a hypothesis.
 /// O(the calls being decided), each a conversion.
-fn asked_under(check: &mut Ck<'_, '_>, call: Value) -> Elab<bool> {
+fn asked_under(check: &mut Elaborator<'_, '_>, call: Value) -> Elab<bool> {
     let asked = check.elaboration.conditions_asked.clone();
     for before in asked {
         if before == call || check.converts_as_it_stands(before, call)? {
@@ -314,6 +317,6 @@ fn asked_under(check: &mut Ck<'_, '_>, call: Value) -> Elab<bool> {
 
 /// One question of the budget of cases of the question in work spent:
 /// whether one was left (`deciders::budget`).
-fn spent(check: &mut Ck<'_, '_>, goal: &Goal<'_>) -> Elab<bool> {
+fn spent(check: &mut Elaborator<'_, '_>, goal: &Goal<'_>) -> Elab<bool> {
     Ok(crate::deciders::budget(check, goal)?.split())
 }

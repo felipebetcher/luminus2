@@ -34,11 +34,11 @@
 //!
 //! **The check beside.** `elaborate` owns the kernel's `Check`, whose
 //! block in work is the `Writer`, and the `Elaboration`, and lends both
-//! to the walk side by side (`Ck`), as Idris 2's elaborator takes each
+//! to the walk side by side (`Elaborator`), as Idris 2's elaborator takes each
 //! state it reads as a `Ref` of its own. A function of the elaborator is
 //! given both; a function of the kernel the check alone. The kernel runs
 //! no code of the elaborator: what the check does around code of the
-//! elaborator is a bracket, a method of `Ck` here that opens it, runs the
+//! elaborator is a bracket, a method of `Elaborator` here that opens it, runs the
 //! code and closes it with what the code answered, as Lean's `MetaM`
 //! closes `withNewMCtxDepth` in a `finally`. The one place the kernel
 //! still asks the elaborator is the facts of a judgment (`judgment.rs`),
@@ -89,12 +89,12 @@ use luminus_structures::{Map, Set};
 /// elaborator runs code of its own inside is a method here, which opens
 /// it, runs the code and closes it with what the code answered, so it is
 /// closed on every path.
-pub(crate) struct Ck<'a, 's> {
+pub(crate) struct Elaborator<'a, 's> {
     pub(crate) check: &'a mut Check<'s>,
     pub(crate) elaboration: &'a mut Elaboration<'s>,
 }
 
-impl<'s> std::ops::Deref for Ck<'_, 's> {
+impl<'s> std::ops::Deref for Elaborator<'_, 's> {
     type Target = Check<'s>;
 
     fn deref(&self) -> &Self::Target {
@@ -102,13 +102,13 @@ impl<'s> std::ops::Deref for Ck<'_, 's> {
     }
 }
 
-impl std::ops::DerefMut for Ck<'_, '_> {
+impl std::ops::DerefMut for Elaborator<'_, '_> {
     fn deref_mut(&mut self) -> &mut Self::Target {
         self.check
     }
 }
 
-impl<'s> Ck<'_, 's> {
+impl<'s> Elaborator<'_, 's> {
     /// Walks a part where the rule that takes it asked it
     /// (`Check::part_begins`).
     pub(crate) fn walked<E>(
@@ -274,7 +274,7 @@ impl<'s> Ck<'_, 's> {
 /// short of what the kernel made. An entry made in the scope of another
 /// is of the other's statement and place; any other is of where the walk
 /// stands, at the place the kernel says. O(1) beside the entries made.
-pub(crate) fn unknowns<'c, 's>(check: &'c mut Ck<'_, 's>) -> &'c mut Unknowns<'s> {
+pub(crate) fn unknowns<'c, 's>(check: &'c mut Elaborator<'_, 's>) -> &'c mut Unknowns<'s> {
     for made in check.take_made() {
         let environment = check.writer().environment_now();
         let run = &mut *check.elaboration;
@@ -307,13 +307,16 @@ pub(crate) fn unknowns<'c, 's>(check: &'c mut Ck<'_, 's>) -> &'c mut Unknowns<'s
 
 /// A step that waits or waited, read beside the check: a step holds no
 /// entry, so the entries the kernel made need not be taken first.
-pub(crate) fn step<'c, 's>(check: &'c Ck<'_, 's>, kept: u32) -> &'c crate::unknowns::Waiting<'s> {
+pub(crate) fn step<'c, 's>(
+    check: &'c Elaborator<'_, 's>,
+    kept: u32,
+) -> &'c crate::unknowns::Waiting<'s> {
     check.elaboration.unknowns.step(kept)
 }
 
 /// Starts a statement with nothing in scope and nothing waiting: what
 /// the kernel made before is an entry of the statement before.
-pub(crate) fn start<'s>(check: &mut Ck<'_, 's>, statement: Statement<'s>, index: u32) {
+pub(crate) fn start<'s>(check: &mut Elaborator<'_, 's>, statement: Statement<'s>, index: u32) {
     unknowns(check);
     // The binders a failed statement left open are given up.
     let writer = check.writer_mut();
@@ -324,7 +327,7 @@ pub(crate) fn start<'s>(check: &mut Ck<'_, 's>, statement: Statement<'s>, index:
 
 /// How far the unknowns are solved, read beside the check
 /// (`Unknowns::solved_so_far`), the entries the kernel made taken first.
-pub(crate) fn solved_so_far(check: &mut Ck<'_, '_>) -> Option<usize> {
+pub(crate) fn solved_so_far(check: &mut Elaborator<'_, '_>) -> Option<usize> {
     unknowns(check);
     let (run, writer) = (&*check.elaboration, check.writer());
     run.unknowns
@@ -335,7 +338,7 @@ pub(crate) fn solved_so_far(check: &mut Ck<'_, '_>) -> Option<usize> {
 /// kernel's (`Check::entry_environment`), named by the innermost binder
 /// of it the walk entered, and where it was made in its statement.
 /// O(the frames walked to that binder).
-pub(crate) fn standing_of(check: &mut Ck<'_, '_>, unknown: Unknown) -> Standing {
+pub(crate) fn standing_of(check: &mut Elaborator<'_, '_>, unknown: Unknown) -> Standing {
     let in_statement = unknowns(check).entry(unknown).in_statement;
     let environment = check
         .entry_environment(unknown)
@@ -414,9 +417,9 @@ pub(crate) enum Parts {
 /// answers: the binders it left open in the writer are closed there
 /// (`TermBuilder::attach`). O(the binders between the two scopes).
 pub(crate) fn elsewhere<'s, T>(
-    check: &mut Ck<'_, 's>,
+    check: &mut Elaborator<'_, 's>,
     to: Surroundings,
-    walk: impl FnOnce(&mut Ck<'_, 's>) -> T,
+    walk: impl FnOnce(&mut Elaborator<'_, 's>) -> T,
 ) -> T {
     let (run, writer) = (&mut *check.elaboration, check.check.writer_mut());
     let from = (
@@ -1244,8 +1247,8 @@ impl<T: Leaves, E: Leaves> Leaves for Result<T, E> {
 /// take back, but for the places `structure.rs` lists, which hold an
 /// attempt open across a loop.
 pub(crate) fn attempt<'s, T, L: Leaves>(
-    check: &mut Ck<'_, 's>,
-    body: impl FnOnce(&mut Ck<'_, 's>) -> Elab<Tried<T, L>>,
+    check: &mut Elaborator<'_, 's>,
+    body: impl FnOnce(&mut Elaborator<'_, 's>) -> Elab<Tried<T, L>>,
 ) -> Elab<Tried<T, L>> {
     let trial = begin_attempt(check);
     match body(check) {
@@ -1263,7 +1266,7 @@ pub(crate) fn attempt<'s, T, L: Leaves>(
 
 /// Marks the state of the check, of the unknowns, of the logs and of
 /// where the writer stands, to come back to.
-pub(crate) fn begin_attempt<'s>(check: &mut Ck<'_, 's>) -> Attempt<'s> {
+pub(crate) fn begin_attempt<'s>(check: &mut Elaborator<'_, 's>) -> Attempt<'s> {
     // What was given before the attempt wakes outside it.
     crate::unknowns::told(check);
     let kernel = check.checkpoint();
@@ -1280,7 +1283,7 @@ pub(crate) fn begin_attempt<'s>(check: &mut Ck<'_, 's>) -> Attempt<'s> {
 }
 
 /// Keeps what was done since an attempt started.
-pub(crate) fn keep<'s>(check: &mut Ck<'_, 's>, attempt: Attempt<'s>) {
+pub(crate) fn keep<'s>(check: &mut Elaborator<'_, 's>, attempt: Attempt<'s>) {
     // What the attempt made is an entry made inside it.
     unknowns(check);
     check.commit(attempt.kernel);
@@ -1295,7 +1298,7 @@ pub(crate) fn keep<'s>(check: &mut Ck<'_, 's>, attempt: Attempt<'s>) {
 /// driver that stopped dropped between two steps, leaves nothing open
 /// past the attempt, as a statement that failed leaves nothing past
 /// itself (`Elaboration::start`).
-pub(crate) fn give_up<'s>(check: &mut Ck<'_, 's>, attempt: Attempt<'s>) {
+pub(crate) fn give_up<'s>(check: &mut Elaborator<'_, 's>, attempt: Attempt<'s>) {
     // What the attempt made is an entry made inside it, given up with it.
     unknowns(check);
     let (run, writer) = (&mut *check.elaboration, check.check.writer_mut());
@@ -1314,7 +1317,7 @@ pub(crate) fn give_up<'s>(check: &mut Ck<'_, 's>, attempt: Attempt<'s>) {
 /// Ends an attempt that a stop ended: one that reported its error is
 /// kept, so the report stays with the definition that fails; one a rule
 /// refused, which no place was blamed for yet, is given up. The stop.
-fn stopped<'s>(check: &mut Ck<'_, 's>, attempt: Attempt<'s>, stop: Stop) -> Stop {
+fn stopped<'s>(check: &mut Elaborator<'_, 's>, attempt: Attempt<'s>, stop: Stop) -> Stop {
     match stop {
         Stop::Reported => {
             keep(check, attempt);
@@ -1339,7 +1342,7 @@ pub(crate) fn token(token: Token) -> At {
 /// Stands under a refinement to take up work left there, and gives back
 /// the one to come back to.
 pub(crate) fn stand_under(
-    check: &mut Ck<'_, '_>,
+    check: &mut Elaborator<'_, '_>,
     refined: Option<Refinement>,
 ) -> Option<Refinement> {
     let from = check.refinement();
@@ -1360,7 +1363,7 @@ pub(crate) fn passed(what: &str, budget: Budget) -> Message {
 
 /// The error of a rule that refused, at the place blamed: its code by the
 /// rule, and what it waits on as a thing that cannot be inferred.
-pub(crate) fn blame(check: &mut Ck<'_, '_>, stop: Stop, at: At) -> Stop {
+pub(crate) fn blame(check: &mut Elaborator<'_, '_>, stop: Stop, at: At) -> Stop {
     let Stop::Refusal(refusal) = stop else {
         return stop;
     };

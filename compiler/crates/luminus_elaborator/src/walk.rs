@@ -60,7 +60,7 @@ use luminus_kernel::{Comparison, Conversion, Expected, Later, Subject, Typed, Va
 use luminus_syntax::{Children, Expression, Node, Token};
 use luminus_terms::{Read as _, Unknown};
 
-use crate::elaboration::{Ck, Elab, Stop, blame};
+use crate::elaboration::{Elab, Elaborator, Stop, blame};
 use crate::expression::{call, check_against, checked, match_on, project};
 use crate::names::At;
 use crate::tuples::tuple_of_its_fields;
@@ -130,7 +130,7 @@ pub(crate) struct Walk<'s> {
 /// for the step and its type: `type_`, or an unknown where the step finds
 /// its type. O(1).
 pub(crate) fn postpone<'s>(
-    check: &mut Ck<'_, 's>,
+    check: &mut Elaborator<'_, 's>,
     step: Step<'s>,
     type_: Option<Expected>,
     on: Unknown,
@@ -187,16 +187,16 @@ pub(crate) fn postpone<'s>(
 /// its term solves the unknown that stood for it, and then what that
 /// wakes (`unify::drain`). `forced` says the end of its statement came,
 /// and a step that can choose for itself does.
-pub(crate) fn take_up(check: &mut Ck<'_, '_>, kept: u32, forced: bool) -> Elab<()> {
+pub(crate) fn take_up(check: &mut Elaborator<'_, '_>, kept: u32, forced: bool) -> Elab<()> {
     take_up_alone(check, kept, forced)?;
     crate::unify::drain(check)
 }
 
 /// Takes up a walk that was woken, as `take_up`, and leaves what it woke
 /// to whoever drains: the loop of `unify::drain_since` goes on from it.
-pub(crate) fn take_up_alone(check: &mut Ck<'_, '_>, kept: u32, forced: bool) -> Elab<()> {
+pub(crate) fn take_up_alone(check: &mut Elaborator<'_, '_>, kept: u32, forced: bool) -> Elab<()> {
     let standing_of =
-        |check: &mut Ck<'_, '_>, unknown| crate::elaboration::standing_of(check, unknown);
+        |check: &mut Elaborator<'_, '_>, unknown| crate::elaboration::standing_of(check, unknown);
     let waiting = crate::elaboration::unknowns(check).step_mut(kept);
     if !matches!(waiting.what, Waits::Walk(_)) {
         return Ok(());
@@ -286,7 +286,7 @@ pub(crate) fn take_up_alone(check: &mut Ck<'_, '_>, kept: u32, forced: bool) -> 
 /// (`Check::taken_up`), and its term is the unknown's value, so the part
 /// itself is given up. O(the two comparisons).
 fn solved_meanwhile(
-    check: &mut Ck<'_, '_>,
+    check: &mut Elaborator<'_, '_>,
     placeholder: Unknown,
     typed: Typed,
     at: At,
@@ -323,7 +323,7 @@ fn solved_meanwhile(
 impl<'s> Step<'s> {
     /// Goes on with the step: its part, of the type it finds where it
     /// was given none.
-    fn go_on(self, check: &mut Ck<'_, 's>, forced: bool) -> Elab<Typed> {
+    fn go_on(self, check: &mut Elaborator<'_, 's>, forced: bool) -> Elab<Typed> {
         match self {
             Self::Check { node, expected } => {
                 let statement = check.elaboration.statement;
@@ -387,7 +387,7 @@ impl<'s> Step<'s> {
 
     /// Whether the step is one that chooses for itself where the end of
     /// its statement comes: a tuple, which makes its own type.
-    pub(crate) fn chooses(&self, check: &Ck<'_, 's>) -> bool {
+    pub(crate) fn chooses(&self, check: &Elaborator<'_, 's>) -> bool {
         match self {
             Self::Check { node, .. } => matches!(
                 check.elaboration.statement.expression(*node),
@@ -402,7 +402,7 @@ impl<'s> Step<'s> {
     /// Whether the step is a number that waits on the type expected of
     /// it: it is decided when its definition ends
     /// (`language/values.md`, Literals).
-    pub(crate) fn is_number(&self, check: &Ck<'_, 's>) -> bool {
+    pub(crate) fn is_number(&self, check: &Elaborator<'_, 's>) -> bool {
         match self {
             Self::Check { node, .. } => matches!(
                 check.elaboration.statement.expression(*node),

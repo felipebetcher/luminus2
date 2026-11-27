@@ -110,7 +110,7 @@ use luminus_syntax::{Children, Node, Pattern, Token};
 
 use crate::call::{Entries, One, read_entries};
 use crate::constructors::unknown_constructor;
-use crate::elaboration::{Ck, Elab, Stop, Tried, node as at_node, token as at_token};
+use crate::elaboration::{Elab, Elaborator, Stop, Tried, node as at_node, token as at_token};
 use crate::expression::{Operand, builds, call_with, check_against, field_signs, stand_at, text};
 use crate::front::{self, Front};
 use crate::loops::Handed;
@@ -248,7 +248,7 @@ enum Kind {
 /// The term of a `match`: its rows over its scrutinee, each row a
 /// pattern and a body.
 pub(crate) fn match_rows<'s>(
-    check: &mut Ck<'_, 's>,
+    check: &mut Elaborator<'_, 's>,
     node: Node,
     scrutinee: Node,
     branches: &[(Node, Node)],
@@ -312,7 +312,7 @@ pub(crate) fn match_rows<'s>(
     reason = "the parts of a binding by a pattern"
 )]
 pub(crate) fn bind_rows<'s>(
-    check: &mut Ck<'_, 's>,
+    check: &mut Elaborator<'_, 's>,
     writing: &mut Writing<'s>,
     section: &'static str,
     node: Node,
@@ -391,7 +391,7 @@ impl Rows {
     /// The part in work each branch ends: what the `match` ends, and for a
     /// binding with `else`, what the block around it ends, whose value a
     /// branch after `else` gives (`loops.rs`, `hand_on`).
-    fn ends(&self, check: &Ck<'_, '_>) -> Option<usize> {
+    fn ends(&self, check: &Elaborator<'_, '_>) -> Option<usize> {
         match self.block {
             Some((_, ends)) => ends,
             None => crate::loops::ends_at(check, self.node),
@@ -400,7 +400,7 @@ impl Rows {
 
     /// The term of a place where the walk stands, and the place as a
     /// subject: a name is mentioned there.
-    fn mention(&mut self, check: &mut Ck<'_, '_>, place: usize) -> Elab<(Typed, Subject)> {
+    fn mention(&mut self, check: &mut Elaborator<'_, '_>, place: usize) -> Elab<(Typed, Subject)> {
         let Place { at, value, .. } = self.places[place];
         match at {
             Stands::Root => {
@@ -422,7 +422,7 @@ impl Rows {
     /// field, those `names` gives named. The answer is the level and the
     /// binding of each name.
     fn opened<'s>(
-        check: &mut Ck<'_, 's>,
+        check: &mut Elaborator<'_, 's>,
         writing: &mut Writing<'s>,
         value: Typed,
         subject: &Subject,
@@ -452,7 +452,7 @@ impl Rows {
 
     /// The term of a place, for a statement that binds a name to it: the
     /// scrutinee, or the local a split bound.
-    fn placed(&mut self, check: &mut Ck<'_, '_>, place: usize) -> Elab<Typed> {
+    fn placed(&mut self, check: &mut Elaborator<'_, '_>, place: usize) -> Elab<Typed> {
         let Place { at, value, .. } = self.places[place];
         match (at, value) {
             (Stands::Root, _) => self.root(check),
@@ -466,7 +466,7 @@ impl Rows {
     /// scrutinee, walked apart, is counted there.
     fn bind_place<'s>(
         &mut self,
-        check: &mut Ck<'_, 's>,
+        check: &mut Elaborator<'_, 's>,
         writing: &mut Writing<'s>,
         place: usize,
         name: Option<Token>,
@@ -493,7 +493,7 @@ impl Rows {
     /// is a variable is mentioned by its rule at each, and one that
     /// stood where nothing is counted stands again; any other is taken
     /// once.
-    fn root(&mut self, check: &mut Ck<'_, '_>) -> Elab<Typed> {
+    fn root(&mut self, check: &mut Elaborator<'_, '_>) -> Elab<Typed> {
         if let Value::Local(local) = self.places[0].value
             && check.elaboration.locals.contains_key(&local)
             && self.root.is_none()
@@ -515,7 +515,7 @@ impl Rows {
     }
 
     /// Whether a place is taken apart by its fields, or by a `match`.
-    fn kind(&self, check: &mut Ck<'_, '_>, place: usize, pattern: Node) -> Elab<Kind> {
+    fn kind(&self, check: &mut Elaborator<'_, '_>, place: usize, pattern: Node) -> Elab<Kind> {
         let type_ = self.places[place].type_;
         let statement = check.elaboration.statement;
         if !matches!(statement.pattern(pattern), Pattern::Tuple { .. })
@@ -562,7 +562,7 @@ impl Rows {
     /// The rows with every name, `_`, `as` and or-pattern at the head of
     /// a test read: what is left to test is a constructor or a tuple on a
     /// place. An or-pattern is a row for each of its sides, in order.
-    fn read(&self, check: &mut Ck<'_, '_>, rows: Vec<Row>) -> Elab<Vec<Row>> {
+    fn read(&self, check: &mut Elaborator<'_, '_>, rows: Vec<Row>) -> Elab<Vec<Row>> {
         let statement = check.elaboration.statement;
         let mut read = Vec::with_capacity(rows.len());
         let mut work: Vec<Row> = rows.into_iter().rev().collect();
@@ -605,7 +605,7 @@ impl Rows {
     /// fields, in the order of the fields.
     fn field_tests(
         &mut self,
-        check: &mut Ck<'_, '_>,
+        check: &mut Elaborator<'_, '_>,
         place: usize,
         pattern: Node,
         signs: &[luminus_kernel::Sign],
@@ -644,12 +644,12 @@ impl Rows {
     /// is dropped otherwise; a row that tests nothing there stays.
     fn split(
         &mut self,
-        check: &mut Ck<'_, '_>,
+        check: &mut Elaborator<'_, '_>,
         rows: &[Row],
         place: usize,
         signs: &[luminus_kernel::Sign],
         fields: usize,
-        mut keeps: impl FnMut(&mut Ck<'_, '_>, Node) -> Elab<bool>,
+        mut keeps: impl FnMut(&mut Elaborator<'_, '_>, Node) -> Elab<bool>,
     ) -> Elab<Vec<Row>> {
         let mut split = Vec::with_capacity(rows.len());
         for row in rows {
@@ -672,7 +672,7 @@ impl Rows {
     /// The name the first row that names a field gives it, so that the
     /// binder of the field has a name where one row is enough to say it.
     fn field_names<'s>(
-        check: &Ck<'_, 's>,
+        check: &Elaborator<'_, 's>,
         rows: &[Row],
         fields: usize,
         count: usize,
@@ -698,7 +698,7 @@ impl Rows {
     /// rows, each testing the fields where it tested the place.
     fn open<'s>(
         &mut self,
-        check: &mut Ck<'_, 's>,
+        check: &mut Elaborator<'_, 's>,
         writing: &mut Writing<'s>,
         rows: &[Row],
         place: usize,
@@ -746,7 +746,7 @@ impl Rows {
     /// last field.
     fn through<'s>(
         &mut self,
-        check: &mut Ck<'_, 's>,
+        check: &mut Elaborator<'_, 's>,
         writing: &mut Writing<'s>,
         rows: &[Row],
         place: usize,
@@ -791,7 +791,7 @@ impl Rows {
     /// the branch.
     fn enter_fields<'s>(
         &mut self,
-        check: &mut Ck<'_, 's>,
+        check: &mut Elaborator<'_, 's>,
         rows: &[Row],
         place: usize,
         number: u32,
@@ -855,7 +855,7 @@ impl Rows {
     /// of the rows taken.
     fn tree<'s>(
         &mut self,
-        check: &mut Ck<'_, 's>,
+        check: &mut Elaborator<'_, 's>,
         rows: Vec<Row>,
         expected: Expected,
     ) -> Elab<Typed> {
@@ -979,7 +979,7 @@ impl Rows {
     /// comparison that waits is answered from its pairs, as a call's is.
     fn split_driven<'s, K: SplitKind>(
         &mut self,
-        check: &mut Ck<'_, 's>,
+        check: &mut Elaborator<'_, 's>,
         mut step: SplitStep<K>,
         arms: &Arms<'_>,
     ) -> Elab<K::Ends> {
@@ -1019,7 +1019,7 @@ impl Rows {
     /// rows name it (LUS2014).
     fn answered<T>(
         &self,
-        check: &mut Ck<'_, '_>,
+        check: &mut Elaborator<'_, '_>,
         place: usize,
         constructors: &[Constructor],
         answer: Result<T, Refusal>,
@@ -1042,7 +1042,7 @@ impl Rows {
     /// constructor that is left out of those. O(the rows), beside one
     /// table of the names of the constructors.
     fn arms(
-        check: &mut Ck<'_, '_>,
+        check: &mut Elaborator<'_, '_>,
         rows: &[Row],
         place: usize,
         but: Option<u32>,
@@ -1122,7 +1122,7 @@ impl Rows {
     /// names of the scope that the source cannot write.
     fn branch<'s>(
         &mut self,
-        check: &mut Ck<'_, 's>,
+        check: &mut Elaborator<'_, 's>,
         rows: &[Row],
         numbers: &[Option<u32>],
         place: usize,
@@ -1177,7 +1177,12 @@ impl Rows {
 
     /// The row taken: each name it bound that is not the name of its
     /// place already is a statement in front of its body.
-    fn leaf<'s>(&mut self, check: &mut Ck<'_, 's>, row: &Row, expected: Expected) -> Elab<Typed> {
+    fn leaf<'s>(
+        &mut self,
+        check: &mut Elaborator<'_, 's>,
+        row: &Row,
+        expected: Expected,
+    ) -> Elab<Typed> {
         if self.untaken && row.names.iter().all(|(_, place)| *place != 0) {
             // No row looks at the scrutinee: it is still a statement of
             // what is written, with no name.
@@ -1238,7 +1243,7 @@ impl Rows {
     /// is given.
     fn called<'s>(
         &mut self,
-        check: &mut Ck<'_, 's>,
+        check: &mut Elaborator<'_, 's>,
         row: &Row,
         body: Node,
         (local, names, carried): (Value, &[String], &[luminus_kernel::Local]),
@@ -1280,7 +1285,11 @@ impl Rows {
     /// which constructor fits at each split and writing nothing
     /// (`reach`), so the count of the leaves that take each body is
     /// exact. Time: the splits once more, which costs the patterns.
-    fn shared(&mut self, check: &mut Ck<'_, '_>, rows: &[Row]) -> Elab<Vec<(Node, Reached)>> {
+    fn shared(
+        &mut self,
+        check: &mut Elaborator<'_, '_>,
+        rows: &[Row],
+    ) -> Elab<Vec<(Node, Reached)>> {
         if rows.len() < 2 && !has_alternatives(check, rows) {
             return Ok(Vec::new());
         }
@@ -1305,7 +1314,7 @@ impl Rows {
     /// the statement of `writing`, for the leaves to call.
     fn join_rows<'s>(
         &mut self,
-        check: &mut Ck<'_, 's>,
+        check: &mut Elaborator<'_, 's>,
         writing: &mut Writing<'s>,
         (rows, shared): (&[Row], Vec<(Node, Reached)>),
         expected: Expected,
@@ -1350,7 +1359,12 @@ impl Rows {
     /// it stands, from the hypotheses of its path. None in a file that
     /// knows no `Equal` or `Empty`. O(the rows before it and their
     /// patterns).
-    fn facts(&mut self, check: &mut Ck<'_, '_>, rows: &[Row], body: Node) -> Elab<Vec<Value>> {
+    fn facts(
+        &mut self,
+        check: &mut Elaborator<'_, '_>,
+        rows: &[Row],
+        body: Node,
+    ) -> Elab<Vec<Value>> {
         let Some(own) = rows.iter().position(|row| row.gives == Gives::Body(body)) else {
             return Ok(Vec::new());
         };
@@ -1383,7 +1397,7 @@ impl Rows {
     /// statement, no join point is bound and the body is written at each
     /// leaf.
     fn join_row<'s>(
-        check: &mut Ck<'_, 's>,
+        check: &mut Elaborator<'_, 's>,
         writing: &mut Writing<'s>,
         body: Node,
         (names, facts): (&[Named], &[Value]),
@@ -1414,7 +1428,7 @@ impl Rows {
     }
 
     fn join_in<'s>(
-        check: &mut Ck<'_, 's>,
+        check: &mut Elaborator<'_, 's>,
         writing: &mut Writing<'s>,
         body: Node,
         (names, texts, carried, facts): JoinBinders<'_, 's>,
@@ -1495,7 +1509,7 @@ impl Rows {
     /// The locals the binders of a join point stand for: the place of each
     /// name, where it is a local, then each value carried.
     fn stood_for(
-        check: &Ck<'_, '_>,
+        check: &Elaborator<'_, '_>,
         names: &[Named],
         carried: &[Handed<'_>],
     ) -> Elab<Vec<Option<luminus_kernel::Local>>> {
@@ -1520,7 +1534,7 @@ impl Rows {
     /// not name has no binder to be written over: one path has it of its
     /// own (LUS2056).
     fn join_signature<'s>(
-        check: &mut Ck<'_, 's>,
+        check: &mut Elaborator<'_, 's>,
         (kind, body): (luminus_terms::Kind, Node),
         (names, carried, facts): (&[Named], &[Handed<'s>], &[Value]),
         (expected, over_binders, meeting): (Expected, bool, Option<usize>),
@@ -1624,7 +1638,11 @@ impl Rows {
     }
 
     /// What each body of the rows is reached by (`reach`).
-    fn reached(&mut self, check: &mut Ck<'_, '_>, rows: &[Row]) -> Elab<Map<Gives, Reached>> {
+    fn reached(
+        &mut self,
+        check: &mut Elaborator<'_, '_>,
+        rows: &[Row],
+    ) -> Elab<Map<Gives, Reached>> {
         let mut reached = Map::default();
         let places = self.places.len();
         let counted = check.nested(|check| self.reach(check, rows.to_vec(), &mut reached));
@@ -1641,7 +1659,7 @@ impl Rows {
     /// body.
     fn reach(
         &mut self,
-        check: &mut Ck<'_, '_>,
+        check: &mut Elaborator<'_, '_>,
         rows: Vec<Row>,
         reached: &mut Map<Gives, Reached>,
     ) -> Elab<()> {
@@ -1767,7 +1785,7 @@ impl Rows {
     /// some value of a type, for a walk that writes nothing.
     fn dry_fields(
         &mut self,
-        check: &mut Ck<'_, '_>,
+        check: &mut Elaborator<'_, '_>,
         type_: Value,
         value: Value,
         count: usize,
@@ -1787,7 +1805,12 @@ impl Rows {
     /// The tuple of the names a side of an or-pattern bound, each field
     /// the place of its name: the sides give one type, which the first
     /// taken makes of its fields.
-    fn names<'s>(&mut self, check: &mut Ck<'_, 's>, row: &Row, expected: Expected) -> Elab<Typed> {
+    fn names<'s>(
+        &mut self,
+        check: &mut Elaborator<'_, 's>,
+        row: &Row,
+        expected: Expected,
+    ) -> Elab<Typed> {
         let statement = check.elaboration.statement;
         let order = self
             .order
@@ -1832,7 +1855,7 @@ impl Rows {
     /// counted its leaves (`bind_rows`).
     fn sides_with_exits<'s>(
         &mut self,
-        check: &mut Ck<'_, 's>,
+        check: &mut Elaborator<'_, 's>,
         writing: &mut Writing<'s>,
         names: Vec<Named>,
         rows: Vec<Row>,
@@ -1910,7 +1933,7 @@ impl Rows {
     /// (`language/syntax.md`, Rows, Patterns in a binding).
     fn bind_sides<'s>(
         &mut self,
-        check: &mut Ck<'_, 's>,
+        check: &mut Elaborator<'_, 's>,
         writing: &mut Writing<'s>,
         pattern: Node,
     ) -> Elab<()> {
@@ -1954,7 +1977,7 @@ impl Rows {
     /// `rustc_pattern_analysis` builds as a witness by undoing each
     /// specialization (`usefulness.rs`, `WitnessStack::apply_constructor`).
     /// O(the splits on the way).
-    fn no_branch(&self, check: &mut Ck<'_, '_>, place: usize, name: Option<&str>) -> Stop {
+    fn no_branch(&self, check: &mut Elaborator<'_, '_>, place: usize, name: Option<&str>) -> Stop {
         let mut pattern = match name {
             Some(name) => format!(".{name}"),
             None => ".()".to_owned(),
@@ -2006,7 +2029,7 @@ impl Rows {
 
     /// Binds the names of a row to their places, in the sequence of the
     /// front.
-    fn name_places<'s>(&mut self, check: &mut Ck<'_, 's>, row: &Row) -> Elab<()> {
+    fn name_places<'s>(&mut self, check: &mut Elaborator<'_, 's>, row: &Row) -> Elab<()> {
         let statement = check.elaboration.statement;
         for &(name, place) in &row.names {
             let written = statement.token_text(name);
@@ -2034,7 +2057,7 @@ impl Rows {
     /// written: the first row goes on with the block.
     fn statements<'s>(
         &mut self,
-        check: &mut Ck<'_, 's>,
+        check: &mut Elaborator<'_, 's>,
         writing: &mut Writing<'s>,
         mut rows: Vec<Row>,
     ) -> Elab<()> {
@@ -2207,7 +2230,7 @@ struct Arms<'r> {
 /// abstracted, where it types: a family under the variable of the rule.
 /// None where it does not, and what typing it did is given up.
 fn family_motive(
-    check: &mut Ck<'_, '_>,
+    check: &mut Elaborator<'_, '_>,
     family: luminus_terms::Term,
     inside: luminus_kernel::Environment,
 ) -> Elab<Option<Motive>> {
@@ -2225,7 +2248,7 @@ fn family_motive(
 
 /// Whether a pattern has an or-pattern in it, at any depth. O(the
 /// pattern), with a stack of its own.
-fn has_sides(check: &Ck<'_, '_>, pattern: Node) -> bool {
+fn has_sides(check: &Elaborator<'_, '_>, pattern: Node) -> bool {
     let statement = check.elaboration.statement;
     let mut work = vec![pattern];
     while let Some(pattern) = work.pop() {
@@ -2247,7 +2270,7 @@ fn has_sides(check: &Ck<'_, '_>, pattern: Node) -> bool {
 }
 
 /// The `Equal` in scope at the type and the two sides of an equation.
-fn equal_of(check: &mut Ck<'_, '_>, node: Node, equation: &Equation) -> Elab<Value> {
+fn equal_of(check: &mut Elaborator<'_, '_>, node: Node, equation: &Equation) -> Elab<Value> {
     let sides = [equation.left_type, equation.left, equation.right];
     crate::expression::equal_of_role(check, at_node(node), sides)
 }
@@ -2259,7 +2282,7 @@ fn equal_of(check: &mut Ck<'_, '_>, node: Node, equation: &Equation) -> Elab<Val
 /// first. The answer is the type proved and the proof as a branch under
 /// the three names. O(the scope) comparisons.
 fn respected(
-    check: &mut Ck<'_, '_>,
+    check: &mut Elaborator<'_, '_>,
     node: Node,
     names: [Value; 3],
     equation: &Equation,
@@ -2351,7 +2374,7 @@ fn respected(
 /// value: the names the branch binds are not open in the builder yet, and
 /// `hypothesis_type` writes it once they are.
 pub(crate) fn stated(
-    check: &mut Ck<'_, '_>,
+    check: &mut Elaborator<'_, '_>,
     node: Node,
     hypothesis: &Hypothesis<'_>,
 ) -> Elab<Option<Value>> {
@@ -2375,7 +2398,7 @@ pub(crate) fn stated(
 /// function type, its binders the fields of the constructor at the
 /// parameters of the type of the scrutinee (`language/syntax.md`, The
 /// hypotheses of a branch). O(the fields).
-fn excluded(check: &mut Ck<'_, '_>, node: Node, exclusion: &Exclusion) -> Elab<Value> {
+fn excluded(check: &mut Elaborator<'_, '_>, node: Node, exclusion: &Exclusion) -> Elab<Value> {
     let fields = check.excluded_fields(exclusion)?;
     let count = fields
         .as_ref()
@@ -2441,7 +2464,7 @@ fn excluded(check: &mut Ck<'_, '_>, node: Node, exclusion: &Exclusion) -> Elab<V
 /// indices the constructor gives and of its value at `fields`. O(the
 /// indices).
 fn indexed_sides(
-    check: &mut Ck<'_, '_>,
+    check: &mut Elaborator<'_, '_>,
     exclusion: &Exclusion,
     family: luminus_kernel::Telescope,
     indices: Vec<Value>,
@@ -2496,7 +2519,7 @@ fn indexed_sides(
 
 /// Checks a pattern that opens a record against its type: a tuple
 /// pattern on a tuple, the constructor of the record on a record.
-fn opens(check: &mut Ck<'_, '_>, type_: Value, pattern: Node, of_tuple: bool) -> Elab<()> {
+fn opens(check: &mut Elaborator<'_, '_>, type_: Value, pattern: Node, of_tuple: bool) -> Elab<()> {
     let statement = check.elaboration.statement;
     let written = match statement.pattern(pattern) {
         Pattern::Tuple { .. } if of_tuple => return Ok(()),
@@ -2535,7 +2558,7 @@ fn opens(check: &mut Ck<'_, '_>, type_: Value, pattern: Node, of_tuple: bool) ->
 }
 
 /// Refuses an or-pattern whose sides do not bind the same names.
-fn same_names(check: &mut Ck<'_, '_>, pattern: Node, sides: &[Node]) -> Elab<()> {
+fn same_names(check: &mut Elaborator<'_, '_>, pattern: Node, sides: &[Node]) -> Elab<()> {
     let statement = check.elaboration.statement;
     let names = |side: Node| {
         let mut names = Vec::new();
@@ -2576,7 +2599,7 @@ fn same_names(check: &mut Ck<'_, '_>, pattern: Node, sides: &[Node]) -> Elab<()>
 /// Whether a row's pattern has sides anywhere: its sides are rows of
 /// their own, which may take one body on several paths. O(the tokens of
 /// the patterns).
-fn has_alternatives(check: &Ck<'_, '_>, rows: &[Row]) -> bool {
+fn has_alternatives(check: &Elaborator<'_, '_>, rows: &[Row]) -> bool {
     let statement = check.elaboration.statement;
     rows.iter().any(|row| {
         row.tests.iter().any(|&(_, pattern)| {
@@ -2589,7 +2612,7 @@ fn has_alternatives(check: &Ck<'_, '_>, rows: &[Row]) -> bool {
 
 /// LUS2056 where the type of a name a row binds names what one path to
 /// it has of its own.
-fn paths_disagree(check: &mut Ck<'_, '_>, at: Node) -> Stop {
+fn paths_disagree(check: &mut Elaborator<'_, '_>, at: Node) -> Stop {
     check.elaboration.error(
         Code::NamesOfPathsDisagree,
         at_node(at),
@@ -2602,7 +2625,11 @@ fn paths_disagree(check: &mut Ck<'_, '_>, at: Node) -> Stop {
 /// The value a pattern made only of constructors stands for, at a type:
 /// a constructor at the values of its fields, by position, or a tuple of
 /// them; none for any other pattern. O(the pattern).
-fn pattern_value(check: &mut Ck<'_, '_>, pattern: Node, type_: Value) -> Elab<Option<Value>> {
+fn pattern_value(
+    check: &mut Elaborator<'_, '_>,
+    pattern: Node,
+    type_: Value,
+) -> Elab<Option<Value>> {
     let statement = check.elaboration.statement;
     match statement.pattern(pattern) {
         Pattern::Constructor { name, fields } => {
@@ -2680,7 +2707,7 @@ fn pattern_value(check: &mut Ck<'_, '_>, pattern: Node, type_: Value) -> Elab<Op
 
 /// `function (Equal(left, right)) -> Empty` at a type, written by the
 /// rule of a function type.
-fn difference(check: &mut Ck<'_, '_>, node: Node, sides: [Value; 3]) -> Elab<Value> {
+fn difference(check: &mut Elaborator<'_, '_>, node: Node, sides: [Value; 3]) -> Elab<Value> {
     let depth = check.elaboration.scope.len();
     let typed = crate::signatures::function_type_driven(
         check,
@@ -2706,7 +2733,7 @@ fn difference(check: &mut Ck<'_, '_>, node: Node, sides: [Value; 3]) -> Elab<Val
 }
 
 /// The known `Empty`, mentioned.
-fn empty(check: &mut Ck<'_, '_>, node: Node) -> Elab<Typed> {
+fn empty(check: &mut Elaborator<'_, '_>, node: Node) -> Elab<Typed> {
     let empty = crate::expression::role_mention(check, crate::roles::Role::Empty)?;
     empty.ok_or_else(|| {
         check.elaboration.error_found_by(

@@ -43,7 +43,7 @@ use luminus_kernel::{Asked, Conversion, Environment, Typed, Value, Wrong};
 use luminus_syntax::{BinderForm, Expression, Node, Statement, StatementForm, SyntaxTree};
 use luminus_terms::{Block, Member, Read, Term};
 
-use crate::elaboration::{Ck, Elab, Elaboration, Stop, node as at_node};
+use crate::elaboration::{Elab, Elaboration, Elaborator, Stop, node as at_node};
 use crate::expression::{own, role_mention};
 use luminus_structures::Map;
 
@@ -609,7 +609,7 @@ fn text(role: Role, part: Option<u32>) -> (Statement<'static>, Node) {
 /// Time: the walk of the text and one conversion, O(the nodes of the two
 /// types), for each part.
 pub(crate) fn fits_expected(
-    check: &mut Ck<'_, '_>,
+    check: &mut Elaborator<'_, '_>,
     role: Role,
     member: Member,
     attribute: Node,
@@ -670,7 +670,12 @@ pub(crate) fn reads_constructors(role: Role) -> bool {
 
 /// LUS1015 where the constructors of the type that plays a role are not
 /// those the kernel reads it by, in its order (`constructor_names`).
-fn names_fit(check: &mut Ck<'_, '_>, role: Role, member: Member, attribute: Node) -> Elab<()> {
+fn names_fit(
+    check: &mut Elaborator<'_, '_>,
+    role: Role,
+    member: Member,
+    attribute: Node,
+) -> Elab<()> {
     let Some(names) = constructor_names(role) else {
         return Ok(());
     };
@@ -708,7 +713,7 @@ fn names_fit(check: &mut Ck<'_, '_>, role: Role, member: Member, attribute: Node
 /// LUS1004 at the attribute of a role: it reads `missing` beside it,
 /// which the run does not play where it is declared.
 pub(crate) fn not_played(
-    check: &mut Ck<'_, '_>,
+    check: &mut Elaborator<'_, '_>,
     role: Role,
     missing: Role,
     attribute: Node,
@@ -726,7 +731,7 @@ pub(crate) fn not_played(
 }
 
 /// LUS1015: the declaration is not of the type its role is read at.
-fn differs(check: &mut Ck<'_, '_>, role: Role, attribute: Node, expected: &str) -> Stop {
+fn differs(check: &mut Elaborator<'_, '_>, role: Role, attribute: Node, expected: &str) -> Stop {
     check.elaboration.error_found_by(
         Code::AttributeDoesNotFit,
         "library.md#roles",
@@ -740,7 +745,7 @@ fn differs(check: &mut Ck<'_, '_>, role: Role, attribute: Node, expected: &str) 
 /// Whether the member `of` has the type of a part of the expected type
 /// of a role, and a role the text reads that the run does not play.
 fn part_fits(
-    check: &mut Ck<'_, '_>,
+    check: &mut Elaborator<'_, '_>,
     (role, member, attribute): (Role, Member, Node),
     part: Option<u32>,
     of: Member,
@@ -811,7 +816,7 @@ enum Fit {
 /// does not elaborate at all. A constructor is compared binder by binder
 /// and by its result (`by_binders`).
 fn compared(
-    check: &mut Ck<'_, '_>,
+    check: &mut Elaborator<'_, '_>,
     node: Node,
     declared: Term,
     first: usize,
@@ -824,7 +829,7 @@ fn compared(
     };
     let expected = check.value(&typed)?;
     let declared = check.evaluate(declared, Environment::EMPTY)?;
-    let compare = |check: &mut Ck<'_, '_>| -> Elab<Conversion> {
+    let compare = |check: &mut Elaborator<'_, '_>| -> Elab<Conversion> {
         if constructor {
             by_binders(check, expected, declared)
         } else {
@@ -850,7 +855,11 @@ fn compared(
 /// Two function types compared binder by binder, under one variable for
 /// each, and then by their results, their kinds aside: the type of a
 /// constructor has the kind its rule gives, which no `type` writes.
-fn by_binders(check: &mut Ck<'_, '_>, expected: Value, declared: Value) -> Elab<Conversion> {
+fn by_binders(
+    check: &mut Elaborator<'_, '_>,
+    expected: Value,
+    declared: Value,
+) -> Elab<Conversion> {
     let (Value::FunctionType(_), Value::FunctionType(_)) =
         (check.weak_head(expected)?, check.weak_head(declared)?)
     else {
@@ -881,7 +890,11 @@ fn by_binders(check: &mut Ck<'_, '_>, expected: Value, declared: Value) -> Elab<
 
 /// Whether two function types have binders of one mark each, written or
 /// left out alike; true of two types that are no function types.
-fn signatures_agree(check: &mut Ck<'_, '_>, expected: Value, declared: Value) -> Elab<bool> {
+fn signatures_agree(
+    check: &mut Elaborator<'_, '_>,
+    expected: Value,
+    declared: Value,
+) -> Elab<bool> {
     let (Value::FunctionType(_), Value::FunctionType(_)) =
         (check.weak_head(expected)?, check.weak_head(declared)?)
     else {
@@ -900,7 +913,7 @@ fn signatures_agree(check: &mut Ck<'_, '_>, expected: Value, declared: Value) ->
 /// A name of the expected type of a role where no binder of the text
 /// binds it: the member that plays the role it names, which is the member
 /// checked for the role read.
-pub(crate) fn mention_in_text(check: &mut Ck<'_, '_>, written: &str) -> Elab<Typed> {
+pub(crate) fn mention_in_text(check: &mut Elaborator<'_, '_>, written: &str) -> Elab<Typed> {
     let reading = check
         .elaboration
         .reading_role
@@ -1013,7 +1026,7 @@ impl Role {
 /// none answers may be one whose declaration failed, which what asked
 /// then rests on, as at the stage of the table. O(the rows asked), each
 /// a lookup in the modules of roles.
-pub(crate) fn rows_told(check: &mut Ck<'_, '_>) {
+pub(crate) fn rows_told(check: &mut Elaborator<'_, '_>) {
     use luminus_kernel::StatedRow;
     use luminus_terms::Stating;
     for row in check.take_rows_asked() {

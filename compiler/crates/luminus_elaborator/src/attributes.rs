@@ -54,7 +54,7 @@ use luminus_kernel::Declared;
 use luminus_syntax::{Children, Expression, Node, Statement, Token};
 use luminus_terms::{Kind, Polarities, Polarity, TagWidth};
 
-use crate::elaboration::{Ck, Elab, Stop, node as at_node, token as at_token};
+use crate::elaboration::{Elab, Elaborator, Stop, node as at_node, token as at_token};
 use crate::marks::{Marking, marking};
 use crate::roles::Role;
 
@@ -265,7 +265,7 @@ pub(crate) struct Attributes {
 /// The attributes of a statement, checked against the table and against
 /// what the form of the statement shows.
 pub(crate) fn read(
-    check: &mut Ck<'_, '_>,
+    check: &mut Elaborator<'_, '_>,
     attributes: Option<Children<'_>>,
     target: Target,
 ) -> Elab<Attributes> {
@@ -417,7 +417,7 @@ pub(crate) fn read(
 /// declared with `polarity` states, and the binder `depth` names, whose
 /// type admission checks (`luminus_kernel`, `admit.rs`).
 pub(crate) fn placed(
-    check: &mut Ck<'_, '_>,
+    check: &mut Elaborator<'_, '_>,
     attributes: &Attributes,
     (declared, type_): (&Declared, Option<luminus_kernel::Value>),
 ) -> Elab<(Polarities, Option<u8>)> {
@@ -535,7 +535,7 @@ fn shaped<'s>(statement: Statement<'s>, shape: Shape, arguments: &[Node]) -> Opt
 }
 
 /// The row of the attribute at `node`.
-fn entry_of(check: &Ck<'_, '_>, node: Node) -> &'static Entry {
+fn entry_of(check: &Elaborator<'_, '_>, node: Node) -> &'static Entry {
     let statement = check.elaboration.statement;
     let name = statement.token_text(statement.attribute(node).name);
     TABLE
@@ -545,7 +545,7 @@ fn entry_of(check: &Ck<'_, '_>, node: Node) -> &'static Entry {
 }
 
 /// LUS1014 at the name of an attribute that is no row of the table.
-fn unknown(check: &mut Ck<'_, '_>, name: Token) -> Stop {
+fn unknown(check: &mut Elaborator<'_, '_>, name: Token) -> Stop {
     let names: Vec<String> = TABLE
         .iter()
         .map(|entry| format!("`{}`", entry.name))
@@ -559,7 +559,7 @@ fn unknown(check: &mut Ck<'_, '_>, name: Token) -> Stop {
 }
 
 /// LUS1015 at an attribute: where it stands and what it takes.
-fn misplaced(check: &mut Ck<'_, '_>, entry: &Entry, node: Node) -> Stop {
+fn misplaced(check: &mut Elaborator<'_, '_>, entry: &Entry, node: Node) -> Stop {
     check.elaboration.error_found_by(
         Code::AttributeDoesNotFit,
         "syntax.md#definitions",
@@ -570,6 +570,6 @@ fn misplaced(check: &mut Ck<'_, '_>, entry: &Entry, node: Node) -> Stop {
 
 /// LUS1015 at a `tag(W)` whose `type` needs no tag, is `ghost` or
 /// `tracked`, or has a last constructor `W` does not hold.
-pub(crate) fn tag_does_not_fit(check: &mut Ck<'_, '_>, node: Node) -> Stop {
+pub(crate) fn tag_does_not_fit(check: &mut Elaborator<'_, '_>, node: Node) -> Stop {
     misplaced(check, entry_of(check, node), node)
 }

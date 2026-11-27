@@ -71,7 +71,7 @@ use luminus_diagnostics::{Code, Message};
 use luminus_kernel::{Fresh, Local, Standing, Subject, Typed, Value};
 use luminus_syntax::{Node, NodeKind, Pattern, Postfix, Token};
 
-use crate::elaboration::{Ck, Elab, Stop, node as at_node};
+use crate::elaboration::{Elab, Elaborator, Stop, node as at_node};
 use crate::expression::Operand;
 use crate::roles::Role;
 
@@ -150,7 +150,7 @@ enum Data {
 }
 
 /// The value a place holds, where a value is expected.
-pub(crate) fn read(check: &mut Ck<'_, '_>, node: Node, place: Place) -> Elab<Typed> {
+pub(crate) fn read(check: &mut Elaborator<'_, '_>, node: Node, place: Place) -> Elab<Typed> {
     match reach(check, node, place, Use::Read)? {
         At::Value(value) | At::Constant { value, .. } => Ok(value),
         At::Cell(at) => read_cell(check, node, at),
@@ -163,7 +163,7 @@ pub(crate) fn read(check: &mut Ck<'_, '_>, node: Node, place: Place) -> Elab<Typ
 }
 
 /// `pack` or `unpack` of a value, by the role.
-fn packing(check: &mut Ck<'_, '_>, node: Node, role: Role, value: Typed) -> Elab<Typed> {
+fn packing(check: &mut Elaborator<'_, '_>, node: Node, role: Role, value: Typed) -> Elab<Typed> {
     let function = crate::cells::role(check, node, role)?.clone_walked(check)?;
     let value = check.value(&value)?;
     let item = crate::tokens::value_operand(check, node, value)?;
@@ -171,7 +171,7 @@ fn packing(check: &mut Ck<'_, '_>, node: Node, role: Role, value: Typed) -> Elab
 }
 
 /// The address of a place, `.pointer` (LUS2038 where it is no place).
-pub(crate) fn address(check: &mut Ck<'_, '_>, node: Node, place: Place) -> Elab<Typed> {
+pub(crate) fn address(check: &mut Elaborator<'_, '_>, node: Node, place: Place) -> Elab<Typed> {
     match reach(check, node, place, Use::Address)? {
         At::Cell(at) | At::Packed(at) => Ok(at),
         At::Element(at, index, data) => element_address(check, node, at, index, data),
@@ -182,7 +182,12 @@ pub(crate) fn address(check: &mut Ck<'_, '_>, node: Node, place: Place) -> Elab<
 
 /// `mutable place = value;` of a place with steps: the cell or the
 /// element written, or a field of a local with no cell (`records.rs`).
-pub(crate) fn write(check: &mut Ck<'_, '_>, item: Node, place: Place, value: Node) -> Elab<()> {
+pub(crate) fn write(
+    check: &mut Elaborator<'_, '_>,
+    item: Node,
+    place: Place,
+    value: Node,
+) -> Elab<()> {
     if let Root::Local(local) = place.root
         && crate::cells::cell_of(check, local).is_none()
         && let Some(fields) = fields_held(check, local, &place.steps)?
@@ -201,7 +206,7 @@ pub(crate) fn write(check: &mut Ck<'_, '_>, item: Node, place: Place, value: Nod
 /// `Pointer`, so name fields of records the local holds in the program;
 /// none for any other path.
 fn fields_held(
-    check: &mut Ck<'_, '_>,
+    check: &mut Elaborator<'_, '_>,
     local: Local,
     steps: &[(Step, Subject)],
 ) -> Elab<Option<Vec<Token>>> {
@@ -221,7 +226,7 @@ fn fields_held(
 }
 
 /// Walks the steps of a place.
-fn reach(check: &mut Ck<'_, '_>, node: Node, place: Place, used: Use) -> Elab<At> {
+fn reach(check: &mut Elaborator<'_, '_>, node: Node, place: Place, used: Use) -> Elab<At> {
     let erased = matches!(check.standing(), Standing::Erased);
     let mut steps = place.steps.into_iter().peekable();
     let mut at = match place.root {
@@ -267,7 +272,7 @@ fn reach(check: &mut Ck<'_, '_>, node: Node, place: Place, used: Use) -> Elab<At
 
 /// One step of the walk.
 fn taken(
-    check: &mut Ck<'_, '_>,
+    check: &mut Elaborator<'_, '_>,
     node: Node,
     mut at: At,
     step: Step,
@@ -405,7 +410,7 @@ fn taken(
 /// An element a further step goes into: the element read whole where the
 /// use is a read and the element is copied, and its cell otherwise.
 fn element(
-    check: &mut Ck<'_, '_>,
+    check: &mut Elaborator<'_, '_>,
     node: Node,
     array: Typed,
     index: Node,
@@ -425,7 +430,12 @@ fn element(
 /// The address of a value inside a constant: `constant_address` of the
 /// constant, then the address of each field down to it, a value form
 /// with its `Frozen` (`language/values.md`, The address of a constant).
-fn constant_cell(check: &mut Ck<'_, '_>, node: Node, name: Node, fields: &[Token]) -> Elab<Typed> {
+fn constant_cell(
+    check: &mut Elaborator<'_, '_>,
+    node: Node,
+    name: Node,
+    fields: &[Token],
+) -> Elab<Typed> {
     let mut address = crate::literals::constant_address(check, node, name)?;
     for &field in fields {
         address = crate::cells::field_address(check, node, address, field)?;
@@ -434,7 +444,7 @@ fn constant_cell(check: &mut Ck<'_, '_>, node: Node, name: Node, fields: &[Token
 }
 
 /// The type an element of the array at an address holds.
-fn element_type(check: &mut Ck<'_, '_>, node: Node, array: &Typed) -> Elab<Value> {
+fn element_type(check: &mut Elaborator<'_, '_>, node: Node, array: &Typed) -> Elab<Value> {
     let Some(held) = check.pointed(array.type_())? else {
         return Err(no_array(check, node));
     };
@@ -445,7 +455,7 @@ fn element_type(check: &mut Ck<'_, '_>, node: Node, array: &Typed) -> Elab<Value
 }
 
 /// Whether a value of a type is copied: of class `free`.
-fn copied(check: &mut Ck<'_, '_>, type_: Value) -> Elab<bool> {
+fn copied(check: &mut Elaborator<'_, '_>, type_: Value) -> Elab<bool> {
     let class = check.class_of(type_)?;
     Ok(class.in_program == luminus_kernel::Answer::Yes
         && class.used_once == luminus_kernel::Answer::No)
@@ -455,7 +465,7 @@ fn copied(check: &mut Ck<'_, '_>, type_: Value) -> Elab<bool> {
 /// what it holds, bound in front, its equation taken apart, so that the
 /// value read is the content (`expression.rs`, `read_at`). A cell of a
 /// some-type is read packed, and the path goes through to its value.
-pub(crate) fn read_cell(check: &mut Ck<'_, '_>, node: Node, at: Typed) -> Elab<Typed> {
+pub(crate) fn read_cell(check: &mut Elaborator<'_, '_>, node: Node, at: Typed) -> Elab<Typed> {
     let some = match check.pointed(at.type_())? {
         Some(held) => crate::some::fields(check, held)?,
         None => None,
@@ -473,7 +483,12 @@ pub(crate) fn read_cell(check: &mut Ck<'_, '_>, node: Node, at: Typed) -> Elab<T
 
 /// `read_at` or `move_out_at` of an element by the class of what it
 /// holds, bound in front, which gives the element.
-fn element_read(check: &mut Ck<'_, '_>, node: Node, array: Typed, index: Node) -> Elab<Typed> {
+fn element_read(
+    check: &mut Elaborator<'_, '_>,
+    node: Node,
+    array: Typed,
+    index: Node,
+) -> Elab<Typed> {
     let held = element_type(check, node, &array)?;
     let name = if copied(check, held)? {
         Role::ReadAt
@@ -493,7 +508,7 @@ fn element_read(check: &mut Ck<'_, '_>, node: Node, array: Typed, index: Node) -
 /// Access). What a `Frozen` gave the read since `thawed` is frozen again
 /// after it. The one end of every read, of a cell and of an element.
 pub(crate) fn known_read(
-    check: &mut Ck<'_, '_>,
+    check: &mut Elaborator<'_, '_>,
     node: Node,
     (began, thawed): (&luminus_kernel::Began, usize),
     read: Typed,
@@ -514,7 +529,7 @@ pub(crate) fn known_read(
 /// constant where code runs (`language/values.md`, The address of a
 /// constant).
 fn element_address(
-    check: &mut Ck<'_, '_>,
+    check: &mut Elaborator<'_, '_>,
     node: Node,
     array: Typed,
     index: Node,
@@ -560,7 +575,7 @@ fn element_address(
 }
 
 /// Whether a walked index is a number the checker knows.
-fn closed(check: &mut Ck<'_, '_>, index: &Operand) -> Elab<bool> {
+fn closed(check: &mut Elaborator<'_, '_>, index: &Operand) -> Elab<bool> {
     let Operand::Walked { part, .. } = index else {
         return Ok(false);
     };
@@ -573,7 +588,12 @@ fn closed(check: &mut Ck<'_, '_>, index: &Operand) -> Elab<bool> {
 }
 
 /// `at_cell(at, natural(i))`, the address of an element in a type.
-fn at_cell(check: &mut Ck<'_, '_>, node: Node, array: Operand, index: Operand) -> Elab<Typed> {
+fn at_cell(
+    check: &mut Elaborator<'_, '_>,
+    node: Node,
+    array: Operand,
+    index: Operand,
+) -> Elab<Typed> {
     let at_cell = crate::cells::role(check, node, Role::AtCell)?;
     let natural = crate::cells::role(check, node, Role::NaturalOf)?;
     let at_cell = at_cell.clone_walked(check)?;
@@ -594,7 +614,7 @@ fn at_cell(check: &mut Ck<'_, '_>, node: Node, array: Operand, index: Operand) -
 
 /// The type an index is walked at: that of the binder `i` of `index` at
 /// the array, read off its declaration.
-fn index_type(check: &mut Ck<'_, '_>, node: Node, array: &Typed) -> Elab<Value> {
+fn index_type(check: &mut Elaborator<'_, '_>, node: Node, array: &Typed) -> Elab<Value> {
     let index = crate::cells::role(check, node, Role::IndexOf)?.clone_walked(check)?;
     let Some(held) = check.pointed(array.type_())? else {
         return Err(no_array(check, node));
@@ -613,7 +633,7 @@ fn index_type(check: &mut Ck<'_, '_>, node: Node, array: &Typed) -> Elab<Value> 
 /// `write_at` of an element, its access found by the search, as a
 /// statement whose access comes back into scope.
 fn element_written(
-    check: &mut Ck<'_, '_>,
+    check: &mut Elaborator<'_, '_>,
     item: Node,
     array: Typed,
     index: Node,
@@ -644,7 +664,7 @@ fn element_written(
 /// a statement whose access comes back into scope; where `packed`, the
 /// value is walked at the field's type and written through `pack`.
 fn write_cell(
-    check: &mut Ck<'_, '_>,
+    check: &mut Elaborator<'_, '_>,
     item: Node,
     at: Typed,
     value: Node,
@@ -687,7 +707,7 @@ fn write_cell(
 }
 
 /// The value written to a cell, walked at the type the cell holds.
-fn held_at(check: &mut Ck<'_, '_>, value: Node, held: Value) -> Elab<Operand> {
+fn held_at(check: &mut Elaborator<'_, '_>, value: Node, held: Value) -> Elab<Operand> {
     let part = check.walked_apart(|check| {
         let type_ = check.written_typed(held)?;
         let expected = check.as_expected(&type_)?;
@@ -699,7 +719,7 @@ fn held_at(check: &mut Ck<'_, '_>, value: Node, held: Value) -> Elab<Operand> {
 /// A call of a function of memory over the address of an array and an
 /// index.
 fn element_call(
-    check: &mut Ck<'_, '_>,
+    check: &mut Elaborator<'_, '_>,
     node: Node,
     name: Role,
     array: Typed,
@@ -717,13 +737,13 @@ fn element_call(
 }
 
 /// An address as an operand of a call the checker writes.
-fn operand(check: &mut Ck<'_, '_>, node: Node, at: &Typed) -> Elab<Operand> {
+fn operand(check: &mut Elaborator<'_, '_>, node: Node, at: &Typed) -> Elab<Operand> {
     let value = check.value(at)?;
     crate::tokens::value_operand(check, node, value)
 }
 
 /// That a part is an address (`operators::is_pointer`).
-fn pointer(check: &mut Ck<'_, '_>, node: Node, at: &Typed) -> Elab<()> {
+fn pointer(check: &mut Elaborator<'_, '_>, node: Node, at: &Typed) -> Elab<()> {
     if crate::operators::is_pointer(check, at.type_())? {
         Ok(())
     } else {
@@ -736,7 +756,7 @@ fn pointer(check: &mut Ck<'_, '_>, node: Node, at: &Typed) -> Elab<()> {
 /// written: the tokens it gives back come into scope, where the search
 /// finds them. The value is the first name.
 fn in_front(
-    check: &mut Ck<'_, '_>,
+    check: &mut Elaborator<'_, '_>,
     node: Node,
     began: &luminus_kernel::Began,
     call: Typed,
@@ -752,7 +772,7 @@ fn in_front(
 /// A call opened in front of the statement in work into `count` names
 /// (`front::opened`); refused where no statement stands to bind it.
 fn opened(
-    check: &mut Ck<'_, '_>,
+    check: &mut Elaborator<'_, '_>,
     node: Node,
     began: &luminus_kernel::Began,
     call: Typed,
@@ -771,7 +791,7 @@ fn opened(
     Ok(bindings)
 }
 
-fn no_place(check: &mut Ck<'_, '_>, node: Node) -> Stop {
+fn no_place(check: &mut Elaborator<'_, '_>, node: Node) -> Stop {
     check.elaboration.error(
         Code::NotAPlace,
         at_node(node),
@@ -781,7 +801,7 @@ fn no_place(check: &mut Ck<'_, '_>, node: Node) -> Stop {
     )
 }
 
-fn no_cell(check: &mut Ck<'_, '_>, node: Node) -> Stop {
+fn no_cell(check: &mut Elaborator<'_, '_>, node: Node) -> Stop {
     check.elaboration.error(
         Code::NotAPlace,
         at_node(node),
@@ -789,7 +809,7 @@ fn no_cell(check: &mut Ck<'_, '_>, node: Node) -> Stop {
     )
 }
 
-fn no_pointer(check: &mut Ck<'_, '_>, node: Node) -> Stop {
+fn no_pointer(check: &mut Elaborator<'_, '_>, node: Node) -> Stop {
     check.elaboration.error_found_by(
         Code::NoSuchField,
         "memory.md",
@@ -800,7 +820,7 @@ fn no_pointer(check: &mut Ck<'_, '_>, node: Node) -> Stop {
     )
 }
 
-fn no_array(check: &mut Ck<'_, '_>, node: Node) -> Stop {
+fn no_array(check: &mut Elaborator<'_, '_>, node: Node) -> Stop {
     check.elaboration.error_found_by(
         Code::NoSuchField,
         "memory.md",
@@ -809,7 +829,7 @@ fn no_array(check: &mut Ck<'_, '_>, node: Node) -> Stop {
     )
 }
 
-fn index_erased(check: &mut Ck<'_, '_>, node: Node) -> Stop {
+fn index_erased(check: &mut Elaborator<'_, '_>, node: Node) -> Stop {
     check.elaboration.error_found_by(
         Code::NoSuchField,
         "memory.md",
@@ -820,7 +840,7 @@ fn index_erased(check: &mut Ck<'_, '_>, node: Node) -> Stop {
     )
 }
 
-fn through_address(check: &mut Ck<'_, '_>, node: Node) -> Stop {
+fn through_address(check: &mut Elaborator<'_, '_>, node: Node) -> Stop {
     check.elaboration.error_found_by(
         Code::NoSuchField,
         "memory.md",
@@ -834,7 +854,7 @@ fn through_address(check: &mut Ck<'_, '_>, node: Node) -> Stop {
 /// Whether a part holds an index step outside the blocks in it: one that
 /// may bind a value in no place to a cell of the statement around it.
 /// O(the nodes of the part outside its blocks).
-pub(crate) fn indexes(check: &Ck<'_, '_>, part: Node) -> bool {
+pub(crate) fn indexes(check: &Elaborator<'_, '_>, part: Node) -> bool {
     let statement = check.elaboration.statement;
     let mut work = vec![part];
     while let Some(at) = work.pop() {
@@ -850,7 +870,7 @@ pub(crate) fn indexes(check: &Ck<'_, '_>, part: Node) -> bool {
 /// Whether a binder, by the token of its name, has a cell: whether a
 /// path from it in its scope takes an address that is its own. The local
 /// is the binder as it stands where it is bound.
-pub(crate) fn has_cell(check: &mut Ck<'_, '_>, name: Token, local: Local) -> Elab<bool> {
+pub(crate) fn has_cell(check: &mut Elaborator<'_, '_>, name: Token, local: Local) -> Elab<bool> {
     let paths = {
         let run = &mut *check.elaboration;
         let statement = run.statement;
@@ -884,7 +904,7 @@ pub(crate) fn has_cell(check: &mut Ck<'_, '_>, name: Token, local: Local) -> Ela
 /// address of one. O(the fields of the path and of the records it
 /// crosses).
 fn own_address(
-    check: &mut Ck<'_, '_>,
+    check: &mut Elaborator<'_, '_>,
     local: Local,
     path: &crate::blocks::Addressing,
 ) -> Elab<bool> {
@@ -919,7 +939,7 @@ fn own_address(
 
 /// The cells of the binders a statement's pattern binds, after the
 /// statement: each field it names whose path takes its address.
-pub(crate) fn pattern_cells(check: &mut Ck<'_, '_>, item: Node, pattern: Node) -> Elab<()> {
+pub(crate) fn pattern_cells(check: &mut Elaborator<'_, '_>, item: Node, pattern: Node) -> Elab<()> {
     let names = pattern_names(check, pattern);
     binder_cells(check, item, &names)
 }
@@ -927,7 +947,7 @@ pub(crate) fn pattern_cells(check: &mut Ck<'_, '_>, item: Node, pattern: Node) -
 /// The cells of the binders of the function, lambda or branch whose body
 /// is the block `block`, at its head. None where the block is no such
 /// body.
-pub(crate) fn body_binders(check: &mut Ck<'_, '_>, block: Node) -> Vec<Token> {
+pub(crate) fn body_binders(check: &mut Elaborator<'_, '_>, block: Node) -> Vec<Token> {
     let statement = check.elaboration.statement;
     let Some(parent) = crate::loops::parent_of(check, block) else {
         return Vec::new();
@@ -971,7 +991,11 @@ pub(crate) fn body_binders(check: &mut Ck<'_, '_>, block: Node) -> Vec<Token> {
 
 /// Gives a cell to each binder of `names` that has one, as it stands now
 /// in scope, each a statement of the block in work.
-pub(crate) fn binder_cells(check: &mut Ck<'_, '_>, item: Node, names: &[Token]) -> Elab<()> {
+pub(crate) fn binder_cells(
+    check: &mut Elaborator<'_, '_>,
+    item: Node,
+    names: &[Token],
+) -> Elab<()> {
     for &name in names {
         let written = check.elaboration.statement.token_text(name);
         let Some((Value::Local(local), _)) = crate::loops::local_of(check, written) else {
@@ -986,7 +1010,7 @@ pub(crate) fn binder_cells(check: &mut Ck<'_, '_>, item: Node, names: &[Token]) 
 }
 
 /// The names a pattern binds, in order.
-fn pattern_names(check: &Ck<'_, '_>, pattern: Node) -> Vec<Token> {
+fn pattern_names(check: &Elaborator<'_, '_>, pattern: Node) -> Vec<Token> {
     let statement = check.elaboration.statement;
     let mut names = Vec::new();
     let mut patterns = vec![pattern];

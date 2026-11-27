@@ -17,13 +17,13 @@ use luminus_syntax::{Children, Expression, Node, Postfix};
 use luminus_terms::Class;
 
 use crate::call::{Callee, Entries, One, read_entries};
-use crate::elaboration::{Ck, Elab, Stop, node as at_node};
+use crate::elaboration::{Elab, Elaborator, Stop, node as at_node};
 use crate::expression::{check_against, checked, infer, unknown_at};
 use crate::unknowns::Purpose;
 
 /// How many fields a type has where it is a some-type: a tuple type
 /// whose last field is `self`.
-pub(crate) fn fields(check: &mut Ck<'_, '_>, type_: Value) -> Elab<Option<usize>> {
+pub(crate) fn fields(check: &mut Elaborator<'_, '_>, type_: Value) -> Elab<Option<usize>> {
     let weak = check.weak_head(type_)?;
     let (Shape::TupleType, weak) = check.shape(weak)? else {
         return Ok(None);
@@ -64,7 +64,7 @@ enum Argument {
 /// of a `type`, bare or applied, that leaves a value parameter out. None
 /// for any other expression, which is then read as it is written.
 pub(crate) fn formed<'s>(
-    check: &mut Ck<'_, 's>,
+    check: &mut Elaborator<'_, 's>,
     node: Node,
 ) -> Elab<Option<luminus_kernel::Typed>> {
     let statement = check.elaboration.statement;
@@ -256,7 +256,7 @@ pub(crate) fn formed<'s>(
 /// Whether a value of a type found is packed where a type is expected:
 /// the type expected is a some-type, and the type found is a former at
 /// its arguments.
-pub(crate) fn packs(check: &mut Ck<'_, '_>, found: Value, expected: Value) -> Elab<bool> {
+pub(crate) fn packs(check: &mut Elaborator<'_, '_>, found: Value, expected: Value) -> Elab<bool> {
     if fields(check, expected)?.is_none() {
         return Ok(false);
     }
@@ -268,7 +268,7 @@ pub(crate) fn packs(check: &mut Ck<'_, '_>, found: Value, expected: Value) -> El
 /// tuple of the parameters it leaves out, each found from the type of
 /// the value, and the value.
 pub(crate) fn packed(
-    check: &mut Ck<'_, '_>,
+    check: &mut Elaborator<'_, '_>,
     node: Node,
     walked: Typed,
     expected: Expected,
@@ -282,11 +282,11 @@ pub(crate) fn packed(
 /// The tuple of a some-type whose value `value` writes, given the type
 /// the value has there: each parameter left out is found from it.
 pub(crate) fn through<'s>(
-    check: &mut Ck<'_, 's>,
+    check: &mut Elaborator<'_, 's>,
     node: Node,
     expected: Expected,
     count: usize,
-    value: impl FnOnce(&mut Ck<'_, 's>, Expected) -> Elab<Typed>,
+    value: impl FnOnce(&mut Elaborator<'_, 's>, Expected) -> Elab<Typed>,
 ) -> Elab<Typed> {
     let mut value = Some(value);
     crate::call::tupled(check, expected, count, |check, parameter| {

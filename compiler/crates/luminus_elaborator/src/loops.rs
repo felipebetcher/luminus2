@@ -104,7 +104,7 @@ use luminus_kernel::{
 };
 use luminus_syntax::{Children, Expression, Node, NodeKind, Postfix, Token};
 
-use crate::elaboration::{Ck, Elab, Stop, node as at_node, token as at_token};
+use crate::elaboration::{Elab, Elaborator, Stop, node as at_node, token as at_token};
 use crate::expression::{Operand, call_with, check_against, stand_at, unknown_type};
 use crate::front;
 use crate::signatures::{Item, SourceBinders};
@@ -192,7 +192,7 @@ impl InWork<'_> {
 /// not, since where the paths meet the checker computes it. O(the forms around the part, and the log
 /// of the places of each name), beside the places and the parents of
 /// the statement, read once.
-fn read_after<'s>(check: &mut Ck<'_, 's>, node: Node, names: &[&'s str]) -> Vec<&'s str> {
+fn read_after<'s>(check: &mut Elaborator<'_, 's>, node: Node, names: &[&'s str]) -> Vec<&'s str> {
     let run = &mut *check.elaboration;
     let statement = run.statement;
     let body = run.of_statement.body.unwrap_or_else(|| statement.root());
@@ -242,7 +242,7 @@ fn read_after<'s>(check: &mut Ck<'_, 's>, node: Node, names: &[&'s str]) -> Vec<
     // A constant written is handed out whether read or not: where the
     // paths meet the checker computes it, which a branch it cannot decide
     // stops (`language/values.md`, Constants that change).
-    let constant = |check: &Ck<'_, 's>, name: &str| matches!(local_of(check, name), Some((Value::Local(local), _)) if check.is_constant(local));
+    let constant = |check: &Elaborator<'_, 's>, name: &str| matches!(local_of(check, name), Some((Value::Local(local), _)) if check.is_constant(local));
     let read: Vec<bool> = names
         .iter()
         .map(|name| follows(name) || handed_on(name))
@@ -290,7 +290,7 @@ fn carries(carried: &[Handed<'_>], name: &str) -> bool {
 /// names one handed out, so that a fact of the scope after the loop
 /// reads the value handed out. In the order of the scope.
 fn handed_out<'s>(
-    check: &mut Ck<'_, 's>,
+    check: &mut Elaborator<'_, 's>,
     node: Node,
     carried: &[Handed<'s>],
 ) -> Elab<Vec<Handed<'s>>> {
@@ -323,7 +323,7 @@ fn handed_out<'s>(
 }
 
 /// Whether a local is an access to the cell of a local with an address.
-fn of_a_cell(check: &mut Ck<'_, '_>, local: luminus_kernel::Local) -> Elab<bool> {
+fn of_a_cell(check: &mut Elaborator<'_, '_>, local: luminus_kernel::Local) -> Elab<bool> {
     let type_ = check.local_type(local);
     Ok(match crate::tokens::access_address(check, type_)? {
         Some(address) => matches!(check.force(address)?,
@@ -333,7 +333,7 @@ fn of_a_cell(check: &mut Ck<'_, '_>, local: luminus_kernel::Local) -> Elab<bool>
 }
 
 /// Whether a local of the scope holds a value used once.
-fn used_once(check: &mut Ck<'_, '_>, local: luminus_kernel::Local) -> bool {
+fn used_once(check: &mut Elaborator<'_, '_>, local: luminus_kernel::Local) -> bool {
     let mark = check.elaboration.mark_of_local(local);
     let type_ = check.local_type(local);
     matches!(
@@ -343,12 +343,18 @@ fn used_once(check: &mut Ck<'_, '_>, local: luminus_kernel::Local) -> bool {
 }
 
 /// The local that stands for one handed on where the walk is.
-pub(crate) fn standing(check: &Ck<'_, '_>, handed: Handed<'_>) -> Elab<luminus_kernel::Local> {
+pub(crate) fn standing(
+    check: &Elaborator<'_, '_>,
+    handed: Handed<'_>,
+) -> Elab<luminus_kernel::Local> {
     standing_for(check, handed.origin)
 }
 
 /// The local that stands for an origin where the walk is.
-fn standing_for(check: &Ck<'_, '_>, origin: luminus_kernel::Local) -> Elab<luminus_kernel::Local> {
+fn standing_for(
+    check: &Elaborator<'_, '_>,
+    origin: luminus_kernel::Local,
+) -> Elab<luminus_kernel::Local> {
     match check.elaboration.standing_for(origin) {
         Some((_, local)) => Ok(local),
         None => Err(luminus_kernel::Wrong::Malformed.into()),
@@ -358,7 +364,7 @@ fn standing_for(check: &Ck<'_, '_>, origin: luminus_kernel::Local) -> Elab<lumin
 /// The value of a local handed on where the walk stands, typed apart,
 /// for a rule that places it.
 pub(crate) fn current_standing<'s>(
-    check: &mut Ck<'_, 's>,
+    check: &mut Elaborator<'_, 's>,
     origin: luminus_kernel::Local,
 ) -> Elab<Typed> {
     let local = standing_for(check, origin)?;
@@ -367,7 +373,7 @@ pub(crate) fn current_standing<'s>(
 
 /// The node a node of the statement in work stands in; none for its
 /// root. O(1), beside the parents of the statement, read once.
-pub(crate) fn parent_of(check: &mut Ck<'_, '_>, node: Node) -> Option<Node> {
+pub(crate) fn parent_of(check: &mut Elaborator<'_, '_>, node: Node) -> Option<Node> {
     let run = &mut *check.elaboration;
     let statement = run.statement;
     let (_, parents) = run
@@ -406,7 +412,7 @@ pub(crate) type NamePlaces<'s> = (Map<&'s str, Vec<u32>>, Vec<Option<Node>>);
 
 /// The names a part of the statement in work writes and does not bind,
 /// each with whether some write is of the name whole.
-fn written_by<'s>(check: &mut Ck<'_, 's>, node: Node) -> Vec<crate::blocks::Written<'s>> {
+fn written_by<'s>(check: &mut Elaborator<'_, 's>, node: Node) -> Vec<crate::blocks::Written<'s>> {
     let run = &mut *check.elaboration;
     let statement = run.statement;
     run.of_statement
@@ -423,7 +429,7 @@ fn written_by<'s>(check: &mut Ck<'_, 's>, node: Node) -> Vec<crate::blocks::Writ
 /// one to its access, a token handed on as any other, and an address
 /// written only by a path, which writes the cell it points to and not
 /// the local.
-fn written_locals<'s>(check: &mut Ck<'_, 's>, node: Node) -> Elab<Vec<&'s str>> {
+fn written_locals<'s>(check: &mut Elaborator<'_, 's>, node: Node) -> Elab<Vec<&'s str>> {
     let mut locals = Vec::new();
     for written in written_by(check, node) {
         let kept = match local_of(check, written.name) {
@@ -446,7 +452,7 @@ fn written_locals<'s>(check: &mut Ck<'_, 's>, node: Node) -> Elab<Vec<&'s str>> 
 
 /// The local a name is bound to where the walk stands, and how many
 /// binders stand outside it.
-pub(crate) fn local_of(check: &Ck<'_, '_>, name: &str) -> Option<(Value, usize)> {
+pub(crate) fn local_of(check: &Elaborator<'_, '_>, name: &str) -> Option<(Value, usize)> {
     let run = &*check.elaboration;
     let depth = run.find_depth(name)?;
     let entry = run.find(name)?;
@@ -476,7 +482,7 @@ pub(crate) struct WriterLevel(u32);
 
 impl WriterLevel {
     /// The level of the binder the writer opens next.
-    pub(crate) fn now(check: &Ck<'_, '_>) -> Self {
+    pub(crate) fn now(check: &Elaborator<'_, '_>) -> Self {
         Self(check.writer().depth())
     }
 
@@ -502,7 +508,7 @@ impl Rebinding {
     /// stands, then none for the value where `value`, then those that
     /// stand for what is carried.
     pub(crate) fn of(
-        check: &Ck<'_, '_>,
+        check: &Elaborator<'_, '_>,
         written: &[&str],
         value: bool,
         carried: &[Handed<'_>],
@@ -530,7 +536,7 @@ impl Rebinding {
     /// binders are open, the first at `level` of the writer.
     pub(crate) fn written(
         &self,
-        check: &mut Ck<'_, '_>,
+        check: &mut Elaborator<'_, '_>,
         type_: Value,
         level: WriterLevel,
         open: usize,
@@ -545,7 +551,12 @@ impl Rebinding {
 
     /// A type of the scope outside as it reads where every binder is
     /// open, the first at `level` of the writer.
-    fn read(&self, check: &mut Ck<'_, '_>, type_: Value, level: WriterLevel) -> Elab<Value> {
+    fn read(
+        &self,
+        check: &mut Elaborator<'_, '_>,
+        type_: Value,
+        level: WriterLevel,
+    ) -> Elab<Value> {
         let typed = self.written(check, type_, level, self.locals.len())?;
         Ok(check.value(&typed)?)
     }
@@ -553,7 +564,7 @@ impl Rebinding {
 
 /// The value a name has where the walk stands, typed apart, for a rule
 /// that places it.
-pub(crate) fn current<'s>(check: &mut Ck<'_, 's>, name: &'s str) -> Elab<Typed> {
+pub(crate) fn current<'s>(check: &mut Elaborator<'_, 's>, name: &'s str) -> Elab<Typed> {
     let Some((Value::Local(local), _)) = local_of(check, name) else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
@@ -566,14 +577,14 @@ pub(crate) fn current<'s>(check: &mut Ck<'_, 's>, name: &'s str) -> Elab<Typed> 
 /// The mark of the binder a name is bound to where the walk stands: a
 /// binder or a field that holds the local takes it, so that it holds the
 /// value as the local does.
-pub(crate) fn mark_of(check: &Ck<'_, '_>, name: &str) -> Option<luminus_terms::Class> {
+pub(crate) fn mark_of(check: &Elaborator<'_, '_>, name: &str) -> Option<luminus_terms::Class> {
     let run = &*check.elaboration;
     run.find(name)
         .and_then(|entry| run.binders[entry.binder as usize].mark)
 }
 
 /// The type of a local a name is bound to where the walk stands.
-pub(crate) fn type_of(check: &Ck<'_, '_>, name: &str) -> Elab<Value> {
+pub(crate) fn type_of(check: &Elaborator<'_, '_>, name: &str) -> Elab<Value> {
     let Some((Value::Local(local), _)) = local_of(check, name) else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
@@ -583,7 +594,7 @@ pub(crate) fn type_of(check: &Ck<'_, '_>, name: &str) -> Elab<Value> {
 /// The tuple type of a part's result: its written names at their types,
 /// its value, then what it carries.
 fn result_type<'s>(
-    check: &mut Ck<'_, 's>,
+    check: &mut Elaborator<'_, 's>,
     written: &[&'s str],
     carried: &[Handed<'s>],
     value: Value,
@@ -627,7 +638,7 @@ fn result_type<'s>(
 
 /// The part in work whose end the block, `match` or loop at `node` is.
 /// O(1).
-pub(crate) fn ends_at(check: &Ck<'_, '_>, node: Node) -> Option<usize> {
+pub(crate) fn ends_at(check: &Elaborator<'_, '_>, node: Node) -> Option<usize> {
     check.elaboration.of_statement.ends_at.get(&node).copied()
 }
 
@@ -636,14 +647,14 @@ pub(crate) fn ends_at(check: &Ck<'_, '_>, node: Node) -> Option<usize> {
 /// to a value that is a block, a `match` or a loop that jumps. So which
 /// part a path ends is read from the walk, and never from the type it
 /// is checked against. O(1).
-pub(crate) fn hand_on(check: &mut Ck<'_, '_>, node: Node, ends: usize) {
+pub(crate) fn hand_on(check: &mut Elaborator<'_, '_>, node: Node, ends: usize) {
     let run = &mut *check.elaboration;
     let before = run.of_statement.ends_at.insert(node, ends);
     run.context.get_mut::<Ends>(ends).tails.push((node, before));
 }
 
 /// A part in work begins at `node`: its frame, handed on to the node.
-fn begin_ends<'s>(check: &mut Ck<'_, 's>, node: Node, ends: Ends<'s>) -> usize {
+fn begin_ends<'s>(check: &mut Elaborator<'_, 's>, node: Node, ends: Ends<'s>) -> usize {
     let at = check.elaboration.context.push(ends);
     hand_on(check, node, at);
     at
@@ -653,9 +664,9 @@ fn begin_ends<'s>(check: &mut Ck<'_, 's>, node: Node, ends: Ends<'s>) -> usize {
 /// locals they stand for: the value of each part in work is read under
 /// them while it is walked, as an end there gives it.
 pub(crate) fn under_binders<'s, T>(
-    check: &mut Ck<'_, 's>,
+    check: &mut Elaborator<'_, 's>,
     (rebinding, inside): (&Rebinding, WriterLevel),
-    walk: impl FnOnce(&mut Ck<'_, 's>) -> Elab<T>,
+    walk: impl FnOnce(&mut Elaborator<'_, 's>) -> Elab<T>,
 ) -> Elab<T> {
     let saved: Vec<(usize, Value)> = check
         .elaboration
@@ -681,7 +692,7 @@ pub(crate) fn under_binders<'s, T>(
 
 /// The part in work innermost ends: the nodes it was handed on to end
 /// what they ended before.
-fn end_ends(check: &mut Ck<'_, '_>) {
+fn end_ends(check: &mut Elaborator<'_, '_>) {
     let run = &mut *check.elaboration;
     let ends = run.context.pop::<Ends>();
     for (node, before) in ends.tails.into_iter().rev() {
@@ -696,7 +707,7 @@ fn end_ends(check: &mut Ck<'_, '_>) {
 /// the value, named where the path left (`paths.rs`), or written where
 /// the rule asks it as a block ends with none, then each name carried.
 pub(crate) fn exit<'s>(
-    check: &mut Ck<'_, 's>,
+    check: &mut Elaborator<'_, 's>,
     node: Node,
     ends: usize,
     value: Option<luminus_kernel::Local>,
@@ -793,7 +804,11 @@ pub(crate) fn exit<'s>(
 /// which a call gave back as another, is left out for the search to find
 /// as it stands there, and so is the value of a cell, which the token
 /// found holds.
-fn carried_operand<'s>(check: &mut Ck<'_, 's>, node: Node, handed: Handed<'s>) -> Elab<Operand> {
+fn carried_operand<'s>(
+    check: &mut Elaborator<'_, 's>,
+    node: Node,
+    handed: Handed<'s>,
+) -> Elab<Operand> {
     if searched(check, handed)? {
         return Ok(Operand::LeftOut(node));
     }
@@ -803,7 +818,7 @@ fn carried_operand<'s>(check: &mut Ck<'_, 's>, node: Node, handed: Handed<'s>) -
 
 /// Whether what a part hands on is left out for the search where it is
 /// handed (`carried_operand`).
-fn searched(check: &mut Ck<'_, '_>, handed: Handed<'_>) -> Elab<bool> {
+fn searched(check: &mut Elaborator<'_, '_>, handed: Handed<'_>) -> Elab<bool> {
     if handed.cell || !handed.token {
         return Ok(handed.cell);
     }
@@ -822,14 +837,14 @@ pub(crate) struct Jump<'s> {
 }
 
 /// Whether an expression is a jump.
-pub(crate) fn is_jump(check: &Ck<'_, '_>, node: Node) -> bool {
+pub(crate) fn is_jump(check: &Elaborator<'_, '_>, node: Node) -> bool {
     jump(check, node).is_some()
 }
 
 /// The jump an expression is, where it is one: a call of a loop in work
 /// whose body holds the expression outside every function written in
 /// it, which a call of the loop would leave (`FunctionBody`).
-pub(crate) fn jump<'s>(check: &Ck<'_, 's>, node: Node) -> Option<Jump<'s>> {
+pub(crate) fn jump<'s>(check: &Elaborator<'_, 's>, node: Node) -> Option<Jump<'s>> {
     let statement = check.elaboration.statement;
     let Expression::Operand { primary, postfixes } = statement.expression(node) else {
         return None;
@@ -859,7 +874,7 @@ pub(crate) fn jump<'s>(check: &Ck<'_, 's>, node: Node) -> Option<Jump<'s>> {
 /// The loop in work a name names whose body holds the walk outside every
 /// function written in it, which a call of the loop would leave
 /// (`FunctionBody`).
-fn reached(check: &Ck<'_, '_>, name: &str) -> Option<usize> {
+fn reached(check: &Elaborator<'_, '_>, name: &str) -> Option<usize> {
     let of = loop_named(check, name)?;
     let crossed = check
         .elaboration
@@ -876,7 +891,7 @@ fn reached(check: &Ck<'_, '_>, name: &str) -> Option<usize> {
 /// variables hold what that run left, and its value is the call's. None
 /// where code runs, or the call is of no loop the walk is in.
 pub(crate) fn comes_back<'s>(
-    check: &mut Ck<'_, 's>,
+    check: &mut Elaborator<'_, 's>,
     node: Node,
     name: &str,
     postfixes: &[Postfix<'s>],
@@ -905,7 +920,7 @@ pub(crate) fn comes_back<'s>(
 }
 
 /// The loop in work a name names, where no local bound since hides it.
-pub(crate) fn loop_named(check: &Ck<'_, '_>, name: &str) -> Option<usize> {
+pub(crate) fn loop_named(check: &Elaborator<'_, '_>, name: &str) -> Option<usize> {
     let run = &*check.elaboration;
     let (of, _) = run
         .context
@@ -922,7 +937,7 @@ pub(crate) fn loop_named(check: &Ck<'_, '_>, name: &str) -> Option<usize> {
 /// runs (LUS5002); the name is no value, and `break` is its only field
 /// (LUS2011).
 pub(crate) fn misplaced_name<'s>(
-    check: &mut Ck<'_, 's>,
+    check: &mut Elaborator<'_, 's>,
     node: Node,
     postfixes: &[Postfix<'s>],
 ) -> Stop {
@@ -941,7 +956,7 @@ pub(crate) fn misplaced_name<'s>(
 
 /// The error of a jump of a loop where it ends no path (LUS5002): a call
 /// in code that runs, which comes back nowhere, or a `break` anywhere.
-pub(crate) fn not_a_jump(check: &mut Ck<'_, '_>, node: Node) -> Stop {
+pub(crate) fn not_a_jump(check: &mut Elaborator<'_, '_>, node: Node) -> Stop {
     let message = match check.standing() {
         luminus_kernel::Standing::Erased => Message::new(
             "`name.break(...)` is a jump: it stands as the last expression, or the last statement, of a block that ends a path of the loop's body",
@@ -960,7 +975,7 @@ pub(crate) fn not_a_jump(check: &mut Ck<'_, '_>, node: Node) -> Stop {
 
 /// What `name.break(...)` leaves its loop with: the one value, or none.
 pub(crate) fn break_value(
-    check: &mut Ck<'_, '_>,
+    check: &mut Elaborator<'_, '_>,
     node: Node,
     jump: Jump<'_>,
 ) -> Elab<Option<Node>> {
@@ -981,7 +996,7 @@ pub(crate) fn break_value(
 /// binders, or the tuple its exit gives, with the value of a `break`
 /// named where the path left (`paths.rs`).
 pub(crate) fn jumped<'s>(
-    check: &mut Ck<'_, 's>,
+    check: &mut Elaborator<'_, 's>,
     node: Node,
     jump: Jump<'s>,
     ends: usize,
@@ -1014,7 +1029,7 @@ pub(crate) fn jumped<'s>(
 /// current values, and its invariants as `entries` writes them, by name,
 /// and found where they are left out.
 fn call_loop<'s>(
-    check: &mut Ck<'_, 's>,
+    check: &mut Elaborator<'_, 's>,
     node: Node,
     of: usize,
     entries: Option<Children<'s>>,
@@ -1053,7 +1068,7 @@ fn call_loop<'s>(
 /// A `loop` (`language/values.md`, `loop`): its join point bound in front
 /// of the statement, and its call. `expected` is the type of its value.
 pub(crate) fn loop_<'s>(
-    check: &mut Ck<'_, 's>,
+    check: &mut Elaborator<'_, 's>,
     node: Node,
     (name, invariants, unbounded, body): (Token, Option<Children<'s>>, bool, Node),
     expected: Option<Expected>,
@@ -1160,7 +1175,7 @@ pub(crate) fn loop_<'s>(
 /// The join point of a loop, bound in front of the statement in work.
 /// The answer is the loop in work, popped, with its join point.
 fn join_point<'s>(
-    check: &mut Ck<'_, 's>,
+    check: &mut Elaborator<'_, 's>,
     node: Node,
     (name, ends): (&'s str, usize),
     (written, carried): (&[&'s str], &[Handed<'s>]),
@@ -1195,7 +1210,7 @@ fn join_point<'s>(
 
 #[expect(clippy::too_many_arguments, reason = "the parts of a loop")]
 fn join_in<'s>(
-    check: &mut Ck<'_, 's>,
+    check: &mut Elaborator<'_, 's>,
     writing: &mut crate::statements::Writing<'s>,
     node: Node,
     (name, ends): (&'s str, usize),
@@ -1365,7 +1380,7 @@ fn join_in<'s>(
 /// its function compared with its type, then the statement ended
 /// (`luminus_kernel`, `join.rs`). The answer is the name.
 pub(crate) fn join_ended(
-    check: &mut Ck<'_, '_>,
+    check: &mut Elaborator<'_, '_>,
     sequence: &mut luminus_kernel::Sequence,
     binding: luminus_kernel::JoinBinding,
     function: Typed,
@@ -1380,9 +1395,9 @@ pub(crate) fn join_ended(
 /// bound, driven: `written` walks the type in the position the rule
 /// entered (`luminus_kernel`, `join.rs`).
 pub(crate) fn label_bound<'s>(
-    check: &mut Ck<'_, 's>,
+    check: &mut Elaborator<'_, 's>,
     sequence: &mut luminus_kernel::Sequence,
-    written: impl FnOnce(&mut Ck<'_, 's>) -> Elab<Typed>,
+    written: impl FnOnce(&mut Elaborator<'_, 's>) -> Elab<Typed>,
 ) -> Elab<luminus_kernel::LabelBinding> {
     let declaring = check.label_begins(Fresh::NEW, sequence, None)?;
     let written = written(check)?;
@@ -1396,7 +1411,7 @@ pub(crate) fn label_bound<'s>(
 /// bound, each named as `names` says, and the rest of the sequence
 /// opened as its body. The answer is the parameters.
 pub(crate) fn label_ended(
-    check: &mut Ck<'_, '_>,
+    check: &mut Elaborator<'_, '_>,
     sequence: &mut luminus_kernel::Sequence,
     binding: luminus_kernel::LabelBinding,
     entry: Typed,
@@ -1415,7 +1430,7 @@ pub(crate) fn label_ended(
 /// what it carries at their types, its invariants as written, to its
 /// result.
 fn signature<'s>(
-    check: &mut Ck<'_, 's>,
+    check: &mut Elaborator<'_, 's>,
     (kind, node): (luminus_terms::Kind, Node),
     (written, carried): (&[&'s str], &[Handed<'s>]),
     invariants: &[Item],
@@ -1538,7 +1553,7 @@ fn signature<'s>(
 
 /// An invariant runs nothing: a value that runs is a written variable
 /// (LUS2022).
-fn invariant_erased(check: &mut Ck<'_, '_>, part: &BinderPart, item: Item) -> Elab<()> {
+fn invariant_erased(check: &mut Elaborator<'_, '_>, part: &BinderPart, item: Item) -> Elab<()> {
     let type_ = check.value(&part.type_)?;
     match check.held(part.mark, type_, Held::Linear) {
         Ok(Held::Ghost | Held::Tracked) => Ok(()),
@@ -1558,7 +1573,7 @@ fn invariant_erased(check: &mut Ck<'_, '_>, part: &BinderPart, item: Item) -> El
 /// The current values of the written variables and of what is carried,
 /// the first binders of a loop's join point, by their places.
 fn handed_operands<'s>(
-    check: &mut Ck<'_, 's>,
+    check: &mut Elaborator<'_, 's>,
     node: Node,
     written: &[&'s str],
     carried: &[Handed<'s>],
@@ -1577,7 +1592,7 @@ fn handed_operands<'s>(
 /// The call of a loop where it is written: its written variables and what
 /// it carries as they are before it.
 fn call_loop_at_entry<'s>(
-    check: &mut Ck<'_, 's>,
+    check: &mut Elaborator<'_, 's>,
     node: Node,
     join: InWork<'s>,
     written: &[&'s str],
@@ -1599,7 +1614,7 @@ fn call_loop_at_entry<'s>(
 /// `.Initialized(v)` over an erased binder `v` the loop writes, as a
 /// written variable. O(the cells written times what is carried).
 fn with_cells<'s>(
-    check: &mut Ck<'_, 's>,
+    check: &mut Elaborator<'_, 's>,
     node: Node,
     mut carried: Vec<Handed<'s>>,
 ) -> Elab<Vec<Handed<'s>>> {
@@ -1643,7 +1658,7 @@ fn with_cells<'s>(
 /// value of a cell is of the type the cell holds, erased, and the access
 /// after it holds that value.
 fn handed_type<'s>(
-    check: &mut Ck<'_, 's>,
+    check: &mut Elaborator<'_, 's>,
     carried: &[Handed<'s>],
     index: usize,
     (depth, position): (usize, usize),
@@ -1676,7 +1691,7 @@ fn handed_type<'s>(
 /// body names and does not write (`handed_locals`): each as a binder and in its
 /// result.
 pub(crate) fn carried<'s>(
-    check: &mut Ck<'_, 's>,
+    check: &mut Elaborator<'_, 's>,
     body: Node,
     written: &[&'s str],
 ) -> Elab<Vec<Handed<'s>>> {
@@ -1730,7 +1745,7 @@ pub(crate) struct Handed<'s> {
 /// O(the names read and the dependents of those handed, by
 /// `Dependents`).
 fn handed_locals<'s>(
-    check: &mut Ck<'_, 's>,
+    check: &mut Elaborator<'_, 's>,
     read: Vec<&'s str>,
     also: &[Handed<'s>],
     bound: &[&'s str],
@@ -1859,7 +1874,7 @@ struct Dependent {
 /// The locals in scope whose types name `local`, each with its place in
 /// the scope (`Dependents`).
 fn dependents_of(
-    check: &mut Ck<'_, '_>,
+    check: &mut Elaborator<'_, '_>,
     local: luminus_kernel::Local,
 ) -> Elab<Vec<(usize, luminus_kernel::Local)>> {
     let run = &mut *check.elaboration;
@@ -1905,7 +1920,7 @@ fn dependents_of(
 /// statement binds (`handed_locals`). O(the places of the names of the
 /// statement), beside the places read once.
 pub(crate) fn used_once_in_rest<'s>(
-    check: &mut Ck<'_, 's>,
+    check: &mut Elaborator<'_, 's>,
     node: Node,
     bound: &[&'s str],
 ) -> Elab<Vec<Handed<'s>>> {
@@ -1945,7 +1960,7 @@ pub(crate) fn used_once_in_rest<'s>(
 /// name written and carried bound again, and the value. The answer is
 /// the value.
 fn opened<'s>(
-    check: &mut Ck<'_, 's>,
+    check: &mut Elaborator<'_, 's>,
     node: Node,
     subject: &Subject,
     result: Typed,
@@ -2020,7 +2035,7 @@ fn opened<'s>(
 /// Whether a part is a block, a `match` or a `loop` whose syntax calls a
 /// loop in work around it: a jump out of the part. O(the nodes of the
 /// part).
-pub(crate) fn jumps_out(check: &Ck<'_, '_>, node: Node) -> bool {
+pub(crate) fn jumps_out(check: &Elaborator<'_, '_>, node: Node) -> bool {
     let statement = check.elaboration.statement;
     matches!(
         statement.expression(node),
@@ -2029,7 +2044,7 @@ pub(crate) fn jumps_out(check: &Ck<'_, '_>, node: Node) -> bool {
 }
 
 /// Whether the syntax of a part calls a loop in work around it.
-pub(crate) fn calls_a_loop(check: &Ck<'_, '_>, node: Node) -> bool {
+pub(crate) fn calls_a_loop(check: &Elaborator<'_, '_>, node: Node) -> bool {
     let statement = check.elaboration.statement;
     crate::blocks::walk_from(
         statement,
@@ -2047,7 +2062,7 @@ pub(crate) fn calls_a_loop(check: &Ck<'_, '_>, node: Node) -> bool {
 /// end of the loop hands it on. O(the forms around the part, and the log
 /// of the places of each name).
 fn handed_to_label<'s>(
-    check: &mut Ck<'_, 's>,
+    check: &mut Elaborator<'_, 's>,
     node: Node,
 ) -> Elab<(Vec<&'s str>, Vec<Handed<'s>>)> {
     let written = written_locals(check, node)?;
@@ -2103,7 +2118,7 @@ fn handed_to_label<'s>(
 /// for the number of such parts. `declared` is the type of the value,
 /// where the statement writes one.
 pub(crate) fn label<'s>(
-    check: &mut Ck<'_, 's>,
+    check: &mut Elaborator<'_, 's>,
     node: Node,
     declared: Option<Expected>,
 ) -> Elab<Typed> {
@@ -2213,7 +2228,7 @@ pub(crate) fn label<'s>(
 /// The function type of a label: what its part writes and is used once
 /// after it at their types, and its value, to the type of its sequence.
 fn label_signature<'s>(
-    check: &mut Ck<'_, 's>,
+    check: &mut Elaborator<'_, 's>,
     kind: luminus_terms::Kind,
     (written, carried): (&[&'s str], &[Handed<'s>]),
     value: Value,
@@ -2264,8 +2279,8 @@ pub(crate) struct FunctionBody;
 /// Walks the body of a function or a lambda written in a body, which no
 /// jump crosses.
 pub(crate) fn function_body<'s, T>(
-    check: &mut Ck<'_, 's>,
-    walk: impl FnOnce(&mut Ck<'_, 's>) -> T,
+    check: &mut Elaborator<'_, 's>,
+    walk: impl FnOnce(&mut Elaborator<'_, 's>) -> T,
 ) -> T {
     check.elaboration.context.push(FunctionBody);
     let walked = walk(check);
@@ -2276,7 +2291,11 @@ pub(crate) fn function_body<'s, T>(
 /// The body of a function against its result: nothing of the function
 /// follows it, so it gives no names it writes, which are the function's
 /// binders or its own.
-pub(crate) fn body<'s>(check: &mut Ck<'_, 's>, body: Node, result: Expected) -> Elab<Typed> {
+pub(crate) fn body<'s>(
+    check: &mut Elaborator<'_, 's>,
+    body: Node,
+    result: Expected,
+) -> Elab<Typed> {
     let outer = check.elaboration.of_statement.body.replace(body);
     let walked = check_against(check, body, result);
     check.elaboration.of_statement.body = outer;
@@ -2288,10 +2307,10 @@ pub(crate) fn body<'s>(check: &mut Ck<'_, 's>, body: Node, result: Expected) -> 
 /// work: it gives its writes and the tokens that leave it beside its
 /// value, opened in front of the statement in work.
 pub(crate) fn writing_part<'s>(
-    check: &mut Ck<'_, 's>,
+    check: &mut Elaborator<'_, 's>,
     node: Node,
     (expected, meets): (Option<Expected>, bool),
-    walk: impl FnOnce(&mut Ck<'_, 's>, Expected) -> Elab<Typed>,
+    walk: impl FnOnce(&mut Elaborator<'_, 's>, Expected) -> Elab<Typed>,
 ) -> Elab<Option<Typed>> {
     if ends_at(check, node).is_some() || check.elaboration.of_statement.body == Some(node) {
         return Ok(None);
@@ -2389,7 +2408,7 @@ pub(crate) fn writing_part<'s>(
 /// of the name, of the type of the local it hides, read over the current
 /// values of the names written around it (`telescoped`).
 pub(crate) fn write<'s>(
-    check: &mut Ck<'_, 's>,
+    check: &mut Elaborator<'_, 's>,
     item: Node,
     name: Token,
     steps: Children<'s>,
@@ -2446,7 +2465,7 @@ pub(crate) fn write<'s>(
 /// variables of a loop, and the names a part writes, are a telescope at
 /// every write, as the binders of the loop and the fields of the part's
 /// result are (`Rebinding`). O(the locals the type names).
-fn telescoped(check: &mut Ck<'_, '_>, type_: Value) -> Elab<Value> {
+fn telescoped(check: &mut Elaborator<'_, '_>, type_: Value) -> Elab<Value> {
     let mut naming = Vec::new();
     for local in check.locals_named(type_)? {
         let run = &*check.elaboration;
@@ -2489,7 +2508,11 @@ pub(crate) struct Recursive<'s> {
 
 /// Whether the body of a function written in a body mentions `self` or
 /// its label: the function calls itself. O(the nodes of the body).
-pub(crate) fn calls_itself(check: &Ck<'_, '_>, label: Option<Token>, body: Option<Node>) -> bool {
+pub(crate) fn calls_itself(
+    check: &Elaborator<'_, '_>,
+    label: Option<Token>,
+    body: Option<Node>,
+) -> bool {
     let Some(body) = body else {
         return false;
     };
@@ -2504,7 +2527,7 @@ pub(crate) fn calls_itself(check: &Ck<'_, '_>, label: Option<Token>, body: Optio
 }
 
 /// The join point `self` names, where it names one.
-pub(crate) fn self_join(check: &Ck<'_, '_>) -> Option<luminus_kernel::Local> {
+pub(crate) fn self_join(check: &Elaborator<'_, '_>) -> Option<luminus_kernel::Local> {
     check
         .elaboration
         .context
@@ -2513,7 +2536,7 @@ pub(crate) fn self_join(check: &Ck<'_, '_>) -> Option<luminus_kernel::Local> {
 }
 
 /// The join point a label names, where no local bound since hides it.
-pub(crate) fn label_join(check: &Ck<'_, '_>, name: &str) -> Option<luminus_kernel::Local> {
+pub(crate) fn label_join(check: &Elaborator<'_, '_>, name: &str) -> Option<luminus_kernel::Local> {
     let run = &*check.elaboration;
     let (_, recursive) = run
         .context
@@ -2531,7 +2554,7 @@ pub(crate) fn label_join(check: &Ck<'_, '_>, name: &str) -> Option<luminus_kerne
 /// its call with the function's binders. A call of itself is a call of
 /// the join point, which goes down by a list of its binders (LUS5001).
 pub(crate) fn local_recursion<'s>(
-    check: &mut Ck<'_, 's>,
+    check: &mut Elaborator<'_, 's>,
     node: Node,
     label: Option<&'s str>,
     (type_, names, parameters): (Value, &[Option<&'s str>], &[Value]),
@@ -2562,7 +2585,7 @@ pub(crate) fn local_recursion<'s>(
 }
 
 fn recursive_join<'s>(
-    check: &mut Ck<'_, 's>,
+    check: &mut Elaborator<'_, 's>,
     writing: &mut crate::statements::Writing<'s>,
     node: Node,
     label: Option<&'s str>,
@@ -2662,7 +2685,7 @@ fn recursive_join<'s>(
 /// A write to a name that is no local: LUS2040 where it names a
 /// definition, which is never written, and LUS1004 where nothing binds
 /// it.
-fn no_local(check: &mut Ck<'_, '_>, name: Token) -> Stop {
+fn no_local(check: &mut Elaborator<'_, '_>, name: Token) -> Stop {
     let run = &mut *check.elaboration;
     let text = run.statement.token_text(name);
     let named = match crate::resolve::resolve(run, text, false) {

@@ -19,7 +19,7 @@
 
 use luminus_kernel::{Numeric, Shape, Value};
 
-use crate::elaboration::{Ck, Elab};
+use crate::elaboration::{Elab, Elaborator};
 use crate::operators::{InTable, is_former, key_of};
 use crate::roles::Role;
 
@@ -38,7 +38,7 @@ pub(crate) struct ViewOf {
 /// declared former applied and the instance's number system is the
 /// `Natural` or the `Integer`. None otherwise, and where the instance
 /// asks for more than the arguments of the former.
-pub(crate) fn view_of(check: &mut Ck<'_, '_>, type_: Value) -> Elab<Option<ViewOf>> {
+pub(crate) fn view_of(check: &mut Elaborator<'_, '_>, type_: Value) -> Elab<Option<ViewOf>> {
     let Some((trait_block, trait_member)) = check.elaboration.role(Role::View) else {
         return Ok(None);
     };
@@ -91,7 +91,7 @@ pub(crate) fn view_of(check: &mut Ck<'_, '_>, type_: Value) -> Elab<Option<ViewO
 /// hypothesis, its proof and its type. None where the run plays no such
 /// role or the values do not fit it.
 pub(crate) fn lemma(
-    check: &mut Ck<'_, '_>,
+    check: &mut Elaborator<'_, '_>,
     role: Role,
     view: ViewOf,
     values: &[Value],
@@ -114,7 +114,10 @@ pub(crate) fn lemma(
 /// of the value it is called on last: `in_range(x)` at the view of the
 /// type of `x`, the atom read at its weak head, so that `pattern(x)`, met
 /// first, is `natural(x)`. None for any other atom.
-pub(crate) fn range_of(check: &mut Ck<'_, '_>, atom: Value) -> Elab<Option<(Value, Value)>> {
+pub(crate) fn range_of(
+    check: &mut Elaborator<'_, '_>,
+    atom: Value,
+) -> Elab<Option<(Value, Value)>> {
     let weak = check.weak_head(atom)?;
     let Some((_, arguments)) = check.application(weak)? else {
         return Ok(None);
@@ -150,7 +153,7 @@ pub(crate) fn range_of(check: &mut Ck<'_, '_>, atom: Value) -> Elab<Option<(Valu
 /// hypotheses, and its proof given to `injective` (`Role::ViewInjective`).
 /// None where the goal is no such `Equal`, or the part is not proved.
 pub(crate) fn through_goal(
-    check: &mut Ck<'_, '_>,
+    check: &mut Elaborator<'_, '_>,
     goal: &crate::deciders::Goal<'_>,
 ) -> Elab<Option<crate::deciders::Answer>> {
     let Some(found) = check.relation(goal.type_())? else {

@@ -96,13 +96,13 @@ trusted for nothing. It and the proposer's own search whether a lemma
 states a rule, which the kernel never runs, are listed with their reason
 (`luminus_cli/tests/structure.rs`, `HANDED_CODE`).
 
-The elaborator holds the check and its own state side by side (`Ck`,
+The elaborator holds the check and its own state side by side (`Elaborator`,
 `luminus_elaborator`, `elaboration.rs`): two borrows of what
 `elaborate` owns, the check, which it freezes once the walk is done, and
 the elaboration. A function of the elaborator is given both; a function
 of the kernel is given the check alone, and reaches nothing of the
 elaborator by its type. Each bracket the elaborator runs its code inside
-is a method of `Ck`, which opens it, runs the code and closes it on
+is a method of `Elaborator`, which opens it, runs the code and closes it on
 every path; so does a level of its walk that nests, run on the stack
 the check grows (`Check::stack`), so one bound holds over the kernel's
 walks and the elaborator's.
@@ -287,7 +287,7 @@ termination loop over stacks of their own. Every other walk nests as
 what it reads nests, a term, a value or a type, and is a recursion: the
 typing rules under both drivers, quote, conversion outside the last
 argument of a call. Each level of those goes through `Check::nested`,
-or the elaborator's `Ck::nested` on the same stack (`Check::stack`),
+or the elaborator's `Elaborator::nested` on the same stack (`Check::stack`),
 which goes on to a new stack where the one in use is near its end
 (`luminus_structures`, `GrowingStack`), up to the bytes `Limits::stack`
 allows. So a check starts on any thread, and reserves nothing it does

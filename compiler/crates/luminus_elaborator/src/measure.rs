@@ -85,7 +85,7 @@ use luminus_terms::Read as _;
 use luminus_terms::{Member, Unknown};
 
 use crate::deciders::Quietly;
-use crate::elaboration::{Ck, Elab, Elaboration};
+use crate::elaboration::{Elab, Elaboration, Elaborator};
 use crate::names::{At, Place};
 use crate::roles::Role;
 use crate::unknowns::Purpose;
@@ -157,7 +157,7 @@ pub(crate) struct Made {
 
 /// Whether the library gives a fuel: a run with no prelude gives none,
 /// and its loops go down by a list or are refused.
-pub(crate) fn available(check: &mut Ck<'_, '_>) -> bool {
+pub(crate) fn available(check: &mut Elaborator<'_, '_>) -> bool {
     check
         .elaboration
         .role(Role::EveryNaturalIsAccessible)
@@ -172,7 +172,7 @@ pub(crate) fn available(check: &mut Ck<'_, '_>) -> bool {
 /// those binders stand; `node` is the loop or the function, where a
 /// refusal is said.
 pub(crate) fn binder<'s>(
-    check: &mut Ck<'_, 's>,
+    check: &mut Elaborator<'_, 's>,
     node: luminus_syntax::Node,
     binders: &[(Option<&str>, Value)],
     measured: usize,
@@ -224,7 +224,7 @@ pub(crate) fn binder<'s>(
 /// tests of the body are read (`gap`). The answer is the type, what the
 /// fuel is made of, and the position of the fuel. O(the binders).
 pub(crate) fn fueled_type<'s>(
-    check: &mut Ck<'_, 's>,
+    check: &mut Elaborator<'_, 's>,
     node: luminus_syntax::Node,
     type_: Value,
     names: &[Option<&'s str>],
@@ -308,7 +308,7 @@ pub(crate) fn fueled_type<'s>(
 /// `b`. A `loop`, a function or a lambda inside it has tests of its own.
 /// O(the nodes of the body).
 fn tests_of(
-    check: &Ck<'_, '_>,
+    check: &Elaborator<'_, '_>,
     node: luminus_syntax::Node,
 ) -> Vec<(luminus_syntax::Node, luminus_syntax::Node)> {
     use luminus_syntax::{Expression, NodeKind, Postfix, StatementForm};
@@ -413,7 +413,7 @@ fn less(
 /// where an operand does not walk where the fuel's type stands or the
 /// two are of no number it reads.
 fn gap(
-    check: &mut Ck<'_, '_>,
+    check: &mut Elaborator<'_, '_>,
     below: luminus_syntax::Node,
     above: luminus_syntax::Node,
 ) -> Elab<Option<Candidate>> {
@@ -481,7 +481,7 @@ fn gap(
 /// head does not hold, a local of the body, which the attempt it is
 /// walked under gives up.
 fn operand(
-    check: &mut Ck<'_, '_>,
+    check: &mut Elaborator<'_, '_>,
     node: luminus_syntax::Node,
     type_: Option<Value>,
 ) -> Elab<Option<(Value, Value)>> {
@@ -514,7 +514,11 @@ fn operand(
 
 /// The measure a binder gives, where its type gives one: `natural(x)`
 /// at an unsigned type, `x` at the `Natural`, `length(x)` at a `List`.
-fn candidate(check: &mut Ck<'_, '_>, name: Option<&str>, local: Value) -> Elab<Option<Candidate>> {
+fn candidate(
+    check: &mut Elaborator<'_, '_>,
+    name: Option<&str>,
+    local: Value,
+) -> Elab<Option<Candidate>> {
     let Value::Local(of) = local else {
         return Ok(None);
     };
@@ -575,7 +579,11 @@ fn candidate(check: &mut Ck<'_, '_>, name: Option<&str>, local: Value) -> Elab<O
 }
 
 /// An argument of a type that is a former at its arguments.
-fn type_argument(check: &mut Ck<'_, '_>, type_: Value, position: usize) -> Elab<Option<Value>> {
+fn type_argument(
+    check: &mut Elaborator<'_, '_>,
+    type_: Value,
+    position: usize,
+) -> Elab<Option<Value>> {
     let (Shape::Rigid(_, Some(arguments)), _) = check.shape(type_)? else {
         return Ok(None);
     };
@@ -587,7 +595,7 @@ fn type_argument(check: &mut Ck<'_, '_>, type_: Value, position: usize) -> Elab<
 
 /// The member that plays a role, which the run has where it gives a fuel.
 fn role_member<'s>(
-    check: &mut Ck<'_, 's>,
+    check: &mut Elaborator<'_, 's>,
     name: Role,
 ) -> Elab<(&'s std::sync::Arc<luminus_terms::Block>, Member)> {
     let found = check.elaboration.role(name);
@@ -595,11 +603,15 @@ fn role_member<'s>(
 }
 
 /// A member of the library at values.
-fn library_value(check: &mut Ck<'_, '_>, name: Role, values: &[Value]) -> Elab<Value> {
+fn library_value(check: &mut Elaborator<'_, '_>, name: Role, values: &[Value]) -> Elab<Value> {
     Ok(library_applied(check, name, values)?.0)
 }
 
-fn library_applied(check: &mut Ck<'_, '_>, name: Role, values: &[Value]) -> Elab<(Value, Value)> {
+fn library_applied(
+    check: &mut Elaborator<'_, '_>,
+    name: Role,
+    values: &[Value],
+) -> Elab<(Value, Value)> {
     let (run, writer) = (&mut *check.elaboration, check.check.writer_mut());
     let Some((block, member)) = run.role(name) else {
         return Err(luminus_kernel::Wrong::Malformed.into());
@@ -628,7 +640,7 @@ impl Measured {
 
 /// The body of a join point with a fuel begins: its calls are kept from
 /// here on.
-pub(crate) fn begins(check: &mut Ck<'_, '_>, join: Local, position: usize, made: Made) {
+pub(crate) fn begins(check: &mut Elaborator<'_, '_>, join: Local, position: usize, made: Made) {
     let run = &mut *check.elaboration;
     run.logs.fueled.push((join, position));
     run.context.push(Fuel {
@@ -638,7 +650,7 @@ pub(crate) fn begins(check: &mut Ck<'_, '_>, join: Local, position: usize, made:
 }
 
 /// The fuel binder of the function whose body is walked next.
-pub(crate) fn binder_entered(check: &mut Ck<'_, '_>, local: Value) {
+pub(crate) fn binder_entered(check: &mut Elaborator<'_, '_>, local: Value) {
     if let (Some(fuel), Value::Local(local)) = (check.elaboration.context.last_mut::<Fuel>(), local)
     {
         fuel.members[fuel.current].binder = Some(local);
@@ -654,7 +666,7 @@ pub(crate) fn binder_entered(check: &mut Ck<'_, '_>, local: Value) {
 /// `T` of its fuel's type, which the binder's type holds while the part
 /// is in work.
 pub(crate) fn at_call(
-    check: &mut Ck<'_, '_>,
+    check: &mut Elaborator<'_, '_>,
     function: Value,
     parameter: &Parameter,
     at: At,
@@ -697,7 +709,10 @@ pub(crate) fn at_call(
 
 /// The definition of a cycle in work whose fuel a binder is: its type is
 /// `Accessible(T, ...)` with `T` the unknown of that fuel's type.
-fn member_callee(check: &mut Ck<'_, '_>, parameter: &Parameter) -> Elab<Option<(usize, usize)>> {
+fn member_callee(
+    check: &mut Elaborator<'_, '_>,
+    parameter: &Parameter,
+) -> Elab<Option<(usize, usize)>> {
     let weak = check.weak_head(parameter.expected.type_())?;
     let Some(of) = type_argument(check, weak, 0)? else {
         return Ok(None);
@@ -722,7 +737,7 @@ fn member_callee(check: &mut Ck<'_, '_>, parameter: &Parameter) -> Elab<Option<(
 }
 
 fn inner_call(
-    check: &mut Ck<'_, '_>,
+    check: &mut Elaborator<'_, '_>,
     (inside, callee): (usize, usize),
     parameter: &Parameter,
     at: At,
@@ -748,7 +763,12 @@ fn inner_call(
 /// The fuel a call from outside the body passes: the first, at the
 /// measure of the values it calls with, of one measure or of the order
 /// its body was found to go down by (`fuel_makers`).
-fn entry(check: &mut Ck<'_, '_>, join: Local, parameter: &Parameter, at: At) -> Elab<Typed> {
+fn entry(
+    check: &mut Elaborator<'_, '_>,
+    join: Local,
+    parameter: &Parameter,
+    at: At,
+) -> Elab<Typed> {
     let measure = measure_of(check, parameter.expected.type_())?;
     let maker = check
         .elaboration
@@ -776,7 +796,7 @@ fn node_of(at: At) -> Elab<luminus_syntax::Node> {
 }
 
 /// The measure a fuel's type reads: `m` of `Accessible(less, m)`.
-fn measure_of(check: &mut Ck<'_, '_>, type_: Value) -> Elab<Value> {
+fn measure_of(check: &mut Elaborator<'_, '_>, type_: Value) -> Elab<Value> {
     let weak = check.weak_head(type_)?;
     type_argument(check, weak, 2)?.ok_or_else(|| luminus_kernel::Wrong::Malformed.into())
 }
@@ -814,7 +834,7 @@ impl Recursion {
 /// found (`decide`). `calls` is what each call passes, as the rules read
 /// it, and `place` where the loop is written.
 pub(crate) fn ends(
-    check: &mut Ck<'_, '_>,
+    check: &mut Elaborator<'_, '_>,
     calls: &[Box<[Passed]>],
     place: Place,
     what: Recursion,
@@ -866,7 +886,12 @@ const MOST_COLUMNS: usize = 64;
 /// counterexample of the column decided at the most calls, or the limit
 /// a search stopped at. Time: for C columns and K calls, C · K decisions
 /// for the first, and the table's for the order. Space: the table.
-fn decide(check: &mut Ck<'_, '_>, part: &Fuel, place: Place, what: Recursion) -> Elab<Value> {
+fn decide(
+    check: &mut Elaborator<'_, '_>,
+    part: &Fuel,
+    place: Place,
+    what: Recursion,
+) -> Elab<Value> {
     let (every, every_type) = library_applied(check, Role::EveryNaturalIsAccessible, &[])?;
     let Some(columns) = columns(part) else {
         return Err(check.elaboration.error_found_by(
@@ -1011,7 +1036,7 @@ fn column_text(part: &Fuel, column: &[Choice]) -> String {
 }
 
 /// The measure of each definition of a part in a column.
-fn measures(check: &mut Ck<'_, '_>, part: &Fuel, column: &[Choice]) -> Elab<Vec<Value>> {
+fn measures(check: &mut Elaborator<'_, '_>, part: &Fuel, column: &[Choice]) -> Elab<Vec<Value>> {
     (0..column.len())
         .map(|at| measures_of(check, part, column, at))
         .collect()
@@ -1047,7 +1072,7 @@ enum NotBelow {
 /// `maker_type` gives at it, and each call passes `fuel.below(m',
 /// smaller)`, `smaller` decided where the call stands: until one is not.
 fn goes_down(
-    check: &mut Ck<'_, '_>,
+    check: &mut Elaborator<'_, '_>,
     part: &Fuel,
     maker_type: Value,
     measures: &[Value],
@@ -1084,7 +1109,7 @@ fn goes_down(
 /// At a call, where it stood: `m' < m` decided, and the call's fuel
 /// `fuel.below(m', smaller)`; the values the goal fails under otherwise,
 /// and none where the search spent its budget.
-fn below(check: &mut Ck<'_, '_>, binder: Local, call: &Call) -> Elab<Result<(), NotBelow>> {
+fn below(check: &mut Elaborator<'_, '_>, binder: Local, call: &Call) -> Elab<Result<(), NotBelow>> {
     let Some(asked) = check.entry_type(call.fuel) else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
@@ -1131,7 +1156,12 @@ fn below(check: &mut Ck<'_, '_>, binder: Local, call: &Call) -> Elab<Result<(), 
 /// may have been solved since to an unknown of that scope
 /// (`luminus_kernel`, `quote.rs`, `restrict`), which the comparison
 /// solves through.
-fn fitted(check: &mut Ck<'_, '_>, fuel: &Measured, maker_type: Value, measure: Value) -> Elab<()> {
+fn fitted(
+    check: &mut Elaborator<'_, '_>,
+    fuel: &Measured,
+    maker_type: Value,
+    measure: Value,
+) -> Elab<()> {
     let given = made_at(check, maker_type, measure)?;
     match crate::unify::fit(check, given, fuel.fuel_type) {
         Ok(()) => crate::unify::drain(check),
@@ -1141,7 +1171,7 @@ fn fitted(check: &mut Ck<'_, '_>, fuel: &Measured, maker_type: Value, measure: V
 
 /// The type of what a maker of fuels gives at a measure:
 /// `Accessible(T, less, m)`.
-fn made_at(check: &mut Ck<'_, '_>, maker_type: Value, measure: Value) -> Elab<Value> {
+fn made_at(check: &mut Elaborator<'_, '_>, maker_type: Value, measure: Value) -> Elab<Value> {
     let mut telescope = check.telescope(maker_type)?;
     crate::unify::give_fitted(check, &mut telescope, measure)?;
     Ok(check.result(&telescope)?)
@@ -1174,7 +1204,7 @@ pub(crate) enum Step {
 /// meets, then the columns for each step of the order. Space: those
 /// steps.
 fn order(
-    check: &mut Ck<'_, '_>,
+    check: &mut Elaborator<'_, '_>,
     part: &Fuel,
     columns: &[Vec<Choice>],
     every: (Value, Value),
@@ -1191,28 +1221,29 @@ fn order(
     }
     let mut table: luminus_structures::Map<(usize, Choice, Choice), Step> =
         luminus_structures::Map::default();
-    let mut step_of = |check: &mut Ck<'_, '_>, call: usize, column: &[Choice]| -> Elab<Step> {
-        let (caller, at) = calls[call];
-        let key = (call, column[caller], column[at.callee]);
-        if let Some(step) = table.get(&key) {
-            return Ok(*step);
-        }
-        // What a column does at a call is read and taken back.
-        let tried = crate::elaboration::attempt(check, |check| {
-            Ok(crate::elaboration::Tried::<(), _>::GivenUp(steps_at(
-                check,
-                part,
-                (caller, at),
-                column,
-            )))
-        })?;
-        let step = match tried {
-            crate::elaboration::Tried::GivenUp(step) => step?,
-            crate::elaboration::Tried::Kept(()) => Step::Other,
+    let mut step_of =
+        |check: &mut Elaborator<'_, '_>, call: usize, column: &[Choice]| -> Elab<Step> {
+            let (caller, at) = calls[call];
+            let key = (call, column[caller], column[at.callee]);
+            if let Some(step) = table.get(&key) {
+                return Ok(*step);
+            }
+            // What a column does at a call is read and taken back.
+            let tried = crate::elaboration::attempt(check, |check| {
+                Ok(crate::elaboration::Tried::<(), _>::GivenUp(steps_at(
+                    check,
+                    part,
+                    (caller, at),
+                    column,
+                )))
+            })?;
+            let step = match tried {
+                crate::elaboration::Tried::GivenUp(step) => step?,
+                crate::elaboration::Tried::Kept(()) => Step::Other,
+            };
+            table.insert(key, step);
+            Ok(step)
         };
-        table.insert(key, step);
-        Ok(step)
-    };
     let mut left: Vec<usize> = (0..calls.len()).collect();
     let mut chosen: Vec<&Vec<Choice>> = Vec::new();
     while !left.is_empty() {
@@ -1269,7 +1300,7 @@ fn order(
 /// What a column does at a call, with the fuel of it alone: the caller's
 /// measure and the callee's fitted, then the step where the call stands.
 fn steps_at(
-    check: &mut Ck<'_, '_>,
+    check: &mut Elaborator<'_, '_>,
     part: &Fuel,
     (caller, call): (usize, &Call),
     column: &[Choice],
@@ -1307,7 +1338,12 @@ fn steps_at(
 /// What the measure does at a call, where it stands: it stays where the
 /// measure there converts with the measure at the head, and goes down
 /// where `m' < m` is decided.
-fn step_at(check: &mut Ck<'_, '_>, binder: Local, call: &Call, measure: Value) -> Elab<Step> {
+fn step_at(
+    check: &mut Elaborator<'_, '_>,
+    binder: Local,
+    call: &Call,
+    measure: Value,
+) -> Elab<Step> {
     let Some(asked) = check.entry_type(call.fuel) else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
@@ -1328,7 +1364,11 @@ fn step_at(check: &mut Ck<'_, '_>, binder: Local, call: &Call, measure: Value) -
 }
 
 /// The goal of `fuel.below` at a smaller measure: `less(m', m)`.
-fn below_goal(check: &mut Ck<'_, '_>, binder: Local, smaller_measure: Value) -> Elab<Value> {
+fn below_goal(
+    check: &mut Elaborator<'_, '_>,
+    binder: Local,
+    smaller_measure: Value,
+) -> Elab<Value> {
     let fuel_type = check.local_type(binder);
     let Some((fields, _)) = crate::expression::field_signs(check, fuel_type)? else {
         return Err(luminus_kernel::Wrong::Malformed.into());
@@ -1349,7 +1389,7 @@ fn below_goal(check: &mut Ck<'_, '_>, binder: Local, smaller_measure: Value) -> 
 /// where its fuel's type is, so that its unknowns may be solved to it.
 /// Its maker where every call goes down by it.
 fn ordered(
-    check: &mut Ck<'_, '_>,
+    check: &mut Elaborator<'_, '_>,
     part: &Fuel,
     chosen: &[&Vec<Choice>],
     (every, every_type): (Value, Value),
@@ -1389,7 +1429,12 @@ fn ordered(
 }
 
 /// The measure of one definition of a part in a column.
-fn measures_of(check: &mut Ck<'_, '_>, part: &Fuel, column: &[Choice], at: usize) -> Elab<Value> {
+fn measures_of(
+    check: &mut Elaborator<'_, '_>,
+    part: &Fuel,
+    column: &[Choice],
+    at: usize,
+) -> Elab<Value> {
     Ok(match column[at] {
         Choice::Candidate(candidate) => part.members[at].candidates[candidate].value,
         Choice::Rank(of) => natural(check, u32::from(of == at))?,
@@ -1402,7 +1447,7 @@ type NestedFuel = (Value, Value, Value);
 /// The maker of the fuel of nested pairs, its type, and the measure, from
 /// the last measure out.
 fn nested_fuel(
-    check: &mut Ck<'_, '_>,
+    check: &mut Elaborator<'_, '_>,
     (every, every_type): (Value, Value),
     last: Value,
     before: &[Value],
@@ -1442,7 +1487,7 @@ fn nested_fuel(
 }
 
 /// A closed `Natural`.
-fn natural(check: &mut Ck<'_, '_>, number: u32) -> Elab<Value> {
+fn natural(check: &mut Elaborator<'_, '_>, number: u32) -> Elab<Value> {
     let natural = library_value(check, Role::Natural, &[])?;
     let written = check.written_typed(natural)?;
     let expected = check.as_expected(&written)?;
@@ -1454,7 +1499,7 @@ fn natural(check: &mut Ck<'_, '_>, number: u32) -> Elab<Value> {
 /// What a call passes for its fuel is `value`: its unknown is solved to
 /// it, or, where a comparison solved that unknown to another call's
 /// first, the two are compared, which solves the other's.
-fn solve_call(check: &mut Ck<'_, '_>, call: &Call, value: Value) -> Elab<()> {
+fn solve_call(check: &mut Elaborator<'_, '_>, call: &Call, value: Value) -> Elab<()> {
     if check.writer().solution(call.fuel).is_none() {
         return solve(check, call.fuel, value);
     }
@@ -1462,7 +1507,7 @@ fn solve_call(check: &mut Ck<'_, '_>, call: &Call, value: Value) -> Elab<()> {
     crate::unify::drain(check)
 }
 
-fn solve(check: &mut Ck<'_, '_>, unknown: Unknown, value: Value) -> Elab<()> {
+fn solve(check: &mut Elaborator<'_, '_>, unknown: Unknown, value: Value) -> Elab<()> {
     match check.solve_to(unknown, value, None)? {
         Ok(()) => crate::unify::drain(check),
         Err(_) => Err(luminus_kernel::Wrong::Malformed.into()),
@@ -1540,7 +1585,7 @@ fn type_names_any(writer: &luminus_kernel::Writer<'_>, member: Member, members: 
 /// Walks again each part owed it (`walks_again`). Whether every one
 /// stands.
 pub(crate) fn again_owed<'s>(
-    check: &mut Ck<'_, 's>,
+    check: &mut Elaborator<'_, 's>,
     statements: &[luminus_syntax::Statement<'s>],
 ) -> bool {
     let mut whole = true;
@@ -1554,7 +1599,7 @@ pub(crate) fn again_owed<'s>(
 /// What a second walk said since `diagnostics`: the measure's verdict
 /// stands, the first walk said the rest of what the source says, and an
 /// error the first walk did not give is a fault of the compiler.
-fn verdicts_only(check: &mut Ck<'_, '_>, diagnostics: usize) {
+fn verdicts_only(check: &mut Elaborator<'_, '_>, diagnostics: usize) {
     let run = &mut *check.elaboration;
     let said = run.logs.diagnostics.split_off(diagnostics);
     for diagnostic in said {
@@ -1607,7 +1652,7 @@ struct Again<'s> {
 /// only once the cycle is whole. Time: one walk of each function, the
 /// measure's decisions, and a call for each definition.
 fn again_part<'s>(
-    check: &mut Ck<'_, 's>,
+    check: &mut Elaborator<'_, 's>,
     statements: &[luminus_syntax::Statement<'s>],
     members: &[Member],
 ) -> bool {
@@ -1651,7 +1696,7 @@ fn again_part<'s>(
 /// The walk of a cycle again, in the statement of its first definition:
 /// each definition with a fuel declared and walked, then the measure.
 fn walk_part<'s>(
-    check: &mut Ck<'_, 's>,
+    check: &mut Elaborator<'_, 's>,
     statements: &[luminus_syntax::Statement<'s>],
     members: &[Member],
     sources: &[Source],
@@ -1716,7 +1761,7 @@ fn walk_part<'s>(
 /// it says, and none of what was read off the syntax of the one before,
 /// whose nodes are numbered in that statement.
 fn in_statement<'s>(
-    check: &mut Ck<'_, 's>,
+    check: &mut Elaborator<'_, 's>,
     statements: &[luminus_syntax::Statement<'s>],
     index: u32,
 ) -> luminus_syntax::Statement<'s> {
@@ -1733,7 +1778,7 @@ fn in_statement<'s>(
 }
 
 /// The declared type of a definition, as a value.
-fn declared_type(check: &mut Ck<'_, '_>, member: Member) -> Elab<Value> {
+fn declared_type(check: &mut Elaborator<'_, '_>, member: Member) -> Elab<Value> {
     use luminus_terms::Read;
     let type_ = match check.writer().declaration(member) {
         Some(
@@ -1771,7 +1816,7 @@ fn binder_names<'s>(
 /// definition, walked under its binders and the fuel, as the member in
 /// work.
 fn walk_fueled<'s>(
-    check: &mut Ck<'_, 's>,
+    check: &mut Elaborator<'_, 's>,
     statements: &[luminus_syntax::Statement<'s>],
     again: &Again<'s>,
 ) -> Elab<Typed> {
@@ -1836,7 +1881,7 @@ fn walk_fueled<'s>(
 /// binders and the fuel of its measure, which `maker` makes. Whether it
 /// stands.
 fn rewritten<'s>(
-    check: &mut Ck<'_, 's>,
+    check: &mut Elaborator<'_, 's>,
     statements: &[luminus_syntax::Statement<'s>],
     again: &Again<'s>,
     maker: Value,

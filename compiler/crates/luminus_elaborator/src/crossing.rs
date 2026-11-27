@@ -14,7 +14,7 @@ use luminus_kernel::{CrossingRefused, Place as CrossingPlace, Value};
 use luminus_syntax::{Expression, Node, Token};
 
 use crate::contents::library_value;
-use crate::elaboration::{Ck, Elab, node as at_node, token as at_token};
+use crate::elaboration::{Elab, Elaborator, node as at_node, token as at_token};
 use crate::names::ExternalSymbol;
 use crate::roles::Role;
 
@@ -22,7 +22,7 @@ use crate::roles::Role;
 /// crosses to C, says what does not cross, and keeps its symbol: the
 /// string after `=` where one is written, else the name.
 pub(crate) fn declared(
-    check: &mut Ck<'_, '_>,
+    check: &mut Elaborator<'_, '_>,
     (member, name, symbol): (luminus_terms::Member, Token, Option<Token>),
     node: Node,
     type_: Value,
