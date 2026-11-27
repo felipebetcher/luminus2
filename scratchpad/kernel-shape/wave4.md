@@ -67,10 +67,21 @@ before a subject no rule took yet, which the tip added, is kept in
   `under-waiting-match`, `under-default`, `binding-with-else`: a read
   through a `Frozen` in a branch).
 
-**What the comparison says.** Over every program of `tests/` as
-written, 18,070 questions, the two agree and the reading never waits.
-The meetings with every pair fail 10 checks beyond the 156, each on the
-assertion, in two shapes:
+**What the comparison says.** It runs where the environment names
+`LUMINUS_SPENT_COMPARED` (`Check::spent_compared`), so the closing run
+stays the stage's. Over every program of `tests/` as written, 18,070
+questions, the two agree and the reading never waits. The closing run
+with the comparison on (`c914865f`) fails 418 checks of meetings beyond
+the 156, each on the assertion. Most are `usage/paths` and
+`usage/erased` under nearly every rewrite: after `.(first) = pair;` the
+index answers that `pair.second` was used (the opening), the reading
+that it was not. The two questions part where a record was opened into
+names: the index answers them with `opened_into_names` and
+`spent_through_field` beside `spent`, which the reading folds into the
+slots. So the comparison has to be of what the callers conclude
+(`spent_whole`, `live_held`, `request.rs`), not of `spent` alone. Run on
+seven programs alone, where the store of records answers fewer checks,
+the rest is 10 checks in two shapes:
 
 - `memory/constants` and `tokens/parts` under `bound-local` with
   `under-waiting-match`, `under-default` or `binding-with-else`: the index
@@ -106,7 +117,11 @@ assertion, in two shapes:
   and a `match` on a name refines the name and not the value: that has
   to be shown to move no answer.
 
-**Next.** Open the statement of a writing part first (always bound,
+**Next.** Merge `origin/refactor/kernel-shape` (`1d6e36ff`, which
+passes the closing run whole; the entry of the statement in front, an
+unknown its meeting solves, is made through `unknown_in` as
+`stated_value` now makes its own). Move the comparison to what the
+callers conclude. Open the statement of a writing part first (always bound,
 its type the meeting's unknown, `bind` into the front already open),
 and run the comparison on the meetings again: the first shape should
 go. Then the second shape, then the reading answers, then the index

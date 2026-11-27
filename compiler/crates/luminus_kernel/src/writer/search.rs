@@ -149,13 +149,15 @@ impl<'s, R: Run<'s, Unknown = Unknown>> Check<'s, R> {
         self.used_ahead(until, local, path)
     }
 
-    /// `spent`, with the reading of the count asked beside it in a build
-    /// with assertions, which must agree with the index where it does
-    /// not wait: so the tests compare the two on every question before
-    /// the index goes.
+    /// `spent`, with the reading of the count asked beside it where the
+    /// environment names `LUMINUS_SPENT_COMPARED`, in a build with
+    /// assertions: the two must agree where the reading does not wait.
+    /// The comparison of the piece that replaces the index
+    /// (`scratchpad/kernel-shape/wave4.md`).
     pub fn spent_compared(&mut self, local: Local<R::Unknown>, path: &[u32]) -> Option<Spot> {
         let indexed = self.spent(local, path);
         if cfg!(debug_assertions)
+            && std::env::var_os("LUMINUS_SPENT_COMPARED").is_some()
             && let Ok(read) = self.spent_ahead(local, path)
         {
             // The count reads the opening of a record into names as a use
