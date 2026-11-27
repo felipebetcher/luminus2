@@ -299,13 +299,19 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// The pair, waiting on another unknown, which whoever tried to solve
     /// it found it waits on; as it was where that one is solved already.
     /// So a pair waits only on an unknown not solved, and whoever keeps
-    /// it asks it again only once one is solved.
+    /// it asks it again only once one is solved. No side is headed by
+    /// that other unknown, so the pair is no longer one to solve by its
+    /// head: it is asked again.
     #[must_use]
     pub fn waiting_on(&self, pair: Undecided<R::Unknown>, on: R::Unknown) -> Undecided<R::Unknown> {
-        if self.run.solution(on).is_some() {
+        if self.run.solution(on).is_some() || on == pair.on {
             return pair;
         }
-        Undecided { on, ..pair }
+        Undecided {
+            on,
+            headed: None,
+            ..pair
+        }
     }
 
     /// A pair as a blocked answer.
