@@ -627,6 +627,15 @@ impl<'s> TermBuilder<'s> {
         (unknown, self.unknown_mention(unknown))
     }
 
+    /// The unknowns with no solution, in the order made. O(the unknowns).
+    pub fn unsolved(&self) -> impl Iterator<Item = Unknown> + '_ {
+        self.solutions
+            .iter()
+            .enumerate()
+            .filter(|(_, solution)| solution.is_none())
+            .map(|(index, _)| Unknown(index as u32))
+    }
+
     /// A mention of an unknown under the binders open now, which are those
     /// it was made under and any opened since.
     ///

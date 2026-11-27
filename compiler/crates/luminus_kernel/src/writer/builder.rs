@@ -396,15 +396,6 @@ impl<'s> Writer<'s> {
         self.builder.kind_found(unknown)
     }
 
-    /// The block written, frozen.
-    ///
-    /// # Errors
-    ///
-    /// `TooLarge` where a node was made past what a node holds.
-    pub fn freeze_with_sites(self) -> Result<(Block, Vec<Option<Site>>), FreezeError> {
-        self.builder.freeze_with_sites()
-    }
-
     /// The block a group of members would be set apart in
     /// (`TermBuilder::freeze_group`).
     ///
@@ -417,20 +408,6 @@ impl<'s> Writer<'s> {
         before: &[(&[Member], &std::sync::Arc<Block>)],
     ) -> Result<(Block, Vec<Option<Site>>), FreezeError> {
         self.builder.freeze_group(group, before)
-    }
-
-    /// The block, with groups of members set apart in blocks of their own
-    /// (`TermBuilder::freeze_apart`).
-    ///
-    /// # Errors
-    ///
-    /// As `freeze_with_sites`.
-    pub fn freeze_apart(
-        self,
-        groups: &[Vec<Member>],
-        apart: impl FnMut(&[Member], Block, Vec<Option<Site>>) -> std::sync::Arc<Block>,
-    ) -> Result<luminus_terms::Apart, FreezeError> {
-        self.builder.freeze_apart(groups, apart)
     }
 }
 
@@ -500,6 +477,15 @@ impl Read for Writer<'_> {
     }
 }
 
+/// Why the block in work does not freeze (`Check::freeze`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum NotFrozen {
+    /// An entry is still open.
+    Open,
+    /// What the builder refuses.
+    Refused(FreezeError),
+}
+
 impl<'s, R: crate::rules::run::Run<'s, Unknown = Unknown>> crate::rules::check::Check<'s, R> {
     /// The writer of the block in work, for what writes no term: names,
     /// imports, what a block states.
@@ -510,6 +496,58 @@ impl<'s, R: crate::rules::run::Run<'s, Unknown = Unknown>> crate::rules::check::
     /// The writer of the block in work, for what writes no term.
     pub fn writer_mut(&mut self) -> &mut Writer<'s> {
         &mut self.work
+    }
+
+    /// Gives up every entry still open, for a block that failed: nothing
+    /// will give one a value, and no term the block keeps holds one, so
+    /// the block freezes (`freeze`). O(the unknowns of the block).
+    pub fn give_up_open(&mut self) {
+        let open: Vec<Unknown> = self
+            .work
+            .builder
+            .unsolved()
+            .filter(|&unknown| {
+                matches!(
+                    self.entries.row(unknown),
+                    crate::rules::entries::Entry::Of { .. }
+                )
+            })
+            .collect();
+        for unknown in open {
+            self.entries.give_up(unknown);
+        }
+    }
+
+    /// Ends the check and freezes the block in work, with groups of
+    /// members set apart in blocks of their own
+    /// (`TermBuilder::freeze_apart`): the value of each entry is written
+    /// where the entry stood. Gives back who ran the rules and the region,
+    /// for the next check. This is the one way the writer leaves a check.
+    ///
+    /// # Errors
+    ///
+    /// `NotFrozen::Open` where an entry is still open, which a block that
+    /// stands may not leave and a block that failed gives up first
+    /// (`give_up_open`), and what the builder refuses.
+    pub fn freeze(
+        self,
+        groups: &[Vec<Member>],
+        apart: impl FnMut(&[Member], Block, Vec<Option<Site>>) -> Arc<Block>,
+    ) -> (
+        Result<luminus_terms::Apart, NotFrozen>,
+        R,
+        crate::rules::value::Region<Unknown>,
+    ) {
+        let open = self.entries_open();
+        let (run, writer, region) = self.finish();
+        let frozen = match open {
+            0 => writer
+                .builder
+                .freeze_apart(groups, apart)
+                .map_err(NotFrozen::Refused),
+            _ => Err(NotFrozen::Open),
+        };
+        (frozen, run, region)
     }
 
     /// Who runs the rules and the writer of the block in work, held side

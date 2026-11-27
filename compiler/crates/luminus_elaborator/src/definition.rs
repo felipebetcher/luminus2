@@ -52,8 +52,8 @@ use std::sync::Arc;
 
 use luminus_diagnostics::{Code, Diagnostic, Message, Value as Named};
 use luminus_kernel::{
-    Check, Fresh, Kernel, LeastRanks, Limits, Refused, Region, Rule, RuleRefused, Typed, Value,
-    Wrong, rule_stands,
+    Check, Fresh, Kernel, LeastRanks, Limits, NotFrozen, Refused, Region, Rule, RuleRefused, Typed,
+    Value, Wrong, rule_stands,
 };
 use luminus_syntax::{BinderForm, Expression, Node, Postfix, Statement, StatementForm, Token};
 use luminus_terms::{
@@ -248,21 +248,39 @@ pub fn elaborate<'s>(
     whole &= check.run().logs.diagnostics.len() == errors;
 
     crate::roles::rows_told(&mut check);
-    // A block that stands holds no open entry: freezing writes the value
-    // of each where it stands. One that failed freezes its names, and the
-    // terms that held what it left open are not kept.
-    if whole && check.entries_open() > 0 {
-        whole = false;
-        let at = check.run().places.first().map(|place| place.at);
-        let message = Message::new("the checker left an unknown open in a block that stands");
-        if let Some(at) = at {
-            check.run_mut().error(Code::CompilerFault, at, message);
-        }
+    // A block that said an error does not stand, whichever stage said it:
+    // what mentions it rests on that error.
+    whole &= !check
+        .run()
+        .logs
+        .diagnostics
+        .iter()
+        .any(|diagnostic| diagnostic.code.severity() == luminus_diagnostics::Severity::Error);
+    // One that failed freezes its names, and the terms that held what it
+    // left open are not kept, so nothing will give those a value. One that
+    // stands holds no open entry, which freezing refuses.
+    if !whole {
+        check.give_up_open();
     }
     let check_reads = check.take_reads();
     let steps = check.steps_taken();
     let sites_made = check.take_sites();
-    let (mut run, writer, region) = check.finish();
+    // Each `type` that nothing binds, with its constructors, is set apart
+    // in a block of its own where it mentions no other member, and is
+    // that shape's block of the run (`Kernel::admit_shape`).
+    let shapes = std::mem::take(&mut check.run_mut().shapes);
+    let groups: Vec<Vec<Member>> = shapes.iter().map(|(group, _)| group.clone()).collect();
+    let mut set_apart: Vec<(Arc<Block>, Vec<Member>)> = Vec::new();
+    let (frozen, mut run, region) = check.freeze(&groups, |group, _, _| {
+        let (_, block) = shapes
+            .iter()
+            .find(|(members, _)| members.as_slice() == group)
+            .expect("each group set apart was admitted with its last constructor");
+        set_apart.push((Arc::clone(block), group.to_vec()));
+        Arc::clone(block)
+    });
+    // A block of no member is none.
+    let frozen = (!run.places.is_empty()).then_some(frozen);
     let names_read = run.names_read();
     let roles_read = std::mem::take(&mut run.roles_read);
     let roles = std::mem::take(&mut run.roles_in_work);
@@ -286,30 +304,7 @@ pub fn elaborate<'s>(
     let mut diagnostics = run.logs.diagnostics.into_vec();
     let mut said = Set::default();
     diagnostics.retain(|diagnostic| said.insert((diagnostic.code, diagnostic.place)));
-    // A block that said an error does not stand, whichever stage said it:
-    // what mentions it rests on that error.
-    whole &= !diagnostics
-        .iter()
-        .any(|diagnostic| diagnostic.code.severity() == luminus_diagnostics::Severity::Error);
     let mut rules = Vec::new();
-    // Each `type` that nothing binds, with its constructors, is set apart
-    // in a block of its own where it mentions no other member, and is
-    // that shape's block of the run (`Kernel::admit_shape`).
-    let groups: Vec<Vec<Member>> = run.shapes.iter().map(|(group, _)| group.clone()).collect();
-    let mut set_apart: Vec<(Arc<Block>, Vec<Member>)> = Vec::new();
-    let frozen = if run.places.is_empty() {
-        None
-    } else {
-        let shapes = &run.shapes;
-        Some(writer.freeze_apart(&groups, |group, _, _| {
-            let (_, block) = shapes
-                .iter()
-                .find(|(members, _)| members.as_slice() == group)
-                .expect("each group set apart was admitted with its last constructor");
-            set_apart.push((Arc::clone(block), group.to_vec()));
-            Arc::clone(block)
-        }))
-    };
     // The members that stay are numbered anew, and what names them follows.
     let mut members: Vec<Option<Member>> = Vec::new();
     let block = match frozen {
@@ -434,7 +429,16 @@ pub fn elaborate<'s>(
             }
             Some(block)
         }
-        Some(Err(FreezeError::TooLarge)) => {
+        Some(Err(NotFrozen::Open)) => {
+            whole = false;
+            diagnostics.push(Diagnostic::new(
+                Code::CompilerFault,
+                run.places[0],
+                Message::new("the checker left an unknown open in a block that stands"),
+            ));
+            None
+        }
+        Some(Err(NotFrozen::Refused(FreezeError::TooLarge))) => {
             whole = false;
             diagnostics.push(Diagnostic::new(
                 Code::BudgetPassed,

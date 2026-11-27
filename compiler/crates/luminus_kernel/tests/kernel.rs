@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use luminus_kernel::{
     Blocked, Check, Conversion, Environment, Facts, Fresh, Given, Kernel, LeastRanks, Limits,
-    Ranks, Refusal, Refused, Region, Run, Showing, Shown, Value, Writer, Wrong,
+    NotFrozen, Ranks, Refusal, Refused, Region, Run, Showing, Shown, Value, Writer, Wrong,
 };
 use luminus_structures::Map;
 use luminus_terms::{
@@ -1043,6 +1043,38 @@ fn an_open_entry_is_given_one_value_of_its_type_in_its_scope() {
     );
     assert_eq!(check.give_entry(waiting, zero, Showing::nothing()), Ok(()));
     assert_eq!(check.entries_open(), 0);
+}
+
+/// The writer leaves a check only frozen, and a block with an entry
+/// open does not freeze: one that failed gives up what it left open
+/// first, and then freezes.
+#[test]
+fn a_block_with_an_entry_open_does_not_freeze() {
+    let mut kernel = Kernel::default();
+    let naturals = naturals(&mut kernel);
+    // A member `zero: Natural = 0` beside an entry of `Natural` no term
+    // holds, given its row.
+    let with_an_entry = || {
+        let mut builder = TermBuilder::new();
+        let (entry, _) = builder.unknown();
+        let natural = naturals.type_(&mut builder);
+        let zero = naturals.number(&mut builder, 0);
+        let member = builder.reserve();
+        builder.define(member, natural, zero);
+        let mut check = with_a_type(builder);
+        let natural = value_of(&mut check, natural);
+        check.declare_entry(entry, natural).unwrap();
+        check
+    };
+    let freezes = |check: Check<'_, Trial>| {
+        let (frozen, _, _) = check.freeze(&[], |_, _, _| unreachable!("no group is set apart"));
+        frozen.map(|_| ())
+    };
+    assert_eq!(freezes(with_an_entry()), Err(NotFrozen::Open));
+    let mut failed = with_an_entry();
+    failed.give_up_open();
+    assert_eq!(failed.entries_open(), 0);
+    assert_eq!(freezes(failed), Ok(()));
 }
 
 #[test]

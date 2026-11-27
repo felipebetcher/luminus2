@@ -155,8 +155,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             .keeping
             .take()
             .expect("only `keeping` sets what is kept");
-        let (work, _, region) = check.finish();
-        (walked, work, region, *keeping)
+        let (run, _, region) = check.finish();
+        (walked, run, region, *keeping)
     }
 
     /// The facts kept, where the check keeps them.
@@ -175,8 +175,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// Ends the check and gives back who ran it, the block in work and
-    /// the region, for the next check.
-    pub fn finish(self) -> (R, WorkOf<'s, R::Unknown>, Region<R::Unknown>) {
+    /// the region, for the next check. The kernel's own: the writer
+    /// leaves a check only frozen (`Check::freeze`).
+    pub(crate) fn finish(self) -> (R, WorkOf<'s, R::Unknown>, Region<R::Unknown>) {
         (self.run, self.work, self.state.region)
     }
 

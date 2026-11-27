@@ -81,7 +81,7 @@ pub use rules::value::{
     Refinement, Region, Rigid, Suspended, Tuple, Value,
 };
 pub use writer::applied::Callee;
-pub use writer::builder::{Fresh, Writer};
+pub use writer::builder::{Fresh, NotFrozen, Writer};
 pub use writer::proof::{DecidedPart, PartBinder, ProofBinder, ProofCase, ProofPart, ProofStep};
 pub use writer::quote::{
     Escape, Renaming, Target as QuoteTarget, quote, quote_abstracting, quote_naming, quote_renamed,
