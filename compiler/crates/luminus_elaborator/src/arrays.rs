@@ -365,7 +365,7 @@ fn contents_of(check: &mut Ck<'_>, node: Node, items: Typed<Unknown>) -> Elab<Ty
     let subject = check.subject();
     let at = at_node(node);
     let mut items = Some(items.kept());
-    check.call(Fresh::NEW, head, &subject, 2, |check, parameter| {
+    crate::call::called(check, head, &subject, 2, |check, parameter| {
         match (parameter.position, items.take()) {
             (1, Some(items)) => Ok::<_, Stop>(items.part()),
             (_, kept) => {

@@ -38,12 +38,12 @@
 
 use luminus_diagnostics::{Code, Diagnostic, Message, Value as Named};
 use luminus_kernel::{
-    Argument, Asked, DefaultShape, Expected, Held, Parameter, Refusal, Sign, Standing, Typed,
+    Asked, CallStep, DefaultShape, Expected, Held, Parameter, Refusal, Sign, Standing, Typed,
 };
 use luminus_syntax::{Expression, Node, Pattern, Statement, Token};
 use luminus_terms::{Class, Unknown};
 
-use crate::elaboration::{Ck, Elab, node as at_node, token as at_token};
+use crate::elaboration::{Ck, Elab, Elaboration, node as at_node, token as at_token};
 use crate::expression::check_against;
 use crate::unknowns::Purpose;
 use luminus_structures::Map;
@@ -316,6 +316,110 @@ fn out_of_order(
     crate::elaboration::Stop::Reported
 }
 
+/// What the elaborator answers for a binder the rule of a call asks:
+/// its part, or that it gives it last, with the node the search for it
+/// is blamed at.
+pub(crate) enum Answer {
+    Given(Typed<Unknown>),
+    Last(Node),
+}
+
+impl From<Typed<Unknown>> for Answer {
+    fn from(typed: Typed<Unknown>) -> Self {
+        Self::Given(typed)
+    }
+}
+
+/// The elaborator's driver of the rule of a call or of a tuple
+/// (`luminus_kernel`, `call.rs`), from its first step: `argument`
+/// answers each binder the rule asks, which `last` says whether it gives
+/// last. Where the other arguments are walked, the search for what is
+/// given last runs, before any of them is asked again; a comparison the
+/// rule finds blocked is solved from its pairs where one value fits, and
+/// what still waits is kept to be asked again once its unknown is solved
+/// (`unify.rs`, `undecided`), and the rule goes on. The call is the call
+/// in work while its arguments are walked (`tokens/`, `CallInWork`).
+/// O(the binders) beside what each argument and each step costs.
+pub(crate) fn driven<'s, A: Into<Answer>>(
+    check: &mut Ck<'s>,
+    last: Vec<bool>,
+    step: CallStep<'s, Elaboration<'s>>,
+    mut argument: impl FnMut(&mut Ck<'s>, Parameter<Unknown>) -> Elab<A>,
+) -> Elab<Typed<Unknown>> {
+    check
+        .run_mut()
+        .context
+        .push(crate::tokens::CallInWork::new(last));
+    let typed = steps(check, step, &mut argument);
+    check.run_mut().context.pop::<crate::tokens::CallInWork>();
+    typed
+}
+
+/// The rule of a call of `function`, which the walk asked `subject` of,
+/// driven over `count` arguments of which it gives none last.
+pub(crate) fn called<'s, A: Into<Answer>>(
+    check: &mut Ck<'s>,
+    function: Typed<Unknown>,
+    subject: &luminus_kernel::Subject,
+    count: usize,
+    argument: impl FnMut(&mut Ck<'s>, Parameter<Unknown>) -> Elab<A>,
+) -> Elab<Typed<Unknown>> {
+    let step = check.call(luminus_kernel::Fresh::NEW, function, subject, count)?;
+    driven(check, Vec::new(), step, argument)
+}
+
+/// The rule of a tuple of `count` fields at the type expected, driven,
+/// giving none last.
+pub(crate) fn tupled<'s, A: Into<Answer>>(
+    check: &mut Ck<'s>,
+    expected: Expected<Unknown>,
+    count: usize,
+    field: impl FnMut(&mut Ck<'s>, Parameter<Unknown>) -> Elab<A>,
+) -> Elab<Typed<Unknown>> {
+    let step = check.tuple(luminus_kernel::Fresh::NEW, expected, count)?;
+    driven(check, Vec::new(), step, field)
+}
+
+/// The steps of `driven`, each answered until the call is typed.
+fn steps<'s, A: Into<Answer>>(
+    check: &mut Ck<'s>,
+    mut step: CallStep<'s, Elaboration<'s>>,
+    argument: &mut impl FnMut(&mut Ck<'s>, Parameter<Unknown>) -> Elab<A>,
+) -> Elab<Typed<Unknown>> {
+    // Where the search for what is given last is blamed: at the first
+    // binder given last.
+    let mut searched_at = None;
+    loop {
+        step = match step {
+            CallStep::Asks(asking) => match argument(check, asking.parameter())?.into() {
+                Answer::Given(part) => asking.answer(check, part)?,
+                Answer::Last(node) => {
+                    searched_at.get_or_insert(node);
+                    let (next, variable) = asking.answer_last(check)?;
+                    crate::tokens::stands_for(check, variable);
+                    next
+                }
+            },
+            CallStep::OthersWalked(walked) => {
+                if let Some(node) = searched_at {
+                    crate::tokens::search_call(check, node)?;
+                }
+                walked.go_on(check)?
+            }
+            CallStep::AsksAgain(asking) => match argument(check, asking.parameter())?.into() {
+                Answer::Given(part) => asking.answer(check, part)?,
+                Answer::Last(_) => return Err(luminus_kernel::Wrong::Malformed.into()),
+            },
+            CallStep::Waits(waiting) => {
+                let comparison = Some(waiting.comparison());
+                let answer = crate::unify::undecided(check, waiting.blocked(), comparison)?;
+                waiting.answered(check, answer)?
+            }
+            CallStep::Typed(typed) => return Ok(typed),
+        }
+    }
+}
+
 /// The argument of a binder of a call, a constructor or a tuple: its
 /// entry against the type of the binder, or what stands for a binder left
 /// out. The term is kept for the application, and the answer is its
@@ -326,7 +430,7 @@ pub(crate) fn argument(
     entry: Option<Node>,
     parameter: Parameter<Unknown>,
     sign: &Sign,
-) -> Elab<Argument<Unknown>> {
+) -> Elab<Answer> {
     match entry {
         // A `_` given to a token, or to a binder given last, is left out.
         Some(entry)
@@ -341,7 +445,7 @@ pub(crate) fn argument(
             let typed = check_against(check, entry, parameter.expected)?;
             // An argument that gives a new value is bound in front of the
             // statement, and its name is given.
-            Ok(Argument::Given(crate::front::named(
+            Ok(Answer::Given(crate::front::named(
                 check, entry, &began, typed,
             )?))
         }
@@ -373,7 +477,7 @@ fn left_out(
     call: Node,
     parameter: Parameter<Unknown>,
     sign: &Sign,
-) -> Elab<Argument<Unknown>> {
+) -> Elab<Answer> {
     let held = if parameter.erased {
         Ok(Held::Ghost)
     } else {
@@ -385,13 +489,10 @@ fn left_out(
         DefaultShape::Written | DefaultShape::Found => None,
     };
     // What the call gives last: a token of one value, searched for once
-    // the other arguments are walked, and the binders its type reads,
-    // made then, so that they stand after its moves.
+    // the other arguments are walked, at the first given last, and the
+    // binders its type reads, made then, so that they stand after its
+    // moves.
     if crate::tokens::goes_last(check, parameter.position) {
-        if parameter.before {
-            crate::tokens::search_call(check, call)?;
-            return Ok(Argument::Last);
-        }
         if !parameter.last {
             let type_ = parameter.expected.type_();
             if matches!(held, Ok(Held::Tracked) | Err(Refusal::Stuck(_)))
@@ -399,10 +500,10 @@ fn left_out(
             {
                 crate::tokens::asked_last(check, parameter.position, type_, parameter.mark);
             }
-            return Ok(Argument::Last);
+            return Ok(Answer::Last(call));
         }
         if let Some(found) = crate::tokens::answered_last(check, call, parameter, name.clone())? {
-            return Ok(Argument::Given(found));
+            return Ok(Answer::Given(found));
         }
     }
     let role = match held {
@@ -433,7 +534,7 @@ fn left_out(
         },
         Err(Refusal::Wrong(wrong)) => return Err(wrong.into()),
     };
-    Ok(Argument::Given(
+    Ok(Answer::Given(
         crate::expression::unknown_at(check, parameter.expected, at_node(call), role)?.1,
     ))
 }

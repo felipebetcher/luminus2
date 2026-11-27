@@ -59,7 +59,7 @@
 
 use crate::rules::check::Check;
 use crate::rules::convert::No;
-use crate::rules::run::{Conversion, Run, Wrong};
+use crate::rules::run::{Conversion, Refusal, Run, Wrong};
 use crate::rules::value::Value;
 
 /// A pair conversion could not decide: it waits on `on`, an unknown not
@@ -203,11 +203,97 @@ pub(crate) enum BlockedNode<U> {
 
 /// A comparison of a type found with a type expected, which a rule that
 /// asks a part at a type hands with what conversion left blocked, so
-/// that whoever can wait keeps it (`Run::undecided`).
+/// that whoever can wait keeps it: to its driver where the rule is a
+/// value (`Waiting`), to its run otherwise (`Run::undecided`).
 #[derive(Clone, Copy, Debug)]
 pub struct Comparison<U> {
     pub found: Value<U>,
     pub expected: Value<U>,
+}
+
+/// What a part asked at a type comes to, for a rule that is a value
+/// (`Check::has_type_or_waits`): it has the type, or the comparison is
+/// blocked and the rule hands it to its driver.
+pub(crate) enum Compared<U> {
+    Holds,
+    Waits(Blocked<U>, Comparison<U>),
+}
+
+/// A rule that is a value, stopped at a comparison of a type found with
+/// a type expected that conversion left blocked (`call.rs`, the top).
+/// The step that compared has done nothing it must undo: what it was
+/// given is held here, not taken. Its driver reads the pairs and the two
+/// types, solves what it can or keeps the comparison to ask again once
+/// what it waits on is solved, and answers what came of it; the rule
+/// then goes on from that step. `S` is where the rule stopped, which
+/// only the rule reads.
+#[must_use]
+pub struct Waiting<U, S> {
+    rule: S,
+    blocked: Blocked<U>,
+    comparison: Comparison<U>,
+}
+
+impl<U: Copy, S> Waiting<U, S> {
+    pub(crate) fn new(rule: S, blocked: Blocked<U>, comparison: Comparison<U>) -> Self {
+        Self {
+            rule,
+            blocked,
+            comparison,
+        }
+    }
+
+    /// What conversion could not decide.
+    pub fn blocked(&self) -> Blocked<U> {
+        self.blocked
+    }
+
+    /// The two types compared.
+    pub fn comparison(&self) -> Comparison<U> {
+        self.comparison
+    }
+
+    /// The rule goes on, given what came of the pairs: equal where the
+    /// driver solved them or keeps them to ask again, apart where a pair
+    /// is apart once solved, blocked where it neither solves nor keeps
+    /// them. A run with no unknown is never asked, and answers what it
+    /// was given.
+    ///
+    /// # Errors
+    ///
+    /// `Mismatch` or `Level` where the two are apart, the unknown a
+    /// blocked answer waits on, and what the next step refuses.
+    pub fn answered<'s, R: Run<'s, Unknown = U>>(
+        self,
+        check: &mut Check<'s, R>,
+        answer: Conversion<U>,
+    ) -> Result<S::Step, Refusal<U>>
+    where
+        S: GoesOn<'s, R>,
+    {
+        check.fitted_after(self.comparison, answer)?;
+        self.rule.go_on(check)
+    }
+}
+
+pub(crate) mod sealed {
+    pub trait Sealed {}
+}
+
+/// Where a rule that is a value stopped at a comparison, and how it goes
+/// on once its driver answered. Sealed: each rule that is a value has
+/// one, in its module.
+pub trait GoesOn<'s, R: Run<'s>>: sealed::Sealed {
+    /// What the rule answers to its next step.
+    type Step;
+
+    /// Goes on from the step that compared, as if the two types were
+    /// one.
+    ///
+    /// # Errors
+    ///
+    /// What the next step refuses.
+    fn go_on(self, check: &mut Check<'s, R>) -> Result<Self::Step, Refusal<R::Unknown>>;
 }
 
 impl<'s, R: Run<'s>> Check<'s, R> {
@@ -224,24 +310,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     ) -> Result<Conversion<R::Unknown>, Wrong> {
         let answer = self.conversion(left, right)?;
         self.handed_on(answer, None)
-    }
-
-    /// Whether a type found fits a type expected (`conversion_fit`), with
-    /// what conversion leaves blocked handed to whoever runs the rules,
-    /// and the comparison with it where the rule goes on with it kept
-    /// (`Check::fits_kept`).
-    ///
-    /// # Errors
-    ///
-    /// At the bound of the check, and for a value no typed term has.
-    pub(crate) fn convert_fit(
-        &mut self,
-        found: Value<R::Unknown>,
-        expected: Value<R::Unknown>,
-        kept: Option<Comparison<R::Unknown>>,
-    ) -> Result<Conversion<R::Unknown>, Wrong> {
-        let answer = self.conversion_fit(found, expected)?;
-        self.handed_on(answer, kept)
     }
 
     /// `conversion_at_last`, with what it leaves blocked handed to
@@ -436,7 +504,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// The one place a blocked answer is handed to whoever runs the
     /// rules. An answer that the two differ is given as it is: it solved
     /// nothing.
-    fn handed_on(
+    pub(crate) fn handed_on(
         &mut self,
         answer: Conversion<R::Unknown>,
         kept: Option<Comparison<R::Unknown>>,

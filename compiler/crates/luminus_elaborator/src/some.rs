@@ -226,7 +226,7 @@ pub(crate) fn formed<'s>(
             let (head, subject) = (head.part(), subject.subject());
             let mut arguments = std::mem::take(&mut forming.arguments).into_iter();
             let count = signs.len();
-            let applied = check.call(Fresh::NEW, head, &subject, count, |check, parameter| {
+            let applied = crate::call::called(check, head, &subject, count, |check, parameter| {
                 let typed = match arguments.next() {
                     Some(Argument::Walked(walked)) => walked.part(),
                     Some(Argument::Field(local)) => check.variable(Fresh::NEW, local)?,
@@ -293,7 +293,7 @@ pub(crate) fn through<'s>(
     value: impl FnOnce(&mut Ck<'s>, Expected<Unknown>) -> Elab<Typed<Unknown>> + Send,
 ) -> Elab<Typed<Unknown>> {
     let mut value = Some(value);
-    check.tuple(Fresh::NEW, expected, count, |check, parameter| {
+    crate::call::tupled(check, expected, count, |check, parameter| {
         if parameter.position + 1 < count {
             return Ok::<_, Stop>(
                 unknown_at(check, parameter.expected, at_node(node), Purpose::Made)?.1,

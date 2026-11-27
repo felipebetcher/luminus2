@@ -10,6 +10,7 @@ pub use oracle::facts::{Facts, Node, Ranks};
 pub use oracle::tries::Tried;
 pub use rules::action::{Leaned, Ran, Reason, Verdict};
 pub use rules::built::Built;
+pub use rules::call::{Asking, AskingAgain, CallStep, CallWaits, OthersWalked, Parameter};
 pub use rules::cells::{FieldCell, Piece};
 pub use rules::certificate::{Reach, Read, Unrefuted, reach, refutes};
 pub use rules::check::{Check, Checkpoint};
@@ -49,10 +50,8 @@ pub use rules::shape::{
 pub use rules::termination::{CycleMention, Handed, Passed, goes_down};
 pub use rules::typed::{Expected, HoldsWhat, Mismatched, Over, Reads, Typed, Walked, Writing};
 pub use rules::typing::Statements;
-pub use rules::typing::{
-    Argument, BinderPart, Binding, Binds, DefaultPart, Fields, Parameter, Sequence, Telescope,
-};
-pub use rules::undecided::{Blocked, Comparison, Undecided};
+pub use rules::typing::{BinderPart, Binding, Binds, DefaultPart, Fields, Sequence, Telescope};
+pub use rules::undecided::{Blocked, Comparison, GoesOn, Undecided, Waiting};
 pub use rules::unify::Equation;
 pub use rules::value::{
     Arguments, Closure, Environment, Flexible, Instance, Local, Neutral, ReadUnder, ReadingStart,

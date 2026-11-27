@@ -92,19 +92,18 @@ pub(crate) fn tuple<'s>(
         One::Field,
     )?;
     let count = signs.len();
-    let fill = |check: &mut Ck<'_>| {
-        check.tuple(Fresh::NEW, expected, count, |check, parameter| {
-            let position = parameter.position;
-            argument(check, node, fields[position], parameter, &signs[position])
-        })
-    };
-    match opened {
+    let last = match opened {
         Some(telescope) => {
             let left_out = left_out_of(check, &fields);
-            crate::tokens::calling(check, &telescope, &left_out, fill)
+            crate::tokens::given_last(check, &telescope, &left_out)?
         }
-        None => fill(check),
-    }
+        None => Vec::new(),
+    };
+    let step = check.tuple(Fresh::NEW, expected, count)?;
+    crate::call::driven(check, last, step, |check, parameter| {
+        let position = parameter.position;
+        argument(check, node, fields[position], parameter, &signs[position])
+    })
 }
 
 /// A tuple with no type to take: it makes its own from its fields, each
@@ -241,7 +240,7 @@ pub(crate) fn tuple_of<'s>(
     check.run_mut().leave(depth);
     let expected = check.as_expected(&tuple_type?)?;
     let count = fields.len();
-    check.tuple(Fresh::NEW, expected, count, |check, parameter| {
+    crate::call::tupled(check, expected, count, |check, parameter| {
         let field = &mut fields[parameter.position];
         let (part, held) = (field.part.take(), field.held);
         // A field a pattern bound is its place, used where it stands.

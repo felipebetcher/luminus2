@@ -9,11 +9,11 @@
 
 use luminus_diagnostics::{Code, Message, Value as Named};
 
-use luminus_kernel::{Argument, Expected, Fresh, Shape, Typed, Value};
+use luminus_kernel::{Expected, Fresh, Shape, Typed, Value};
 use luminus_syntax::{Children, Node, Token};
 use luminus_terms::{Class, Target, Unknown};
 
-use crate::call::{Entries, One, argument, read_entries};
+use crate::call::{Answer, Entries, One, argument, read_entries};
 use crate::elaboration::{Ck, Elab, Stop, node as at_node};
 use crate::expression::{Operand, builds, call_with, checked, left_out_of, stand_at, text};
 use crate::marks::marking;
@@ -42,7 +42,7 @@ pub(crate) fn former_applied<'s>(
     let signs = check.signature(&telescope)?;
     let subject = check.subject();
     let count = signs.len();
-    let applied = check.call(Fresh::NEW, typed, &subject, count, |check, parameter| {
+    let applied = crate::call::called(check, typed, &subject, count, |check, parameter| {
         let position = parameter.position;
         argument(check, former, None, parameter, &signs[position])
     })?;
@@ -102,25 +102,25 @@ pub(crate) fn construct<'s>(
     let count_all = signs.len();
     let mut left_out = vec![parameters.is_none(); count.min(count_all)];
     left_out.extend(left_out_of(check, &fields));
-    let built = crate::tokens::calling(check, &telescope, &left_out, |check| {
-        check.call(Fresh::NEW, head, &subject, count_all, |check, parameter| {
-            let position = parameter.position;
-            match parameters.filter(|_| position < count) {
-                Some(parameters) => {
-                    let value = check.argument_at(parameters, position)?;
-                    Ok(Argument::Given(
-                        check.written_back(value, parameter.expected)?,
-                    ))
-                }
-                None => argument(
-                    check,
-                    node,
-                    fields[position - count],
-                    parameter,
-                    &signs[position],
-                ),
+    let last = crate::tokens::given_last(check, &telescope, &left_out)?;
+    let step = check.call(Fresh::NEW, head, &subject, count_all)?;
+    let built = crate::call::driven(check, last, step, |check, parameter| {
+        let position = parameter.position;
+        match parameters.filter(|_| position < count) {
+            Some(parameters) => {
+                let value = check.argument_at(parameters, position)?;
+                Ok(Answer::Given(
+                    check.written_back(value, parameter.expected)?,
+                ))
             }
-        })
+            None => argument(
+                check,
+                node,
+                fields[position - count],
+                parameter,
+                &signs[position],
+            ),
+        }
     })?;
     checked(check, node, built, expected)
 }
@@ -151,7 +151,7 @@ pub(crate) fn construct_numbered(
     let subject = check.subject();
     let mut field = Some(field);
     let count_all = signs.len();
-    let built = check.call(Fresh::NEW, head, &subject, count_all, |check, parameter| {
+    let built = crate::call::called(check, head, &subject, count_all, |check, parameter| {
         let position = parameter.position;
         match parameters.filter(|_| position < count) {
             Some(parameters) => {
@@ -210,7 +210,7 @@ pub(crate) fn record_of(
     if matches!(check.weak_head(type_)?, Value::TupleType(_)) {
         let mut parts: Vec<Option<Operand>> = parts.into_iter().map(Some).collect();
         let count = parts.len();
-        return check.tuple(Fresh::NEW, expected, count, |check, parameter| {
+        return crate::call::tupled(check, expected, count, |check, parameter| {
             let Some(Operand::Walked { node: at, part }) = parts[parameter.position].take() else {
                 return Err(Stop::from(luminus_kernel::Wrong::Malformed));
             };

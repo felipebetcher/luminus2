@@ -202,7 +202,7 @@ const DECIDERS: &[Decider] = &[
                 "the type of what a projection reads a field of",
             ),
             (
-                "luminus_kernel/src/rules/typing.rs method outer_result",
+                "luminus_kernel/src/rules/call.rs method outer_result",
                 "the type of a record whose field an address names",
             ),
             (
@@ -449,7 +449,7 @@ const DECIDERS: &[Decider] = &[
                 "the Sign and the Width of a fixed type, by the number of their constructors",
             ),
             (
-                "luminus_kernel/src/rules/typing.rs method builds_a_value",
+                "luminus_kernel/src/rules/call.rs method builds_a_value",
                 "what a name before a dot builds: a declaration, not a value",
             ),
             (

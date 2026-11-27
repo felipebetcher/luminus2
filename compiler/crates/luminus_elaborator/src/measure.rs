@@ -180,15 +180,9 @@ pub(crate) fn binder<'s>(
     let accessible = role_member(check, Role::Accessible)?;
     let subject = check.subject();
     let function = crate::resolve::member(check, accessible.0, accessible.1)?;
-    let type_ = check.call(
-        luminus_kernel::Fresh::NEW,
-        function,
-        &subject,
-        3,
-        |check, parameter| {
-            Ok::<_, crate::elaboration::Stop>(check.hole_of(parameter.expected.type_())?.1)
-        },
-    )?;
+    let type_ = crate::call::called(check, function, &subject, 3, |check, parameter| {
+        Ok::<_, crate::elaboration::Stop>(check.hole_of(parameter.expected.type_())?.1)
+    })?;
     let fuel_type = check.value(&type_)?;
     let fuel_type = check.weak_head(fuel_type)?;
     let mut parts = [None; 3];
@@ -1896,8 +1890,8 @@ fn rewritten<'s>(
                                 luminus_terms::Target::Own(fueled),
                             )?;
                             let subject = check.subject();
-                            let called = check.call(
-                                luminus_kernel::Fresh::NEW,
+                            let called = crate::call::called(
+                                check,
                                 callee,
                                 &subject,
                                 count + 1,

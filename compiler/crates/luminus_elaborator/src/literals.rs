@@ -272,7 +272,7 @@ fn word_type(
     let subject = check.subject();
     // The constructors of `Sign` and `Width` by their number: `.Signed`
     // is the second, `.Bits64` the fourth (`luminus_terms`, `Known`).
-    let built = check.call(Fresh::NEW, former, &subject, 2, |check, parameter| {
+    let built = crate::call::called(check, former, &subject, 2, |check, parameter| {
         let number = match parameter.position {
             0 => u32::from(negative),
             _ => 3,
@@ -440,8 +440,8 @@ fn float_at(
         let form = "a float at a precision that is a key";
         let function = crate::literals::library(check, node, Role::FloatLiteral, form)?;
         let built =
-            check.call(
-                Fresh::NEW,
+            crate::call::called(
+                check,
                 function,
                 &subject,
                 3,
@@ -456,8 +456,8 @@ fn float_at(
     let words = bits(double)?;
     let form = "a float";
     let function = crate::literals::library(check, node, Role::FromBits, form)?;
-    let built = check.call(
-        Fresh::NEW,
+    let built = crate::call::called(
+        check,
         function,
         &subject,
         2,

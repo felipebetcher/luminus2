@@ -1169,7 +1169,7 @@ pub(crate) fn give<'s>(
         None => Vec::new(),
     };
     let count = written.len() + 1 + handed.len() + opened.len() + tokens.len();
-    check.tuple(Fresh::NEW, expected, count, |check, parameter| {
+    crate::call::tupled(check, expected, count, |check, parameter| {
         let position = parameter.position;
         let after = position.saturating_sub(written.len() + 1);
         let part = if position < written.len() {
@@ -1185,7 +1185,7 @@ pub(crate) fn give<'s>(
             crate::tokens::written(check, held)?
         };
         crate::expression::checked(check, node, part, parameter.expected)
-            .map(luminus_kernel::Argument::from)
+            .map(crate::call::Answer::from)
     })
 }
 

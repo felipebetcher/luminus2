@@ -73,12 +73,12 @@
 use luminus_diagnostics::{Code, Message, Value as Named};
 
 use luminus_kernel::{
-    Argument, Asked, Binds, Expected, Fresh, Refusal, Shape, Sign, Standing, Subject, Typed, Value,
+    Asked, Binds, Expected, Fresh, Refusal, Shape, Sign, Standing, Subject, Typed, Value,
 };
 use luminus_syntax::{Children, Expression, Node, Postfix, Token};
 use luminus_terms::{Class, Kind, Member, Read, Target, Unknown};
 
-use crate::call::{Callee, Entries, One, argument, hole, read_entries};
+use crate::call::{Answer, Callee, Entries, One, argument, hole, read_entries};
 use crate::casts::{cast_where_equal, transport};
 use crate::constructors::{Which, construct, construct_numbered, former_applied};
 use crate::elaboration::{Ck, Elab, Stop, blame, node as at_node, token as at_token};
@@ -1926,33 +1926,30 @@ pub(crate) fn call<'s>(
     let called = check.value(&function)?;
     let left_out = left_out_of(check, &filled);
     let mut met = met_in_one_binder(check, node, function_type, &filled, &left_out)?;
-    crate::tokens::calling(check, &telescope, &left_out, |check| {
-        check.call(Fresh::NEW, function, &subject, count, |check, parameter| {
-            let position = parameter.position;
-            match met.remove(&position) {
-                Some(Met::Binder(type_)) => {
-                    let type_ = check.written_back(type_, parameter.expected)?;
-                    return Ok(Argument::Given(type_));
-                }
-                Some(Met::Entry(entry, part)) => {
-                    let part = checked(check, entry, part.part(), parameter.expected)?;
-                    return Ok(Argument::Given(part));
-                }
-                None => {}
+    let last = crate::tokens::given_last(check, &telescope, &left_out)?;
+    let step = check.call(Fresh::NEW, function, &subject, count)?;
+    crate::call::driven(check, last, step, |check, parameter| {
+        let position = parameter.position;
+        match met.remove(&position) {
+            Some(Met::Binder(type_)) => {
+                let type_ = check.written_back(type_, parameter.expected)?;
+                return Ok(Answer::Given(type_));
             }
-            // The fuel of a loop that reads a binder given last is given
-            // last too. The ask where the other arguments ended is no
-            // binder's (`Parameter::before`).
-            if filled[position].is_none()
-                && !parameter.before
-                && (parameter.last || !crate::tokens::goes_last(check, position))
-                && let Some(fuel) =
-                    crate::measure::at_call(check, called, &parameter, at_node(node))
-            {
-                return fuel.map(Argument::from);
+            Some(Met::Entry(entry, part)) => {
+                let part = checked(check, entry, part.part(), parameter.expected)?;
+                return Ok(Answer::Given(part));
             }
-            argument(check, node, filled[position], parameter, &signs[position])
-        })
+            None => {}
+        }
+        // The fuel of a loop that reads a binder given last is given last
+        // too.
+        if filled[position].is_none()
+            && (parameter.last || !crate::tokens::goes_last(check, position))
+            && let Some(fuel) = crate::measure::at_call(check, called, &parameter, at_node(node))
+        {
+            return fuel.map(Answer::from);
+        }
+        argument(check, node, filled[position], parameter, &signs[position])
     })
 }
 
@@ -2261,33 +2258,30 @@ fn fill_and_call(
         .iter()
         .map(|operand| matches!(operand, None | Some(Operand::LeftOut(_))))
         .collect();
-    crate::tokens::calling(check, &telescope, &left_out, |check| {
-        check.call(Fresh::NEW, function, &subject, count, |check, parameter| {
-            let position = parameter.position;
-            // The fuel of a loop that reads a binder given last is given
-            // last too. The ask where the other arguments ended is no
-            // binder's (`Parameter::before`).
-            if filled[position].is_none()
-                && !parameter.before
-                && (parameter.last || !crate::tokens::goes_last(check, position))
-                && let Some(fuel) =
-                    crate::measure::at_call(check, callee, &parameter, at_node(node))
-            {
-                return fuel.map(Argument::from);
+    let last = crate::tokens::given_last(check, &telescope, &left_out)?;
+    let step = check.call(Fresh::NEW, function, &subject, count)?;
+    crate::call::driven(check, last, step, |check, parameter| {
+        let position = parameter.position;
+        // The fuel of a loop that reads a binder given last is given last
+        // too.
+        if filled[position].is_none()
+            && (parameter.last || !crate::tokens::goes_last(check, position))
+            && let Some(fuel) = crate::measure::at_call(check, callee, &parameter, at_node(node))
+        {
+            return fuel.map(Answer::from);
+        }
+        match filled[position].take() {
+            Some(Operand::Node(entry)) => {
+                argument(check, node, Some(entry), parameter, &signs[position])
             }
-            match filled[position].take() {
-                Some(Operand::Node(entry)) => {
-                    argument(check, node, Some(entry), parameter, &signs[position])
-                }
-                Some(Operand::Walked { node: at, part }) => {
-                    stand_at(check, at_node(at));
-                    checked(check, at, part.part(), parameter.expected).map(Argument::from)
-                }
-                None | Some(Operand::LeftOut(_)) => {
-                    argument(check, node, None, parameter, &signs[position])
-                }
+            Some(Operand::Walked { node: at, part }) => {
+                stand_at(check, at_node(at));
+                checked(check, at, part.part(), parameter.expected).map(Answer::from)
             }
-        })
+            None | Some(Operand::LeftOut(_)) => {
+                argument(check, node, None, parameter, &signs[position])
+            }
+        }
     })
 }
 

@@ -80,9 +80,10 @@ use luminus_terms::{
 
 use crate::rules::action::Verdict;
 use crate::rules::asked::Asked;
+use crate::rules::call::CallStep;
 use crate::rules::check::Check;
 use crate::rules::class::Held;
-use crate::rules::count::{Computes, Entry, Given, Obligation, Raised, Subject, SubjectKind};
+use crate::rules::count::{Given, Obligation, Raised, Subject, SubjectKind};
 use crate::rules::evaluate::Arm;
 use crate::rules::level::Found;
 use crate::rules::matching::{
@@ -90,8 +91,8 @@ use crate::rules::matching::{
 };
 use crate::rules::numbers::Numeric;
 use crate::rules::run::{Conversion, Differ, Part, Refusal, Run, Wrong};
-use crate::rules::shape::DefaultShape;
 use crate::rules::typed::{Expected, Over, Typed, Writing};
+use crate::rules::undecided::{Compared, Comparison};
 use crate::rules::value::{Arguments, Closure, Environment, Frame, Global, RigidNode, Value};
 
 /// How the term of the type of a literal is written.
@@ -310,15 +311,6 @@ pub struct Fields {
     pub constructor: u32,
 }
 
-/// What a call that builds a value builds it with: a constructor, whose
-/// arguments after the parameters of its type are its fields, or a
-/// former; a tuple is built as a constructor of no parameter.
-#[derive(Clone, Copy)]
-pub(crate) enum Builds {
-    Constructor { parameters: u32 },
-    Former,
-}
-
 /// The fields of a record type: a tuple type, or a `type` of one
 /// constructor at its parameters.
 #[derive(Clone, Copy, Debug)]
@@ -339,59 +331,6 @@ impl Record {
             .map_or(0, |telescope| telescope.count - self.parameters)
     }
 }
-
-/// A binder of a call, of a constructor or of a tuple, as its rule hands
-/// it to the driver that answers its argument.
-#[derive(Clone, Copy, Debug)]
-pub struct Parameter<U> {
-    /// Its number among the binders the rule asks for.
-    pub position: usize,
-    /// Its type, under the arguments before it: the type the rule asks
-    /// the argument at.
-    pub expected: Expected<U>,
-    pub mark: Option<Class>,
-    /// Whether the callee is erased, so that every binder is held
-    /// `ghost`.
-    pub erased: bool,
-    /// What a call that leaves it out gets, a given default as its value
-    /// under the arguments before it. A driver that is shown every
-    /// argument does not read it.
-    pub default: DefaultShape<U>,
-    /// Whether the rule asks it again, once every other argument is
-    /// walked, where the driver answered `Argument::Last` the first time.
-    pub last: bool,
-    /// Whether the rule asks, before the binders given last are asked
-    /// again, where the other arguments ended and in no position of a
-    /// binder: a driver writes there what must stand before them, and
-    /// answers `Argument::Last`. Asked once, of the first given last.
-    pub before: bool,
-}
-
-/// What a driver answers for a binder of a call, a constructor or a
-/// tuple: its part, or that it gives it last. The rule gives the binders
-/// after one given last a variable that stands for it
-/// (`Check::stands_for_last`), and asks the part again once the others
-/// are walked, in a position of its binder, at its type under the values
-/// given then; each later binder's type is asked again under them, and
-/// what was given there must have it. So what a later argument gives
-/// back, bound in front of the statement, is in scope of a token left
-/// out and of the binders its request leaves open (`language/tokens.md`,
-/// Where the search runs). A driver gives last no binder a later one
-/// that it gives reads (`Check::binders_read`).
-pub enum Argument<U> {
-    Given(Typed<U>),
-    Last,
-}
-
-impl<U> From<Typed<U>> for Argument<U> {
-    fn from(typed: Typed<U>) -> Self {
-        Self::Given(typed)
-    }
-}
-
-/// A binder of a call handed to its driver, where its argument stands,
-/// and, for a key, where its constant standing was entered.
-type Begun<U> = (Parameter<U>, Raised, Option<Entry>);
 
 /// The mark and the type of a binder that writes a default, and whether
 /// it gives one.
@@ -887,6 +826,20 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         Environment::of(telescope.outside, telescope.frame, telescope.given)
     }
 
+    /// A telescope over the binders of another, with a frame of its own,
+    /// given what the other was given when it began.
+    pub(crate) fn telescope_anew(&mut self, began: &Telescope) -> Result<Telescope, Wrong> {
+        let mut again = *began;
+        again.frame = self.state.region.frame(began.outside, began.count as usize);
+        again.given = 0;
+        let from = self.state.region.frames[began.frame.0].start;
+        for at in 0..began.given {
+            let value = self.state.region.value(from + at).ok_or(Wrong::Malformed)?;
+            self.give(&mut again, value)?;
+        }
+        Ok(again)
+    }
+
     /// The type of the next binder, under the values given so far, as
     /// the type its argument is asked at.
     ///
@@ -1034,12 +987,50 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         expected: Value<R::Unknown>,
         kept: bool,
     ) -> Rule<'s, (), R> {
+        match self.fit_or_waits(found, expected)? {
+            Compared::Holds => Ok(()),
+            Compared::Waits(blocked, comparison) => {
+                let blocked = Conversion::Blocked(blocked);
+                let answer = self.handed_on(blocked, kept.then_some(comparison))?;
+                self.fitted_after(comparison, answer)
+            }
+        }
+    }
+
+    /// Whether a type found fits the type expected, as `fits`, where the
+    /// comparison is not blocked; where it is, the pairs and the two
+    /// types, for whoever goes on from them (`fitted_after`).
+    fn fit_or_waits(
+        &mut self,
+        found: Value<R::Unknown>,
+        expected: Value<R::Unknown>,
+    ) -> Rule<'s, Compared<R::Unknown>, R> {
         self.level_refused = false;
-        let kept = kept.then_some(crate::rules::undecided::Comparison { found, expected });
-        let compared = self.convert_fit(found, expected, kept);
-        let differ = matches!(compared, Ok(Conversion::Apart(_))) && !self.level_refused;
+        let comparison = Comparison { found, expected };
+        match self.conversion_fit(found, expected)? {
+            Conversion::Blocked(blocked) => Ok(Compared::Waits(blocked, comparison)),
+            answer => {
+                self.fitted_after(comparison, answer)?;
+                Ok(Compared::Holds)
+            }
+        }
+    }
+
+    /// What a comparison of a type found with a type expected answers,
+    /// told to the run (`Run::fitted`): the one place a fit refuses.
+    ///
+    /// # Errors
+    ///
+    /// `Mismatch`, `Level` where a fact about levels refused, and the
+    /// unknown a blocked answer waits on.
+    pub(crate) fn fitted_after(
+        &mut self,
+        Comparison { found, expected }: Comparison<R::Unknown>,
+        answer: Conversion<R::Unknown>,
+    ) -> Rule<'s, (), R> {
+        let differ = answer.differs() && !self.level_refused;
         R::fitted(self, differ.then_some(Differ { found, expected }));
-        match compared? {
+        match answer {
             Conversion::Equal => Ok(()),
             // A comparison that a fact about levels refused is refused
             // over the levels.
@@ -1091,12 +1082,37 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         value: impl FnOnce(&mut Self) -> Result<Value<R::Unknown>, E>,
         kept: bool,
     ) -> Result<(), E> {
+        match self.has_type_or_waits(found, expected, value)? {
+            Compared::Holds => Ok(()),
+            Compared::Waits(blocked, comparison) => {
+                let blocked = Conversion::Blocked(blocked);
+                let answer = self
+                    .handed_on(blocked, kept.then_some(comparison))
+                    .map_err(refusal)?;
+                Ok(self.fitted_after(comparison, answer)?)
+            }
+        }
+    }
+
+    /// `has_type` for a rule that is a value: where the comparison is
+    /// blocked, the pairs and the two types, which the rule hands to its
+    /// driver (`Waiting`) with nothing done that it must undo.
+    ///
+    /// # Errors
+    ///
+    /// As `has_type`, but where it waits on an unknown.
+    pub(crate) fn has_type_or_waits<E: From<Refusal<R::Unknown>>>(
+        &mut self,
+        found: Value<R::Unknown>,
+        expected: Value<R::Unknown>,
+        value: impl FnOnce(&mut Self) -> Result<Value<R::Unknown>, E>,
+    ) -> Result<Compared<R::Unknown>, E> {
         let sorts = (
             self.weak_head(found).map_err(refusal)?,
             self.weak_head(expected).map_err(refusal)?,
         );
         let (Value::Sort(_, found_level), Value::Sort(sort, expected_level)) = sorts else {
-            return Ok(self.fit_or_keep(found, expected, kept)?);
+            return Ok(self.fit_or_waits(found, expected)?);
         };
         if !self
             .levels_at_most(found_level, 0, expected_level)
@@ -1104,14 +1120,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         {
             return Err(refusal(Wrong::Level));
         }
-        match sort {
-            None => Ok(()),
-            Some(sort) => {
-                let type_ = value(self)?;
-                self.oblige(Obligation::Belongs { type_, sort })
-                    .map_err(refusal)
-            }
+        if let Some(sort) = sort {
+            let type_ = value(self)?;
+            self.oblige(Obligation::Belongs { type_, sort })
+                .map_err(refusal)?;
         }
+        Ok(Compared::Holds)
     }
 
     /// The rule of a type: the type of what stands as a type is a sort.
@@ -1236,589 +1250,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         Ok(type_)
     }
 
-    /// The rule of a call: the type of the function is a function type of
-    /// `count` binders, each argument has the type of its binder under the
-    /// arguments before it, and the call has the result type under them
-    /// all. `function` is the function, which the driver walked as
-    /// `subject`. `argument` is given each binder as a `Parameter` and
-    /// answers the value of the argument once it has the type of the
-    /// binder. Every argument is answered: a driver that reads a source
-    /// which leaves a binder out answers what it found for it, or the
-    /// default the parameter carries.
-    ///
-    /// Each argument stands where its binder holds it: erased for a
-    /// binder held `ghost` and for every binder of an erased function,
-    /// and copied for one held `free`. A call of a function, not of a
-    /// constructor or of a former, has a verdict (`action.rs`): one that
-    /// is no term stands in no erased position, and gives a new value,
-    /// which a statement names (rule 6 of Rules). So the function and
-    /// each argument hold no such call themselves.
-    ///
-    /// # Errors
-    ///
-    /// `NotAFunction`, `ArgumentCount`, `NewValueInsideExpression`, the
-    /// unknown the function type waits on, and what `argument` refuses.
-    pub fn call<E: From<Refusal<R::Unknown>>, A: Into<Argument<R::Unknown>>>(
-        &mut self,
-        node: Over<'s, R>,
-        function: Typed<R::Unknown>,
-        subject: &Subject,
-        count: usize,
-        argument: impl FnMut(&mut Self, Parameter<R::Unknown>) -> Result<A, E> + Send,
-    ) -> Result<Typed<R::Unknown>, E> {
-        // The call stands where it begins, not where its arguments end.
-        let place = self.count.place;
-        let holding = self.take_passing(&function).map_err(refusal)?;
-        let function_type = function.type_();
-        let called = self.value(&function).map_err(refusal)?;
-        let (telescope, in_cycle, builds) = self.callee(called, function_type, subject, count)?;
-        let (result, arguments, held) = match builds {
-            Some(builds) => self.call_that_builds(telescope, builds, argument)?,
-            None => self.call_of_function(
-                place,
-                (called, function_type),
-                telescope,
-                in_cycle,
-                argument,
-            )?,
-        };
-        let function = self.here(&function);
-        let holding = match builds {
-            Some(Builds::Constructor { parameters }) => Self::built_holds(
-                held.into_iter()
-                    .zip(0u32..)
-                    .filter(|(_, position)| *position >= parameters)
-                    .map(|(holding, position)| (position - parameters, holding)),
-            ),
-            _ => self.call_holds(holding).map_err(refusal)?,
-        };
-        let arguments: Vec<Term> = arguments.iter().map(|part| self.here(part)).collect();
-        let typed = self.typed(node, result, holding, |builder| {
-            builder.application(function, &arguments)
-        });
-        Ok(typed)
-    }
-
-    /// What is called, before its arguments: the binders of its type,
-    /// the mention of a member of an open cycle it is, and whether it
-    /// builds a value.
-    fn callee(
-        &mut self,
-        function: Value<R::Unknown>,
-        function_type: Value<R::Unknown>,
-        subject: &Subject,
-        count: usize,
-    ) -> Rule<'s, (Telescope, Option<usize>, Option<Builds>), R> {
-        let in_cycle = self.callee_in_cycle(function)?;
-        let telescope = self.telescope(function_type)?;
-        self.names_its_value(subject)?;
-        self.take_subject(subject, SubjectKind::Callee);
-        if (telescope.count - telescope.given) as usize != count {
-            return Err(Wrong::ArgumentCount.into());
-        }
-        Ok((telescope, in_cycle, self.builds_a_value(function)?))
-    }
-
-    /// The application of a constructor or of a former, from its
-    /// arguments on, apart from `call` as `call_of_function` is.
-    #[inline(never)]
-    fn call_that_builds<E: From<Refusal<R::Unknown>>, A: Into<Argument<R::Unknown>>>(
-        &mut self,
-        mut telescope: Telescope,
-        builds: Builds,
-        mut argument: impl FnMut(&mut Self, Parameter<R::Unknown>) -> Result<A, E> + Send,
-    ) -> Result<Called<R::Unknown>, E> {
-        let erased = self.telescope_kind(&telescope)? == Kind::Erased;
-        let (parts, held) = self.fill(
-            &mut telescope,
-            (erased, Some(builds)),
-            Given::Built,
-            &mut argument,
-            &mut |_, _, _, _, _| Ok(()),
-        )?;
-        Ok((self.result(&telescope).map_err(refusal)?, parts, held))
-    }
-
-    /// The rule of a call of what is no constructor and no former, from
-    /// its arguments on: the verdict of the call, and what each binder
-    /// that may hold a code address is given. It stands apart from `call`
-    /// so that building a value, which nests once for each level of a
-    /// term, holds none of its locals.
-    #[inline(never)]
-    fn call_of_function<E: From<Refusal<R::Unknown>>, A: Into<Argument<R::Unknown>>>(
-        &mut self,
-        place: R::Place,
-        (function, function_type): (Value<R::Unknown>, Value<R::Unknown>),
-        mut telescope: Telescope,
-        in_cycle: Option<usize>,
-        mut argument: impl FnMut(&mut Self, Parameter<R::Unknown>) -> Result<A, E> + Send,
-    ) -> Result<Called<R::Unknown>, E> {
-        let kind = self.telescope_kind(&telescope)?;
-        let erased = kind == Kind::Erased;
-        let mut members = Vec::new();
-        let (mut verdict, runs_action) =
-            self.callee_verdict(function, function_type, kind, &mut members)?;
-        // A key is called through as a binder its type calls through is:
-        // each copy is given a known function (`language/values.md`,
-        // Keys).
-        let called = if erased {
-            Vec::new()
-        } else {
-            let mut called = self.called_through(telescope.closure).map_err(refusal)?;
-            called.extend(self.keys(&telescope).map_err(refusal)?);
-            called
-        };
-        let mut given = Vec::new();
-        // `end_cell` takes the mark of its cell at its binder of a
-        // `Frame`.
-        self.frame_binder = self.mark_binder(function, &telescope).map_err(refusal)?;
-        let to = if kind == Kind::Tracked {
-            Given::TrackedBinder
-        } else {
-            Given::Binder
-        };
-        let (parts, held) = self.fill(
-            &mut telescope,
-            (erased, None),
-            to,
-            &mut argument,
-            &mut |check, position, mark, type_, value| {
-                if erased {
-                    return Ok(());
-                }
-                // An argument for a binder in the program that may hold a
-                // code address is closed, and holds no action.
-                match check.held(mark, type_, Held::Linear) {
-                    Ok(Held::Ghost | Held::Tracked) => return Ok(()),
-                    Ok(_) | Err(Refusal::Stuck(_)) => {}
-                    Err(wrong) => return Err(wrong),
-                }
-                if !check.holds_code(type_)? {
-                    return Ok(());
-                }
-                // An argument not known yet, as an instance the end of
-                // its statement fills, is asked where it is known.
-                if called.contains(&(position as u32)) {
-                    let forced = check.state.force(&check.run, value)?;
-                    if check.state.flexible(forced).is_some() {
-                        check.oblige(Obligation::CalledThrough { value })?;
-                        return Ok(());
-                    }
-                }
-                let before = given.len();
-                let known = check.known(value, &mut given)?;
-                if called.contains(&(position as u32)) {
-                    // A binder the type calls through is given a function
-                    // that may stand in a type.
-                    match known {
-                        Verdict::Term => {}
-                        Verdict::Undecided => {
-                            for member in given.split_off(before) {
-                                check.lean_here(member);
-                            }
-                        }
-                        Verdict::NoTerm => check.called_through_not_known(),
-                    }
-                    return Ok(());
-                }
-                verdict = verdict.max(known);
-                Ok(())
-            },
-        )?;
-        members.append(&mut given);
-        // What a binder the type calls through is given ends: the type
-        // runs it (`language/theory.md`, rule 6 of Rules).
-        for position in &called {
-            if parts
-                .get(*position as usize)
-                .is_some_and(|part| part.holding().is_some())
-            {
-                self.called_through_may_not_end();
-            }
-        }
-        let instruction = self.instruction(function, &telescope).map_err(refusal)?;
-        let callee = self.state.force(&self.run, function).map_err(refusal)?;
-        let runs = kind == Kind::Runs && !self.jumps_to(callee);
-        self.called(
-            place,
-            kind,
-            verdict,
-            &members,
-            (runs_action, runs),
-            instruction,
-        );
-        self.held_in_hand(function, &telescope).map_err(refusal)?;
-        let result = self.call_result(function, &telescope)?;
-        // A call compiled here of a function with instance binders may
-        // demand a copy, which the replay reads once its arguments are
-        // known.
-        if kind == Kind::Runs
-            && self.compiled_here()
-            && self
-                .chooses_at_compile_time(telescope.closure)
-                .map_err(E::from)?
-        {
-            let arguments = self.given(&telescope);
-            self.copy_called(function, arguments);
-        }
-        if let Some(mention) = in_cycle {
-            let arguments = self.given(&telescope);
-            let instances = match kind == Kind::Runs && self.compiled_here() {
-                true => self
-                    .instance_arguments(function_type, arguments)
-                    .map_err(refusal)?,
-                false => Box::default(),
-            };
-            self.called_in_cycle(mention, arguments, instances)
-                .map_err(refusal)?;
-        }
-        let callee = self.state.force(&self.run, function).map_err(refusal)?;
-        let arguments = self.given(&telescope);
-        self.join_called(callee, arguments).map_err(refusal)?;
-        if let Value::Local(local) = callee
-            && let crate::rules::value::Origin::Join { .. } =
-                self.state.region.locals[local.0].origin
-        {
-            self.join_point_called(local);
-        }
-        Ok((result, parts, held))
-    }
-
-    /// The argument of each instance binder of a function type, by its
-    /// position: a key, or a binder whose type is a sort or a family of
-    /// types (`language/values.md`, Keys). O(the binders).
-    fn instance_arguments(
-        &mut self,
-        function_type: Value<R::Unknown>,
-        arguments: crate::rules::value::Arguments,
-    ) -> Result<crate::rules::termination::Instances<R::Unknown>, Wrong> {
-        let mut telescope = match self.telescope(function_type) {
-            Ok(telescope) => telescope,
-            Err(Refusal::Wrong(wrong)) => return Err(wrong),
-            Err(Refusal::Stuck(_)) => return Ok(Box::default()),
-        };
-        let mut instances = Vec::new();
-        for position in 0..arguments.count {
-            if telescope.given() >= telescope.count() {
-                break;
-            }
-            let value = self
-                .state
-                .region
-                .value(arguments.start + position)
-                .ok_or(Wrong::Malformed)?;
-            let constant = self.next_binder(&telescope)?.constant;
-            let type_ = self.parameter(&telescope)?;
-            if constant || self.chosen_at_compile_time(type_)? {
-                instances.push((position, value));
-            }
-            self.give(&mut telescope, value)?;
-        }
-        Ok(instances.into())
-    }
-
-    /// The type of a call of `function` whose binders `telescope` was
-    /// given: its result, or the address of the record for `outer`. The
-    /// rule of a call and whoever reads the type of a call that waits
-    /// (`type_of_waiting`) read it here.
-    ///
-    /// # Errors
-    ///
-    /// `NotAFieldAddress` where `outer` is given no address of a field.
-    pub(crate) fn call_result(
-        &mut self,
-        function: Value<R::Unknown>,
-        telescope: &Telescope,
-    ) -> Rule<'s, Value<R::Unknown>, R> {
-        match self.outer_result(function, telescope)? {
-            Some(result) => Ok(result),
-            None => Ok(self.result(telescope)?),
-        }
-    }
-
-    /// The type of a call of the member stated `outer`
-    /// (`language/memory.md`, The record of a field): the type of the
-    /// address `r` whose field its `field` is, in normal form, a `Pointer`
-    /// of the record; none for a call of any other member. O(1) beside
-    /// reading `field` to its weak head.
-    ///
-    /// # Errors
-    ///
-    /// `NotAFieldAddress` where `field` is no address of a field.
-    fn outer_result(
-        &mut self,
-        function: Value<R::Unknown>,
-        telescope: &Telescope,
-    ) -> Rule<'s, Option<Value<R::Unknown>>, R> {
-        let Value::Rigid(rigid) = self.state.force(&self.run, function)? else {
-            return Ok(None);
-        };
-        let global = self.state.region.rigids[rigid.0].global();
-        if self.known_name(global) != Some(Known::Outer) {
-            return Ok(None);
-        }
-        let given = self.given(telescope);
-        let field = self
-            .state
-            .region
-            .value(given.start + 2)
-            .ok_or(Wrong::Malformed)?;
-        let field = self.weak_head(field)?;
-        let Some((record, _)) = self.address_of_field(field)? else {
-            return Err(Wrong::NotAFieldAddress.into());
-        };
-        match self.type_of_waiting(record)? {
-            Some(type_) => Ok(Some(type_)),
-            None => Err(Wrong::NotAFieldAddress.into()),
-        }
-    }
-
-    /// Whether what is applied is a constructor or a former: its
-    /// application is no call.
-    /// What a callee builds a value with, where it does.
-    fn builds_a_value(&mut self, function: Value<R::Unknown>) -> Result<Option<Builds>, Wrong> {
-        let Value::Rigid(rigid) = self.state.force(&self.run, function)? else {
-            return Ok(None);
-        };
-        let global = self.state.region.rigids[rigid.0].global();
-        Ok(
-            match self.state.declaration(&self.run, global, Part::Kind) {
-                Some(Declaration::Constructor { .. }) => {
-                    let former = self
-                        .state
-                        .former_of(&self.run, global)
-                        .ok_or(Wrong::Malformed)?;
-                    let parameters = self.state.parameters(&self.run, former)?;
-                    Some(Builds::Constructor { parameters })
-                }
-                Some(Declaration::Former { .. }) => Some(Builds::Former),
-                _ => None,
-            },
-        )
-    }
-
-    /// Gives each binder of a telescope that has no value the one
-    /// `argument` answers for its position, counted from the first binder
-    /// left, and its type. The argument stands where the binder holds
-    /// it, and nowhere counted where `erased`; `to` says whether the
-    /// binders are those of a call or the fields of a tuple. A binder written `linear` holds a value
-    /// that is in the program at this instance. Beside the parts, what
-    /// each holds that may not end where it builds a value: a field of a
-    /// constructor or a tuple holds it below the value (`holds.rs`), and
-    /// an argument of a former stands, so it holds nothing then.
-    fn fill<E: From<Refusal<R::Unknown>>, A: Into<Argument<R::Unknown>>>(
-        &mut self,
-        telescope: &mut Telescope,
-        (erased, builds): (bool, Option<Builds>),
-        to: Given,
-        argument: &mut (impl FnMut(&mut Self, Parameter<R::Unknown>) -> Result<A, E> + Send),
-        given: &mut impl FnMut(
-            &mut Self,
-            usize,
-            Option<Class>,
-            Value<R::Unknown>,
-            Value<R::Unknown>,
-        ) -> Rule<'s, (), R>,
-    ) -> Result<Filled<R::Unknown>, E> {
-        let count = (telescope.count - telescope.given) as usize;
-        // A value of a constructor holds its fields and no parameter of
-        // its former: a parameter is given where nothing runs.
-        let parameters = match builds {
-            Some(Builds::Constructor { parameters }) => parameters as usize,
-            _ => 0,
-        };
-        let first = telescope.given as usize;
-        let mut parts: Vec<Option<Typed<R::Unknown>>> = Vec::with_capacity(count);
-        let mut held = Vec::new();
-        let mut last = Vec::new();
-        // What each binder was given, and the telescope as it began, to
-        // ask the types again under what is given last.
-        let mut given_values = Vec::with_capacity(count);
-        let began = *telescope;
-        let placeholders = self.given_last.len();
-        let frame_binder = self.frame_binder.take();
-        for position in 0..count {
-            let erased = erased || first + position < parameters;
-            let (parameter, raised, computed) = self
-                .argument_begins(telescope, position, erased, to)
-                .map_err(refusal)?;
-            let (mark, expected) = (parameter.mark, parameter.expected);
-            let asked = parameter;
-            let mut part = match argument(self, parameter)?.into() {
-                Argument::Given(part) => part,
-                Argument::Last => {
-                    // A variable stands for it until it is given.
-                    if computed.is_some() {
-                        return Err(refusal(Wrong::Malformed));
-                    }
-                    let value = self.new_variable(expected.type_());
-                    if let Value::Local(local) = value {
-                        self.given_last.push(local);
-                    }
-                    given_values.push(value);
-                    self.argument_ends(raised).map_err(refusal)?;
-                    given(self, position, mark, expected.type_(), value)?;
-                    if let Some(Builds::Constructor { .. }) = builds {
-                        held.push(None);
-                    }
-                    self.give(telescope, value).map_err(refusal)?;
-                    last.push((position, asked, erased));
-                    parts.push(None);
-                    continue;
-                }
-            };
-            self.frame_taken = frame_binder == Some(first + position);
-            // What a field holds that may not end is the value's, under
-            // the field; an argument of a former stands (`holds.rs`).
-            let holding = match builds {
-                Some(_) => part.holding_taken(),
-                None => None,
-            };
-            let value = self.value_at(&part, expected);
-            self.frame_taken = false;
-            let value = value?;
-            if let Some(Builds::Constructor { .. }) = builds {
-                held.push(holding);
-            }
-            if let Some(entry) = computed {
-                self.constant_ends(entry, value, expected.type_());
-            }
-            self.argument_ends(raised).map_err(refusal)?;
-            given(self, position, mark, expected.type_(), value)?;
-            if mark == Some(Class::Linear) {
-                self.oblige(Obligation::InProgram {
-                    type_: expected.type_(),
-                })
-                .map_err(refusal)?;
-            }
-            given_values.push(value);
-            self.give(telescope, value).map_err(refusal)?;
-            parts.push(Some(part));
-        }
-        // What is given last is walked after the others, in a position of
-        // its binder: what they bound in front stands before it. The types
-        // are asked again under what is given, in a telescope of its own.
-        if let Some(&(_, first, _)) = last.first() {
-            let parameter = Parameter {
-                last: true,
-                before: true,
-                ..first
-            };
-            if let Argument::Given(_) = argument(self, parameter)?.into() {
-                return Err(refusal(Wrong::Malformed));
-            }
-            let mut real = self.telescope_anew(&began).map_err(refusal)?;
-            let mut last = last.into_iter().peekable();
-            for (position, &stood) in given_values.iter().enumerate() {
-                let binder = self.parameter(&real).map_err(refusal)?;
-                let Some(&(_, asked, erased)) = last.peek().filter(|(at, _, _)| *at == position)
-                else {
-                    // A binder given in its turn has the type it was given
-                    // at; a comparison that meets an unknown is kept to be
-                    // asked again, as `part_at` keeps one.
-                    if let Some(part) = &parts[position]
-                        && part.type_() != binder
-                    {
-                        let found = part.type_();
-                        self.has_type_kept(found, binder, |_| Ok::<_, Refusal<R::Unknown>>(stood))
-                            .map_err(E::from)?;
-                    }
-                    self.give(&mut real, stood).map_err(refusal)?;
-                    continue;
-                };
-                last.next();
-                let expected = self.expected(binder);
-                let raised = self.raised();
-                if erased {
-                    self.enter_erased();
-                } else {
-                    self.enter_held(binder, asked.mark, to).map_err(refusal)?;
-                }
-                self.given_starts(matches!(to, Given::Built | Given::Field));
-                let parameter = Parameter {
-                    expected,
-                    last: true,
-                    ..asked
-                };
-                let Argument::Given(part) = argument(self, parameter)?.into() else {
-                    return Err(refusal(Wrong::Malformed));
-                };
-                let value = self.value_at::<E>(&part, expected)?;
-                self.argument_ends(raised).map_err(refusal)?;
-                self.give(&mut real, value).map_err(refusal)?;
-                parts[position] = Some(part);
-            }
-            *telescope = real;
-        }
-        self.given_last.truncate(placeholders);
-        let parts = parts
-            .into_iter()
-            .map(|part| part.ok_or(Wrong::Malformed))
-            .collect::<Result<_, _>>()
-            .map_err(refusal)?;
-        Ok((parts, held))
-    }
-
-    /// Refuses a call of the member stated `held` whose value is not one
-    /// the program has in hand (`Check::in_hand_value`): only such a
-    /// value is filled by it. O(the nodes of the value).
-    fn held_in_hand(
-        &mut self,
-        function: Value<R::Unknown>,
-        telescope: &Telescope,
-    ) -> Result<(), Wrong> {
-        let Value::Rigid(rigid) = self.state.force(&self.run, function)? else {
-            return Ok(());
-        };
-        let global = self.state.region.rigids[rigid.0].global();
-        if self.known_name(global) != Some(Known::Held) {
-            return Ok(());
-        }
-        let given = self.given(telescope);
-        let value = self
-            .state
-            .region
-            .value(given.start + given.count - 1)
-            .ok_or(Wrong::Malformed)?;
-        let held = self
-            .state
-            .region
-            .value(given.start)
-            .ok_or(Wrong::Malformed)?;
-        let in_hand = matches!(self.in_hand_value(value, held), Ok(true));
-        if in_hand {
-            Ok(())
-        } else {
-            Err(Wrong::Fault(crate::rules::count::FaultKind::NotInHand))
-        }
-    }
-
-    /// The position of the binder of a `Frame` where the callee is stated
-    /// `end_cell`, which alone takes the mark of a cell in the frame.
-    fn mark_binder(
-        &mut self,
-        function: Value<R::Unknown>,
-        telescope: &Telescope,
-    ) -> Result<Option<usize>, Wrong> {
-        let Value::Rigid(rigid) = self.state.force(&self.run, function)? else {
-            return Ok(None);
-        };
-        let global = self.state.region.rigids[rigid.0].global();
-        if self.known_name(global) != Some(Known::EndCell) {
-            return Ok(None);
-        }
-        let mut telescope = *telescope;
-        while telescope.given < telescope.count {
-            let position = telescope.given as usize;
-            let binder = self.parameter(&telescope)?;
-            if self.known_head(binder)? == Some(Known::Frame) {
-                return Ok(Some(position));
-            }
-            self.bind(&mut telescope)?;
-        }
-        Ok(None)
-    }
-
     /// A part asked at a type: it was walked where the rule entered for
     /// it, and has that type, by identity where the driver checked it
     /// against the type asked and by the rule of a type found where a
@@ -1859,250 +1290,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     ) -> Result<Value<R::Unknown>, E> {
         self.part_at::<E>(part, expected)?;
         self.value(part).map_err(refusal)
-    }
-
-    /// A telescope over the binders of another, with a frame of its own,
-    /// given what the other was given when it began.
-    fn telescope_anew(&mut self, began: &Telescope) -> Result<Telescope, Wrong> {
-        let mut again = *began;
-        again.frame = self.state.region.frame(began.outside, began.count as usize);
-        again.given = 0;
-        let from = self.state.region.frames[began.frame.0].start;
-        for at in 0..began.given {
-            let value = self.state.region.value(from + at).ok_or(Wrong::Malformed)?;
-            self.give(&mut again, value)?;
-        }
-        Ok(again)
-    }
-
-    /// Whether a value is a variable that stands for an argument given
-    /// last, while the other arguments of its call are walked: what a
-    /// driver searches for leaves it open.
-    #[must_use]
-    pub fn stands_for_last(&self, value: Value<R::Unknown>) -> bool {
-        matches!(value, Value::Local(local) if self.given_last.contains(&local))
-    }
-
-    /// Which binders of a telescope, from where it is, a driver gives
-    /// last, given which it leaves out: each binder of class `tracked`,
-    /// or of a type that may be of that class once the call fixes it,
-    /// or whose type the driver searches for (`searched`, the facts of an
-    /// elaborator) left out, each binder left out
-    /// that the type of one given last reads, and each binder left out
-    /// whose type reads one given last, but none the call computes
-    /// (`computed_binder`) and none that a binder given in its turn
-    /// reads. None where no such binder is left out, which costs
-    /// a walk of the types;
-    /// otherwise O(the binders squared), each a walk of a type.
-    ///
-    /// # Errors
-    ///
-    /// At the bound of the check.
-    pub fn given_last(
-        &mut self,
-        telescope: &Telescope,
-        left_out: &[bool],
-        searched: &mut dyn FnMut(&mut Self, Value<R::Unknown>) -> bool,
-    ) -> Result<Option<Vec<bool>>, Wrong> {
-        let mut walk = self.telescope_anew(telescope)?;
-        let mut locals = Vec::new();
-        let mut types = Vec::new();
-        let mut last = Vec::new();
-        // Where the call may be compiled, as `argument_begins` reads it: a
-        // kind not known yet may be one that runs.
-        let compiled =
-            !matches!(walk.kind(), Some(Kind::Erased | Kind::Tracked)) && self.compiled_here();
-        let mut computed = Vec::new();
-        while walk.given < walk.count {
-            let position = locals.len();
-            let binder = self.next_binder(&walk)?;
-            let type_ = self.parameter(&walk)?;
-            computed.push(compiled && self.computed_binder(&walk, &binder, type_)?);
-            // A token, or a binder whose type may be one where the call
-            // fixes it, as a variable of `tracked Type`: its driver reads
-            // what it is once the other arguments are walked.
-            let token = left_out.get(position) == Some(&true)
-                && !binder.constant
-                && (matches!(self.class_of(type_), Ok(class)
-                    if class.in_program != crate::rules::class::Answer::Yes
-                        && class.used_once != crate::rules::class::Answer::No)
-                    || searched(self, type_));
-            last.push(token);
-            types.push(type_);
-            let Value::Local(local) = self.bind(&mut walk)? else {
-                return Err(Wrong::Malformed);
-            };
-            locals.push(local);
-        }
-        if !last.contains(&true) {
-            return Ok(None);
-        }
-        let mut reads = Vec::with_capacity(types.len());
-        for (position, &type_) in types.iter().enumerate() {
-            let mut read = Vec::new();
-            for (before, &local) in locals[..position].iter().enumerate() {
-                if self.names_local(type_, local)? {
-                    read.push(before);
-                }
-            }
-            reads.push(read);
-        }
-        // What a binder given last reads and is left out goes last too,
-        // the last first, so the reads of each are known.
-        for position in (0..types.len()).rev() {
-            if last[position] {
-                for &read in &reads[position] {
-                    if left_out.get(read) == Some(&true) {
-                        last[read] = true;
-                    }
-                }
-            }
-        }
-        // A binder left out whose type reads one given last is asked
-        // after it.
-        for position in 0..types.len() {
-            if !last[position]
-                && left_out.get(position) == Some(&true)
-                && reads[position].iter().any(|&read| last[read])
-            {
-                last[position] = true;
-            }
-        }
-        // None that the call computes: `fill` gives a computed binder no
-        // variable to stand for it, so it is given in its turn, and the
-        // binder given last that reads it fixes it.
-        for (position, &computed) in computed.iter().enumerate() {
-            if computed {
-                last[position] = false;
-            }
-        }
-        // None that a binder given in its turn reads.
-        for position in 0..types.len() {
-            if !last[position] {
-                for &read in &reads[position] {
-                    last[read] = false;
-                }
-            }
-        }
-        Ok(Some(last))
-    }
-
-    /// The next binder of a telescope as a parameter, and where its
-    /// argument stands.
-    fn argument_begins(
-        &mut self,
-        telescope: &Telescope,
-        position: usize,
-        erased: bool,
-        to: Given,
-    ) -> Result<Begun<R::Unknown>, Wrong> {
-        let binder = self.next_binder(telescope)?;
-        let mark = binder.mark;
-        let expected = self.parameter(telescope)?;
-        let default = self.default_of(telescope)?;
-        // A key of a call that is compiled, and a binder chosen at
-        // compile time, is given a value the checker computes
-        // (`constant.rs`).
-        let compiled = !erased && to == Given::Binder && self.compiled_here();
-        let mut computed = None;
-        if erased {
-            self.enter_erased();
-        } else if compiled && self.computed_binder(telescope, &binder, expected)? {
-            computed = Some(self.enter_constant(expected, Computes::Always));
-        } else {
-            self.enter_held(expected, mark, to)?;
-        }
-        self.given_starts(matches!(to, Given::Built | Given::Field));
-        let parameter = Parameter {
-            position,
-            expected: self.expected(expected),
-            mark,
-            erased,
-            default,
-            last: false,
-            before: false,
-        };
-        Ok((parameter, self.raised(), computed))
-    }
-
-    /// Whether the argument of a binder is a value the checker computes
-    /// where its call is compiled: a key, written `constant` or chosen at
-    /// compile time, and each argument in the program of a function the
-    /// checker runs (`language/values.md`, Functions the checker runs).
-    fn computed_binder(
-        &mut self,
-        telescope: &Telescope,
-        binder: &Binder,
-        expected: Value<R::Unknown>,
-    ) -> Result<bool, Wrong> {
-        let checked = telescope.kind() == Some(Kind::Checked)
-            && !matches!(binder.mark, Some(Class::Ghost | Class::Tracked));
-        Ok(binder.constant || checked || self.chosen_at_compile_time(expected)?)
-    }
-
-    /// The end of an argument. What a call that is no term gives has a
-    /// name: it is no part of a value given to a binder.
-    pub(crate) fn argument_ends(&mut self, raised: Raised) -> Result<(), Wrong> {
-        self.given_starts(false);
-        self.leave();
-        if self.verdict_since(raised) == Verdict::NoTerm {
-            return Err(Wrong::NewValueInsideExpression);
-        }
-        Ok(())
-    }
-
-    /// The rule of a tuple: the type expected is a tuple type of `count`
-    /// fields, and each field has the type of its binder under the fields
-    /// before it. `field` is given a position and the type expected there,
-    /// and answers the value of the field once it has that type. The
-    /// answer is the tuple as a value.
-    ///
-    /// # Errors
-    ///
-    /// `TupleUnexpected`, `FieldCount`, the unknown the type waits on, and
-    /// what `field` refuses.
-    pub fn tuple<E: From<Refusal<R::Unknown>>, A: Into<Argument<R::Unknown>>>(
-        &mut self,
-        node: Over<'s, R>,
-        expected: Expected<R::Unknown>,
-        count: usize,
-        mut field: impl FnMut(&mut Self, Parameter<R::Unknown>) -> Result<A, E> + Send,
-    ) -> Result<Typed<R::Unknown>, E> {
-        let mut telescope = match self.weak_head(expected.type_()).map_err(refusal)? {
-            Value::TupleType(closure) => self.telescope_of(closure).map_err(refusal)?,
-            // A proof of an equality that stands for a tuple of them.
-            other => match self.equality(other).map_err(refusal)? {
-                Some(_) => match self.record(other).map_err(refusal)? {
-                    Some(Record {
-                        telescope: Some(telescope),
-                        ..
-                    }) => telescope,
-                    _ => return Err(self.refuse(other, Wrong::TupleUnexpected).into()),
-                },
-                None => return Err(self.refuse(other, Wrong::TupleUnexpected).into()),
-            },
-        };
-        let skipped = telescope.given;
-        if (telescope.count - skipped) as usize != count {
-            return Err(refusal(Wrong::FieldCount));
-        }
-        let (parts, held) = self.fill(
-            &mut telescope,
-            (false, Some(Builds::Constructor { parameters: 0 })),
-            Given::Field,
-            &mut field,
-            &mut |_, _, _, _, _| Ok(()),
-        )?;
-        let holding = Self::built_holds(
-            held.into_iter()
-                .zip(0u32..)
-                .map(|(holding, field)| (field, holding)),
-        );
-        let fields: Vec<Term> = parts.iter().map(|part| self.here(part)).collect();
-        let typed = self.typed(node, expected.type_(), holding, |builder| {
-            builder.tuple(&fields)
-        });
-        Ok(typed)
     }
 
     /// The rule of a projection: the type of the value is a record with
@@ -3946,19 +3133,50 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let arguments: Vec<Term> = arguments.iter().collect();
         let subject = self.subject();
         let function = self.infer(function, environment)?;
-        self.call(
-            Self::read_node(term, environment),
-            function,
-            &subject,
-            arguments.len(),
-            |check, parameter| {
-                check.check(
-                    arguments[parameter.position],
-                    environment,
-                    parameter.expected.type_(),
-                )
-            },
-        )
+        let node = Self::read_node(term, environment);
+        let step = self.call(node, function, &subject, arguments.len())?;
+        self.driven(step, &arguments, environment)
+    }
+
+    /// The kernel's driver of the rule of a call or of a tuple
+    /// (`call.rs`): each argument a term of the finished block, checked
+    /// against the type of its binder. It gives none last, so the rule
+    /// asks none again, and it has no unknown, so no comparison of the
+    /// rule waits: the rule is answered what it was given.
+    fn driven(
+        &mut self,
+        mut step: CallStep<'s, R>,
+        arguments: &[Term],
+        environment: Environment,
+    ) -> Rule<'s, Typed<R::Unknown>, R> {
+        loop {
+            step = match step {
+                CallStep::Asks(asking) => {
+                    let parameter = asking.parameter();
+                    let part = self.check(
+                        arguments[parameter.position],
+                        environment,
+                        parameter.expected.type_(),
+                    )?;
+                    asking.answer(self, part)?
+                }
+                CallStep::AsksAgain(asking) => {
+                    let parameter = asking.parameter();
+                    let part = self.check(
+                        arguments[parameter.position],
+                        environment,
+                        parameter.expected.type_(),
+                    )?;
+                    asking.answer(self, part)?
+                }
+                CallStep::OthersWalked(walked) => walked.go_on(self)?,
+                CallStep::Waits(waiting) => {
+                    let blocked = Conversion::Blocked(waiting.blocked());
+                    waiting.answered(self, blocked)?
+                }
+                CallStep::Typed(typed) => return Ok(typed),
+            }
+        }
     }
 
     /// The type of a `match` of a finished term.
@@ -4576,18 +3794,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         };
         let fields: Vec<Term> = fields.iter().collect();
         let expected = self.expected(expected);
-        self.tuple(
-            Self::read_node(term, environment),
-            expected,
-            fields.len(),
-            |check, parameter| {
-                check.check(
-                    fields[parameter.position],
-                    environment,
-                    parameter.expected.type_(),
-                )
-            },
-        )
+        let step = self.tuple(Self::read_node(term, environment), expected, fields.len())?;
+        self.driven(step, &fields, environment)
     }
 
     /// A sequence of a finished term against the type expected of it.
@@ -4657,17 +3865,3 @@ impl Statements {
         self.statements.is_empty()
     }
 }
-
-/// What a call comes to: the type of its result, and its parts.
-pub(crate) type Called<U> = (
-    Value<U>,
-    Vec<Typed<U>>,
-    Vec<Option<Box<crate::rules::holds::Holding>>>,
-);
-
-/// The parts `fill` gives the binders of a telescope, and beside them
-/// what each field of a value built holds that may not end.
-type Filled<U> = (
-    Vec<Typed<U>>,
-    Vec<Option<Box<crate::rules::holds::Holding>>>,
-);

@@ -2476,7 +2476,7 @@ fn at_parameters(
         return Ok(head);
     }
     let subject = check.subject();
-    let applied = check.call(Fresh::NEW, head, &subject, count, |check, parameter| {
+    let applied = crate::call::called(check, head, &subject, count, |check, parameter| {
         let Value::Local(local) = check.run().scope[depth + parameter.position].local else {
             return Err(Stop::from(luminus_kernel::Wrong::Malformed));
         };

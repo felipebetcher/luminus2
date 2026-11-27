@@ -205,7 +205,7 @@ pub(super) fn is_open(check: &mut Ck<'_>, value: Value<Unknown>) -> Elab<bool> {
         return Ok(true);
     }
     let forced = check.force(value)?;
-    if check.stands_for_last(forced) {
+    if super::stands_for_last(check, forced) {
         return Ok(true);
     }
     let (Shape::Rigid(_, Some(arguments)), _) = check.shape(forced)? else {
@@ -272,7 +272,9 @@ pub(super) fn matching(
     let asked = check.force(asked)?;
     let variable = match check.shape(asked)? {
         (Shape::Unknown { unknown, .. }, _) => Some(Variable::Unknown(unknown)),
-        (Shape::Local(local), _) if check.stands_for_last(asked) => Some(Variable::Last(local)),
+        (Shape::Local(local), _) if super::stands_for_last(check, asked) => {
+            Some(Variable::Last(local))
+        }
         _ => None,
     };
     if let Some(variable) = variable {

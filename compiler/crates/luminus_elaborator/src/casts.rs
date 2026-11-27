@@ -174,7 +174,7 @@ fn cast_over<'s>(
     };
     let applied = |check: &mut Ck<'s>, function: Typed<Unknown>, side: Value<Unknown>| {
         let subject = check.subject();
-        check.call(Fresh::NEW, function, &subject, 1, |check, parameter| {
+        crate::call::called(check, function, &subject, 1, |check, parameter| {
             Ok::<_, Stop>(check.written_back(side, parameter.expected)?)
         })
     };

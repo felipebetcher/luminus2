@@ -772,32 +772,28 @@ pub(crate) fn exit<'s>(
     for (at, &handed) in carried.iter().enumerate() {
         left_out[written.len() + 1 + at] = searched(check, handed)?;
     }
-    crate::tokens::calling(check, &telescope, &left_out, |check| {
-        check.tuple(
-            Fresh::NEW,
-            expected,
-            written.len() + 1 + carried.len(),
-            |check, parameter| {
-                let position = parameter.position;
-                if left_out[position] {
-                    return crate::call::argument(check, node, None, parameter, &signs[position]);
-                }
-                let part = if position < written.len() {
-                    current(check, written[position])?.part()
-                } else if position == written.len() {
-                    let Some(Value::Local(local)) = value else {
-                        let asked = parameter.expected;
-                        return crate::statements::block_value(check, node, None, Some(asked))
-                            .map(luminus_kernel::Argument::from);
-                    };
-                    check.variable(Fresh::NEW, local)?
-                } else {
-                    current_standing(check, carried[position - written.len() - 1].origin)?.part()
-                };
-                crate::expression::checked(check, node, part, parameter.expected)
-                    .map(luminus_kernel::Argument::from)
-            },
-        )
+    let last = crate::tokens::given_last(check, &telescope, &left_out)?;
+    let count = written.len() + 1 + carried.len();
+    let step = check.tuple(Fresh::NEW, expected, count)?;
+    crate::call::driven(check, last, step, |check, parameter| {
+        let position = parameter.position;
+        if left_out[position] {
+            return crate::call::argument(check, node, None, parameter, &signs[position]);
+        }
+        let part = if position < written.len() {
+            current(check, written[position])?.part()
+        } else if position == written.len() {
+            let Some(Value::Local(local)) = value else {
+                let asked = parameter.expected;
+                return crate::statements::block_value(check, node, None, Some(asked))
+                    .map(crate::call::Answer::from);
+            };
+            check.variable(Fresh::NEW, local)?
+        } else {
+            current_standing(check, carried[position - written.len() - 1].origin)?.part()
+        };
+        crate::expression::checked(check, node, part, parameter.expected)
+            .map(crate::call::Answer::from)
     })
 }
 

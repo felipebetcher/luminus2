@@ -3,10 +3,10 @@
 //! **Where it runs.** A call whose binders it leaves out are a token of
 //! one value or a fact (`facts.rs`), and the binders its type reads,
 //! gives them last
-//! (`luminus_kernel`, `Argument::Last`, `Check::given_last`): the rule
-//! walks the other arguments first, then asks the driver once where they
-//! ended, where the search runs and writes its moves in front, and then
-//! asks each binder given last again. So what a call bound in front gave
+//! (`luminus_kernel`, `Asking::answer_last`, `Check::given_last`): the rule
+//! walks the other arguments first, then answers that they are walked
+//! (`CallStep::OthersWalked`), where the search runs and writes its moves
+//! in front, and then asks each binder given last again. So what a call bound in front gave
 //! back is in scope, the token found is a variable written where its
 //! binder stood, and the binders its request leaves open are made after
 //! the moves, so a move that gives a new value, as `thaw` its part, is in
@@ -270,14 +270,28 @@ pub(crate) struct Held {
 /// A token a use on the path spent, with where.
 pub(super) type Spent = (Held, Option<crate::names::Place>);
 
-/// A call whose arguments are walked: which of its binders are given
-/// last, the tokens asked among them with their types and marks where
+/// A call whose arguments are walked (`call.rs`, `driven`): which of its
+/// binders are given last, the variables that stand for those given so
+/// far, the tokens asked among them with their types and marks where
 /// they were first asked, and what the search found for them, once it
 /// ran, before any binder given last is asked again.
 pub(crate) struct CallInWork {
     pub(super) last: Vec<bool>,
+    pub(super) standing: Vec<Value<Unknown>>,
     pub(super) asked: Vec<(usize, Value<Unknown>, Option<luminus_terms::Class>)>,
     pub(super) found: Option<Vec<(usize, Answer)>>,
+}
+
+impl CallInWork {
+    /// A call that gives last the binders `last` says.
+    pub(crate) fn new(last: Vec<bool>) -> Self {
+        Self {
+            last,
+            standing: Vec::new(),
+            asked: Vec::new(),
+            found: None,
+        }
+    }
 }
 
 /// What the search found for a binder given last.
@@ -292,32 +306,42 @@ pub(super) enum Answer {
     Built,
 }
 
-/// Walks a call, knowing which binders it leaves out: the tokens of one
-/// value among them, and the binders their types read, are given last
-/// (`luminus_kernel`, `Check::given_last`).
-pub(crate) fn calling<'s, T>(
-    check: &mut Ck<'s>,
+/// Which binders of a call a driver gives last, knowing which it leaves
+/// out: the tokens of one value among them, the facts, and the binders
+/// their types read (`luminus_kernel`, `Check::given_last`). None where
+/// none is left out.
+pub(crate) fn given_last(
+    check: &mut Ck<'_>,
     telescope: &luminus_kernel::Telescope,
     left_out: &[bool],
-    walk: impl FnOnce(&mut Ck<'s>) -> Elab<T>,
-) -> Elab<T> {
-    let last = if left_out.contains(&true) {
-        check
-            .given_last(telescope, left_out, &mut |check, type_| {
-                matches!(is_fact(check, type_), Ok(true))
-            })?
-            .unwrap_or_default()
-    } else {
-        Vec::new()
-    };
-    check.run_mut().context.push(CallInWork {
-        last,
-        asked: Vec::new(),
-        found: None,
-    });
-    let walked = walk(check);
-    check.run_mut().context.pop::<CallInWork>();
-    walked
+) -> Elab<Vec<bool>> {
+    if !left_out.contains(&true) {
+        return Ok(Vec::new());
+    }
+    Ok(check
+        .given_last(telescope, left_out, &mut |check, type_| {
+            matches!(is_fact(check, type_), Ok(true))
+        })?
+        .unwrap_or_default())
+}
+
+/// The variable that stands for a binder the call in work gives last,
+/// until the rule asks it again.
+pub(crate) fn stands_for(check: &mut Ck<'_>, variable: Value<Unknown>) {
+    if let Some(call) = check.run_mut().context.last_mut::<CallInWork>() {
+        call.standing.push(variable);
+    }
+}
+
+/// Whether a value is a variable that stands for a binder given last of
+/// a call in work, while its other arguments are walked: what the search
+/// reads there is open. O(the calls in work and what they give last).
+pub(crate) fn stands_for_last(check: &Ck<'_>, value: Value<Unknown>) -> bool {
+    check
+        .run()
+        .context
+        .iter::<CallInWork>()
+        .any(|(_, call)| call.standing.contains(&value))
 }
 
 /// Whether the call in work gives a binder last.
@@ -673,7 +697,7 @@ fn given_last_in(
     found: &mut Vec<Local<Unknown>>,
 ) -> Elab<()> {
     let forced = check.force(value)?;
-    if check.stands_for_last(forced) {
+    if stands_for_last(check, forced) {
         if let Value::Local(local) = forced {
             found.push(local);
         }

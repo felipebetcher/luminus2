@@ -33,12 +33,6 @@ pub struct Check<'s, R: Run<'s>> {
     /// Whether the rule that takes a part now is one that takes a frame
     /// mark: `end_cell` at its mark, a statement that opens a value.
     pub(crate) frame_taken: bool,
-    /// The binder of a `Frame` of the call whose arguments are filled
-    /// next, where it is a call of `end_cell`.
-    pub(crate) frame_binder: Option<usize>,
-    /// The variables that stand for arguments given last while the
-    /// other arguments of their call are walked (`typing.rs`, `fill`).
-    pub(crate) given_last: Vec<crate::rules::value::Local<R::Unknown>>,
     /// While a layout is asked by `has_layout`, what it stopped at
     /// (`layout.rs`, `stuck_on`).
     pub(crate) layout_stuck: Option<crate::rules::layout::Stuck<R::Unknown>>,
@@ -55,8 +49,6 @@ pub struct Checkpoint<'s, U, P> {
     recursion: RecursionMark<U, P>,
     comparing: Option<crate::rules::convert::Comparing<U>>,
     frame_taken: bool,
-    frame_binder: Option<usize>,
-    given_last: Vec<crate::rules::value::Local<U>>,
     layout_stuck: Option<crate::rules::layout::Stuck<U>>,
 }
 
@@ -68,8 +60,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             state: State::new(region, limits),
             count: Count::new(),
             frame_taken: false,
-            frame_binder: None,
-            given_last: Vec::new(),
             layout_stuck: None,
             class_least: false,
             walking: crate::rules::walk::Walking::new(),
@@ -123,8 +113,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             recursion,
             comparing,
             frame_taken,
-            frame_binder,
-            given_last,
             layout_stuck,
         } = self;
         Checkpoint {
@@ -137,8 +125,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             recursion: recursion.mark(),
             comparing: *comparing,
             frame_taken: *frame_taken,
-            frame_binder: *frame_binder,
-            given_last: given_last.clone(),
             layout_stuck: layout_stuck.clone(),
         }
     }
@@ -160,8 +146,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             recursion,
             comparing,
             frame_taken,
-            frame_binder,
-            given_last,
             layout_stuck,
         } = checkpoint;
         self.state.region.rollback(region);
@@ -173,8 +157,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.recursion.back(recursion);
         self.comparing = comparing;
         self.frame_taken = frame_taken;
-        self.frame_binder = frame_binder;
-        self.given_last = given_last;
         self.layout_stuck = layout_stuck;
     }
 

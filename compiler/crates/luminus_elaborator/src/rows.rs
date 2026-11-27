@@ -2252,7 +2252,7 @@ fn respected(
         if check.converts_as_it_stands(result, goal)? {
             let subject = check.subject();
             let function = check.variable(Fresh::NEW, local)?;
-            return check.call(Fresh::NEW, function, &subject, 3, |check, parameter| {
+            return crate::call::called(check, function, &subject, 3, |check, parameter| {
                 let Value::Local(name) = names[parameter.position] else {
                     return Err(Stop::from(Wrong::Malformed));
                 };
