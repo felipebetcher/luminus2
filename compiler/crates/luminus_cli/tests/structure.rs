@@ -1146,6 +1146,21 @@ const CONSTANTS: &[(&str, &[&str], &str)] = &[
         "a mark: the kind of a frame, and how many kinds there are",
     ),
     (
+        "luminus_kernel/src/rules/cells.rs",
+        &[
+            "AT_OFFSET_BINDERS",
+            "AT_OFFSET_ELEMENT",
+            "AT_OFFSET_ADDRESS",
+            "AT_OFFSET_FROM",
+            "AT_OFFSET_COUNT",
+            "RETYPE_BINDERS",
+            "RETYPE_TO",
+            "RETYPE_ADDRESS",
+        ],
+        "the binders of `at_offset` and `retype`, which `known.rs` checks, and the place \
+         of each the step of an address reads",
+    ),
+    (
         "luminus_kernel/src/rules/count.rs",
         &["NONE"],
         "a mark: no event, at the end or the start of a record of the log",

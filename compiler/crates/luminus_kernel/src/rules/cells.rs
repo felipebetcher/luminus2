@@ -976,16 +976,101 @@ impl<'s> Check<'s> {
     }
 
     /// The address a field address is of, and the number of its field;
-    /// none for any other value.
+    /// none for any other value (`address_step`).
     pub fn address_of_field(&mut self, address: Value) -> Result<Option<FieldOf>, Wrong> {
-        let Value::Neutral(neutral) = self.read_through(address)? else {
+        Ok(match self.address_step(address)? {
+            Some((of, AddressStep::Field(field))) => Some((of, field)),
+            _ => None,
+        })
+    }
+
+    /// The one reader of a step of an address (`language/tokens.md`,
+    /// Cutting and mending): the address it is a step of, and the step.
+    /// The address of a field is its elimination
+    /// (`Elimination::Address`); a call of `at_offset` is a range of
+    /// the array there; `retype` to the element type of a range of one
+    /// cell is that cell. None for any other value, which is a root.
+    /// Whoever reads an address by its steps reads it here: the search
+    /// (`luminus_elaborator`, `addresses.rs`) and the rules of a cell.
+    /// O(1) beside reading the value through.
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check.
+    pub fn address_step(&mut self, address: Value) -> Result<Option<(Value, AddressStep)>, Wrong> {
+        // At its weak head, so the laws of a range of a range, rules of
+        // computation of `memory.lus`, bring it into its array first.
+        let at = self.read_through(address)?;
+        let at = self.weak_head(at)?;
+        if let Value::Neutral(neutral) = at {
+            let node = self.state.region.neutrals[neutral.0];
+            let Some(crate::rules::value::Elimination::Address(_, field)) = node.elimination else {
+                return Ok(None);
+            };
+            return Ok(node.eliminated().map(|of| (of, AddressStep::Field(field))));
+        }
+        let Some((known, arguments)) = self.address_call(at)? else {
             return Ok(None);
         };
-        let node = self.state.region.neutrals[neutral.0];
-        let Some(crate::rules::value::Elimination::Address(_, field)) = node.elimination else {
+        match known {
+            Known::AtOffset => Ok(Some((
+                arguments[AT_OFFSET_ADDRESS],
+                AddressStep::Range {
+                    from: arguments[AT_OFFSET_FROM],
+                    count: arguments[AT_OFFSET_COUNT],
+                },
+            ))),
+            Known::Retype => {
+                // A range of one cell seen at the type of its element is
+                // that cell.
+                let range = self.read_through(arguments[RETYPE_ADDRESS])?;
+                let range = self.weak_head(range)?;
+                let Some((Known::AtOffset, inner)) = self.address_call(range)? else {
+                    return Ok(None);
+                };
+                let one = self.closed_natural(inner[AT_OFFSET_COUNT])?;
+                if one.as_deref() != Some(&[1])
+                    || !self
+                        .converts_as_it_stands(arguments[RETYPE_TO], inner[AT_OFFSET_ELEMENT])?
+                {
+                    return Ok(None);
+                }
+                Ok(Some((
+                    inner[AT_OFFSET_ADDRESS],
+                    AddressStep::Cell {
+                        index: inner[AT_OFFSET_FROM],
+                    },
+                )))
+            }
+            _ => Ok(None),
+        }
+    }
+
+    /// A call of `at_offset` or of `retype`, read through, with its
+    /// arguments; none for any other value. O(the arguments).
+    fn address_call(&mut self, at: Value) -> Result<Option<(Known, Vec<Value>)>, Wrong> {
+        let Value::Rigid(rigid) = at else {
             return Ok(None);
         };
-        Ok(node.eliminated().map(|of| (of, field)))
+        let node = self.state.region.rigids[rigid.0];
+        let Some(arguments) = node.arguments else {
+            return Ok(None);
+        };
+        let known = match self.known_name(node.global()) {
+            Some(known @ Known::AtOffset) if arguments.count == AT_OFFSET_BINDERS => known,
+            Some(known @ Known::Retype) if arguments.count == RETYPE_BINDERS => known,
+            _ => return Ok(None),
+        };
+        let mut values = Vec::with_capacity(arguments.count as usize);
+        for place in 0..arguments.count {
+            values.push(
+                self.state
+                    .region
+                    .value(arguments.start + place)
+                    .ok_or(Wrong::Malformed)?,
+            );
+        }
+        Ok(Some((known, values)))
     }
 
     /// Checks that a type stated for the shell of a cut is the shell of
@@ -1465,6 +1550,31 @@ type Constructed = (u32, Vec<Value>);
 
 /// The address a field address is of, and the number of its field.
 type FieldOf = (Value, u32);
+
+/// A step of an address (`Check::address_step`).
+#[derive(Clone, Copy, Debug)]
+pub enum AddressStep {
+    /// The address of the field of this number, counted from zero among
+    /// the fields of the record.
+    Field(u32),
+    /// The cell at `index` of the array.
+    Cell { index: Value },
+    /// The `count` cells of the array from the cell `from`.
+    Range { from: Value, count: Value },
+}
+
+/// The binders of `at_offset(T, n, at, from, count)`, which `known.rs`
+/// checks it has, and the place of each the step reads. Not bounds.
+pub(crate) const AT_OFFSET_BINDERS: u32 = 5;
+const AT_OFFSET_ELEMENT: usize = 0;
+const AT_OFFSET_ADDRESS: usize = 2;
+const AT_OFFSET_FROM: usize = 3;
+const AT_OFFSET_COUNT: usize = 4;
+/// The binders of `retype(T, U, at, fits)`, and the places the step
+/// reads. Not bounds.
+pub(crate) const RETYPE_BINDERS: u32 = 4;
+const RETYPE_TO: usize = 1;
+const RETYPE_ADDRESS: usize = 2;
 
 /// The former `Unaligned` of a packed cell type, and the type it packs.
 type Packed = (RigidNode, Value);

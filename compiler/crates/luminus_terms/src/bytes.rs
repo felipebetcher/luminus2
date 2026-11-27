@@ -45,7 +45,7 @@ use crate::store::{Entry, Node, Store, Tag, pack_target, unpack_target};
 
 /// The format of the bytes. It changes whenever what a block holds, or
 /// how it is written, changes.
-pub const FORMAT: u32 = 2;
+pub const FORMAT: u32 = 3;
 
 /// Bytes that are no block of this format.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -500,7 +500,8 @@ impl Out<'_> {
             }
             Known::Allocates => self.word(10),
             Known::StaticAddress => self.word(11),
-            Known::AddressAtOffset => self.word(12),
+            Known::AtOffset => self.word(12),
+            Known::Retype => self.word(46),
             Known::Outer => self.word(13),
             Known::Packing { packs, unaligned } => {
                 self.word(14);
@@ -963,7 +964,7 @@ impl In<'_> {
             }
             10 => Known::Allocates,
             11 => Known::StaticAddress,
-            12 => Known::AddressAtOffset,
+            12 => Known::AtOffset,
             13 => Known::Outer,
             14 => Known::Packing {
                 packs: self.flag()?,
@@ -1053,6 +1054,7 @@ impl In<'_> {
             43 => Known::Lane,
             44 => Known::VectorLiteral,
             45 => Known::Fractional,
+            46 => Known::Retype,
             _ => return Err(Unreadable),
         })
     }

@@ -19,7 +19,7 @@ pub use rules::built::Built;
 pub use rules::call::{
     Asking, AskingAgain, CallStep, CallWaits, GivenLast, OthersWalked, Parameter,
 };
-pub use rules::cells::{CutPart, FieldCell, MendPart, Piece, SizedPart};
+pub use rules::cells::{AddressStep, CutPart, FieldCell, MendPart, Piece, SizedPart};
 pub use rules::certificate::{Reach, Read, Unrefuted, reach, refutes};
 pub use rules::check::{Check, Checkpoint};
 pub use rules::class::{Answer, Answered, Answering, Held, TypeClass};

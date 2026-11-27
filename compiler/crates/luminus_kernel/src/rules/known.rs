@@ -842,7 +842,12 @@ impl<'s> Check<'s> {
             }
             Known::Allocates => self.is_allocator(global)?,
             Known::StaticAddress => self.is_static_address(global)?,
-            Known::AddressAtOffset => self.is_address_at_offset(global)?,
+            Known::AtOffset => {
+                self.is_address_at_offset(global, crate::rules::cells::AT_OFFSET_BINDERS)?
+            }
+            Known::Retype => {
+                self.is_address_at_offset(global, crate::rules::cells::RETYPE_BINDERS)?
+            }
             Known::Outer => self.is_outer(global)?,
             Known::Packing { packs, unaligned } => {
                 let unaligned = self.companion(global, unaligned)?;
@@ -2664,8 +2669,11 @@ impl<'s> Check<'s> {
     }
 
     /// Whether a member stated to make an address at a constant offset
-    /// from another is a declared function whose result is a `Pointer`.
-    fn is_address_at_offset(&mut self, global: Global) -> Rule<bool> {
+    /// from another, or one seen at another type, is a declared function
+    /// of `binders` binders whose result is a `Pointer`: the step of an
+    /// address reads its arguments by their places (`cells.rs`,
+    /// `address_step`).
+    fn is_address_at_offset(&mut self, global: Global, binders: u32) -> Rule<bool> {
         if !matches!(
             self.state.declaration(&self.work, global, Part::Kind),
             Some(Declaration::External { .. })
@@ -2677,6 +2685,9 @@ impl<'s> Check<'s> {
             return Ok(false);
         }
         let mut telescope = self.telescope(type_)?;
+        if telescope.count() != binders {
+            return Ok(false);
+        }
         while telescope.given() < telescope.count() {
             self.bind(&mut telescope)?;
         }

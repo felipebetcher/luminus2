@@ -519,13 +519,20 @@ pub enum Known {
     /// forms is a value form (`language/values.md`, Value forms;
     /// `luminus_kernel`, `constant.rs`).
     StaticAddress,
-    /// `at_offset` and `retype` of `memory.lus`: a declared function whose
-    /// result is a `Pointer`, an address at a constant offset from another
-    /// or seen at another type. A call of one whose arguments in the
-    /// program are value forms is a value form, so the address of an
-    /// element at a closed index inside a constant is one
-    /// (`language/values.md`, Value forms; `luminus_kernel`, `constant.rs`).
-    AddressAtOffset,
+    /// `at_offset(T, n, at, from, count)` of `memory.lus`: a declared
+    /// function of five binders whose result is a `Pointer`, the range of
+    /// `count` cells from the cell `from` of the array at `at`. A call
+    /// whose arguments in the program are value forms is a value form, so
+    /// the address of an element at a closed index inside a constant is
+    /// one (`language/values.md`, Value forms; `luminus_kernel`,
+    /// `constant.rs`), and a call is a step of an address (`cells.rs`,
+    /// `address_step`).
+    AtOffset,
+    /// `retype(T, U, at, fits)` of `memory.lus`: a declared function of
+    /// four binders whose result is a `Pointer`, the address `at` seen at
+    /// the type `U`. A value form as `AtOffset` is, and over a range of
+    /// one cell, the step to that cell (`cells.rs`, `address_step`).
+    Retype,
     /// `outer(F, at, field, is)` of `memory.lus`, C's `container_of`: a
     /// declared function of four binders, a type, two addresses of it and
     /// a proof, to an address of it. A call whose `field` is in normal
@@ -831,7 +838,8 @@ impl Known {
             | Self::VectorLiteral
             | Self::Allocates
             | Self::StaticAddress
-            | Self::AddressAtOffset
+            | Self::AtOffset
+            | Self::Retype
             | Self::Outer
             | Self::Natural
             | Self::List
