@@ -44,7 +44,7 @@
 //! made can be reached again. Nothing is put on the trail outside an
 //! attempt.
 
-use luminus_kernel::{KindQuestion, Refinement, Value, Woken, Writer};
+use luminus_kernel::{Comparison, KindQuestion, Refinement, Value, Woken, Writer};
 use luminus_terms::Read as _;
 use luminus_terms::{Class, Unknown};
 
@@ -355,6 +355,14 @@ impl<'s> Unknowns<'s> {
         kept
     }
 
+    /// A new step woken from the start: a comparison handed back, asked
+    /// again at the next drain. An attempt given up drops it with the
+    /// steps and the woken made since its mark.
+    fn woken_new(&mut self, step: Waiting<'s>) {
+        self.steps.push(step);
+        self.ready.push(self.steps.len() as u32 - 1);
+    }
+
     /// A walk that waits on an unknown, which the end of its statement
     /// looks at; its number.
     pub(crate) fn wait_walk(&mut self, on: Unknown, step: Waiting<'s>) -> u32 {
@@ -537,10 +545,12 @@ impl<'s> Unknowns<'s> {
 /// a kind that waits becomes a step that waits on its entry
 /// (`Check::take_kinds_waiting`), and so does each value a node states
 /// that could not be written yet, as the comparison of the entry written
-/// in its place with it (`Check::take_stated_waiting`); then what waits
-/// on each entry given a value or a kind wakes (`Check::take_given`), in
-/// the order given. So a step kept before the entry it waits on was given
-/// wakes with it.
+/// in its place with it (`Check::take_stated_waiting`); each comparison
+/// its driver left blocked reading a term written back is a step woken,
+/// asked again as a comparison kept is (`Check::take_handed_back`); then
+/// what waits on each entry given a value or a kind wakes
+/// (`Check::take_given`), in the order given. So a step kept before the
+/// entry it waits on was given wakes with it.
 /// Every reader of the steps and of what is woken below goes through it
 /// first, so none reads them short of what the kernel told. O(what was
 /// told and what waited on it).
@@ -559,6 +569,12 @@ pub(crate) fn told(check: &mut Ck<'_>) {
             expected: waits.value,
         };
         unknowns.wait_new(waits.on, Waiting::new(what, place, waits.refined));
+    }
+    for Comparison { found, expected } in check.take_handed_back() {
+        let run = check.run();
+        let (place, refined) = (run.place(run.standing_at), check.refinement());
+        let step = Waiting::new(Waits::Comparison { found, expected }, place, refined);
+        crate::elaboration::unknowns(check).woken_new(step);
     }
     for unknown in check.take_given() {
         crate::elaboration::unknowns(check).wake(unknown);

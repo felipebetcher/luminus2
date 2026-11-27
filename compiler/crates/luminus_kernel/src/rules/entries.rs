@@ -712,7 +712,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         type_: Value<R::Unknown>,
     ) -> Result<(), Refusal<R::Unknown>> {
         let trial = self.tentative();
+        // A value given is checked here, and a comparison that waits says
+        // what it waits on: none is handed back.
+        let reading = std::mem::replace(&mut self.reading_back, false);
         let read = self.read_at(value, environment, Some(type_));
+        self.reading_back = reading;
         self.give_up_tentative(trial);
         match read.map_err(Refusal::bare) {
             Ok(_) => Ok(()),

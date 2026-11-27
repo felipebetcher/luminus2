@@ -89,7 +89,8 @@ use crate::rules::run::{Part, Refusal, Run, Wrong};
 use crate::rules::typed::Work;
 use crate::rules::typed::{Expected, Over, Typed};
 use crate::rules::value::{
-    Arguments, Elimination, Global, Head, Literal, LiteralNode, Neutral, Rigid, RigidNode, Value,
+    Arguments, Elimination, Global, Head, Literal, LiteralNode, Magnitude, Neutral, Rigid,
+    RigidNode, Value,
 };
 
 /// A value of a `Natural` read one layer deep: a closed part, and what
@@ -252,19 +253,40 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
         run
     }
 
+    /// The magnitude of a number written as words, refused where the
+    /// bytes of the check cannot hold the number alone, or the table of
+    /// words cannot (`Budget::Space`). An operation makes a number of any
+    /// size in one step, past what the bound asked at the turns of the
+    /// machine (`evaluate.rs`, `collect_at`) sees in time, so the number
+    /// is asked where it is made; what it is asked of is the number
+    /// alone, so no answer depends on when a collection runs.
+    pub(crate) fn magnitude(&mut self, words: &[u32]) -> Result<Magnitude, Wrong> {
+        if words.len().saturating_mul(size_of::<u32>()) > self.limits.space {
+            return Err(Wrong::Bound(crate::Budget::Space));
+        }
+        self.region
+            .magnitude(words)
+            .ok_or(Wrong::Bound(crate::Budget::Space))
+    }
+
     /// The closed number of these words, of a `Natural`.
-    pub(crate) fn number(&mut self, of: Rigid, words: &[u32]) -> Value<U> {
-        let magnitude = self.region.magnitude(words);
-        self.region.literal(LiteralNode::Natural { of, magnitude })
+    pub(crate) fn number(&mut self, of: Rigid, words: &[u32]) -> Result<Value<U>, Wrong> {
+        let magnitude = self.magnitude(words)?;
+        Ok(self.region.literal(LiteralNode::Natural { of, magnitude }))
     }
 
     /// `words` more than a value: the value where that is zero. Where
     /// the value is itself a number, or a number more than another
     /// value, the two are one node: a value shared by two sums is then
     /// read once, and not once for each sum over it.
-    pub(crate) fn more(&mut self, of: Rigid, words: &[u32], rest: Value<U>) -> Value<U> {
+    pub(crate) fn more(
+        &mut self,
+        of: Rigid,
+        words: &[u32],
+        rest: Value<U>,
+    ) -> Result<Value<U>, Wrong> {
         if words.is_empty() {
-            return rest;
+            return Ok(rest);
         }
         if let Value::Literal(literal) = rest {
             match self.region.literals[literal.0] {
@@ -274,14 +296,14 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
                 }
                 LiteralNode::Offset { by, rest, .. } => {
                     let total = natural::sum(words, &self.region.words(by));
-                    let by = self.region.magnitude(&total);
-                    return self.region.literal(LiteralNode::Offset { of, by, rest });
+                    let by = self.magnitude(&total)?;
+                    return Ok(self.region.literal(LiteralNode::Offset { of, by, rest }));
                 }
                 LiteralNode::Word { .. } | LiteralNode::List { .. } => {}
             }
         }
-        let by = self.region.magnitude(words);
-        self.region.literal(LiteralNode::Offset { of, by, rest })
+        let by = self.magnitude(words)?;
+        Ok(self.region.literal(LiteralNode::Offset { of, by, rest }))
     }
 
     /// A closed `Natural` that many less: the number itself where
@@ -304,14 +326,14 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
         match (layer.of, layer.rest) {
             (Some(of), None) => {
                 let words = natural::difference(&layer.closed, &[by]).ok_or(Wrong::Malformed)?;
-                Ok(self.number(of, &words))
+                self.number(of, &words)
             }
             _ => Err(Wrong::Malformed),
         }
     }
 
     /// A layer as a value again.
-    fn rebuilt(&mut self, layer: &Layer<U>, of: Rigid) -> Value<U> {
+    fn rebuilt(&mut self, layer: &Layer<U>, of: Rigid) -> Result<Value<U>, Wrong> {
         match layer.rest {
             None => self.number(of, &layer.closed),
             Some(rest) => self.more(of, &layer.closed, rest),
@@ -396,25 +418,32 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
     /// The constructor a literal stands for, by its number, with its
     /// fields: none for a value that is no number and no list. O(the
     /// words of the number), O(1) for a list.
-    pub(crate) fn constructor_parts(&mut self, value: Value<U>) -> Option<(u32, Arguments)> {
+    ///
+    /// # Errors
+    ///
+    /// `Bound` where the number one less cannot be held (`magnitude`).
+    pub(crate) fn constructor_parts(
+        &mut self,
+        value: Value<U>,
+    ) -> Result<Option<(u32, Arguments)>, Wrong> {
         let Value::Literal(literal) = value else {
-            return None;
+            return Ok(None);
         };
         match self.region.literals[literal.0] {
             LiteralNode::Natural { of, magnitude } => {
                 let words = self.region.words(magnitude);
                 if words.is_empty() {
-                    return Some((0, Arguments::NONE));
+                    return Ok(Some((0, Arguments::NONE)));
                 }
                 let before = natural::difference(&words, &[1]).expect("above zero");
-                let before = self.number(of, &before);
-                Some((1, self.run_of(&[before])))
+                let before = self.number(of, &before)?;
+                Ok(Some((1, self.run_of(&[before]))))
             }
             LiteralNode::Offset { of, by, rest } => {
                 let words = self.region.words(by);
                 let before = natural::difference(&words, &[1]).expect("above zero");
-                let before = self.more(of, &before, rest);
-                Some((1, self.run_of(&[before])))
+                let before = self.more(of, &before, rest)?;
+                Ok(Some((1, self.run_of(&[before]))))
             }
             LiteralNode::List {
                 of,
@@ -422,7 +451,9 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
                 repeated: Some(count),
             } => {
                 // One copy, and the rest: the item once fewer times.
-                let first = self.region.value(items.start)?;
+                let Some(first) = self.region.value(items.start) else {
+                    return Ok(None);
+                };
                 let words = self.region.words(count);
                 let fewer = natural::difference(&words, &[1]).expect("above zero");
                 let rest = if fewer.is_empty() {
@@ -432,14 +463,14 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
                         repeated: None,
                     })
                 } else {
-                    let fewer = self.region.magnitude(&fewer);
+                    let fewer = self.magnitude(&fewer)?;
                     self.region.literal(LiteralNode::List {
                         of,
                         items,
                         repeated: Some(fewer),
                     })
                 };
-                Some((1, self.run_of(&[first, rest])))
+                Ok(Some((1, self.run_of(&[first, rest]))))
             }
             LiteralNode::List {
                 of,
@@ -447,9 +478,11 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
                 repeated: None,
             } => {
                 if items.count == 0 {
-                    return Some((0, Arguments::NONE));
+                    return Ok(Some((0, Arguments::NONE)));
                 }
-                let first = self.region.value(items.start)?;
+                let Some(first) = self.region.value(items.start) else {
+                    return Ok(None);
+                };
                 let rest = self.region.literal(LiteralNode::List {
                     of,
                     items: Arguments {
@@ -458,9 +491,9 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
                     },
                     repeated: None,
                 });
-                Some((1, self.run_of(&[first, rest])))
+                Ok(Some((1, self.run_of(&[first, rest]))))
             }
-            LiteralNode::Word { .. } => None,
+            LiteralNode::Word { .. } => Ok(None),
         }
     }
 
@@ -480,7 +513,7 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
             | LiteralNode::List { of, .. } => of,
             LiteralNode::Word { .. } => return Ok(value),
         };
-        let Some((number, fields)) = self.constructor_parts(value) else {
+        let Some((number, fields)) = self.constructor_parts(value)? else {
             return Ok(value);
         };
         // The arguments of a constructor begin with the parameters of
@@ -604,7 +637,7 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
         work: &W,
         slot: u32,
         value: Value<U>,
-    ) -> Option<Value<U>> {
+    ) -> Result<Option<Value<U>>, Wrong> {
         let above = match self.region.value(slot) {
             Some(Value::Literal(literal)) => match self.region.literals[literal.0] {
                 LiteralNode::Offset { of, by, .. } => Some((of, self.region.words(by).to_vec())),
@@ -615,15 +648,15 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
         let layer = self.layer(work, value);
         let (kept, under) = match (above, layer.of) {
             (None, None) => (value, None),
-            (Some((of, by)), None) => (self.more(of, &by, value), None),
+            (Some((of, by)), None) => (self.more(of, &by, value)?, None),
             (above, Some(of)) => {
                 let (of, by) = above.unwrap_or((of, Vec::new()));
                 let closed = natural::sum(&by, &layer.closed);
                 match layer.rest {
-                    None => (self.number(of, &closed), None),
+                    None => (self.number(of, &closed)?, None),
                     Some(rest) if closed.is_empty() => (rest, Some(rest)),
                     Some(rest) => {
-                        let by = self.region.magnitude(&closed);
+                        let by = self.magnitude(&closed)?;
                         let kept = self.region.literal(LiteralNode::Offset { of, by, rest });
                         (kept, Some(rest))
                     }
@@ -631,7 +664,7 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
             }
         };
         self.region.give(slot, kept);
-        under
+        Ok(under)
     }
 
     /// How many operands a call needs opened before it is computed.
@@ -684,7 +717,7 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
                     Some(bits) => {
                         let natural = self.companion(work, call.global, call.system)?;
                         let of = self.bare(natural)?;
-                        Some(self.number(of, &bits))
+                        Some(self.number(of, &bits)?)
                     }
                     None => None,
                 });
@@ -712,11 +745,11 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
                     .value(opened.start + 1)
                     .ok_or(Wrong::Malformed)?;
                 match first.rest {
-                    None => Some(self.more(of, &first.closed, second)),
+                    None => Some(self.more(of, &first.closed, second)?),
                     Some(_) if first.closed.is_empty() => None,
                     Some(rest) => {
                         let inner = self.called(call, &[rest, second])?;
-                        Some(self.more(of, &first.closed, inner))
+                        Some(self.more(of, &first.closed, inner)?)
                     }
                 }
             }
@@ -726,9 +759,9 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
                 let dropped = self.drop_common(&mut layers);
                 let (left, right) = (&layers[0], &layers[1]);
                 match operation {
-                    Operation::Difference if right.is_zero() => Some(self.rebuilt(left, of)),
+                    Operation::Difference if right.is_zero() => Some(self.rebuilt(left, of)?),
                     Operation::Difference if left.is_zero() && right.is_positive() => {
-                        Some(self.number(of, &[]))
+                        Some(self.number(of, &[])?)
                     }
                     Operation::LessOrEqual { unit, .. } if left.is_zero() => {
                         let unit = self.companion(work, call.global, unit)?;
@@ -741,7 +774,7 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
                         Some(Value::Rigid(self.bare(empty)?))
                     }
                     Operation::SignedDifference { integer } if right.is_zero() => {
-                        let value = self.rebuilt(left, of);
+                        let value = self.rebuilt(left, of)?;
                         Some(self.signed(work, call, integer, 0, value)?)
                     }
                     Operation::SignedDifference { integer }
@@ -752,11 +785,11 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
                             rest: right.rest,
                             of: None,
                         };
-                        let value = self.rebuilt(&before, of);
+                        let value = self.rebuilt(&before, of)?;
                         Some(self.signed(work, call, integer, 1, value)?)
                     }
                     _ if dropped => {
-                        let (left, right) = (self.rebuilt(left, of), self.rebuilt(right, of));
+                        let (left, right) = (self.rebuilt(left, of)?, self.rebuilt(right, of)?);
                         Some(self.called(call, &[left, right])?)
                     }
                     _ => None,
@@ -766,22 +799,22 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
                 let layer = &layers[0];
                 let half = natural::shifted_right(&layer.closed, 1);
                 match layer.rest {
-                    None => Some(self.number(of, &half)),
+                    None => Some(self.number(of, &half)?),
                     Some(_) if half.is_empty() => None,
                     Some(rest) => {
                         let odd = layer.closed[0] & 1;
-                        let left = self.more(of, &[odd][..odd as usize], rest);
+                        let left = self.more(of, &[odd][..odd as usize], rest)?;
                         let inner = self.called(call, &[left])?;
-                        Some(self.more(of, &half, inner))
+                        Some(self.more(of, &half, inner)?)
                     }
                 }
             }
             Operation::Product { .. } => {
                 let (left, right) = (&layers[0], &layers[1]);
                 if left.is_zero() {
-                    Some(self.number(of, &[]))
+                    Some(self.number(of, &[])?)
                 } else if left.rest.is_none() && right.rest.is_none() {
-                    Some(self.number(of, &natural::product(&left.closed, &right.closed)))
+                    Some(self.number(of, &natural::product(&left.closed, &right.closed))?)
                 } else {
                     None
                 }
@@ -795,7 +828,7 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
                 let exponent = natural::to_word(&layer.closed)
                     .filter(|exponent| exponent / 8 < self.limits.space as u64)
                     .ok_or(Wrong::Bound(crate::Budget::Space))?;
-                Some(self.number(of, &natural::shifted_left(&[1], exponent)))
+                Some(self.number(of, &natural::shifted_left(&[1], exponent))?)
             }
             Operation::QuotientCount | Operation::RemainderCount => {
                 if layers.iter().any(|layer| layer.rest.is_some()) {
@@ -819,7 +852,7 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
                         natural::difference(&layers[1].closed, &remainder).expect("below")
                     }
                 };
-                Some(self.number(of, &words))
+                Some(self.number(of, &words)?)
             }
             Operation::Negation
             | Operation::Quotient
@@ -885,7 +918,7 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
                 }
                 let natural = self.companion(work, call.global, call.system)?;
                 let of = self.bare(natural)?;
-                Ok(Some(self.number(of, &words)))
+                Ok(Some(self.number(of, &words)?))
             }
             Computed::NumberOf(NumberOf::Integer { .. }) => {
                 let integer = call.system;
@@ -897,7 +930,7 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
                 let of = self.bare(natural)?;
                 let (constructor, field) =
                     integer_spelling(negative, &words).ok_or(Wrong::Malformed)?;
-                let value = self.number(of, &field);
+                let value = self.number(of, &field)?;
                 Ok(Some(self.signed(
                     work,
                     call,

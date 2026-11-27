@@ -7,7 +7,7 @@ mod runner;
 
 use std::sync::{Arc, Mutex};
 
-use luminus_cli::{Base, Elaborating, Sources, check_observed};
+use luminus_cli::{Base, Elaborating, Sources, available_threads, check_observed};
 use luminus_elaborator::{Elaborated, Gives, Stands};
 use luminus_kernel::{Limits, Part};
 use luminus_records::{Hashes, Keyed, Naming, Refused, Scope};
@@ -259,8 +259,8 @@ fn observing(tally: &Mutex<(Naming, Tally)>) -> impl Fn(Elaborating<'_>) + Sync 
 #[test]
 fn every_block_is_its_record_read_back() {
     let roots = [(runner::LIBRARY.to_owned(), runner::library())];
-    let library =
-        Sources::load(&roots, &[], &Map::default(), 1).expect("the library of the tests is read");
+    let library = Sources::load(&roots, &[], &Map::default(), available_threads())
+        .expect("the library of the tests is read");
     let base_tally = Mutex::new((Naming::new(), Tally::default()));
     let (base, _) = Base::observed(
         &library,
@@ -378,7 +378,8 @@ fn each_block(
     let file = folder.join("counting.lus");
     std::fs::write(&file, text).expect("the program is written");
     let roots = [(runner::LIBRARY.to_owned(), runner::library())];
-    let sources = Sources::load(&roots, &[file], &Map::default(), 1).expect("the program is read");
+    let sources = Sources::load(&roots, &[file], &Map::default(), available_threads())
+        .expect("the program is read");
     let base = runner::base(Limits::default());
     let found = Mutex::new((Naming::new(), Hashes::new(), Map::default()));
     let observer = |seen: Elaborating<'_>| {
@@ -536,16 +537,21 @@ fn store(name: &str) -> (std::path::PathBuf, Arc<luminus_cli::Records>) {
 fn a_block_moved_in_its_file_is_taken_where_it_stands_now() {
     let (folder, records) = store("moved");
     let roots = [(runner::LIBRARY.to_owned(), runner::library())];
-    let library =
-        Sources::load(&roots, &[], &Map::default(), 1).expect("the library of the tests is read");
+    let library = Sources::load(&roots, &[], &Map::default(), available_threads())
+        .expect("the library of the tests is read");
     let (base, _) = Base::new(&library, Limits::default(), Some(Arc::clone(&records)));
     let program = folder.join("program");
     std::fs::create_dir_all(&program).expect("a folder for the program");
     let file = program.join("moved.lus");
     let check = |text: &str, base: &Base| {
         std::fs::write(&file, text).expect("the program is written");
-        let sources = Sources::load(&roots, std::slice::from_ref(&file), &Map::default(), 1)
-            .expect("the program is read");
+        let sources = Sources::load(
+            &roots,
+            std::slice::from_ref(&file),
+            &Map::default(),
+            available_threads(),
+        )
+        .expect("the program is read");
         let report = base.check(&sources);
         let codes: Vec<_> = report
             .diagnostics()
@@ -580,8 +586,8 @@ fn a_block_moved_in_its_file_is_taken_where_it_stands_now() {
 fn the_base_checked_again_takes_every_record_it_wrote() {
     let (folder, records) = store("again");
     let roots = [(runner::LIBRARY.to_owned(), runner::library())];
-    let library =
-        Sources::load(&roots, &[], &Map::default(), 1).expect("the library of the tests is read");
+    let library = Sources::load(&roots, &[], &Map::default(), available_threads())
+        .expect("the library of the tests is read");
     let (_, cold) = Base::new(&library, Limits::default(), Some(Arc::clone(&records)));
     let after_cold = records.counts();
     let (_, warm) = Base::new(&library, Limits::default(), Some(Arc::clone(&records)));
@@ -597,4 +603,99 @@ fn the_base_checked_again_takes_every_record_it_wrote() {
     assert_eq!(warm.diagnostics(), cold.diagnostics());
     assert_eq!(warm.not_checked(), cold.not_checked());
     let _ = std::fs::remove_dir_all(&folder);
+}
+
+/// The records a check under the switch of records off holds against
+/// its elaboration and those that part from it, the records made by a
+/// check of `first` and then, once `between` ran, by `second` on one
+/// thread, in the order of its files: each a set of paths under these
+/// roots.
+fn held_against(
+    name: &str,
+    roots: &[(String, std::path::PathBuf)],
+    first: &[std::path::PathBuf],
+    between: impl FnOnce(),
+    second: &[std::path::PathBuf],
+) -> (usize, Vec<String>) {
+    let (folder, records) = store(name);
+    let library = Sources::load(&roots[..1], &[], &Map::default(), available_threads())
+        .expect("the library of the tests is read");
+    let check = |limits: Limits, paths: &[std::path::PathBuf], threads: usize| {
+        let (base, _) = Base::new(&library, limits, Some(Arc::clone(&records)));
+        let sources =
+            Sources::load(roots, paths, &Map::default(), threads).expect("the program is read");
+        assert_eq!(base.check(&sources).diagnostics(), &[]);
+    };
+    check(Limits::default(), first, available_threads());
+    between();
+    let mut no_record = Limits::default();
+    no_record.tuning.shortcuts.records = false;
+    check(no_record, second, 1);
+    let counts = records.counts();
+    let _ = std::fs::remove_dir_all(&folder);
+    (counts.held_against, counts.parted)
+}
+
+/// A program of tests, written in a folder of its own.
+fn written(name: &str, text: &str) -> std::path::PathBuf {
+    let folder =
+        std::env::temp_dir().join(format!("luminus-program-{name}-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).expect("a folder for the program");
+    let file = folder.join(format!("{name}.lus"));
+    std::fs::write(&file, text).expect("the program is written");
+    file
+}
+
+/// Two modules that do not reach each other write a `type` alike, and
+/// are one shape (`tests/modules/shapes`). The block of `app.right` is
+/// elaborated once in a run where `app.left` is not, and once in a run
+/// on one thread, which checks `app.left` first: a file reads nothing of
+/// a module it does not reach, so the record of the first holds in the
+/// second and is what the second elaborates.
+#[test]
+fn a_shape_written_by_a_module_not_reached_reads_nothing_of_it() {
+    let shapes = runner::tests().join("modules/shapes");
+    let roots = [
+        (runner::LIBRARY.to_owned(), runner::library()),
+        ("app".to_owned(), shapes.join("app")),
+    ];
+    let alone = written("right_alone", "(Right) = app.right;\n");
+    let (held, parted) = held_against(
+        "shapes",
+        &roots,
+        std::slice::from_ref(&alone),
+        || {},
+        &[shapes.join("main.lus")],
+    );
+    let _ = std::fs::remove_dir_all(alone.parent().expect("a folder"));
+    assert!(held > 0, "a record of `app.right` holds");
+    assert_eq!(parted, Vec::<String>::new());
+}
+
+/// `one_type_of_kinds` reads the type of `kinds`, and two bodies of
+/// `kinds` that give one type state other ranks of its levels
+/// (`tests/levels/variance.lus`). The ranks the block of
+/// `one_type_of_kinds` states then differ, which the kernel finds again
+/// when it admits the block, and its words do not: the record of one
+/// holds in the other and is what it elaborates.
+#[test]
+fn a_record_holds_whatever_ranks_the_blocks_it_reads_state() {
+    let roots = [(runner::LIBRARY.to_owned(), runner::library())];
+    let program = |body: &str| {
+        format!(
+            "Natural = type {{ Zero, Successor(predecessor: Self) }};\n\
+             List = type (T: Type) {{ Nil, Prepend(head: T, tail: Self(T)) }};\n\
+             same = ghost function (T: Type, first: T, second: T) -> T {{ first }};\n\
+             kinds: List(Type) = .Prepend(head = {body}, tail = .Nil);\n\
+             more_kinds: List(Type) = .Prepend(head = Type, tail = .Nil);\n\
+             one_type_of_kinds = same(List(Type), kinds, more_kinds);\n"
+        )
+    };
+    let file = written("ranks", &program("Natural"));
+    let rewrite = || std::fs::write(&file, program("List(Type)")).expect("the program is written");
+    let paths = std::slice::from_ref(&file);
+    let (held, parted) = held_against("ranks", &roots, paths, rewrite, paths);
+    let _ = std::fs::remove_dir_all(file.parent().expect("a folder"));
+    assert!(held > 0, "the record of `one_type_of_kinds` holds");
+    assert_eq!(parted, Vec::<String>::new());
 }

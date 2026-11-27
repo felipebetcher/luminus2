@@ -36,7 +36,9 @@
 //! constructor it is frozen alone (`luminus_terms`, `freeze_group`) and
 //! the kernel keeps one block for each shape in the run
 //! (`Kernel::admit_shape`, `compiler/architecture.md`, A block): it is
-//! the former of a block the file reaches where one holds the shape, of
+//! the former of a block the file reaches where one holds the shape (an
+//! earlier block of the file or a module below it, never a module it
+//! does not reach, which may have written the shape first), of
 //! a `type` written before in the block where it is that shape, and its
 //! own otherwise, set apart in the block of its shape when the block
 //! freezes. One that mentions another member of the block is of its
@@ -485,18 +487,19 @@ fn shaped<'s>(check: &mut Ck<'s>, former: Member) -> Elab<Typed<Unknown>> {
 }
 
 /// The block of a shape as a block the file reaches holds it, and its
-/// former: of an earlier block of the file, or of a module of the run.
+/// former: of an earlier block of the file, or of a module below it
+/// (`outside::shape`), asked as a question of the block.
 fn held<'s>(
     check: &Ck<'s>,
     block: &std::sync::Arc<luminus_terms::Block>,
 ) -> Option<(&'s std::sync::Arc<luminus_terms::Block>, Member)> {
     let run = check.run();
-    let address = std::sync::Arc::as_ptr(block) as usize;
+    crate::outside::Asking::ask(
+        &run.asked,
+        crate::outside::Asked::Shape(std::sync::Arc::clone(block)),
+    );
     let names: &'s crate::names::Names = run.names;
-    let held = names.shape(address).or_else(|| {
-        let program: &'s crate::names::Program = run.program;
-        program.shape(address)?.names.shape(address)
-    })?;
+    let held = crate::outside::shape(names, block)?.shape(std::sync::Arc::as_ptr(block) as usize)?;
     Some((held, held.members().next()?))
 }
 

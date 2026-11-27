@@ -1590,6 +1590,35 @@ fn a_number_costs_its_bits() {
     assert!(held[1] < 5 * held[0] / 2, "{held:?}");
 }
 
+/// A number one step makes that the bytes of the check cannot hold is
+/// refused where it is made (`Budget::Space`): a product of two numbers
+/// the bound holds is made in one turn of the machine, before the bound
+/// asked at the turns sees it, and a number grows past any table in a
+/// few such steps.
+#[test]
+fn a_number_past_the_bound_of_space_is_refused_where_it_is_made() {
+    let mut text = String::from(NUMBERS);
+    // 10^200000 is 83 KB, its square 166 KB.
+    writeln!(text, "big: Natural = {};", power_of_ten(200_000)).unwrap();
+    text.push_str("square: Equal(half(natural_product(big, big)), 0) = .Reflexivity;\n");
+    let limits = Limits {
+        steps: 400,
+        space: 128 * 1024,
+        ..Limits::default()
+    };
+    let (all, _, _) = checked(&text, limits);
+    let said = |found: &Elaborated| -> Vec<_> {
+        found
+            .diagnostics
+            .iter()
+            .map(|diagnostic| diagnostic.code.to_string())
+            .collect()
+    };
+    let (big, square) = (&all[all.len() - 2], &all[all.len() - 1]);
+    assert!(said(big).is_empty(), "{:?}", said(big));
+    assert_eq!(said(square), vec!["LUS9002".to_owned()]);
+}
+
 /// A proof by computation over numbers costs the steps of its function,
 /// each on the bits of its numbers: halving a power of two down to one
 /// takes a step a bit, within one bound a bit at a size and at twice

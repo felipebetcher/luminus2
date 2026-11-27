@@ -46,8 +46,8 @@
 use std::sync::{Arc, Mutex};
 
 use luminus_terms::{
-    Block, Class, Declaration, Form, Known, Levels, Member, Never, Read, Shape, Site, Stating, Tag,
-    Target, Term,
+    Block, Class, Declaration, Form, Known, Member, Never, Read, Shape, Site, Stating, Tag, Target,
+    Term,
 };
 
 use crate::rules::action::Reason;
@@ -808,7 +808,7 @@ impl Kernel {
         // What a block states of its levels is the walk's to write: the
         // walk reads the `max` of a sort of the block in work from the
         // block, so a table stated before it would be read unchecked.
-        block.set_levels(Levels::default());
+        block.forget_levels();
         let (walked, recorded, blamed, given) = {
             let stated = match Stated::of(&block) {
                 Ok(stated) => stated,

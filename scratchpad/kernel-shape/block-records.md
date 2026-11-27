@@ -51,22 +51,38 @@ stage 2 closes.
   process makes thousands of runs over one base, and each hashes again
   the parts of the base's blocks its records read. Frozen with the base,
   they would be made once a process.
-- **A parting that comes and goes.** Twice in seven runs of the tests a
-  record held and parted from its elaboration with records off: once
-  in a run before a commit, which no test then failed on (a base's
-  report is dropped and a file only reached says no fault), and once in
-  a closing run, `tests/levels/variance.lus`, the block of
-  `one_type_of_kinds = same(List(Type), kinds, more_kinds);`, its reads
-  agreeing and what it gives differing. The statement is in no other
-  program, so the other record came from a check of the same text: a
-  rewrite of the program, or the program under the other check. It did
-  not come again alone, nor over the store of its meetings, nor in a
-  closing run since. Two records of one key that both hold in one
-  scope and differ say the elaboration read something no read asks, or
-  that it depends on the order of the threads, as a shape admitted
-  first by another may. The run of the tests now fails on any parting,
-  holds every value of a key that holds, and names the part of what the
-  block gives that differs, so the next one says where.
+- **The two partings that came and went have their cause.** A record
+  held and parted from its elaboration in two ways, and each now shows
+  every time in `luminus_cli/tests/records.rs`: a check on one thread
+  (`Sources::threads`) held against the records of another.
+  - `modules/shapes`, `app.right`: whether a `type` nothing binds was its
+    own former or a module's depended on whether a module the file does
+    not reach, which wrote the shape too, was checked first, read
+    through the program of the whole run with no question. A shape is
+    now held only by an earlier block of the file or a module below it
+    (`Below`), and that is a read (`Asked::Shape`).
+  - `levels/variance.lus`, `one_type_of_kinds`: admission names a path
+    for each rank it raises above the ranks the blocks read give, and the
+    bytes of a block wrote those paths, so a body of `kinds` that gave
+    other ranks gave the reader other bytes with every read the same.
+    The bytes now stop at the sites the terms write
+    (`Block::forget_levels`); the ranks are the kernel's to state again
+    when it admits a block taken.
+  Not settled: whether every parting seen had one of these two causes.
+  The second run of the tests that failed (one in four runs of the
+  programs) was `app.right`; the first, in a run before a commit, named
+  nothing. The run of the tests fails on any parting and names the part
+  of what the block gives that differs.
+- **What the levels of a block read of another block is no read.** The
+  ranks and the edges of an imported block, read through the paths
+  under a mention (`Facts::read_rank`, `Facts::read`), are asked by no
+  question; the record holds `has_levels` of each import alone. With
+  the paths out of the bytes nothing of a record follows the ranks read,
+  and the kernel checks the ranks against the blocks as they stand when
+  it admits a block taken. If an answer of the search of ranks (a fact
+  that closes a cycle) ever steered what the elaborator writes, the
+  edges an imported block's body gives would be a read the record
+  misses: not seen, and no test shows it.
 - **Before a commit, records save little.** The run before a commit
   took 4,876 blocks and elaborated 45,663: 1.8 M steps saved of 230.9 M.
   Each tuning has its own key, so its checks take nothing, and most

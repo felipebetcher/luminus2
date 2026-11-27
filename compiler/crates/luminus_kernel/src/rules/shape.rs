@@ -525,18 +525,22 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// A closed number of the `Natural` that `like`, a closed number, is
     /// of, `words` its magnitude, the lowest first; none where `like` is no
     /// closed number.
+    ///
+    /// # Errors
+    ///
+    /// `Bound` where the number cannot be held.
     pub fn natural_like(
         &mut self,
         like: Value<R::Unknown>,
         words: &[u32],
-    ) -> Option<Value<R::Unknown>> {
-        let Value::Literal(literal) = self.state.force(&self.work, like).ok()? else {
-            return None;
+    ) -> Result<Option<Value<R::Unknown>>, Wrong> {
+        let Ok(Value::Literal(literal)) = self.state.force(&self.work, like) else {
+            return Ok(None);
         };
         let LiteralNode::Natural { of, .. } = self.state.region.literals[literal.0] else {
-            return None;
+            return Ok(None);
         };
-        Some(self.state.number(of, words))
+        self.state.number(of, words).map(Some)
     }
 
     /// A number or a list, one level deep. O(the words of a number).

@@ -52,8 +52,10 @@ work and freezes it alone once it has its last constructor
 each shape admitted, by its words and the names of its constructors,
 beside the blocks admitted (`Kernel::admit_shape`); the block that wrote
 it imports that block when it freezes (`freeze_apart`). No module owns
-it: its constructors are read through any module that writes it, and no
-rank or message reads which module that is.
+it: a file reads its constructors through an earlier block of the file
+or a module below it that writes it (`Below`), never through a module
+it does not reach, which may have written the shape first, and no rank
+or message reads which module that is.
 
 ## Who runs the rules
 
@@ -142,7 +144,9 @@ part stands twice only where nothing is counted (`Check::again`). The
 type a rule asks a part at is an `Expected`, which only a rule makes. A
 value written back as a term is quote, which is in the kernel behind
 what the elaborator answers for its unknowns (`Writes`); its answer is
-typed by the kernel's driver before a rule takes it. What the elaborator
+typed by the kernel's driver before a rule takes it, and a comparison
+that driver leaves blocked is handed back to the elaborator, which asks
+it again (`Check::take_handed_back`). What the elaborator
 searches, the solution of an unknown, it writes through quote too, and
 the kernel checks it against the unknown's type as it gives it (Unknowns).
 
@@ -1090,7 +1094,10 @@ place among the statements of the block, so a block moved in its file
 or to another is read back where it stands now. Taking a record gives
 back an `Elaborated` whose block the kernel was shown as it is shown
 any block, so nothing of a record is trusted, and only a record that
-verified is taken (`Holding`). A block that did not stand, that said anything, or that states
+verified is taken (`Holding`). The record holds the block's terms and
+no levels: the kernel states those, and the paths it names for them,
+when it admits the block, from the ranks of the blocks it reads as
+they stand then, so they are what elaborating would state. A block that did not stand, that said anything, or that states
 a rule of computation has no record. Its reads are each question with
 the hash of its answer, a member an answer names written as its name,
 and a part of a member hashed over its shared structure with each

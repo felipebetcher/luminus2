@@ -147,8 +147,10 @@ only way to make one, and the block a finished one is frozen into.
   blocks stand is the kernel's to say (`Admitted`).
 - `bytes.rs` writes a frozen block as bytes and reads it back
   (`Block::to_bytes`, `from_bytes`): its tables word for word, each
-  import as the number its writer gives it, and no levels, which the
-  kernel derives again from the block read back. The bytes begin with
+  import as the number its writer gives it, and no levels, nor the
+  paths named for them past every site the terms write
+  (`Block::forget_levels`), which the kernel derives again from the
+  block read back. The bytes begin with
   `FORMAT`. `Block::entry_bytes` is what a member is beside its terms,
   in the same words.
 - `digest.rs` is what a term of a frozen block is as a digest

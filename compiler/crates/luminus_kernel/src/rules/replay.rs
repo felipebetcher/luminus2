@@ -570,8 +570,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// attempt is open, and each part being walked around was walked
     /// where its rule asked it (`Count::place_early`). It reads each
     /// event once, and stops at the end of a record whose walk is in
-    /// work or waits to be taken up: the rest is read at a later
-    /// statement, or where the member is whole (`settle`). What the walk
+    /// work or waits to be taken up, and at a subject no rule took yet,
+    /// whose rule says where what follows it stands: the rest is read at
+    /// a later statement, or where the member is whole (`settle`). What the walk
     /// reads is as it was: where the rules blame, and the refinements in
     /// force, which the engine keeps its own of. O(the events read).
     pub fn count_finished(&mut self, solved: bool) {
@@ -620,6 +621,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 continue;
             }
             let index = at as usize;
+            // A subject no rule took yet: where what follows it stands is
+            // said by the rule that takes it (`take_subject`), as the value
+            // of a definition whose type is found from it stands where
+            // nothing runs. The statements finished are read up to it, and
+            // the rest once it is taken or the member is whole.
+            if !whole && matches!(events[index], Event::Nothing) {
+                break;
+            }
             engine.last = at;
             if !engine.owed_only {
                 engine.replay.closed.visits(index);

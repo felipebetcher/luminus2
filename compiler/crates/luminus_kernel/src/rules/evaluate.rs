@@ -1786,7 +1786,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                 negative,
                 magnitude,
             } => {
-                let magnitude = self.region.magnitude(magnitude);
+                let magnitude = self.magnitude(magnitude)?;
                 // A number whose type is the `Natural` itself is of it;
                 // any other is an integer of a fixed type, which its
                 // rule checked.
@@ -1825,7 +1825,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                 let Value::Rigid(of) = self.mention(work, instance, target, site)? else {
                     return Err(Wrong::Malformed);
                 };
-                let by = self.region.magnitude(by);
+                let by = self.magnitude(by)?;
                 let rest = self.argument(work, instance, rest, environment)?;
                 self.region.literal(LiteralNode::Offset { of, by, rest })
             }
@@ -2137,7 +2137,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                 // A number more than a value is opened through the
                 // value too, so an operand is one closed part over what
                 // is no number, however it was written.
-                if let Some(under) = self.operand_opened(work, opened.start + position, value) {
+                if let Some(under) = self.operand_opened(work, opened.start + position, value)? {
                     self.pending.push(Pending::Operand {
                         neutral,
                         opened,
@@ -2626,7 +2626,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                 })
             }
             Repeated::Closed(magnitude) => {
-                let repeated = Some(self.region.magnitude(&magnitude));
+                let repeated = Some(self.magnitude(&magnitude)?);
                 self.region.literal(LiteralNode::List {
                     of,
                     items: given,
@@ -2954,7 +2954,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         value: Value<U>,
     ) -> Result<Option<(u32, Arguments)>, Wrong> {
         let Value::Rigid(handle) = value else {
-            return Ok(self.constructor_parts(value));
+            return self.constructor_parts(value);
         };
         let rigid = self.region.rigids[handle.0];
         match self.declaration(work, rigid.global(), Part::Kind) {

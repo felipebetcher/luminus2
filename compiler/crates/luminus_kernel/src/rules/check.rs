@@ -70,6 +70,15 @@ pub struct Check<'s, R: Run<'s>> {
     /// Each row a rule asked since the driver last took them, once, in
     /// the order asked (`take_rows_asked`).
     pub(crate) rows_asked: luminus_structures::Set<crate::rules::stated::StatedRow>,
+    /// Whether the kernel's driver reads a term written back from values
+    /// (`written_typed`), whose parts the rules that made the values
+    /// compared already: a comparison it leaves blocked is handed back.
+    pub(crate) reading_back: bool,
+    /// The comparisons the kernel's driver left blocked reading a term
+    /// written back: it takes the part at its type, and whoever runs the
+    /// rules asks each again (`take_handed_back`), as a rule that waits
+    /// hands its comparison to its driver.
+    pub(crate) handed_back: Vec<crate::rules::undecided::Comparison<R::Unknown>>,
     /// The facts about levels the rules ask, where the check keeps them:
     /// the kernel's walk keeps each, an elaborator's none (`facts.rs`).
     /// Given when the check is made, and only there.
@@ -97,6 +106,7 @@ pub struct Checkpoint<'s, U> {
     frame_taken: bool,
     layout_stuck: Option<crate::rules::layout::Stuck<U>>,
     leans_at: usize,
+    handed_back: usize,
     facts: Option<FactsMark>,
 }
 
@@ -131,6 +141,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             stated_reads: None,
             stated: crate::rules::stated::RowsInForce::default(),
             rows_asked: luminus_structures::Set::new(),
+            reading_back: false,
+            handed_back: Vec::new(),
             keeping: None,
         }
     }
@@ -239,6 +251,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             stated: _,
             // Told whatever came of the attempt, as what was read.
             rows_asked: _,
+            // Set and cleared around one reading, which no attempt cuts.
+            reading_back: _,
+            handed_back,
             keeping,
         } = self;
         *attempts += 1;
@@ -255,6 +270,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             frame_taken: *frame_taken,
             layout_stuck: layout_stuck.clone(),
             leans_at: leans_at.len(),
+            handed_back: handed_back.len(),
             facts: keeping.as_deref().map(Keeping::mark),
         }
     }
@@ -280,6 +296,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             frame_taken,
             layout_stuck,
             leans_at,
+            handed_back,
             facts,
         } = checkpoint;
         self.state.region.rollback(region);
@@ -294,6 +311,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.frame_taken = frame_taken;
         self.layout_stuck = layout_stuck;
         self.leans_at.truncate(leans_at);
+        self.handed_back.truncate(handed_back);
         if let (Some(keeping), Some(facts)) = (self.keeping.as_deref_mut(), facts) {
             keeping.back(facts);
         }
@@ -414,6 +432,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     )> {
         self.rows_asked.insert(row);
         self.stated.member(row)
+    }
+
+    /// The comparisons the kernel's driver left blocked reading terms
+    /// written back since this was last asked (`handed_back`), for
+    /// whoever runs the rules to ask again. An attempt given up takes back
+    /// those it handed. O(1) beside the list.
+    pub fn take_handed_back(&mut self) -> Vec<crate::rules::undecided::Comparison<R::Unknown>> {
+        std::mem::take(&mut self.handed_back)
     }
 
     /// The rows the rules asked since this was last asked, each once, in

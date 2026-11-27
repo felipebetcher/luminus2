@@ -40,8 +40,9 @@ bytes it makes are kept by `luminus_cache` under a key, and a run of
   member a rule read (and the rules on a member), a name of another
   module, what the block asked of the file and the run
   (`luminus_elaborator`, `outside.rs`), a row of the library a rule
-  asked among them, whether rules are in force, and
-  whether each block it imports has levels. Each answer is made by the
+  asked among them, whether a shape the block writes is held by an
+  earlier block of the file or a module below it, whether rules are in
+  force, and whether each block it imports has levels. Each answer is made by the
   one function the elaboration asked (`luminus_elaborator::answers`).
   `verify` reads the head of a record, never its block, the reads in the
   order made, and stops at the first that changed (`Unheld`).
@@ -67,8 +68,10 @@ the keys of the users as they were and a parameter renamed does not;
 that each record verifies in the
 run that made it; that a body changed in a copy of a program drops
 the record that unfolded it and keeps those that read only its type;
-that a block moved in its file is taken where it stands now; and that
-the base checked again takes every record it wrote.
+that a block moved in its file is taken where it stands now; that
+the base checked again takes every record it wrote; and that a record
+that holds is what elaborating gives where a module the file does not
+reach wrote its shape first, or the blocks it reads state other ranks.
 It writes the counts of the base: the bytes of the records and of their
 blocks, the reads of each kind, and the steps a hit saves against the
 reads and the nodes hashed to verify.
