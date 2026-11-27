@@ -493,7 +493,7 @@ fn answered(
         };
         // An outside token still unused on this path is that token.
         if let Some((local, path)) = outside
-            && check.spent(local, &path).is_none()
+            && crate::tokens::index::spent(check, local, &path).is_none()
             && let Some(held) = live_as(check, local, &path)?
         {
             answers.push(held);

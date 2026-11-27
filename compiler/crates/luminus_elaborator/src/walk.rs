@@ -140,7 +140,7 @@ pub(crate) fn postpone<'s>(
     at: At,
 ) -> Elab<Typed<Unknown>> {
     let began = check.began();
-    let later = check.later();
+    let later = crate::tokens::index::later(check);
     let run = check.run_mut();
     let place = run.place(at);
     let asked = match type_ {

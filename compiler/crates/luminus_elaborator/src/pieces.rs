@@ -276,7 +276,7 @@ pub(crate) fn cut(
     };
     let count = pieces.len() + 1;
     let token = token_walked(check, held)?;
-    let made = check.in_front(statement, token, |check, token| {
+    let made = crate::front::write_in_front(check, statement, token, |check, token| {
         let began = check.began();
         let mut token = Some(token);
         let step = check.cut(Fresh::NEW);
@@ -319,20 +319,25 @@ pub(crate) fn mend(
     for piece in &pieces {
         walked.push(Some(token_walked(check, piece)?));
     }
-    let made = check.in_front(statement, (shell, walked), |check, (shell, mut walked)| {
-        let began = check.began();
-        let mut shell = Some(shell);
-        let step = check.mend(Fresh::NEW, count);
-        let mend = crate::parts::driven(check, step, |check, part, _| {
-            let walked = match part {
-                MendPart::Type => return Ok(check.written_typed(access)?),
-                MendPart::Shell => shell.take(),
-                MendPart::Piece(position) => walked.get_mut(position).and_then(Option::take),
-            };
-            Ok(walked.ok_or(Wrong::Malformed)?)
-        })?;
-        crate::front::opened(check, node, &began, mend, 1)
-    })?;
+    let made = crate::front::write_in_front(
+        check,
+        statement,
+        (shell, walked),
+        |check, (shell, mut walked)| {
+            let began = check.began();
+            let mut shell = Some(shell);
+            let step = check.mend(Fresh::NEW, count);
+            let mend = crate::parts::driven(check, step, |check, part, _| {
+                let walked = match part {
+                    MendPart::Type => return Ok(check.written_typed(access)?),
+                    MendPart::Shell => shell.take(),
+                    MendPart::Piece(position) => walked.get_mut(position).and_then(Option::take),
+                };
+                Ok(walked.ok_or(Wrong::Malformed)?)
+            })?;
+            crate::front::opened(check, node, &began, mend, 1)
+        },
+    )?;
     match made.as_deref() {
         Some(&[local]) => held_local(check, local),
         _ => Err(no_room(check, node)),

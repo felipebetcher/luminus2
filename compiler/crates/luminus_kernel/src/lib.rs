@@ -28,8 +28,8 @@ pub use rules::copies::{
     Copied, Copies, CopiesWalked, Copy, CopyFails, Crossed, Cycles, Demanded, Stopped,
 };
 pub use rules::count::{
-    Began, Fault, FaultKind, Faults, Holds, Later, Logged, Raised, Spot, Standing, StatementDepth,
-    StuckAt, Subject,
+    Began, Fault, FaultKind, Faults, Holds, InFront, Later, Logged, Raised, Spot, Standing,
+    StatementDepth, StuckAt, Subject,
 };
 pub use rules::crossing::{CType, Crossing, CrossingRefused, Place, Prototype};
 pub use rules::decided::{Decided, Goal};
@@ -82,6 +82,7 @@ pub use rules::value::{
 };
 pub use writer::applied::Callee;
 pub use writer::builder::{Fresh, NotFrozen, Writer};
+pub use writer::logged::LoggedEvent;
 pub use writer::proof::{DecidedPart, PartBinder, ProofBinder, ProofCase, ProofPart, ProofStep};
 pub use writer::quote::{
     Escape, Renaming, Target as QuoteTarget, quote, quote_abstracting, quote_naming, quote_renamed,

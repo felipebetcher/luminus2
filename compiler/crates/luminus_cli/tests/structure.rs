@@ -581,8 +581,18 @@ const DECIDERS: &[Decider] = &[
             ),
         ],
     ),
+    // A part walked later is marked through the search's index, which
+    // keeps the `match`es open there for a search answered there.
     (
-        ".in_front(",
+        "check.later()",
+        "luminus_elaborator/",
+        &[(
+            "luminus_elaborator/src/tokens/index.rs free later",
+            "the one mark, which the index reads the log at",
+        )],
+    ),
+    (
+        "write_in_front(",
         "luminus_elaborator/",
         &[
             (
@@ -710,10 +720,16 @@ const DECIDERS: &[Decider] = &[
     (
         ".resume(",
         "luminus_elaborator/",
-        &[(
-            "luminus_elaborator/src/walk.rs free take_up",
-            "a step kept with the place it stood in, taken up there",
-        )],
+        &[
+            (
+                "luminus_elaborator/src/walk.rs free take_up",
+                "a step kept with the place it stood in, taken up there",
+            ),
+            (
+                "luminus_elaborator/src/unify.rs free token",
+                "a token the search found for a binder a call left out, used where the binder was marked",
+            ),
+        ],
     ),
     // A statement is written in one place, its terms taken where its
     // sequence says it stands (`Check::statement_part`).

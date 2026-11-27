@@ -104,6 +104,22 @@ pub(crate) fn closed<'s, T>(check: &mut Ck<'s>, walk: impl FnOnce(&mut Ck<'s>) -
     answer
 }
 
+/// Writes a statement in front of the statement in work, which began at
+/// `depth` (`Check::front_opens`): `write` is the driver's own, between
+/// the mark and its close, and the close is owed whatever it answers, so
+/// a failure leaves no front open. O(1) beside `write`.
+pub(crate) fn write_in_front<'s, P, T>(
+    check: &mut Ck<'s>,
+    depth: StatementDepth,
+    part: P,
+    write: impl FnOnce(&mut Ck<'s>, P) -> T,
+) -> T {
+    let front = check.front_opens(depth);
+    let written = write(check, part);
+    check.front_closes(front);
+    written
+}
+
 /// Takes the sequence of the innermost front, to add a statement to it.
 /// The front is closed until `put` gives the sequence back.
 /// Whether a part walked where nothing runs may be bound in front of the
@@ -282,7 +298,7 @@ pub(crate) fn opened(
     writing.reserve(check, count);
     let mut bindings = Vec::with_capacity(count);
     let statement = writing.statement;
-    let outcome = check.in_front(statement, (), |check, ()| {
+    let outcome = write_in_front(check, statement, (), |check, ()| {
         let subject = check.subject();
         let whole = check.variable(Fresh::NEW, local)?;
         bindings =
@@ -329,7 +345,7 @@ pub(crate) fn taken_apart(
     }
     let mut bindings = Vec::new();
     let statement = writing.statement;
-    let outcome = check.in_front(statement, (), |check, ()| {
+    let outcome = write_in_front(check, statement, (), |check, ()| {
         let subject = check.subject();
         let whole = check.variable(Fresh::NEW, proof)?;
         let sequence = &mut writing.sequence;
@@ -487,7 +503,7 @@ fn bind<'s>(
     writing.reserve(check, 1);
     let text = as_written(check.run().statement, node);
     let sequence = &mut writing.sequence;
-    let binding = check.in_front(writing.statement, typed, |check, typed| {
+    let binding = write_in_front(check, writing.statement, typed, |check, typed| {
         check.bind_in_front(
             sequence,
             (typed, began),
@@ -546,9 +562,12 @@ pub(crate) fn reserved(
     writing.reserve(check, 1);
     let text = as_written(check.run().statement, node);
     let sequence = &mut writing.sequence;
-    let made = check.in_front(writing.statement, placeholder, |check, placeholder| {
-        check.reserve(sequence, placeholder, began, Some(&text))
-    });
+    let made = write_in_front(
+        check,
+        writing.statement,
+        placeholder,
+        |check, placeholder| check.reserve(sequence, placeholder, began, Some(&text)),
+    );
     let serial = writing.serial;
     put(check, writing);
     let (binding, reserved) = made?;

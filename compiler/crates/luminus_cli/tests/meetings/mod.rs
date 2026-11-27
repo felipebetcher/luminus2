@@ -952,16 +952,17 @@ impl Compared<'_> {
     /// and the statements the rewrites wrote in.
     fn shown(&self, stage: &Stage, before: &Answer, statements: &Statements) -> String {
         let mut how = String::new();
-        let Some(checked) = &self.checked else {
-            return how;
-        };
-        for diagnostic in checked.report.diagnostics() {
-            let key = match origin_of(stage, checked, diagnostic.place) {
-                Some((file, place)) => (file, statements.at(file, place), diagnostic.code),
-                None => (usize::MAX, 0, diagnostic.code),
-            };
-            if !before.codes.contains(&key) && diagnostic.code.severity() == Severity::Error {
-                checked.write(diagnostic, &mut how);
+        // A check that panicked said nothing, and its statements are
+        // written all the same.
+        if let Some(checked) = &self.checked {
+            for diagnostic in checked.report.diagnostics() {
+                let key = match origin_of(stage, checked, diagnostic.place) {
+                    Some((file, place)) => (file, statements.at(file, place), diagnostic.code),
+                    None => (usize::MAX, 0, diagnostic.code),
+                };
+                if !before.codes.contains(&key) && diagnostic.code.severity() == Severity::Error {
+                    checked.write(diagnostic, &mut how);
+                }
             }
         }
         for file in &stage.files {

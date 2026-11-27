@@ -512,7 +512,7 @@ fn left_out(
     let role = match held {
         Ok(Held::Tracked) => Purpose::Token {
             name,
-            later: check.later(),
+            later: crate::tokens::index::later(check),
         },
         Ok(Held::Free | Held::Linear) if sign.asked == Asked::Written => {
             return Err(check.run_mut().error(
@@ -591,7 +591,7 @@ pub(crate) fn hole(
         Ok(Held::Ghost) => Purpose::Hole { owed: None },
         Ok(Held::Tracked) => Purpose::Token {
             name: None,
-            later: check.later(),
+            later: crate::tokens::index::later(check),
         },
         // A value of the program: the hole is LUS2021 at the end of its
         // statement, with the value unification gave it (`unify.rs`).

@@ -472,6 +472,8 @@ pub(crate) struct Elaboration<'s> {
     /// each with the serial of its sequence and the unknown that names
     /// it: a sequence that ends before one is settled leans on it.
     pub(crate) reservations_open: Vec<(u32, Unknown)>,
+    /// The search's index of the log of the count (`tokens/index.rs`).
+    pub(crate) index: crate::tokens::index::Index,
     /// The `match`es whose ends meet, in work or decided (`meetings.rs`).
     pub(crate) meetings: Vec<crate::meetings::Meeting<'s>>,
     /// How many branches around the walk are for a constructor that does
@@ -585,6 +587,7 @@ impl<'s> Elaboration<'s> {
             closed: Vec::new(),
             local_members: Vec::new(),
             reservations_open: Vec::new(),
+            index: crate::tokens::index::Index::default(),
             meetings: Vec::new(),
             unreached: 0,
             dependents: crate::loops::Dependents::default(),
@@ -1218,6 +1221,10 @@ pub(crate) fn blame(check: &mut Ck<'_>, stop: Stop, at: At) -> Stop {
             Wrong::PartDropped => (
                 Code::CompilerFault,
                 "the checker walked a part that no rule took and none gave up",
+            ),
+            Wrong::FrontOpen => (
+                Code::CompilerFault,
+                "the checker left a statement in front open",
             ),
             Wrong::Given(_) => (
                 Code::CompilerFault,

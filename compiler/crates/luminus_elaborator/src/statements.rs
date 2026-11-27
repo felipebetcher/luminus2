@@ -55,7 +55,7 @@ pub(crate) struct Writing<'s> {
     /// sequence does, to whatever it stands in.
     pub(crate) holds: luminus_kernel::Holds<Unknown>,
     /// Where the statement in work began: what is bound in front of it
-    /// stands there (`Check::in_front`).
+    /// stands there (`Check::front_opens`).
     pub(crate) statement: luminus_kernel::StatementDepth,
     /// Which sequence of the definition it is: a statement reserved in
     /// front in it is settled once its part is walked (`front::settle`).

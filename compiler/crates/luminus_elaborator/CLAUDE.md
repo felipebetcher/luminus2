@@ -177,7 +177,8 @@ it is for, the rule it runs, its cost and what it does not read yet.
   each definition goes down by.
 - `tokens`: the search for tokens, a folder: the requests of a call and
   the order they are answered in (`mod.rs`), what a request is and which
-  candidates answer it (`request.rs`), the answer by an address
+  candidates answer it (`request.rs`), what the path used, read from
+  an index of the kernel's log of its own (`index.rs`), the answer by an address
   (`address.rs`), the mend (`mend.rs`), a `Frozen` thawed (`frozen.rs`),
   the moves written (`moves.rs`) and the errors (`report.rs`).
 - `tuples`: a tuple type and a tuple value.

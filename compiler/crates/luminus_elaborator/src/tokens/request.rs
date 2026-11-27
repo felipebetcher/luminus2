@@ -482,14 +482,16 @@ pub(super) fn sorted(
         // A field of a record a statement opened is the name the
         // statement gave it, used by that name or by the path.
         if let Some(field) = crate::unify::named_field(check, token.local, &token.path)? {
-            if let Some(place) = check.spent_through_field(token.local, &token.path) {
+            if let Some(place) =
+                crate::tokens::index::spent_through_field(check, token.local, &token.path)
+            {
                 by_path.push((field, place));
             }
             continue;
         }
         // A record opened into names that its value does not name is
         // read through those names.
-        if !token.path.is_empty() && check.opened_into_names(token.local) {
+        if !token.path.is_empty() && crate::tokens::index::opened_into_names(check, token.local) {
             continue;
         }
         let held = Held {

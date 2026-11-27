@@ -1278,9 +1278,10 @@ fn token(check: &mut Ck<'_>, open: &Open) -> Elab<bool> {
             return Ok::<_, crate::elaboration::Stop>(false);
         };
         // The search reads the path to where the request stood.
-        let Some(settled) =
-            check.as_at(later, |check| crate::tokens::settled(check, node, type_))?
-        else {
+        let stood = crate::tokens::index::stand_at(check, Some(later));
+        let settled = crate::tokens::settled(check, node, type_);
+        crate::tokens::index::stand_back(check, stood);
+        let Some(settled) = settled? else {
             return Ok(false);
         };
         let (value, path) = match settled {
@@ -1317,7 +1318,7 @@ fn token(check: &mut Ck<'_>, open: &Open) -> Elab<bool> {
         let Some((local, path)) = path else {
             return Ok(true);
         };
-        let _used = check.found_at(later, |check| {
+        let (used, _) = check.resume(later, (), |check, ()| {
             let subjects: Vec<luminus_kernel::Subject> =
                 path.iter().map(|_| check.subject()).collect();
             let mut part = check.variable(luminus_kernel::Fresh::NEW, local)?;
@@ -1325,7 +1326,8 @@ fn token(check: &mut Ck<'_>, open: &Open) -> Elab<bool> {
                 part = check.projection(luminus_kernel::Fresh::NEW, part, &subject, field)?;
             }
             Ok::<_, crate::elaboration::Stop>(part)
-        })?;
+        });
+        let _used = used?;
         Ok(true)
     });
     stand_under(check, from);
@@ -2125,7 +2127,7 @@ pub(crate) fn live_tokens(
         if live.last().is_some_and(|&(_, last)| last == local)
             || !innermost
             || check.local_value(local).is_some()
-            || check.spent(local, &path).is_some()
+            || crate::tokens::index::spent(check, local, &path).is_some()
         {
             continue;
         }
@@ -2166,9 +2168,7 @@ pub(crate) fn live_held(check: &mut Ck<'_>) -> Elab<Vec<(usize, crate::tokens::H
         // A field of a record a statement opened is the name the
         // statement gave it, used by that name or by the path.
         if let Some(field) = named_field(check, token.local, &token.path)? {
-            if check
-                .spent_through_field(token.local, &token.path)
-                .is_some()
+            if crate::tokens::index::spent_through_field(check, token.local, &token.path).is_some()
             {
                 by_path.push(field);
             }
@@ -2176,7 +2176,7 @@ pub(crate) fn live_held(check: &mut Ck<'_>) -> Elab<Vec<(usize, crate::tokens::H
         }
         // A record opened into names that its value does not name is
         // read through those names.
-        if !token.path.is_empty() && check.opened_into_names(token.local) {
+        if !token.path.is_empty() && crate::tokens::index::opened_into_names(check, token.local) {
             continue;
         }
         if spent_whole(check, token.local, &token.path, token.type_)?.is_some() {
@@ -2205,11 +2205,11 @@ pub(crate) fn spent_whole(
     path: &[u32],
     type_: Value<Unknown>,
 ) -> Elab<Option<Option<crate::names::Place>>> {
-    if let Some(place) = check.spent(local, path) {
+    if let Some(place) = crate::tokens::index::spent(check, local, path) {
         return Ok(Some(crate::names::Place::of_spot(place)));
     }
     // A record a statement opened into names holds its fields there.
-    if path.is_empty() && check.opened_into_names(local) {
+    if path.is_empty() && crate::tokens::index::opened_into_names(check, local) {
         return Ok(Some(None));
     }
     let Some(fields) = check.fields(type_)? else {

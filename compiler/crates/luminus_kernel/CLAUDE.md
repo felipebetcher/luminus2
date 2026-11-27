@@ -39,8 +39,9 @@ check keeps and the tries of its driver; `oracle/` is `Kernel::admit`;
 unknowns reaches: the `Writer`, the rules of a check whose unknowns are
 the writer's, quote,
 and what a proposer searches for, the ranks of levels (`ranks.rs`),
-whether a lemma states a rule (`rule_stands.rs`), and what a search asks
-of the count's log and of a `match` before it is written (`search.rs`). The block in
+whether a lemma states a rule (`rule_stands.rs`), the log of the count
+as a reader outside the kernel reads it (`logged.rs`), and what a search
+asks of a `match` before it is written (`search.rs`). The block in
 work is the check's (`Check::work`), and the kind of unknown names it
 (`Unknowns::Work`): the unknowns of `Kernel::admit` are `Never` and its
 work is `Frozen`, so it cannot
@@ -145,8 +146,8 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   (`DeclaringType::answer`), a hypothesis a branch states
   (`stated_type`), a term written back (`read_back`) and a proof solved
   (`solve_proof`), each where it stands. A statement
-  in front takes its part through `in_front`, and a walk taken up later
-  through `resume`. The type a rule asks a part at is an `Expected`.
+  in front takes its part inside the front it stands in, and a walk
+  taken up later through `resume`. The type a rule asks a part at is an `Expected`.
   A rule writes its node through the work of its check: `Writer`, the
   builder of a block being written, or `Frozen`, the node of a finished
   term. `Check::checked` is the rule of a part found where a type is
@@ -390,17 +391,11 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   taken. A driver that
   walks a part later than where it stands marks the place
   (`Check::later`) and walks it inside `Check::resume`: its events are
-  replayed where the part stands. Whether the path to what is walked now
-  used a local, or a field of it, is answered from an index of its uses
-  in the log and the `match`es open (`Check::spent`, `writer/search.rs`),
-  for a driver that searches what is left: as the path stood where a part walked later was
-  marked, inside `Check::as_at`, for a search answered after its
-  statement went on. A record a statement opened into names holds its
-  fields there (`opened_into_names`), and a use that read a field of it
-  on the way is told from a use of it whole (`spent_through_field`). A
-  field a pattern bound out of a local is spent too by a use of the
-  local through that field since (`fields_out_of`), as the replay sends
-  such a use to the field (`through_refined`).
+  replayed where the part stands. The kernel keeps nothing of a search:
+  whoever searches what a path has left reads the log through a view
+  that writes nothing (`writer/logged.rs`), and each event has a stamp
+  given once, never taken back, so a reader finds by itself how much of
+  what it read a checkpoint left (`log_kept_through`).
 - `replay.rs` is the replay of that log: one engine that walks the
   paths once (positions, statements in front, the scope with how each
   binder is held, functions, `match`es, where control never gets, the
@@ -568,9 +563,12 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   marks where that statement began (`Check::statement_depth`), with the
   erased positions around it, so that a part where nothing runs is bound
   in front only of a statement where nothing runs and from no type of it
-  (`Check::erased_in_front_of`), and writes the one in front inside `Check::in_front`: the replay stands
-  its events where the statement began, as the kernel walks it among
-  the statements of its sequence (`Event::Front`).
+  (`Check::erased_in_front_of`), and writes the one in front between `Check::front_opens` and the
+  close of the mark it gives (`front_closes`): the replay stands its
+  events where the statement began, as the kernel walks it among the
+  statements of its sequence (`Event::Front`). The mark is data, and a
+  front still open where the member is settled is refused in every
+  build (`Wrong::FrontOpen`).
   A statement reserved in front (`Check::reserve`, `writer/writes.rs`)
   binds its name before its part is walked: its value is an unknown of
   the scope where it stands, and the name's value is a second unknown,

@@ -8,6 +8,7 @@
 
 pub(crate) mod applied;
 pub(crate) mod builder;
+pub(crate) mod logged;
 pub(crate) mod proof;
 pub(crate) mod quote;
 pub(crate) mod ranks;

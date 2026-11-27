@@ -809,8 +809,12 @@ fn carried_operand<'s>(check: &mut Ck<'s>, node: Node, handed: Handed<'s>) -> El
 
 /// Whether what a part hands on is left out for the search where it is
 /// handed (`carried_operand`).
-fn searched(check: &Ck<'_>, handed: Handed<'_>) -> Elab<bool> {
-    Ok(handed.cell || (handed.token && check.spent(standing(check, handed)?, &[]).is_some()))
+fn searched(check: &mut Ck<'_>, handed: Handed<'_>) -> Elab<bool> {
+    if handed.cell || !handed.token {
+        return Ok(handed.cell);
+    }
+    let local = standing(check, handed)?;
+    Ok(crate::tokens::index::spent(check, local, &[]).is_some())
 }
 
 /// What a jump is: a call of a loop in work, `name(...)`, or its
@@ -1170,7 +1174,7 @@ fn join_point<'s>(
         ));
     };
     let statement = writing.statement;
-    let outcome = check.in_front(statement, (), |check, ()| {
+    let outcome = crate::front::write_in_front(check, statement, (), |check, ()| {
         join_in(
             check,
             &mut writing,
@@ -1979,7 +1983,7 @@ fn opened<'s>(
     // The name is opened where the statement in front stands, its use
     // and all.
     let statement = writing.statement;
-    let outcome = check.in_front(statement, (), |check, ()| {
+    let outcome = crate::front::write_in_front(check, statement, (), |check, ()| {
         let subject = check.subject();
         let result = check.variable(Fresh::NEW, local)?;
         bindings = check.open_statement(&mut writing.sequence, result, &subject, &interned)?;
@@ -2132,7 +2136,7 @@ pub(crate) fn label<'s>(
         .collect();
     let mut bound = Vec::with_capacity(names.len());
     let mark = check.began().raised();
-    let outcome = check.in_front(statement, (), |check, ()| {
+    let outcome = crate::front::write_in_front(check, statement, (), |check, ()| {
         let binding = label_bound(check, &mut writing.sequence, |check| {
             label_signature(
                 check,
@@ -2532,7 +2536,7 @@ pub(crate) fn local_recursion<'s>(
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
     let statement = writing.statement;
-    let joined = check.in_front(statement, (), |check, ()| {
+    let joined = crate::front::write_in_front(check, statement, (), |check, ()| {
         recursive_join(check, &mut writing, node, label, (type_, names), body)
     });
     front::put(check, writing);

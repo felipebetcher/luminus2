@@ -540,6 +540,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if self.count.part_dropped() {
             return Err(Wrong::PartDropped);
         }
+        if self.front_open() {
+            return Err(Wrong::FrontOpen);
+        }
         if self.count.placed_early_elsewhere {
             return Err(Wrong::Misplaced);
         }
