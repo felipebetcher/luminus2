@@ -503,7 +503,7 @@ impl<'s> Check<'s> {
     }
 
     /// Whether a binder of a frame has a cell: it is in the program.
-    fn has_cell(&mut self, binder: FrameBinder) -> Rule<bool> {
+    pub(crate) fn has_cell(&mut self, binder: FrameBinder) -> Rule<bool> {
         if matches!(binder.mark, Some(Class::Ghost | Class::Tracked)) {
             return Ok(false);
         }

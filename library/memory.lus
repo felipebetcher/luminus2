@@ -1883,6 +1883,19 @@ public Freezable = free type (
     ),
 };
 
+// A token cut by field with no shell, and mended, through its former's
+// instance of `Divisible` (lang.md 4.6, Cutting and mending): the token as a
+// function of its cell's type, address and part. Where a request asks a
+// field of a record, the checker cuts the token at the record into the token
+// at the address of each field in the program, at the same part, and where
+// the record is asked it mends them all back, as it cuts and mends an access
+// with no shell. The pieces are the fields of the record, a tuple that no
+// declaration can state for every record, so the cut and the mend are the
+// checker's, and an instance is the assumption that its former is so cut.
+// Its constructor is this file's: an instance elsewhere is an `external`.
+#[role(Divisible)]
+public Divisible = free type (Token: function (T: Type, at: Pointer(T), part: Part) -> tracked Type) { () };
+
 #[instance]
 public freezable_of_access: Freezable(
     function (T, at, content, part) { Access(at, content, part = part) },

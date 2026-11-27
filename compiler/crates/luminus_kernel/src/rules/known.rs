@@ -332,6 +332,25 @@ impl<'s> Check<'s> {
         Ok(Some(self.argument_at(arguments, 0)?))
     }
 
+    /// The family of a type `Divisible(family)`, where its head is stated
+    /// `Known::Divisible`. O(1) past its weak head.
+    pub(crate) fn divisible_family(&mut self, type_: Value) -> Result<Option<Value>, Wrong> {
+        let Value::Rigid(rigid) = self.weak_head(type_)? else {
+            return Ok(None);
+        };
+        let node = self.state.region.rigids[rigid.0];
+        if self.known_name(node.global()) != Some(Known::Divisible) {
+            return Ok(None);
+        }
+        let arguments = node
+            .arguments
+            .unwrap_or(crate::rules::value::Arguments::NONE);
+        if arguments.count() != 1 {
+            return Ok(None);
+        }
+        Ok(Some(self.argument_at(arguments, 0)?))
+    }
+
     /// Whether a member is `Fractional(Token)`: a `type` of one parameter,
     /// a family of tokens over one binder of the known `Part`. What its
     /// fields are, `split` and `join`, its role's type says where it is
@@ -347,6 +366,34 @@ impl<'s> Check<'s> {
             return Ok(false);
         };
         Ok(self.known_head(binders[0])? == Some(Known::Part)
+            && matches!(
+                self.weak_head(result)?,
+                Value::Sort(Some(Class::Tracked), _)
+            ))
+    }
+
+    /// Whether a member is `Divisible(Token)`: a `type` of one parameter,
+    /// a family of tokens over a type, a `Pointer` of it and the known
+    /// `Part`, which the cut through an instance reads (`cells.rs`). O(1).
+    fn is_divisible(&mut self, global: Global) -> Rule<bool> {
+        let Some((type_, 1)) = self.former_type(global)? else {
+            return Ok(false);
+        };
+        let Some((types, _, _)) = self.opened_binders(type_, 1)? else {
+            return Ok(false);
+        };
+        let Some((binders, _, result)) = self.opened_binders(types[0], 3)? else {
+            return Ok(false);
+        };
+        Ok(matches!(self.weak_head(binders[0])?, Value::Sort(..))
+            && matches!(
+                self.known_head(binders[1])?,
+                Some(Known::Former {
+                    memory: Some(luminus_terms::Memory::Pointer),
+                    ..
+                })
+            )
+            && self.known_head(binders[2])? == Some(Known::Part)
             && matches!(
                 self.weak_head(result)?,
                 Value::Sort(Some(Class::Tracked), _)
@@ -808,6 +855,7 @@ impl<'s> Check<'s> {
             }
             Known::Judged(judgment) => self.reads_a_property(global, judgment)?,
             Known::Fractional => self.is_fractional(global)?,
+            Known::Divisible => self.is_divisible(global)?,
             Known::Former {
                 table,
                 memory,

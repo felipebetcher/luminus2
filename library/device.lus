@@ -26,7 +26,7 @@
 // Each is kept as it is written: none is dropped, merged with another or moved
 // over another.
 
-(Pointer, Part, Fractional, at_offset, at_cell) = std.memory;
+(Pointer, Part, Fractional, Divisible, at_offset, at_cell) = std.memory;
 (Plain) = std.bytes;
 
 public Device = tracked type (T: Type = _, at: Pointer(T), part: Part = 1) { () };
@@ -87,6 +87,12 @@ public join_device = tracked function (
 #[instance]
 public external fractional_of_device: tracked function (T: Type, at: Pointer(T))
     -> Fractional(function (part) { Device(at, part = part) });
+
+// By field, with no shell: the Device of a block of registers is the Devices
+// of its registers, at one part. The checker cuts and mends it through this
+// instance (lang.md 4.6, Cutting and mending).
+#[instance]
+public external divisible_of_device: Divisible(function (T, at, part) { Device(at, part = part) });
 
 // By range and by cell, as an access is: `cut`, `mend`, `as_cell` and
 // `as_array` of memory.lus with no content. The Device of an array of
