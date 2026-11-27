@@ -1,123 +1,75 @@
 # Unit 52: conversion as one run of the machine
 
-## What it stands on
+Not finished: the first row stands, the second (the halving in bounded
+memory) does not.
 
-- `luminus_kernel/src/rules/convert.rs`: `compare_pairs`, the loop of
-  turns of one pair asked, and `compare_heads` with its `Next` (an
-  answer, or the next pair of the same turn, which makes the last field
-  a loop); every other comparison of several pairs recurses through
-  `compare`, `compare_towards` and `Check::nested` (`GrowingStack`).
-- `undecided.rs`: `Conversion`, `Difference` (`No`, `Beside`), `and`,
-  `ends`, the blocked pairs in the region.
-- `answers.rs` and the readings of `value.rs`: a pair found equal is
-  kept with `reads_since(start)`, a span of what the region noted; a
-  turn's difference rests on its own reading (`different_after`).
-- `level.rs` `levels_aside`, `state.rows_in_work`/`rows_depth`, the
-  trials (`trial`, `give_up`, `passed_over`).
-- `evaluate.rs`: the machine (`Pending`, `Opening`, `keep_step`,
-  `keep_weak_head`) and `collect.rs`.
+## What stands
 
-## What it adds
+- Conversion is a machine with its stack of rests in the heap
+  (`convert.rs`, The machine). The value nested through its first field
+  is checked 100,000 deep (`depth.rs`). The nested conversion was held
+  against it under every tuning on every program before it went.
+- Two `match`es of two terms met again inside their own branches are not
+  one (`theory.md`, Propositions; `matching/waiting_errors.lus`, `twins`).
 
-1. **Conversion's machine** (`convert.rs`). One loop over a stack of
-   frames in the heap, as evaluation's `Pending`. A frame is either a
-   turn (the pair asked, its key, where its reading began, the turn
-   around it) or a comparison of several pairs that holds its cursor and
-   its answer so far: the arguments of two calls, the binders and the
-   result of two function types, the fields under eta, what two `match`es
-   read, their arms, the parts of two casts, the sides and the rows of
-   two equalities, the levels of a spine. What is done with an answer
-   once it comes is the frame's resume: `and` and `ends`, a trial given
-   up, `rigids_one` after the arguments, the kinds after the binders,
-   levels set aside, a row in work. A step answers its turn, goes on to
-   the next pair of the same turn (the tail, as `Next::Pair` is today),
-   or pushes a frame and asks a pair. The entries (`conversion`,
-   `conversion_fit`, `blocked_beside`, `as_written`, `atoms_compared`)
-   each start a run. Where a run is refused, the state a frame sets
-   while a pair below it runs (the turn, levels aside, the rows in work)
-   is put back to what it was at the entry.
+## What is left: the halving
 
-   The order is depth-first, the order of the recursion today. So a
-   pair's whole comparison lies between where its reading began and its
-   answer. A reading stays a span of what the region notes, and the turn
-   frame holds "this answer goes to key k" (`first` and `start` of
-   `compare_pairs` move there). An order that interleaved the pairs of
-   two turns would put one turn's reads into the other's span: an answer
-   kept with too much, and a difference blocked on an unknown it never
-   read. That is why the machine is a stack.
+`halved(4000, power_of_two(4000))` down to `1` holds about 2 MB, 600 KB
+at 2,000 bits: the square of the bits. Two things keep every half:
 
-   What refuses the defect written again: a step that compares a pair
-   by calling an entry of the machine would nest. A line of `DECIDERS`
-   allows the call of the entry only in the entries
-   (`luminus_cli/tests/structure.rs`).
+1. The steps of the recursion `halved(k, half(n))` are kept, each in the
+   cell of the step before it (`keep_step`), from the neutral the opening
+   began at, until the opening ends; each step holds its arguments.
+2. The argument `half(half(...))` is a chain of calls, each a neutral
+   that keeps its argument after its cell holds its number: a comparison
+   as written may still compare it by its arguments.
 
-2. **A step for each frame.** A turn spends a step today, but a level
-   of a spine and a pair of a comparison of several spend none, so a
-   walk repeated at each level escapes the bound of steps. Each frame
-   resumed spends one. Every count of steps moves, and no answer does: a
-   limit only refuses, and no test reads a count of steps as it stands.
+Tried, measured, and set aside in this session (the patches are not
+kept; this says what they showed):
 
-3. **The order of the pairs as a tuning.** `Tuning::pairs`: the pairs
-   of a comparison of several are taken first first, or last first,
-   where none reads what an earlier one gave. A binder's type reads the
-   variable of the binder before it, so binders keep their order. Equal
-   and apart must not move with it, and what is blocked may. The net of
-   tunings checks every program again under it and compares the
-   reports.
+- The cells of the steps an opening in work has passed, held weakly by
+  the collection (a step dropped is made again where it is asked):
+  answer-preserving, and by itself it does not bound the halving (600 KB
+  and 2 MB). Held weakly for every young neutral rather than for those an
+  opening passes, it made `depth.rs`,
+  `a_function_that_calls_itself_is_run_in_a_proof`, run without end: a
+  dropped step is made again at each level that asks.
+- A young neutral whose cell holds a value that is no neutral written as
+  that value wherever it stood (GHC's update): with (1) it holds the
+  halving linear (300 KB at 2,000 bits, 600 KB at 4,000). But it changes
+  what the rules see: a call is no longer there to compare as written or
+  to write back in a message, and with `computing` off, `half` steps to
+  `.Successor(half(...))`, so a value one call deep becomes a chain as
+  deep as the number, and the walks that nest on it grew the stacks of
+  the net of programs to 15 GB. A rule that changes what rules see is no
+  collection.
 
-4. **The halving** (`evaluate.rs`, outside conversion). Measured on
-   `down(4000, power_of_two(4000))` by halvings down to `1`: refused
-   under 1 MB and accepted under 2 MB, compared with `1` or read
-   through a `match` to a `Bool` alike. `power_of_two(4000)` alone fits
-   in 200 KB. Two things keep the halves:
+What I would do next: decide when a computed call may stop keeping its
+arguments. Its arguments are read for two things: a comparison as written
+(`compare_waiting`, `written_one`, at two calls of one definition), and
+a term written back. Both could read the call's arguments through a
+record that the collection may drop once the cell holds a value, as a
+weak entry, where a comparison as written that finds them gone opens
+both sides, which it does anyway when they are not one as written. That
+keeps the shape the rules see (the neutral stays a neutral) and lets the
+halves go. It needs the reasoning that no answer and no message moves
+when the arguments are gone, and a tuning that drops them at every
+collection, for the nets to check it.
 
-   - conversion asks the reading of numbers first, and the reading
-     opens a value one step at a time (`reading.rs`, `opened_value`);
-   - even in one run to the weak head, an opening keeps each step in
-     the cell of the step before it (`Pending::Opening`, `keep_step`).
-     Every call of the recursion and the argument it holds stay
-     reachable from the first until the opening ends.
+## The questions of the brief
 
-   STG's update frames, Rocq's `Zupdate` and Lean's cache of `whnf`
-   keep the weak head of the term asked and no step between. I will
-   change what an opening keeps so that a step it passes through is
-   held by nothing, measure the peak at two sizes, and say the result
-   in my report.
-
-## Rows
-
-- `depth.rs`, `a_value_nested_through_its_first_field_is_compared_with_another`:
-  100,000 deep, on the smallest stacks as each depth test is.
-- The halving: a program at a fuel and at twice it, under a `space`
-  bound that the quadratic hold passes and a linear one does not.
-
-## Research (read in the sources)
-
-- Lean 4 kernel (`type_checker.cpp`): `is_def_eq_core` recurses, and is
-  bounded by `check_system` and the recursion depth, which throw past a
-  limit. Lazy delta is a loop (`lazy_delta_reduction`). The cache of
-  equal pairs is kept on success only, post-order, and there is no undo:
-  the kernel has no unknowns.
-- Rocq (`kernel/conversion.ml`): `ccnv`/`eqappr`/`convert_stacks`
-  recurse on the OCaml stack. The stack of a value is a zipper, and
-  `cmp_rec` compares from the outermost elimination inward. There is no
-  pair cache; `NotConvertible` is caught at the speculative `FFlex`.
-- Agda (`Conversion.hs`): `compareElims` recurses under `catchConstraint`,
-  which turns a blocked comparison into a constraint and goes on; the
-  constraints awake are a flat loop.
-- smalltt (`Unification.hs`): `Rigid`/`Flex`/`Full`, all recursive.
-
-None runs conversion as a loop over frames. What I take: the post-order
-store of a pair found equal (Lean), which here is the turn frame
-answering; the speculative try with its undo (Rocq's `try … with`,
-smalltt's `Flex`), which here is the trial a frame holds; going on past
-a blocked pair (Agda), which exists. The loop itself follows
-evaluation's machine here and Rocq's `knh`/`knr` over a stack of
-eliminations.
-
-## What I will name at the end
-
-What the depth of the thread's stack still follows: a question
-conversion asks of another rule, which may compare again (a cast opened
-by its rules, the type of a value that waits, the walk of `OneValue`,
-the row of an equality), each with the program that shows it.
+- The depth of the thread's stack no longer follows the depth of two
+  values compared. It still follows a question conversion asks of
+  another rule that compares again: the class of a type (`single`,
+  `walk`), the type of a value that waits (`type_of_waiting`), a cast
+  opened by its rules (`compared_step` through `cast.rs`), the row of an
+  equality (`row`), each through `Check::nested`, and the comparison
+  tried as written and the sides read again from rows, one run inside a
+  run each (`RECURSIONS`).
+- Interleaving does not happen: the stack is last in, first out, so a
+  reading is a span and the turn holds its key. The order is the rule's,
+  not a tuning: the pairs of a comparison of several are a telescope.
+  Taken last first, `a: u8` was compared with `natural(a)` and ran to the
+  bound of steps, and the twins above showed up.
+- A level of a spine walked spends a step; counts move only where spines
+  are compared, and no program of `tests/` met a bound for it.
