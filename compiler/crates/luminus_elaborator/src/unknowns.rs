@@ -560,10 +560,10 @@ pub(crate) fn told(check: &mut Ck<'_>) {
         unknowns.wait_new(waits.on, step);
     }
     for Comparison { found, expected } in check.take_handed_back() {
-        let run = check.run_mut();
-        let (place, refined) = (run.place(run.standing_at), run.refined);
+        let run = check.run();
+        let (place, refined) = (run.place(run.standing_at), check.refinement());
         let step = Waiting::new(Waits::Comparison { found, expected }, place, refined);
-        run.unknowns.woken_new(step);
+        crate::elaboration::unknowns(check).woken_new(step);
     }
     for unknown in check.take_given() {
         crate::elaboration::unknowns(check).wake(unknown);
