@@ -1220,7 +1220,8 @@ arm of the work (`luminus_cli/tests/structure.rs`).
   function crosses and is given no binder its declaration holds in the
   program that the copy erases, a `match` of several arms looks at no
   binder the copy erases). `replay/compiled.rs` also asks the layout of
-  each binder that runs (`has_layout`, LUS6002), stuck only at constants
+  each binder that runs and of the result of each function that runs
+  (`has_layout`, LUS6002), and so does each copy, stuck only at constants
   of the definition being no error. `Cycles` is the graph of instance
   binders of a block whose growing cycles are LUS6004, its edges read
   by `termination.rs` from each compiled call inside a cycle

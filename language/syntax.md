@@ -945,7 +945,11 @@ value mentions nothing the branch bound or refined; otherwise the error is
 context. A name or a path is refined as it stands. A name of the top level
 has its value, which no branch changes: its occurrences in the expected type,
 as written, are read as the constructor, as those of an expression are
-below, and a branch no value reaches is checked at that type too. Any other expression `e`
+below, and a branch no value reaches is checked at that type too. An
+occurrence is a name, a path or a value that waits: a constructor written out
+is a value form, and the same constructor in the expected type is no
+occurrence of it, so `match Flag.A` at `F(.A)` checks its branch `.B` at
+`F(.A)`. Any other expression `e`
 is first a binding with no name: its occurrences in the expected type are
 read as that binding where the abstracted type still checks (where it does
 not, a type mismatch names what stayed unrefined), and in the branch the

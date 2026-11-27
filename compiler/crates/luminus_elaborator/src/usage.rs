@@ -300,6 +300,10 @@ fn named(check: &mut Elaborator<'_>, fault: &Fault) -> String {
     text
 }
 
+/// LUS6002 of the result of a function that runs, which no binder of the
+/// source names.
+const RESULT_HAS_NO_LAYOUT: &str = "the result of this function is in the program, and its type has no layout here: hold it behind a `Pointer`, or give it a type whose size is known";
+
 /// What stopped a part the checker computes, in words.
 fn stuck_at(check: &mut Elaborator<'_>, stuck: Option<luminus_kernel::StuckAt>) -> String {
     match stuck {
@@ -357,7 +361,12 @@ fn report(check: &mut Elaborator<'_>, faults: Vec<Fault>, whole: Place) -> bool 
             continue;
         }
         let name = named(check, &fault);
-        let mut message = Message::new(text(fault.kind)).with("name", Named::Text(name));
+        // The layout a function's result owes names no local.
+        let said = match (fault.kind, fault.local) {
+            (FaultKind::NoLayout, None) => RESULT_HAS_NO_LAYOUT,
+            _ => text(fault.kind),
+        };
+        let mut message = Message::new(said).with("name", Named::Text(name));
         // A local of a type with no mark: its class is why it has no bytes.
         if let (FaultKind::ErasedUsed, Some(local)) = (fault.kind, fault.local) {
             let type_ = check.local_type(local);

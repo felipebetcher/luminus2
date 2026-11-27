@@ -3,7 +3,9 @@
 //!
 //! **A layout.** Each binder that runs, held `linear` or `free` where code
 //! runs, has a layout: a parameter, a local, a field, a binder of a join
-//! point. Where `layout` of its type is stuck only at constants of the
+//! point, and the result of a function that runs, which a value of the
+//! program fills and the function gives back (`language/values.md`, What
+//! runs). Where `layout` of its type is stuck only at constants of the
 //! definition, each copy asks it again with their values; stuck at
 //! anything else, it has none (`NoLayout`, LUS6002). A key and a constant
 //! are no binder of the program: they have no cell where code runs.
@@ -49,9 +51,14 @@ pub(super) struct Compiled {
     beside: Vec<Owed>,
 }
 
-/// What a body owes as code: a binder's layout, or a copy demanded.
+/// What a body owes as code: the layout of a binder's type, or of a
+/// result's, which names no local; or a copy demanded.
 enum Owed {
-    Layout(crate::rules::value::Local, crate::rules::count::Spot),
+    Layout {
+        type_: Value,
+        local: Option<crate::rules::value::Local>,
+        place: crate::rules::count::Spot,
+    },
     Copy(crate::rules::copies::Demanded),
 }
 
@@ -67,14 +74,17 @@ impl Compiled {
     /// the end of the block.
     fn owe<'s>(&mut self, check: &mut Check<'s>, owed: Owed) -> Rule<()> {
         match owed {
-            Owed::Layout(local, place) => {
+            Owed::Layout {
+                type_,
+                local,
+                place,
+            } => {
                 let Some(layout) = self.layout(check)? else {
                     return Ok(());
                 };
-                let type_ = check.state.region.locals[local.0].type_;
                 if !check.has_layout(layout, type_)? {
                     check.count.place = place;
-                    check.fault(FaultKind::NoLayout, Some(local), None);
+                    check.fault(FaultKind::NoLayout, local, None);
                 }
             }
             Owed::Copy(demanded) => check.count.demanded.push(demanded),
@@ -114,7 +124,35 @@ impl<'s> Analysis<'s> for Compiled {
         if matches!(check.state.region.locals[local.0].origin, Origin::Constant) {
             return Ok(());
         }
-        let owed = Owed::Layout(local, binder.place);
+        let owed = Owed::Layout {
+            type_: check.state.region.locals[local.0].type_,
+            local: Some(local),
+            place: binder.place,
+        };
+        match paths.beside() {
+            Some(_) => {
+                self.beside.push(owed);
+                Ok(())
+            }
+            None => self.owe(check, owed),
+        }
+    }
+
+    fn result_entered(
+        &mut self,
+        check: &mut Check<'s>,
+        paths: &Paths,
+        type_: Value,
+        place: crate::rules::count::Spot,
+    ) -> Rule<()> {
+        if !paths.runs() || paths.tracked() || paths.checked() {
+            return Ok(());
+        }
+        let owed = Owed::Layout {
+            type_,
+            local: None,
+            place,
+        };
         match paths.beside() {
             Some(_) => {
                 self.beside.push(owed);

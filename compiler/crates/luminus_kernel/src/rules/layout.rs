@@ -1319,7 +1319,9 @@ impl<'s> Check<'s> {
                 || match self.in_program(class_type)? {
                     Some(Answer::No) => true,
                     Some(_) => false,
-                    None => return Ok(None),
+                    // Whether the field is in the program waits on what
+                    // its type reads, as the class of a whole type does.
+                    None => return Ok(self.stuck_on(class_type)),
                 };
             if erased {
                 fields.push(None);

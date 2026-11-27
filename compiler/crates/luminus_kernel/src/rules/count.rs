@@ -792,9 +792,11 @@ pub(crate) enum Event {
         mark: Option<Class>,
         to: Given,
     },
-    /// The position of the body of a function, of this result type.
+    /// The position of the body of a function, of this result type, and
+    /// the place of the function, where its result is said.
     EnterResult {
         type_: Value,
+        place: Spot,
     },
     /// A part the checker computes, of this type: what it computes to
     /// is given once the part is walked.
@@ -2242,7 +2244,8 @@ impl<'s> Check<'s> {
     /// Enters the position of the body of a function.
     pub(crate) fn enter_result(&mut self, type_: Value) {
         if self.count.erased == 0 {
-            self.count.push(Event::EnterResult { type_ });
+            let place = self.count.place;
+            self.count.push(Event::EnterResult { type_, place });
             self.flow(Standing::Result { type_ });
         } else {
             self.count.erased += 1;
