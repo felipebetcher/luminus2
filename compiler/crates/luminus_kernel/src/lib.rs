@@ -48,10 +48,12 @@ pub use rules::shape::{
     Shape, Shaped, Sign, StatementShape, Step,
 };
 pub use rules::termination::{CycleMention, Handed, Passed, goes_down};
-pub use rules::typed::{Expected, HoldsWhat, Mismatched, Over, Reads, Typed, Walked, Writing};
+pub use rules::typed::{
+    Checked, CheckedWaits, Expected, HoldsWhat, Mismatched, Over, Reads, Typed, Walked, Writing,
+};
 pub use rules::typing::Statements;
 pub use rules::typing::{BinderPart, Binding, Binds, DefaultPart, Fields, Sequence, Telescope};
-pub use rules::undecided::{Blocked, Comparison, GoesOn, Undecided, Waiting};
+pub use rules::undecided::{Blocked, Comparison, GoesOn, Next, Undecided, Waiting};
 pub use rules::unify::Equation;
 pub use rules::value::{
     Arguments, Closure, Environment, Flexible, Instance, Local, Neutral, ReadUnder, ReadingStart,

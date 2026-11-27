@@ -342,7 +342,7 @@ pub(crate) fn cells_where_array(
         _ => typed,
     };
     let Some(array) = array else {
-        return Ok(match check.checked(typed, asked)? {
+        return Ok(match crate::expression::by_rule(check, typed, asked)? {
             Ok(checked) => Ok(checked),
             Err(luminus_kernel::Mismatched(typed)) => Err(typed),
         });

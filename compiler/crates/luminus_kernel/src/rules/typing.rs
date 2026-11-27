@@ -91,7 +91,7 @@ use crate::rules::matching::{
 use crate::rules::numbers::Numeric;
 use crate::rules::run::{Conversion, Differ, Part, Refusal, Run, Wrong};
 use crate::rules::typed::{Expected, Over, Typed, Writing};
-use crate::rules::undecided::{Compared, Comparison};
+use crate::rules::undecided::{Compared, Comparison, GoesOn, Next, Waiting};
 use crate::rules::value::{Arguments, Closure, Environment, Frame, Global, RigidNode, Value};
 
 /// How the term of the type of a literal is written.
@@ -3169,12 +3169,29 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     asking.answer(self, part)?
                 }
                 CallStep::OthersWalked(walked) => walked.go_on(self)?,
-                CallStep::Waits(waiting) => {
-                    let blocked = Conversion::Blocked(waiting.blocked());
-                    waiting.answered(self, blocked)?
-                }
+                CallStep::Waits(waiting) => self.waited(*waiting)?,
                 CallStep::Typed(typed) => return Ok(typed),
             }
+        }
+    }
+
+    /// The kernel's answer to a step that waits: it has no unknown, so
+    /// what conversion left blocked stays blocked, and the rule refuses
+    /// on the unknown it waits on.
+    fn waited<S: GoesOn<'s, R>>(
+        &mut self,
+        waiting: Waiting<R::Unknown, S>,
+    ) -> Rule<'s, S::Step, R> {
+        let blocked = Conversion::Blocked(waiting.blocked());
+        waiting.answered(self, blocked)
+    }
+
+    /// The step after one that compared, as the kernel's driver answers
+    /// it (`waited`).
+    fn went_on<S: GoesOn<'s, R>>(&mut self, next: Next<'s, R, S>) -> Rule<'s, S::Step, R> {
+        match next {
+            Next::Step(step) => Ok(step),
+            Next::Waits(waiting) => self.waited(*waiting),
         }
     }
 
@@ -3734,7 +3751,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let found = self.infer(term, environment)?;
         // The part found, at the type expected, by the one rule of a part
         // found where a type is asked, which keeps the part whole.
-        match self.checked(found, Expected(expected))? {
+        let checked = self.checked(found, Expected(expected))?;
+        match self.went_on(checked)? {
             Ok(typed) => Ok(typed),
             Err(_) => Err(Wrong::Mismatch.into()),
         }

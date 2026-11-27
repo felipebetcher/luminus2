@@ -276,9 +276,21 @@ impl<U: Copy, S> Waiting<U, S> {
     where
         S: GoesOn<'s, R>,
     {
-        check.fitted_after(self.comparison, answer)?;
-        self.rule.go_on(check)
+        match check.fitted_after(self.comparison, answer) {
+            Ok(()) => self.rule.go_on(check),
+            Err(refusal) => self.rule.refused(check, refusal),
+        }
     }
+}
+
+/// What a step answers where the one part it asks is compared with a
+/// type: the step after it, or that the comparison waits, with the rule
+/// stopped at `S`.
+#[must_use]
+pub enum Next<'s, R: Run<'s>, S: GoesOn<'s, R>> {
+    Step(S::Step),
+    /// Boxed, since it is rare and the step after is moved at each step.
+    Waits(Box<Waiting<R::Unknown, S>>),
 }
 
 pub(crate) mod sealed {
@@ -299,6 +311,26 @@ pub trait GoesOn<'s, R: Run<'s>>: sealed::Sealed {
     ///
     /// What the next step refuses.
     fn go_on(self, check: &mut Check<'s, R>) -> Result<Self::Step, Refusal<R::Unknown>>;
+
+    /// What the rule answers where the comparison is refused once the
+    /// driver answered: the refusal, as where conversion refuses at
+    /// once. A rule that answers a refused comparison otherwise, or ends
+    /// what it holds open first, says so here.
+    ///
+    /// # Errors
+    ///
+    /// The refusal, or what the rule makes of it.
+    fn refused(
+        self,
+        check: &mut Check<'s, R>,
+        refusal: Refusal<R::Unknown>,
+    ) -> Result<Self::Step, Refusal<R::Unknown>>
+    where
+        Self: Sized,
+    {
+        let _ = check;
+        Err(refusal)
+    }
 }
 
 impl<'s, R: Run<'s>> Check<'s, R> {

@@ -251,7 +251,7 @@ fn family_of(
             let over =
                 luminus_kernel::quote_abstracting(check, whole, leaf, level).map_err(escaped)?;
             let typed = check.infer(over, inside)?;
-            Ok(check.checked(typed, result)??)
+            Ok(crate::expression::by_rule(check, typed, result)??)
         },
     );
     check.run_mut().leave(depth);

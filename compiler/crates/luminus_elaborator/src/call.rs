@@ -417,11 +417,7 @@ fn steps<'s, A: Into<Answer>>(
                 Answer::Given(part) => asking.answer(check, part)?,
                 Answer::Last(_) => return Err(luminus_kernel::Wrong::Malformed.into()),
             },
-            CallStep::Waits(waiting) => {
-                let comparison = Some(waiting.comparison());
-                let answer = crate::unify::undecided(check, waiting.blocked(), comparison)?;
-                waiting.answered(check, answer)?
-            }
+            CallStep::Waits(waiting) => crate::unify::went_on(check, *waiting)?,
             CallStep::Typed(typed) => return Ok(typed),
         }
     }

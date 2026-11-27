@@ -57,6 +57,7 @@ use crate::rules::count::{Apart, Position};
 use crate::rules::holds::Holding;
 use crate::rules::run::Refusal;
 use crate::rules::run::{Run, Wrong};
+use crate::rules::undecided::{Compared, GoesOn, Next, Waiting};
 use crate::rules::value::{Environment, Value};
 
 pub(crate) mod sealed {
@@ -454,6 +455,51 @@ impl<U> From<Mismatched<U>> for Refusal<U> {
     }
 }
 
+/// Where the rule of a part found where a type is asked stopped at a
+/// comparison that is blocked: the part, and the type asked.
+pub struct CheckedWaits<U> {
+    found: Typed<U>,
+    expected: Expected<U>,
+}
+
+impl<U> CheckedWaits<U> {
+    /// The part, at the type asked.
+    fn at_type(self) -> Typed<U> {
+        let Self { found, expected } = self;
+        Typed {
+            term: found.term,
+            type_: expected.0,
+            made: found.made,
+            value: found.value,
+            holding: found.holding,
+            stays: std::marker::PhantomData,
+        }
+    }
+}
+
+impl<'s, R: Run<'s>> GoesOn<'s, R> for CheckedWaits<R::Unknown> {
+    type Step = Checked<R::Unknown>;
+
+    fn go_on(self, _: &mut Check<'s, R>) -> Result<Checked<R::Unknown>, Refusal<R::Unknown>> {
+        Ok(Ok(self.at_type()))
+    }
+
+    /// Two types found apart once the driver answered: the part given
+    /// back, as where they are apart at once.
+    fn refused(
+        self,
+        _: &mut Check<'s, R>,
+        refusal: Refusal<R::Unknown>,
+    ) -> Result<Checked<R::Unknown>, Refusal<R::Unknown>> {
+        match refusal {
+            Refusal::Wrong(Wrong::Mismatch) => Ok(Err(Mismatched(self.found))),
+            refusal => Err(refusal),
+        }
+    }
+}
+
+impl<U> crate::rules::undecided::sealed::Sealed for CheckedWaits<U> {}
+
 /// The type a rule asks a part at. Only a rule makes one, so a driver
 /// hands down the type the rule wanted there and no other.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -722,13 +768,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// The rule of a term found where a type is asked: the two fit, and
-    /// a type belongs to a marked sort by its class. Where the comparison
-    /// is blocked, it is handed with what it waits on to whoever runs the
-    /// rules (`Run::undecided`): an elaborator keeps it and asks it again
-    /// once the unknown is solved. So no run that can wait has a rule
-    /// that refuses there. The answer is the term at the type asked, or
-    /// the term given back where the two types differ, for whoever may
-    /// cast between them.
+    /// a type belongs to a marked sort by its class. A rule of one step:
+    /// the term at the type asked, or the term given back where the two
+    /// types differ, for whoever may cast between them; where the
+    /// comparison is blocked, that it waits (`Next::Waits`), the term
+    /// held, and the driver answers what came of the pairs
+    /// (`Waiting::answered`): so no run that can wait has a rule that
+    /// refuses there.
     ///
     /// # Errors
     ///
@@ -737,25 +783,22 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         found: Typed<R::Unknown>,
         expected: Expected<R::Unknown>,
-    ) -> Result<Checked<R::Unknown>, Refusal<R::Unknown>> {
-        if found.type_ != expected.0 {
-            let compared = self.has_type_kept(found.type_, expected.0, |check| {
-                check.value(&found).map_err(Refusal::from)
-            });
-            match compared {
-                Ok(()) => {}
-                Err(Refusal::Wrong(Wrong::Mismatch)) => return Ok(Err(Mismatched(found))),
-                Err(refusal) => return Err(refusal),
-            }
+    ) -> Result<Next<'s, R, CheckedWaits<R::Unknown>>, Refusal<R::Unknown>> {
+        let waits = CheckedWaits { found, expected };
+        if waits.found.type_ == expected.0 {
+            return Ok(Next::Step(Ok(waits.at_type())));
         }
-        Ok(Ok(Typed {
-            term: found.term,
-            type_: expected.0,
-            made: found.made,
-            value: found.value,
-            holding: found.holding,
-            stays: std::marker::PhantomData,
-        }))
+        let compared = self.has_type_or_waits(waits.found.type_, expected.0, |check| {
+            check.value(&waits.found).map_err(Refusal::from)
+        });
+        match compared {
+            Ok(Compared::Holds) => Ok(Next::Step(Ok(waits.at_type()))),
+            Ok(Compared::Waits(blocked, comparison)) => Ok(Next::Waits(Box::new(Waiting::new(
+                waits, blocked, comparison,
+            )))),
+            Err(Refusal::Wrong(Wrong::Mismatch)) => Ok(Next::Step(Err(Mismatched(waits.found)))),
+            Err(refusal) => Err(refusal),
+        }
     }
 
     /// A second typed term of a part that stood where nothing is

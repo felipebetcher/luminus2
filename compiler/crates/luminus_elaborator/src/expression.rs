@@ -839,6 +839,17 @@ pub(crate) fn checked(
     Ok(met)
 }
 
+/// The rule of a part found where a type is asked (`Check::checked`),
+/// driven: the part at the type, or given back where the two differ.
+pub(crate) fn by_rule(
+    check: &mut Ck<'_>,
+    typed: Typed<Unknown>,
+    expected: Expected<Unknown>,
+) -> Elab<luminus_kernel::Checked<Unknown>> {
+    let next = check.checked(typed, expected)?;
+    crate::unify::next(check, next)
+}
+
 /// The part as the rule, the array or the cast gives it at the type
 /// expected (`checked`).
 fn met(
@@ -849,7 +860,7 @@ fn met(
 ) -> Elab<Typed<Unknown>> {
     let found = typed.type_();
     let wanted = expected.type_();
-    let typed = match check.checked(typed, expected)? {
+    let typed = match by_rule(check, typed, expected)? {
         Ok(checked) => return Ok(checked),
         Err(luminus_kernel::Mismatched(typed)) => typed,
     };

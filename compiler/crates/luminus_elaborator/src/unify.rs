@@ -117,14 +117,14 @@
 
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_kernel::{
-    Blocked, Comparison, Conversion, EliminationShape, Environment, HeadShape, Held, Refusal,
-    Shape, Undecided, Value, Wrong,
+    Blocked, Comparison, Conversion, EliminationShape, Environment, GoesOn, HeadShape, Held, Next,
+    Refusal, Shape, Undecided, Value, Waiting as KernelWaiting, Wrong,
 };
 use luminus_syntax::Expression;
 use luminus_terms::{Known, Unknown};
 
 use crate::deciders::{Decision, When};
-use crate::elaboration::{Ck, Elab, Stop, blame, stand_under};
+use crate::elaboration::{Ck, Elab, Elaboration, Stop, blame, stand_under};
 use crate::names::{At, Place};
 use crate::unknowns::{Purpose, Waiting, Waits};
 use crate::walk::take_up;
@@ -195,6 +195,30 @@ pub(crate) fn undecided(
             Ok(Conversion::Equal)
         }
         (answer, _) => Ok(answer),
+    }
+}
+
+/// A rule that is a value goes on from a step that waits (`luminus_kernel`,
+/// `call.rs`): the pairs are solved or kept to be asked again, as
+/// `undecided` goes on from them with the comparison, and the rule is
+/// answered what came of them.
+pub(crate) fn went_on<'s, S: GoesOn<'s, Elaboration<'s>>>(
+    check: &mut Ck<'s>,
+    waiting: KernelWaiting<Unknown, S>,
+) -> Elab<S::Step> {
+    let answer = undecided(check, waiting.blocked(), Some(waiting.comparison()))?;
+    Ok(waiting.answered(check, answer)?)
+}
+
+/// The step after one that compared: given, or gone on to from a wait
+/// (`went_on`).
+pub(crate) fn next<'s, S: GoesOn<'s, Elaboration<'s>>>(
+    check: &mut Ck<'s>,
+    next: Next<'s, Elaboration<'s>, S>,
+) -> Elab<S::Step> {
+    match next {
+        Next::Step(step) => Ok(step),
+        Next::Waits(waiting) => went_on(check, *waiting),
     }
 }
 
