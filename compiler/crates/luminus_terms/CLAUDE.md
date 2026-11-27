@@ -72,7 +72,8 @@ only way to make one, and the block a finished one is frozen into.
   and the words of the library it gives (`Rep`, `RepWord`), an
   allocator (`Allocates`), a static address (`StaticAddress`), an address at a constant
   offset from another (`AddressAtOffset`), `outer` (`Outer`), `pack` and
-  `unpack` (`Packing`), `from_bits` (`FromBits`), `Part`, a fraction type
+  `unpack` (`Packing`), `from_bits` (`FromBits`), `lane` (`Lane`),
+  `splat` and `insert` (`VectorLiteral`), `Part`, a fraction type
   with its laws (`Fraction`, `FractionLaw`), an operation of a number
   system, whichever the system (`Operation`), and a view of a type into
   one (`View`, `bits_of` among them). A member states whether

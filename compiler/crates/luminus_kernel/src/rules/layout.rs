@@ -13,8 +13,10 @@
 //!   `.Record(.Erased(.End), 0, 1)`; a function type that runs is
 //!   `.Scalar(.Code, 8, 8)`.
 //! - A former of the backend's table (`Known::Former`, `Table`) is its
-//!   row: a byte, an address, an array, `Unaligned` and a float. A fixed
-//!   integer of closed sign and width is a number of its bytes. At the
+//!   row: a byte, an address, an array, `Unaligned`, a float, and a
+//!   vector, the unsigned number of its bytes at the lesser of its size
+//!   and 16, its count of lanes what the library's `count` computes. A
+//!   fixed integer of closed sign and width is a number of its bytes. At the
 //!   call itself, an array is `.Array(layout(T), n)` and `Unaligned(T)`
 //!   is `.Unaligned(layout(T))`, whatever `T` and `n` are; inside a
 //!   record the element is laid out, since its size gives the offsets.
@@ -32,7 +34,7 @@
 //!   states no `#[tag(W)]`, and the tag shape otherwise, its tag of
 //!   the bytes `W` states where it states one. A field whose type waits on a variable leaves which are
 //!   built waiting, and the type stuck.
-//! - It is stuck at a type variable, a sign or width not closed, a
+//! - It is stuck at a type variable, a sign, width or count not closed, a
 //!   declared type the table does not hold, a field that is stuck, a size
 //!   of `2^64` bytes or more, and a `type` that holds itself, or a `type`
 //!   whose layout asks it, in a field not behind an address: the type of

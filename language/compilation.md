@@ -230,7 +230,8 @@ program and its result. A vector of 8 or 16 bytes crosses, alone or in a
 struct, as the C of the target passes one of that size: `uint32x2_t` and
 `uint32x4_t` on `arm64-apple`, `__m64` and `__m128i` on `x86_64-linux`. An
 array (LUS6010) and a vector of any other size (LUS6015) do not cross by
-value. The symbol is the name written after `=` in the declaration, or else
+value, and the vector does not in a struct either: how a target passes one
+of another size hangs on its features, as AVX on x86-64. The symbol is the name written after `=` in the declaration, or else
 the name of the `external`; several declarations may name one symbol where
 they agree, and a symbol has one C type (LUS6006): what a pointer points
 at is no part of it, since it changes no call and no link, as C's own
