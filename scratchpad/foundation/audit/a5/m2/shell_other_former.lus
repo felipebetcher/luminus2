@@ -1,0 +1,19 @@
+// tokens.md, The moves: the cut by field with a shell of a former other than
+// `Access`, a token that holds the content of its cell. Its mend gives the
+// content back with its erased field, which only the shell keeps.
+(Pointer, Part) = std.memory;
+
+external Mine: function (T: Type = _, at: Pointer(T), content: Content(T), part: Part = 1) -> tracked Type;
+// Its instance of the trait of the cut with a shell, an `external` as
+// `Divisible`'s is: #[instance] external ... (the trait is to be named).
+
+Pair = type { (left: u64, right: u64, note: ghost Natural) };
+
+external poke: function (at: Pointer(u64), v: ghost u64 = _, m: Mine(at, .Initialized(v)) = _) -> (m);
+
+// The token of `left` is lent; the rest stays held, `note` in the shell; the
+// mend gives `Mine(at, .Initialized(p))` back whole.
+lend = function (at: Pointer(Pair), p: ghost Pair, m: Mine(at, .Initialized(p))) -> (m: Mine(at, .Initialized(p))) {
+    poke(at = at.left.pointer);
+    (m = _)
+};
