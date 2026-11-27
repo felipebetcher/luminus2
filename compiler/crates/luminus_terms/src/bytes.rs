@@ -500,7 +500,8 @@ impl Out<'_> {
             }
             Known::Allocates => self.word(10),
             Known::StaticAddress => self.word(11),
-            Known::AddressAtOffset => self.word(12),
+            Known::AtOffset => self.word(12),
+            Known::Retype => self.word(46),
             Known::Outer => self.word(13),
             Known::Packing { packs, unaligned } => {
                 self.word(14);
@@ -536,6 +537,7 @@ impl Out<'_> {
             Known::Replicate => self.word(25),
             Known::ArrayLength => self.word(26),
             Known::Fractional => self.word(45),
+            Known::Divisible => self.word(47),
             Known::Frame => self.word(27),
             Known::EndCell => self.word(28),
             Known::Held => self.word(29),
@@ -965,7 +967,7 @@ impl In<'_> {
             }
             10 => Known::Allocates,
             11 => Known::StaticAddress,
-            12 => Known::AddressAtOffset,
+            12 => Known::AtOffset,
             13 => Known::Outer,
             14 => Known::Packing {
                 packs: self.flag()?,
@@ -1055,6 +1057,8 @@ impl In<'_> {
             43 => Known::Lane,
             44 => Known::VectorLiteral,
             45 => Known::Fractional,
+            46 => Known::Retype,
+            47 => Known::Divisible,
             _ => return Err(Unreadable),
         })
     }

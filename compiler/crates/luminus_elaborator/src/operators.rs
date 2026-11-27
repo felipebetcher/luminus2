@@ -890,6 +890,32 @@ pub(crate) fn slot_of(
     }
 }
 
+impl<'s> crate::elaboration::Elaboration<'s> {
+    /// The instance at a slot, as whoever reads the table outside this
+    /// module takes it: the member, of a block admitted or of the block in
+    /// work, or none where the table holds none. An instance whose
+    /// declaration failed may be the one, so what asked rests on it, and
+    /// that is its error (`resolve::untyped`): no reader takes a failed
+    /// instance for none, since `instance` is this module's.
+    pub(crate) fn instance_told(
+        &mut self,
+        slot: Slot,
+    ) -> Result<Option<Instanced<'s>>, crate::elaboration::Stop> {
+        match self.instance(slot) {
+            InTable::Declared(block, member) => Ok(Some((block, member))),
+            InTable::Absent => Ok(None),
+            InTable::RestsOn(name, failure) => Err(crate::resolve::untyped(self, name, failure)),
+        }
+    }
+}
+
+/// An instance the table holds: a member of a block admitted, or of the
+/// block in work where the block is none.
+pub(crate) type Instanced<'s> = (
+    Option<&'s std::sync::Arc<luminus_terms::Block>>,
+    luminus_terms::Member,
+);
+
 /// What the table holds at a slot.
 pub(crate) enum InTable<'s> {
     /// The instance: a member of a block admitted, or of the block in
@@ -930,7 +956,7 @@ impl<'s> crate::elaboration::Elaboration<'s> {
         names.blocks.get(place as usize)
     }
 
-    pub(crate) fn instance(&self, slot: Slot) -> InTable<'s> {
+    pub(in crate::operators) fn instance(&self, slot: Slot) -> InTable<'s> {
         let keyed = |(address, member): crate::names::Key| match address {
             0 => Some((None, member)),
             address => Some((Some(std::sync::Arc::clone(self.block_at(address)?)), member)),

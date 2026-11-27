@@ -13,7 +13,7 @@ use super::*;
 pub(super) fn by_address(
     check: &mut Elaborator<'_>,
     node: Node,
-    asked: &Asked,
+    (type_, asked): (Value, &Asked),
     at: usize,
     asking: Asking,
 ) -> Elab<Found> {
@@ -62,6 +62,11 @@ pub(super) fn by_address(
         && let content = asked_content(check, asked)?
         && let target = crate::addresses::read(check, address)?
         && let Some(mended) = mended_at(check, node, content, &target)?
+    {
+        same.push((mended, None, true));
+    } else if moves
+        && !asks_access(check, asked)
+        && let Some(mended) = super::divided::mended_through(check, node, type_, asked)?
     {
         same.push((mended, None, true));
     }
@@ -207,6 +212,14 @@ fn asks_access(check: &mut Elaborator<'_>, asked: &Asked) -> bool {
     role_head(check, Role::Access).is_some_and(|access| asked.head == access)
 }
 
+/// Whether a token is an `Access`, which is cut with its shell.
+fn is_access(check: &mut Elaborator<'_>, held: &Held) -> Elab<bool> {
+    Ok(match read(check, held.type_)? {
+        Some(asked) => asks_access(check, &asked),
+        None => false,
+    })
+}
+
 /// A token proved at the address asked: the proof where its address does
 /// not convert, and whether it answers where some address converts.
 pub(super) type AtAddress = (Held, Option<Value>, bool);
@@ -234,21 +247,38 @@ pub(super) fn compare(
     let theirs = argument_of(check, held.type_, at)?;
     let asked_address = crate::addresses::read(check, address)?;
     let held_address = crate::addresses::read(check, theirs)?;
-    match crate::addresses::relation(check, &asked_address, &held_address)? {
+    match crate::addresses::relation(check, node, &asked_address, &held_address)? {
         Relation::Same => {
             same.push((held, None, true));
             return Ok(());
         }
-        Relation::Below(steps) => {
+        Relation::Inside(steps) => {
             below.push((held, steps));
             return Ok(());
         }
-        Relation::Above | Relation::Apart => return Ok(()),
-        Relation::Other if !asked_address.steps.is_empty() || !held_address.steps.is_empty() => {
+        Relation::Covers | Relation::Apart => return Ok(()),
+        Relation::Overlap => {
+            doubt.get_or_insert_with(|| {
+                "a token in scope holds some of the cells asked and not all of them".to_string()
+            });
+            return Ok(());
+        }
+        Relation::Doubt(why) => {
+            doubt.get_or_insert(why);
+            return Ok(());
+        }
+        Relation::Stopped(spent) => return Err(budget(check, node, spent)),
+        // Two roots no link reads as one, under steps: neither proved the
+        // same nor apart.
+        Relation::Other
+            if !linked && (!asked_address.steps.is_empty() || !held_address.steps.is_empty()) =>
+        {
             doubt.get_or_insert_with(String::new);
             return Ok(());
         }
-        Relation::Other => {}
+        // Decided equality compares the two addresses whole, and writes
+        // the proof the cast reads.
+        Relation::Equal | Relation::Other => {}
     }
     match same_argument(check, node, asked.types[at], theirs, address, true)? {
         Same::Converts => same.push((held, None, true)),
@@ -262,24 +292,48 @@ pub(super) fn compare(
     Ok(())
 }
 
-/// A token cut down to the address a request asks, one step at a time:
-/// at each, the piece at the cell of the field of the step.
+/// A token cut down to the address a request asks, one step at a time,
+/// each by the cut of its kind (`addresses.rs`, The steps): a field step
+/// by the cut of the record, the piece at the cell of the field.
 pub(super) fn cut_down(
     check: &mut Elaborator<'_>,
     node: Node,
     held: Held,
     steps: &[crate::addresses::Step],
 ) -> Elab<Held> {
+    use crate::addresses::Step;
     let mut held = held;
     for &step in steps {
-        let crate::addresses::Step::Field(asked) = step;
-        let pieces = crate::pieces::cut(check, node, &held)?;
+        let asked = match step {
+            Step::Field(asked) => asked,
+            Step::Cell(_) | Step::Range { .. } => {
+                return Err(crate::expression::not_built(
+                    check,
+                    node,
+                    "the cut of an array by range and by cell",
+                    "tokens.md#the-search-for-tokens",
+                ));
+            }
+        };
+        // An access is cut with its shell; a token of another former
+        // through its instance of `Divisible`, with none.
+        let pieces: Vec<(u32, Held)> = if is_access(check, &held)? {
+            crate::pieces::cut(check, node, &held)?
+                .into_iter()
+                .filter_map(|(piece, piece_held)| match piece {
+                    luminus_kernel::Piece::Cell { field, .. } => Some((field, piece_held)),
+                    luminus_kernel::Piece::Token { .. } => None,
+                })
+                .collect()
+        } else {
+            match super::divided::cut_through(check, node, &held)? {
+                Some(pieces) => pieces,
+                None => return Err(missing(check, node, None, None)),
+            }
+        };
         let Some(piece) = pieces
             .into_iter()
-            .find_map(|(piece, piece_held)| match piece {
-                luminus_kernel::Piece::Cell { field, .. } if field == asked => Some(piece_held),
-                _ => None,
-            })
+            .find_map(|(field, piece_held)| (field == asked).then_some(piece_held))
         else {
             return Err(luminus_kernel::Wrong::Malformed.into());
         };
@@ -374,10 +428,16 @@ pub(crate) fn token_of_field(
             continue;
         };
         let theirs = crate::addresses::read(check, theirs)?;
-        let held = match crate::addresses::relation(check, &asked, &theirs)? {
+        let held = match crate::addresses::relation(check, node, &asked, &theirs)? {
             Relation::Same => held,
-            Relation::Below(steps) => cut_down(check, node, held, &steps)?,
-            Relation::Above | Relation::Apart | Relation::Other => continue,
+            Relation::Inside(steps) => cut_down(check, node, held, &steps)?,
+            Relation::Stopped(spent) => return Err(budget(check, node, spent)),
+            Relation::Equal
+            | Relation::Covers
+            | Relation::Apart
+            | Relation::Overlap
+            | Relation::Doubt(_)
+            | Relation::Other => continue,
         };
         for (piece, piece_held) in crate::pieces::cut(check, node, &held)? {
             if let luminus_kernel::Piece::Token { field: taken, .. } = piece

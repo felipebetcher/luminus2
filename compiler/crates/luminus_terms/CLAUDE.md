@@ -74,7 +74,8 @@ only way to make one, and the block a finished one is frozen into.
   (`ArrayLength`), `replicate` (`Replicate`), `layout` (`Layout`), `rep`
   and the words of the library it gives (`Rep`, `RepWord`), an
   allocator (`Allocates`), a static address (`StaticAddress`), an address at a constant
-  offset from another (`AddressAtOffset`), `outer` (`Outer`), `pack` and
+  range of an array and one at another type (`AtOffset`, `Retype`), the
+  trait of a cut by field with no shell (`Divisible`), `outer` (`Outer`), `pack` and
   `unpack` (`Packing`), `from_bits` (`FromBits`), `lane` (`Lane`),
   `splat` and `insert` (`VectorLiteral`), `Part`, a fraction type
   with its laws (`Fraction`, `FractionLaw`), an operation of a number
@@ -116,16 +117,19 @@ only way to make one, and the block a finished one is frozen into.
   term of a hole the checker decided, closed: a function type over the
   locals it reads and its hypotheses to what it proves, how many of its
   binders are locals, and those words.
-- `Array` is the values of an array where code runs, at the type it
-  states and the type of its cells, one item `repeated` or each;
-  `Sized` is a list of cells seen as an array, with the proof of its
-  length and the mention of `array_length` that states it. Only the
-  checker writes a `Sized`.
-- `Field` is the address of a field of the record in the cell at an
-  address, with the type it states, `Pointer` of the cell of the field;
-  `Cut` the cut of an access to a record, with the tuple type of its
-  pieces; `Mend` the mend, with the type of the access it gives, its
-  shell and its pieces. Only the checker writes them.
+- A primitive is an operation only the checker writes, one form over a
+  fixed set (`Form::Primitive`, `Primitive`): the type it states and
+  its parts. A walk of the children treats every primitive alike, and a
+  rule dispatches on which it is. `FieldAddress` is the address of a
+  field of the record in the cell at an address, of the type `Pointer`
+  of the cell of the field; `Cut` the cut of an access to a record, of
+  the tuple type of its pieces; `Mend` the mend, of the type of the
+  access it gives, from its shell and its pieces; each `through` an
+  instance of `Divisible`, which stands in the place of the shell, is
+  the cut and the mend of a token of another former; `Array` the values of
+  an array where code runs, with the type of its cells, one item
+  `repeated` or each; `Sized` a list of cells seen as an array, with the
+  proof of its length and the mention of `array_length` that states it.
 - `Cast` and `Ap` are terms only the checker writes: a value seen at
   another type along a proof that the two types are equal, and the proof
   that a family gives equal types at two equal values.

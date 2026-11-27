@@ -900,7 +900,10 @@ impl<'s> Check<'s> {
                     || paths.functions.last().is_some_and(|frame| frame.in_checker);
                 // A function written inside a constant standing that is not
                 // its whole value is run by the checker; it is code only
-                // where what the checker computes holds it.
+                // where what the checker computes holds it. Every position
+                // inside a standing reads `At::Checked`, so the function is
+                // the whole value only where the innermost position is the
+                // standing's own.
                 let whole = paths.constant.is_some_and(|computing| {
                     paths
                         .positions

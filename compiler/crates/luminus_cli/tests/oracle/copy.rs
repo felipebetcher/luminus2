@@ -24,8 +24,8 @@ use luminus_structures::{Integer, Map};
 use luminus_terms::arithmetic::Step;
 use luminus_terms::{
     Binder, Block, Bound, Branch, Class, Declaration, Default, Form, Kind, Kinded, Known, Measure,
-    Member, Name, Never, OfSite, Read, SequenceStatement, Site, Stated, Target, Term, TermBuilder,
-    Variable,
+    Member, Name, Never, OfSite, Primitive, Read, SequenceStatement, Site, Stated, Target, Term,
+    TermBuilder, Variable,
 };
 
 /// A member of another block an edit writes a mention of.
@@ -1385,28 +1385,45 @@ impl<'b> Copy<'b> {
                 let value = self.term(value);
                 self.builder.projection(value, field)
             }
-            Form::Field { at, type_, field } => {
-                let at = self.term(at);
-                let type_ = self.term(type_);
-                self.builder.field(at, type_, field)
-            }
-            Form::Cut { access, pieces } => {
-                let access = self.term(access);
-                let pieces = self.term(pieces);
-                self.builder.cut(access, pieces)
-            }
-            Form::Mend {
+            Form::Primitive {
+                primitive,
                 type_,
-                shell,
-                pieces,
+                parts,
             } => {
-                let type_ = self.term(type_);
-                let shell = self.term(shell);
-                let mut pieces: Vec<Term> = pieces.iter().map(|piece| self.term(piece)).collect();
-                if let Some(Edit::DropArgument(dropped)) = edit {
-                    pieces.remove(dropped);
-                }
-                self.builder.mend(type_, shell, &pieces)
+                let parts: Vec<Term> = parts.iter().collect();
+                let (type_, written) = match primitive {
+                    // The type each states is a type, read where nothing
+                    // runs, as an array's is.
+                    Primitive::FieldAddress(_) | Primitive::Cut { .. } => {
+                        let written = parts.iter().map(|part| self.term(*part)).collect();
+                        (self.typed(|copy| copy.term(type_)), written)
+                    }
+                    Primitive::Mend { .. } => {
+                        let type_ = self.typed(|copy| copy.term(type_));
+                        let mut written: Vec<Term> =
+                            parts.iter().map(|part| self.term(*part)).collect();
+                        if let Some(Edit::DropArgument(dropped)) = edit {
+                            written.remove(dropped);
+                        }
+                        (type_, written)
+                    }
+                    Primitive::Array { .. } => {
+                        let (type_, cells) =
+                            self.typed(|copy| (copy.term(type_), copy.term(parts[0])));
+                        let type_ = self.number_type(type_, edit.as_ref());
+                        let mut written = vec![cells];
+                        written.extend(parts[1..].iter().map(|item| self.term(*item)));
+                        (type_, written)
+                    }
+                    Primitive::Sized => {
+                        let (type_, statement) =
+                            self.typed(|copy| (copy.term(type_), copy.term(parts[2])));
+                        let cells = self.term(parts[0]);
+                        let length = self.term(parts[1]);
+                        (type_, vec![cells, length, statement])
+                    }
+                };
+                self.builder.primitive(primitive, type_, &written)
             }
             Form::Cast {
                 from,
@@ -1509,29 +1526,6 @@ impl<'b> Copy<'b> {
                     _ => items.iter().map(|item| self.term(item)).collect(),
                 };
                 self.builder.list(type_, &items)
-            }
-            Form::Array {
-                type_,
-                cells,
-                items,
-                repeated,
-            } => {
-                let (type_, cells) = self.typed(|copy| (copy.term(type_), copy.term(cells)));
-                let type_ = self.number_type(type_, edit.as_ref());
-                let items: Vec<Term> = items.iter().map(|item| self.term(item)).collect();
-                self.builder.array(type_, cells, &items, repeated)
-            }
-            Form::Sized {
-                type_,
-                cells,
-                length,
-                statement,
-            } => {
-                let (type_, statement) =
-                    self.typed(|copy| (copy.term(type_), copy.term(statement)));
-                let cells = self.term(cells);
-                let length = self.term(length);
-                self.builder.sized(type_, cells, length, statement)
             }
             Form::Unknown { unknown, .. } => match unknown {},
         }
@@ -1692,17 +1686,19 @@ pub fn shape(form: &Form<'_, Never>) -> &'static str {
         Form::TupleType { .. } => "TupleType",
         Form::Tuple { .. } => "Tuple",
         Form::Projection { .. } => "Projection",
-        Form::Field { .. } => "Field",
-        Form::Cut { .. } => "Cut",
-        Form::Mend { .. } => "Mend",
+        Form::Primitive { primitive, .. } => match primitive {
+            Primitive::FieldAddress(_) => "FieldAddress",
+            Primitive::Cut { .. } => "Cut",
+            Primitive::Mend { .. } => "Mend",
+            Primitive::Array { .. } => "Array",
+            Primitive::Sized => "Sized",
+        },
         Form::Cast { .. } => "Cast",
         Form::Decided { .. } => "Decided",
         Form::Ap { .. } => "Ap",
         Form::Number { .. } => "Number",
         Form::Offset { .. } => "Offset",
         Form::List { .. } => "List",
-        Form::Array { .. } => "Array",
-        Form::Sized { .. } => "Sized",
         Form::Unknown { unknown, .. } => match *unknown {},
     }
 }

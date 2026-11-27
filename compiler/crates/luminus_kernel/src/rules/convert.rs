@@ -3911,33 +3911,48 @@ impl<'s> Check<'s> {
     /// What evaluating the body refuses.
     pub fn family_head(&mut self, value: Value) -> Result<Value, Wrong> {
         let mut value = self.weak_head(value)?;
-        while let Value::Function(closure) = value {
-            let closure = self.state.region.closures[closure.0];
-            let (_, count, Some(body)) = self.state.shape(&self.work, closure)? else {
-                return Err(Wrong::Malformed);
-            };
-            let frame = self.state.region.frame(closure.environment, count);
-            for position in 0..count {
-                let binder = self.state.binder(&self.work, closure, position)?;
-                let type_ = self.state.evaluate(
-                    &self.work,
-                    closure.instance,
-                    binder.type_,
-                    Environment::of(closure.environment, frame, position as u32),
-                )?;
-                let local = self.state.region.local(type_);
-                let start = self.state.region.frames[frame.0].start;
-                self.state.region.give(start + position as u32, local);
-            }
-            let body = self.state.evaluate(
-                &self.work,
-                closure.instance,
-                body,
-                Environment::of(closure.environment, frame, count as u32),
-            )?;
+        while let Some((_, body)) = self.opened_function(value)? {
             value = self.weak_head(body)?;
         }
         Ok(value)
+    }
+
+    /// A function opened: a new variable for each of its binders, of its
+    /// type, and its body at them. None where the value is no function.
+    /// O(its binders).
+    pub(crate) fn opened_function(
+        &mut self,
+        value: Value,
+    ) -> Result<Option<(Vec<Value>, Value)>, Wrong> {
+        let Value::Function(closure) = self.weak_head(value)? else {
+            return Ok(None);
+        };
+        let closure = self.state.region.closures[closure.0];
+        let (_, count, Some(body)) = self.state.shape(&self.work, closure)? else {
+            return Err(Wrong::Malformed);
+        };
+        let frame = self.state.region.frame(closure.environment, count);
+        let mut locals = Vec::with_capacity(count);
+        for position in 0..count {
+            let binder = self.state.binder(&self.work, closure, position)?;
+            let type_ = self.state.evaluate(
+                &self.work,
+                closure.instance,
+                binder.type_,
+                Environment::of(closure.environment, frame, position as u32),
+            )?;
+            let local = self.state.region.local(type_);
+            let start = self.state.region.frames[frame.0].start;
+            self.state.region.give(start + position as u32, local);
+            locals.push(local);
+        }
+        let body = self.state.evaluate(
+            &self.work,
+            closure.instance,
+            body,
+            Environment::of(closure.environment, frame, count as u32),
+        )?;
+        Ok(Some((locals, body)))
     }
 
     /// The type of a value that waits: a variable, a neutral, or what a
@@ -4036,9 +4051,14 @@ impl<'s> Check<'s> {
                     Head::Unopened(closure) => {
                         let node = self.state.region.closures[closure.0];
                         let stated = match self.state.form(&self.work, node.instance, node.term) {
-                            luminus_terms::Form::Cut { pieces, .. } => pieces,
-                            luminus_terms::Form::Mend { type_, .. }
-                            | luminus_terms::Form::Array { type_, .. } => type_,
+                            luminus_terms::Form::Primitive {
+                                primitive:
+                                    luminus_terms::Primitive::Cut { .. }
+                                    | luminus_terms::Primitive::Mend { .. }
+                                    | luminus_terms::Primitive::Array { .. },
+                                type_,
+                                ..
+                            } => type_,
                             _ => return Err(Wrong::Malformed),
                         };
                         let type_ = self.state.evaluate(

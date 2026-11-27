@@ -132,7 +132,7 @@ use crate::deciders::{Decision, When};
 use crate::elaboration::{Elab, Elaborator, Stop, blame, stand_under};
 use crate::names::{At, Place};
 use crate::unknowns::{Purpose, Waiting, Waits};
-use crate::walk::take_up;
+use crate::walk::take_up_chosen;
 use luminus_kernel::{Escape, Renaming};
 use luminus_structures::Map;
 
@@ -814,10 +814,10 @@ pub(crate) fn drain(check: &mut Elaborator<'_>) -> Elab<()> {
 /// what that wakes: what was woken before is left to whoever is taking
 /// it up, a loop further out, so a step taken up comes after the one that
 /// woke it and never after one that only stood beside it. A walk taken
-/// up drains all that is woken once it is done (`walk::take_up`), so
-/// from the first one on, the loop reads from the first woken: one loop,
-/// and no level of the stack for each walk taken up. O(the steps taken
-/// up) beside what each costs.
+/// up drains all that is woken once it is done (the mark goes back to
+/// the first woken), so from the first one on, the loop reads from the
+/// first woken: one loop, and no level of the stack for each walk taken
+/// up. O(the steps taken up) beside what each costs.
 pub(crate) fn drain_since(check: &mut Elaborator<'_>, mark: usize) -> Elab<()> {
     let woken = check.limits().tuning.woken;
     if crate::elaboration::unknowns(check).holds_woken(woken) {
@@ -846,7 +846,7 @@ pub(crate) fn drain_since(check: &mut Elaborator<'_>, mark: usize) -> Elab<()> {
             // A walk taken up may solve what wakes the next, which is
             // taken up after it, before anything woken earlier.
             Waits::Walk(_) => {
-                check.nested(|check| crate::walk::take_up_alone(check, kept, false))?;
+                check.nested(|check| crate::walk::take_up_woken(check, kept))?;
                 mark = 0;
             }
             Waits::Stages(unknown) => {
@@ -905,14 +905,8 @@ fn settled_statement(check: &mut Elaborator<'_>, since: Since) -> Elab<()> {
     let mut chose = false;
     while let Some(kept) = crate::elaboration::unknowns(check).unsettled_walk_at(next) {
         next += 1;
-        let checked = match &crate::elaboration::step(check, kept).what {
-            Waits::Walk(walk) => walk.step().checked_part(),
-            _ => None,
-        };
-        if let Some(checked) = checked
-            && crate::walk::chooses(check, checked)?
-        {
-            take_up(check, kept, true)?;
+        if let Some(chosen) = crate::walk::chooses(check, kept)? {
+            take_up_chosen(check, chosen)?;
             chose = true;
         }
     }
@@ -2833,11 +2827,8 @@ fn finished(check: &mut Elaborator<'_>, first: usize) -> Elab<()> {
     // type is of the numbers the checker reasons with, where nothing
     // runs.
     for kept in 0..crate::unknowns::steps(check) {
-        let waiting = crate::elaboration::step(check, kept as u32);
-        if let Waits::Walk(walk) = &waiting.what
-            && walk.step().is_number(check)
-        {
-            take_up(check, kept as u32, true)?;
+        if let Some(chosen) = crate::walk::decided(check, kept as u32) {
+            take_up_chosen(check, chosen)?;
             drain(check)?;
         }
     }

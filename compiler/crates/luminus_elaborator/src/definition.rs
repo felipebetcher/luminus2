@@ -1408,6 +1408,7 @@ fn state_role(
         Role::Objective => Some(Known::Judged(luminus_terms::Judgment::Objective)),
         Role::Splits => Some(Known::Judged(luminus_terms::Judgment::Splits)),
         Role::Fractional => Some(Known::Fractional),
+        Role::Divisible => Some(Known::Divisible),
         Role::Capturable => Some(Known::Judged(luminus_terms::Judgment::Capturable)),
         Role::NoSize => Some(Known::Judged(luminus_terms::Judgment::NoSize)),
         Role::Plain => Some(Known::Judged(luminus_terms::Judgment::Plain)),
@@ -1481,7 +1482,8 @@ fn state_role(
         | Role::DecideAddressEqual
         | Role::DecideAddressNotEqual => Some(Known::Instruction(Instruction::Value)),
         Role::TextAddress | Role::ConstantAddress => Some(Known::StaticAddress),
-        Role::AtOffset | Role::Retype => Some(Known::AddressAtOffset),
+        Role::AtOffset => Some(Known::AtOffset),
+        Role::Retype => Some(Known::Retype),
         Role::Outer => Some(Known::Outer),
         Role::Pack | Role::Unpack => companion(Role::Unaligned).map(|unaligned| Known::Packing {
             packs: name == Role::Pack,

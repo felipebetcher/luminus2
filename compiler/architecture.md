@@ -223,7 +223,19 @@ its family abstracts, and its premises are decided where the move's
 statement ends. A unit that adds a move adds a trait and its instances,
 and calls `moved_through` with a `Held`; the search names no token former
 but the kernel's cut of an access (`luminus_cli/tests/structure.rs`,
-`TOKEN_ROLES`). An unknown made for a binder left out
+`TOKEN_ROLES`). An address is a root and its steps, each read by the
+kernel's one reader (`luminus_kernel`, `cells.rs`, `address_step`):
+a field, a range, a cell. Each kind of step gives its relation to
+another (`luminus_elaborator`, `addresses.rs`), its cut and its mend. A
+field step is cut and mended by a rule of the kernel, since its pieces
+are the record's fields, a tuple no declaration states for every record:
+an access with its shell, a token of another former through its
+instance of `Divisible`, which takes the shell's place (`divided.rs` of
+each crate). A range and a cell are cut and mended by moves, calls
+through an instance (`moved_through`), whose types a declaration states;
+a unit that adds a kind of step adds its variant of `AddressStep`, its
+relation in `step_relation`, and its cut and its mend in `cut_down` and
+the mend. An unknown made for a binder left out
 carries what fills it. When its
 statement ends, each unknown the statement made that unification left
 open is given to the first stage that answers for it, from one list run
@@ -827,7 +839,12 @@ waits only on a key or a constant of the definition in work, which each
 copy of the definition is given. A key is a binder its function's type
 calls through, so a call through one is a term. A binder whose type is
 a sort or a family of types of a function that runs is a key without
-the word.
+the word. A function a block binds by name that has one is a member of
+its own over the locals it closes over (lambda lifting,
+`luminus_elaborator`, `local.rs`): its signature is read once where it
+is written, the kernel's rule says whether it chooses at compile time,
+and the member's declared type is that reading written back with a
+binder before its own for each local (`Check::written_over_locals`).
 
 A copy of a definition is keyed by the member and the value forms of
 its keys and of its `Type` binders, each read as a structure, equal by

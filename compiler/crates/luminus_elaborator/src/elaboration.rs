@@ -1571,11 +1571,19 @@ pub(crate) fn blame(check: &mut Elaborator<'_>, stop: Stop, at: At) -> Stop {
             | Wrong::CellType
             | Wrong::Cut
             | Wrong::Mend
-            | Wrong::ConstructorResult => (
-                Code::CompilerFault,
-                "errors.md#errors",
-                "the checker wrote a term its own rules refuse",
-            ),
+            | Wrong::ConstructorResult => {
+                // What refused is the data of the message: no test reads
+                // it, and whoever meets the fault starts from it.
+                return check.elaboration.error_found_by(
+                    Code::CompilerFault,
+                    "errors.md#errors",
+                    at,
+                    Message::new("the checker wrote a term its own rules refuse: {refused}").with(
+                        "refused",
+                        luminus_diagnostics::Value::Text(format!("{wrong:?}")),
+                    ),
+                );
+            }
         },
     };
     check

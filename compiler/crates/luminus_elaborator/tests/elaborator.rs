@@ -914,15 +914,9 @@ fn mentions(block: &luminus_terms::Block) -> (usize, usize) {
             Form::TupleType { binders: written } => binders(written, &mut work),
             Form::Tuple { fields } => work.extend(fields.iter()),
             Form::Projection { value, .. } => work.push(value),
-            Form::Field { at, type_, .. } => work.extend([at, type_]),
-            Form::Cut { access, pieces } => work.extend([access, pieces]),
-            Form::Mend {
-                type_,
-                shell,
-                pieces,
-            } => {
-                work.extend([type_, shell]);
-                work.extend(pieces.iter());
+            Form::Primitive { type_, parts, .. } => {
+                work.push(type_);
+                work.extend(parts.iter());
             }
             Form::Number { type_, .. } => work.push(type_),
             Form::Offset { type_, rest, .. } => work.extend([type_, rest]),
@@ -930,21 +924,6 @@ fn mentions(block: &luminus_terms::Block) -> (usize, usize) {
                 work.push(type_);
                 work.extend(items.iter());
             }
-            Form::Array {
-                type_,
-                cells,
-                items,
-                ..
-            } => {
-                work.extend([type_, cells]);
-                work.extend(items.iter());
-            }
-            Form::Sized {
-                type_,
-                cells,
-                length,
-                statement,
-            } => work.extend([type_, cells, length, statement]),
             Form::Cast {
                 from,
                 to,

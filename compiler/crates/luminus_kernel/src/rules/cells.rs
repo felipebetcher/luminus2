@@ -41,11 +41,12 @@
 //! binders before it its type names), per address; O(the values) for a
 //! list or an array, in a loop.
 
-use luminus_terms::{Class, Form, Known, Memory, Operation, Read, Stating, Term};
+use luminus_terms::{Class, Form, Known, Memory, Operation, Primitive, Read, Stating, Term};
 
 use crate::rules::check::Check;
 use crate::rules::count::Spot;
 use crate::rules::count::{Given, Obligation};
+use crate::rules::divided::{Divided, Whole};
 use crate::rules::parts::{PartAt, PartStep, Parts};
 use crate::rules::run::{Refusal, Wrong};
 use crate::rules::typed::{Expected, Fresh, Typed};
@@ -503,7 +504,7 @@ impl<'s> Check<'s> {
     }
 
     /// Whether a binder of a frame has a cell: it is in the program.
-    fn has_cell(&mut self, binder: FrameBinder) -> Rule<bool> {
+    pub(crate) fn has_cell(&mut self, binder: FrameBinder) -> Rule<bool> {
         if matches!(binder.mark, Some(Class::Ghost | Class::Tracked)) {
             return Ok(false);
         }
@@ -631,12 +632,12 @@ impl Parts for FieldAddress {
             return Err(Wrong::Mismatch.into());
         };
         check.cell_stands(of, field, cell)?;
-        let parts = [&at, &type_].map(|part| check.here(part));
+        let [at, type_] = [&at, &type_].map(|part| check.here(part));
         Ok(PartStep::Typed(check.typed(
             node,
             pointer,
             None,
-            |builder| builder.field(parts[0], parts[1], field),
+            |builder| builder.primitive(Primitive::FieldAddress(field), type_, &[at]),
         )))
     }
 }
@@ -976,16 +977,101 @@ impl<'s> Check<'s> {
     }
 
     /// The address a field address is of, and the number of its field;
-    /// none for any other value.
+    /// none for any other value (`address_step`).
     pub fn address_of_field(&mut self, address: Value) -> Result<Option<FieldOf>, Wrong> {
-        let Value::Neutral(neutral) = self.read_through(address)? else {
+        Ok(match self.address_step(address)? {
+            Some((of, AddressStep::Field(field))) => Some((of, field)),
+            _ => None,
+        })
+    }
+
+    /// The one reader of a step of an address (`language/tokens.md`,
+    /// Cutting and mending): the address it is a step of, and the step.
+    /// The address of a field is its elimination
+    /// (`Elimination::Address`); a call of `at_offset` is a range of
+    /// the array there; `retype` to the element type of a range of one
+    /// cell is that cell. None for any other value, which is a root.
+    /// Whoever reads an address by its steps reads it here: the search
+    /// (`luminus_elaborator`, `addresses.rs`) and the rules of a cell.
+    /// O(1) beside reading the value through.
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check.
+    pub fn address_step(&mut self, address: Value) -> Result<Option<(Value, AddressStep)>, Wrong> {
+        // At its weak head, so the laws of a range of a range, rules of
+        // computation of `memory.lus`, bring it into its array first.
+        let at = self.read_through(address)?;
+        let at = self.weak_head(at)?;
+        if let Value::Neutral(neutral) = at {
+            let node = self.state.region.neutrals[neutral.0];
+            let Some(crate::rules::value::Elimination::Address(_, field)) = node.elimination else {
+                return Ok(None);
+            };
+            return Ok(node.eliminated().map(|of| (of, AddressStep::Field(field))));
+        }
+        let Some((known, arguments)) = self.address_call(at)? else {
             return Ok(None);
         };
-        let node = self.state.region.neutrals[neutral.0];
-        let Some(crate::rules::value::Elimination::Address(_, field)) = node.elimination else {
+        match known {
+            Known::AtOffset => Ok(Some((
+                arguments[AT_OFFSET_ADDRESS],
+                AddressStep::Range {
+                    from: arguments[AT_OFFSET_FROM],
+                    count: arguments[AT_OFFSET_COUNT],
+                },
+            ))),
+            Known::Retype => {
+                // A range of one cell seen at the type of its element is
+                // that cell.
+                let range = self.read_through(arguments[RETYPE_ADDRESS])?;
+                let range = self.weak_head(range)?;
+                let Some((Known::AtOffset, inner)) = self.address_call(range)? else {
+                    return Ok(None);
+                };
+                let one = self.closed_natural(inner[AT_OFFSET_COUNT])?;
+                if one.as_deref() != Some(&[1])
+                    || !self
+                        .converts_as_it_stands(arguments[RETYPE_TO], inner[AT_OFFSET_ELEMENT])?
+                {
+                    return Ok(None);
+                }
+                Ok(Some((
+                    inner[AT_OFFSET_ADDRESS],
+                    AddressStep::Cell {
+                        index: inner[AT_OFFSET_FROM],
+                    },
+                )))
+            }
+            _ => Ok(None),
+        }
+    }
+
+    /// A call of `at_offset` or of `retype`, read through, with its
+    /// arguments; none for any other value. O(the arguments).
+    fn address_call(&mut self, at: Value) -> Result<Option<(Known, Vec<Value>)>, Wrong> {
+        let Value::Rigid(rigid) = at else {
             return Ok(None);
         };
-        Ok(node.eliminated().map(|of| (of, field)))
+        let node = self.state.region.rigids[rigid.0];
+        let Some(arguments) = node.arguments else {
+            return Ok(None);
+        };
+        let known = match self.known_name(node.global()) {
+            Some(known @ Known::AtOffset) if arguments.count == AT_OFFSET_BINDERS => known,
+            Some(known @ Known::Retype) if arguments.count == RETYPE_BINDERS => known,
+            _ => return Ok(None),
+        };
+        let mut values = Vec::with_capacity(arguments.count as usize);
+        for place in 0..arguments.count {
+            values.push(
+                self.state
+                    .region
+                    .value(arguments.start + place)
+                    .ok_or(Wrong::Malformed)?,
+            );
+        }
+        Ok(Some((known, values)))
     }
 
     /// Checks that a type stated for the shell of a cut is the shell of
@@ -1045,11 +1131,44 @@ impl<'s> Check<'s> {
     /// content, and the shell, which names each such token that is not
     /// single (`cut_pieces`). It takes the access and gives new values.
     /// Its first step asks the type stated (`Cut`). O(the fields).
-    pub fn cut(&mut self, node: Fresh) -> PartStep<Cut> {
+    ///
+    /// `through` an instance of `Divisible`, the cut is of a token of its
+    /// family, into the token at each field in the program at its part,
+    /// and no shell (`divided.rs`): it asks the instance after the type,
+    /// where nothing is counted, then the token.
+    pub fn cut(&mut self, node: Fresh, through: bool) -> PartStep<Cut> {
         // What it moves stands where it begins, not where its parts end.
         let place = self.count.place;
         self.enter_type();
-        PartStep::asks(Box::new(Cut::Pieces { node, place }), PartAt::Any)
+        PartStep::asks(
+            Box::new(Cut::Pieces {
+                node,
+                place,
+                through,
+            }),
+            PartAt::Any,
+        )
+    }
+
+    /// The tokens the cut through an instance of `Divisible` gives,
+    /// against the type of the pieces stated: the token of the family at
+    /// each field in the program, at the part of the whole.
+    fn cut_through_stands(&mut self, stated: Value, token: Value, divided: Divided) -> Rule<()> {
+        let whole = self.divided_whole(divided, token)?;
+        let fields = self.divided_fields(whole[0])?;
+        let Value::TupleType(closure) = self.weak_head(stated)? else {
+            return Err(Wrong::Cut.into());
+        };
+        let mut telescope = self.telescope_of(closure)?;
+        if telescope.count() as usize != fields.len() {
+            return Err(Wrong::Cut.into());
+        }
+        for field in fields {
+            let binder = self.parameter(&telescope)?;
+            self.divided_piece(divided, whole, field, binder)?;
+            self.bind(&mut telescope)?;
+        }
+        Ok(())
     }
 
     /// The tokens the cut of an access gives, against the type of the
@@ -1115,11 +1234,46 @@ impl<'s> Check<'s> {
     /// names where that field is the shell's. It takes the shell and the
     /// `count` pieces and gives a new value. Its first step asks the type
     /// stated (`Mend`). O(the fields).
-    pub fn mend(&mut self, node: Fresh, count: usize) -> PartStep<Mend> {
+    ///
+    /// `through` an instance of `Divisible`, the mend is of the token of
+    /// its family at the record, from the token at each field in the
+    /// program at its part: it asks the instance after the type, where
+    /// nothing is counted, in the place of the shell (`divided.rs`).
+    pub fn mend(&mut self, node: Fresh, count: usize, through: bool) -> PartStep<Mend> {
         // What it moves stands where it begins, not where its parts end.
         let place = self.count.place;
         self.enter_type();
-        PartStep::asks(Box::new(Mend::Type { node, place, count }), PartAt::Any)
+        PartStep::asks(
+            Box::new(Mend::Type {
+                node,
+                place,
+                count,
+                through,
+            }),
+            PartAt::Any,
+        )
+    }
+
+    /// What the mend through an instance of `Divisible` reads off it,
+    /// against the token it states: the fields whose tokens it takes.
+    fn mend_through_stands(
+        &mut self,
+        token: Value,
+        instance: Value,
+        count: usize,
+    ) -> Rule<Mending> {
+        let divided = self.divided(instance)?;
+        let whole = self.divided_whole(divided, token)?;
+        let fields = self.divided_fields(whole[0])?;
+        if fields.len() != count {
+            return Err(Wrong::Mend.into());
+        }
+        Ok(Mending {
+            parts: whole,
+            derived: Vec::new(),
+            known: Vec::new(),
+            through: Some(Box::new((divided, fields))),
+        })
     }
 
     /// What a mend reads off its shell, against the access it states:
@@ -1174,6 +1328,7 @@ impl<'s> Check<'s> {
             parts: [of, at, part],
             derived,
             known,
+            through: None,
         })
     }
 
@@ -1181,6 +1336,10 @@ impl<'s> Check<'s> {
     /// type, and a token not single the one the cut of the content gave,
     /// or the one the shell names for that field.
     fn piece_mends(&mut self, given: &Typed, mending: &Mending, position: usize) -> Rule<()> {
+        if let Some((divided, fields)) = mending.through.as_deref() {
+            let field = *fields.get(position).ok_or(Wrong::Mend)?;
+            return self.divided_piece(*divided, mending.parts, field, given.type_());
+        }
         let expected = *mending.derived.get(position).ok_or(Wrong::Mend)?;
         self.piece_stands(given.type_(), expected, mending.parts)?;
         if let Piece::Token {
@@ -1211,7 +1370,11 @@ impl<'s> Check<'s> {
 pub enum CutPart {
     /// The type of the pieces it states, where nothing is counted.
     Pieces,
-    /// The access, a token held as an argument of a tracked function.
+    /// The instance of `Divisible` it cuts through, where nothing is
+    /// counted.
+    Instance,
+    /// The access, or the token cut through an instance, held as an
+    /// argument of a tracked function.
     Access,
 }
 
@@ -1220,12 +1383,20 @@ pub enum Cut {
     Pieces {
         node: Fresh,
         place: Spot,
+        through: bool,
+    },
+    Instance {
+        node: Fresh,
+        place: Spot,
+        pieces: Typed,
+        stated: Value,
     },
     Access {
         node: Fresh,
         place: Spot,
         pieces: Typed,
         stated: Value,
+        instance: Option<(Typed, Divided)>,
     },
 }
 
@@ -1237,6 +1408,7 @@ impl Parts for Cut {
     fn asked(&self) -> CutPart {
         match self {
             Self::Pieces { .. } => CutPart::Pieces,
+            Self::Instance { .. } => CutPart::Instance,
             Self::Access { .. } => CutPart::Access,
         }
     }
@@ -1247,11 +1419,25 @@ impl Parts for Cut {
     /// the pieces stated are not those; and what `cut_pieces` refuses.
     fn taken<'s>(self: Box<Self>, check: &mut Check<'s>, part: Typed) -> Rule<PartStep<Self>> {
         match *self {
-            Self::Pieces { node, place } => {
+            Self::Pieces {
+                node,
+                place,
+                through,
+            } => {
                 check.take(&part)?;
                 check.is_sort(part.type_())?;
                 check.leave();
                 let stated = check.value(&part)?;
+                if through {
+                    check.enter_type();
+                    let next = Self::Instance {
+                        node,
+                        place,
+                        pieces: part,
+                        stated,
+                    };
+                    return Ok(PartStep::asks(Box::new(next), PartAt::Any));
+                }
                 // The access is given as to a binder of its type, a token.
                 check.token_begins(stated)?;
                 let next = Self::Access {
@@ -1259,6 +1445,26 @@ impl Parts for Cut {
                     place,
                     pieces: part,
                     stated,
+                    instance: None,
+                };
+                Ok(PartStep::asks(Box::new(next), PartAt::Any))
+            }
+            Self::Instance {
+                node,
+                place,
+                pieces,
+                stated,
+            } => {
+                check.take(&part)?;
+                check.leave();
+                let divided = check.divided(part.type_())?;
+                check.token_begins(stated)?;
+                let next = Self::Access {
+                    node,
+                    place,
+                    pieces,
+                    stated,
+                    instance: Some((part, divided)),
                 };
                 Ok(PartStep::asks(Box::new(next), PartAt::Any))
             }
@@ -1267,17 +1473,33 @@ impl Parts for Cut {
                 place,
                 pieces,
                 stated,
+                instance,
             } => {
                 check.take(&part)?;
                 check.leave();
-                check.cut_stands(stated, part.type_())?;
+                match instance {
+                    Some((_, divided)) => {
+                        check.cut_through_stands(stated, part.type_(), divided)?
+                    }
+                    None => check.cut_stands(stated, part.type_())?,
+                }
                 check.moved(place);
-                let parts = [&part, &pieces].map(|part| check.here(part));
+                let [access, pieces] = [&part, &pieces].map(|part| check.here(part));
+                let instance = instance.map(|(instance, _)| check.here(&instance));
                 Ok(PartStep::Typed(check.typed(
                     node,
                     stated,
                     None,
-                    |builder| builder.cut(parts[0], parts[1]),
+                    |builder| match instance {
+                        Some(instance) => builder.primitive(
+                            Primitive::Cut { through: true },
+                            pieces,
+                            &[instance, access],
+                        ),
+                        None => {
+                            builder.primitive(Primitive::Cut { through: false }, pieces, &[access])
+                        }
+                    },
                 )))
             }
         }
@@ -1286,11 +1508,29 @@ impl Parts for Cut {
 
 /// What a mend reads off its shell: the access's cell type, address and
 /// part, the pieces the cut gives, and the tokens the shell names of the
-/// content it was cut from, by field.
+/// content it was cut from, by field. Through an instance of
+/// `Divisible`, what it tells and the fields whose tokens the mend
+/// takes, the parts those of the token stated.
 pub struct Mending {
-    parts: [Value; 3],
+    parts: Whole,
     derived: Vec<Piece>,
     known: Vec<(u32, Named)>,
+    through: Option<Box<Through>>,
+}
+
+/// What a mend through an instance of `Divisible` reads off it: what the
+/// instance tells, and each field the mend takes the token at, with its
+/// cell type.
+type Through = (Divided, Vec<(u32, Value)>);
+
+impl Mending {
+    /// How many pieces the mend takes.
+    fn count(&self) -> usize {
+        match self.through.as_deref() {
+            Some((_, fields)) => fields.len(),
+            None => self.derived.len(),
+        }
+    }
 }
 
 /// Which part the rule of a mend asks.
@@ -1300,6 +1540,9 @@ pub enum MendPart {
     Type,
     /// The shell, a token held as an argument of a tracked function.
     Shell,
+    /// The instance of `Divisible` it mends through, where nothing is
+    /// counted.
+    Instance,
     /// The piece of this position, a token held so.
     Piece(usize),
 }
@@ -1310,6 +1553,7 @@ pub enum Mend {
         node: Fresh,
         place: Spot,
         count: usize,
+        through: bool,
     },
     Shell {
         node: Fresh,
@@ -1317,6 +1561,7 @@ pub enum Mend {
         count: usize,
         type_: Typed,
         access: Value,
+        through: bool,
     },
     Pieces {
         node: Fresh,
@@ -1337,7 +1582,8 @@ impl Parts for Mend {
     fn asked(&self) -> MendPart {
         match self {
             Self::Type { .. } => MendPart::Type,
-            Self::Shell { .. } => MendPart::Shell,
+            Self::Shell { through: false, .. } => MendPart::Shell,
+            Self::Shell { through: true, .. } => MendPart::Instance,
             Self::Pieces { pieces, .. } => MendPart::Piece(pieces.len()),
         }
     }
@@ -1349,18 +1595,28 @@ impl Parts for Mend {
     /// content changes below the whole.
     fn taken<'s>(self: Box<Self>, check: &mut Check<'s>, part: Typed) -> Rule<PartStep<Self>> {
         match *self {
-            Self::Type { node, place, count } => {
+            Self::Type {
+                node,
+                place,
+                count,
+                through,
+            } => {
                 check.take(&part)?;
                 check.is_sort(part.type_())?;
                 check.leave();
                 let access = check.value(&part)?;
-                check.token_begins(access)?;
+                if through {
+                    check.enter_type();
+                } else {
+                    check.token_begins(access)?;
+                }
                 let next = Self::Shell {
                     node,
                     place,
                     count,
                     type_: part,
                     access,
+                    through,
                 };
                 Ok(PartStep::asks(Box::new(next), PartAt::Any))
             }
@@ -1370,10 +1626,14 @@ impl Parts for Mend {
                 count,
                 type_,
                 access,
+                through,
             } => {
                 check.take(&part)?;
                 check.leave();
-                let mending = check.mend_stands(access, part.type_(), count)?;
+                let mending = match through {
+                    true => check.mend_through_stands(access, part.type_(), count)?,
+                    false => check.mend_stands(access, part.type_(), count)?,
+                };
                 let next = Self::Pieces {
                     node,
                     place,
@@ -1428,7 +1688,7 @@ impl<'s> Mend {
         else {
             return Err(Wrong::Malformed.into());
         };
-        if pieces.len() < mending.derived.len() {
+        if pieces.len() < mending.count() {
             check.token_begins(access)?;
             let next = Self::Pieces {
                 node,
@@ -1442,15 +1702,17 @@ impl<'s> Mend {
             return Ok(PartStep::asks(Box::new(next), PartAt::Any));
         }
         check.moved(place);
+        let through = mending.through.is_some();
         let type_here = check.here(&type_);
-        let shell_here = check.here(&shell);
-        let written: Vec<luminus_terms::Term> =
-            pieces.iter().map(|part| check.here(part)).collect();
+        let written: Vec<luminus_terms::Term> = std::iter::once(&shell)
+            .chain(&pieces)
+            .map(|part| check.here(part))
+            .collect();
         Ok(PartStep::Typed(check.typed(
             node,
             access,
             None,
-            |builder| builder.mend(type_here, shell_here, &written),
+            |builder| builder.primitive(Primitive::Mend { through }, type_here, &written),
         )))
     }
 }
@@ -1462,6 +1724,31 @@ type Constructed = (u32, Vec<Value>);
 
 /// The address a field address is of, and the number of its field.
 type FieldOf = (Value, u32);
+
+/// A step of an address (`Check::address_step`).
+#[derive(Clone, Copy, Debug)]
+pub enum AddressStep {
+    /// The address of the field of this number, counted from zero among
+    /// the fields of the record.
+    Field(u32),
+    /// The cell at `index` of the array.
+    Cell { index: Value },
+    /// The `count` cells of the array from the cell `from`.
+    Range { from: Value, count: Value },
+}
+
+/// The binders of `at_offset(T, n, at, from, count)`, which `known.rs`
+/// checks it has, and the place of each the step reads. Not bounds.
+pub(crate) const AT_OFFSET_BINDERS: u32 = 5;
+const AT_OFFSET_ELEMENT: usize = 0;
+const AT_OFFSET_ADDRESS: usize = 2;
+const AT_OFFSET_FROM: usize = 3;
+const AT_OFFSET_COUNT: usize = 4;
+/// The binders of `retype(T, U, at, fits)`, and the places the step
+/// reads. Not bounds.
+pub(crate) const RETYPE_BINDERS: u32 = 4;
+const RETYPE_TO: usize = 1;
+const RETYPE_ADDRESS: usize = 2;
 
 /// The former `Unaligned` of a packed cell type, and the type it packs.
 type Packed = (RigidNode, Value);
@@ -1677,7 +1964,11 @@ impl<'s> Items {
                 repeated,
             } => {
                 let type_term = check.stated(node, head, sort, |form| match form {
-                    Form::Array { type_, .. } => Some(type_),
+                    Form::Primitive {
+                        primitive: Primitive::Array { .. },
+                        type_,
+                        ..
+                    } => Some(type_),
                     _ => None,
                 })?;
                 // A repeated item is taken as many times as the count of
@@ -1693,12 +1984,18 @@ impl<'s> Items {
                     return Err(Wrong::Mismatch.into());
                 }
                 let cells_term = check.stated(node, cells, sort, |form| match form {
-                    Form::Array { cells, .. } => Some(cells),
+                    Form::Primitive {
+                        primitive: Primitive::Array { .. },
+                        parts,
+                        ..
+                    } => Some(parts.get(0)),
                     _ => None,
                 })?;
-                let items: Vec<Term> = items.iter().map(|part| check.here(part)).collect();
+                let parts: Vec<Term> = std::iter::once(cells_term)
+                    .chain(items.iter().map(|part| check.here(part)))
+                    .collect();
                 check.typed(node, head, None, |builder| {
-                    builder.array(type_term, cells_term, &items, repeated)
+                    builder.primitive(Primitive::Array { repeated }, type_term, &parts)
                 })
             }
         };
@@ -1834,7 +2131,7 @@ impl Parts for Sized {
                 let [type_, cells, statement] = parts.each_ref().map(|part| check.here(part));
                 let proof = check.here(&part);
                 Ok(PartStep::Typed(check.typed(node, array, None, |builder| {
-                    builder.sized(type_, cells, proof, statement)
+                    builder.primitive(Primitive::Sized, type_, &[cells, proof, statement])
                 })))
             }
         }

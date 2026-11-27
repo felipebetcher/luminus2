@@ -140,7 +140,7 @@ fn natural_expected(check: &mut Elaborator<'_>, node: Node) -> Elab<Expected> {
 }
 
 /// A closed `Natural` as a value.
-fn natural_value(check: &mut Elaborator<'_>, node: Node, words: &[u32]) -> Elab<Value> {
+pub(crate) fn natural_value(check: &mut Elaborator<'_>, node: Node, words: &[u32]) -> Elab<Value> {
     let expected = natural_expected(check, node)?;
     let words = words.to_vec();
     let number = check.walked_apart(move |check| {

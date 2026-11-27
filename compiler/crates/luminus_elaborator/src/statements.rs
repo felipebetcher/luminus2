@@ -619,38 +619,74 @@ pub(crate) fn unit(check: &mut Elaborator<'_>, node: Node) -> Elab<Typed> {
     construct(check, node, expected, Which::Only, None)
 }
 
-/// One statement of a block.
-/// Whether a value a block binds by name is a member of its own: a
-/// `type`, or a function with a key where code runs (`local.rs`).
-fn member_of_its_own(check: &mut Elaborator<'_>, value: Node) -> Elab<bool> {
+/// What a value a block binds by name is: a `type`, a function whose
+/// signature was read (`local.rs`), or any other value.
+enum ByName {
+    Type,
+    Function(crate::local::Function),
+    Value,
+}
+
+/// What a value a block binds by name is: a `type` is a member of its
+/// own, and so is a function with a key where code runs, whose signature
+/// is read here, once (`local.rs`).
+fn bound_by_name(check: &mut Elaborator<'_>, value: Node) -> Elab<ByName> {
     let statement = check.elaboration.statement;
     let form = match marking(statement, value) {
         Marking::Type(_, operand) => operand,
         _ => value,
     };
+    let in_front = check.elaboration.context.any::<crate::front::Front>();
     if matches!(statement.expression(form), Expression::Type { .. }) {
-        return Ok(check.elaboration.context.any::<crate::front::Front>());
+        return Ok(match in_front {
+            true => ByName::Type,
+            false => ByName::Value,
+        });
     }
     if matches!(
         check.standing(),
         luminus_kernel::Standing::Erased | luminus_kernel::Standing::Constant { .. }
-    ) || !check.elaboration.context.any::<crate::front::Front>()
+    ) || !in_front
+        || !matches!(
+            statement.expression(value),
+            Expression::Function { body: Some(_), .. }
+        )
     {
-        return Ok(false);
+        return Ok(ByName::Value);
     }
-    crate::local::chooses_at_compile_time(check, value)
+    crate::local::read(check, value).map(ByName::Function)
 }
 
-/// A member a block binds by name (`member_of_its_own`).
-fn member_in_block(check: &mut Elaborator<'_>, name: Token, value: Node) -> Elab<()> {
+/// A value a block binds by name that is not a plain value (`bound_by_name`):
+/// the member of its own, or the function with the signature read.
+fn member_or_function(
+    check: &mut Elaborator<'_>,
+    item: Node,
+    (name, value): (Token, Node),
+    by_name: ByName,
+) -> Elab<()> {
     let statement = check.elaboration.statement;
-    let (class, form) = match marking(statement, value) {
-        Marking::Type(class, operand) => (Some(class), operand),
-        _ => (None, value),
-    };
-    match statement.expression(form) {
-        Expression::Type { .. } => crate::local::type_(check, name, class, form),
-        _ => crate::local::function(check, name, value),
+    match by_name {
+        ByName::Type => {
+            let (class, form) = match marking(statement, value) {
+                Marking::Type(class, operand) => (Some(class), operand),
+                _ => (None, value),
+            };
+            crate::local::type_(check, name, class, form)
+        }
+        ByName::Function(crate::local::Function::Member(signature)) => {
+            crate::local::function(check, name, value, signature)
+        }
+        ByName::Function(crate::local::Function::InBody(signature)) => {
+            let mut signature = Some(signature);
+            let mut walk = |check: &mut Elaborator<'_>| {
+                let signature = signature.take().ok_or(luminus_kernel::Wrong::Malformed)?;
+                crate::expression::infer_function(check, value, signature)
+            };
+            let (_, binding) = bind_with(check, Some(name), None, value, Some(&mut walk))?;
+            addressed(check, item, name, binding)
+        }
+        ByName::Value => Err(luminus_kernel::Wrong::Malformed.into()),
     }
 }
 
@@ -676,30 +712,31 @@ pub(crate) fn statement<'s>(check: &mut Elaborator<'s>, item: Node) -> Elab<()> 
     if module_bound(check, item)? {
         return Ok(());
     }
-    // A function with a key a block binds by name is a member of its own
-    // where code runs (`local.rs`).
-    let own = match source.statement(item) {
-        StatementForm::Definition {
-            declared_type: None,
-            value,
-            ..
-        } => member_of_its_own(check, value)?,
-        StatementForm::Binding {
-            pattern,
-            value,
-            exits: None,
-        } if matches!(source.pattern(pattern), Pattern::Name(_)) => {
-            member_of_its_own(check, value)?
-        }
-        _ => false,
-    };
-    match source.statement(item) {
+    // A `type` a block binds by name, and a function with a key where
+    // code runs, is a member of its own (`local.rs`).
+    let by_name = match source.statement(item) {
         StatementForm::Definition {
             name,
             declared_type: None,
             value,
             ..
-        } if own => crate::local::function(check, name, value),
+        } => Some((name, value, bound_by_name(check, value)?)),
+        StatementForm::Binding {
+            pattern,
+            value,
+            exits: None,
+        } => match source.pattern(pattern) {
+            Pattern::Name(name) => Some((name, value, bound_by_name(check, value)?)),
+            _ => None,
+        },
+        _ => None,
+    };
+    if let Some((name, value, by_name)) = by_name
+        && !matches!(by_name, ByName::Value)
+    {
+        return member_or_function(check, item, (name, value), by_name);
+    }
+    match source.statement(item) {
         StatementForm::Definition {
             name,
             declared_type,
@@ -739,9 +776,6 @@ pub(crate) fn statement<'s>(check: &mut Elaborator<'s>, item: Node) -> Elab<()> 
                 .map(|branch| (branch.pattern, branch.body))
                 .collect();
             match source.pattern(pattern) {
-                Pattern::Name(name) if others.is_empty() && own => {
-                    member_in_block(check, name, value)
-                }
                 Pattern::Name(name) if others.is_empty() => {
                     let (_, binding) = bind(check, Some(name), None, value)?;
                     addressed(check, item, name, binding)

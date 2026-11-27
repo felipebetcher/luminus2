@@ -1,7 +1,12 @@
 //! A function and a lambda (`language/syntax.md`, Functions, Lambdas).
 //!
 //! A function's signature is walked into its type first (`signatures.rs`),
-//! then its body under its binders as a front (`front.rs`, `body`). A
+//! then its body under its binders as a front (`front.rs`, `body`). The
+//! signature is read once, where the function is written (`Signature`):
+//! a function a block binds by name is read so before its statement, and
+//! that reading is the type of the function in the body or, where the
+//! kernel says it chooses at compile time, written back over the locals
+//! it closes over as the type of a member of its own (`local.rs`). A
 //! function written in a body that calls itself is a join point
 //! (`loops.rs`, `local_recursion`). A function with no `->` takes the kind
 //! of the function type expected, and `function () { body }` where nothing
@@ -70,6 +75,69 @@ pub(crate) struct Written {
     pub(crate) signature: Option<Typed>,
 }
 
+/// The type the binders and the result of a function write, read once,
+/// where the function is written: what its rule takes, as the function
+/// it is there or as a member of its own (`local.rs`). Only `signature`
+/// reads one, and only `over_locals` makes one of another, so the two
+/// cannot read a signature twice; it is not `Clone`, so one reading
+/// serves one function.
+pub(crate) struct Signature {
+    typed: Typed,
+    type_: Value,
+    /// Its binders as its rule sees them, those it closes over first.
+    binders: Vec<Item>,
+    /// Where its statement began, for what it leaves open.
+    since: Since,
+}
+
+impl Signature {
+    /// The type, as a value.
+    pub(crate) fn type_(&self) -> Value {
+        self.type_
+    }
+
+    /// Fills what the signature leaves open, as at the end of a statement.
+    pub(crate) fn settle(&mut self, check: &mut Elaborator<'_>) -> Elab<()> {
+        settle_statement(check, self.since)?;
+        self.since = Since::begin(check);
+        Ok(())
+    }
+
+    /// The signature as that of a member of its own over the locals of the
+    /// scope it closes over (`local.rs`): a binder before its own for each,
+    /// and each of those locals read as its binder, written back from the
+    /// value read where the function is written (`Check::written_over_locals`),
+    /// which stands nowhere and is given up. The writer stands where the
+    /// member is written. O(the type written).
+    pub(crate) fn over_locals(self, check: &mut Elaborator<'_>, closed: Vec<Item>) -> Elab<Self> {
+        let since = Since::begin(check);
+        check.given_up(self.typed);
+        let mut binders = Vec::with_capacity(closed.len());
+        for item in &closed {
+            let Item::Closed(index, _) = *item else {
+                return Err(luminus_kernel::Wrong::Malformed.into());
+            };
+            let local = check.elaboration.closed[index as usize];
+            let (mark, constant) = local.binder();
+            binders.push(luminus_kernel::ClosedBinder {
+                local: local.local,
+                mark,
+                constant,
+            });
+        }
+        let typed = check.written_over_locals(self.type_, &binders)?;
+        let type_ = check.value(&typed)?;
+        let mut items = closed;
+        items.extend(self.binders);
+        Ok(Self {
+            typed,
+            type_,
+            binders: items,
+            since,
+        })
+    }
+}
+
 /// A `function` with its binders and its result written: a function type
 /// where it has no body, and otherwise a function, whose type is the one
 /// its binders and its result write, read before the body (`Before`).
@@ -79,18 +147,20 @@ pub(crate) fn function<'s>(
     kind: Option<Kind>,
     before: Before<'_, 's>,
 ) -> Elab<Written> {
-    function_with(check, node, kind, before, Vec::new())
-}
-
-/// A function written in a body that is a member of its own, whose
-/// first binders stand for the locals it closes over (`local.rs`).
-pub(crate) fn function_over<'s>(
-    check: &mut Elaborator<'s>,
-    node: Node,
-    closed: Vec<Item>,
-    declare: Declare<'_, 's>,
-) -> Elab<Written> {
-    function_with(check, node, None, Before::Settled(declare), closed)
+    // With no body it is the function type its signature writes.
+    if let Some(Form { body: None, .. }) = form(check.elaboration.statement, node) {
+        let (typed, binders) = signature_walked(check, node, kind)?;
+        let type_ = check.value(&typed)?;
+        warn_defaults(check, &binders, type_);
+        let type_ = typed.type_();
+        return Ok(Written {
+            typed,
+            type_,
+            signature: None,
+        });
+    }
+    let signature = signature(check, node, kind)?;
+    function_read(check, node, before, signature)
 }
 
 /// A `function` as its rule reads it. A lambda of no parameter where
@@ -126,13 +196,36 @@ fn form(statement: luminus_syntax::Statement<'_>, node: Node) -> Option<Form> {
     }
 }
 
-/// The type the binders and the result of a function write, with its
-/// binders as its rule sees them, those it closes over first.
-fn signature(
+/// The type the binders and the result of a function write, read where
+/// the function is written, as a part whose place the rule of the function
+/// decides: the one reading of a signature (`Signature`).
+pub(crate) fn signature(
     check: &mut Elaborator<'_>,
     node: Node,
     kind: Option<Kind>,
-    closed: Vec<Item>,
+) -> Elab<Signature> {
+    let since = Since::begin(check);
+    let mut binders = Vec::new();
+    let typed = check.walked_apart(|check| {
+        let (typed, read) = signature_walked(check, node, kind)?;
+        binders = read;
+        Ok::<_, Stop>(typed)
+    })?;
+    let type_ = check.value(&typed)?;
+    warn_defaults(check, &binders, type_);
+    Ok(Signature {
+        typed,
+        type_,
+        binders,
+        since,
+    })
+}
+
+/// The walk of `signature`, with the binders as its rule sees them.
+fn signature_walked(
+    check: &mut Elaborator<'_>,
+    node: Node,
+    kind: Option<Kind>,
 ) -> Elab<(Typed, Vec<Item>)> {
     let statement = check.elaboration.statement;
     let Some(Form {
@@ -165,9 +258,7 @@ fn signature(
         true => Some(Kind::Checked),
         false => kind.or(result.is_none().then_some(Kind::Runs)),
     };
-    let mut binders_of = closed;
-    binders_of.extend(of_signature(check, &binders));
-    let binders = binders_of;
+    let binders = of_signature(check, &binders);
     let (signature, _) = binders_to(check, stated, None, &binders, |check| match result {
         Some(result) => {
             // A result that is no tuple has no field to add.
@@ -193,29 +284,29 @@ fn signature(
     Ok((signature, binders))
 }
 
-fn function_with<'s>(
+/// A `function` with a body whose signature was read (`signature`), as
+/// `function`.
+pub(crate) fn function_read<'s>(
     check: &mut Elaborator<'s>,
     node: Node,
-    kind: Option<Kind>,
     before: Before<'_, 's>,
-    closed: Vec<Item>,
+    signature: Signature,
 ) -> Elab<Written> {
     let statement = check.elaboration.statement;
-    let Some(Form { label, body, .. }) = form(statement, node) else {
+    let Some(Form {
+        label,
+        body: Some(body),
+        ..
+    }) = form(statement, node)
+    else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
-    let since = Since::begin(check);
-    let (signature, binders) = signature(check, node, kind, closed)?;
-    let type_ = check.value(&signature)?;
-    warn_defaults(check, &binders, type_);
-    let Some(body) = body else {
-        let type_ = signature.type_();
-        return Ok(Written {
-            typed: signature,
-            type_,
-            signature: None,
-        });
-    };
+    let Signature {
+        typed: signature,
+        type_,
+        binders,
+        since,
+    } = signature;
     let depth = check.elaboration.scope.len();
     // `self` inside a function written in a body is no name of the
     // definition around it, and names it again once the function ends.
@@ -263,7 +354,13 @@ fn function_with<'s>(
             step,
             |_, _| None,
             |check, position, local, mark| {
-                check.elaboration.enter_marked(names[position], local, mark);
+                // A binder that stands for a local closed over is named
+                // by its level inside the member (`local.rs`).
+                let run = &mut check.elaboration;
+                if let Item::Closed(index, _) = binders[position] {
+                    run.closed[index as usize].level = Some(run.scope.len() as u32);
+                }
+                run.enter_marked(names[position], local, mark);
                 stand_at(check, at_node(binders[position].node()));
             },
             |check, _, result| {

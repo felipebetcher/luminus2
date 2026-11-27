@@ -76,7 +76,7 @@
 
 use luminus_terms::Unknown;
 use luminus_terms::{
-    Binder, Bound, Class, Declaration, Default, Form, Kind, Kinded, Known, Name, Read,
+    Binder, Bound, Class, Declaration, Default, Form, Kind, Kinded, Known, Name, Primitive, Read,
     SequenceStatement, Site, StatementCursor, Target, Term, Variable,
 };
 
@@ -2215,9 +2215,17 @@ impl<'s> Check<'s> {
         }
         match form {
             Form::Projection { .. } => self.infer_projection(term, environment),
-            Form::Field { .. } => self.infer_field(term, environment),
-            Form::Cut { .. } => self.infer_cut(term, environment),
-            Form::Mend { .. } => self.infer_mend(term, environment),
+            // A block read from bytes may hold any count of parts.
+            Form::Primitive {
+                primitive, parts, ..
+            } if !primitive.takes(parts.len()) => Err(Wrong::Malformed.into()),
+            Form::Primitive { primitive, .. } => match primitive {
+                Primitive::FieldAddress(_) => self.infer_field(term, environment),
+                Primitive::Cut { .. } => self.infer_cut(term, environment),
+                Primitive::Mend { .. } => self.infer_mend(term, environment),
+                Primitive::Array { .. } => self.infer_array(term, environment),
+                Primitive::Sized => self.infer_sized(term, environment),
+            },
             Form::Cast { .. } => self.infer_cast(term, environment),
             Form::Ap { .. } => self.infer_ap(term, environment),
             Form::Decided { .. } => self.infer_decided(term, environment),
@@ -2237,8 +2245,6 @@ impl<'s> Check<'s> {
             Form::Number { .. } | Form::List { .. } | Form::Offset { .. } => {
                 self.infer_literal(term, environment)
             }
-            Form::Array { .. } => self.infer_array(term, environment),
-            Form::Sized { .. } => self.infer_sized(term, environment),
             Form::Sequence { .. } => self.infer_sequence(term, environment),
             Form::FunctionType { .. } => self.infer_function_type(term, environment, None),
             Form::Application { .. } => self.infer_application(term, environment),
@@ -2339,16 +2345,16 @@ impl<'s> Check<'s> {
     /// whose cells are the type it states of them.
     #[inline(never)]
     fn infer_array(&mut self, term: Term, environment: Environment) -> Rule<Typed> {
-        let Form::Array {
+        let Form::Primitive {
+            primitive: Primitive::Array { repeated },
             type_,
-            cells,
-            items,
-            repeated,
+            parts,
         } = self.work.form(term)
         else {
             return Err(Wrong::Malformed.into());
         };
-        let items: Vec<Term> = items.iter().collect();
+        let cells = parts.get(0);
+        let items: Vec<Term> = parts.from(1).iter().collect();
         let mut stated = [type_, cells].map(|_| Value::sort(None));
         self.enter_type();
         let walked = (|| {
@@ -2372,15 +2378,15 @@ impl<'s> Check<'s> {
     /// The type of a list of cells seen as an array, of a finished term.
     #[inline(never)]
     fn infer_sized(&mut self, term: Term, environment: Environment) -> Rule<Typed> {
-        let Form::Sized {
+        let Form::Primitive {
+            primitive: Primitive::Sized,
             type_,
-            cells,
-            length,
-            statement,
+            parts,
         } = self.work.form(term)
         else {
             return Err(Wrong::Malformed.into());
         };
+        let (cells, length, statement) = (parts.get(0), parts.get(1), parts.get(2));
         let step = self.sized(Self::read_node(term, environment));
         self.parts_driven(step, |check, part, expected| {
             let term = match part {
@@ -2486,10 +2492,15 @@ impl<'s> Check<'s> {
     /// The type of the address of a field of a finished term.
     #[inline(never)]
     fn infer_field(&mut self, term: Term, environment: Environment) -> Rule<Typed> {
-        let Form::Field { at, type_, field } = self.work.form(term) else {
+        let Form::Primitive {
+            primitive: Primitive::FieldAddress(field),
+            type_,
+            parts,
+        } = self.work.form(term)
+        else {
             return Err(Wrong::Malformed.into());
         };
-        let at = self.infer(at, environment)?;
+        let at = self.infer(parts.get(0), environment)?;
         let step = self.field_address(Self::read_node(term, environment), at, field)?;
         self.parts_driven(step, |check, _, _| check.infer(type_, environment))
     }
@@ -2497,13 +2508,23 @@ impl<'s> Check<'s> {
     /// The type of a cut of a finished term.
     #[inline(never)]
     fn infer_cut(&mut self, term: Term, environment: Environment) -> Rule<Typed> {
-        let Form::Cut { access, pieces } = self.work.form(term) else {
+        let Form::Primitive {
+            primitive: Primitive::Cut { through },
+            type_: pieces,
+            parts,
+        } = self.work.form(term)
+        else {
             return Err(Wrong::Malformed.into());
         };
-        let step = self.cut(Self::read_node(term, environment));
+        let (instance, access) = match through {
+            true => (Some(parts.get(0)), parts.get(1)),
+            false => (None, parts.get(0)),
+        };
+        let step = self.cut(Self::read_node(term, environment), through);
         self.parts_driven(step, |check, part, _| {
             let term = match part {
                 CutPart::Pieces => pieces,
+                CutPart::Instance => instance.ok_or(Wrong::Malformed)?,
                 CutPart::Access => access,
             };
             check.infer(term, environment)
@@ -2513,20 +2534,21 @@ impl<'s> Check<'s> {
     /// The type of a mend of a finished term.
     #[inline(never)]
     fn infer_mend(&mut self, term: Term, environment: Environment) -> Rule<Typed> {
-        let Form::Mend {
+        let Form::Primitive {
+            primitive: Primitive::Mend { through },
             type_,
-            shell,
-            pieces,
+            parts,
         } = self.work.form(term)
         else {
             return Err(Wrong::Malformed.into());
         };
-        let pieces: Vec<Term> = pieces.iter().collect();
-        let step = self.mend(Self::read_node(term, environment), pieces.len());
+        let shell = parts.get(0);
+        let pieces: Vec<Term> = parts.from(1).iter().collect();
+        let step = self.mend(Self::read_node(term, environment), pieces.len(), through);
         self.parts_driven(step, |check, part, _| {
             let term = match part {
                 MendPart::Type => type_,
-                MendPart::Shell => shell,
+                MendPart::Shell | MendPart::Instance => shell,
                 MendPart::Piece(position) => *pieces.get(position).ok_or(Wrong::Malformed)?,
             };
             check.infer(term, environment)

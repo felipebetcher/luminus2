@@ -101,11 +101,9 @@ pub(super) fn instance_of<'s>(
     let of = match (&asked.head, asked.function) {
         (Head::Former(former), _) => {
             let trait_ = (std::sync::Arc::as_ptr(trait_block) as usize, trait_member);
-            match check.elaboration.instance((trait_, *former)) {
-                crate::operators::InTable::Declared(Some(block), member) => {
-                    InstanceOf::Member(block, member)
-                }
-                _ => return Ok(None),
+            match check.elaboration.instance_told((trait_, *former))? {
+                Some((Some(block), member)) => InstanceOf::Member(block, member),
+                Some((None, _)) | None => return Ok(None),
             }
         }
         (Head::Spine { .. }, Some(function)) => {

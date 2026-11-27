@@ -266,10 +266,11 @@ pub(crate) fn cut(check: &mut Elaborator<'_>, node: Node, held: &Held) -> Elab<V
     let made = crate::front::write_in_front(check, statement, token, |check, token| {
         let began = check.began();
         let mut token = Some(token);
-        let step = check.cut(Fresh::NEW);
+        let step = check.cut(Fresh::NEW, false);
         let cut = crate::parts::driven(check, step, |check, part, _| match part {
             CutPart::Pieces => pieces_type(check, access, &pieces),
             CutPart::Access => Ok(token.take().ok_or(Wrong::Malformed)?),
+            CutPart::Instance => Err(Wrong::Malformed.into()),
         })?;
         crate::front::opened(check, node, &began, cut, count)
     })?;
@@ -313,11 +314,12 @@ pub(crate) fn mend(
         |check, (shell, mut walked)| {
             let began = check.began();
             let mut shell = Some(shell);
-            let step = check.mend(Fresh::NEW, count);
+            let step = check.mend(Fresh::NEW, count, false);
             let mend = crate::parts::driven(check, step, |check, part, _| {
                 let walked = match part {
                     MendPart::Type => return Ok(check.written_typed(access)?),
                     MendPart::Shell => shell.take(),
+                    MendPart::Instance => None,
                     MendPart::Piece(position) => walked.get_mut(position).and_then(Option::take),
                 };
                 Ok(walked.ok_or(Wrong::Malformed)?)

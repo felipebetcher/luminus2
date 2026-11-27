@@ -187,7 +187,10 @@ the closing run passing on that commit, and the tree clean:
     git push origin HEAD:main
 
 If the push is refused, `main` moved: merge it, run both again, push
-again. `main` moves only so, forward, on a commit both runs passed.
+again. Where what moved is only what no test reads (`scratchpad/`),
+check that `compiler/`, `tests/`, `library/`, `language/` and `model/`
+are the same as on the commit both runs passed on, and push without
+running again. `main` moves only so, forward, on a commit both runs passed.
 The closing run is run at every landing, since `check.sh` checks each
 kind of meeting once, on the smallest program that has it, and on the
 round on the kernel's shape five pieces each broke a meeting that

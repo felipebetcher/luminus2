@@ -172,6 +172,24 @@ pub(crate) fn infer<'s>(check: &mut Elaborator<'s>, node: Node) -> Elab<Typed> {
         .map_err(|stop| blame(check, stop, at_node(node)))
 }
 
+/// A `function` a block binds by name, whose signature was read where
+/// the statement began (`local.rs`), walked as `infer` walks it.
+pub(crate) fn infer_function<'s>(
+    check: &mut Elaborator<'s>,
+    node: Node,
+    signature: crate::functions::Signature,
+) -> Elab<Typed> {
+    stand_at(check, at_node(node));
+    check
+        .walked(|check| {
+            check.nested(|check| {
+                crate::functions::function_read(check, node, Before::Nothing, signature)
+                    .map(|written| written.typed)
+            })
+        })
+        .map_err(|stop| blame(check, stop, at_node(node)))
+}
+
 /// An expression typed at the type expected.
 pub(crate) fn check_against<'s>(
     check: &mut Elaborator<'s>,

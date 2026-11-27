@@ -19,7 +19,7 @@ pub use rules::built::Built;
 pub use rules::call::{
     Asking, AskingAgain, CallStep, CallWaits, GivenLast, OthersWalked, Parameter,
 };
-pub use rules::cells::{CutPart, FieldCell, MendPart, Piece, SizedPart};
+pub use rules::cells::{AddressStep, CutPart, FieldCell, MendPart, Piece, SizedPart};
 pub use rules::certificate::{Reach, Read, Unrefuted, reach, refutes};
 pub use rules::check::{Check, Checkpoint};
 pub use rules::class::{Answer, Answered, Answering, Held, TypeClass};
@@ -34,6 +34,7 @@ pub use rules::count::{
 };
 pub use rules::crossing::{CType, Crossing, CrossingRefused, Place, Prototype};
 pub use rules::decided::{Decided, Goal};
+pub use rules::divided::DividedPieces;
 pub use rules::entries::{Made, MadeAs, Numbered, Showing};
 pub use rules::enumerations;
 pub use rules::equality::{Ap, ApPart, Cast, CastPart};
@@ -91,8 +92,8 @@ pub use writer::builder::{NotFrozen, Writer};
 pub use writer::logged::LoggedEvent;
 pub use writer::proof::{DecidedPart, PartBinder, ProofBinder, ProofCase, ProofPart, ProofStep};
 pub use writer::quote::{
-    Escape, Renaming, Target as QuoteTarget, quote, quote_abstracting, quote_naming, quote_renamed,
-    quote_settled,
+    ClosedBinder, Escape, Renaming, Target as QuoteTarget, quote, quote_abstracting, quote_naming,
+    quote_renamed, quote_settled,
 };
 pub use writer::ranks::LeastRanks;
 pub use writer::rule_stands::{Rank, RuleRefused, Stood, rule_stands};
