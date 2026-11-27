@@ -67,7 +67,8 @@ use crate::rules::count::Given;
 use crate::rules::run::{Refusal, Run, Wrong};
 use crate::rules::termination::goes_down;
 use crate::rules::typed::{Over, Typed, Writing};
-use crate::rules::typing::{Opened, Sequence, StatementAt, refusal};
+use crate::rules::typing::{Opened, Sequence, StatementAt};
+use crate::rules::undecided::{Compared, GoesOn, Next, Waiting};
 use crate::rules::value::{Environment, Local, Origin, Value};
 
 /// The first half of a statement that binds a join point: its name, and
@@ -108,6 +109,7 @@ impl<U: Copy> JoinBinding<U> {
 pub struct LabelBinding<U> {
     local: Local<U>,
     type_: Value<U>,
+    parameters: u32,
     at: StatementAt,
     written: Option<luminus_terms::Term>,
     result: Value<U>,
@@ -138,57 +140,464 @@ pub(crate) struct LabelFrame {
     begun: FunctionMark,
 }
 
-impl<'s, R: Run<'s>> Check<'s, R> {
-    /// The rule of a statement that binds a join point: its type, which
-    /// `declared` walks, is a type, its name is bound from here on, its
-    /// own function included, and the function is then walked against
-    /// the type, before `join_ends`. The writer stands inside the name.
+/// The first step of a statement that binds a join point: the position
+/// of its type is entered, and the driver walks the type there.
+#[must_use]
+pub struct DeclaringJoin<U> {
+    inside: Environment,
+    name: Option<Name>,
+    of: std::marker::PhantomData<U>,
+}
+
+/// The first step of a statement that binds a label: the position of its
+/// type is entered, and the driver walks the type there.
+#[must_use]
+pub struct DeclaringLabel<U> {
+    inside: Environment,
+    name: Option<Name>,
+    /// The type of its sequence.
+    result: Value<U>,
+}
+
+/// The type of a join point or of a label, walked in the position its
+/// first step entered: taken there, and its value, which is a type.
+fn declared_taken<'s, R: Run<'s>>(
+    check: &mut Check<'s, R>,
+    written: &Typed<R::Unknown>,
+) -> Result<Value<R::Unknown>, Refusal<R::Unknown>> {
+    let taken = check.take(written);
+    check.leave();
+    taken?;
+    check.is_sort(written.type_())?;
+    Ok(check.value(written)?)
+}
+
+impl<U: Copy + Eq + std::hash::Hash> DeclaringJoin<U> {
+    /// The environment the type is walked in.
+    #[must_use]
+    pub fn inside(&self) -> Environment {
+        self.inside
+    }
+
+    /// The type of a join point, walked: its name is bound from here on,
+    /// its own function included, which the driver walks next against
+    /// the type (`JoinBinding::function`). The writer stands inside the
+    /// name.
     ///
     /// # Errors
     ///
-    /// `NotAType`, and what `declared` refuses.
-    pub fn join_begins<E: From<Refusal<R::Unknown>>>(
-        &mut self,
-        node: Over<'s, R>,
-        sequence: &mut Sequence<R::Unknown>,
-        name: Option<Name>,
-        declared: impl FnOnce(&mut Self, Environment) -> Result<Typed<R::Unknown>, E> + Send,
-    ) -> Result<JoinBinding<R::Unknown>, E> {
-        let inside = self.run.writing().environment(node);
-        self.enter_type();
-        let written = declared(self, inside).and_then(|written| {
-            self.take(&written).map_err(refusal)?;
-            Ok(written)
-        });
-        self.leave();
-        let written = written?;
-        self.is_sort(written.type_())?;
-        let type_ = self.value(&written).map_err(refusal)?;
-        let entry = self.entry();
-        self.room(sequence, 1);
-        let name_value = self.state.region.local(type_);
-        self.give_value(&mut sequence.names, name_value)
-            .map_err(refusal)?;
-        self.bound_to(name_value, None, entry);
+    /// `Misplaced`, `NotAType`.
+    pub fn answer<'s, R: Run<'s, Unknown = U>>(
+        self,
+        check: &mut Check<'s, R>,
+        sequence: &mut Sequence<U>,
+        written: Typed<U>,
+    ) -> Result<JoinBinding<U>, Refusal<U>> {
+        let type_ = declared_taken(check, &written)?;
+        let entry = check.entry();
+        check.room(sequence, 1);
+        let name_value = check.state.region.local(type_);
+        check.give_value(&mut sequence.names, name_value)?;
+        check.bound_to(name_value, None, entry);
         let Value::Local(local) = name_value else {
-            return Err(refusal(Wrong::Malformed));
+            return Err(Wrong::Malformed.into());
         };
-        self.state.region.locals[local.0].origin = Origin::Join { function: None };
+        check.state.region.locals[local.0].origin = Origin::Join { function: None };
         // The statement stands before its own name.
         let at = sequence.next_at();
         let written = match <R::Writing as Writing>::WRITES && sequence.writes {
-            true => Some(self.statement_part(at, 0, &written).map_err(refusal)?),
+            true => Some(check.statement_part(at, 0, &written)?),
             false => None,
         };
-        self.named_in(sequence, name);
-        self.join_body_begins(local);
-        self.enter_held(type_, None, Given::Name).map_err(refusal)?;
+        check.named_in(sequence, self.name);
+        check.join_body_begins(local);
+        check.enter_held(type_, None, Given::Name)?;
         Ok(JoinBinding {
             local,
             type_,
             at,
             written,
         })
+    }
+}
+
+impl<U: Copy + Eq + std::hash::Hash> DeclaringLabel<U> {
+    /// The environment the type is walked in.
+    #[must_use]
+    pub fn inside(&self) -> Environment {
+        self.inside
+    }
+
+    /// The type of a label, walked: a function type whose calls each
+    /// give the type of the sequence, which is compared before anything
+    /// is bound (`LabelTyped::bound`).
+    ///
+    /// # Errors
+    ///
+    /// `Misplaced`, `NotAType`, `Mismatch` where the type gives another,
+    /// and the unknown the comparison waits on.
+    pub fn answer<'s, R: Run<'s, Unknown = U>>(
+        self,
+        check: &mut Check<'s, R>,
+        written: Typed<U>,
+    ) -> Result<Next<'s, R, LabelTyped<U>>, Refusal<U>> {
+        let result = self.result;
+        let type_ = declared_taken(check, &written)?;
+        // Each call of it gives the value of the sequence.
+        let mut telescope = check.telescope(type_)?;
+        let parameters = telescope.count() - telescope.given();
+        for _ in 0..parameters {
+            let parameter = check.parameter(&telescope)?;
+            let variable = check.state.region.local(parameter);
+            check.give(&mut telescope, variable)?;
+        }
+        let gives = check.result(&telescope)?;
+        let typed = LabelTyped {
+            name: self.name,
+            type_,
+            parameters,
+            written,
+            result,
+        };
+        match check.fit_or_waits(gives, result)? {
+            Compared::Holds => Ok(Next::Step(typed)),
+            Compared::Waits(blocked, comparison) => Ok(Next::Waits(Box::new(Waiting::new(
+                typed, blocked, comparison,
+            )))),
+        }
+    }
+}
+
+/// A join point whose function was compared with its type, and not taken
+/// yet.
+#[must_use]
+pub struct JoinFunction<U> {
+    binding: JoinBinding<U>,
+    function: Typed<U>,
+}
+
+impl<U: Copy + Eq + std::hash::Hash> JoinBinding<U> {
+    /// The function, walked against the type: compared with it before
+    /// anything of it is taken.
+    ///
+    /// # Errors
+    ///
+    /// `Mismatch`, and the unknown the comparison waits on.
+    pub fn function<'s, R: Run<'s, Unknown = U>>(
+        self,
+        check: &mut Check<'s, R>,
+        function: Typed<U>,
+    ) -> Result<Next<'s, R, JoinFunction<U>>, Refusal<U>> {
+        let type_ = self.type_;
+        let walked = JoinFunction {
+            binding: self,
+            function,
+        };
+        if walked.function.type_() == type_ {
+            return Ok(Next::Step(walked));
+        }
+        let compared = check.has_type_or_waits(walked.function.type_(), type_, |check| {
+            check.value(&walked.function).map_err(Refusal::from)
+        });
+        match compared {
+            Ok(Compared::Holds) => Ok(Next::Step(walked)),
+            Ok(Compared::Waits(blocked, comparison)) => Ok(Next::Waits(Box::new(Waiting::new(
+                walked, blocked, comparison,
+            )))),
+            Err(refusal) => Err(walked.refusing(check, refusal)),
+        }
+    }
+}
+
+impl<U: Copy + Eq + std::hash::Hash> JoinFunction<U> {
+    /// The function, taken, and the statement ends: each call of the join
+    /// point inside it goes down by `order`, the positions of its
+    /// binders, or it is `unbounded` where `order` is none. The answer
+    /// is the name.
+    ///
+    /// # Errors
+    ///
+    /// `Misplaced`, `Recursion`.
+    pub fn ends<'s, R: Run<'s, Unknown = U>>(
+        self,
+        check: &mut Check<'s, R>,
+        sequence: &mut Sequence<U>,
+        order: Option<&[u32]>,
+    ) -> Result<Value<U>, Refusal<U>> {
+        let Self { binding, function } = self;
+        let taken = check.take(&function);
+        check.join_function_ends(binding.local);
+        check.leave();
+        let calls = check.join_body_calls(true)?;
+        taken?;
+        // A loop that may not end makes the definition around it one.
+        if order.is_none() {
+            check.may_not_end();
+        }
+        if let Some(order) = order {
+            let measures: Vec<Measure> = order.iter().map(|&at| Measure::Parameter(at)).collect();
+            if calls
+                .iter()
+                .any(|passed| !goes_down(&measures, &measures, passed))
+            {
+                return Err(Wrong::Recursion.into());
+            }
+        }
+        // The function stands under the statement's own name.
+        let value = check.statement_part(binding.at, 1, &function)?;
+        check.state.region.locals[binding.local.0].origin = Origin::Join {
+            function: Some(value),
+        };
+        if let Some(type_) = binding.written {
+            sequence.push_written(luminus_terms::Bound::Join {
+                type_,
+                value,
+                ends: order.map_or(JoinEnds::Unbounded, |order| JoinEnds::Order(order.to_vec())),
+            });
+        }
+        Ok(Value::Local(binding.local))
+    }
+
+    /// A refused comparison: the body of the join point ends, and the
+    /// refusal is the answer.
+    fn refusing<'s, R: Run<'s, Unknown = U>>(
+        self,
+        check: &mut Check<'s, R>,
+        refusal: Refusal<U>,
+    ) -> Refusal<U> {
+        check.join_function_ends(self.binding.local);
+        check.leave();
+        match check.join_body_calls(true) {
+            Ok(_) => refusal,
+            Err(wrong) => wrong.into(),
+        }
+    }
+}
+
+impl<'s, R: Run<'s>> GoesOn<'s, R> for JoinFunction<R::Unknown> {
+    type Step = Self;
+
+    fn go_on(self, _: &mut Check<'s, R>) -> Result<Self, Refusal<R::Unknown>> {
+        Ok(self)
+    }
+
+    fn refused(
+        self,
+        check: &mut Check<'s, R>,
+        refusal: Refusal<R::Unknown>,
+    ) -> Result<Self, Refusal<R::Unknown>> {
+        Err(self.refusing(check, refusal))
+    }
+}
+
+impl<U> crate::rules::undecided::sealed::Sealed for JoinFunction<U> {}
+
+/// A label whose type was found to give the type of its sequence: what
+/// is left is to bind its name in the sequence.
+#[must_use]
+pub struct LabelTyped<U> {
+    name: Option<Name>,
+    type_: Value<U>,
+    parameters: u32,
+    written: Typed<U>,
+    result: Value<U>,
+}
+
+impl<U: Copy + Eq + std::hash::Hash> LabelTyped<U> {
+    /// The name of the label, bound from here on, the entry included,
+    /// which the driver walks next against the type of the sequence
+    /// (`LabelBinding::entry`). The writer stands inside the name.
+    ///
+    /// # Errors
+    ///
+    /// `Misplaced`.
+    pub fn bound<'s, R: Run<'s, Unknown = U>>(
+        self,
+        check: &mut Check<'s, R>,
+        sequence: &mut Sequence<U>,
+    ) -> Result<LabelBinding<U>, Refusal<U>> {
+        let Self {
+            name,
+            type_,
+            parameters,
+            written,
+            result,
+        } = self;
+        let entry = check.entry();
+        check.room(sequence, 1 + parameters as usize);
+        let name_value = check.state.region.local(type_);
+        check.give_value(&mut sequence.names, name_value)?;
+        check.bound_to(name_value, None, entry);
+        let Value::Local(local) = name_value else {
+            return Err(Wrong::Malformed.into());
+        };
+        check.state.region.locals[local.0].origin = Origin::Join { function: None };
+        check.label_entry_begins(local);
+        let at = sequence.next_at();
+        let written = match <R::Writing as Writing>::WRITES && sequence.writes {
+            true => Some(check.statement_part(at, 0, &written)?),
+            false => None,
+        };
+        check.named_in(sequence, name);
+        Ok(LabelBinding {
+            local,
+            type_,
+            parameters,
+            at,
+            written,
+            result,
+        })
+    }
+}
+
+impl<'s, R: Run<'s>> GoesOn<'s, R> for LabelTyped<R::Unknown> {
+    type Step = Self;
+
+    fn go_on(self, _: &mut Check<'s, R>) -> Result<Self, Refusal<R::Unknown>> {
+        Ok(self)
+    }
+}
+
+impl<U> crate::rules::undecided::sealed::Sealed for LabelTyped<U> {}
+
+/// A label whose entry was compared with the type of its sequence, and
+/// not taken yet.
+#[must_use]
+pub struct LabelEntry<U> {
+    binding: LabelBinding<U>,
+    entry: Typed<U>,
+}
+
+impl<U: Copy + Eq + std::hash::Hash> LabelBinding<U> {
+    /// The entry, walked against the type of the sequence: compared with
+    /// it before anything of it is taken.
+    ///
+    /// # Errors
+    ///
+    /// `Mismatch`, and the unknown the comparison waits on.
+    pub fn entry<'s, R: Run<'s, Unknown = U>>(
+        self,
+        check: &mut Check<'s, R>,
+        entry: Typed<U>,
+    ) -> Result<Next<'s, R, LabelEntry<U>>, Refusal<U>> {
+        let result = self.result;
+        let walked = LabelEntry {
+            binding: self,
+            entry,
+        };
+        if walked.entry.type_() == result {
+            return Ok(Next::Step(walked));
+        }
+        let compared = check.has_type_or_waits(walked.entry.type_(), result, |check| {
+            check.value(&walked.entry).map_err(Refusal::from)
+        })?;
+        match compared {
+            Compared::Holds => Ok(Next::Step(walked)),
+            Compared::Waits(blocked, comparison) => Ok(Next::Waits(Box::new(Waiting::new(
+                walked, blocked, comparison,
+            )))),
+        }
+    }
+}
+
+impl<U: Copy + Eq + std::hash::Hash> LabelEntry<U> {
+    /// How many parameters the label has.
+    #[must_use]
+    pub fn parameters(&self) -> usize {
+        self.binding.parameters as usize
+    }
+
+    /// The entry, taken: the parameters are bound, each named as `names`
+    /// says at its position, and the rest of the sequence is the label's
+    /// body: code of the function around it, as a join point's function
+    /// is, that reads no value used once from before the label
+    /// (`JoinCaptured`) and never calls the label (`Recursion`), which
+    /// `sequence_ends` closes. The answer is the parameters.
+    ///
+    /// # Errors
+    ///
+    /// `Misplaced`, and `Malformed` where `names` is not one name for
+    /// each parameter.
+    pub fn ends<'s, R: Run<'s, Unknown = U>>(
+        self,
+        check: &mut Check<'s, R>,
+        sequence: &mut Sequence<U>,
+        names: &[Option<Name>],
+    ) -> Result<Vec<Value<U>>, Refusal<U>> {
+        let Self { binding, entry } = self;
+        if names.len() != binding.parameters as usize {
+            return Err(Wrong::Malformed.into());
+        }
+        check.take(&entry)?;
+        let mut telescope = check.telescope(binding.type_)?;
+        let kind = check.telescope_kind(&telescope)?;
+        if let Some(type_) = binding.written {
+            let value = check.statement_part(binding.at, 1, &entry)?;
+            sequence.push_written(luminus_terms::Bound::Join {
+                type_,
+                value,
+                ends: JoinEnds::Rest(binding.parameters),
+            });
+        }
+        // The rest of the sequence is the body of the label.
+        check.join_body_begins(binding.local);
+        let of_caller = check.function_of_caller();
+        let begun = check.function_begins(Kinded::Is(kind), crate::rules::count::Framed::Label);
+        if kind == Kind::Erased {
+            check.enter_erased();
+        }
+        let mut bound = Vec::with_capacity(names.len());
+        for &name in names {
+            let mark = check.next_binder(&telescope)?.mark;
+            let type_ = check.parameter(&telescope)?;
+            let parameter = check.state.region.local(type_);
+            bound.push(parameter);
+            check.give(&mut telescope, parameter)?;
+            check.give_value(&mut sequence.names, parameter)?;
+            check.bound(parameter, mark, None, 0);
+            if of_caller.is_some() {
+                check.parameter_of_caller(parameter);
+            }
+            check.named_in(sequence, name);
+        }
+        check.label_entered(&bound);
+        check.enter_result(binding.result);
+        sequence
+            .opened
+            .push(Opened::Label(LabelFrame { kind, begun }));
+        Ok(bound)
+    }
+}
+
+impl<'s, R: Run<'s>> GoesOn<'s, R> for LabelEntry<R::Unknown> {
+    type Step = Self;
+
+    fn go_on(self, _: &mut Check<'s, R>) -> Result<Self, Refusal<R::Unknown>> {
+        Ok(self)
+    }
+}
+
+impl<U> crate::rules::undecided::sealed::Sealed for LabelEntry<U> {}
+
+impl<'s, R: Run<'s>> Check<'s, R> {
+    /// The rule of a statement that binds a join point: its type is a
+    /// type, its name is bound from here on, its own function included,
+    /// and the function is then walked against the type. Its steps: the
+    /// type, walked in the position this enters (`DeclaringJoin::answer`);
+    /// the function, compared with the type (`JoinBinding::function`);
+    /// then the statement ends (`JoinFunction::ends`).
+    pub fn join_begins(
+        &mut self,
+        node: Over<'s, R>,
+        name: Option<Name>,
+    ) -> DeclaringJoin<R::Unknown> {
+        let inside = self.run.writing().environment(node);
+        self.enter_type();
+        DeclaringJoin {
+            inside,
+            name,
+            of: std::marker::PhantomData,
+        }
     }
 
     /// What each argument of each call of the join point in work is, of
@@ -201,184 +610,41 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.join_body_calls(false)
     }
 
-    /// The second half: the function was walked against the type. Each
-    /// call of it inside it goes down by `order`, the positions of its
-    /// binders, or it is `unbounded` where `order` is none. The answer
-    /// is the name.
-    ///
-    /// # Errors
-    ///
-    /// `Misplaced`, `Mismatch`, `Recursion`.
-    pub fn join_ends(
-        &mut self,
-        sequence: &mut Sequence<R::Unknown>,
-        binding: JoinBinding<R::Unknown>,
-        value: Typed<R::Unknown>,
-        order: Option<&[u32]>,
-    ) -> Result<Value<R::Unknown>, Refusal<R::Unknown>> {
-        let taken = self.value_at::<Refusal<R::Unknown>>(&value, self.expected(binding.type_));
-        self.join_function_ends(binding.local);
-        self.leave();
-        let calls = self.join_body_calls(true)?;
-        taken?;
-        // A loop that may not end makes the definition around it one.
-        if order.is_none() {
-            self.may_not_end();
-        }
-        if let Some(order) = order {
-            let measures: Vec<Measure> = order.iter().map(|&at| Measure::Parameter(at)).collect();
-            if calls
-                .iter()
-                .any(|passed| !goes_down(&measures, &measures, passed))
-            {
-                return Err(Wrong::Recursion.into());
-            }
-        }
-        // The function stands under the statement's own name.
-        let function = self.statement_part(binding.at, 1, &value)?;
-        self.state.region.locals[binding.local.0].origin = Origin::Join {
-            function: Some(function),
-        };
-        if let Some(type_) = binding.written {
-            sequence.push_written(luminus_terms::Bound::Join {
-                type_,
-                value: function,
-                ends: order.map_or(JoinEnds::Unbounded, |order| JoinEnds::Order(order.to_vec())),
-            });
-        }
-        Ok(Value::Local(binding.local))
-    }
-
     /// The rule of a statement that binds a label: a join point whose
     /// body is the rest of its sequence, from the next statement on, and
     /// whose entry, the code that runs where it stands, is the value of
-    /// the sequence from here. Its type, which `declared` walks, is a
-    /// function type to the type of the sequence; its name is bound from
-    /// here on, the entry included, which the driver walks next against
-    /// the type of the sequence, before `label_ends`.
+    /// the sequence from here. Its type is a function type to the type of
+    /// the sequence; its name is bound from here on, the entry included.
+    /// Its steps: the type, walked in the position this enters
+    /// (`DeclaringLabel::answer`), which may wait on the comparison of what
+    /// it gives; the name bound (`LabelTyped::bound`); the entry, walked
+    /// against the type of the sequence and compared with it
+    /// (`LabelBinding::entry`); then the parameters bound and the rest of
+    /// the sequence opened as its body (`LabelEntry::ends`).
     ///
     /// So the code after a part that jumps is one more statement of the
     /// same sequence, and nothing nests for the number of such parts.
     ///
     /// # Errors
     ///
-    /// `SequenceUnexpected` where the sequence has no type yet,
-    /// `NotAType`, `Mismatch` where the type gives another, and what
-    /// `declared` refuses.
-    pub fn label_begins<E: From<Refusal<R::Unknown>>>(
+    /// `SequenceUnexpected` where the sequence has no type yet.
+    pub fn label_begins(
         &mut self,
         node: Over<'s, R>,
-        sequence: &mut Sequence<R::Unknown>,
+        sequence: &Sequence<R::Unknown>,
         name: Option<Name>,
-        declared: impl FnOnce(&mut Self, Environment) -> Result<Typed<R::Unknown>, E> + Send,
-    ) -> Result<LabelBinding<R::Unknown>, E> {
+    ) -> Result<DeclaringLabel<R::Unknown>, Refusal<R::Unknown>> {
         let result = sequence
             .expected()
-            .ok_or(refusal::<_, E>(Wrong::SequenceUnexpected))?
+            .ok_or(Wrong::SequenceUnexpected)?
             .type_();
         let inside = self.run.writing().environment(node);
         self.enter_type();
-        let written = declared(self, inside).and_then(|written| {
-            self.take(&written).map_err(refusal)?;
-            Ok(written)
-        });
-        self.leave();
-        let written = written?;
-        self.is_sort(written.type_())?;
-        let type_ = self.value(&written).map_err(refusal)?;
-        // Each call of it gives the value of the sequence.
-        let mut telescope = self.telescope(type_)?;
-        let parameters = telescope.count() - telescope.given();
-        for _ in 0..parameters {
-            let parameter = self.parameter(&telescope).map_err(refusal)?;
-            let variable = self.state.region.local(parameter);
-            self.give(&mut telescope, variable).map_err(refusal)?;
-        }
-        let gives = self.result(&telescope).map_err(refusal)?;
-        self.fits_kept(gives, result)?;
-        let entry = self.entry();
-        self.room(sequence, 1 + parameters as usize);
-        let name_value = self.state.region.local(type_);
-        self.give_value(&mut sequence.names, name_value)
-            .map_err(refusal)?;
-        self.bound_to(name_value, None, entry);
-        let Value::Local(local) = name_value else {
-            return Err(refusal(Wrong::Malformed));
-        };
-        self.state.region.locals[local.0].origin = Origin::Join { function: None };
-        self.label_entry_begins(local);
-        let at = sequence.next_at();
-        let written = match <R::Writing as Writing>::WRITES && sequence.writes {
-            true => Some(self.statement_part(at, 0, &written).map_err(refusal)?),
-            false => None,
-        };
-        self.named_in(sequence, name);
-        Ok(LabelBinding {
-            local,
-            type_,
-            at,
-            written,
+        Ok(DeclaringLabel {
+            inside,
+            name,
             result,
         })
-    }
-
-    /// The second half: the entry was walked against the type of the
-    /// sequence. The parameters are bound, each named as `named` says,
-    /// and the rest of the sequence is the label's body: code of the
-    /// function around it, as a join point's function is, that reads no
-    /// value used once from before the label (`JoinCaptured`) and never
-    /// calls the label (`Recursion`), which `sequence_ends` closes.
-    ///
-    /// # Errors
-    ///
-    /// `Misplaced`, `Mismatch`.
-    pub fn label_ends(
-        &mut self,
-        sequence: &mut Sequence<R::Unknown>,
-        binding: LabelBinding<R::Unknown>,
-        entry: Typed<R::Unknown>,
-        mut named: impl FnMut(&mut Self, usize, Value<R::Unknown>) -> Option<Name>,
-    ) -> Result<(), Refusal<R::Unknown>> {
-        self.part_at::<Refusal<R::Unknown>>(&entry, self.expected(binding.result))?;
-        let mut telescope = self.telescope(binding.type_)?;
-        let parameters = telescope.count() - telescope.given();
-        let kind = self.telescope_kind(&telescope)?;
-        if let Some(type_) = binding.written {
-            let value = self.statement_part(binding.at, 1, &entry)?;
-            sequence.push_written(luminus_terms::Bound::Join {
-                type_,
-                value,
-                ends: JoinEnds::Rest(parameters),
-            });
-        }
-        // The rest of the sequence is the body of the label.
-        self.join_body_begins(binding.local);
-        let of_caller = self.function_of_caller();
-        let begun = self.function_begins(Kinded::Is(kind), crate::rules::count::Framed::Label);
-        if kind == Kind::Erased {
-            self.enter_erased();
-        }
-        let mut bound = Vec::with_capacity(parameters as usize);
-        for position in 0..parameters as usize {
-            let mark = self.next_binder(&telescope)?.mark;
-            let type_ = self.parameter(&telescope)?;
-            let parameter = self.state.region.local(type_);
-            bound.push(parameter);
-            self.give(&mut telescope, parameter)?;
-            self.give_value(&mut sequence.names, parameter)?;
-            self.bound(parameter, mark, None, 0);
-            if of_caller.is_some() {
-                self.parameter_of_caller(parameter);
-            }
-            let name = named(self, position, parameter);
-            self.named_in(sequence, name);
-        }
-        self.label_entered(&bound);
-        self.enter_result(binding.result);
-        sequence
-            .opened
-            .push(Opened::Label(LabelFrame { kind, begun }));
-        Ok(())
     }
 
     /// The end of the rest of a sequence a label opened, where its

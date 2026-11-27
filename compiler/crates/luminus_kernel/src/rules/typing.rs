@@ -1350,7 +1350,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// Whether a type found fits the type expected, as `fits`, where the
     /// comparison is not blocked; where it is, the pairs and the two
     /// types, for whoever goes on from them (`fitted_after`).
-    fn fit_or_waits(
+    pub(crate) fn fit_or_waits(
         &mut self,
         found: Value<R::Unknown>,
         expected: Value<R::Unknown>,
@@ -3826,27 +3826,29 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     order,
                 } => {
                     let inside = sequence.inside();
-                    let binding = self.join_begins(
-                        Self::read_node(term, inside),
-                        &mut sequence,
-                        None,
-                        |check, inside| check.infer(type_, inside),
-                    )?;
+                    let declaring = self.join_begins(Self::read_node(term, inside), None);
+                    let written = self.infer(type_, declaring.inside())?;
+                    let binding = declaring.answer(self, &mut sequence, written)?;
                     let inside = sequence.inside();
                     let value = self.check(value, inside, binding.type_())?;
-                    self.join_ends(&mut sequence, binding, value, order.as_deref())?;
+                    let walked = binding.function(self, value)?;
+                    let walked = self.went_on(walked)?;
+                    walked.ends(self, &mut sequence, order.as_deref())?;
                 }
                 Statement::Label { type_, entry } => {
                     let inside = sequence.inside();
-                    let binding = self.label_begins(
-                        Self::read_node(term, inside),
-                        &mut sequence,
-                        None,
-                        |check, inside| check.infer(type_, inside),
-                    )?;
+                    let node = Self::read_node(term, inside);
+                    let declaring = self.label_begins(node, &sequence, None)?;
+                    let written = self.infer(type_, declaring.inside())?;
+                    let typed = declaring.answer(self, written)?;
+                    let typed = self.went_on(typed)?;
+                    let binding = typed.bound(self, &mut sequence)?;
                     let inside = sequence.inside();
                     let entry = self.check(entry, inside, binding.expected().type_())?;
-                    self.label_ends(&mut sequence, binding, entry, |_, _, _| None)?;
+                    let entry = binding.entry(self, entry)?;
+                    let entry = self.went_on(entry)?;
+                    let names = vec![None; entry.parameters()];
+                    entry.ends(self, &mut sequence, &names)?;
                 }
                 Statement::Open { value, count } => {
                     let inside = sequence.inside();

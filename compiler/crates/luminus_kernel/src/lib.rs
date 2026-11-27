@@ -27,7 +27,9 @@ pub use rules::count::{
 pub use rules::crossing::{CType, Crossing, CrossingRefused, Place, Prototype};
 pub use rules::evaluate::Arm;
 pub use rules::holds::{Below, Candidates, HeldWhere, HoldsQuestion};
-pub use rules::join::JoinBinding;
+pub use rules::join::{
+    DeclaringJoin, DeclaringLabel, JoinBinding, JoinFunction, LabelBinding, LabelEntry, LabelTyped,
+};
 pub use rules::judgment::{Bound as Reached, DepthBinder, FactAsked, JudgedFacts, Judgment};
 pub use rules::layout_node::{LayoutNode, ScalarKind};
 pub use rules::level::{Found, Level};
@@ -52,7 +54,10 @@ pub use rules::typed::{
     Checked, CheckedWaits, Expected, HoldsWhat, Mismatched, Over, Reads, Typed, Walked, Writing,
 };
 pub use rules::typing::Statements;
-pub use rules::typing::{BinderPart, Binding, Binds, DefaultPart, Fields, Sequence, Telescope};
+pub use rules::typing::{
+    BinderPart, Binding, Binds, DeclaringBinding, DefaultPart, Fields, ReadingType, Sequence,
+    SequenceEnds, Telescope, Valued,
+};
 pub use rules::undecided::{Blocked, Comparison, GoesOn, Next, Undecided, Waiting};
 pub use rules::unify::Equation;
 pub use rules::value::{

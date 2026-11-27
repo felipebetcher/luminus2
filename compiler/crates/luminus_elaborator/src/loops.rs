@@ -1226,22 +1226,17 @@ fn join_in<'s>(
     };
     let mut made = None;
     let fuel = fueled.then_some(&mut made);
-    let binding = check.join_begins(
-        Fresh::NEW,
-        &mut writing.sequence,
-        Some(interned),
-        |check, _| {
-            let parts = (kind, node);
-            signature(
-                check,
-                parts,
-                (written, carried),
-                &invariants,
-                (result.type_(), meeting),
-                fuel,
-            )
-        },
+    let declaring = check.join_begins(Fresh::NEW, Some(interned));
+    let parts = (kind, node);
+    let signature = signature(
+        check,
+        parts,
+        (written, carried),
+        &invariants,
+        (result.type_(), meeting),
+        fuel,
     )?;
+    let binding = declaring.answer(check, &mut writing.sequence, signature)?;
     // A loop none of whose binders takes a value used once carries no
     // token: nothing crosses its exits.
     if let Some(meeting) = check.run().context.get::<Ends>(ends).meeting {
@@ -1348,14 +1343,70 @@ fn join_in<'s>(
         Err(stop) => {
             // The statement is written as one that may not end, so the
             // sequence stays whole; the error refuses it.
-            check.join_ends(&mut writing.sequence, binding, function, None)?;
+            join_ended(check, &mut writing.sequence, binding, function, None)?;
             return Err(stop);
         }
     };
     // What the statement says of how the loop ends stands at the loop.
     stand_at(check, at_node(node));
-    check.join_ends(&mut writing.sequence, binding, function, order.as_deref())?;
+    join_ended(
+        check,
+        &mut writing.sequence,
+        binding,
+        function,
+        order.as_deref(),
+    )?;
     Ok(in_work)
+}
+
+/// The end of the rule of a statement that binds a join point, driven:
+/// its function compared with its type, then the statement ended
+/// (`luminus_kernel`, `join.rs`). The answer is the name.
+pub(crate) fn join_ended(
+    check: &mut Ck<'_>,
+    sequence: &mut luminus_kernel::Sequence<Unknown>,
+    binding: luminus_kernel::JoinBinding<Unknown>,
+    function: Typed<Unknown>,
+    order: Option<&[u32]>,
+) -> Elab<Value<Unknown>> {
+    let walked = binding.function(check, function)?;
+    let walked = crate::unify::next(check, walked)?;
+    Ok(walked.ends(check, sequence, order)?)
+}
+
+/// The rule of a statement that binds a label, from its type to its name
+/// bound, driven: `written` walks the type in the position the rule
+/// entered (`luminus_kernel`, `join.rs`).
+pub(crate) fn label_bound<'s>(
+    check: &mut Ck<'s>,
+    sequence: &mut luminus_kernel::Sequence<Unknown>,
+    written: impl FnOnce(&mut Ck<'s>) -> Elab<Typed<Unknown>>,
+) -> Elab<luminus_kernel::LabelBinding<Unknown>> {
+    let declaring = check.label_begins(Fresh::NEW, sequence, None)?;
+    let written = written(check)?;
+    let typed = declaring.answer(check, written)?;
+    let typed = crate::unify::next(check, typed)?;
+    Ok(typed.bound(check, sequence)?)
+}
+
+/// The end of the rule of a statement that binds a label, driven: its
+/// entry compared with the type of the sequence, then its parameters
+/// bound, each named as `names` says, and the rest of the sequence
+/// opened as its body. The answer is the parameters.
+pub(crate) fn label_ended(
+    check: &mut Ck<'_>,
+    sequence: &mut luminus_kernel::Sequence<Unknown>,
+    binding: luminus_kernel::LabelBinding<Unknown>,
+    entry: Typed<Unknown>,
+    names: &[Option<&str>],
+) -> Elab<Vec<Value<Unknown>>> {
+    let entry = binding.entry(check, entry)?;
+    let entry = crate::unify::next(check, entry)?;
+    let interned: Vec<Option<luminus_terms::Name>> = names
+        .iter()
+        .map(|name| name.map(|name| check.run_mut().writer.name(name)))
+        .collect();
+    Ok(entry.ends(check, sequence, &interned)?)
 }
 
 /// The function type of a loop's join point: its written variables and
@@ -2088,7 +2139,7 @@ pub(crate) fn label<'s>(
     let mut bound = Vec::with_capacity(names.len());
     let mark = check.began().raised();
     let outcome = check.in_front(statement, (), |check, ()| {
-        let binding = check.label_begins(Fresh::NEW, &mut writing.sequence, None, |check, _| {
+        let binding = label_bound(check, &mut writing.sequence, |check| {
             label_signature(
                 check,
                 kind,
@@ -2125,16 +2176,8 @@ pub(crate) fn label<'s>(
         });
         end_ends(check);
         let entry = entry?;
-        check.label_ends(
-            &mut writing.sequence,
-            binding,
-            entry,
-            |check, position, local| {
-                let name = names[position];
-                bound.push((name, local));
-                name.map(|name| check.run_mut().writer.name(name))
-            },
-        )?;
+        let parameters = label_ended(check, &mut writing.sequence, binding, entry, &names)?;
+        bound.extend(names.iter().copied().zip(parameters));
         Ok::<_, Stop>(())
     });
     for (field, (name, local)) in bound.iter().enumerate() {
@@ -2530,14 +2573,16 @@ fn recursive_join<'s>(
     // measure is found once its body is walked (`measure.rs`).
     let fueled = crate::measure::available(check);
     let mut made = None;
-    let binding = check.join_begins(Fresh::NEW, &mut writing.sequence, interned, |check, _| {
-        if !fueled {
-            return Ok::<_, Stop>(check.written_typed(type_)?);
+    let declaring = check.join_begins(Fresh::NEW, interned);
+    let written = match fueled {
+        false => check.written_typed(type_)?,
+        true => {
+            let (typed, fuel, _) = crate::measure::fueled_type(check, node, type_, names)?;
+            made = Some(fuel);
+            typed
         }
-        let (typed, fuel, _) = crate::measure::fueled_type(check, node, type_, names)?;
-        made = Some(fuel);
-        Ok(typed)
-    })?;
+    };
+    let binding = declaring.answer(check, &mut writing.sequence, written)?;
     let Value::Local(join) = binding.name() else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
@@ -2601,7 +2646,8 @@ fn recursive_join<'s>(
             )
         }),
     };
-    let ends = check.join_ends(
+    let ends = join_ended(
+        check,
         &mut writing.sequence,
         binding,
         function,

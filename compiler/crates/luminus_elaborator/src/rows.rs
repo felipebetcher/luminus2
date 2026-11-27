@@ -1389,14 +1389,14 @@ impl Rows {
             .chain(carried.iter().map(|handed| handed.name))
             .collect();
         writing.reserve(check, 1);
-        let binding = check.join_begins(Fresh::NEW, &mut writing.sequence, None, |check, _| {
-            Self::join_signature(
-                check,
-                (kind, body),
-                (names, carried, facts),
-                (expected, true, meeting),
-            )
-        })?;
+        let declaring = check.join_begins(Fresh::NEW, None);
+        let signature = Self::join_signature(
+            check,
+            (kind, body),
+            (names, carried, facts),
+            (expected, true, meeting),
+        )?;
+        let binding = declaring.answer(check, &mut writing.sequence, signature)?;
         // A join point that carries no value used once carries no token:
         // nothing crosses the ends of the `match`.
         if let Some(meeting) = meeting {
@@ -1449,7 +1449,7 @@ impl Rows {
         check.run_mut().leave(inside);
         let function = function?;
         let name = binding.name();
-        check.join_ends(&mut writing.sequence, binding, function, Some(&[]))?;
+        crate::loops::join_ended(check, &mut writing.sequence, binding, function, Some(&[]))?;
         Ok(name)
     }
 
@@ -1831,15 +1831,14 @@ impl Rows {
         let at = check.statement_depth();
         let made = check.in_front(at, (), |check, ()| {
             writing.reserve(check, all.len() + 1);
-            let binding =
-                check.label_begins(Fresh::NEW, &mut writing.sequence, None, |check, _| {
-                    Self::join_signature(
-                        check,
-                        (kind, node),
-                        (&names, &carried, &[]),
-                        (expected, false, None),
-                    )
-                })?;
+            let binding = crate::loops::label_bound(check, &mut writing.sequence, |check| {
+                Self::join_signature(
+                    check,
+                    (kind, node),
+                    (&names, &carried, &[]),
+                    (expected, false, None),
+                )
+            })?;
             check.run_mut().enter(None, binding.name());
             self.rest = Some(Join {
                 local: binding.name(),
@@ -1852,15 +1851,9 @@ impl Rows {
                 self.tree(check, rows, expected)
             });
             self.rest = None;
-            check.label_ends(
-                &mut writing.sequence,
-                binding,
-                entry?,
-                |check, position, local| {
-                    bound.push((all[position], local));
-                    all[position].map(|name| check.run_mut().writer.name(name))
-                },
-            )?;
+            let parameters =
+                crate::loops::label_ended(check, &mut writing.sequence, binding, entry?, &all)?;
+            bound.extend(all.iter().copied().zip(parameters));
             Ok::<_, Stop>(())
         });
         made?;
