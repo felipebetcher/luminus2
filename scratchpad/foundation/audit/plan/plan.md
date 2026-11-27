@@ -158,6 +158,10 @@ Stage 1, the defects and the structures their fixes need, is done.
   the log and the open entries (`entries.rs`). Lean postpones an
   instance problem and retries it only when a metavariable in its type is
   assigned (`Elab/SyntheticMVars.lean`, `isStuckTCUnchanged`).
+- **Where it stands.** The second item landed. The first is built on
+  the branch `unit/26c-moves` and fails the meetings where the request
+  stands in a join point or where paths meet: what is left, and what to
+  do, is in `unit-26c.md`.
 - **Needs.** Unit 26 (landed).
 - **Size.** L.
 
