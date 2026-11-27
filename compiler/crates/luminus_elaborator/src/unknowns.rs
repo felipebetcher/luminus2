@@ -96,7 +96,6 @@ pub(crate) struct UnknownEntry {
     pub(crate) role: Purpose,
     /// Where it was made.
     pub(crate) standing: Standing,
-    pub(crate) made: u64,
     pub(crate) place: Place,
     /// It stands in what the checker computes: where it fails, the part
     /// is stuck there, which is the one error (`decided.rs`, `fails`).

@@ -34,13 +34,6 @@ pub struct ConstructorAt {
 /// told of what the writer made. `Kernel::admit`'s run is none, so it has
 /// no quote and no unknown, by type.
 pub trait Writes<'s>: Run<'s, Unknown = Unknown, Writing = Writer<'s>> {
-    /// Whether the scope of `inner` is that of `outer` or goes on from it.
-    fn within(&self, outer: Unknown, inner: Unknown) -> bool;
-
-    /// Whether the scope of an unknown is the scope now, or one it goes
-    /// on from.
-    fn open(&self, unknown: Unknown) -> bool;
-
     /// Told of an unknown the writer made in the scope of another.
     fn made_beside(&mut self, unknown: Unknown, other: Unknown);
 

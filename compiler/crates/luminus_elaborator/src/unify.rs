@@ -593,11 +593,7 @@ fn spine(
             let Value::Local(local) = check.force(argument)? else {
                 return Ok(None);
             };
-            let run = check.run();
-            let of_scope = run
-                .locals
-                .get(&local)
-                .is_some_and(|binder| run.sees(unknown, *binder));
+            let of_scope = check.local_level(local, Some(unknown)).is_some();
             if of_scope || check.local_value(local).is_some() || spine.contains(&local) {
                 return Ok(None);
             }
@@ -632,11 +628,7 @@ fn inverse(
         let Value::Local(local) = check.force(slot.read)? else {
             return Ok(None);
         };
-        let run = check.run();
-        let of_scope = run
-            .locals
-            .get(&local)
-            .is_some_and(|binder| run.sees(unknown, *binder));
+        let of_scope = check.local_level(local, Some(unknown)).is_some();
         if of_scope || renaming.naming.iter().any(|(met, _)| *met == local) {
             return Ok(None);
         }

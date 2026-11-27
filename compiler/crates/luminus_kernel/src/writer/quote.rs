@@ -1088,8 +1088,7 @@ impl Quote {
                     Target::ScopeOf(unknown) => Some(unknown),
                 };
                 let level = check
-                    .run
-                    .level_of(local, seen_from)
+                    .local_level(local, seen_from)
                     .ok_or(Escape::OutOfScope)?;
                 // Written in place in the scope of an unknown, a local of a
                 // deeper scope is out of it.
@@ -1168,7 +1167,6 @@ impl Quote {
             return Err(Escape::Waits(unknown));
         }
         let home = check.entry_environment(unknown).ok_or(Wrong::Malformed)?;
-        let run = &check.run;
         if environment != home {
             // Read where the solution is read, an unknown of the scope
             // the solution is written in is itself there.
@@ -1176,8 +1174,8 @@ impl Quote {
                 Target::ScopeOf(solved)
                     if self.read == Some(environment)
                         && solved != unknown
-                        && run.within(unknown, solved)
-                        && run.within(solved, unknown) =>
+                        && check.scope_within(unknown, solved)
+                        && check.scope_within(solved, unknown) =>
                 {
                     Ok(Self::builder(check).unknown_mention(unknown))
                 }
@@ -1188,13 +1186,15 @@ impl Quote {
             return Err(Escape::Waits(unknown));
         }
         match self.target {
-            Target::Here if run.open(unknown) => Ok(Self::builder(check).unknown_mention(unknown)),
-            Target::Here => Err(Escape::Waits(unknown)),
-            Target::ScopeOf(solved) if solved == unknown => Err(Escape::Occurs),
-            Target::ScopeOf(solved) if run.within(unknown, solved) => {
+            Target::Here if check.scope_open(unknown) => {
                 Ok(Self::builder(check).unknown_mention(unknown))
             }
-            Target::ScopeOf(solved) if run.within(solved, unknown) => {
+            Target::Here => Err(Escape::Waits(unknown)),
+            Target::ScopeOf(solved) if solved == unknown => Err(Escape::Occurs),
+            Target::ScopeOf(solved) if check.scope_within(unknown, solved) => {
+                Ok(Self::builder(check).unknown_mention(unknown))
+            }
+            Target::ScopeOf(solved) if check.scope_within(solved, unknown) => {
                 self.restrict(check, unknown, solved)
             }
             Target::ScopeOf(_) => Err(Escape::OutOfScope),

@@ -549,7 +549,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         // opened here: whoever runs the rules has none of them in scope yet.
         let mut naming = Vec::with_capacity(fields.len() + hypotheses.len());
         for field in fields {
-            opened.variables.extend(self.run.writing().bind(node));
+            opened.variables.extend(self.bind_local(node, Some(*field)));
             if let Value::Local(local) = *field {
                 naming.push((local, self.run.writing().depth() - 1));
             }
@@ -561,7 +561,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             let type_ = self.state.region.locals[local.0].type_;
             let written = R::written_back(self, type_, Value::sort(None), &naming);
             opened.hypotheses.push(written.map_err(E::from)?);
-            opened.variables.extend(self.run.writing().bind(node));
+            opened
+                .variables
+                .extend(self.bind_local(node, Some(*hypothesis)));
             naming.push((local, self.run.writing().depth() - 1));
         }
         Ok(Some(opened))
@@ -1623,7 +1625,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             },
         );
         // The motive, under one binder of the type of the scrutinee.
-        let motive_variable = self.run.writing().bind(node);
+        let motive_variable = self.bind_local(node, Some(variable));
         self.run.writing().stand_in(node, inside);
         self.enter_type();
         let numbers = asked_in_turn(&own, default, constructors.len());

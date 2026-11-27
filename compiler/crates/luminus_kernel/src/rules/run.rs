@@ -34,18 +34,6 @@ pub trait Run<'s>: Sized {
 
     fn writing(&mut self) -> &mut Self::Writing;
 
-    /// The level of the binder of a local in scope, for a run that
-    /// writes the block in work: in the scope now, or in that of an
-    /// unknown. None where it is not in scope there, and for a run that
-    /// reads, whose terms say their variables. O(1).
-    fn level_of(
-        &self,
-        _local: crate::rules::value::Local<Self::Unknown>,
-        _seen_from: Option<Self::Unknown>,
-    ) -> Option<u32> {
-        None
-    }
-
     /// A value written back as a term of the scope now, for a node a rule
     /// writes that states it (`Check::stated`). A run that reads writes
     /// none.

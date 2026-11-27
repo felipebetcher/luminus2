@@ -398,7 +398,7 @@ impl<'s, R: Run<'s>, E: Closing<'s, R>> AskingDefault<'s, R, E> {
         {
             binders.running.push(local);
         }
-        let variable = check.run.writing().bind(binders.node);
+        let variable = check.bind_local(binders.node, Some(local));
         binders.written.push((
             variable,
             Binder {
@@ -828,7 +828,7 @@ impl<'s, R: Run<'s>> Function<'s, R> {
         }
         let position = self.position;
         self.written
-            .push((check.run.writing().bind(self.node), written));
+            .push((check.bind_local(self.node, Some(local)), written));
         check.state.region.give(self.start + position as u32, local);
         // A binder of a function the checker runs is a constant.
         let constant = constant

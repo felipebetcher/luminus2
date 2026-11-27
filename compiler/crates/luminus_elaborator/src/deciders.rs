@@ -1902,9 +1902,10 @@ fn danger(check: &mut Ck<'_>, proof: Value<Unknown>, hole: Unknown) -> Elab<Dang
     if held.contains(&hole) {
         return Ok(Danger::Holds);
     }
-    let run = check.run();
-    Ok(match held.iter().find(|&&met| run.within(hole, met)) {
-        Some(&on) => Danger::May(on),
-        None => Danger::None,
-    })
+    Ok(
+        match held.iter().find(|&&met| check.scope_within(hole, met)) {
+            Some(&on) => Danger::May(on),
+            None => Danger::None,
+        },
+    )
 }

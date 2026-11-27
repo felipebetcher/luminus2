@@ -13,10 +13,9 @@
 //! binder open in the builder, and a map from a name to its innermost
 //! entry, each entry keeping the one it hides. Entering a binder, leaving
 //! one and finding a name are O(1). Every binder that was ever in scope
-//! keeps a record: the binder outside it, and when it was opened and
-//! closed, as two numbers of one clock. So the scopes of a statement are
-//! a tree, of which the stack is one path, and a scope is named by its
-//! innermost binder in O(1).
+//! keeps a record: its name, its level and the binder outside it. So the
+//! scopes of a statement are a tree, of which the stack is one path, and
+//! a scope is named by its innermost binder in O(1).
 //!
 //! **Origins.** A binder of a join point, a loop or a label that is
 //! handed a local around it stands for that local: its origin is the
@@ -38,15 +37,13 @@
 //! the environment of the scope the next node stands in, and writes what
 //! the rules write. The rest is what the walk keeps beside it.
 //!
-//! **Unknowns.** An unknown belongs to the scope it was made in, which it
-//! does not copy: it holds the environment of that scope, a frame that
-//! exists, and the time of the clock. Whether a variable is in the scope
-//! of an unknown is then two comparisons: the variable was opened before
-//! the unknown was made and not closed before. A binder entered again
-//! keeps the span it was open before, one for each time, and they are
-//! looked at only where the last does not answer. So making an unknown is
-//! O(1) in time and in space whatever the scope, and writing a solution
-//! costs the solution alone (`unify.rs`, `quote.rs`).
+//! **Unknowns.** An unknown belongs to the scope it was made in, which
+//! is the kernel's: the environment of its entry (`luminus_kernel`,
+//! `entries.rs`). Whether a local is in that scope, or one scope goes on
+//! from another, the kernel answers from the environments
+//! (`Check::local_level`, `scope_within`). So making an unknown is O(1)
+//! in time and in space whatever the scope, and writing a solution costs
+//! the solution alone (`unify.rs`, `quote.rs`).
 //!
 //! **Giving up.** An attempt marks the kernel's checkpoint, the unknowns
 //! (`unknowns.rs`) and the logs (`logs.rs`), and giving it up takes back
@@ -207,19 +204,6 @@ pub(crate) struct BinderRecord<'s> {
     pub(crate) local: Value<Unknown>,
     /// The local it stands for (`Run::origin_of`).
     origin: Option<Local<Unknown>>,
-    pub(crate) opened: u64,
-    pub(crate) closed: Option<u64>,
-    /// The last span it was open before this one, where it was entered
-    /// again.
-    earlier: Option<u32>,
-}
-
-/// A span a binder was open before it was entered again, and the span
-/// before that one.
-struct Span {
-    opened: u64,
-    closed: u64,
-    earlier: Option<u32>,
 }
 
 /// A comparison kept to the end of the block: it waited on the value of
@@ -338,11 +322,8 @@ pub(crate) struct Elaboration<'s> {
     /// The innermost entry of each origin in scope.
     innermost_of: Map<Local<Unknown>, usize>,
     pub(crate) binders: Vec<BinderRecord<'s>>,
-    spans: Vec<Span>,
     pub(crate) statements_made: u32,
     pub(crate) locals: Map<Local<Unknown>, u32>,
-
-    clock: u64,
 
     pub(crate) unknowns: Unknowns<'s>,
     /// What the block appends as it goes (`logs.rs`).
@@ -491,10 +472,8 @@ impl<'s> Elaboration<'s> {
             innermost: Map::default(),
             innermost_of: Map::default(),
             binders: Vec::new(),
-            spans: Vec::new(),
             statements_made: 0,
             locals: Map::default(),
-            clock: 0,
             unknowns: Unknowns::default(),
             logs: Logs::default(),
             context: Context::default(),
@@ -513,11 +492,6 @@ impl<'s> Elaboration<'s> {
             unreached: 0,
             dependents: crate::loops::Dependents::default(),
         }
-    }
-
-    fn tick(&mut self) -> u64 {
-        self.clock += 1;
-        self.clock
     }
 
     pub(crate) fn place(&self, at: At) -> Place {
@@ -593,13 +567,10 @@ impl<'s> Elaboration<'s> {
     ) {
         if let Value::Local(local) = local {
             assert!(
-                self.locals
-                    .get(&local)
-                    .is_none_or(|&binder| self.binders[binder as usize].closed.is_some()),
+                self.bound_at(local).is_none(),
                 "a local is entered once while it is in scope"
             );
         }
-        let opened = self.tick();
         let binder = self.binders.len() as u32;
         self.binders.push(BinderRecord {
             name,
@@ -608,9 +579,6 @@ impl<'s> Elaboration<'s> {
             parent: self.scope.last().map(|entry| entry.binder),
             local,
             origin,
-            opened,
-            closed: None,
-            earlier: None,
         });
         if let Value::Local(local) = local {
             self.locals.insert(local, binder);
@@ -650,14 +618,15 @@ impl<'s> Elaboration<'s> {
     /// The name a local was bound by and its place in the scope, where
     /// its binder is in scope. O(1).
     pub(crate) fn bound_as(&self, local: Local<Unknown>) -> Option<(&'s str, usize)> {
-        let record = &self.binders[*self.locals.get(&local)? as usize];
-        let level = record.level as usize;
-        let in_scope = self
-            .scope
-            .get(level)
-            .is_some_and(|entry| entry.local == Value::Local(local));
-        let name = record.name?;
-        in_scope.then_some((name, level))
+        let level = self.bound_at(local)?;
+        Some((self.binders[self.scope[level].binder as usize].name?, level))
+    }
+
+    /// The place in the scope of a local whose binder is in scope. O(1).
+    fn bound_at(&self, local: Local<Unknown>) -> Option<usize> {
+        let level = self.binders[*self.locals.get(&local)? as usize].level as usize;
+        let entry = self.scope.get(level)?;
+        (entry.local == Value::Local(local)).then_some(level)
     }
 
     pub(crate) fn origin_of(&self, local: Local<Unknown>) -> Local<Unknown> {
@@ -700,9 +669,7 @@ impl<'s> Elaboration<'s> {
     /// for each.
     pub(crate) fn leave(&mut self, depth: usize) {
         while self.scope.len() > depth {
-            let closed = self.tick();
             let entry = self.scope.pop().expect("the scope is deeper");
-            self.binders[entry.binder as usize].closed = Some(closed);
             if let Some(name) = entry.name {
                 match entry.hidden {
                     Some(hidden) => self.innermost.insert(name, hidden),
@@ -757,17 +724,7 @@ impl<'s> Elaboration<'s> {
         };
         self.leave(shared);
         for binder in entered.into_iter().rev() {
-            let opened = self.tick();
-            let record = &mut self.binders[binder as usize];
-            if let Some(closed) = record.closed.take() {
-                self.spans.push(Span {
-                    opened: record.opened,
-                    closed,
-                    earlier: record.earlier,
-                });
-                record.earlier = Some(self.spans.len() as u32 - 1);
-            }
-            record.opened = opened;
+            let record = &self.binders[binder as usize];
             let (name, local) = (record.name, record.local);
             self.push_entry(name, local, binder);
         }
@@ -796,48 +753,10 @@ impl<'s> Elaboration<'s> {
             unknown,
             role,
             standing: self.standing(),
-            made: self.tick(),
             place,
             computed: false,
             refined: self.refined,
         }
-    }
-
-    /// Whether a binder is in the scope of an unknown.
-    pub(crate) fn sees(&self, unknown: Unknown, binder: u32) -> bool {
-        let made = self.unknowns.entry(unknown).made;
-        let record = &self.binders[binder as usize];
-        if record.opened < made {
-            return record.closed.is_none_or(|closed| closed > made);
-        }
-        let mut earlier = record.earlier;
-        while let Some(span) = earlier {
-            let span = &self.spans[span as usize];
-            if span.opened < made {
-                return span.closed > made;
-            }
-            earlier = span.earlier;
-        }
-        false
-    }
-
-    /// Whether the scope of `inner` is that of `outer` or goes on from it.
-    pub(crate) fn within(&self, outer: Unknown, inner: Unknown) -> bool {
-        self.unknowns
-            .entry(outer)
-            .standing
-            .scope
-            .is_none_or(|top| self.sees(inner, top))
-    }
-
-    /// Whether the scope of an unknown is the scope as it is now, or one
-    /// it goes on from.
-    pub(crate) fn open(&self, unknown: Unknown) -> bool {
-        self.unknowns
-            .entry(unknown)
-            .standing
-            .scope
-            .is_none_or(|top| self.binders[top as usize].closed.is_none())
     }
 
     /// What a mention of a member of another block names.
@@ -966,16 +885,6 @@ impl<'s> Run<'s> for Elaboration<'s> {
         &mut self.writer
     }
 
-    fn level_of(&self, local: Local<Unknown>, seen_from: Option<Unknown>) -> Option<u32> {
-        let binder = *self.locals.get(&local)?;
-        let record = self.binders[binder as usize];
-        let seen = match seen_from {
-            None => record.closed.is_none(),
-            Some(unknown) => self.sees(unknown, binder),
-        };
-        seen.then_some(record.level)
-    }
-
     fn written_back(
         check: &mut Ck<'s>,
         value: Value<Unknown>,
@@ -1001,21 +910,12 @@ impl<'s> Run<'s> for Elaboration<'s> {
 }
 
 impl<'s> Writes<'s> for Elaboration<'s> {
-    fn within(&self, outer: Unknown, inner: Unknown) -> bool {
-        Elaboration::within(self, outer, inner)
-    }
-
-    fn open(&self, unknown: Unknown) -> bool {
-        Elaboration::open(self, unknown)
-    }
-
     fn made_beside(&mut self, unknown: Unknown, other: Unknown) {
         let entry = self.unknowns.entry(other);
         let entry = UnknownEntry {
             unknown,
             role: Purpose::Made,
             standing: entry.standing,
-            made: entry.made,
             place: entry.place,
             computed: entry.computed,
             refined: self.refined,

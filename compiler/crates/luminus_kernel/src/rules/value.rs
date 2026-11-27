@@ -568,6 +568,9 @@ pub(crate) struct LocalNode<U> {
     /// What may not end its value holds, in the table of the region:
     /// it stands where the local is taken (`holds.rs`).
     pub(crate) holding: Option<u32>,
+    /// The level of the binder the writer opened for it: how many
+    /// binders stood outside it. None for a local no writer bound.
+    pub(crate) level: Option<u32>,
 }
 
 /// Where a local comes from, which says how it is held, for the verdict
@@ -805,6 +808,9 @@ pub(crate) struct SuspensionNode<U> {
 pub(crate) struct FrameNode {
     pub(crate) parent: Environment,
     pub(crate) start: u32,
+    /// How many values stand outside it: the values of `parent`. The
+    /// first value of the frame is at that level.
+    pub(crate) outside: u32,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -1863,7 +1869,48 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
 
     /// A frame over values that are in the region already.
     pub(crate) fn frame_over(&mut self, parent: Environment, start: u32) -> Frame {
-        Frame(self.frames.push(FrameNode { parent, start }))
+        let outside = self.depth(parent);
+        Frame(self.frames.push(FrameNode {
+            parent,
+            start,
+            outside,
+        }))
+    }
+
+    /// How many values an environment holds. O(1).
+    pub(crate) fn depth(&self, environment: Environment) -> u32 {
+        environment.frame.map_or(0, |frame| {
+            self.frames[frame.0].outside + environment.visible
+        })
+    }
+
+    /// The values of an environment, the outermost first. O(its values
+    /// and frames).
+    pub(crate) fn by_level(&self, mut environment: Environment) -> Vec<Option<Value<U>>> {
+        let mut values = vec![None; self.depth(environment) as usize];
+        while let Some(frame) = environment.frame {
+            let frame = self.frames[frame.0];
+            for offset in 0..environment.visible {
+                values[(frame.outside + offset) as usize] = self.value(frame.start + offset);
+            }
+            environment = frame.parent;
+        }
+        values
+    }
+
+    /// The value of an environment at a level, counted from the
+    /// outermost; none past its values. O(the frames inside the one that
+    /// holds the level).
+    pub(crate) fn at_level(&self, mut environment: Environment, level: u32) -> Option<Value<U>> {
+        loop {
+            let frame = self.frames[environment.frame?.0];
+            if frame.outside <= level {
+                return (level < frame.outside + environment.visible)
+                    .then(|| self.value(frame.start + level - frame.outside))
+                    .flatten();
+            }
+            environment = frame.parent;
+        }
     }
 
     /// A new variable of a type.
@@ -1880,6 +1927,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
             provisional: None,
             refined: false,
             holding: None,
+            level: None,
         })))
     }
 
@@ -1893,6 +1941,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
             provisional: None,
             refined: false,
             holding: None,
+            level: None,
         })))
     }
 

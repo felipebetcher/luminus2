@@ -1882,11 +1882,29 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let Some(node) = <R::Writing as Writing>::fresh() else {
             return;
         };
-        let writing = self.run.writing();
-        if let Some(variable) = writing.bind(node) {
+        // The name the writer binds is the value at its level inside the
+        // sequence, given already.
+        let level = self.run.writing().depth();
+        let named = self.state.region.at_level(sequence.inside(), level);
+        if let Some(variable) = self.bind_local(node, named) {
             sequence.written.names.push((variable, name));
         }
-        writing.stand_in(node, sequence.inside());
+        self.run.writing().stand_in(node, sequence.inside());
+    }
+
+    /// Opens, in the writer, the binder of a local, which keeps the level
+    /// of the binder (`Check::level_in`). O(1).
+    pub(crate) fn bind_local(
+        &mut self,
+        node: Over<'s, R>,
+        local: Option<Value<R::Unknown>>,
+    ) -> Option<luminus_terms::Variable> {
+        let variable = self.run.writing().bind(node)?;
+        if let Some(Value::Local(local)) = local {
+            let level = self.run.writing().depth() - 1;
+            self.state.region.locals[local.0].level = Some(level);
+        }
+        Some(variable)
     }
 
     /// The name of a statement: a binding of the value, a binding that
@@ -2529,7 +2547,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// The rule of a variable: a local in scope, of the type of its
     /// binder, used where it stands. A run that writes writes the
-    /// variable of the binder of the local (`Run::level_of`).
+    /// variable of the binder of the local, at the level it keeps
+    /// (`Check::local_level`).
     ///
     /// # Errors
     ///
@@ -2539,14 +2558,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         node: Over<'s, R>,
         local: crate::rules::value::Local<R::Unknown>,
     ) -> Rule<'s, Typed<R::Unknown>, R> {
-        let level = self.run.level_of(local, None);
-        if level.is_none() && <R::Writing as Writing>::existing(node).is_none() {
-            return Err(Wrong::Malformed.into());
-        }
+        let level = match <R::Writing as Writing>::existing(node) {
+            Some(_) => 0,
+            None => self.local_level(local, None).ok_or(Wrong::Malformed)?,
+        };
         let type_ = self.mention_local(local);
         let environment = self.run.writing().environment(node);
         self.captured(local, environment);
-        let level = level.unwrap_or_default();
         let holding = self.local_holding(local);
         let mut typed = self.typed(node, type_, holding, |builder| builder.at(level));
         typed.made.frame = self.holds_frame(type_)?;

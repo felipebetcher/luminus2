@@ -32,9 +32,20 @@
 //! What a checkpoint given up made is given up, and what it gave is taken
 //! back, so what is known only grows outside an attempt.
 //!
+//! The scope of an entry is its environment, and no record beside it.
+//! A local the writer binds keeps the level of its binder
+//! (`Check::bind_local`), and a frame how many values stand outside it,
+//! so a local is in a scope where the value of the environment at its
+//! level is the local, and one scope goes on from another where it holds
+//! the other's innermost value at its level. A binder entered again is
+//! the same frame, so a walk taken up in a scope that closed reads it as
+//! it was.
+//!
 //! Time: O(1) to make, read or give up a row, and to give a value whose
 //! type was shown; a value checked costs the check of the term; a
 //! checkpoint given up costs the rows made and the values given since.
+//! Whether a local is in a scope costs the frames inside the one that
+//! holds its level: the binding forms nested between the two.
 //! Space: two words and a tag a row.
 
 use luminus_terms::{Kind, Read as _, Term};
@@ -441,6 +452,87 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// O(1).
     pub fn entry_type(&self, unknown: R::Unknown) -> Option<Value<R::Unknown>> {
         self.entries.type_of(unknown)
+    }
+
+    /// The level of the binder of a local, where the local is in an
+    /// environment: the value there at that level is the local. None for
+    /// a local no writer bound. O(the frames inside the one that holds
+    /// the level).
+    pub(crate) fn level_in(
+        &self,
+        local: crate::rules::value::Local<R::Unknown>,
+        environment: Environment,
+    ) -> Option<u32> {
+        let level = self.state.region.locals[local.0].level?;
+        (self.state.region.at_level(environment, level) == Some(Value::Local(local)))
+            .then_some(level)
+    }
+
+    /// The level of the binder of a local in scope: in the scope of an
+    /// entry, or where the writer stands now. O(the frames walked).
+    pub fn local_level(
+        &mut self,
+        local: crate::rules::value::Local<R::Unknown>,
+        seen_from: Option<R::Unknown>,
+    ) -> Option<u32> {
+        let environment = match seen_from {
+            None => self.run.writing().environment_now(),
+            Some(unknown) => self.entry_environment(unknown)?,
+        };
+        self.level_in(local, environment)
+    }
+
+    /// The locals of the scope of an entry of a type by level, the
+    /// outermost first: none at a level whose value is no local. O(the
+    /// values of the scope).
+    pub fn scope_locals(
+        &self,
+        unknown: R::Unknown,
+    ) -> Vec<Option<crate::rules::value::Local<R::Unknown>>> {
+        let environment = self
+            .entry_environment(unknown)
+            .unwrap_or(Environment::EMPTY);
+        let values = self.state.region.by_level(environment);
+        values
+            .into_iter()
+            .map(|value| match value {
+                Some(Value::Local(local)) => Some(local),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Whether the scope of an entry is the scope now, or one it goes
+    /// on from: the writer stands where every value of its environment
+    /// is. False for an entry of no type. O(the frames walked).
+    pub fn scope_open(&mut self, unknown: R::Unknown) -> bool {
+        let now = self.run.writing().environment_now();
+        self.entry_environment(unknown)
+            .is_some_and(|home| self.environment_within(home, now))
+    }
+
+    /// Whether the scope of `inner` is that of `outer` or goes on from
+    /// it: the environment of `inner` holds the innermost value of that
+    /// of `outer` at its level. False for an entry of no type. O(the
+    /// frames walked).
+    pub fn scope_within(&self, outer: R::Unknown, inner: R::Unknown) -> bool {
+        let (Some(outer), Some(inner)) =
+            (self.entry_environment(outer), self.entry_environment(inner))
+        else {
+            return false;
+        };
+        self.environment_within(outer, inner)
+    }
+
+    /// Whether `inner` holds every value of `outer`, which it holds where
+    /// it holds the innermost at its level. O(the frames walked).
+    pub(crate) fn environment_within(&self, outer: Environment, inner: Environment) -> bool {
+        let region = &self.state.region;
+        let Some(innermost) = region.depth(outer).checked_sub(1) else {
+            return true;
+        };
+        let value = region.at_level(outer, innermost);
+        value.is_some() && region.at_level(inner, innermost) == value
     }
 
     /// The environment of the scope of an open entry of a type. O(1).

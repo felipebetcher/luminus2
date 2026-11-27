@@ -854,31 +854,32 @@ impl<'a> Reader<'a> {
 }
 
 impl<'r, 's> Spelling<'r, 's> {
-    /// The names where the walk stands now. O(the binders recorded).
+    /// The names where the walk stands now. O(the scope).
     fn new(run: &'r crate::elaboration::Elaboration<'s>) -> Self {
-        Self::seen(run, |record, _| record.closed.is_none())
+        let names = run.scope.iter().map(|entry| {
+            let name = run.binders[entry.binder as usize].name;
+            name.map(str::to_owned)
+        });
+        Self::named(run, names.collect())
     }
 
     /// The names of the scope an unknown was made in, which may have
-    /// closed since.
-    fn of_unknown(run: &'r crate::elaboration::Elaboration<'s>, unknown: Unknown) -> Self {
-        Self::seen(run, |_, index| run.sees(unknown, index))
+    /// closed since: of the binder of each local of its environment.
+    /// O(the scope).
+    fn of_unknown(check: &'r Ck<'s>, unknown: Unknown) -> Self {
+        let run = check.run();
+        let names = check.scope_locals(unknown).into_iter().map(|local| {
+            let binder = *run.locals.get(&local?)?;
+            run.binders[binder as usize].name.map(str::to_owned)
+        });
+        Self::named(run, names.collect())
     }
 
-    /// The names of the binders `seen` keeps, by level.
-    fn seen(
+    /// The names of a scope by level.
+    fn named(
         run: &'r crate::elaboration::Elaboration<'s>,
-        seen: impl Fn(&crate::elaboration::BinderRecord<'s>, u32) -> bool,
+        mut levels: Vec<Option<String>>,
     ) -> Self {
-        let mut levels = Vec::new();
-        let records = run.binders.iter().enumerate();
-        for (_, record) in records.filter(|(index, record)| seen(record, *index as u32)) {
-            let level = record.level as usize;
-            if levels.len() <= level {
-                levels.resize(level + 1, None);
-            }
-            levels[level] = record.name.map(str::to_owned);
-        }
         // A name an inner binder hides is written with `✝`, as Lean writes
         // one that cannot be reached: two binders of one name are told
         // apart, the innermost bare.
@@ -1044,11 +1045,9 @@ fn local_fields(check: &mut Ck<'_>, term: Term) -> Vec<(u32, Vec<Option<String>>
     for level in levels {
         let local = check
             .run()
-            .binders
-            .iter()
-            .rev()
-            .find(|record| record.closed.is_none() && record.level == level)
-            .map(|record| record.local);
+            .scope
+            .get(level as usize)
+            .map(|entry| entry.local);
         let Some(Value::Local(local)) = local else {
             continue;
         };
@@ -1110,9 +1109,8 @@ pub(crate) fn printed_in(check: &mut Ck<'_>, value: Value<Unknown>, unknown: Unk
     let Ok(term) = luminus_kernel::quote_settled(check, value, target) else {
         return "_".to_owned();
     };
-    let run = check.run();
-    let writer = &run.writer;
-    let spelling = Spelling::of_unknown(run, unknown);
+    let spelling = Spelling::of_unknown(check, unknown);
+    let writer = &check.run().writer;
     print(
         writer,
         &spelling,
@@ -1126,10 +1124,9 @@ pub(crate) fn printed_in(check: &mut Ck<'_>, value: Value<Unknown>, unknown: Unk
 /// The solution of an unknown written where the walk stands, where it
 /// has one. O(the solution as a term).
 pub(crate) fn printed_solution(check: &mut Ck<'_>, unknown: Unknown) -> Option<String> {
-    let run = check.run();
-    let writer = &run.writer;
-    let term = writer.solution(unknown)?;
-    let spelling = Spelling::of_unknown(run, unknown);
+    let term = check.run().writer.solution(unknown)?;
+    let spelling = Spelling::of_unknown(check, unknown);
+    let writer = &check.run().writer;
     Some(print(
         writer,
         &spelling,
