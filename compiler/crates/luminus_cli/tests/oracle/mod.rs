@@ -291,12 +291,12 @@ pub fn finish(
         for reason in reasons() {
             let name = format!("{reason:?}");
             match reached(reason) {
-                (_, Reach::Mutant) if !found.reasons.contains_key(&name) => {
+                Reach::Mutant if !found.reasons.contains_key(&name) => {
                     failures.push(format!(
                         "no mutant is refused for {name}, which `reached` says one reaches"
                     ));
                 }
-                (_, Reach::Owed(how)) => eprintln!("OWED {name}: {how}"),
+                Reach::Owed(how) => eprintln!("OWED {name}: {how}"),
                 _ => {}
             }
         }
