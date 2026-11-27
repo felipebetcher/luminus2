@@ -30,6 +30,7 @@
 // vector is a power of two and every target lays it out the same way.
 public Lanes = ghost type { public X2, public X4, public X8, public X16, public X32, public X64 };
 
+#[role(count)]
 public count = function (lanes: Lanes) -> Natural {
     match lanes {
         .X2 { 2 }
@@ -46,6 +47,7 @@ public count = function (lanes: Lanes) -> Natural {
 // and at an alignment of its size up to 16 bytes, which `malloc` gives
 // (lang.md section 5). It is one declared
 // former, so unification finds the three from the type of a value.
+#[role(Vector)]
 public external Vector: function (sign: Sign, width: Width, lanes: Lanes) -> free Type;
 
 // The vectors of 128 and of 256 bits.
@@ -74,6 +76,7 @@ public i64x4 = Vector(.Signed, .Bits64, .X4);
 // by their statements, so a lane of a vector literal is its item (lang.md
 // 2.10).
 
+#[role(lane)]
 public external lane: function (
     sign: Sign = _,
     width: Width = _,
@@ -170,6 +173,7 @@ public pick = function (holds: Bool, a: Natural, b: Natural) -> Natural {
 // `insert` of each other item at its lane (lang.md 2.10).
 
 // Every lane `x`.
+#[role(splat)]
 public external splat: function (
     sign: constant Sign = _,
     width: constant Width = _,
@@ -191,6 +195,7 @@ public external extract: function (
 ) -> (x: FixedInteger(sign, width), same: pattern(x) == lane(v, i));
 
 // `v` with lane `i` made `x`, and every other lane as it was.
+#[role(insert)]
 public external insert: function (
     sign: constant Sign = _,
     width: constant Width = _,

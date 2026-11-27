@@ -467,7 +467,10 @@ arm of the work (`luminus_cli/tests/structure.rs`).
   the one in work takes from where its part `Began`). At the
   end of the outermost standing the value is read to a normal form that
   must be a value form or stuck only at a constant of the definition in
-  work (`Origin::Constant`), `Stuck` otherwise (`stuck_at`). A path the
+  work (`Origin::Constant`), `Stuck` otherwise (`stuck_at`); a vector
+  literal, `splat` or `insert` projected to its vector
+  (`Known::VectorLiteral`), is a value form where its arguments in the
+  program are. A path the
   checker cannot decide is one place: a `match` on the spine of a value
   whose subject stops, at a variable or at a call that does not reduce,
   is `StuckAt::Path`. So a constant that stops there, read where it is
@@ -520,7 +523,11 @@ arm of the work (`luminus_cli/tests/structure.rs`).
   or a proposition proved on closed numbers alone, with a new variable
   for its proof. It is read by the shape of the type alone, of a call
   used whole (a rigid value) as of one under a projection or a `match`,
-  and a call at its keys and then at the rest is one call. A step that opens a neutral by comparing, a cast, a `match` on
+  and a call at its keys and then at the rest is one call. A vector is
+  known by its lanes (`Known::Lane`): `lane(v, i)` of a field of a call
+  of a declared function is what a later field of that call's result
+  states of the lane, each of its conditions proved on closed values,
+  and only where every field that states it agrees (`lane_value`). A step that opens a neutral by comparing, a cast, a `match` on
   a proof and this, is in one list, `compared_step` (`spine.rs`), which
   `Check::weak_head` and conversion both ask. It walks the spine of the
   neutral once, and each step takes the `Spine` and no neutral: it says
@@ -1109,6 +1116,10 @@ arm of the work (`luminus_cli/tests/structure.rs`).
   as the equation of an external is (`equation.rs`, `called_value`).
   `size` and `align` are definitions of the library over it. A former of
   the backend's table states its row (`Known::Former`, `Table`); a
+  vector's row names the library's `count`, which the layout computes at
+  its lanes, so no place of a constructor is a count
+  (`Check::lanes_counted`, `lanes_of_count`, which the elaborator reads
+  for a literal); a
   record, a tuple type and a `type` of several constructors are laid out
   by `language/compilation.md`, with the niche of each scalar, an
   unsigned field's read from the facts among its fields by decided
@@ -1133,7 +1144,8 @@ arm of the work (`luminus_cli/tests/structure.rs`).
   that runs (`Check::crossing`), read by the walk of `layout.rs` as it
   lays each binder out (`Words::crossing`), so a C type is the layout
   with its floats told apart and an address with no pointee; what does
-  not cross (`Prototype::refusals`, LUS6010 and LUS6013) and when two
+  not cross (`Prototype::refusals`, LUS6010, LUS6013 and LUS6015, a
+  vector of other than 8 or 16 bytes at any depth) and when two
   declarations of one symbol agree (`Prototype::agrees`, LUS6006). An
   external states how many binders stand before its `...`; admission
   checks it is among the binders of a function type that runs. The
@@ -1444,6 +1456,6 @@ values over a field of another fraction type; a closed value is a
 rational coefficient, and a form is made whole by the least common
 multiple of its denominators.
 The layout of a type and its niches are there, and `rep` by it but at a
-float and at `Unaligned`, and floats as values
+float, a vector and `Unaligned`, and floats as values
 with their row and their arithmetic on literals, and arrays as
 values, a list of cells each.

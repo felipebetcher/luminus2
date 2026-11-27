@@ -62,7 +62,7 @@ it is for, the rule it runs, its cost and what it does not read yet.
 - `copies`: the copies a block demands, walked when it ends, and what
   stops one said at the call that chose its values.
 - `crossing`: an `external` at the C boundary, what does not cross
-  (LUS6010, LUS6013), and its symbol kept for the table of the run.
+  (LUS6010, LUS6013, LUS6015), and its symbol kept for the table of the run.
 - `decide`: `decide(P)`, the decision the table gives for the head of
   `P`, read a step at a time, which a disjunction matches on too.
 - `decided`: the decider of a goal of arithmetic.
@@ -109,8 +109,8 @@ it is for, the rule it runs, its cost and what it does not read yet.
   `Splits`, `Capturable`, `NoSize`, `Plain` and `NoMask`, from the facts
   of the scope, a premise of an instance that is no judgment a part of
   the goal (`Goal::named_part`).
-- `literals`: numbers, floats, lists, a value repeated, strings and the
-  address of a constant.
+- `literals`: numbers, floats, lists, a value repeated, vectors, strings
+  and the address of a constant.
 - `local`: a member a block binds by name, written over the locals it
   mentions, a `type` that nothing binds as the block of its shape, and
   the label of a `type`.

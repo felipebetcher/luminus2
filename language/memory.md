@@ -722,7 +722,10 @@ items of the lane type builds one, and `[e; n]` with `n` the count is
 `splat(e)`; another count is LUS2001. A vector literal is a value form where
 all items are literals, and the checker computes it to one where all are
 closed ([Constants and keys](values.md#constants-and-keys)). `lane` of a
-vector literal at a closed index below the count is the item there.
+vector literal at a closed index below the count is the item there. So is
+`lane` of what any operation gives at a closed index: what a field of its
+result states of that lane, where each condition of the statement holds of
+closed values, and where two fields state it, only what both give.
 
 Each operation is an external of `simd.lus`, one instruction or intrinsic,
 with sign, width and count as keys, stated lane by lane as the scalar

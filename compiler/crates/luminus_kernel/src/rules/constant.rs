@@ -48,7 +48,9 @@
 //! its parameters and the fields it holds in the program, a tuple its
 //! fields, a list its items and a former its arguments, since a type
 //! given to a key is compared by them. A float literal is a value form
-//! as it stands (`floats.rs`). A field of class `ghost` is dropped
+//! as it stands (`floats.rs`), and a vector literal, `splat` or `insert`
+//! of `simd.lus` projected to its vector (`Known::VectorLiteral`), where
+//! its arguments in the program are. A field of class `ghost` is dropped
 //! (`language/values.md`, Value forms). A function, a sort, a function
 //! type and a tuple type are value forms as they stand, and so is a call
 //! of a static address (`Known::StaticAddress`, a string and `.pointer`
@@ -204,6 +206,18 @@ impl<'s> Check<'s> {
                 },
                 // A float literal is a value form (`floats.rs`).
                 Value::Neutral(_) if self.float_literal(value)?.is_some() => {}
+                // A vector literal is one where its arguments in the
+                // program are: `splat` or `insert` projected to its vector.
+                Value::Neutral(_)
+                    if let Some((rigid, arguments)) = self.state.first_of_call(value)
+                        && self.known_name(self.state.region.rigids[rigid.0].global())
+                            == Some(Known::VectorLiteral) =>
+                {
+                    let mention = self.state.region.rigids[rigid.0].mention;
+                    let type_ = self.state.declared_type(&self.work, mention)?;
+                    let telescope = self.telescope(type_)?;
+                    self.held_parts(&mut work, arguments, Some(telescope), 0)?;
+                }
                 Value::Neutral(neutral) => {
                     // A `match` on its spine whose subject the checker
                     // does not compute is a branch it cannot decide,

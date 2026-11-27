@@ -6,7 +6,7 @@
 //! integer: the walk that lays a type out reads it to C as it goes
 //! (`Words::crossing`), so each shape is read in one place. An integer is
 //! `uintN_t` or `intN_t`, a `Byte` `unsigned char`, a float `float` or
-//! `double`; a `Pointer`, a `Thread` and a function value are an address;
+//! `double`, a vector the C vector of its size; a `Pointer`, a `Thread` and a function value are an address;
 //! a record is the C struct of its fields with bytes, packed where a field
 //! is `Unaligned`; a value of several constructors is the C struct of its
 //! layout, but where the niche of one address alone holds the others,
@@ -25,7 +25,8 @@
 //! `luminus_cli`).
 //!
 //! **What does not cross** (`refusals`): an array by value, as a binder
-//! or the result (LUS6010), and after `...` what C promotes there, an
+//! or the result (LUS6010), a vector of other than 8 or 16 bytes, alone
+//! or at any depth of a struct (LUS6015), and after `...` what C promotes there, an
 //! integer narrower than 32 bits, a `Byte` or a `float` (LUS6013). A
 //! tuple or a variant is a C struct, which C does not promote: it
 //! crosses after `...` as the target passes a struct there.
@@ -49,6 +50,14 @@ pub enum CType {
     Byte,
     /// `float` or `double`, of its bytes.
     Float { bytes: u8 },
+    /// A vector of `count` integers of `lane_bytes` each, as the C of
+    /// the target passes one of its size: `uint32x4_t` on arm64,
+    /// `__m128i` on x86-64.
+    Vector {
+        lane_bytes: u8,
+        count: u64,
+        signed: bool,
+    },
     /// A pointer, to data or to a function, null or not.
     Address,
     /// `count` of an element in a row, which crosses only inside a struct.
@@ -80,11 +89,38 @@ impl CType {
             Self::Byte => true,
             Self::Float { bytes } => *bytes == 4,
             Self::Address
+            | Self::Vector { .. }
             | Self::Array(..)
             | Self::Unaligned(_)
             | Self::Record(_)
             | Self::Variant { .. } => false,
         }
+    }
+
+    /// Whether it holds, alone or at any depth of a struct, a vector of
+    /// other than 8 or 16 bytes, which no target passes as it passes
+    /// those: System V puts one of 32 bytes in memory without AVX and in
+    /// registers with it, and AAPCS64 has short vectors of 8 and 16 bytes
+    /// alone (`language/compilation.md`, Declared functions).
+    #[must_use]
+    pub fn holds_vector_that_does_not_cross(&self) -> bool {
+        let mut work = vec![self];
+        while let Some(c) = work.pop() {
+            match c {
+                Self::Vector {
+                    lane_bytes, count, ..
+                } => {
+                    if !matches!(u64::from(*lane_bytes) * count, 8 | 16) {
+                        return true;
+                    }
+                }
+                Self::Array(element, _) | Self::Unaligned(element) => work.push(element),
+                Self::Record(fields) => work.extend(fields),
+                Self::Variant { records, .. } => work.extend(records),
+                Self::Number { .. } | Self::Byte | Self::Float { .. } | Self::Address => {}
+            }
+        }
+        false
     }
 }
 
@@ -114,6 +150,9 @@ pub enum CrossingRefused {
     Array,
     /// What C promotes, after `...` (LUS6013).
     Promoted,
+    /// A vector of other than 8 or 16 bytes, alone or in a struct
+    /// (LUS6015).
+    Vector,
 }
 
 impl Prototype {
@@ -139,12 +178,18 @@ impl Prototype {
         for (number, parameter) in self.parameters.iter().enumerate() {
             if matches!(parameter, CType::Array(..)) {
                 refused.push((Place::Parameter(number), CrossingRefused::Array));
+            } else if parameter.holds_vector_that_does_not_cross() {
+                refused.push((Place::Parameter(number), CrossingRefused::Vector));
             } else if self.variadic.is_some_and(|before| number >= before) && parameter.promoted() {
                 refused.push((Place::Parameter(number), CrossingRefused::Promoted));
             }
         }
-        if matches!(self.result, Some(CType::Array(..))) {
-            refused.push((Place::Result, CrossingRefused::Array));
+        match &self.result {
+            Some(CType::Array(..)) => refused.push((Place::Result, CrossingRefused::Array)),
+            Some(result) if result.holds_vector_that_does_not_cross() => {
+                refused.push((Place::Result, CrossingRefused::Vector));
+            }
+            _ => {}
         }
         refused
     }

@@ -1,0 +1,15 @@
+// compilation.md, Layout: a vector is `count(lanes)` times the bytes of the
+// width, aligned to the lesser of that size and 16; where the count is not
+// known, its layout is stuck.
+(Vector, Lanes, u32x4, u8x32) = std.simd;
+four: size_of(layout(u32x4)) == 16 = .Reflexivity;
+four_align: align_of(layout(u32x4)) == 16 = .Reflexivity;
+wide: size_of(layout(u8x32)) == 32 = .Reflexivity;
+wide_align: align_of(layout(u8x32)) == 16 = .Reflexivity;
+short: size_of(layout(Vector(.Signed, .Bits16, .X2))) == 4 = .Reflexivity;
+short_align: align_of(layout(Vector(.Signed, .Bits16, .X2))) == 4 = .Reflexivity;
+too_wide: align_of(layout(u8x32)) == 32 = .Reflexivity; //~ ERROR LUS2001
+at_a_key = ghost function (lanes: Lanes) -> Natural {
+    size_of(layout(Vector(.Unsigned, .Bits8, lanes)))
+};
+stuck: at_a_key(.X4) == 4 = .Reflexivity;

@@ -478,7 +478,11 @@ impl Out<'_> {
                     Some(Laid::Array) => 3,
                     Some(Laid::Unaligned) => 4,
                     Some(Laid::Float) => 5,
+                    Some(Laid::Vector { .. }) => 6,
                 });
+                if let Some(Laid::Vector { count }) = table {
+                    self.target(count);
+                }
                 self.word(match memory {
                     None => 0,
                     Some(Memory::Pointer) => 1,
@@ -600,6 +604,8 @@ impl Out<'_> {
                     Instruction::Sequential { at } => self.word(2 + u32::from(at)),
                 }
             }
+            Known::Lane => self.word(43),
+            Known::VectorLiteral => self.word(44),
         }
     }
 
@@ -931,6 +937,9 @@ impl In<'_> {
                     3 => Some(Laid::Array),
                     4 => Some(Laid::Unaligned),
                     5 => Some(Laid::Float),
+                    6 => Some(Laid::Vector {
+                        count: self.target()?,
+                    }),
                     _ => return Err(Unreadable),
                 };
                 let memory = match self.word()? {
@@ -1040,6 +1049,8 @@ impl In<'_> {
                     at: u8::try_from(word - 2).map_err(|_| Unreadable)?,
                 },
             }),
+            43 => Known::Lane,
+            44 => Known::VectorLiteral,
             _ => return Err(Unreadable),
         })
     }

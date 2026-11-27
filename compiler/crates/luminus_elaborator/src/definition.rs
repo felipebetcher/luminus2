@@ -1427,6 +1427,13 @@ fn state_role(
         | Role::Byte
         | Role::Unaligned
         | Role::Float => Some(laid_out_former(name)),
+        Role::Vector => companion(Role::LaneCount).map(|count| Known::Former {
+            table: Some(luminus_terms::Table::Vector { count }),
+            memory: None,
+            cells: None,
+        }),
+        Role::Lane => Some(Known::Lane),
+        Role::Splat | Role::Insert => Some(Known::VectorLiteral),
         Role::LayoutOf => Some(Known::Layout),
         Role::Rep => companion(Role::LayoutOf).map(|layout| Known::Rep { layout }),
         Role::RepCells | Role::FixedIntegerBytes | Role::AddressRep => {
@@ -1768,6 +1775,7 @@ fn state_role(
         | Role::Effects
         | Role::Event
         | Role::Exited
+        | Role::LaneCount
         | Role::Result => None,
     };
     if let Some(missing) = missing {

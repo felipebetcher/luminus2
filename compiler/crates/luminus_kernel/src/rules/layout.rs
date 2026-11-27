@@ -13,8 +13,10 @@
 //!   `.Record(.Erased(.End), 0, 1)`; a function type that runs is
 //!   `.Scalar(.Code, 8, 8)`.
 //! - A former of the backend's table (`Known::Former`, `Table`) is its
-//!   row: a byte, an address, an array, `Unaligned` and a float. A fixed
-//!   integer of closed sign and width is a number of its bytes. At the
+//!   row: a byte, an address, an array, `Unaligned`, a float, and a
+//!   vector, the unsigned number of its bytes at the lesser of its size
+//!   and 16, its count of lanes what the library's `count` computes. A
+//!   fixed integer of closed sign and width is a number of its bytes. At the
 //!   call itself, an array is `.Array(layout(T), n)` and `Unaligned(T)`
 //!   is `.Unaligned(layout(T))`, whatever `T` and `n` are; inside a
 //!   record the element is laid out, since its size gives the offsets.
@@ -32,7 +34,7 @@
 //!   states no `#[tag(W)]`, and the tag shape otherwise, its tag of
 //!   the bytes `W` states where it states one. A field whose type waits on a variable leaves which are
 //!   built waiting, and the type stuck.
-//! - It is stuck at a type variable, a sign or width not closed, a
+//! - It is stuck at a type variable, a sign, width or count not closed, a
 //!   declared type the table does not hold, a field that is stuck, a size
 //!   of `2^64` bytes or more, and a `type` that holds itself, or a `type`
 //!   whose layout asks it, in a field not behind an address: the type of
@@ -77,6 +79,20 @@ use crate::rules::value::{Arguments, Elimination, Global, LiteralNode, Rigid, Ri
 
 /// The bytes of a word of the target.
 const WORD: u64 = 8;
+
+/// The greatest alignment of a vector: what `malloc` gives on every
+/// target, so a vector is laid out alike on each
+/// (`language/compilation.md`, Layout).
+const VECTOR_ALIGN: u64 = 16;
+
+/// A vector type read at its arguments: the sign and the bytes of a
+/// lane, and the count of its lanes, which the library's `count` gives.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+struct VectorShape {
+    signed: bool,
+    lane_bytes: u64,
+    count: u64,
+}
 
 /// What a layout is written with: `layout` itself, `Layout`, the kind of
 /// a scalar, its flag and the `Natural`, as values of the check.
@@ -418,7 +434,7 @@ impl<'s> Check<'s> {
         &mut self,
         words: Words,
         kind: ScalarKind<bool>,
-        size: u64,
+        (size, align): (u64, u64),
         niche: Option<Niche>,
         c: CType,
     ) -> Result<Laid, Wrong> {
@@ -437,19 +453,23 @@ impl<'s> Check<'s> {
             ScalarKind::Code {} => ScalarKind::Code {},
         };
         let kind = self.scalar_kind_value(words.kind, kind)?;
-        let bytes = self.laid_number(words, u128::from(size))?;
+        let size_value = self.laid_number(words, u128::from(size))?;
+        let align_value = match align == size {
+            true => size_value,
+            false => self.laid_number(words, u128::from(align))?,
+        };
         let value = self.laid_node(
             words,
             LayoutNode::Scalar {
                 kind,
-                size: bytes,
-                align: bytes,
+                size: size_value,
+                align: align_value,
             },
         )?;
         Ok(Laid {
             value,
             size,
-            align: size,
+            align,
             niche,
             c: words.crossing.then_some(c),
         })
@@ -515,7 +535,13 @@ impl<'s> Check<'s> {
                 // A kind not stated is read off the function type.
                 match self.telescope_kind(&telescope) {
                     Ok(Kind::Runs) => self
-                        .laid_scalar(words, ScalarKind::Code {}, WORD, None, CType::Address)
+                        .laid_scalar(
+                            words,
+                            ScalarKind::Code {},
+                            (WORD, WORD),
+                            None,
+                            CType::Address,
+                        )
                         .map(Some),
                     Ok(_) => Ok(None),
                     Err(Refusal::Stuck(_)) => Ok(None),
@@ -529,6 +555,147 @@ impl<'s> Check<'s> {
             Value::Rigid(rigid) => self.laid_former(words, type_, rigid, in_work),
             _ => Ok(self.stuck_on(type_)),
         }
+    }
+
+    /// `count(lanes)` of a vector type at its weak head, the count of its
+    /// lanes as the library computes it, as a value; none for any other
+    /// type.
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check, and for a value no typed term has.
+    pub fn lanes_counted(&mut self, type_: Value) -> Result<Option<Value>, Wrong> {
+        let Some((node, count)) = self.vector_former(type_)? else {
+            return Ok(None);
+        };
+        let lanes = self.weak_argument(node, 2)?;
+        let count = self.count_member(node, count)?;
+        Ok(Some(self.applied_to(count, &[lanes])?))
+    }
+
+    /// The constructor of the lanes of a vector type whose count is
+    /// `wanted`, as a value; none where no constructor has that count,
+    /// and for a type that is no vector. Each constructor of the type of
+    /// `count`'s binder is counted by `count`. O(the constructors).
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check, and for a value no typed term has.
+    pub fn lanes_of_count(&mut self, type_: Value, wanted: u64) -> Result<Option<Value>, Wrong> {
+        let Some((node, count)) = self.vector_former(type_)? else {
+            return Ok(None);
+        };
+        let count = self.count_member(node, count)?;
+        let type_of_count = self.type_of_count(count)?;
+        let Value::FunctionType(closure) = self.weak_head(type_of_count)? else {
+            return Ok(None);
+        };
+        let telescope = self.telescope_of(closure)?;
+        let lanes_type = self.parameter(&telescope)?;
+        let Value::Rigid(lanes) = self.weak_head(lanes_type)? else {
+            return Ok(None);
+        };
+        let mention = self.state.region.rigids[lanes.0].mention;
+        let constructors = self.state.constructor_mentions(&self.work, mention).len();
+        for number in 0..constructors {
+            let value = self
+                .state
+                .constructed(&self.work, lanes, number, Arguments::NONE)?;
+            if self.counted(count, value)? == Some(wanted) {
+                return Ok(Some(value));
+            }
+        }
+        Ok(None)
+    }
+
+    /// The former of a vector at the weak head of a type, with the member
+    /// `count` its row names.
+    fn vector_former(
+        &mut self,
+        type_: Value,
+    ) -> Result<Option<(RigidNode, luminus_terms::Target)>, Wrong> {
+        let Value::Rigid(rigid) = self.weak_head(type_)? else {
+            return Ok(None);
+        };
+        let node = self.state.region.rigids[rigid.0];
+        Ok(match self.known_name(node.global()) {
+            Some(Known::Former {
+                table: Some(Table::Vector { count }),
+                ..
+            }) if node.arguments.is_some_and(|given| given.count == 3) => Some((node, count)),
+            _ => None,
+        })
+    }
+
+    /// The argument of a former at a place, at its weak head.
+    fn weak_argument(&mut self, node: RigidNode, at: usize) -> Result<Value, Wrong> {
+        let value = self.argument_at(node.arguments.unwrap_or(Arguments::NONE), at)?;
+        self.weak_head(value)
+    }
+
+    /// `count` as the row of a vector former names it, read under the
+    /// reading of the former's mention.
+    fn count_member(
+        &mut self,
+        node: RigidNode,
+        count: luminus_terms::Target,
+    ) -> Result<Value, Wrong> {
+        let count = self.companion(node.global(), count)?;
+        let mention = self.state.unsited(count, node.mention.reading())?;
+        self.state.member(&self.work, mention)
+    }
+
+    /// The type of the member `count` is, a function of the lanes.
+    fn type_of_count(&mut self, count: Value) -> Result<Value, Wrong> {
+        let Value::Neutral(neutral) = count else {
+            return Err(Wrong::Malformed);
+        };
+        let crate::rules::value::Head::Definition(mention) =
+            self.state.region.neutrals[neutral.0].head
+        else {
+            return Err(Wrong::Malformed);
+        };
+        self.state.declared_type(&self.work, mention)
+    }
+
+    /// The count `count` computes of lanes, where it is a closed number.
+    fn counted(&mut self, count: Value, lanes: Value) -> Result<Option<u64>, Wrong> {
+        let counted = self.applied_to(count, &[lanes])?;
+        Ok(match self.closed_integer(counted)? {
+            Some((false, magnitude)) => natural::to_word(&magnitude),
+            _ => None,
+        })
+    }
+
+    /// The vector of a former of the table at its three arguments: the
+    /// sign and the width by their constructors, as an integer's are
+    /// (`numbers.rs`, `numeric`), and the count of the lanes computed by
+    /// `count`, the member the row names, so the count of each
+    /// constructor of the lanes is the library's alone. The value it
+    /// stops at where one is not known.
+    fn vector_shape(
+        &mut self,
+        node: RigidNode,
+        count: luminus_terms::Target,
+    ) -> Result<Result<VectorShape, Value>, Wrong> {
+        let sign = self.weak_argument(node, 0)?;
+        let width = self.weak_argument(node, 1)?;
+        let lanes = self.weak_argument(node, 2)?;
+        let Some((_, sign_number)) = self.state.constructor_of(&self.work, sign)? else {
+            return Ok(Err(sign));
+        };
+        let Some((_, width_number)) = self.state.constructor_of(&self.work, width)? else {
+            return Ok(Err(width));
+        };
+        let count = self.count_member(node, count)?;
+        let Some(count) = self.counted(count, lanes)? else {
+            return Ok(Err(lanes));
+        };
+        Ok(Ok(VectorShape {
+            signed: sign_number == 1,
+            lane_bytes: 1 << width_number,
+            count,
+        }))
     }
 
     /// A layout stopped at a value that is not known: kept for whoever
@@ -570,8 +737,14 @@ impl<'s> Check<'s> {
                             bytes: bytes as u8,
                             signed,
                         };
-                        self.laid_scalar(words, ScalarKind::Number { signed }, bytes, None, c)
-                            .map(Some)
+                        self.laid_scalar(
+                            words,
+                            ScalarKind::Number { signed },
+                            (bytes, bytes),
+                            None,
+                            c,
+                        )
+                        .map(Some)
                     }
                     Err(Refusal::Stuck(_)) => Ok(None),
                     Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => Err(wrong),
@@ -584,7 +757,7 @@ impl<'s> Check<'s> {
                 };
                 return match (table, given.count) {
                     (Table::Byte, 0) => self
-                        .laid_scalar(words, ScalarKind::Byte {}, 1, None, CType::Byte)
+                        .laid_scalar(words, ScalarKind::Byte {}, (1, 1), None, CType::Byte)
                         .map(Some),
                     (Table::Address, 1) => {
                         let niche = Niche {
@@ -596,7 +769,7 @@ impl<'s> Check<'s> {
                         self.laid_scalar(
                             words,
                             ScalarKind::Address {},
-                            WORD,
+                            (WORD, WORD),
                             Some(niche),
                             CType::Address,
                         )
@@ -659,7 +832,29 @@ impl<'s> Check<'s> {
                         self.laid_scalar(
                             words,
                             ScalarKind::Number { signed: false },
-                            bytes,
+                            (bytes, bytes),
+                            None,
+                            c,
+                        )
+                        .map(Some)
+                    }
+                    (Table::Vector { count }, 3) => {
+                        let shape = match self.vector_shape(node, count)? {
+                            Ok(shape) => shape,
+                            Err(stuck) => return Ok(self.stuck_on(stuck)),
+                        };
+                        // The unsigned number its bytes spell, as a
+                        // float is, at the lesser of its size and 16.
+                        let size = shape.lane_bytes * shape.count;
+                        let c = CType::Vector {
+                            lane_bytes: shape.lane_bytes as u8,
+                            count: shape.count,
+                            signed: shape.signed,
+                        };
+                        self.laid_scalar(
+                            words,
+                            ScalarKind::Number { signed: false },
+                            (size, size.min(VECTOR_ALIGN)),
                             None,
                             c,
                         )

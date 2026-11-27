@@ -82,6 +82,17 @@ fn write(out: &mut Out, root: &CType) {
                 out.word(3);
                 &[]
             }
+            CType::Vector {
+                lane_bytes,
+                count,
+                signed,
+            } => {
+                out.word(8);
+                out.word(u32::from(*lane_bytes));
+                wide(out, *count);
+                out.flag(*signed);
+                &[]
+            }
             CType::Array(element, count) => {
                 out.word(4);
                 wide(out, *count);
@@ -144,6 +155,11 @@ fn read(from: &mut In<'_>) -> Result<CType, Unreadable> {
                 bytes: u8::try_from(from.word()?).map_err(|_| Unreadable)?,
             }),
             3 => Read::Leaf(CType::Address),
+            8 => Read::Leaf(CType::Vector {
+                lane_bytes: u8::try_from(from.word()?).map_err(|_| Unreadable)?,
+                count: read_wide(from)?,
+                signed: from.flag()?,
+            }),
             4 => {
                 owed += 1;
                 Read::Array(read_wide(from)?)

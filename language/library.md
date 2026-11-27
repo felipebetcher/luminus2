@@ -95,6 +95,8 @@ file binds that name to. The roles are:
   `pack` and `unpack`, and the laws
   `layout_apart`, `held`, `held_bounded` and `value_piece`
   ([`Valid`](proofs.md#valid));
+- the vectors: `Vector`, the `count` of its lanes, `lane`, and `splat` and
+  `insert`, which a vector literal is written with ([Vectors](memory.md#vectors));
 - the addresses a value form names, `constant_address`, `text_address`,
   `at_offset` and `retype` ([Constants and keys](values.md#constants-and-keys)),
   and `outer` ([The record of a field](memory.md#the-record-of-a-field));

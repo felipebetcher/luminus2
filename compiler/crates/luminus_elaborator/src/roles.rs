@@ -332,6 +332,14 @@ roles! {
     // propositions and the decisions of a comparison.
     FromBits = "from_bits",
     FloatLiteral = "float_literal": "function (precision: constant _, single: FixedInteger(.Unsigned, .Bits32), double: FixedInteger(.Unsigned, .Bits64)) -> Float(precision)",
+    // The vectors of `simd.lus`: the former and the count of its lanes,
+    // which `layout` reads, the lanes a vector is known by, and what a
+    // vector literal is written with.
+    Vector = "Vector",
+    LaneCount = "count": "function (lanes: _) -> Natural",
+    Lane = "lane",
+    Splat = "splat": "function (sign: constant Sign = _, width: constant Width = _, lanes: constant _, x: FixedInteger(sign, width)) -> (v: Vector(sign, width, lanes), same: _)",
+    Insert = "insert": "function (sign: constant Sign = _, width: constant Width = _, lanes: constant _ = _, v: Vector(sign, width, lanes), i: FixedInteger(.Unsigned, .Bits64), x: FixedInteger(sign, width), inside: _ = _) -> (result: Vector(sign, width, lanes), at: lane(result, _) == _, others: ghost function (j: Natural, below: j < count(lanes), other: _) -> lane(result, j) == lane(v, j))",
     // A value seen through its layout (the prelude, `rep`) and the words
     // of `bytes.lus` it gives.
     Rep = "rep",
@@ -587,7 +595,10 @@ fn text(role: Role, part: Option<u32>) -> (Statement<'static>, Node) {
 /// `type` is checked so at its former and at each
 /// constructor the text lists, a constructor binder by binder. What does not fit is LUS1015 at the
 /// attribute, and a role the text reads that the run does not play is
-/// LUS1004 there. Nothing the walk did stays.
+/// LUS1004 there. A text that does not elaborate otherwise, as one whose
+/// holes leave the kind of its function open, is a fault of this table,
+/// LUS9003, so it fails every program that loads the library, never
+/// passing for a declaration that does not fit. Nothing the walk did stays.
 ///
 /// Time: the walk of the text and one conversion, O(the nodes of the two
 /// types), for each part.
@@ -613,7 +624,7 @@ pub(crate) fn fits_expected(
         parts.push((Some(number), text, constructor));
     }
     for (part, written, of) in parts {
-        let (fits, missing) = part_fits(check, (role, member), part, of)?;
+        let (fits, missing) = part_fits(check, (role, member, attribute), part, of)?;
         if let Some(missing) = missing {
             return Err(not_played(check, role, missing, attribute));
         }
@@ -660,7 +671,7 @@ fn differs(check: &mut Ck<'_, '_>, role: Role, attribute: Node, expected: &str) 
 /// of a role, and a role the text reads that the run does not play.
 fn part_fits(
     check: &mut Ck<'_, '_>,
-    (role, member): (Role, Member),
+    (role, member, attribute): (Role, Member, Node),
     part: Option<u32>,
     of: Member,
 ) -> Elab<(bool, Option<Role>)> {
@@ -687,34 +698,60 @@ fn part_fits(
         let fits = compared(check, node, declared, first, part.is_some());
         let run = &mut *check.elaboration;
         let missing = run.reading_role.take().and_then(|reading| reading.missing);
+        // A text that does not elaborate, but for a role it reads that
+        // the run does not play, is a fault of the table, whatever the
+        // declaration is: none.
+        let fits = match fits {
+            Ok(Fit::TextUnread) if missing.is_none() => None,
+            fits => Some(matches!(fits, Ok(Fit::Fits))),
+        };
         run.statement = statement;
         run.of_statement = of_statement;
         run.context = context;
         check.forming(forming);
-        Ok(crate::elaboration::Tried::<(), _>::GivenUp((
-            matches!(fits, Ok(true)),
-            missing,
-        )))
+        Ok(crate::elaboration::Tried::<(), _>::GivenUp((fits, missing)))
     })?;
-    Ok(match tried {
+    let (fits, missing) = match tried {
         crate::elaboration::Tried::GivenUp(left) => left,
-        crate::elaboration::Tried::Kept(()) => (false, None),
-    })
+        crate::elaboration::Tried::Kept(()) => (Some(false), None),
+    };
+    let Some(fits) = fits else {
+        let text = role.expected().map_or("", |expected| expected.type_);
+        return Err(check.elaboration.error(
+            Code::CompilerFault,
+            at_node(attribute),
+            Message::new("the expected type of the role `{role}` does not elaborate: `{text}`")
+                .with("role", Named::Text(role.name().to_owned()))
+                .with("text", Named::Text(text.to_owned())),
+        ));
+    };
+    Ok((fits, missing))
+}
+
+/// How the type a text writes compares with a declared type.
+enum Fit {
+    Fits,
+    Differs,
+    /// The text itself does not elaborate.
+    TextUnread,
 }
 
 /// Whether the type a text writes at `node` is the declared type, holes
-/// filled, with binders that a call reads alike. A constructor is
-/// compared binder by binder and by its result (`by_binders`).
+/// filled, with binders that a call reads alike, or whether the text
+/// does not elaborate at all. A constructor is compared binder by binder
+/// and by its result (`by_binders`).
 fn compared(
     check: &mut Ck<'_, '_>,
     node: Node,
     declared: Term,
     first: usize,
     constructor: bool,
-) -> Elab<bool> {
-    let typed = crate::definition::declared_driven(check, |check| {
+) -> Elab<Fit> {
+    let Ok(typed) = crate::definition::declared_driven(check, |check| {
         crate::expression::type_form(check, node)
-    })?;
+    }) else {
+        return Ok(Fit::TextUnread);
+    };
     let expected = check.value(&typed)?;
     let declared = check.evaluate(declared, Environment::EMPTY)?;
     let compare = |check: &mut Ck<'_, '_>| -> Elab<Conversion> {
@@ -726,15 +763,18 @@ fn compared(
     };
     let answer = compare(check)?;
     if answer.differs() {
-        return Ok(false);
+        return Ok(Fit::Differs);
     }
     // What waited on a hole the comparison filled is taken up, and the
     // two are compared again where the answer waited.
     crate::unify::finish(check, first)?;
     if !matches!(answer, Conversion::Equal) && !matches!(compare(check)?, Conversion::Equal) {
-        return Ok(false);
+        return Ok(Fit::Differs);
     }
-    signatures_agree(check, expected, declared)
+    Ok(match signatures_agree(check, expected, declared)? {
+        true => Fit::Fits,
+        false => Fit::Differs,
+    })
 }
 
 /// Two function types compared binder by binder, under one variable for

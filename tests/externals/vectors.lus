@@ -1,0 +1,21 @@
+// compilation.md, Declared functions: a vector of 8 or 16 bytes crosses to
+// C, alone or in a struct, as the C of the target passes one of that size;
+// one of any other size does not cross by value (LUS6015).
+(Vector, Lanes, u32x4, u16x8, u8x32, u64x4) = std.simd;
+external sum_four: function (a: u32x4, b: u32x4) -> u32x4;
+external halves: function (a: Vector(.Unsigned, .Bits32, .X2)) -> u16x8;
+external takes_wide: function (a: u8x32) -> u8; //~ ERROR LUS6015
+external gives_wide: function (a: u8) -> u64x4; //~ ERROR LUS6015
+external takes_short: function (a: Vector(.Signed, .Bits8, .X2)) -> u8; //~ ERROR LUS6015
+// In a struct, a vector crosses as it does alone.
+Pair = free type { Pair(low: u32x4, high: u32x4) };
+external takes_pair: function (pair: Pair) -> u8;
+Wide = free type { Wide(lanes: u8x32) };
+external takes_wide_struct: function (a: Wide) -> u8; //~ ERROR LUS6015
+// Behind an address, any vector crosses.
+(Pointer) = std.memory;
+external reads_wide: function (at: Pointer(u8x32)) -> u8;
+// At a key, each copy crosses as its lanes are.
+external any_lanes: function (lanes: constant Lanes, a: Vector(.Unsigned, .Bits8, lanes)) -> u8;
+narrow = function (a: Vector(.Unsigned, .Bits8, .X16)) -> u8 { any_lanes(lanes = .X16, a) };
+wide = function (a: u8x32) -> u8 { any_lanes(lanes = .X32, a) }; //~ ERROR LUS6015

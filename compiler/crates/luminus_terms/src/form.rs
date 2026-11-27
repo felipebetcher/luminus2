@@ -539,6 +539,18 @@ pub enum Known {
     /// proof, whose bits `bits_of` (`NumberOf::Bits`) reads. A call of it at a closed word, projected to
     /// its float, is a float literal (`language/values.md`, Literals).
     FromBits { bits_of: Target },
+    /// `lane(v, i)` of `simd.lus`, a declared function of a vector and a
+    /// `Natural` to a `Natural`: the number lane `i` holds, which a vector
+    /// is known by as an integer is by its number. A call of it reads
+    /// the statements of what made the vector (`luminus_kernel`,
+    /// `equation.rs`).
+    Lane,
+    /// `splat` and `insert` of `simd.lus`, which a vector literal is
+    /// written with: a declared function whose result is a tuple whose
+    /// first field is a vector. Its call at value forms, projected to the
+    /// vector, is a value form (`language/values.md`, Value forms;
+    /// `luminus_kernel`, `constant.rs`).
+    VectorLiteral,
     /// `layout(T)`, a declared function of one type to `Layout`, a `type`
     /// of no binder whose twelve constructors are those of
     /// `language/memory.md`, Layout: the checker computes it
@@ -703,6 +715,23 @@ pub enum Table {
     /// `Float(precision)`: the unsigned integer of its width, of a
     /// precision of two constructors of no field, single then double.
     Float,
+    /// `Vector(sign, width, lanes)`: `count(lanes)` integers of the sign
+    /// and the width, the count the library's `count` gives of the lanes
+    /// (`language/memory.md`, Vectors).
+    Vector { count: Target },
+}
+
+impl Table {
+    /// The same row with each member it names renamed.
+    #[must_use]
+    pub fn renamed(self, target: &mut impl FnMut(Target) -> Target) -> Self {
+        match self {
+            Self::Vector { count } => Self::Vector {
+                count: target(count),
+            },
+            Self::Byte | Self::Address | Self::Array | Self::Unaligned | Self::Float => self,
+        }
+    }
 }
 
 /// What a declared former of `memory.lus` is to the rules of a record in
@@ -779,19 +808,20 @@ impl Known {
             Self::Former {
                 table,
                 memory,
-                cells: Some([list, content]),
+                cells,
             } => Self::Former {
-                table,
+                table: table.map(|table| table.renamed(target)),
                 memory,
-                cells: Some([target(list), target(content)]),
+                cells: cells.map(|[list, content]| [target(list), target(content)]),
             },
             Self::Unit
             | Self::Empty
             | Self::Equivalent
             | Self::Judged(_)
             | Self::Gives
-            | Self::Former { cells: None, .. }
             | Self::Layout
+            | Self::Lane
+            | Self::VectorLiteral
             | Self::Allocates
             | Self::StaticAddress
             | Self::AddressAtOffset
