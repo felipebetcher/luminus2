@@ -9,6 +9,7 @@ use crate::rules::facts::{FactsMark, Keeping};
 use crate::rules::run::{Limits, Run, Wrong};
 use crate::rules::termination::{Recursion, RecursionMark};
 use crate::rules::tries::Trying;
+use crate::rules::typed::Writing as _;
 use crate::rules::value::{Environment, Region, RegionMark, Value};
 
 /// The rules, run by `R` over the block it has in work. The kernel makes
@@ -74,6 +75,13 @@ pub struct Check<'s, R: Run<'s>> {
     /// block where it first walks them (`tries.rs`): given when the
     /// check is made, and none for every check but the oracle's.
     tries: Option<&'s Trying<'s>>,
+}
+
+/// What a check did from a point on, with where the writer stood there
+/// (`Check::tentative`).
+pub(crate) struct Tentative<'s, U> {
+    checkpoint: Checkpoint<'s, U>,
+    stood: (u32, Environment),
 }
 
 /// The state of a check to come back to (`Check::checkpoint`).
@@ -285,6 +293,34 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if self.attempts == 0 {
             self.entries.settled();
         }
+    }
+
+    /// Marks what the check did from here on and where the writer
+    /// stands, to keep or to give up as one (`keep_tentative`,
+    /// `give_up_tentative`): writing a value back may solve entries on the
+    /// way and then find it cannot be written, and a question asked aside
+    /// leaves nothing. O(1).
+    pub(crate) fn tentative(&mut self) -> Tentative<'s, R::Unknown> {
+        let writing = self.run.writing();
+        let stood = (writing.depth(), writing.environment_now());
+        Tentative {
+            checkpoint: self.checkpoint(),
+            stood,
+        }
+    }
+
+    /// Keeps what was done since `tentative`.
+    pub(crate) fn keep_tentative(&mut self, tentative: Tentative<'s, R::Unknown>) {
+        self.commit(tentative.checkpoint);
+    }
+
+    /// Gives up what was done since `tentative`, and stands the writer
+    /// back where it stood, which the checkpoint does not name.
+    pub(crate) fn give_up_tentative(&mut self, tentative: Tentative<'s, R::Unknown>) {
+        self.rollback(tentative.checkpoint);
+        self.run
+            .writing()
+            .stand_back(tentative.stood.0, tentative.stood.1);
     }
 
     /// Keeps what was done since a checkpoint.

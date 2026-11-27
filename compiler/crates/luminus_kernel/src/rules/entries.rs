@@ -659,12 +659,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         environment: Environment,
         type_: Value<R::Unknown>,
     ) -> Result<(), Refusal<R::Unknown>> {
-        let writing = self.run.writing();
-        let stood = (writing.depth(), writing.environment_now());
-        let checkpoint = self.checkpoint();
+        let trial = self.tentative();
         let read = self.read_at(value, environment, Some(type_));
-        self.rollback(checkpoint);
-        self.run.writing().stand_back(stood.0, stood.1);
+        self.give_up_tentative(trial);
         match read.map_err(Refusal::bare) {
             Ok(_) => Ok(()),
             Err(refusal) if refusal.is_mismatch() => Err(Wrong::Given(Given::Type).into()),

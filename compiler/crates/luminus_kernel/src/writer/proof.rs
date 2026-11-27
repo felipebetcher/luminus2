@@ -181,17 +181,17 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         if same {
             return Ok(Some(over));
         }
-        let trial = R::attempt(self);
+        let trial = self.tentative();
         let typed = self
             .read_at(abstracted, over_environment, None)
             .and_then(|typed| self.is_sort(typed.type_()));
         match typed {
             Ok(_) => {
-                R::keep(self, trial);
+                self.keep_tentative(trial);
                 Ok(Some(over))
             }
             Err(_) => {
-                R::give_up(self, trial);
+                self.give_up_tentative(trial);
                 Ok(None)
             }
         }
@@ -250,12 +250,12 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         result: &ProofPart,
     ) -> Result<Result<(), Escape>, Refusal<Unknown>> {
         let goal = self.entries.type_of(unknown).ok_or(Wrong::Malformed)?;
-        let trial = R::attempt(self);
+        let trial = self.tentative();
         let written = self.written_proof(unknown, goal, parameters, steps, result);
         let term = match written {
             Ok(term) => term,
             Err(escape) => {
-                R::give_up(self, trial);
+                self.give_up_tentative(trial);
                 return match escape {
                     Escape::Wrong(wrong) => Err(wrong.into()),
                     other => Ok(Err(other)),
@@ -279,7 +279,7 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         self.body_awaited_again(held);
         match read {
             Ok(read) => {
-                R::keep(self, trial);
+                self.keep_tentative(trial);
                 self.give_entry(
                     unknown,
                     read.term,
@@ -288,7 +288,7 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
                 Ok(Ok(()))
             }
             Err(refusal) => {
-                R::give_up(self, trial);
+                self.give_up_tentative(trial);
                 Err(refusal.bare())
             }
         }

@@ -980,20 +980,6 @@ impl<'s> Writes<'s> for Elaboration<'s> {
     ) -> Result<(), Refusal<Unknown>> {
         crate::unify::fits_or_waits(check, written, value)
     }
-
-    type Trial = Attempt<'s>;
-
-    fn attempt(check: &mut Ck<'s>) -> Attempt<'s> {
-        begin_attempt(check)
-    }
-
-    fn keep(check: &mut Ck<'s>, trial: Attempt<'s>) {
-        keep(check, trial);
-    }
-
-    fn give_up(check: &mut Ck<'s>, trial: Attempt<'s>) {
-        give_up(check, trial);
-    }
 }
 
 /// What an attempt answers: what it keeps, or what leaves it given up.

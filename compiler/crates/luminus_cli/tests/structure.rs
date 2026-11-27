@@ -925,10 +925,6 @@ const DECIDERS: &[Decider] = &[
                 "the one attempt, a closure",
             ),
             (
-                "luminus_elaborator/src/elaboration.rs method attempt",
-                "the kernel's trials of conversion, which keep or give up what they read",
-            ),
-            (
                 "luminus_elaborator/src/unify.rs free answer_all",
                 "a stack of choices, each an attempt open across the loop that takes the next; \
                  what leaves one given up is the loop's place in it",

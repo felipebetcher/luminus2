@@ -45,17 +45,6 @@ pub trait Writes<'s>: Run<'s, Unknown = Unknown, Writing = Writer<'s>> {
         written: Value<Unknown>,
         value: Value<Unknown>,
     ) -> Result<(), Refusal<Unknown>>;
-
-    /// What the check and whoever runs the rules did from here on, to
-    /// keep or to give up as one: writing a value back may solve
-    /// unknowns on the way and then find it cannot be written.
-    type Trial;
-
-    fn attempt(check: &mut Check<'s, Self>) -> Self::Trial;
-
-    fn keep(check: &mut Check<'s, Self>, trial: Self::Trial);
-
-    fn give_up(check: &mut Check<'s, Self>, trial: Self::Trial);
 }
 
 impl<'s, R: Writes<'s>> Check<'s, R> {
@@ -135,20 +124,20 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         unknown: Unknown,
         write: impl FnOnce(&mut Self) -> Result<Term, Escape>,
     ) -> Result<Result<(), Escape>, Wrong> {
-        let trial = R::attempt(self);
+        let trial = self.tentative();
         let mentions = self.recursion.own_written;
         let given = write(self).and_then(|term| self.give_written(unknown, term, mentions));
         match given {
             Ok(()) => {
-                R::keep(self, trial);
+                self.keep_tentative(trial);
                 Ok(Ok(()))
             }
             Err(Escape::Wrong(wrong)) => {
-                R::give_up(self, trial);
+                self.give_up_tentative(trial);
                 Err(wrong)
             }
             Err(escape) => {
-                R::give_up(self, trial);
+                self.give_up_tentative(trial);
                 Ok(Err(escape))
             }
         }
@@ -266,14 +255,14 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         let Some(type_) = self.entries.type_of(unknown) else {
             return term;
         };
-        let trial = R::attempt(self);
+        let trial = self.tentative();
         match quote(self, type_, Target::ScopeOf(unknown)) {
             Ok(type_term) => {
-                R::keep(self, trial);
+                self.keep_tentative(trial);
                 self.bound_with_type(unknown, term, type_term)
             }
             Err(_) => {
-                R::give_up(self, trial);
+                self.give_up_tentative(trial);
                 term
             }
         }
