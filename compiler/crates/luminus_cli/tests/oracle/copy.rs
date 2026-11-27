@@ -1392,12 +1392,14 @@ impl<'b> Copy<'b> {
             } => {
                 let parts: Vec<Term> = parts.iter().collect();
                 let (type_, written) = match primitive {
+                    // The type each states is a type, read where nothing
+                    // runs, as an array's is.
                     Primitive::FieldAddress(_) | Primitive::Cut { .. } => {
-                        let at = self.term(parts[0]);
-                        (self.term(type_), vec![at])
+                        let written = parts.iter().map(|part| self.term(*part)).collect();
+                        (self.typed(|copy| copy.term(type_)), written)
                     }
                     Primitive::Mend { .. } => {
-                        let type_ = self.term(type_);
+                        let type_ = self.typed(|copy| copy.term(type_));
                         let mut written: Vec<Term> =
                             parts.iter().map(|part| self.term(*part)).collect();
                         if let Some(Edit::DropArgument(dropped)) = edit {
