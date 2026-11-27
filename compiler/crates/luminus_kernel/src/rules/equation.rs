@@ -290,7 +290,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if !fits(signed, bits, negative, &magnitude) {
             return Ok(None);
         }
-        let magnitude = self.state.region.magnitude(&magnitude);
+        let magnitude = self.state.magnitude(&magnitude)?;
         let word = self.state.region.literal(LiteralNode::Word {
             of: word_type,
             negative,

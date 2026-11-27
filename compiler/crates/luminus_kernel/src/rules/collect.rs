@@ -784,6 +784,7 @@ impl<U> Visitor<U> for Mover<'_> {
     }
 
     fn arguments(&mut self, arguments: &mut Arguments) {
+        // A value kept slides down, so its index fits where it did.
         arguments.start = self.0.values.moved(arguments.start as usize) as u32;
     }
 
@@ -1130,6 +1131,7 @@ impl<U: Copy + Eq + Ord + std::hash::Hash> Region<U> {
                 let from = *start as usize;
                 if from >= young.words {
                     words.copy_within(from..from + *length as usize, to);
+                    // `to` is at most `from`: the words slide down.
                     *start = to as u32;
                     to += *length as usize;
                 }
@@ -1147,6 +1149,7 @@ impl<U: Copy + Eq + Ord + std::hash::Hash> Region<U> {
         self.aps.keep(&marked.aps, |node| node.each(mover));
         self.frames.keep(&marked.frames, |node| {
             Visitor::<U>::environment(mover, &mut node.parent);
+            // A value kept slides down, so its index fits where it did.
             node.start = marked.values.moved(node.start as usize) as u32;
         });
         let mut to = young.values;

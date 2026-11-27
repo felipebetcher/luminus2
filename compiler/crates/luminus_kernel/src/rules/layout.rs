@@ -413,7 +413,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// A closed `Natural` of this value.
-    fn laid_number(&mut self, words: Words, number: u128) -> Value<R::Unknown> {
+    fn laid_number(&mut self, words: Words, number: u128) -> Result<Value<R::Unknown>, Wrong> {
         let low = number as u64;
         let high = (number >> 64) as u64;
         let mut digits = natural::from_word(low);
@@ -448,7 +448,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             ScalarKind::Code {} => ScalarKind::Code {},
         };
         let kind = self.scalar_kind_value(words.kind, kind)?;
-        let bytes = self.laid_number(words, u128::from(size));
+        let bytes = self.laid_number(words, u128::from(size))?;
         let value = self.laid_node(
             words,
             LayoutNode::Scalar {
@@ -473,8 +473,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if erased {
             fields = self.laid_node(words, LayoutNode::Erased { rest: fields })?;
         }
-        let zero = self.laid_number(words, 0);
-        let one = self.laid_number(words, 1);
+        let zero = self.laid_number(words, 0)?;
+        let one = self.laid_number(words, 1)?;
         let value = self.laid_node(
             words,
             LayoutNode::Record {
@@ -794,8 +794,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             };
             let node = LayoutNode::Untagged {
                 constructors: chain,
-                size: self.laid_number(words, u128::from(size)),
-                align: self.laid_number(words, u128::from(align)),
+                size: self.laid_number(words, u128::from(size))?,
+                align: self.laid_number(words, u128::from(align))?,
             };
             let value = self.laid_node(words, node)?;
             return Ok(Some(Laid {
@@ -823,12 +823,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             };
             let node = LayoutNode::Niche {
                 constructors: chain,
-                held: self.laid_number(words, held as u128),
-                at: self.laid_number(words, u128::from(niche.offset)),
-                width: self.laid_number(words, u128::from(niche.width)),
-                low: self.laid_number(words, low),
-                size: self.laid_number(words, u128::from(size)),
-                align: self.laid_number(words, u128::from(align)),
+                held: self.laid_number(words, held as u128)?,
+                at: self.laid_number(words, u128::from(niche.offset))?,
+                width: self.laid_number(words, u128::from(niche.width))?,
+                low: self.laid_number(words, low)?,
+                size: self.laid_number(words, u128::from(size))?,
+                align: self.laid_number(words, u128::from(align))?,
             };
             let value = self.laid_node(words, node)?;
             // The values left out of the niche are the other constructors,
@@ -875,10 +875,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         };
         let node = LayoutNode::Tagged {
             constructors: chain,
-            tag: self.laid_number(words, u128::from(tag)),
-            start: self.laid_number(words, u128::from(start)),
-            size: self.laid_number(words, u128::from(size)),
-            align: self.laid_number(words, u128::from(align)),
+            tag: self.laid_number(words, u128::from(tag))?,
+            start: self.laid_number(words, u128::from(start))?,
+            size: self.laid_number(words, u128::from(size))?,
+            align: self.laid_number(words, u128::from(align))?,
         };
         let value = self.laid_node(words, node)?;
         Ok(Some(Laid {
@@ -1203,7 +1203,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         for (field, at) in fields.iter().zip(&offsets).rev() {
             chain = match field {
                 Some(field) => {
-                    let at = self.laid_number(words, u128::from(*at));
+                    let at = self.laid_number(words, u128::from(*at))?;
                     self.laid_node(
                         words,
                         LayoutNode::Field {
@@ -1216,8 +1216,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 None => self.laid_node(words, LayoutNode::Erased { rest: chain })?,
             };
         }
-        let size_value = self.laid_number(words, u128::from(size));
-        let align_value = self.laid_number(words, u128::from(align));
+        let size_value = self.laid_number(words, u128::from(size))?;
+        let align_value = self.laid_number(words, u128::from(align))?;
         let value = self.laid_node(
             words,
             LayoutNode::Record {

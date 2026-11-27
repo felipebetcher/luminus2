@@ -583,7 +583,8 @@ pub(crate) enum Computes {
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Event<U> {
-    /// A subject no rule took.
+    /// A subject no rule took, or none yet while its rule is in work:
+    /// the replay of the statements finished stops at it.
     Nothing,
     /// The position of a part given to a binder of this type and mark.
     EnterHeld {

@@ -22,7 +22,11 @@
 //! the step, so no part is walked twice and no use is counted twice; its
 //! term is the solution of the unknown that stood for it. A step that
 //! still waits when it is taken up is kept again, on the unknown it now
-//! waits on, and the first unknown is solved to the second.
+//! waits on, and the first unknown is solved to the second. A comparison
+//! may have solved the unknown that stood for the term while the step
+//! waited: the term is then that value, so the two are compared, as
+//! Agda makes the term checked equal to the meta of the problem taken up
+//! and the zoo's `retryCheck` unifies them (`solved_meanwhile`).
 //!
 //! A walk hangs on the list of the unknown it waits on, as a comparison
 //! that waits does (`unify.rs`), so solving an unknown wakes what waits on
@@ -52,9 +56,9 @@
 //! open around that one. Space: one entry for each walk kept.
 
 use luminus_diagnostics::{Code, Message};
-use luminus_kernel::{Expected, Later, Subject, Typed, Value};
+use luminus_kernel::{Comparison, Conversion, Expected, Later, Subject, Typed, Value};
 use luminus_syntax::{Children, Expression, Node, Token};
-use luminus_terms::Unknown;
+use luminus_terms::{Read as _, Unknown};
 
 use crate::elaboration::{Ck, Elab, Stop, blame};
 use crate::expression::{call, check_against, checked, match_on, project};
@@ -256,13 +260,52 @@ pub(crate) fn take_up(check: &mut Ck<'_>, kept: u32, forced: bool) -> Elab<()> {
     // there (`luminus_kernel`, `fill_unknown`), and its type is fitted to
     // the placeholder's, as the step that waited would have.
     let under = crate::elaboration::stand_under(check, refined);
-    let filled = check
-        .fill_unknown(walk.placeholder, typed)
-        .map_err(Stop::Refusal)
-        .and_then(|fitted| crate::unify::fitted_at(check, fitted, at));
+    let filled = if check.run().writer.solution(walk.placeholder).is_some() {
+        solved_meanwhile(check, walk.placeholder, typed, at)
+    } else {
+        check
+            .fill_unknown(walk.placeholder, typed)
+            .map_err(Stop::Refusal)
+            .and_then(|fitted| crate::unify::fitted_at(check, fitted, at))
+    };
     crate::elaboration::stand_under(check, under);
     filled?;
     crate::unify::drain(check)
+}
+
+/// The part a walk gave, where a comparison solved the unknown that
+/// stood for it while the step waited: the part is of the unknown's type
+/// (`unify::fits`), and is its value, what either comparison leaves
+/// blocked kept to be asked again. The part's events stand where the walk stood
+/// (`Check::taken_up`), and its term is the unknown's value, so the part
+/// itself is given up. O(the two comparisons).
+fn solved_meanwhile(
+    check: &mut Ck<'_>,
+    placeholder: Unknown,
+    typed: Typed<Unknown>,
+    at: At,
+) -> Elab<()> {
+    let (Some(type_), Some(environment), Some(solution)) = (
+        check.entry_type(placeholder),
+        check.entry_environment(placeholder),
+        check.run().writer.solution(placeholder),
+    ) else {
+        return Err(Stop::Refusal(luminus_kernel::Wrong::Malformed.into()));
+    };
+    crate::unify::fits(check, typed.type_(), type_, at)?;
+    let found = check.value(&typed)?;
+    check.given_up(typed);
+    let expected = check.evaluate(solution, environment)?;
+    let answer = match check.conversion(found, expected)? {
+        Conversion::Blocked(blocked) => {
+            crate::unify::undecided(check, blocked, Some(Comparison { found, expected }))?
+        }
+        answer => answer,
+    };
+    match answer {
+        Conversion::Equal => Ok(()),
+        _ => Err(crate::printer::mismatch(check, found, expected, at)),
+    }
 }
 
 impl<'s> Step<'s> {

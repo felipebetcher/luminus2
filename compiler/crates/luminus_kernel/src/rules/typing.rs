@@ -3367,9 +3367,17 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
         let found = self.infer(term, environment)?;
         // The part found, at the type expected, by the one rule of a part
-        // found where a type is asked, which keeps the part whole.
-        let checked = self.checked(found, Expected(expected))?;
-        match self.went_on(checked)? {
+        // found where a type is asked, which keeps the part whole. Reading
+        // a term written back, a comparison left blocked is handed back
+        // to whoever runs the rules, and the part is at its type.
+        let checked = match self.checked(found, Expected(expected))? {
+            Next::Waits(waiting) if self.reading_back => {
+                self.handed_back.push(waiting.comparison());
+                waiting.answered(self, Conversion::Equal)?
+            }
+            next => self.went_on(next)?,
+        };
+        match checked {
             Ok(typed) => Ok(typed),
             Err(_) => Err(Wrong::Mismatch.into()),
         }
