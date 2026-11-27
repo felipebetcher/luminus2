@@ -137,25 +137,4 @@ Branch `unit/50-the-command`, cut from `refactor/kernel-shape` at
 
 ## A defect met, for another unit
 
-`unit-50/refine_name.lus`. A `match` on a name whose value is known, a
-top-level definition such as `target`, does not refine the name in its
-branches: the branch `.B` of `match flag` is checked at `F(flag)`, which
-is `F(.A)`, and not at `F(.B)`. `syntax.md`, Refinement, says "a name
-or a path is refined as it stands", and `library.md`, The target, rests
-on it: "each branch is checked at the type of its own machine". Over a
-local, `w`, it stands. Two causes, both in the elaborator's `match`:
-- `rows.rs` abstracts the type expected over the scrutinee only where
-  the scrutinee waits (`waits`), and the kernel's `occurs_as` finds only
-  values that wait, so a mention of a member with a body never occurs.
-  Letting a mention occur as a mention of the same member finds `flag`
-  in `F(flag)`, but where nothing runs the branch is still checked at
-  `F(flag)`: the family motive is not what checks the branch.
-- Where code runs, the ends of every `match` meet
-  (`loops.rs`, `writing_part`; `meetings.rs`, `begin`): the `match` is
-  given an unknown result, and each end is checked against the type
-  expected as it stands, with no motive. A global name has no variable
-  for a refinement to define.
-The fix is a rule of `match` over a scrutinee that is no variable, in
-`rows.rs` and `meetings.rs`, with the occurrence in `quote.rs` /
-`convert.rs`. `tests/modules/std_target` holds what stands today: a
-`match` on `target` whose branches are of one type.
+Unit 65 in `plan.md`: a `match` on a name whose value is known.
