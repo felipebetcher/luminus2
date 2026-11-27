@@ -65,7 +65,7 @@ pub use blocks::{BlockSource, PathWritten, blocks, exported, mentions, reaches, 
 pub use definition::{elaborate, shape_key_of};
 pub use names::{
     At, Below, Constructor, Elaborated, Export, ExternalSymbol, Failure, Found, Gives, Header,
-    Module, NameRead, Names, NotChecked, Place, Program, Reached, ReadOf, Stands,
+    Module, NameRead, Names, NotChecked, Place, Program, Reached, ReadOf, Reads, Stands,
 };
 pub use outside::{Asked, Instance, Keyed, Row};
 pub mod answers {

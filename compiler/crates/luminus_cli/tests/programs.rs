@@ -23,6 +23,15 @@
 //! make one check of each kind (`oracle::select`, `meetings::select`),
 //! and every check with `tunings=all` and `pairs=all`.
 //!
+//! Every check of the run keeps the record of each block it elaborates
+//! in a store of the run's own, and takes a block from its record where
+//! what it read is the same (`runner::keep_records`): the checks of a
+//! program again, under a tuning, a fix or a rewrite, elaborate what
+//! changed. The tuning with records off holds each record that holds
+//! against an elaboration. The oracle shows the kernel its mutants with
+//! no check, so no record answers one; a rewritten statement has a key
+//! of its own text, so only a check of that text answers it.
+//!
 //! Each program is checked once as written, on every thread, by a kernel
 //! that keeps what it admits, and that one check serves the three nets:
 //! its report is what the marks are held against and what each tuning
@@ -183,6 +192,9 @@ fn main() -> ExitCode {
         meetings,
     };
 
+    // Every check of the run keeps its records in a store of the run's
+    // own, and takes them where they hold.
+    runner::keep_records();
     // A panic is written with its program, not when it happens.
     std::panic::set_hook(Box::new(|_| {}));
     let firsts = in_parallel(&programs, available_threads(), |(name, path)| {
@@ -274,6 +286,7 @@ fn main() -> ExitCode {
     if run.nets.meetings {
         passed &= meetings::finish(total, checked, made, &run.meetings);
     }
+    passed &= runner::forget_records();
     if passed {
         ExitCode::SUCCESS
     } else {

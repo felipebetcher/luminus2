@@ -102,22 +102,34 @@ impl Steps {
 pub struct Value {
     key: Key,
     content: Content,
+    cost: Steps,
     bytes: Box<[u8]>,
 }
 
 impl Value {
     /// The value whose bytes these are, if they are the bytes whose digest
     /// was written beside them.
-    pub(crate) fn verified(key: Key, content: Content, bytes: Box<[u8]>) -> Option<Value> {
+    pub(crate) fn verified(
+        key: Key,
+        content: Content,
+        cost: Steps,
+        bytes: Box<[u8]>,
+    ) -> Option<Value> {
         (Content::of(&bytes) == content).then_some(Value {
             key,
             content,
+            cost,
             bytes,
         })
     }
 
     pub fn bytes(&self) -> &[u8] {
         &self.bytes
+    }
+
+    /// What its writer said the value cost to make: what taking it saves.
+    pub fn cost(&self) -> Steps {
+        self.cost
     }
 
     pub(crate) fn key(&self) -> Key {

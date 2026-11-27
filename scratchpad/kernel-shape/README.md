@@ -104,6 +104,26 @@ become steps. It changes `front.rs`, how a sequence writes its
 statements, and `meetings.rs`. It comes after wave 5, which changes
 what an unknown is.
 
+## For a round on speed, later
+
+Speed is not what this round is for: it is for the structure, and a
+few percent of cost is accepted where the clearer design has it. What
+was seen on the way and left, for a round that will be about speed:
+
+- The type of each value given to an unknown by conversion is checked
+  where it is given, about 2% of a check of the base (`wave5.md`).
+- The notes of what a block reads, which the records need, cost a run
+  that keeps no record about 4% (`block-records.md`).
+- A quiet question of the closure of equality is a whole decision over
+  every hypothesis in scope, and the reading of hypotheses into
+  arithmetic repeats (`reference/notes/09-counts.md`, section 2).
+- The class of a type is asked for a new key where the same former
+  stands in two frames of equal values, and the memo of values keeps an
+  entry for a term asked once (`values.md`).
+- The engine of the count waits on any unknown open, so a quarter of
+  the statements of the base are counted later than where they end.
+- A message's term gives each value it settles a whole budget of steps.
+
 ## Open
 
 - A comparison kept to wait (`Waits::Comparison`) holds the two types
@@ -124,5 +144,3 @@ what an unknown is.
   still make their message under a quiet question.
 - The oracle never tries an `OwnSort` mutant in place, so each is
   checked whole.
-- A message's term gives each value it settles a whole budget of steps
-  (`Check::steps_aside`), so its bound is the values times the budget.

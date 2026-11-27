@@ -22,7 +22,7 @@ use std::path::{Path, PathBuf};
 
 use std::sync::{Arc, Mutex, OnceLock};
 
-use luminus_cli::{Base, Report, Sources, check_syntax};
+use luminus_cli::{Base, Records, Report, Sources, check_syntax};
 use luminus_diagnostics::{Code, Diagnostic, Location, Severity, Sources as _, write_text};
 use luminus_kernel::{Collection, Limits, Replayed, Shortcuts, Stacks, Tuning, Woken};
 use luminus_structures::Map;
@@ -76,6 +76,43 @@ pub fn on_large_stack<T: Send>(work: impl FnOnce() -> T + Send) -> T {
     })
 }
 
+/// The records of the run of the tests, where it keeps any: a store of
+/// its own, in a folder made for the process, so that nothing an older
+/// build kept is read. Every check of the run takes and writes them,
+/// the bases among them.
+static RECORDS: OnceLock<(PathBuf, Arc<Records>)> = OnceLock::new();
+
+/// Gives the run of the tests a store of records of its own, made new.
+pub fn keep_records() {
+    let folder = std::env::temp_dir().join(format!("luminus-records-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    let records = Records::open(&folder).expect("the records of the run open");
+    let _ = RECORDS.set((folder, Arc::new(records)));
+}
+
+/// The records of the run, if it keeps any.
+pub fn records() -> Option<Arc<Records>> {
+    RECORDS.get().map(|(_, records)| Arc::clone(records))
+}
+
+/// Says what the records of the run took and wrote, and deletes their
+/// store: the run is over. It fails where a record that held parted
+/// from the elaboration it was held against, naming each block and the
+/// first read where they part: in a base, or in a file a program only
+/// reaches, the report says none of it.
+pub fn forget_records() -> bool {
+    let Some((folder, records)) = RECORDS.get() else {
+        return true;
+    };
+    let counts = records.counts();
+    eprint!("records of the run: {counts}");
+    let _ = std::fs::remove_dir_all(folder);
+    for parted in &counts.parted {
+        eprintln!("FAILED a record that held parts from its elaboration: {parted}");
+    }
+    counts.parted.is_empty()
+}
+
 /// The base of the library the programs share, checked within the
 /// limits given: once for each set of limits a run checks under, on
 /// first use. A thread that asks while it is made waits for it. It is
@@ -103,7 +140,7 @@ pub fn base(limits: Limits) -> Arc<Base> {
         let roots = [(LIBRARY.to_owned(), library())];
         let sources = Sources::load(&roots, &[], &Map::default(), 1)
             .expect("the library of the tests is read");
-        Arc::new(Base::new(&sources, limits).0)
+        Arc::new(Base::new(&sources, limits, records()).0)
     });
     Arc::clone(made)
 }
@@ -556,6 +593,7 @@ pub fn tunings(run: Tunings, program: &str) -> Vec<(Limits, &'static str)> {
                 computing: _,
                 single: _,
                 stuck: _,
+                records: _,
             },
         stacks: Stacks { room: _, first: _ },
         woken: _,
@@ -620,6 +658,19 @@ pub fn tunings(run: Tunings, program: &str) -> Vec<(Limits, &'static str)> {
                 ..Tuning::default()
             }),
             "where the count is replayed once each definition is whole",
+        ),
+        // No record taken: a block whose record holds is elaborated,
+        // and the record of that must be the record kept. Its key is
+        // that of the check as written, whose records it finds.
+        (
+            tuned(Tuning {
+                shortcuts: Shortcuts {
+                    records: false,
+                    ..Shortcuts::ALL
+                },
+                ..Tuning::default()
+            }),
+            "where each record that holds is held against an elaboration",
         ),
         // No shortcut, no collection, and the walks on the smallest
         // stacks, crossing to another often.

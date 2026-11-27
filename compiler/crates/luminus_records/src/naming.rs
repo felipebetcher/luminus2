@@ -45,6 +45,23 @@ pub enum BlockName {
     Shape([u8; 32]),
 }
 
+impl std::fmt::Display for BlockName {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Module {
+                module,
+                first,
+                ordinal,
+            } => write!(formatter, "the block `{first}` {ordinal} of `{module}`"),
+            Self::Shape(hash) => write!(
+                formatter,
+                "the shape {:02x}{:02x}{:02x}{:02x}",
+                hash[0], hash[1], hash[2], hash[3]
+            ),
+        }
+    }
+}
+
 impl BlockName {
     pub(crate) fn write(&self, out: &mut Out) {
         match self {

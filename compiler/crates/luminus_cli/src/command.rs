@@ -2,11 +2,12 @@
 //! status out.
 
 use std::io::Write;
+use std::sync::Arc;
 
 use luminus_diagnostics::{Code, Severity, write_json, write_json_string, write_text};
 
-use crate::arguments::{self, Command, Format, USAGE};
-use crate::{Sources, available_threads, check_within};
+use crate::arguments::{self, Check, Command, Format, USAGE};
+use crate::{Base, Records, Sources, available_threads};
 use luminus_structures::Map;
 
 /// The run has no error.
@@ -52,7 +53,8 @@ pub fn run(arguments: &[String], output: &mut dyn Write, errors: &mut dyn Write)
                     return WRONG_USE;
                 }
             };
-            let (report, dumped) = crate::check::dump_core(&sources, arguments.limits);
+            let records = records(&arguments, errors);
+            let (report, dumped) = crate::check::dump_core(&sources, arguments.limits, records);
             written.push_str(&dumped);
             for diagnostic in report.diagnostics() {
                 let mut text = String::new();
@@ -72,7 +74,8 @@ pub fn run(arguments: &[String], output: &mut dyn Write, errors: &mut dyn Write)
                     return WRONG_USE;
                 }
             };
-            let report = check_within(&sources, arguments.limits);
+            let records = records(&arguments, errors);
+            let report = Base::none(arguments.limits, records).check(&sources);
             for (index, diagnostic) in report.diagnostics().iter().enumerate() {
                 match arguments.format {
                     Format::Text => {
@@ -114,4 +117,21 @@ pub fn run(arguments: &[String], output: &mut dyn Write, errors: &mut dyn Write)
     };
     let _ = output.write_all(written.as_bytes());
     status
+}
+
+/// The records the arguments name, where they can be opened: a store
+/// that cannot be is said, and the run keeps no record.
+fn records(arguments: &Check, errors: &mut dyn Write) -> Option<Arc<Records>> {
+    let folder = arguments.records.as_ref()?;
+    match Records::open(folder) {
+        Ok(records) => Some(Arc::new(records)),
+        Err(unopened) => {
+            let _ = writeln!(
+                errors,
+                "luminus: the records at {} cannot be kept ({unopened:?}); the run keeps none",
+                folder.display()
+            );
+            None
+        }
+    }
 }

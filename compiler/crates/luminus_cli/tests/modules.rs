@@ -178,7 +178,7 @@ fn a_run_over_a_base_takes_each_module_that_is_the_same() {
     let roots = vec![("lib".to_owned(), folder.join("lib"))];
     let library = Sources::load(&roots, &[folder.join("lib")], &Map::default(), 4)
         .expect("the files are read");
-    let (base, _) = Base::new(&library, Limits::default());
+    let (base, _) = Base::new(&library, Limits::default(), None);
     let last = LENGTH - 1;
     write(
         &folder.join("main.lus"),

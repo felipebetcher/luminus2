@@ -15,7 +15,7 @@ crate depends on one below it.
 | `luminus_cache` | what a run keeps for the next: bytes under the hash of a question | nothing |
 | `luminus_records` | the record of a block: the block with what it read, as bytes, and its key | elaborator, kernel, syntax, terms, cache, structures |
 | `luminus_backend` | erasure and code | nothing |
-| `luminus_cli` | the program `luminus` | elaborator, decide, kernel, syntax, diagnostics, terms, structures |
+| `luminus_cli` | the program `luminus` | records, cache, elaborator, decide, kernel, syntax, diagnostics, terms, structures |
 
 The elaborator elaborates: it turns the source into terms, searches and
 proposes. The kernel verifies: it holds the rules, and a block stands only
@@ -446,7 +446,10 @@ one; and what it asked of the file and the run beside those
 root, a role, a row of the library a rule asked, an instance at a slot
 the elaborator asked the table, the constructors of a `type` and the
 symbol of an external. Each question has one function that answers
-it, which the elaboration asks. A record of a block kept across runs
+it, which the elaboration asks. The parts the rules read are noted only
+where whoever elaborates asks (`Reads`): a run that keeps records, so a
+run that keeps none notes no read, and a record is written only of an
+elaboration that kept them. A record of a block kept across runs
 holds for as long as those answer the same (What a run keeps).
 
 ## Rules of computation
@@ -1035,7 +1038,10 @@ grouped into its blocks; each block is
 elaborated after those it mentions, frozen, and shown to the kernel on
 the thread that elaborated it, since the blocks after it read what the
 kernel's walk kept of its levels. The kernels of the threads of a run
-admit into one set of blocks. A
+admit into one set of blocks. Where the caller gives a run records
+(What a run keeps), a block whose record holds is taken in place of its
+elaboration, at the same point of the same thread, and shown to the
+kernel as an elaborated block is. A
 frozen block is final in every part and a cycle of forward declarations is
 one block, so nothing that may still change is shown. A refusal of
 the kernel is LUS7001 at the member refused. A run reports what the files
@@ -1054,7 +1060,9 @@ compares the report with the marks of the program. No process is started
 and no output is read back, so what is checked once, as the library
 is, can be shared by every program. Every program is given the root
 `std` at `library/`, and a program of several files is a folder
-(`tests/CLAUDE.md`).
+(`tests/CLAUDE.md`). Every check of the run keeps its records in one
+store made for the run, so a program checked again, under a fix or a
+rewrite, elaborates what changed.
 
 ## What a run keeps
 
@@ -1066,8 +1074,9 @@ used. A read gives back exactly what was written, or a miss. The threads
 of a run and several runs at once share one store, a SQLite database in
 WAL mode, and no lock is held while a check runs. The store keeps under a
 limit in bytes. When it is full it drops the value whose saved steps per
-byte held, aged by a clock, are least (`worth.rs`). No run reads or
-writes the store yet.
+byte held, aged by a clock, are least (`worth.rs`). The caller of a run
+gives the folder (`luminus check --records DIRECTORY`), and with none a
+run keeps no record.
 
 What a run keeps of a block is its record (`luminus_records`): the
 block proposed and what the module needs of it, as `Elaborated` holds
@@ -1076,9 +1085,12 @@ A member of another block is written as the name another run finds it
 by: its module, the first name of a member its block exports and how
 many blocks of the module before it have that name, as rustc names an
 item by its path and a disambiguator; a block of a shape by the hash of
-what it is. Taking a record gives back an `Elaborated` whose block the
-kernel was shown as it is shown any block, so nothing of a record is
-trusted. A block that did not stand, that said anything, or that states
+what it is. A statement, where a member or a name is written, is its
+place among the statements of the block, so a block moved in its file
+or to another is read back where it stands now. Taking a record gives
+back an `Elaborated` whose block the kernel was shown as it is shown
+any block, so nothing of a record is trusted, and only a record that
+verified is taken (`Holding`). A block that did not stand, that said anything, or that states
 a rule of computation has no record. Its reads are each question with
 the hash of its answer, a member an answer names written as its name,
 and a part of a member hashed over its shared structure with each
@@ -1091,4 +1103,24 @@ the block is elaborated: its statements with each name of another block
 written as its number in the order of mention, and the interface of
 each member mentioned, its kind, its type and its constructors, without
 its own name and its body; the texts of the mentions are kept in the
-record and compared when it is verified.
+record and compared when it is verified. The key holds the identity of
+the compiler, the hash of the executable that runs, so no build takes
+the record of another; and the limits and the tuning, so a check under
+another tuning elaborates, but the switch of records itself.
+
+A run takes records in `luminus_cli` (`records.rs`): before a block is
+elaborated its key is made, in the scope it would be elaborated in, and
+the values under it verified in order; the first that holds is taken,
+and a block elaborated gets a record with the steps its elaboration
+took. A miss of any kind elaborates, and a write dropped is a miss
+later. The store, the identity and the counts are shared by the threads
+of a run; the names of the shapes and the hashes of the parts
+(`Naming`, `Hashes`), which are not `Sync`, are a memo each file takes
+from the run's pool and gives back, so a run holds one for each thread
+at work. Two threads that write the record of one block each write it
+whole, and the store keeps one row of one value. With the switch of
+records off (`Shortcuts::records`) each record of the key that holds is
+held against the record of the block elaborated again, which must be
+the same bytes,
+and where they part the run says LUS9003 at the block with the first
+read where they do.
