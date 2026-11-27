@@ -27,6 +27,7 @@
 //! | list | free range | start | type, count, items |
 //! | offset | free range | start | type, the value it is more than, count, the words of how much |
 //! | decided | free range | start | goal, the count of its locals, count, the words of the certificate |
+//! | primitive | free range | start | type, the primitive, count, parts |
 //!
 //! A statement of a sequence starts with a word whose low two bits say
 //! what it is. One that binds a name is five words: zero, its type, its
@@ -55,9 +56,13 @@
 //! where the sites of each child start beside the words of a node that
 //! has a site below it (`share.rs`): a term is a node and a start.
 //!
+//! The word of a primitive holds what it is in its low four bits, room
+//! for sixteen, and above them its number: the field of a
+//! `FieldAddress`, one for an `Array` that is `repeated`, else zero
+//! (`pack_primitive`).
+//!
 //! A number and a list are one node whatever their size: a numeral of n
 //! bits is n/32 words, and a list of n items n words, read in a loop.
-//! The forms of memory are new tags, and change none of these.
 
 use std::sync::Arc;
 
@@ -66,7 +71,7 @@ use luminus_structures::{Id, Names, Table};
 use crate::block::Block;
 use crate::form::{
     Binders, Branch, BranchForm, BranchNames, Branches, Class, Declaration, Default, Form, Kind,
-    Kinded, Member, Offsets, Site, Statements, Target, Term, Terms, Unknown,
+    Kinded, Member, Offsets, Primitive, Site, Statements, Target, Term, Terms, Unknown,
 };
 use crate::{Import, Read};
 
@@ -102,16 +107,12 @@ pub enum Tag {
     List = 16,
     Offset = 17,
     Decided = 18,
-    Array = 19,
-    Sized = 20,
-    Field = 21,
-    Cut = 22,
-    Mend = 23,
+    Primitive = 19,
 }
 
 impl Tag {
     /// Every tag, by its number.
-    pub(crate) const ALL: [Self; 24] = [
+    pub(crate) const ALL: [Self; 20] = [
         Self::Variable,
         Self::Mention,
         Self::Sort,
@@ -131,11 +132,7 @@ impl Tag {
         Self::List,
         Self::Offset,
         Self::Decided,
-        Self::Array,
-        Self::Sized,
-        Self::Field,
-        Self::Cut,
-        Self::Mend,
+        Self::Primitive,
     ];
 }
 
@@ -306,6 +303,44 @@ pub(crate) fn unpack_class(word: u32) -> Option<Class> {
         4 => Some(Class::Ghost),
         5 => Some(Class::Proposition),
         _ => None,
+    }
+}
+
+/// The bits of the word of a primitive that say what it is; its number
+/// stands above them.
+const PRIMITIVE_BITS: u32 = 4;
+
+/// The word of a primitive: what it is, and its number above.
+///
+/// # Panics
+///
+/// Where the field of a `FieldAddress` is past what the word holds above
+/// its four bits.
+pub(crate) fn pack_primitive(primitive: Primitive) -> u32 {
+    let (kind, number) = match primitive {
+        Primitive::FieldAddress(field) => (0, field),
+        Primitive::Cut => (1, 0),
+        Primitive::Mend => (2, 0),
+        Primitive::Array { repeated } => (3, u32::from(repeated)),
+        Primitive::Sized => (4, 0),
+    };
+    assert!(
+        number < 1 << (32 - PRIMITIVE_BITS),
+        "a field of a record is counted in 28 bits"
+    );
+    number << PRIMITIVE_BITS | kind
+}
+
+pub(crate) fn unpack_primitive(word: u32) -> Primitive {
+    let number = word >> PRIMITIVE_BITS;
+    match word & ((1 << PRIMITIVE_BITS) - 1) {
+        0 => Primitive::FieldAddress(number),
+        1 => Primitive::Cut,
+        2 => Primitive::Mend,
+        3 => Primitive::Array {
+            repeated: number != 0,
+        },
+        _ => Primitive::Sized,
     }
 }
 
@@ -531,26 +566,6 @@ impl Store {
                 value: term_at(0, 0),
                 field: self.extra[start + 1],
             },
-            Tag::Cut => Form::Cut {
-                access: term_at(0, 0),
-                pieces: term_at(1, 1),
-            },
-            Tag::Mend => {
-                let count = self.extra[start + 2] as usize;
-                Form::Mend {
-                    type_: term_at(0, 0),
-                    shell: term_at(1, 1),
-                    pieces: Terms {
-                        words: &self.extra[start + 3..start + 3 + count],
-                        offsets: offsets.from(2),
-                    },
-                }
-            }
-            Tag::Field => Form::Field {
-                at: term_at(0, 0),
-                type_: term_at(1, 1),
-                field: self.extra[start + 2],
-            },
             Tag::Cast => Form::Cast {
                 from: term_at(0, 0),
                 to: term_at(1, 1),
@@ -589,25 +604,17 @@ impl Store {
                     },
                 }
             }
-            Tag::Array => {
-                let head = self.extra[start + 2];
-                let count = (head >> 1) as usize;
-                Form::Array {
+            Tag::Primitive => {
+                let count = self.extra[start + 2] as usize;
+                Form::Primitive {
+                    primitive: unpack_primitive(self.extra[start + 1]),
                     type_: term_at(0, 0),
-                    cells: term_at(1, 1),
-                    items: Terms {
+                    parts: Terms {
                         words: &self.extra[start + 3..start + 3 + count],
-                        offsets: offsets.from(2),
+                        offsets: offsets.from(1),
                     },
-                    repeated: head & 1 != 0,
                 }
             }
-            Tag::Sized => Form::Sized {
-                type_: term_at(0, 0),
-                cells: term_at(1, 1),
-                length: term_at(2, 2),
-                statement: term_at(3, 3),
-            },
             Tag::Decided => {
                 let words = start + 2;
                 Form::Decided {

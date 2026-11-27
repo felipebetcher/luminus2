@@ -539,7 +539,7 @@ impl<'s> Check<'s> {
 
     /// A value as a reader that steps what is written reads it: forced, a
     /// binding opened to what it is bound to, and a list of cells seen as
-    /// an array (`Form::Sized`) as that list. Each reader that steps a
+    /// an array (`Primitive::Sized`) as that list. Each reader that steps a
     /// value written in a type, a list among them, reads through this, so
     /// none reads a binding or a cast of its own as an atom. O(the
     /// bindings and the arrays on the way).

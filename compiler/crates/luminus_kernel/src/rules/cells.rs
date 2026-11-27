@@ -41,7 +41,7 @@
 //! binders before it its type names), per address; O(the values) for a
 //! list or an array, in a loop.
 
-use luminus_terms::{Class, Form, Known, Memory, Operation, Read, Stating, Term};
+use luminus_terms::{Class, Form, Known, Memory, Operation, Primitive, Read, Stating, Term};
 
 use crate::rules::check::Check;
 use crate::rules::count::Spot;
@@ -631,12 +631,12 @@ impl Parts for FieldAddress {
             return Err(Wrong::Mismatch.into());
         };
         check.cell_stands(of, field, cell)?;
-        let parts = [&at, &type_].map(|part| check.here(part));
+        let [at, type_] = [&at, &type_].map(|part| check.here(part));
         Ok(PartStep::Typed(check.typed(
             node,
             pointer,
             None,
-            |builder| builder.field(parts[0], parts[1], field),
+            |builder| builder.primitive(Primitive::FieldAddress(field), type_, &[at]),
         )))
     }
 }
@@ -1360,12 +1360,12 @@ impl Parts for Cut {
                 check.leave();
                 check.cut_stands(stated, part.type_())?;
                 check.moved(place);
-                let parts = [&part, &pieces].map(|part| check.here(part));
+                let [access, pieces] = [&part, &pieces].map(|part| check.here(part));
                 Ok(PartStep::Typed(check.typed(
                     node,
                     stated,
                     None,
-                    |builder| builder.cut(parts[0], parts[1]),
+                    |builder| builder.primitive(Primitive::Cut, pieces, &[access]),
                 )))
             }
         }
@@ -1531,14 +1531,15 @@ impl<'s> Mend {
         }
         check.moved(place);
         let type_here = check.here(&type_);
-        let shell_here = check.here(&shell);
-        let written: Vec<luminus_terms::Term> =
-            pieces.iter().map(|part| check.here(part)).collect();
+        let written: Vec<luminus_terms::Term> = std::iter::once(&shell)
+            .chain(&pieces)
+            .map(|part| check.here(part))
+            .collect();
         Ok(PartStep::Typed(check.typed(
             node,
             access,
             None,
-            |builder| builder.mend(type_here, shell_here, &written),
+            |builder| builder.primitive(Primitive::Mend, type_here, &written),
         )))
     }
 }
@@ -1790,7 +1791,11 @@ impl<'s> Items {
                 repeated,
             } => {
                 let type_term = check.stated(node, head, sort, |form| match form {
-                    Form::Array { type_, .. } => Some(type_),
+                    Form::Primitive {
+                        primitive: Primitive::Array { .. },
+                        type_,
+                        ..
+                    } => Some(type_),
                     _ => None,
                 })?;
                 // A repeated item is taken as many times as the count of
@@ -1806,12 +1811,18 @@ impl<'s> Items {
                     return Err(Wrong::Mismatch.into());
                 }
                 let cells_term = check.stated(node, cells, sort, |form| match form {
-                    Form::Array { cells, .. } => Some(cells),
+                    Form::Primitive {
+                        primitive: Primitive::Array { .. },
+                        parts,
+                        ..
+                    } => Some(parts.get(0)),
                     _ => None,
                 })?;
-                let items: Vec<Term> = items.iter().map(|part| check.here(part)).collect();
+                let parts: Vec<Term> = std::iter::once(cells_term)
+                    .chain(items.iter().map(|part| check.here(part)))
+                    .collect();
                 check.typed(node, head, None, |builder| {
-                    builder.array(type_term, cells_term, &items, repeated)
+                    builder.primitive(Primitive::Array { repeated }, type_term, &parts)
                 })
             }
         };
@@ -1947,7 +1958,7 @@ impl Parts for Sized {
                 let [type_, cells, statement] = parts.each_ref().map(|part| check.here(part));
                 let proof = check.here(&part);
                 Ok(PartStep::Typed(check.typed(node, array, None, |builder| {
-                    builder.sized(type_, cells, proof, statement)
+                    builder.primitive(Primitive::Sized, type_, &[cells, proof, statement])
                 })))
             }
         }

@@ -113,7 +113,7 @@ use luminus_terms::Unknown;
 use std::fmt::Debug;
 
 use luminus_terms::{
-    Binder, Block, BranchForm, Declaration, Ends, Form, Kind, Kinded, Known, Read,
+    Binder, Block, BranchForm, Declaration, Ends, Form, Kind, Kinded, Known, Primitive, Read,
     SequenceStatement, Site, Target, Term,
 };
 
@@ -1726,12 +1726,43 @@ impl<'s> State<'s> {
                     .push(Pending::Eliminate(Elimination::Project(field)));
                 return Ok(self.held_or_entered(work, inside(value)));
             }
-            Form::Field { at, type_, field } => {
-                let type_ = self.region.closure(inside(type_));
-                self.pending
-                    .push(Pending::Eliminate(Elimination::Address(type_, field)));
-                return Ok(Control::Enter(inside(at)));
-            }
+            Form::Primitive {
+                primitive,
+                type_,
+                parts,
+            } => match primitive {
+                Primitive::FieldAddress(field) => {
+                    let type_ = self.region.closure(inside(type_));
+                    self.pending
+                        .push(Pending::Eliminate(Elimination::Address(type_, field)));
+                    return Ok(Control::Enter(inside(parts.get(0))));
+                }
+                Primitive::Array { .. } => self.array_at(work, closure, Copies::AsItStands)?,
+                // A list of cells seen as an array is that list, where a
+                // rule that compares opens it: a cast from the array type
+                // to itself, which keeps how it was written.
+                Primitive::Sized => {
+                    let type_ = self.argument(work, instance, type_, environment)?;
+                    let node = crate::rules::value::CastNode {
+                        from: type_,
+                        to: type_,
+                        value: self.argument(work, instance, parts.get(0), environment)?,
+                        proof: Some(self.argument(work, instance, parts.get(1), environment)?),
+                        seen: Some(crate::rules::value::Seen::Sized(self.argument(
+                            work,
+                            instance,
+                            parts.get(2),
+                            environment,
+                        )?)),
+                    };
+                    self.region.cast(node)
+                }
+                // A move of tokens nothing opens.
+                Primitive::Cut | Primitive::Mend => {
+                    let closure = self.region.closure(inside(term));
+                    self.region.neutral(Head::Unopened(closure), None, None)
+                }
+            },
             Form::Sequence { statements, .. } => {
                 let frame = self.region.frame(environment, statements.slots() as usize);
                 return self.sequence_from(work, closure, frame, 0, None, None);
@@ -1799,31 +1830,6 @@ impl<'s> State<'s> {
                     repeated: None,
                 })
             }
-            Form::Array { .. } => self.array_at(work, closure, Copies::AsItStands)?,
-            // A list of cells seen as an array is that list, where a rule
-            // that compares opens it: a cast from the array type to
-            // itself, which keeps how it was written.
-            Form::Sized {
-                type_,
-                cells,
-                length,
-                statement,
-            } => {
-                let type_ = self.argument(work, instance, type_, environment)?;
-                let node = crate::rules::value::CastNode {
-                    from: type_,
-                    to: type_,
-                    value: self.argument(work, instance, cells, environment)?,
-                    proof: Some(self.argument(work, instance, length, environment)?),
-                    seen: Some(crate::rules::value::Seen::Sized(self.argument(
-                        work,
-                        instance,
-                        statement,
-                        environment,
-                    )?)),
-                };
-                self.region.cast(node)
-            }
             Form::Cast {
                 from,
                 to,
@@ -1838,11 +1844,6 @@ impl<'s> State<'s> {
                     seen: None,
                 };
                 self.region.cast(node)
-            }
-            // A move of tokens nothing opens.
-            Form::Cut { .. } | Form::Mend { .. } => {
-                let closure = self.region.closure(inside(term));
-                self.region.neutral(Head::Unopened(closure), None, None)
             }
             // A proof nothing opens.
             Form::Decided { .. } => {
@@ -2476,9 +2477,9 @@ impl<'s> State<'s> {
         Ok((of, terms))
     }
 
-    /// The value of an array where code runs (`Form::Array`, the closure
-    /// of its term): the list of `.Initialized` of each item, seen as the
-    /// array as `Form::Sized` is, so that it is written back at its type.
+    /// The value of an array where code runs (`Primitive::Array`, the
+    /// closure of its term): the list of `.Initialized` of each item, seen
+    /// as the array as `Primitive::Sized` is, so that it is written back at its type.
     /// One item repeated is one literal of the list, taken as many times
     /// as the count of its type says: the number a rule that compares
     /// computed (`Copies::Closed`, `spine.rs`), and the count as it stands
@@ -2500,15 +2501,15 @@ impl<'s> State<'s> {
             term,
             environment,
         } = closure;
-        let Form::Array {
-            cells,
-            items,
-            repeated,
+        let Form::Primitive {
+            primitive: Primitive::Array { repeated },
             type_,
+            parts,
         } = self.form(work, instance, term)
         else {
             return Err(Wrong::Malformed);
         };
+        let (cells, items) = (parts.get(0), parts.from(1));
         let (of, content) = self.written_known(work, instance, cells, environment, Known::List)?;
         let [content] = content[..] else {
             return Err(Wrong::Malformed);
@@ -2609,9 +2610,9 @@ impl<'s> State<'s> {
             term,
             environment,
         } = closure;
-        let Form::Array {
+        let Form::Primitive {
+            primitive: Primitive::Array { repeated: true },
             type_,
-            repeated: true,
             ..
         } = self.form(work, instance, term)
         else {
@@ -2644,9 +2645,10 @@ impl<'s> State<'s> {
             Form::Application { .. }
             | Form::Match { .. }
             | Form::Projection { .. }
-            | Form::Field { .. }
-            | Form::Cut { .. }
-            | Form::Mend { .. }
+            | Form::Primitive {
+                primitive: Primitive::FieldAddress(_) | Primitive::Cut | Primitive::Mend,
+                ..
+            }
             | Form::Cast { .. }
             | Form::Ap { .. }
             | Form::Sequence { .. } => {

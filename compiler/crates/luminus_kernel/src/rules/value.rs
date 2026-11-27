@@ -661,10 +661,10 @@ pub(crate) struct CastNode {
 /// list, and its type the array, which the list alone does not say.
 #[derive(Clone, Copy, Debug)]
 pub enum Seen {
-    /// `Form::Sized`, whose proof is the length: the mention of
+    /// `Primitive::Sized`, whose proof is the length: the mention of
     /// `array_length` that states it.
     Sized(Value),
-    /// `Form::Array`: the list of `.Initialized` of each item.
+    /// `Primitive::Array`: the list of `.Initialized` of each item.
     Array,
 }
 
@@ -723,8 +723,8 @@ pub(crate) enum Elimination {
     /// The field of that number of the neutral.
     Project(u32),
     /// The address of the field of that number of the record in the cell
-    /// at the neutral, an address (`Form::Field`): the closure is its
-    /// type, a `Pointer` of the cell of the field.
+    /// at the neutral, an address (`Primitive::FieldAddress`): the
+    /// closure is its type, a `Pointer` of the cell of the field.
     Address(Closure, u32),
 }
 
