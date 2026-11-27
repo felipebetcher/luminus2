@@ -638,7 +638,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             let next = match at {
                 Value::Neutral(neutral) => {
                     let node = self.state.region.neutrals[neutral.0];
-                    match (node.unfolded, self.state.region.through.get(neutral)) {
+                    let through = self
+                        .state
+                        .region
+                        .through
+                        .get(neutral, |unknown| self.run.solution(unknown).is_none())
+                        .map(|kept| self.state.region.answer(kept));
+                    match (node.unfolded, through) {
                         (Some(unfolded), _) => Some(unfolded),
                         (None, Some(through)) => {
                             let (Some(of), Some(elimination)) = (node.of, node.elimination) else {

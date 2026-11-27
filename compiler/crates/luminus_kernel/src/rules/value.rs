@@ -61,13 +61,11 @@
 //! of which those in force are one path, so that whoever takes up work it
 //! left under a branch stands under that branch again (`restore`), as a
 //! persistent array is rerooted (Baker, "Shallow binding makes functional
-//! arrays fast", 1991). What a refinement let the region find is
-//! forgotten when it ends: the unfolding kept for a neutral whose head is
-//! a variable, and each answer kept since. An answer found before it
-//! stays right under it, but for the class of a type, which a refinement
-//! may let compute further: under a refinement only the classes found
-//! since it are read. O(1) to define a variable, and O(1) for each cell
-//! and each answer written under it to end it.
+//! arrays fast", 1991). What read a refinement is forgotten when it ends:
+//! the unfolding kept for a neutral whose head is a variable, and each
+//! answer that lives in it (`answers.rs`). O(1) to define a variable, and
+//! O(1) for each cell written under it and each answer that lives in it
+//! to end it.
 //!
 //! **Environments.** A frame is a run of values and the environment
 //! outside it; an environment is a frame and how many of its values are
@@ -95,8 +93,19 @@
 //! for a comparison that is given up: it empties every cell written
 //! since its mark and forgets every answer kept since, which both name
 //! values past the mark.
+//!
+//! **Readings.** What a rule read that may change is noted here as it is
+//! read, by the one place that reads it: an unknown met unsolved
+//! (`met`), a read that rests on a refinement and which one
+//! (`dependent`, `refined_reads`), and a read of a member of the block in
+//! work, which rests on the position (`positional`). A reading is a
+//! place in those notes (`ReadingStart`), and what it read is what was
+//! noted since: so readings nest with nothing saved, and an answer is
+//! kept with what its reading read (`reads_since`, `answers.rs`).
 
 use luminus_structures::{Id, Memo, Table};
+
+use crate::rules::answers::{Answers, AnswersMark, Kept, Reads, Stable, Waiting};
 use luminus_terms::{Class, Member, Read as _, Site, Term};
 
 use crate::rules::action::Ran;
@@ -806,18 +815,18 @@ pub(crate) struct RefinementNode<U> {
     value: Value<U>,
 }
 
-/// A refinement in force, with where the region stood when it came into
+/// A refinement in force, with where the trail stood when it came into
 /// force.
 struct InForce<U> {
     refinement: Refinement<U>,
     trail: usize,
-    equal: usize,
-    types: usize,
-    neutral_types: usize,
-    through: usize,
-    stuck: usize,
-    walked: usize,
 }
+
+/// Two values a comparison found one: the left one to fit the right one,
+/// where `fit`, and to be it otherwise. The key is directed, and a fit is
+/// another key than a conversion, so no answer follows which side was
+/// written first.
+pub(crate) type Pair<U> = (Value<U>, Value<U>, bool);
 
 /// A cell of the region that was written after a checkpoint.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -845,8 +854,17 @@ pub(crate) struct Since(u64);
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct ReadingStart {
     dependent: u64,
+    positional: u64,
     met: u32,
     refined: u32,
+}
+
+impl ReadingStart {
+    /// Where the opening that begins with the reading began, for a cell
+    /// to be kept (`Region::keep_step`).
+    pub(crate) fn since(self) -> Since {
+        Since(self.dependent)
+    }
 }
 
 /// Which refinement in force a reading read, the deepest: what it found
@@ -897,17 +915,16 @@ pub struct Region<U> {
     /// The arguments of calls and the values of frames; none where a
     /// telescope has not given the value yet.
     pub(crate) values: Vec<Option<Value<U>>>,
-    /// The pairs of values a comparison found equal.
-    pub(crate) equal: Memo<(Value<U>, Value<U>), ()>,
-    /// The type found for a term in an environment.
-    pub(crate) types: Memo<(Term, Environment), Value<U>>,
-    /// The type found for a neutral (`convert`).
-    pub(crate) neutral_types: Memo<Neutral<U>, Value<U>>,
+    /// The pairs of values a comparison found one (`convert.rs`).
+    pub(crate) pairs: Answers<Pair<U>, (), U, Stable>,
+    /// The type found for a term in an environment (`typing.rs`).
+    pub(crate) types: Answers<(Term, Environment), Value<U>, U, Stable>,
+    /// The type found for a neutral (`convert.rs`, `type_of_waiting`).
+    pub(crate) neutral_types: Answers<Neutral<U>, Value<U>, U, Stable>,
     /// For a neutral that eliminates an elimination, its elimination on
-    /// the weak head of what it eliminates (`evaluate.rs`, `Weak`). It
-    /// may read what a variable is defined as, so it is an answer and
-    /// no cell: it is forgotten as the pairs found equal are.
-    pub(crate) through: Memo<Neutral<U>, Value<U>>,
+    /// the weak head of what it eliminates (`evaluate.rs`, `Weak`), where
+    /// no cell keeps it: it read what a refinement gave, or is a neutral.
+    pub(crate) through: Answers<Neutral<U>, Value<U>, U, Stable>,
     /// The neutral of each definition mentioned, by the instance and
     /// the site of the mention, the block and the member: a definition
     /// mentioned twice under one reading is one neutral, so its body is
@@ -924,25 +941,21 @@ pub struct Region<U> {
     /// What conversion left blocked (`undecided.rs`): each a pair or two
     /// lists joined, which a `Blocked` names.
     pub(crate) blocked: Vec<crate::rules::undecided::BlockedNode<U>>,
-    /// The neutrals found to open no further, each with the count of
-    /// `settled` it was found at, doubled: a spine that waits is told to
-    /// wait in O(1) while nothing it could wait on changed. The low bit
-    /// says that no rule that compares opens it either, a cast, a
-    /// `match` on a proof or a rule of computation (`convert.rs`,
-    /// `opened`); without it only evaluation was asked (`evaluate.rs`,
-    /// `towards_weak_head`).
-    pub(crate) stuck: Memo<Neutral<U>, u64>,
-    /// How many times what a value may wait on changed: a variable was
-    /// defined by a refinement, or whoever runs the rules solved an
-    /// unknown.
-    pub(crate) settled: u64,
+    /// The neutrals found to open no further, so that a spine that waits
+    /// is told to wait in O(1) while nothing it read changed. The answer
+    /// says that no rule that compares opens it either, a cast, a `match`
+    /// on a proof or a rule of computation (`convert.rs`, `opened`); a
+    /// neutral kept with no says only that evaluation does not open it
+    /// (`evaluate.rs`, `towards_weak_head`).
+    pub(crate) stuck: Answers<Neutral<U>, bool, U, Waiting>,
     /// How many times values were dropped, by a rollback or a clear: a
     /// value kept outside the region since an earlier count may name a
     /// node that is gone (`typed.rs`, `Typed`).
     pub(crate) dropped: u64,
     /// What the walk of a type found of a property, where the property
     /// is kept (`walk.rs`).
-    pub(crate) walked: Memo<(crate::rules::walk::Asked, Value<U>), crate::rules::walk::Kept>,
+    pub(crate) walked:
+        Answers<(crate::rules::walk::Asked, Value<U>), crate::rules::walk::Kept, U, Waiting>,
     /// What the body of each function of the block in work ran, where it
     /// ran an action or leans on a member not decided yet (`action.rs`).
     pub(crate) ran: Map<Term, Ran>,
@@ -987,6 +1000,13 @@ pub struct Region<U> {
     /// The memory of the last collection, for the next; none while one
     /// is in work, or before the first.
     pub(crate) collecting: Option<Collecting<U>>,
+    /// How many times a read rested on the position: a member of the
+    /// block in work was read, whose declaration and whether it unfolds
+    /// follow where the rules stand (`State::declaration`). Read only by
+    /// equality, through `reads_since`; an atomic count, since a read of
+    /// a declaration borrows the region to read, and no other thread
+    /// reads it.
+    positional: std::sync::atomic::AtomicU64,
     /// How many times an opening read what may rest on a refinement: a
     /// variable a refinement defined, a cell a rule that compares
     /// filled, an answer kept under a refinement (`evaluate.rs`,
@@ -1024,11 +1044,11 @@ pub struct Region<U> {
 
 /// The state of a region to come back to (`Check::checkpoint`).
 pub(crate) struct RegionMark<U> {
-    lengths: [usize; 27],
+    lengths: [usize; 21],
+    answers: [AnswersMark; 6],
     refined_reads: usize,
     trail: usize,
     ran: usize,
-    settled: u64,
     dependent: u64,
     refined: Option<Refinement<U>>,
     refinements: usize,
@@ -1062,17 +1082,16 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
             maxes: Vec::new(),
             atoms: Vec::new(),
             values: Vec::new(),
-            equal: Memo::new(),
-            types: Memo::new(),
-            neutral_types: Memo::new(),
-            through: Memo::new(),
-            stuck: Memo::new(),
+            pairs: Answers::new(),
+            types: Answers::new(),
+            neutral_types: Answers::new(),
+            through: Answers::new(),
+            stuck: Answers::new(),
             mentions: Memo::new(),
             suspended: Memo::new(),
             blocked: Vec::new(),
-            settled: 0,
             dropped: 0,
-            walked: Memo::new(),
+            walked: Answers::new(),
             ran: Map::default(),
             ran_before: Vec::new(),
             by_type: Map::default(),
@@ -1089,6 +1108,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
             young: None,
             written: Vec::new(),
             collecting: None,
+            positional: std::sync::atomic::AtomicU64::new(0),
             dependent: 0,
             met: Vec::new(),
             refined_reads: Vec::new(),
@@ -1102,8 +1122,13 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
     pub(crate) fn clear(&mut self) {
         self.dropped += 1;
         self.holdings.clear();
-        self.release(&[0; 27]);
-        self.settled = 0;
+        self.release(&[0; 21]);
+        self.pairs.clear();
+        self.types.clear();
+        self.neutral_types.clear();
+        self.through.clear();
+        self.stuck.clear();
+        self.walked.clear();
         self.maxes.clear();
         self.atoms.clear();
         self.ran.clear();
@@ -1121,6 +1146,8 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
         self.checkpoints = 0;
         self.young = None;
         self.written.clear();
+        self.positional
+            .store(0, std::sync::atomic::Ordering::Relaxed);
         self.dependent = 0;
         self.met.clear();
         self.refined_reads.clear();
@@ -1129,7 +1156,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
         self.in_force.clear();
     }
 
-    fn lengths(&self) -> [usize; 27] {
+    fn lengths(&self) -> [usize; 21] {
         [
             self.closures.len(),
             self.rigids.len(),
@@ -1139,20 +1166,14 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
             self.frames.len(),
             self.instances.len(),
             self.values.len(),
-            self.equal.len(),
-            self.types.len(),
             self.flexibles.len(),
             self.tuples.len(),
-            self.neutral_types.len(),
-            self.walked.len(),
             self.instance_keys.len(),
             self.levels.len(),
             self.level_keys.len(),
             self.casts.len(),
             self.aps.len(),
             self.rows.len(),
-            self.through.len(),
-            self.stuck.len(),
             self.mentions.len(),
             self.literals.len(),
             self.words.len(),
@@ -1161,7 +1182,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
         ]
     }
 
-    fn release(&mut self, lengths: &[usize; 27]) {
+    fn release(&mut self, lengths: &[usize; 21]) {
         self.closures.truncate(lengths[0]);
         self.rigids.truncate(lengths[1]);
         self.locals.truncate(lengths[2]);
@@ -1170,37 +1191,53 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
         self.frames.truncate(lengths[5]);
         self.instances.truncate(lengths[6]);
         self.values.truncate(lengths[7]);
-        self.equal.truncate(lengths[8]);
-        self.types.truncate(lengths[9]);
-        self.flexibles.truncate(lengths[10]);
-        self.tuples.truncate(lengths[11]);
-        self.neutral_types.truncate(lengths[12]);
-        self.walked.truncate(lengths[13]);
-        self.instance_keys.truncate(lengths[14]);
-        self.levels.truncate(lengths[15]);
-        self.level_keys.truncate(lengths[16]);
-        self.casts.truncate(lengths[17]);
-        self.aps.truncate(lengths[18]);
-        self.rows.truncate(lengths[19]);
-        self.through.truncate(lengths[20]);
-        self.stuck.truncate(lengths[21]);
-        self.mentions.truncate(lengths[22]);
-        self.literals.truncate(lengths[23]);
-        self.words.truncate(lengths[24]);
-        self.suspended.truncate(lengths[25]);
-        self.blocked.truncate(lengths[26]);
+        self.flexibles.truncate(lengths[8]);
+        self.tuples.truncate(lengths[9]);
+        self.instance_keys.truncate(lengths[10]);
+        self.levels.truncate(lengths[11]);
+        self.level_keys.truncate(lengths[12]);
+        self.casts.truncate(lengths[13]);
+        self.aps.truncate(lengths[14]);
+        self.rows.truncate(lengths[15]);
+        self.mentions.truncate(lengths[16]);
+        self.literals.truncate(lengths[17]);
+        self.words.truncate(lengths[18]);
+        self.suspended.truncate(lengths[19]);
+        self.blocked.truncate(lengths[20]);
+    }
+
+    fn answers_marks(&self) -> [AnswersMark; 6] {
+        [
+            self.pairs.mark(),
+            self.types.mark(),
+            self.neutral_types.mark(),
+            self.through.mark(),
+            self.stuck.mark(),
+            self.walked.mark(),
+        ]
+    }
+
+    fn answers_back(&mut self, marks: &[AnswersMark; 6]) {
+        self.pairs.truncate(marks[0]);
+        self.types.truncate(marks[1]);
+        self.neutral_types.truncate(marks[2]);
+        self.through.truncate(marks[3]);
+        self.stuck.truncate(marks[4]);
+        self.walked.truncate(marks[5]);
     }
 
     /// From here to the matching `rollback` or `commit`, each cell
     /// written is noted. O(the refinements in force and what the
     /// bindings in work lean on). Every field is named: what grows is
-    /// kept by its length and the trail, a count by its value, and the
+    /// kept by its length and the trail, the answers by their marks
+    /// (`answers.rs`), a count by its value, and the
     /// caches that answer for what their key alone says (`by_type`,
     /// `tags`, `called`, `skipped`, `reads`, and the vectors their
     /// answers point into) are left to grow.
     pub(crate) fn checkpoint(&mut self) -> RegionMark<U> {
         self.checkpoints += 1;
         let lengths = self.lengths();
+        let answers = self.answers_marks();
         let Self {
             closures: _,
             rigids: _,
@@ -1223,7 +1260,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
             maxes: _,
             atoms: _,
             values: _,
-            equal: _,
+            pairs: _,
             types: _,
             neutral_types: _,
             through: _,
@@ -1231,7 +1268,6 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
             suspended: _,
             blocked: _,
             stuck: _,
-            settled,
             dropped: _,
             walked: _,
             ran: _,
@@ -1250,6 +1286,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
             young,
             written,
             collecting: _,
+            positional: _,
             dependent,
             met: _,
             refined_reads,
@@ -1259,10 +1296,10 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
         } = self;
         RegionMark {
             lengths,
+            answers,
             refined_reads: refined_reads.len(),
             trail: trail.len(),
             ran: ran_before.len(),
-            settled: *settled,
             dependent: *dependent,
             refined: self.in_force.last().map(|in_force| in_force.refinement),
             refinements: refinements.len(),
@@ -1314,7 +1351,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
             };
         }
         self.release(&mark.lengths);
-        self.settled = mark.settled;
+        self.answers_back(&mark.answers);
         self.dependent = mark.dependent;
         // What was read stays read, as `met` does; a refinement the
         // attempt made is gone, and its number is made again.
@@ -1363,6 +1400,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
         self.latest_reading = self.refined_reads.len() as u32;
         ReadingStart {
             dependent: self.dependent,
+            positional: self.positional.load(std::sync::atomic::Ordering::Relaxed),
             met: self.met.len() as u32,
             refined: self.refined_reads.len() as u32,
         }
@@ -1378,25 +1416,78 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
     /// read. O(the refinements it read, each noted once in a row, times
     /// those in force).
     pub(crate) fn read_under(&self, start: ReadingStart) -> ReadUnder<U> {
+        match self.deepest_read(start) {
+            Some(Some(depth)) => ReadUnder::Refinement(self.in_force[depth].refinement),
+            Some(None) => ReadUnder::Nothing,
+            None => ReadUnder::Ended,
+        }
+    }
+
+    /// The depth among those in force of the deepest refinement a reading
+    /// that began at `start` read, none where it read none; none at all
+    /// where it read one no longer in force.
+    fn deepest_read(&self, start: ReadingStart) -> Option<Option<usize>> {
         let mut deepest = None;
         for read in self
             .refined_reads
             .get(start.refined as usize..)
             .unwrap_or(&[])
         {
-            let Some(depth) = read.and_then(|refinement| {
+            let depth = read.and_then(|refinement| {
                 self.in_force
                     .iter()
                     .position(|in_force| in_force.refinement == refinement)
-            }) else {
-                return ReadUnder::Ended;
-            };
+            })?;
             deepest = deepest.max(Some(depth));
         }
-        match deepest {
-            Some(depth) => ReadUnder::Refinement(self.in_force[depth].refinement),
-            None => ReadUnder::Nothing,
+        Some(deepest)
+    }
+
+    /// What a reading that began at `start` read that may change, for an
+    /// answer to be kept with (`answers.rs`): the deepest refinement in
+    /// force it read, whether it read the position, and the unknowns it
+    /// met that `unsolved` says are still not solved. None where it read
+    /// a refinement no longer in force, as an attempt given up made. The
+    /// one maker of `Reads`. O(`read_under`, and the unknowns it met).
+    pub(crate) fn reads_since(
+        &self,
+        start: ReadingStart,
+        unsolved: impl Fn(U) -> bool,
+    ) -> Option<Reads<U>> {
+        let depth = self.deepest_read(start)?;
+        let mut unknowns: Vec<U> = Vec::new();
+        for &unknown in self.met_since(start) {
+            if unsolved(unknown) && !unknowns.contains(&unknown) {
+                unknowns.push(unknown);
+            }
         }
+        Some(Reads {
+            under: depth.map(|depth| (depth, self.in_force[depth].refinement)),
+            positional: self.positional.load(std::sync::atomic::Ordering::Relaxed)
+                != start.positional,
+            unknowns,
+        })
+    }
+
+    /// An answer kept, once the reading in work is told what it rested
+    /// on: the refinement it lives in, the position, and the unknowns a
+    /// waiting answer hangs on. The one way a kept answer is read.
+    pub(crate) fn answer<V>(&mut self, kept: Kept<V, U>) -> V {
+        if let Some(refinement) = kept.under {
+            self.read_refinement(refinement);
+        }
+        if kept.positional {
+            self.read_position();
+        }
+        self.met.extend(kept.unknowns);
+        kept.answer
+    }
+
+    /// Notes a read that rests on the position: a member of the block in
+    /// work. O(1).
+    pub(crate) fn read_position(&self) {
+        self.positional
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     }
 
     /// The unknowns met unsolved since a reading began, solved since or
@@ -1442,7 +1533,6 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
     /// an answer kept under a refinement. No opening that began before
     /// keeps what it finds.
     pub(crate) fn read_refined(&mut self, by: Option<Local<U>>) {
-        self.dependent += 1;
         // The refinement that defines the variable, or where it is not
         // known which, the innermost in force.
         let refinement = self
@@ -1454,10 +1544,19 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
             })
             .or(self.in_force.last())
             .map(|in_force| in_force.refinement);
+        match refinement {
+            Some(refinement) => self.read_refinement(refinement),
+            None => self.dependent += 1,
+        }
+    }
+
+    /// Notes that a read rested on a refinement, known by name: an answer
+    /// kept that lives in it. No opening that began before keeps what it
+    /// finds.
+    fn read_refinement(&mut self, refinement: Refinement<U>) {
+        self.dependent += 1;
         let noted_inside = self.refined_reads.len() > self.latest_reading as usize;
-        if let Some(refinement) = refinement
-            && !(noted_inside && self.refined_reads.last() == Some(&Some(refinement)))
-        {
+        if !(noted_inside && self.refined_reads.last() == Some(&Some(refinement))) {
             self.refined_reads.push(Some(refinement));
         }
     }
@@ -1568,13 +1667,6 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
             .collect()
     }
 
-    /// How many answers of the walk of a type were kept when the innermost
-    /// refinement came into force: those kept before it are not read
-    /// under it.
-    pub(crate) fn walk_floor(&self) -> usize {
-        self.in_force.last().map_or(0, |in_force| in_force.walked)
-    }
-
     /// Defines a variable for what is checked from here to the `restore`
     /// that ends it. O(1).
     pub(crate) fn refine(&mut self, local: Local<U>, value: Value<U>) -> Refinement<U> {
@@ -1591,21 +1683,21 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
         let node = self.refinements[refinement.0];
         self.locals[node.local.0].value = Some(node.value);
         self.locals[node.local.0].refined = true;
-        self.settled += 1;
         self.in_force.push(InForce {
             refinement,
             trail: self.trail.len(),
-            equal: self.equal.len(),
-            types: self.types.len(),
-            neutral_types: self.neutral_types.len(),
-            through: self.through.len(),
-            stuck: self.stuck.len(),
-            walked: self.walked.len(),
         });
+        self.pairs.enter();
+        self.types.enter();
+        self.neutral_types.enter();
+        self.through.enter();
+        self.stuck.enter();
+        self.walked.enter();
     }
 
     /// Ends the innermost refinement in force: its variable has no value,
-    /// and what was found under it is forgotten.
+    /// and what read it is forgotten: the cells through the variable, and
+    /// the answers that live in it (`answers.rs`).
     fn lift(&mut self) {
         let Some(in_force) = self.in_force.pop() else {
             return;
@@ -1627,12 +1719,12 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
         if self.checkpoints == 0 {
             self.trail.truncate(in_force.trail);
         }
-        self.equal.truncate(in_force.equal);
-        self.types.truncate(in_force.types);
-        self.neutral_types.truncate(in_force.neutral_types);
-        self.through.truncate(in_force.through);
-        self.stuck.truncate(in_force.stuck);
-        self.walked.truncate(in_force.walked);
+        self.pairs.lift();
+        self.types.lift();
+        self.neutral_types.lift();
+        self.through.lift();
+        self.stuck.lift();
+        self.walked.lift();
     }
 
     /// Makes the refinements in force those on the way to `to`: the ones
@@ -1666,19 +1758,18 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
         }
     }
 
-    /// Forgets every answer kept: the pairs found equal, the types
-    /// found, the classes and what may hold a code address. An answer
-    /// may name a value whose definitions were opened where a later
-    /// position of the block stood, and a class may be one that a
-    /// definition which unfolds since would let compute further
-    /// (`termination.rs`). No refinement is in force. O(the answers).
-    pub(crate) fn forget_answers(&mut self) {
-        self.equal.truncate(0);
-        self.types.truncate(0);
-        self.neutral_types.truncate(0);
-        self.through.truncate(0);
-        self.stuck.truncate(0);
-        self.walked.truncate(0);
+    /// Says that the rules stand at another position of the block: the
+    /// answers that read a member of the block in work go, since its
+    /// declaration and whether it unfolds may not be the same
+    /// (`termination.rs`), and so do the positions conversion skips,
+    /// which are read off members by their key alone. O(those answers).
+    pub(crate) fn position_moved(&mut self) {
+        self.pairs.forget_positional();
+        self.types.forget_positional();
+        self.neutral_types.forget_positional();
+        self.through.forget_positional();
+        self.stuck.forget_positional();
+        self.walked.forget_positional();
         self.skipped.clear();
         self.skipped_positions.clear();
     }

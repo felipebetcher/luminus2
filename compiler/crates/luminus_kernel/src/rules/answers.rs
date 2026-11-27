@@ -1,0 +1,386 @@
+//! The answers a check keeps, each with what it read that may change.
+//!
+//! An answer found once is read again where the same question comes
+//! back: two values found equal, the type of a term, the type of a value
+//! that waits, what an elimination gives through a spine, that a value
+//! waits, what the walk of a type found. Three things it read may change
+//! while the check goes on, and the region notes each where it is read,
+//! in one place (`value.rs`, Readings):
+//!
+//! - **a refinement**: a variable a branch defined, which is no longer
+//!   defined when the branch ends;
+//! - **an unknown not solved**, which whoever runs the rules may solve;
+//! - **the position**: a member of the block in work, whose declaration,
+//!   and whether it unfolds, depend on where in the block the rules stand
+//!   (`Check::position_moved`).
+//!
+//! What an answer read is a `Reads`, which only the region makes, from
+//! where the reading of the answer began (`Region::reads_since`). An
+//! answer is kept only through `Answers::keep`, which takes one: a memo
+//! cannot keep an answer without saying what it read, as a cell of a
+//! neutral is written only through `Region::keep_step` with its `Since`.
+//! It lives as long as what it read holds:
+//!
+//! - one that read nothing that may change lasts the check, and goes only
+//!   where an attempt given up takes back what was kept since its mark;
+//! - one that read a refinement lives in that refinement, the innermost
+//!   in force it read and not the one in force where it was found, and
+//!   goes when that refinement ends;
+//! - one that read the position goes when the position moves;
+//! - one that read an unknown not solved hangs on it: it is read only
+//!   while each such unknown is not solved, and is dropped where it is
+//!   asked once one is (`get`), as Agda reads the blocker of a
+//!   constraint again before it trusts it. Solving an unknown drops the
+//!   answers that read it and no others.
+//!
+//! What may change matters to an answer by its kind, which each memo
+//! states by its type (`Lasting`), so that a new memo cannot leave the
+//! question out:
+//!
+//! - a **stable** answer stays true when more is known: an unknown
+//!   solved, a variable defined by a refinement, a definition that
+//!   unfolds. Conversion, typing and evaluation are closed under
+//!   substitution, so two values found equal, a type found and a value
+//!   an elimination gives stay so. Such an answer goes only where less is
+//!   known than where it was found: a refinement it read ends, the
+//!   position moves, an attempt is given up. The unknowns it met do not
+//!   bound it;
+//! - a **waiting** answer may change when more is known: a value found to
+//!   wait may open once what it waits on is solved or defined, and the
+//!   class of a type that waits may compute further. Such an answer also
+//!   hangs on each unknown it met, and is not read under a refinement
+//!   that came into force after it was found: it may have read that a
+//!   variable has no value, which that refinement gives it. The region
+//!   notes no read of a variable with no value, so a refinement that came
+//!   in later hides every waiting answer found before it, as long as it
+//!   is in force.
+//!
+//! An answer read again tells the reading in work what it rested on
+//! (`Region::answer`): the refinement it lives in, the position, and,
+//! for a waiting answer, the unknowns it hangs on. So an answer found
+//! from kept answers rests on what they rested on, and a reading nested
+//! in another needs no saving.
+//!
+//! Each memo has its switch in `Shortcuts`: with it off, nothing kept is
+//! read again, which changes no answer.
+//!
+//! Cost: a lookup and a keep are O(1) expected, besides the unknowns a
+//! waiting answer hangs on, almost always none; ending a refinement is
+//! O(the answers that lived in it), moving the position O(the answers
+//! that read it), and a rollback O(the answers kept since its mark).
+//! Space: one entry for each answer, a word for each in a list of what
+//! it lives in, and the unknowns waiting answers hang on.
+
+use std::hash::Hash;
+use std::marker::PhantomData;
+
+use luminus_structures::Map;
+
+use crate::rules::value::Refinement;
+
+/// What may change matters to an answer by its kind (the top of the
+/// module).
+pub(crate) trait Lasting {
+    /// Whether more knowledge may change the answer.
+    const WAITING: bool;
+}
+
+/// An answer that stays true when more is known.
+pub(crate) struct Stable;
+
+impl Lasting for Stable {
+    const WAITING: bool = false;
+}
+
+/// An answer that more knowledge may change.
+pub(crate) struct Waiting;
+
+impl Lasting for Waiting {
+    const WAITING: bool = true;
+}
+
+/// What a reading read that may change, from where it began to where the
+/// answer is kept. Only the region makes one (`Region::reads_since`).
+pub(crate) struct Reads<U> {
+    /// The innermost refinement in force it read, with its depth among
+    /// those in force.
+    pub(super) under: Option<(usize, Refinement<U>)>,
+    /// It read a member of the block in work.
+    pub(super) positional: bool,
+    /// The unknowns it met that are not solved.
+    pub(super) unknowns: Vec<U>,
+}
+
+impl<U: PartialEq> Reads<U> {
+    /// Adds an unknown the answer waits on beside those it met: the head
+    /// of a value found to wait, which no read noted (`Region::met`).
+    pub(crate) fn wait_on(&mut self, unknown: U) {
+        if !self.unknowns.contains(&unknown) {
+            self.unknowns.push(unknown);
+        }
+    }
+}
+
+/// An answer found kept, and what it rested on, which the reading in
+/// work is told before it has the answer (`Region::answer`).
+#[must_use]
+pub(crate) struct Kept<V, U> {
+    pub(super) answer: V,
+    pub(super) under: Option<Refinement<U>>,
+    pub(super) positional: bool,
+    pub(super) unknowns: Vec<U>,
+}
+
+/// Where a memo stood, to come back to (`Region::checkpoint`).
+#[derive(Clone, Copy)]
+pub(crate) struct AnswersMark {
+    order: u32,
+    unknowns: u32,
+}
+
+struct Entry<V, U> {
+    answer: V,
+    /// Its place in `order`.
+    at: u32,
+    /// The refinement it lives in, and its depth among those in force.
+    under: Option<(u32, Refinement<U>)>,
+    positional: bool,
+    /// The range of `unknowns` it hangs on.
+    unknowns: (u32, u32),
+}
+
+/// The answers of one kind of question (the top of the module).
+pub(crate) struct Answers<K, V, U, L> {
+    entries: Map<K, Entry<V, U>>,
+    /// Each key in the order kept; a key kept again stands at its later
+    /// place, and its earlier place is left.
+    order: Vec<K>,
+    /// For each refinement in force, outermost first, the places of the
+    /// answers that live in it.
+    living: Vec<Vec<u32>>,
+    /// For each refinement in force, how many answers were kept when it
+    /// came into force: a waiting answer kept before the innermost is not
+    /// read under it.
+    floors: Vec<u32>,
+    /// The places of the answers that read the position.
+    positional: Vec<u32>,
+    /// The unknowns waiting answers hang on.
+    unknowns: Vec<U>,
+    lasting: PhantomData<L>,
+}
+
+impl<K: Copy + Eq + Hash, V: Copy, U: Copy, L: Lasting> Answers<K, V, U, L> {
+    pub(crate) fn new() -> Self {
+        Self {
+            entries: Map::default(),
+            order: Vec::new(),
+            living: Vec::new(),
+            floors: Vec::new(),
+            positional: Vec::new(),
+            unknowns: Vec::new(),
+            lasting: PhantomData,
+        }
+    }
+
+    /// The answer kept for a key, where what it read still holds:
+    /// `unsolved` says whether an unknown is still not solved. An answer
+    /// that hangs on one solved since is dropped. O(1), besides the
+    /// unknowns it hangs on.
+    pub(crate) fn get(&mut self, key: K, unsolved: impl Fn(U) -> bool) -> Option<Kept<V, U>> {
+        let entry = self.entries.get(&key)?;
+        if L::WAITING && self.floors.last().is_some_and(|&floor| entry.at < floor) {
+            return None;
+        }
+        let (from, to) = entry.unknowns;
+        let unknowns = &self.unknowns[from as usize..to as usize];
+        if !unknowns.iter().all(|&unknown| unsolved(unknown)) {
+            self.entries.remove(&key);
+            return None;
+        }
+        Some(Kept {
+            answer: entry.answer,
+            under: entry.under.map(|(_, refinement)| refinement),
+            positional: entry.positional,
+            unknowns: unknowns.to_vec(),
+        })
+    }
+
+    /// Whether an answer is kept for a key, whatever it rests on: for a
+    /// collection, which is told what a kept answer names.
+    pub(crate) fn holds(&self, key: K) -> Option<V> {
+        self.entries.get(&key).map(|entry| entry.answer)
+    }
+
+    /// Keeps an answer with what it read, over any kept for its key: the
+    /// one way an answer is kept. One that read a refinement no longer in
+    /// force is not, since it holds nowhere from here on.
+    pub(crate) fn keep(&mut self, key: K, answer: V, reads: Option<Reads<U>>) {
+        let Some(reads) = reads else {
+            return;
+        };
+        let from = self.unknowns.len() as u32;
+        if L::WAITING {
+            self.unknowns.extend(reads.unknowns);
+        }
+        let unknowns = (from, self.unknowns.len() as u32);
+        let under = reads
+            .under
+            .map(|(depth, refinement)| (depth as u32, refinement));
+        self.place(key, answer, under, reads.positional, unknowns);
+    }
+
+    fn place(
+        &mut self,
+        key: K,
+        answer: V,
+        under: Option<(u32, Refinement<U>)>,
+        positional: bool,
+        unknowns: (u32, u32),
+    ) {
+        let at = self.order.len() as u32;
+        self.order.push(key);
+        if let Some((depth, _)) = under {
+            self.living[depth as usize].push(at);
+        }
+        if positional {
+            self.positional.push(at);
+        }
+        self.entries.insert(
+            key,
+            Entry {
+                answer,
+                at,
+                under,
+                positional,
+                unknowns,
+            },
+        );
+    }
+
+    /// Drops the answer kept at a place, if it is still the one there.
+    fn drop_at(&mut self, at: u32) {
+        let key = self.order[at as usize];
+        if self.entries.get(&key).is_some_and(|entry| entry.at == at) {
+            self.entries.remove(&key);
+        }
+    }
+
+    /// A refinement comes into force. O(1).
+    pub(crate) fn enter(&mut self) {
+        self.living.push(Vec::new());
+        self.floors.push(self.order.len() as u32);
+    }
+
+    /// The innermost refinement in force ends: the answers that live in
+    /// it go. O(those answers).
+    pub(crate) fn lift(&mut self) {
+        let living = self.living.pop().unwrap_or_default();
+        self.floors.pop();
+        // The places stay in the order, so that a mark taken before keeps
+        // naming what was kept after it.
+        for at in living {
+            self.drop_at(at);
+        }
+    }
+
+    /// The position moves: the answers that read it go. O(those answers).
+    pub(crate) fn forget_positional(&mut self) {
+        for at in std::mem::take(&mut self.positional) {
+            self.drop_at(at);
+        }
+    }
+
+    /// How many answers were kept, the earlier places of a key kept
+    /// again included.
+    pub(crate) fn len(&self) -> usize {
+        self.order.len()
+    }
+
+    pub(crate) fn mark(&self) -> AnswersMark {
+        AnswersMark {
+            order: self.order.len() as u32,
+            unknowns: self.unknowns.len() as u32,
+        }
+    }
+
+    /// Drops every answer kept since a mark. O(those answers).
+    pub(crate) fn truncate(&mut self, mark: AnswersMark) {
+        let length = mark.order.min(self.order.len() as u32);
+        for at in length..self.order.len() as u32 {
+            self.drop_at(at);
+        }
+        self.order.truncate(length as usize);
+        self.unknowns.truncate(mark.unknowns as usize);
+        self.prune(length);
+    }
+
+    /// Takes out of the lists the places from `length` on, and brings
+    /// each floor down to the answers that are left.
+    fn prune(&mut self, length: u32) {
+        for living in &mut self.living {
+            while living.last().is_some_and(|&at| at >= length) {
+                living.pop();
+            }
+        }
+        while self.positional.last().is_some_and(|&at| at >= length) {
+            self.positional.pop();
+        }
+        for floor in &mut self.floors {
+            *floor = (*floor).min(length);
+        }
+    }
+
+    /// Drops every answer, with the refinements in force.
+    pub(crate) fn clear(&mut self) {
+        self.entries.clear();
+        self.order.clear();
+        self.living.clear();
+        self.floors.clear();
+        self.positional.clear();
+        self.unknowns.clear();
+    }
+
+    /// The keys kept from place `length` on that still hold their
+    /// answer, with the answer.
+    pub(crate) fn since(&self, length: usize) -> impl Iterator<Item = (K, V)> + '_ {
+        self.order[length.min(self.order.len())..]
+            .iter()
+            .enumerate()
+            .filter_map(move |(offset, key)| {
+                let entry = self.entries.get(key)?;
+                (entry.at as usize == length + offset).then_some((*key, entry.answer))
+            })
+    }
+
+    /// Asks again about every answer kept from place `length` on, in
+    /// their order, as a collection renames or drops what the keys name:
+    /// `kept` gives the key and the answer to keep in its place, or none
+    /// to drop it. What each read stays as it was. O(those answers).
+    pub(crate) fn keep_since(
+        &mut self,
+        length: usize,
+        mut kept: impl FnMut(K, V) -> Option<(K, V)>,
+    ) {
+        let length = length.min(self.order.len());
+        let tail: Vec<K> = self.order.drain(length..).collect();
+        let mut back = Vec::with_capacity(tail.len());
+        for (offset, key) in tail.into_iter().enumerate() {
+            if self
+                .entries
+                .get(&key)
+                .is_some_and(|entry| entry.at as usize == length + offset)
+                && let Some(entry) = self.entries.remove(&key)
+                && let Some((key, answer)) = kept(key, entry.answer)
+            {
+                back.push((key, answer, entry.under, entry.positional, entry.unknowns));
+            }
+        }
+        // A collection runs inside a run of the machine, which makes no
+        // refinement: every floor is below what the run kept, so what
+        // comes back is read where it was.
+        self.prune(length as u32);
+        for (key, answer, under, positional, unknowns) in back {
+            self.place(key, answer, under, positional, unknowns);
+        }
+    }
+}

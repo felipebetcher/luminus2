@@ -499,6 +499,10 @@ const DECIDERS: &[Decider] = &[
                 "a neutral that holds no match has no match to take by its indices",
             ),
             (
+                "luminus_kernel/src/rules/evaluate.rs method waits_on_its_head",
+                "a spine of calls and projections on a variable opens by no rule",
+            ),
+            (
                 "luminus_kernel/src/writer/rule_stands.rs method pattern_at",
                 "a definition waits on a match on its parameter",
             ),

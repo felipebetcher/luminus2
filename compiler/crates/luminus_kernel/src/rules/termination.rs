@@ -381,10 +381,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// Says that the rules stand at another position of the block than
     /// before: a cycle of calls was closed, or a type or a body written
-    /// elsewhere is taken up. What was kept is forgotten, since which
-    /// definitions unfold is not the same.
+    /// elsewhere is taken up. What was kept of a read of a member of the
+    /// block in work is forgotten, since its declaration and whether it
+    /// unfolds may not be the same (`answers.rs`).
     pub fn position_moved(&mut self) {
-        self.state.region.forget_answers();
+        self.state.region.position_moved();
     }
 
     /// The mentions logged since they were last taken, in the order

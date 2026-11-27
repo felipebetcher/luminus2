@@ -795,20 +795,19 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 _ => return Ok(value),
             };
             // A neutral found to open by nothing is told so again while
-            // no variable was defined and no unknown solved
-            // (`Region::stuck`).
-            let now = self.state.settled(&self.run);
-            if self.state.shortcuts.stuck
-                && self.state.region.stuck.get(neutral) == Some(now << 1 | 1)
+            // nothing it read changed (`Region::stuck`).
+            if self.state.waits_on_its_head(&self.run, neutral)
+                || self.state.waits(&self.run, neutral, true)
             {
                 return Ok(value);
             }
+            let start = self.reading_starts();
             let stepped = self.compared_step(neutral)?;
             match stepped {
                 Some(stepped) => from = stepped,
                 None => {
-                    if !self.run.any_rules() && self.state.settled(&self.run) == now {
-                        self.waits_whole(neutral, now);
+                    if !self.run.any_rules() {
+                        self.waits_whole(neutral, start);
                     }
                     value = Value::Neutral(neutral);
                     return Ok(value);
@@ -2154,17 +2153,24 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         // A term that is counted is walked where it stands: the type
         // found for it elsewhere says nothing of its uses here.
         if self.count.erased > 0
-            && self.state.shortcuts.kept
-            && let Some(type_) = self.state.region.types.get(key)
+            && self.state.shortcuts.types
+            && let Some(kept) = self
+                .state
+                .region
+                .types
+                .get(key, |unknown| self.run.solution(unknown).is_none())
         {
             // Only a part that holds nothing is kept (below).
+            let type_ = self.state.region.answer(kept);
             return Ok(self.found(term, environment, type_, None));
         }
+        let start = self.reading_starts();
         let typed = self.nested(|check| check.infer_form(term, environment))?;
         // A part that holds what may not end says so where it is taken,
         // which a type found elsewhere would not.
         if typed.holding().is_none() {
-            self.state.region.types.insert(key, typed.type_());
+            let reads = self.reads_since(start);
+            self.state.region.types.keep(key, typed.type_(), reads);
         }
         Ok(typed)
     }

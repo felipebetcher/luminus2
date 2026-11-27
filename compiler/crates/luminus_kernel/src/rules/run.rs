@@ -98,13 +98,6 @@ pub trait Run<'s>: Sized {
     /// binders the unknown was made under.
     fn solution(&self, unknown: Self::Unknown) -> Option<Term>;
 
-    /// How many unknowns were solved or taken back so far: a number that
-    /// changes whenever a value that waited on an unknown may go on. The
-    /// kernel's has no unknown.
-    fn solved(&self) -> u64 {
-        0
-    }
-
     /// Whether a definition of the block in work is an action; none
     /// where whoever writes the block has not decided yet. A rule then
     /// goes on as if it were none, and says where it leaned on that
@@ -764,16 +757,28 @@ pub enum Woken {
 /// Each is read at the one place it is taken.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Shortcuts {
-    /// An answer kept is read again: the pairs found equal, the type
-    /// found for a term or a neutral, the elimination on a weak head, the
-    /// class of a type, whether a type holds a code address, what a term
-    /// reads, whether a member is an action by its type, whether a
-    /// `type` needs a tag, the binders a function type calls through,
-    /// and the positions of a member skipped by conversion. Off, each is
-    /// found again where it is asked. What is shared rather than
-    /// answered (the neutral of a mention, the instance of a path, the
-    /// level of a site) is not a shortcut.
+    /// What is kept by its key alone is read again: what a term reads,
+    /// whether a member is an action by its type, whether a `type` needs
+    /// a tag, the binders a function type calls through, the positions of
+    /// a member skipped by conversion, and what the elaborator keeps
+    /// across steps of its walk. Off, each is found again where it is
+    /// asked. What is shared rather than answered (the neutral of a
+    /// mention, the instance of a path, the level of a site) is not a
+    /// shortcut.
     pub kept: bool,
+    /// Two values found one are read again as one (`Region::pairs`).
+    pub pairs: bool,
+    /// The type found for a term is read again (`Region::types`).
+    pub types: bool,
+    /// The type found for a value that waits is read again
+    /// (`Region::neutral_types`).
+    pub neutral_types: bool,
+    /// What an elimination gave on the weak head of what it eliminates is
+    /// read again (`Region::through`).
+    pub through: bool,
+    /// What the walk of a type found, its class among them, is read
+    /// again (`Region::walked`).
+    pub walked: bool,
     /// A call of a function the rules compute and the block defines is
     /// computed in binary on closed numbers (`numbers.rs`). Off, the
     /// definition answers. A function computed with no definition is
@@ -785,7 +790,7 @@ pub struct Shortcuts {
     /// compared by their parts, and by their type where the parts differ.
     pub single: bool,
     /// A neutral found to open no further is not opened again while
-    /// nothing it could wait on changed (`Region::stuck`).
+    /// nothing it read changed (`Region::stuck`).
     pub stuck: bool,
 }
 
@@ -793,6 +798,11 @@ impl Shortcuts {
     /// Every shortcut taken.
     pub const ALL: Self = Self {
         kept: true,
+        pairs: true,
+        types: true,
+        neutral_types: true,
+        through: true,
+        walked: true,
         computing: true,
         single: true,
         stuck: true,
@@ -800,6 +810,11 @@ impl Shortcuts {
     /// None taken.
     pub const NONE: Self = Self {
         kept: false,
+        pairs: false,
+        types: false,
+        neutral_types: false,
+        through: false,
+        walked: false,
         computing: false,
         single: false,
         stuck: false,

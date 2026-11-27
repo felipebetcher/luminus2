@@ -76,9 +76,8 @@ solves from the pairs in one place.
 - Wave 4: the count over a finished statement needs the end of the
   definition as one more point, for a statement left unfinished where
   uses are counted (the body of a loop and the types of its variables,
-  `tests/memory`). The memo of the class of a type is forgotten at the
-  end of a refinement; it belongs with the memos that keep what they
-  read.
+  `tests/memory`). The answers of the region keep what they read; what
+  that left open is in `answers.md`.
 - The deciders: a quiet question of the closure is a whole decision
   over every hypothesis in scope. A branch of cases refuted at closed
   values, and a failure that crosses an attempt inside a decision,

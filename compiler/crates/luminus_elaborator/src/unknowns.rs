@@ -214,8 +214,6 @@ pub(crate) struct Unknowns<'s> {
     trail: Vec<Undo<'s>>,
     attempts: u32,
     floor: Floor,
-    /// How many times an unknown was solved or its solution taken back.
-    solved: u64,
     /// A statement ends, so what is woken is taken up even where the run
     /// holds it to the end (`Woken::AtStatementEnd`).
     ending: bool,
@@ -291,13 +289,8 @@ impl<'s> Unknowns<'s> {
         }
     }
 
-    pub(crate) fn solved(&self) -> u64 {
-        self.solved
-    }
-
     /// Wakes what waits on an unknown the writer solved.
     pub(crate) fn woken(&mut self, unknown: Unknown) {
-        self.solved += 1;
         if self.attempts > 0 {
             self.trail.push(Undo::Solved(unknown));
         }
@@ -345,7 +338,6 @@ impl<'s> Unknowns<'s> {
         } else {
             self.kinds_least.insert(unknown);
         }
-        self.solved += 1;
         if self.attempts > 0 {
             self.trail.push(Undo::Kind(unknown, before));
         }
@@ -509,7 +501,6 @@ impl<'s> Unknowns<'s> {
             match undo {
                 Undo::Solved(unknown) => {
                     writer.unsolve(unknown);
-                    self.solved += 1;
                 }
                 Undo::Kind(unknown, before) => {
                     writer.find_kind(unknown, before.map(|(kind, _)| kind));
@@ -517,7 +508,6 @@ impl<'s> Unknowns<'s> {
                         Some((_, false)) => self.kinds_least.insert(unknown),
                         _ => self.kinds_least.remove(&unknown),
                     };
-                    self.solved += 1;
                 }
                 Undo::Woke(unknown, waiting) => self.entries[unknown.index()].waiting = waiting,
                 Undo::Linked {
