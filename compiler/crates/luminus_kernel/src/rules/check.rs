@@ -196,6 +196,20 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.state.within(limits);
     }
 
+    /// Runs `aside` with a budget of steps of its own, whole, and gives
+    /// the check back the steps it had left: what `aside` spends is
+    /// spent by no answer. For what is made of an answer and read by no
+    /// rule, the term of a message (`quote_settled`), so that the text
+    /// does not hang on what was spent before it, and the work after it
+    /// on what it spent.
+    pub(crate) fn steps_aside<T>(&mut self, aside: impl FnOnce(&mut Self) -> T) -> T {
+        let left = self.state.steps;
+        self.state.steps = self.state.limits.steps;
+        let made = aside(self);
+        self.state.steps = left;
+        made
+    }
+
     /// One level of a walk of the rules, or of whoever drives them,
     /// that nests once for each level of what it reads. It runs on a
     /// stack that grows, so its depth is bounded by `Limits::stack`.
