@@ -25,7 +25,8 @@ is your call, and you will keep building on it.
   does not run the closing run: what lands on `main` passes that too,
   `cargo test -p luminus_cli --test programs -- tunings=all pairs=all`
   (`tests/CLAUDE.md`), about six minutes, which checks every tuning and
-  the meetings with every rewrite and pair.
+  the meetings with every rewrite and pair. `./land.sh` runs both on
+  the commit that lands, one landing at a time.
 - Every test and lint runs in the one profile `cargo test` builds, with
   no `--release`. After a change in the kernel that profile rebuilds in
   seconds, incrementally; `--release` rebuilds from scratch, about two
