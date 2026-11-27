@@ -940,7 +940,10 @@ value mentions nothing the branch bound or refined; otherwise the error is
 "cannot infer", and the binding declares its type.
 
 **Refinement.** In each branch the scrutinee is its constructor in the whole
-context. A name or a path is refined as it stands. Any other expression `e`
+context. A name or a path is refined as it stands. A name of the top level
+has its value, which no branch changes: its occurrences in the expected type,
+as written, are read as the constructor, as those of an expression are
+below, and a branch no value reaches is checked at that type too. Any other expression `e`
 is first a binding with no name: its occurrences in the expected type are
 read as that binding where the abstracted type still checks (where it does
 not, a type mismatch names what stayed unrefined), and in the branch the

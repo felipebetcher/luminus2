@@ -1,13 +1,14 @@
 // A name of known value is refined as it stands (`language/syntax.md`,
 // Refinement): each branch of `match flag` is checked at `F` of its own
-// constructor, as over a local, though only `.A` is reached
+// constructor, as over a variable, though only `.A` is reached
 // (`language/library.md`, The target). Where code runs and where nothing
-// does, and where the ends give a tuple.
+// does, and where the ends give a tuple. `g` is a key, so that `F(g)` has
+// a layout in each copy.
 Flag = free type { A, B };
 flag: Flag = .A;
 F = function (f: Flag) -> Type { match f { .A { u64 } .B { Flag } } };
 v = function () -> F(flag) { match flag { .A { 1 } .B { .A } } };
-w = function (g: Flag) -> F(g) { match g { .A { 1 } .B { .A } } };
+w = function (g: constant Flag) -> F(g) { match g { .A { 1 } .B { .A } } };
 computed: F(flag) = match flag { .A { 1 } .B { .A } };
 written = function (n: u64) -> F(flag) {
     count: u64 = n;
