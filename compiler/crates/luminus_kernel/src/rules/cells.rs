@@ -93,27 +93,46 @@ impl<'s> Check<'s> {
             Some((_, inner)) => inner,
             None => of,
         };
-        if let Value::TupleType(closure) = self.weak_head(of)? {
+        if let Some(count) = self.some_type(of)?
+            && let Value::TupleType(closure) = self.weak_head(of)?
+        {
             let mut telescope = self.telescope_of(closure)?;
-            let count = telescope.count();
-            if count >= 2 {
-                let mut erased = true;
-                while telescope.given() + 1 < count {
-                    if self.next_binder(&telescope)?.mark != Some(Class::Ghost) {
-                        erased = false;
-                        break;
-                    }
-                    self.bind(&mut telescope)?;
-                }
-                if erased {
-                    let value = self.parameter(&telescope)?;
-                    if self.record_by_constructor(value, None)?.is_some() {
-                        return Ok(Some(value));
-                    }
-                }
+            while telescope.given() + 1 < count {
+                self.bind(&mut telescope)?;
+            }
+            let value = self.parameter(&telescope)?;
+            if self.record_by_constructor(value, None)?.is_some() {
+                return Ok(Some(value));
             }
         }
         Ok(self.record_by_constructor(of, None)?.map(|_| of))
+    }
+
+    /// The count of the fields of a some-type (`language/syntax.md`, Some
+    /// value of a type): a tuple type of two binders or more, each erased
+    /// but the last, the value. By its shape alone, no name read: the one
+    /// reader of a some-type, which the frame of a cell, the layout and
+    /// the elaborator read. None for any other type. O(the binders).
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check, and the unknown the type waits on.
+    pub fn some_type(&mut self, of: Value) -> Rule<Option<u32>> {
+        let Value::TupleType(closure) = self.weak_head(of)? else {
+            return Ok(None);
+        };
+        let mut telescope = self.telescope_of(closure)?;
+        let count = telescope.count();
+        if count < 2 {
+            return Ok(None);
+        }
+        while telescope.given() + 1 < count {
+            if self.next_binder(&telescope)?.mark != Some(Class::Ghost) {
+                return Ok(None);
+            }
+            self.bind(&mut telescope)?;
+        }
+        Ok(Some(count))
     }
 
     /// The types of the cell of a field that mentions others, a some-type:
@@ -250,16 +269,12 @@ impl<'s> Check<'s> {
         let mut binders = Vec::new();
         let mut record_type = of;
         let mut record_value = value;
-        if let Value::TupleType(closure) = self.weak_head(of)? {
+        if let Some(count) = self.some_type(of)?
+            && let Value::TupleType(closure) = self.weak_head(of)?
+        {
             let mut telescope = self.telescope_of(closure)?;
-            let count = telescope.count();
-            let mut erased = count >= 2;
-            while erased && telescope.given() + 1 < count {
+            while telescope.given() + 1 < count {
                 let mark = self.next_binder(&telescope)?.mark;
-                if mark != Some(Class::Ghost) {
-                    erased = false;
-                    break;
-                }
                 let type_ = self.parameter(&telescope)?;
                 let local = match each.get(binders.len()) {
                     Some(&given) if value.is_none() => {
@@ -270,17 +285,13 @@ impl<'s> Check<'s> {
                 };
                 binders.push(FrameBinder { type_, mark, local });
             }
-            if erased {
-                let inner = self.parameter(&telescope)?;
-                if self.record_by_constructor(inner, None)?.is_some() {
-                    record_type = inner;
-                    record_value = match value {
-                        Some(value) => Some(self.state.project(&self.work, value, count - 1)?),
-                        None => None,
-                    };
-                } else {
-                    binders.clear();
-                }
+            let inner = self.parameter(&telescope)?;
+            if self.record_by_constructor(inner, None)?.is_some() {
+                record_type = inner;
+                record_value = match value {
+                    Some(value) => Some(self.state.project(&self.work, value, count - 1)?),
+                    None => None,
+                };
             } else {
                 binders.clear();
             }

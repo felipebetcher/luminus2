@@ -1,0 +1,35 @@
+// syntax.md, Some value of a type; memory.md, Access: a `Pointer` over a
+// some-type points to the value only, and a cell of a some-type takes any
+// value of it, the access saying which.
+(Pointer, Access) = std.memory;
+Peano = type { Zero, Successor(predecessor: Self) };
+
+Counted = free type (count: ghost Peano) { (first: u64) };
+pointed = function (p: Pointer(Counted)) -> u64 { 1 };
+
+Measured = type (n: Natural) { (value: u64) };
+// A value of the full type is packed where the content is of the some-type.
+written = function (p: Pointer(Measured), held: Access(p, .Uninitialized), c: Measured(4)) -> (held: Access(p, c)) {
+    mutable p.dereference = c;
+    (held = _)
+};
+// The cut of a cell of a some-type goes through to the fields of its value.
+field = function (p: Pointer(Measured), v: ghost Measured, held: Access(p, v, part = _)) -> (got: u64, held = _) {
+    (got = p.value)
+};
+
+// A former with a parameter by name: `Box(T = T)` leaves `items` out.
+Box = type (T: Type = _, items: List(T)) {
+    (count: u64),
+};
+size = function (
+    T: free Type = _,
+    vector: Pointer(Box(T = T)),
+    held: ghost Box(T = T) = _,
+    read: Access(vector, held, part = _) = _,
+) -> (count: u64, read = _) {
+    (count = vector.count)
+};
+Kept = function (T: Type = _, vector: Pointer(Box(T = T)), n: Natural) -> ghost Type {
+    Equal(n, n)
+};

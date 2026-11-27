@@ -1,7 +1,8 @@
 //! Some value of a type (`language/syntax.md`, Some value of a type;
 //! Tuple types): a `type` written with value parameters left out is the
 //! tuple type of those parameters, as erased fields in order, then the
-//! value in a field named `self`.
+//! value, named `self` where it is written; a some-type is told by its
+//! shape alone (`Check::some_type`), not by that name.
 //!
 //! The kernel has nothing for it: the type is a tuple type, packing a
 //! value is building that tuple, and a path, a pattern or a constructor
@@ -21,19 +22,10 @@ use crate::elaboration::{Elab, Elaborator, Stop, node as at_node};
 use crate::expression::{check_against, checked, infer, unknown_at};
 use crate::unknowns::Purpose;
 
-/// How many fields a type has where it is a some-type: a tuple type
-/// whose last field is `self`.
+/// How many fields a type has where it is a some-type, read by the
+/// kernel's one reader of its shape (`Check::some_type`).
 pub(crate) fn fields(check: &mut Elaborator<'_>, type_: Value) -> Elab<Option<usize>> {
-    let weak = check.weak_head(type_)?;
-    let (Shape::TupleType, weak) = check.shape(weak)? else {
-        return Ok(None);
-    };
-    let telescope = check.open(weak)?;
-    let signs = check.signature(&telescope)?;
-    Ok(signs
-        .last()
-        .is_some_and(|last| last.name.as_deref() == Some("self"))
-        .then_some(signs.len()))
+    Ok(check.some_type(type_)?.map(|count| count as usize))
 }
 
 /// What the walk of a some-type keeps between the steps of its rule.
@@ -102,11 +94,11 @@ pub(crate) fn formed<'s>(
     let value = check.value(&head)?;
     let weak = check.weak_head(value)?;
     if !matches!(check.shape(weak)?, (Shape::Rigid(_, None), _)) || !check.has_constructors(weak)? {
-        return Ok(None);
+        return Ok(given_up(check, head));
     }
     let weak_type = check.weak_head(head_type)?;
     let (Shape::FunctionType, _) = check.shape(weak_type)? else {
-        return Ok(None);
+        return Ok(given_up(check, head));
     };
     let telescope = check.telescope(head_type)?;
     let signs = check.signature(&telescope)?;
@@ -138,7 +130,7 @@ pub(crate) fn formed<'s>(
             None if sign.asked != Asked::Written => {}
             // A type parameter is written: one left out is found as a
             // call finds it.
-            None => return Ok(None),
+            None => return Ok(given_up(check, head)),
         }
         check.bind(&mut probe)?;
     }
@@ -149,7 +141,7 @@ pub(crate) fn formed<'s>(
             return crate::expression::call_with(check, node, head, subject, Vec::new(), None)
                 .map(Some);
         }
-        return Ok(None);
+        return Ok(given_up(check, head));
     }
 
     let depth = check.elaboration.scope.len();
@@ -251,6 +243,13 @@ pub(crate) fn formed<'s>(
     check.elaboration.leave(depth);
     let type_ = type_?;
     Ok(Some(type_))
+}
+
+/// The head of what is no some-type, walked to tell, given up: it is
+/// read again as it is written. None.
+fn given_up(check: &mut Elaborator<'_>, head: Typed) -> Option<Typed> {
+    check.given_up(head);
+    None
 }
 
 /// Whether a value of a type found is packed where a type is expected:
