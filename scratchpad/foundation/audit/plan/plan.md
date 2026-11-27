@@ -30,49 +30,21 @@ defect written again (`units.md`), and starts from a program or a
 measure that shows it. `audit/s4/review.md` holds the causes with their
 instances.
 
-1. **An answer carries what it read** (cause 1): done by unit 62. A
-   "no" has one maker, blocked where its reading met an unknown not
-   solved yet (`Check::different`, `Failure::refuted`,
-   `Quietly::Blocked`); the stages run as one list (`unify.rs`,
-   `stages`); an answer kept across steps carries the refinement it read
-   (`kept.rs`, `Stamp`); an attempt given up lets only `Leaves` out; a
-   message is a function of the value (`quote_settled`); and a `decided`
-   term is closed by its form. Units 26, 33, 40 and 41 stand on it.
-2. **A use is counted where the value ends, not where it was walked**:
-   done. The scrutinee of a `match` and the value a pattern opens are
-   walked apart; a split takes them under its subject and a name by
-   the rule of a binding, in the name's position, so
-   `match count { other { 0 } }` counts as `other = count; 0`
-   (`tests/usage/scrutinee_named.lus`). The rows keep the scrutinee
-   only as walked apart (`rows.rs`, `scrutinee_apart`), `Check::take`
-   refuses a part made elsewhere, and `.kept()` is no longer allowed
-   there (`luminus_cli/tests/structure.rs`). The count stays in the
-   walk: the search for tokens, the meetings and rule 6 read the
-   positions, the uses on the path and the new values as the walk
-   goes. A part bound in front after it was walked in place
-   (`front::named` and its kin) keeps its uses where it was walked:
-   a binder there holds a value as a name of its type does, and an
-   erased one binds nothing in front (`tests/actions/calls.lus`).
-   A walk whose effects outlive a part it dropped is refused where its
-   statement is replayed: a part walked apart is taken by a rule once,
-   given up (`Check::given_up`), or walked `aside` as a question, and
-   the replay says `Unplaced` of any other (`replay.rs`,
-   `walks_placed`). Its first finds: the value of a top-level
-   definition was never taken, a walk apart that gave a part walked
-   apart lost the inner one, and a walk taken up wrote its kept part
-   with no place.
-   Units 40, 41 and 42 stand on it.
 3. **The cost follows what is read.** Measured on one machine of 4
    cores, the morning of November 15 against `main` that evening:
    `check.sh` grew 14% and the closing run 22%.
-   - `Check::waits_whole` (`convert.rs`) marks one level of a spine
-     where any rule of computation is in force in the run, which is
-     every run since 6abeb89f: O(depth²).
+   - A spine of calls and projections on a variable or an unknown
+     waits on its head, read in O(1) (`State::waits_on_its_head`,
+     `evaluate.rs`). A spine with a `match` on the way is not such a
+     spine: `Check::waits_whole` (`convert.rs`) marks one level of it
+     where any rule of computation is in force in the run
+     (`InForce::any`), which is every run since 6abeb89f: O(depth²).
      `two_values_that_wait_through_deep_spines_are_compared` takes 85 s
      there, and 10 s with the whole spine marked. `Check::weak_head`
      (`typing.rs`) skips `waits_whole` under the same switch and runs
      `read_on_the_way` on every stuck value. "Whole" is to be decided by
-     the heads on the way (`Run::rules(head)`), not by the run.
+     the rules in force on the heads on the way (`InForce::on(head)`),
+     not by the run.
    - The oracle: a try walks its whole block, so a block costs its
      mutants times its size. One block of `arithmetic/midpoint.lus`,
      three blocks before ed531f58, holds 19,720 mutants and takes 241 of
@@ -80,7 +52,11 @@ instances.
      in its own member.
    - The meetings net is 84% of the CPU of the closing run, 68 ms a
      check over 49,533 checks, each a whole program checked again.
-     Measure first what repeats.
+     Every check of a run keeps its records in one store, so a rewrite
+     takes the record of each block it left as it was
+     (`architecture.md`, What a run keeps); in a closing run they save
+     904 M steps of 3,437 M (`scratchpad/kernel-shape/block-records.md`).
+     Measure first what repeats in what is left.
    - The programs binary: the first check of each program costs 18%
      more CPU for 5% more programs. No cause found yet.
    - `cargo test` runs its binaries one after another, and one long
@@ -179,14 +155,18 @@ instances.
   definition ends, and `keep(at = at, p = 1/3)` needs `1/3 < p` from
   `big`. Accepted is right. Today the search stops with LUS2002 at the
   call (`moves.rs`, `part_taken`, `Proved::Waits`). Waiting needs two
-  things, and the search has neither. First, the request's moves
-  reserved in front of the call (`Check::reserve`, a statement whose
-  part is walked once answered): the call itself cannot wait as a walk,
-  since the request is asked inside its rule after the other arguments
-  are walked. Second, every later request at that address waiting on
-  the first: `Check::spent` reads the count's log, which holds no use of
-  `h` until the reserved part is walked, so a later request would take
-  `h` again.
+  things. First, the request's moves reserved in front of the call: a
+  statement in front is opened before its part, its value an open entry
+  (`Check::reserve`, `writer/writes.rs`; `settle_reserved`), and the
+  call's rule answers its step with the token given in its turn. The
+  call itself cannot wait as a walk, since the request is asked inside
+  its rule after the other arguments are walked. Second, every later
+  request at that address waiting on the first: the search reads what
+  the count of uses holds of the path where it stands, which holds no
+  use of `h` until the reserved part is walked, so a later request
+  would take `h` again. How a reserved move is read by a later request
+  is to be designed again on the count the search reads.
+  Still moving: until the piece wave 4 left lands (`scratchpad/kernel-shape/README.md`), the search keeps its own account (`Check::spent`, `writer/search.rs`) and a statement in front is written after its part.
 - **From unit 62.** An equation picks its instance at once where no
   operand has a type known, while an order waits as a walk for the type
   (`operators.rs`, `Step::Compare`): `_ == _` in a role's type is fitted
@@ -387,7 +367,9 @@ instances.
     with no layout.
   - (b) A body inside a constant runs only where its function is part of
     the value the checker computes. Sized from what was read: the replay
-    is one forward pass whose analyses act at each event, and
+    is one forward pass whose analyses act at each event (an `Engine`
+    kept between its runs, over each finished statement of a sequence
+    of the definition's own, `replay.rs`, `count_finished`), and
     `compiled.rs` asks the layout at each `Bind`, before the standing
     ends; whether a function is in the value is known only where
     `closed.rs` reads the value form at the end of the outermost standing
@@ -395,9 +377,9 @@ instances.
     site, `constant_whole` would list the closures the value form holds,
     and each analysis with obligations inside a function body (the
     layouts and copies of `compiled.rs`, the reasons of `runs.rs`) would
-    keep them per function until the standing ends and drop those of a
-    function the value does not hold. The elaborator states actions and
-    copies from the same replay.
+    keep them per function until the standing ends, across the runs of
+    the engine, and drop those of a function the value does not hold.
+    The elaborator states actions and copies from the same replay.
   - (c) "Only what was asked for exists" (`CLAUDE.md`): a layout asked
     where code is made of the function, at the copy that runs it
     (`copies.rs`), not where the function is written. Not tested.
@@ -410,20 +392,20 @@ instances.
 
 #### 41b. Join points as the kernel holds them
 
-- **Subject.** Two places where the kernel's structure lets a defect be
-  written:
-  - **From unit 12.**
-    - The kernel lets the next function rule claim a join point's binders,
-      and decides which function is "the body awaited" by order. Unit 12
-      fixed the instance (`read_back` in `writer/writes.rs` holds the
-      awaited body). The awaited body becomes a value the rule is given,
-      not a position, so a function written back cannot claim it.
-  - **From unit 37.** A `Telescope` is `Copy` but writes its frame in the
-    region, so two copies given different values overwrite each other.
-    Unit 37 met it once and built a second telescope. A telescope that
-    cannot be copied rules it out.
+- **Subject.** **From unit 12.** The kernel decides which function is
+  "the body awaited" by order: a flag on the caller in work
+  (`awaits_function`), held back while a declared type is walked and
+  set again after (`termination.rs`, `hold_body`, `body_awaited_again`,
+  called from `binders.rs`, `entries.rs`, `writer/applied.rs` and
+  `writer/proof.rs`), so the next function rule claims the binders.
+  Unit 12 fixed the instance (`meetings.rs`, `read_back`). The awaited
+  body becomes a value the rule is given, not a position, so a function
+  written back cannot claim it. The rule of a definition and of a join
+  point are values their driver advances (`oracle/admit.rs`, `join.rs`), so
+  where the body is given is a step of one of them; which, the unit
+  designs.
 - **Needs.** Nothing. Before 41, which builds on join points.
-- **Size.** S to M.
+- **Size.** S.
 
 #### 41. Loops carry types
 
@@ -438,7 +420,13 @@ instances.
   items of phases 24g come with it: a token given back in a label's
   entry, and a token in a field of a carried local.
 - **Compiler.** `loops.rs` `signature` and `join_in`, one reserved erased
-  binder per part, and `meetings.rs` as it is.
+  binder per part, and `meetings.rs`. An unknown is an open entry of the
+  kernel's table (`entries.rs`), and a statement in front is opened
+  before its part, its type an entry its meeting solves (`front.rs`,
+  `meetings.rs`). The parts at a loop's head as unknowns are to be
+  designed on that: what an entry of a part is, and where the loop's
+  meeting solves it.
+  Still moving: until the piece wave 4 left lands (`scratchpad/kernel-shape/README.md`), a statement in front is written after its part, with its type the meeting's result.
 - **Rows.**
   - a3.24, a3.25, a3.26, a3.27: `a3/p2/loop_tally.lus`.
   - a3.18: `a3/p2/token_invariant.lus`.
@@ -521,7 +509,10 @@ instances.
   - A new `Measure` in `termination.rs`. The checker keeps the
     caller's measure as a ghost value (it already proves the entry
     measure below the caller's at the entry call) and compares each
-    waiting turn against it.
+    waiting turn against it. Where a cycle of calls is whole is what the
+    builder states (`close_cycle`), read where the rules stand on the
+    clock of the block in work (`Check::stand_at`); the elaborator keeps
+    no copy of it.
   - The ranks the compiler claims are the cycle's place in the order of
     cycles, then the measure, then the position in the body. Every call
     and every `spawn` goes down in them.
@@ -724,7 +715,9 @@ instances.
 
 ### Stage 3: fast checking with the cache
 
-This stage and the next start only with the user's approval.
+Unit 52 runs among the units that run alone (What may run side by
+side). Units 54 and 55, and the next stage, start only with the user's
+approval.
 
 These units close no row of the maps. `cache.md` is the user's ask, and
 phases 31 and 32 hold what was measured. The design stays a hypothesis
@@ -737,6 +730,15 @@ each unit researches before it builds.
     that is not its last costs a frame of the thread per level;
   - a recursion opened one call at a time keeps each argument until the
     check ends. Halving 2 to the 4,000 holds more than a megabyte.
+
+  Conversion answers equal, apart or blocked, goes on past a pair it
+  cannot decide, makes a difference in one place (`Check::different`),
+  and is the same comparison as the question of where two types differ
+  (`blocked_beside`, `undecided.rs`, `Difference`). A pair found equal
+  is an answer the region keeps with what it read (`answers.rs`). A work
+  list keeps all of that; how is to be designed again on it. Today a
+  walk that nests grows its own stack (`luminus_structures`,
+  `GrowingStack`), bounded by `Limits::stack`.
 - **Rows.**
   - A value nested 100,000 deep through its first field, compared with
     itself.
@@ -744,36 +746,50 @@ each unit researches before it builds.
 - **Needs.** Nothing.
 - **Size.** M, about 2,500 lines. No review measured it.
 
-#### 54. The records of a block, and the store
+#### 54. The records of a block: what is left
 
-- **Subject.** Phases 31, the rest:
+- **Subject.** A record of a block, its key, its reads, the store and
+  how a run takes one exist (`luminus_records`, `luminus_cache`,
+  `luminus_cli` `records.rs`; `architecture.md`, What a run keeps). What
+  is left, each with its measure in
+  `scratchpad/kernel-shape/block-records.md` while that file stands:
+  - a record of a block that did not stand, or said anything: its
+    diagnostics with their places, and the terms they print as the
+    elaborator wrote them. It is most of what records leave to
+    elaborate, on a warm check of the base and before a commit;
+  - a record of a lemma that states a rule of computation
+    (`rule_stands`): the order it found, kept or asked again on a hit;
+  - a record of a module (`Below`, the text of its file) above the
+    records of its blocks, and the names of blocks held once, not in
+    full in each record;
+  - the hashes of the base (`Naming`, `Hashes`) made once a process,
+    frozen with the base, not once a run;
+  - what the levels of a block read of another block
+    (`Facts::read_rank`, `Facts::read`) as reads of its record;
+  - whether every parting seen between a record and its elaboration had
+    one of the two causes found; the cost of noting reads in a run with
+    records; the ninth value of a key that the meetings let go; the
+    records-off tuning checking the rewrites too;
   - a queue of the blocks whose mentions are ready: a block waits on
-    what it read, which its record states, and not on every block
-    before it in its file;
-  - a record holds what a block read (`Elaborated::reads`,
-    `names_read`, the rules on the heads read, its levels) and the
-    kernel's verdict, each kept by what was read;
-  - blocks written to disk as their words;
-  - early cutoff;
-  - a record taken in place of `elaborate`.
-- **From unit 7.** The C symbol of an `external` is kept beside the frozen block
-  (`Elaborated::symbols`), not in it. A record holds the block, and the
-  backend reads the block, so the symbol moves into the block here.
-- **From unit 2.** `FreezeError::TooLarge` is still LUS9002, but it is a
-  limit of the block format (fields of 24 bits), not a budget of the run,
-  and no option raises it. Its code and wording wait on the text, which
-  names only budgets (section 2). The format's limits are this unit's,
-  since it writes blocks as their words.
-- **From unit 11b, what a landing's time waits for.** The meetings net is
-  about 95% of the closing run (646 s): each of about 47,000 rewrites
-  checks its whole program again where one statement changed. Keeping
-  each elaborated block by its source and imports does the rest once.
+    what it read, not on every block before it in its file. Today the
+    modules wait on their imports (`check.rs`), and the blocks of a file
+    go in its order.
+
+  A hit after a rename is unit 55's row.
+- **From unit 7.** The C symbol of an `external` is kept beside the
+  frozen block (`Elaborated::symbols`), not in it, and a record reads it
+  as an answer (`luminus_records`, `reads.rs`). Whether it moves into
+  the block, which the backend reads, the unit decides.
+- **From unit 2.** `FreezeError::TooLarge` is still LUS9002
+  (`definition.rs`), but it is a limit of the block format (fields of
+  24 bits), not a budget of the run, and no option raises it. Its code
+  and wording wait on the text, which names only budgets (section 2).
 - **Rows.** A warm run of an unchanged program reads records and
   elaborates nothing. A change of one line redoes its block and its
   readers.
-- **Needs.** Unit 53.
-- **Size.** L, about 3,500 lines. The store may use SQLite, which is
-  settled.
+- **Needs.** Nothing.
+- **Size.** M, about 2,500 lines; the records of a failed block are
+  most of it.
 
 #### 55. Records of costly questions
 
@@ -783,9 +799,18 @@ each unit researches before it builds.
   - a decided hole keyed by its goal, holding the facts its proof used;
   - the rule of cost, with counters per kind of question;
   - constants keyed by the structure of their closed term (phases 32).
+
+  The store is `luminus_cache`: values under the BLAKE3 hash of a
+  question, several to a key, each checked by its reader, let go by
+  their worth (`worth.rs`). A record names a member of another block by
+  the path of its names (`luminus_records`, `naming`), so a rename drops
+  every record that read the member, and the interface in a user's key
+  names the members its type mentions by name too.
 - **From unit 6.** A `type` nothing binds that the kernel refuses is
   shown to it again by each module that writes it. Such a type is equal
-  by its shape, so its verdict is a record keyed by that shape.
+  by its shape, so its verdict is a record keyed by that shape. A shape
+  admitted is kept once by the kernel (`Kernel::admit_shape`) and named
+  by the hash of its bytes (`shape_key_of`); one refused is not.
 - **Rows.** A hole decided once serves a later hole with one hypothesis
   less. A renamed program redoes only its names.
 - **Needs.** Unit 54.
@@ -905,6 +930,14 @@ something others call (`scratchpad/foundation/units.md`). Paths are
 under `compiler/crates/`. "Elab" is `luminus_elaborator/src/`, and
 "kernel" is `luminus_kernel/src/rules/`.
 
+The rules are the methods of one `Check`, over one type of value, and
+an unknown is an open entry of its context. The elaborator holds the
+check and its own state side by side (`Ck`). No function of the kernel
+runs a closure of the driver: what brackets the driver's code is a mark
+the kernel gives and only its close takes, or a step of a rule.
+Still moving: until step 8 of wave 5 (`scratchpad/kernel-shape/wave5.md`), the kernel is generic over its unknowns (`Check<R>`, `Run` with one associated type, `Unknown`), and `Ck` is `Check<Elaboration>`.
+Still moving: until the piece wave 4 left and step 8 of wave 5 land (`wave5.md`, Step 8: who holds whom), a dozen functions of the kernel run a closure of the driver (`walked`, `walked_apart`, `aside`, `as_at`, `at_last`, `nested`, `answered`, `computed`, `found_at`, `given_to_name`, `definition_walked`, `as_asked`).
+
 ### The shared mechanisms
 
 | Mechanism | Where | Built by | Used or extended by |
@@ -913,10 +946,10 @@ under `compiler/crates/`. "Elab" is `luminus_elaborator/src/`, and
 | The table of attributes: names, places, arguments | elab `attributes.rs` | 1 and 1b (done) | 2 `budget`, 3 `polarity`, 17 `role`, 19 `depth`, 25 `instance` (also before an `external`), 29 `unfolds_only_when_closed`, 42 `log(binder = monoid)`, 38 `tag(W)` |
 | `not_built` (LUS9004 with its section) | elab `expression.rs` | 2 (done) | every unit that builds a form removes its call |
 | `Limits` and the budgets of the run | kernel `run.rs` | 2 | 24 (splits), 43 (measures), 50 (options of the command) |
-| `Context` (frames, `FunctionBody` hiding the loops around), `Unknowns` (trail), `Logs` (absorb, truncate) | elab `context.rs`, `unknowns.rs`, `logs.rs` | 11 (done), 12 (`FunctionBody`) | 13, 15, 16, 18 (the attempt's mark), 40, 41 |
+| `Context` (frames, `FunctionBody` hiding the loops around), `Unknowns` (trail; what only the elaborator knows of an unknown: its purpose, its place, what waits on it, whether it is dead, its refinement, its stage), `Logs` (absorb, truncate) | elab `context.rs`, `unknowns.rs`, `logs.rs` | 11 (done), 12 (`FunctionBody`) | 13, 15, 16, 18 (the attempt's mark), 40, 41 |
 | A label's entry taking a part from anywhere in its statement; what a part hands out (`read_after`, with the written names its types mention) | elab `loops.rs` (`label`, `read_after`) | 12 (done) | 15, 41 |
 | A value taking its type where nothing is asked: a block's value and a `break`'s | elab `statements.rs` (`takes_its_type`) | 12 (done) | 15, 41 |
-| `Run::bound_as`; `holds_bound` (a `Result`, not for a binding in front) | kernel `run.rs`, `typing.rs` | 12 (done) | 15, 41 |
+| `Elaboration::bound_as`; `Check::holds_bound` (a `Result`, not for a binding in front) | elab `elaboration.rs`; kernel `holds.rs` | 12 (done) | 15, 41 |
 | The table of shapes of a `type` nothing binds; `Elaborated::types` | elab `local.rs`, `elaboration.rs` (`shapes`), `names.rs` | 6 (done) | 6b, 55 (a verdict kept by shape) |
 | The C prototype and what does not cross | kernel `crossing.rs` (`Prototype::refusals`), elab `crossing.rs` (symbols) | 7 (done) | 10 (at each copy), 49 (LUS6015), 54 (symbols in the block), 59, 60 |
 | The walk of a type: decomposition, driver, memo, polarity | kernel `walk.rs` | 3 (done) | 4 (can be built), 9 (`HoldsChosen`), 19 and 20 (declared leaves), 39 (layout), 44 (`Obligations` of its thread) |
@@ -936,7 +969,7 @@ under `compiler/crates/`. "Elab" is `luminus_elaborator/src/`, and
 | Which fields of a record a write changes, one rule for the use whole and the mend | elab `pieces.rs` (`unwritten`) | 37 (done) | 38 | 19, 21, 40 |
 | A constant as the root of a place (`places::Root::Constant`, `At::Constant`); every read takes its equation apart in one place (`places::known_read`); the field of a record in a cell (`cells::field`: `Field::Cell` or `Field::Content`) | elab `places.rs`, `cells.rs` | 14 (done) | 36, 38, 46, 47 |
 | A `Frozen` at or above the address asked answers a request (`tokens::thawed`, through `addresses::relation`) | elab `tokens/frozen.rs` | 14 (done) | 16, 26, 33, 34 |
-| `outer` typed as the record's address (`Known::Outer`, `Wrong::NotAFieldAddress`); `pack` and `unpack` known to the kernel (`Known::Packing`, `Run::packing`, which unit 23 folds into `Stating::Packing`); the frame of `Unaligned(R)`; the value form `AddressAtOffset` | kernel `known.rs`, `cells.rs`, `run.rs` | 14 (done) | 23, 47, 48 |
+| `outer` typed as the record's address (`Known::Outer`, `Wrong::NotAFieldAddress`); `pack` and `unpack` known to the kernel (`Known::Packing`, its mention stated as `Stating::Packing`); the frame of `Unaligned(R)`; the value form `AddressAtOffset` | kernel `known.rs`, `cells.rs` | 14 (done) | 23, 47, 48 |
 | What the checker computes and where: `Known::StaticAddress`, `Check::compiled_here`, `Check::computed_here`, the walk's `HoldsChosen`; a path the checker cannot decide is `StuckAt::Path`, read where a constant is computed (`stuck_at`); what is chosen at compile time is one rule, `Check::chooses_at_compile_time`, which the elaborator asks of a signature | kernel `known.rs`, `count.rs`, `walk.rs`, `constant.rs` | 9, 9b | 10, 40, 46 |
 | `Place { root, steps }`: a field, an index or `.dereference`, each step decided by its kind and the type it reaches; three consumers (read, write, `.pointer`) | elab `places.rs` | 13 (done) | 14, 26 (forgetting at an index), 36, 37, 38, 46 (a static root), 47 (bytes) |
 | Which binders get a cell: decided once for every kind (statement locals, pattern and branch fields, function and lambda parameters), from the scoped walk of `blocks.rs` and the binder's type | elab `blocks.rs`, `places.rs` | 13 (done) | 14, 36, 37, 38, 46 |
@@ -944,12 +977,12 @@ under `compiler/crates/`. "Elab" is `luminus_elaborator/src/`, and
 | An array value keeps how it was written, so it writes back as an array | kernel `value.rs`, `writer/quote.rs` | 13 (done) | 34, 49 |
 | The registry of roles: `Role` (a closed enum with the name each role is written by), `Elaboration::role`, `role_in_work`, `Names::role_of`, `Roles` held by `Program`; the expected type of a role (17b) | elab `roles.rs`, `names.rs`, `definition.rs` (`state_role`) | 17 (done), 17b (done) |
 | The expected type of a role: a line of `roles!`, `Variant = "name": "expected type"` (a type role with `{ n: "constructor type" }`), fitted at the attribute (`fits_expected`, LUS1015 with the expected type). A role is checked by each reader it has: the kernel's rule where it is a `Known`, its text where it has one | elab `roles.rs`, `definition.rs` (`state_role`) | 17b (done) | 31, 47, 48, and any unit that adds a role writes its line |
-| The printer of core terms and `luminus dump core`; the `data` of a message and the test mark that reads it (`//~ ERROR LUS2001 expected="u32"`); `Run::fitted` and `Differ` (the two types a fit refused); `StuckAt::Call`; the test of one meaning per code | elab `printer.rs`, `luminus_diagnostics`, kernel `run.rs` | 22 (done) | every unit writes its messages through it |
+| The printer of core terms and `luminus dump core`; the `data` of a message and the test mark that reads it (`//~ ERROR LUS2001 expected="u32"`); `Refusal::Differs(Wrong, Differ)`, the two types a fit refused, and `Mismatched(part, expected)` for a part given back for a cast; `StuckAt::Call`; the test of one meaning per code | elab `printer.rs`, `luminus_diagnostics`, kernel `run.rs` | 22 (done) | every unit writes its messages through it |
 | The driver of deciders: `Decider = fn(&mut Ck, &Goal) -> Elab<Answer>`, `Answer::{Proved(Proof), Fails(Failure), NotMine, Waits}`, the table by role (`TABLE`), `Goal::sub` for a part, `quietly` and `hole_quietly` for a search; a proof is a `ProofPart` (`Decided`, `Cast`) | elab `deciders.rs`; kernel `writer/proof.rs` | 18 (done) | 19, 20, 24, 27, 30, 32, 48 |
 | The one role of a number's operation: `Known::Operation { operation, of }`, in place of `Computed`, `Interpreted`, `FractionFunction` and `FractionOrder`; `Known::View` for the number of a fixed integer and `bits_of` | `luminus_terms/src/form.rs`, kernel `known.rs` | 23 (done) | 28, 29 (the views), 30, 43 |
 | The one reader of numbers, `Reading::Linear` or `Reading::Whole`; `arithmetic.rs` keeps only the layers of a number. The rules of numbers are in `numbers.rs`, those of lists and arrays in `cells.rs` | kernel `reading.rs`, `arithmetic.rs`, `numbers.rs`, `cells.rs` | 23 (done) | 28, 29, 30, 31, 32 |
-| What a block states it read: the one hook `Run::stated(Stating, block, member)` and `Check::stated_mention`, in place of six hooks and maps; `Stating::Packing` is unit 14's `packing` | kernel `run.rs`, `oracle/admit.rs` | 23 (done) | 10 (the named member made optional for `layout` and `replicate`), 17b, 29, 31, 47, 54 (what a block depended on) |
-| The engine over the count's log: one walk, an `Analysis` at fixed hooks (`uses.rs`, `closed.rs`, `runs.rs`, `region.rs`) | kernel `rules/replay.rs` | 21 (done) | 12 (what may not end), 19 (LUS4028), 40 (captures), 44 |
+| What a block states it read: the check reads or writes the mention itself (`Check::stated_mention`, `stated_read`); the members a rule asks of the library by a row are data the driver gives (`StatedRows`, `RowsByBlock`, `Check::rows_in_force`), and each row asked is told to it (`Check::take_rows_asked`); a frozen block's statements are given at admission (`Check::reading_stated`); `Stating::Packing` is unit 14's `packing` | kernel `known.rs`, `stated.rs`, `oracle/admit.rs`; elab `roles.rs`, `names.rs` | 23 (done) | 10 (the named member made optional for `layout` and `replicate`), 17b, 29, 31, 47, 54 (what a block depended on) |
+| The engine over the count's log: one walk, an `Analysis` at fixed hooks (`uses.rs`, `closed.rs`, `runs.rs`, `region.rs`); a value kept between its runs (`Engine`), run by the elaborator over each finished statement of a sequence of the definition's own where no attempt is open and every unknown so far is solved (`Check::count_finished`), and by the kernel once per member. Every part carries the record of its walk (`Check::walked`, `Typed`); the rule that takes it places the record, and one neither taken nor given up is refused (`PartDropped`, `Misplaced`) | kernel `rules/replay.rs`, `count.rs`, `typed.rs` | 21 (done) | 12 (what may not end), 19 (LUS4028), 40 (captures), 44 |
 | The atomic region: `Known::Opened`, `Known::Instruction`; `Check::called` with `(runs_action, runs)` and the instruction; `walk::Holds(Sought)`; `Check::jumps_to`; `Paths::never_returns` | kernel | 21 (done) | 19, 40, 44, 60 |
 | A proof as parts, written once (`deciders::proved`, `Goal::part`, `ProofStep.names`); proof by cases, a stage after any decider that fails, with the bounds of each atom before the product (`cases.rs`); a disjunction (`disjunction.rs`); `Check::constructors_split`; `decide(P)` (`decide.rs`, `decision_value`) | elab `deciders.rs`, `cases.rs`, `disjunction.rs`, `decide.rs`; kernel | 24 (done) | 25, 27, 28, 30, 31, 32 |
 | Where a part meets its expected type, one place (`expression::checked`); any value read as a function applied to its arguments (`Check::application`), with a path of `Step`s (`Unfold`, `Function`, `Argument`) for `at_path` and `replaced`; a decided equation decided once, apart, and written back where the cast reads it; an equation goal stated in one place, only where both sides are of the type (`casts::equation_goal`, with the kernel's `Check::converts_levels_aside`) | elab `expression.rs`, `casts.rs`; kernel | 27 (done) | every form; 28, 30, 38 |
@@ -961,24 +994,24 @@ under `compiler/crates/`. "Elab" is `luminus_elaborator/src/`, and
 | A view: `Known::View` is the trait and `Known::ViewOf` its instance (five lemmas over any view; `view_of_fixed_integer`); `row_of_view` for `Equal` at a declared former with a view; `Known::NumberOf` is the number of a literal; `views.rs` (`view_of`, `range_of`, `through_goal`, `lemma`); `Check::relation` → `Related` for any type; `#[unfolds_only_when_closed]`: the machine opens such a call only on arguments closed as they stand, and `constructor_written` opens a held call where a constructor is asked; a call the elaborator writes resolves its entry names against the role's expected text (`fits_expected` compares no binder names); the search first checks whether the equalities in force have a whole-number solution (`Bounded::fixed`) | elab `views.rs`; kernel `reading.rs`, `known.rs`; `luminus_decide` | 29 | 28, 30, 43 |
 | The judgments `NoSize`, `Plain`, `NoMask` on the walk: `Known::Judged(Judgment)` names a judgment's former (a definition for `NoSize` and `Plain`); `Check::goal_head` (`shape.rs`) is the one reader of a goal's head, which `judgment_goal`, the deciders' driver, `decide`, the table of instances and the arithmetic's reading call; `Judgment::at_declared(class) -> AtDeclared::{Holds, Fails, Arguments, Instance(J)}`; an instance's binders are of the former's types, and a premise may be a proposition (`Premise::Fact`), asked of the facts as `FactAsked::Premise` (one reader, `Check::facts_answering`) and decided by the elaborator as a part of the goal (`Goal::named_part`); `Check::mentions_of_its_thread(type)` and `stored_of_its_thread(formers)` (LUS4025, `Wrong::OfItsThreadStored`); `Property::constructors_read`; `Reading::named(&Certificate)`, the hypotheses a certificate names, which the kernel requires to be all of them | kernel `judgment.rs`, `known.rs`, `walk.rs`, `reading.rs`, `decided.rs`; elab `judgment.rs`, `operators.rs`, `unify.rs` (`head_of`); `luminus_terms` | 20 | 26, 44 (`Obligations` gets no `NoMask` instance) |
 | A condition a decider neither proved nor refuted (`deciders::Split::Condition(goal)`); `Failure::Refuted` with one list of splits; `split_decision(check, goal, when, base, proposition)`; a status per head for the order by which rules end | elab `deciders.rs`, `cases.rs`; kernel `computation.rs` | 31 (done) | 32, 33, 34, 47 |
-| A block walked once, each alternative of a term walked in its place and rolled back (`Kernel::admit_trying`); `Check::checkpoint` and `rollback` with `Checkpoint<'s, U, P>`, each structure of the check naming every field a try restores, and the elaborator's `Attempt<'s>` on the same mechanism; the hook `Run::walks` at the start of `infer` and `check`; `Read::tag` with `Tag` public; `TermBuilder::freeze_keeping` | kernel; `luminus_terms`; elab `elaboration.rs` | 11b (done) | every unit that tries and gives up |
+| A block walked once, each alternative of a term walked in its place and rolled back (`Kernel::admit_trying`); `Check::checkpoint` and `rollback` with `Checkpoint<'s, U>`, each structure of the check naming every field a try restores (the facts of levels and the sites among them), and the elaborator's `Attempt<'s>` on the same mechanism (the checkpoint, the marks of `Unknowns` and `Logs`, where the writer stood); the oracle's tries given as data when the check is made, tried where the driver first walks a term (`rules/tries.rs`, `try_alternatives`); `Read::tag` with `Tag` public; `TermBuilder::freeze_keeping` | kernel; `luminus_terms`; elab `elaboration.rs` | 11b (done) | every unit that tries and gives up |
 | `luminus_structures::Map` and `Set`, ordered by insertion, in place of the standard ones, which clippy refuses | `luminus_structures` | 11b (done) | every unit |
 | A default is the equation of its binder with the default, stated at the end of the statement as a comparison that waits on what it reads; a `decided` term is closed: its goal is a function type over the locals it reads and its hypotheses, each at the type the reading read it at, applied at its site (`Form::Decided { goal, locals, certificate }`, `TermBuilder::decided`, `Check::decided` and `decided_reads`, `DecidedPart`, `closed_decided`), checked by the kernel; `Decides::Field` and `Callee::Field` where a field of an instance calls no member of its own | elab `unify.rs`; kernel; `luminus_terms` | 25b (done) | 26, 28, 30 |
-| One maker of each "no": `Conversion::Different(_)` only by `Check::different()` or `different_since(since)`, which give `Stuck` where the reading met an unsolved unknown; `Failure::refuted(..)` the only maker of a decider's failure, turned into a wait by the driver where its reading met an unknown; `Quietly::NoAnswer` and `Quietly::Blocked(Unknown)`; one list of stages in `unify.rs` (`Waits::Stages`) | kernel `convert.rs`; elab `deciders.rs`, `unify.rs` | 62 | every unit after it |
+| One maker of each "no": `Conversion::Apart(_)` only by `Check::different()` or `different_since(since)`, which give `Blocked` where the reading met an unsolved unknown (`undecided.rs`); `Failure::refuted(..)` the only maker of a decider's failure, turned into a wait by the driver where its reading met an unknown; `Quietly::NoAnswer` and `Quietly::Blocked(Unknown)`; one list of stages in `unify.rs` (`Waits::Stages`) | kernel `convert.rs`; elab `deciders.rs`, `unify.rs` | 62 | every unit after it |
 | `NoSize`, `Plain` and `NoMask` are judgments of the walk decided as `Objective` is; `Check::goal_head`; one reader of the facts a walk asks, for a decided term and a capture; `rep` reads `Unaligned`; an instance's premise may be a plain proposition; an instance that narrows its former's binders is refused (LUS1015); a `type` field holding something of its thread is LUS4025, and a token of the program's own stored in a field states a `NoMask` instance; `Allocator.State` is `tracked Type`; `Reading::named`, `FactAsked::Premise` | kernel `walk.rs`, `judgment.rs`, `decided.rs` | 20 | 26 (narrowed instances), 44, 64 |
 | A goal by the rule of a call: `Check::applied(callee, values)` fits each argument to its binder (`Wrong::Unfitted`, a compiler fault with both types; an open unknown waits); `Check::type_of_value`; a goal is an `Expected` (`Check::as_type`), taken by `deciders::Goal` and the driver; `member_at`, `member_applied`, `applied_to`, `value_applied`, `equal`, `tuple_value` and the raw `give` crate-private; `hole_of(Value)` gone | kernel `writer/`; elab `deciders.rs` | 63 | 26, 32, 33, 48 build goals with `applied` and hand on an `Expected` |
 | A literal its type does not show fitting is `convert(x = n).to`, its two holes decided by the driver, LUS2015 at the literal (`Role::Convert`, `Logs::literal_fits`); a float at a keyed precision is `float_literal(p, single, double)` (`Role::FloatLiteral`); one meet for operands and for arguments at one open binder (`operators::number_meet`); `Head::Unopened` in place of `Head::Move`; the kernel's array takes any count where its item is repeated | elab `literals.rs`, `operators.rs`, `logs.rs`; kernel | 30 | 49 |
 | The table of instances: each module's `Names` holds them by (trait, former), filled as blocks are admitted. `Elaboration::instance(slot) -> InTable::{Declared(block or none, member), RestsOn(name, Failure), Absent}`, with `operators::slot_of(type)` and `operators::applied(target, at)`; every place that decides a hole asks the table first. Kernel: the instance's member states `Known::Instance { judgment, former }`, checked at admission; `Check::instance_at(judgment, former_block, former_member) -> Option<Value>`; the mention keyed by `Stating::Instance(judgment)`. `Judgment` is in `luminus_terms`: a unit that adds a judgment adds its variant there. | elab `names.rs`, `operators.rs`; kernel `run.rs`, `known.rs`; `luminus_terms` | 25 (done) | 19, 20, 26 (instances of judgments), 34, 47, 49 |
-| The leaf of a judgment at a declared former of class `ghost` or `tracked`: the instance the table holds, its premises walked (`Check::instance_premises(judgment, node)`, called from `judgment.rs` `declared`; `Judgment::of_declared(class)` says which judgment's instance decides); `Known::Instance` checked to be the former's binders in order, each given to it as itself, then premises each a judgment at a type; the elaborator's `Run::stated` answers `Stating::Instance` from the table. `#[depth(binder)]` on `Declaration::External` (`depth`), read by `Check::depth_binder` | kernel `known.rs`, `judgment.rs`, `oracle/admit.rs`; elab `elaboration.rs` (`stated`); `luminus_terms` | 19 (done) | 20, 26 (`Splits` reads instances of `Splits` until 26 reads `Fractional`), 29 |
+| The leaf of a judgment at a declared former of class `ghost` or `tracked`: the instance the table holds, its premises walked (`Check::instance_premises(judgment, node)`, called from `judgment.rs` `declared`; `Judgment::of_declared(class)` says which judgment's instance decides); `Known::Instance` checked to be the former's binders in order, each given to it as itself, then premises each a judgment at a type; the row `Stating::Instance` is answered from the table the driver gives (`StatedRows`). `#[depth(binder)]` on `Declaration::External` (`depth`), read by `Check::depth_binder` | kernel `known.rs`, `judgment.rs`, `stated.rs`, `oracle/admit.rs`; elab `roles.rs`; `luminus_terms` | 19 (done) | 20, 26 (`Splits` reads instances of `Splits` until 26 reads `Fractional`), 29 |
 | What a lambda captures: the count's stack of open lambdas (`Count::lambdas`, pushed by `function_begins` for a function that is no join point), the type positions (`Check::enter_type`), `Check::captured` at the rule of a variable, judged in `settle` (`replay/captured.rs`, LUS4028) | kernel `count.rs`, `replay/captured.rs` | 19 (done) | 40 (the environment of a lambda) |
 | Moves of a token as calls through traits | elab `tokens/moves.rs`, `tokens/mod.rs` (`halved`, `joined`, `part_taken`), `tokens/mend.rs` (`emptied`), `tokens/frozen.rs` (`thawed`) | 26 | 34, 35, 47 |
 | The one meeting of a part with its type expected, which casts where the two are one function at arguments proved equal: `expression::checked` (`fit_or_cast` is gone); a value read as a function at its arguments, `Check::application`, and a path through applications, `Step` (`Unfold`, `Function`, `Argument`) for `Check::at_path` and `Check::replaced` | elab `expression.rs`, `casts.rs`; kernel `shape.rs` | 27 (done) | every unit that adds a form (`checked`), 16 (`cast_where_equal`, `replaced`) |
 | The two procedures as one reasoner: the closure and the arithmetic exchange equalities until nothing is new (`equality.rs`, `exchanged`), a call of an operation of a number kept as one number (`Check::is_number_operation`), a call meeting a constructor computed (`reduced`); the splits a decider names for cases, an inverted variable first and two undecided numbers last (`deciders::Split`, `cases::inverse`, `split_decision`); a failure out of an attempt given up drops what it read (`deciders::given_up`) | elab `equality.rs`, `deciders.rs`, `cases.rs`; kernel `reading.rs` | 28 | 29 (a view's number is a node), 30, 31, 32 |
 | Unification of a `match` on an unknown met by a constructor (`unify.rs`, `inverted`), and of an unknown applied to distinct variables (`spine`, kernel `solve_to_spine`, `quote_over_spine`); an equation goal stated in one place at a place (`casts::equation_goal(check, at, ..)`); equations in scope by their sides (`unify::equations_of_sides`) | elab `unify.rs`, `casts.rs`; kernel `writer/` | 28 | 16b (open arguments), 30, 40 |
-| The search: a request read (`request.rs`, `read`, `Asked { types }`), each fixed argument by conversion then decided equality (`same_argument`, `answering`), facts (`facts.rs`), the requests of a call planned before any move: one candidate first, fixed parts, shares (`mod.rs`, `search_call`, `shared`), a fixed part's rest `part_rest` of `memory.lus`, a token cast in front (`address.rs`, `cast_in_front`) | elab `tokens/` | 16 (done), then 16b | 26, 33, 34, 35, 40, 41, 47 |
+| The search: a request read (`request.rs`, `read`, `Asked { types }`), each fixed argument by conversion then decided equality (`same_argument`, `answering`), facts (`facts.rs`), the requests of a call planned before any move: one candidate first, fixed parts, shares (`mod.rs`, `search_call`, `shared`), a fixed part's rest `part_rest` of `memory.lus`, a token cast in front (`address.rs`, `cast_in_front`); what a path used is what the count of uses holds of the path where the search stands, read ahead of the engine, and a token left out is given in its turn<br>Still moving: until the piece wave 4 left lands (`scratchpad/kernel-shape/README.md`), the search reads its own account (`Check::spent`, `writer/search.rs`) and a token left out is given last (`given_last`, `answer_last`) | elab `tokens/`; kernel `writer/search.rs` | 16 (done), then 16b | 26, 33, 34, 35, 40, 41, 47 |
 | Meetings: anti-unification at the ends of a block and a `match`, the read back over a variable; the destination of a block by its node (`loops::hand_on`, `ends_at`); a level of the writer (`loops::WriterLevel`) | elab `meetings.rs`, `paths.rs`, `loops.rs` | 15 (done) | 41 (a loop's head), 42 (logs) |
 | A part decided unless a loop carries it (`meetings::decided_unless_carried`); a branch no value reaches gives its result by refutation | elab `meetings.rs` | 15 (done) | 41, 42 |
-| `Check::inferable_term`, `Check::motive_matters`; the count's `splices` | kernel | 15 (done) | 19, 21, 40, 41 |
+| `Check::inferable_term`, `Check::motive_matters`; the count's records, each placed where its part is taken (`Event::Part`) | kernel | 15 (done) | 19, 21, 40, 41 |
 | Conditional rules in a tree of their own per head (`Head::conditional`, which conversion, the critical pairs and `Kernel::admit` never read); `Check::conditional_matches(value) -> Vec<Matched { rule, values }>`; the one matcher, called by the arithmetic and the closure; the status per head for the order by which rules end (`Rules::ordered`, `Rules::statuses`; LUS2051 where two rules disagree) | kernel `computation.rs`, `rules_in_force.rs`; elab `conditional.rs` | 31 (done) | 32, 33, 34, 47, 48 |
 | Rules of a goal: a lemma to `Gives(G)` is a rule of the head of `G` (`Known::Gives`, `Rule::of_a_goal`), asked by the driver where the head's decider does not prove a goal, its conditions parts (`conditional::by_rules`); a judgment a walk reads is stated by an instance and refused as a rule (LUS2051, `OfJudgment`). A part asked by a decider that builds a value, named by a local (`Goal::named_part`); a part of function type under its binders (`ProofPart::Sequence`, `PartBinder` with its mark). `FilledCells` is a goal form. A value in hand read over a value (`Check::in_hand_value`). The one type a `match` takes its scrutinee at, an array as the list of its cells (`Check::matched_type`; the `Known::Former` of `Array` states `List` and `Content`) | kernel `rules_in_force.rs`, `writer/proof.rs`, `count.rs`, `convert.rs`; elab `deciders.rs`, `conditional.rs`, `contents.rs` | 32 | 20, 38, 48, 63 |
 | Steps of an address: relation, cut, mend | elab `addresses.rs` (`Step`) | 33 | 34, 35, 38, 47 |
@@ -987,7 +1020,12 @@ under `compiler/crates/`. "Elab" is `luminus_elaborator/src/`, and
 | The walk of copies: every definition that runs is a root; a copy is recorded where the replay meets a call whose key and `Type` arguments are known, and walked once when the block ends; a failure in a copy is reported at the call that chose its values. LUS6004 by the graph of ECMA-335 II.9.2 | kernel `rules/copies.rs` | 10 (done) | 39, 43, 56 (lowers them) |
 | Measures: lists, then an inferred measure, the turn that waits | elab `termination.rs`, `measure.rs` | 43 | 44, 45 |
 | The runner's marks, `FixRound`, `tests/meetings/waits.txt` | `luminus_cli/tests/programs.rs` | the phases before the plan | every unit |
-| The records of a block and the store | `luminus_cache`, `luminus_cli` | 54 | 55, 56 |
+| The record of a block: its key, its reads, taken where they hold, and verified against an elaboration with the switch of records off; the store, values under the hash of a question, let go by their worth | `luminus_records`, `luminus_cache`, `luminus_cli` (`records.rs`) | the round on the kernel's shape | 54, 55, 56 |
+| A rule of typing as a value its driver advances: each step asks a part, or answers that it waits with the pairs conversion left blocked, and the last answers the whole typed; a rule calls nothing of its driver and writes its own node through the work of its check (`Writer` or `Frozen`) | kernel `call.rs` (its top says the pattern), `binders.rs`, `parts.rs`, `matching.rs`, `typing.rs`, `join.rs`, `typed.rs`, `oracle/admit.rs` | the round on the kernel's shape | every unit that adds a form or a rule |
+| Conversion answers equal, apart or blocked (`Conversion`, `undecided.rs`); a question the elaborator asks answers what it left blocked beside its answer (`Fitted`), and the elaborator solves from the pairs in one place (`unify.rs`, `undecided`); where two types differ is the same comparison (`Check::blocked_beside`) | kernel `convert.rs`, `undecided.rs`; elab `unify.rs` | the round on the kernel's shape | every unit; 52 |
+| An unknown is an open entry of the kernel's table: its type, its scope, its value given once by one function, which checks it (`Check::give_entry`); freezing refuses an entry open (`Check::freeze`); the writer is the check's work and leaves it only frozen; a statement reserved in front binds its name before its part is walked (`Check::reserve`, `settle_reserved`) | kernel `entries.rs`, `check.rs`, `writer/writes.rs` | the round on the kernel's shape | 26, 40, 41 |
+| An answer the region keeps says what it read (a refinement, an unknown not solved, where in the block in work the rules stand), and a change drops the answers that read it and no others; a term in an environment has one value | kernel `answers.rs`, `value.rs` | the round on the kernel's shape | 52, 55 |
+| Where the rules stand and what is in force are data the driver gives: the position on the clock of the block in work (`Check::stand_at`), the rules in force (`InForce`, `Check::rules_in_force`), the rows of the library (`Check::rows_in_force`); what a rule tells is kept on the check where the driver reads it: the reads of other blocks, through one door (`Check::keep_reads`, `take_reads`), the leans (`Check::lean`), the sites made (`take_sites`), at a place the driver gives (`Spot`) | kernel `check.rs`, `evaluate.rs`, `rules_in_force.rs`, `stated.rs`, `count.rs` | the round on the kernel's shape | 44, 54 |
 
 ### The codes
 
@@ -1016,9 +1054,13 @@ that change the same mechanism or the same large file:
   `definition.rs`, `tokens/`, `unify.rs`;
 - kernel: `typing.rs`, `count.rs`, `convert.rs`, `layout.rs`.
 
-Unit 17's step 2 renames `Name` to `Role` across about 790 uses in 18
-files of the elaborator. Every branch open while it lands rebases over
-that rename, so it lands alone and early.
+The round on the kernel's shape still changes `front.rs`, how a
+sequence writes its statements, `meetings.rs`, `rows.rs` and
+`writer/search.rs` (the piece wave 4 left), then the type of every
+check and every function of the kernel that runs a closure of the
+driver (step 8 of wave 5). Every unit open while one of these lands
+rebases over it; 26, 38, 40, 41 and 42 touch what the piece changes.
+Still moving: this paragraph, and "the piece wave 4 left" in the table below, go once step 8 of wave 5 has landed (`scratchpad/kernel-shape/README.md`).
 
 | Unit | Stands on | Meets |
 |---|---|---|
@@ -1041,7 +1083,7 @@ that rename, so it lands alone and early.
 | 23 numbers | roles (17) | 3, 33 (`form.rs`); 17 (`state_known`); `typing.rs` |
 | 24 cases | deciders (18) | 30, 31 |
 | 25 instances | the attribute table (1), roles, numbers (23) | 26, 49 (`operators.rs`) |
-| 26 moves | `Elaboration::instance` and `Check::instance_at` (25), declared leaves (20), the search (16b) | 33, 34, 47 (`tokens/`) |
+| 26 moves | `Elaboration::instance` and `Check::instance_at` (25), declared leaves (20), the search (16b), a statement reserved in front (`Check::reserve`) | 33, 34, 47 (`tokens/`); the piece wave 4 left (`writer/search.rs`, `front.rs`) |
 | 27 casts | deciders (18) | 28 (`equality.rs`); `casts.rs` |
 | 28 shared equalities | deciders, numbers (23) | 27 (`equality.rs`); 18, 30 (`unify.rs`) |
 | 29 views | numbers (23), the attribute table | 5, 52 (`convert.rs`) |
@@ -1053,11 +1095,11 @@ that rename, so it lands alone and early.
 | 35 facts | arrays (34) | 34, 47 |
 | 36 some-types | places (13), steps (33), the layout decoder (39) | 14, 38 (`places.rs`); 37 (the fields of a value by its constructor) |
 | 37 records by branch | places (13), rule 5 (4): `Check::built` | 4, 38 (`rows.rs`) |
-| 38 a variant in a cell | places, steps, `needs_tag`, `Full` (32), the fields of a value by its constructor and the cut of an index record (37) | 36, 37 (`rows.rs`, `places.rs`) |
+| 38 a variant in a cell | places, steps, `needs_tag`, `Full` (32), the fields of a value by its constructor and the cut of an index record (37) | 36, 37 (`rows.rs`, `places.rs`); the piece wave 4 left (`rows.rs`) |
 | 39 niches | the walk (3), copies (10), `Check::constructors_built` (4) | 4, 10, 36, 49 (`layout.rs`) |
-| 40 functions and lambdas | entries (8), the search (16b), judgments (19), the engine (21), `Given::TrackedBinder` (5) | `functions.rs`; 19, 21, 37 (`count.rs`) |
-| 41 loops carry types | meetings (15), the search, `Logs` (11) | 12, 15 (`loops.rs`); 42 |
-| 42 logs and the trace | meetings (15), the attribute table | 41 |
+| 40 functions and lambdas | entries (8), the search (16b), judgments (19), the engine over each finished statement (21 and the round), `Given::TrackedBinder` (5) | `functions.rs`; 19, 21, 37 (`count.rs`); the piece wave 4 left (`count.rs`) |
+| 41 loops carry types | meetings (15), the search, `Logs` (11), open entries (`entries.rs`), join points as rules (`join.rs`, 41b) | 12, 15 (`loops.rs`); 42; the piece wave 4 left (`front.rs`, `meetings.rs`) |
+| 42 logs and the trace | meetings (15), the attribute table | 41; the piece wave 4 left (`meetings.rs`) |
 | 43 measures | views (29), `Limits` (2) | 44, 45 (`termination.rs`) |
 | 44 waits I | the walk's property (20), measures (43), lambdas (40) | 43, 45 |
 | 45 waits II | logs (42), waits I (44) | 44 |
@@ -1067,35 +1109,33 @@ that rename, so it lands alone and early.
 | 49 vectors | instances (25), the layout decoder (39), the C prototype (7) | 39 |
 | 50 the command | `Limits` (2), `FixRound` | none |
 | 51 the library as root | everything | everything |
-| 52 conversion | | 2 (`compare_equalities`), 5, 29 (`convert.rs`) |
-| 54, 55 the cache | the copies (10), the table of shapes (6) | each other |
+| 52 conversion | conversion with three answers (`undecided.rs`), the answers the region keeps (`answers.rs`), `GrowingStack` | 2 (`compare_equalities`), 5, 29 (`convert.rs`) |
+| 54, 55 the cache | the records and the store (`luminus_records`, `luminus_cache`), the copies (10), the table of shapes (6), `Kernel::admit_shape` | each other |
 | 56 to 61 code | copies (10), the layout decoder (39), the C prototype (7), instances (25) | each the next |
 
 ### What may run side by side
 
-One piece of work runs at a time, on the Mac (`units.md`). The lanes
-below are the order within each subject: a unit starts when the unit
-before it in its lane has landed, and when its other needs have landed,
-named in brackets. Done, and so out of the lanes: units with no section
-left.
+Up to three units run at once, never two of one lane (`units.md`), so
+at most one of each. Within a lane a unit starts when the one before it
+has landed and its needs, named in brackets, have landed. Done, and so
+out of the lanes: units with no section left.
 
-1. **Copies and cells:** 36 [33] → 38 [33] → 49
-2. **The search:** 26 → 33 → 34 → 35 → 47 → 48
-3. **Decisions:** 50
-4. **The count:** 11c; 40 → 41b → 41 → 42 → 45 [44]
-5. **Numbers and roles:** 44 [40] → 46 [45]
+1. **Tokens and memory:** 26 → 33, then 34 [33], 35 [34], 36 [33],
+   38 [33], 47 [33] and 48 [47], one at a time.
+2. **Functions, loops and waits:** 40 → 41b → 41 → 42 → 44 [40] →
+   45 [42, 44] → 46 [45].
+3. **Alone:** 11c, 49, 50 and 52, one at a time. 49 lands before the
+   first lane reaches 36, since both change `layout.rs`.
 
-Then 51 alone, and the language is whole. The cache (52, 54, 55) and the
-code (56 to 61) start only once the user approves them, and not before.
-Until then every unit of stages 1 and 2 that can run, runs.
+Then 51 alone, and the language is whole. 54, 55 and the code (56 to
+61) start only once the user approves them, and not before. Until then
+every unit of stages 1 and 2 that can run, runs.
 
 These share a large file, so one after another saves rebases:
 - 16 and 18, both in `unify.rs`. 18 started first, so 16 waits for it.
 - 16, 16b, 26, 33, 34, 35 and 47, all in `tokens/`.
-- 16, 19, 21 and 40, all in `count.rs`. 21's engine comes before 19 and
-  40 extend it, and before 16 moves the search's support out of
-  `count.rs`.
-- 10, 36 and 39, all in `layout.rs`.
+- 40, and the piece wave 4 left, in `count.rs`.
+- 36 and 49, in `layout.rs`.
 
 This is the order units are launched in, not a limit on what a session
 may touch.
@@ -1296,19 +1336,19 @@ but none of these builds the compiler.
 
 ## 4. The total, and where the estimate is weakest
 
-A unit lands once, when its rows pass, in about 15 to 20 minutes. About 46 units
-were left at the last count, about 130 hours of sessions: stage 1, 5 units,
-about 14 hours; stage 2, 32 units, about 88; the cache, 3 units, about 9;
-the code, 6 units, about 18. A third of each is builds and tests. Five
-lanes at once bring stages 1 and 2 to about 25 to 30 hours, if the lanes
-stay full.
+A unit lands once, when its rows pass, in about 15 to 20 minutes. 28 units
+are left, about 78 hours of sessions by their sizes: stage 1, 1 unit,
+about 2.5 hours; stage 2, 18 units, about 50; the cache, 3 units, about 8;
+the code, 6 units, about 18. A third of each is builds and tests. The
+three lanes bring stages 1 and 2 to about 25 hours, the length of the
+longest lane and 51, if the lanes stay full.
 
 **Where the estimate is weakest, most uncertain first.**
 1. **Code generation (units 56 to 61).** Nothing exists, no session has
    built a backend here, and the choice of how code is emitted is still
    open. Each size is a guess at the scale of a phase.
-2. **The cache (units 52 to 55).** The design is a hypothesis to be
-   researched. Units 54 and 55 could each turn out to be two.
+2. **The cache (units 52, 54 and 55).** The design of 52 and 55 is a
+   hypothesis to be researched. Unit 55 could turn out to be two.
 3. **The library as the root (unit 51).** It is whatever remains, which
    is unknown until stage 2 is done.
 4. **Waits (unit 44).** The rule is proved over an abstract system, and
@@ -1329,9 +1369,10 @@ stay full.
 - **Done:** the first defects and the structures most units build on: one
   walk of a type, places, roles, the printer, numbers, the entries of a
   call, loops.
-- **Now, five at a time:** the rest of stage 1 and stage 2, until every
-  rule of `language/` is checked and the library checks whole. About 37
+- **Now, three at a time:** the rest of stage 1 and stage 2, until every
+  rule of `language/` is checked and the library checks whole. 19
   units.
-- **After your approval:** the cache (3 units) and code generation (6).
+- **After your approval:** the rest of the cache (54 and 55) and code
+  generation (6 units).
 - **Beside:** the model's tie of the waits to the machine, and the open
   points of the text, each before the unit that needs it.
