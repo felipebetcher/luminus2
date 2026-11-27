@@ -32,6 +32,10 @@ pub fn reached(reason: Wrong) -> (usize, Reach) {
             60,
             Never("the kernel's driver takes each part where it walked it"),
         ),
+        Wrong::PartDropped => (
+            89,
+            Never("the kernel's driver takes or gives up each part it walks"),
+        ),
         Wrong::NotAdmitted => (3, Mutant),
         Wrong::Recursion => (4, Mutant),
         Wrong::Position => (
@@ -366,6 +370,7 @@ pub fn reasons() -> Vec<Wrong> {
     reasons.push(Wrong::OfItsThreadStored);
     reasons.push(Wrong::Unread);
     reasons.push(Wrong::Unfitted);
+    reasons.push(Wrong::PartDropped);
     reasons
 }
 

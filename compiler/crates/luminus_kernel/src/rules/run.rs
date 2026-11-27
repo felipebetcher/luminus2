@@ -420,6 +420,11 @@ pub enum Wrong {
     /// where it was counted (`typed.rs`). A fault of whoever drives the
     /// rule: no term is wrong.
     Misplaced,
+    /// A part walked that no rule took and none gave up: its events
+    /// would be counted nowhere while its term may stand in the block
+    /// (`count.rs`, `part_dropped`). A fault of whoever drives the rules:
+    /// no term is wrong.
+    PartDropped,
     /// A block mentions a block the kernel did not admit.
     NotAdmitted,
     /// A call inside a cycle of calls is not smaller by the lists the

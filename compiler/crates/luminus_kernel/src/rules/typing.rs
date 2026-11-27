@@ -2130,12 +2130,21 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// The type of a term of the block in work, in an environment whose
-    /// values are variables.
+    /// values are variables. The part carries the record of its walk,
+    /// which the rule that takes it places (`Check::walked`).
     ///
     /// # Errors
     ///
     /// What the rules refuse, and the unknown a rule waits on.
     pub fn infer(
+        &mut self,
+        term: Term,
+        environment: Environment,
+    ) -> Rule<'s, Typed<R::Unknown>, R> {
+        self.walked(|check| check.walk_inferred(term, environment))
+    }
+
+    fn walk_inferred(
         &mut self,
         term: Term,
         environment: Environment,
@@ -3009,8 +3018,17 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         // proof, which no rule would read otherwise.
         let type_ = stated.get(hypothesis.position);
         let typed = self.infer(type_, hypothesis.inside)?;
+        self.stated_type(typed).map(Some)
+    }
+
+    /// A type a finished term states that a rule asks for as a value, as
+    /// the hypothesis of a branch, which a driver that writes makes as a
+    /// value: walked in the position the rule entered for it and taken
+    /// there, a type, and its value.
+    fn stated_type(&mut self, typed: Typed<R::Unknown>) -> Rule<'s, Value<R::Unknown>, R> {
+        self.take(&typed)?;
         self.is_sort(typed.type_())?;
-        Ok(Some(self.value(&typed)?))
+        Ok(self.value(&typed)?)
     }
 
     /// The rule of a function type over a finished term. The kind the
@@ -3272,12 +3290,22 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// Refuses unless a term has a type, in an environment whose values
-    /// are variables.
+    /// are variables. The part carries the record of its walk, as
+    /// `infer` gives it.
     ///
     /// # Errors
     ///
     /// What the rules refuse, and the unknown a rule waits on.
     pub fn check(
+        &mut self,
+        term: Term,
+        environment: Environment,
+        expected: Value<R::Unknown>,
+    ) -> Rule<'s, Typed<R::Unknown>, R> {
+        self.walked(|check| check.walk_checked(term, environment, expected))
+    }
+
+    fn walk_checked(
         &mut self,
         term: Term,
         environment: Environment,

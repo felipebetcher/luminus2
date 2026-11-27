@@ -455,10 +455,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     ///
     /// The bound of the check, and a type no typed term has.
     pub fn settle(&mut self) -> Result<Faults<'s, R>, Wrong> {
-        debug_assert!(
-            self.count.each_record_placed(),
-            "a part walked is taken by a rule or given up"
-        );
+        if self.count.part_dropped() {
+            return Err(Wrong::PartDropped);
+        }
         let mut events = std::mem::take(&mut self.count.events);
         let next = std::mem::take(&mut self.count.next);
         let records = std::mem::take(&mut self.count.records);
@@ -476,22 +475,31 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let mut outcome = Ok(());
         let refined = self.state.region.refined();
         // The records are read from the member's, each where its `Part`
-        // stands: `returns` holds where to go on after each.
+        // stands: `returns` holds where to go on after each, and whether
+        // what is read there is read for what it owes alone.
         let mut at = records.first().map_or(u32::MAX, |record| record.first);
-        let mut returns: Vec<u32> = Vec::new();
+        let mut owed_only = false;
+        let mut returns: Vec<(u32, bool)> = Vec::new();
         loop {
             if at == u32::MAX {
                 match returns.pop() {
-                    Some(back) => at = back,
+                    Some((back, owed)) => (at, owed_only) = (back, owed),
                     None => break,
                 }
                 continue;
             }
             let index = at as usize;
-            replay.closed.visits(index);
-            if let Event::Part { record } = events[index] {
-                returns.push(next[index]);
+            if !owed_only {
+                replay.closed.visits(index);
+            }
+            if let Event::Part { record, erased } = events[index] {
+                returns.push((next[index], owed_only));
+                owed_only |= erased;
                 at = records[record as usize].first;
+                continue;
+            }
+            if owed_only && !matches!(events[index], Event::Oblige(..)) {
+                at = next[index];
                 continue;
             }
             match self.replay(&mut replay, &mut events, index) {

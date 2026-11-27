@@ -9,11 +9,13 @@ node (`compiler/architecture.md`, Who runs the rules). A value it
 builds of values, a goal or a part of a proof, is made by the rule of a
 call over values (`Check::applied`, `tuple_at`, `give_fitted`), and a
 goal is an `Expected` (`Check::as_type`). Where a rule does
-not serve it, the rule changes in `luminus_kernel`. A part whose place a
-later rule decides, as the scrutinee of a `match` that the rows take, a
-field of a tuple that makes its own type, an operand that is a part of
-the next, is walked as a part of its own (`Check::walked`), whose
-record the rule that takes it places.
+not serve it, the rule changes in `luminus_kernel`. Every part is
+walked as a part of its own (`Check::walked`, in `infer` and
+`check_against`), whose record the rule that takes it places, so a part
+whose place a later rule decides, as the scrutinee of a `match` that
+the rows take, a field of a tuple that makes its own type, an operand
+that is a part of the next, is held until then. A part no rule takes
+is given up (`Check::given_up`).
 
 What is written about a module is in the `//!` header of its file: what
 it is for, the rule it runs, its cost and what it does not read yet.

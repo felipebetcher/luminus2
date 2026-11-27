@@ -114,19 +114,29 @@ reach the writer, and no file of `rules/` or `oracle/` names it
 - `typed.rs` is what crosses between a rule and its driver. A part is a
   `Typed`, which only a rule makes: its term, its type, the environment
   and the binders it was made under, and what the count holds of its
-  walk. A part a driver walks through `Check::walked` carries the record
-  of the events of its walk, which the rule that takes it places where
-  it stands (`Check::stands`), once, wherever and whenever the part was
-  walked, so a part may be held across any closure. A part a rule made
+  walk. Each driver walks every part through `Check::walked` (the
+  kernel's `infer` and `check`, the elaborator's `infer` and
+  `check_against`), so a part carries the record of the events of its
+  walk, which the rule that takes it places where it stands
+  (`Check::stands`), once, wherever and whenever the part was walked,
+  so a part may be held across any closure. A record taken where
+  nothing is counted is read there for what its walk owes alone
+  (`Event::Part`): an obligation holds wherever a part stands. A part a rule made
   with no walk of its own is taken only in the position it was made in
   (`Check::take`, `Misplaced`), and a part stands twice only where
   nothing is counted (`again`). A part no rule takes is given up
   (`given_up`), and a question a search asks for its answer alone is
   walked `aside`: a record no rule placed is read nowhere. A part read
   and never taken would leave its events counted nowhere while its term
-  stands, a fault of the driver that the types do not rule out, so a
-  build with assertions stops at the replay where a record that holds
-  events was neither placed nor given up (`each_record_placed`). A statement
+  stands, a fault of the driver, so the replay refuses, in every build,
+  a record that holds events and was neither placed nor given up, nor
+  walked inside a part given up (`Count::part_dropped`,
+  `Wrong::PartDropped`): one pass over the records, each of which knows
+  the record it was walked inside and where it stands. A rule that reads
+  a part for its value alone takes it all the same: a declared type
+  (`DeclaringType::answer`), a hypothesis a branch states
+  (`stated_type`), a term written back (`read_back`) and a proof solved
+  (`solve_proof`), each where it stands. A statement
   in front takes its part through `in_front`, and a walk taken up later
   through `resume`. The type a rule asks a part at is an `Expected`.
   A rule writes its node through the `Writing` of its run: `Writer`, the

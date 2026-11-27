@@ -33,10 +33,11 @@
 //! that says where it stands. The log is records: the member's, and one
 //! for the events of each such walk. A `Part` event stands where the
 //! part does, and the replay reads its record there and nowhere else,
-//! so the log is replayed once, in the order of the source. A part no
-//! rule takes is given up, and its record read nowhere; one neither
-//! taken nor given up is a fault of the driver, which a build with
-//! assertions stops at the replay (`each_record_placed`).
+//! so the log is replayed once, in the order of the source; one taken
+//! where nothing is counted is read for what its walk owes alone. A part
+//! no rule takes is given up, and its record read nowhere; one neither
+//! taken nor given up is a fault of the driver, which the replay refuses
+//! in every build (`part_dropped`, `Wrong::PartDropped`).
 //!
 //! **What a path used.** Beside the log, each use is kept by its local,
 //! with the event it stands at, and the `match`es whose branches are being
@@ -699,9 +700,13 @@ pub(crate) enum Event<U, P> {
     EndBranches,
     Oblige(Obligation<U>, P),
     /// A part walked apart or later stands here: the replay reads the
-    /// events of its record here, and nowhere else.
+    /// events of its record here, and nowhere else. One taken where
+    /// nothing is counted is read for what its walk owes alone
+    /// (`Event::Oblige`, which holds wherever a part stands), and so is
+    /// each part placed in it.
     Part {
         record: u32,
+        erased: bool,
     },
 }
 
@@ -709,18 +714,39 @@ pub(crate) enum Event<U, P> {
 const NONE: u32 = u32::MAX;
 
 /// A run of events the replay reads in order (`Count::records`): its
-/// first event and its last, `NONE` where it has none.
+/// first event and its last, `NONE` where it has none, the record that
+/// was being written when it was opened, and where it stands.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Record {
     pub(crate) first: u32,
     last: u32,
+    /// The record its part was walked inside: one walked inside a part
+    /// given up stands nowhere with it.
+    within: u32,
+    stands: Stands,
+}
+
+/// Where the replay reads a record.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Stands {
+    /// Not said yet: its part is walked and neither taken nor given up.
+    Open,
+    /// Where the `Part` event at this index places it.
+    At(u32),
+    /// Nowhere: its part was given up, or taken where nothing counts.
+    Nowhere,
 }
 
 impl Record {
-    const EMPTY: Self = Self {
-        first: NONE,
-        last: NONE,
-    };
+    /// A record of no event, opened inside `within`.
+    fn opened(within: u32) -> Self {
+        Self {
+            first: NONE,
+            last: NONE,
+            within,
+            stands: Stands::Open,
+        }
+    }
 }
 
 /// The first event of the walk of the value of a statement, where one is
@@ -850,13 +876,9 @@ pub(crate) struct Count<U, P> {
     /// The records being written, innermost last: an event goes to the
     /// last, or to the member's where none is.
     writing: Vec<u32>,
-    /// The `Part` event that places each record placed: a use in it
-    /// stands where the part does, inside the subjects around that event
-    /// (`spent`).
-    pub(crate) placed: Map<u32, u32>,
-    /// Each record placed nowhere (`placed_nowhere`), with how many events
-    /// were logged then, and the events logged while its part was walked.
-    nowhere: Map<u32, (u32, u32, u32)>,
+    /// Each record placed nowhere (`placed_nowhere`), in the order they
+    /// were, for an attempt given up to say them open again.
+    nowhere: Vec<u32>,
     /// Where a part walked later stands while it is walked: the uses
     /// logged then stand there.
     standing_at: Option<u32>,
@@ -922,6 +944,7 @@ pub(crate) struct Capture<U, P> {
 pub(crate) struct CountMark<U, P> {
     events: usize,
     records: usize,
+    nowhere: usize,
     writing: Vec<u32>,
     erased: u32,
     place: P,
@@ -995,10 +1018,9 @@ impl<U, P: Default> Count<U, P> {
             next: Vec::new(),
             before: Vec::new(),
             owner: Vec::new(),
-            records: vec![Record::EMPTY],
+            records: vec![Record::opened(0)],
             writing: Vec::new(),
-            placed: Map::default(),
-            nowhere: Map::default(),
+            nowhere: Vec::new(),
             standing_at: None,
             open_branches: Vec::new(),
             paths: Vec::new(),
@@ -1011,22 +1033,37 @@ impl<U, P: Default> Count<U, P> {
         }
     }
 
-    /// Whether each record that holds events is read somewhere or placed
-    /// nowhere, or was walked inside a part placed nowhere: a part a
-    /// driver walked and then dropped, as a part read and never taken,
-    /// would leave its events counted nowhere while its term stands in
-    /// the block, a fault of whoever drives the rules. O(the records
-    /// times those placed nowhere), in a build with assertions alone.
-    pub(crate) fn each_record_placed(&self) -> bool {
-        (1..self.records.len() as u32).all(|record| {
-            let first = self.records[record as usize].first;
-            first == NONE
-                || self.placed.contains_key(&record)
-                || self
-                    .nowhere
-                    .values()
-                    .any(|&(_, start, end)| start <= first && first < end)
-        })
+    /// Whether a part was walked and then dropped: a record that holds
+    /// events, read nowhere it is placed, and walked inside no part
+    /// given up. Its events would be counted nowhere while its term may
+    /// stand in the block, a fault of whoever drives the rules, which the
+    /// replay refuses (`Wrong::PartDropped`). Each record is opened after
+    /// the one it was walked inside, so one pass in their order says
+    /// which stand nowhere with what holds them. O(the records).
+    pub(crate) fn part_dropped(&self) -> bool {
+        let mut nowhere = vec![false; self.records.len()];
+        for (index, record) in self.records.iter().enumerate().skip(1) {
+            nowhere[index] = record.stands == Stands::Nowhere || nowhere[record.within as usize];
+            if record.stands == Stands::Open && record.first != NONE && !nowhere[index] {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// The `Part` event that places a record, where one does: a use in it
+    /// stands where the part does, inside the subjects around that event
+    /// (`spent`). O(1).
+    pub(crate) fn placed_at(&self, record: u32) -> Option<u32> {
+        match self.records[record as usize].stands {
+            Stands::At(part) => Some(part),
+            Stands::Open | Stands::Nowhere => None,
+        }
+    }
+
+    /// Whether a record is said: placed, or placed nowhere. O(1).
+    fn said(&self, record: u32) -> bool {
+        self.records[record as usize].stands != Stands::Open
     }
 
     /// Logs an event at the end of the record being written: O(1).
@@ -1046,10 +1083,19 @@ impl<U, P: Default> Count<U, P> {
         index
     }
 
-    /// A record of no event, which a `Part` places. O(1).
+    /// A record of no event, which a `Part` places, opened inside the
+    /// record being written. O(1).
     fn new_record(&mut self) -> u32 {
-        self.records.push(Record::EMPTY);
+        let within = self.writing.last().copied().unwrap_or(0);
+        self.records.push(Record::opened(within));
         self.records.len() as u32 - 1
+    }
+
+    /// Places a record at a `Part` event logged for it. O(1).
+    fn place(&mut self, record: u32, erased: bool) -> u32 {
+        let part = self.push(Event::Part { record, erased });
+        self.records[record as usize].stands = Stands::At(part);
+        part
     }
 
     /// Forgets the log: its events and its records. O(1).
@@ -1059,9 +1105,8 @@ impl<U, P: Default> Count<U, P> {
         self.before.clear();
         self.owner.clear();
         self.records.clear();
-        self.records.push(Record::EMPTY);
+        self.records.push(Record::opened(0));
         self.writing.clear();
-        self.placed.clear();
         self.nowhere.clear();
     }
 
@@ -1119,8 +1164,7 @@ impl<U, P: Default> Count<U, P> {
             owner: _,
             records,
             writing,
-            placed: _,
-            nowhere: _,
+            nowhere,
             standing_at,
             open_branches,
             paths,
@@ -1134,6 +1178,7 @@ impl<U, P: Default> Count<U, P> {
         CountMark {
             events: events.len(),
             records: records.len(),
+            nowhere: nowhere.len(),
             writing: writing.clone(),
             erased: *erased,
             place: *place,
@@ -1190,12 +1235,23 @@ impl<U, P: Default> Count<U, P> {
         }
         self.fields_out_of
             .retain(|_, &mut (_, _, bound)| bound < written);
-        self.placed
-            .retain(|&record, &mut part| (record as usize) < mark.records && part < written);
-        self.nowhere
-            .retain(|&record, &mut (at, _, _)| (record as usize) < mark.records && at <= written);
         self.captures.retain(|capture| capture.written < written);
         self.records.truncate(mark.records);
+        // A record older than the mark that was said since is open again:
+        // O(the events and the records given up since).
+        for event in &self.events[mark.events..] {
+            if let &Event::Part { record, .. } = event
+                && (record as usize) < mark.records
+            {
+                self.records[record as usize].stands = Stands::Open;
+            }
+        }
+        for &record in &self.nowhere[mark.nowhere..] {
+            if (record as usize) < mark.records {
+                self.records[record as usize].stands = Stands::Open;
+            }
+        }
+        self.nowhere.truncate(mark.nowhere);
         // A record older than the mark ends at its last event before it:
         // O(the events logged since), each record walked back once.
         for index in (mark.events..self.events.len()).rev() {
@@ -1206,7 +1262,10 @@ impl<U, P: Default> Count<U, P> {
                     last = self.before[last as usize];
                 }
                 match last {
-                    NONE => self.records[record] = Record::EMPTY,
+                    NONE => {
+                        self.records[record].first = NONE;
+                        self.records[record].last = NONE;
+                    }
                     last => {
                         self.next[last as usize] = NONE;
                         self.records[record].last = last;
@@ -1221,6 +1280,7 @@ impl<U, P: Default> Count<U, P> {
         let CountMark {
             events,
             records: _,
+            nowhere: _,
             writing: _,
             erased,
             place,
@@ -1944,9 +2004,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     pub fn later(&mut self) -> Later<R::Unknown, R::Place> {
         let splice = (self.count.erased == 0).then(|| {
             let record = self.count.new_record();
-            let part = self.count.push(Event::Part { record });
-            self.count.placed.insert(record, part);
-            (part, record)
+            (self.count.place(record, false), record)
         });
         self.count.paths.push(self.count.open_branches.clone());
         Later {
@@ -2023,40 +2081,37 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         answer
     }
 
-    /// Says that a part walked stands here: its record is read here, or
-    /// nowhere where nothing is counted. A record is placed once: a part
-    /// a rule takes twice, as a subject and as a value, stands where it
-    /// was first taken. O(1).
+    /// Says that a part walked stands here: its record is read here, for
+    /// what it owes alone where nothing is counted (`Event::Part`). A
+    /// record is placed once: a part a rule takes twice, as a subject and
+    /// as a value, stands where it was first taken. O(1), and where
+    /// nothing is counted the locals it used and their uses.
     pub(crate) fn stands(&mut self, logged: Logged) {
-        if logged.is_empty()
-            || self.count.placed.contains_key(&logged.record)
-            || self.count.nowhere.contains_key(&logged.record)
-        {
+        if logged.is_empty() || self.count.said(logged.record) {
             return;
         }
-        if self.count.erased > 0 {
-            self.placed_nowhere(logged);
-            return;
+        let erased = self.count.erased > 0;
+        if erased {
+            self.spent_nowhere(logged);
         }
-        let record = logged.record;
-        let part = self.count.push(Event::Part { record });
-        self.count.placed.insert(record, part);
+        self.count.place(logged.record, erased);
     }
 
     /// Says that the events of a part walked stand nowhere, and that the
     /// uses it logged are none on any path (`spent`). O(the locals it
     /// used and their uses).
     pub(crate) fn placed_nowhere(&mut self, logged: Logged) {
-        if logged.is_empty()
-            || self.count.placed.contains_key(&logged.record)
-            || self.count.nowhere.contains_key(&logged.record)
-        {
+        if logged.is_empty() || self.count.said(logged.record) {
             return;
         }
-        let at = self.count.events.len() as u32;
-        self.count
-            .nowhere
-            .insert(logged.record, (at, logged.start, logged.end));
+        self.count.records[logged.record as usize].stands = Stands::Nowhere;
+        self.count.nowhere.push(logged.record);
+        self.spent_nowhere(logged);
+    }
+
+    /// Says that the uses a part walked logged are none on any path
+    /// (`spent`). O(the locals it used and their uses).
+    fn spent_nowhere(&mut self, logged: Logged) {
         for event in &self.count.events[logged.start as usize..logged.end as usize] {
             if let Event::Use { local, .. } = event
                 && let Some(uses) = self.count.uses.get_mut(local)

@@ -127,11 +127,14 @@ elaborator writes no term and types none, and a rule has one text.
 
 What crosses between a rule and a driver is made by a rule
 (`luminus_kernel`, `typed.rs`). A part is a `Typed`: its term, its type,
-and what the count holds of its walk, which no driver can write. A
-part walked through `Check::walked` carries the record of the events of
-its walk, and the rule that takes it places the record where it stands,
-once, wherever the part was walked; a part no rule takes is given up,
-and its record is read nowhere. A rule enters the position of a part
+and what the count holds of its walk, which no driver can write. Each
+driver walks every part through `Check::walked`, so a part carries the
+record of the events of its walk, and the rule that takes it places the
+record where it stands, once, wherever the part was walked: where
+nothing is counted, for what its walk owes alone. A part no rule takes
+is given up, and its record is read nowhere; one neither taken nor
+given up is refused at the replay in every build (`PartDropped`), a
+fault of the driver, never a silence. A rule enters the position of a part
 before the step that asks it, and a part a rule made with no walk of
 its own is taken only in the position it was made in (`Misplaced`); a
 part stands twice only where nothing is counted (`Check::again`). The

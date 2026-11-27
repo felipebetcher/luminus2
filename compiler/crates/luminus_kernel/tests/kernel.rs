@@ -647,16 +647,14 @@ fn a_part_stands_twice_only_where_nothing_is_counted() {
     // Walked where nothing is counted, it has no events, and stands again.
     let declaring = check.declared_type();
     let erased = check.sort(Fresh::NEW, None, false).unwrap();
-    declaring.answer(&mut check, &erased).unwrap();
+    let erased = declaring.answer(&mut check, erased).unwrap();
     assert!(check.again(&erased).is_ok());
 }
 
 /// Dropped with neither, a walked part would leave its events counted
 /// nowhere while its term may stand in the block: a fault of the driver,
-/// which a build with assertions stops at the replay.
+/// which the replay refuses in every build.
 #[test]
-#[cfg(debug_assertions)]
-#[should_panic(expected = "a part walked is taken by a rule or given up")]
 fn a_part_walked_and_dropped_is_a_fault_of_the_driver() {
     let trial = Trial {
         writer: Writer::default(),
@@ -672,7 +670,7 @@ fn a_part_walked_and_dropped_is_a_fault_of_the_driver() {
         })
         .unwrap();
     drop(dropped);
-    let _ = check.settle();
+    assert!(matches!(check.settle(), Err(Wrong::PartDropped)));
 }
 
 #[test]

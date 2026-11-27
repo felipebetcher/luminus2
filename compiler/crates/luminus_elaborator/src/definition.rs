@@ -1700,8 +1700,7 @@ pub(crate) fn declared_driven<'s>(
 ) -> Elab<Typed<Unknown>> {
     let declaring = check.declared_type();
     let typed = walk(check)?;
-    declaring.answer(check, &typed)?;
-    Ok(typed)
+    Ok(declaring.answer(check, typed)?)
 }
 
 /// The rule of the body of a definition, driven: `walk` walks it at the
@@ -2214,11 +2213,10 @@ fn type_labelled(
             )),
         };
         let type_ = if items.is_empty() {
-            let typed = result(check)?;
-            check
-                .is_sort(typed.type_())
-                .map_err(|refusal| blame(check, refusal.into(), at_node(constructor)))?;
-            typed
+            // The rule of a declared type, as the kernel reads a
+            // constructor's type that is no function type.
+            declared_driven(check, result)
+                .map_err(|stop| blame(check, stop, at_node(constructor)))?
         } else {
             // Building a value is no call: the kind of the type of a
             // constructor says nothing, and is not found.

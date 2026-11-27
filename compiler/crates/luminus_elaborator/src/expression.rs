@@ -170,7 +170,7 @@ pub(crate) fn stand_at(check: &mut Ck<'_>, at: crate::names::At) {
 pub(crate) fn infer<'s>(check: &mut Ck<'s>, node: Node) -> Elab<Typed<Unknown>> {
     stand_at(check, at_node(node));
     check
-        .nested(|check| infer_form(check, node))
+        .walked(|check| check.nested(|check| infer_form(check, node)))
         .map_err(|stop| blame(check, stop, at_node(node)))
 }
 
@@ -182,7 +182,7 @@ pub(crate) fn check_against<'s>(
 ) -> Elab<Typed<Unknown>> {
     stand_at(check, at_node(node));
     check
-        .nested(|check| check_form(check, node, expected))
+        .walked(|check| check.nested(|check| check_form(check, node, expected)))
         .map_err(|stop| blame(check, stop, at_node(node)))
 }
 

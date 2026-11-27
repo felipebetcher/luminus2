@@ -269,7 +269,12 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         self.enter_erased();
         // Checked against the type of the hole: a proof of what conversion
         // makes of it, as a congruence to a call that computes to a value.
+        // It stands where the hole does, so it is taken where it is read,
+        // as a term read back is (`read_back`).
         let read = self.check(term, home, goal);
+        if let Ok(read) = &read {
+            self.stands_inside(read);
+        }
         self.leave();
         self.body_awaited_again(held);
         match read {

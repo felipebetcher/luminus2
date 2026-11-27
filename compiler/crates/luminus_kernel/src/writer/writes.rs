@@ -616,7 +616,9 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
     /// (`termination.rs`, `hold_body`), so its binders are no parameters
     /// the calls of that body are read against. It is no position of the
     /// program: a call there of a member not decided yet leans on nothing
-    /// (`Count::read_back`). O(the term).
+    /// (`Count::read_back`). The term stands in the block where it is
+    /// written, so it is taken where it is read: nothing of it is
+    /// counted, and what its walk owes is judged there. O(the term).
     pub(crate) fn read_back(
         &mut self,
         term: Term,
@@ -626,6 +628,9 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         self.enter_erased();
         self.count.read_back += 1;
         let typed = self.infer(term, environment);
+        if let Ok(typed) = &typed {
+            self.stands_inside(typed);
+        }
         self.count.read_back -= 1;
         self.leave();
         self.body_awaited_again(held);

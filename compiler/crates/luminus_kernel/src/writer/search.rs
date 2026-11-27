@@ -76,7 +76,7 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
             match self.count.before[at] {
                 u32::MAX => {
                     let record = self.count.owner[at];
-                    at = *self.count.placed.get(&record)? as usize;
+                    at = self.count.placed_at(record)? as usize;
                 }
                 before => return Some(before as usize),
             }

@@ -124,7 +124,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 self.leave();
                 let declaring = self.declared_type();
                 let walked = self.infer(type_, Environment::EMPTY)?;
-                declaring.answer(self, &walked)?;
+                drop(declaring.answer(self, walked)?);
                 self.enter_erased();
                 Ok(Vec::new())
             }
@@ -1364,8 +1364,8 @@ pub struct DeclaringType {
 }
 
 impl DeclaringType {
-    /// The type, walked in the position entered, which the driver keeps:
-    /// it is a type.
+    /// The type, walked in the position entered: it is a type, taken
+    /// there, and handed back for the driver to keep.
     ///
     /// # Errors
     ///
@@ -1373,12 +1373,13 @@ impl DeclaringType {
     pub fn answer<'s, R: Run<'s>>(
         self,
         check: &mut Check<'s, R>,
-        type_: &Typed<R::Unknown>,
-    ) -> Result<(), Refusal<R::Unknown>> {
+        type_: Typed<R::Unknown>,
+    ) -> Result<Typed<R::Unknown>, Refusal<R::Unknown>> {
         let Self { entered: () } = self;
+        check.take(&type_)?;
         check.leave();
         check.is_sort(type_.type_())?;
-        Ok(())
+        Ok(type_)
     }
 }
 
