@@ -535,9 +535,12 @@ impl<'s> Unknowns<'s> {
 
 /// Takes what the kernel told since this was last done: each question of
 /// a kind that waits becomes a step that waits on its entry
-/// (`Check::take_kinds_waiting`), then what waits on each entry given a
-/// value or a kind wakes (`Check::take_given`), in the order given. So a
-/// question kept before the entry it waits on was given wakes with it.
+/// (`Check::take_kinds_waiting`), and so does each value a node states
+/// that could not be written yet, as the comparison of the entry written
+/// in its place with it (`Check::take_stated_waiting`); then what waits
+/// on each entry given a value or a kind wakes (`Check::take_given`), in
+/// the order given. So a step kept before the entry it waits on was given
+/// wakes with it.
 /// Every reader of the steps and of what is woken below goes through it
 /// first, so none reads them short of what the kernel told. O(what was
 /// told and what waited on it).
@@ -547,6 +550,15 @@ pub(crate) fn told(check: &mut Ck<'_>) {
         let place = unknowns.entry(waits.question.unknown()).place;
         let step = Waiting::new(Waits::Kind(waits.question), place, waits.refined);
         unknowns.wait_new(waits.on, step);
+    }
+    for waits in check.take_stated_waiting() {
+        let unknowns = &mut crate::elaboration::unknowns(check);
+        let place = unknowns.entry(waits.entry).place;
+        let what = Waits::Comparison {
+            found: waits.written,
+            expected: waits.value,
+        };
+        unknowns.wait_new(waits.on, Waiting::new(what, place, waits.refined));
     }
     for unknown in check.take_given() {
         crate::elaboration::unknowns(check).wake(unknown);

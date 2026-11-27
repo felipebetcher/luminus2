@@ -29,23 +29,11 @@ pub struct ConstructorAt {
     pub value: Option<Value<Unknown>>,
 }
 
-/// A run that writes the block in work: an elaborator's. What a value
-/// written back as a term reads of the scope (`quote.rs`), and what it is
-/// told of what the writer made. `Kernel::admit`'s run is none, so it has
-/// no quote and no unknown, by type.
-pub trait Writes<'s>: Run<'s, Unknown = Unknown, Writing = Writer<'s>> {
-    /// Told that an unknown, whose value is `written`, stands for a value
-    /// that cannot be written yet: the two are to be one.
-    ///
-    /// # Errors
-    ///
-    /// What comparing the two refuses.
-    fn stands_for(
-        check: &mut Check<'s, Self>,
-        written: Value<Unknown>,
-        value: Value<Unknown>,
-    ) -> Result<(), Refusal<Unknown>>;
-}
+/// A run that writes the block in work: an elaborator's. `Kernel::admit`'s
+/// run is none, so it has no quote and no unknown, by type.
+pub trait Writes<'s>: Run<'s, Unknown = Unknown, Writing = Writer<'s>> {}
+
+impl<'s, R: Run<'s, Unknown = Unknown, Writing = Writer<'s>>> Writes<'s> for R {}
 
 impl<'s, R: Writes<'s>> Check<'s, R> {
     /// A term a rule of the writer wrote at the scope now, at the type
@@ -311,8 +299,9 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
 
     /// A value a node states, written back in the scope now: the type of
     /// a statement, a motive, the type of a hypothesis. Where the value
-    /// holds an unknown that is not written yet, an unknown stands for
-    /// it, and is solved to the value once it can be written.
+    /// holds an unknown that is not written yet, an entry stands for it,
+    /// and the two are kept for the driver to make one once what the
+    /// value waits on is given (`Check::take_stated_waiting`).
     ///
     /// # Errors
     ///
@@ -326,11 +315,11 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
     ) -> Result<Term, Refusal<Unknown>> {
         match quote_naming(self, value, Target::Here, naming, &mut Vec::new()) {
             Ok(term) => Ok(term),
-            Err(Escape::Waits(_)) => {
-                let (_, term) = self.unknown_here(type_)?;
+            Err(Escape::Waits(on)) => {
+                let (entry, term) = self.unknown_here(type_)?;
                 let environment = self.run.writing().environment_now();
                 let written = self.evaluate(term, environment)?;
-                R::stands_for(self, written, value)?;
+                self.stated_waits_on(entry, written, value, on);
                 Ok(term)
             }
             Err(Escape::Wrong(wrong)) => Err(wrong.into()),

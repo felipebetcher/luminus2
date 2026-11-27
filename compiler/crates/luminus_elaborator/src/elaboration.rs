@@ -59,7 +59,7 @@ use std::sync::Arc;
 use luminus_diagnostics::{Code, Diagnostic, Message};
 use luminus_kernel::{
     Budget, Check, Checkpoint, Environment, Local, MadeAs, Refinement, Refusal, Run, Value, Writer,
-    Writes, Writing, Wrong,
+    Writing, Wrong,
 };
 use luminus_structures::PersistentMap;
 use luminus_syntax::{Node, Statement, Token};
@@ -969,16 +969,6 @@ impl<'s> Run<'s> for Elaboration<'s> {
         naming: &[(Local<Unknown>, u32)],
     ) -> Result<Term, Refusal<Unknown>> {
         check.stated_value(value, type_, naming)
-    }
-}
-
-impl<'s> Writes<'s> for Elaboration<'s> {
-    fn stands_for(
-        check: &mut Ck<'s>,
-        written: Value<Unknown>,
-        value: Value<Unknown>,
-    ) -> Result<(), Refusal<Unknown>> {
-        crate::unify::fits_or_waits(check, written, value)
     }
 }
 
