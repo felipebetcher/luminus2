@@ -1,0 +1,22 @@
+// A part whose type a later statement fixes is walked there, and what it
+// uses is counted where it stands: the constructor below waits on `T`,
+// which `held: Purse = kept` fixes, and the use refused is the second in
+// the order of the source, whichever was walked first.
+
+Coin = linear type { Of(bits: u64) };
+Purse = linear type { Of(coin: Coin) };
+external spend: function (coin: Coin) -> Unit;
+keep = function (T: Type, value: T) -> T { value };
+
+twice = function (coin: Coin) -> Purse {
+    kept = keep(value = .Of(coin = coin));
+    spent = spend(coin = coin); //~ ERROR LUS4001
+    held: Purse = kept;
+    held
+};
+
+once = function (coin: Coin) -> Purse {
+    kept = keep(value = .Of(coin = coin));
+    held: Purse = kept;
+    held
+};

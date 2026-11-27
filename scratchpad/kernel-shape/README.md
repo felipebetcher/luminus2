@@ -36,7 +36,7 @@ git ignores, so it is on one machine only.
 | 1 | The overflow in the rank check; the three counts; conversion with three answers | A forged rank is refused, with a test. The numbers exist. Conversion calls no one, and what "blocked" is is written |
 | 2 | `call` as a value with `next` and `give` | The pattern of a rule as a value is in the code and in the text |
 | 3 | The other rules that take a closure, in two groups | No rule calls the elaborator |
-| 4 | The table of positions and the analyses over a finished statement; memos that keep what they read | The count comes from the finished term, the token search reads what the analyses left, and the O(depth squared) case is gone |
+| 4 | The table of positions and the analyses over a finished statement; memos that keep what they read | The count comes from the finished term, the token search reads the kernel's log through an index of its own, outside the kernel, and the O(depth squared) case is gone |
 | 5 | An unknown as an entry of the context | The kernel is no longer generic |
 
 Stage 2 is the records of a block kept across runs.
@@ -75,9 +75,9 @@ over each finished statement of a sequence of the definition's own, and
 reads what is left where the definition is whole; the tests compare it
 with the replay of the whole definition on every program. The answers
 the region keeps say what they read (`answers.rs`), and a term in an
-environment has one value. What the wave did not reach is one piece,
-below: the search for a token still keeps its own account of the
-statement in work.
+environment has one value. The search for a token keeps its own
+account of the statement in work: an index of the kernel's log, outside
+the kernel, which the count of the finished statement judges (below).
 
 Wave 5 is in work on `refactor/no-run`: an unknown as an entry of the
 context, and the kernel no longer generic. Steps 1 to 6 are landed: an
@@ -88,13 +88,10 @@ the writer leaves it only frozen, and of `Run` only the type of
 unknowns is left. `wave5.md` has the design, the order of the steps
 and where each stands.
 
-What is left runs in this order, one session at a time, since each
-changes what the next one reads: the piece wave 4 left, then steps 8
-and 9. The
-piece wave 4 left comes before step 8 because it removes the brackets
-of the count, which are five of the dozen functions of the kernel that
-still run a closure of the driver, and step 8 turns what is left of
-them into data.
+What is left is steps 8 and 9 of wave 5, one session at a time. Of the
+brackets of the count, `resume`, `computed`, `definition_walked` and
+`aside` are left for step 8 to make steps or marks; `in_front` is a mark
+already.
 
 ## The closing run
 
@@ -107,21 +104,15 @@ passes it, and so does the stage at `1d6e36ff`.
 
 ## The piece wave 4 left
 
-**The search's account of the statement in work.** The search for a
-token asks what a path has left while it stands inside parts whose
-place is said only where a rule takes them, and reads an index of its
-own (`Check::spent`, `writer/search.rs`). The reading of the count
-ahead, which is to replace it, is on `refactor/front-opened-first`, and
-a build with assertions compares what each caller concludes from the
-two (`wave4.md`, Where the piece of the front stands). It agrees on every
-program as written and parts on ten checks of the meetings net with
-every pair. The writing part opened before its walk
-(`wip/writing-part-opened-first`) leaves those ten as they are and
-moves one answer, so it is not landed: the piece waits on a decision
-between placing every part where it is walked, the value of an end
-among them, and closing it with the search keeping its own account
-outside the kernel. `in_front` is a mark already (`front_opens`). The
-piece comes before step 8 of wave 5.
+Closed. The search asks what a path has left inside the statement in
+work, where parts are walked whose place a rule says only where it
+takes them; that is how the rules are. So the search keeps its own
+account, an index of the kernel's log (`luminus_elaborator`,
+`tokens/index.rs`), made only from a view the kernel gives
+(`writer/logged.rs`) and taken back with the log by the log's own
+stamps, and the kernel's count of the finished statement is the judge.
+The kernel holds nothing of a search. `wave4.md`, The search's account,
+has the evidence, and `search-account.md` what was read.
 
 ## For a round on speed, later
 
@@ -145,6 +136,9 @@ was seen on the way and left, for a round that will be about speed:
 
 ## Open
 
+- Whether a name the elaborator adds for a value given straight back is a binder that runs (LUS6002, `inductive/unbound.lus` under
+  `under-match+called-function`); `wip/writing-part-opened-first` and
+  `wip/search-reads-the-count-ahead` hold what was built toward the other answer.
 - A comparison kept to wait (`Waits::Comparison`) holds the two types
   whole and is asked whole when woken. Its pairs would be enough.
 - The places a cast goes along come from the cast's own walk of the two
