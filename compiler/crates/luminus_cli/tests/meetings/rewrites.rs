@@ -148,6 +148,11 @@ impl Equality {
         else {
             return None;
         };
+        // A mark before the `type`, as `proposition type`, is read through.
+        let value = match statement.expression(value) {
+            Expression::Marked { operand, .. } => operand,
+            _ => value,
+        };
         let Expression::Type { constructors, .. } = statement.expression(value) else {
             return None;
         };
