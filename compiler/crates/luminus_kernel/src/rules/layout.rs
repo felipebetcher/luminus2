@@ -332,10 +332,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         words: Words,
         type_: Value<R::Unknown>,
     ) -> Result<Value<R::Unknown>, Wrong> {
-        let function = self.state.region.rigid(RigidNode {
-            mention: words.call.mention,
-            arguments: None,
-        });
+        let function = Value::Rigid(self.state.rigid_member(words.call.mention));
         let arguments = self.state.run_of(&[type_]);
         self.state
             .eliminate_value(&self.run, function, Elimination::Apply(arguments))
@@ -1118,8 +1115,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         while telescope.given() < telescope.count() {
             let binder = self.next_binder(&telescope)?;
             let type_ = self.parameter(&telescope)?;
-            let class_type = match declared {
-                Some(declared) => self.parameter(&declared)?,
+            let class_type = match &declared {
+                Some(declared) => self.parameter(declared)?,
                 None => type_,
             };
             if declared.is_some() && self.holds_in_work(class_type, in_work)? {

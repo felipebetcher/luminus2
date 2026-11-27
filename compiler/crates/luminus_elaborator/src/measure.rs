@@ -254,9 +254,10 @@ pub(crate) fn fueled_type<'s>(
                     type_,
                 });
             }
-            let at = *telescope.borrow();
+            let at = telescope.borrow();
             let shape = check.binder_shape(&at)?;
             let parameter = check.parameter(&at)?;
+            drop(at);
             let name = shape.name.map(|name| check.run_mut().writer.name(&name));
             Ok::<_, crate::elaboration::Stop>(BinderPart {
                 name,
@@ -271,8 +272,8 @@ pub(crate) fn fueled_type<'s>(
             if position == count {
                 return Ok(DefaultPart::Found);
             }
-            let at = *telescope.borrow();
-            Ok(match check.binder_shape(&at)?.default {
+            let shape = check.binder_shape(&telescope.borrow())?;
+            Ok(match shape.default {
                 DefaultShape::Written => DefaultPart::Written,
                 DefaultShape::Found => DefaultPart::Found,
                 DefaultShape::Given(default) => {
@@ -290,8 +291,7 @@ pub(crate) fn fueled_type<'s>(
             let _ = crate::unify::give_fitted(check, &mut telescope.borrow_mut(), local);
         },
         |check, _| {
-            let at = *telescope.borrow();
-            let result = check.result(&at)?;
+            let result = check.result(&telescope.borrow())?;
             Ok(check.written_typed(result)?)
         },
     );

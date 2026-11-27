@@ -777,10 +777,20 @@ pub struct Shortcuts {
     /// a tag, the binders a function type calls through, the positions of
     /// a member skipped by conversion, and what the elaborator keeps
     /// across steps of its walk. Off, each is found again where it is
-    /// asked. What is shared rather than answered (the neutral of a
-    /// mention, the instance of a path, the level of a site) is not a
-    /// shortcut.
+    /// asked. What is shared rather than answered (the instance of a
+    /// path, the level of a site) is not a shortcut.
     pub kept: bool,
+    /// A member mentioned under one reading is one value (`evaluate.rs`,
+    /// `member`). Off, each mention evaluated is a new neutral or rigid.
+    pub mentions: bool,
+    /// A term a rule asks in an environment is its one value, the
+    /// suspension an argument of it is (`Region::suspended`), and the
+    /// machine reads that suspension where a subject it reads at once
+    /// has one (`evaluate.rs`, One value of a term). Off, a rule's term
+    /// is evaluated again where it is asked, and the machine enters each
+    /// subject. A term read twice as an argument is one suspension either
+    /// way: the reading of numbers rests on it (`reading.rs`).
+    pub values: bool,
     /// Two values found one are read again as one (`Region::pairs`).
     pub pairs: bool,
     /// The type found for a term is read again (`Region::types`).
@@ -813,6 +823,8 @@ impl Shortcuts {
     /// Every shortcut taken.
     pub const ALL: Self = Self {
         kept: true,
+        mentions: true,
+        values: true,
         pairs: true,
         types: true,
         neutral_types: true,
@@ -825,6 +837,8 @@ impl Shortcuts {
     /// None taken.
     pub const NONE: Self = Self {
         kept: false,
+        mentions: false,
+        values: false,
         pairs: false,
         types: false,
         neutral_types: false,

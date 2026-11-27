@@ -86,8 +86,9 @@
 //! the region holds what the rules made outside the machine, what each
 //! run gave back or wrote into a cell, and, while a run is in work,
 //! what its stack holds: the steps of evaluation do not count, and
-//! `Limits::space` bounds the bytes. A definition mentioned under one
-//! reading is one neutral (`mentions`), so its value is held once. What
+//! `Limits::space` bounds the bytes. A member mentioned under one
+//! reading is one value (`mentions`), so the body of a definition is held
+//! once. What
 //! the rules made outside a run is released when the check ends, when
 //! the region is cleared whole and keeps its memory, and by `rollback`,
 //! for a comparison that is given up: it empties every cell written
@@ -291,6 +292,12 @@ impl Mention {
     /// block it reads.
     pub(crate) fn reading(self) -> Instance {
         self.reading
+    }
+
+    /// What tells two mentions apart: the reading, the block and the
+    /// member.
+    pub(crate) fn key(self) -> (Instance, u32, Member) {
+        (self.reading, self.global.source.0, self.global.member)
     }
 }
 
@@ -934,16 +941,19 @@ pub struct Region<U> {
     /// the weak head of what it eliminates (`evaluate.rs`, `Weak`), where
     /// no cell keeps it: it read what a refinement gave, or is a neutral.
     pub(crate) through: Answers<Neutral<U>, Value<U>, U, Stable>,
-    /// The neutral of each definition mentioned, by the instance and
-    /// the site of the mention, the block and the member: a definition
-    /// mentioned twice under one reading is one neutral, so its body is
-    /// opened once and the value is held once (`evaluate.rs`,
-    /// `mention`). No answer: a cell is taken back by the trail.
-    pub(crate) mentions: Memo<(Instance, u32, u32, Member), Neutral<U>>,
-    /// The suspension of each term read as an argument, by the instance,
-    /// the term and its environment: a term written twice in one
-    /// environment, as `self(w1) + self(w1)`, is one suspension, forced
-    /// once (`evaluate.rs`, `argument`). What a run made is forgotten at
+    /// The value of each member mentioned, by its mention: a member
+    /// mentioned twice under one reading, at two sites or by a rule, is
+    /// one value, a neutral for a definition, whose body is then opened
+    /// once and held once, and a rigid for any other member, which every
+    /// answer kept of it serves (`evaluate.rs`, `member`). No answer: a
+    /// cell is taken back by the trail, and whether the member unfolds is
+    /// read at each mention.
+    pub(crate) mentions: Memo<(Instance, u32, Member), Value<U>>,
+    /// The one value of a term in an environment, by the instance, the
+    /// term and the environment: a suspension, forced once. A term
+    /// written twice in one environment, as `self(w1) + self(w1)`, is one
+    /// suspension (`evaluate.rs`, `argument`), and so is a term a rule
+    /// asks twice (`State::evaluate`). What a run made is forgotten at
     /// each collection, which moves it; no answer, so forgetting changes
     /// nothing but the work.
     pub(crate) suspended: Memo<(Instance, Term, Environment), Suspended<U>>,
@@ -1648,9 +1658,24 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
         self.wrote(Cell::Unfolded(neutral), neutral.0.index());
     }
 
-    pub(crate) fn force(&mut self, suspended: Suspended<U>, value: Value<U>) {
-        self.suspensions[suspended.0].forced = Some(value);
-        self.wrote(Cell::Forced(suspended), suspended.0.index());
+    /// Keeps the value of a suspension, found since `since`, where
+    /// nothing read since rests on a refinement or the position: the
+    /// suspension is the one value of its term in its environment
+    /// wherever it is read (`suspended`), which may be under no
+    /// refinement and at another position. Whether it was kept. The one
+    /// way evaluation writes a forced cell.
+    pub(crate) fn keep_forced(
+        &mut self,
+        suspended: Suspended<U>,
+        value: Value<U>,
+        since: Since,
+    ) -> bool {
+        let keeps = self.keeps(since);
+        if keeps {
+            self.suspensions[suspended.0].forced = Some(value);
+            self.wrote(Cell::Forced(suspended), suspended.0.index());
+        }
+        keeps
     }
 
     pub(crate) fn solve(&mut self, flexible: Flexible<U>, value: Value<U>) {

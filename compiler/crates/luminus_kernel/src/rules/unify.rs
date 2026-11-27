@@ -313,7 +313,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let Some(telescope) = telescope else {
             return Ok(Vec::new());
         };
-        let (mut left_types, mut right_types) = (telescope, self.telescope_again(&telescope)?);
+        let right_types = self.telescope_again(&telescope)?;
+        let (mut left_types, mut right_types) = (telescope, right_types);
         let mut equations = Vec::new();
         for position in 0..one.count {
             let left = self.state.region.value(one.start + position);

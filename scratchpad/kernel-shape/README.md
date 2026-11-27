@@ -88,7 +88,9 @@ are next.
   apart, which carry no place in the type as written.
 - Wave 4: what is left of the count over a finished statement is in
   `wave4.md`. The answers of the region keep what they read; what that
-  left open is in `answers.md`.
+  left open is in `answers.md`. A term in an environment has one value,
+  and a member one value under its mention; what that left open is in
+  `values.md`.
 - The deciders: a quiet question of the closure is a whole decision
   over every hypothesis in scope. A branch of cases refuted at closed
   values, and a failure that crosses an attempt inside a decision,

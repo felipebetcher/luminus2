@@ -57,8 +57,9 @@ pub(crate) fn tuple<'s>(
     let signs = match check.shape(weak)? {
         (Shape::TupleType, weak) => {
             let telescope = check.open(weak)?;
+            let signs = check.signature(&telescope)?;
             opened = Some(telescope);
-            check.signature(&telescope)?
+            signs
         }
         (Shape::Unknown { .. }, _) => {
             let typed = tuple_of_its_fields(check, node, entries)?;

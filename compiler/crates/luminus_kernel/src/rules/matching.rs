@@ -1441,7 +1441,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let parameters = self.state.parameters(&self.run, former.global())?;
         let of_type = former.arguments.unwrap_or(Arguments::NONE);
         let (mut telescope, declared) = self.fields_of(former, constructor)?;
-        let fields = telescope.map_or(0, |telescope| telescope.count() - parameters);
+        let fields = telescope
+            .as_ref()
+            .map_or(0, |telescope| telescope.count() - parameters);
         let given = self.state.region.reserve((parameters + fields) as usize);
         let frame = self
             .state

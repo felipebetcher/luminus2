@@ -140,7 +140,7 @@ pub(crate) type Compare<'a, 's, R, A> = dyn FnMut(
     + 'a;
 
 /// What an `Equal` stands for.
-#[derive(Clone, Copy, Debug)]
+#[derive(Debug)]
 pub(crate) enum Row<U> {
     /// A type of its own.
     Type(Value<U>),

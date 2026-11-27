@@ -2409,8 +2409,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     let Some(record) = self.record(before)? else {
                         return Ok(None);
                     };
-                    let (Some(mut telescope), true) = (record.telescope, field < record.fields())
-                    else {
+                    let fields = record.fields();
+                    let (Some(mut telescope), true) = (record.telescope, field < fields) else {
                         return Ok(None);
                     };
                     for earlier in 0..field {

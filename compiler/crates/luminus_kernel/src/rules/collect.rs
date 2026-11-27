@@ -12,7 +12,7 @@
 //! - the cells and the slots of older values that the run wrote
 //!   (`Region::written`), the store list of Appel, "Simple generational
 //!   garbage collection and fast allocation", 1989;
-//! - the neutral of each definition mentioned during the run
+//! - the value of each member mentioned during the run
 //!   (`Region::mentions`);
 //! - the answers kept during the run, `through` and `stuck`, each kept
 //!   only while the neutral it is about is alive, and the entries of the
@@ -314,8 +314,8 @@ pub(crate) struct Collecting<U> {
     followed: Marks,
     followed_older: Set<u32>,
     way: Vec<Neutral<U>>,
-    /// The neutrals of the definitions mentioned in the run.
-    mentioned: Vec<Neutral<U>>,
+    /// The values of the members mentioned in the run.
+    mentioned: Vec<Value<U>>,
     /// The answers kept through older neutrals.
     older: Vec<Value<U>>,
 }
@@ -987,17 +987,17 @@ impl<U: Copy + Eq + Ord + std::hash::Hash> Region<U> {
             work,
         };
         roots(&mut marker);
-        // A definition mentioned in the run is one neutral from then on.
+        // A member mentioned in the run is one value from then on.
         mentioned.clear();
         mentioned.extend(
             marker
                 .region
                 .mentions
                 .since(young.mentions)
-                .map(|(_, neutral)| neutral),
+                .map(|(_, value)| value),
         );
-        for neutral in &mut mentioned {
-            marker.neutral(neutral);
+        for value in &mut mentioned {
+            marker.value(value);
         }
         // An answer kept through an older neutral.
         older.clear();
@@ -1068,11 +1068,10 @@ impl<U: Copy + Eq + Ord + std::hash::Hash> Region<U> {
         // A suspension the run made moves or goes: it is made again where
         // its term is read again.
         self.suspended.truncate(young.suspended);
-        self.mentions
-            .keep_since(young.mentions, |key, mut neutral| {
-                Visitor::<U>::neutral(mover, &mut neutral);
-                Some((key, neutral))
-            });
+        self.mentions.keep_since(young.mentions, |key, mut value| {
+            mover.value(&mut value);
+            Some((key, value))
+        });
         let noted = young.trail.min(self.trail.len());
         let mut kept = noted;
         for at in noted..self.trail.len() {
