@@ -41,6 +41,27 @@ impl Writing for Writer<'_> {
     type Node = Fresh;
     const WRITES: bool = true;
 
+    fn take_back(&mut self, unknown: Unknown) {
+        self.builder.unsolve(unknown);
+    }
+
+    fn fill(&mut self, unknown: Unknown, value: Term) {
+        self.builder.solve(unknown, value);
+    }
+
+    fn unknown_depth(&self, unknown: Unknown) -> u32 {
+        self.builder.unknown_depth(unknown)
+    }
+
+    fn environment_now(&self) -> Environment {
+        self.environment
+    }
+
+    fn stand_back(&mut self, depth: u32, environment: Environment) {
+        self.builder.abandon(depth);
+        self.environment = environment;
+    }
+
     fn fresh() -> Option<Fresh> {
         Some(Fresh::NEW)
     }
@@ -100,12 +121,12 @@ impl Writing for Writer<'_> {
         if self.builder.depth() == depth || self.builder.free_range(term) == 0 {
             return (term, None);
         }
-        // An unknown of that depth solved to the term: freezing raises it
-        // by the binders opened between (`luminus_terms`, `block.rs`).
+        // An unknown of that depth, which the rule gives the term
+        // (`Check::give_part`): freezing raises it by the binders opened
+        // between (`luminus_terms`, `block.rs`).
         let detached = self.builder.detach(depth);
         let (unknown, _) = self.builder.unknown();
         self.builder.attach(detached);
-        self.builder.solve(unknown, term);
         (self.builder.unknown_mention(unknown), Some(unknown))
     }
 
@@ -141,17 +162,6 @@ impl<'s> Writer<'s> {
             environment: Environment::EMPTY,
             stated: luminus_structures::Map::default(),
         }
-    }
-
-    /// Solves an unknown to a term under the binders it was made under,
-    /// in a block written by hand.
-    pub fn solve(&mut self, unknown: Unknown, solution: Term) {
-        self.builder.solve(unknown, solution);
-    }
-
-    /// Takes the solution of an unknown back.
-    pub fn unsolve(&mut self, unknown: Unknown) {
-        self.builder.unsolve(unknown);
     }
 
     /// A new unknown that stands for the kind of a function type not
@@ -329,11 +339,6 @@ impl<'s> Writer<'s> {
     }
 
     #[must_use]
-    pub fn solution(&self, unknown: Unknown) -> Option<Term> {
-        self.builder.solution(unknown)
-    }
-
-    #[must_use]
     pub fn kind_found(&self, unknown: Unknown) -> Option<luminus_terms::Kind> {
         self.builder.kind_found(unknown)
     }
@@ -423,6 +428,10 @@ impl<'s> crate::rules::typed::Importing<'s> for Writer<'s> {
 impl Read for Writer<'_> {
     type Unknown = Unknown;
 
+    fn solution(&self, unknown: Unknown) -> Option<Term> {
+        self.builder.solution(unknown)
+    }
+
     fn form(&self, term: Term) -> Form<'_, Unknown> {
         self.builder.form(term)
     }
@@ -473,5 +482,35 @@ impl Read for Writer<'_> {
 
     fn defined(&self, site: Site) -> Option<&[luminus_terms::Atom]> {
         self.builder.defined(site)
+    }
+}
+
+impl<'s, R: crate::rules::run::Run<'s, Unknown = Unknown, Writing = Writer<'s>>>
+    crate::rules::check::Check<'s, R>
+{
+    /// Makes the row of an unknown of a block written by hand, which the
+    /// builder made before the check: an open entry of `type_`, a value
+    /// of the scope of no binder. Every unknown the check's writer makes
+    /// has its row from its maker (`unknown_here`, `unknown_beside`, the
+    /// raise). O(1).
+    ///
+    /// # Errors
+    ///
+    /// `Malformed` where the unknown has a row already or was made under
+    /// a binder.
+    pub fn declare_entry(
+        &mut self,
+        unknown: Unknown,
+        type_: crate::rules::value::Value<Unknown>,
+    ) -> Result<(), crate::rules::run::Wrong> {
+        let made = self.entries.row(unknown);
+        if !matches!(made, crate::rules::entries::Entry::GivenUp)
+            || self.run.writing().builder.unknown_depth(unknown) != 0
+            || unknown.index() < self.entries.len()
+        {
+            return Err(crate::rules::run::Wrong::Malformed);
+        }
+        self.entry_made(unknown, type_, Environment::EMPTY);
+        Ok(())
     }
 }

@@ -71,6 +71,7 @@
 //! and a mention at other arguments the answers of those arguments, each
 //! kept. Space: the answers kept, and the stack of what is being read.
 
+use luminus_terms::Read as _;
 use luminus_terms::{Class, Declaration, Polarities, Polarity};
 
 use crate::rules::check::Check;
@@ -611,7 +612,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if keeps
             && self.state.shortcuts.walked
             && let Some(kept) = self.state.region.walked.get((asked, type_), |unknown| {
-                self.run.solution(unknown).is_none()
+                self.run.root().solution(unknown).is_none()
             })
             && let Some(answer) = property.unkept(kept.answer)
         {

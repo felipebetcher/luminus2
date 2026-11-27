@@ -777,23 +777,16 @@ impl<'s> Elaboration<'s> {
 
     /// Notes an unknown the writer made in the scope now: it is to be
     /// filled before its statement ends.
-    fn noted(&mut self, unknown: Unknown, type_: Value<Unknown>, place: Place, role: Purpose) {
-        let entry = self.entry(unknown, Some(type_), place, role);
+    fn noted(&mut self, unknown: Unknown, place: Place, role: Purpose) {
+        let entry = self.entry(unknown, place, role);
         self.unknowns.push(entry, true);
     }
 
     /// The entry of an unknown made where the walk stands now.
-    fn entry(
-        &mut self,
-        unknown: Unknown,
-        type_: Option<Value<Unknown>>,
-        place: Place,
-        role: Purpose,
-    ) -> UnknownEntry {
+    fn entry(&mut self, unknown: Unknown, place: Place, role: Purpose) -> UnknownEntry {
         UnknownEntry {
             unknown,
             role,
-            type_,
             standing: self.standing(),
             made: self.tick(),
             place,
@@ -992,24 +985,16 @@ impl<'s> Run<'s> for Elaboration<'s> {
         check.stated_value(value, type_, naming)
     }
 
-    fn unknown_type(&self, unknown: Unknown) -> Option<Value<Unknown>> {
-        self.unknowns.get(unknown).and_then(|entry| entry.type_)
-    }
-
-    fn made(&mut self, unknown: Unknown, type_: Value<Unknown>) {
+    fn made(&mut self, unknown: Unknown) {
         let place = self.place(self.standing_at);
-        let entry = self.entry(unknown, Some(type_), place, Purpose::Made);
+        let entry = self.entry(unknown, place, Purpose::Made);
         self.unknowns.push(entry, false);
-    }
-
-    fn solution(&self, unknown: Unknown) -> Option<Term> {
-        self.writer.solution(unknown)
     }
 
     fn kind_unknown(&mut self) -> Option<Unknown> {
         let unknown = self.writer.kind_unknown();
         let place = self.place(self.standing_at);
-        let entry = self.entry(unknown, None, place, Purpose::Kind);
+        let entry = self.entry(unknown, place, Purpose::Kind);
         self.unknowns.push(entry, false);
         Some(unknown)
     }
@@ -1045,10 +1030,6 @@ impl<'s> Run<'s> for Elaboration<'s> {
 }
 
 impl<'s> Writes<'s> for Elaboration<'s> {
-    fn home(&self, unknown: Unknown) -> Environment {
-        self.unknowns.entry(unknown).standing.environment
-    }
-
     fn within(&self, outer: Unknown, inner: Unknown) -> bool {
         Elaboration::within(self, outer, inner)
     }
@@ -1057,12 +1038,11 @@ impl<'s> Writes<'s> for Elaboration<'s> {
         Elaboration::open(self, unknown)
     }
 
-    fn made_beside(&mut self, unknown: Unknown, other: Unknown, type_: Value<Unknown>) {
+    fn made_beside(&mut self, unknown: Unknown, other: Unknown) {
         let entry = self.unknowns.entry(other);
         let entry = UnknownEntry {
             unknown,
             role: Purpose::Made,
-            type_: Some(type_),
             standing: entry.standing,
             made: entry.made,
             place: entry.place,
@@ -1077,9 +1057,9 @@ impl<'s> Writes<'s> for Elaboration<'s> {
         self.unknowns.woken(unknown);
     }
 
-    fn made_here(&mut self, unknown: Unknown, type_: Value<Unknown>) {
+    fn made_here(&mut self, unknown: Unknown) {
         let place = self.place(self.standing_at);
-        self.noted(unknown, type_, place, Purpose::Made);
+        self.noted(unknown, place, Purpose::Made);
     }
 
     fn stands_for(
@@ -1380,6 +1360,10 @@ pub(crate) fn blame(check: &mut Ck<'_>, stop: Stop, at: At) -> Stop {
             Wrong::PartDropped => (
                 Code::CompilerFault,
                 "the checker walked a part that no rule took and none gave up",
+            ),
+            Wrong::Given(_) => (
+                Code::CompilerFault,
+                "the checker gave an unknown a value it may not hold",
             ),
             Wrong::Unread => (
                 Code::CompilerFault,

@@ -134,7 +134,7 @@ commit or a few.
    `site_made`, `fitted`; `Place` becomes the driver's number.
 4. **Roles and instances are data.** `stated`, `content_of`, `cells_of`.
    Done; see "Step 4".
-5. **The open entry beside the unknown.** The table of entries in the
+5. **The open entry beside the unknown.** In work; see "Step 5". The table of entries in the
    kernel, `give` and its refusals, freezing that refuses an entry
    open, with tests of the kernel for each refusal. Removes the methods
    of entries, the kinds, and of `Writes` all but the trial.
@@ -169,6 +169,7 @@ context holds.
 | the imports (of step 7) | 21.82 to 21.85 G | 46.6 to 46.9 MB |
 | the ranks merged, and step 4's stated mentions | 21.61 to 21.64 G | 44.2 to 44.9 MB |
 | step 4 | 21.60 to 21.65 G | 42.5 to 46.1 MB |
+| step 5, the table and `give` | 22.10 to 22.20 G | 44.7 to 45.6 MB |
 
 The footprint moves by about a megabyte between two runs of the same
 binary, so step 1 holds nothing new: a `Standing` is twelve bytes in
@@ -514,6 +515,135 @@ frozen block); the checkpoint names them.
 **Costs.** 21.60 to 21.65 G instructions, 42.5 to 46.1 MB: nothing a
 run of one binary does not move.
 
+## Step 5
+
+**In work: the table of entries and `give`.** Done:
+
+- The table is the check's (`luminus_kernel`, `rules/entries.rs`): a
+  row at the index of each unknown, `Entry::Of { type_, environment }`,
+  `Entry::Kind` for the kind of a function type, or `Entry::GivenUp`.
+  The depth and the value stay the builder's, each held once; the value
+  is read off the block in work (`Read::solution`, which a frozen block
+  answers by `Never`), so `Run::solution` is gone. Each maker makes the
+  row: `unknown_here`, `unknown_beside`, the raise of the writer, and
+  the kind of `kind_of`. `Run::unknown_type` and `Writes::home` are
+  gone, read off the table (`Check::entry_type`,
+  `Check::entry_environment`), and the elaborator's `UnknownEntry` lost
+  its `type_`. The tells `made`, `made_here` and `made_beside` no
+  longer carry the type.
+- `Check::give_entry` is the one function that gives an entry its
+  value. It refuses an unknown that is no open entry (none made, one of
+  a kind, one given up), a second value, a value that reads a binder
+  opened after the entry (`free_range` against `unknown_depth`), and a
+  value the kernel's driver does not check at the entry's type in the
+  entry's environment (`Wrong::Given`, `Given`). `solve_to`,
+  `solve_to_spine`, `fill_unknown`, `settle_reserved`, `settle_late`
+  and quote's `restrict` go through it; the proof of a hole is checked
+  there already and gives the part it checked (`give_typed`, an O(1)
+  read of the evidence); the raise gives its term at once
+  (`give_part`), shown by the part or the statement that typed it.
+  `Writer::solve` and `Writer::unsolve` are gone: a block written by
+  hand gives its unknowns rows (`Check::declare_entry`) and values
+  through `give_entry`.
+- The checkpoint names the table: giving it up takes back each value
+  given since and gives up each entry made since, so the elaborator's
+  `Undo::Solved` is gone.
+- A block that stands has no open entry (`Check::entries_open`, O(1)):
+  the elaborator says LUS9003 before it freezes one that has.
+- The kernel's tests: `an_open_entry_is_given_one_value_of_its_type_in_its_scope`
+  gives each refusal, the checkpoint's taking back, and the count of
+  entries open. The three tests that wrote values by hand give them.
+- The oracle's table of refusals places the four `Given` as reached by
+  no block (`refusals.rs`).
+
+**What it settled that this file had not.**
+
+- *The check of a value is a question asked aside.* Read as the
+  kernel's driver reads a term of the block, it logs as such a read
+  does: the leans, the reasons of actions, what may not end, the calls
+  of copies. 18 programs said more (LUS4021, LUS5003, LUS6004). So the
+  check runs under a checkpoint given up at once, and stands the writer
+  back where it stood (`Writing::stand_back`), which the kernel's
+  checkpoint does not name (one tuning panicked without it). The read
+  that logs what a solution mentions of the block in work stays where
+  it was (`written_read`, when quote wrote such a mention).
+- *A check that waits refuses nothing.* On the base of the library
+  7,596 values are given and 21 checks wait on another open entry;
+  answered as a wait, those left blocks unfrozen (LUS9003). A value
+  whose check waits is given: nothing refutes it, and the walk of the
+  frozen block checks it whole. The faithful form is to answer the
+  pairs the check left blocked beside the answer, as a fit does
+  (`Fitted`), and let the asker go on from them; that is for the step
+  that makes the elaborator's solving go through `give_entry`'s pairs.
+- *The check is by checking, not by inferring and comparing.* A value
+  quoted from a function is no inferable term unless bound with its
+  type (`with_its_type`), and a proof is checked against its goal: one
+  rule, `read_at` with the type expected.
+- *An entry no term holds is given up by the kernel.* Five places of
+  the elaborator make a hole to ask a decider quietly or to try a
+  proof, and drop it, outside any attempt, by marking it dead
+  (`deciders.rs`, `equality.rs`, `measure.rs`). The table counted them
+  open, and two programs that stand were refused for it
+  (`matching/two_paths.lus`, `equality/shared_by_cases.lus`). The
+  kernel gives one up (`Check::give_up_entry`): it refuses one with a
+  value, and nothing may give it one after, whatever comes of the
+  attempt around, as the mark was never taken back. The elaborator's
+  `dead` is now a second copy of what the table says (`Entry::GivenUp`):
+  five reads (`unify.rs` four times, `solved_so_far`), to read off the
+  table next.
+- *Freezing's refusal is the elaborator's call on the kernel's count,
+  for now.* A check is finished before the writer freezes the block,
+  so the guard stands before `finish`. At step 7 the block in work is
+  the check's, and freezing is the check's, and the guard moves inside
+  it. A block that failed still freezes its names with entries open in
+  terms it drops: blocks not whole hold up to three on the base.
+
+**What step 5 has left.** The tells and the scope:
+
+- `Run::level_of`, `Writes::within` and `Writes::open` read the
+  elaborator's tree of binders (`Elaboration::sees`, with the clock of
+  each binder opened and closed, and spans when a binder is entered
+  again). The table holds the environment of each entry. Answering
+  them from environments is a walk of frames, O(the frames between),
+  where the tree answers in O(1); and a binder entered again by a walk
+  taken up elsewhere may be a frame of its own. Read so far: a walk
+  taken up elsewhere stands in the environment its `Standing` kept
+  (`elsewhere`, `stand_in`), the same value, and a binder entered again
+  keeps its `Local` (`move_to`); the spans say what an unknown made
+  while a binder was closed does not see, which an environment that
+  lacks the binder's frame says too. So the scope is the environment,
+  and what is left to settle is a membership test of a local in an
+  environment in O(1) (the level of its frame against the depth of the
+  frames, as `level_of` answers).
+- `Run::made` and `Writes::made_here`, `made_beside`: the elaborator
+  makes its own entry (purpose, place, refinement, where it stood) at
+  the moment the kernel makes the row. Told later as a list, the
+  elaborator would read where it stood after the rule moved on; what it
+  needs of where it stood is the spot (`Check::standing`), the
+  refinement in force and `Standing`, of which the scope is the point
+  above. They go with the scope.
+- `Writes::now_solved`: waking moves the steps that wait to `ready`
+  inside the trail of an attempt; a list on the check read before the
+  elaborator takes up a step would do, read in the same attempt.
+- The kinds (`kind_unknown`, `kind_found`, `kind_stands`,
+  `kind_waits`): the row is made (`Entry::Kind`); the kind found is the
+  builder's (`find_kind`), so `kind_found` can be read off the block in
+  work as the value is; `kind_stands` and `kind_waits` are tells as
+  `now_solved` is.
+- `reserved_decided`, which reads the elaborator's log of statements
+  reserved in front.
+- `give_entry`'s pairs, above.
+- The elaborator's `UnknownEntry::dead`, above, and its `standing`,
+  whose environment is the table's.
+
+**Costs.** One check of the base of the library: 22.10 to 22.20 G
+instructions (from 21.60 to 21.65), 44.7 to 45.6 MB. The rise is the
+check of each value given, 7,596 reads of a term with a checkpoint each:
+2.5 %, what checking every value costs, and the count to read where a
+next step answers the pairs beside instead. A row is two words and a
+tag.
+
 ## What the next step needs
 
-Step 4 is done. Step 5 is next.
+Step 4 is done, and step 5 is in work: what it has left is above,
+under "What step 5 has left", in that order.

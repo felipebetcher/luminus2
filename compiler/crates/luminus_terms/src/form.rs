@@ -2155,6 +2155,10 @@ pub trait Read {
     /// answers the same (the oracle's tries, `luminus_kernel`). O(1).
     fn tag(&self, term: Term) -> crate::store::Tag;
 
+    /// The value an unknown was given, a term under the binders it was
+    /// made under; none while it is open. A frozen block holds none.
+    fn solution(&self, unknown: Self::Unknown) -> Option<Term>;
+
     /// What a member is, once it is declared.
     fn declaration(&self, member: Member) -> Option<Declaration>;
 
@@ -2228,6 +2232,10 @@ pub trait Read {
 /// A reader read through a reference reads as the reader.
 impl<R: Read + ?Sized> Read for &R {
     type Unknown = R::Unknown;
+
+    fn solution(&self, unknown: Self::Unknown) -> Option<Term> {
+        (**self).solution(unknown)
+    }
 
     fn form(&self, term: Term) -> Form<'_, Self::Unknown> {
         (**self).form(term)

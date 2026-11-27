@@ -3064,6 +3064,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let Some(unknown) = self.run.kind_unknown() else {
             return found.map(Kinded::Is);
         };
+        self.kind_entry_made(unknown);
         let question = KindQuestion {
             unknown,
             binders,

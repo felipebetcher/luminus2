@@ -737,6 +737,10 @@ pub(crate) use read_store;
 impl Read for Block {
     type Unknown = crate::Never;
 
+    fn solution(&self, unknown: crate::Never) -> Option<Term> {
+        match unknown {}
+    }
+
     fn form(&self, term: Term) -> Form<'_, crate::Never> {
         self.store
             .form(term)

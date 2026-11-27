@@ -70,6 +70,7 @@ use crate::rules::check::Check;
 use crate::rules::convert::No;
 use crate::rules::run::{Conversion, Refusal, Run, Wrong};
 use crate::rules::value::Value;
+use luminus_terms::Read as _;
 
 /// A pair conversion could not decide: it waits on `on`, an unknown not
 /// solved where the pair was made, since conversion reads an unknown
@@ -454,7 +455,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// head: it is asked again.
     #[must_use]
     pub fn waiting_on(&self, pair: Undecided<R::Unknown>, on: R::Unknown) -> Undecided<R::Unknown> {
-        if self.run.solution(on).is_some() || on == pair.on {
+        if self.run.root().solution(on).is_some() || on == pair.on {
             return pair;
         }
         Undecided {

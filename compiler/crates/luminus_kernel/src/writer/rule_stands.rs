@@ -257,10 +257,6 @@ impl<'s> Run<'s> for Proposal<'s> {
     fn writing(&mut self) -> &mut Writer<'s> {
         &mut self.writer
     }
-
-    fn solution(&self, unknown: Unknown) -> Option<Term> {
-        self.writer.builder.solution(unknown)
-    }
 }
 
 /// A side of a rule as a first-order term, for the order. Its walks nest

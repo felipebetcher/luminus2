@@ -33,9 +33,6 @@ pub struct ConstructorAt {
 /// told of what the writer made. `Kernel::admit`'s run is none, so it has
 /// no quote and no unknown, by type.
 pub trait Writes<'s>: Run<'s, Unknown = Unknown, Writing = Writer<'s>> {
-    /// The environment an unknown's scope reads.
-    fn home(&self, unknown: Unknown) -> Environment;
-
     /// Whether the scope of `inner` is that of `outer` or goes on from it.
     fn within(&self, outer: Unknown, inner: Unknown) -> bool;
 
@@ -43,17 +40,16 @@ pub trait Writes<'s>: Run<'s, Unknown = Unknown, Writing = Writer<'s>> {
     /// on from.
     fn open(&self, unknown: Unknown) -> bool;
 
-    /// Told of an unknown the writer made in the scope of another, of a
-    /// type.
-    fn made_beside(&mut self, unknown: Unknown, other: Unknown, type_: Value<Unknown>);
+    /// Told of an unknown the writer made in the scope of another.
+    fn made_beside(&mut self, unknown: Unknown, other: Unknown);
 
     /// Told that an unknown was solved in the writer: what waits on it
     /// wakes.
     fn now_solved(&mut self, unknown: Unknown);
 
-    /// Told of an unknown the writer made in the scope now, of a type,
-    /// which the end of its statement must see filled.
-    fn made_here(&mut self, unknown: Unknown, type_: Value<Unknown>);
+    /// Told of an unknown the writer made in the scope now, which the end
+    /// of its statement must see filled.
+    fn made_here(&mut self, unknown: Unknown);
 
     /// Told that an unknown, whose value is `written`, stands for a value
     /// that cannot be written yet: the two are to be one.
@@ -94,7 +90,9 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         let detached = builder.detach(depth);
         let (unknown, _) = builder.unknown();
         builder.attach(detached);
-        self.run.made_beside(unknown, other, type_);
+        let environment = self.entry_environment(other).unwrap_or(Environment::EMPTY);
+        self.entry_made(unknown, type_, environment);
+        self.run.made_beside(unknown, other);
         unknown
     }
 
@@ -161,10 +159,10 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
                 // what it mentions of the block in work is logged as the
                 // kernel's driver logs it there.
                 if self.recursion.own_written != mentions {
-                    let home = self.run.home(unknown);
+                    let home = self.entry_environment(unknown).ok_or(Wrong::Malformed)?;
                     self.written_read(term, home)?;
                 }
-                self.solve_unknown(unknown, term);
+                self.solve_unknown(unknown, term)?;
                 Ok(Ok(()))
             }
             Err(Escape::Wrong(wrong)) => {
@@ -270,7 +268,7 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         if self.inferable_term(term) {
             return term;
         }
-        let Some(type_) = self.run.unknown_type(unknown) else {
+        let Some(type_) = self.entries.type_of(unknown) else {
             return term;
         };
         let trial = R::attempt(self);
@@ -296,18 +294,23 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         term: Term,
         environment: Environment,
     ) -> Result<(), Wrong> {
-        let read = self.read_back(term, environment);
+        let read = self.read_at(term, environment, None);
         match read {
             Ok(_) | Err(Refusal::Stuck(_)) => Ok(()),
             Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => Err(wrong),
         }
     }
 
-    /// Solves an unknown to a term of its scope, and wakes what waits on
-    /// it.
-    pub(crate) fn solve_unknown(&mut self, unknown: Unknown, solution: Term) {
-        self.run.writing().builder.solve(unknown, solution);
+    /// Gives an open entry its value (`Check::give_entry`), and wakes
+    /// what waits on it.
+    ///
+    /// # Errors
+    ///
+    /// What `give_entry` refuses.
+    pub(crate) fn solve_unknown(&mut self, unknown: Unknown, solution: Term) -> Result<(), Wrong> {
+        self.give_entry(unknown, solution)?;
         self.run.now_solved(unknown);
+        Ok(())
     }
 }
 
@@ -316,7 +319,9 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
     /// whoever runs the rules says what fills it.
     pub(crate) fn unknown_here(&mut self, type_: Value<Unknown>) -> Result<(Unknown, Term), Wrong> {
         let (unknown, term) = self.run.writing().builder.unknown();
-        self.run.made_here(unknown, type_);
+        let environment = self.run.writing().environment_now();
+        self.entry_made(unknown, type_, environment);
+        self.run.made_here(unknown);
         Ok((unknown, term))
     }
 
@@ -538,8 +543,7 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
             return Err(Wrong::Misplaced.into());
         }
         let term = self.with_its_type(unknown, part.term());
-        self.solve_unknown(unknown, term);
-        Ok(())
+        Ok(self.solve_unknown(unknown, term)?)
     }
 
     /// A function or a tuple that solves an unknown, as the name of a
@@ -603,34 +607,7 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
     ) -> Result<Typed<Unknown>, Refusal<Unknown>> {
         let term = self.stated_value(value, Value::sort(None), naming)?;
         let environment = self.run.writing().environment_now();
-        self.read_back(term, environment)
-    }
-
-    /// Reads a term written back by the kernel's driver, where nothing is
-    /// counted. A function in it is no body in work: the function a join
-    /// point or a member awaits as its body is held back while it is read
-    /// (`termination.rs`, `hold_body`), so its binders are no parameters
-    /// the calls of that body are read against. It is no position of the
-    /// program: a call there of a member not decided yet leans on nothing
-    /// (`Count::read_back`). The term stands in the block where it is
-    /// written, so it is taken where it is read: nothing of it is
-    /// counted, and what its walk owes is judged there. O(the term).
-    pub(crate) fn read_back(
-        &mut self,
-        term: Term,
-        environment: Environment,
-    ) -> Result<Typed<Unknown>, Refusal<Unknown>> {
-        let held = self.hold_body();
-        self.enter_erased();
-        self.count.read_back += 1;
-        let typed = self.infer(term, environment);
-        if let Ok(typed) = &typed {
-            self.stands_inside(typed);
-        }
-        self.count.read_back -= 1;
-        self.leave();
-        self.body_awaited_again(held);
-        typed
+        self.read_at(term, environment, None)
     }
 
     /// The type of a sequence, which the other branches of a statement
@@ -801,6 +778,7 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
             binding,
             Reserved {
                 part: part.term(),
+                environment: part.made.environment,
                 value,
                 local,
             },
@@ -835,7 +813,8 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
                 let (term, made) = self.run.writing().raise(reserved.part, depth - 1);
                 if let Some(made) = made {
                     let type_ = self.state.region.locals[local.0].type_;
-                    self.run.made(made, type_);
+                    self.give_part(made, reserved.part, type_, reserved.environment);
+                    self.run.made(made);
                 }
                 Some(term)
             }
@@ -849,8 +828,7 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
             let end = kept.len() as u32;
             self.state.region.locals[local.0].provisional = Some((start, end));
         }
-        self.solve_unknown(reserved.value, term);
-        Ok(())
+        self.solve_unknown(reserved.value, term)
     }
 }
 
@@ -901,8 +879,17 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
     /// Decides a binding set aside by `decide_late`, once the members it
     /// leans on are: the call it binds gives a new value where one of
     /// them is an action, and the name has no value; otherwise its value
-    /// is the call. Solving the unknown wakes what waited on it. O(1).
-    pub fn settle_late(&mut self, late: Late, acts: impl Fn(Leaned<Unknown>) -> bool) {
+    /// is the call. Solving the unknown wakes what waited on it. O(1)
+    /// past giving the entry its value.
+    ///
+    /// # Errors
+    ///
+    /// What giving the entry its value refuses (`Check::give_entry`).
+    pub fn settle_late(
+        &mut self,
+        late: Late,
+        acts: impl Fn(Leaned<Unknown>) -> bool,
+    ) -> Result<(), Wrong> {
         let term = match late.members.iter().any(|leaned| acts(*leaned)) {
             true => {
                 self.state.region.locals[late.local.0].value = None;
@@ -910,7 +897,7 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
             }
             false => late.value,
         };
-        self.solve_unknown(late.unknown, term);
+        self.solve_unknown(late.unknown, term)
     }
 }
 
@@ -943,6 +930,8 @@ impl Late {
 #[must_use]
 pub struct Reserved {
     part: Term,
+    /// The environment the part was typed in.
+    environment: Environment,
     value: Unknown,
     local: crate::rules::value::Local<Unknown>,
 }

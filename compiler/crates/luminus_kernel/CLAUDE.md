@@ -49,7 +49,8 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   the telescope (`typing.rs`), the rule of a call and of a tuple
   (`call.rs`), the rules that bind binders (`binders.rs`), and the rules
   of a declaration (`admit.rs`). Each is written once. `Run` gives the
-  terms of the block in work and the solution of an unknown; it is
+  terms of the block in work, which hold the value of each unknown
+  given one (`Read::solution`); it is
   handed no comparison to solve, and what a rule tells is kept on the
   check, where the driver reads it: the reads of other blocks
   (`take_reads`), the leans (`take_leans`), and a fact about levels,
@@ -161,6 +162,18 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   says the statement stands (`Check::statement_part`): the depth the
   sequence was opened at and its names before it, never where the
   writer stands once the statement's own names are open.
+- An unknown is an open entry (`entries.rs`): a row of the check, at
+  the index of the unknown, holds its type and the environment of its
+  scope, or says it stands for a kind, or that it was made in an attempt
+  given up; its depth and its value are the builder's. Each maker of an
+  unknown makes its row, and `Check::give_entry` is the one way an entry
+  gets its value: it refuses an unknown that is no open entry, a second
+  value, a value that reads a binder opened after the entry, and one the
+  kernel's driver, asked aside in the entry's scope, does not check at
+  the entry's type (`Wrong::Given`). A raise gives its term at once
+  (`give_part`), shown by what typed it. The checkpoint takes back the
+  values given since and gives up the entries made since. A block that
+  stands has no open entry left (`Check::entries_open`).
 - `writer/writes.rs` and `writer/quote.rs` are the rules that only a run
   that writes a block with unknowns reaches (`Writes`): an unknown, a
   value written back as a term, the statements a sequence binds in front

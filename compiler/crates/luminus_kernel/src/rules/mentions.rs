@@ -24,6 +24,7 @@
 //! Time and space: O(1) for each value, each term and environment, and
 //! each variable met, once each.
 
+use luminus_terms::Read as _;
 use luminus_terms::{Declaration, Form, Term};
 
 use crate::rules::check::Check;
@@ -542,7 +543,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 None => {}
             }
             match self.state.form(&self.run, instance, term) {
-                Form::Unknown { unknown, under } => match self.run.solution(unknown) {
+                Form::Unknown { unknown, under } => match self.run.root().solution(unknown) {
                     Some(solution) => work.push((solution, depth, raised + under)),
                     None => mentions = mentions.and(Mentions::Waits(unknown)),
                 },

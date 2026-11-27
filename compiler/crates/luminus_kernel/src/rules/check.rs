@@ -16,6 +16,9 @@ use crate::rules::value::{Environment, Region, RegionMark, Value};
 pub struct Check<'s, R: Run<'s>> {
     pub(crate) run: R,
     pub(crate) state: State<'s, R::Unknown>,
+    /// The open entries of the block in work (`entries.rs`): none for a
+    /// run that reads a frozen block.
+    pub(crate) entries: crate::rules::entries::Entries<R::Unknown>,
     /// The log of the count of uses of the member in work.
     pub(crate) count: Count<R::Unknown>,
     /// Whether a `type` that lacks constructors is read at the least
@@ -78,6 +81,7 @@ pub struct Checkpoint<'s, U> {
     region: RegionMark<U>,
     state: StateMark<'s, U>,
     count: CountMark<U>,
+    entries: crate::rules::entries::EntriesMark,
     class_least: bool,
     walking: crate::rules::walk::Walking<U>,
     level_refused: bool,
@@ -96,6 +100,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         Self {
             run,
             state: State::new(region, limits),
+            entries: crate::rules::entries::Entries::new(),
             count: Count::new(),
             frame_taken: false,
             layout_stuck: None,
@@ -194,6 +199,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let Self {
             run: _,
             state,
+            entries,
             count,
             class_least,
             walking,
@@ -224,6 +230,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             region: state.region.checkpoint(),
             state: state.mark(),
             count: count.mark(),
+            entries: entries.mark(),
             class_least: *class_least,
             walking: walking.clone(),
             level_refused: *level_refused,
@@ -240,14 +247,15 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// refusal included: the cells forced and the answers kept since are
     /// emptied, in O(1) each, every value made since is released and must
     /// not be used again, the facts about levels kept since are
-    /// forgotten, and the rest of the check is as it was. The steps spent
-    /// stay spent. Whoever runs the rules takes back the unknowns it
-    /// solved since.
+    /// forgotten, the open entries made since are given up and those
+    /// given a value since are open again, and the rest of the check is
+    /// as it was. The steps spent stay spent.
     pub fn rollback(&mut self, checkpoint: Checkpoint<'s, R::Unknown>) {
         let Checkpoint {
             region,
             state,
             count,
+            entries,
             class_least,
             walking,
             level_refused,
@@ -261,6 +269,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.state.region.rollback(region);
         self.state.back(state);
         self.count.back(count);
+        let writing = self.run.writing();
+        self.entries.back(entries, |unknown| {
+            crate::rules::typed::Writing::take_back(writing, unknown);
+        });
         self.class_least = class_least;
         self.walking = walking;
         self.level_refused = level_refused;
@@ -273,11 +285,17 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             keeping.back(facts);
         }
         self.attempts -= 1;
+        if self.attempts == 0 {
+            self.entries.settled();
+        }
     }
 
     /// Keeps what was done since a checkpoint.
     pub fn commit(&mut self, _checkpoint: Checkpoint<'s, R::Unknown>) {
         self.attempts -= 1;
+        if self.attempts == 0 {
+            self.entries.settled();
+        }
         self.state.region.commit();
     }
 

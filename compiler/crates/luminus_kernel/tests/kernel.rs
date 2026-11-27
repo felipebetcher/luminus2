@@ -4,8 +4,8 @@
 use std::sync::Arc;
 
 use luminus_kernel::{
-    Blocked, Check, Conversion, Environment, Facts, Fresh, Kernel, LeastRanks, Limits, Ranks,
-    Refused, Region, Run, Shown, Value, Writer, Wrong,
+    Blocked, Check, Conversion, Environment, Facts, Fresh, Given, Kernel, LeastRanks, Limits,
+    Ranks, Refused, Region, Run, Shown, Value, Writer, Wrong,
 };
 use luminus_structures::Map;
 use luminus_terms::{
@@ -638,10 +638,6 @@ impl<'s> Run<'s> for Trial<'s> {
     fn writing(&mut self) -> &mut Writer<'s> {
         &mut self.writer
     }
-
-    fn solution(&self, unknown: Unknown) -> Option<Term> {
-        self.writer.solution(unknown)
-    }
 }
 
 /// What conversion left blocked, gone on from as the test's run solves:
@@ -655,7 +651,7 @@ fn solved<'s>(check: &mut Check<'s, Trial<'s>>, blocked: Blocked<Unknown>) -> Co
             .and_then(|(_, _, other)| check.run().terms.get(&other).copied());
         match (pair.headed(), solution) {
             (Some((unknown, Value::Unknown(_), _)), Some(solution)) => {
-                check.run_mut().writer.solve(unknown, solution);
+                check.give_entry(unknown, solution).unwrap();
             }
             _ => left.push(pair),
         }
@@ -686,6 +682,7 @@ fn a_comparison_waits_on_an_unknown_and_one_given_up_leaves_nothing() {
     let (unknown, unknown_term) = builder.unknown();
     let zero = naturals.number(&mut builder, 0);
     let one = naturals.number(&mut builder, 1);
+    let natural = naturals.type_(&mut builder);
     let add = builder.import(&add_block, add);
     let add = builder.mention(add, None);
     let sum = builder.application(add, &[unknown_term, zero]);
@@ -695,6 +692,8 @@ fn a_comparison_waits_on_an_unknown_and_one_given_up_leaves_nothing() {
         terms: Map::default(),
     };
     let mut check = Check::new(trial, Region::new(), Limits::default());
+    let natural = value_of(&mut check, natural);
+    check.declare_entry(unknown, natural).unwrap();
     let mut value = |term| {
         let value = check.evaluate(term, Environment::EMPTY).unwrap();
         check.run_mut().terms.insert(value, term);
@@ -719,7 +718,7 @@ fn a_comparison_waits_on_an_unknown_and_one_given_up_leaves_nothing() {
     assert_eq!(pairs[0].sides(), (unknown_value, zero));
     assert!(check.run().writer.solution(unknown).is_none());
 
-    // With the unknown solved to `0`, the sum is `0`.
+    // With the unknown given `0`, the sum is `0`.
     let checkpoint = check.checkpoint();
     assert_eq!(
         converted(&mut check, unknown_value, zero),
@@ -727,10 +726,11 @@ fn a_comparison_waits_on_an_unknown_and_one_given_up_leaves_nothing() {
     );
     assert_eq!(converted(&mut check, sum, zero), Ok(Conversion::Equal));
 
-    // Given up, and solved to `1` instead: the sum is `1`, and nothing the
-    // first attempt computed or found equal is left.
+    // Given up, which takes the value back, and given `1` instead: the
+    // sum is `1`, and nothing the first attempt computed or found equal
+    // is left.
     check.rollback(checkpoint);
-    check.run_mut().writer.unsolve(unknown);
+    assert!(check.run().writer.solution(unknown).is_none());
     assert_eq!(
         converted(&mut check, unknown_value, one),
         Ok(Conversion::Equal)
@@ -827,10 +827,12 @@ fn a_value_found_to_wait_opens_once_what_it_read_is_solved() {
         terms: Map::default(),
     };
     let mut check = Check::new(trial, Region::new(), Limits::default());
+    let natural = value_of(&mut check, natural);
+    check.declare_entry(unknown, natural).unwrap();
     let one = value_of(&mut check, one);
     let chosen = value_of(&mut check, chosen);
     assert!(matches!(check.weak_head(chosen), Ok(Value::Neutral(_))));
-    check.run_mut().writer.solve(unknown, zero);
+    check.give_entry(unknown, zero).unwrap();
     let opened = check.weak_head(chosen).unwrap();
     assert!(!matches!(opened, Value::Neutral(_)));
     assert_eq!(check.conversion(opened, one), Ok(Conversion::Equal));
@@ -908,11 +910,14 @@ fn a_value_forced_in_an_attempt_given_up_is_forced_again() {
     let held = builder.tuple(&[sum]);
     let held_zero = builder.tuple(&[zero]);
     let held_one = builder.tuple(&[one]);
+    let natural = naturals.type_(&mut builder);
     let trial = Trial {
         writer: Writer::over(builder),
         terms: Map::default(),
     };
     let mut check = Check::new(trial, Region::new(), Limits::default());
+    let natural = value_of(&mut check, natural);
+    check.declare_entry(unknown, natural).unwrap();
     let (zero_value, one_value) = (value_of(&mut check, zero), value_of(&mut check, one));
     let (held_zero, held_one) = (
         value_of(&mut check, held_zero),
@@ -922,17 +927,90 @@ fn a_value_forced_in_an_attempt_given_up_is_forced_again() {
     let held = value_of(&mut check, held);
 
     let checkpoint = check.checkpoint();
-    check.run_mut().writer.solve(unknown, one);
+    check.give_entry(unknown, one).unwrap();
     let inside = value_of(&mut check, unknown_term);
     assert_eq!(check.conversion(inside, one_value), Ok(Conversion::Equal));
     assert_eq!(check.conversion(held, held_one), Ok(Conversion::Equal));
     check.rollback(checkpoint);
-    check.run_mut().writer.unsolve(unknown);
 
-    check.run_mut().writer.solve(unknown, zero);
+    check.give_entry(unknown, zero).unwrap();
     let after = value_of(&mut check, unknown_term);
     assert_eq!(check.conversion(after, zero_value), Ok(Conversion::Equal));
     assert_eq!(check.conversion(held, held_zero), Ok(Conversion::Equal));
+}
+
+/// An open entry is given its value once, by the kernel, which reads the
+/// value in the entry's scope: it refuses an unknown that is no open
+/// entry, a second value, a value of another type and one that reads a
+/// binder opened after the entry was made, takes back what a
+/// checkpoint given up gave or made, and gives up an entry no term
+/// holds.
+#[test]
+fn an_open_entry_is_given_one_value_of_its_type_in_its_scope() {
+    let mut kernel = Kernel::default();
+    let naturals = naturals(&mut kernel);
+    let mut builder = TermBuilder::new();
+    let (entry, _) = builder.unknown();
+    let (other, _) = builder.unknown();
+    let (no_row, _) = builder.unknown();
+    let (made_given_up, _) = builder.unknown();
+    let zero = naturals.number(&mut builder, 0);
+    let one = naturals.number(&mut builder, 1);
+    let natural = naturals.type_(&mut builder);
+    let bound = builder.bind();
+    let deeper = builder.variable(bound);
+    let mut check = with_a_type(builder);
+    let natural_value = value_of(&mut check, natural);
+    check.declare_entry(entry, natural_value).unwrap();
+    check.declare_entry(other, natural_value).unwrap();
+    assert_eq!(check.entries_open(), 2);
+
+    // An unknown with no row is no open entry; a row is made once.
+    let not_open = Err(Wrong::Given(Given::NotOpen));
+    assert_eq!(check.give_entry(no_row, zero), not_open);
+    assert_eq!(
+        check.declare_entry(entry, natural_value),
+        Err(Wrong::Malformed)
+    );
+
+    // A value of another type, and one that reads a binder opened after
+    // the entry, are refused, and the entry stays open.
+    assert_eq!(
+        check.give_entry(entry, natural),
+        Err(Wrong::Given(Given::Type))
+    );
+    assert_eq!(
+        check.give_entry(entry, deeper),
+        Err(Wrong::Given(Given::OutOfScope))
+    );
+    assert_eq!(check.entries_open(), 2);
+
+    // Given once, and refused a second value.
+    assert_eq!(check.give_entry(entry, zero), Ok(()));
+    assert_eq!(check.run().writer.solution(entry), Some(zero));
+    assert_eq!(
+        check.give_entry(entry, one),
+        Err(Wrong::Given(Given::Twice))
+    );
+    assert_eq!(check.entries_open(), 1);
+
+    // A checkpoint given up takes back what it gave, and gives up the
+    // entries it made, which nothing may give a value then.
+    let checkpoint = check.checkpoint();
+    assert_eq!(check.give_entry(other, one), Ok(()));
+    check.declare_entry(made_given_up, natural_value).unwrap();
+    assert_eq!(check.entries_open(), 1);
+    check.rollback(checkpoint);
+    assert_eq!(check.run().writer.solution(other), None);
+    assert_eq!(check.entries_open(), 1);
+    assert_eq!(check.give_entry(made_given_up, zero), not_open);
+
+    // An entry given up outside an attempt is open no more, and may be
+    // given nothing; one with a value is not given up.
+    assert_eq!(check.give_up_entry(entry), Err(Wrong::Given(Given::Twice)));
+    assert_eq!(check.give_up_entry(other), Ok(()));
+    assert_eq!(check.entries_open(), 0);
+    assert_eq!(check.give_entry(other, zero), not_open);
 }
 
 #[test]

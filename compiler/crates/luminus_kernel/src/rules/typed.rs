@@ -145,6 +145,30 @@ pub trait Writing: sealed::Sealed {
     /// in a run that reads, not even as code.
     const WRITES: bool;
 
+    /// Takes back the value an open entry was given, for a checkpoint
+    /// given up (`Check::rollback`).
+    #[doc(hidden)]
+    fn take_back(&mut self, unknown: Self::Unknown);
+
+    /// Writes the value of an open entry, which `Check::give_entry` checked.
+    #[doc(hidden)]
+    fn fill(&mut self, unknown: Self::Unknown, value: Term);
+
+    /// The environment of the scope the writer stands in; empty for a
+    /// run that reads, which raises nothing.
+    #[doc(hidden)]
+    fn environment_now(&self) -> Environment;
+
+    /// Stands again under `depth` of the binders open, those opened
+    /// since closed with no term, in `environment`: where a question
+    /// asked aside began (`Check::give_entry`).
+    #[doc(hidden)]
+    fn stand_back(&mut self, depth: u32, environment: Environment);
+
+    /// How many binders were open when an unknown was made.
+    #[doc(hidden)]
+    fn unknown_depth(&self, unknown: Self::Unknown) -> u32;
+
     /// The node of a term that exists, as the kernel's driver reads it.
     #[doc(hidden)]
     fn read(term: Term, environment: Environment) -> Self::Node;
@@ -201,8 +225,9 @@ pub trait Writing: sealed::Sealed {
     fn stand_in(&mut self, node: Self::Node, environment: Environment);
 
     /// A term written under `depth` binders as it stands under those
-    /// open now, and the unknown it made for that, which whoever runs the
-    /// rules is told of (`Run::made`).
+    /// open now, and the unknown it made for that, which the rule gives
+    /// the term (`Check::give_part`) and whoever runs the rules is told of
+    /// (`Run::made`).
     #[doc(hidden)]
     fn raise(&mut self, term: Term, depth: u32) -> (Term, Option<Self::Unknown>);
 
@@ -223,6 +248,24 @@ impl Writing for Reads {
     type Unknown = Never;
     type Node = (Term, Environment);
     const WRITES: bool = false;
+
+    fn take_back(&mut self, unknown: Never) {
+        match unknown {}
+    }
+
+    fn fill(&mut self, unknown: Never, _: Term) {
+        match unknown {}
+    }
+
+    fn unknown_depth(&self, unknown: Never) -> u32 {
+        match unknown {}
+    }
+
+    fn environment_now(&self) -> Environment {
+        Environment::EMPTY
+    }
+
+    fn stand_back(&mut self, _depth: u32, _environment: Environment) {}
 
     #[inline]
     fn fresh() -> Option<Self::Node> {
@@ -661,7 +704,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     pub(crate) fn here(&mut self, typed: &Typed<R::Unknown>) -> Term {
         let (term, made) = self.run.writing().raise(typed.term, typed.made.depth);
         if let Some(unknown) = made {
-            self.run.made(unknown, typed.type_);
+            self.give_part(unknown, typed.term, typed.type_, typed.made.environment);
+            self.run.made(unknown);
         }
         term
     }

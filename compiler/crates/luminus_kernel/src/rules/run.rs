@@ -19,7 +19,7 @@ use crate::rules::value::Value;
 /// `'s` is how long the blocks a check reads are held.
 pub trait Run<'s>: Sized {
     /// What an unknown is. The kernel's has no value.
-    type Unknown: Copy + Eq + Ord + Hash + Debug;
+    type Unknown: Copy + Eq + Ord + Hash + Debug + crate::rules::entries::Numbered;
 
     /// Where the terms of the block in work are read, and the slots of
     /// its imports, each from the one table of the block or of its
@@ -65,19 +65,9 @@ pub trait Run<'s>: Sized {
         Err(Wrong::Malformed.into())
     }
 
-    /// The type of an unknown, for the kernel's driver run over a term of
-    /// the block in work: none for a run that has no unknown.
-    fn unknown_type(&self, _unknown: Self::Unknown) -> Option<Value<Self::Unknown>> {
-        None
-    }
-
     /// Told of an unknown the writer made to stand for a term written
-    /// under fewer binders, solved to it already (`Writing::raise`).
-    fn made(&mut self, _unknown: Self::Unknown, _type_: Value<Self::Unknown>) {}
-
-    /// The term an unknown was solved to, of the block in work, under the
-    /// binders the unknown was made under.
-    fn solution(&self, unknown: Self::Unknown) -> Option<Term>;
+    /// under fewer binders, given it already (`Writing::raise`).
+    fn made(&mut self, _unknown: Self::Unknown) {}
 
     /// Whether a statement reserved in front makes a call that leaned on
     /// it a new value; none where it is not decided yet. It is one once
@@ -349,8 +339,24 @@ pub enum Wrong {
     /// A fact about universe levels that does not hold: it closes a
     /// cycle, or the block does not state it (`level.rs`).
     Level,
+    /// An open entry was not given a value (`entries.rs`, `Check::give_entry`).
+    Given(Given),
     /// The classes or the count of uses refuse (`count.rs`).
     Fault(FaultKind),
+}
+
+/// Why an open entry is not given a value (`Check::give_entry`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Given {
+    /// It is no open entry of a type: none was made, it is the kind of a
+    /// function type, or it was made in an attempt given up.
+    NotOpen,
+    /// It was given a value already.
+    Twice,
+    /// The value reads a binder opened after the entry was made.
+    OutOfScope,
+    /// The value is not of the entry's type, read in the entry's scope.
+    Type,
 }
 
 /// Why a rule gives no answer.

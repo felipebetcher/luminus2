@@ -41,6 +41,7 @@
 //! attempt.
 
 use luminus_kernel::{KindQuestion, Refinement, Value, Woken, Writer};
+use luminus_terms::Read as _;
 use luminus_terms::{Class, Kind, Unknown};
 
 use crate::elaboration::Standing;
@@ -90,9 +91,6 @@ pub(crate) enum Purpose {
 pub(crate) struct UnknownEntry {
     pub(crate) unknown: Unknown,
     pub(crate) role: Purpose,
-    /// Its type; none for the kind of a function type, which is no
-    /// value.
-    pub(crate) type_: Option<Value<Unknown>>,
     /// Where it was made.
     pub(crate) standing: Standing,
     pub(crate) made: u64,
@@ -156,7 +154,6 @@ pub(crate) enum Waits<'s> {
 }
 
 enum Undo<'s> {
-    Solved(Unknown),
     /// A step that waited, answered since, with what it was.
     Settled(u32, Waits<'s>),
     /// The kind an unknown stood for before it was told another.
@@ -319,11 +316,9 @@ impl<'s> Unknowns<'s> {
         }
     }
 
-    /// Wakes what waits on an unknown the writer solved.
+    /// Wakes what waits on an unknown given its value. The kernel's
+    /// checkpoint takes the value back where an attempt is given up.
     pub(crate) fn woken(&mut self, unknown: Unknown) {
-        if self.attempts > 0 {
-            self.trail.push(Undo::Solved(unknown));
-        }
         self.wake(unknown);
     }
 
@@ -529,9 +524,6 @@ impl<'s> Unknowns<'s> {
     pub(crate) fn give_up(&mut self, writer: &mut Writer<'_>, mark: Mark) {
         for undo in self.trail.drain(mark.trail..).rev() {
             match undo {
-                Undo::Solved(unknown) => {
-                    writer.unsolve(unknown);
-                }
                 Undo::Kind(unknown, before) => {
                     writer.find_kind(unknown, before.map(|(kind, _)| kind));
                     match before {

@@ -123,6 +123,7 @@ use luminus_kernel::{
     Held, Next, Refusal, Shape, Undecided, Value, Waiting as KernelWaiting, Wrong,
 };
 use luminus_syntax::Expression;
+use luminus_terms::Read as _;
 use luminus_terms::{Known, Unknown};
 
 use crate::deciders::{Decision, When};
@@ -476,7 +477,7 @@ fn solved_with(
         // The unknown applied to distinct variables out of its scope is
         // the function of them (Miller's pattern rule).
         if let Some(spine) = spine(check, unknown, flexible, home)?
-            && let Some(type_) = check.run().unknowns.entry(unknown).type_
+            && let Some(type_) = check.entry_type(unknown)
         {
             return Ok(match check.solve_to_spine(unknown, type_, &spine, other)? {
                 Ok(()) => Solving::Solved,
@@ -730,7 +731,7 @@ fn inverted(
     let Some(target) = crate::cases::constructor_head(check, other)? else {
         return Ok(false);
     };
-    let Some(type_) = check.run().unknowns.entry(unknown).type_ else {
+    let Some(type_) = check.entry_type(unknown) else {
         return Ok(false);
     };
     let Some(count) = check.constructors_split(type_)? else {
@@ -1040,7 +1041,7 @@ impl Open {
         }
         Ok(Some(Self {
             unknown: entry.unknown,
-            type_: entry.type_.ok_or(Wrong::Malformed)?,
+            type_: check.entry_type(entry.unknown).ok_or(Wrong::Malformed)?,
             at: entry.place.at,
             role: entry.role.clone(),
             refined: entry.refined,
@@ -2420,7 +2421,8 @@ fn propositions_with_unknowns(check: &mut Ck<'_>, since: usize) -> Elab<()> {
         {
             continue;
         }
-        let (unknown, type_) = (entry.unknown, entry.type_.ok_or(Wrong::Malformed)?);
+        let unknown = entry.unknown;
+        let type_ = check.entry_type(unknown).ok_or(Wrong::Malformed)?;
         // A fact is the search's: it unified its open arguments with
         // each fact in scope when the statement ended.
         if in_own_scope(check, unknown, |check, _| {
@@ -2787,6 +2789,7 @@ fn finished(check: &mut Ck<'_>, first: usize) -> Elab<()> {
         return Ok(());
     };
     let at = run.unknowns.at(index).place.at;
+    let unknown = run.unknowns.at(index).unknown;
     if let (Purpose::Part, At::Node(node)) = (&run.unknowns.at(index).role, at) {
         // The walk of a part waited to the end on the type it reads.
         let statement = run.statement;
@@ -2806,7 +2809,7 @@ fn finished(check: &mut Ck<'_>, first: usize) -> Elab<()> {
         // constructor the type has not (LUS2024), as where the type is
         // written in place; with no type expected, nothing gives it one.
         if let Some(constructed) = constructed {
-            let expected = run.unknowns.at(index).type_;
+            let expected = check.entry_type(unknown);
             // A type expected that is an unknown at its head gives none.
             let typed = match expected {
                 Some(expected) => {

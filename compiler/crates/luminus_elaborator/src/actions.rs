@@ -94,8 +94,12 @@ pub(crate) fn settle(check: &mut Ck<'_>) {
     for late in run.logs.late.take() {
         // What waited on the value in its statement was kept apart
         // (`late_comparisons`): its statement's list of waits is gone.
-        check.run_mut().unknowns.forget_waiting(late.unknown());
-        check.settle_late(late, gives_new_value);
+        let unknown = late.unknown();
+        check.run_mut().unknowns.forget_waiting(unknown);
+        if let Err(refusal) = check.settle_late(late, gives_new_value) {
+            let at = check.run().unknowns.entry(unknown).place.at;
+            blame(check, refusal.into(), at);
+        }
     }
     check.run_mut().unknowns.clear_ready();
     for kept in check.run_mut().logs.late_comparisons.take() {

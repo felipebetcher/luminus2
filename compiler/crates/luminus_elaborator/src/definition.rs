@@ -247,6 +247,17 @@ pub fn elaborate<'s>(
     whole &= check.run().logs.diagnostics.len() == errors;
 
     crate::roles::rows_told(&mut check);
+    // A block that stands holds no open entry: freezing writes the value
+    // of each where it stands. One that failed freezes its names, and the
+    // terms that held what it left open are not kept.
+    if whole && check.entries_open() > 0 {
+        whole = false;
+        let at = check.run().places.first().map(|place| place.at);
+        let message = Message::new("the checker left an unknown open in a block that stands");
+        if let Some(at) = at {
+            check.run_mut().error(Code::CompilerFault, at, message);
+        }
+    }
     let reads = check.take_reads();
     let sites_made = check.take_sites();
     let (mut run, region) = check.finish();

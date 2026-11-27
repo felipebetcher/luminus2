@@ -919,7 +919,10 @@ Its term says how many binders were opened since, its value holds the
 environment it is read in, and its solution is a term of its scope,
 written by quoting the other side of a comparison at that depth: the
 side as conversion found it, a call as the call, and its weak head only
-where the call does not stand in that scope. Freezing
+where the call does not stand in that scope. An unknown
+is an open entry of the kernel's table (`luminus_kernel`, `entries.rs`):
+its type and its scope, and the value it is given once, by one function
+that checks the value against the type in the scope. Freezing
 writes each solution in place of its unknown, so a block holds none.
 Read in another environment than that of its scope, an unknown is solved
 where each binder whose value differs holds a variable met once: the

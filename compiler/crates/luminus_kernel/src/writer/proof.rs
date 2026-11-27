@@ -183,7 +183,7 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         }
         let trial = R::attempt(self);
         let typed = self
-            .read_back(abstracted, over_environment)
+            .read_at(abstracted, over_environment, None)
             .and_then(|typed| self.is_sort(typed.type_()));
         match typed {
             Ok(_) => {
@@ -249,7 +249,7 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         steps: &[ProofStep],
         result: &ProofPart,
     ) -> Result<Result<(), Escape>, Refusal<Unknown>> {
-        let goal = self.run.unknown_type(unknown).ok_or(Wrong::Malformed)?;
+        let goal = self.entries.type_of(unknown).ok_or(Wrong::Malformed)?;
         let trial = R::attempt(self);
         let written = self.written_proof(unknown, goal, parameters, steps, result);
         let term = match written {
@@ -262,7 +262,7 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
                 };
             }
         };
-        let home = self.run.home(unknown);
+        let home = self.entry_environment(unknown).ok_or(Wrong::Malformed)?;
         // A function in the proof is no body in work, as in any term
         // written back (`read_back`).
         let held = self.hold_body();
@@ -278,9 +278,10 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         self.leave();
         self.body_awaited_again(held);
         match read {
-            Ok(_) => {
+            Ok(read) => {
                 R::keep(self, trial);
-                self.solve_unknown(unknown, term);
+                self.give_typed(unknown, &read)?;
+                self.run.now_solved(unknown);
                 Ok(Ok(()))
             }
             Err(refusal) => {

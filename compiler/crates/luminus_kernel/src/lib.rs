@@ -33,6 +33,7 @@ pub use rules::count::{
 };
 pub use rules::crossing::{CType, Crossing, CrossingRefused, Place, Prototype};
 pub use rules::decided::{Decided, Goal};
+pub use rules::entries::Numbered;
 pub use rules::equality::{Ap, ApPart, Cast, CastPart};
 pub use rules::evaluate::Arm;
 pub use rules::facts::{Edge as LevelEdge, Facts, Ranks};
@@ -54,8 +55,8 @@ pub use rules::parts::{PartAsking, PartAt, PartStep, PartWaits, Parts};
 pub use rules::reading::{Reading, Related, Relation, Source, StandsFor};
 pub use rules::rules_in_force::{Assignment, InForce, Rule, Rules, RulesByBlock, Status, Symbol};
 pub use rules::run::{
-    Budget, Collection, Conversion, Differ, KindQuestion, Limits, Part, Refusal, Replayed, Run,
-    Shortcuts, Tuning, Woken, Wrong,
+    Budget, Collection, Conversion, Differ, Given, KindQuestion, Limits, Part, Refusal, Replayed,
+    Run, Shortcuts, Tuning, Woken, Wrong,
 };
 pub use rules::shape::{
     Application, Arms, Asked, BinderShape, Body, BodyShape, DefaultShape, Differs,

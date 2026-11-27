@@ -46,6 +46,7 @@
 //! side and one evaluation of the right side. Space: the values those
 //! make.
 
+use luminus_terms::Read as _;
 use std::sync::Arc;
 
 use luminus_terms::Stating;
@@ -639,7 +640,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         .state
                         .region
                         .through
-                        .get(neutral, |unknown| self.run.solution(unknown).is_none())
+                        .get(neutral, |unknown| {
+                            self.run.root().solution(unknown).is_none()
+                        })
                         .map(|kept| self.state.region.answer(kept));
                     match (node.unfolded, through) {
                         (Some(unfolded), _) => Some(unfolded),

@@ -649,10 +649,6 @@ impl<'s, T: Reading<'s>> Run<'s> for Admission<T> {
     fn writing(&mut self) -> &mut Reads {
         &mut self.reads
     }
-
-    fn solution(&self, unknown: Never) -> Option<Term> {
-        match unknown {}
-    }
 }
 
 /// A block the kernel admitted. Only `Kernel::admit` makes one.

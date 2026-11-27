@@ -377,7 +377,7 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
             }
             Value::Unknown(flexible) => {
                 let unknown = self.state.region.flexibles[flexible.0].unknown;
-                self.run.unknown_type(unknown)
+                self.entries.type_of(unknown)
             }
             // An unknown applied to values: the result of its type, a
             // function type, at them.
@@ -389,7 +389,7 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
                     return Ok(None);
                 };
                 let unknown = self.state.region.flexibles[flexible.0].unknown;
-                let Some(type_) = self.run.unknown_type(unknown) else {
+                let Some(type_) = self.entries.type_of(unknown) else {
                     return Ok(None);
                 };
                 let Value::FunctionType(closure) = self.weak_head(type_)? else {

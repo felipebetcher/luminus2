@@ -24,6 +24,7 @@
 
 use luminus_diagnostics::{Code, Message};
 use luminus_kernel::{FactAsked, Judgment, Refusal, Value};
+use luminus_terms::Read as _;
 
 /// The judgments a goal or a premise asks, every one but `Depth`.
 const JUDGED: [Judgment; 6] = [

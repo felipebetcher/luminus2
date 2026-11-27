@@ -204,6 +204,10 @@ impl<'s> luminus_terms::Imports<'s> for Trying<'s> {
 impl Read for Trying<'_> {
     type Unknown = Never;
 
+    fn solution(&self, unknown: Never) -> Option<Term> {
+        match unknown {}
+    }
+
     fn form(&self, term: Term) -> Form<'_, Never> {
         self.note(term);
         self.block.form(term)

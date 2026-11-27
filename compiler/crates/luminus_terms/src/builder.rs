@@ -667,11 +667,6 @@ impl<'s> TermBuilder<'s> {
         self.solutions[unknown.index()] = None;
     }
 
-    #[must_use]
-    pub fn solution(&self, unknown: Unknown) -> Option<Term> {
-        self.solutions[unknown.index()]
-    }
-
     /// A call of `function` that gives every argument.
     pub fn application(&mut self, function: Term, arguments: &[Term]) -> Term {
         let start = self.store.extra.len();
@@ -1294,6 +1289,10 @@ fn count(length: usize) -> u32 {
 
 impl Read for TermBuilder<'_> {
     type Unknown = Unknown;
+
+    fn solution(&self, unknown: Unknown) -> Option<Term> {
+        self.solutions[unknown.index()]
+    }
 
     fn form(&self, term: Term) -> Form<'_, Unknown> {
         self.store.form(term)

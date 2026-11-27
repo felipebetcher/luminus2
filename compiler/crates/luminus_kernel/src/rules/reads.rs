@@ -18,6 +18,7 @@
 //! stand around each part; whoever walks terms as written goes through
 //! it (`mentions.rs`).
 
+use luminus_terms::Read as _;
 use std::fmt::Debug;
 use std::hash::Hash;
 
@@ -102,7 +103,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                 },
                 Form::Unknown { unknown, under } => {
                     keeps = false;
-                    match run.solution(unknown) {
+                    match run.root().solution(unknown) {
                         Some(solution) => work.push((solution, depth, raised + under)),
                         None => return Ok(None),
                     }
