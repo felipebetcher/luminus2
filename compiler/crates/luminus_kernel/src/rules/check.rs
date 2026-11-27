@@ -5,8 +5,10 @@ use luminus_terms::Term;
 
 use crate::rules::count::{Count, CountMark, Spot};
 use crate::rules::evaluate::{State, StateMark};
+use crate::rules::facts::{FactsMark, Keeping};
 use crate::rules::run::{Limits, Run, Wrong};
 use crate::rules::termination::{Recursion, RecursionMark};
+use crate::rules::tries::Trying;
 use crate::rules::value::{Environment, Region, RegionMark, Value};
 
 /// The rules, run by `R` over the block it has in work. The kernel makes
@@ -45,6 +47,14 @@ pub struct Check<'s, R: Run<'s>> {
     /// statement reserved in front, turns out an action: a call of it
     /// where nothing runs, in the order the rules told it (`lean`).
     pub(crate) leans_at: Vec<(crate::rules::action::Leaned<R::Unknown>, Spot)>,
+    /// The facts about levels the rules ask, where the check keeps them:
+    /// the kernel's walk keeps each, an elaborator's none (`facts.rs`).
+    /// Given when the check is made, and only there.
+    keeping: Option<Box<Keeping<'s>>>,
+    /// The alternatives the kernel's driver tries of the terms of the
+    /// block where it first walks them (`tries.rs`): given when the
+    /// check is made, and none for every check but the oracle's.
+    tries: Option<&'s Trying<'s>>,
 }
 
 /// The state of a check to come back to (`Check::checkpoint`).
@@ -60,10 +70,12 @@ pub struct Checkpoint<'s, U> {
     frame_taken: bool,
     layout_stuck: Option<crate::rules::layout::Stuck<U>>,
     leans_at: usize,
+    facts: Option<FactsMark>,
 }
 
 impl<'s, R: Run<'s>> Check<'s, R> {
-    /// A check that uses the memory of a region, emptied first.
+    /// A check that uses the memory of a region, emptied first, and keeps
+    /// no fact about levels: each it is asked holds.
     pub fn new(run: R, region: Region<R::Unknown>, limits: Limits) -> Self {
         Self {
             run,
@@ -79,7 +91,49 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             comparing: None,
             in_force: crate::rules::rules_in_force::InForce::default(),
             leans_at: Vec::new(),
+            keeping: None,
+            tries: None,
         }
+    }
+
+    /// Runs `walk` over a check that keeps each fact about levels its
+    /// rules ask and asks who finds the ranks whether it can stand, and
+    /// tries the alternatives given where its driver first walks a term:
+    /// the kernel's. Gives back what `walk` answered, who ran it, the
+    /// region, and the facts kept, which only this gives.
+    pub(crate) fn keeping<T>(
+        run: R,
+        region: Region<R::Unknown>,
+        limits: Limits,
+        keeping: Keeping<'s>,
+        tries: Option<&'s Trying<'s>>,
+        walk: impl FnOnce(&mut Self) -> T,
+    ) -> (T, R, Region<R::Unknown>, Keeping<'s>) {
+        let mut check = Self::new(run, region, limits);
+        check.keeping = Some(Box::new(keeping));
+        check.tries = tries;
+        let walked = walk(&mut check);
+        let keeping = check
+            .keeping
+            .take()
+            .expect("only `keeping` sets what is kept");
+        let (run, region) = check.finish();
+        (walked, run, region, *keeping)
+    }
+
+    /// The facts kept, where the check keeps them.
+    pub(crate) fn kept(&mut self) -> Option<&mut Keeping<'s>> {
+        self.keeping.as_deref_mut()
+    }
+
+    /// Whether the check keeps the facts about levels it is asked.
+    pub(crate) fn keeps_facts(&self) -> bool {
+        self.keeping.is_some()
+    }
+
+    /// The alternatives its driver tries, where it is given any.
+    pub(crate) fn tries(&self) -> Option<&'s Trying<'s>> {
+        self.tries
     }
 
     /// Ends the check and gives back who ran it and the region, for the
@@ -131,6 +185,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             // The driver gives it, between its attempts.
             in_force: _,
             leans_at,
+            keeping,
+            tries: _,
         } = self;
         *attempts += 1;
         Checkpoint {
@@ -145,15 +201,17 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             frame_taken: *frame_taken,
             layout_stuck: layout_stuck.clone(),
             leans_at: leans_at.len(),
+            facts: keeping.as_deref().map(Keeping::mark),
         }
     }
 
     /// Gives up what was done since a checkpoint, whatever ended it, a
     /// refusal included: the cells forced and the answers kept since are
     /// emptied, in O(1) each, every value made since is released and must
-    /// not be used again, and the rest of the check is as it was. The
-    /// steps spent stay spent. Whoever runs the rules takes back the
-    /// unknowns it solved since.
+    /// not be used again, the facts about levels kept since are
+    /// forgotten, and the rest of the check is as it was. The steps spent
+    /// stay spent. Whoever runs the rules takes back the unknowns it
+    /// solved since.
     pub fn rollback(&mut self, checkpoint: Checkpoint<'s, R::Unknown>) {
         let Checkpoint {
             region,
@@ -167,6 +225,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             frame_taken,
             layout_stuck,
             leans_at,
+            facts,
         } = checkpoint;
         self.state.region.rollback(region);
         self.state.back(state);
@@ -179,6 +238,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.frame_taken = frame_taken;
         self.layout_stuck = layout_stuck;
         self.leans_at.truncate(leans_at);
+        if let (Some(keeping), Some(facts)) = (self.keeping.as_deref_mut(), facts) {
+            keeping.back(facts);
+        }
         self.attempts -= 1;
     }
 

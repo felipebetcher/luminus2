@@ -33,8 +33,9 @@ could stand here.
 ## How it is laid out
 
 The crate is three modules, and what each reaches is held by its type.
-`rules/` is the rules every run runs; `oracle/` is `Kernel::admit` and the
-facts its run keeps; `writer/` is what only a run that writes a block with
+`rules/` is the rules every run runs, with the facts about levels the
+check keeps and the tries of its driver; `oracle/` is `Kernel::admit`;
+`writer/` is what only a run that writes a block with
 unknowns reaches: the `Writer`, the rules that need a `Writes` run, quote,
 and what a proposer searches for, the ranks of levels (`ranks.rs`),
 whether a lemma states a rule (`rule_stands.rs`), and what a search asks
@@ -51,8 +52,8 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   terms of the block in work and the solution of an unknown; it is
   handed no comparison to solve, and what a rule tells is kept on the
   check, where the driver reads it: the reads of other blocks
-  (`take_reads`) and the leans (`take_leans`). What a later rule
-  needs of whoever runs it, as a fact about levels, is a method of `Run`.
+  (`take_reads`), the leans (`take_leans`), and a fact about levels,
+  which the check keeps or not as it was made (`facts.rs`).
 - Conversion answers equal, apart, or blocked, and calls no one
   (`convert.rs`, `undecided.rs`). Blocked is the pairs it could not
   decide, each with the unknown it waits on and how it was asked; the
@@ -560,9 +561,10 @@ reach the writer, and no file of `rules/` or `oracle/` names it
 - `level.rs` is universe levels. A level is a sort of a block read under
   an instance, and one path is one level and one instance. A sort holds
   the level a rule found for it: one level, one above, or a `max`. A rule
-  that needs `lower + steps <= upper` asks `Run::fact`, and two mentions
-  of one member whose arguments are one are one mention where `Run::one`
-  says so. `check_table` checks the ranks a block states against its
+  that needs `lower + steps <= upper` asks the check (`Check::fact`), and
+  two mentions of one member whose arguments are one are one mention
+  where the check says so (`instances_one`): kept and asked of the ranks
+  where the check keeps facts, yes where it keeps none. `check_table` checks the ranks a block states against its
   facts, with no graph and no search: a rank for each level raised that
   satisfies every edge, which shows the edges go up a level around no
   cycle, and for a path raised each edge that leaves it in the block it
@@ -583,8 +585,9 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   sort one level up (`Check::type_of_sort`), so a type written back from
   it has its own site; `Value::sort` is for a place where no term gives a
   level, as the type of an unknown. A comparison that is tried and may be
-  given up marks the facts kept (`Run::facts_mark`) and gives them back
-  (`facts_undo`) with the pairs found equal since.
+  given up marks the facts kept (`Keeping::mark`) and gives them back
+  with the pairs found equal since, and a checkpoint of the check does
+  the same with the rest of what it takes back.
 - A value of a mention, a rigid or the head of a definition, holds a
   `Mention`: the member and the reading of its block, the instance its
   type and its body are read at (`value.rs`). The block is said once, by
@@ -596,17 +599,23 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   (`written_site`). A `Global` pairs a member with its block only where
   a target is resolved or a declaration of the block names it
   (`luminus_cli/tests/structure.rs`).
-- `facts.rs` is what the kernel's run does with a fact: it keeps it, by
-  the paths of its ends, and what it kept is what the block states once
-  it is typed (`Kernel::admit`). The facts are derived; the ranks are
-  evidence, found by who the proposer hands in (`Ranks`), which is asked
-  as each fact comes whether it can stand, since a rule needs the answer
-  where it asks. An answer steers the walk and is trusted for nothing:
-  the ranks given at the end are checked against every fact kept.
+- `facts.rs` is what a check that keeps facts does with one: it keeps
+  it, by the paths of its ends, and what it kept is what the block states
+  once it is typed (`Kernel::admit`). What a check does with facts is
+  data it is given when it is made: `Check::new` keeps none and answers
+  yes, as the elaborator's walk does, and `Check::keeping`, the kernel's,
+  is given the facts with who finds the ranks (`Keeping`) and gives them
+  back when its walk ends, so only that check states the levels of a
+  block. The facts are derived; the ranks are evidence, found by who the
+  proposer hands in (`Ranks`), which is asked as each fact comes whether
+  it can stand, since a rule needs the answer where it asks. An answer
+  steers the walk and is trusted for nothing: the ranks given at the
+  end are checked against every fact kept.
 - `tries.rs` is `Kernel::admit_trying`: a block admitted with
-  alternatives of its terms tried where the driver first walks each
-  (`Run::walks`), each from the state the walk has there and rolled
-  back. Its reader of the block notes each read of a term that has
+  alternatives of its terms tried where the driver first walks each,
+  data its check is given when it is made (`Check::keeping`,
+  `try_alternatives`), each from the state the walk has there and rolled
+  back by the checkpoint of the check. Its reader of the block notes each read of a term that has
   tries, so a try answers for the block with the alternative written in
   place, or says it cannot (`Tried::Read`). It is how the oracle shows
   the kernel the mutants of a block in one walk of it; the admission of

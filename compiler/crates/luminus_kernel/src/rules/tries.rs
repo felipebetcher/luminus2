@@ -2,11 +2,13 @@
 //! (`Kernel::admit_trying`).
 //!
 //! A try is a term `at` of the block and another term of the same block,
-//! `alternative`, that the members never reach. Where the kernel's driver
-//! first walks `at`, it walks each alternative of it instead, from the
-//! state the walk has there, at the same environment and against the same
-//! expected type; it comes back to that state (`Check::checkpoint`, the
-//! steps and the facts about levels with it) and walks `at` itself. So one
+//! `alternative`, that the members never reach. The tries are data the
+//! check of the kernel's walk is given when it is made (`Check::keeping`).
+//! Where its driver first walks `at` (`infer`, `check`), it walks each
+//! alternative of it instead, from the state the walk has there, at the
+//! same environment and against the same expected type; it comes back to
+//! that state (`Check::checkpoint`, which takes the facts about levels
+//! back with the rest, and the steps) and walks `at` itself. So one
 //! walk of the block answers for every block that is it with one `at`
 //! written as an alternative: the mutant schemata of Untch, Offutt and
 //! Harrold ("Mutation analysis using mutant schemata", 1993), each chosen
@@ -39,7 +41,8 @@
 //! it walks it, as `define` of a member's root, reads the same of both.
 //!
 //! The reader is a type of the run, so the run of every other admission
-//! reads the block itself and pays nothing for this.
+//! reads the block itself and pays nothing for the notes, and its driver
+//! one test of the tries it was given for each term it walks.
 //!
 //! Time: one walk of the block, and for each try the walk of its
 //! alternative to where it ends or is refused, and a rollback of what it
@@ -52,9 +55,8 @@ use luminus_terms::{
     Term, Written,
 };
 
-use crate::oracle::admit::{Admission, Reading};
 use crate::rules::check::Check;
-use crate::rules::run::{Refusal, Wrong};
+use crate::rules::run::{Refusal, Run, Wrong};
 use crate::rules::value::{Environment, Value};
 use luminus_structures::Map;
 
@@ -88,7 +90,7 @@ pub(crate) struct Trying<'s> {
     trying: Cell<Option<usize>>,
     /// Whether that group's own term was read while they were.
     spoiled: Cell<bool>,
-    pub(crate) answers: Vec<Tried>,
+    answers: Vec<Cell<Tried>>,
 }
 
 impl<'s> Trying<'s> {
@@ -109,8 +111,15 @@ impl<'s> Trying<'s> {
             tries: grouped,
             trying: Cell::new(None),
             spoiled: Cell::new(false),
-            answers: vec![Tried::NotWalked; tries.len()],
+            answers: (0..tries.len())
+                .map(|_| Cell::new(Tried::NotWalked))
+                .collect(),
         }
+    }
+
+    /// What each try answered, in their order.
+    pub(crate) fn answers(&self) -> Vec<Tried> {
+        self.answers.iter().map(Cell::get).collect()
     }
 
     /// Notes a read of a term.
@@ -126,69 +135,61 @@ impl<'s> Trying<'s> {
     }
 }
 
-impl<'s> Reading<'s> for Trying<'s> {
-    type Root = Self;
-
-    fn root(&self) -> &Self {
-        self
-    }
-
+impl<'s, R: Run<'s>> Check<'s, R> {
     /// Where the driver begins to walk a term that has tries and was not
     /// read, each alternative is walked in its place and the check comes
-    /// back to where it was. O(the tries of the term), and their walks.
-    fn walks(
-        check: &mut Check<'s, Admission<'s, Self>>,
+    /// back to where it was. One test for a check given no tries;
+    /// O(the tries of the term), and their walks, for one that was.
+    pub(crate) fn try_alternatives(
+        &mut self,
         term: Term,
         environment: Environment,
-        expected: Option<Value<Never>>,
+        expected: Option<Value<R::Unknown>>,
     ) {
-        let reading = &check.run().reading;
-        if reading.trying.get().is_some() {
-            return;
-        }
-        let Some(&group) = reading.groups.get(&term) else {
+        let Some(trying) = self.tries() else {
             return;
         };
-        let read = reading.read[group].replace(true);
-        let tries = reading.tries[group].clone();
+        if trying.trying.get().is_some() {
+            return;
+        }
+        let Some(&group) = trying.groups.get(&term) else {
+            return;
+        };
+        let read = trying.read[group].replace(true);
         if read {
             // Read before the driver walked it; a second walk of the
             // driver, as `check` makes through `infer`, leaves the tries
             // answered.
-            for (index, _) in tries {
-                let answer = &mut check.run_mut().reading.answers[index];
-                if *answer == Tried::NotWalked {
-                    *answer = Tried::Read;
+            for &(index, _) in &trying.tries[group] {
+                let answer = &trying.answers[index];
+                if answer.get() == Tried::NotWalked {
+                    answer.set(Tried::Read);
                 }
             }
             return;
         }
-        for (index, alternative) in tries {
-            let steps = check.state.steps;
-            let facts = check.run().levels.mark();
-            let blamed = check.run().levels.blamed;
-            let checkpoint = check.checkpoint();
-            check.run().reading.trying.set(Some(group));
-            check.run().reading.spoiled.set(false);
+        for &(index, alternative) in &trying.tries[group] {
+            let steps = self.state.steps;
+            let checkpoint = self.checkpoint();
+            trying.trying.set(Some(group));
+            trying.spoiled.set(false);
             let walked = match expected {
-                None => check.infer(alternative, environment).map(|_| ()),
-                Some(expected) => check.check(alternative, environment, expected).map(|_| ()),
+                None => self.infer(alternative, environment).map(|_| ()),
+                Some(expected) => self.check(alternative, environment, expected).map(|_| ()),
             };
-            check.run().reading.trying.set(None);
-            let spoiled = check.run().reading.spoiled.get();
-            check.rollback(checkpoint);
-            let run = check.run_mut();
-            let Admission { levels, ranks, .. } = run;
-            levels.undo(&mut **ranks, facts);
-            levels.blamed = blamed;
-            check.state.steps = steps;
-            check.run_mut().reading.answers[index] = match (spoiled, walked) {
+            trying.trying.set(None);
+            self.rollback(checkpoint);
+            self.state.steps = steps;
+            // An alternative that waits on an unknown is not refused where
+            // it stands, so only a check of its block whole says; the
+            // kernel's walk, the one given tries, meets no unknown.
+            trying.answers[index].set(match (trying.spoiled.get(), walked) {
                 (true, _) => Tried::Read,
-                (false, Ok(())) => Tried::Stood,
+                (false, Ok(()) | Err(Refusal::Stuck(_))) => Tried::Stood,
                 (false, Err(Refusal::Wrong(reason) | Refusal::Differs(reason, _))) => {
                     Tried::Refused(reason)
                 }
-            };
+            });
         }
     }
 }

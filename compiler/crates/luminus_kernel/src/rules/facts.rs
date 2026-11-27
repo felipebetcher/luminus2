@@ -1,14 +1,19 @@
-//! The facts about levels the typing of a block asks, kept as the
-//! kernel's one walk asks them (`language/theory.md`, Universes).
+//! The facts about levels the typing of a block asks, kept by the check
+//! of the kernel's one walk as its rules ask them (`language/theory.md`,
+//! Universes).
 //!
 //! Nobody writes a level, so what a block says of its levels is no
 //! declaration that could be wrong: it is what the rules ask of the
 //! term, and the kernel derives it where it types. A rule that needs
-//! `lower + steps <= upper`, or two mentions made one, asks its run
-//! (`Run::fact`, `Run::one`), and the kernel's run keeps the fact here.
-//! When the walk ends, what was kept is what the block states
-//! (`luminus_terms`, `Levels`): the edges, the mentions made one, and the
-//! sort of each `type` as the `max` of its fields.
+//! `lower + steps <= upper`, or two mentions made one, asks the check
+//! (`level.rs`). What a check does with the facts is given when it is
+//! made: the kernel's walk keeps each here (`Keeping`, `Check::keeping`),
+//! and an elaborator's keeps none and answers yes (`Check::new`). When
+//! the walk ends, what was kept is what the block states (`luminus_terms`,
+//! `Levels`): the edges, the mentions made one, and the sort of each
+//! `type` as the `max` of its fields. A comparison tried and given up
+//! takes its facts back with the rest of the check (`Check::rollback`,
+//! and the trial of conversion).
 //!
 //! What can fail is of the whole: the facts together, with those of the
 //! blocks read at their sites, must go up a level around no cycle. The
@@ -22,7 +27,11 @@
 //! walk and is never trusted: a fact answered yes is kept, one answered
 //! no is not, and a walk that goes another way asks other facts. The
 //! ranks given at the end are checked against every fact kept, by
-//! lookups (`level.rs`, `check_table`).
+//! lookups (`level.rs`, `check_table`). Who finds the ranks is not only
+//! a reader: it names the levels it reaches through the blocks read
+//! (`Facts::node`) and ties each level it raises (`Facts::tie`), which
+//! keeps the facts the tie gives, so the edges a block states hold those
+//! ties where the ranks raised a level.
 //!
 //! **Two mentions made one** hold a family of facts, one for each level
 //! under them that is not irrelevant. It is kept as a link between the
@@ -111,6 +120,99 @@ enum Undo {
     Above,
 }
 
+/// The facts a check keeps, and who finds the ranks that show they
+/// stand together: what the kernel's walk is given when its check is
+/// made (`Check::keeping`), and gives back when it ends. Only it states
+/// the levels of a block (`finish`).
+pub(crate) struct Keeping<'s> {
+    facts: Facts<'s>,
+    ranks: Box<dyn Ranks>,
+}
+
+/// Where the facts kept stood, to come back to: a comparison given up
+/// takes back what it kept, and which site it blamed.
+#[derive(Clone, Copy)]
+pub(crate) struct FactsMark {
+    trail: usize,
+    blamed: Option<Site>,
+}
+
+impl<'s> Keeping<'s> {
+    /// No fact kept yet about the levels of `root`, the block in work.
+    pub(crate) fn new(root: &'s Block, limits: Limits, ranks: Box<dyn Ranks>) -> Self {
+        Self {
+            facts: Facts::new(root, limits),
+            ranks,
+        }
+    }
+
+    /// Keeps `lower + steps <= upper`: no where it closes a cycle.
+    ///
+    /// # Errors
+    ///
+    /// What reading a block refuses, and `Bound`.
+    pub(crate) fn fact(
+        &mut self,
+        lower: Option<&[Site]>,
+        steps: u32,
+        upper: Option<&[Site]>,
+    ) -> Result<bool, Wrong> {
+        self.facts.fact(&mut *self.ranks, lower, steps, upper)
+    }
+
+    /// Makes two mentions of a member one: no where their levels cannot
+    /// be equal.
+    ///
+    /// # Errors
+    ///
+    /// What reading a block refuses, and `Bound`.
+    pub(crate) fn one(
+        &mut self,
+        left: &[Site],
+        right: &[Site],
+        kind: OneKind,
+        member: Member,
+    ) -> Result<bool, Wrong> {
+        self.facts.one(&mut *self.ranks, left, right, kind, member)
+    }
+
+    pub(crate) fn definable(&mut self, sites: &[Site]) {
+        self.facts.definable(sites);
+    }
+
+    pub(crate) fn field(&mut self, lower: Option<&[Site]>, steps: u32, sort: &[Site]) -> bool {
+        self.facts.field(lower, steps, sort)
+    }
+
+    pub(crate) fn mark(&self) -> FactsMark {
+        FactsMark {
+            trail: self.facts.mark(),
+            blamed: self.facts.blamed,
+        }
+    }
+
+    /// Forgets what was kept since a mark, the ranks found with it.
+    pub(crate) fn back(&mut self, mark: FactsMark) {
+        self.facts.undo(&mut *self.ranks, mark.trail);
+        self.facts.blamed = mark.blamed;
+    }
+
+    /// The site of the block in work that the last fact refused names.
+    pub(crate) fn blamed(&self) -> Option<Site> {
+        self.facts.blamed
+    }
+
+    /// What the block states of its levels once the walk ended.
+    ///
+    /// # Errors
+    ///
+    /// `Level` where a fact above the sort of a `type` cannot stand, with
+    /// the site of the sort, and what reading a block refuses.
+    pub(crate) fn finish(mut self) -> Result<Recorded, (Wrong, Option<Site>)> {
+        self.facts.finish(&mut *self.ranks)
+    }
+}
+
 /// The facts of one block, by the paths of their levels.
 pub struct Facts<'s> {
     root: &'s Block,
@@ -130,7 +232,7 @@ pub struct Facts<'s> {
     above: Vec<(Node, u32, Option<Node>)>,
     trail: Vec<Undo>,
     /// The upper end of the last fact refused.
-    pub(crate) blamed: Option<Site>,
+    blamed: Option<Site>,
     /// How many levels of other blocks reading a sort whole may read.
     budget: u64,
     /// The stack the walks of the solver that nest run on: a tie that
@@ -150,7 +252,7 @@ pub(crate) struct Recorded {
 }
 
 impl<'s> Facts<'s> {
-    pub(crate) fn new(root: &'s Block, limits: Limits) -> Self {
+    fn new(root: &'s Block, limits: Limits) -> Self {
         Self {
             root,
             nodes: Vec::new(),
@@ -253,11 +355,11 @@ impl<'s> Facts<'s> {
         &self.nodes[level as usize].leaving
     }
 
-    pub(crate) fn mark(&self) -> usize {
+    fn mark(&self) -> usize {
         self.trail.len()
     }
 
-    pub(crate) fn undo(&mut self, ranks: &mut dyn Ranks, mark: usize) {
+    fn undo(&mut self, ranks: &mut dyn Ranks, mark: usize) {
         while self.trail.len() > mark {
             match self.trail.pop().expect("the trail is longer than the mark") {
                 Undo::Ranks(before) => ranks.undo(before),
@@ -291,7 +393,7 @@ impl<'s> Facts<'s> {
 
     /// Keeps the fact `lower + steps <= upper`, an end that is none being
     /// the lowest level. No where it closes a cycle: nothing is kept.
-    pub(crate) fn fact(
+    fn fact(
         &mut self,
         ranks: &mut dyn Ranks,
         lower: Option<&[Site]>,
@@ -436,7 +538,7 @@ impl<'s> Facts<'s> {
 
     /// Makes two mentions of a member one. No where the levels under them
     /// cannot be equal: nothing is kept.
-    pub(crate) fn one(
+    fn one(
         &mut self,
         ranks: &mut dyn Ranks,
         left: &[Site],
@@ -504,7 +606,7 @@ impl<'s> Facts<'s> {
 
     /// Notes that a level is the sort of a `type`. Only a sort of the
     /// block in work is.
-    pub(crate) fn definable(&mut self, sites: &[Site]) {
+    fn definable(&mut self, sites: &[Site]) {
         if let [_] = sites {
             let node = self.node(sites);
             self.nodes[node as usize].definable = true;
@@ -513,7 +615,7 @@ impl<'s> Facts<'s> {
 
     /// Keeps the level of a field as a part of what the sort of its
     /// `type` is defined as. No where the sort is not being defined.
-    pub(crate) fn field(&mut self, lower: Option<&[Site]>, steps: u32, sort: &[Site]) -> bool {
+    fn field(&mut self, lower: Option<&[Site]>, steps: u32, sort: &[Site]) -> bool {
         let sort = self.node(sort);
         if !self.nodes[sort as usize].definable {
             return false;
@@ -567,10 +669,7 @@ impl<'s> Facts<'s> {
     /// they read, the mentions made one, and the `max` of each sort of a
     /// `type`. A fact above such a sort is kept first of each level the
     /// sort comes to, which may close a cycle.
-    pub(crate) fn finish(
-        mut self,
-        ranks: &mut dyn Ranks,
-    ) -> Result<Recorded, (Wrong, Option<Site>)> {
+    fn finish(mut self, ranks: &mut dyn Ranks) -> Result<Recorded, (Wrong, Option<Site>)> {
         let sorts: Vec<Node> = (0..self.nodes.len() as Node)
             .filter(|node| self.nodes[*node as usize].definable)
             .collect();

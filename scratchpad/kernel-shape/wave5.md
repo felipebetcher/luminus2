@@ -139,7 +139,8 @@ commit or a few.
    of entries, the kinds, and of `Writes` all but the trial.
 6. **Levels and tries.** The facts held by the check; `Ranks` the one
    call; the oracle's tries as data. Removes `fact`, `one`, `field`,
-   `definable`, `facts_mark`, `facts_undo`, `walks`.
+   `definable`, `facts_mark`, `facts_undo`, `walks`. Done on
+   `refactor/levels-are-the-checks`; see "Step 6".
 7. **The block in work held by the check.** One `Work`: a frozen block,
    or the writer. A rule writes its node one way. Removes `root`,
    `writing`, `imported`, `written_back`, `stands_for`, `Writing`,
@@ -169,9 +170,6 @@ binary, so step 1 holds nothing new: a `Standing` is twelve bytes in
 the state of a check.
 
 ## Where it stands
-
-Step 6 is another session's, on a branch of its own: a session that
-goes on from here skips it.
 
 **Step 1 is done.** The evaluation state holds where the rules stand
 (`evaluate.rs`, `Standing`): the position on the clock of the block in
@@ -227,6 +225,79 @@ lemmas of blocks before it, which name none of its members.
 **What step 2 showed.** Nothing in the cost moves: the rules are read
 through two references the check holds, and the program's map shares
 each module's `Rules`.
+
+## Step 6
+
+**Done.** No method of `Run` is about levels or tries.
+
+- The facts are the check's (`rules/facts.rs`, which moved there from
+  `oracle/`). `Check::new` keeps no fact and answers yes, as the
+  elaborator's walk and the run of the kernel's tests do: their calls
+  did not change. The kernel's walk is made by `Check::keeping`, given
+  a `Keeping` (the facts and who finds the ranks, which `Keeping::new`
+  cannot be made without) and the tries, and gives the `Keeping` back
+  when its walk ends. Only a `Keeping` states the levels of a block
+  (`finish`), and only `Check::keeping` gives one back, so a check that
+  keeps none cannot be asked to. The rules ask the check: `fact`,
+  `instances_one`, `field_of_sort` and `sort_definable` in `level.rs`.
+- The checkpoint names the facts with the rest (`FactsMark`: where the
+  trail stood and which site was blamed), so a try is rolled back by the
+  checkpoint alone. The trial of conversion keeps the same mark.
+- The tries are data the check is given when it is made, and the
+  driver (`infer`, `check`) tries them where it first walks a term
+  (`try_alternatives`, `rules/tries.rs`, moved from `oracle/`).
+
+**What step 6 settled that the design had not.**
+
+- *The tries need the reader.* A try answers `Read` where its term was
+  read before the driver walked it, so every read of a term of the
+  block is noted, and every read goes through the block in work as the
+  run reads it (`Run::Root`). So the tries stay the reader the admission
+  reads through (`Reading` for `&Trying`), and the check is given the
+  same object, read off that reader once when the check is made
+  (`Reading::tries`): one object, so the tries and the notes cannot
+  disagree. At step 7 a block with tries is one kind of `Work`, and the
+  field `tries` of the check is read off the `Work`.
+- *An alternative that waits.* The driver is generic until step 8, so a
+  try can meet `Refusal::Stuck`. It answers `Stood`: nothing refused it
+  where it stands, so the oracle checks it whole. The kernel's walk, the
+  only one given tries, meets no unknown.
+- *The trial of conversion takes back the site it blamed too.* It took
+  back only the facts before; one mark of the facts is one thing to
+  take back. Every report of the oracle and of the programs is the same.
+
+**`Ranks`, weighed again.** It stays the one call, for the reasons
+above: its answer steers the walk where a rule asks, it is handed in by
+the proposer and reads nothing of whoever runs the rules, and a wrong
+answer can only refuse. But it is not only a reader, as the note says:
+`LeastRanks` names the levels it reaches through the edges of the
+blocks read (`Facts::node`) and ties each level it raises
+(`Facts::tie`), and a tie keeps facts. So the edges a block states hold
+ties that only the ranks asked for, and depend on who found the ranks.
+That `check_table` misses no cycle without those ties rests on an
+argument written nowhere: a level raised under one of two mentions made
+one reaches the ends of the facts along the same edges of the block
+read, under either mention, and the kernel ties every end of a fact. The
+comment of `check_table` ("a level raised by this block was compared
+above") assumes it. No operator tries a proposer that raises without
+tying (`Agreeing` raises nothing). The structure that would make it a
+reader: the kernel ties each level it names under a mention made one,
+and the ranks read the facts and name nothing. Not done here.
+
+**Costs.** One check of the base of the library, dev profile: 21.83 G
+instructions and 45.3 to 46.0 MB before, 21.72 to 21.80 G and 45.9 to
+46.4 MB after, the footprint moving by about a megabyte between two runs
+of one binary. A check that keeps no fact holds two words more (a box
+and a reference, both empty); a fact costs one test more.
+
+**Shared lines.** In `Run` (`run.rs`) the seven methods and the
+imports of `Level`, `Instance`, `OneKind` and `Environment`. In
+`Admission` (`admit.rs`) its fields `levels` and `ranks`, its `new`,
+and its methods `walks`, `fact`, `one`, `field`, `definable`,
+`facts_mark` and `facts_undo`. In `Check` (`check.rs`) the fields
+`keeping` and `tries`, their lines in `new`, `checkpoint`, `rollback`
+and `Checkpoint`, and `Check::keeping`. The elaborator's run and the
+run of the kernel's tests did not change.
 
 ## What the next step needs
 

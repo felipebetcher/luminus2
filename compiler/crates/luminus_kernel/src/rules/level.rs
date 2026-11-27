@@ -18,11 +18,11 @@
 //! there, against the fields it is the `max` of.
 //!
 //! **A fact** is `lower + steps <= upper` between two levels, or the
-//! lowest level. A rule that needs one asks whoever runs the rules
-//! (`Run::fact`): the kernel's run keeps it (`facts.rs`), and an
-//! elaborator's walk, which keeps no level, answers yes. Two
-//! mentions of one member whose arguments are one are one mention where
-//! `Run::one` says so, and their levels are then equal by variance.
+//! lowest level. A rule that needs one asks the check (`Check::fact`):
+//! the kernel's check keeps it (`facts.rs`), and an elaborator's, which
+//! keeps no level, answers yes. Two mentions of one member whose
+//! arguments are one are one mention where the check says so
+//! (`instances_one`), and their levels are then equal by variance.
 //!
 //! **What a block states** (`luminus_terms`, `Levels`) is checked with no
 //! graph and no search (`check_table`). A rank for each level that
@@ -369,6 +369,97 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.state.instance_sites(instance)
     }
 
+    /// Whether `lower + steps <= upper` can stand, none being the lowest
+    /// level: kept where the check keeps facts (`facts.rs`), and no where
+    /// it closes a cycle or a level under a mention that writes no site
+    /// has no name. Yes where the check keeps none.
+    ///
+    /// # Errors
+    ///
+    /// What reading the path of a level refuses.
+    fn fact(
+        &mut self,
+        lower: Option<Level>,
+        steps: u32,
+        upper: Option<Level>,
+    ) -> Result<bool, Wrong> {
+        if !self.keeps_facts() {
+            return Ok(true);
+        }
+        let sites = |level: Option<Level>| match level {
+            None => Some(None),
+            Some(level) => self.level_sites(level).map(Some),
+        };
+        let (Some(lower), Some(upper)) = (sites(lower), sites(upper)) else {
+            return Ok(false);
+        };
+        match self.kept() {
+            Some(kept) => kept.fact(lower.as_deref(), steps, upper.as_deref()),
+            None => Ok(true),
+        }
+    }
+
+    /// Whether two mentions of `member`, which read two instances, are
+    /// one mention: their levels are then equal, or the left ones at most
+    /// the right ones, by the variance of each. Kept where the check keeps
+    /// facts; yes where it keeps none.
+    ///
+    /// # Errors
+    ///
+    /// What reading the path of an instance refuses.
+    fn instances_one(
+        &mut self,
+        left: Instance,
+        right: Instance,
+        kind: OneKind,
+        member: Member,
+    ) -> Result<bool, Wrong> {
+        if !self.keeps_facts() {
+            return Ok(true);
+        }
+        let (Some(left), Some(right)) = (self.instance_sites(left), self.instance_sites(right))
+        else {
+            return Ok(false);
+        };
+        match self.kept() {
+            Some(kept) => kept.one(&left, &right, kind, member),
+            None => Ok(true),
+        }
+    }
+
+    /// Keeps `lower + steps` as a part of the `max` that the sort of a
+    /// `type`, at the level `sort`, is defined as: the level of a field.
+    /// Yes where the check keeps facts and the sort is being defined; the
+    /// rule asks `fact` otherwise.
+    fn field_of_sort(&mut self, lower: Option<Level>, steps: u32, sort: Level) -> bool {
+        if !self.keeps_facts() {
+            return false;
+        }
+        let lower = match lower {
+            None => Some(None),
+            Some(level) => self.level_sites(level).map(Some),
+        };
+        let (Some(lower), Some(sort)) = (lower, self.level_sites(sort)) else {
+            return false;
+        };
+        self.kept()
+            .is_some_and(|kept| kept.field(lower.as_deref(), steps, &sort))
+    }
+
+    /// Notes that the sort of a `type` stands at this level, which its
+    /// block defines as the `max` of the levels of its fields, where the
+    /// check keeps facts.
+    pub(crate) fn sort_definable(&mut self, level: Level) {
+        if !self.keeps_facts() {
+            return;
+        }
+        if let Some(sites) = self.level_sites(level)
+            && let Some(kept) = self.kept()
+        {
+            kept.definable(&sites);
+        }
+    }
+
     /// The one level a found level is, where it is one.
     #[must_use]
     pub fn one_level(&self, found: Found) -> Option<Level> {
@@ -382,7 +473,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// holds where the expected level has a part that names its level as
     /// high. A part that is defined as a `max` is then read as that
     /// `max`, each part of it in its turn. A part that is a level of its
-    /// own is a fact asked of whoever runs the rules, where the expected
+    /// own is a fact asked of the check (`fact`), where the expected
     /// level, every `max` read, is one level or the lowest.
     ///
     /// Time: O(1) for a part the expected level names, and the levels a
@@ -436,7 +527,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 [(Some(upper), 0)] => Some(*upper),
                 _ => return self.level_refused(),
             };
-            if !R::fact(self, lower, up, upper)? {
+            if !self.fact(lower, up, upper)? {
                 return self.level_refused();
             }
         }
@@ -475,8 +566,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// Runs comparisons that read the shape of two types and not their
-    /// levels: every fact about levels holds inside, none is asked of
-    /// whoever runs the rules, and no pair found equal is kept. For what
+    /// levels: every fact about levels holds inside, none is kept, and no
+    /// pair found equal is kept. For what
     /// states no level: the shape of a name the rules know, and the two
     /// sides of the equality a `cast` is along, which is at every level
     /// (`language/theory.md`, Universes).
@@ -502,8 +593,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// Whether two mentions of one member are one mention: they read one
-    /// instance, or whoever runs the rules says their levels are one by
-    /// variance. A member of a block with no level is one mention
+    /// instance, or their levels can be one by variance
+    /// (`instances_one`). A member of a block with no level is one mention
     /// everywhere.
     pub(crate) fn mentions_one(
         &mut self,
@@ -516,7 +607,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if left == right || !self.state.has_levels(global) || self.state.levels_aside > 0 {
             return Ok(true);
         }
-        if R::one(self, left, right, kind, global.member)? {
+        if self.instances_one(left, right, kind, global.member)? {
             Ok(true)
         } else {
             self.level_refused()
@@ -554,7 +645,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 let within = stated.as_ref().is_some_and(|stated| {
                     stated.iter().any(|named| named.0 == part && named.1 >= up)
                 });
-                if within || R::field(self, part, up, level)? {
+                if within || self.field_of_sort(part, up, level) {
                     continue;
                 }
                 let part = self.state.region.found(vec![(part, up)]);

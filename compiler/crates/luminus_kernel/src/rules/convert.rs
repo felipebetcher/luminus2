@@ -200,7 +200,7 @@ pub struct RestsOn<U> {
 /// about levels, the pairs found equal and the unknowns met.
 #[derive(Clone, Copy)]
 struct Trial {
-    facts: usize,
+    facts: Option<crate::rules::facts::FactsMark>,
     pairs: crate::rules::answers::AnswersMark,
     met: usize,
 }
@@ -567,7 +567,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// levels and the pairs found equal.
     fn trial(&mut self) -> Trial {
         Trial {
-            facts: self.run.facts_mark(),
+            facts: self.kept().map(|kept| kept.mark()),
             pairs: self.state.region.pairs.mark(),
             met: self.state.region.met_length(),
         }
@@ -575,7 +575,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// Gives up what a comparison kept since a mark.
     fn give_up(&mut self, trial: Trial) {
-        self.run.facts_undo(trial.facts);
+        if let (Some(kept), Some(facts)) = (self.kept(), trial.facts) {
+            kept.back(facts);
+        }
         self.state.region.pairs.truncate(trial.pairs);
     }
 
