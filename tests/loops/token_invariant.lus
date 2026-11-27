@@ -1,0 +1,25 @@
+// A token invariant of a fixed type, found by the search at the entry and at each call.
+Mark = tracked type (n: Natural) { Made };
+external look: function (n: Natural = _, mark: Mark(n) = _) -> (mark: Mark(n));
+external finish: function (n: Natural = _, mark: Mark(n) = _) -> u64;
+counts = function (limit: u64, mark: Mark(0)) -> u64 {
+    counted: u64 = 0;
+    loop walk (held: Mark(0)) {
+        .Yes = counted < limit else { .No { } };
+        look();
+        mutable counted = counted + 1;
+        walk()
+    };
+    finish()
+};
+// The invariant is a local of its name in the body.
+named = function (limit: u64, mark: Mark(0)) -> u64 {
+    counted: u64 = 0;
+    loop walk (held: Mark(0)) {
+        .Yes = counted < limit else { .No { } };
+        (mark = again) = look(mark = held);
+        mutable counted = counted + 1;
+        walk(held = again)
+    };
+    finish()
+};
