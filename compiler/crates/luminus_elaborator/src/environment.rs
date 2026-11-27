@@ -24,6 +24,12 @@
 //! captures none, and the kernel judges the term as any other: the count
 //! of the environment binder by its fields.
 //!
+//! A call whose environment is left open is a statement of its own or a
+//! part of one whose end comes before anything reads the call's type. A
+//! binding by a pattern opens its value inside its statement, before the
+//! lambda is read: `(t, o) = once(step = ...)` cannot infer `Kept`
+//! (LUS2002) where `once(step = ...);` reads it.
+//!
 //! This is closure conversion with an explicit environment. rustc types a
 //! closure's captures as an inference variable that the analysis of its
 //! body fills, in the order of first mention, and the body reads them

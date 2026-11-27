@@ -194,7 +194,7 @@ Stage 1, the defects and the structures their fixes need, is done.
 - **Rows.** Each `fractional_of_*` a definition over the moves it pairs,
   its row gone from `model/README.md` or naming only what the moves
   owe; a program whose own former states an instance by a definition.
-- **Needs.** Unit 40.
+- **Needs.** Nothing.
 - **Size.** M.
 
 #### 33. Steps of an address
@@ -331,23 +331,6 @@ Stage 1, the defects and the structures their fixes need, is done.
 - **Library and model.** None.
 - **Needs.** Units 32, 33 and 37.
 - **Size.** L, about 3,500 lines (phases 24e).
-
-#### 40. Functions and lambdas
-
-Open: its rows pass on `main` (a1.3, a2.1 to a2.5, a5.31, the two
-programs of the library, the four waits of `inductive/unbound.lus`).
-What is left is the item from unit 9b; `scratchpad/foundation/unit-40.md`
-says where it stands.
-
-- **From unit 9b.** A local function whose binder type holds a block, a
-  `match`, a loop, a lambda or a `type` is not read ahead, so one with a
-  binder chosen at compile time is LUS2018 where it should be lifted
-  (`function (T: { Type }, x: u64) -> u64 { x }` in a body). A
-  signature is read twice, once for the lifted path and once for the
-  closure (`functions.rs`, `local.rs`, `chooses_at_compile_time`); read
-  once, it serves both.
-- **Needs.** Nothing.
-- **Size.** M.
 
 #### 41b. Join points as the kernel holds them
 
@@ -502,7 +485,10 @@ says where it stands.
   - The model's rows and lemmas of each new `external`, and the
     `external` of the visibility of stores.
 - **Needs.**
-  - Units 20, 40 (`spawn`'s environment) and 43.
+  - Units 20 and 43. `spawn` takes the environment of a lambda as
+    `once` does (`luminus_elaborator`, `environment.rs`); a call whose
+    environment is left open is a statement of its own, since a binding
+    by a pattern opens its value before the lambda is read.
   - The sentence of the rule in `language/concurrency.md`, Waits, which
     #959 is writing. Until it lands, the text still says the signal
     counts as owed for the rest of the turn.
@@ -1081,11 +1067,10 @@ that change the same mechanism or the same large file:
 | 37 records by branch | places (13), rule 5 (4): `Check::built` | 4, 38 (`rows.rs`) |
 | 38 a variant in a cell | places, steps, `needs_tag`, `Full` (32), the fields of a value by its constructor and the cut of an index record (37) | 36, 37 (`rows.rs`, `places.rs`) |
 | 39 niches | the walk (3), copies (10), `Check::constructors_built` (4) | 4, 10, 36 (`layout.rs`) |
-| 40 functions and lambdas | entries (8), the search (16b), judgments (19), the engine over each finished statement (21 and the round), `Given::tracked_binder` (5) | `functions.rs`; 19, 21, 37 (`count.rs`) |
 | 41 loops carry types | meetings (15), the search, `Logs` (11), open entries (`entries.rs`), join points as rules (`join.rs`, 41b) | 12, 15 (`loops.rs`); 42 |
 | 42 logs and the trace | meetings (15), the attribute table | 41 |
 | 43 measures | views (29), `Limits` (2) | 44, 45 (`termination.rs`) |
-| 44 waits I | the walk's property (20), measures (43), lambdas (40) | 43, 45 |
+| 44 waits I | the walk's property (20), measures (43), a lambda's environment (`environment.rs`) | 43, 45 |
 | 45 waits II | logs (42), waits I (44) | 44 |
 | 46 static memory | places (13), roles (17) | 14 (`places.rs`) |
 | 47 bytes | moves (26), steps (33), rules (31) | 34, 35 (`tokens/`); 48 |
@@ -1103,10 +1088,10 @@ at most one of each. Within a lane a unit starts when the one before it
 has landed and its needs, named in brackets, have landed. Done, and so
 out of the lanes: units with no section left.
 
-1. **Tokens and memory:** 33, then 26b, 26c, 26d [40], 34 [33], 35 [34],
+1. **Tokens and memory:** 33, then 26b, 26c, 26d, 34 [33], 35 [34],
    36 [33], 38 [33], 47 [33] and 48 [47], one at a time.
-2. **Functions, loops and waits:** 40 → 41b → 41 → 42 → 44 [40] →
-   45 [42, 44] → 46 [45].
+2. **Functions, loops and waits:** 41b → 41 → 42 → 44 → 45 [42, 44] →
+   46 [45].
 3. **Alone:** 65 and 52, one at a time.
 
 Then 51 alone, and the language is whole. Then 54 and 55, and the code
@@ -1151,7 +1136,6 @@ unit not yet done. These are starting points, not answers.
 | 36 | Rust's unsized types and fat pointers. Σ-types and existential packages (Agda; Cyclone's existential types). |
 | 38 | rustc MIR's `Downcast` projection and `SetDiscriminant`. RefinedC on tagged unions. |
 | 39 | rustc's layout of niches (`rustc_abi`, `Scalar` valid ranges). |
-| 40 | Closure conversion with an explicit environment. Rust's closure capture analysis and `FnOnce`. |
 | 41 | Liquid Types (Rondon, Kawaguchi and Jhala, PLDI 2008). Kildall's dataflow (`s3 f5`). |
 | 42 | Anti-unification modulo associativity and unit (Cerna and Kutsia 2020). |
 | 43 | Lean's `GuessLex`. Size-change termination (Lee, Jones and Ben-Amram). |
