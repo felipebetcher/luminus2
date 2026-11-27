@@ -304,7 +304,7 @@ pub(super) fn cast_in_front(
     let Some(statement) = crate::front::statement_began(check) else {
         return Err(no_room(check, node));
     };
-    let made = check.in_front(statement, (), |check, ()| {
+    let made = crate::front::write_in_front(check, statement, (), |check, ()| {
         let began = check.began();
         // Walked apart, as the value of the name, which stands where the
         // statement in front takes it.

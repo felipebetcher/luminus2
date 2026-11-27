@@ -145,8 +145,8 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   (`DeclaringType::answer`), a hypothesis a branch states
   (`stated_type`), a term written back (`read_back`) and a proof solved
   (`solve_proof`), each where it stands. A statement
-  in front takes its part through `in_front`, and a walk taken up later
-  through `resume`. The type a rule asks a part at is an `Expected`.
+  in front takes its part inside the front it stands in, and a walk
+  taken up later through `resume`. The type a rule asks a part at is an `Expected`.
   A rule writes its node through the work of its check: `Writer`, the
   builder of a block being written, or `Frozen`, the node of a finished
   term. `Check::checked` is the rule of a part found where a type is
@@ -572,9 +572,12 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   marks where that statement began (`Check::statement_depth`), with the
   erased positions around it, so that a part where nothing runs is bound
   in front only of a statement where nothing runs and from no type of it
-  (`Check::erased_in_front_of`), and writes the one in front inside `Check::in_front`: the replay stands
-  its events where the statement began, as the kernel walks it among
-  the statements of its sequence (`Event::Front`).
+  (`Check::erased_in_front_of`), and writes the one in front between `Check::front_opens` and the
+  close of the mark it gives (`front_closes`): the replay stands its
+  events where the statement began, as the kernel walks it among the
+  statements of its sequence (`Event::Front`). The mark is data, and a
+  front still open where the member is settled is refused in every
+  build (`Wrong::FrontOpen`).
   A statement reserved in front (`Check::reserve`, `writer/writes.rs`)
   binds its name before its part is walked: its value is an unknown of
   the scope where it stands, and the name's value is a second unknown,

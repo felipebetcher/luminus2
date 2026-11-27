@@ -1394,7 +1394,7 @@ impl Rows {
             .collect();
         let carried = crate::loops::carried(check, body, &texts)?;
         let at = writing.statement;
-        let local = check.in_front(at, (), |check, ()| {
+        let local = crate::front::write_in_front(check, at, (), |check, ()| {
             Self::join_in(
                 check,
                 writing,
@@ -1866,7 +1866,7 @@ impl Rows {
         // The entry takes the subject the statement entered, so the label
         // stands in front from inside it.
         let at = check.statement_depth();
-        let made = check.in_front(at, (), |check, ()| {
+        let made = crate::front::write_in_front(check, at, (), |check, ()| {
             writing.reserve(check, all.len() + 1);
             let binding = crate::loops::label_bound(check, &mut writing.sequence, |check| {
                 Self::join_signature(

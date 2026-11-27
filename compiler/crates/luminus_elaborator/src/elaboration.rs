@@ -1219,6 +1219,10 @@ pub(crate) fn blame(check: &mut Ck<'_>, stop: Stop, at: At) -> Stop {
                 Code::CompilerFault,
                 "the checker walked a part that no rule took and none gave up",
             ),
+            Wrong::FrontOpen => (
+                Code::CompilerFault,
+                "the checker left a statement in front open",
+            ),
             Wrong::Given(_) => (
                 Code::CompilerFault,
                 "the checker gave an unknown a value it may not hold",

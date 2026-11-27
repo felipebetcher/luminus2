@@ -2405,7 +2405,7 @@ fn refined_path<'s>(
         };
         writing.reserve(check, fields.count);
         let mut bindings = Vec::with_capacity(fields.count);
-        let opened = check.in_front(writing.statement, (), |check, ()| {
+        let opened = crate::front::write_in_front(check, writing.statement, (), |check, ()| {
             let subject = check.subject();
             let whole = check.variable(Fresh::NEW, at)?;
             let names = vec![None; fields.count];

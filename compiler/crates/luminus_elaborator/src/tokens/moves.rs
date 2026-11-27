@@ -402,7 +402,7 @@ pub(super) fn moved(
         .collect();
     // The move is a statement in front of the one in work: it is walked
     // where that one began, in no position entered since.
-    let made = check.in_front(statement, operands, |check, operands| {
+    let made = crate::front::write_in_front(check, statement, operands, |check, operands| {
         let function = function.clone_walked(check)?;
         let began = check.began();
         let call = crate::expression::call_written(check, node, function, operands)?;

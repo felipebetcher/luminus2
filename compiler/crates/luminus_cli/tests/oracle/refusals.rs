@@ -45,6 +45,7 @@ pub fn reached(reason: Wrong) -> (usize, Reach) {
             },
             Never("a frozen block holds no open entry; the kernel's tests give each refusal"),
         ),
+        Wrong::FrontOpen => (94, Never("the kernel's driver opens no statement in front")),
         Wrong::NotAdmitted => (3, Mutant),
         Wrong::Recursion => (4, Mutant),
         Wrong::Position => (
@@ -389,6 +390,7 @@ pub fn reasons() -> Vec<Wrong> {
         ]
         .map(Wrong::Given),
     );
+    reasons.push(Wrong::FrontOpen);
     reasons
 }
 

@@ -156,6 +156,11 @@ pub enum Wrong {
     /// (`count.rs`, `part_dropped`). A fault of whoever drives the rules:
     /// no term is wrong.
     PartDropped,
+    /// A statement in front still open where the member is settled: the
+    /// events logged since stand where no statement does
+    /// (`Check::front_opens`). A fault of whoever drives the rules: no
+    /// term is wrong.
+    FrontOpen,
     /// A block mentions a block the kernel did not admit.
     NotAdmitted,
     /// A call inside a cycle of calls is not smaller by the lists the

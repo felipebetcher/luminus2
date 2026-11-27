@@ -1174,7 +1174,7 @@ fn join_point<'s>(
         ));
     };
     let statement = writing.statement;
-    let outcome = check.in_front(statement, (), |check, ()| {
+    let outcome = crate::front::write_in_front(check, statement, (), |check, ()| {
         join_in(
             check,
             &mut writing,
@@ -1983,7 +1983,7 @@ fn opened<'s>(
     // The name is opened where the statement in front stands, its use
     // and all.
     let statement = writing.statement;
-    let outcome = check.in_front(statement, (), |check, ()| {
+    let outcome = crate::front::write_in_front(check, statement, (), |check, ()| {
         let subject = check.subject();
         let result = check.variable(Fresh::NEW, local)?;
         bindings = check.open_statement(&mut writing.sequence, result, &subject, &interned)?;
@@ -2136,7 +2136,7 @@ pub(crate) fn label<'s>(
         .collect();
     let mut bound = Vec::with_capacity(names.len());
     let mark = check.began().raised();
-    let outcome = check.in_front(statement, (), |check, ()| {
+    let outcome = crate::front::write_in_front(check, statement, (), |check, ()| {
         let binding = label_bound(check, &mut writing.sequence, |check| {
             label_signature(
                 check,
@@ -2536,7 +2536,7 @@ pub(crate) fn local_recursion<'s>(
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
     let statement = writing.statement;
-    let joined = check.in_front(statement, (), |check, ()| {
+    let joined = crate::front::write_in_front(check, statement, (), |check, ()| {
         recursive_join(check, &mut writing, node, label, (type_, names), body)
     });
     front::put(check, writing);

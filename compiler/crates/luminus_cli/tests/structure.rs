@@ -582,7 +582,7 @@ const DECIDERS: &[Decider] = &[
         ],
     ),
     (
-        ".in_front(",
+        "write_in_front(",
         "luminus_elaborator/",
         &[
             (

@@ -283,6 +283,13 @@ pub enum StuckAt<U> {
 #[must_use]
 pub struct Subject(Option<u32>, Raised);
 
+/// A statement bound in front of the statement in work, open
+/// (`Check::front_opens`): its `Event::Front`, where something is
+/// counted. Only `Check::front_closes` takes it.
+#[derive(Debug)]
+#[must_use]
+pub struct InFront(Option<u32>);
+
 /// Where a statement of the sequence in work began: the event that marks
 /// it in the log, where something is counted (`Check::statement_depth`),
 /// and how many erased positions stood around it.
@@ -854,7 +861,7 @@ pub(crate) struct Count<U> {
     /// which the stamp of a typed term reads (`Position`).
     flows: Vec<(Standing<U>, u32)>,
     /// Each statement bound in front in work, innermost last
-    /// (`in_front`): the event its statement began at, and its own
+    /// (`front_opens`): the event its statement began at, and its own
     /// `Event::Front`. The positions entered between the two are set
     /// aside while it is written.
     fronts: Vec<(u32, u32)>,
@@ -2569,7 +2576,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// Marks where a statement of the sequence in work begins, for the
-    /// statements a driver binds in front of it (`in_front`): the replay
+    /// statements a driver binds in front of it (`front_opens`): the replay
     /// keeps how many positions stand there. O(1).
     pub fn statement_depth(&mut self) -> StatementDepth {
         if self.count.erased > 0 {
@@ -2589,29 +2596,46 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         depth.1 > 0 && self.count.types.is_none_or(|types| types <= depth.1)
     }
 
-    /// Writes a statement bound in front of the statement in work, which
-    /// began at `depth`: its events stand where the statement in work
-    /// began, outside every position entered since, as the kernel walks
-    /// it among the statements of its sequence (`Event::Front`). So the
-    /// log of a sequence is one whichever run wrote it.
-    pub fn in_front<P, T>(
-        &mut self,
-        depth: StatementDepth,
-        part: P,
-        write: impl FnOnce(&mut Self, P) -> T,
-    ) -> T {
-        let began = depth.0.filter(|_| self.count.erased == 0);
-        if let Some(began) = began {
+    /// Opens a statement bound in front of the statement in work, which
+    /// began at `depth`: what is logged until `front_closes` takes the
+    /// mark stands where the statement in work began, outside every
+    /// position entered since, as the kernel walks it among the
+    /// statements of its sequence (`Event::Front`). So the log of a
+    /// sequence is one whichever run wrote it. A part walked once the
+    /// front is open stands in it where it is walked, and the statement
+    /// that binds it is written into it. A front still open where the
+    /// member is settled is refused (`Wrong::FrontOpen`). O(1).
+    pub fn front_opens(&mut self, depth: StatementDepth) -> InFront {
+        let front = depth.0.filter(|_| self.count.erased == 0).map(|began| {
             self.count.push(Event::Front { began });
             let front = self.count.events.len() as u32 - 1;
             self.count.fronts.push((began, front));
-        }
-        let written = write(self, part);
-        if began.is_some() {
+            front
+        });
+        InFront(front)
+    }
+
+    /// Closes the statement in front `front_opens` opened. A mark that
+    /// is not the innermost open closes nothing, and the member is then
+    /// refused where it is settled. O(1).
+    pub fn front_closes(&mut self, InFront(front): InFront) {
+        let Some(front) = front else {
+            return;
+        };
+        if self
+            .count
+            .fronts
+            .last()
+            .is_some_and(|&(_, open)| open == front)
+        {
             self.count.push(Event::EndFront);
             self.count.fronts.pop();
         }
-        written
+    }
+
+    /// Whether a statement in front is still open (`front_opens`).
+    pub(crate) fn front_open(&self) -> bool {
+        !self.count.fronts.is_empty()
     }
 
     /// The rule of a variable: it has the type of its binder, and it is
