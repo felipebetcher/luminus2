@@ -26,7 +26,11 @@ why nothing can.
   judgement of the design, which a review makes.
 - **The general case.** A declaration of the library is named in one
   table, `roles!` (`luminus_elaborator`, `roles.rs`), and a role's
-  expected type is checked at its attribute. Nothing more can be
+  expected type is checked at its attribute. A constructor of the library
+  the kernel reads by its place is read through one table of names
+  (`luminus_kernel`, `enumerations.rs`), which the role of its type checks
+  the library against, and the structure test that each table is
+  checked. Nothing more can be
   written: a name compared by hand is a string, which a scan cannot tell
   from a word of the language (`self`, `decide`) or an entry of a call a
   role states.

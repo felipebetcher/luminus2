@@ -209,7 +209,7 @@ impl DeclaringJoin {
         };
         check.named_in(sequence, self.name);
         check.join_body_begins(local);
-        check.enter_held(type_, None, Given::Name)?;
+        check.enter_held(type_, None, Given::name())?;
         Ok(JoinBinding {
             local,
             type_,

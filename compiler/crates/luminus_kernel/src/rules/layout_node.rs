@@ -56,6 +56,12 @@ macro_rules! constructors {
             pub(crate) const SHAPES: &'static [&'static [$shape]] =
                 &[$(&[$($shape::$kind),*]),*];
 
+            /// The names of the constructors, in the order the library
+            /// declares them, which the role of the type checks
+            /// (`enumerations.rs`): two of one shape are told apart by
+            /// them alone.
+            pub const NAMES: &'static [&'static str] = &[$(stringify!($name)),*];
+
             /// Its number and its fields in order.
             fn parts(self) -> (usize, Vec<V>) {
                 match self {
@@ -113,7 +119,7 @@ constructors! {
 /// The number of the constructor of the flag of a number: `.Yes` for
 /// signed, `.No` for unsigned.
 pub(crate) fn flag(signed: bool) -> usize {
-    if signed { 0 } else { 1 }
+    crate::rules::enumerations::Bool::of(signed).number() as usize
 }
 
 impl<'s> Check<'s> {

@@ -70,7 +70,7 @@
 //! constructors of the lanes.
 
 use luminus_diagnostics::{Code, Message, Value as Named};
-use luminus_kernel::{Expected, Fresh, Numeric, Standing, Typed, Value};
+use luminus_kernel::{Expected, Fresh, Numeric, Standing, Typed, Value, enumerations};
 use luminus_structures::natural;
 use luminus_syntax::{Children, Node, Token};
 
@@ -273,12 +273,13 @@ fn word_type(
 ) -> Elab<Typed> {
     let former = library(check, node, Role::FixedInteger, form)?;
     let subject = check.subject();
-    // The constructors of `Sign` and `Width` by their number: `.Signed`
-    // is the second, `.Bits64` the fourth (`luminus_terms`, `Known`).
+    // The constructors of `Sign` and `Width`, numbered as the kernel
+    // reads them (`luminus_kernel`, `enumerations.rs`).
     let built = crate::call::called(check, former, &subject, 2, |check, parameter| {
         let number = match parameter.position {
-            0 => u32::from(negative),
-            _ => 3,
+            0 if negative => enumerations::Sign::Signed.number(),
+            0 => enumerations::Sign::Unsigned.number(),
+            _ => enumerations::Width::Bits64.number(),
         };
         construct_numbered(check, node, parameter.expected, number, |_, _| {
             Err(Stop::from(luminus_kernel::Wrong::Malformed))

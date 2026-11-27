@@ -46,7 +46,7 @@ use super::{Analysis, At, Match, Paths, Rule, Using};
 use crate::rules::check::Check;
 use crate::rules::class::Held;
 use crate::rules::count::Spot;
-use crate::rules::count::{Event, FaultKind, Framed, Given};
+use crate::rules::count::{Event, FaultKind, Framed};
 use crate::rules::run::Wrong;
 use crate::rules::value::Value;
 use luminus_terms::{Instruction, Known};
@@ -175,17 +175,12 @@ impl<'s> Analysis<'s> for Region {
         // of a value built for it.
         for entered in paths.positions.iter().rev() {
             match events[entered.event as usize] {
-                Event::EnterHeld {
-                    to: Given::Binder, ..
-                } => {
+                Event::EnterHeld { to, .. } if to.is_argument() => {
                     check.count.place = using.place;
                     check.fault(FaultKind::StepWhereOpened, Some(using.local), Some(given));
                     break;
                 }
-                Event::EnterHeld {
-                    to: Given::Built | Given::Field,
-                    ..
-                } => {}
+                Event::EnterHeld { to, .. } if to.builds() => {}
                 _ if matches!(entered.at, At::Project { .. }) => {}
                 _ => break,
             }

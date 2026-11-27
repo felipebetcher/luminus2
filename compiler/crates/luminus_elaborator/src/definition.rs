@@ -1740,6 +1740,10 @@ fn state_role(
         | Role::Event
         | Role::Exited
         | Role::LaneCount
+        | Role::Bool
+        | Role::Precision
+        | Role::Layout
+        | Role::Scalar
         | Role::Result => None,
     };
     if let Some(missing) = missing {
@@ -1750,8 +1754,8 @@ fn state_role(
     // beside its variant (`roles.rs`). A rule of the kernel may read less
     // than a call is written by: an instruction is read by its kind alone.
     debug_assert!(
-        known.is_some() || name.expected().is_some(),
-        "the role `{}` has neither a rule of the kernel nor an expected type",
+        known.is_some() || name.expected().is_some() || crate::roles::reads_constructors(name),
+        "the role `{}` has neither a rule of the kernel, an expected type nor constructors read by place",
         name.name()
     );
     if known.is_some() {

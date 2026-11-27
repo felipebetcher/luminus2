@@ -28,6 +28,7 @@
 
 // ---- The types -------------------------------------------------------------
 
+#[role(Precision)]
 public Precision = ghost type { public Single, public Double };
 
 // The width of the bits of a float of the precision, and of its two fields

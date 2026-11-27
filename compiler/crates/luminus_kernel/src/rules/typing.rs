@@ -394,7 +394,7 @@ impl DeclaringBinding {
                 });
             }
             (false, Some(type_)) => {
-                check.enter_held(type_, mark, Given::Name)?;
+                check.enter_held(type_, mark, Given::name())?;
                 None
             }
             (false, None) => {

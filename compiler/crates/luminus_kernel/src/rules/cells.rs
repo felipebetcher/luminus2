@@ -1098,7 +1098,7 @@ impl<'s> Check<'s> {
     /// type of the class it is held at. The position is left where the
     /// token is taken.
     fn token_begins(&mut self, holder: Value) -> Rule<()> {
-        Ok(self.enter_held(holder, None, crate::rules::count::Given::Binder)?)
+        Ok(self.enter_held(holder, None, crate::rules::count::Given::binder())?)
     }
 
     /// A move gives a new value, and emits no code: it moves tokens, as a
@@ -1661,7 +1661,7 @@ impl<'s> Items {
     /// once each is taken.
     fn next_item(mut self: Box<Self>, check: &mut Check<'s>) -> Rule<PartStep<Self>> {
         if self.items.len() < self.count {
-            check.enter_held(self.item, self.mark, Given::Built)?;
+            check.enter_held(self.item, self.mark, Given::built())?;
             check.given_starts(true);
             self.raised = Some(check.raised());
             let asked = check.expected(self.item);

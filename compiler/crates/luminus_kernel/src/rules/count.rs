@@ -620,29 +620,98 @@ pub(crate) enum Obligation {
 /// sequential one is given (`Known::Instruction`).
 pub(crate) type Instructed = (Instruction, Option<Value>);
 
-/// What a part is given to.
+/// What a part is given to, which says how the value it is a part of
+/// holds it. It is asked, never matched: each question of it is a
+/// method below, so how a part is held is decided here and nowhere
+/// else, for the walk that logs and the replay alike.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum Given {
+pub(crate) struct Given(GivenTo);
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum GivenTo {
+    Binder,
+    TrackedBinder,
+    Built,
+    Field,
+    Name,
+}
+
+impl Given {
     /// A binder of a function, of a constructor or of a former: where the
     /// binder is held `ghost` the argument is erased.
-    Binder,
+    pub(crate) const fn binder() -> Self {
+        Self(GivenTo::Binder)
+    }
+
     /// A binder of a tracked function, held as the field of a value held
     /// `tracked` (`language/theory.md`, Three kinds of function): a
     /// `free` one at `ghost`, so its argument is erased from any caller,
     /// and a `linear` one `tracked`.
-    TrackedBinder,
+    pub(crate) const fn tracked_binder() -> Self {
+        Self(GivenTo::TrackedBinder)
+    }
+
     /// A binder of a constructor or of a former: building a value runs
     /// nothing, and the name of a definition given there is held, not
     /// mentioned where it runs.
-    Built,
+    pub(crate) const fn built() -> Self {
+        Self(GivenTo::Built)
+    }
+
     /// A field of a tuple, which counts once where the tuple is a result.
-    Field,
+    pub(crate) const fn field() -> Self {
+        Self(GivenTo::Field)
+    }
+
     /// A name of a sequence, or of a definition. The value of a name
     /// written `ghost` is erased. Where the name is held `ghost` by the
     /// class of its type alone, nothing is counted of the value that
     /// flows into it, and a call there still runs, as a `match` there
     /// on a value in the program does (`language/theory.md`, Counting).
-    Name,
+    pub(crate) const fn name() -> Self {
+        Self(GivenTo::Name)
+    }
+
+    /// Whether the part is one a value is built of: a binder of a
+    /// constructor or of a former, or a field of a tuple.
+    pub(crate) fn builds(self) -> bool {
+        matches!(self.0, GivenTo::Built | GivenTo::Field)
+    }
+
+    /// Whether the part is an argument of a callee: a binder of a
+    /// function that is not tracked.
+    pub(crate) fn is_argument(self) -> bool {
+        self.0 == GivenTo::Binder
+    }
+
+    /// Whether the part is a field of a tuple.
+    pub(crate) fn is_tuple_field(self) -> bool {
+        self.0 == GivenTo::Field
+    }
+
+    /// How the value the part is a part of holds it: a part a value is
+    /// built of, or a field of a tuple, is held inside the value it
+    /// builds, which a field held `tracked` holds so (`enclosing_tracked`);
+    /// any other part is held alone. In a tracked function every part
+    /// but an argument of a callee is held as the field of a value held
+    /// `tracked`, and so is an argument of a tracked callee.
+    pub(crate) fn held_inside(self, in_tracked_function: bool, enclosing_tracked: bool) -> Held {
+        let tracked = self.0 == GivenTo::TrackedBinder
+            || (in_tracked_function && self.0 != GivenTo::Binder)
+            || (self.builds() && enclosing_tracked);
+        match tracked {
+            true => Held::Tracked,
+            false => Held::Linear,
+        }
+    }
+
+    /// Whether a part held `ghost` here is erased: nothing of it is
+    /// counted. Not where it is given to a name not written `ghost`, held
+    /// so by the class of its type alone: it stands where it is not
+    /// held, and a call there still runs.
+    pub(crate) fn erases_ghost(self, mark: Option<Class>) -> bool {
+        self.0 != GivenTo::Name || mark == Some(Class::Ghost)
+    }
 }
 
 /// Where a `_` stands, for whoever makes an unknown of it.
@@ -2065,10 +2134,9 @@ impl<'s> Check<'s> {
         to: Given,
     ) -> Result<(), Wrong> {
         if self.count.erased == 0 {
-            let erases = to != Given::Name || mark == Some(Class::Ghost);
             let inside = self.held_inside(to)?;
             match self.held(mark, type_, inside) {
-                Ok(Held::Ghost) if erases => {}
+                Ok(Held::Ghost) if to.erases_ghost(mark) => {}
                 Ok(_) | Err(Refusal::Stuck(_)) => {
                     self.count.push(Event::EnterHeld { type_, mark, to });
                     self.flow(Standing::Held {
@@ -2085,40 +2153,26 @@ impl<'s> Check<'s> {
         Ok(())
     }
 
-    /// How the value a part given `to` is a part of is held: a part a
-    /// value is built of, or a field of a tuple, is held inside the value
-    /// it builds, which a field held `tracked` holds so; any other part is
-    /// held alone. In a tracked function every part but an argument of a
-    /// callee is held as the field of a value held `tracked`, and so is
-    /// an argument of a tracked callee. The replay reads the same off its position
-    /// (`held_position`).
+    /// How the value a part given `to` is a part of holds it
+    /// (`Given::held_inside`), the part it is given inside where the walk
+    /// stands. The replay asks the same of its position (`held_position`).
     fn held_inside(&mut self, to: Given) -> Result<Held, Wrong> {
-        // Everything a tracked function holds is held as the field of a
-        // value held `tracked`, and so is a binder of one.
-        if to == Given::TrackedBinder || (self.count.tracked > 0 && to != Given::Binder) {
-            return Ok(Held::Tracked);
-        }
-        match to {
-            Given::TrackedBinder => return Ok(Held::Tracked),
-            Given::Built | Given::Field => {}
-            Given::Binder | Given::Name => return Ok(Held::Linear),
-        }
-        let Some(&(
-            Standing::Held {
-                type_,
-                mark,
-                inside,
+        let enclosing_tracked = match self.count.flows.last() {
+            Some(&(
+                Standing::Held {
+                    type_,
+                    mark,
+                    inside,
+                },
+                _,
+            )) if to.builds() => match self.held(mark, type_, inside) {
+                Ok(held) => held == Held::Tracked,
+                Err(Refusal::Stuck(_)) => false,
+                Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => return Err(wrong),
             },
-            _,
-        )) = self.count.flows.last()
-        else {
-            return Ok(Held::Linear);
+            _ => false,
         };
-        Ok(match self.held(mark, type_, inside) {
-            Ok(Held::Tracked) => Held::Tracked,
-            Ok(_) | Err(Refusal::Stuck(_)) => Held::Linear,
-            Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => return Err(wrong),
-        })
+        Ok(to.held_inside(self.count.tracked > 0, enclosing_tracked))
     }
 
     /// Enters the position of the body of a function.
@@ -2200,7 +2254,7 @@ impl<'s> Check<'s> {
     ///
     /// What the class of the type refuses; nothing is open then.
     pub fn given_to_name_begins(&mut self, type_: Value) -> Result<GivenToName, Wrong> {
-        self.enter_held(type_, None, crate::rules::count::Given::Name)?;
+        self.enter_held(type_, None, crate::rules::count::Given::name())?;
         Ok(GivenToName(self.bracket_opens(Bracket::Name)))
     }
 
@@ -2857,7 +2911,7 @@ impl<'s> Check<'s> {
     /// alone is no position where nothing is compiled. Nothing in the body
     /// of a tracked function or of a function the checker runs is
     /// compiled. A tracked callee, which emits no code, is told by where
-    /// its arguments go (`Given::TrackedBinder`). O(1).
+    /// its arguments go (`Given::tracked_binder`). O(1).
     pub(crate) fn compiled_here(&self) -> bool {
         self.count.erased == 0 && self.count.checked == 0 && self.count.tracked == 0
     }

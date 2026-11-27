@@ -373,11 +373,13 @@ arm of the work (`luminus_cli/tests/structure.rs`).
   type costs its nesting. Inside a value held `tracked` a `ghost type` is
   read by its fields (`class_under_tracked`): a field or a binder marked
   so, a field a `match` takes out of such a value (`held_local`), and a
-  part a value is built of where the value is held so (`count.rs`,
-  `held_inside`, and its replay in `replay.rs`, `held_position`). A tracked function
+  part a value is built of where the value is held so. How a part is
+  held where it is given is one decision, the methods of `Given`
+  (`count.rs`), which the walk that logs (`enter_held`) and the replay
+  (`held_position`) both ask; `Given` is asked, never matched. A tracked function
   holds every part but an argument of a callee that runs so, and an
   argument of a tracked callee is held so from any caller
-  (`Given::TrackedBinder`).
+  (`Given::tracked_binder`).
   Two binders are one where their marks hold the value alike at every
   instance and the type can have both (`Check::marks_one`): conversion,
   the telescopes, a function against its type and the row of `Equal`
@@ -1132,9 +1134,16 @@ arm of the work (`luminus_cli/tests/structure.rs`).
   built (`built.rs`). It is
   stuck where a part is, and at a `type` that holds itself in a field
   not behind an address, read on the field as declared.
+- `enumerations.rs` is the types of the library whose constructors no
+  shape tells apart and a rule reads by their place: `Sign`, `Width`,
+  `Precision`, `Bool`, the `Integer` and `Result`, each an enum of one
+  table that numbers and names them, which every rule reads through. The
+  role of each type checks the library lists those names in that order
+  (`luminus_elaborator`, `roles.rs`, `constructor_names`), and the
+  structure test that each table is checked there.
 - `layout_node.rs` is a node of a value of `Layout` and a kind of a
   scalar as enums (`LayoutNode`, `ScalarKind`), the one place their
-  constructors are numbered: `layout.rs` writes a layout through it,
+  constructors are numbered and named, as `enumerations.rs` does: `layout.rs` writes a layout through it,
   `rep.rs` and the decider of `Valid` read one through it
   (`Check::layout_node`, `Check::scalar_kind`), and `known.rs` checks
   the library's `Layout` against its shapes.

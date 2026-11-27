@@ -27,10 +27,11 @@ The user's order: the defects of structure the reviews and the joining
 of the branches showed are fixed first, one at a time, in this order.
 Each piece ends with what refuses the defect written again
 (`units.md`), and starts from a program or a measure that shows it.
-What the units of §1 wait for is item 4. The points of item 3 are costs
-of the tests, kept for the round on speed that comes when the language
-is whole. Item 5 needs no piece: units 26, 32 and 48 remove the tables. `audit/s4/review.md` holds the causes with their
-instances.
+What is left is item 3, whose points are costs of the tests, kept for
+the round on speed that comes when the language is whole; the units of
+§1 wait for nothing here. Of cause 4, the tables of the compiler that
+repeat the library, units 26, 32 and 48 remove the rest.
+`audit/s4/review.md` holds the causes with their instances.
 
 3. **The cost follows what is read.** Measured on one machine of 4
    cores, the morning of November 15 against `main` that evening:
@@ -51,24 +52,6 @@ instances.
      more CPU for 5% more programs. No cause found yet.
    - `cargo test` runs its binaries one after another, and one long
      test holds a binary on one thread.
-4. **One decision in one place, enforced** (causes 2 and 3 of
-   `audit/s4/review.md`). What is left is in the count of uses and its
-   replay: three answers to "this value is closed" in the kernel
-   (`constant.rs` `is_constant`; `replay/closed.rs`; `replay.rs`
-   `closed_by_origin`); and how a part is held inside the value it is
-   given to, decided while the walk logs (`count.rs`, `held_inside`) and
-   again by the replay (`replay.rs`, `held_position`, whose text says it
-   "reads the same"), with the name and the binder told apart in both
-   (`enter_held` erases a `ghost` binder, `held_position` makes a
-   `ghost` name `Unheld`). What refuses each principle of `CLAUDE.md`
-   broken, or why nothing can, is in `compiler/CLAUDE.md`.
-5. **Tables of the compiler that repeat the library** (cause 4). One
-   that no unit removes: `Sign`, `Width` and the precision of a float
-   are read by the place of their constructors (`numeric`,
-   `vector_shape`), and `is_enumeration` checks only how many there are,
-   so a library that reorders `Width` changes layouts with no error.
-   `Vector` reads its count through a definition its row names
-   (`count`), computed: the same way serves them.
 
 ## 1. The units, in order
 
@@ -925,7 +908,7 @@ Still moving: until the piece wave 4 left and step 8 of wave 5 land (`wave5.md`,
 | The walk of a type: decomposition, driver, memo, polarity | kernel `walk.rs` | 3 (done) | 4 (can be built), 9 (`HoldsChosen`), 19 and 20 (declared leaves), 39 (layout), 44 (`Obligations` of its thread) |
 | The lowest level as a sort: `Form::Sort(Option<Class>, Option<Site>)`, no site being the lowest | `luminus_terms/src/form.rs` | 5 (done) | 21 (the content of an invariant), 44 |
 | What a mark changes: `Check::marks_one`, `Check::mark_inside` | kernel | 5 (done) | 19, 20, 40 |
-| `Obligation::Unchanged` and `Given::TrackedBinder` (a tracked function holds its binders as the fields of a value held `tracked`) | kernel `count.rs` | 5 (done) | 21, 40, 41 |
+| `Obligation::Unchanged` and `Given::tracked_binder` (a tracked function holds its binders as the fields of a value held `tracked`) | kernel `count.rs` | 5 (done) | 21, 40, 41 |
 | The oracle's `Mark` mutant: a mark written only where it changes how the value is held | kernel oracle tests | 5 (done) | every unit that changes a class |
 | `needs_tag`, with its own memo | kernel `matching.rs` | 3 | 4, 38 |
 | What can be built, a property of the walk (never, waits, yes; `Property::either`): `Check::built`, `Check::constructors_built`, `Check::constructor_built`, `Check::alone` | kernel `built.rs`, `matching.rs` (`alone`) | 4 (done) | 10, 16, 37, 39 |
@@ -1067,7 +1050,7 @@ Still moving: this paragraph, and "the piece wave 4 left" in the table below, go
 | 37 records by branch | places (13), rule 5 (4): `Check::built` | 4, 38 (`rows.rs`) |
 | 38 a variant in a cell | places, steps, `needs_tag`, `Full` (32), the fields of a value by its constructor and the cut of an index record (37) | 36, 37 (`rows.rs`, `places.rs`); the piece wave 4 left (`rows.rs`) |
 | 39 niches | the walk (3), copies (10), `Check::constructors_built` (4) | 4, 10, 36, 49 (`layout.rs`) |
-| 40 functions and lambdas | entries (8), the search (16b), judgments (19), the engine over each finished statement (21 and the round), `Given::TrackedBinder` (5) | `functions.rs`; 19, 21, 37 (`count.rs`); the piece wave 4 left (`count.rs`) |
+| 40 functions and lambdas | entries (8), the search (16b), judgments (19), the engine over each finished statement (21 and the round), `Given::tracked_binder` (5) | `functions.rs`; 19, 21, 37 (`count.rs`); the piece wave 4 left (`count.rs`) |
 | 41 loops carry types | meetings (15), the search, `Logs` (11), open entries (`entries.rs`), join points as rules (`join.rs`, 41b) | 12, 15 (`loops.rs`); 42; the piece wave 4 left (`front.rs`, `meetings.rs`) |
 | 42 logs and the trace | meetings (15), the attribute table | 41; the piece wave 4 left (`meetings.rs`) |
 | 43 measures | views (29), `Limits` (2) | 44, 45 (`termination.rs`) |

@@ -33,6 +33,7 @@
 //! Time: O(the links of the layout read), each field a call of `rep`
 //! that waits until it is opened. Space: a value for each link.
 
+use crate::rules::enumerations::ResultSide;
 use luminus_terms::{Known, RepWord, Stating, Table};
 
 use crate::rules::check::Check;
@@ -314,7 +315,7 @@ impl<'s> Check<'s> {
                         else {
                             return Ok(None);
                         };
-                        let value = self.side(sides, 0, [this, other], inner)?;
+                        let value = self.side(sides, ResultSide::Ok, [this, other], inner)?;
                         return self.wrapped(around, value);
                     }
                     around.push((sides, [this, other]));
@@ -339,7 +340,7 @@ impl<'s> Check<'s> {
     ) -> Result<Option<Value>, Wrong> {
         let mut value = inner;
         for (sides, types) in around.into_iter().rev() {
-            value = self.side(sides, 1, types, value)?;
+            value = self.side(sides, ResultSide::Error, types, value)?;
         }
         Ok(Some(value))
     }
@@ -348,7 +349,7 @@ impl<'s> Check<'s> {
     fn side(
         &mut self,
         sides: RigidNode,
-        number: usize,
+        side: ResultSide,
         types: [Value; 2],
         value: Value,
     ) -> Result<Value, Wrong> {
@@ -356,7 +357,8 @@ impl<'s> Check<'s> {
             return Err(Wrong::Malformed);
         };
         let arguments = self.state.run_of(&[types[0], types[1], value]);
-        self.state.constructed(&self.work, sides, number, arguments)
+        self.state
+            .constructed(&self.work, sides, side.number() as usize, arguments)
     }
 
     /// The record of the constructor a value is, laid out as `record`

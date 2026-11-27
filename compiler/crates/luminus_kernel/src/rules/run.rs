@@ -118,6 +118,11 @@ pub enum Wrong {
     /// (`count.rs`, `Bracket`). A fault of whoever drives the rules: no
     /// term is wrong.
     LeftOpen,
+    /// A constant of the definition, which each copy is given
+    /// (`Check::is_constant`), that the replay finds no closed binder
+    /// (`replay/closed.rs`): every constant is closed, and the two
+    /// answers disagree. A fault of the kernel: no term is wrong.
+    ConstantNotClosed,
     /// A block mentions a block the kernel did not admit.
     NotAdmitted,
     /// A call inside a cycle of calls is not smaller by the lists the

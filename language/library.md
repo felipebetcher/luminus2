@@ -55,6 +55,14 @@ definition plays it.
   type the checker reads it at. A wrong shape is LUS1015 at the attribute,
   and so is a name that is no role. That type names other roles, and one of
   them that no declaration plays before it is LUS1004 there.
+- A type whose constructors the checker reads by their place, where their
+  shapes do not tell them apart, lists them by the names and in the order
+  the role reads: `Sign` (`Unsigned`, `Signed`), `Width` (`Bits8` to
+  `Bits64`), `Precision` (`Single`, `Double`), `Bool` (`Yes`, `No`), the
+  `Integer` (`NonNegative`, `Negative`), `Result` (`Ok`, `Error`), and
+  `Layout` and `Scalar` of the prelude as they are declared there. Another
+  order, name or count is LUS1015 at the attribute, so no answer follows
+  the order in which a library lists them.
 - Two declarations of one role are LUS1007 at the later one, as two
   definitions of one name in one file are. The first in the order of the
   names of the modules, then of the statements, plays the role. A role the
@@ -74,7 +82,8 @@ before `Natural`, and a rule that says `Natural` means the role, whatever a
 file binds that name to. The roles are:
 
 - the types `Natural`, `Integer`, `Equal`, `Empty`, `Unit`, `List`,
-  `Pointer`, `Content` and `Layout`;
+  `Pointer`, `Content`, `Bool`, `Result`, `Layout` and `Scalar`, and `Sign`,
+  `Width` and `Precision` of the integers and the floats;
 - `Computes`, `Quotient` and `Equivalent`
   ([Conversion and equality](theory.md#conversion-and-equality));
 - `Accessible` and the fuel ([How it ends](values.md#loop)), and `cast`

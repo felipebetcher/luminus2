@@ -23,6 +23,11 @@
 //!   module (`CLAUDE.md`, The cost follows what is written or read).
 //!   `COSTLESS` lists each module that states none, with why it holds no
 //!   algorithm. A module added with no cost fails here.
+//! - No answer follows the order in which the library lists the
+//!   constructors of a type the kernel reads by their place
+//!   (`luminus_kernel`, `enumerations.rs`): each table of them is checked
+//!   at the role of its type (`luminus_elaborator`, `roles.rs`,
+//!   `constructor_names`). A table added that no role checks fails here.
 //! - A limit only refuses (`CLAUDE.md`). `CONSTANTS` lists each integer
 //!   constant of the sources, with whether it is a bound and what it
 //!   refuses, or why it changes no answer. A constant that would stand
@@ -693,16 +698,16 @@ const DECIDERS: &[Decider] = &[
                 "the class a local is held at",
             ),
             (
-                "luminus_kernel/src/rules/replay.rs free closed_by_origin",
-                "closed by the origin alone; a field and a name are followed by their events (`closed.rs`)",
-            ),
-            (
                 "luminus_kernel/src/rules/replay.rs method replay",
                 "a mention of a key is made again, and counts no use",
             ),
             (
                 "luminus_kernel/src/rules/replay/closed.rs method bound",
                 "a constant is judged once, where its value is computed",
+            ),
+            (
+                "luminus_kernel/src/rules/replay/closed.rs free closed_by_origin",
+                "closed by the origin alone, a wider question than a constant; a field and a name are followed by their events, and a constant not found closed is refused (`Wrong::ConstantNotClosed`)",
             ),
             (
                 "luminus_kernel/src/rules/replay/compiled.rs method bound",
@@ -1145,11 +1150,6 @@ const CONSTANTS: &[(&str, &[&str], &str)] = &[
          (language/compilation.md, Layout)",
     ),
     (
-        "luminus_kernel/src/rules/numbers.rs",
-        &["NEGATIVE"],
-        "a mark: the constructor of the Integer below zero, which known.rs checks",
-    ),
-    (
         "luminus_kernel/src/rules/reads.rs",
         &["WHOLE"],
         "a mark: a variable read whole, not a field of it",
@@ -1323,6 +1323,49 @@ fn every_constant_is_said_a_bound_or_not() {
     assert!(
         new.is_empty() && gone.is_empty(),
         "integer constants not listed: {new:?}\nlisted and not found: {gone:?}"
+    );
+}
+
+#[test]
+fn each_table_read_by_place_is_checked_at_a_role() {
+    let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let read = |path: &str| std::fs::read_to_string(crates.join(path)).expect("a source is read");
+    let mut tables = Vec::new();
+    // The enums of `enumeration!`, a name alone on its line before `{`.
+    let enumerations = strip(&read("luminus_kernel/src/rules/enumerations.rs"));
+    let mut rest = enumerations.as_str();
+    while let Some(at) = rest.find("enumeration! {") {
+        rest = &rest[at + "enumeration! {".len()..];
+        let name: String = rest
+            .trim_start()
+            .chars()
+            .take_while(|c| c.is_alphanumeric())
+            .collect();
+        tables.push(name);
+    }
+    // The tables of `constructors!`, `Name of Field:`.
+    let nodes = strip(&read("luminus_kernel/src/rules/layout_node.rs"));
+    for line in nodes.lines() {
+        if let Some((name, field)) = line.trim().split_once(" of ")
+            && field.ends_with(':')
+            && name.chars().all(char::is_alphanumeric)
+        {
+            tables.push(name.to_owned());
+        }
+    }
+    assert!(tables.len() >= 8, "the tables are found: {tables:?}");
+    let roles = read("luminus_elaborator/src/roles.rs");
+    let checked = body_of(&roles, "fn constructor_names(").expect("the roles name the tables");
+    let unchecked: Vec<_> = tables
+        .iter()
+        .filter(|name| {
+            !checked.contains(&format!("{name}::NAMES"))
+                && !checked.contains(&format!("{name}::<Value>::NAMES"))
+        })
+        .collect();
+    assert!(
+        unchecked.is_empty(),
+        "tables of constructors read by place that no role checks: {unchecked:?}"
     );
 }
 
