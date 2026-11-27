@@ -908,10 +908,15 @@ arm of the work (`luminus_cli/tests/structure.rs`).
   `Capturable`, `NoSize`, `Plain` and `NoMask`, and the bounds of a mask
   a type reaches, which `depth` is the largest of (`reach`): one walk,
   which an elaborator runs to search and the rule of a decided term to
-  check, asking whoever runs it at each part whether a fact holds there,
-  and of each premise of an instance that is no judgment whether a fact
-  of it holds (`JudgedFacts`, `FactAsked`), as a property of the walk of
-  a type (`walk.rs`). `judgment_goal` reads a goal a step at a time, so a
+  check, as a property of the walk of a type (`walk.rs`). It calls no
+  one: the facts are data it is given (`JudgedFacts`), each part asked of
+  them before the rules look, a fact over parameters matched as a rule's
+  left side is and then checked; a premise of an instance that is no
+  judgment is answered by a fact, and where none does it fails in the
+  kernel's walk and is owed in an elaborator's (`Premises::Owed`), taken
+  to hold and handed back in the order read (`FactRead`), which is exact
+  since the walk is one conjunction that stops at its first part that
+  fails. `judgment_goal` reads a goal a step at a time, so a
   definition stated a judgment is its goal before it unfolds, through
   `Check::goal_head` (`shape.rs`): the one reader of a goal's head, each
   function type on the way given to whoever opens it, each head shown to

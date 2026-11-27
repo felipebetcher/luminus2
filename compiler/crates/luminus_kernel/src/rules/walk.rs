@@ -204,6 +204,9 @@ pub(crate) struct Walking {
     /// Whether the answers of two arguments are being compared, to tell
     /// whether a type is met again: that comparison nests once.
     pub(crate) comparing: bool,
+    /// Whether such a comparison met a premise of a judgment, which makes
+    /// its answer not final (`judgment.rs`, `premise`).
+    pub(crate) owed: bool,
 }
 
 impl Walking {
@@ -215,6 +218,7 @@ impl Walking {
             leaned: usize::MAX,
             unwhole: false,
             comparing: false,
+            owed: false,
         }
     }
 }
@@ -1052,12 +1056,14 @@ impl<'s> Check<'s> {
     ) -> Rule<Option<P::Answer>> {
         let leaned = std::mem::replace(&mut self.walking.leaned, usize::MAX);
         let unwhole = std::mem::replace(&mut self.walking.unwhole, false);
+        let owed = std::mem::replace(&mut self.walking.owed, false);
         self.walking.comparing = true;
         let found = self.walk(property, argument);
         self.walking.comparing = false;
-        let rests = self.walking.leaned != usize::MAX || self.walking.unwhole;
+        let rests = self.walking.leaned != usize::MAX || self.walking.unwhole || self.walking.owed;
         self.walking.leaned = leaned;
         self.walking.unwhole = unwhole;
+        self.walking.owed = owed;
         match found {
             Ok(answer) if !rests && property.by_answer(answer) => Ok(Some(answer)),
             Ok(_) | Err(Refusal::Stuck(_) | Refusal::Wrong(Wrong::NotAType)) => Ok(None),

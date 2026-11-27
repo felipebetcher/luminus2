@@ -69,9 +69,9 @@ use luminus_structures::{GrowingStack, deeper};
 /// A level, or a mention on the way to one, named by a rule.
 type Node = u32;
 
-/// What is given each edge that leaves a level: the path it goes to,
-/// none for the lowest level, and its steps.
-pub type Edge<'e> = dyn FnMut(Option<Vec<Site>>, u32) -> Result<(), Wrong> + 'e;
+/// An edge that leaves a level: the path it goes to, none for the lowest
+/// level, and its steps.
+pub type Edge = (Option<Vec<Site>>, u32);
 
 /// Who finds the ranks that show the facts of a block stand together.
 /// Whoever proposes a block hands one to `Kernel::admit`. It is asked as
@@ -396,17 +396,16 @@ impl<'s> Facts<'s> {
     /// levels (`level.rs`, `leaving`). O(depth) lookups, and O(1) for each
     /// edge.
     ///
-    /// # Errors
-    ///
-    /// What `edge` refuses.
-    pub fn kept(&self, sites: &[Site], edge: &mut Edge<'_>) -> Result<(), Wrong> {
+    #[must_use]
+    pub fn kept(&self, sites: &[Site]) -> Vec<Edge> {
         let Some(node) = self.found(sites) else {
-            return Ok(());
+            return Vec::new();
         };
-        for &(upper, steps) in &self.nodes[node as usize].leaving {
-            edge(upper.map(|upper| self.sites(upper)), steps)?;
-        }
-        Ok(())
+        self.nodes[node as usize]
+            .leaving
+            .iter()
+            .map(|&(upper, steps)| (upper.map(|upper| self.sites(upper)), steps))
+            .collect()
     }
 
     /// Gives the same path under each mention made one with a mention on
@@ -416,16 +415,16 @@ impl<'s> Facts<'s> {
     ///
     /// # Errors
     ///
-    /// `Malformed` where a site on the way is of no mention, and what
-    /// `edge` refuses.
-    pub fn linked(&self, sites: &[Site], edge: &mut Edge<'_>) -> Result<(), Wrong> {
+    /// `Malformed` where a site on the way is of no mention.
+    pub fn linked(&self, sites: &[Site]) -> Result<Vec<Edge>, Wrong> {
+        let mut edges = Vec::new();
         for split in 1..sites.len() {
             let Some(mention) = self.found(&sites[..split]) else {
                 break;
             };
-            self.through(sites, split, mention, None, edge)?;
+            self.through(sites, split, mention, None, &mut edges)?;
         }
-        Ok(())
+        Ok(edges)
     }
 
     /// Gives the same path under `other` of a level under `mention`, the
@@ -435,22 +434,21 @@ impl<'s> Facts<'s> {
     ///
     /// # Errors
     ///
-    /// `Malformed` where a site on the way is of no mention, and what
-    /// `edge` refuses.
+    /// `Malformed` where a site on the way is of no mention.
     pub fn twin(
         &self,
         sites: &[Site],
         mention: &[Site],
         other: &[Site],
-        edge: &mut Edge<'_>,
-    ) -> Result<(), Wrong> {
+    ) -> Result<Vec<Edge>, Wrong> {
         if !sites.starts_with(mention) || sites.len() == mention.len() {
             return Err(Wrong::Malformed);
         }
-        let (Some(from), Some(to)) = (self.found(mention), self.found(other)) else {
-            return Ok(());
-        };
-        self.through(sites, mention.len(), from, Some(to), edge)
+        let mut edges = Vec::new();
+        if let (Some(from), Some(to)) = (self.found(mention), self.found(other)) {
+            self.through(sites, mention.len(), from, Some(to), &mut edges)?;
+        }
+        Ok(edges)
     }
 
     /// Gives the same path under each mention linked to the mention that
@@ -462,7 +460,7 @@ impl<'s> Facts<'s> {
         split: usize,
         mention: Node,
         only: Option<Node>,
-        edge: &mut Edge<'_>,
+        edges: &mut Vec<Edge>,
     ) -> Result<(), Wrong> {
         let ones = &self.nodes[mention as usize].ones;
         let asked = |other: Node| only.is_none_or(|only| only == other);
@@ -480,7 +478,7 @@ impl<'s> Facts<'s> {
             if leaves && asked(other) {
                 let mut twin = self.sites(other);
                 twin.extend(below);
-                edge(Some(twin), 0)?;
+                edges.push((Some(twin), 0));
             }
         }
         Ok(())
@@ -491,20 +489,22 @@ impl<'s> Facts<'s> {
     ///
     /// # Errors
     ///
-    /// `Malformed` where a site on the way is of no mention, and what
-    /// `edge` refuses.
-    pub fn read(&self, sites: &[Site], edge: &mut Edge<'_>) -> Result<(), Wrong> {
+    /// `Malformed` where a site on the way is of no mention.
+    pub fn read(&self, sites: &[Site]) -> Result<Vec<Edge>, Wrong> {
         let [first, rest @ ..] = sites else {
             return Err(Wrong::Malformed);
         };
         if rest.is_empty() {
-            return Ok(());
+            return Ok(Vec::new());
         }
         let block = block_at(self.root, *first)?.0;
-        leaving(block, rest, &mut |upper, steps| {
-            let upper = upper.map(|below| std::iter::once(*first).chain(below).collect());
-            edge(upper, steps)
-        })
+        Ok(leaving(block, rest)?
+            .into_iter()
+            .map(|(upper, steps)| {
+                let upper = upper.map(|below| std::iter::once(*first).chain(below).collect());
+                (upper, steps)
+            })
+            .collect())
     }
 
     /// The levels under a mention that a block on the way to it raised,
@@ -743,19 +743,10 @@ impl<'s> Facts<'s> {
                         None => levels.push((Some(part), height)),
                         Some((block, below)) => {
                             let first = self.sites(part)[0];
-                            let mut read = Vec::new();
                             let mut budget = self.budget;
-                            let whole = read_whole(
-                                block,
-                                &below,
-                                height,
-                                &mut budget,
-                                &mut |level, steps| {
-                                    read.push((level, steps));
-                                },
-                            );
+                            let whole = read_whole(block, &below, height, &mut budget);
                             self.budget = budget;
-                            whole.map_err(|wrong| (wrong, blame))?;
+                            let read = whole.map_err(|wrong| (wrong, blame))?;
                             for (level, steps) in read {
                                 let level = level.map(|below| {
                                     let sites: Vec<Site> =

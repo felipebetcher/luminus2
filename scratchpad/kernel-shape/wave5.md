@@ -971,28 +971,108 @@ kernel converted one to the other.
   `Closing`, `SplitKind`) take it on the methods that read the check.
 - *A walk woken is taken up in a loop.* See "Beside the task".
 
-**What is left.**
-
-- *The facts of a judgment* (`judge_type`, `JudgedFacts`): asked as the
-  walk of the type reaches each part, and a premise that is no judgment
-  is a search of the elaborator's (a decider). For the kernel to ask
-  nothing, the walk of a judgment becomes a value its driver advances, a
-  fact asked as a step; the facts at a part could be data the kernel
-  compares, but a premise cannot. The walk is `walk.rs`'s one driver of
-  every property, so this is a piece of its own.
-- *The proposer's question whether a lemma states a rule*
-  (`rule_stands`): two orders the elaborator states, `&dyn Fn` read by a
-  shared reference; `Kernel::admit` never asks it.
-- *The visitors of the facts and the levels* (`Facts::kept`, `linked`,
-  `twin`, `read`, `level.rs`, `read_whole`, `leaving`): handed each edge,
-  for whoever finds the ranks; no check is open.
-- *A read that waits as a type*, the second half of step 8 as the note
-  wrote it: a read of the value of an open entry answers
-  `Refusal::Stuck` as before.
-- *`Ck`* is no whole word; 1,183 places name it.
+**What is left.** Taken up under "The walk of a judgment".
 
 **Costs.** 21.07 G instructions and 42.3 to 43.6 MB on the base, from
 about 21.2 G and 44 MB: nothing a run of one binary does not move.
+
+## The walk of a judgment
+
+**Done**, on `refactor/judgment-steps`. `judge_type` takes no code: the
+facts are data, and a premise it cannot answer it hands back.
+
+**What it is now, and why not one more rule as a value.** The rules
+became values one at a time because each asks its parts in an order of
+its own and the recursion is its driver's, the walk of the source. The
+walk of a judgment asks inside a recursion of its own: `walk.rs`'s one
+driver of every property, the class and the rest, which nests through
+the parts of a type, the branches of a `match` and the comparisons that
+tell a `type` met again. To stop it at a question and take it up where
+it stood, that driver would keep its whole stack as data, for every
+property: what the rules never needed, since none of them recurses. So
+it is not one more of those values, and it needs nothing they lack,
+because its two questions are no questions to the driver:
+
+- *A fact at a part.* The facts are data (`JudgedFacts`, `Fact`), in
+  order: the kernel's, the types of the hypotheses of a decided term or
+  the facts among the locals a lambda captures with; the elaborator's,
+  those of the scope, of each judgment's head in the order of `JUDGED`.
+  The walk compares each with the part, the one reader
+  (`fact_answering`). A fact over parameters, a function type to a
+  judgment, the elaborator matched by making holes for its binders and
+  fitting; the kernel matches it as it matches a rule's left side
+  (`over_answers`, `matched`): a binder standing alone in the result is
+  given what stands at its place in the part, a mention of one former
+  and a call of one variable are matched argument by argument, and the
+  fact at the values found is then checked to prove the judgment of a
+  part that converts. The match only proposes. The walk says what it
+  read, in order (`FactRead`), and the elaborator writes the instance of
+  each fact used from that.
+- *A premise that is no judgment*, as `0 < size(T)`: a search, which no
+  data can answer before the walk. The walk is one conjunction that
+  stops at its first part that fails, so a premise taken to hold and
+  searched after changes nothing but when: the elaborator's walk owes
+  it (`Premises::Owed`, `FactRead::Owed`) and goes on, and the
+  elaborator searches each owed in the order read, a part of the goal
+  (`Goal::named_part`); the first that fails fails the judgment at the
+  part it would have stopped the walk at, before anything the walk found
+  after it. While two answers are compared to tell a `type` met again
+  (`walk.rs`, `final_answer`), a premise makes the answer not final, in
+  both walks (`Walking::owed`), so the `type` is read again rather than
+  a premise searched for a comparison.
+
+**What the kernel that admits does at such a premise.** Before and
+after the same: it answers it by a fact among the hypotheses of the
+decided term, and fails it where none does (`Premises::Fail`). The two
+walks differ only there, and in comparing they do the same. The
+elaborator writes each premise it proved as a hypothesis of the term,
+in the order read, so the kernel's walk answers it from that.
+
+**A premise that waits.** A search that waits on an unknown answers
+`Waits`, and the goal is asked again whole once the unknown is solved,
+as every decider's: the judgment starts again, as before. It no longer
+stops the walk: the walk ends, and only the search of what it owes
+waits. Keeping the walk's answer and its owed premises across that wait
+would be a memo of the decider's; none keeps one, and a judgment's walk
+is one visit of each part.
+
+**`HANDED_CODE`, and why each entry is or is not a call up.**
+
+- `Kernel::admit`, `admit_trying` and `admit_shape` take whoever finds
+  the ranks (`Ranks`): the one call up, asked as each fact about levels
+  comes, since its answer steers the walk where a rule asks whether two
+  mentions are one. It reads only the facts it is handed by a shared
+  reference, holds nothing of whoever runs the rules, and is trusted for
+  nothing: every fact is checked against the ranks the block states at
+  the end. The test now scans for it, which it did not.
+- `rule_stands` takes the proposer's two orders. It is the proposer's
+  own search, in `writer/`, which `Kernel::admit` never runs: no call
+  up, since nothing of the kernel's verdict asks it, but code handed to
+  a function of the kernel crate, so it is listed.
+- The visitors of the facts and the levels (`Facts::kept`, `linked`,
+  `twin`, `read`, `level.rs`, `read_whole`, `leaving`) were no calls up:
+  whoever finds the ranks called down into them, and they handed each
+  edge to a sink. Listed, they blurred what the list is for, so they
+  give the edges as data now and are not listed.
+
+**The round's sentence.** The kernel answers and never calls whoever
+runs it, with one exception: whoever finds the ranks, for the reason
+above, which no data given before the walk can replace.
+
+**Costs.** 21.05 to 21.06 G instructions and 45.0 to 49.3 MB on the
+base, from 21.07 G and 42.3 to 43.6 MB after step 8: nothing a run of one
+binary does not move. The oracle makes 423,644 mutants, as the stage
+does with the operators of unit 11c.
+
+**What step 8 left that this did not take.**
+
+- *A read that waits as a type*: a read of the value of an open entry
+  answers `Refusal::Stuck` as before.
+- *`Ck`* is no whole word; 1,183 places name it. The name is
+  `Elaborator`: the elaborator at work, the check and the elaboration
+  side by side. It is one mechanical commit, every place of the crate at
+  once, best made on the stage between two units, when no branch holds
+  the elaborator: after units 49 and 50 land and before the next starts.
 
 ## Beside the task
 
@@ -1033,9 +1113,10 @@ about 21.2 G and 44 MB: nothing a run of one binary does not move.
 
 ## What the next step needs
 
-Steps 1 to 8 are done. Step 9, the text, is done for what step 8
-changed: `compiler/CLAUDE.md`, `architecture.md` (Who runs the rules),
-the guides of the kernel and of the elaborator, and the headers that
-named `Run`. What a next session takes up is under "Step 8", What is
-left: the walk of a judgment as a value its driver advances is the one
-piece that leaves the kernel asking its driver nothing but the ranks.
+Steps 1 to 8 are done, and the walk of a judgment after them; step 9,
+the text, is done for what each changed: `compiler/CLAUDE.md`,
+`architecture.md` (Who runs the rules), the guides of the kernel and of
+the elaborator, and the headers. The kernel answers and calls no one
+but whoever finds the ranks ("The walk of a judgment", The round's
+sentence). What is left of the wave is a read that waits as a type, and
+the name of `Ck`.

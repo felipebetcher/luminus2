@@ -84,17 +84,20 @@ kernel no longer generic. Steps 1 to 7 are landed: an open entry is a
 row of the kernel's table, its scope is the environment it holds, the
 entries a check made are a list the elaborator reads through one door,
 and the block in work is the check's, which the writer leaves only
-frozen. Step 8 is done on `refactor/kernel-not-generic`: no `Run`, no
-parameter on `Check` or on a value, the block in work an enum of a
-frozen block and the writer, and the kernel runs no code of whoever
-drives it but what `HANDED_CODE` lists, each bracket a mark the driver
-closes with what its code answered. The elaborator holds the check and
-its own state side by side (`Ck`). `wave5.md` has the design, the order
-of the steps and where each stands.
+frozen. Step 8 is landed: no `Run`, no parameter on `Check` or on a
+value, the block in work an enum of a frozen block and the writer, each
+bracket a mark the driver closes with what its code answered, and the
+elaborator holds the check and its own state side by side (`Ck`). The
+walk of a judgment is done on `refactor/judgment-steps`: its facts are
+data, a fact over parameters matched by the kernel, and a premise it
+cannot answer handed back, owed, for the elaborator to search after.
+`wave5.md` has the design, the order of the steps and where each
+stands.
 
-What is left of wave 5 is the walk of a judgment as a value its driver
-advances, so the kernel asks its driver nothing but the ranks
-(`wave5.md`, Step 8, What is left).
+The round's sentence holds with one exception: the kernel answers and
+never calls whoever runs it, but for whoever finds the ranks of levels,
+asked as each fact comes, whose answer steers the walk and is trusted
+for nothing (`wave5.md`, The walk of a judgment).
 
 ## The closing run
 

@@ -2,16 +2,20 @@
 //! `Capturable` (`language/proofs.md`), by the role of the goal's head
 //! (`deciders.rs`).
 //!
-//! The kernel's walk reads the type (`luminus_kernel`, `judgment.rs`) and
-//! asks this stage, at each part, whether a fact of the scope holds
-//! there: one of the judgment's head (or of `Objective` for
-//! `Capturable`) whose type converts with the part, or one of function
-//! type that ends in one, its binders new unknowns, whose result
-//! converts with the part and fixes every binder. The term of the hole is
-//! the `decided` term of the instances used, each the fact at the values
-//! found, and no certificate: the kernel reads the type again with their
-//! types as the facts. A goal whose type holds an unknown not solved yet
-//! waits on it.
+//! The kernel's walk reads the type (`luminus_kernel`, `judgment.rs`)
+//! with the facts of the scope as data, and calls nothing here: a fact of
+//! the judgment's head (or of `Objective` for `Capturable`) holds at a
+//! part its type converts with, and one of function type that ends in
+//! one at a part the kernel finds its binders for. A premise of an
+//! instance that is no judgment the walk takes to hold and hands back
+//! where it read it; this stage then searches each, in the walk's order,
+//! a part of the goal (`Goal::named_part`), and the judgment fails at the
+//! first that fails, where the walk would have stopped. The term of the
+//! hole is the `decided` term of the instances and the premises used, in
+//! the order read, each fact at the values found, and no certificate: the
+//! kernel reads the type again with their types as the facts. A goal
+//! whose type holds an unknown not solved yet waits on it, and is asked
+//! again whole once it is solved, as every decider is.
 //!
 //! The facts of the scope are kept by the head of their type (`unify.rs`,
 //! `Hypotheses`), so a part is asked the facts of one judgment alone. The
@@ -19,11 +23,12 @@
 //! hold is LUS3007 for `Objective` and `Capturable`, LUS4019 for `Splits`,
 //! and LUS3006 for a `depth` not below the level.
 //!
-//! Time: the walk, and at each part one comparison for each fact of the
-//! judgment's head in scope. Space: the instances used.
+//! Time: the walk, at each part one comparison for each fact of the
+//! judgment's head in scope, and a search for each premise owed. Space:
+//! the instances used.
 
 use luminus_diagnostics::{Code, Message};
-use luminus_kernel::{FactAsked, Judgment, Refusal, Value};
+use luminus_kernel::{FactRead, JudgedFacts, Judgment, Premises, Refusal, Value};
 use luminus_terms::Read as _;
 
 /// The judgments a goal or a premise asks, every one but `Depth`.
@@ -52,68 +57,57 @@ pub(crate) fn judged<'s>(check: &mut Ck<'_, 's>, goal: &Goal<'_>) -> Elab<Answer
     let Some((judgment, part)) = check.judgment_goal(type_)? else {
         return Ok(Answer::NotMine);
     };
-    // The facts of each judgment the walk may ask, its own and that of
-    // a premise of an instance, kept by the head of their type.
-    let mut facts: Vec<(Judgment, Vec<Fact>)> = Vec::new();
-    for asked in JUDGED {
-        let mut found = Vec::new();
-        for &answering in JUDGED.iter().filter(|&&fact| asked.answered_by(fact)) {
-            if let Some(head) = judgment_head(check, answering, part)? {
-                found.extend(goal.facts_of_head(check, head)?);
-            }
+    // The facts of every judgment the walk may ask, its own and that of
+    // a premise of an instance, in the order of `JUDGED`: the walk reads
+    // those that answer for the judgment it asks, in that order.
+    let mut facts: Vec<Fact> = Vec::new();
+    for answering in JUDGED {
+        if let Some(head) = judgment_head(check, answering, part)? {
+            facts.extend(goal.facts_of_head(check, head)?);
         }
-        facts.push((asked, found));
     }
+    let given: Vec<luminus_kernel::Fact> = facts
+        .iter()
+        .map(|&(_, type_, over)| luminus_kernel::Fact { type_, over })
+        .collect();
+    let mut read = Vec::new();
+    let walked = check.judge_type(
+        judgment,
+        part,
+        &mut JudgedFacts::Given(&given),
+        Premises::Owed,
+        &mut read,
+    );
+    // What the walk read, in its order: the instance of each fact, and a
+    // part of the goal for each premise it owes, the first that fails
+    // failing the judgment where the walk would have stopped.
     let mut used: Vec<Held> = Vec::new();
     let mut steps: Vec<luminus_kernel::ProofStep> = Vec::new();
-    let mut stopped: Option<Stop> = None;
-    let walked = {
-        // The walk of the judgment asks the facts as it reaches each part:
-        // the one place the kernel still runs code of the elaborator, which
-        // it is handed the check alone and lent the elaboration beside.
-        let elaboration = &mut *check.elaboration;
-        let mut answer = |block_check: &mut luminus_kernel::Check<'s>, asked: FactAsked| {
-            let check = &mut Ck {
-                check: block_check,
-                elaboration: &mut *elaboration,
-            };
-            match asked {
-                FactAsked::Part(asked, asked_part) => {
-                    let facts = facts
-                        .iter()
-                        .find(|(of, _)| *of == asked)
-                        .map_or(&[][..], |(_, facts)| facts.as_slice());
-                    for &fact in facts {
-                        if let Some(instance) = instance(check, asked, fact, asked_part)? {
-                            used.push(instance);
-                            return Ok(true);
-                        }
+    for read in read {
+        match read {
+            FactRead::Fact {
+                place,
+                binders,
+                type_,
+            } => {
+                let (value, _, over) = facts[place];
+                let instance = match over {
+                    true => check.instance(value, &binders)?,
+                    false => value,
+                };
+                used.push((instance, type_));
+            }
+            FactRead::Owed { premise, failing } => {
+                match goal.named_part(check, premise, &[], &mut steps) {
+                    Ok(Ok(named)) => used.push((named, premise)),
+                    Ok(Err(_)) => {
+                        return Ok(Answer::Fails(fails(judgment, (part, failing))));
                     }
-                    Ok(false)
-                }
-                // A premise of an instance that is no judgment is a part of the
-                // goal, decided under its hypotheses: its proof is a step the
-                // term names as a fact.
-                FactAsked::Premise(premise) => {
-                    match goal.named_part(check, premise, &[], &mut steps) {
-                        Ok(Ok(named)) => {
-                            used.push((named, premise));
-                            Ok(true)
-                        }
-                        Ok(Err(_)) => Ok(false),
-                        Err(Stop::Refusal(refusal)) => Err(refusal),
-                        Err(stop) => {
-                            stopped.get_or_insert(stop);
-                            Ok(false)
-                        }
-                    }
+                    Err(Stop::Refusal(refusal)) => return refused(check, goal, refusal),
+                    Err(stop) => return Err(stop),
                 }
             }
-        };
-        check.check.judge_type(judgment, part, &mut answer)
-    };
-    if let Some(stop) = stopped {
-        return Err(stop);
+        }
     }
     match walked {
         Ok(None) => {
@@ -128,9 +122,18 @@ pub(crate) fn judged<'s>(check: &mut Ck<'_, 's>, goal: &Goal<'_>) -> Elab<Answer
             Ok(Answer::Proved(Proof { steps, result }))
         }
         Ok(Some(failing)) => Ok(Answer::Fails(fails(judgment, (part, failing)))),
-        Err(Refusal::Stuck(on)) if on != goal.hole() => Ok(Answer::Waits(on)),
-        Err(Refusal::Stuck(_)) => Ok(Answer::NotMine),
-        Err(refusal) => Err(blame(check, Stop::Refusal(refusal), goal.at())),
+        Err(refusal) => refused(check, goal, refusal),
+    }
+}
+
+/// What a refusal of the walk or of a premise answers: a wait on an
+/// unknown other than the goal's own, which is no goal of this decider
+/// yet, and otherwise what is blamed where the goal stands.
+fn refused(check: &mut Ck<'_, '_>, goal: &Goal<'_>, refusal: Refusal) -> Elab<Answer> {
+    match refusal {
+        Refusal::Stuck(on) if on != goal.hole() => Ok(Answer::Waits(on)),
+        Refusal::Stuck(_) => Ok(Answer::NotMine),
+        refusal => Err(blame(check, Stop::Refusal(refusal), goal.at())),
     }
 }
 
@@ -152,75 +155,6 @@ fn judgment_head(
     let target = writer.import(block, member);
     let asked = crate::unify::applied(check, luminus_kernel::Callee::Member(target), &[part])?.0;
     crate::unify::head_of(check, asked)
-}
-
-/// The instance of a fact that holds at a part, with its type: the fact
-/// itself where its type converts with `J(part)`, or a fact of function
-/// type at new unknowns that its result, compared with the part, fixes.
-/// None where it does not hold there.
-fn instance(
-    check: &mut Ck<'_, '_>,
-    judgment: Judgment,
-    (value, type_, over): Fact,
-    part: Value,
-) -> Result<Option<Held>, Refusal> {
-    if !over {
-        let Some((fact, of)) = check.judgment_goal(type_)? else {
-            return Ok(None);
-        };
-        return Ok(
-            (judgment.answered_by(fact) && check.converts_as_it_stands(of, part)?)
-                .then_some((value, type_)),
-        );
-    }
-    use crate::elaboration::Tried;
-    let tried = crate::elaboration::attempt(check, |check| {
-        let found = (|| {
-            let mut telescope = check.telescope(type_)?;
-            let mut holes = Vec::new();
-            while telescope.given() < telescope.count() {
-                let binder = check.parameter(&telescope)?;
-                let (hole, typed) = check.hole_of(binder)?;
-                let hole_value = check.value(&typed)?;
-                crate::unify::give_fitted(check, &mut telescope, hole_value)?;
-                holes.push((hole, hole_value));
-            }
-            let result = check.result(&telescope)?;
-            let Some((fact, of)) = check.judgment_goal(result)? else {
-                return Ok(None);
-            };
-            if !judgment.answered_by(fact) {
-                return Ok(None);
-            }
-            match crate::unify::fit(check, of, part) {
-                Ok(()) => {}
-                Err(Refusal::Wrong(luminus_kernel::Wrong::Bound(budget))) => {
-                    return Err(luminus_kernel::Wrong::Bound(budget).into());
-                }
-                Err(_) => return Ok(None),
-            }
-            if holes
-                .iter()
-                .any(|&(hole, _)| check.writer().solution(hole).is_none())
-            {
-                return Ok(None);
-            }
-            let values: Vec<Value> = holes.iter().map(|&(_, value)| value).collect();
-            let instance = check.instance(value, &values)?;
-            Ok(Some((instance, result)))
-        })();
-        Ok(match found {
-            Ok(Some(found)) => Tried::Kept(found),
-            Ok(None) => Tried::GivenUp(Ok(())),
-            Err(refusal) => Tried::GivenUp(Err(refusal)),
-        })
-    })
-    .map_err(stopped)?;
-    match tried {
-        Tried::Kept(found) => Ok(Some(found)),
-        Tried::GivenUp(Ok(()) | Err(Refusal::Stuck(_))) => Ok(None),
-        Tried::GivenUp(Err(wrong)) => Err(wrong),
-    }
 }
 
 /// The error of a judgment that does not hold, naming the type judged
