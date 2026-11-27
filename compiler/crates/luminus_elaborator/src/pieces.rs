@@ -188,7 +188,7 @@ fn pieces_type(
     pieces: &[Piece<Unknown>],
 ) -> Elab<Typed<Unknown>> {
     let [of, at, _, part] = access;
-    let bound = std::sync::Mutex::new(Vec::with_capacity(pieces.len()));
+    let bound = std::cell::RefCell::new(Vec::with_capacity(pieces.len()));
     let count = pieces.len() + 1;
     let depth = check.run().scope.len();
     let typed = crate::signatures::tuple_type_driven(
@@ -198,7 +198,7 @@ fn pieces_type(
             let type_ = match pieces.get(position) {
                 Some(&piece) => piece_type(check, of, at, part, piece)?,
                 None => {
-                    let variables = bound.lock().map_err(|_| luminus_kernel::Wrong::Malformed)?;
+                    let variables = bound.borrow();
                     let named: Vec<(Value<Unknown>, Value<Unknown>)> = pieces
                         .iter()
                         .zip(variables.iter())
@@ -226,9 +226,7 @@ fn pieces_type(
         |check, _, variable| {
             // Each piece is in scope for the shell, which names it.
             check.run_mut().enter_marked(None, variable, None);
-            if let Ok(mut variables) = bound.lock() {
-                variables.push(variable);
-            }
+            bound.borrow_mut().push(variable);
         },
     );
     check.run_mut().leave(depth);

@@ -541,15 +541,12 @@ pub(crate) fn cell_type(
     };
     let count = check.cell_binder_types(of, field, &[])?.len();
     let depth = check.run().scope.len();
-    let bound = std::sync::Mutex::new(Vec::with_capacity(count));
+    let bound = std::cell::RefCell::new(Vec::with_capacity(count));
     let typed = crate::signatures::tuple_type_driven(
         check,
         count,
         |check, position, _| {
-            let given = bound
-                .lock()
-                .map_err(|_| luminus_kernel::Wrong::Malformed)?
-                .clone();
+            let given = bound.borrow().clone();
             let types = check.cell_binder_types(of, field, &given)?;
             let type_ = *types
                 .get(position)
@@ -570,9 +567,7 @@ pub(crate) fn cell_type(
             // Each binder is in scope for the types of those after it.
             let mark = (position + 1 < count).then_some(luminus_terms::Class::Ghost);
             check.run_mut().enter_marked(None, variable, mark);
-            if let Ok(mut variables) = bound.lock() {
-                variables.push(variable);
-            }
+            bound.borrow_mut().push(variable);
         },
     );
     check.run_mut().leave(depth);

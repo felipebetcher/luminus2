@@ -232,7 +232,7 @@ pub(crate) fn fueled_type<'s>(
     let count = telescope.count() as usize;
     let kind = check.telescope_kind(&telescope).ok();
     let depth = check.run().scope.len();
-    let telescope = std::sync::Mutex::new(telescope);
+    let telescope = std::cell::RefCell::new(telescope);
     let mut made = None;
     let typed = crate::signatures::function_type_driven(
         check,
@@ -254,9 +254,7 @@ pub(crate) fn fueled_type<'s>(
                     type_,
                 });
             }
-            let at = *telescope
-                .lock()
-                .map_err(|_| luminus_kernel::Wrong::Malformed)?;
+            let at = *telescope.borrow();
             let shape = check.binder_shape(&at)?;
             let parameter = check.parameter(&at)?;
             let name = shape.name.map(|name| check.run_mut().writer.name(&name));
@@ -273,9 +271,7 @@ pub(crate) fn fueled_type<'s>(
             if position == count {
                 return Ok(DefaultPart::Found);
             }
-            let at = *telescope
-                .lock()
-                .map_err(|_| luminus_kernel::Wrong::Malformed)?;
+            let at = *telescope.borrow();
             Ok(match check.binder_shape(&at)?.default {
                 DefaultShape::Written => DefaultPart::Written,
                 DefaultShape::Found => DefaultPart::Found,
@@ -291,14 +287,10 @@ pub(crate) fn fueled_type<'s>(
             // function; its type is read off the function's type at it.
             let name = names.get(position).copied().flatten();
             check.run_mut().enter_marked(name, local, None);
-            if let Ok(mut at) = telescope.lock() {
-                let _ = check.give_fitted(&mut at, local);
-            }
+            let _ = check.give_fitted(&mut telescope.borrow_mut(), local);
         },
         |check, _| {
-            let at = *telescope
-                .lock()
-                .map_err(|_| luminus_kernel::Wrong::Malformed)?;
+            let at = *telescope.borrow();
             let result = check.result(&at)?;
             Ok(check.written_typed(result)?)
         },

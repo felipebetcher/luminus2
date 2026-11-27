@@ -19,7 +19,7 @@
 //! A sort holds the level it stands at (`level.rs`): the type of a sort
 //! is a sort one level up, a function type and a tuple type stand at the
 //! `max` of the levels of their parts, and a type found fits the type
-//! expected at levels as low or lower (`fits`, `has_type`).
+//! expected at levels as low or lower (`fits`, `has_type_or_waits`).
 //!
 //! A sequence is typed in a loop over one frame, as it is evaluated
 //! (`evaluate.rs`): the two rules of a statement give each name a
@@ -1366,66 +1366,42 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// Refuses unless a value of a type found stands where a type is
-    /// expected. Where a marked sort is expected of a type, the type
-    /// belongs to it by its class, which is no conversion
-    /// (`language/theory.md`, rule 2 of Rules): `value` answers the type.
-    /// Any other pair is compared by `fits`.
+    /// expected, for a rule that takes its driver as a closure: where the
+    /// comparison is blocked it is handed to the run and kept to be asked
+    /// again, as `fits_kept` keeps one (`has_type_or_waits` says how the
+    /// two are compared).
     ///
     /// # Errors
     ///
-    /// `Mismatch`, the unknown the comparison waits on, and what `value`
-    /// refuses.
-    pub fn has_type<E: From<Refusal<R::Unknown>>>(
-        &mut self,
-        found: Value<R::Unknown>,
-        expected: Value<R::Unknown>,
-        value: impl FnOnce(&mut Self) -> Result<Value<R::Unknown>, E>,
-    ) -> Result<(), E> {
-        self.has_type_as(found, expected, value, false)
-    }
-
-    /// `has_type` for a rule that asks a part at a type: where the
-    /// comparison is blocked it is kept to be asked again, as `fits_kept`
-    /// keeps one.
-    ///
-    /// # Errors
-    ///
-    /// As `has_type`, but where it waits on an unknown.
+    /// `Mismatch`, and what `value` refuses.
     pub(crate) fn has_type_kept<E: From<Refusal<R::Unknown>>>(
         &mut self,
         found: Value<R::Unknown>,
         expected: Value<R::Unknown>,
         value: impl FnOnce(&mut Self) -> Result<Value<R::Unknown>, E>,
     ) -> Result<(), E> {
-        self.has_type_as(found, expected, value, true)
-    }
-
-    fn has_type_as<E: From<Refusal<R::Unknown>>>(
-        &mut self,
-        found: Value<R::Unknown>,
-        expected: Value<R::Unknown>,
-        value: impl FnOnce(&mut Self) -> Result<Value<R::Unknown>, E>,
-        kept: bool,
-    ) -> Result<(), E> {
         match self.has_type_or_waits(found, expected, value)? {
             Compared::Holds => Ok(()),
             Compared::Waits(blocked, comparison) => {
                 let blocked = Conversion::Blocked(blocked);
-                let answer = self
-                    .handed_on(blocked, kept.then_some(comparison))
-                    .map_err(refusal)?;
+                let answer = self.handed_on(blocked, Some(comparison)).map_err(refusal)?;
                 Ok(self.fitted_after(comparison, answer)?)
             }
         }
     }
 
-    /// `has_type` for a rule that is a value: where the comparison is
-    /// blocked, the pairs and the two types, which the rule hands to its
-    /// driver (`Waiting`) with nothing done that it must undo.
+    /// Whether a value of a type found stands where a type is expected.
+    /// Where a marked sort is expected of a type, the type belongs to it
+    /// by its class, which is no conversion (`language/theory.md`, rule 2
+    /// of Rules): `value` answers the type. Any other pair is compared as
+    /// `fits` compares it. Where the comparison is blocked, the answer is
+    /// the pairs and the two types, which a rule that is a value hands to
+    /// its driver (`Waiting`) with nothing done that it must undo.
     ///
     /// # Errors
     ///
-    /// As `has_type`, but where it waits on an unknown.
+    /// `Mismatch`, `Level` where the levels refuse, and what `value`
+    /// refuses.
     pub(crate) fn has_type_or_waits<E: From<Refusal<R::Unknown>>>(
         &mut self,
         found: Value<R::Unknown>,

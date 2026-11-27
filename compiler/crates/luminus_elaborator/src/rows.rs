@@ -2311,7 +2311,7 @@ fn excluded(
     let depth = check.run().scope.len();
     // The fields' telescope, given each binder as it is bound, and the
     // binders bound so far.
-    let state = std::sync::Mutex::new((fields, Vec::new()));
+    let state = std::cell::RefCell::new((fields, Vec::new()));
     let typed = crate::signatures::function_type_driven(
         check,
         count + 1,
@@ -2319,7 +2319,7 @@ fn excluded(
         None,
         |check, position, _| {
             let type_ = {
-                let (fields, bound) = &*state.lock().map_err(|_| Wrong::Malformed)?;
+                let (fields, bound) = &*state.borrow();
                 if position < count {
                     check.parameter(fields.as_ref().ok_or(Wrong::Malformed)?)?
                 } else {
@@ -2344,9 +2344,8 @@ fn excluded(
         },
         |_, _, _, _| Ok(DefaultPart::Written),
         |check, position, local| {
-            if position < count
-                && let Ok(mut guard) = state.lock()
-            {
+            if position < count {
+                let mut guard = state.borrow_mut();
                 let (fields, bound) = &mut *guard;
                 if let Some(fields) = fields {
                     // A field given its value is read by the rule again.
@@ -2378,13 +2377,13 @@ fn indexed_sides(
 ) -> Elab<[Value<Unknown>; 3]> {
     let count = indices.len();
     let depth = check.run().scope.len();
-    let state = std::sync::Mutex::new((family, Vec::with_capacity(count)));
+    let state = std::cell::RefCell::new((family, Vec::with_capacity(count)));
     let typed = crate::signatures::tuple_type_driven(
         check,
         count + 1,
         |check, position, _| {
             let type_ = {
-                let (family, bound) = &*state.lock().map_err(|_| Wrong::Malformed)?;
+                let (family, bound) = &*state.borrow();
                 if position < count {
                     check.parameter(family)?
                 } else {
@@ -2400,9 +2399,8 @@ fn indexed_sides(
         },
         |_, _, _, _| Ok(DefaultPart::Written),
         |check, position, local| {
-            if position < count
-                && let Ok(mut guard) = state.lock()
-            {
+            if position < count {
+                let mut guard = state.borrow_mut();
                 let (family, bound) = &mut *guard;
                 let _ = check.give_fitted(family, local);
                 bound.push(local);
