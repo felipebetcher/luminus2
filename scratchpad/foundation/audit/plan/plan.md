@@ -67,23 +67,7 @@ instances.
 
 ## 1. The units, in order
 
-### Stage 1: defects, and the structures their fixes need
-
-#### 11c. Operators the oracle lacks
-
-- **Subject.** Mutants owed for LUS4024 (a step where an invariant is
-  open), LUS4029, the excuse of an ended path and LUS4028. Each needs an
-  operator kind the oracle lacks: moving a statement, swapping an
-  address, changing a declared result type, writing a mention of another
-  local. Unit 19 added `Untracked`, which reaches `OpenedPassed`.
-- **Rows.** One mutant of each, refused by the kernel.
-- **From unit 11b.** About 27,700 mutants have no place to be tried (a
-  change to a whole member or at its root) and are checked whole.
-- **From unit 20.** LUS4025 (`Wrong::OfItsThreadStored`) is owed: the type
-  of a field of a `type` replaced by a former of its thread, a `Mask`,
-  which needs an operator that changes the type of a field.
-- **Needs.** 11b, which changes how a mutant is checked.
-- **Size.** M.
+Stage 1, the defects and the structures their fixes need, is done.
 
 ### Stage 2: the checker whole
 
@@ -1105,7 +1089,7 @@ out of the lanes: units with no section left.
    38 [33], 47 [33] and 48 [47], one at a time.
 2. **Functions, loops and waits:** 40 → 41b → 41 → 42 → 44 [40] →
    45 [42, 44] → 46 [45].
-3. **Alone:** 11c, 49, 50 and 52, one at a time. 49 lands before the
+3. **Alone:** 49, 50 and 52, one at a time. 49 lands before the
    first lane reaches 36, since both change `layout.rs`.
 
 Then 51 alone, and the language is whole. Then 54 and 55, and the code
@@ -1316,12 +1300,12 @@ but none of these builds the compiler.
 
 ## 4. The total, and where the estimate is weakest
 
-A unit lands once, when its rows pass, in about 15 to 20 minutes. 28 units
-are left, about 78 hours of sessions by their sizes: stage 1, 1 unit,
-about 2.5 hours; stage 2, 18 units, about 50; the cache, 3 units, about 8;
-the code, 6 units, about 18. A third of each is builds and tests. The
-three lanes bring stages 1 and 2 to about 25 hours, the length of the
-longest lane and 51, if the lanes stay full.
+A unit lands once, when its rows pass, in about 15 to 20 minutes. 27 units
+are left, about 76 hours of sessions by their sizes: stage 2, 18 units,
+about 50; the cache, 3 units, about 8; the code, 6 units, about 18. A
+third of each is builds and tests. The three lanes bring stage 2 to
+about 25 hours, the length of the longest lane and 51, if the lanes stay
+full.
 
 **Where the estimate is weakest, most uncertain first.**
 1. **Code generation (units 56 to 61).** Nothing exists, no session has
@@ -1349,9 +1333,8 @@ longest lane and 51, if the lanes stay full.
 - **Done:** the first defects and the structures most units build on: one
   walk of a type, places, roles, the printer, numbers, the entries of a
   call, loops.
-- **Now, three at a time:** the rest of stage 1 and stage 2, until every
-  rule of `language/` is checked and the library checks whole. 19
-  units.
+- **Now, three at a time:** stage 2, until every rule of `language/` is
+  checked and the library checks whole. 18 units.
 - **Then:** the rest of the cache (54 and 55) and code generation (6
   units).
 - **Beside:** the model's tie of the waits to the machine, and the open
