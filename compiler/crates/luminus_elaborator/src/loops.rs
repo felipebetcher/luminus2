@@ -950,17 +950,14 @@ impl Layout {
 /// A value a loop carries whose type has parts the head decides
 /// (`heads.rs`): its place among what is carried, the arguments of its
 /// type at the entry, their types, the written variables whose value at
-/// the entry each is, and which are parts. An argument by which the
-/// search chooses a token, its address and its part, and one that is a
-/// type, says which token it is, as its former does: it is no part, and
-/// stays as the entry wrote it, over the binders, so one the entry wrote
-/// over written variables follows them.
+/// the entry each is, and which are parts: every argument, the address,
+/// the part and a type among them, since only the former of a token is
+/// never opened (`language/syntax.md`, Where paths meet).
 struct Parted<'s> {
     index: usize,
     arguments: Vec<Value>,
     types: Vec<Value>,
     follows: Vec<crate::heads::Follows<'s>>,
-    parts: Vec<bool>,
 }
 
 /// The values a loop carries whose types have parts (`Parted`): each token
@@ -998,21 +995,16 @@ fn parted<'s>(
             continue;
         };
         let types = crate::meetings::argument_types(check, type_, &arguments)?;
-        let choosing = crate::tokens::choosing(check, type_)?;
         let mut follows = Vec::with_capacity(arguments.len());
-        let mut parts = Vec::with_capacity(arguments.len());
-        for (position, (&argument, &of)) in arguments.iter().zip(&types).enumerate() {
+        for (&argument, &of) in arguments.iter().zip(&types) {
             follows.push(followed(check, written, argument, of)?);
-            let sort = matches!(check.weak_head(of)?, Value::Sort(..));
-            parts.push(!sort && !choosing.contains(&position));
         }
-        if parts.iter().any(|&part| part) {
+        if !arguments.is_empty() {
             parted.push(Parted {
                 index,
                 arguments,
                 types,
                 follows,
-                parts,
             });
         }
     }
@@ -1097,12 +1089,8 @@ fn part_unknowns(
     };
     let rebinding = Rebinding::of(check, written, false, &[])?;
     let mut made: Vec<Option<(luminus_terms::Unknown, Value)>> =
-        Vec::with_capacity(parted.parts.len());
-    for &part in &parted.parts {
-        if !part {
-            made.push(None);
-            continue;
-        }
+        Vec::with_capacity(parted.arguments.len());
+    for _ in &parted.arguments {
         let depth = check.elaboration.scope.len();
         let level = WriterLevel::now(check);
         let typed = crate::signatures::function_type_driven(
@@ -1214,14 +1202,7 @@ fn signature<'s>(
         true => {
             let types: Vec<Value> = parted
                 .iter()
-                .flat_map(|one| {
-                    let parts = one.parts.iter();
-                    one.types
-                        .iter()
-                        .zip(parts)
-                        .filter(|(_, part)| **part)
-                        .map(|(type_, _)| *type_)
-                })
+                .flat_map(|one| one.types.iter().copied())
                 .collect();
             Some(opened_tuple(check, &types)?)
         }

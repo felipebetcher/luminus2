@@ -266,19 +266,6 @@ pub(super) struct Roles {
     pub(super) content: Option<usize>,
 }
 
-/// The places of the arguments of a token type by which the search
-/// chooses a token, its address and its part, as the declaration of its
-/// former states them: none where the type is not read as a token's.
-pub(crate) fn choosing(check: &mut Elaborator<'_>, type_: Value) -> Elab<Vec<usize>> {
-    Ok(match request::read(check, type_)? {
-        Some(asked) => [asked.roles.address, asked.roles.part]
-            .into_iter()
-            .flatten()
-            .collect(),
-        None => Vec::new(),
-    })
-}
-
 /// How a request is asked: whether moves may be written in front of its
 /// statement, the local a meeting is given and does not search for, the
 /// tokens the requests of its call answered before it took, which none

@@ -732,7 +732,10 @@ pub(crate) fn key(
     let Some(address) = address else {
         return Ok(Root::Head(head.clone()));
     };
-    Ok(match root(check, address)? {
+    // The search reads the root where the step stands: a token is kept
+    // by it, so a part of a loop's head its address rests on is kept.
+    let root = crate::heads::where_it_stands(check, |check| root(check, address))?;
+    Ok(match root {
         Value::Local(local) => Root::Local(local),
         _ => Root::Head(head.clone()),
     })
