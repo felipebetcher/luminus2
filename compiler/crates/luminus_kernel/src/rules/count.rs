@@ -2070,11 +2070,22 @@ impl<'s> Check<'s> {
                     let fields = self.state.region.tuples[tuple.0].fields;
                     self.fields_in_hand(telescope, fields, &mut work)?;
                 }
-                Value::Rigid(_) => {
+                Value::Rigid(rigid) => {
                     // A former applied is a type. A constructor holds the
-                    // parameters of its former, then its fields.
+                    // parameters of its former, then its fields. A call of
+                    // a member with no body, as a `ghost` external, is none
+                    // of these: what it gives names no value the program
+                    // holds.
                     let Some((node, _)) = self.state.constructor_of(&self.work, value)? else {
-                        continue;
+                        let global = self.state.region.rigids[rigid.0].global();
+                        if matches!(
+                            self.state
+                                .declaration(&self.work, global, crate::Part::Kind),
+                            Some(luminus_terms::Declaration::Former { .. })
+                        ) {
+                            continue;
+                        }
+                        return Ok(false);
                     };
                     let Value::Rigid(former) = self.weak_head(type_)? else {
                         return Ok(false);
