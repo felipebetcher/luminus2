@@ -288,6 +288,15 @@ with has no `t`, so its index is a part as any other.
 
 ## Defects met
 
+- The rewrite `called-function` of the test of meetings moved a value of
+  a function type into a function it then calls at the top. A value that
+  names an action makes that function an action (rule 6 of Rules), and
+  its call where nothing runs is LUS4021, where the name alone at the top
+  runs nothing: the rewrite did not keep the meaning
+  (`meetings/written_log.lus`, `doer: Doer = put`, and the plain
+  `doer: Same = put` alike). It now takes no place whose stated type is a
+  function type, followed through names (`rewrites.rs`, `function_type`).
+
 - `is_open` (`tokens/request.rs`) read a binder given last inside a former
   or a constructor only, not inside a call that does not reduce, so
   `Effects(append(d, done))` with `d` given last was taken as fixed and
