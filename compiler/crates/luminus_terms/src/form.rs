@@ -723,6 +723,11 @@ pub enum Known {
     /// A declared function that runs and is one instruction of the target
     /// (`language/compilation.md`, Declared functions).
     Instruction(Instruction),
+    /// `wait` of `threads.lus` (`language/concurrency.md`, Waits): a
+    /// declared function whose call spends one wait on a signal. Where a
+    /// join point that waits is called with it applied to its own binder
+    /// at `at`, that call goes down (`luminus_kernel`, `termination.rs`).
+    Wait { at: u8 },
 }
 
 /// What an instruction of the target is to an atomic region
@@ -896,6 +901,7 @@ impl Known {
             | Self::Part
             | Self::Rational
             | Self::Opened
+            | Self::Wait { .. }
             | Self::View
             | Self::Instruction(_) => self,
             Self::Fraction {
@@ -1905,6 +1911,13 @@ pub enum SequenceStatement<'t> {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Ends<'t> {
     Order(&'t [u32]),
+    /// The binder at `waits` is the signals its turns wait on: a call
+    /// goes down where it waits on one of them, or passes that binder as
+    /// it is and goes down by `order`.
+    Waits {
+        waits: u32,
+        order: &'t [u32],
+    },
     Unbounded,
     Rest(BranchNames<'t>),
 }
@@ -1940,7 +1953,7 @@ impl<'t> SequenceStatement<'t> {
             Self::Bind { .. } => 1,
             Self::Join { ends, .. } => match ends {
                 Ends::Rest(parameters) => 1 + parameters.len() as u32,
-                Ends::Order(_) | Ends::Unbounded => 1,
+                Ends::Order(_) | Ends::Waits { .. } | Ends::Unbounded => 1,
             },
             Self::Open { names, .. } | Self::Take { names, .. } => names.len() as u32,
         }
@@ -2039,6 +2052,10 @@ impl<'t> Statements<'t> {
                         ends: match self.words[at + 3] {
                             crate::store::UNBOUNDED => Ends::Unbounded,
                             crate::store::LABEL => Ends::Rest(BranchNames { words }),
+                            crate::store::JOIN_WAITS => Ends::Waits {
+                                waits: words[0],
+                                order: &words[1..],
+                            },
                             _ => Ends::Order(words),
                         },
                     },

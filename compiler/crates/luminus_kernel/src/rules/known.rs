@@ -1019,6 +1019,7 @@ impl<'s> Check<'s> {
             ),
             Known::Opened => self.is_opened(global)?,
             Known::Instruction(instruction) => self.is_instruction(global, instruction)?,
+            Known::Wait { at } => self.is_wait(global, at)?,
             Known::Sign => self.is_enumeration(global, 2)?,
             Known::Width => self.is_enumeration(global, 4)?,
             Known::Part | Known::Rational => self.is_part(global)?,
@@ -1895,6 +1896,41 @@ impl<'s> Check<'s> {
             Instruction::Sequential { .. } => address,
             Instruction::Atomic => true,
         })
+    }
+
+    /// `wait` (`Known::Wait`): a declared tracked function with a binder
+    /// at `at`, the wait it spends one of, and a binder used once, what it
+    /// spends: an observation is made only by an instruction.
+    fn is_wait(&mut self, global: Global, at: u8) -> Rule<bool> {
+        if !matches!(
+            self.state.declaration(&self.work, global, Part::Kind),
+            Some(Declaration::External { .. })
+        ) {
+            return Ok(false);
+        }
+        let type_ = self.state.type_by_rule(&self.work, global)?;
+        let Value::FunctionType(closure) = self.weak_head(type_)? else {
+            return Ok(false);
+        };
+        let node = self.state.region.closures[closure.0];
+        if self.kind_read(node)? != luminus_terms::Kind::Tracked {
+            return Ok(false);
+        }
+        let mut telescope = self.telescope_of(closure)?;
+        if u32::from(at) >= telescope.count() {
+            return Ok(false);
+        }
+        let mut spends = false;
+        while telescope.given() < telescope.count() {
+            let mark = self.next_binder(&telescope)?.mark;
+            let type_ = self.parameter(&telescope)?;
+            spends |= matches!(
+                self.held(mark, type_, Held::Free)?,
+                Held::Linear | Held::Tracked
+            );
+            self.bind(&mut telescope)?;
+        }
+        Ok(spends)
     }
 
     /// A declared former of a `sign` and a `width`.

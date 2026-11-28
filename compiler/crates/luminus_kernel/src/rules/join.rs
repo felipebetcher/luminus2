@@ -60,13 +60,13 @@
 //! statement ends.
 
 use luminus_terms::Unknown;
-use luminus_terms::{JoinEnds, Kind, Kinded, Measure, Name};
+use luminus_terms::{JoinEnds, Kind, Kinded, Name};
 
 use crate::rules::action::FunctionMark;
 use crate::rules::check::Check;
 use crate::rules::count::Given;
 use crate::rules::run::{Refusal, Wrong};
-use crate::rules::termination::{AwaitedBody, goes_down};
+use crate::rules::termination::{AwaitedBody, Descent};
 use crate::rules::typed::{Fresh, Typed};
 use crate::rules::typing::{Opened, Sequence, StatementAt};
 use crate::rules::undecided::{Compared, GoesOn, Next, Waiting};
@@ -311,9 +311,8 @@ impl JoinBinding {
 
 impl JoinFunction {
     /// The function, taken, and the statement ends: each call of the join
-    /// point inside it goes down by `order`, the positions of its
-    /// binders, or it is `unbounded` where `order` is none. The answer
-    /// is the name.
+    /// point inside it goes down as `descent` says. The answer is the
+    /// name.
     ///
     /// # Errors
     ///
@@ -322,7 +321,7 @@ impl JoinFunction {
         self,
         check: &mut Check<'s>,
         sequence: &mut Sequence,
-        order: Option<&[u32]>,
+        descent: Descent<'_>,
     ) -> Result<Value, Refusal> {
         let Self { binding, function } = self;
         let taken = check.take(&function);
@@ -330,17 +329,13 @@ impl JoinFunction {
         check.leave();
         let calls = check.join_body_calls(true)?;
         taken?;
-        // A loop that may not end makes the definition around it one.
-        if order.is_none() {
-            check.may_not_end();
-        }
-        if let Some(order) = order {
-            let measures: Vec<Measure> = order.iter().map(|&at| Measure::Parameter(at)).collect();
-            if calls
-                .iter()
-                .any(|passed| !goes_down(&measures, &measures, passed))
-            {
-                return Err(Wrong::Recursion.into());
+        match descent {
+            // A loop that may not end makes the definition around it one.
+            Descent::Unbounded => check.may_not_end(),
+            Descent::Order(_) | Descent::Waits { .. } => {
+                if calls.iter().any(|passed| !descent.goes_down(passed)) {
+                    return Err(Wrong::Recursion.into());
+                }
             }
         }
         // The function stands under the statement's own name.
@@ -352,7 +347,7 @@ impl JoinFunction {
             sequence.push_written(luminus_terms::Bound::Join {
                 type_,
                 value,
-                ends: order.map_or(JoinEnds::Unbounded, |order| JoinEnds::Order(order.to_vec())),
+                ends: descent.stated(),
             });
         }
         Ok(Value::Local(binding.local))

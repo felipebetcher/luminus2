@@ -77,6 +77,9 @@ pub enum Passed {
     Same(u32),
     /// A piece of the parameter of that position.
     Piece(u32),
+    /// A wait (`Known::Wait`) spent on the parameter of that position
+    /// itself: a call of a join point that waits goes down by it.
+    Waited(u32),
 }
 
 /// A mention, in the body of `caller`, of a definition of the block in
@@ -141,8 +144,13 @@ struct Caller {
     /// Its number among the bodies begun, which the function it awaits
     /// is given (`AwaitedBody`).
     serial: u64,
-    /// For a join point, the arguments of each call of it.
-    calls: Vec<Box<[Argument]>>,
+    /// For a join point, the arguments of each call of it, and whether
+    /// the call stands inside a join point that calls itself, an inner
+    /// loop: such a call is a call of the cycle, and never waits.
+    calls: Vec<(Box<[Argument]>, bool)>,
+    /// How many calls each body below it in the stack had when it began:
+    /// those after are inside it.
+    outer_calls: Vec<usize>,
 }
 
 /// The function a body in work is, before its rule starts: the one
@@ -330,11 +338,17 @@ impl<'s> Check<'s> {
         recursion.parameters.push(Vec::new());
         let serial = recursion.begun;
         recursion.begun += 1;
+        let outer_calls = recursion
+            .callers
+            .iter()
+            .map(|caller| caller.calls.len())
+            .collect();
         recursion.callers.push(Caller {
             body,
             parameters: recursion.parameters.len() - 1,
             serial,
             calls: Vec::new(),
+            outer_calls,
         });
         AwaitedBody { serial }
     }
@@ -382,18 +396,42 @@ impl<'s> Check<'s> {
             // values on each turn, which no call outside it shows.
             if let Some(Caller {
                 body: Body::Join(local),
+                outer_calls,
                 ..
             }) = self.recursion.callers.pop()
-                && calls.is_empty()
             {
-                self.recursion
-                    .joins_walked
-                    .push((local, parameters.clone()));
+                if calls.is_empty() {
+                    self.recursion
+                        .joins_walked
+                        .push((local, parameters.clone()));
+                } else {
+                    // An inner loop: a call of an outer one from inside
+                    // it goes down (`language/concurrency.md`, A turn
+                    // that waits).
+                    for (outer, since) in self.recursion.callers.iter_mut().zip(outer_calls) {
+                        for call in outer.calls.iter_mut().skip(since) {
+                            call.1 = true;
+                        }
+                    }
+                }
             }
         }
         calls
             .iter()
-            .map(|arguments| self.read_later(arguments, &parameters))
+            .map(|(arguments, inner)| {
+                let passed = self.read_later(arguments, &parameters)?;
+                Ok(if *inner {
+                    passed
+                        .iter()
+                        .map(|&passed| match passed {
+                            Passed::Waited(_) => Passed::Other,
+                            passed => passed,
+                        })
+                        .collect()
+                } else {
+                    passed
+                })
+            })
             .collect()
     }
 
@@ -718,7 +756,7 @@ impl<'s> Check<'s> {
         };
         let parameters = self.recursion.callers[at].parameters;
         let arguments = self.arguments_of(arguments, parameters)?;
-        self.recursion.callers[at].calls.push(arguments);
+        self.recursion.callers[at].calls.push((arguments, false));
         Ok(())
     }
 
@@ -847,7 +885,9 @@ impl<'s> Check<'s> {
                             });
                         }
                         return Ok(match (least.unwrap_or(Passed::Other), applied, strict) {
-                            (_, true, _) | (Passed::Other, _, _) => Passed::Other,
+                            (_, true, _) | (Passed::Other, _, _) | (Passed::Waited(_), _, true) => {
+                                Passed::Other
+                            }
                             (Passed::Same(position) | Passed::Piece(position), false, true) => {
                                 Passed::Piece(position)
                             }
@@ -860,6 +900,14 @@ impl<'s> Check<'s> {
                 Value::Neutral(neutral) => {
                     if let Some(opened) = self.state.unfolded(&self.work, neutral)? {
                         value = opened;
+                    } else if let Some(waits) = self.waited_on(value) {
+                        // A wait spent on a parameter itself, or a field
+                        // of its result.
+                        let passed = self.nested(|check| check.passed(waits, parameters))?;
+                        return Ok(match (passed, applied) {
+                            (Passed::Same(position), false) => Passed::Waited(position),
+                            _ => Passed::Other,
+                        });
                     } else if let Some((local, projected)) = self.made_of(neutral) {
                         if projected {
                             (strict, applied) = (true, false);
@@ -871,9 +919,68 @@ impl<'s> Check<'s> {
                         return Ok(Passed::Other);
                     }
                 }
+                Value::Rigid(_) => {
+                    return Ok(match self.waited_on(value) {
+                        Some(waits) => {
+                            match (self.nested(|check| check.passed(waits, parameters))?, applied) {
+                                (Passed::Same(position), false) => Passed::Waited(position),
+                                _ => Passed::Other,
+                            }
+                        }
+                        None => Passed::Other,
+                    });
+                }
                 _ => return Ok(Passed::Other),
             }
         }
+    }
+
+    /// Where a value is a call of the member stated `Known::Wait`, or a
+    /// field of its result, its argument at the binder it spends a wait
+    /// of. A call of a declared member is rigid, and a field of it waits
+    /// on it. O(1).
+    fn waited_on(&self, value: Value) -> Option<Value> {
+        let region = &self.state.region;
+        let (global, arguments) = match value {
+            Value::Rigid(rigid) => {
+                let node = region.rigids[rigid.0];
+                (node.global(), node.arguments?)
+            }
+            Value::Neutral(neutral) => {
+                let mut node = region.neutrals[neutral.0];
+                let mut eliminations = Vec::new();
+                loop {
+                    eliminations.push(node.elimination);
+                    match node.of {
+                        Some(of) => node = region.neutrals[of.0],
+                        None => break,
+                    }
+                }
+                // The head, then an application where it is a definition,
+                // then a field at most.
+                let eliminations: Vec<_> = eliminations.into_iter().rev().flatten().collect();
+                match (node.head, eliminations.as_slice()) {
+                    (Head::Member(rigid), [] | [Elimination::Project(_)]) => {
+                        let node = region.rigids[rigid.0];
+                        (node.global(), node.arguments?)
+                    }
+                    (
+                        Head::Definition(mention),
+                        [Elimination::Apply(arguments)]
+                        | [Elimination::Apply(arguments), Elimination::Project(_)],
+                    ) => (mention.global(), *arguments),
+                    _ => return None,
+                }
+            }
+            _ => return None,
+        };
+        let Some(luminus_terms::Known::Wait { at }) = self.state.known(&self.work, global) else {
+            return None;
+        };
+        if u32::from(at) >= arguments.count {
+            return None;
+        }
+        region.value(arguments.start + u32::from(at))
     }
 
     /// The variable a value that waits is made of by projections and
@@ -959,4 +1066,53 @@ pub fn goes_down(caller: &[Measure], callee: &[Measure], passed: &[Passed]) -> b
         }
     }
     false
+}
+
+/// How each call of a join point inside its function goes down
+/// (`language/values.md`, How it ends; `language/concurrency.md`, Waits).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Descent<'a> {
+    /// By the binders of these positions, in lexicographic order.
+    Order(&'a [u32]),
+    /// By a wait on a signal of the binder at `waits`, or else, passing
+    /// that binder as it is, by `order`. A wait leaves the places after
+    /// it free: the next turn may have any measure. The bound the turn
+    /// keeps is that every call it makes outside itself is read against
+    /// the binders of the body that entered it, which it does not write.
+    Waits { waits: u32, order: &'a [u32] },
+    /// Not shown to: `unbounded`.
+    Unbounded,
+}
+
+impl Descent<'_> {
+    /// Whether a call that passes `passed` goes down. O(the order).
+    #[must_use]
+    pub fn goes_down(self, passed: &[Passed]) -> bool {
+        let by_order = |order: &[u32]| {
+            let measures: Vec<Measure> = order.iter().map(|&at| Measure::Parameter(at)).collect();
+            goes_down(&measures, &measures, passed)
+        };
+        match self {
+            Self::Order(order) => by_order(order),
+            Self::Waits { waits, order } => match passed.get(waits as usize) {
+                Some(Passed::Waited(of)) => *of == waits,
+                Some(Passed::Same(of)) => *of == waits && by_order(order),
+                _ => false,
+            },
+            Self::Unbounded => false,
+        }
+    }
+
+    /// The statement that states it.
+    #[must_use]
+    pub fn stated(self) -> luminus_terms::JoinEnds {
+        match self {
+            Self::Order(order) => luminus_terms::JoinEnds::Order(order.to_vec()),
+            Self::Waits { waits, order } => luminus_terms::JoinEnds::Waits {
+                waits,
+                order: order.to_vec(),
+            },
+            Self::Unbounded => luminus_terms::JoinEnds::Unbounded,
+        }
+    }
 }

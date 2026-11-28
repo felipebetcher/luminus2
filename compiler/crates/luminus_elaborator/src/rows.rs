@@ -1514,7 +1514,13 @@ impl Rows {
         );
         let function = function?;
         let name = binding.name();
-        crate::loops::join_ended(check, &mut writing.sequence, binding, function, Some(&[]))?;
+        crate::loops::join_ended(
+            check,
+            &mut writing.sequence,
+            binding,
+            function,
+            luminus_kernel::Descent::Order(&[]),
+        )?;
         Ok(name)
     }
 

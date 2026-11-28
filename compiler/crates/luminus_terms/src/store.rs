@@ -166,6 +166,9 @@ pub(crate) const JOIN: u32 = 3;
 pub(crate) const ORDERED: u32 = 0;
 pub(crate) const UNBOUNDED: u32 = 1;
 pub(crate) const LABEL: u32 = 2;
+/// A join point whose turns may wait: its first word is the position of
+/// the binder of the signals, and its order follows.
+pub(crate) const JOIN_WAITS: u32 = 3;
 
 /// How many names the join point whose first word is at `at` binds: its
 /// own, and a label's parameters after it.

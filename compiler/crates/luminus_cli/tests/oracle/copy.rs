@@ -1394,6 +1394,12 @@ impl<'b> Copy<'b> {
                                 luminus_terms::Ends::Order(order) => {
                                     luminus_terms::JoinEnds::Order(order.to_vec())
                                 }
+                                luminus_terms::Ends::Waits { waits, order } => {
+                                    luminus_terms::JoinEnds::Waits {
+                                        waits,
+                                        order: order.to_vec(),
+                                    }
+                                }
                                 luminus_terms::Ends::Unbounded => {
                                     luminus_terms::JoinEnds::Unbounded
                                 }

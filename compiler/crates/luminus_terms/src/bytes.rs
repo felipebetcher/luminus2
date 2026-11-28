@@ -614,6 +614,10 @@ impl Out<'_> {
                     Instruction::Sequential { at } => self.word(2 + u32::from(at)),
                 }
             }
+            Known::Wait { at } => {
+                self.word(49);
+                self.word(u32::from(at));
+            }
             Known::Lane => self.word(43),
             Known::VectorLiteral => self.word(44),
         }
@@ -1077,6 +1081,9 @@ impl In<'_> {
             46 => Known::Retype,
             47 => Known::Divisible,
             48 => Known::Shelled,
+            49 => Known::Wait {
+                at: u8::try_from(self.word()?).map_err(|_| Unreadable)?,
+            },
             _ => return Err(Unreadable),
         })
     }

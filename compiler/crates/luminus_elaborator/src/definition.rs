@@ -1466,6 +1466,7 @@ fn state_role(
         }
         Role::Allocate => Some(Known::Allocates),
         Role::Opened => Some(Known::Opened),
+        Role::Wait => Some(Known::Wait { at: 2 }),
         Role::Fence
         | Role::Load
         | Role::Store
@@ -1790,6 +1791,9 @@ fn state_role(
         | Role::Effects
         | Role::Event
         | Role::Exited
+        | Role::Obligations
+        | Role::Observed
+        | Role::Waits
         | Role::LaneCount
         | Role::Bool
         | Role::Precision

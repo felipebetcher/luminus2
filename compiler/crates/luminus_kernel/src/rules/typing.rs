@@ -724,6 +724,9 @@ enum Statement {
     Join {
         type_: Term,
         value: Term,
+        /// The binder of the signals its turns wait on, where they do.
+        waits: Option<u32>,
+        /// None where it is `unbounded`.
         order: Option<Vec<u32>>,
     },
     /// A join point whose body is the rest of the sequence: its value is
@@ -3204,11 +3207,19 @@ impl<'s> Check<'s> {
                                 luminus_terms::Ends::Order(order) => Statement::Join {
                                     type_,
                                     value,
+                                    waits: None,
+                                    order: Some(order.to_vec()),
+                                },
+                                luminus_terms::Ends::Waits { waits, order } => Statement::Join {
+                                    type_,
+                                    value,
+                                    waits: Some(waits),
                                     order: Some(order.to_vec()),
                                 },
                                 luminus_terms::Ends::Unbounded => Statement::Join {
                                     type_,
                                     value,
+                                    waits: None,
                                     order: None,
                                 },
                                 luminus_terms::Ends::Rest(_) => Statement::Label {
@@ -3263,6 +3274,7 @@ impl<'s> Check<'s> {
                 Statement::Join {
                     type_,
                     value,
+                    waits,
                     order,
                 } => {
                     let inside = sequence.inside();
@@ -3273,7 +3285,14 @@ impl<'s> Check<'s> {
                     let value = self.check_body(value, inside, binding.type_(), body)?;
                     let walked = binding.function(self, value)?;
                     let walked = self.went_on(walked)?;
-                    walked.ends(self, &mut sequence, order.as_deref())?;
+                    let descent = match (waits, order.as_deref()) {
+                        (_, None) => crate::rules::termination::Descent::Unbounded,
+                        (None, Some(order)) => crate::rules::termination::Descent::Order(order),
+                        (Some(waits), Some(order)) => {
+                            crate::rules::termination::Descent::Waits { waits, order }
+                        }
+                    };
+                    walked.ends(self, &mut sequence, descent)?;
                 }
                 Statement::Label { type_, entry } => {
                     let inside = sequence.inside();

@@ -73,7 +73,7 @@ pub use rules::shape::{
 pub use rules::stated::{RowsByBlock, RowsInForce, StatedRow, StatedRows};
 pub use rules::tags::{Tag, TagPart};
 pub use rules::termination::{
-    AwaitedBody, AwaitedSignature, CycleMention, Handed, Passed, goes_down,
+    AwaitedBody, AwaitedSignature, CycleMention, Descent, Handed, Passed, goes_down,
 };
 pub use rules::tries::Tried;
 pub use rules::typed::{
