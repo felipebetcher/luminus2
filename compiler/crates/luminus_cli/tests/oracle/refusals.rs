@@ -237,7 +237,7 @@ reasons! {
     ),
     Wrong::Fault(FaultKind::NoLayout) => Mutant,
     Wrong::Fault(FaultKind::NotInHand) => Owed(
-        "`held` of a value that is no name held in the program: no operator writes a call of it",
+        "`held` or `held_bounded` of a value not in hand: no operator writes a call of either",
     ),
     Wrong::Fault(FaultKind::FrameMarkOutOfPlace) => Owed(
         "the mark of a cell in the frame given where its cell does not end, as \

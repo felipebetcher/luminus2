@@ -530,8 +530,48 @@ pub(super) fn cast_to(
     asked: &Asked,
     positions: &[usize],
 ) -> Elab<Held> {
+    let fit = super::request::Fit {
+        held,
+        proved: positions.to_vec(),
+        logged: Vec::new(),
+    };
+    cast_fit(check, node, fit, asked)
+}
+
+/// A candidate that answers a request cast to the request's arguments:
+/// along the steps a log's laws show where it answers at a log, to the
+/// request's index with the entries it holds in the place of what the
+/// request left open (`log_entries::answers`), then as
+/// `cast_to` at the positions proved the same.
+pub(super) fn cast_fit(
+    check: &mut Elaborator<'_>,
+    node: Node,
+    fit: super::request::Fit,
+    asked: &Asked,
+) -> Elab<Held> {
+    let super::request::Fit {
+        held,
+        proved,
+        logged,
+    } = fit;
     let mut expected = held.type_;
-    for &position in positions {
+    let mut steps = Vec::new();
+    for (position, index, rest, taken) in logged {
+        // What the request left open in the place of the entries is
+        // given them: no comparison of the two indices fixes it, since
+        // `join` computes on the entries.
+        super::found_for_last(check, rest, taken.entry)?;
+        expected = check.replaced(
+            expected,
+            &[
+                luminus_kernel::Step::Unfold,
+                luminus_kernel::Step::Argument(position as u32),
+            ],
+            index,
+        )?;
+        steps.extend(taken.steps);
+    }
+    for &position in &proved {
         expected = check.replaced(
             expected,
             &[
@@ -541,8 +581,18 @@ pub(super) fn cast_to(
             asked.arguments[position],
         )?;
     }
-    // The token is used where the cast stands, as a move uses it.
-    let local = cast_in_front(check, node, &move |check| written(check, &held), expected)?;
+    // The token is used where the cast stands, as a move uses it: cast
+    // first along what a log's laws show, then along what is proved the
+    // same.
+    let local = cast_in_front(
+        check,
+        node,
+        &move |check| {
+            let token = written(check, &held)?;
+            crate::casts::cast_along(check, node, token, &steps)
+        },
+        expected,
+    )?;
     held_local(check, local)
 }
 

@@ -1,0 +1,8 @@
+// `[e; n]` is the list of its cells, each `.Initialized(e)` (memory.md,
+// Arrays): an access whose cells are proved that list is an access to
+// `[e; n]`, as at the exit of a loop that fills an array.
+(Pointer, Access) = std.memory;
+filled = function (n: Natural, buffer: Pointer(Array(u64, n)), value: u64, k: Natural, fits: k <= n,
+    access: Access(buffer, append(replicate(k, Content.Initialized(value)), replicate(truncated_difference(n, k), .Uninitialized))),
+    full: append(replicate(k, Content.Initialized(value)), replicate(truncated_difference(n, k), .Uninitialized)) == replicate(n, .Initialized(value)))
+    -> (access: Access(buffer, [value; n])) { (access) };
