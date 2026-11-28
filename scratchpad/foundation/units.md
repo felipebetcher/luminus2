@@ -184,7 +184,10 @@ check comes first:
   in front of one (`nice -n 10 cargo test -q -p luminus_cli --test
   programs -- net=meetings pairs=all`), and run one build or test of
   your own at a time. Five sessions that each ran one at full priority
-  put the load at seven times the cores.
+  put the load at seven times the cores. A process of the compiler or
+  its tests runs at most `LUMINUS_THREADS` threads at work, the cores by
+  default: give a net over every program a share of them where others
+  are at work (`LUMINUS_THREADS=4 nice -n 10 cargo test ...`).
 - The shell is zsh: quote a pattern (`grep --include='*.rs'`), and there
   is no `timeout`.
 
