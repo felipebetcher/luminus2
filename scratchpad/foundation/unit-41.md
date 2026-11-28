@@ -15,9 +15,10 @@ function, and `loops.rs` split into writes, labels and loops (`s3 f9`; unit
 
 - [x] **A, the entry finds the invariants** (`main` 323c2049b): a3.18.
 - [ ] **B, the head as a meeting**: on the branch, not landed. `tally`,
-  `exit_opens`, `net=programs` (447), the structure test and the oracle
-  over `loops/` pass. `net=meetings pairs=all` does not: under the
-  rewrite `through-loop` nine programs fail (below, first item). What
+  `exit_opens`, `net=programs` (452), the structure test and the nine
+  programs that failed under `through-loop` with every pair pass (below,
+  first item); the whole `net=meetings pairs=all` is the check left
+  before `./land.sh`. What
   exists is in `compiler/architecture.md` (Where paths meet, the head of a
   loop), the elaborator's `CLAUDE.md` (`heads`), and the tops of
   `heads.rs` and `loops.rs`.
@@ -46,30 +47,15 @@ function, and `loops.rs` split into writes, labels and loops (`s3 f9`; unit
    (`request.rs`, `same_argument`, `matching`), as a cast does
    (`casts.rs`, `cast_where_equal`). A part is solved by no solution that
    makes an unknown beside it (`Restricts::Nothing`): that pair waits.
-   Seven of the nine pass. Left, run with
-   `LUMINUS_THREADS=4 nice -n 10 cargo test -q -p luminus_cli --test programs -- net=meetings pairs=all rewrite=through-loop PROGRAM`:
-   - `concurrency/orders` (`loaded`, LUS7001 `CaptureOfFactNotObjective`).
-     A binder a call leaves out, met with a part, is solved to the part
-     applied to the body's binders, `?p(o)`. Once the part is solved the
-     frozen argument is the redex `(ghost function (o) { id })(o)` in an
-     erased argument of the call, which the kernel judges as a lambda
-     that captures, and the elaborator's replay never saw (it walked
-     `?p(o)`). The fix found: write a solved unknown applied to its spine
-     beta-reduced, as Lean's `instantiateMVars` does (`headBeta` of an
-     assigned metavariable at the head), in the freeze
-     (`luminus_terms`, `block.rs`, `children` at `Tag::Application`
-     whose head is an unknown solved to a function), or by writing the
-     solution of each unknown solved to a part applied again once the
-     part is solved. Not built.
-   - `concurrency/sequential_region` (`load_inside`, LUS4018). The
-     parts of `cell` and `seen` that hold `id`, and the thread of `mask`,
-     are solved during the walk to fields of the opened binder
-     (`?4 := o.1`, `?8 := o.5`), from comparisons a statement's end asks
-     again (`unify.rs`, `drain` from `settled_statement`); the search at
-     the exit then finds `Mask(o.1, _)` where `Mask(thread, .Top)` is
-     asked. Who writes the opened field into those comparisons is not
-     found yet: only `heads::value_of`, `Choice::Opened`, makes one, in
-     the decision, which this program never reaches.
+   A binder the walk solves to a part applied is written again from its
+   value once the part is decided (`heads::solved_to_part`,
+   `Check::solution_written_again`), as Lean's `instantiateMVars`
+   beta-reduces an assigned metavariable at a head: the frozen term held
+   the function the part was solved as, which the kernel judged a lambda
+   that captures (`concurrency/orders`). The opened binder is no
+   hypothesis (`unify.rs`, `enter_scope`): the stage of hypotheses found
+   a binder left out among its fields (`concurrency/sequential_region`).
+   The nine pass with every pair.
 1. **fill.** Two changes are written and set aside, not committed: in
    `call.rs`, `left_out`, a token found last is checked as a `_` written
    there is (`expression::checked`, which casts along a fact), so

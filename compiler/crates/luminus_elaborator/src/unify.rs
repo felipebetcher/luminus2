@@ -595,6 +595,7 @@ fn solved_with(
                 && check.scope_within(unknown, found)
                 && check.solve_to(found, flexible, None)?.is_ok()
             {
+                crate::heads::solved_to_part(check, unknown, found);
                 return Ok(Solving::Solved);
             }
             // A part of a loop's head that waits is solved to what holds
@@ -1917,6 +1918,13 @@ fn enter_scope(check: &mut Elaborator<'_>) -> Elab<()> {
             continue;
         };
         if check.is_join_point(local) {
+            continue;
+        }
+        // The binder of the parts a loop's head opens is no hypothesis
+        // either: its fields are the checker's names for what the head
+        // opens, which the program never wrote, and a binder left out
+        // found among them would take the part of another token.
+        if crate::heads::is_opened_binder(check, local) {
             continue;
         }
         let start = check.reading_starts();
