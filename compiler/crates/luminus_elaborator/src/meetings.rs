@@ -1818,6 +1818,7 @@ fn read_back(
         scrutinee: variable,
         motive: Box::new(luminus_kernel::ProofPart::Value(type_)),
         branches,
+        over: None,
     };
     // The value, not the unknown: written in a branch where the variable
     // is that constructor, it is written for it (`luminus_kernel`,
