@@ -678,10 +678,10 @@ concurrency.
 | `Made` | name | `flag_is lf sg ∗ level_is sg l` | `waits/logic.v` | | |
 | `Unset` | name | `unset sg` | `waits/logic.v` | | |
 | `Observed` | name | `observation t sg` | `waits/logic.v` | | |
-| `make_signal` | move | | | none: owes `wp_make` with the flag's cell kept in an invariant of `waits/logic.v` | |
-| `set_signal` | instruction | | | none: owes `wp_set` over a store at `SeqCst` of the flag, the cell from that invariant | |
-| `observe_signal` | instruction | | | none: owes `wp_observe` over a load at `SeqCst` of the flag | |
-| `wait` | move | | | none: owes `wp_wait`, the rank and the ceiling being the compiler's | |
+| `make_signal` | move | `wp_make` | `waits/logic.v` | less: the step of a make, which takes the flag's metadata where the external takes its whole `Access` at `0`, and keeps no cell; the frame and its rank are the compiler's | |
+| `set_signal` | instruction | `wp_set` | `waits/logic.v` | less: over an atomic instruction whose own weakest precondition is a premise, where the external is the store of 1 at `SeqCst` to the flag; the signal is one `owed` holds, and `without(owed, at)` is `owed` with it filtered out; the frame and its rank are the compiler's | |
+| `observe_signal` | instruction | `wp_observe` | `waits/logic.v` | less: over an atomic instruction whose own weakest precondition is a premise and gives a part of `Unset` where it reads 0, where the external is the load at `SeqCst` of the flag | |
+| `wait` | move | `wp_wait` | `waits/logic.v` | less: the frame of the turn, its rank and the ceiling of the loop are the compiler's, and the level of the signal is read off its `Made`, which `wait` does not take | |
 | `no_mask_of_own`, `no_mask_of_trade`, `no_mask_of_prophecy`, `no_mask_of_unset` | fact |  |  | none: `NoMask` is `True` in the model (`prelude.lus`) |  |
 
 - `Own A γ a` is the `own` of Iris at one camera for every algebra over `M`,
@@ -716,11 +716,18 @@ concurrency.
   guaranteed).
 - The waits (`make_signal`, `set_signal`, `observe_signal`, `wait`) are the
   ghost operations of `waits/machine.v`: a make and a wait emit no code, a
-  set and an observation are the store and the load of the flag. Each
-  owes its lemma as a rule of `waits/logic.v` over the flag's cell, which
-  is not proved yet. Those rules are not of the logic of the other rows,
-  and no theorem yet holds a program that uses both (below, What the model
-  does not cover), so each will be less where it is proved.
+  set and an observation are the store and the load of the flag. Each row
+  is the rule of its operation in `waits/logic.v`, and is less for what
+  the rule does not hold: the flag's cell. A set and an observation are
+  proved over any one atomic instruction whose own proof is a premise, and
+  a make takes the flag's metadata and keeps nothing of its access. What
+  the library keeps there is the cell in the signal: any thread that
+  holds `Made` loads it, and the one that holds `Unset` stores 1, each at
+  `SeqCst`, so a load of 0 is a read while the signal is unset. That is an
+  invariant over the cell, read by the logic of the waits, which has
+  neither the views of the logic of the other rows nor its invariants by
+  level, and no theorem yet holds a program that uses both (below, What
+  the model does not cover).
 
 ## `bytes.lus`, `device.lus`, `effects.lus`
 
