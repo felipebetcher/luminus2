@@ -31,7 +31,12 @@
 //! call. What the second walk says but the measure's verdict the first
 //! said; any other error of it is a fault of the compiler. A part whose
 //! declared types name its definitions, or whose instance binder grows
-//! (LUS6004), is not walked again.
+//! (LUS6004), is not walked again. A local function with a key is such a
+//! definition too (`local.rs`): its first binders stand for the locals it
+//! closes over, and are walked again under their names, which `self`
+//! passes again. A part owed a second walk is not closed until it ends,
+//! so a definition that mentions it closes after it (`termination.rs`,
+//! `close`).
 //!
 //! **The measure.** Once the bodies are walked, a column is tried at a
 //! time: one candidate for each definition, and for a cycle each rank
@@ -1514,15 +1519,19 @@ fn solve(check: &mut Elaborator<'_>, unknown: Unknown, value: Value) -> Elab<()>
 
 /// The function a definition is, as its statement wrote it with its
 /// body: the statement and the value of the definition.
-#[derive(Clone, Copy)]
-pub(crate) struct Source {
+#[derive(Clone)]
+pub(crate) struct Source<'s> {
     pub(crate) statement: u32,
     pub(crate) value: luminus_syntax::Node,
+    /// The names of the locals a member a block binds closes over, the
+    /// first binders of its declared type (`local.rs`): its function
+    /// writes none of them. None for a definition of the top level.
+    closed: Vec<&'s str>,
     /// Whether it was walked again already.
     walked: bool,
 }
 
-impl Source {
+impl<'s> Source<'s> {
     /// The source of a definition whose value, under its mark, is a
     /// function written with its binders and its body; none for any
     /// other value, which is not walked again.
@@ -1535,8 +1544,15 @@ impl Source {
         Some(Self {
             statement: index,
             value,
+            closed: Vec::new(),
             walked: false,
         })
+    }
+
+    /// The same source, of a member a block binds that closes over the
+    /// locals of these names.
+    pub(crate) fn closing(self, closed: Vec<&'s str>) -> Self {
+        Self { closed, ..self }
     }
 }
 
@@ -1624,7 +1640,7 @@ struct Again<'s> {
     member: Member,
     /// The definition with a fuel it is rewritten to.
     fueled: Member,
-    source: Source,
+    source: Source<'s>,
     function: luminus_syntax::Node,
     names: Vec<Option<&'s str>>,
     /// The type of the definition with a fuel, and the position of its
@@ -1660,7 +1676,7 @@ fn again_part<'s>(
             return false;
         };
         source.walked = true;
-        sources.push(*source);
+        sources.push(source.clone());
     }
     let first = sources[0].statement;
     crate::elaboration::start(check, statements[first as usize], first);
@@ -1697,16 +1713,24 @@ fn walk_part<'s>(
     check: &mut Elaborator<'s>,
     statements: &[luminus_syntax::Statement<'s>],
     members: &[Member],
-    sources: &[Source],
+    sources: &[Source<'s>],
 ) -> Elab<(Vec<Again<'s>>, Value)> {
     let first_unknown = crate::elaboration::unknowns(check).len();
     let mut part = Vec::with_capacity(members.len());
     let mut measured = Vec::with_capacity(members.len());
-    for (&member, &source) in members.iter().zip(sources) {
+    for (&member, source) in members.iter().zip(sources) {
+        let source = source.clone();
         let statement = in_statement(check, statements, source.statement);
         let function =
             own_function(statement, source.value).ok_or(luminus_kernel::Wrong::Malformed)?;
-        let names = binder_names(statement, function);
+        // The binders that stand for the locals a member a block binds
+        // closes over come first, under the names of those locals.
+        let names: Vec<Option<&'s str>> = source
+            .closed
+            .iter()
+            .map(|name| Some(*name))
+            .chain(binder_names(statement, function))
+            .collect();
         let type_ = declared_type(check, member)?;
         let (typed, made, position) = fueled_type(check, function, type_, &names)?;
         let fueled = crate::definition::reserve(check, At::Node(function));
@@ -1827,6 +1851,18 @@ fn walk_fueled<'s>(
     let run = &mut check.elaboration;
     run.of_statement.self_value = Some(again.member);
     run.of_statement.self_label = label.map(|label| (statement.token_text(label), again.member));
+    // A member a block binds calls itself at the binders that stand for
+    // the locals it closes over: each is named by its level here, as in
+    // its first walk (`local.rs`, `member_at`).
+    let closing = again.source.closed.len();
+    let first_closed = run.closed.len();
+    if closing > 0 {
+        run.of_statement.self_value_closed = Some(
+            (first_closed..first_closed + closing)
+                .map(|index| crate::signatures::Item::Closed(index as u32, again.function))
+                .collect(),
+        );
+    }
     check.member_begins(again.fueled);
     let awaited = check.function_caller_begins(again.fueled);
     let expected = check.as_expected(&again.typed);
@@ -1846,11 +1882,27 @@ fn walk_fueled<'s>(
                         .flatten()
                         .map(|name| check.writer_mut().name(name))
                 },
-                |check, position, local, mark| match names.get(position) {
-                    Some(name) => check.elaboration.enter(*name, local),
-                    None => {
-                        binder_entered(check, local);
-                        check.elaboration.enter_marked(None, local, mark);
+                |check, position, local, mark| {
+                    if position < closing
+                        && let Value::Local(of) = local
+                    {
+                        let type_ = check.local_type(of);
+                        let run = &mut check.elaboration;
+                        run.closed.push(crate::local::Closed {
+                            name: names[position].unwrap_or("_"),
+                            local: of,
+                            type_,
+                            constant: false,
+                            level: Some(run.scope.len() as u32),
+                            of_former: false,
+                        });
+                    }
+                    match names.get(position) {
+                        Some(name) => check.elaboration.enter(*name, local),
+                        None => {
+                            binder_entered(check, local);
+                            check.elaboration.enter_marked(None, local, mark);
+                        }
                     }
                 },
                 |check, _, asked| {
@@ -1868,6 +1920,8 @@ fn walk_fueled<'s>(
     let run = &mut check.elaboration;
     run.of_statement.self_value = None;
     run.of_statement.self_label = None;
+    run.of_statement.self_value_closed = None;
+    run.closed.truncate(first_closed);
     walked
 }
 

@@ -1,0 +1,37 @@
+// A local function with a key is a definition of the top level made where
+// its block binds it (language/values.md, What is chosen at compile time),
+// and ends as one does (language/values.md, How it ends): a call of itself
+// that goes down by no list is walked again with a fuel, its measure read
+// of its binders, those that stand for the locals it closes over first.
+
+// Called with its key.
+picked = function (x: u64) -> u64 {
+    chosen = function (value: u64, n: constant u64) -> u64 { value };
+    chosen(value = x, n = 3)
+};
+
+// It calls itself, going down by a measure, with its own key.
+halved = function (x: u64, n: constant u64) -> u64 {
+    halves = function (value: u64, k: constant u64) -> u64 {
+        .Yes = 0 < value else { .No { 0 } };
+        self(value = value / 2, k = k)
+    };
+    halves(value = x, k = n)
+};
+
+// The same, reading a key of the scope it closes over.
+closing = function (x: u64, n: constant u64) -> u64 {
+    halves = function (value: u64, k: constant u64) -> u64 {
+        .Yes = 0 < value else { .No { n } };
+        self(value = value / 2, k = k)
+    };
+    halves(value = x, k = n)
+};
+
+// A call that goes down by nothing.
+forever = function (x: u64) -> u64 {
+    same = function (value: u64, k: constant u64) -> u64 { //~ ERROR LUS5005
+        self(value = value, k = k)
+    };
+    same(value = x, k = 1)
+};

@@ -659,7 +659,7 @@ pub(crate) struct Elaboration<'s> {
     pub(crate) conditions_asked: Vec<Value>,
 
     /// The cycles of calls of the block (`termination.rs`).
-    pub(crate) cycles: crate::termination::Cycles,
+    pub(crate) cycles: crate::termination::Cycles<'s>,
     /// Whether a judgement the kernel makes again refused the block once
     /// its statements were written (`definition.rs`, `judged`).
     pub(crate) refused_for_a_rule: bool,

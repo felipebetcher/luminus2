@@ -354,6 +354,17 @@ fn function_member<'s>(
         crate::definition::decide_by_type(check, member, type_);
         Ok(())
     };
+    // The names of the locals it closes over, which a second walk with
+    // a fuel binds first (`measure.rs`, `Source`).
+    let closed: Vec<&'s str> = prefix
+        .iter()
+        .filter_map(|item| match item {
+            crate::signatures::Item::Closed(index, _) => {
+                Some(check.elaboration.closed[*index as usize].name)
+            }
+            _ => None,
+        })
+        .collect();
     let written = check.definition_walked(|check| {
         let signature = signature.over_locals(check, prefix, declared)?;
         crate::functions::function_read(
@@ -374,6 +385,12 @@ fn function_member<'s>(
                 return Err(luminus_kernel::Wrong::Malformed.into());
             }
             check.elaboration.logs.lifted.push((member, written.typed));
+            let run = &mut check.elaboration;
+            if let Some(source) =
+                crate::measure::Source::of(run.statement, run.statement_index, node)
+            {
+                run.cycles.sources.insert(member, source.closing(closed));
+            }
             Ok(member)
         }
         Err(stop) => {

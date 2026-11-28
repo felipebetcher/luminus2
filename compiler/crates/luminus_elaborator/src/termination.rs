@@ -62,7 +62,7 @@ type Mention = CycleMention;
 
 /// The cycles of calls of the block in work.
 #[derive(Default)]
-pub(crate) struct Cycles {
+pub(crate) struct Cycles<'s> {
     /// The definitions that have their bodies and are not whole, in the
     /// order written.
     open: Vec<Member>,
@@ -82,7 +82,7 @@ pub(crate) struct Cycles {
     pub(crate) copies_without_end: bool,
     /// The function each definition is, where its statement wrote one
     /// with its body: what a second walk reads (`measure.rs`, `again`).
-    pub(crate) sources: Map<Member, crate::measure::Source>,
+    pub(crate) sources: Map<Member, crate::measure::Source<'s>>,
     /// The parts whose calls go down by no list, each owed a second
     /// walk, in the order found.
     pub(crate) again: Vec<Vec<Member>>,
@@ -184,16 +184,19 @@ fn close(check: &mut Elaborator<'_>, candidates: &[Member]) {
         if !stands {
             continue;
         }
-        closed[number] = true;
         let members: Vec<Member> = part.iter().map(|&at| candidates[at]).collect();
-        close_part(check, &members);
+        // A part owed a second walk is not closed yet: what mentions it
+        // waits for it, and closes after it (`block_ends` at the latest).
+        closed[number] = close_part(check, &members);
     }
 }
 
 /// Finds the lists of one part that is whole, and tells the builder; or
 /// says which call is not seen to go down, and leaves the definitions
 /// assumed at their types, so that nothing unfolds what may not end.
-fn close_part(check: &mut Elaborator<'_>, members: &[Member]) {
+/// Whether it closed: false for a part owed a second walk with a fuel,
+/// which closes when that walk ends (`measure.rs`, `again_owed`).
+fn close_part(check: &mut Elaborator<'_>, members: &[Member]) -> bool {
     let (holds, ends) = holds_of_part(check, members);
     let (run, writer) = (&mut check.elaboration, check.check.writer_mut());
     let index: Map<Member, usize> = members
@@ -269,7 +272,7 @@ fn close_part(check: &mut Elaborator<'_>, members: &[Member]) {
             Err(_) if crate::measure::walks_again(run, writer, members) => {
                 run.cycles.again.push(members.to_vec());
                 run.cycles.open.retain(|member| !members.contains(member));
-                return;
+                return false;
             }
             Err(left) => {
                 run.logs.diagnostics.push(not_smaller(&calls, &left));
@@ -311,6 +314,7 @@ fn close_part(check: &mut Elaborator<'_>, members: &[Member]) {
         // otherwise now.
         check.position_moved();
     }
+    true
 }
 
 /// A call inside one part: the caller and the callee by their place in

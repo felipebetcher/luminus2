@@ -286,10 +286,12 @@ All under `tests/concurrency/`:
 
 ## State
 
-- [ ] Part 0: the note of unit 43 does not stand as written (checked);
-  a local function with a key binder is LUS2018 only where it is called,
-  which is still to settle against `values.md`, Keys.
-- [x] A, landed:
+- [x] Part 0: a local function with a key that calls itself by a
+  measure is walked again with a fuel, as a definition of the top level
+  is (`tests/termination/local_with_key.lus`); one called with its key
+  stands, as `values.md`, What is chosen at compile time, says.
+- [x] A, built, its checks passed on the landing machine; to be handed over
+  with B and C:
   - kernel: `Descent::Waits`, `Passed::Waited`, `Known::Wait`, and a name
     bound to a wait keeps what it waited on (`bound_to_a_wait`);
   - elaborator: `loops::waits_at_call`, and the calls that wait set apart
