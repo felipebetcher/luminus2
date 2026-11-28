@@ -1,6 +1,6 @@
 # Architecture
 
-The compiler is eleven crates. A dependency points down this table, and
+The compiler is twelve crates. A dependency points down this table, and
 no crate depends on one below it.
 
 | Crate | Holds | Depends on |
@@ -8,7 +8,8 @@ no crate depends on one below it.
 | `luminus_structures` | the structures every crate uses | nothing |
 | `luminus_terms` | core terms, their constructors, the frozen block | structures |
 | `luminus_levels` | universe levels as data: the facts a check keeps, what a block states of them and its check, the ranks | terms, structures |
-| `luminus_rules` | the rules of the language, once, and the blocks of a run that stood | levels, terms, structures |
+| `luminus_values` | values and their evaluation: the region, environments, instances, the machine, collection, numbers as values | levels, terms, structures |
+| `luminus_rules` | the rules of the language, once, and the blocks of a run that stood | values, levels, terms, structures |
 | `luminus_diagnostics` | errors as data, and how one is written | structures |
 | `luminus_syntax` | tokens and the tree of the source | diagnostics, structures |
 | `luminus_decide` | the search that decides a hole | terms, rules, structures |
@@ -131,6 +132,16 @@ is a method of `Elaborator`, which opens it, runs the code and closes it on
 every path; so does a level of its walk that nests, run on the stack
 the check grows (`Check::stack`), so one bound holds over the walks of
 the rules and the checker's.
+
+Evaluation is no rule, and lives below the rules (`luminus_values`):
+the check holds its state as one value (`Check::state`), asks it to
+evaluate, force or open a value, and reaches nothing inside it.
+Evaluation reads the block in work through the builder its writer
+holds and frozen blocks alike, and calls no rule. What the rules keep
+beside the values that lives in a refinement (the pairs found one, the
+types found, what a walk found) the region tells of each refinement
+that comes or ends and of each move of the position (`Follows`), so no
+rule remembers to forget it.
 
 Conversion calls no one. It answers equal, apart, or blocked
 (`luminus_rules`, `undecided.rs`): blocked holds the pairs it could not
@@ -352,7 +363,7 @@ token it would be N nodes copied into each of up to N types, N² in all.
 ## Depth
 
 No walk is refused for the depth of the stack of a thread. Evaluation is
-a machine whose stack is in the heap (`luminus_rules`, `evaluate.rs`):
+a machine whose stack is in the heap (`luminus_values`, `evaluate.rs`):
 a chain of definitions or of bindings that each wait on the one before,
 and a function that calls itself and reads the answer, cost an entry of
 a few bytes a link, and the steps of the check are their bound. Two
@@ -393,7 +404,7 @@ a check is what one run of the machine of evaluation made: there the
 control and the stack of the machine, the cells the run wrote into
 older values and the answers it kept are every root. A collection
 marks from them and slides the kept values down in their order
-(`luminus_rules`, `collect.rs`), while the run goes on and when it
+(`luminus_values`, `collect.rs`), while the run goes on and when it
 ends. What is older than the run never moves.
 
 A collection alone would free nothing, since the cell of each neutral
@@ -406,14 +417,15 @@ rule of computation reads of a value that still waits. A member
 mentioned under one reading is one value, so the body of a definition is
 held once, and a term in an environment is one value, its suspension,
 which a part holds, a rule that asks the term again reads, and the
-machine reads where it meets the term at a subject (`luminus_rules`,
+machine reads where it meets the term at a subject (`luminus_values`,
 `evaluate.rs`, One value of a term). So a value found once is the value
 an answer kept of it is keyed by, wherever it is asked again.
 
 A check keeps answers to read again: the pairs conversion found one,
 the types it found, what an elimination gives through a spine, that a
-neutral waits, what the walk of a type found (`luminus_rules`,
-`answers.rs`). Each is kept with what it read that may change, a
+neutral waits, what the walk of a type found (`luminus_values`,
+`answers.rs`; the rules keep theirs beside the region, in `memos.rs`,
+which the region tells of each refinement). Each is kept with what it read that may change, a
 refinement, an unknown not solved or the position in the block, and
 lives as long as that holds; one that read nothing lasts the check.
 
@@ -685,7 +697,7 @@ statement: the shape of a type, and for a function the equations that
 define it on `.Zero` and `.Successor`, by conversion on variables with
 nothing computed in binary. What is trusted is that the routines of
 `luminus_structures::natural` compute the functions of arithmetic
-(`luminus_rules`, `numbers.rs`, gives the argument). One function
+(`luminus_values`, `numbers.rs`, gives the argument). One function
 reads a number or a list as the constructor it stands for, for a
 `match`, the unification of indices, a row of `Equal`, a `cast` and a
 rule of computation; a number written in the left side of a rule is one
@@ -1042,7 +1054,8 @@ and a mention of a member of another block writes one too where that
 block has a level. Reading a block under a mention reads each of its
 sorts at a path: the sites of the mentions on the way, then the site of
 the sort. A path is the level a full instance would write at the mention,
-named by where it is and made only where a rule reads it.
+named by where it is and made only where a rule reads it, one value of
+the region for each path (`luminus_values`, `levels.rs`).
 
 A mention reads of a block what the terms of its members write: their
 sorts and mentions, and the paths under those. A site only the check of
@@ -1139,7 +1152,7 @@ What waits on an unknown hangs on a list of that unknown, and solving it
 wakes that list and nothing else. An answer a check keeps that more
 knowledge may change, that a value waits or the class of a type, hangs
 on the unknowns it met in the same way, and solving one drops those
-answers and no others (`luminus_rules`, `answers.rs`). A comparison that waits is asked
+answers and no others (`luminus_values`, `answers.rs`). A comparison that waits is asked
 again. Conversion solves none: an unknown is solved from a pair a
 blocked answer holds, or the question of where two types differ gives
 (`unify.rs`, `undecided`), alone, applied to variables, or inverted,

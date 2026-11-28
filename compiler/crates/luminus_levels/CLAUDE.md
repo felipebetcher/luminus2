@@ -7,7 +7,7 @@ then the site of the sort. The rules ask about levels while they type
 and convert (`luminus_rules`, `level.rs`), and keep what they ask here.
 
 It depends on `luminus_terms` and `luminus_structures`, and
-`luminus_rules` depends on it. It knows no value, no instance, no
+`luminus_values` and `luminus_rules` depend on it. It knows no value, no instance, no
 evaluator, no rule and no check: the rules name each level by its path,
 and say which block the first site of a path reads
 (`Keeping::mentions`). That is all it is told of the block in work, so

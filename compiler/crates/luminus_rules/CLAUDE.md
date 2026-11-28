@@ -25,9 +25,10 @@ thing meet in a check, and each has one place:
 
 Evaluating a term to compare it is part of checking.
 
-It depends on `luminus_terms`, `luminus_structures` and
-`luminus_levels`, which keeps the facts about levels the rules ask and
-knows no value. A block freezes
+It depends on `luminus_terms`, `luminus_structures`, `luminus_levels`,
+which keeps the facts about levels the rules ask and knows no value,
+and `luminus_values`, which holds values and their evaluation and knows
+no rule. A block freezes
 only with no open entry (`Check::freeze`), so a block that stood holds
 no unknown, by the type of its forms. `extern` is the only trust
 boundary.
@@ -52,7 +53,7 @@ written (`search.rs`). The block in work is the check's writer
 (`Check::work`).
 
 - The rules are the methods of `Check`, which is not generic over who
-  runs them: evaluation (`evaluate.rs`), conversion (`convert.rs`), typing
+  runs them: conversion (`convert.rs`), typing
   and the telescope (`typing.rs`), the rule of a call and of a tuple
   (`call.rs`), the rules that bind binders (`binders.rs`), and the rules
   of a declaration (`declarations.rs`). Each is written once, over one type of
@@ -358,7 +359,7 @@ written (`search.rs`). The block in work is the check's writer
   `Contained`, a binder of a function type `Negative` and its result
   `Positive`, an argument of a declared former what its declaration
   states), and one driver that reads a property through them, with one
-  memo (`Region::walked`), one stack of what every walk is reading
+  memo (`Memos::walked`), one stack of what every walk is reading
   (`Check::walking`), one rule for a `type` met again and provisional
   answers that are not kept. A property (`Property`) says which parts
   it enters, its answer at a leaf, and how parts join: the class
@@ -560,7 +561,7 @@ written (`search.rs`). The block in work is the check's writer
   which each read and write takes as an argument, so a read names its
   value through `.Initialized` (`equation.rs`, `named_by_constructor`);
   an allocator (`Known::Allocates`) never fails while the checker runs
-  (`State::checker`) and gives new variables of origin `Allocated`,
+  (`Check::checker`) and gives new variables of origin `Allocated`,
   which no value form holds (LUS2035, `StuckAt::Allocated`). Two
   allocations are two variables, never one value, and nothing orders
   them, so no counter has to agree between the checker and the
@@ -622,7 +623,7 @@ written (`search.rs`). The block in work is the check's writer
 - `holds.rs` is what may not end, followed through a record: a
   definition states with its list where its value, or its function's
   result, holds what may not end (`Termination::holds`), a grammar of
-  field paths read by `State::below`. A mention of a definition that
+  field paths read by `luminus_values`' `State::below`. A mention of a definition that
   holds some gives a part that carries it (`Typed::holding`); a call,
   a field, a constructor, a tuple, the branches of a `match`, the other
   branches of a statement that takes a value apart, to the end of its
@@ -708,7 +709,7 @@ written (`search.rs`). The block in work is the check's writer
   puts the `type` at least at its level.
   A new form that is a type says the level it stands at in the sort it
   gives: one level, some steps up, or the `max` of its parts
-  (`Region::highest`, `raised`). The type of a sort a walk writes is the
+  (`luminus_values`, `Region::highest`, `raised`). The type of a sort a walk writes is the
   sort one level up (`Check::type_of_sort`), so a type written back from
   it has its own site; `Value::sort` is for a place where no term gives a
   level, as the type of an unknown. A comparison that is tried and may be
@@ -717,7 +718,7 @@ written (`search.rs`). The block in work is the check's writer
   the same with the rest of what it takes back.
 - A value of a mention, a rigid or the head of a definition, holds a
   `Mention`: the member and the reading of its block, the instance its
-  type and its body are read at (`value.rs`). The block is said once, by
+  type and its body are read at (`luminus_values`, `value.rs`). The block is said once, by
   the reading. A mention is made from a term (`State::mention_of`), by a
   rule at no site (`by_rule`, `unsited`), or from a mention of the same
   block and a member its declarations name (`constructor_mentions`,
@@ -811,7 +812,7 @@ written (`search.rs`). The block in work is the check's writer
   driver the proof, and the branch at each value where it wrote none
   (`matching.rs`, `Respecting`), and no value reads it.
 - A variable a branch learns the value of is a binding for the extent of
-  the branch (`value.rs`, Refinements): nothing is substituted in the
+  the branch (`luminus_values`, `value.rs`, Refinements): nothing is substituted in the
   context. The refinements are a tree, of which those in force are one
   path; ending one forgets what read it, and a class found before one
   is not read under it (`answers.rs`). The count's log holds each, and its
@@ -889,40 +890,10 @@ written (`search.rs`). The block in work is the check's writer
   mention is checked to be stated so (`Check::stated_mention`).
   A rule that writes a member of the library into a term adds a
   variant of `Stating`, and no map and no hook.
-- `numbers.rs` is numbers in binary. A value has one more kind of node,
-  the literal: a closed `Natural`, a closed number more than a value, an
-  integer of a fixed type, a list. The magnitudes are in one table of
-  words of the region, which the collection slides. A magnitude is made
-  only through `State::magnitude`, which refuses (`Budget::Space`) a
-  number the bound of space cannot hold alone and one the table, indexed
-  by 32 bits, cannot: one operation makes a number of any size in one
-  step, before the bound asked at the turns of the machine sees it. `constructor_parts`
-  and `constructor_form` are the one place a literal is read as the
-  constructor it stands for. A call of an operation of the `Natural` the
-  machine computes (`computed_operands`), or of a view, is one step of
-  the machine: its operands are opened on the machine's own
-  stack, each through every layer of it, so `.Successor` over a number
-  is the number, and `operate` gives the answer from the routines of
-  `luminus_structures::natural`, or says that the definition goes on.
-  Each operand has a second slot, what it is more than as the call or
-  a constructor held it (`Operands`), and an answer that is the call
-  again, an order or a difference with their shared closed part
-  dropped, is built on that slot, never on the value opening gave
-  (`operate`): the definition calls itself on the fields its `match`
-  binds and then waits on them, so the two wait on one value, and a
-  rule on a call there is read whether the machine computed in binary
-  or not.
-  `stated_computed` (`known.rs`) checks the equations that define the
-  function with `State::computing` off, so no equation is answered by
-  the step it justifies; the top of the module says what is trusted and
-  why the equations fix the function.
-  A new literal is a variant of `LiteralNode`, with its fields shown to
-  the collection (`each`) and its reading as a constructor in
-  `constructor_parts`. A new operation computed in binary is a variant
-  of `Operation` (`luminus_terms`), its operands in `computed_operands`,
-  its equations in `stated_computed` (`known.rs`), its step in
-  `operate`, and its role in `state_role` (`luminus_checker`,
-  `definition.rs`).
+- `numbers.rs` is the rule of a number: what a type is to a number
+  written at it (`Numeric`) and that a literal fits the range of an
+  integer type. A number as a value, and the steps the machine computes
+  on closed numbers, are `luminus_values`' (`numbers.rs`).
 - `arithmetic.rs` is the layers of a number: a value read through
   every `.Successor` and closed number it is more than, two such with
   their lesser closed part dropped, and the constructor of an `Integer`
@@ -1103,7 +1074,8 @@ written (`search.rs`). The block in work is the check's writer
   takes for another constructor is another (`other_arm`); whether a
   value is written with a constructor at all, for a cast and a row of
   `Equal`, is `State::constructor_of`.
-- `floats.rs` is floats as values. A float literal is `from_bits(p,
+- `floats.rs` is what the rules read of floats; a float as a value is
+  `luminus_values`' (`floats.rs`). A float literal is `from_bits(p,
   bits).x` at a closed word (`Known::FromBits`), a value form nothing
   opens; `bits_of` of one is its bits, a step of the machine
   (`View::BitsOf`). A declared function whose result is a float
@@ -1137,7 +1109,7 @@ written (`search.rs`). The block in work is the check's writer
   where code runs is `Primitive::Array` (`cells.rs`, `array`): its items at
   `T`, its value the list of `.Initialized` of each seen as the array
   as `Sized` is, which quote writes back as the array
-  (`value.rs`, `Seen`), the constructors
+  (`luminus_values`, `value.rs`, `Seen`), the constructors
   read off the type of its cells it states; one item repeated is one
   literal of the list, read a copy at a time (`LiteralNode::List`,
   `repeated`), where its count is a closed number as it stands, and a
@@ -1248,13 +1220,6 @@ written (`search.rs`). The block in work is the check's writer
   built (`built.rs`). It is
   stuck where a part is, and at a `type` that holds itself in a field
   not behind an address, read on the field as declared.
-- `enumerations.rs` is the types of the library whose constructors no
-  shape tells apart and a rule reads by their place: `Sign`, `Width`,
-  `Precision`, `Bool`, the `Integer` and `Result`, each an enum of one
-  table that numbers and names them, which every rule reads through. The
-  role of each type checks the library lists those names in that order
-  (`luminus_checker`, `roles.rs`, `constructor_names`), and the
-  structure test that each table is checked there.
 - `layout_node.rs` is a node of a value of `Layout` and a kind of a
   scalar as enums (`LayoutNode`, `ScalarKind`), the one place their
   constructors are numbered and named, as `enumerations.rs` does: `layout.rs` writes a layout through it,
@@ -1338,22 +1303,12 @@ written (`search.rs`). The block in work is the check's writer
   that each condition is a proposition. Whoever proposes a block runs it,
   with the order of the definitions and the rules in scope, once the
   block is frozen, and no rule reads its search.
-- Evaluation is one machine with its stack in the heap (`evaluate.rs`,
-  `Pending`): what waits for a value is an entry of at most 40 bytes,
-  and `evaluate`, `force`, `weak_head`, `unfolded` and `eliminate_value`
-  are entries of one loop. Nothing of evaluation nests on the stack of
-  the thread, and its bound is `Limits::steps`. `apply`, `scrutinize`,
-  `sequence_from` and `field` are each the one text of their rule and
-  are given a forced value. The cell of a neutral holds the neutral
-  with its head opened one step, which reads no variable; towards a
-  weak head a neutral that eliminates an elimination waits on the stack
-  while what it eliminates is opened, and what its elimination then
-  gives is an answer of the region (`Region::through`), kept with what
-  it read. A rule of computation reads the calls
-  opened on the way through both, and through a step taken again where
-  it read a refinement and so kept no cell (`computation.rs`,
-  `read_until`).
-  Conversion is a machine of its own, a loop over a stack of rests in
+- Evaluation is `luminus_values`': one machine with its stack in the
+  heap, whose state a check holds as one value (`Check::state`) and
+  reaches only through its interface. A rule evaluates, forces and opens
+  a value by asking it; the rules of computation it applies are the
+  rules' (`computation.rs`), asked where conversion opens a value.
+- Conversion is a machine of its own, a loop over a stack of rests in
   the heap (`convert.rs`, `Rest`): a rule that compares several pairs
   pushes what it does once a pair is answered and asks the pair, and
   the stack is taken last in, first out, so the reading of a pair's
@@ -1369,24 +1324,14 @@ written (`search.rs`). The block in work is the check's writer
   (`Region::stuck`), its levels below marked with it whatever rules are
   in force on its head (`spine.rs`, Whole), so a spine that waits is
   walked to its head once and not once a level.
-  A rule that computes a new form adds a case to `enter`, and where the
-  form waits for a value, a variant of `Pending` with its case in
-  `resume`; it never calls `evaluate` or `force` from inside the machine.
-  What waits and what a neutral eliminates are one thing: a variant that
-  can meet a value which waits has an `Elimination`.
-- A term in an environment has one value in a check, its suspension
-  (`Region::suspended`; `evaluate.rs`, One value of a term). A part
-  holds it (`Typed`, `Check::value`); a term a rule evaluates outside
-  the machine is forced through it (`State::evaluate`); the machine
-  reads it at the subject of a projection, the function of a call and
-  the scrutinee of a `match`, and makes none there. A forced value is
-  kept only where nothing read rests on a refinement or the position
-  (`Region::keep_forced`); one headed by an unknown is that unknown,
-  read through its solution. So an environment must fix its values: a
-  frame is given each value once, and `Telescope` is neither `Copy` nor
-  `Clone`; a walk over binders that binds walks a telescope of its own
-  (`Check::telescope_anew`). A member is one value under its mention,
-  wherever it is mentioned (`State::member`, `rigid_member`).
+  That two values differ whatever is solved later is made by one
+  function (`convert.rs`, `different_after`, the only maker of `No`),
+  from the reading of the turn of conversion in work: the pair of the
+  turn, blocked, where it met an unknown not solved yet. A probe of a
+  turn that only accepts, and a comparison tried first and passed over,
+  take back what they read (`Region::unmet`), since the answer comes of
+  what follows; one that forgets leaves the difference blocked, never
+  wrong.
 - Every other walk that nests once for each level of what it reads
   goes through `Check::nested` or `State::nested`, which run the level
   on a stack that grows (`luminus_structures`, `GrowingStack`).
@@ -1410,11 +1355,6 @@ written (`search.rs`). The block in work is the check's writer
   as written: a closure is read by its term and by what the term reads
   of its environment. Unification, positivity and a driver that solves
   an unknown ask it.
-- An environment shows at least one value of its frame, so one scope is
-  one environment (`value.rs`).
-- An unknown is read in an environment: its value holds the environment
-  cut to the binders it was made under, and its solution is a term
-  evaluated there.
 - `shape.rs` reads a value one level deep, and a body that is a sequence
   statement by statement, for whoever writes a value back as a term. No
   rule reads a value that way.
@@ -1459,36 +1399,21 @@ written (`search.rs`). The block in work is the check's writer
   admissions `over` it admit into a set of their own and read the frozen
   one beneath, with no lock: a later run stands on the blocks of an
   earlier one, and its own go with it.
-- A check owns a `Region` (`value.rs`): the values, the pairs found equal
-  and the types found. It is cleared between checks and no value outlives
-  its check. `Check::checkpoint` and `rollback` are the state of a check
-  to come back to, whatever ended the walk since, a refusal included:
-  the region by the lengths of its tables and the trail of its cells,
+- A check holds the state of evaluation (`luminus_values`, `State`
+  and its `Region`), the answers and tables the rules keep beside it
+  (`memos.rs`, `Memos`), which the region tells of each refinement and
+  each move of the position (`Follows`), and what the comparisons in
+  work stand inside of (`convert.rs`, `Comparisons`). `Check::checkpoint`
+  and `rollback` are the state of a check to come back to, whatever
+  ended the walk since, a refusal included: the region by the lengths
+  of its tables and the trail of its cells, the memos by their marks,
   the logs of the count and of the mentions by their lengths, and what
   nests by a copy. Each struct of the check names every field there
-  (`Count::mark`, `Recursion::mark`, `State::mark`,
+  (`Count::mark`, `Recursion::mark`, `Memos::mark`, `State::mark`,
   `Region::checkpoint`), so a field added does not compile until it says
   how it comes back. The steps spent stay spent, and the blocks read
   stay read, since the answers kept by block are keyed by their source.
   A checker gives up an attempt with it.
-- `collect.rs` drops what a run of the machine made and nothing reaches,
-  during the run and at its end, and slides the rest down. What is older
-  than the run never moves, so the rules, which hold values by index,
-  never see one move: a collection runs only at the head of a turn of
-  the outermost run, and evaluation calls no comparison. Three things
-  keep it right, and whoever adds to the region keeps them:
-  - a new kind of node says which of its fields name a value (`each`),
-    and has its table among those of `Young` and of `Region::collect`;
-  - a new answer the machine keeps during a run, or a new place a run
-    holds a value between two turns, is shown to the collection, as
-    `through`, `stuck`, `mentions`, the control and the stack are;
-  - a cell of a value older than the run is written only through
-    `Region::unfold`, `force`, `solve` and `give`, which note it.
-  A build with assertions checks after each marking that nothing kept
-  names a value dropped. `Tuning::collection` says when a collection
-  runs and changes no answer: the programs of `tests/` and the tests of
-  the checker are checked again with one at every turn, and with one
-  at every turn it may run at, and must say the same.
 - `Limits` holds the bounds of a check, which only refuse, each a
   `Budget` of the run that `Wrong::Bound` names, and its `Tuning`, which
   changes no answer. A check spends them one definition at a time:
@@ -1499,54 +1424,14 @@ written (`search.rs`). The block in work is the check's writer
   shortcuts (`Shortcuts`), each read at the one place it is taken. A shortcut that is off takes the
   plain path it stands for, and the programs of `tests/` are checked
   again with each off (`luminus_cli/tests/runner`). A new memo or a new
-  shortcut gets its switch there.
-- What the region keeps to answer again is an `Answers` (`answers.rs`):
-  the pairs found one, the types of terms and of values that wait, what
-  an elimination gives through a spine, that a neutral waits, and what
-  the walk of a type found. An answer is kept only through
-  `Answers::keep`, which takes what its reading read (`Reads`, made by
-  `Region::reads_since`), and is read only through `Region::answer`,
-  which tells the reading in work what it rested on. It lasts the check
-  where it read nothing that may change, lives in the innermost
-  refinement it read, goes when the position moves where it read a
-  member of the block in work, and, where more knowledge may change it
-  (`Waiting`), hangs on each unknown it met and is not read under a
-  refinement that came in after it. A memo states its kind by its type,
-  so a new one cannot leave out what may change.
-- The cell of a neutral holds one step, or, once an opening ended at a
-  value that is no neutral with nothing read that rests on a refinement,
-  that value (`NeutralNode::whole`). A step whose evaluation read what a
-  refinement gave, or a member of the block in work, is no cell at all,
-  since a cell outlives the refinement and a move of the position: a
-  definition opened where its cycle is whole would otherwise unfold
-  through its cell at a position where it is not, and a walk may go back
-  from the position where every cycle is whole to that of a body. An opening takes a `Since` where it begins, and evaluation
-  writes a cell only through `Region::keep_step` and `keep_weak_head`,
-  which take it and ask what was read since: a new step of the machine
-  cannot keep a cell without that question. A cell a rule that compares
-  fills (`unfold_compared`) asks it of the position from where the walk
-  of its spine began, and is never opened through for that. Conversion asks
-  `State::stepped` for the step, which makes it again where the cell
-  holds the weak head.
-- What an answer read that may change is noted by the region in one
-  place, never by a rule: each unknown a read finds unsolved where a
-  rule reads its head (`Region::met`, written by `State::force`,
-  `weak_head` and `eliminate_value`), beside the reads that rest on a
-  refinement (`dependent`), which refinement each read
-  (`refined_reads`), and the reads of a member of the block in work,
-  which rest on the position (`positional`, written by
-  `State::declaration`, `is_action` and the unfolding of a definition of
-  the block). A reading begins with `Check::reading_starts` and ends
-  with `rests_on`, `read_under`, the deepest refinement in force it
-  read, where what it found holds, or `reads_since`, all it read, which
-  an answer is kept with; nested readings save nothing. That two values differ whatever is solved later is made
-  by one function (`convert.rs`, `different_after`, the only maker of
-  `No`), from the reading of the turn of conversion in work: the pair of
-  the turn, blocked, where it met an unknown not solved yet. A probe of a
-  turn that only accepts, and a comparison tried first and passed over,
-  take back what they read (`Region::unmet`), since the answer comes of
-  what follows; one that forgets leaves the difference blocked, never
-  wrong.
+  shortcut gets its switch there. Evaluation spends what the limits
+  give it (`Limits::bounds`, `luminus_values`' `Bounds`), with the
+  shortcuts it takes itself, and refuses with its own `Wrong`, which a
+  rule reads as its own.
+- What the rules keep to answer again is an `Answers` of
+  `luminus_values` (`answers.rs`), in their memos (`memos.rs`): the pairs
+  found one, the types of terms and of values that wait, and what the
+  walk of a type found, each kept with what its reading read.
 - A rule refuses with a `Wrong`, and never panics on a term: a term that
   cannot be typed is `Malformed`, and the bounds of a check give `Bound`.
 
