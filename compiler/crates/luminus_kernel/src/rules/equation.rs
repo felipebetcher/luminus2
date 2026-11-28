@@ -683,7 +683,7 @@ impl<'s> Check<'s> {
                 return Ok(None);
             }
             let type_ = self.parameter(&telescope)?;
-            if let Some(value) = self.named_value(type_, variable, named)? {
+            if let Some(value) = self.named_value(type_, variable, (named, call))? {
                 break value;
             }
             let Some(call) = call else {
@@ -719,12 +719,14 @@ impl<'s> Check<'s> {
     /// What an equation names the variable `variable` as: the other side
     /// where one side is the variable and the other does not name it, or
     /// the field at its place where both sides are one constructor. None
-    /// for any other type.
+    /// for any other type. A side that is a field of `call` itself, one
+    /// the result leaves to the call, is no constructor and is not opened:
+    /// its weak head is the call computed, which is what is being read.
     fn named_value(
         &mut self,
         equation: Value,
         variable: Value,
-        named: crate::rules::value::Local,
+        (named, call): (crate::rules::value::Local, Option<Value>),
     ) -> Result<Option<Value>, Wrong> {
         let Some(equal) = self.equality(equation)? else {
             return Ok(None);
@@ -735,6 +737,12 @@ impl<'s> Check<'s> {
             }
         }
         let side = |check: &mut Self, value| -> Result<Option<Written>, Wrong> {
+            if let (Some(call), Value::Neutral(field)) =
+                (call, check.state.force(&check.work, value)?)
+                && check.state.region.neutrals[field.0].eliminated() == Some(call)
+            {
+                return Ok(None);
+            }
             let head = check.weak_head(value)?;
             let Some((rigid, _)) = check.state.constructor_of(&check.work, head)? else {
                 return Ok(None);

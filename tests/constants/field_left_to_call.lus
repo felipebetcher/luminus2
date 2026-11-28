@@ -1,0 +1,16 @@
+// A declared function whose result names a field by an equation
+// (`language/values.md`, What the checker evaluates; the kernel's
+// `equation.rs`): a field between is that field of the call, which
+// nothing opens. Here the equation of `larger` is a `match` on a field of
+// `choice`, which names nothing, so the call stays as it is; reading the
+// address `larger` reads that equation, and opening `larger` there would
+// compute the call it is a field of again.
+(Pointer) = std.memory;
+Side = free type { First, Second };
+Choice = type { (side: Side, count: u64) };
+external pick: function (n: Pointer(u64), m: Pointer(u64))
+    -> (choice: ghost Choice, larger: Pointer(u64), same: Equal(larger, match choice.side { .First { n } .Second { m } }));
+larger_of = function (n: Pointer(u64), m: Pointer(u64)) -> Pointer(u64) {
+    (larger) = pick(n = n, m = m);
+    larger
+};

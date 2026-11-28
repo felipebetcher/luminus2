@@ -804,15 +804,11 @@ const DECIDERS: &[Decider] = &[
         "luminus_elaborator/",
         &[
             (
-                "luminus_elaborator/src/expression.rs free refined_path",
-                "a record on the path a `match` reads, opened in front so that the path is \
-                 refined as it stands",
-            ),
-            (
                 "luminus_elaborator/src/front.rs free opened_local",
-                "a call bound in front and opened, the tokens it gives back into scope: a read, \
-                 and a move of the search for tokens; and the statement reserved for the moves of \
-                 a request that waits",
+                "a local opened in front into names for its fields: a call bound in front, the \
+                 tokens it gives back into scope, and a record on the path a `match` reads, of \
+                 the program or of the search, so that the path is refined as it stands; and the \
+                 statement reserved for the moves of a request that waits",
             ),
             (
                 "luminus_elaborator/src/tokens/moves.rs free moved_through",

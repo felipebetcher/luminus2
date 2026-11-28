@@ -291,7 +291,7 @@ pub(crate) fn keep_moves<'s>(
     };
     let node = moves.node();
     let Some(&[token, rest]) =
-        crate::front::opened_local(check, node, &began, local, 2)?.as_deref()
+        crate::front::opened_names(check, node, &began, local, 2)?.as_deref()
     else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
