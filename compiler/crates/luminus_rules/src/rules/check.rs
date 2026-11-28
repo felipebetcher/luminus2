@@ -351,16 +351,6 @@ impl<'s> Check<'s> {
         self.state.region.commit();
     }
 
-    /// Stands at a position of the clock of the block in work, with its
-    /// first `declared` members declared: what a mention of a member of
-    /// it reads there (`Read::written`). A check stands after all the
-    /// block wrote until told otherwise. What was found at another
-    /// position is not read here (`position_moved`).
-    pub fn stand_at(&mut self, position: u32, declared: u32) {
-        self.state.stand_at(position, declared);
-        self.position_moved();
-    }
-
     /// Notes that what stands at a spot is refused where what it leaned
     /// on turns out an action: a call of it where nothing runs.
     pub fn lean(&mut self, leaned: crate::rules::action::Leaned, spot: Spot) {

@@ -239,31 +239,6 @@ fn a_comparison_waits_on_an_unknown_and_one_given_up_leaves_nothing() {
     );
 }
 
-/// What a definition of the block opened to where it unfolds is not read
-/// where the rules stand at a position it does not unfold at: the cell of
-/// its mention, which a definition mentioned again shares, read the
-/// position (`Check::stand_at`).
-#[test]
-fn a_definition_opened_where_it_unfolds_is_shut_where_it_does_not() {
-    let naturals = naturals();
-    let mut builder = TermBuilder::new();
-    let member = builder.reserve();
-    let natural = naturals.type_(&mut builder);
-    let zero = naturals.number(&mut builder, 0);
-    builder.define(member, natural, zero);
-    builder.close_cycle(&[(member, &[], Box::default())]);
-    let closed = builder.clock();
-    let mention = builder.mention(Target::Own(member), None);
-    let mut check = checked(Writer::over(builder));
-    let zero = check.evaluate(zero, Environment::EMPTY).unwrap();
-    let opened = check.evaluate(mention, Environment::EMPTY).unwrap();
-    let weak = check.weak_head(opened).unwrap();
-    assert_eq!(check.conversion_asked(weak, zero), Ok(Conversion::Equal));
-    check.stand_at(closed, u32::MAX);
-    let shut = check.evaluate(mention, Environment::EMPTY).unwrap();
-    assert!(matches!(check.weak_head(shut), Ok(Value::Neutral(_))));
-}
-
 /// The value of a closed term.
 fn value_of<'s>(check: &mut Check<'s>, term: Term) -> Value {
     check.evaluate(term, Environment::EMPTY).unwrap()
@@ -319,61 +294,6 @@ fn a_value_found_to_wait_opens_once_what_it_read_is_solved() {
     let opened = check.weak_head(chosen).unwrap();
     assert!(!matches!(opened, Value::Neutral(_)));
     assert_eq!(check.conversion_asked(opened, one), Ok(Conversion::Equal));
-}
-
-/// What the walk of a type found where it read a member of the block in
-/// work is not read once the position moves (`Check::stand_at`):
-/// the class of `(x: T)` where `T` is its type alone, before its
-/// statement, is not its class where `T` is a `type` with no
-/// constructor.
-#[test]
-fn a_class_found_where_a_type_was_declared_ahead_is_not_read_where_it_is_written() {
-    let mut builder = TermBuilder::new();
-    let member = builder.reserve();
-    let sort = plain_type(&mut builder);
-    builder.declare_ahead(member, sort);
-    let ahead_at = builder.clock();
-    builder.former(member, sort, 0, None);
-    let mention = builder.mention(Target::Own(member), None);
-    let field = builder.bind();
-    let tuple_type = builder.tuple_type(&[(field, binder(mention))]);
-    let mut check = with_a_type(builder);
-    check.stand_at(ahead_at, u32::MAX);
-    let tuple_type = check.evaluate(tuple_type, Environment::EMPTY).unwrap();
-    let ahead = check.class_of(tuple_type).unwrap();
-    check.stand_at(u32::MAX, u32::MAX);
-    let written = check.class_of(tuple_type).unwrap();
-    assert_ne!(ahead, written);
-}
-
-/// A term forced where it read a member of the block in work is its
-/// value there alone (`Region::keep_forced`): `(T,)` holds `T` as a
-/// definition not written yet where `T` is declared ahead, and as the
-/// `type` once it is written.
-#[test]
-fn a_value_forced_where_a_type_was_declared_ahead_is_forced_again_where_it_is_written() {
-    let mut builder = TermBuilder::new();
-    let member = builder.reserve();
-    let sort = plain_type(&mut builder);
-    builder.declare_ahead(member, sort);
-    let ahead_at = builder.clock();
-    builder.former(member, sort, 0, None);
-    let mention = builder.mention(Target::Own(member), None);
-    let pair = builder.tuple(&[mention]);
-    let site = builder.site();
-    let mention_again = builder.mention(Target::Own(member), Some(site));
-    let pair_again = builder.tuple(&[mention_again]);
-    let mut check = with_a_type(builder);
-    check.stand_at(ahead_at, u32::MAX);
-    let ahead = check.evaluate(pair, Environment::EMPTY).unwrap();
-    assert!(matches!(check.weak_head(ahead), Ok(Value::Tuple(_))));
-    check.stand_at(u32::MAX, u32::MAX);
-    let written = check.evaluate(pair, Environment::EMPTY).unwrap();
-    let again = check.evaluate(pair_again, Environment::EMPTY).unwrap();
-    assert_eq!(
-        check.conversion_asked(written, again),
-        Ok(Conversion::Equal)
-    );
 }
 
 /// What an attempt given up forced is not read after it, whether the

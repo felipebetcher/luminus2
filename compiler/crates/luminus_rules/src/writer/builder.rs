@@ -552,9 +552,12 @@ impl<'s> crate::rules::check::Check<'s> {
     /// definitions ends, as the driver found it: from here on each
     /// unfolds. Held, where the block ends, against the mentions and the
     /// places the rules logged (`ends.rs`, `stated_termination`,
-    /// `stated_holds`).
+    /// `stated_holds`). What was found while its definitions did not
+    /// unfold may be found otherwise now: the rules stand at another
+    /// position (`position_moved`).
     pub fn close_cycle(&mut self, cycle: &[luminus_terms::Ending<'_>]) {
         self.work.close_cycle(cycle);
+        self.position_moved();
     }
 
     /// States the `n` of `budget(n)` a member is checked within: a

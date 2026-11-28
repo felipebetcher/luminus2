@@ -655,7 +655,7 @@ written (`search.rs`). The block in work is the check's writer
   list of parameters and ranks and the position its cycle of calls was
   whole at. The rule of a mention logs a mention, in a declared type or
   a body, of a definition of the block whose cycle is not whole
-  where the rules stand (`Check::stand_at`); the binders of a declared type that is a function type
+  where the rules stand, after all the block wrote; the binders of a declared type that is a function type
   as written are the parameters there: the rule of that function type
   is given the `AwaitedSignature` that `Check::definition_body` makes, read
   from the source or from a type written back (`written_signature`,

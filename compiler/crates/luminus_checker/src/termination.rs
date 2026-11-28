@@ -274,7 +274,6 @@ fn close_part(check: &mut Elaborator<'_>, members: &[Member]) {
         }
     };
     run.cycles.open.retain(|member| !index.contains_key(member));
-    let mut closed_one = false;
     match lists {
         Some(lists) => {
             let cycle: Vec<luminus_terms::Ending<'_>> = members
@@ -294,18 +293,12 @@ fn close_part(check: &mut Elaborator<'_>, members: &[Member]) {
                 )
                 .found_by("syntax.md#termination"));
             }
-            closed_one = true;
         }
         None => {
             for &member in members {
                 writer.failed(member);
             }
         }
-    }
-    if closed_one {
-        // What was found while these did not unfold may be found
-        // otherwise now.
-        check.position_moved();
     }
 }
 

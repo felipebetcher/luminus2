@@ -30,7 +30,7 @@
 //!
 //! **Which calls.** A mention, in the declared type or the body of a
 //! definition, of a definition of the block in work whose cycle is not
-//! whole where the rules stand (`Check::stand_at`) is logged with the definition in work, and
+//! whole is logged with the definition in work, and
 //! the rule of a call adds what each argument is of the parameters of
 //! that definition: the binders of the function its body is, and in its
 //! declared type the binders of the function type it is as written
@@ -424,7 +424,7 @@ impl<'s> Check<'s> {
     /// elsewhere is taken up. What was kept of a read of a member of the
     /// block in work is forgotten, since its declaration and whether it
     /// unfolds may not be the same (`answers.rs`).
-    pub fn position_moved(&mut self) {
+    pub(crate) fn position_moved(&mut self) {
         self.state.region.position_moved();
     }
 

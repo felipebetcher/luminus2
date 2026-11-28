@@ -993,9 +993,8 @@ A block has a clock, which advances at each declaration, each body and
 each cycle closed, and it states where each member was written. A
 definition unfolds inside its block only at a position after the one its
 cycle was closed at. The rules read it off what the block in work states,
-at the position whoever drives them says they stand at (`Check::stand_at`):
-the checker stands after all it wrote, where a cycle it closed is
-stated. So nothing unfolds before it is known to end, and the typing of
+standing after all it wrote, where a cycle the checker closed is stated
+(`Check::close_cycle`, which forgets what was found before). So nothing unfolds before it is known to end, and the typing of
 a body does not lean on whether its own cycle ends.
 
 A definition states too where its value, or its function's result,

@@ -215,31 +215,18 @@ pub(crate) struct State<'s> {
     pub(crate) standing: Standing,
 }
 
-/// Where the rules stand on the clock of the block in work
-/// (`luminus_terms`, `Written`): what a mention of a member of it reads
-/// depends on it. Whoever drives the rules says it (`Check::stand_at`,
-/// `Check::forming`): the rules at the type or the body of each member
-/// in turn, a checker after all it wrote, which is where a check
-/// stands until told otherwise.
+/// Where the rules stand in the block in work: after all it wrote, with
+/// the `type` whose constructors are being written, which whoever drives
+/// the rules says (`Check::forming`).
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Standing {
-    /// The position on the clock: a definition unfolds inside its block
-    /// only after the position its cycle closed at.
-    position: u32,
-    /// How many members have their declared type checked: a mention
-    /// reads only those.
-    declared: u32,
     /// The `type` whose constructors are being written, which lacks some
     /// of them: its class is not final.
     forming: Option<luminus_terms::Member>,
 }
 
 impl Standing {
-    const AFTER_ALL: Self = Self {
-        position: u32::MAX,
-        declared: u32::MAX,
-        forming: None,
-    };
+    const AFTER_ALL: Self = Self { forming: None };
 }
 
 /// What is known of the kind of a function type.
@@ -500,13 +487,6 @@ impl<'s> State<'s> {
         }
     }
 
-    /// Stands at a position of the clock of the block in work, with the
-    /// first `declared` members declared.
-    pub(crate) fn stand_at(&mut self, position: u32, declared: u32) {
-        self.standing.position = position;
-        self.standing.declared = declared;
-    }
-
     /// Says which `type` of the block in work has its constructors being
     /// written, if one has.
     pub(crate) fn forming(
@@ -517,12 +497,11 @@ impl<'s> State<'s> {
     }
 
     /// Whether the cycle of calls of a definition of the block in work
-    /// is whole where the rules stand: the block states how it ends, at
-    /// a position before this one (`termination.rs`). Only then does it
-    /// unfold inside its block. O(1).
+    /// is whole: the block states how it ends (`termination.rs`). The
+    /// rules stand after all the block wrote. Only then does it unfold
+    /// inside its block. O(1).
     pub(crate) fn whole(&self, root: &impl Read, member: luminus_terms::Member) -> bool {
-        root.termination(member)
-            .is_some_and(|termination| termination.closed < self.standing.position)
+        root.termination(member).is_some()
     }
 
     /// Whether a `type` of the block in work has every constructor it
@@ -531,27 +510,17 @@ impl<'s> State<'s> {
         self.standing.forming != Some(member)
     }
 
-    /// What a member of the block in work is where the rules stand: none
-    /// before its type is declared, and a `type` declared ahead is its
-    /// type alone before its statement, as where the block was written,
-    /// so nothing is known yet of its class there. A definition declared
-    /// ahead is told apart by whether its cycle is whole (`whole`). O(1).
+    /// What a member of the block in work is where the rules stand,
+    /// after all the block wrote: none before it is written. A
+    /// definition declared ahead is told apart by whether its cycle is
+    /// whole (`whole`). O(1).
     fn declared_here(
         &self,
         root: &impl Read,
         member: luminus_terms::Member,
     ) -> Option<Declaration> {
-        let written = root.written(member)?;
-        let standing = self.standing;
-        if member.index() >= standing.declared as usize || written.declared > standing.position {
-            return None;
-        }
-        Some(match root.declaration(member)? {
-            Declaration::Former { type_, .. } if written.defined > standing.position => {
-                Declaration::Declared { type_ }
-            }
-            declaration => declaration,
-        })
+        root.written(member)?;
+        root.declaration(member)
     }
 
     /// The state to come back to (`Check::checkpoint`), apart from the
