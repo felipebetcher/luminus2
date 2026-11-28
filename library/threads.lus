@@ -34,8 +34,8 @@
 // order is well founded and has no largest level.
 public Level = ghost type { public (first: Natural, second: Natural) };
 
-public LevelLess = function (small: Level, big: Level) -> ghost Type {
-    Lexicographic(Less, Less, (first = small.first, second = small.second), (first = big.first, second = big.second))
+public LevelLess = function (small: Level, big: Level) -> proposition Type {
+    Or(small.first < big.first, (same: small.first == big.first, less: small.second < big.second))
 };
 
 // A signal: the address of its flag, and its level, which no code reads. What
@@ -44,7 +44,7 @@ public Signal = type { public (flag: Pointer(u64), level: ghost Level) };
 
 // The level is below the level of each signal of `owed`. A goal of decided
 // arithmetic where `owed` is a list written out.
-public Below = function (level: Level, owed: List(Signal)) -> ghost Type {
+public Below = function (level: Level, owed: List(Signal)) -> proposition Type {
     match owed {
         .Nil { Unit }
         .Prepend(signal, rest) { (here: LevelLess(level, signal.level), rest: self(level = level, owed = rest)) }
@@ -52,7 +52,7 @@ public Below = function (level: Level, owed: List(Signal)) -> ghost Type {
 };
 
 // The signal is one of `signals`.
-public Named = function (signal: Signal, signals: List(Signal)) -> ghost Type {
+public Named = function (signal: Signal, signals: List(Signal)) -> proposition Type {
     match signals {
         .Nil { Empty }
         .Prepend(head, rest) { Or(head == signal, self(signal = signal, signals = rest)) }
@@ -145,21 +145,21 @@ public external observe_signal: function (thread: ThreadId = _, signal: Signal, 
     found: ghost u64,
     unset: Decision(found == 0),
     observed: match unset {
-        .Yes { (observed: Observed(thread, signal)) }
+        .Yes { Observed(thread, signal) }
         .No { Unit }
     },
 );
 
 // A turn of a loop that waits (language/concurrency.md, A turn that waits):
 // it spends the wait on a signal the loop names, below every level the thread
-// owes. A call of the loop that passes its `Waits` through `wait` goes down,
-// and its next turn may have any measure. The checker writes it at a call
-// where an `Observed` of a signal the loop names is in scope. It emits no
-// code.
+// owes, and gives the loop's `Waits` back as `waited`. A call of the loop that
+// leaves its `Waits` out passes the last one its turn holds, so a call after
+// `wait` goes down by the wait, and its next turn may have any measure. It
+// emits no code.
 #[role(wait)]
 public external wait: tracked function (
     signals: List(Signal) = _,
-    signal: Signal = _,
+    signal: ghost Signal = _,
     waits: Waits(signals),
     named: Named(signal, signals) = _,
     thread: ThreadId = _,
@@ -167,7 +167,7 @@ public external wait: tracked function (
     owed: List(Signal) = _,
     obligations: Obligations(thread, owed) = _,
     below: Below(signal.level, owed) = _,
-) -> (obligations: Obligations(thread, owed), waits: Waits(signals));
+) -> (obligations = _, waited: Waits(signals));
 
 // ---- Threads ---------------------------------------------------------------
 
@@ -247,7 +247,7 @@ public external spawn: function (
 // of the `Effects` that `spawn` forked for the thread.
 public external join: function (
     R: Type = _,
-    end: Signal = _,
+    end: ghost Signal = _,
     thread: Thread(R, end),
     done: List(Event) = _,
     effects: Effects(done) = _,
@@ -255,4 +255,4 @@ public external join: function (
     owed: List(Signal) = _,
     obligations: Obligations(joining, owed) = _,
     below: Below(end.level, owed) = _,
-) -> (obligations: Obligations(joining, owed), did: List(Event), effects: Effects(.Prepend(.Joined(did), done)), result: R);
+) -> (obligations, did: List(Event), effects: Effects(.Prepend(.Joined(did), done)), result: R);

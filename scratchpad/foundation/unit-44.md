@@ -287,11 +287,42 @@ All under `tests/concurrency/`:
 ## State
 
 - [ ] Part 0
-- [ ] A
+- [ ] A: kernel (`Descent::Waits`, `Passed::Waited`, `Known::Wait`, a
+  binding of a wait keeps what it waited on), elaborator
+  (`loops::waits_at_call`, the calls that wait in `measure::ends`),
+  library, `tests/concurrency/spin.lus` pass. Left: the head defect
+  above; programs of a5.32 and a5.33 (make, set, spawn, join, a wait out
+  of order), the counterexample; the text; the mutants; the lemmas.
 - [ ] B
 - [ ] C
+
+## Defects met, not fixed yet
+
+- **The head opens a token whose type a hole at a call reads.** A loop
+  carries `Obligations(thread, owed)` and its turn calls `threads.wait`,
+  whose `Below(signal.level, owed)` is a hole over that part. The head
+  opens `owed`, so after the loop the token is `Obligations(thread, _)`
+  (LUS4018 at the result). The turn does not change the token, so no
+  invariant should be needed (`language/values.md`, The carried type).
+  Program: `spin.lus` with `obligations` left out of the loop's list.
+  Cause to find in `heads.rs` (`holds`, a value at a call that waits on
+  the part itself). Until it is fixed, the programs state the token in
+  the list.
 
 ## What I learned that the documents do not say
 
 - On this machine a test of one program takes 30 to 55 seconds, most of it
   the check of the base, and more while the switch of Rocq builds.
+- The program writes the wait: `(waited = next) = threads.wait(waits =
+  waits, ...)`, and a call that leaves the `Waits` out passes the last one
+  of its loop in scope. A call of `wait` takes tokens, so it is no term,
+  and the name bound to it keeps no value: the kernel keeps beside the
+  name which binder it waited on (`Check::bound_to_a_wait`).
+- `Below` and `LevelLess` are propositions, so a hypothesis of the same
+  type answers the hole; as `ghost Type` the arithmetic was asked and
+  failed.
+- `Observed` is given whole on the side where the flag read 0, not in a
+  tuple, so both branches of the `match` take the one local.
+- The switch of Rocq builds here (`~/.opam`, `opam` in `~/.local/bin`):
+  `opam exec --switch=luminus-model -- make -j3 theories/waits/assumptions.vo`
+  from `model/`, three minutes.

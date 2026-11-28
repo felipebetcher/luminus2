@@ -1,0 +1,107 @@
+// A turn that waits (language/concurrency.md, Waits; language/values.md, How
+// it ends, 3): a loop whose turn read the flag of a signal it names unset may
+// call itself with any measure, where it spends that wait.
+(ThreadId) = std.invariant;
+threads = std.threads;
+(Obligations, Signal, Made, Waits, Below) = std.threads;
+
+// Every turn waits: the loop has no measure.
+spin = function (
+    thread: ThreadId = _,
+    signal: Signal,
+    made: Made(signal) = _,
+    owed: List(Signal) = _,
+    obligations: Obligations(thread, owed) = _,
+    below: Below(signal.level, owed) = _,
+) -> (obligations: Obligations(thread, owed) = _) {
+    loop spin (waits: Waits([signal]) = _, obligations: Obligations(thread, owed) = _) {
+        (found, unset, observed) = threads.observe_signal(signal = signal);
+        match unset {
+            .Yes {
+                (waited = next) = threads.wait(waits = waits, observed = observed);
+                spin()
+            }
+            .No { .() = observed; }
+        }
+    };
+    (obligations = _)
+};
+
+// A turn either goes down, counting a try, or waits, and starts the count
+// again: the turn after a wait may have any measure.
+tries = function (
+    thread: ThreadId = _,
+    signal: Signal,
+    made: Made(signal) = _,
+    owed: List(Signal) = _,
+    obligations: Obligations(thread, owed) = _,
+    below: Below(signal.level, owed) = _,
+    limit: u64,
+) -> (obligations: Obligations(thread, owed) = _) {
+    tried: u64 = 0;
+    loop spin (waits: Waits([signal]) = _, obligations: Obligations(thread, owed) = _) {
+        .Yes = tried < limit else { .No { spin.break() } };
+        (found, unset, observed) = threads.observe_signal(signal = signal);
+        match unset {
+            .Yes {
+                (waited = next) = threads.wait(waits = waits, observed = observed);
+                mutable tried = 0;
+                spin()
+            }
+            .No {
+                .() = observed;
+                mutable tried = tried + 1;
+                spin()
+            }
+        }
+    };
+    (obligations = _)
+};
+
+// A turn that read the flag set, and neither waits nor goes down.
+neither = function (
+    thread: ThreadId = _,
+    signal: Signal,
+    made: Made(signal) = _,
+    owed: List(Signal) = _,
+    obligations: Obligations(thread, owed) = _,
+    below: Below(signal.level, owed) = _,
+) -> (obligations: Obligations(thread, owed) = _) {
+    loop spin (waits: Waits([signal]) = _, obligations: Obligations(thread, owed) = _) { //~ ERROR LUS5005
+        (found, unset, observed) = threads.observe_signal(signal = signal);
+        match unset {
+            .Yes {
+                (waited = next) = threads.wait(waits = waits, observed = observed);
+                spin()
+            }
+            .No {
+                .() = observed;
+                spin()
+            }
+        }
+    };
+    (obligations = _)
+};
+
+// A wait on a signal the loop does not name.
+unnamed = function (
+    thread: ThreadId = _,
+    signal: Signal,
+    other: Signal,
+    made: Made(signal) = _,
+    owed: List(Signal) = _,
+    obligations: Obligations(thread, owed) = _,
+    below: Below(signal.level, owed) = _,
+) -> (obligations: Obligations(thread, owed) = _) {
+    loop spin (waits: Waits([other]) = _, obligations: Obligations(thread, owed) = _) {
+        (found, unset, observed) = threads.observe_signal(signal = signal);
+        match unset {
+            .Yes {
+                (waited = next) = threads.wait(waits = waits, observed = observed); //~ ERROR LUS3001
+                spin()
+            }
+            .No { .() = observed; }
+        }
+    };
+    (obligations = _)
+};

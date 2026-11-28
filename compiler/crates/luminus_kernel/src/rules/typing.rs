@@ -1905,6 +1905,8 @@ impl<'s> Check<'s> {
             Verdict::NoTerm => {
                 let variable = self.state.region.local(type_);
                 self.give_value(sequence, variable)?;
+                // A wait is no term: the name keeps what it waited on.
+                self.bound_to_a_wait(variable, value)?;
                 variable
             }
             Verdict::Term | Verdict::Undecided => self.give_name(sequence, type_, value)?,

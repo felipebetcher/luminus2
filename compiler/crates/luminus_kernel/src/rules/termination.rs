@@ -216,6 +216,10 @@ pub(crate) struct Recursion {
     /// Each join point whose function was walked, with its binders: a
     /// call of it after gives each binder a value it stands for.
     joins_walked: Vec<(Local, Vec<Local>)>,
+    /// Each name of a statement bound to a call of the member stated
+    /// `Known::Wait`, which is no term, with the argument it spent a wait
+    /// of.
+    waited: Vec<(Local, Value)>,
 }
 
 /// What `Recursion::mark` keeps, to come back to.
@@ -232,6 +236,7 @@ pub(crate) struct RecursionMark {
     own_written: u64,
     stands_for: Vec<(Local, Vec<Value>)>,
     joins_walked: Vec<(Local, Vec<Local>)>,
+    waited: usize,
 }
 
 impl Recursion {
@@ -250,6 +255,7 @@ impl Recursion {
             own_written: 0,
             stands_for: Vec::new(),
             joins_walked: Vec::new(),
+            waited: Vec::new(),
         }
     }
 
@@ -271,6 +277,7 @@ where {
             own_written,
             stands_for,
             joins_walked,
+            waited,
         } = self;
         RecursionMark {
             callers: callers.clone(),
@@ -285,6 +292,7 @@ where {
             own_written: *own_written,
             stands_for: stands_for.clone(),
             joins_walked: joins_walked.clone(),
+            waited: waited.len(),
         }
     }
 
@@ -302,6 +310,7 @@ where {
             own_written,
             stands_for,
             joins_walked,
+            waited,
         } = mark;
         self.callers = callers;
         self.parameters = parameters;
@@ -315,6 +324,7 @@ where {
         self.own_written = own_written;
         self.stands_for = stands_for;
         self.joins_walked = joins_walked;
+        self.waited.truncate(waited);
     }
 }
 
@@ -852,6 +862,15 @@ impl<'s> Check<'s> {
                             (false, false) => Passed::Same(position),
                         });
                     }
+                    if let Some(&(_, waits)) =
+                        self.recursion.waited.iter().rfind(|(name, _)| *name == local)
+                    {
+                        let passed = self.nested(|check| check.passed(waits, parameters))?;
+                        return Ok(match (passed, applied) {
+                            (Passed::Same(position), false) => Passed::Waited(position),
+                            _ => Passed::Other,
+                        });
+                    }
                     if let Some(from) = self.state.region.locals[local.0].origin.taken_from() {
                         (strict, applied) = (true, false);
                         value = from;
@@ -933,6 +952,19 @@ impl<'s> Check<'s> {
                 _ => return Ok(Passed::Other),
             }
         }
+    }
+
+    /// A name bound to `value`, which is no term: where it is a wait, the
+    /// name keeps the argument it spent a wait of. O(the value forced to
+    /// its head: a call that is no term opens no definition).
+    pub(crate) fn bound_to_a_wait(&mut self, name: Value, value: Value) -> Result<(), Wrong> {
+        if let Value::Local(local) = name {
+            let value = self.state.force(&self.work, value)?;
+            if let Some(waits) = self.waited_on(value) {
+                self.recursion.waited.push((local, waits));
+            }
+        }
+        Ok(())
     }
 
     /// Where a value is a call of the member stated `Known::Wait`, or a
