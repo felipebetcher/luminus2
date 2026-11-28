@@ -322,6 +322,10 @@ const DECIDERS: &[Decider] = &[
                 "the array type of a list whose length is read",
             ),
             (
+                "luminus_elaborator/src/decided.rs free typed_atoms",
+                "the type an atom of the arithmetic is interned at",
+            ),
+            (
                 "luminus_elaborator/src/equality.rs free field_node",
                 "the record type a projection reads",
             ),
@@ -573,10 +577,6 @@ const DECIDERS: &[Decider] = &[
                 "the former of a type at its weak head, a former alone among them",
             ),
             (
-                "luminus_elaborator/src/conditional.rs free push_arguments",
-                "the arguments of any call, to visit",
-            ),
-            (
                 "luminus_elaborator/src/valid.rs free to_bytes_item",
                 "a call met while a definition is opened a step at a time, whose \
                  arguments are applied again",
@@ -789,7 +789,7 @@ const DECIDERS: &[Decider] = &[
                 "`constant e` where code runs, bound in front of its statement",
             ),
             (
-                "luminus_elaborator/src/loops.rs free writing_part",
+                "luminus_elaborator/src/writes.rs free writing_part",
                 "a constant a write names, bound in front of its statement",
             ),
             (
@@ -878,7 +878,7 @@ const DECIDERS: &[Decider] = &[
                 "the join point of a body several leaves take, which hands in no part",
             ),
             (
-                "luminus_elaborator/src/loops.rs free opened",
+                "luminus_elaborator/src/writes.rs free opened",
                 "the statement that opens a part's tuple, which hands in no part",
             ),
             (
@@ -886,7 +886,7 @@ const DECIDERS: &[Decider] = &[
                 "a function's join point, which hands in no part",
             ),
             (
-                "luminus_elaborator/src/loops.rs free label",
+                "luminus_elaborator/src/labels.rs free label",
                 "a label, whose entry is walked inside, which hands in no part",
             ),
         ],

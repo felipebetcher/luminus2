@@ -165,7 +165,7 @@ fn names_a_local(check: &Elaborator<'_>, node: Node) -> Option<Token> {
         statement,
         node,
         &|name| {
-            crate::loops::local_of(check, name).is_some()
+            crate::writes::local_of(check, name).is_some()
                 || label(check, name).is_some_and(|label| label.closed.is_some())
         },
         &mut |name, _| {
@@ -187,7 +187,7 @@ fn mentioned<'s>(check: &mut Elaborator<'s>, node: Node) -> Elab<Vec<Closed<'s>>
         statement,
         node,
         &|name| {
-            crate::loops::local_of(check, name).is_some()
+            crate::writes::local_of(check, name).is_some()
                 || label(check, name).is_some_and(|label| label.closed.is_some())
         },
         &mut |name, _| {
@@ -200,7 +200,7 @@ fn mentioned<'s>(check: &mut Elaborator<'s>, node: Node) -> Elab<Vec<Closed<'s>>
     );
     let mut closed: Vec<(usize, Closed<'s>)> = Vec::new();
     for name in named {
-        let locals = match crate::loops::local_of(check, name) {
+        let locals = match crate::writes::local_of(check, name) {
             Some((Value::Local(local), depth)) => vec![(depth, name, local)],
             Some(_) => Vec::new(),
             None => label(check, name)

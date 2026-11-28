@@ -517,7 +517,7 @@ pub(crate) struct BinderRecord<'s> {
     /// The local it stands for (`Elaboration::origin_of`).
     origin: Option<Local>,
     /// Whether it is a binding of the source that hides a variable a
-    /// loop in work writes (`loops.rs`, `hiding`).
+    /// loop in work writes (`writes.rs`, `hiding`).
     hides: bool,
 }
 
@@ -699,7 +699,7 @@ pub(crate) struct Elaboration<'s> {
 #[derive(Default)]
 pub(crate) struct OfStatement<'s> {
     /// The part in work each block, `match` or loop ends, by its node
-    /// (`loops.rs`, `hand_on`).
+    /// (`writes.rs`, `hand_on`).
     pub(crate) ends_at: Map<Node, usize>,
     /// Where the binders of the function type whose result is written
     /// next start in the scope: a bare name of that result names one.
@@ -741,8 +741,8 @@ pub(crate) struct OfStatement<'s> {
     /// The body of the function in work, while it is walked.
     pub(crate) body: Option<Node>,
     /// Where each name is written in the statement in work, by the place
-    /// of its token, read when first asked (`loops.rs`, `read_after`).
-    pub(crate) name_places: Option<crate::loops::NamePlaces<'s>>,
+    /// of its token, read when first asked (`writes.rs`, `read_after`).
+    pub(crate) name_places: Option<crate::writes::NamePlaces<'s>>,
     /// The member whose body the statement in work gives.
     pub(crate) defining: Option<Member>,
 }

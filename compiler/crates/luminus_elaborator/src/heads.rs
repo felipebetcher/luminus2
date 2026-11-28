@@ -83,7 +83,8 @@ use luminus_terms::Read as _;
 use luminus_terms::Unknown;
 
 use crate::elaboration::{Elab, Elaborator, Stop, node as at_node};
-use crate::loops::{Handed, Rebinding, WriterLevel};
+use crate::loops::Handed;
+use crate::writes::{Rebinding, WriterLevel};
 
 /// The head of a loop in work or decided, by its place among
 /// `Elaboration::heads`.
@@ -688,10 +689,10 @@ fn holds(
         (at.node, at.parts[part].entry, at.parts[part].type_)
     };
     let asked = match choice {
-        Choice::Kept => crate::loops::telescoped(check, entry)?,
+        Choice::Kept => crate::writes::telescoped(check, entry)?,
         Choice::Follows(at) => {
             let (name, _, view) = check.elaboration.heads[head].parts[part].follows[at];
-            let current = crate::loops::current(check, name)?;
+            let current = crate::writes::current(check, name)?;
             let current = check.value(&current)?;
             match view {
                 Some(view) => number(check, view, current)?,

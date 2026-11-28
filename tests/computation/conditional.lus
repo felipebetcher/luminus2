@@ -44,3 +44,6 @@ external first: function (b: Box) -> Natural;
 external first_made_proved: function (n: Natural, small: n < 5) -> Equal(first(Box.Make(n)), n);
 first_made = function (n: Natural, small: n < 5) -> Computes(first(Box.Make(n)), n) { first_made_proved(n, small) };
 in_place = function (n: Natural, small: n < 5) -> Equal(first(pack(n)), n) { _ };
+// And up to the equations in scope: `first(y)` where `y == .Make(n)` is
+// held is matched as `first(.Make(n))`.
+held = function (n: Natural, small: n < 5, y: Box, same: Equal(y, Box.Make(n))) -> Equal(first(y), n) { _ };

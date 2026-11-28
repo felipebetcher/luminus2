@@ -1021,7 +1021,7 @@ pub(crate) fn body_binders(check: &mut Elaborator<'_>, block: Node) -> Vec<Token
 pub(crate) fn binder_cells(check: &mut Elaborator<'_>, item: Node, names: &[Token]) -> Elab<()> {
     for &name in names {
         let written = check.elaboration.statement.token_text(name);
-        let Some((Value::Local(local), _)) = crate::loops::local_of(check, written) else {
+        let Some((Value::Local(local), _)) = crate::writes::local_of(check, written) else {
             continue;
         };
         if crate::cells::cell_of(check, local).is_some() || !has_cell(check, name, local)? {

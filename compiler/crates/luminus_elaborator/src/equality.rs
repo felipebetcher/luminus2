@@ -196,8 +196,8 @@ struct Lemmas {
 }
 
 /// The values read into nodes.
-struct Reader {
-    closure: Closure,
+pub(crate) struct Reader {
+    pub(crate) closure: Closure,
     nodes: Vec<Read>,
     heads: Map<(usize, Member), Option<Head>>,
     callees: Vec<Callee>,
@@ -278,28 +278,19 @@ pub(crate) fn closure(check: &mut Elaborator<'_>, goal: &deciders::Goal<'_>) -> 
     let Some(lemmas) = lemmas(check)? else {
         return Ok(Answer::NotMine);
     };
-    let mut hypotheses = goal.hypotheses(check)?;
-    // The steps of the contents the goal and the equations read, as
-    // equations of their own.
-    let mut sides = Vec::new();
-    if let Goal::Equal { left, right, .. } = opened.goal {
-        sides.extend([left, right]);
-    }
-    for &(_, type_) in &hypotheses {
-        if let Some([_, left, right]) = check.equal_sides(type_)? {
-            sides.extend([left, right]);
-        }
-    }
-    let mut visited = crate::conditional::Visited::default();
-    let steps =
-        check.nested(|check| crate::conditional::steps(check, goal, &sides, &mut visited))?;
+    let hypotheses = goal.hypotheses(check)?;
+    // The rules with a condition, matched over the closure's classes in
+    // its rounds (`conditional.rs`).
+    let mut matching = crate::conditional::Matching::default();
+    let searched = check
+        .nested(|check| search(check, &lemmas, &opened, &hypotheses, (goal, &mut matching)))?;
+    let steps = matching.steps;
     if let Some(budget) = steps.stopped {
         return Ok(Answer::Fails(Failure::Stopped(budget)));
     }
-    hypotheses.extend(steps.made);
     let undecided = steps.undecided;
     let conditions = steps.proof;
-    Ok(match search(check, &lemmas, &opened, &hypotheses)? {
+    Ok(match searched {
         // The proofs of the conditions the hypotheses made rest on, each
         // a step before it.
         Searched::Found(found, result) => {
@@ -405,7 +396,15 @@ pub(crate) fn of_atoms(
     }
     let mut exchange = Exchange::default();
     if !matches!(
-        exchanged(check, &mut reader, &lemmas, hypotheses, &mut exchange, None)?,
+        exchanged(
+            check,
+            &mut reader,
+            &lemmas,
+            hypotheses,
+            &mut exchange,
+            None,
+            None
+        )?,
         Closed::Consistent
     ) {
         return Ok(Of::default());
@@ -437,7 +436,7 @@ pub(crate) type Of = (Vec<(Value, Value)>, Vec<Split>);
 pub(crate) type ReadAtoms<'a> = (&'a [(Value, bool)], &'a [Value], &'a [Value]);
 
 /// A reader with nothing read.
-fn new_reader(check: &mut Elaborator<'_>) -> Reader {
+pub(crate) fn new_reader(check: &mut Elaborator<'_>) -> Reader {
     let quotient = check
         .elaboration
         .role(Role::Quotient)
@@ -460,6 +459,50 @@ fn new_reader(check: &mut Elaborator<'_>) -> Reader {
         equations: Vec::new(),
         differences: Vec::new(),
         exclusions: Vec::new(),
+    }
+}
+
+impl Reader {
+    /// The classes of the values read, for the matcher of the rules with
+    /// a condition (`conditional.rs`): the value of each node a member of
+    /// its class, and each value interned read as its node's class. O(the
+    /// nodes and the values interned).
+    pub(crate) fn classes(&self) -> luminus_kernel::Classes {
+        let mut classes = luminus_kernel::Classes::default();
+        for (at, read) in self.nodes.iter().enumerate() {
+            let class = self.closure.class_name(Node(at as u32)).0;
+            classes.insert(read.value, class, true);
+        }
+        for (&(value, _), &(_, node)) in &self.interned {
+            classes.insert(value, self.closure.class_name(node).0, false);
+        }
+        classes
+    }
+
+    /// The node of each value read: the value of a node, or a value
+    /// interned as it. O(the nodes and the values interned).
+    pub(crate) fn nodes_of_values(&self) -> Map<Value, Node> {
+        let mut nodes = Map::default();
+        for (&(value, _), &(_, node)) in &self.interned {
+            nodes.insert(value, node);
+        }
+        for (at, read) in self.nodes.iter().enumerate() {
+            nodes.entry(read.value).or_insert(Node(at as u32));
+        }
+        nodes
+    }
+
+    /// The nodes that are calls, in the order they were read.
+    pub(crate) fn calls(&self) -> Vec<Node> {
+        (0..self.nodes.len() as u32)
+            .map(Node)
+            .filter(|&node| self.closure.applied(node).is_some())
+            .collect()
+    }
+
+    /// The value a node was read from.
+    pub(crate) fn value_of(&self, node: Node) -> Value {
+        self.nodes[node.0 as usize].value
     }
 }
 
@@ -891,6 +934,7 @@ fn search(
     lemmas: &Lemmas,
     opened: &Opened,
     hypotheses: &[(Value, Value)],
+    rules: (&deciders::Goal<'_>, &mut crate::conditional::Matching),
 ) -> Elab<Searched> {
     // Two sides that convert are one: `.Reflexivity`, as a proof written
     // by hand is, whatever the closure reads of them.
@@ -915,7 +959,20 @@ fn search(
         given(check, &mut reader, proof, type_)?;
     }
     let mut exchange = Exchange::default();
-    let conflict = match exchanged(check, &mut reader, lemmas, hypotheses, &mut exchange, goal)? {
+    let (asked, matching) = rules;
+    let closed = exchanged(
+        check,
+        &mut reader,
+        lemmas,
+        hypotheses,
+        &mut exchange,
+        goal,
+        Some((asked, &mut *matching)),
+    )?;
+    if let Some(budget) = matching.steps.stopped {
+        return Ok(Searched::Stopped(budget));
+    }
+    let conflict = match closed {
         Closed::Contradiction(conflict) => Some(conflict),
         Closed::Stopped => return Ok(Searched::Stopped(Budget::Merges)),
         Closed::Consistent => None,
@@ -1088,7 +1145,9 @@ fn exchanged(
     hypotheses: &[(Value, Value)],
     exchange: &mut Exchange,
     goal: Option<(Node, Node)>,
+    rules: Option<(&deciders::Goal<'_>, &mut crate::conditional::Matching)>,
 ) -> Elab<Closed> {
+    let mut rules = rules;
     loop {
         match reader.closure.close(check.limits().merges) {
             Closed::Consistent => {}
@@ -1107,8 +1166,16 @@ fn exchanged(
                 continue;
             }
             exchange.asked.insert((left, right), exchange.shared.len());
+            let instances = rules
+                .as_ref()
+                .map_or(&[][..], |(_, matching)| &matching.steps.made[..]);
             let known = known.get_or_insert_with(|| {
-                hypotheses.iter().chain(&exchange.shared).copied().collect()
+                hypotheses
+                    .iter()
+                    .chain(&exchange.shared)
+                    .chain(instances)
+                    .copied()
+                    .collect()
             });
             if let Some(proof) = numbers_equal(check, reader, lemmas, known, left, right)? {
                 exchange.know(left, right);
@@ -1130,6 +1197,16 @@ fn exchanged(
             if let Some(casts) = arguments_cast(check, reader, left, right)? {
                 reader.closure.cast_congruence(left, right, casts);
                 new = true;
+            }
+        }
+        // The rules with a condition, matched modulo the classes as they
+        // stand; each instance an equation given.
+        if let Some((asked, matching)) = rules.as_mut() {
+            if crate::conditional::instances(check, asked, reader, matching)? {
+                new = true;
+            }
+            if matching.steps.stopped.is_some() {
+                return Ok(Closed::Consistent);
             }
         }
         if !new {
@@ -1291,7 +1368,12 @@ fn reflexivity(check: &mut Elaborator<'_>, lemmas: &Lemmas, opened: &Opened) -> 
 }
 
 /// Gives the closure a hypothesis that is an equation or a difference.
-fn given(check: &mut Elaborator<'_>, reader: &mut Reader, proof: Value, type_: Value) -> Elab<()> {
+pub(crate) fn given(
+    check: &mut Elaborator<'_>,
+    reader: &mut Reader,
+    proof: Value,
+    type_: Value,
+) -> Elab<()> {
     // A record of facts is read by its fields, each a record met once on
     // the way down: a hypothesis that is a proposition is in scope whole,
     // and a lemma of several facts gives one.
@@ -1432,7 +1514,7 @@ fn indexed_last(
 
 /// The node of a value of a type, brought to its normal form one level at
 /// a time.
-fn intern<'s>(
+pub(crate) fn intern<'s>(
     check: &mut Elaborator<'s>,
     reader: &mut Reader,
     value: Value,

@@ -397,7 +397,7 @@ fn infer_other<'s>(check: &mut Elaborator<'s>, node: Node) -> Elab<Typed> {
         } => {
             let motive = unknown_expected(check, node)?;
             let writes =
-                crate::loops::writing_part(check, node, (Some(motive), true), |check, asked| {
+                crate::writes::writing_part(check, node, (Some(motive), true), |check, asked| {
                     match_(check, node, scrutinee, branches, asked)
                 })?;
             match writes {
@@ -406,7 +406,7 @@ fn infer_other<'s>(check: &mut Elaborator<'s>, node: Node) -> Elab<Typed> {
             }
         }
         Expression::Block { items, has_value } => {
-            let writes = crate::loops::writing_part(check, node, (None, true), |check, asked| {
+            let writes = crate::writes::writing_part(check, node, (None, true), |check, asked| {
                 block(check, node, items, has_value, Some(asked))
             })?;
             match writes {
@@ -626,10 +626,12 @@ fn check_form<'s>(check: &mut Elaborator<'s>, node: Node, expected: Expected) ->
             scrutinee,
             branches,
         } => {
-            let writes =
-                crate::loops::writing_part(check, node, (Some(expected), true), |check, asked| {
-                    match_(check, node, scrutinee, branches, asked)
-                })?;
+            let writes = crate::writes::writing_part(
+                check,
+                node,
+                (Some(expected), true),
+                |check, asked| match_(check, node, scrutinee, branches, asked),
+            )?;
             match writes {
                 Some(typed) => Ok(typed),
                 None => match_(check, node, scrutinee, branches, expected),
@@ -637,10 +639,12 @@ fn check_form<'s>(check: &mut Elaborator<'s>, node: Node, expected: Expected) ->
         }
         Expression::Hole => hole(check, node, Some(expected)),
         Expression::Block { items, has_value } => {
-            let writes =
-                crate::loops::writing_part(check, node, (Some(expected), true), |check, asked| {
-                    block(check, node, items, has_value, Some(asked))
-                })?;
+            let writes = crate::writes::writing_part(
+                check,
+                node,
+                (Some(expected), true),
+                |check, asked| block(check, node, items, has_value, Some(asked)),
+            )?;
             match writes {
                 Some(typed) => Ok(typed),
                 None => block(check, node, items, has_value, Some(expected)),
@@ -1385,7 +1389,7 @@ fn mention<'s>(check: &mut Elaborator<'s>, node: Node, name: Token) -> Elab<Type
     if crate::loops::loop_named(check, written).is_some() {
         return Err(crate::loops::misplaced_name(check, node, &[]));
     }
-    if let Some(join) = crate::loops::label_join(check, written) {
+    if let Some(join) = crate::labels::label_join(check, written) {
         return Ok(check.variable(Fresh::NEW, join)?);
     }
     // The label of the function of the definition in work names the
@@ -1685,7 +1689,7 @@ pub(crate) fn operand<'s>(
                 ) =>
         {
             let written = statement.token_text(name);
-            match crate::loops::local_of(check, written) {
+            match crate::writes::local_of(check, written) {
                 Some((Value::Local(local), _)) if check.is_constant(local) => {
                     Some(check.variable(Fresh::NEW, local)?)
                 }
@@ -1717,7 +1721,7 @@ pub(crate) fn operand<'s>(
                     )
                 ) =>
         {
-            match crate::loops::local_of(check, statement.token_text(name)) {
+            match crate::writes::local_of(check, statement.token_text(name)) {
                 Some((Value::Local(local), _)) => Some(local),
                 _ => None,
             }
@@ -2725,7 +2729,8 @@ fn refined_path<'s>(
     if steps.is_empty() || !check.elaboration.context.any::<crate::front::Front>() {
         return Ok(None);
     }
-    let Some((Value::Local(mut at), _)) = crate::loops::local_of(check, statement.token_text(head))
+    let Some((Value::Local(mut at), _)) =
+        crate::writes::local_of(check, statement.token_text(head))
     else {
         return Ok(None);
     };
@@ -2789,7 +2794,7 @@ pub(crate) fn match_on<'s>(
     if let Some(on) = waits {
         // Its ends are walked when the walk is taken up, after its
         // statement may have gone on.
-        let ends = crate::loops::ends_at(check, node);
+        let ends = crate::writes::ends_at(check, node);
         crate::meetings::decided_before(check, node, ends)?;
         let step = Step::Match {
             node,
@@ -2818,7 +2823,7 @@ pub(crate) fn match_on<'s>(
         .collect();
     // A rule that reads the motive before its branches reads it decided.
     if check.reads_motive(scrutinee_type)? {
-        let ends = crate::loops::ends_at(check, node);
+        let ends = crate::writes::ends_at(check, node);
         crate::meetings::decided_before(check, node, ends)?;
     }
     let sides = (scrutinee_type, scrutinee_value);

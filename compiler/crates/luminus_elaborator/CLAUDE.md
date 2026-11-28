@@ -51,8 +51,10 @@ it is for, the rule it runs, its cost and what it does not read yet.
 - `cells`: a binder with an address, and a value in no place that is
   indexed, as a cell in the frame.
 - `conditional`: the rules of computation with a condition, read by the
-  two decided procedures: matched by the kernel's tree, each condition a
-  part of the goal, each instance a hypothesis; and the rules of a goal
+  two decided procedures: matched by the kernel's tree modulo the
+  classes of a congruence closure, each instance tried once for its rule
+  and the classes it binds, each condition a part of the goal, each
+  instance an equation given to the closure; and the rules of a goal
   (`Gives`), each proving a goal of its head under its conditions
   (`by_rules`), which the driver asks where the decider of the head does
   not prove it.
@@ -131,14 +133,17 @@ it is for, the rule it runs, its cost and what it does not read yet.
   keeps, of a cut and of a cut by `Divisible` where a step stands are its
   (`content_value`, `content_constructor`, `kept_constructor`,
   `cut_pieces`, `divided_pieces`).
-- `kept`: what an answer kept across steps of the walk read, the
-  deepest refinement its reading read (`Stamp`), and where it still
-  holds; nothing kept is read again where the run takes no shortcut.
 - `judgment`: the decider of the judgments read off a type, `Objective`,
   `Splits`, `Capturable`, `NoSize`, `Plain`, `NoMask` and `OneValue`: the kernel's
   walk with the facts of the scope as data, and each premise of an
   instance that is no judgment it hands back searched, in its order, as a
   part of the goal (`Goal::named_part`).
+- `kept`: what an answer kept across steps of the walk read, the
+  deepest refinement its reading read (`Stamp`), and where it still
+  holds; nothing kept is read again where the run takes no shortcut.
+- `labels`: the code after a part that jumps out of itself, a label
+  bound in front of its statement whose entry is the part, with the
+  drivers of a label (`label_bound`, `label_ended`).
 - `literals`: numbers, floats, lists, a value repeated, vectors, strings
   and the address of a constant.
 - `local`: a member a block binds by name, written over the locals it
@@ -152,10 +157,9 @@ it is for, the rule it runs, its cost and what it does not read yet.
   where a type asks entries to be found (`answers`).
 - `logs`: what the elaboration of a block appends, held in one value so
   that an attempt given up drops all of it.
-- `loops`: a write to a local, a `loop`, a function in a body that calls
-  itself, and the ends and labels of parts that write or jump, with the
-  drivers of the end of a join point and of a label (`join_ended`,
-  `label_bound`, `label_ended`).
+- `loops`: a `loop`, a function in a body that calls itself, the
+  jumps to them and what a join point is handed, with the driver of the
+  end of a join point (`join_ended`).
 - `marks`: what the prefixes at the head of a node say, read in one
   place.
 - `measure`: the measure the checker finds where a part calls itself
@@ -271,6 +275,9 @@ it is for, the rule it runs, its cost and what it does not read yet.
   unknown it waits on, and what one chooses for itself where its
   statement or its definition ends (`Chosen`), walked by the rule of its
   form, which cannot wait again.
+- `writes`: a write to a local, a part that writes, the ends of a part
+  (`Ends`, `exit`, `hand_on`) and the rebinding of the scope over the
+  binders of a loop (`Rebinding`).
 
 ## Across modules
 
