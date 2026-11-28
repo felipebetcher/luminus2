@@ -1534,7 +1534,7 @@ fn without_body<'s>(
 /// whose arguments are then read (`language/proofs.md`, Decided
 /// arithmetic, Terms: a stuck call is an atom), read as written
 /// (`Check::read_through`).
-fn computed(check: &mut Elaborator<'_>, value: Value) -> Elab<Value> {
+pub(crate) fn computed(check: &mut Elaborator<'_>, value: Value) -> Elab<Value> {
     let mut at = check.read_through(value)?;
     let mut last_call = None;
     let mut operation = None;
