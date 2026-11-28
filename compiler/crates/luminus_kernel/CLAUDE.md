@@ -257,7 +257,9 @@ arm of the work (`luminus_cli/tests/structure.rs`).
   to its binder's type as a part a rule takes (`has_type_or_waits`),
   what it leaves blocked answered beside (`Fitted`), and a value
   whose type is not on its head, a function, is checked against the
-  binder as the kernel checks it. A value of another type is
+  binder as the kernel checks it; so is such a function applied, against
+  the type it is given at (`Callee::Typed`), as the family of a shell
+  is. A value of another type is
   `Wrong::Unfitted`, the run told both types. `as_type` is a value asked
   to be a type, an `Expected`: `hole_of` and a decider's goal take one.
   The kernel's own rules build values with `State::applied`, the raw
@@ -827,7 +829,9 @@ arm of the work (`luminus_cli/tests/structure.rs`).
   value forms is one), a range of an array and an address at another
   type (`AtOffset`, `Retype`, each checked of the count of binders the
   step of an address reads by place), `Divisible`, whose instance a cut
-  by field takes in the place of the shell (`divided.rs`), `pack` and
+  by field takes in the place of the shell (`divided.rs`), `Shelled`,
+  whose instance a cut with a shell takes for a token of another former,
+  `pack` and
   `unpack` (`Packing`), through which
   the frame of a cell of `Unaligned` of a record reads its fields
   (`cells.rs`), `outer` (`Outer`), whose
@@ -1150,7 +1154,11 @@ arm of the work (`luminus_cli/tests/structure.rs`).
   content it is at the whole. The tokens a move takes are held as the
   arguments of a `tracked function` are (`token_given`). A move is a new
   value, which nothing opens (`Head::Unopened`). `Known::Former` states which
-  former of `memory.lus` is `Pointer`, `Access` and `Shell` (`Memory`).
+  former of `memory.lus` is `Pointer`, `Access` and `Shell` (`Memory`). A
+  shell names the family of the token it was cut from (`shell_parts`), and
+  the cut and the mend read the token and each piece of a cell through it
+  (`family_parts`), so one rule cuts an access and a token of another
+  former through its instance of `Shelled`.
   `Check::address_step` is the one reader of a step of an address: the
   address of a field of the record of a constructor (`FieldAt`), a range
   of an array (`at_offset`), `retype` of
@@ -1164,8 +1172,8 @@ arm of the work (`luminus_cli/tests/structure.rs`).
   constructor is refused.
 - `tags.rs` is the value in a cell read for its tag
   (`Primitive::Tag`), the scrutinee of a `match` on an address: the
-  token at the cell, an access or a shell whose layout keeps the tag
-  where no field is (`tag_bytes`), held looked at and not taken
+  token at the cell, an access or a shell of the family of `Access`
+  whose layout keeps the tag where no field is (`tag_bytes`), held looked at and not taken
   (`Given::looked`, which the count refuses where a use on the path took
   the token), and the value, erased, which is its value. The `match`
   binds its fields at `ghost` and looks at the tag in the cell
@@ -1186,7 +1194,12 @@ arm of the work (`luminus_cli/tests/structure.rs`).
 - `divided.rs` is the cut by field of a token of another former than
   `Access` through its instance of `Divisible`, and its mend: the same
   rules as an access's (`Primitive::Cut` and `Mend`, `through`), the
-  instance in the place of the shell. The family of the instance says
+  instance in the place of the shell. It reads a family of tokens
+  (`Family`): its former and where each of its binders stands among the
+  former's arguments, for `Divisible` and for the family of a shell
+  (`Shelled`), which `cells.rs` cuts and mends by: the family of
+  `Access` with no instance (`of_access`), another through its
+  instance of `Shelled`, the mend from the shell alone. The family of the instance says
   where the cell type, the address and the part stand among the
   former's arguments, so the rule reads them off the token and each
   piece and builds nothing: each piece is the family at a field in the

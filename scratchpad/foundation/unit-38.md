@@ -120,6 +120,14 @@ On the branch (commit `9ae3ba320` and after):
   address (`language/syntax.md`, a sentence added). Programs:
   `tests/memory/variant_cells.lus`, `tests/memory/full_variant.lus`,
   `tests/matching/match_address.lus`.
+- Part 6: `Shell` names the family it was cut from, the access's by
+  default; `Shelled(Token)` of `memory.lus` is the trait of a cut with a
+  shell, whose instance the kernel's cut takes (`divided.rs`, `Family`;
+  `cells.rs`, `cut_stands`, `mend_stands`) and the search finds
+  (`tokens/divided.rs`, `cut_shelled`; `tokens/mend.rs`, `mended_at` by
+  the former asked). `no_mask_of_shell` and `fractional_of_shell` take the
+  judgment of the family's token as a premise. Program:
+  `tests/tokens/shell_other_former.lus`.
 - Part 3 for a cell: the start (`starts.rs`, the kernel's cut reading
   `kept` off the shell it states, the mend reading the constructor from
   `kept`), `.Uninitialized` at part 1 where every piece is empty.
@@ -138,8 +146,8 @@ On the branch (commit `9ae3ba320` and after):
 - A cell of an array started (needs unit 34's cut by cell).
 - `.Uninitialized` below the fields of `.D`, and an erased or `tracked`
   field given in a start.
-- a5.17 (part 5), the shell of another former (part 6), unit 37's index
-  equation and unit 14's erased path (part 7).
+- a5.17 (part 5), unit 37's index equation and unit 14's erased path
+  (part 7).
 
 ## Learned
 
@@ -149,30 +157,3 @@ On the branch (commit `9ae3ba320` and after):
   `.Taken(_, _)`, refused by LUS2059 where the callee runs, a `match` on
   an address with no token, and `.Empty { p.guest.pointer }`, a field
   `.Empty` has not; the programs in `tests/` are written right.
-
-## Next
-
-Part 6, as designed and not built:
-
-- `memory.lus`: `Shell` gains a last binder `family: function (T: Type,
-  at: Pointer(T), content: Content(T), part: Part) -> tracked Type =
-  function (T, at, content, part) { Access(at, content, part = part) }`
-  (`Access` is declared before `Shell`); `no_mask_of_shell` and
-  `fractional_of_shell` take it. A trait `Shelled(Token)` of that family's
-  type, a `ghost type` of no field as `Divisible`, `#[role(Shelled)]`,
-  `Known::Shelled` (`known.rs`, as `is_divisible`), and its row in
-  `model/README.md`: an instance assumes its former is cut so, owed.
-- Kernel: `shell_parts` reads seven (`known.rs` checks the arity, 6 today);
-  the cut through an instance reads the instance's former, `Divisible` or
-  `Shelled`; through `Shelled` it is `cut_stands` with the token's
-  `[of, at, content, part]` read at the family's places (as
-  `divided_whole` reads them) and each piece the family at its field in
-  place of `Access`, the shell naming the family. The mend takes the shell
-  alone, as an access's: its family says which token it gives, and a
-  shell exists only from a cut that took the instance.
-- Elaborator: `pieces.rs`, `shell_type` writes the family; the search
-  cuts a token whose former has a `Shelled` instance as it cuts an access
-  (`tokens/address.rs`, `cut_down`, where `is_access` chooses today).
-- Program: `a5/m2/shell_other_former.lus`, its instance written
-  `#[instance] external shelled_of_mine: Shelled(function (T, at,
-  content, part) { Mine(at, content, part = part) });`.

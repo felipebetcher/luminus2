@@ -231,9 +231,10 @@ states), a range, a cell, a view of a cell of a some-type. Each kind of step giv
 another (`luminus_elaborator`, `addresses.rs`), its cut and its mend. A
 field step is cut and mended by a rule of the kernel, since its pieces
 are the record's fields, a tuple no declaration states for every record:
-an access with its shell, a token of another former through its
-instance of `Divisible`, which takes the shell's place (`divided.rs` of
-each crate). A range and a cell are cut and mended by moves, calls
+an access with its shell, a token of another former that holds its
+content through its instance of `Shelled`, with a shell that names its
+family, and one that holds none through its instance of `Divisible`,
+which takes the shell's place (`divided.rs` of each crate). A range and a cell are cut and mended by moves, calls
 through an instance (`moved_through`), whose types a declaration states.
 A view is cut and mended by the two moves of a view, one rule of the
 kernel (`cell_views.rs`), since no declaration states them for every

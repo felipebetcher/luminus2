@@ -913,9 +913,10 @@ mend, the tag of a variant read through an access or a shell
 some-type with its two moves ([Views](#views)): no declaration states them for
 every record and every some-type, whose fields and binders left out are a
 telescope. The same cut and mend take a token
-of another former through its instance of `Divisible`, with no shell
+of another former through its instance of `Divisible`, with no shell, or of
+`Shelled`, with a shell that names its family
 ([The search for tokens](tokens.md#the-search-for-tokens)): the instance is the
-`external`. `Pointer` and `Array` name them, and a new record adds no
+`external`. The tag is read through the shell of an access only. `Pointer` and `Array` name them, and a new record adds no
 `external`. The cell of a local with an address is the
 checker's too. `Access` and `Shell` are `tracked` by their type
 ([Where marks are written](theory.md#where-marks-are-written)).

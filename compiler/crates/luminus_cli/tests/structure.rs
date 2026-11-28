@@ -772,8 +772,9 @@ const DECIDERS: &[Decider] = &[
                  search written in front as any move is",
             ),
             (
-                "luminus_elaborator/src/pieces.rs free cut_at",
-                "the cut of an access, a move of the search written in front as any move is",
+                "luminus_elaborator/src/pieces.rs free cut_of",
+                "the cut of an access, or of a token through its former's instance of `Shelled`, \
+                 a move of the search written in front as any move is",
             ),
             (
                 "luminus_elaborator/src/pieces.rs free mend",
@@ -1661,7 +1662,10 @@ const TOKEN_ROLES: &[(&str, &str)] = &[
         "Access",
         "the access, whose cut by field and mend are the kernel's",
     ),
-    ("Shell", "what the kernel's cut of an access leaves"),
+    (
+        "Shell",
+        "what the kernel's cut of an access, or of a token through `Shelled`, leaves",
+    ),
     (
         "Content",
         "what a cell holds, which a request asks of an access",
@@ -1677,6 +1681,10 @@ const TOKEN_ROLES: &[(&str, &str)] = &[
     (
         "Divisible",
         "the trait a token is cut by field and mended through, with no shell",
+    ),
+    (
+        "Shelled",
+        "the trait a token is cut by field through as an access is, with a shell",
     ),
     ("Forgettable", "the trait a token is forgotten through"),
     (

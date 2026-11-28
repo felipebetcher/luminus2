@@ -1409,6 +1409,7 @@ fn state_role(
         Role::Splits => Some(Known::Judged(luminus_terms::Judgment::Splits)),
         Role::Fractional => Some(Known::Fractional),
         Role::Divisible => Some(Known::Divisible),
+        Role::Shelled => Some(Known::Shelled),
         Role::Capturable => Some(Known::Judged(luminus_terms::Judgment::Capturable)),
         Role::NoSize => Some(Known::Judged(luminus_terms::Judgment::NoSize)),
         Role::Plain => Some(Known::Judged(luminus_terms::Judgment::Plain)),

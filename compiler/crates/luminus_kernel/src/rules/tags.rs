@@ -72,8 +72,10 @@ impl<'s> Check<'s> {
         let (of, content) = match self.access_parts(token)? {
             Some([of, _, content, _]) => (of, content),
             None => match self.shell_parts(token)? {
-                Some([of, _, content, ..]) => {
-                    if self.tag_bytes(of)? != TagBytes::Outside {
+                Some([of, _, content, .., family]) => {
+                    // Only the cut of an access is known to leave the tag
+                    // in the cell (`model/README.md`).
+                    if !self.shell_of_access(family)? || self.tag_bytes(of)? != TagBytes::Outside {
                         return Err(Wrong::Tag.into());
                     }
                     (of, content)
