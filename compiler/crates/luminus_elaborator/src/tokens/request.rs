@@ -444,7 +444,7 @@ pub(super) fn of_class(
     check: &mut Elaborator<'_>,
     key: crate::addresses::Root,
 ) -> Elab<Vec<crate::unify::Token>> {
-    let mut roots: Vec<crate::addresses::Root> = match key {
+    let roots: Vec<crate::addresses::Root> = match key {
         crate::addresses::Root::Local(root) => crate::addresses::class(check, root)?
             .into_iter()
             .map(crate::addresses::Root::Local)
@@ -452,15 +452,8 @@ pub(super) fn of_class(
         other => vec![other],
     };
     // A token whose address starts from a part of a loop's head may be at
-    // any address: it is read where the search compares it.
-    if !roots.contains(&crate::addresses::Root::Waiting) {
-        roots.push(crate::addresses::Root::Waiting);
-    }
-    let mut tokens = Vec::new();
-    for root in roots {
-        tokens.extend(crate::unify::tokens_at(check, root)?);
-    }
-    Ok(tokens)
+    // any address: `tokens_at` reads it too, and the search compares it.
+    crate::unify::tokens_at(check, &roots)
 }
 
 /// The tokens of one key whose head is the one asked: for a head that is

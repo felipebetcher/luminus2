@@ -378,8 +378,10 @@ fn of_term(
     Ok(made)
 }
 
-/// The accesses in scope at an address: those kept under its root whose
-/// address converts with it as it stands (`unify.rs`, `by_root`). It
+/// The accesses in scope at an address: those kept under its root, or
+/// under no root since their address starts from a part of a loop's head
+/// (`addresses::Root::Waiting`), whose address converts with it as it
+/// stands (`unify.rs`, `by_root`). It
 /// asks no relation of two addresses (`tokens::at_address`), which reads
 /// the arithmetic: through it, three programs of `tests/` broke
 /// (`scratchpad/foundation/unit-35.md`).
@@ -392,7 +394,7 @@ fn at_address(
         return Ok(Vec::new());
     };
     let mut found = Vec::new();
-    for token in crate::unify::tokens_at(check, crate::addresses::Root::Local(root))? {
+    for token in crate::unify::tokens_at(check, &[crate::addresses::Root::Local(root)])? {
         let Some(parts) = check.access_parts(token.type_)? else {
             continue;
         };
