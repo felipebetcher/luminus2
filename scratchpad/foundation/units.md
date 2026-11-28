@@ -183,7 +183,9 @@ check comes first:
   merge may have brought a rule your program meets for the first time
   under a rewrite, which `check.sh` does not hold. Twice in one night
   a new program of one unit broke the closing run on `main` under a
-  rule another unit had just landed.
+  rule another unit had just landed. `./land.sh` runs them too and
+  refuses the landing where one fails; running them first saves the
+  wait for it.
 - `check.sh` whole is run by `./land.sh`, once, on the commit that
   lands, and the closing run follows on `main` (below). A whole run on
   a tip without `main` does not carry over, and five sessions paid both
