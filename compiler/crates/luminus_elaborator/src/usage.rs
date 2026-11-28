@@ -185,7 +185,7 @@ pub(crate) fn text(kind: FaultKind) -> &'static str {
             "`tracked` on a type known to be `free` means `ghost`: write `ghost`"
         }
         FaultKind::CountedInGhostFunction => {
-            "a `ghost function` does not take a value used once: write `ghost`"
+            "an erased function does not take a value used once: write `ghost`"
         }
         FaultKind::ClassDoesNotBelong => "the class of this type is not one asked here",
         FaultKind::BareType => "declare the class: write a mark before `Type`",

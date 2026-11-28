@@ -8,7 +8,7 @@
 threads = std.threads;
 (Obligations, Signal, Made, Unset) = std.threads;
 
-Given = function (state: (signal: Signal, made: Made(signal), unset: Unset(signal))) -> Type { Unit };
+Given = function (state: ghost (signal: Signal, made: Made(signal), unset: Unset(signal))) -> Type { Unit };
 
 given = ghost function (state: ghost (signal: Signal, made: Made(signal), unset: Unset(signal))) -> List(Signal) { [state.signal] };
 

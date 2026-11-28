@@ -628,10 +628,11 @@ pub(crate) enum Obligation {
     InProgram {
         type_: Value,
     },
-    /// A binder of a `ghost function` that writes no mark is of no type
+    /// A binder of an erased function that writes no mark is of no type
     /// known to be used once.
     NotCounted {
         type_: Value,
+        kind: Kinded<Unknown>,
     },
     /// A binder that writes a default does not run, and where it gives
     /// one is no token.
@@ -668,7 +669,7 @@ impl Obligation {
             | Self::Unchosen { type_, .. }
             | Self::NoOpened { type_, .. }
             | Self::InProgram { type_ }
-            | Self::NotCounted { type_ }
+            | Self::NotCounted { type_, .. }
             | Self::Defaulted { type_, .. }
             | Self::DefaultedField { type_, .. } => Some(type_),
             Self::CalledThrough { .. } => None,
@@ -3308,10 +3309,9 @@ impl<'s> Check<'s> {
             Obligation::Belongs { type_, sort } => {
                 (!self.class_of(type_)?.belongs(sort)).then_some(FaultKind::ClassDoesNotBelong)
             }
-            Obligation::NotCounted { type_ } => self
-                .class_of(type_)?
-                .known_used_once()
-                .then_some(FaultKind::CountedInGhostFunction),
+            Obligation::NotCounted { type_, kind } => (self.kind_value(kind)? == Kind::Erased
+                && self.class_of(type_)?.known_used_once())
+            .then_some(FaultKind::CountedInGhostFunction),
             Obligation::Defaulted { mark, type_, given } => {
                 match self.held(mark, type_, Held::Linear)? {
                     Held::Free | Held::Linear => Some(FaultKind::DefaultWhereItRuns),

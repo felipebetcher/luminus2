@@ -69,7 +69,7 @@ use luminus_terms::{Binder, Class, Default, Form, Kind, Kinded, Name, Read, Vari
 use crate::rules::action::FunctionMark;
 use crate::rules::check::Check;
 use crate::rules::class::Held;
-use crate::rules::count::{Framed, Obligation};
+use crate::rules::count::{Framed, Obligation, Spot};
 use crate::rules::level::Found;
 use crate::rules::run::{Refusal, Wrong};
 use crate::rules::termination::{AwaitedBody, AwaitedSignature};
@@ -139,9 +139,14 @@ pub struct Binders<E> {
     count: usize,
     /// The binder asked next.
     position: usize,
-    /// Whether they are the binders of a function stated erased: one that
-    /// writes no mark is told where its type is known to be used once.
-    ghost: bool,
+    /// Whether one that writes no mark is told where the function is
+    /// erased and its type is known to be used once: the binders of a
+    /// function type, and of a constructor stated erased.
+    unmarked_owed: bool,
+    /// Each binder that writes no mark, its type and where it stands,
+    /// where `unmarked_owed`: what it owes is asked once the kind of the
+    /// function type is stated or found.
+    unmarked: Vec<(Value, Spot)>,
     /// Whether one may be a key whose type names no binder before it that
     /// runs: those of a function type.
     keys: bool,
@@ -260,10 +265,10 @@ impl<'s, E: Closing> AskingBinder<E> {
             return Err(Wrong::KeyOutOfPlace.into());
         }
         match mark {
-            Some(mark) => check.oblige(Obligation::Fits { mark, type_ }),
-            None if binders.ghost => check.oblige(Obligation::NotCounted { type_ }),
-            None => Ok(()),
-        }?;
+            Some(mark) => check.oblige(Obligation::Fits { mark, type_ })?,
+            None if binders.unmarked_owed => binders.unmarked.push((type_, check.count.place)),
+            None => {}
+        }
         binders.typed.push((mark, type_));
         Ok(AskingDefault {
             binders,
@@ -471,6 +476,7 @@ impl<'s> AskingResult {
             defaults,
             levels,
             written,
+            unmarked,
             of,
             ..
         } = *self.binders;
@@ -501,6 +507,16 @@ impl<'s> AskingResult {
                 check.oblige(Obligation::Unchosen { mark, type_ })?;
             }
         }
+        // A binder of an erased function that writes no mark is of no type
+        // known to be used once, whether the kind is stated or found
+        // (`language/theory.md`, Three kinds of function): asked where
+        // the binder stands, once the kind is known.
+        let place = check.count.place;
+        for (type_, at) in unmarked {
+            check.count.place = at;
+            check.oblige(Obligation::NotCounted { type_, kind })?;
+        }
+        check.count.place = place;
         // Only a default asks whether the function runs.
         let runs = !defaults.is_empty() && check.kind_value(kind)? != Kind::Erased;
         for (position, mark, type_, given) in defaults {
@@ -539,7 +555,7 @@ impl<'s> Check<'s> {
         &mut self,
         node: Fresh,
         count: usize,
-        (ghost, keys): (bool, bool),
+        (unmarked_owed, keys): (bool, bool),
         of: E,
     ) -> Rule<BindersStep<E>> {
         let environment = self.work.environment(node);
@@ -552,8 +568,9 @@ impl<'s> Check<'s> {
             start,
             count,
             position: 0,
-            ghost,
+            unmarked_owed,
             keys,
+            unmarked: Vec::new(),
             running: Vec::new(),
             typed: Vec::with_capacity(count),
             defaults: Vec::new(),
@@ -600,13 +617,16 @@ impl<'s> Check<'s> {
             None => false,
         };
         self.enter_type();
-        let ghost = stated == Some(Kind::Erased);
         let of = OfFunctionType {
             stated,
             builds,
             of_signature,
         };
-        self.binders(node, count, (ghost, builds.is_none()), of)
+        // The binders of a constructor are read as the type it builds
+        // holds its fields; those of any other function type owe a mark
+        // where its kind, stated or found, is erased.
+        let unmarked_owed = builds.is_none() || stated == Some(Kind::Erased);
+        self.binders(node, count, (unmarked_owed, builds.is_none()), of)
     }
 
     /// The rule of a tuple type: each field's type is a type, under

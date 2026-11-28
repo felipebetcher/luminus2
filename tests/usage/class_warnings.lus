@@ -9,6 +9,10 @@ held = function (word: tracked Word, token: Token) -> Token { token }; //~ WARNI
 // the token.
 stated = ghost function (token: Token, word: Word) -> Word { word }; //~ WARNING LUS2057
 
+// A function whose result is a type is erased as well, its type written or
+// found: its binder only mentions the token too.
+Holding = function (token: Token) -> Type { Word }; //~ WARNING LUS2057
+
 // `= _` on a binder that nothing a call writes fixes and whose type no
 // stage answers for: no call can find it. The fix takes `= _` off.
 Natural = type { Zero, Successor(predecessor: Self) };

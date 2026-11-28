@@ -141,8 +141,9 @@ and its mark give. A function:
   known, `a: T` with `T: Type`, does not make it run: `symmetry` of the prelude
   is erased. An erased function counts nothing: every binder is held `ghost`.
   A function whose result is a type is a **type former**: it unfolds where
-  types are compared, and stands only where nothing runs. In a `ghost
-  function`, a binder of a type known to be used once that writes no mark is a
+  types are compared, and stands only where nothing runs. In an erased
+  function, whatever made it erased and whether its type was written or
+  found, a binder of a type known to be used once that writes no mark is a
   warning (LUS2057), whose fix writes `ghost`: the call does not take it.
 - **is tracked** when it is written `tracked function`. It emits no code and
   counts its tokens. Its binders, the fields of its result and every binder of
