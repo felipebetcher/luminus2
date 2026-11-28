@@ -334,6 +334,10 @@ const DECIDERS: &[Decider] = &[
                 "the type of an atom of the closure",
             ),
             (
+                "luminus_elaborator/src/token_facts.rs free fact_of",
+                "the type of a fact a look gives, a field of the call it writes",
+            ),
+            (
                 "luminus_elaborator/src/tokens/frozen.rs free thawed",
                 "the type of a fact found",
             ),
@@ -587,19 +591,33 @@ const DECIDERS: &[Decider] = &[
     (
         "unify::tokens_at(",
         "luminus_elaborator/",
-        &[(
-            "luminus_elaborator/src/tokens/request.rs free of_class",
-            "the one reader of the tokens kept by root: those of every root of the class",
-        )],
+        &[
+            (
+                "luminus_elaborator/src/token_facts.rs free at_address",
+                "the accesses a fact of tokens is stated of, at an address as it stands: \
+                 owed to read through `tokens::at_address` (scratchpad/foundation/unit-35.md)",
+            ),
+            (
+                "luminus_elaborator/src/tokens/request.rs free of_class",
+                "the one reader of the tokens kept by root: those of every root of the class",
+            ),
+        ],
     ),
     (
         "addresses::root(",
         "luminus_elaborator/",
-        &[(
-            "luminus_elaborator/src/tokens/address.rs free at_address",
-            "the key of the class of the tokens at an address, each then compared by the \
-             relation of two addresses",
-        )],
+        &[
+            (
+                "luminus_elaborator/src/token_facts.rs free at_address",
+                "the key of the accesses a fact of tokens is stated of: owed to read through \
+                 `tokens::at_address` (scratchpad/foundation/unit-35.md)",
+            ),
+            (
+                "luminus_elaborator/src/tokens/address.rs free at_address",
+                "the key of the class of the tokens at an address, each then compared by the \
+                 relation of two addresses",
+            ),
+        ],
     ),
     (
         "Declaration::Constructor",
@@ -1446,6 +1464,19 @@ const DECIDERS: &[Decider] = &[
             "the one reader of the constructor a shell keeps where a step stands",
         )],
     ),
+    // Whether a token is whole is read so too: the kernel's answer
+    // refuses with the unknown it waits on, and the one reader keeps a
+    // part of a head it reaches. Read as it stood, a carried access's part
+    // was "not whole" and every cut, mend and write of a whole cell after
+    // it was LUS4019 (unit 41).
+    (
+        ".is_whole(",
+        "luminus_elaborator/",
+        &[(
+            "luminus_elaborator/src/heads.rs free is_whole",
+            "the one reader of whether a part is the whole where a step stands",
+        )],
+    ),
     (
         "check.alone(",
         "luminus_elaborator/",
@@ -1725,6 +1756,14 @@ const DECIDERS: &[Decider] = &[
                 "a part read back over a variable where every end agrees",
             ),
             (
+                "luminus_elaborator/src/meetings.rs free logged",
+                "the starts of a log that keep as much, one where their indices are one",
+            ),
+            (
+                "luminus_elaborator/src/heads.rs free holds",
+                "a head's decision: whether a part's place at a call is of its candidate's type",
+            ),
+            (
                 "luminus_elaborator/src/loops.rs free followed",
                 "the written variables a part of a head may follow, its candidates",
             ),
@@ -1762,6 +1801,61 @@ const DECIDERS: &[Decider] = &[
             ),
         ],
     ),
+    // What a branch of a `match` binds after its fields is one answer,
+    // the rule's (`luminus_kernel`, `matching.rs`, `bound_equations`),
+    // which the probe gives whoever writes a branch: two writers that
+    // counted the hypotheses themselves wrote a proof the rule refused
+    // (unit 38). A branch is written with its hypotheses by the rule, by
+    // a writer that reads the probe, or by quote from what a branch
+    // checked states.
+    (
+        ".branch_with(",
+        "luminus_kernel/",
+        &[
+            (
+                "luminus_kernel/src/writer/builder.rs method write_branch",
+                "the node of a branch a rule writes, the hypotheses it asked",
+            ),
+            (
+                "luminus_kernel/src/writer/proof.rs method part_level",
+                "a proof by cases on a variable, its hypotheses those of the probe (`case_binders`)",
+            ),
+            (
+                "luminus_kernel/src/writer/proof.rs method cases_over",
+                "a proof by cases on a value, its hypotheses those of the probe of the value",
+            ),
+            (
+                "luminus_kernel/src/writer/quote.rs method match_written",
+                "a `match` written back, what it states, as many as the probe of a variable gives where its scrutinee is the variable of a motive",
+            ),
+            (
+                "luminus_kernel/src/writer/quote.rs method sequence",
+                "a statement that takes a value apart written back, what it states",
+            ),
+        ],
+    ),
+    (
+        "bound_equations(",
+        "luminus_kernel/",
+        &[
+            (
+                "luminus_kernel/src/rules/matching.rs the module",
+                "the answer, where it is defined",
+            ),
+            (
+                "luminus_kernel/src/rules/matching.rs method hypotheses",
+                "the rule, at a branch of a `match`",
+            ),
+            (
+                "luminus_kernel/src/rules/matching.rs method bind",
+                "the rule, at a statement that takes a value apart",
+            ),
+            (
+                "luminus_kernel/src/writer/search.rs method probe",
+                "the probe, for whoever writes a branch",
+            ),
+        ],
+    ),
     // The logs a former declares are read by one reader, at a token's
     // arguments, and every meeting and the search take a log from it: a
     // second reader would read a log by the name of a former, or its
@@ -1770,8 +1864,8 @@ const DECIDERS: &[Decider] = &[
         "stated.logs",
         "luminus_elaborator/",
         &[(
-            "luminus_elaborator/src/log_entries.rs free logs_of",
-            "the logs of a token's former, with their monoids at its arguments",
+            "luminus_elaborator/src/log_entries.rs free stated",
+            "the logs of a token's former, which `logs_of` makes the monoids of at its arguments and `declares_log` asks of",
         )],
     ),
 ];
@@ -3135,6 +3229,10 @@ const TABLES: &[(&str, &str)] = &[
     ),
     (
         "luminus_elaborator/src/unify.rs Hypotheses by_root",
+        "an answer read again, as `by_head`",
+    ),
+    (
+        "luminus_elaborator/src/unify.rs Hypotheses by_term",
         "an answer read again, as `by_head`",
     ),
     (

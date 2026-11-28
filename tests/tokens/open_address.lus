@@ -1,0 +1,43 @@
+// tokens.md, The search: an address a request leaves open chooses nothing.
+// The one token whose other arguments are the same answers it and fixes
+// the address; tokens at two addresses that answer are two answers.
+(Pointer, Access) = std.memory;
+
+// The result leaves the address out.
+plain = function (a: Pointer(u64), access: Access(a, 0))
+    -> (last: ghost Pointer(u64) = _, access: Access(last, 0) = _) { };
+
+// A call leaves it out.
+external peek: function (at: ghost Pointer(u64) = _, access: Access(at, 0) = _)
+    -> (access: Access(at, 0));
+peeked = function (a: Pointer(u64), access: Access(a, 0)) -> (access: Access(a, 0)) {
+    peek()
+};
+
+// The content tells two accesses apart.
+by_content = function (a: Pointer(u64), b: Pointer(u64), one: Access(a, 1), zero: Access(b, 0))
+    -> (one: Access(a, 1), zero: Access(b, 0)) {
+    peek();
+    (one = _, zero = _)
+};
+
+// Two at two addresses answer.
+two = function (a: Pointer(u64), b: Pointer(u64), x: Access(a, 0), y: Access(b, 0))
+    -> (x: Access(a, 0), y: Access(b, 0)) {
+    peek(); //~ ERROR LUS4020
+    (x = _, y = _)
+};
+
+// A loop's exit gives back a token whose address the loop opened.
+external advance: function (at: ghost Pointer(u64) = _, access: Access(at, 0))
+    -> (next: ghost Pointer(u64), access: Access(next, 0));
+external release: function (at: ghost Pointer(u64) = _, access: Access(at, 0) = _) -> Unit;
+walked = function (limit: u64, start: Pointer(u64), access: Access(start, 0)) -> u64 {
+    i: u64 = 0;
+    loop again {
+        .Yes = i < limit else { .No { release(); i } };
+        (next, access) = advance(access = access);
+        mutable i = i + 1;
+        again()
+    }
+};

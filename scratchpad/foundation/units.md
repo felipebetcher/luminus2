@@ -75,12 +75,10 @@ So:
   only where it needs a mechanism that unit builds, said in your plan
   before you build, not found at the end. "It is a design, not a line"
   is the work, not a reason.
-- If you cannot finish (what you hold has worn thin, the unit is larger
-  than one session), the unit stays open. Land what passes, write in
-  `unit-N.md` exactly what is left, what you learned that the documents
-  do not say, and what you would do next, and report "not finished".
-  The coordinator starts a session on the same unit at once, which
-  reads that file. The lane does not move on past a unit left open.
+- Keep `unit-N.md` true as you go, and push it with your commits: what
+  stands, what you are on, what you learned that the documents do not
+  say. It is the memory of the unit: whoever reads it knows where the
+  unit is.
 - A defect you meet that is not yours and is too large to fix in
   passing gets an entry only if the language is not whole without it: a
   row of the maps, a sentence of `language/` the compiler does not
@@ -166,26 +164,25 @@ check comes first:
   it, rerun what failed, go through the rest of what `check.sh` runs
   by hand, each part once; `check.sh` whole is run again by the
   landing.
-- A change in how rules meet (the count, the search, a `match`, a
-  meeting of paths) is checked on the meetings with every pair before
-  it is built upon, `-- net=meetings pairs=all`, about 4 minutes in the
-  background: five such changes each broke a meeting that `check.sh`
-  does not hold, and finding them later took a session two hours of
-  halving. Only such a change needs it. For any other, the pairs on the
-  programs it concerns are enough before a landing, and the whole is the
-  closing run's, on `main` after it. Never run the whole on a commit of
-  `main`: the closing run did, and its passes are in
-  `/tmp/luminus-closing.passed`. And one whole run at a time on this
-  machine: three at once took five times as long each. Look before you
-  start one (`pgrep -f 'net=meetings pairs=all'`); if one runs, work on
-  something else until it ends.
+- The whole of the meetings with every pair, and the oracle over every
+  program, are not yours to run. `./land.sh` runs `check.sh` and the
+  pairs of the programs you touch, and the closing run follows every
+  landing on `main` within minutes and names the landing that broke it.
+  Measured over the sessions of two days: from half to four fifths of a
+  session went to waiting for whole runs, and one session ran ten in an
+  hour. A change in how rules meet (the count, the search, a `match`, a
+  meeting of paths) is run, while you work, on the folder it concerns
+  (`-- net=meetings pairs=all loops`, a minute or two) and on the
+  programs it concerns.
 - A program you add to `tests/` or change is run with every pair
   after your last merge of `origin/main` and before you land
   (`-- net=meetings pairs=all PROGRAM`, under a minute each): the
   merge may have brought a rule your program meets for the first time
   under a rewrite, which `check.sh` does not hold. Twice in one night
   a new program of one unit broke the closing run on `main` under a
-  rule another unit had just landed.
+  rule another unit had just landed. `./land.sh` runs them too and
+  refuses the landing where one fails; running them first saves the
+  wait for it.
 - `check.sh` whole is run by `./land.sh`, once, on the commit that
   lands, and the closing run follows on `main` (below). A whole run on
   a tip without `main` does not carry over, and five sessions paid both

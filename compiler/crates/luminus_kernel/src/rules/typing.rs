@@ -2815,6 +2815,7 @@ impl<'s> Check<'s> {
                     asking.answer(self, given)?
                 }
                 PartStep::Waits(waiting) => self.waited(*waiting)?,
+                PartStep::Rests(rests) => return Err(rests.refused(self)),
                 PartStep::Typed(typed) => return Ok(typed),
             }
         }
@@ -3090,8 +3091,10 @@ impl<'s> Check<'s> {
                     .hypotheses
             }
         };
-        // A default branch that states no hypothesis has none.
-        if hypothesis.arm == Arm::Default && stated.is_empty() {
+        // A branch that states no hypothesis has none, where the rule
+        // allows it: a default branch, or one for a constructor that
+        // does not fit.
+        if stated.is_empty() {
             return Ok(None);
         }
         if hypothesis.position >= stated.len() {

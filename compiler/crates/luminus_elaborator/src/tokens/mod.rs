@@ -10,9 +10,10 @@
 //! back is in scope, the token found is a variable written where its
 //! binder stood, and the binders its request leaves open are made after
 //! the moves, so a move that gives a new value, as `thaw` its part, is in
-//! their scope. A request whose address is not known there waits as an
-//! unknown for the end of its statement (`unify.rs`, `token`), where only
-//! a token as it stands answers it. A request whose part the deciders
+//! their scope. A request whose address holds an unknown that no binder
+//! of the call stands for waits as an unknown for the end of its
+//! statement (`unify.rs`, `token`), where only a token as it stands
+//! answers it. A request whose part the deciders
 //! cannot compare yet waits with its token, its moves reserved in front
 //! and written once what it waited on is solved (`waiting.rs`).
 //!
@@ -38,7 +39,10 @@
 //! path to here spent
 //! (`Check::spent`). A local bound to a value is read through its value.
 //!
-//! **The answer.** Where the former has an address, the address chooses:
+//! **The answer.** Where the former has an address, the address chooses,
+//! unless it is open, as a binder the call leaves out: then it is an open
+//! argument as any other, and the candidates that answer must stand at
+//! one address (`address.rs`, `at_open_address`). Otherwise
 //! each candidate's is the same as the one asked, by conversion then by
 //! decided equality, apart, or neither. A budget passed on any candidate
 //! keeps the request from being answered (LUS9002); otherwise the pieces
@@ -264,19 +268,6 @@ pub(super) struct Roles {
     pub(super) address: Option<usize>,
     pub(super) part: Option<usize>,
     pub(super) content: Option<usize>,
-}
-
-/// The places of the arguments of a token type by which the search
-/// chooses a token, its address and its part, as the declaration of its
-/// former states them: none where the type is not read as a token's.
-pub(crate) fn choosing(check: &mut Elaborator<'_>, type_: Value) -> Elab<Vec<usize>> {
-    Ok(match request::read(check, type_)? {
-        Some(asked) => [asked.roles.address, asked.roles.part]
-            .into_iter()
-            .flatten()
-            .collect(),
-        None => Vec::new(),
-    })
 }
 
 /// How a request is asked: whether moves may be written in front of its
@@ -517,7 +508,10 @@ fn cell_asked_empty(check: &mut Elaborator<'_>, type_: Value) -> Elab<Option<(Va
         return Ok(None);
     };
     for (read, empty) in [(left, right), (right, left)] {
-        if !matches!(crate::heads::content_value(check, empty)?, Some(None)) {
+        if !matches!(
+            crate::heads::content_value(check, crate::shapes::Stands::WhereTheStepStands, empty)?,
+            Some(None)
+        ) {
             continue;
         }
         if let Some(call) = crate::roles::library_call(
@@ -700,8 +694,11 @@ fn emptied_first(
                 continue;
             };
             // The request whose content is the cells the equation reads.
-            let Some(Some(theirs)) =
-                crate::heads::content_value(check, request.arguments[position])?
+            let Some(Some(theirs)) = crate::heads::content_value(
+                check,
+                crate::shapes::Stands::WhereTheStepStands,
+                request.arguments[position],
+            )?
             else {
                 continue;
             };
@@ -1363,11 +1360,18 @@ pub(super) fn opened_content(check: &mut Elaborator<'_>, node: Node, head: &Head
         // Only a cell whose record has a field that reaches the token is
         // cut, so only its content is read, here (`heads::content_value`).
         if !reaches(check, of, head, &mut Vec::new())?
-            || !matches!(crate::heads::content_value(check, content)?, Some(Some(_)))
+            || !matches!(
+                crate::heads::content_value(
+                    check,
+                    crate::shapes::Stands::WhereTheStepStands,
+                    content
+                )?,
+                Some(Some(_))
+            )
         {
             continue;
         }
-        let whole = check.is_whole(held.type_, part)?;
+        let whole = crate::heads::is_whole(check, held.type_, part)?;
         let Ok(pieces) = crate::heads::cut_pieces(check, of, content, None, whole)? else {
             continue;
         };

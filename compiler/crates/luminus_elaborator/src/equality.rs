@@ -297,6 +297,7 @@ pub(crate) fn closure(check: &mut Elaborator<'_>, goal: &deciders::Goal<'_>) -> 
     // The rules with a condition, matched over the closure's classes in
     // its rounds (`conditional.rs`).
     let mut matching = crate::conditional::Matching::default();
+    matching.facts = crate::token_facts::Facts::at(goal.at());
     let searched = check
         .nested(|check| search(check, &lemmas, &opened, &hypotheses, (goal, &mut matching)))?;
     let mut steps = matching.steps;
@@ -551,6 +552,22 @@ impl Reader {
             .map(Node)
             .filter(|&node| self.closure.applied(node).is_some())
             .collect()
+    }
+
+    /// How many nodes were read.
+    pub(crate) fn len(&self) -> usize {
+        self.nodes.len()
+    }
+
+    /// The value a node was read from and its type.
+    pub(crate) fn read_at(&self, node: Node) -> (Value, Value) {
+        let read = &self.nodes[node.0 as usize];
+        (read.value, read.type_)
+    }
+
+    /// Whether two nodes are one class.
+    pub(crate) fn same_class(&self, one: Node, other: Node) -> bool {
+        self.closure.equal(one, other)
     }
 
     /// The value a node was read from.
@@ -1428,6 +1445,14 @@ fn exchanged(
         if let Some((asked, matching)) = rules.as_mut() {
             if crate::conditional::instances(check, asked, reader, matching)? {
                 new = true;
+            }
+            // What the checker knows of the tokens at the nodes read
+            // (`token_facts.rs`): instances of the same rounds.
+            if crate::token_facts::instances(check, reader, &mut matching.facts)? {
+                new = true;
+            }
+            if matching.facts.tried() as u64 > check.limits().merges {
+                matching.steps.stopped = Some(Budget::Merges);
             }
             if matching.steps.stopped.is_some() {
                 return Ok(Closed::Consistent);
@@ -3542,17 +3567,9 @@ fn refutation_at(
                     break;
                 }
             }
-            let fields: Vec<Local> = probe
-                .fields
-                .iter()
-                .filter_map(|field| match field {
-                    Value::Local(local) => Some(*local),
-                    _ => None,
-                })
-                .collect();
-            let whole = fields.len() == probe.fields.len();
-            let result = match (found, whole) {
-                (Some((local, field_type)), true) => refutation(
+            let bound = crate::cases::case_bound(check, &probe);
+            let result = match (found, &bound) {
+                (Some((local, field_type)), Ok(Some(_))) => refutation(
                     check,
                     Value::Local(local),
                     Part::Value(Value::Local(local)),
@@ -3563,12 +3580,13 @@ fn refutation_at(
                 _ => Ok(None),
             };
             check.unprobe(probe);
-            let Some(result) = result? else {
+            let (Some(result), Some(bound)) = (result?, bound?) else {
                 return Ok(None);
             };
             branches.push(ProofCase {
                 number,
-                fields,
+                fields: bound.fields,
+                hypotheses: bound.hypotheses,
                 steps: Vec::new(),
                 result,
             });

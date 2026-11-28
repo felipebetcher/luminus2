@@ -531,7 +531,7 @@ pub(crate) fn block_value(
 /// (`Check::alone`). None where it waits. It reads the indices where it
 /// stands (`heads::where_it_stands`).
 pub(crate) fn alone(check: &mut Elaborator<'_>, type_: Value) -> Elab<Option<u32>> {
-    match crate::heads::where_it_stands(check, |check| Ok(check.alone(type_)))? {
+    match crate::heads::refusing_where_it_stands(check, |check| check.alone(type_))? {
         Ok(alone) => Ok(alone),
         Err(Refusal::Stuck(_)) => Ok(None),
         Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => Err(wrong.into()),

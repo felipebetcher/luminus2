@@ -485,16 +485,24 @@ impl Rows {
             (Stands::Root, Some((_, pointer))) => pointer,
             _ => type_,
         };
-        // A name of a value held `tracked` holds it so, where its class
-        // alone would not: a `ghost type` is read by its fields there
-        // (`language/theory.md`, The class).
+        // A name of a value held `tracked` or `ghost` holds it so, where
+        // its class alone would not: a `ghost type` is read by its fields
+        // under `tracked` (`language/theory.md`, The class), and a value
+        // out of the program, as a `ghost` scrutinee a default branch is
+        // handed back, is named out of it.
         let mark = match value {
-            Value::Local(local)
-                if check.held_local(local)? == luminus_kernel::Held::Tracked
-                    && check.held(None, type_, luminus_kernel::Held::Linear)?
-                        != luminus_kernel::Held::Tracked =>
-            {
-                Some(luminus_terms::Class::Tracked)
+            Value::Local(local) => {
+                let held = check.held_local(local)?;
+                let alone = check.held(None, type_, luminus_kernel::Held::Linear)?;
+                match held {
+                    luminus_kernel::Held::Tracked if alone != held => {
+                        Some(luminus_terms::Class::Tracked)
+                    }
+                    luminus_kernel::Held::Ghost if alone != held => {
+                        Some(luminus_terms::Class::Ghost)
+                    }
+                    _ => None,
+                }
             }
             _ => None,
         };

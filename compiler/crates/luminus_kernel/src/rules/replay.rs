@@ -144,6 +144,15 @@ enum At {
     Looked,
 }
 
+impl At {
+    /// Whether what flows here is out of the program but counted or kept:
+    /// a value nothing keeps, or a token. What stands here runs only
+    /// where something in it runs (`replay/runs.rs`).
+    fn out_of_program(self) -> bool {
+        matches!(self, Self::Unheld | Self::Once { tracked: true })
+    }
+}
+
 /// A position the replay stands in: where a use stands, and the event
 /// that entered it.
 #[derive(Clone, Copy, Debug)]
@@ -309,13 +318,13 @@ impl Paths {
 
     /// Whether a `match` on a value held `own` takes it apart where
     /// nothing runs: where nothing is counted or the checker computes,
-    /// and, where a value nothing keeps flows, for a value out of the
-    /// program alone. A call still runs there, and so does a `match` on
-    /// a value in the program.
+    /// and, where a value out of the program flows, for a value out of
+    /// the program alone. A call still runs there, and so does a `match`
+    /// on a value in the program.
     fn runs_nothing_taking(&self, own: Held) -> bool {
         match self.flow() {
             At::Erased | At::Checked => true,
-            At::Unheld => own == Held::Ghost,
+            flow if flow.out_of_program() => own == Held::Ghost,
             _ => false,
         }
     }
@@ -760,16 +769,20 @@ impl<'s> Check<'s> {
                 } else {
                     Held::Linear
                 };
+                // A result that is a token flows out of the program, as
+                // into a binder of a token (`held_position`).
                 let at = if replay.paths.erased() {
                     At::Erased
-                } else if self.held(None, type_, inside)? == Held::Ghost {
-                    At::Unheld
                 } else {
-                    At::Result
+                    match self.held(None, type_, inside)? {
+                        Held::Ghost => At::Unheld,
+                        Held::Tracked => At::Once { tracked: true },
+                        Held::Free | Held::Linear => At::Result,
+                    }
                 };
                 replay.paths.enter(at, index);
                 each_checked!(replay, self, entered(index))?;
-                if matches!(at, At::Result) {
+                if !matches!(at, At::Erased | At::Unheld) {
                     each_checked!(replay, self, result_entered(type_, place))?;
                 }
             }
@@ -790,7 +803,17 @@ impl<'s> Check<'s> {
                             At::Checked
                         }
                     }
-                    SubjectKind::Callee => At::Callee,
+                    // A function held `ghost` is a value out of the
+                    // program that nothing keeps: what makes it runs
+                    // where something in it runs, as a `match` whose value
+                    // it is (rule 5 of Rules).
+                    SubjectKind::Callee { type_ } => {
+                        if self.held(None, type_, Held::Linear)? == Held::Ghost {
+                            At::Unheld
+                        } else {
+                            At::Callee
+                        }
+                    }
                     SubjectKind::Project {
                         whole,
                         field,

@@ -50,7 +50,7 @@ pub(super) fn mended_at(
         return Ok(None);
     };
     let token_type = crate::pieces::family_at(check, family, [of, at, held_content, part])?;
-    let whole = check.is_whole(token_type, part)?;
+    let whole = crate::heads::is_whole(check, token_type, part)?;
     // The pieces of the cut of what the shell holds, each found.
     // A shell that keeps a constructor was started at it.
     let kept = crate::heads::kept_constructor(check, kept)?;
@@ -78,7 +78,11 @@ pub(super) fn mended_at(
                 let Some([_, _, content, _]) = check.family_parts(family, held.type_)? else {
                     return Err(luminus_kernel::Wrong::Malformed.into());
                 };
-                let now = crate::heads::content_value(check, content)?;
+                let now = crate::heads::content_value(
+                    check,
+                    crate::shapes::Stands::WhereTheStepStands,
+                    content,
+                )?;
                 all_empty &= matches!(now, Some(None));
                 match (now, value) {
                     (Some(None), None) => {}
@@ -149,7 +153,12 @@ pub(super) fn mended_at(
         None if same_content => held_content,
         None if all_empty && whole => crate::pieces::content(check, of, None)?,
         _ => {
-            let before = crate::heads::content_value(check, held_content)?.flatten();
+            let before = crate::heads::content_value(
+                check,
+                crate::shapes::Stands::WhereTheStepStands,
+                held_content,
+            )?
+            .flatten();
             // The erased and `tracked` fields the start of the shell
             // gave, where their values are still in scope (`starts.rs`).
             for &(field, local) in &given {
@@ -236,7 +245,10 @@ pub(super) fn emptied(
     let Some([_, _, content, _]) = check.family_parts(family, held.type_)? else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
-    if matches!(crate::heads::content_value(check, content)?, Some(None)) {
+    if matches!(
+        crate::heads::content_value(check, crate::shapes::Stands::WhereTheStepStands, content)?,
+        Some(None)
+    ) {
         return Ok(held);
     }
     forgotten(check, node, held, true)

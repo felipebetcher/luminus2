@@ -462,7 +462,17 @@ that takes a value apart where it stands, as a read of a cell does, cannot
 wait for that: a part its reading rests on is kept there, and a call
 that changes it does not fit. Such a step reads through one door,
 `heads::where_it_stands`, which takes what the reading rested on from
-the kernel's record of what a reading met (`Check::rested_on`). A
+the kernel's record of what a reading met (`Check::rested_on`), or from
+the unknown a reading refused for. A rule of the kernel whose premises
+are parts, the cut, the mend and the address of a field among them,
+reads each part before it takes it, writing nothing, and where that
+reading meets an unknown the step rests (`PartStep::Rests`): its one
+driver keeps through the door what the reading met and asks again
+(`luminus_elaborator`, `parts.rs`). A token whose address starts from a
+part not decided is kept by the search under no root
+(`addresses::Root::Waiting`) and read only where a search at an address
+compares with it, so an address no step reads stays open to the
+decision. A
 comparison as it stands is the door itself: the kernel answers equal,
 apart, or the unknowns it waits on (`AsItStands`), and the elaborator's
 `converts_as_it_stands` keeps a part those reach and compares again, so

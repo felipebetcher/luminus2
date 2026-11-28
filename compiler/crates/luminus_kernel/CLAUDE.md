@@ -76,7 +76,9 @@ arm of the work (`luminus_cli/tests/structure.rs`).
   decide, each with the unknown it waits on and how it was asked; the
   two values convert exactly where every pair does, and conversion goes
   on past a blocked pair, so a pair apart decides in any order. Apart
-  says only that the two differ (`No`) and holds no pair. Where two
+  says only that the two differ (`No`) and holds no pair. One unknown
+  applied to the same values as written converts with itself, whatever
+  it is solved to (`compare_heads`). Where two
   types differ is the same comparison going on past every pair apart,
   with the pairs blocked beside them (`Check::blocked_beside`): what an
   answer that two values differ holds is the type parameter of
@@ -126,7 +128,12 @@ arm of the work (`luminus_cli/tests/structure.rs`).
   with `Binding::answer` and `Valued::bound`, `open_statement` and
   `sequence_ends` (`typing.rs`), and `join_begins` and `label_begins`
   (`join.rs`); `declared_type` and `body_of` (`admit.rs`); and
-  `checked` (`typed.rs`). The rule's method gives its first step, an
+  `checked` (`typed.rs`). A rule whose premises are parts reads each part
+  before it takes it (`Parts::reads`), writing nothing, and hands what it
+  read to the step that takes it; where that reading meets an unknown
+  not solved, the step rests on it (`PartStep::Rests`), the part held,
+  and its driver says what it does, so no step refuses for an unknown in
+  what it reads of a part. The rule's method gives its first step, an
   enum of what it asks next or the one struct it always asks first,
   each a value whose method takes it and gives the next step, and the
   last step is the part typed. A step enters the position of the part
@@ -279,7 +286,8 @@ arm of the work (`luminus_cli/tests/structure.rs`).
   type, read where the hole stands before it is solved, and a proof by
   cases, the `match` on a variable whose branches are each such steps
   (`ProofPart::Cases`), each written under the refinement it was searched
-  under, asked of the probe again. A `decided` term is a part too
+  under, asked of the probe again, and binding the hypotheses the probe
+  gives (`case_binders`). A `decided` term is a part too
   (`ProofPart::Decided`, written closed by `closed_decided`), and a
   `cast` (`ProofPart::Cast`), and a sequence of steps of its own, the
   body of a function a proof writes whose steps read its binders
@@ -291,7 +299,10 @@ arm of the work (`luminus_cli/tests/structure.rs`).
   variable, applied to them (`TakenOver`): a `match` on a value that
   waits is stuck, so its value is written back as it was checked, where
   the function of the variable called on the value would reduce and hold
-  the hypotheses at their own types. `over_variable` reads a type with a value in it
+  the hypotheses at their own types. Each branch binds the equation of
+  the value and its constructor where the probe of the value says the
+  rule binds it, and is `.Reflexivity` there where the rule solves it.
+  `over_variable` reads a type with a value in it
   taken over by a variable, for a proof by cases on a value that is no
   variable, and `occurs_in` whether the value occurs in the type as the
   motive of a `match` abstracts it (`quote_abstracting`, which says
@@ -404,7 +415,10 @@ arm of the work (`luminus_cli/tests/structure.rs`).
   (`held_position`) both ask; `Given` is asked, never matched. A tracked function
   holds every part but an argument of a callee that runs so, and an
   argument of a tracked callee is held so from any caller
-  (`Given::tracked_binder`).
+  (`Given::tracked_binder`). The function of a call whose type is held
+  `ghost` stands where a value nothing keeps does (`SubjectKind::Callee`):
+  a `match` whose value is a `ghost function` runs where a branch runs
+  (rule 5).
   Two binders are one where their marks hold the value alike at every
   instance and the type can have both (`Check::marks_one`): conversion,
   the telescopes, a function against its type and the row of `Equal`
@@ -470,6 +484,8 @@ arm of the work (`luminus_cli/tests/structure.rs`).
   each once, and that none was used before the point the look needs
   them together: where it runs, or the last of their bindings
   (`replay/uses.rs`, `looked`, by a clock of bindings and uses).
+  `Check::looked_in_hand` is the question a proposer asks before it
+  writes one.
 - `action.rs` is rule 6 of Rules. A block states on each definition
   whether it is an action, with a rank; the rule of a mention and the rule
   of a call log the reasons a body gives, the replay of the count keeps
@@ -607,8 +623,9 @@ arm of the work (`luminus_cli/tests/structure.rs`).
   binder of a join point its function never calls, of what the calls
   after it give it, which an argument read inside it as no piece waits
   for until the mentions are taken. Before a `match` is written its
-  driver may ask which constructors fit under the refinement of a path
-  (`Check::probe`), which logs and writes nothing.
+  driver may ask which constructors fit under the refinement of a path,
+  and what the branch of each binds (`Check::probe`), which logs and
+  writes nothing.
 - `holds.rs` is what may not end, followed through a record: a
   definition states with its list where its value, or its function's
   result, holds what may not end (`Termination::holds`), a grammar of
@@ -806,8 +823,11 @@ arm of the work (`luminus_cli/tests/structure.rs`).
   fits and can be built (`fitting`, `built.rs`): LUS4003 where two do. A branch binds its fields, then one
   erased variable for each equation its unification left, of the type
   the term states for it, which the rule checks to be the known `Equal`
-  of that equation; a branch for a constructor that does not fit binds
-  the equations it began with. The default branch binds one erased
+  of that equation (`bound_equations`, which the probe gives whoever
+  writes a branch); a branch for a constructor that does not fit binds
+  the equations it began with, or none where it states none, so a term
+  typed where its scrutinee is a variable stays typed under a refinement
+  of the variable. The default branch binds one erased
   variable for each constructor with a branch of its own, of the type
   the term states, which the rule checks to be `function (fields,
   Equal(scrutinee, .C(fields))) -> Empty`, and of a `type` with an index

@@ -199,6 +199,17 @@ On `main` (`8143d464c`) and on the branch `unit/38-a-variant-in-a-cell-2`:
   `cases.rs`, `generalized`): the function of the variable called on the
   value reduced where a cast wrote the proof back, and the kernel refused
   it. Program: `tests/equality/cases_written_back.lus`.
+- The `match` the checker writes on a `ghost` scrutinee runs nothing: a
+  `match` whose value is out of the program, nothing keeps it or it is a
+  token, runs where a branch runs, a value in the program used once or a
+  new value (`replay/runs.rs`, `At::out_of_program`; `language/theory.md`,
+  rule 5). Program: `tests/tokens/match_address.lus`, `ghost_scrutinee`.
+  A branch runs where it uses a value in the program used once, calls an
+  action that runs or holds what may not end; a move runs nothing
+  (`tests/usage/ghost_match_runs.lus`). The oracle makes the `Ghost`
+  mutant of each such scrutinee or checks it admitted, never neither
+  (`mutants.rs`, `scrutinees`); `model/README.md` has the row of what such
+  a `match` owes.
 - A cell of an array started (a4.35): the write of a start to
   `p.dereference[i]` starts the cell at the element's address
   (`places::element_written`); what is at an address is read through the
@@ -213,37 +224,100 @@ On `main` (`8143d464c`) and on the branch `unit/38-a-variant-in-a-cell-2`:
 
 ## What is left
 
-- A token above the address in one case (a cut inside the branch), or
-  several pieces at it (a join inside the branch): left to the search,
-  LUS4008 or LUS4020. `tokens.md` says the request is answered under each
-  constructor "as in a branch", where the search cuts and mends, so this
-  is a case not built, not the language's answer.
-- The `match` the checker writes on a `ghost` scrutinee is LUS4003: rule 5
-  let only a `match` whose value nothing keeps run where its branches
-  run. Built on the branch, not landed: a `match` whose value is out of
-  the program, nothing keeps it or it is a token, runs where a branch
-  runs, a value in the program used once or a new value
-  (`replay/runs.rs`, `At::out_of_program`; `language/theory.md`, rule 5).
-  Program: `match_address.lus`, `ghost_scrutinee`.
-- Met, not mine yet: a hole in a branch of a `match` the program writes
-  directly on a call, read by an equation of a `match` on the same call,
-  is LUS2008: a proof by cases there writes a `match` whose branch states
-  fewer hypotheses than the rule asks (`Check::branch`, `FieldCount`),
-  with the old form of the proof too. Program:
-  ```lus
-  Color = type { Red, Green, Blue };
-  external pick: function (n: Natural) -> Color;
-  external chosen: function (n: Natural)
-      -> (color: Color, same: Equal(color, match pick(n) { .Red { .Green } .Green { .Blue } .Blue { .Red } }));
-  hole_in_branch = function (n: Natural) {
-      (color) = chosen(n = n);
-      match pick(n) {
-          .Red { proved: Equal(color, .Green) = _; }
-          .Green { }
-          .Blue { }
-      };
-  };
-  ```
+Two landings, in this order: item 2, then item 3, which closes the unit
+(this file and the plan's entry 38 go in its commit).
+
+**2. A proof by cases states the hypotheses the rule gives** (on the
+branch `unit/38-a-variant-in-a-cell-10`, landing). What a branch of a
+`match` binds after its fields is one answer, the rule's
+(`matching.rs`, `bound_equations`), which the probe gives every writer
+(`Probe::hypotheses`): the five makers of a case read it through
+`cases::case_bound`, `proof.rs` binds it (`case_binders`), `cases_over`
+binds the equation of the value where the probe of the value says the
+rule binds it and `.Reflexivity` where it solves it, and quote keeps of
+a `match` written over the variable of a motive as many hypotheses as
+the probe of a variable gives (`bound_on_a_variable`). `DECIDERS` lists
+each writer of `branch_with` and each asker of `bound_equations`.
+Programs: `tests/equality/cases_taken_over.lus`,
+`tests/matching/motive_under_refinement.lus`.
+
+The causes, read with the kernel's own trace, differ from the first
+reading:
+
+- LUS2008 at `match pick(n)`: quote guessed by the head of the scrutinee
+  whether it wrote the scrutinee as the variable of a motive, and missed
+  a member with no body at its arguments (a rigid). Read over the case
+  variable, the `match` in the type of `same` kept the equation the rule
+  no longer gives on a variable. Nothing refines `pick(n)`: the program's
+  branch binds `Equal(pick(n), .Red)`, which the search reads; it splits
+  `n` first because its walk takes the variable arguments of a member
+  with no body as scrutinees (`waited`), then takes `pick(n)` over. A
+  direct proof needs decided equality to reduce a `match` whose
+  scrutinee's class holds a constructor, which is not built.
+- Under it, the kernel's count stood the callee of a call at `Callee`
+  whatever its type, so the `match` a taken-over proof applies to its
+  hypotheses counted as one that runs on a value out of the program
+  (`NothingToLookAt`). The callee of a type held `ghost` stands where a
+  value nothing keeps does now (`SubjectKind::Callee`, rule 5): what
+  makes it runs where something in it runs.
+- LUS7001 `FieldCount` in `refuted_left`: no writer of a proof. The
+  meeting's result `Token(match option { .. })` is written where the
+  meeting is decided and read, as the motive of `match n { }`, inside
+  `.Right`, where `.Left` no longer fits and the rule asked the
+  equations it began with. The rule was not stable under a refinement of
+  the scrutinee. A branch for a constructor that does not fit now binds
+  the equations it began with, or none where it states none.
+- The oracle read a variable as having no value where a branch around
+  refines it: `DropBranch` dropped a branch of a constructor that no
+  longer fits, and `Capture` captured a variable refined to a
+  constructor of no field, which the count reads as no value. Both were
+  refused for `FieldCount` until now. Both skip a variable a branch
+  around may refine (`Seen::refining`, `may_refine`); and the reading of
+  a branch that runs counts a value in the program used once, as rule 5
+  says (`scrutinees`).
+
+**3. A token above the address in one case, or several pieces at it**
+(LUS4008, LUS4020). `tokens.md` says a case is answered as in a branch,
+where the search cuts and mends, so this is a case not built. The answer
+to the coordinator's question: the `match` the checker writes for the
+cases (`tokens/cases.rs`, `written_in_front`, `matched`) is not one more
+caller of the writer of a branch's body. It drives the kernel's rule of
+a `match` itself (`eliminate`, the steps of `SplitStep`), as the rows
+do (`rows.rs`, `split_driven`, `Rows::branch`), and shares the motive
+(`motive_read_off`), but each branch is an expression its closure
+writes (`expression::checked` of a token, or `call::tupled`), with no
+sequence of its own. A program's branch is a block walked by
+`statements`, which opens a front (`front.rs`, `Front::Body`), so
+`front::statement_began` finds the branch's statement and the moves of
+the search stand in front of it under the branch's refinement. In the
+checker's `match` no front opens: `statement_began` finds the outer
+statement (`Front::Writing`), where the case's refinement is not in
+force, so a cut or a join the case needs has nowhere to stand. The fix:
+the branch body is a sequence the rule of a sequence writes (a body of
+no statement and its value, through the driver `statements` uses), so
+that a front opens in it and the search's answer by an address
+(`address.rs`, `by_address`) runs there. It is no new mechanism: the
+checker's branch becomes one more caller of the one writer of a
+branch's body.
+
+What the front does not settle, found in this session: after a move in
+one case the cases hold different tokens, and the tuple the checker's
+`match` gives must carry each case's out of the branch. With
+`at = match side { .First { p.left.pointer } .Second { b } }` and `hp`
+at `p`, `hb` at `b`, the case `.First` cuts `hp` and answers by the piece,
+leaving the shell and the piece at `right`; the case `.Second` answers by
+`hb` and leaves `hp` whole. Today a field's type differs between cases
+only at its arguments (`one_value`). A program's `match` avoids this
+because the read stands inside the branch and its meeting mends there
+(`/tmp/u38/i2/by_hand.lus`, `by_hand` passes, `cased` is LUS4008). The
+design taken: what a case leaves of a token the search took in some case
+is a field whose type is the `match` of the scrutinee over each case's
+(the token whole, or the tuple of what the moves left, `Unit` where
+nothing), and a token whose type is such a `match` is read by a later
+request under each case, where the mend stands in that branch. This is a
+conditional resource, as Viper's `b ==> acc(x.f)` and Iris's
+`if b then P else Q`; `tokens.md` says it in a sentence.
+
 - The model, the niche read through an access: `le_num_bytes_of`
   (`wide.v`) fixes the bytes of the number a load reads at every width;
   the reading of the niche's cells out of the access is owed

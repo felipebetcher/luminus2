@@ -191,9 +191,14 @@ impl crate::rules::undecided::sealed::Sealed for Decided {}
 
 impl Parts for Decided {
     type Part = Goal;
+    type Read = ();
 
     fn asked(&self) -> Goal {
         Goal
+    }
+
+    fn reads<'s>(&self, _check: &mut Check<'s>, _part: &Typed) -> Result<(), Refusal> {
+        Ok(())
     }
 
     /// # Errors
@@ -208,6 +213,7 @@ impl Parts for Decided {
         self: Box<Self>,
         check: &mut Check<'s>,
         goal: Typed,
+        (): (),
     ) -> Result<PartStep<Self>, Refusal> {
         let Self {
             node,

@@ -42,7 +42,9 @@ it is for, the rule it runs, its cost and what it does not read yet.
 - `cases`: proof by cases, the stage of the driver where no decider
   proved a goal that waits on a `match`: what it waits on split, each
   case asked of the driver again, a value that is no variable taken over
-  by one and the proof the `match` on the value itself; the splits a decider names
+  by one and the proof the `match` on the value itself; what a branch of
+  a proof by cases binds, read off the probe (`case_bound`), which every
+  maker of a case asks; the splits a decider names
   (`deciders::Split`), whether a call is inverted (`inverse`), and the
   walk for what a value waits on by a `match` (`waited`), which the
   search for tokens reads too.
@@ -135,7 +137,11 @@ it is for, the rule it runs, its cost and what it does not read yet.
   (`where_it_stands`), which keeps each part the reading rests on; a
   comparison as it stands is that door (`Elaborator::converts_as_it_stands`,
   over the kernel's three answers, `AsItStands`), and one where a part
-  that differs opens is `converts_with_parts_open`; and
+  that differs opens is `converts_with_parts_open`; a reading that
+  refused for an unknown rested on it (`refusing_where_it_stands`), and
+  a rule of the kernel that rests on what it read of a part is kept for
+  by its driver (`kept_where_read`, `parts.rs`); and whether a part is
+  the whole (`is_whole`), and
   the readers of a content, of the constructor a content holds or a shell
   keeps, of a cut and of a cut by `Divisible` where a step stands are its
   (`content_value`, `content_constructor`, `kept_constructor`,
@@ -159,9 +165,11 @@ it is for, the rule it runs, its cost and what it does not read yet.
 - `log_entries`: logs (`#[log(binder = monoid)]`): the monoid of each
   written as a member of its own over the former's binders up to its
   index, and stated on the former (`Stated::logs`); the one reader of
-  the logs of a token's former (`logs_of`); and the taking off of the
-  start of a log from an index (`taken_off`), which the search reads
-  where a type asks entries to be found (`answers`).
+  the logs of a token's former (`stated`, read by `logs_of` and
+  `declares_log`); and the taking off of the start of a log from an
+  index (`taken_off`), which the search reads where a type asks entries
+  to be found (`answers`) and a meeting where an index differs
+  (`meetings.rs`).
 - `logs`: what the elaboration of a block appends, held in one value so
   that an attempt given up drops all of it.
 - `loops`: a `loop`, a function in a body that calls itself, the
@@ -173,7 +181,8 @@ it is for, the rule it runs, its cost and what it does not read yet.
   and no list of its binders goes down: a loop, a function in a body, or
   the definitions of the block of a cycle, walked again with a fuel.
 - `meetings`: where the paths of a block, a `match` and a loop meet,
-  and the tokens their ends leave.
+  and the tokens their ends leave; an index at a log that differs is
+  its start joined with what each end added (`Opening::Entries`).
 - `names`: the names of a file, the module a file is once checked, and
   the modules of a run; what a block gives them (`Elaborated`), which
   holds the kernel's `Admitted` where the block stood, and its block
@@ -186,7 +195,9 @@ it is for, the rule it runs, its cost and what it does not read yet.
 - `parts`: the one driver of a rule whose premises are parts
   (`luminus_kernel`, `parts.rs`): `cast`, `ap`, the address of a field,
   the cut, the mend, a list, an array, a list of cells seen as an
-  array, the address of a view and a move of one.
+  array, the address of a view and a move of one; a step whose reading
+  of a part rests on a part of a loop's head keeps it and is asked
+  again.
 - `outside`: what a block asks of what is outside it beside the parts
   the rules read and the names of other modules (`Asked`): a name of the
   file, a path, a root, a role, a row of the library a rule asked (told
@@ -251,6 +262,12 @@ it is for, the rule it runs, its cost and what it does not read yet.
   a catch-all name names the address.
 - `termination`: which cycles of calls of a block are whole, and the list
   each definition goes down by.
+- `token_facts`: what the checker knows of the tokens it holds, the five
+  facts of `memory.lus`, each a look the checker writes where a decided
+  procedure reads a term an access holds, found by one lookup in the
+  index of the scope (`unify.rs`, `by_root` and `by_term`): the
+  arithmetic at its atoms (`of_atoms`), the closure at its nodes in the
+  rounds of the rules with a condition (`instances`).
 - `tokens`: the search for tokens, a folder: the requests of a call and
   the order they are answered in (`mod.rs`), what a request is and which
   candidates answer it (`request.rs`), what the path used, read from

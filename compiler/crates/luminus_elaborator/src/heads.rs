@@ -66,7 +66,14 @@
 //! so the door keeps what the answer rested on before it is used, and the
 //! parts that an unknown it rested on waits for through a comparison. A
 //! reading of a kernel's rule that takes a value apart is the one reader
-//! of its question (`DECIDERS`), and the rewrite `through-loop` of the
+//! of its question (`DECIDERS`); a reading that refuses for an unknown
+//! rested on it (`refusing_where_it_stands`), and a rule of the kernel
+//! whose premises are parts, which reads a part before it takes it,
+//! rests where that reading meets an unknown, and its one driver keeps
+//! what it met here (`kept_where_read`, `parts.rs`). The search keeps a
+//! token whose address starts from a part under no root
+//! (`addresses::Root::Waiting`), so the address is read only where a
+//! search at an address compares with it. The rewrite `through-loop` of the
 //! test of meetings carries every token of every program with parts. A part is solved by no solution that makes an
 //! unknown beside it, which nothing would decide (`Restricts::Nothing`):
 //! that pair waits, and the door keeps the part.
@@ -143,6 +150,9 @@ struct Path {
     /// The token that answers each value carried with parts, by its place.
     answers: Vec<(usize, crate::tokens::Held)>,
     values: Vec<Option<Value>>,
+    /// The type of each part's place at the call, read over the token's
+    /// own arguments before it.
+    types: Vec<Option<Value>>,
 }
 
 /// What a part is.
@@ -244,17 +254,18 @@ pub(crate) fn path(check: &mut Elaborator<'_>, head: usize) -> Elab<usize> {
         .map(|part| (part.carried, part.argument))
         .collect();
     let mut values = Vec::with_capacity(parts.len());
+    let mut types = Vec::with_capacity(parts.len());
     for (carried, argument) in parts {
         let held = answers
             .iter()
             .find(|(index, _)| *index == carried)
             .and_then(|(_, held)| held.as_ref());
-        values.push(match held {
-            Some(held) => {
-                crate::meetings::part_at(check, held.type_, &[argument])?.map(|(value, _)| value)
-            }
+        let at = match held {
+            Some(held) => crate::meetings::part_at(check, held.type_, &[argument])?,
             None => None,
-        });
+        };
+        values.push(at.map(|(value, _)| value));
+        types.push(at.map(|(_, type_)| type_));
     }
     let paths = &mut check.elaboration.heads[head].paths;
     let answers = answers
@@ -265,6 +276,7 @@ pub(crate) fn path(check: &mut Elaborator<'_>, head: usize) -> Elab<usize> {
         at: None,
         answers,
         values,
+        types,
     });
     Ok(paths.len() - 1)
 }
@@ -386,14 +398,64 @@ pub(crate) fn where_it_stands<'s, T>(
 ) -> Elab<T> {
     loop {
         let start = check.reading_starts();
-        let answer = read(check)?;
+        let answer = read(check);
         if !any_waits(check) {
-            return Ok(answer);
+            return answer;
         }
-        let rested = check.rested_on(start);
+        let mut rested = check.rested_on(start);
+        // A reading that refuses for an unknown rested on it.
+        if let Err(Stop::Refusal(luminus_kernel::Refusal::Stuck(on))) = &answer
+            && !rested.contains(on)
+        {
+            rested.push(*on);
+        }
         if !kept_rested(check, &rested)? {
-            return Ok(answer);
+            return answer;
         }
+    }
+}
+
+/// `where_it_stands` of a reading of the kernel that answers its refusal:
+/// a refusal for an unknown is what the reading rested on, as through the
+/// door, and where it reaches no part to keep it is the answer, as any
+/// other refusal. Time: as `where_it_stands`.
+pub(crate) fn refusing_where_it_stands<'s, T>(
+    check: &mut Elaborator<'s>,
+    mut read: impl FnMut(&mut Elaborator<'s>) -> Result<T, luminus_kernel::Refusal>,
+) -> Elab<Result<T, luminus_kernel::Refusal>> {
+    let answer = where_it_stands(check, |check| match read(check) {
+        Err(luminus_kernel::Refusal::Stuck(on)) => {
+            Err(Stop::Refusal(luminus_kernel::Refusal::Stuck(on)))
+        }
+        answer => Ok(answer),
+    });
+    match answer {
+        Err(Stop::Refusal(refusal @ luminus_kernel::Refusal::Stuck(_))) => Ok(Err(refusal)),
+        answer => answer,
+    }
+}
+
+/// A rule of the kernel that cannot wait read a part where its step
+/// stands and met the unknowns `met` (`luminus_kernel`, `PartStep::Rests`):
+/// each part of a head that waits that they reach is kept, as through
+/// `where_it_stands`, and the answer is whether any was, so the rule
+/// reads again. O(what `rested_parts` costs), once a round.
+pub(crate) fn kept_where_read(check: &mut Elaborator<'_>, met: &[Unknown]) -> Elab<bool> {
+    if !any_waits(check) {
+        return Ok(false);
+    }
+    kept_rested(check, met)
+}
+
+/// Whether a part of a token is the whole (`Check::is_whole`), read where
+/// the step stands: a part of a loop's head the comparison waits on is
+/// kept, and compared again. Where it waits on an unknown no part
+/// reaches, the part is not known to be the whole, and is read so. The
+/// one reader of it in the elaborator (`luminus_cli/tests/structure.rs`).
+pub(crate) fn is_whole(check: &mut Elaborator<'_>, token: Value, part: Value) -> Elab<bool> {
+    match where_it_stands(check, |check| Ok(check.is_whole(token, part)?)) {
+        Err(Stop::Refusal(luminus_kernel::Refusal::Stuck(_))) => Ok(false),
+        answer => answer,
     }
 }
 
@@ -578,15 +640,22 @@ fn keeps(check: &mut Elaborator<'_>, unknown: Unknown) -> Elab<bool> {
     }
 }
 
-/// What a content is where a step reads it (`Check::content_value`):
-/// `.Uninitialized` as none, `.Initialized(v)` as `v`, nothing where it is
-/// no constructor. It reads where it stands (`where_it_stands`). The one
-/// reader of a content in the elaborator (`luminus_cli/tests/structure.rs`).
+/// What a content is (`Check::content_value`): `.Uninitialized` as none,
+/// `.Initialized(v)` as `v`, nothing where it is no constructor. A step
+/// that takes it apart reads it where it stands (`where_it_stands`); one
+/// whose answer decides no part reads it as it stands. The one reader of
+/// a content in the elaborator (`luminus_cli/tests/structure.rs`).
 pub(crate) fn content_value(
     check: &mut Elaborator<'_>,
+    stands: crate::shapes::Stands,
     content: Value,
 ) -> Elab<Option<Option<Value>>> {
-    where_it_stands(check, |check| Ok(check.content_value(content)?))
+    match stands {
+        crate::shapes::Stands::AsItStands => Ok(check.content_value(content)?),
+        crate::shapes::Stands::WhereTheStepStands => {
+            where_it_stands(check, |check| Ok(check.content_value(content)?))
+        }
+    }
 }
 
 /// The constructor a content holds at the cell of type `of`
@@ -616,8 +685,8 @@ pub(crate) fn cut_pieces(
     constructor: Option<u32>,
     whole: bool,
 ) -> Elab<Result<Vec<luminus_kernel::Piece>, luminus_kernel::Refusal>> {
-    where_it_stands(check, |check| {
-        Ok(check.cut_pieces(of, content, constructor, whole))
+    refusing_where_it_stands(check, |check| {
+        check.cut_pieces(of, content, constructor, whole)
     })
 }
 
@@ -629,7 +698,7 @@ pub(crate) fn divided_pieces(
     instance: Value,
     token: Value,
 ) -> Elab<Result<luminus_kernel::DividedPieces, luminus_kernel::Refusal>> {
-    where_it_stands(check, |check| Ok(check.divided_pieces(instance, token)))
+    refusing_where_it_stands(check, |check| check.divided_pieces(instance, token))
 }
 
 /// Every part solved as `choices` say: the parts that could not be.
@@ -705,13 +774,24 @@ fn holds(
     (path, part): (usize, usize),
     choice: Choice,
 ) -> Elab<bool> {
-    let Some(value) = check.elaboration.heads[head].paths[path].values[part] else {
+    let (Some(value), Some(there)) = (
+        check.elaboration.heads[head].paths[path].values[part],
+        check.elaboration.heads[head].paths[path].types[part],
+    ) else {
         return Ok(false);
     };
     let (node, entry, type_) = {
         let at = &check.elaboration.heads[head];
         (at.node, at.parts[part].entry, at.parts[part].type_)
     };
+    // Where the type of its place at the call is not the candidate's, an
+    // argument before it differs there: a part, which moves on its own,
+    // or one that is no part, where the call does not fit whatever this
+    // part is, LUS2001 at the call. The call says nothing of this part,
+    // and two values of two types are never compared.
+    if !check.converts_with_parts_open(there, type_)? {
+        return Ok(true);
+    }
     let asked = match choice {
         Choice::Kept => crate::writes::telescoped(check, entry)?,
         Choice::Follows(at) => {
@@ -832,8 +912,10 @@ fn value_of(
 }
 
 /// The values of the parts on a path, the fields of the opened binder:
-/// at a call, its values, none where no token answered; at the entry,
-/// where `path` is none, the entry's.
+/// at a call, the value of each part that opens there, none where no
+/// token answered, and of each other part its value at the entry, which
+/// nothing reads and which is of its field's type whatever the call
+/// gives; at the entry, where `path` is none, the entry's.
 pub(crate) fn opened_values(
     check: &Elaborator<'_>,
     head: usize,
@@ -841,9 +923,15 @@ pub(crate) fn opened_values(
 ) -> Vec<Option<Value>> {
     let at = &check.elaboration.heads[head];
     (0..at.parts.len())
-        .map(|part| match path {
-            Some(path) => at.paths[path].values[part],
-            None => Some(at.parts[part].entry),
+        .map(|part| {
+            let opens = at
+                .decided
+                .as_ref()
+                .is_none_or(|choices| matches!(choices[part], Choice::Opened(_)));
+            match path {
+                Some(path) if opens => at.paths[path].values[part],
+                _ => Some(at.parts[part].entry),
+            }
         })
         .collect()
 }
