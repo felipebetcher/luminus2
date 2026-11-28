@@ -846,32 +846,69 @@ impl Kernel {
     }
 
     /// Admits a block its elaboration checked: every block it imports is
-    /// admitted, and it is one from here on. Nothing is walked again.
-    pub fn admit_elaborated(&mut self, block: Block) -> Shown {
+    /// admitted, it states what the check kept of its levels, `sites`
+    /// giving for each site it was written with the site it has, and the
+    /// ranks stand with every fact. It is admitted from here on. Nothing
+    /// is walked again.
+    pub fn admit_elaborated(
+        &mut self,
+        mut block: Block,
+        levels: Option<crate::rules::facts::LevelsKept>,
+        sites: &[Option<luminus_terms::Site>],
+    ) -> Shown {
         let known = |block: &Arc<Block>| Arc::as_ptr(block) as usize;
-        let mut admitted = self.admitted.lock().expect("no admission panics");
-        let all = block.imports().all(|import| {
-            let key = known(import);
-            admitted.contains_key(&key) || self.beneath.blocks.contains_key(&key)
-        });
-        let block = Arc::new(block);
+        let refused = |reason| Refused {
+            member: None,
+            reason,
+        };
+        let frozen_site = |site: luminus_terms::Site| sites.get(site.index()).copied().flatten();
+        let all = {
+            let admitted = self.admitted.lock().expect("no admission panics");
+            block.imports().all(|import| {
+                let key = known(import);
+                admitted.contains_key(&key) || self.beneath.blocks.contains_key(&key)
+            })
+        };
         if !all {
             return Shown {
-                block,
-                admitted: Err(Refused {
-                    member: None,
-                    reason: Wrong::NotAdmitted,
-                }),
+                block: Arc::new(block),
+                admitted: Err(refused(Wrong::NotAdmitted)),
                 blamed: None,
             };
         }
-        admitted.insert(known(&block), Arc::clone(&block));
-        Shown {
-            admitted: Ok(Admitted {
+        let mut blamed = None;
+        let stated = match levels {
+            None => Ok(()),
+            Some(kept) => {
+                blamed = kept.blamed.and_then(frozen_site);
+                match kept.recorded {
+                    Ok(recorded) => {
+                        recorded.renumbered(sites).state(&mut block);
+                        check_table(&block).map_err(refused)
+                    }
+                    Err((reason, site)) => {
+                        blamed = site.and_then(frozen_site).or(blamed);
+                        Err(refused(reason))
+                    }
+                }
+            }
+        };
+        let block = Arc::new(block);
+        let admitted = stated.map(|()| {
+            let mut admitted = self.admitted.lock().expect("no admission panics");
+            admitted.insert(known(&block), Arc::clone(&block));
+            Admitted {
                 block: Arc::clone(&block),
-            }),
+            }
+        });
+        let blamed = match &admitted {
+            Err(refused) if refused.reason == Wrong::Level => blamed,
+            _ => None,
+        };
+        Shown {
             block,
-            blamed: None,
+            admitted,
+            blamed,
         }
     }
 

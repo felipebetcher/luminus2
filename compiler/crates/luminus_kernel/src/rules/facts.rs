@@ -842,7 +842,63 @@ impl<'s> Facts<'s> {
     }
 }
 
+/// What a check that kept the facts about levels gives when its walk
+/// ends (`Check::take_levels`): what the block states of its levels, by
+/// the sites of the block as it was written, or why they cannot stand.
+pub struct LevelsKept {
+    pub(crate) recorded: Result<Recorded, (Wrong, Option<Site>)>,
+    pub(crate) blamed: Option<Site>,
+}
+
 impl Recorded {
+    /// The same by the sites of the block frozen: `sites` gives, for each
+    /// site of the block as it was written, the site that copies it. The
+    /// first site of a path is the only one of the block in work. What
+    /// names a site the block did not keep is of no term of it, and is
+    /// dropped. O(what is recorded).
+    pub(crate) fn renumbered(self, sites: &[Option<Site>]) -> Self {
+        let site = |site: Site| sites.get(site.index()).copied().flatten();
+        let path = |mut path: Vec<Site>| {
+            let first = path.first_mut()?;
+            *first = site(*first)?;
+            Some(path)
+        };
+        let end = |end: Path| match end {
+            None => Some(None),
+            Some(sites) => path(sites).map(Some),
+        };
+        Self {
+            edges: self
+                .edges
+                .into_iter()
+                .filter_map(|(lower, steps, upper)| Some((end(lower)?, steps, end(upper)?)))
+                .collect(),
+            ranks: self
+                .ranks
+                .into_iter()
+                .filter_map(|(sites, rank)| Some((path(sites)?, rank)))
+                .collect(),
+            ones: self
+                .ones
+                .into_iter()
+                .filter_map(|(left, right, kind, member)| {
+                    Some((path(left)?, path(right)?, kind, member))
+                })
+                .collect(),
+            defined: self
+                .defined
+                .into_iter()
+                .filter_map(|(sort, parts)| {
+                    let parts = parts
+                        .into_iter()
+                        .map(|(level, steps)| Some((end(level)?, steps)))
+                        .collect::<Option<Vec<_>>>()?;
+                    Some((site(sort)?, parts))
+                })
+                .collect(),
+        }
+    }
+
     /// States in a block what its walk kept and the ranks found: the
     /// edges, the ranks above what the blocks read give, the mentions
     /// made one, the `max` of each sort of a `type`, and the place of

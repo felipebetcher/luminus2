@@ -206,6 +206,8 @@ pub fn elaborate<'s>(
     if reads == Reads::Kept {
         check.keep_reads();
     }
+    // The levels of the block are what its rules ask of them.
+    check.keep_levels(luminus_kernel::LeastRanks::new(limits));
     // The rules of the lemmas of the blocks of the file before this one,
     // and of the modules below that state one.
     check.rules_in_force(names.rules_in_force(program));
@@ -269,6 +271,7 @@ pub fn elaborate<'s>(
     let check_reads = check.take_reads();
     let steps = check.steps_taken();
     let sites_made = check.take_sites();
+    let mut levels = check.take_levels();
     // Each `type` that nothing binds, with its constructors, is set apart
     // in a block of its own where it mentions no other member, and is
     // that shape's block of the run (`Kernel::admit_shape`).
@@ -335,7 +338,7 @@ pub fn elaborate<'s>(
             // block states of its levels, with the ranks found
             // here, and admits it or says why not.
             let (block, admitted) = if whole {
-                let shown = run.kernel.admit_elaborated(block);
+                let shown = run.kernel.admit_elaborated(block, levels.take(), &sites);
                 match shown.admitted {
                     Ok(admitted) => (shown.block, Some(admitted)),
                     Err(refused) => {

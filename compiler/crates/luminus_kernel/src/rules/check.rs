@@ -166,6 +166,25 @@ impl<'s> Check<'s> {
         (walked, region, *keeping)
     }
 
+    /// Keeps, from here on, each fact about levels the rules ask, with
+    /// whoever finds the ranks: the check of a block being written, whose
+    /// levels are stated where it is frozen (`take_levels`).
+    pub fn keep_levels(&mut self, ranks: impl crate::rules::facts::Ranks + 'static) {
+        let limits = self.limits();
+        self.keeping = Some(Box::new(Keeping::new(limits, Box::new(ranks))));
+    }
+
+    /// What was kept of the levels since `keep_levels`, once the walk
+    /// ended; none where the check kept none.
+    pub fn take_levels(&mut self) -> Option<crate::rules::facts::LevelsKept> {
+        let keeping = self.keeping.take()?;
+        let blamed = keeping.blamed();
+        Some(crate::rules::facts::LevelsKept {
+            recorded: keeping.finish(),
+            blamed,
+        })
+    }
+
     /// The facts kept, where the check keeps them.
     pub(crate) fn kept(&mut self) -> Option<&mut Keeping<'s>> {
         self.keeping.as_deref_mut()
