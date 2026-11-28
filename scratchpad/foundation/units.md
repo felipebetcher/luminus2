@@ -164,19 +164,17 @@ check comes first:
   it, rerun what failed, go through the rest of what `check.sh` runs
   by hand, each part once; `check.sh` whole is run again by the
   landing.
-- A change in how rules meet (the count, the search, a `match`, a
-  meeting of paths) is checked on the meetings with every pair before
-  it is built upon, `-- net=meetings pairs=all`, about 4 minutes in the
-  background: five such changes each broke a meeting that `check.sh`
-  does not hold, and finding them later took a session two hours of
-  halving. Only such a change needs it. For any other, the pairs on the
-  programs it concerns are enough before a landing, and the whole is the
-  closing run's, on `main` after it. Never run the whole on a commit of
-  `main`: the closing run did, and its passes are in
-  `/tmp/luminus-closing.passed`. And one whole run at a time on this
-  machine: three at once took five times as long each. Look before you
-  start one (`pgrep -f 'net=meetings pairs=all'`); if one runs, work on
-  something else until it ends.
+- The whole of the meetings with every pair, and the oracle over every
+  program, are not yours to run. `./land.sh` runs `check.sh` and the
+  pairs of the programs you touch, and the closing run follows every
+  landing on `main` within minutes and names the landing that broke it.
+  Measured over the sessions of two days: from half to four fifths of a
+  session went to waiting for whole runs, one session ran ten in an hour,
+  and a session ends when what it holds is full, not when its work is
+  done. A change in how rules meet (the count, the search, a `match`, a
+  meeting of paths) is run, while you work, on the folder it concerns
+  (`-- net=meetings pairs=all loops`, a minute or two) and on the
+  programs it concerns.
 - A program you add to `tests/` or change is run with every pair
   after your last merge of `origin/main` and before you land
   (`-- net=meetings pairs=all PROGRAM`, under a minute each): the
