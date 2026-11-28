@@ -313,16 +313,29 @@ pub(super) fn mended(
     let Some(part) = part else {
         return Ok(None);
     };
-    // In order of address, each piece where the one before ends.
+    // In order of address, each piece where the one before ends: every
+    // piece below the address asked is inside it, so each is taken, a
+    // start that converts with where the last ended before one decided
+    // arithmetic proves there, and the end is asked once none is left. So
+    // a scope that contradicts, where every goal is proved, takes the
+    // moves a scope that does not would.
     let end = crate::addresses::sum(check, first, count)?;
     let mut order = Vec::with_capacity(pieces.len());
     let mut position = first;
-    while !crate::addresses::same_number(check, node, position, end)? {
+    while !pieces.is_empty() {
         let mut next = None;
         for (index, piece) in pieces.iter().enumerate() {
-            if crate::addresses::same_number(check, node, piece.start, position)? {
+            if check.converts_as_it_stands(piece.start, position)? {
                 next = Some(index);
                 break;
+            }
+        }
+        if next.is_none() {
+            for (index, piece) in pieces.iter().enumerate() {
+                if crate::addresses::same_number(check, node, piece.start, position)? {
+                    next = Some(index);
+                    break;
+                }
             }
         }
         let Some(next) = next else {
@@ -332,6 +345,9 @@ pub(super) fn mended(
         position = crate::addresses::sum(check, position, piece.count)?;
         piece.start = crate::addresses::difference(check, node, piece.start, first)?;
         order.push(piece);
+    }
+    if !crate::addresses::same_number(check, node, position, end)? {
+        return Ok(None);
     }
     if order.is_empty() {
         return Ok(None);

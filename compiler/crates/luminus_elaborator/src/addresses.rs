@@ -541,6 +541,9 @@ impl Numbers<'_, '_> {
         if self.check.converts_as_it_stands(one, other)? {
             return Ok(Some(true));
         }
+        if self.closed_order(one, other)?.is_some() {
+            return Ok(None);
+        }
         let Some(natural) = crate::contents::library_value(self.check, Role::Natural, &[])? else {
             return Ok(None);
         };
@@ -557,12 +560,46 @@ impl Numbers<'_, '_> {
         if self.check.converts_as_it_stands(low, high)? {
             return Ok(true);
         }
+        if let Some(order) = self.closed_order(low, high)? {
+            return Ok(order.is_le());
+        }
         self.order(Role::NaturalLessOrEqual, low, high)
     }
 
     /// Whether `low < high` is proved.
     fn below(&mut self, low: Value, high: Value) -> Elab<bool> {
+        if let Some(order) = self.closed_order(low, high)? {
+            return Ok(order.is_lt());
+        }
         self.order(Role::NaturalLess, low, high)
+    }
+
+    /// How two closed numbers are ordered, by their values: no proof is
+    /// asked of them, so a scope that contradicts, where every goal is
+    /// proved, orders them as any other does. None where either is open.
+    fn closed_order(&mut self, one: Value, other: Value) -> Elab<Option<std::cmp::Ordering>> {
+        let (Some(one), Some(other)) = (
+            self.check.closed_natural(one)?,
+            self.check.closed_natural(other)?,
+        ) else {
+            return Ok(None);
+        };
+        // Words, the lowest first: the longer once the zero words above
+        // are dropped is the larger, and words of one length compare from
+        // the highest.
+        let trimmed = |words: &[u32]| -> Vec<u32> {
+            let mut words = words.to_vec();
+            while words.last() == Some(&0) {
+                words.pop();
+            }
+            words
+        };
+        let (one, other) = (trimmed(&one), trimmed(&other));
+        Ok(Some(
+            one.len()
+                .cmp(&other.len())
+                .then_with(|| one.iter().rev().cmp(other.iter().rev())),
+        ))
     }
 
     fn order(&mut self, role: Role, low: Value, high: Value) -> Elab<bool> {
