@@ -313,33 +313,60 @@ All under `tests/concurrency/`:
 
 ## Defects met, not fixed yet
 
-- **The head opens a token whose type a hole at a call reads.** A loop
-  carries `Obligations(thread, owed)` and its turn calls `threads.wait`,
-  whose `Below(signal.level, owed)` is a hole over that part. The head
-  opens `owed`, so after the loop the token is `Obligations(thread, _)`
-  (LUS4018 at the result). The turn does not change the token, so no
-  invariant should be needed (`language/values.md`, The carried type).
-  Program: `spin.lus` with `obligations` left out of the loop's list.
-  Cause to find in `heads.rs` (`holds`, a value at a call that waits on
-  the part itself). Until it is fixed, the programs state the token in
-  the list.
+The coordinator's order to the landing of part A (after the merge of
+`origin/main` at 902a755d, which changed none of these):
 
-- **The meetings: a `match` behind a name counts a ghost fact as used
-  once.** `tests/concurrency/obligations.lus`, `parent`, under the
-  rewrite `rows-behind-name` (and its pairs): LUS4001 on
-  `threads.spawn(...).made.made`, the `Made(end)` of the `.Ok` side, at the
-  end of the `.Error` path. The program as written is accepted. `Made` is
-  `ghost`, so the rewrite's report is the wrong one. Every other program
-  holds every pair; this is the one failure of `net=meetings pairs=all` on
-  the branch. Cause not found yet: the count of a field of a `match`'s
-  scrutinee bound to a name, where the field is of a side the path does
-  not take.
-- **The meetings: `declared-ahead` warns where the program does not.**
-  `Given = function (state: (signal: Signal, made: Made(signal), unset:
-  Unset(signal))) -> Type { Unit }` declared ahead is LUS2057 (a binder
-  held `ghost` that reads as counted); as written, nothing. The program
-  now writes `state: ghost (...)`, which both accept; the case as first
-  written is the program of the defect.
+1. **The meetings: a `match` behind a name counts a ghost fact as used
+   once.** `tests/concurrency/obligations.lus`, `parent`, under
+   `rows-behind-name` and its pairs: LUS4001 on
+   `threads.spawn(...).made.made`, the `Made(end)` of the `.Ok` side, at
+   the end of the `.Error` path. The program as written is accepted, and
+   `Made` is `ghost`, so the rewrite's report is the wrong one. The cause
+   is in the count of a field of a scrutinee bound to a name, where the
+   field is of a side the path does not take; not found yet. Repeat:
+   `cargo test -p luminus_cli --test programs -- net=meetings pairs=all
+   concurrency/obligations`.
+2. **The meetings: `declared-ahead` warns LUS2057 where the program does
+   not.** `Given` (`obligations.lus`), a function whose result is a type
+   and whose binder holds an `Unset`. The warning comes from the rule of
+   a function type: `binders.rs`, `Binders::answer`, obliges `NotCounted`
+   wherever the function type states the kind `Erased`
+   (`function_type`, `ghost = stated == Some(Kind::Erased)`). A function
+   type read from a term states the kind it was found, so the declared
+   type of `Given` obliges it, while the definition as written, whose
+   type is inferred, does not. Which is right is a question of the text:
+   `theory.md`, What a function is, says "In a `ghost function`, a binder
+   of a type known to be used once that writes no mark is a warning",
+   just after saying a function is erased when written `ghost function`
+   or when its result is a type. Read as the written form, the warning
+   under `declared-ahead` is wrong, and the rule must know whether the
+   kind was written; read as every erased function, the definition as
+   written must warn too, from the rule of a function once its kind is
+   found. Settle the reading, write it in `theory.md`, and fix the rule
+   it makes wrong.
+3. **The head opens a token that a call's hole reads.** A loop carries
+   `Obligations(thread, owed)` and its turn calls `threads.wait`. The
+   value of the part at the call (`heads.rs`, `path`, `part_at` of the
+   token that answers there, the `obligations` `wait` gives back) is the
+   `owed` binder of `wait`'s call, an unknown not solved when the head
+   decides, even with the parts solved to their candidates (`holds` sees
+   `_` against `owed`). So the request for `wait`'s `obligations`, whose
+   index is that unknown, leaves it open: the search claimed the carried
+   token and did not solve the index to the token's part, or the press
+   at `path` answered the request without unifying the index. That is
+   where to look (`tokens/waiting.rs`, the press; `heads.rs`, `path`).
+   Program: `tests/concurrency/spin.lus` with `obligations` taken out of
+   each loop's list, as the coordinator asks once it is fixed. Every loop
+   of `spin.lus` and `raised_measure.lus` states it now.
+4. **The lemmas** of `make_signal`, `set_signal`, `observe_signal` and
+   `wait`, as rules of `waits/logic.v` over the flag's cell (the switch
+   builds here; `make -j3 theories/waits/assumptions.vo` from `model/`).
+   Counts now: 388 externals, 13 less, 54 none (379, 12 and 49 before).
+5. **The mutant `FreshFuel`**: at a call of a member of the cycle from
+   inside a loop, the fuel maker at the measure in place of a piece of
+   the caller's fuel. Give the count of mutants of each operator before
+   and after.
+6. Land part A with `./land.sh`.
 
 ## What I learned that the documents do not say
 

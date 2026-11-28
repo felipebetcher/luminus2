@@ -8,7 +8,7 @@
 threads = std.threads;
 (Obligations, Signal, Made, Unset) = std.threads;
 
-Given = function (state: ghost (signal: Signal, made: Made(signal), unset: Unset(signal))) -> Type { Unit };
+Given = function (state: (signal: Signal, made: Made(signal), unset: Unset(signal))) -> Type { Unit };
 
 given = ghost function (state: ghost (signal: Signal, made: Made(signal), unset: Unset(signal))) -> List(Signal) { [state.signal] };
 
@@ -53,11 +53,11 @@ parent = function (
     (made = made, unset = unset) = threads.make_signal(flag = flag, level = .(first = 2, second = 0));
     signal: Signal = .(flag = flag, level = .(first = 2, second = 0));
     match threads.spawn(R = Given, state = (signal = signal, made = made, unset = unset), given = given, level = .(first = 1, second = 0), run = sets).made {
-        .Ok(value = (end, made = ended, thread = child, obligations = owes)) {
+        .Ok(value = (end, made = ended, thread = child)) {
             threads.join(thread = child);
             (obligations = _)
         }
-        .Error(reason = (back, same, obligations = owes)) {
+        .Error(reason = (back, same)) {
             (signal = mine, made = made_back, unset = unset_back) = back;
             threads.set_signal(at = 0, signal = mine);
             (obligations = _)
