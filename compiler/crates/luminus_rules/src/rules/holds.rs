@@ -114,7 +114,7 @@ impl<'s> Check<'s> {
     /// not stated yet: one of the cycle in work.
     fn places_unknown(&mut self, global: Global) -> bool {
         self.state.block_of(global).is_none()
-            && self.work.termination(global.member).is_none()
+            && self.work.termination(global.member()).is_none()
             && matches!(
                 self.state.declaration(&self.work, global),
                 Some(Declaration::Definition { .. } | Declaration::Declared { .. })
@@ -314,7 +314,7 @@ impl<'s> Check<'s> {
             let at_place = self.count.place;
             self.recursion.asked.push(HoldsQuestion {
                 member,
-                of: place.global.member,
+                of: place.global.member(),
                 path: place.path,
                 applied: place.applied,
                 at,
@@ -485,7 +485,7 @@ impl<'s> Check<'s> {
     /// those not stated yet from `candidates`: for the run that writes
     /// the block, when a cycle closes.
     pub fn holds_below(&mut self, member: Member, path: &[u32], candidates: &Candidates) -> Below {
-        let root = self.state.root;
+        let root = self.state.root();
         let global = self.state.resolve(&self.work, root, Target::Own(member));
         self.state.below(&self.work, (global, path), candidates)
     }
@@ -526,14 +526,16 @@ impl<'s> Check<'s> {
     /// Gives a binding what its value held.
     pub(crate) fn local_holds(&mut self, local: Value, holding: Option<Box<Holding>>) {
         if let (Value::Local(local), Some(holding)) = (local, holding) {
-            self.state.region.locals[local.0].holding = Some(self.memos.holdings.len() as u32);
+            self.state
+                .region_mut()
+                .set_holding(local, self.memos.holdings.len() as u32);
             self.memos.holdings.push(*holding);
         }
     }
 
     /// What a mention of a local holds: what its value held.
     pub(crate) fn local_holding(&self, local: crate::rules::value::Local) -> Option<Box<Holding>> {
-        let index = self.state.region.locals[local.0].holding?;
+        let index = self.state.region()[local].holding()?;
         Some(Box::new(self.memos.holdings[index as usize].clone()))
     }
 }

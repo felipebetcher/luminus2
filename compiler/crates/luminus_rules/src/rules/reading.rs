@@ -709,7 +709,7 @@ impl<'s> Check<'s> {
         match value {
             Value::Literal(_) => self.is_natural_literal(value),
             Value::Rigid(_) => {
-                self.state.layer(&self.work, value).of.is_some()
+                self.state.layer(&self.work, value).of().is_some()
                     || self.integer_constructor(value).is_some()
             }
             Value::Neutral(neutral) => matches!(self.linear_operation(neutral), Ok(Some(_))),
@@ -723,7 +723,7 @@ impl<'s> Check<'s> {
         let value = self.state.force(&self.work, value)?;
         Ok(match value {
             Value::Literal(_) if self.is_natural_literal(value) => Some(Sort::Natural),
-            Value::Rigid(_) if self.state.layer(&self.work, value).of.is_some() => {
+            Value::Rigid(_) if self.state.layer(&self.work, value).of().is_some() => {
                 Some(Sort::Natural)
             }
             Value::Rigid(_) if self.integer_constructor(value).is_some() => Some(Sort::Integer),
@@ -757,19 +757,19 @@ impl<'s> Check<'s> {
         let Value::Neutral(neutral) = self.force(value)? else {
             return Ok(false);
         };
-        let node = self.state.region.neutrals[neutral.0];
-        let Some(Elimination::Apply(_)) = node.elimination else {
+        let node = self.state.region()[neutral];
+        let Some(Elimination::Apply(_)) = node.elimination() else {
             return Ok(false);
         };
-        let global = match (node.head, node.of) {
+        let global = match (node.head(), node.of()) {
             (Head::Definition(mention), Some(of)) => {
-                let below = self.state.region.neutrals[of.0];
-                if below.of.is_some() || below.elimination.is_some() {
+                let below = self.state.region()[of];
+                if below.of().is_some() || below.elimination().is_some() {
                     return Ok(false);
                 }
                 mention.global()
             }
-            (Head::Member(rigid), None) => self.state.region.rigids[rigid.0].global(),
+            (Head::Member(rigid), None) => self.state.region()[rigid].global(),
             _ => return Ok(false),
         };
         Ok(matches!(
@@ -823,7 +823,7 @@ impl<'s> Check<'s> {
         neutral: crate::rules::value::Neutral,
     ) -> Result<Option<(Operation, Global)>, Wrong> {
         if let Some(call) = self.state.computed_call(&self.work, neutral) {
-            return Ok(match call.computed {
+            return Ok(match call.computed() {
                 Computed::Operation(
                     operation @ (Operation::Sum
                     | Operation::Product { .. }
@@ -832,14 +832,14 @@ impl<'s> Check<'s> {
                 _ => None,
             });
         }
-        let node = self.state.region.neutrals[neutral.0];
-        let Some(Elimination::Apply(arguments)) = node.elimination else {
+        let node = self.state.region()[neutral];
+        let Some(Elimination::Apply(arguments)) = node.elimination() else {
             return Ok(None);
         };
-        let global = match (node.head, node.of) {
+        let global = match (node.head(), node.of()) {
             (Head::Definition(mention), Some(of)) => {
-                let below = self.state.region.neutrals[of.0];
-                if below.of.is_some() || below.elimination.is_some() {
+                let below = self.state.region()[of];
+                if below.of().is_some() || below.elimination().is_some() {
                     return Ok(None);
                 }
                 mention.global()
@@ -864,7 +864,7 @@ impl<'s> Check<'s> {
             (Operation::Negation | Operation::Half, Some(Known::Fraction { .. })) => 1,
             _ => return Ok(None),
         };
-        Ok((arguments.count == operands).then_some((operation, of)))
+        Ok((arguments.count() == operands).then_some((operation, of)))
     }
 
     /// A value read as a closed integer: whether it is below zero, and
@@ -1089,7 +1089,7 @@ impl<'s> Check<'s> {
         let Value::Rigid(rigid) = self.weak_head(result)? else {
             return Ok(None);
         };
-        let node = self.state.region.rigids[rigid.0];
+        let node = self.state.region()[rigid];
         Ok(matches!(self.known_name(node.global()), Some(Known::Empty)).then_some(binder))
     }
 
@@ -1129,12 +1129,12 @@ impl<'s> Check<'s> {
             && let Some(call) = self.state.computed_call(&self.work, neutral)
         {
             return Ok(matches!(
-                call.computed,
+                call.computed(),
                 Computed::Operation(Operation::LessOrEqual { .. })
             ));
         }
         if let Value::Rigid(rigid) = value {
-            let node = self.state.region.rigids[rigid.0];
+            let node = self.state.region()[rigid];
             return Ok(matches!(
                 self.known_name(node.global()),
                 Some(Known::Equal { .. } | Known::Empty)
@@ -1175,7 +1175,7 @@ impl<'s> Check<'s> {
                 }
                 if let Some(call) = self.state.computed_call(&self.work, neutral)
                     && matches!(
-                        call.computed,
+                        call.computed(),
                         Computed::Operation(Operation::LessOrEqual { .. })
                     )
                 {
@@ -1208,7 +1208,7 @@ impl<'s> Check<'s> {
                 }
             }
             Value::Rigid(rigid) => {
-                let node = self.state.region.rigids[rigid.0];
+                let node = self.state.region()[rigid];
                 match self.known_name(node.global()) {
                     Some(Known::Empty) => return Ok(Some(Ok(Said::Empty))),
                     Some(Known::Unit) => return Ok(Some(Ok(Said::Holds))),
@@ -1410,14 +1410,14 @@ impl<'s> Check<'s> {
         reader: &Reader,
         neutral: crate::rules::value::Neutral,
     ) -> Result<Option<(Global, Vec<Value>)>, Wrong> {
-        let node = self.state.region.neutrals[neutral.0];
-        let Some(Elimination::Apply(arguments)) = node.elimination else {
+        let node = self.state.region()[neutral];
+        let Some(Elimination::Apply(arguments)) = node.elimination() else {
             return Ok(None);
         };
-        let global = match (node.head, node.of) {
+        let global = match (node.head(), node.of()) {
             (Head::Definition(mention), Some(of)) => {
-                let below = self.state.region.neutrals[of.0];
-                if below.of.is_some() || below.elimination.is_some() {
+                let below = self.state.region()[of];
+                if below.of().is_some() || below.elimination().is_some() {
                     return Ok(None);
                 }
                 mention.global()
@@ -1430,11 +1430,11 @@ impl<'s> Check<'s> {
         {
             return Ok(None);
         }
-        let operands = (0..arguments.count)
+        let operands = (0..arguments.count())
             .map(|position| {
                 self.state
-                    .region
-                    .value(arguments.start + position)
+                    .region()
+                    .value(arguments.start() + position)
                     .ok_or(Wrong::Malformed)
             })
             .collect::<Result<_, _>>()?;
@@ -1448,7 +1448,7 @@ impl<'s> Check<'s> {
         let Value::Rigid(rigid) = self.weak_head(type_)? else {
             return Ok(None);
         };
-        let node = self.state.region.rigids[rigid.0];
+        let node = self.state.region()[rigid];
         self.fraction_sort_of(reader, node.global())
     }
 
@@ -1469,7 +1469,7 @@ impl<'s> Check<'s> {
             return Ok(None);
         };
         let Some((fraction, _)) =
-            self.stated_mention(Stating::Fraction, Some((block, former.member)))?
+            self.stated_mention(Stating::Fraction, Some((block, former.member())))?
         else {
             return Ok(None);
         };
@@ -1482,7 +1482,7 @@ impl<'s> Check<'s> {
                 return Ok(None);
             };
             Ok(
-                match check.stated_mention(Stating::Law(kind), Some((block, fraction.member)))? {
+                match check.stated_mention(Stating::Law(kind), Some((block, fraction.member())))? {
                     Some((law, _)) => match check.known_name(law) {
                         Some(Known::FractionLaw { law, .. }) => Some(law),
                         _ => None,
@@ -1768,20 +1768,20 @@ impl<'s> Check<'s> {
             return Ok(None);
         };
         let former = self.state.bare(fraction.former)?;
-        let former = self.state.region.rigids[former.0];
-        let (Some(mut telescope), _) = self.fields_of(former, written.mention)? else {
+        let former = self.state.region()[former];
+        let (Some(mut telescope), _) = self.fields_of(former, written.mention())? else {
             return Ok(None);
         };
         let given = written
-            .arguments
+            .arguments()
             .unwrap_or(crate::rules::value::Arguments::NONE);
         let (top, bottom) = (reader.form(top.clone()), reader.form(bottom.clone()));
-        for position in telescope.given()..given.count {
+        for position in telescope.given()..given.count() {
             let field_type = self.parameter(&telescope)?;
             let field = self
                 .state
-                .region
-                .value(given.start + position)
+                .region()
+                .value(given.start() + position)
                 .ok_or(Wrong::Malformed)?;
             if self.give(&mut telescope, field).is_err() {
                 return Ok(None);
@@ -1882,7 +1882,7 @@ impl<'s> Check<'s> {
                 let (former, arguments) = match (sort, constructor) {
                     (Sort::Natural, 0) => (natural, self.state.run_of(&[])),
                     _ => {
-                        let variable = self.state.region.local(Value::Rigid(natural));
+                        let variable = self.state.region_mut().local(Value::Rigid(natural));
                         let former = if *sort == Sort::Natural {
                             natural
                         } else {
@@ -2316,8 +2316,11 @@ impl<'s> Check<'s> {
             return Ok(false);
         }
         let former = self.state.bare(former)?;
-        let former = self.state.region.rigids[former.0];
-        for constructor in self.state.constructor_mentions(&self.work, former.mention) {
+        let former = self.state.region()[former];
+        for constructor in self
+            .state
+            .constructor_mentions(&self.work, former.mention())
+        {
             let (telescope, _) = self.fields_of(former, constructor)?;
             let mut fields = Vec::new();
             if let Some(mut telescope) = telescope {
@@ -2326,10 +2329,10 @@ impl<'s> Check<'s> {
                 }
             }
             let arguments = (!fields.is_empty()).then(|| self.state.run_of(&fields));
-            let value = self.state.region.rigid(crate::rules::value::RigidNode {
-                mention: constructor,
-                arguments,
-            });
+            let value = self
+                .state
+                .region_mut()
+                .rigid(crate::rules::value::RigidNode::new(constructor, arguments));
             let negated = self.member_called(global, &[value])?;
             let mut reader = Reader::new(Some(global));
             let mut read = |check: &mut Self, member, at, sort| {
@@ -2461,8 +2464,11 @@ impl<'s> Check<'s> {
             return Ok(false);
         }
         let former = self.state.bare(former)?;
-        let former = self.state.region.rigids[former.0];
-        for constructor in self.state.constructor_mentions(&self.work, former.mention) {
+        let former = self.state.region()[former];
+        for constructor in self
+            .state
+            .constructor_mentions(&self.work, former.mention())
+        {
             let (telescope, _) = self.fields_of(former, constructor)?;
             let mut types = Vec::new();
             let mut fields = Vec::new();
@@ -2473,10 +2479,10 @@ impl<'s> Check<'s> {
                 }
             }
             let arguments = (!fields.is_empty()).then(|| self.state.run_of(&fields));
-            let value = self.state.region.rigid(crate::rules::value::RigidNode {
-                mention: constructor,
-                arguments,
-            });
+            let value = self
+                .state
+                .region_mut()
+                .rigid(crate::rules::value::RigidNode::new(constructor, arguments));
             let mut reader = Reader::new(Some(global));
             // A value whose top is zero is where no quotient reads it.
             let value_top = self.member_called(top, &[value])?;
@@ -2495,7 +2501,7 @@ impl<'s> Check<'s> {
             let Value::Rigid(result) = self.weak_head(inverted)? else {
                 return Ok(false);
             };
-            let result = self.state.region.rigids[result.0];
+            let result = self.state.region()[result];
             if !self
                 .state
                 .same_global(result.global(), constructor.global())
@@ -2503,15 +2509,15 @@ impl<'s> Check<'s> {
                 return Ok(false);
             }
             let given = result
-                .arguments
+                .arguments()
                 .unwrap_or(crate::rules::value::Arguments::NONE);
-            if given.count != 1 {
+            if given.count() != 1 {
                 return Ok(false);
             }
             let inner = self
                 .state
-                .region
-                .value(given.start)
+                .region()
+                .value(given.start())
                 .ok_or(Wrong::Malformed)?;
             let Value::Neutral(neutral) = self.state.force(&self.work, inner)? else {
                 return Ok(false);
@@ -2614,7 +2620,7 @@ impl<'s> Check<'s> {
         let Value::Rigid(rigid) = self.weak_head(type_)? else {
             return Ok(false);
         };
-        let node = self.state.region.rigids[rigid.0];
+        let node = self.state.region()[rigid];
         if !matches!(
             self.state.declaration(&self.work, node.global()),
             Some(luminus_terms::Declaration::Former { .. })
@@ -2643,20 +2649,20 @@ impl<'s> Check<'s> {
         let Value::Rigid(rigid) = value else {
             return Ok(None);
         };
-        let node = self.state.region.rigids[rigid.0];
+        let node = self.state.region()[rigid];
         let (Some(Known::Nodes { .. }), Some(arguments)) =
-            (self.known_name(node.global()), node.arguments)
+            (self.known_name(node.global()), node.arguments())
         else {
             return Ok(None);
         };
         let at = |check: &mut Self, position: u32| {
             check
                 .state
-                .region
-                .value(arguments.start + position)
+                .region()
+                .value(arguments.start() + position)
                 .ok_or(Wrong::Malformed)
         };
-        if arguments.count != 2 {
+        if arguments.count() != 2 {
             return Ok(None);
         }
         let (of, counted) = (at(self, 0)?, at(self, 1)?);
@@ -2669,16 +2675,13 @@ impl<'s> Check<'s> {
         }
         let nodes_of = |check: &mut Self, type_, value| {
             let run = check.values(&[type_, value]);
-            check.state.region.rigid(crate::rules::value::RigidNode {
-                arguments: Some(run),
-                ..node
-            })
+            check.state.region_mut().rigid(node.at(Some(run)))
         };
         // A closed number, or one more than a value, read in one step.
         let layer = self.state.layer(&self.work, counted);
-        if layer.of.is_some() {
-            let mut read = constant(Integer::from_natural(&layer.closed));
-            let rest = match layer.rest {
+        if layer.of().is_some() {
+            let mut read = constant(Integer::from_natural(layer.closed()));
+            let rest = match layer.rest() {
                 None => constant(Integer::ONE),
                 Some(rest) => {
                     let part = nodes_of(self, of, rest);
@@ -2697,17 +2700,19 @@ impl<'s> Check<'s> {
         let Value::Rigid(former) = self.weak_head(of)? else {
             return Ok(None);
         };
-        let former = self.state.region.rigids[former.0];
-        let constructors = self.state.constructor_mentions(&self.work, former.mention);
+        let former = self.state.region()[former];
+        let constructors = self
+            .state
+            .constructor_mentions(&self.work, former.mention());
         let constructor = *constructors.get(number as usize).ok_or(Wrong::Malformed)?;
         let mut read = constant(Integer::ONE);
         if let (Some(mut telescope), _) = self.fields_of(former, constructor)? {
-            for position in 0..fields.count {
+            for position in 0..fields.count() {
                 let field_type = self.parameter(&telescope)?;
                 let field = self
                     .state
-                    .region
-                    .value(fields.start + position)
+                    .region()
+                    .value(fields.start() + position)
                     .ok_or(Wrong::Malformed)?;
                 self.give(&mut telescope, field)?;
                 let part = nodes_of(self, field_type, field);
@@ -2734,19 +2739,19 @@ impl<'s> Check<'s> {
         let Value::Rigid(rigid) = value else {
             return Ok(None);
         };
-        let node = self.state.region.rigids[rigid.0];
+        let node = self.state.region()[rigid];
         let (Some(Known::Depth { .. }), Some(arguments)) =
-            (self.known_name(node.global()), node.arguments)
+            (self.known_name(node.global()), node.arguments())
         else {
             return Ok(None);
         };
-        if arguments.count != 1 {
+        if arguments.count() != 1 {
             return Ok(None);
         }
         let of = self
             .state
-            .region
-            .value(arguments.start)
+            .region()
+            .value(arguments.start())
             .ok_or(Wrong::Malformed)?;
         let bounds = match self.reach(of) {
             Ok(Some(bounds)) => bounds,
@@ -2770,15 +2775,12 @@ impl<'s> Check<'s> {
                     self.nested(|check| check.read_number(reader, number, Sort::Natural))?
                 }
                 Bound::Part(part) => {
-                    let one = self.state.region.value(arguments.start);
+                    let one = self.state.region().value(arguments.start());
                     if bounds_itself(self, one, part)? {
                         return Ok(None);
                     }
                     let run = self.values(&[part]);
-                    let part_depth = self.state.region.rigid(crate::rules::value::RigidNode {
-                        arguments: Some(run),
-                        ..node
-                    });
+                    let part_depth = self.state.region_mut().rigid(node.at(Some(run)));
                     self.nested(|check| check.read_number(reader, part_depth, Sort::Natural))?
                 }
             };
@@ -2843,9 +2845,9 @@ impl<'s> Check<'s> {
             }
             // A number of the `Natural`, or one more than a value.
             let layer = self.state.layer(&self.work, value);
-            if layer.of.is_some() {
-                let closed = constant(Integer::from_natural(&layer.closed));
-                return Ok(match layer.rest {
+            if layer.of().is_some() {
+                let closed = constant(Integer::from_natural(layer.closed()));
+                return Ok(match layer.rest() {
                     None => Ok(closed),
                     Some(rest) => {
                         match self.nested(|check| check.read_number(reader, rest, sort))? {
@@ -2874,7 +2876,7 @@ impl<'s> Check<'s> {
             if let Value::Neutral(neutral) = value
                 && let Some(call) = self.state.computed_call(&self.work, neutral)
             {
-                let operands: Vec<Value> = (0..call.operands)
+                let operands: Vec<Value> = (0..call.operands())
                     .map(|position| self.state.operand(&call, position))
                     .collect::<Result<_, _>>()?;
                 let mut read = Vec::with_capacity(operands.len());
@@ -2882,7 +2884,7 @@ impl<'s> Check<'s> {
                 // what the `Natural` computes is an atom to it.
                 if linear
                     && !matches!(
-                        call.computed,
+                        call.computed(),
                         Computed::Operation(
                             Operation::Sum
                                 | Operation::SignedDifference { .. }
@@ -2894,7 +2896,7 @@ impl<'s> Check<'s> {
                 }
                 if linear
                     && matches!(
-                        call.computed,
+                        call.computed(),
                         Computed::Operation(Operation::Product { .. })
                     )
                     && !self.closed_factor(reader, &operands, Sort::Natural)?
@@ -2902,7 +2904,7 @@ impl<'s> Check<'s> {
                     break;
                 }
                 if matches!(
-                    call.computed,
+                    call.computed(),
                     Computed::Operation(Operation::Sum)
                         | Computed::Operation(Operation::SignedDifference { .. })
                         | Computed::Operation(Operation::Product { .. })
@@ -2922,7 +2924,7 @@ impl<'s> Check<'s> {
                 }
                 let mut read = read.into_iter();
                 let mut next = || read.next().unwrap_or_default();
-                match call.computed {
+                match call.computed() {
                     Computed::Operation(Operation::Sum) => {
                         let mut sum = next();
                         add(&mut sum, next(), &Integer::ONE);

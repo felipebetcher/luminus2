@@ -80,7 +80,7 @@ pub(crate) struct Walk<'a> {
     sought: &'a mut dyn FnMut(Met) -> bool,
     /// The variables with no value made after this many were are walked
     /// through their types too.
-    types_after: Option<usize>,
+    types_after: Option<crate::rules::value::LocalsMade>,
     /// Whether the parameters of a constructor are passed over: they
     /// are the arguments of its type, which a value does not hold.
     values_only: bool,
@@ -106,7 +106,7 @@ impl<'a> Walk<'a> {
     /// Walks through the type of each variable with no value that was
     /// made after `local`.
     pub(crate) fn through_types_after(mut self, local: Local) -> Self {
-        self.types_after = Some(local.0.index() + 1);
+        self.types_after = Some(local.after());
         self
     }
 }
@@ -114,7 +114,7 @@ impl<'a> Walk<'a> {
 impl Walk<'_> {
     /// Walks through the type of every variable with no value.
     pub(crate) fn through_every_type(mut self) -> Self {
-        self.types_after = Some(0);
+        self.types_after = Some(crate::rules::value::LocalsMade::NONE);
         self
     }
 
@@ -299,16 +299,16 @@ impl<'s> Check<'s> {
             Value::Sort(..) | Value::Suspended(_) => Ok(Mentions::No),
             Value::Local(local) => check.mentions_local(walk, local, under_constructors),
             Value::Unknown(flexible) => {
-                let unknown = check.state.region.flexibles[flexible.0].unknown;
+                let unknown = check.state.region()[flexible].unknown();
                 (walk.sought)(Met::Unknown(unknown));
                 Ok(Mentions::Waits(unknown))
             }
             Value::Rigid(rigid) => {
-                let rigid = check.state.region.rigids[rigid.0];
+                let rigid = check.state.region()[rigid];
                 if (walk.sought)(Met::Global(rigid.global())) {
                     return Ok(found(under_constructors));
                 }
-                let Some(arguments) = rigid.arguments else {
+                let Some(arguments) = rigid.arguments() else {
                     return Ok(Mentions::No);
                 };
                 // The fields of a constructor are data; its parameters,
@@ -323,17 +323,17 @@ impl<'s> Check<'s> {
                         let parameters = check.state.parameters(&check.work, former)?;
                         (if walk.values_only { parameters } else { 0 }, parameters)
                     }
-                    _ => (0, arguments.count),
+                    _ => (0, arguments.count()),
                 };
                 check.mentions_arguments(walk, arguments, from, fields_from, under_constructors)
             }
             Value::Tuple(tuple) => {
-                let fields = check.state.region.tuples[tuple.0].fields;
+                let fields = check.state.region()[tuple].fields();
                 check.mentions_arguments(walk, fields, 0, 0, under_constructors)
             }
             // A literal mentions its type, and what it holds stands
             // under the constructors it is read as.
-            Value::Literal(literal) => match check.state.region.literals[literal.0] {
+            Value::Literal(literal) => match check.state.region()[literal] {
                 LiteralNode::Natural { of, .. } => check.mentions(walk, Value::Rigid(of), false),
                 LiteralNode::Word { of, .. } => check.mentions(walk, of, false),
                 LiteralNode::Offset { of, rest, .. } => {
@@ -354,7 +354,7 @@ impl<'s> Check<'s> {
             // A row type mentions what its two types mention.
             Value::Over(over) => {
                 let crate::rules::value::RowNode::Over { left, right, .. } =
-                    check.state.region.rows[over.0]
+                    check.state.region()[over]
                 else {
                     return Err(Wrong::Malformed);
                 };
@@ -368,17 +368,17 @@ impl<'s> Check<'s> {
                 Ok(mentions)
             }
             Value::FunctionType(closure) | Value::Function(closure) | Value::TupleType(closure) => {
-                let node = check.state.region.closures[closure.0];
+                let node = check.state.region()[closure];
                 check.mentions_term(walk, node)
             }
             Value::Neutral(neutral) => {
-                let node = check.state.region.neutrals[neutral.0];
-                let mut mentions = match node.of {
+                let node = check.state.region()[neutral];
+                let mut mentions = match node.of() {
                     Some(of) => check.mentions(walk, Value::Neutral(of), false)?,
-                    None => match node.head {
+                    None => match node.head() {
                         Head::Local(local) => check.mentions_local(walk, local, false)?,
                         Head::Unknown(flexible) => {
-                            let unknown = check.state.region.flexibles[flexible.0].unknown;
+                            let unknown = check.state.region()[flexible].unknown();
                             (walk.sought)(Met::Unknown(unknown));
                             Mentions::Waits(unknown)
                         }
@@ -390,14 +390,14 @@ impl<'s> Check<'s> {
                             }
                         }
                         Head::Cast(cast) => {
-                            let cast = check.state.region.casts[cast.0];
+                            let cast = check.state.region()[cast];
                             let mut mentions = Mentions::No;
                             for part in [
-                                Some(cast.from),
-                                Some(cast.to),
-                                Some(cast.value),
-                                cast.proof,
-                                match cast.seen {
+                                Some(cast.from()),
+                                Some(cast.to()),
+                                Some(cast.value()),
+                                cast.proof(),
+                                match cast.seen() {
                                     Some(crate::rules::value::Seen::Sized(statement)) => {
                                         Some(statement)
                                     }
@@ -420,36 +420,42 @@ impl<'s> Check<'s> {
                         Head::Join(closure, _)
                         | Head::Decided(closure)
                         | Head::Unopened(closure) => {
-                            let node = check.state.region.closures[closure.0];
+                            let node = check.state.region()[closure];
                             check.mentions_term(walk, node)?
                         }
                         Head::Ap(ap) => {
-                            let ap = check.state.region.aps[ap.0];
+                            let ap = check.state.region()[ap];
                             let mut mentions = Mentions::No;
-                            for part in [ap.family, ap.left, ap.right, ap.proof] {
+                            for part in [ap.family(), ap.left(), ap.right(), ap.proof()] {
                                 mentions = mentions.and(check.mentions(walk, part, false)?);
                             }
                             mentions
                         }
                     },
                 };
-                mentions = mentions.and(match node.elimination {
+                mentions = mentions.and(match node.elimination() {
                     Some(Elimination::Apply(arguments)) => {
-                        check.mentions_arguments(walk, arguments, 0, arguments.count, false)?
+                        check.mentions_arguments(walk, arguments, 0, arguments.count(), false)?
                     }
                     Some(
                         Elimination::Match(closure)
                         | Elimination::Take(closure, _)
                         | Elimination::Address(closure, _),
                     ) => {
-                        let node = check.state.region.closures[closure.0];
+                        let node = check.state.region()[closure];
                         check.mentions_term(walk, node)?
                     }
                     Some(Elimination::View(closure, values)) => {
-                        let node = check.state.region.closures[closure.0];
+                        let node = check.state.region()[closure];
                         check
                             .mentions_term(walk, node)?
-                            .and(check.mentions_arguments(walk, values, 0, values.count, false)?)
+                            .and(check.mentions_arguments(
+                                walk,
+                                values,
+                                0,
+                                values.count(),
+                                false,
+                            )?)
                     }
                     Some(Elimination::Project(_)) | None => Mentions::No,
                 });
@@ -473,15 +479,15 @@ impl<'s> Check<'s> {
                 Mentions::Somewhere
             });
         }
-        let node = self.state.region.locals[local.0];
-        match node.value {
+        let node = self.state.region()[local];
+        match node.value() {
             Some(_) if walk.opaque.contains(&local) => Ok(Mentions::No),
             Some(value) => self.mentions(walk, value, under_constructors),
             None if walk
                 .types_after
-                .is_some_and(|after| local.0.index() >= after) =>
+                .is_some_and(|after| local.made_since(after)) =>
             {
-                let mentions = self.mentions(walk, node.type_, false)?;
+                let mentions = self.mentions(walk, node.type_(), false)?;
                 Ok(match mentions {
                     Mentions::UnderConstructors => Mentions::Somewhere,
                     other => other,
@@ -502,8 +508,8 @@ impl<'s> Check<'s> {
         under_constructors: bool,
     ) -> Result<Mentions, Wrong> {
         let mut mentions = Mentions::No;
-        for position in from..arguments.count {
-            let Some(value) = self.state.region.value(arguments.start + position) else {
+        for position in from..arguments.count() {
+            let Some(value) = self.state.region().value(arguments.start() + position) else {
                 continue;
             };
             let under = under_constructors && position >= fields_from;
@@ -519,16 +525,12 @@ impl<'s> Check<'s> {
         walk: &mut Walk<'_>,
         closure: ClosureNode,
     ) -> Result<Mentions, Wrong> {
-        let ClosureNode {
-            instance,
-            environment,
-            ..
-        } = closure;
+        let (instance, environment) = (closure.instance(), closure.environment());
         let mut mentions = Mentions::No;
         // A term, and where it stands in the term walked: the solution of
         // an unknown is written outside the binders opened since the
         // unknown was made.
-        let mut work = vec![(closure.term, Inside::ROOT)];
+        let mut work = vec![(closure.term(), Inside::ROOT)];
         while let Some((term, inside)) = work.pop() {
             self.state.step()?;
             if !walk.terms.insert((instance, term, environment, inside)) {

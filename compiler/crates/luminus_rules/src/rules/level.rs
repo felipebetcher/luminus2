@@ -184,7 +184,7 @@ impl<'s> Check<'s> {
     /// The one level a found level is, where it is one.
     #[must_use]
     pub(crate) fn one_level(&self, found: Found) -> Option<Level> {
-        match self.state.region.parts(found).as_slice() {
+        match self.state.region().parts(found).as_slice() {
             [(Some(level), 0)] => Some(*level),
             _ => None,
         }
@@ -205,12 +205,12 @@ impl<'s> Check<'s> {
         steps: u32,
         expected: Found,
     ) -> Result<bool, Wrong> {
-        if (found == expected && steps == 0) || self.state.levels_aside > 0 {
+        if (found == expected && steps == 0) || self.comparisons.levels_aside > 0 {
             return Ok(true);
         }
-        let named = self.state.region.parts(expected);
+        let named = self.state.region().parts(expected);
         let mut read = None;
-        let mut found = self.state.region.parts(found);
+        let mut found = self.state.region().parts(found);
         if found.is_empty() {
             found.push((None, 0));
         }
@@ -293,9 +293,9 @@ impl<'s> Check<'s> {
     /// sides of the equality a `cast` is along, which is at every level
     /// (`language/theory.md`, Universes).
     pub(crate) fn levels_aside<T>(&mut self, inside: impl FnOnce(&mut Self) -> T) -> T {
-        self.state.levels_aside += 1;
+        self.comparisons.levels_aside += 1;
         let answer = inside(self);
-        self.state.levels_aside -= 1;
+        self.comparisons.levels_aside -= 1;
         answer
     }
 
@@ -319,12 +319,12 @@ impl<'s> Check<'s> {
     ///
     /// What reading the path of the sort refuses.
     pub(crate) fn type_of_sort(&mut self, site: Option<Site>) -> Result<Value, Wrong> {
-        let root = self.state.root;
+        let root = self.state.root();
         let found = match site {
             Some(site) => self.state.sort_level(&self.work, root, site)?,
             None => Found::LOWEST,
         };
-        Ok(Value::Sort(None, self.state.region.raised(found, 1)?))
+        Ok(Value::Sort(None, self.state.region_mut().raised(found, 1)?))
     }
 
     /// Whether two mentions of one member are one mention: they read one
@@ -339,10 +339,10 @@ impl<'s> Check<'s> {
     ) -> Result<bool, Wrong> {
         let global = left.global();
         let (left, right) = (left.reading(), right.reading());
-        if left == right || !self.state.has_levels(global) || self.state.levels_aside > 0 {
+        if left == right || !self.state.has_levels(global) || self.comparisons.levels_aside > 0 {
             return Ok(true);
         }
-        if self.instances_one(left, right, kind, global.member)? {
+        if self.instances_one(left, right, kind, global.member())? {
             Ok(true)
         } else {
             self.level_refused()
@@ -372,14 +372,14 @@ impl<'s> Check<'s> {
         };
         let stated = self.state.defined_parts(&self.work, level)?;
         for field in fields {
-            for (part, up) in self.state.region.parts(*field) {
+            for (part, up) in self.state.region().parts(*field) {
                 let within = stated.as_ref().is_some_and(|stated| {
                     stated.iter().any(|named| named.0 == part && named.1 >= up)
                 });
                 if within || self.field_of_sort(part, up, level) {
                     continue;
                 }
-                let part = self.state.region.found(vec![(part, up)]);
+                let part = self.state.region_mut().found(vec![(part, up)]);
                 if !self.levels_at_most(part, 0, sort)? {
                     return Err(Wrong::Level.into());
                 }

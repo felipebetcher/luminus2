@@ -180,12 +180,12 @@ impl<'s> Check<'s> {
         let Some((node, number)) = self.state.constructor_of(&self.work, value)? else {
             return Ok(None);
         };
-        let given = node.arguments.unwrap_or(Arguments::NONE);
-        let fields = (0..given.count)
+        let given = node.arguments().unwrap_or(Arguments::NONE);
+        let fields = (0..given.count())
             .map(|position| {
                 self.state
-                    .region
-                    .value(given.start + position)
+                    .region()
+                    .value(given.start() + position)
                     .ok_or(Wrong::Malformed)
             })
             .collect::<Result<_, _>>()?;

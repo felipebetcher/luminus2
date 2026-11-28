@@ -154,7 +154,7 @@ impl<'s> Check<'s> {
         if !matches!(result, Value::Sort(Some(Class::Free), _)) {
             return Ok(());
         }
-        let root = self.state.root;
+        let root = self.state.root();
         let global = self.state.resolve(&self.work, root, Target::Own(former));
         if self.fields_used_once(global, telescope.as_ref())? {
             return Err(Wrong::Fault(FaultKind::MarkDoesNotFit).into());
@@ -274,7 +274,7 @@ impl<'s> Check<'s> {
         former: Member,
         levels: &[crate::rules::level::Found],
     ) -> Result<(), Refusal> {
-        let root = self.state.root;
+        let root = self.state.root();
         let former = self.state.resolve(&self.work, root, Target::Own(former));
         let stated = self.state.parameters(&self.work, former)?;
         let former_type = self.state.type_by_rule(&self.work, former)?;
@@ -343,15 +343,15 @@ impl<'s> Check<'s> {
         let Value::Rigid(rigid) = self.weak_head(type_)? else {
             return Ok(false);
         };
-        let rigid = self.state.region.rigids[rigid.0];
+        let rigid = self.state.region()[rigid];
         let (start, count) = rigid
-            .arguments
-            .map_or((0, 0), |given| (given.start, given.count));
+            .arguments()
+            .map_or((0, 0), |given| (given.start(), given.count()));
         if !self.state.same_global(rigid.global(), former) || count != binders {
             return Ok(false);
         }
         for (position, parameter) in parameters.iter().enumerate() {
-            let argument = self.state.region.value(start + position as u32);
+            let argument = self.state.region().value(start + position as u32);
             let argument = argument.ok_or(Wrong::Malformed)?;
             if self.state.force(&self.work, argument)? != *parameter {
                 return Ok(false);

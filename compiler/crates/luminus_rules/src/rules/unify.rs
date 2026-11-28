@@ -105,16 +105,16 @@ impl<'s> Check<'s> {
         mut equations: Vec<Equation>,
         mut defined: impl FnMut(&mut Self, Local, Value),
     ) -> Rule<Fit> {
-        let before = self.state.region.refined();
+        let before = self.state.region().refined();
         let outcome = self.unify_from(&mut equations, &mut defined);
         match outcome {
             Ok(true) => Ok(Fit::Fits { left: equations }),
             Ok(false) => {
-                self.state.region.restore(before, &mut self.memos);
+                self.state.region_mut().restore(before, &mut self.memos);
                 Ok(Fit::Never)
             }
             Err(refusal) => {
-                self.state.region.restore(before, &mut self.memos);
+                self.state.region_mut().restore(before, &mut self.memos);
                 Err(refusal)
             }
         }
@@ -174,15 +174,13 @@ impl<'s> Check<'s> {
             Conversion::Apart(_) => {}
         }
         let variable = |check: &Self, value| match value {
-            Value::Local(local) if check.state.region.locals[local.0].value.is_none() => {
-                Some(local)
-            }
+            Value::Local(local) if check.state.region()[local].value().is_none() => Some(local),
             _ => None,
         };
         // Of two variables the one bound later is defined: a variable is
         // made after those its type mentions.
         let sides = match (variable(self, left), variable(self, right)) {
-            (Some(one), Some(other)) if other.0 > one.0 => vec![(other, left), (one, right)],
+            (Some(one), Some(other)) if other > one => vec![(other, left), (one, right)],
             (Some(one), Some(other)) => vec![(one, right), (other, left)],
             (Some(one), None) => vec![(one, right)],
             (None, Some(other)) => vec![(other, left)],
@@ -195,7 +193,9 @@ impl<'s> Check<'s> {
                 let mut walk = Walk::new(&mut sought).through_types_after(local);
                 match self.mentions(&mut walk, value, true)? {
                     Mentions::No => {
-                        self.state.region.refine(local, value, &mut self.memos);
+                        self.state
+                            .region_mut()
+                            .refine(local, value, &mut self.memos);
                         defined(self, local, value);
                         return Ok(Step::Defined);
                     }
@@ -217,10 +217,7 @@ impl<'s> Check<'s> {
         let right = self.state.constructor_form(&self.work, right)?;
         match (left, right) {
             (Value::Rigid(one), Value::Rigid(other)) => {
-                let (one, other) = (
-                    self.state.region.rigids[one.0],
-                    self.state.region.rigids[other.0],
-                );
+                let (one, other) = (self.state.region()[one], self.state.region()[other]);
                 let constructor =
                     |check: &mut Self, global| match check.state.declaration(&check.work, global) {
                         Some(Declaration::Constructor { .. }) => {
@@ -238,14 +235,14 @@ impl<'s> Check<'s> {
                     return Ok(Step::Never);
                 }
                 let parameters = self.state.parameters(&self.work, former)?;
-                let declared = self.state.declared_type(&self.work, one.mention)?;
+                let declared = self.state.declared_type(&self.work, one.mention())?;
                 let telescope = match self.weak_head(declared)? {
                     Value::FunctionType(closure) => Some(self.telescope_of(closure)?),
                     _ => None,
                 };
                 let (one, other) = (
-                    one.arguments.unwrap_or(Arguments::NONE),
-                    other.arguments.unwrap_or(Arguments::NONE),
+                    one.arguments().unwrap_or(Arguments::NONE),
+                    other.arguments().unwrap_or(Arguments::NONE),
                 );
                 Ok(Step::Split(self.pairs(telescope, parameters, one, other)?))
             }
@@ -255,8 +252,8 @@ impl<'s> Check<'s> {
                 };
                 let telescope = self.telescope_of(closure)?;
                 let (one, other) = (
-                    self.state.region.tuples[one.0].fields,
-                    self.state.region.tuples[other.0].fields,
+                    self.state.region()[one].fields(),
+                    self.state.region()[other].fields(),
                 );
                 Ok(Step::Split(self.pairs(Some(telescope), 0, one, other)?))
             }
@@ -303,7 +300,7 @@ impl<'s> Check<'s> {
         one: Arguments,
         other: Arguments,
     ) -> Result<Vec<Equation>, Wrong> {
-        if one.count != other.count {
+        if one.count() != other.count() {
             return Err(Wrong::Malformed);
         }
         let Some(telescope) = telescope else {
@@ -312,9 +309,9 @@ impl<'s> Check<'s> {
         let right_types = self.telescope_again(&telescope)?;
         let (mut left_types, mut right_types) = (telescope, right_types);
         let mut equations = Vec::new();
-        for position in 0..one.count {
-            let left = self.state.region.value(one.start + position);
-            let right = self.state.region.value(other.start + position);
+        for position in 0..one.count() {
+            let left = self.state.region().value(one.start() + position);
+            let right = self.state.region().value(other.start() + position);
             let (left, right) = (
                 left.ok_or(Wrong::Malformed)?,
                 right.ok_or(Wrong::Malformed)?,

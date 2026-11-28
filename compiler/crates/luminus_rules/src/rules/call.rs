@@ -832,8 +832,8 @@ impl<'s> Function {
         check.held_in_hand(function, telescope)?;
         if self.looks {
             let given = check.given(telescope);
-            let arguments: Vec<Value> = (0..given.count)
-                .map(|position| check.state.region.value(given.start + position))
+            let arguments: Vec<Value> = (0..given.count())
+                .map(|position| check.state.region().value(given.start() + position))
                 .collect::<Option<_>>()
                 .ok_or(Wrong::Malformed)?;
             match check.looks(function_type, &arguments)? {
@@ -870,8 +870,7 @@ impl<'s> Function {
         let arguments = check.given(telescope);
         check.join_called(callee, arguments)?;
         if let Value::Local(local) = callee
-            && let crate::rules::value::Origin::Join { .. } =
-                check.state.region.locals[local.0].origin
+            && let crate::rules::value::Origin::Join { .. } = check.state.region()[local].origin()
         {
             check.join_point_called(local);
         }
@@ -1149,14 +1148,14 @@ impl<'s> Check<'s> {
             Err(Refusal::Stuck(_)) => return Ok(Box::default()),
         };
         let mut instances = Vec::new();
-        for position in 0..arguments.count {
+        for position in 0..arguments.count() {
             if telescope.given() >= telescope.count() {
                 break;
             }
             let value = self
                 .state
-                .region
-                .value(arguments.start + position)
+                .region()
+                .value(arguments.start() + position)
                 .ok_or(Wrong::Malformed)?;
             let constant = self.next_binder(&telescope)?.constant;
             let type_ = self.parameter(&telescope)?;
@@ -1196,15 +1195,15 @@ impl<'s> Check<'s> {
         let Value::Rigid(rigid) = self.state.force(&self.work, function)? else {
             return Ok(None);
         };
-        let global = self.state.region.rigids[rigid.0].global();
+        let global = self.state.region()[rigid].global();
         if self.known_name(global) != Some(Known::Outer) {
             return Ok(None);
         }
         let given = self.given(telescope);
         let field = self
             .state
-            .region
-            .value(given.start + 2)
+            .region()
+            .value(given.start() + 2)
             .ok_or(Wrong::Malformed)?;
         let field = self.weak_head(field)?;
         let Some((record, _)) = self.address_of_field(field)? else {
@@ -1223,7 +1222,7 @@ impl<'s> Check<'s> {
         let Value::Rigid(rigid) = self.state.force(&self.work, function)? else {
             return Ok(None);
         };
-        let global = self.state.region.rigids[rigid.0].global();
+        let global = self.state.region()[rigid].global();
         Ok(match self.state.declaration(&self.work, global) {
             Some(Declaration::Constructor { .. }) => {
                 let former = self
@@ -1246,20 +1245,20 @@ impl<'s> Check<'s> {
         let Value::Rigid(rigid) = self.state.force(&self.work, function)? else {
             return Ok(());
         };
-        let global = self.state.region.rigids[rigid.0].global();
+        let global = self.state.region()[rigid].global();
         if self.known_name(global) != Some(Known::Held) {
             return Ok(());
         }
         let given = self.given(telescope);
         let value = self
             .state
-            .region
-            .value(given.start + given.count - 1)
+            .region()
+            .value(given.start() + given.count() - 1)
             .ok_or(Wrong::Malformed)?;
         let held = self
             .state
-            .region
-            .value(given.start)
+            .region()
+            .value(given.start())
             .ok_or(Wrong::Malformed)?;
         let in_hand = matches!(self.in_hand_value(value, held), Ok(true));
         if in_hand {
@@ -1281,7 +1280,7 @@ impl<'s> Check<'s> {
         let Value::Rigid(rigid) = self.state.force(&self.work, function)? else {
             return Ok(None);
         };
-        let global = self.state.region.rigids[rigid.0].global();
+        let global = self.state.region()[rigid].global();
         if self.known_name(global) != Some(Known::EndCell) {
             return Ok(None);
         }

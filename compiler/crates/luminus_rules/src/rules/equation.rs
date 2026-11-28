@@ -89,14 +89,14 @@ impl<'s> Check<'s> {
     ///
     /// At the bound of the check, and for a value no typed term has.
     pub(crate) fn equation_step(&mut self, spine: &Spine) -> Result<Option<Stepped>, Wrong> {
-        let lowest = self.state.region.neutrals[spine.lowest().0];
-        let (Head::Member(rigid), Some(elimination)) = (lowest.head, lowest.elimination) else {
+        let lowest = self.state.region()[spine.lowest()];
+        let (Head::Member(rigid), Some(elimination)) = (lowest.head(), lowest.elimination()) else {
             return Ok(None);
         };
-        let member = self.state.region.rigids[rigid.0];
+        let member = self.state.region()[rigid];
         // A member at its arguments stands under the lowest elimination;
         // one alone is called by it.
-        let (mut runs, mut below) = match (member.arguments, elimination) {
+        let (mut runs, mut below) = match (member.arguments(), elimination) {
             (Some(arguments), _) => (vec![arguments], 0),
             (None, Elimination::Apply(arguments)) => (vec![arguments], 1),
             (None, _) => return Ok(None),
@@ -114,7 +114,7 @@ impl<'s> Check<'s> {
                 // the call, opened, would be itself again, and so would
                 // the call used whole, read field by field.
                 let projected = spine.nodes().get(below).and_then(|node| {
-                    match self.state.region.neutrals[node.0].elimination {
+                    match self.state.region()[*node].elimination() {
                         Some(Elimination::Project(field)) => Some(field),
                         _ => None,
                     }
@@ -129,7 +129,7 @@ impl<'s> Check<'s> {
             let more = spine
                 .nodes()
                 .get(below)
-                .and_then(|node| self.state.region.neutrals[node.0].elimination);
+                .and_then(|node| self.state.region()[*node].elimination());
             match more {
                 Some(Elimination::Apply(more)) => {
                     runs.push(more);
@@ -154,8 +154,8 @@ impl<'s> Check<'s> {
         &mut self,
         rigid: crate::rules::value::Rigid,
     ) -> Result<Option<Value>, Wrong> {
-        let member = self.state.region.rigids[rigid.0];
-        let Some(arguments) = member.arguments else {
+        let member = self.state.region()[rigid];
+        let Some(arguments) = member.arguments() else {
             return Ok(None);
         };
         let call = Value::Rigid(rigid);
@@ -169,7 +169,7 @@ impl<'s> Check<'s> {
         let Value::Tuple(tuple) = computed else {
             return false;
         };
-        let count = self.state.region.tuples[tuple.0].fields.count;
+        let count = self.state.region()[tuple].fields().count();
         (0..count).any(|field| self.left_to_call(computed, field, call))
     }
 
@@ -179,15 +179,15 @@ impl<'s> Check<'s> {
         let Value::Tuple(tuple) = computed else {
             return false;
         };
-        let fields = self.state.region.tuples[tuple.0].fields;
-        let Some(Value::Neutral(neutral)) = (field < fields.count)
-            .then(|| self.state.region.value(fields.start + field))
+        let fields = self.state.region()[tuple].fields();
+        let Some(Value::Neutral(neutral)) = (field < fields.count())
+            .then(|| self.state.region().value(fields.start() + field))
             .flatten()
         else {
             return false;
         };
-        let node = self.state.region.neutrals[neutral.0];
-        matches!(node.elimination, Some(Elimination::Project(at)) if at == field)
+        let node = self.state.region()[neutral];
+        matches!(node.elimination(), Some(Elimination::Project(at)) if at == field)
             && node.eliminated() == Some(call)
     }
 
@@ -209,7 +209,7 @@ impl<'s> Check<'s> {
             Some(Known::Layout) => return self.layout_call(member, runs),
             Some(Known::Rep { .. }) => return self.rep_call(member, runs),
             // In a run of the checker an allocation never fails.
-            Some(Known::Allocates) if self.state.checker => {
+            Some(Known::Allocates) if self.checker => {
                 return self.allocated_call(member, runs);
             }
             // Its result is the float literal itself.
@@ -221,26 +221,26 @@ impl<'s> Check<'s> {
                 let [run] = runs else {
                     return Ok(None);
                 };
-                if run.count != 2 {
+                if run.count() != 2 {
                     return Ok(None);
                 }
                 let item = self
                     .state
-                    .region
-                    .value(run.start + 1)
+                    .region()
+                    .value(run.start() + 1)
                     .ok_or(Wrong::Malformed)?;
                 let Value::Rigid(rigid) = self.weak_head(item)? else {
                     return Ok(None);
                 };
-                let inner = self.state.region.rigids[rigid.0];
-                let Some(given) = inner.arguments.filter(|given| given.count == 2) else {
+                let inner = self.state.region()[rigid];
+                let Some(given) = inner.arguments().filter(|given| given.count() == 2) else {
                     return Ok(None);
                 };
                 return Ok(match self.known_name(inner.global()) {
                     Some(Known::Packing { packs: other, .. }) if other != packs => Some(
                         self.state
-                            .region
-                            .value(given.start + 1)
+                            .region()
+                            .value(given.start() + 1)
                             .ok_or(Wrong::Malformed)?,
                     ),
                     _ => None,
@@ -251,34 +251,34 @@ impl<'s> Check<'s> {
                 let [run] = runs else {
                     return Ok(None);
                 };
-                if run.count != 4 {
+                if run.count() != 4 {
                     return Ok(None);
                 }
                 let field = self
                     .state
-                    .region
-                    .value(run.start + 2)
+                    .region()
+                    .value(run.start() + 2)
                     .ok_or(Wrong::Malformed)?;
                 let field = self.weak_head(field)?;
                 return Ok(self.address_of_field(field)?.map(|(record, _)| record));
             }
             _ => {}
         }
-        let type_ = self.state.declared_type(&self.work, member.mention)?;
+        let type_ = self.state.declared_type(&self.work, member.mention())?;
         let Value::FunctionType(closure) = self.weak_head(type_)? else {
             return Ok(None);
         };
         let mut telescope = self.telescope_of(closure)?;
-        let given: u32 = runs.iter().map(|run| run.count).sum();
+        let given: u32 = runs.iter().map(|run| run.count()).sum();
         if given != telescope.count() {
             return Ok(None);
         }
         for run in runs {
-            for position in 0..run.count {
+            for position in 0..run.count() {
                 let argument = self
                     .state
-                    .region
-                    .value(run.start + position)
+                    .region()
+                    .value(run.start() + position)
                     .ok_or(Wrong::Malformed)?;
                 self.give(&mut telescope, argument)?;
             }
@@ -308,11 +308,11 @@ impl<'s> Check<'s> {
     ) -> Result<Option<Value>, Wrong> {
         let mut asked = Vec::new();
         for run in runs {
-            for position in 0..run.count {
+            for position in 0..run.count() {
                 asked.push(
                     self.state
-                        .region
-                        .value(run.start + position)
+                        .region()
+                        .value(run.start() + position)
                         .ok_or(Wrong::Malformed)?,
                 );
             }
@@ -324,26 +324,26 @@ impl<'s> Check<'s> {
         let Some((call, field)) = self.state.field_of_call(vector) else {
             return Ok(None);
         };
-        let callee = self.state.region.rigids[call.member.0];
+        let callee = self.state.region()[call.member()];
         if !matches!(
             self.state.declaration(&self.work, callee.global()),
             Some(Declaration::External { .. })
         ) {
             return Ok(None);
         }
-        let type_ = self.state.declared_type(&self.work, callee.mention)?;
+        let type_ = self.state.declared_type(&self.work, callee.mention())?;
         let Value::FunctionType(closure) = self.weak_head(type_)? else {
             return Ok(None);
         };
         let mut telescope = self.telescope_of(closure)?;
-        if call.arguments.count != telescope.count() {
+        if call.arguments().count() != telescope.count() {
             return Ok(None);
         }
-        for position in 0..call.arguments.count {
+        for position in 0..call.arguments().count() {
             let argument = self
                 .state
-                .region
-                .value(call.arguments.start + position)
+                .region()
+                .value(call.arguments().start() + position)
                 .ok_or(Wrong::Malformed)?;
             self.give(&mut telescope, argument)?;
         }
@@ -370,7 +370,7 @@ impl<'s> Check<'s> {
             }
             let value = self.state.eliminate_value(
                 &self.work,
-                call.value,
+                call.value(),
                 Elimination::Project(position),
             )?;
             self.give(&mut fields, value)?;
@@ -400,7 +400,7 @@ impl<'s> Check<'s> {
                         if !self.proved_closed(type_)? {
                             return Ok(None);
                         }
-                        let proof = self.state.region.local(type_);
+                        let proof = self.state.region_mut().local(type_);
                         self.give(&mut binders, proof)?;
                     } else if index_given {
                         return Ok(None);
@@ -435,15 +435,15 @@ impl<'s> Check<'s> {
     ) -> Result<bool, Wrong> {
         let side = self.state.force(&self.work, side)?;
         let (rigid, arguments) = match side {
-            Value::Rigid(rigid) => match self.state.region.rigids[rigid.0].arguments {
+            Value::Rigid(rigid) => match self.state.region()[rigid].arguments() {
                 Some(arguments) => (rigid, arguments),
                 None => return Ok(false),
             },
             Value::Neutral(neutral) => {
-                let node = self.state.region.neutrals[neutral.0];
-                match (node.of, node.head, node.elimination) {
+                let node = self.state.region()[neutral];
+                match (node.of(), node.head(), node.elimination()) {
                     (None, Head::Member(rigid), Some(Elimination::Apply(arguments)))
-                        if self.state.region.rigids[rigid.0].arguments.is_none() =>
+                        if self.state.region()[rigid].arguments().is_none() =>
                     {
                         (rigid, arguments)
                     }
@@ -452,16 +452,17 @@ impl<'s> Check<'s> {
             }
             _ => return Ok(false),
         };
-        let called = self.state.region.rigids[rigid.0].global();
-        if !self.state.same_global(called, lane.global()) || arguments.count as usize != asked.len()
+        let called = self.state.region()[rigid].global();
+        if !self.state.same_global(called, lane.global())
+            || arguments.count() as usize != asked.len()
         {
             return Ok(false);
         }
         for (position, &wanted) in asked.iter().enumerate() {
             let argument = self
                 .state
-                .region
-                .value(arguments.start + position as u32)
+                .region()
+                .value(arguments.start() + position as u32)
                 .ok_or(Wrong::Malformed)?;
             if !self.converts_as_it_stands(argument, wanted)? {
                 return Ok(false);
@@ -550,7 +551,7 @@ impl<'s> Check<'s> {
             return Ok(None);
         }
         let magnitude = self.state.magnitude(&magnitude)?;
-        let word = self.state.region.literal(LiteralNode::Word {
+        let word = self.state.region_mut().literal(LiteralNode::Word {
             of: word_type,
             negative,
             magnitude,
@@ -559,9 +560,9 @@ impl<'s> Check<'s> {
         let mut at_value = self.telescope_of(closure)?;
         self.give(&mut at_value, word)?;
         let proof_type = self.parameter(&at_value)?;
-        let proof = self.state.region.local(proof_type);
+        let proof = self.state.region_mut().local(proof_type);
         let fields = self.state.run_of(&[word, proof]);
-        Ok(Some(self.state.region.tuple(fields)))
+        Ok(Some(self.state.region_mut().tuple(fields)))
     }
 
     /// A call of an allocator in a run of the checker
@@ -577,21 +578,21 @@ impl<'s> Check<'s> {
         member: crate::rules::value::RigidNode,
         runs: &[crate::rules::value::Arguments],
     ) -> Result<Option<Value>, Wrong> {
-        let type_ = self.state.declared_type(&self.work, member.mention)?;
+        let type_ = self.state.declared_type(&self.work, member.mention())?;
         let Value::FunctionType(closure) = self.weak_head(type_)? else {
             return Ok(None);
         };
         let mut telescope = self.telescope_of(closure)?;
-        let given: u32 = runs.iter().map(|run| run.count).sum();
+        let given: u32 = runs.iter().map(|run| run.count()).sum();
         if given != telescope.count() {
             return Ok(None);
         }
         for run in runs {
-            for position in 0..run.count {
+            for position in 0..run.count() {
                 let argument = self
                     .state
-                    .region
-                    .value(run.start + position)
+                    .region()
+                    .value(run.start() + position)
                     .ok_or(Wrong::Malformed)?;
                 self.give(&mut telescope, argument)?;
             }
@@ -604,7 +605,7 @@ impl<'s> Check<'s> {
         let mut values = Vec::with_capacity(fields.count() as usize);
         while fields.given() + 1 < fields.count() {
             let type_ = self.parameter(&fields)?;
-            let token = self.state.region.allocated(type_);
+            let token = self.state.region_mut().allocated(type_);
             self.give(&mut fields, token)?;
             values.push(token);
         }
@@ -612,16 +613,16 @@ impl<'s> Check<'s> {
         let Value::Rigid(of) = self.weak_head(made)? else {
             return Ok(None);
         };
-        let parameters = self.state.region.rigids[of.0]
-            .arguments
+        let parameters = self.state.region()[of]
+            .arguments()
             .unwrap_or(crate::rules::value::Arguments::NONE);
-        if parameters.count != 1 {
+        if parameters.count() != 1 {
             return Ok(None);
         }
         let held = self
             .state
-            .region
-            .value(parameters.start)
+            .region()
+            .value(parameters.start())
             .ok_or(Wrong::Malformed)?;
         let inside = match self.weak_head(held)? {
             Value::TupleType(closure) => {
@@ -629,20 +630,20 @@ impl<'s> Check<'s> {
                 let mut inside = Vec::with_capacity(parts.count() as usize);
                 while parts.given() < parts.count() {
                     let type_ = self.parameter(&parts)?;
-                    let part = self.state.region.allocated(type_);
+                    let part = self.state.region_mut().allocated(type_);
                     self.give(&mut parts, part)?;
                     inside.push(part);
                 }
                 let inside = self.state.run_of(&inside);
-                self.state.region.tuple(inside)
+                self.state.region_mut().tuple(inside)
             }
-            _ => self.state.region.allocated(held),
+            _ => self.state.region_mut().allocated(held),
         };
         let arguments = self.state.run_of(&[held, inside]);
         let some = self.state.constructed(&self.work, of, 1, arguments)?;
         values.push(some);
         let values = self.state.run_of(&values);
-        Ok(Some(self.state.region.tuple(values)))
+        Ok(Some(self.state.region_mut().tuple(values)))
     }
 
     /// The value of a result type `(r: T, ..., same: P(r), ...)` whose
@@ -706,12 +707,12 @@ impl<'s> Check<'s> {
         }
         while at_value.given() < at_value.count() {
             let type_ = self.parameter(&at_value)?;
-            let field = self.state.region.local(type_);
+            let field = self.state.region_mut().local(type_);
             self.give(&mut at_value, field)?;
             fields.push(field);
         }
         let fields = self.state.run_of(&fields);
-        Ok(Some(self.state.region.tuple(fields)))
+        Ok(Some(self.state.region_mut().tuple(fields)))
     }
 
     /// What an equation names the variable `variable` as: the other side
@@ -737,7 +738,7 @@ impl<'s> Check<'s> {
         let side = |check: &mut Self, value| -> Result<Option<Written>, Wrong> {
             if let (Some(call), Value::Neutral(field)) =
                 (call, check.state.force(&check.work, value)?)
-                && check.state.region.neutrals[field.0].eliminated() == Some(call)
+                && check.state.region()[field].eliminated() == Some(call)
             {
                 return Ok(None);
             }
@@ -746,15 +747,15 @@ impl<'s> Check<'s> {
                 return Ok(None);
             };
             let given = rigid
-                .arguments
+                .arguments()
                 .unwrap_or(crate::rules::value::Arguments::NONE);
-            let mut fields = Vec::with_capacity(given.count as usize);
-            for position in 0..given.count {
+            let mut fields = Vec::with_capacity(given.count() as usize);
+            for position in 0..given.count() {
                 fields.push(
                     check
                         .state
-                        .region
-                        .value(given.start + position)
+                        .region()
+                        .value(given.start() + position)
                         .ok_or(Wrong::Malformed)?,
                 );
             }
@@ -804,13 +805,13 @@ impl<'s> Check<'s> {
         let Value::Rigid(float) = self.weak_head(float_type)? else {
             return Ok(None);
         };
-        let given = self.state.region.rigids[float.0]
-            .arguments
+        let given = self.state.region()[float]
+            .arguments()
             .unwrap_or(crate::rules::value::Arguments::NONE);
         let precision = self
             .state
-            .region
-            .value(given.start)
+            .region()
+            .value(given.start())
             .ok_or(Wrong::Malformed)?;
         let Some(literal) = self.float_of_bits(from_bits, precision, &magnitude)? else {
             return Ok(None);
@@ -818,9 +819,9 @@ impl<'s> Check<'s> {
         let mut at_value = self.telescope_of(closure)?;
         self.give(&mut at_value, literal)?;
         let proof_type = self.parameter(&at_value)?;
-        let proof = self.state.region.local(proof_type);
+        let proof = self.state.region_mut().local(proof_type);
         let fields = self.state.run_of(&[literal, proof]);
-        Ok(Some(self.state.region.tuple(fields)))
+        Ok(Some(self.state.region_mut().tuple(fields)))
     }
 
     /// The value of a result type of two constructors of one field each,
@@ -835,8 +836,10 @@ impl<'s> Check<'s> {
         let Value::Rigid(of) = self.weak_head(result)? else {
             return Ok(None);
         };
-        let former = self.state.region.rigids[of.0];
-        let constructors = self.state.constructor_mentions(&self.work, former.mention);
+        let former = self.state.region()[of];
+        let constructors = self
+            .state
+            .constructor_mentions(&self.work, former.mention());
         if constructors.len() != 2 {
             return Ok(None);
         }
@@ -855,18 +858,18 @@ impl<'s> Check<'s> {
                     if !self.proved_closed(field)? {
                         continue;
                     }
-                    self.state.region.local(field)
+                    self.state.region_mut().local(field)
                 }
             };
             let given = former
-                .arguments
+                .arguments()
                 .unwrap_or(crate::rules::value::Arguments::NONE);
             let mut arguments = Vec::with_capacity(parameters as usize + 1);
             for position in 0..parameters {
                 arguments.push(
                     self.state
-                        .region
-                        .value(given.start + position)
+                        .region()
+                        .value(given.start() + position)
                         .ok_or(Wrong::Malformed)?,
                 );
             }
@@ -895,7 +898,7 @@ impl<'s> Check<'s> {
             Ok::<_, Wrong>(match row {
                 Some(crate::rules::equality::Row::Type(type_)) => match check.weak_head(type_)? {
                     Value::Rigid(rigid) => {
-                        let node = check.state.region.rigids[rigid.0];
+                        let node = check.state.region()[rigid];
                         check.known_name(node.global()) == Some(wanted)
                     }
                     _ => false,
@@ -905,7 +908,7 @@ impl<'s> Check<'s> {
         };
         match self.weak_head(proposition)? {
             Value::Rigid(rigid) => {
-                let node = self.state.region.rigids[rigid.0];
+                let node = self.state.region()[rigid];
                 if matches!(self.known_name(node.global()), Some(Known::Unit)) {
                     return Ok(true);
                 }
@@ -936,7 +939,7 @@ impl<'s> Check<'s> {
                     let result = self.result(&telescope)?;
                     let empty = match self.weak_head(result)? {
                         Value::Rigid(rigid) => {
-                            let node = self.state.region.rigids[rigid.0];
+                            let node = self.state.region()[rigid];
                             self.known_name(node.global()) == Some(Known::Empty)
                         }
                         _ => false,
@@ -966,7 +969,7 @@ impl<'s> Check<'s> {
     fn refuted_closed_here(&mut self, proposition: Value) -> Result<bool, Wrong> {
         match self.weak_head(proposition)? {
             Value::Rigid(rigid) => {
-                let node = self.state.region.rigids[rigid.0];
+                let node = self.state.region()[rigid];
                 if matches!(self.known_name(node.global()), Some(Known::Empty)) {
                     return Ok(true);
                 }
@@ -974,7 +977,7 @@ impl<'s> Check<'s> {
                     && let Some(crate::rules::equality::Row::Type(type_)) = self.row(equal)?
                     && let Value::Rigid(row) = self.weak_head(type_)?
                 {
-                    let row = self.state.region.rigids[row.0];
+                    let row = self.state.region()[row];
                     if self.known_name(row.global()) == Some(Known::Empty) {
                         return Ok(true);
                     }
@@ -998,7 +1001,7 @@ impl<'s> Check<'s> {
                     self.bind(&mut telescope)?;
                     let result = self.result(&telescope)?;
                     if let Value::Rigid(rigid) = self.weak_head(result)? {
-                        let node = self.state.region.rigids[rigid.0];
+                        let node = self.state.region()[rigid];
                         if self.known_name(node.global()) == Some(Known::Empty) {
                             return self.proved_closed(negated);
                         }
@@ -1054,15 +1057,15 @@ impl<'s> Check<'s> {
         let Value::Neutral(neutral) = self.state.force(&self.work, value)? else {
             return Ok(false);
         };
-        let node = self.state.region.neutrals[neutral.0];
+        let node = self.state.region()[neutral];
         let (Head::Definition(mention), Some(of), Some(Elimination::Apply(arguments))) =
-            (node.head, node.of, node.elimination)
+            (node.head(), node.of(), node.elimination())
         else {
             return Ok(false);
         };
         let global = mention.global();
-        let below = self.state.region.neutrals[of.0];
-        if below.of.is_some() || below.elimination.is_some() || arguments.count != 2 {
+        let below = self.state.region()[of];
+        if below.of().is_some() || below.elimination().is_some() || arguments.count() != 2 {
             return Ok(false);
         }
         if !matches!(
@@ -1074,8 +1077,8 @@ impl<'s> Check<'s> {
         let operand = |check: &Self, at: u32| {
             check
                 .state
-                .region
-                .value(arguments.start + at)
+                .region()
+                .value(arguments.start() + at)
                 .ok_or(Wrong::Malformed)
         };
         let (read, by) = (operand(self, 0)?, operand(self, 1)?);
@@ -1095,27 +1098,27 @@ impl<'s> Check<'s> {
         let Value::Neutral(neutral) = self.state.force(&self.work, value)? else {
             return Ok(false);
         };
-        let node = self.state.region.neutrals[neutral.0];
+        let node = self.state.region()[neutral];
         let (None, Some(Elimination::Apply(arguments)), Head::Member(rigid)) =
-            (node.of, node.elimination, node.head)
+            (node.of(), node.elimination(), node.head())
         else {
             return Ok(false);
         };
-        let global = self.state.region.rigids[rigid.0].global();
+        let global = self.state.region()[rigid].global();
         if !matches!(
             self.known_name(global),
             Some(Known::NumberOf {
                 number: NumberOf::Natural { .. } | NumberOf::Integer { .. },
                 ..
             })
-        ) || arguments.count == 0
+        ) || arguments.count() == 0
         {
             return Ok(false);
         }
         let read = self
             .state
-            .region
-            .value(arguments.start + arguments.count - 1)
+            .region()
+            .value(arguments.start() + arguments.count() - 1)
             .ok_or(Wrong::Malformed)?;
         Ok(self.state.force(&self.work, read)? == variable)
     }

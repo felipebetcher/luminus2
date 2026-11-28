@@ -1627,7 +1627,7 @@ fn one_constructor_built<'s>(
         let Some(arguments) = arguments else {
             return Ok(Err(Answer::NotMine));
         };
-        given.push(check.argument_at(arguments, position)?);
+        given.push(check.argument_at(arguments, position as u32)?);
     }
     given.extend(fields);
     let (value, built) =

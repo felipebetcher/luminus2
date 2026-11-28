@@ -74,13 +74,9 @@ impl<'s> Check<'s> {
     /// A value of the type `from` seen at the type `to`, where no proof
     /// is kept.
     pub(crate) fn cast_value(&mut self, from: Value, to: Value, value: Value) -> Value {
-        self.state.region.cast(CastNode {
-            from,
-            to,
-            value,
-            proof: None,
-            seen: None,
-        })
+        self.state
+            .region_mut()
+            .cast(CastNode::new(from, to, value, None, None))
     }
 
     /// A value of the type `from` cast to the type `to` and opened by
@@ -95,7 +91,7 @@ impl<'s> Check<'s> {
         let cast = self.cast_value(from, to, value);
         let opened = self.weak_head(cast)?;
         if let Value::Neutral(neutral) = opened
-            && let Head::Cast(_) = self.state.region.neutrals[neutral.0].head
+            && let Head::Cast(_) = self.state.region()[neutral].head()
         {
             return Ok(None);
         }
@@ -107,7 +103,7 @@ impl<'s> Check<'s> {
     /// its head is no cast or the cast waits. O(1) where the head is no
     /// cast.
     pub(crate) fn cast_step(&mut self, spine: &Spine) -> Answer<Option<Stepped>> {
-        let Head::Cast(cast) = self.state.region.neutrals[spine.lowest().0].head else {
+        let Head::Cast(cast) = self.state.region()[spine.lowest()].head() else {
             return Ok(None);
         };
         if let Some(value) = self.nested(|check| check.cast_alone(cast))? {
@@ -116,7 +112,7 @@ impl<'s> Check<'s> {
         let Some(&above) = spine.nodes().get(1) else {
             return Ok(None);
         };
-        if let Some(Elimination::Project(field)) = self.state.region.neutrals[above.0].elimination {
+        if let Some(Elimination::Project(field)) = self.state.region()[above].elimination() {
             return Ok(self
                 .nested(|check| check.cast_projected(cast, field))?
                 .map(|value| Stepped::kept(spine, 1, value)));
@@ -130,23 +126,20 @@ impl<'s> Check<'s> {
     /// applications of one `type` that it is not at, the field cast along
     /// it. None otherwise.
     fn cast_projected(&mut self, cast: Cast, field: u32) -> Answer<Option<Value>> {
-        let node = self.state.region.casts[cast.0];
-        let (from, to) = (self.weak_head(node.from)?, self.weak_head(node.to)?);
+        let node = self.state.region()[cast];
+        let (from, to) = (self.weak_head(node.from())?, self.weak_head(node.to())?);
         let (Value::Rigid(left), Value::Rigid(right)) = (from, to) else {
             return Ok(None);
         };
-        let (left, right) = (
-            self.state.region.rigids[left.0],
-            self.state.region.rigids[right.0],
-        );
+        let (left, right) = (self.state.region()[left], self.state.region()[right]);
         Ok(
-            match self.cast_constructor(left, right, (from, to), node.value)? {
+            match self.cast_constructor(left, right, (from, to), node.value())? {
                 Some(Constructed::AtAnotherIndex(fields)) => {
-                    let field = fields.start.checked_add(field).ok_or(Wrong::Malformed)?;
-                    if field >= fields.start + fields.count {
+                    let field = fields.start().checked_add(field).ok_or(Wrong::Malformed)?;
+                    if field >= fields.start() + fields.count() {
                         return Err(Wrong::Malformed);
                     }
-                    self.state.region.value(field)
+                    self.state.region().value(field)
                 }
                 Some(Constructed::Whole(_)) | None => None,
             },
@@ -155,22 +148,19 @@ impl<'s> Check<'s> {
 
     /// What a cast is by its two types and its value.
     fn cast_alone(&mut self, cast: Cast) -> Answer<Option<Value>> {
-        let node = self.state.region.casts[cast.0];
-        let (from, to) = (self.weak_head(node.from)?, self.weak_head(node.to)?);
+        let node = self.state.region()[cast];
+        let (from, to) = (self.weak_head(node.from())?, self.weak_head(node.to())?);
         if from == to {
-            return Ok(Some(node.value));
+            return Ok(Some(node.value()));
         }
         let by_heads = match (from, to) {
-            (Value::Sort(..), Value::Sort(..)) => Some(node.value),
+            (Value::Sort(..), Value::Sort(..)) => Some(node.value()),
             (Value::TupleType(left), Value::TupleType(right)) => {
-                self.cast_fields(left, right, node.value)?
+                self.cast_fields(left, right, node.value())?
             }
             (Value::Rigid(left), Value::Rigid(right)) => {
-                let (left, right) = (
-                    self.state.region.rigids[left.0],
-                    self.state.region.rigids[right.0],
-                );
-                match self.cast_constructor(left, right, (from, to), node.value)? {
+                let (left, right) = (self.state.region()[left], self.state.region()[right]);
+                match self.cast_constructor(left, right, (from, to), node.value())? {
                     Some(Constructed::Whole(value)) => Some(value),
                     Some(Constructed::AtAnotherIndex(_)) | None => None,
                 }
@@ -181,9 +171,11 @@ impl<'s> Check<'s> {
             return Ok(by_heads);
         }
         if self.is_proposition(to)? {
-            return Ok(Some(node.value));
+            return Ok(Some(node.value()));
         }
-        Ok(self.converts_as_it_stands(from, to)?.then_some(node.value))
+        Ok(self
+            .converts_as_it_stands(from, to)?
+            .then_some(node.value()))
     }
 
     /// A cast between two tuple types: field by field.
@@ -192,16 +184,16 @@ impl<'s> Check<'s> {
         if from.count() != to.count() {
             return Ok(None);
         }
-        let fields = self.state.region.reserve(from.count() as usize);
+        let fields = self.state.region_mut().reserve(from.count() as usize);
         for field in 0..from.count() {
             let (source, target) = (self.parameter(&from)?, self.parameter(&to)?);
             let projected = self.state.project(&self.work, value, field)?;
             let seen = self.cast_value(source, target, projected);
             self.give(&mut from, projected)?;
             self.give(&mut to, seen)?;
-            self.state.region.give(fields.start + field, seen);
+            self.state.region_mut().give(fields.start() + field, seen);
         }
-        Ok(Some(self.state.region.tuple(fields)))
+        Ok(Some(self.state.region_mut().tuple(fields)))
     }
 
     /// A cast between two applications of one `type`, on a value written
@@ -235,63 +227,59 @@ impl<'s> Check<'s> {
             None => match self.record(from_type)? {
                 Some(record) if let Some(constructor) = record.constructor => {
                     let (count, fields) = (record.parameters, record.fields());
-                    let given = constructor.arguments.unwrap_or(Arguments::NONE);
-                    let arguments = self.state.region.reserve((count + fields) as usize);
+                    let given = constructor.arguments().unwrap_or(Arguments::NONE);
+                    let arguments = self.state.region_mut().reserve((count + fields) as usize);
                     for parameter in 0..count {
-                        let at = self.state.region.value(given.start + parameter);
+                        let at = self.state.region().value(given.start() + parameter);
                         self.state
-                            .region
-                            .give(arguments.start + parameter, at.ok_or(Wrong::Malformed)?);
+                            .region_mut()
+                            .give(arguments.start() + parameter, at.ok_or(Wrong::Malformed)?);
                     }
                     for field in 0..fields {
                         let projected = self.state.project(&self.work, value, field)?;
                         self.state
-                            .region
-                            .give(arguments.start + count + field, projected);
+                            .region_mut()
+                            .give(arguments.start() + count + field, projected);
                     }
                     let arguments = (count + fields > 0).then_some(arguments);
-                    (
-                        RigidNode {
-                            mention: constructor.mention,
-                            arguments,
-                        },
-                        0,
-                    )
+                    (RigidNode::new(constructor.mention(), arguments), 0)
                 }
                 _ => return Ok(None),
             },
         };
-        let given = written.arguments.unwrap_or(Arguments::NONE);
-        let seen_at = to.arguments.unwrap_or(Arguments::NONE);
+        let given = written.arguments().unwrap_or(Arguments::NONE);
+        let seen_at = to.arguments().unwrap_or(Arguments::NONE);
         let number = number as usize;
         let (Some(at_from), Some(at_to)) = (
             self.state
-                .constructor_mention(&self.work, from.mention, number),
+                .constructor_mention(&self.work, from.mention(), number),
             self.state
-                .constructor_mention(&self.work, to.mention, number),
+                .constructor_mention(&self.work, to.mention(), number),
         ) else {
             return Err(Wrong::Malformed);
         };
         let (source, _) = self.fields_of(from, at_from)?;
         let (target, _) = self.fields_of(to, at_to)?;
-        let arguments = self.state.region.reserve(given.count as usize);
+        let arguments = self.state.region_mut().reserve(given.count() as usize);
         for parameter in 0..parameters {
-            let of_type = self.state.region.value(seen_at.start + parameter);
-            self.state.region.give(
-                arguments.start + parameter,
+            let of_type = self.state.region().value(seen_at.start() + parameter);
+            self.state.region_mut().give(
+                arguments.start() + parameter,
                 of_type.ok_or(Wrong::Malformed)?,
             );
         }
         let result = match (source, target) {
             (Some(mut source), Some(mut target)) => {
-                for field in parameters..given.count {
+                for field in parameters..given.count() {
                     let (before, after) = (self.parameter(&source)?, self.parameter(&target)?);
-                    let held = self.state.region.value(given.start + field);
+                    let held = self.state.region().value(given.start() + field);
                     let held = held.ok_or(Wrong::Malformed)?;
                     let seen = self.cast_value(before, after, held);
                     self.give(&mut source, held)?;
                     self.give(&mut target, seen)?;
-                    self.state.region.give(arguments.start + field, seen);
+                    self.state
+                        .region_mut()
+                        .give(arguments.start() + field, seen);
                 }
                 Some(self.result(&target)?)
             }
@@ -300,39 +288,32 @@ impl<'s> Check<'s> {
         // An index is what the constructor says it is: the constructor
         // stands at the second type only where the type it gives there
         // is that type.
-        if seen_at.count > parameters {
+        if seen_at.count() > parameters {
             let gives = match result {
                 Some(result) => result,
-                None => self.state.declared_type(&self.work, written.mention)?,
+                None => self.state.declared_type(&self.work, written.mention())?,
             };
             if !self.converts_as_it_stands(gives, to_type)? {
-                return Ok(result.map(|_| {
-                    Constructed::AtAnotherIndex(Arguments {
-                        start: arguments.start + parameters,
-                        count: given.count - parameters,
-                    })
-                }));
+                return Ok(
+                    result.map(|_| Constructed::AtAnotherIndex(arguments.skipping(parameters)))
+                );
             }
         }
         // A constructor that takes nothing holds no arguments.
-        Ok(Some(Constructed::Whole(self.state.region.rigid(
-            RigidNode {
-                arguments: (given.count > 0).then_some(arguments),
-                ..written
-            },
+        Ok(Some(Constructed::Whole(self.state.region_mut().rigid(
+            written.at((given.count() > 0).then_some(arguments)),
         ))))
     }
 
     /// A cast between two function types, called: `called` is the
     /// neutral that calls it.
     fn cast_called(&mut self, cast: Cast, called: Neutral) -> Answer<Option<Value>> {
-        let Some(Elimination::Apply(given)) = self.state.region.neutrals[called.0].elimination
-        else {
+        let Some(Elimination::Apply(given)) = self.state.region()[called].elimination() else {
             return Ok(None);
         };
-        let node = self.state.region.casts[cast.0];
+        let node = self.state.region()[cast];
         let (Value::FunctionType(from), Value::FunctionType(to)) =
-            (self.weak_head(node.from)?, self.weak_head(node.to)?)
+            (self.weak_head(node.from())?, self.weak_head(node.to())?)
         else {
             return Ok(None);
         };
@@ -340,45 +321,42 @@ impl<'s> Check<'s> {
         // A cast between two function types whose kinds are not both
         // found waits.
         if from.count() != to.count()
-            || to.count() != given.count
+            || to.count() != given.count()
             || from.kind().is_none()
             || from.kind() != to.kind()
         {
             return Ok(None);
         }
-        let back = self.state.region.reserve(given.count as usize);
-        for position in 0..given.count {
+        let back = self.state.region_mut().reserve(given.count() as usize);
+        for position in 0..given.count() {
             let (source, target) = (self.parameter(&from)?, self.parameter(&to)?);
-            let argument = self.state.region.value(given.start + position);
+            let argument = self.state.region().value(given.start() + position);
             let argument = argument.ok_or(Wrong::Malformed)?;
             let seen = self.cast_value(target, source, argument);
             self.give(&mut to, argument)?;
             self.give(&mut from, seen)?;
-            self.state.region.give(back.start + position, seen);
+            self.state.region_mut().give(back.start() + position, seen);
         }
         let (source, target) = (self.result(&from)?, self.result(&to)?);
-        let result = self.state.applied(&self.work, node.value, back)?;
+        let result = self.state.applied(&self.work, node.value(), back)?;
         Ok(Some(self.cast_value(source, target, result)))
     }
 
     /// The parts of two casts that a comparison of the two compares.
     pub(crate) fn cast_parts(&self, left: Cast, right: Cast) -> [Pair; 3] {
-        let (left, right) = (
-            self.state.region.casts[left.0],
-            self.state.region.casts[right.0],
-        );
+        let (left, right) = (self.state.region()[left], self.state.region()[right]);
         // Two lists seen as arrays are one where their lists are.
-        if left.seen.is_some() || right.seen.is_some() {
+        if left.seen().is_some() || right.seen().is_some() {
             return [
-                (left.value, right.value),
-                (left.value, right.value),
-                (left.value, right.value),
+                (left.value(), right.value()),
+                (left.value(), right.value()),
+                (left.value(), right.value()),
             ];
         }
         [
-            (left.from, right.from),
-            (left.to, right.to),
-            (left.value, right.value),
+            (left.from(), right.from()),
+            (left.to(), right.to()),
+            (left.value(), right.value()),
         ]
     }
 }

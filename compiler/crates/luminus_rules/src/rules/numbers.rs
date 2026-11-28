@@ -56,25 +56,25 @@ impl<'s> Check<'s> {
         let Value::Rigid(rigid) = head else {
             return Ok(Numeric::Other);
         };
-        let node = self.state.region.rigids[rigid.0];
-        let arguments = node.arguments.unwrap_or(Arguments::NONE);
+        let node = self.state.region()[rigid];
+        let arguments = node.arguments().unwrap_or(Arguments::NONE);
         Ok(match self.known_name(node.global()) {
             Some(Known::Natural) => Numeric::Natural,
             Some(Known::Integer { .. }) => Numeric::Integer,
             Some(Known::Part) => Numeric::Part,
             Some(Known::Rational) => Numeric::Rational,
-            Some(Known::FixedInteger { sign, width }) if arguments.count == 2 => {
+            Some(Known::FixedInteger { sign, width }) if arguments.count() == 2 => {
                 let mut numbers = [None; 2];
                 for (position, of) in [(0, sign), (1, width)] {
                     let of = self.companion(node.global(), of)?;
                     let argument = self
                         .state
-                        .region
-                        .value(arguments.start + position)
+                        .region()
+                        .value(arguments.start() + position)
                         .ok_or(Wrong::Malformed)?;
                     let argument = self.weak_head(argument)?;
                     if let Value::Rigid(written) = argument {
-                        let written = self.state.region.rigids[written.0];
+                        let written = self.state.region()[written];
                         if let Some(Declaration::Constructor { number, .. }) =
                             self.state.declaration(&self.work, written.global())
                             && let Some(former) = self.state.former_of(&self.work, written.global())
@@ -96,11 +96,11 @@ impl<'s> Check<'s> {
             Some(Known::Former {
                 table: Some(luminus_terms::Table::Float),
                 ..
-            }) if arguments.count == 1 => {
+            }) if arguments.count() == 1 => {
                 let precision = self
                     .state
-                    .region
-                    .value(arguments.start)
+                    .region()
+                    .value(arguments.start())
                     .ok_or(Wrong::Malformed)?;
                 let precision = self.weak_head(precision)?;
                 Numeric::Float {
@@ -129,19 +129,19 @@ impl<'s> Check<'s> {
         let Value::Rigid(rigid) = self.weak_head(type_)? else {
             return Ok(None);
         };
-        let node = self.state.region.rigids[rigid.0];
+        let node = self.state.region()[rigid];
         if !matches!(
             self.known_name(node.global()),
             Some(Known::FixedInteger { .. })
         ) {
             return Ok(None);
         }
-        let arguments = node.arguments.unwrap_or(Arguments::NONE);
-        for position in 0..arguments.count {
+        let arguments = node.arguments().unwrap_or(Arguments::NONE);
+        for position in 0..arguments.count() {
             let argument = self
                 .state
-                .region
-                .value(arguments.start + position)
+                .region()
+                .value(arguments.start() + position)
                 .ok_or(Wrong::Malformed)?;
             if let Some(unknown) = self.waits_on(argument)? {
                 return Ok(Some(unknown));

@@ -111,7 +111,7 @@ pub(crate) fn construct<'s>(
         let position = parameter.position;
         match parameters.filter(|_| position < count) {
             Some(parameters) => {
-                let value = check.argument_at(parameters, position)?;
+                let value = check.argument_at(parameters, position as u32)?;
                 Ok(Answer::Given(crate::unify::written_back(
                     check,
                     value,
@@ -161,7 +161,7 @@ pub(crate) fn construct_numbered(
         let position = parameter.position;
         match parameters.filter(|_| position < count) {
             Some(parameters) => {
-                let value = check.argument_at(parameters, position)?;
+                let value = check.argument_at(parameters, position as u32)?;
                 Ok(crate::unify::written_back(
                     check,
                     value,
@@ -238,7 +238,7 @@ pub(crate) fn record_of(
         let Some(parameters) = parameters else {
             return Err(luminus_rules::Wrong::Malformed.into());
         };
-        let value = check.argument_at(parameters, position)?;
+        let value = check.argument_at(parameters, position as u32)?;
         let part = Check::part_apart(check, |check| Ok::<_, Stop>(check.written_typed(value)?))?;
         operands.push(Operand::Walked { node, part });
     }

@@ -311,7 +311,7 @@ pub(crate) fn logs_of(check: &mut Elaborator<'_>, type_: Value) -> Elab<Vec<Log>
             continue;
         };
         let position = log.binder as usize;
-        if position >= arguments.count() {
+        if position >= arguments.count() as usize {
             continue;
         }
         let function = check.computed_value(|check| match block {
@@ -320,11 +320,11 @@ pub(crate) fn logs_of(check: &mut Elaborator<'_>, type_: Value) -> Elab<Vec<Log>
         })?;
         let mut before = Vec::with_capacity(position + 1);
         for at in 0..=position {
-            before.push(check.argument_at(arguments, at)?);
+            before.push(check.argument_at(arguments, at as u32)?);
         }
         let (monoid, _) =
             crate::unify::applied(check, luminus_rules::Callee::Value(function), &before)?;
-        let index = check.argument_at(arguments, position)?;
+        let index = check.argument_at(arguments, position as u32)?;
         let Some(of) = check.type_of_value(index)? else {
             continue;
         };

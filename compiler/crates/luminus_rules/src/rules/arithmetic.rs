@@ -36,7 +36,7 @@ impl<'s> Check<'s> {
     pub(crate) fn is_natural_literal(&self, value: Value) -> bool {
         match value {
             Value::Literal(literal) => matches!(
-                self.state.region.literals[literal.0],
+                self.state.region()[literal],
                 LiteralNode::Natural { .. } | LiteralNode::Offset { .. }
             ),
             _ => false,
@@ -54,28 +54,29 @@ impl<'s> Check<'s> {
         right: Value,
     ) -> Result<Option<Option<Cancelled>>, Wrong> {
         let (mut one, mut other) = (self.natural_form(left)?, self.natural_form(right)?);
-        let Some(of) = one.of.or(other.of) else {
+        let Some(of) = one.of().or(other.of()) else {
             return Ok(None);
         };
-        let lesser = match natural::compare(&one.closed, &other.closed) {
-            std::cmp::Ordering::Greater => other.closed.clone(),
-            _ => one.closed.clone(),
+        let lesser = match natural::compare(one.closed(), other.closed()) {
+            std::cmp::Ordering::Greater => other.closed().clone(),
+            _ => one.closed().clone(),
         };
         for form in [&mut one, &mut other] {
-            form.closed = natural::difference(&form.closed, &lesser).expect("the lesser");
+            let closed = natural::difference(form.closed(), &lesser).expect("the lesser");
+            *form = Layer::new(closed, form.rest(), form.of());
         }
-        let differ = match (one.rest, other.rest) {
-            (None, None) => !(one.closed.is_empty() && other.closed.is_empty()),
-            (None, Some(_)) => !other.closed.is_empty(),
-            (Some(_), None) => !one.closed.is_empty(),
+        let differ = match (one.rest(), other.rest()) {
+            (None, None) => !(one.closed().is_empty() && other.closed().is_empty()),
+            (None, Some(_)) => !other.closed().is_empty(),
+            (Some(_), None) => !one.closed().is_empty(),
             (Some(_), Some(_)) => false,
         };
         if differ {
             return Ok(Some(None));
         }
-        let mut side = |form: &Layer| match form.rest {
-            Some(rest) => self.state.more(of, &form.closed, rest),
-            None => self.state.number(of, &form.closed),
+        let mut side = |form: &Layer| match form.rest() {
+            Some(rest) => self.state.more(of, form.closed(), rest),
+            None => self.state.number(of, form.closed()),
         };
         let (left, right) = (side(&one)?, side(&other)?);
         Ok(Some(Some(Cancelled {
@@ -98,7 +99,7 @@ impl<'s> Check<'s> {
     /// At the bound of the check.
     pub fn closed_natural(&mut self, value: Value) -> Result<Option<Vec<u32>>, Wrong> {
         let form = self.natural_form(value)?;
-        Ok(form.rest.is_none().then_some(form.closed))
+        Ok(form.rest().is_none().then(|| form.closed().clone()))
     }
 
     /// A value read through every `.Successor` and closed number it is
@@ -116,28 +117,24 @@ impl<'s> Check<'s> {
 
     /// The layers of a value, the rest kept as met or opened.
     fn layers(&mut self, mut value: Value, as_met: bool) -> Result<Layer, Wrong> {
-        let mut form = Layer {
-            closed: Vec::new(),
-            rest: None,
-            of: None,
-        };
+        let (mut closed, mut of) = (Vec::new(), None);
         loop {
             self.state.step()?;
             let head = self.weak_head(value)?;
             let layer = self.state.layer(&self.work, head);
-            form.of = form.of.or(layer.of);
-            match (layer.of, layer.rest) {
+            of = of.or(layer.of());
+            match (layer.of(), layer.rest()) {
                 // No number: it is what the rest is more than.
                 (None, _) => {
-                    form.rest = Some(if as_met { value } else { head });
-                    return Ok(form);
+                    let rest = Some(if as_met { value } else { head });
+                    return Ok(Layer::new(closed, rest, of));
                 }
                 (Some(_), None) => {
-                    form.closed = natural::sum(&form.closed, &layer.closed);
-                    return Ok(form);
+                    closed = natural::sum(&closed, layer.closed());
+                    return Ok(Layer::new(closed, None, of));
                 }
                 (Some(_), Some(rest)) => {
-                    form.closed = natural::sum(&form.closed, &layer.closed);
+                    closed = natural::sum(&closed, layer.closed());
                     value = rest;
                 }
             }
@@ -150,7 +147,7 @@ impl<'s> Check<'s> {
         let Value::Rigid(rigid) = value else {
             return None;
         };
-        let node = self.state.region.rigids[rigid.0];
+        let node = self.state.region()[rigid];
         let Declaration::Constructor { number, .. } =
             self.state.declaration(&self.work, node.global())?
         else {
@@ -160,7 +157,9 @@ impl<'s> Check<'s> {
         if !matches!(self.known_name(former), Some(Known::Integer { .. })) {
             return None;
         }
-        let arguments = node.arguments.filter(|arguments| arguments.count == 1)?;
-        Some((number, self.state.region.value(arguments.start)?))
+        let arguments = node
+            .arguments()
+            .filter(|arguments| arguments.count() == 1)?;
+        Some((number, self.state.region().value(arguments.start())?))
     }
 }

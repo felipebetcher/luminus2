@@ -62,7 +62,7 @@ impl<'s> Check<'s> {
             {
                 continue;
             }
-            let type_ = self.state.region.locals[capture.local.0].type_;
+            let type_ = self.state.region()[capture.local].type_();
             if self
                 .judge_type(
                     Judgment::Capturable,

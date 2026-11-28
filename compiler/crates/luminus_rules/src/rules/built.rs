@@ -70,7 +70,7 @@ impl<'s> Property<'s> for CanBeBuilt {
             Shape::Sort | Shape::Function(_) | Shape::Row | Shape::Declared(..) => Some(Built::Yes),
             Shape::Former(node) => check
                 .state
-                .constructor_mentions(&check.work, node.mention)
+                .constructor_mentions(&check.work, node.mention())
                 .is_empty()
                 .then_some(Built::Never),
             Shape::Ahead(node) => {
@@ -144,7 +144,7 @@ impl<'s> Check<'s> {
     ///
     /// The unknown a field's type waits on, and the bound of the check.
     pub(crate) fn constructors_built(&mut self, node: RigidNode) -> Rule<Vec<Built>> {
-        let constructors = self.state.constructor_mentions(&self.work, node.mention);
+        let constructors = self.state.constructor_mentions(&self.work, node.mention());
         let mut built = Vec::with_capacity(constructors.len());
         for (number, constructor) in constructors.into_iter().enumerate() {
             built.push(self.constructor_built(node, number as u32, constructor)?);

@@ -425,7 +425,7 @@ impl<'s> Check<'s> {
     /// block in work is forgotten, since its declaration and whether it
     /// unfolds may not be the same (`answers.rs`).
     pub(crate) fn position_moved(&mut self) {
-        self.state.region.position_moved(&mut self.memos);
+        self.state.region_mut().position_moved(&mut self.memos);
     }
 
     /// The mentions logged since they were last taken, in the order
@@ -547,7 +547,7 @@ impl<'s> Check<'s> {
         let Some((caller, _)) = self.member_in_work() else {
             return;
         };
-        if self.state.block_of(global).is_some() || self.state.whole(&self.work, global.member) {
+        if self.state.block_of(global).is_some() || self.state.whole(&self.work, global.member()) {
             return;
         }
         // A `type` declared ahead, before its statement, is no
@@ -556,7 +556,7 @@ impl<'s> Check<'s> {
             self.state.declaration(&self.work, global),
             Some(Declaration::Definition { .. } | Declaration::Declared { .. })
         ) || matches!(
-            self.work.declaration(global.member),
+            self.work.declaration(global.member()),
             Some(Declaration::Former { .. })
         ) {
             return;
@@ -564,7 +564,7 @@ impl<'s> Check<'s> {
         self.recursion.callee = Some(self.recursion.mentions.len());
         self.recursion.mentions.push(CycleMention {
             caller,
-            callee: global.member,
+            callee: global.member(),
             place: self.count.place,
             call: None,
             handed: Box::default(),
@@ -580,14 +580,15 @@ impl<'s> Check<'s> {
         let Value::Neutral(neutral) = self.state.force(&self.work, function)? else {
             return Ok(None);
         };
-        let node = self.state.region.neutrals[neutral.0];
-        let (Head::Definition(definition), None, None) = (node.head, node.of, node.elimination)
+        let node = self.state.region()[neutral];
+        let (Head::Definition(definition), None, None) =
+            (node.head(), node.of(), node.elimination())
         else {
             return Ok(None);
         };
         let global = definition.global();
         let of_mention = self.state.block_of(global).is_none()
-            && self.recursion.mentions[mention].callee == global.member;
+            && self.recursion.mentions[mention].callee == global.member();
         Ok(of_mention.then_some(mention))
     }
 
@@ -615,8 +616,8 @@ impl<'s> Check<'s> {
                 if matches!(argument, Argument::Read(Passed::Other)) {
                     let value = self
                         .state
-                        .region
-                        .value(arguments.start + position as u32)
+                        .region()
+                        .value(arguments.start() + position as u32)
                         .ok_or(Wrong::Malformed)?;
                     *argument = Argument::Later(value);
                 }
@@ -678,11 +679,11 @@ impl<'s> Check<'s> {
             .iter()
             .rposition(|(label, _)| *label == local)
         {
-            let given = (0..arguments.count)
+            let given = (0..arguments.count())
                 .map(|position| {
                     self.state
-                        .region
-                        .value(arguments.start + position)
+                        .region()
+                        .value(arguments.start() + position)
                         .ok_or(Wrong::Malformed)
                 })
                 .collect::<Result<Box<[_]>, _>>()?;
@@ -707,8 +708,8 @@ impl<'s> Check<'s> {
                 for (position, binder) in binders.into_iter().enumerate() {
                     let given = self
                         .state
-                        .region
-                        .value(arguments.start + position as u32)
+                        .region()
+                        .value(arguments.start() + position as u32)
                         .ok_or(Wrong::Malformed)?;
                     match self
                         .recursion
@@ -738,12 +739,12 @@ impl<'s> Check<'s> {
         parameters: usize,
     ) -> Result<Box<[Argument]>, Wrong> {
         let parameters = self.recursion.parameters[parameters].clone();
-        (0..arguments.count)
+        (0..arguments.count())
             .map(|position| {
                 let value = self
                     .state
-                    .region
-                    .value(arguments.start + position)
+                    .region()
+                    .value(arguments.start() + position)
                     .ok_or(Wrong::Malformed)?;
                 let forced = self.state.force(&self.work, value)?;
                 Ok(if self.state.flexible(forced).is_some() {
@@ -821,7 +822,7 @@ impl<'s> Check<'s> {
                             (false, false) => Passed::Same(position),
                         });
                     }
-                    if let Some(from) = self.state.region.locals[local.0].origin.taken_from() {
+                    if let Some(from) = self.state.region()[local].origin().taken_from() {
                         (strict, applied) = (true, false);
                         value = from;
                     } else if let Some(bound) = self.state.opened_local(local) {
@@ -887,13 +888,13 @@ impl<'s> Check<'s> {
     /// applications alone, and whether the first of them is a
     /// projection. O(the eliminations).
     fn made_of(&self, neutral: Neutral) -> Option<(Local, bool)> {
-        let local = self.state.region.piece_of(Value::Neutral(neutral))?;
+        let local = self.state.region().piece_of(Value::Neutral(neutral))?;
         let mut at = neutral;
-        while let Some(of) = self.state.region.neutrals[at.0].of {
+        while let Some(of) = self.state.region()[at].of() {
             at = of;
         }
         let projected = matches!(
-            self.state.region.neutrals[at.0].elimination,
+            self.state.region()[at].elimination(),
             Some(Elimination::Project(_))
         );
         Some((local, projected))

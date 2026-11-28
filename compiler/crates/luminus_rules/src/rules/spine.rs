@@ -144,9 +144,9 @@ impl<'s> Check<'s> {
     /// one. O(1): it is the node above the lowest.
     pub(crate) fn definition_called(&self, spine: &Spine) -> Option<DefinitionCalled> {
         let (&head, &call) = (spine.nodes.first()?, spine.nodes.get(1)?);
-        let node = self.state.region.neutrals[call.0];
-        let lowest = self.state.region.neutrals[head.0];
-        match (lowest.head, lowest.elimination, node.elimination) {
+        let node = self.state.region()[call];
+        let lowest = self.state.region()[head];
+        match (lowest.head(), lowest.elimination(), node.elimination()) {
             (Head::Definition(mention), None, Some(Elimination::Apply(arguments))) => {
                 Some(DefinitionCalled {
                     at: 1,
@@ -164,14 +164,14 @@ impl<'s> Check<'s> {
     pub(crate) fn spine(&self, neutral: Neutral) -> Spine {
         let mut nodes = vec![neutral];
         let mut at = neutral;
-        while let Some(of) = self.state.region.neutrals[at.0].of {
+        while let Some(of) = self.state.region()[at].of() {
             nodes.push(of);
             at = of;
         }
         nodes.reverse();
         Spine {
             nodes,
-            since: self.state.region.since(),
+            since: self.state.region().since(),
         }
     }
 
@@ -187,10 +187,12 @@ impl<'s> Check<'s> {
             kept,
         } = stepped;
         if let Some(node) = kept {
-            self.state.region.unfold_compared(node, value, spine.since);
+            self.state
+                .region_mut()
+                .unfold_compared(node, value, spine.since);
         }
         for &node in &spine.nodes[below.min(spine.nodes.len())..] {
-            if let Some(elimination) = self.state.region.neutrals[node.0].elimination {
+            if let Some(elimination) = self.state.region()[node].elimination() {
                 value = self.state.eliminate_value(&self.work, value, elimination)?;
             }
         }
@@ -227,14 +229,14 @@ impl<'s> Check<'s> {
     /// but under a cast at the head, and is marked down to a level marked
     /// already. O(the levels marked).
     pub(crate) fn waits_whole(&mut self, neutral: Neutral, start: ReadingStart) {
-        let whole = !matches!(self.state.region.neutrals[neutral.0].head, Head::Cast(_));
+        let whole = !matches!(self.state.region()[neutral].head(), Head::Cast(_));
         let mut at = Some(neutral);
         while let Some(here) = at {
             if here != neutral && self.state.waits(&self.work, here, true) {
                 break;
             }
             self.state.keep_waiting(&self.work, here, start, true);
-            at = self.state.region.neutrals[here.0].of.filter(|_| whole);
+            at = self.state.region()[here].of().filter(|_| whole);
         }
     }
 }

@@ -63,7 +63,7 @@ impl<'s> Check<'s> {
         let Some(Declaration::Former { parameters, .. }) = self.work.declaration(former) else {
             return Ok(());
         };
-        let root = self.state.root;
+        let root = self.state.root();
         let global = self.state.resolve(&self.work, root, Target::Own(former));
         let declared = self.state.type_by_rule(&self.work, global)?;
         let mut sort = self.weak_head(declared)?;
@@ -112,8 +112,8 @@ impl<'s> Check<'s> {
         }
         let result = self.result(&telescope)?;
         let indices = match self.weak_head(result)? {
-            Value::Rigid(rigid) => self.state.region.rigids[rigid.0]
-                .arguments
+            Value::Rigid(rigid) => self.state.region()[rigid]
+                .arguments()
                 .unwrap_or(Arguments::NONE),
             _ => Arguments::NONE,
         };
@@ -150,8 +150,8 @@ impl<'s> Check<'s> {
         let Value::Local(field) = field else {
             return Ok(false);
         };
-        for position in parameters..result.count {
-            let Some(index) = self.state.region.value(result.start + position) else {
+        for position in parameters..result.count() {
+            let Some(index) = self.state.region().value(result.start() + position) else {
                 continue;
             };
             let mut sought = |met: Met| matches!(met, Met::Local(local) if local == field);
@@ -174,8 +174,8 @@ impl<'s> Check<'s> {
             let Value::Rigid(rigid) = self.weak_head(of)? else {
                 continue;
             };
-            let node = self.state.region.rigids[rigid.0];
-            let (global, arguments) = (node.global(), node.arguments);
+            let node = self.state.region()[rigid];
+            let (global, arguments) = (node.global(), node.arguments());
             let (true, Some(given)) = (
                 self.is_known(global, |known| {
                     known == Known::Judged(crate::rules::judgment::Judgment::Objective)
@@ -184,7 +184,7 @@ impl<'s> Check<'s> {
             ) else {
                 continue;
             };
-            let Some(about) = self.state.region.value(given.start) else {
+            let Some(about) = self.state.region().value(given.start()) else {
                 continue;
             };
             if self.weak_head(about)? == type_ {
@@ -271,13 +271,13 @@ impl<'s> Check<'s> {
     /// convert. O(1) for a neutral that holds no `match`; else the type
     /// of the value, which is kept, and one comparison of two types.
     pub(crate) fn match_step(&mut self, spine: &Spine) -> Result<Option<Stepped>, Wrong> {
-        if self.state.region.neutrals[spine.top().0].plain {
+        if self.state.region()[spine.top()].plain() {
             return Ok(None);
         }
         // The `match` nearest the head: those around it wait on it.
         let innermost = spine.nodes().iter().enumerate().find_map(|(at, &here)| {
-            let node = self.state.region.neutrals[here.0];
-            match node.elimination {
+            let node = self.state.region()[here];
+            match node.elimination() {
                 Some(Elimination::Match(closure)) => Some((at, closure, node)),
                 _ => None,
             }
@@ -294,14 +294,17 @@ impl<'s> Check<'s> {
         let Value::Rigid(former) = self.weak_head(type_)? else {
             return Ok(None);
         };
-        let former = self.state.region.rigids[former.0];
+        let former = self.state.region()[former];
         if !matches!(
             self.state.declaration(&self.work, former.global()),
             Some(Declaration::Former { .. })
         ) {
             return Ok(None);
         }
-        let [constructor] = self.state.constructor_mentions(&self.work, former.mention)[..] else {
+        let [constructor] = self
+            .state
+            .constructor_mentions(&self.work, former.mention())[..]
+        else {
             return Ok(None);
         };
         let proof = self.is_proposition(type_)?;
@@ -326,7 +329,7 @@ impl<'s> Check<'s> {
         if !self.converts_as_it_stands(gives, type_)? {
             return Ok(None);
         }
-        let closure = self.state.region.closures[closure.0];
+        let closure = self.state.region()[closure];
         let branch = self
             .state
             .enter_branch(&self.work, closure, Arm::Constructor(0), &fields)?;

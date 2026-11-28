@@ -127,7 +127,7 @@ pub struct Telescope {
     count: u32,
     /// Where the telescope shows the row of an `Equal`: what the row
     /// adds to the binders (`equality.rs`).
-    row: Option<u32>,
+    row: Option<crate::rules::value::Over>,
 }
 
 impl Telescope {
@@ -600,7 +600,9 @@ impl<'s> SequenceEnds {
         for opened in sequence.opened.drain(..).rev() {
             match opened {
                 Opened::Taking(taking) => held.extend(check.take_ends(taking).map(|held| *held)),
-                Opened::Refined(before) => check.state.region.restore(before, &mut check.memos),
+                Opened::Refined(before) => {
+                    check.state.region_mut().restore(before, &mut check.memos)
+                }
                 Opened::Label(frame) => {
                     let ended = check.label_frame_ends(frame);
                     closed = closed.and(ended);
@@ -867,7 +869,7 @@ impl<'s> Check<'s> {
                     constructor: None,
                 }));
             }
-            Value::Rigid(rigid) => self.state.region.rigids[rigid.0],
+            Value::Rigid(rigid) => self.state.region()[rigid],
             _ => return Ok(None),
         };
         // A class of a quotient is no record: only a `match` reads its
@@ -901,16 +903,16 @@ impl<'s> Check<'s> {
         };
         // A `type` with an index has no eta: which constructor a value
         // is of says what its indices are.
-        if former.arguments.map_or(0, |given| given.count) != parameters {
+        if former.arguments().map_or(0, |given| given.count()) != parameters {
             return Ok(None);
         }
-        let [mention] = self.state.constructor_mentions(&self.work, former.mention)[..] else {
+        let [mention] = self
+            .state
+            .constructor_mentions(&self.work, former.mention())[..]
+        else {
             return Ok(None);
         };
-        let constructor = RigidNode {
-            mention,
-            arguments: former.arguments,
-        };
+        let constructor = RigidNode::new(mention, former.arguments());
         let (telescope, _) = self.fields_of(former, mention)?;
         Ok(Some(Record {
             telescope,
@@ -972,7 +974,7 @@ impl<'s> Check<'s> {
         let Value::Rigid(rigid) = self.weak_head(type_)? else {
             return Ok(None);
         };
-        let former = self.state.region.rigids[rigid.0];
+        let former = self.state.region()[rigid];
         // A class of a quotient has no field: only a `match` reads it.
         if self.is_known(former.global(), |known| {
             matches!(known, luminus_terms::Known::Quotient { .. })
@@ -1004,7 +1006,7 @@ impl<'s> Check<'s> {
         };
         let Some(&mention) = self
             .state
-            .constructor_mentions(&self.work, former.mention)
+            .constructor_mentions(&self.work, former.mention())
             .get(number as usize)
         else {
             // A number named past the constructors is no field.
@@ -1015,15 +1017,12 @@ impl<'s> Check<'s> {
         };
         let (telescope, _) = self.fields_of(former, mention)?;
         // The constructor at the parameters of the type, its indices left.
-        let arguments = former.arguments.map(|given| Arguments {
-            start: given.start,
-            count: parameters,
-        });
+        let arguments = former.arguments().map(|given| given.first(parameters));
         Ok(Some((
             Record {
                 telescope,
                 parameters,
-                constructor: Some(RigidNode { mention, arguments }),
+                constructor: Some(RigidNode::new(mention, arguments)),
             },
             number,
         )))
@@ -1041,16 +1040,16 @@ impl<'s> Check<'s> {
     }
 
     pub(crate) fn telescope_of(&mut self, closure: Closure) -> Result<Telescope, Wrong> {
-        let node = self.state.region.closures[closure.0];
+        let node = self.state.region()[closure];
         let (kind, count, _) = self.state.shape(&self.work, node)?;
         Ok(Telescope {
             closure,
-            outside: node.environment,
+            outside: node.environment(),
             kind: match kind {
                 Kinded::Is(kind) => Some(kind),
                 Kinded::Waits(_) => None,
             },
-            frame: self.state.region.frame(node.environment, count),
+            frame: self.state.region_mut().frame(node.environment(), count),
             given: 0,
             count: count as u32,
             row: None,
@@ -1067,7 +1066,7 @@ impl<'s> Check<'s> {
             // A proof of an equality of two functions is erased.
             telescope.kind = Some(Kind::Erased);
         }
-        telescope.row = Some(self.state.region.rows.push(row).index() as u32);
+        telescope.row = Some(self.state.region_mut().row(row));
         telescope
     }
 
@@ -1085,10 +1084,10 @@ impl<'s> Check<'s> {
                 Ok((self.telescope_of(closure)?, 0))
             }
             (Value::Rigid(rigid), Some(number)) => {
-                let node = self.state.region.rigids[rigid.0];
+                let node = self.state.region()[rigid];
                 let constructor = self
                     .state
-                    .constructor_mention(&self.work, node.mention, number as usize)
+                    .constructor_mention(&self.work, node.mention(), number as usize)
                     .ok_or(Wrong::Malformed)?;
                 let telescope = self.fields_of(node, constructor)?.0;
                 let telescope = telescope.ok_or(Wrong::Malformed)?;
@@ -1110,14 +1109,14 @@ impl<'s> Check<'s> {
             constructor,
             upto,
             ..
-        } = self.state.region.rows[over.0]
+        } = self.state.region()[over]
         else {
             return Err(Wrong::Malformed);
         };
         let (mut telescope, given) = self.side_telescope(left, constructor)?;
         telescope.count = given + upto;
         telescope.kind = Some(Kind::Erased);
-        telescope.row = Some(over.0.index() as u32);
+        telescope.row = Some(over);
         Ok(telescope)
     }
 
@@ -1144,8 +1143,8 @@ impl<'s> Check<'s> {
         let (mut one, given) = self.side_telescope(left, constructor)?;
         let (mut other, _) = self.side_telescope(right, constructor)?;
         let values = self.given(telescope);
-        for position in given..values.count {
-            let value = self.state.region.value(values.start + position);
+        for position in given..values.count() {
+            let value = self.state.region().value(values.start() + position);
             let value = value.ok_or(Wrong::Malformed)?;
             let (before, after) = (self.parameter(&one)?, self.parameter(&other)?);
             let seen = self.cast_value(before, after, value);
@@ -1164,12 +1163,11 @@ impl<'s> Check<'s> {
     }
 
     fn row_of(&self, telescope: &Telescope) -> Option<crate::rules::value::RowNode> {
-        let row = luminus_structures::Id::from_index(telescope.row? as usize);
-        Some(self.state.region.rows[row])
+        Some(self.state.region()[telescope.row?])
     }
 
     pub(crate) fn next_binder(&self, telescope: &Telescope) -> Result<Binder, Wrong> {
-        let node = self.state.region.closures[telescope.closure.0];
+        let node = self.state.region()[telescope.closure];
         self.state
             .binder(&self.work, node, telescope.given as usize)
             .map_err(|_| Wrong::ArgumentCount)
@@ -1177,10 +1175,9 @@ impl<'s> Check<'s> {
 
     /// The values given to the binders of a telescope so far.
     pub(crate) fn given(&self, telescope: &Telescope) -> Arguments {
-        Arguments {
-            start: self.state.region.frames[telescope.frame.0].start,
-            count: telescope.given,
-        }
+        self.state
+            .region()
+            .frame_values(telescope.frame, telescope.given)
     }
 
     pub(crate) fn inside(telescope: &Telescope) -> Environment {
@@ -1209,13 +1206,20 @@ impl<'s> Check<'s> {
         given: u32,
     ) -> Result<Telescope, Wrong> {
         let mut again = Telescope {
-            frame: self.state.region.frame(other.outside, other.count as usize),
+            frame: self
+                .state
+                .region_mut()
+                .frame(other.outside, other.count as usize),
             given: 0,
             ..*other
         };
-        let from = self.state.region.frames[other.frame.0].start;
+        let from = self.state.region()[other.frame].start();
         for at in 0..given.min(other.given) {
-            let value = self.state.region.value(from + at).ok_or(Wrong::Malformed)?;
+            let value = self
+                .state
+                .region()
+                .value(from + at)
+                .ok_or(Wrong::Malformed)?;
             self.give(&mut again, value)?;
         }
         Ok(again)
@@ -1243,16 +1247,16 @@ impl<'s> Check<'s> {
             let field = telescope
                 .given
                 .checked_sub(parameters)
-                .filter(|field| *field < types.count)
+                .filter(|field| *field < types.count())
                 .ok_or(Wrong::ArgumentCount)?;
             return self
                 .state
-                .region
-                .value(types.start + field)
+                .region()
+                .value(types.start() + field)
                 .ok_or(Wrong::Malformed);
         }
         let binder = self.next_binder(telescope)?;
-        let instance = self.state.region.closures[telescope.closure.0].instance;
+        let instance = self.state.region()[telescope.closure].instance();
         Ok(self
             .state
             .evaluate(&self.work, instance, binder.type_, Self::inside(telescope))?)
@@ -1269,8 +1273,8 @@ impl<'s> Check<'s> {
         if telescope.given == telescope.count {
             return Err(Wrong::ArgumentCount);
         }
-        let start = self.state.region.frames[telescope.frame.0].start;
-        self.state.region.give(start + telescope.given, value);
+        let start = self.state.region()[telescope.frame].start();
+        self.state.region_mut().give(start + telescope.given, value);
         telescope.given += 1;
         Ok(())
     }
@@ -1282,7 +1286,7 @@ impl<'s> Check<'s> {
     /// `ArgumentCount` where every binder has a value.
     pub fn bind(&mut self, telescope: &mut Telescope) -> Result<Value, Wrong> {
         let type_ = self.parameter(telescope)?;
-        let local = self.state.region.local(type_);
+        let local = self.state.region_mut().local(type_);
         self.give(telescope, local)?;
         Ok(local)
     }
@@ -1300,13 +1304,13 @@ impl<'s> Check<'s> {
         if let Some(row @ crate::rules::value::RowNode::Over { .. }) = self.row_of(telescope) {
             return self.over_result(telescope, row);
         }
-        let node = self.state.region.closures[telescope.closure.0];
+        let node = self.state.region()[telescope.closure];
         let (_, _, Some(result)) = self.state.shape(&self.work, node)? else {
             return Err(Wrong::Malformed);
         };
         let result =
             self.state
-                .evaluate(&self.work, node.instance, result, Self::inside(telescope))?;
+                .evaluate(&self.work, node.instance(), result, Self::inside(telescope))?;
         match self.row_of(telescope) {
             Some(crate::rules::value::RowNode::Pointwise {
                 former,
@@ -1480,7 +1484,7 @@ impl<'s> Check<'s> {
         let type_ = self.mention_type(target, site)?;
         // What may not end the member holds stands where the mention is
         // taken (`holds.rs`).
-        let root = self.state.root;
+        let root = self.state.root();
         let global = self.state.resolve(&self.work, root, target);
         let function = matches!(self.weak_head(type_)?, Value::FunctionType(_));
         let holding = self.mention_holds(target, global, function);
@@ -1500,14 +1504,14 @@ impl<'s> Check<'s> {
         target: Target,
         site: Option<Site>,
     ) -> Result<Value, Wrong> {
-        let root = self.state.root;
+        let root = self.state.root();
         let mention = self.state.mention_of(&self.work, root, target, site)?;
         let global = mention.global();
         let type_ = self.state.declared_type(&self.work, mention)?;
         if self.count.erased == 0
             && let Value::FunctionType(closure) = self.weak_head(type_)?
         {
-            let node = self.state.region.closures[closure.0];
+            let node = self.state.region()[closure];
             // A declared type is closed before it is mentioned, so its
             // kind waits on no unknown.
             match self.kind_read(node) {
@@ -1671,17 +1675,14 @@ impl<'s> Check<'s> {
         }
         let given = record.telescope.map(|telescope| self.given(&telescope));
         Ok(Some(match record.constructor {
-            Some(constructor) => self.state.region.rigid(RigidNode {
-                arguments: given.filter(|given| given.count > 0),
-                ..constructor
-            }),
+            Some(constructor) => self
+                .state
+                .region_mut()
+                .rigid(constructor.at(given.filter(|given| given.count() > 0))),
             None => self
                 .state
-                .region
-                .tuple(given.map_or(Arguments::NONE, |given| Arguments {
-                    start: given.start + before,
-                    count: given.count - before,
-                })),
+                .region_mut()
+                .tuple(given.map_or(Arguments::NONE, |given| given.skipping(before))),
         }))
     }
 
@@ -1689,11 +1690,11 @@ impl<'s> Check<'s> {
     /// environment. O(1) in time, and one slot of the region for each
     /// name.
     pub(crate) fn names(&mut self, environment: Environment, slots: usize) -> Names {
-        let frame = self.state.region.frame(environment, slots);
+        let frame = self.state.region_mut().frame(environment, slots);
         Names {
             outside: environment,
             frame,
-            start: self.state.region.frames[frame.0].start,
+            start: self.state.region()[frame].start(),
             given: 0,
             slots: slots as u32,
         }
@@ -1706,7 +1707,7 @@ impl<'s> Check<'s> {
         type_: Value,
         value: Value,
     ) -> Result<Value, Wrong> {
-        let binding = self.state.region.binding(type_, value);
+        let binding = self.state.region_mut().binding(type_, value);
         self.give_value(sequence, binding)?;
         Ok(binding)
     }
@@ -1732,7 +1733,7 @@ impl<'s> Check<'s> {
             return Err(Wrong::Malformed);
         }
         self.state
-            .region
+            .region_mut()
             .give(sequence.start + sequence.given, value);
         sequence.given += 1;
         Ok(())
@@ -1866,7 +1867,7 @@ impl<'s> Check<'s> {
         // The name the writer binds is the value at its level inside the
         // sequence, given already.
         let level = self.work.depth().next_binder();
-        let named = self.state.region.at_level(sequence.inside(), level);
+        let named = self.state.region().at_level(sequence.inside(), level);
         if let Some(variable) = self.bind_local(node, named) {
             sequence.written.names.push((variable, name));
         }
@@ -1883,7 +1884,7 @@ impl<'s> Check<'s> {
         let variable = self.work.bind(node)?;
         if let Some(Value::Local(local)) = local {
             let level = variable.level();
-            self.state.region.locals[local.0].level = Some(level);
+            self.state.region_mut().set_level(local, level);
         }
         Some(variable)
     }
@@ -1901,7 +1902,7 @@ impl<'s> Check<'s> {
     ) -> Result<Value, Wrong> {
         let name = match verdict {
             Verdict::NoTerm => {
-                let variable = self.state.region.local(type_);
+                let variable = self.state.region_mut().local(type_);
                 self.give_value(sequence, variable)?;
                 variable
             }
@@ -1912,7 +1913,9 @@ impl<'s> Check<'s> {
             let start = kept.len() as u32;
             kept.extend_from_slice(members);
             let end = kept.len() as u32;
-            self.state.region.locals[local.0].provisional = Some((start, end));
+            self.state
+                .region_mut()
+                .set_provisional(local, Some((start, end)));
         }
         if constant {
             self.bound_constant(name);
@@ -1989,8 +1992,7 @@ impl<'s> Check<'s> {
         // (`language/syntax.md`, Refinement).
         let variable = match self.state.force(&self.work, whole)? {
             Value::Local(local)
-                if self.state.region.locals[local.0].value.is_none()
-                    && record.telescope.is_some() =>
+                if self.state.region()[local].value().is_none() && record.telescope.is_some() =>
             {
                 Some(local)
             }
@@ -2011,7 +2013,7 @@ impl<'s> Check<'s> {
             }
             let binding = match variable {
                 Some(_) => {
-                    let named = self.state.region.local(type_);
+                    let named = self.state.region_mut().local(type_);
                     self.give_value(&mut sequence.names, named)?;
                     named
                 }
@@ -2035,14 +2037,20 @@ impl<'s> Check<'s> {
         if let (Some(local), Some(telescope)) = (variable, &record.telescope) {
             let given = self.given(telescope);
             let built = match record.constructor {
-                Some(constructor) => self.state.region.rigid(crate::rules::value::RigidNode {
-                    mention: constructor.mention,
-                    arguments: Some(given),
-                }),
-                None => self.state.region.tuple(given),
+                Some(constructor) => {
+                    self.state
+                        .region_mut()
+                        .rigid(crate::rules::value::RigidNode::new(
+                            constructor.mention(),
+                            Some(given),
+                        ))
+                }
+                None => self.state.region_mut().tuple(given),
             };
-            let before = self.state.region.refined();
-            self.state.region.refine(local, built, &mut self.memos);
+            let before = self.state.region().refined();
+            self.state
+                .region_mut()
+                .refine(local, built, &mut self.memos);
             sequence.opened.push(Opened::Refined(before));
         }
         Ok(bindings)
@@ -2233,14 +2241,14 @@ impl<'s> Check<'s> {
         // A signature's rule is walked, since it binds the parameters.
         if signature.is_none()
             && self.count.erased > 0
-            && self.state.shortcuts.types
+            && self.limits.tuning.shortcuts.types
             && let Some(kept) = self
                 .memos
                 .types
                 .get(key, |unknown| self.work.solution(unknown).is_none())
         {
             // Only a part that holds nothing is kept (below).
-            let type_ = self.state.region.answer(kept);
+            let type_ = self.state.region_mut().answer(kept);
             return Ok(self.found(term, environment, type_, None));
         }
         let start = self.reading_starts();
@@ -2392,7 +2400,7 @@ impl<'s> Check<'s> {
         self.leave();
         self.is_sort(sort?)?;
         let type_ = self.evaluate(stated, environment)?;
-        let root = self.state.root;
+        let root = self.state.root();
         let known = |check: &mut Self, term: Term| match check.work.form(term) {
             Form::Mention(target, _) => {
                 let global = check.state.resolve(&check.work, root, target);
@@ -2618,7 +2626,7 @@ impl<'s> Check<'s> {
             return Err(Wrong::Malformed.into());
         };
         let at = self.infer(parts.get(0), environment)?;
-        let field = crate::rules::cells::FieldAt { constructor, field };
+        let field = crate::rules::cells::FieldAt::new(constructor, field);
         let step = self.field_address(Self::read_node(term, environment), at, field)?;
         self.parts_driven(step, |check, _, _| check.infer(type_, environment))
     }
@@ -3537,7 +3545,7 @@ impl<'s> Check<'s> {
                             let _ = self.take_ends(taking);
                         }
                         Opened::Refined(before) => {
-                            self.state.region.restore(before, &mut self.memos)
+                            self.state.region_mut().restore(before, &mut self.memos)
                         }
                         // The member is refused whole: the label's body
                         // ends as it is.
@@ -3565,9 +3573,9 @@ impl<'s> Check<'s> {
         environment: Environment,
         value: Value,
     ) -> Result<Value, Wrong> {
-        let frame = self.state.region.frame(environment, 1);
-        let start = self.state.region.frames[frame.0].start;
-        self.state.region.give(start, value);
+        let frame = self.state.region_mut().frame(environment, 1);
+        let start = self.state.region()[frame].start();
+        self.state.region_mut().give(start, value);
         self.evaluate(term, Environment::of(environment, frame, 1))
     }
 }

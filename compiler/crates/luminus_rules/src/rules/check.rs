@@ -24,8 +24,17 @@ pub struct Check<'s> {
     /// The block in work: the writer of a block with unknowns.
     pub(crate) work: Writer<'s>,
     pub(crate) state: State<'s>,
+    /// The limits of the definition in work (`within`): its budgets,
+    /// which only refuse, and the tuning. Evaluation spends what they
+    /// give it (`Limits::bounds`).
+    pub(crate) limits: Limits,
     /// What the rules keep beside the values (`memos.rs`).
     pub(crate) memos: crate::rules::memos::Memos,
+    /// What the comparisons in work stand inside of (`convert.rs`).
+    pub(crate) comparisons: crate::rules::convert::Comparisons,
+    /// Whether the rules run what the checker computes, with its memory:
+    /// there an allocation never fails (`equation.rs`, `allocated_call`).
+    pub(crate) checker: bool,
     /// The open entries of the block in work (`entries.rs`).
     pub(crate) entries: crate::rules::entries::Entries,
     /// The log of the count of uses of the member in work.
@@ -99,7 +108,10 @@ pub struct Check<'s> {
 pub struct Checkpoint<'s> {
     stood: (luminus_terms::Depth, Environment),
     region: RegionMark,
+    limits: Limits,
     memos: crate::rules::memos::MemosMark,
+    comparisons: crate::rules::convert::Comparisons,
+    checker: bool,
     state: StateMark<'s>,
     count: CountMark,
     entries: crate::rules::entries::EntriesMark,
@@ -138,8 +150,11 @@ impl<'s> Check<'s> {
     pub(crate) fn asking(work: Writer<'s>, region: Region, limits: Limits) -> Self {
         Self {
             work,
-            state: State::new(region, limits),
+            state: State::new(region, limits.bounds()),
+            limits,
             memos: crate::rules::memos::Memos::new(),
+            comparisons: crate::rules::convert::Comparisons::default(),
+            checker: false,
             entries: crate::rules::entries::Entries::new(),
             count: Count::new(),
             frame_taken: false,
@@ -212,7 +227,7 @@ impl<'s> Check<'s> {
     /// for the next check. The rules' own: the writer leaves a check
     /// only frozen (`Check::freeze`).
     pub(crate) fn finish(self) -> (Writer<'s>, Region) {
-        (self.work, self.state.region)
+        (self.work, self.state.into_region())
     }
 
     /// The value of a term of the block in work.
@@ -221,7 +236,7 @@ impl<'s> Check<'s> {
     ///
     /// At the bound of the check, and for a term no typed term reduces to.
     pub fn evaluate(&mut self, term: Term, environment: Environment) -> Result<Value, Wrong> {
-        let root = self.state.root;
+        let root = self.state.root();
         Ok(self.state.evaluate(&self.work, root, term, environment)?)
     }
 
@@ -237,7 +252,10 @@ impl<'s> Check<'s> {
             // since (`Work::stand_back`).
             work,
             state,
+            limits,
             memos,
+            comparisons,
+            checker,
             entries,
             count,
             class_least,
@@ -272,8 +290,11 @@ impl<'s> Check<'s> {
         *attempts += 1;
         Checkpoint {
             stood: (work.depth(), work.environment_now()),
-            region: state.region.checkpoint(),
+            region: state.region_mut().checkpoint(),
+            limits: *limits,
             memos: memos.mark(),
+            comparisons: comparisons.clone(),
+            checker: *checker,
             state: state.mark(),
             count: count.mark(),
             entries: entries.mark(),
@@ -302,7 +323,10 @@ impl<'s> Check<'s> {
         let Checkpoint {
             stood,
             region,
+            limits,
             memos,
+            comparisons,
+            checker,
             state,
             count,
             entries,
@@ -317,8 +341,11 @@ impl<'s> Check<'s> {
             handed_back,
             facts,
         } = checkpoint;
-        self.state.region.rollback(region, &mut self.memos);
+        self.state.region_mut().rollback(region, &mut self.memos);
         self.memos.back(memos);
+        self.limits = limits;
+        self.comparisons = comparisons;
+        self.checker = checker;
         self.state.back(state);
         self.count.back(count);
         self.entries.back(entries, &mut self.work);
@@ -356,7 +383,7 @@ impl<'s> Check<'s> {
         if self.attempts == 0 {
             self.entries.settled();
         }
-        self.state.region.commit();
+        self.state.region_mut().commit();
         self.memos.commit();
     }
 
@@ -435,13 +462,17 @@ impl<'s> Check<'s> {
     /// `n` times each under `budget(n)`.
     #[must_use]
     pub fn limits(&self) -> Limits {
-        self.state.limits
+        self.limits
     }
 
     /// From here on, the check spends within `limits`, each budget whole
     /// again: whoever drives it calls this as each definition begins.
     pub fn within(&mut self, limits: Limits) {
-        self.state.within(limits);
+        self.limits = Limits {
+            tuning: self.limits.tuning,
+            ..limits
+        };
+        self.state.within(limits.bounds());
     }
 
     /// Runs `aside` with a budget of steps of its own, whole, and gives
@@ -451,10 +482,9 @@ impl<'s> Check<'s> {
     /// does not hang on what was spent before it, and the work after it
     /// on what it spent.
     pub(crate) fn steps_aside<T>(&mut self, aside: impl FnOnce(&mut Self) -> T) -> T {
-        let left = self.state.steps;
-        self.state.steps = self.state.limits.steps;
+        let left = self.state.steps_whole();
         let made = aside(self);
-        self.state.steps = left;
+        self.state.steps_back(left);
         made
     }
 
@@ -462,7 +492,7 @@ impl<'s> Check<'s> {
     /// drives the rules runs a level of its own walk on it
     /// (`luminus_structures::deeper`), so one bound holds over both. O(1).
     pub fn stack(&mut self) -> &mut luminus_structures::GrowingStack {
-        &mut self.state.stack
+        self.state.stack()
     }
 
     /// One level of a walk of the rules that nests once for each level
@@ -477,7 +507,7 @@ impl<'s> Check<'s> {
         &mut self,
         inside: impl FnOnce(&mut Self) -> Result<T, E>,
     ) -> Result<T, E> {
-        deeper(self, |check| &mut check.state.stack, inside)
+        deeper(self, |check| check.state.stack(), inside)
             .unwrap_or_else(|| Err(Wrong::Bound(crate::Budget::Stack).into()))
     }
 }

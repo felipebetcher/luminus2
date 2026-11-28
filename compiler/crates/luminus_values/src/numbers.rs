@@ -96,10 +96,37 @@ use luminus_terms::TermBuilder;
 /// it is more than, where it is not closed.
 pub struct Layer {
     /// The words of the closed part.
-    pub closed: Vec<u32>,
-    pub rest: Option<Value>,
+    pub(crate) closed: Vec<u32>,
+    pub(crate) rest: Option<Value>,
     /// The `Natural` it is of, where the layer says.
-    pub of: Option<Rigid>,
+    pub(crate) of: Option<Rigid>,
+}
+
+impl Layer {
+    /// A layer of a closed part, what it is more than, and the `Natural`
+    /// it is of.
+    #[must_use]
+    pub fn new(closed: Vec<u32>, rest: Option<Value>, of: Option<Rigid>) -> Self {
+        Self { closed, rest, of }
+    }
+
+    #[inline]
+    #[must_use]
+    pub fn closed(&self) -> &Vec<u32> {
+        &self.closed
+    }
+
+    #[inline]
+    #[must_use]
+    pub fn of(&self) -> Option<Rigid> {
+        self.of
+    }
+
+    #[inline]
+    #[must_use]
+    pub fn rest(&self) -> Option<Value> {
+        self.rest
+    }
 }
 
 impl Layer {
@@ -158,7 +185,7 @@ pub fn computed_operands(operation: Operation) -> Option<(u32, u32)> {
 /// A call of a function the rules compute, as the machine met it.
 #[derive(Clone, Copy)]
 pub struct Call {
-    pub computed: Computed,
+    pub(crate) computed: Computed,
     /// The number system the function is of: the `Natural`, or the
     /// `Integer` of `IntegerOf`, as its block writes it.
     system: Target,
@@ -169,8 +196,28 @@ pub struct Call {
     global: Global,
     arguments: Arguments,
     /// The first argument that is a number, and how many are.
-    pub first: u32,
-    pub operands: u32,
+    pub(crate) first: u32,
+    pub(crate) operands: u32,
+}
+
+impl Call {
+    #[inline]
+    #[must_use]
+    pub fn computed(&self) -> Computed {
+        self.computed
+    }
+
+    #[inline]
+    #[must_use]
+    pub fn first(&self) -> u32 {
+        self.first
+    }
+
+    #[inline]
+    #[must_use]
+    pub fn operands(&self) -> u32 {
+        self.operands
+    }
 }
 
 impl Call {
@@ -261,7 +308,7 @@ impl<'s> State<'s> {
     /// is asked where it is made; what it is asked of is the number
     /// alone, so no answer depends on when a collection runs.
     pub fn magnitude(&mut self, words: &[u32]) -> Result<Magnitude, Wrong> {
-        if words.len().saturating_mul(size_of::<u32>()) > self.limits.space {
+        if words.len().saturating_mul(size_of::<u32>()) > self.bounds.space() {
             return Err(Wrong::Bound(crate::limits::Budget::Space));
         }
         self.region
@@ -846,7 +893,7 @@ impl<'s> State<'s> {
                 }
                 // A power the bytes of the check cannot hold is refused.
                 let exponent = natural::to_word(&layer.closed)
-                    .filter(|exponent| exponent / 8 < self.limits.space as u64)
+                    .filter(|exponent| exponent / 8 < self.bounds.space() as u64)
                     .ok_or(Wrong::Bound(crate::limits::Budget::Space))?;
                 Some(self.number(of, &natural::shifted_left(&[1], exponent))?)
             }

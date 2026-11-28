@@ -146,7 +146,11 @@ impl<'s> Check<'s> {
             self.given_waiting(&mut telescope, *field, &mut waits)?;
         }
         let fields = self.values(fields);
-        Ok(Fitted::new(self.state.region.tuple(fields), waits, true))
+        Ok(Fitted::new(
+            self.state.region_mut().tuple(fields),
+            waits,
+            true,
+        ))
     }
 
     /// Gives the next binder of a telescope a value fitted to it.
@@ -324,22 +328,24 @@ impl<'s> Check<'s> {
             return Ok(Some(type_));
         }
         Ok(match forced {
-            Value::Sort(_, level) => Some(Value::Sort(None, self.state.region.raised(level, 1)?)),
+            Value::Sort(_, level) => {
+                Some(Value::Sort(None, self.state.region_mut().raised(level, 1)?))
+            }
             Value::Rigid(rigid) => {
-                let node = self.state.region.rigids[rigid.0];
-                let declared = self.state.declared_type(&self.work, node.mention)?;
-                match node.arguments {
+                let node = self.state.region()[rigid];
+                let declared = self.state.declared_type(&self.work, node.mention())?;
+                match node.arguments() {
                     None => Some(declared),
                     Some(given) => {
                         let Value::FunctionType(closure) = self.weak_head(declared)? else {
                             return Err(Wrong::Malformed.into());
                         };
                         let mut telescope = self.telescope_of(closure)?;
-                        for position in 0..given.count {
+                        for position in 0..given.count() {
                             let argument = self
                                 .state
-                                .region
-                                .value(given.start + position)
+                                .region()
+                                .value(given.start() + position)
                                 .ok_or(Wrong::Malformed)?;
                             self.give(&mut telescope, argument)?;
                         }
@@ -348,19 +354,19 @@ impl<'s> Check<'s> {
                 }
             }
             Value::Unknown(flexible) => {
-                let unknown = self.state.region.flexibles[flexible.0].unknown;
+                let unknown = self.state.region()[flexible].unknown();
                 self.entries.type_of(unknown)
             }
             // An unknown applied to values: the result of its type, a
             // function type, at them.
             Value::Neutral(neutral) => {
-                let node = self.state.region.neutrals[neutral.0];
+                let node = self.state.region()[neutral];
                 let (Head::Unknown(flexible), None, Some(Elimination::Apply(given))) =
-                    (node.head, node.of, node.elimination)
+                    (node.head(), node.of(), node.elimination())
                 else {
                     return Ok(None);
                 };
-                let unknown = self.state.region.flexibles[flexible.0].unknown;
+                let unknown = self.state.region()[flexible].unknown();
                 let Some(type_) = self.entries.type_of(unknown) else {
                     return Ok(None);
                 };
@@ -368,17 +374,17 @@ impl<'s> Check<'s> {
                     return Ok(None);
                 };
                 let mut telescope = self.telescope_of(closure)?;
-                for position in 0..given.count {
+                for position in 0..given.count() {
                     let argument = self
                         .state
-                        .region
-                        .value(given.start + position)
+                        .region()
+                        .value(given.start() + position)
                         .ok_or(Wrong::Malformed)?;
                     self.give(&mut telescope, argument)?;
                 }
                 Some(self.result(&telescope)?)
             }
-            Value::Literal(literal) => Some(match self.state.region.literals[literal.0] {
+            Value::Literal(literal) => Some(match self.state.region()[literal] {
                 LiteralNode::Natural { of, .. }
                 | LiteralNode::Offset { of, .. }
                 | LiteralNode::List { of, .. } => Value::Rigid(of),
@@ -395,7 +401,7 @@ impl<'s> Check<'s> {
     /// site of its own where its block has levels.
     fn member_typed(&mut self, target: Import) -> Result<(Value, Value), Refusal> {
         let site = self.member_site(target)?;
-        let root = self.state.root;
+        let root = self.state.root();
         let member = self.state.mention(&self.work, root, target, site)?;
         self.enter_erased();
         let type_ = self.mention_type(target, site);

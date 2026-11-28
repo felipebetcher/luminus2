@@ -217,16 +217,14 @@ impl<'s> Check<'s> {
             // A declared function crosses at the values it is given.
             None => match self.state.force(&self.work, function)? {
                 Value::Rigid(rigid)
-                    if self.state.region.rigids[rigid.0].arguments.is_none()
+                    if self.state.region()[rigid].arguments().is_none()
                         && matches!(
-                            self.state.declaration(
-                                &self.work,
-                                self.state.region.rigids[rigid.0].global()
-                            ),
+                            self.state
+                                .declaration(&self.work, self.state.region()[rigid].global()),
                             Some(Declaration::External { .. })
                         ) =>
                 {
-                    self.state.region.rigids[rigid.0].mention
+                    self.state.region()[rigid].mention()
                 }
                 _ => return Ok(None),
             },
@@ -293,7 +291,7 @@ impl<'s> Check<'s> {
             });
         }
         let layout = self.layout_member()?;
-        let layout = layout.map(|node| self.state.region.rigid(node));
+        let layout = layout.map(|node| self.state.region_mut().rigid(node));
         let mut copies = Copies::default();
         let mut stopped = Vec::new();
         let mut crossed = Vec::new();
@@ -322,10 +320,9 @@ impl<'s> Check<'s> {
     ) -> Result<Copied, Wrong> {
         let layout = match layout {
             Some(layout) => match self.weak_head(layout)? {
-                Value::Rigid(rigid) => Some(RigidNode {
-                    mention: self.state.region.rigids[rigid.0].mention,
-                    arguments: None,
-                }),
+                Value::Rigid(rigid) => {
+                    Some(RigidNode::new(self.state.region()[rigid].mention(), None))
+                }
                 _ => None,
             },
             None => None,
@@ -337,14 +334,14 @@ impl<'s> Check<'s> {
                 match stopped {
                     Some(fails) => {
                         return Ok(Copied {
-                            stopped: Some((fails, copy.mention.global().member)),
+                            stopped: Some((fails, copy.mention.global().member())),
                             crossed,
                         });
                     }
                     None => continue,
                 }
             }
-            let member = copy.mention.global().member;
+            let member = copy.mention.global().member();
             let walked = self.walk_copy(layout, &copy, &mut work, &mut crossed);
             let fails = match walked {
                 Ok(fails) => fails,
@@ -376,8 +373,8 @@ impl<'s> Check<'s> {
         let global = copy.mention.global();
         'copies: for (walked, fails) in &copies.walked {
             let other = walked.mention.global();
-            if other.source != global.source
-                || other.member != global.member
+            if other.source() != global.source()
+                || other.member() != global.member()
                 || walked.values.len() != copy.values.len()
             {
                 continue;
@@ -405,8 +402,8 @@ impl<'s> Check<'s> {
         // As written: its head opened would be the function it is.
         Ok(match self.state.force(&self.work, function)? {
             Value::Neutral(neutral) => {
-                let node = self.state.region.neutrals[neutral.0];
-                match (node.head, node.elimination) {
+                let node = self.state.region()[neutral];
+                match (node.head(), node.elimination()) {
                     (Head::Definition(mention), None) => Some(mention),
                     _ => None,
                 }
@@ -444,10 +441,7 @@ impl<'s> Check<'s> {
             return Ok(None);
         };
         Ok(match self.weak_head(value)? {
-            Value::Rigid(rigid) => Some(RigidNode {
-                mention: self.state.region.rigids[rigid.0].mention,
-                arguments: None,
-            }),
+            Value::Rigid(rigid) => Some(RigidNode::new(self.state.region()[rigid].mention(), None)),
             _ => None,
         })
     }
@@ -493,10 +487,10 @@ impl<'s> Check<'s> {
             Value::Local(local) => self.is_constant(local),
             Value::Neutral(neutral) => {
                 let mut at = neutral;
-                while let Some(of) = self.state.region.neutrals[at.0].of {
+                while let Some(of) = self.state.region()[at].of() {
                     at = of;
                 }
-                match self.state.region.neutrals[at.0].head {
+                match self.state.region()[at].head() {
                     Head::Local(local) => self.is_constant(local),
                     Head::Definition(_) | Head::Member(_) => self.names_a_constant(value)?,
                     _ => false,
@@ -537,11 +531,10 @@ impl<'s> Check<'s> {
         let Some(body) = self.runs(copy.mention)? else {
             return Ok(None);
         };
-        let closure = self.state.region.closure(ClosureNode {
-            instance,
-            term: body,
-            environment: Environment::EMPTY,
-        });
+        let closure =
+            self.state
+                .region_mut()
+                .closure(ClosureNode::new(instance, body, Environment::EMPTY));
         // The binders, each at the copy and as declared, where its class
         // may differ.
         let mut telescope = self.telescope_of(closure)?;
@@ -567,7 +560,7 @@ impl<'s> Check<'s> {
                     let held = self.held(binder.mark, type_, Held::Linear)?;
                     let as_declared = self.parameter(&declared)?;
                     let was = self.held(binder.mark, as_declared, Held::Linear)?;
-                    let local = self.state.region.local(type_);
+                    let local = self.state.region_mut().local(type_);
                     self.give(&mut telescope, local)?;
                     self.give(&mut signature, local)?;
                     self.bind(&mut declared)?;
@@ -792,11 +785,11 @@ impl<'s> Check<'s> {
         part: Part2,
         parts: &mut Vec<Part2>,
     ) -> Result<Option<CopyFails>, Refusal> {
-        let closure = self.state.region.closure(ClosureNode {
+        let closure = self.state.region_mut().closure(ClosureNode::new(
             instance,
-            term: part.term,
-            environment: part.environment,
-        });
+            part.term,
+            part.environment,
+        ));
         let mut telescope = self.telescope_of(closure)?;
         while telescope.given() < telescope.count() {
             let mark = self.next_binder(&telescope)?.mark;
@@ -856,7 +849,7 @@ impl<'s> Check<'s> {
         let mention = self
             .definition_named(head)?
             .or(match self.weak_head(head)? {
-                Value::Rigid(rigid) => Some(self.state.region.rigids[rigid.0].mention),
+                Value::Rigid(rigid) => Some(self.state.region()[rigid].mention()),
                 _ => None,
             });
         let telescope = match self.weak_head(head)? {
@@ -975,12 +968,12 @@ impl<'s> Check<'s> {
         let Some(call) = layout else {
             return Ok(None);
         };
-        let layout = self.state.region.rigid(call);
+        let layout = self.state.region_mut().rigid(call);
         let crossing = self.crossing(layout, type_, variadic, Some(values))?;
         let global = mention.global();
         crossed.push(Crossed {
             block: self.state.block_of(global).cloned(),
-            member: global.member,
+            member: global.member(),
             prototype: crossing.map(|crossing| crossing.prototype),
         });
         Ok(None)
@@ -1024,14 +1017,14 @@ impl<'s> Check<'s> {
                 let form = self.state.branch_form(&self.work, instance, branch);
                 let fields = (form.names.len() - form.hypotheses.len()) as u32;
                 let parameters = arguments
-                    .count
+                    .count()
                     .checked_sub(fields)
                     .ok_or(Wrong::Malformed)?;
                 let inside = self.state.under_names(
                     &self.work,
                     instance,
                     environment,
-                    arguments.start + parameters,
+                    arguments.start() + parameters,
                     form,
                 )?;
                 parts.push(Part2 {
@@ -1080,8 +1073,10 @@ impl<'s> Check<'s> {
         if let (Some(type_), Some(number)) = (scrutinee_type, constructor)
             && let Value::Rigid(rigid) = self.weak_head(type_)?
         {
-            let former = self.state.region.rigids[rigid.0];
-            let mentions = self.state.constructor_mentions(&self.work, former.mention);
+            let former = self.state.region()[rigid];
+            let mentions = self
+                .state
+                .constructor_mentions(&self.work, former.mention());
             if let Some(&mention) = mentions.get(number as usize)
                 && let (Some(mut telescope), _) = self.fields_of(former, mention)?
             {
@@ -1091,12 +1086,12 @@ impl<'s> Check<'s> {
                 }
             }
         }
-        let frame = self.state.region.frame(environment, names);
-        let start = self.state.region.frames[frame.0].start;
+        let frame = self.state.region_mut().frame(environment, names);
+        let start = self.state.region()[frame].start();
         for slot in 0..names {
             let type_ = types.get(slot).copied().unwrap_or(Value::sort(None));
-            let local = self.state.region.local(type_);
-            self.state.region.give(start + slot as u32, local);
+            let local = self.state.region_mut().local(type_);
+            self.state.region_mut().give(start + slot as u32, local);
         }
         Ok(Environment::of(environment, frame, names as u32))
     }
@@ -1115,9 +1110,9 @@ impl<'s> Check<'s> {
     ) -> Result<Option<CopyFails>, Refusal> {
         let frame = self
             .state
-            .region
+            .region_mut()
             .frame(environment, sequence.slots as usize);
-        let start = self.state.region.frames[frame.0].start;
+        let start = self.state.region()[frame].start();
         let mut given = 0;
         let mut others = sequence.others.iter();
         for statement in sequence.statements {
@@ -1148,7 +1143,7 @@ impl<'s> Check<'s> {
                         }
                         parts.push(here(value));
                     }
-                    self.state.region.give(start + given, bound);
+                    self.state.region_mut().give(start + given, bound);
                     given += 1;
                 }
                 Statement::Open { value, names } => {
@@ -1156,7 +1151,9 @@ impl<'s> Check<'s> {
                     let opened = self.state.argument(&self.work, instance, value, inside)?;
                     for field in 0..names {
                         let projected = self.state.project(&self.work, opened, field)?;
-                        self.state.region.give(start + given + field, projected);
+                        self.state
+                            .region_mut()
+                            .give(start + given + field, projected);
                     }
                     given += names;
                 }
@@ -1174,20 +1171,22 @@ impl<'s> Check<'s> {
                     match self.state.taken(&self.work, taken)? {
                         Some((number, arguments)) if number == constructor => {
                             let parameters = arguments
-                                .count
+                                .count()
                                 .checked_sub(fields)
                                 .ok_or(Wrong::Malformed)?;
                             for field in 0..fields {
                                 let value = self
                                     .state
-                                    .region
-                                    .value(arguments.start + parameters + field)
+                                    .region()
+                                    .value(arguments.start() + parameters + field)
                                     .ok_or(Wrong::Malformed)?;
-                                self.state.region.give(start + given + field, value);
+                                self.state.region_mut().give(start + given + field, value);
                             }
                             for hypothesis in fields..names {
-                                let proof = self.state.region.local(Value::sort(None));
-                                self.state.region.give(start + given + hypothesis, proof);
+                                let proof = self.state.region_mut().local(Value::sort(None));
+                                self.state
+                                    .region_mut()
+                                    .give(start + given + hypothesis, proof);
                             }
                             given += names;
                         }
@@ -1202,14 +1201,14 @@ impl<'s> Check<'s> {
                             let form = self.state.branch_form(&self.work, instance, arm);
                             let fields = (form.names.len() - form.hypotheses.len()) as u32;
                             let parameters = arguments
-                                .count
+                                .count()
                                 .checked_sub(fields)
                                 .ok_or(Wrong::Malformed)?;
                             let environment = self.state.under_names(
                                 &self.work,
                                 instance,
                                 inside,
-                                arguments.start + parameters,
+                                arguments.start() + parameters,
                                 form,
                             )?;
                             parts.push(Part2 {
@@ -1246,8 +1245,8 @@ impl<'s> Check<'s> {
                                 });
                             }
                             for slot in 0..names {
-                                let local = self.state.region.local(Value::sort(None));
-                                self.state.region.give(start + given + slot, local);
+                                let local = self.state.region_mut().local(Value::sort(None));
+                                self.state.region_mut().give(start + given + slot, local);
                             }
                             given += names;
                         }
@@ -1255,8 +1254,8 @@ impl<'s> Check<'s> {
                 }
                 Statement::Join { type_, value, rest } => {
                     let type_ = self.state.evaluate(&self.work, instance, type_, inside)?;
-                    let join = self.state.region.local(type_);
-                    self.state.region.give(start + given, join);
+                    let join = self.state.region_mut().local(type_);
+                    self.state.region_mut().give(start + given, join);
                     given += 1;
                     parts.push(Part2 {
                         term: value,
@@ -1280,8 +1279,10 @@ impl<'s> Check<'s> {
                                 }
                                 _ => Value::sort(None),
                             };
-                            let parameter = self.state.region.local(type_);
-                            self.state.region.give(start + given + slot, parameter);
+                            let parameter = self.state.region_mut().local(type_);
+                            self.state
+                                .region_mut()
+                                .give(start + given + slot, parameter);
                         }
                         given += count;
                     }

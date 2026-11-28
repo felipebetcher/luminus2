@@ -352,10 +352,10 @@ impl<'s, E: Closing> AskingDefault<E> {
         let position = binders.position;
         let mark = part.mark;
         let type_term = check.here(&part.type_);
-        let local = check.state.region.local(type_);
+        let local = check.state.region_mut().local(type_);
         check
             .state
-            .region
+            .region_mut()
             .give(binders.start + position as u32, local);
         if let Value::Local(local) = local
             && !part.constant
@@ -426,7 +426,7 @@ impl Closing for OfTupleType {
         check.work.stand_in(node, environment);
         // A tuple type stands at the `max` of the levels of its fields,
         // the lowest level for none.
-        let level = check.state.region.highest(&levels);
+        let level = check.state.region_mut().highest(&levels);
         Ok(
             check.typed(node, Value::Sort(None, level), None, |builder| {
                 builder.tuple_type(&written_binders(&written))
@@ -515,7 +515,7 @@ impl<'s> AskingResult {
         // A function type stands at the `max` of the levels of its parts.
         let mut parts = levels.clone();
         parts.push(result_level);
-        let level = check.state.region.highest(&parts);
+        let level = check.state.region_mut().highest(&parts);
         let result = check.here(&result);
         let written_kind = kind;
         let typed = check.typed(node, Value::Sort(None, level), None, |builder| {
@@ -542,8 +542,8 @@ impl<'s> Check<'s> {
         of: E,
     ) -> Rule<BindersStep<E>> {
         let environment = self.work.environment(node);
-        let frame = self.state.region.frame(environment, count);
-        let start = self.state.region.frames[frame.0].start;
+        let frame = self.state.region_mut().frame(environment, count);
+        let start = self.state.region()[frame].start();
         let binders = Box::new(Binders {
             node,
             environment,
@@ -718,7 +718,7 @@ impl<'s> Function {
         while self.position < self.count {
             let of = check.next_binder(&self.telescope)?;
             let asked = check.parameter(&self.telescope)?;
-            let local = check.state.region.local(asked);
+            let local = check.state.region_mut().local(asked);
             check.give(&mut self.telescope, local)?;
             check.work.stand_in(self.node, self.inside(self.position));
             check.enter_type();
@@ -785,7 +785,10 @@ impl<'s> Function {
         let position = self.position;
         self.written
             .push((check.bind_local(self.node, Some(local)), written));
-        check.state.region.give(self.start + position as u32, local);
+        check
+            .state
+            .region_mut()
+            .give(self.start + position as u32, local);
         // A binder of a function the checker runs is a constant.
         let constant = constant
             || self.kind == Kinded::Is(Kind::Checked)
@@ -799,7 +802,7 @@ impl<'s> Function {
             check.parameter_of_caller(local);
         }
         if let (true, Value::Local(local)) = (self.called.contains(&(position as u32)), local) {
-            check.state.region.locals[local.0].called_through = true;
+            check.state.region_mut().set_called_through(local);
         }
         self.entered.push((position, local, mark));
         self.position += 1;
@@ -1130,7 +1133,7 @@ impl<'s> Check<'s> {
             }
             (None, Some(kind)) => Kinded::Is(kind),
             (None, None) => {
-                let closure = self.state.region.closures[telescope.closure().0];
+                let closure = self.state.region()[telescope.closure()];
                 // The rule logs the kind as it stands: the replay reads
                 // one that waits.
                 match self.kind_read(closure) {
@@ -1145,8 +1148,8 @@ impl<'s> Check<'s> {
         if (telescope.count() - telescope.given()) as usize != count {
             return Err(Wrong::BinderCount.into());
         }
-        let frame = self.state.region.frame(environment, count);
-        let start = self.state.region.frames[frame.0].start;
+        let frame = self.state.region_mut().frame(environment, count);
+        let start = self.state.region()[frame].start();
         // A function with a key is the whole value of a definition, which
         // is compiled once for each value of its keys.
         let whole_value = self.at_value_of_definition();

@@ -132,7 +132,7 @@ impl<'s> Analysis<'s> for Region {
         if binder.held == Held::Ghost {
             return Ok(());
         }
-        let type_ = check.state.region.locals[binder.local.0].type_;
+        let type_ = check.state.region()[binder.local].type_();
         let Some((Known::Opened, arguments)) = check.known_applied(type_)? else {
             return Ok(());
         };
@@ -308,14 +308,14 @@ impl<'s> Check<'s> {
         };
         let parameters = self.state.parameters(&self.work, former)?;
         let given = rigid
-            .arguments
+            .arguments()
             .unwrap_or(crate::rules::value::Arguments::NONE);
         let mut fields = Vec::new();
-        for position in parameters..given.count {
+        for position in parameters..given.count() {
             fields.push(
                 self.state
-                    .region
-                    .value(given.start + position)
+                    .region()
+                    .value(given.start() + position)
                     .ok_or(Wrong::Malformed)?,
             );
         }

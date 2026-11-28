@@ -828,15 +828,15 @@ impl<'s> Check<'s> {
         let Value::Rigid(former) = former else {
             return Err(Wrong::Malformed.into());
         };
-        let mention = self.state.region.rigids[former.0].mention;
+        let mention = self.state.region()[former].mention();
         let constructor = self
             .state
             .constructor_mention(&self.work, mention, number)
             .ok_or(Wrong::Malformed)?;
-        Ok(self.state.region.rigid(crate::rules::value::RigidNode {
-            mention: constructor,
-            arguments: None,
-        }))
+        Ok(self
+            .state
+            .region_mut()
+            .rigid(crate::rules::value::RigidNode::new(constructor, None)))
     }
 
     /// Whether the type of each condition of a rule is a proposition;
@@ -850,7 +850,7 @@ impl<'s> Check<'s> {
             let Value::Local(local) = opened.variables[condition as usize] else {
                 return Err(Wrong::Malformed.into());
             };
-            let type_ = self.state.region.locals[local.0].type_;
+            let type_ = self.state.region()[local].type_();
             // The condition of an equation is a proposition; that of a
             // rule of a goal is a goal too, erased: a proposition or of
             // class `ghost`, as `Filled(v)`.
@@ -913,12 +913,14 @@ impl<'s> Check<'s> {
         // Whether a call inside an argument was opened.
         let before = std::mem::replace(changed, false);
         if arity > 0 {
-            let given = self.state.region.reserve(arity as usize);
+            let given = self.state.region_mut().reserve(arity as usize);
             for argument in 0..arity {
                 let (built, after) = self.nested(|check| {
                     check.pattern_at(rule, opened, next, replaced, opening, changed, splits)
                 })?;
-                self.state.region.give(given.start + argument, built);
+                self.state
+                    .region_mut()
+                    .give(given.start() + argument, built);
                 next = after;
             }
             value = self.state.applied(&self.work, value, given)?;
@@ -936,9 +938,9 @@ impl<'s> Check<'s> {
             // and which its opening would hide from the rule.
             let weak = self.weak_head(unfolded)?;
             if let Value::Neutral(waiting) = weak {
-                let node = self.state.region.neutrals[waiting.0];
-                if let crate::rules::value::Head::Local(local) = node.head
-                    && !node.plain
+                let node = self.state.region()[waiting];
+                if let crate::rules::value::Head::Local(local) = node.head()
+                    && !node.plain()
                     && let Some(parameter) = opened
                         .variables
                         .iter()
@@ -1028,7 +1030,7 @@ impl<'s> Check<'s> {
         };
         let sides = [self.rule_opened(host)?, self.rule_opened(inner)?];
         let rules = [host, inner];
-        let before = self.state.region.refined();
+        let before = self.state.region().refined();
         let joined = (|| {
             for ((side, parameter), at) in &defined {
                 let Value::Local(local) = sides[*side].variables[*parameter as usize] else {
@@ -1045,7 +1047,9 @@ impl<'s> Check<'s> {
                     &mut splits,
                 )?;
                 let value = self.state.less(&self.work, value, at.2)?;
-                self.state.region.refine(local, value, &mut self.memos);
+                self.state
+                    .region_mut()
+                    .refine(local, value, &mut self.memos);
             }
             let by_inner = self.state.evaluate(
                 &self.work,
@@ -1071,7 +1075,7 @@ impl<'s> Check<'s> {
             // no unknown left: the join solves nothing.
             Ok(self.conversion(by_inner, by_host)? == Conversion::Equal)
         })();
-        self.state.region.restore(before, &mut self.memos);
+        self.state.region_mut().restore(before, &mut self.memos);
         joined
     }
 
@@ -1107,11 +1111,11 @@ impl<'s> Check<'s> {
             .iter()
             .position(|variable| *variable == Value::Local(local))
             .ok_or(Wrong::Malformed)?;
-        let type_ = self.state.region.locals[local.0].type_;
+        let type_ = self.state.region()[local].type_();
         let Value::Rigid(former) = self.weak_head(type_)? else {
             return Ok(false);
         };
-        let former = self.state.region.rigids[former.0];
+        let former = self.state.region()[former];
         if !matches!(
             self.state.declaration(&self.work, former.global()),
             Some(Declaration::Former { .. })
@@ -1120,8 +1124,11 @@ impl<'s> Check<'s> {
         }
         split[parameter] = true;
         let mut joins = true;
-        for constructor in self.state.constructor_mentions(&self.work, former.mention) {
-            let before = self.state.region.refined();
+        for constructor in self
+            .state
+            .constructor_mentions(&self.work, former.mention())
+        {
+            let before = self.state.region().refined();
             let fits = self.fit::<Refusal>(
                 former,
                 constructor,
@@ -1134,7 +1141,7 @@ impl<'s> Check<'s> {
                 Ok(None) => Ok(true),
                 Err(refusal) => Err(refusal),
             };
-            self.state.region.restore(before, &mut self.memos);
+            self.state.region_mut().restore(before, &mut self.memos);
             if !joined? {
                 joins = false;
                 break;

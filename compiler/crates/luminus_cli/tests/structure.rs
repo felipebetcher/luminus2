@@ -179,7 +179,7 @@ const DECIDERS: &[Decider] = &[
     // A step of a rule that compares reads the bottom of a spine through
     // the one walk (`luminus_rules`, `spine.rs`): a step that walked its
     // own saw a call under a `match` as none (units 30 and 43). A walk
-    // steps down a spine by `= of` or `].of`, and each other one here asks
+    // steps down a spine by `= of` or `].of()`, and each other one here asks
     // another question of the nodes, or names no spine.
     (
         "= of;",
@@ -242,7 +242,7 @@ const DECIDERS: &[Decider] = &[
         ],
     ),
     (
-        "].of;",
+        "].of();",
         "luminus_",
         &[(
             "luminus_rules/src/rules/convert.rs method type_of_waiting",
@@ -681,6 +681,10 @@ const DECIDERS: &[Decider] = &[
             (
                 "luminus_values/src/value.rs method neutral",
                 "where the bit is made",
+            ),
+            (
+                "luminus_values/src/value.rs method plain",
+                "the bit read, by whoever asks one of the places listed",
             ),
             (
                 "luminus_values/src/value.rs method piece_of",

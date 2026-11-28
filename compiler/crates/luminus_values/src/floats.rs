@@ -105,8 +105,28 @@ impl<'s> State<'s> {
 #[derive(Clone, Copy)]
 pub struct Call {
     /// The member, as its rigid.
-    pub member: crate::value::Rigid,
-    pub arguments: crate::value::Arguments,
+    pub(crate) member: crate::value::Rigid,
+    pub(crate) arguments: crate::value::Arguments,
     /// The call itself.
-    pub value: Value,
+    pub(crate) value: Value,
+}
+
+impl Call {
+    #[inline]
+    #[must_use]
+    pub fn arguments(&self) -> crate::value::Arguments {
+        self.arguments
+    }
+
+    #[inline]
+    #[must_use]
+    pub fn member(&self) -> crate::value::Rigid {
+        self.member
+    }
+
+    #[inline]
+    #[must_use]
+    pub fn value(&self) -> Value {
+        self.value
+    }
 }

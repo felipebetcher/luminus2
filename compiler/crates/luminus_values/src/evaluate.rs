@@ -122,7 +122,7 @@ use std::sync::Arc;
 use luminus_structures::{GrowingStack, deeper};
 
 use crate::collect::Visitor;
-use crate::limits::{Collection, Limits, Shortcuts, Wrong};
+use crate::limits::{Bounds, Shortcut, Wrong};
 use crate::value::{
     Arguments, Closure, ClosureNode, Elimination, Environment, Flexible, FlexibleNode, Frame,
     Global, Head, Instance, InstanceNode, LiteralNode, Mention, Neutral, ReadingStart, Region,
@@ -140,36 +140,28 @@ struct SourceNode<'s> {
 
 /// What `State::mark` keeps, to come back to.
 pub struct StateMark<'s> {
-    limits: Limits,
+    bounds: Bounds,
     pending: usize,
     computing: bool,
-    checker: bool,
-    shortcuts: Shortcuts,
-    collection: Collection,
     alive: usize,
     dropped: usize,
     running: bool,
-    at_last: bool,
-    levels_aside: u32,
-    rows_in_work: Vec<[Value; 2]>,
-    rows_depth: u32,
-    matches_in_work: Vec<[(Instance, Term); 2]>,
     _sources: std::marker::PhantomData<&'s ()>,
 }
 
 /// The state of one check, apart from who runs it.
 pub struct State<'s> {
-    pub region: Region,
+    pub(crate) region: Region,
     sources: Vec<SourceNode<'s>>,
     /// The reading of the block in work.
-    pub root: Instance,
-    /// The limits of the definition in work (`within`): its budgets,
-    /// which only refuse, and the tuning.
-    pub limits: Limits,
-    /// The steps left of `limits.steps`.
-    pub steps: u64,
+    pub(crate) root: Instance,
+    /// What the definition in work spends (`within`): its budgets, which
+    /// only refuse, and the tuning.
+    pub(crate) bounds: Bounds,
+    /// The steps left of the budget.
+    pub(crate) steps: u64,
     /// The stack the walks of the check nest on (`nested`).
-    pub stack: GrowingStack,
+    pub(crate) stack: GrowingStack,
     /// The stack of the machine of evaluation: empty between two runs
     /// of it.
     pending: Vec<Pending>,
@@ -177,13 +169,7 @@ pub struct State<'s> {
     /// binary, and a head of the arithmetic of conversion. The check of
     /// the equations that define such a function turns it off, so that
     /// the definition alone answers (`known.rs`, `stated_computed`).
-    pub computing: bool,
-    /// Whether the rules run what the checker computes, with its memory:
-    /// there an allocation never fails (`equation.rs`, `allocated_call`).
-    pub checker: bool,
-    /// The shortcuts the rules take.
-    pub shortcuts: Shortcuts,
-    collection: Collection,
+    pub(crate) computing: bool,
     /// How many young nodes the last collection of the run in work
     /// left.
     alive: usize,
@@ -193,26 +179,11 @@ pub struct State<'s> {
     /// Whether a run of the machine is in work: a run that begins then
     /// is inside a turn of it, whatever its stack holds.
     running: bool,
-    /// Whether two calls of one definition that wait are compared by their
-    /// arguments (`Check::at_last`).
-    pub at_last: bool,
     /// The source of each block of types the rules write themselves, once
     /// it is read, by the address of the block.
     own_blocks: Vec<(*const Block, Source)>,
-    /// How many comparisons that set levels aside are in work
-    /// (`Check::levels_aside`).
-    pub levels_aside: u32,
-    /// The pairs of equalities of types whose rows a comparison is
-    /// inside of, the outermost first (`convert.rs`, `compare_equalities`).
-    pub rows_in_work: Vec<[Value; 2]>,
-    /// How many rows of equalities a comparison is inside of.
-    pub rows_depth: u32,
-    /// The pairs of the terms of two `match`es, or of two sequences
-    /// stopped at a statement that takes a value apart, whose branches a
-    /// comparison is inside of (`convert.rs`, `arms_begin`).
-    pub matches_in_work: Vec<[(Instance, Term); 2]>,
     /// Where the rules stand on the clock of the block in work.
-    pub standing: Standing,
+    pub(crate) standing: Standing,
 }
 
 /// Where the rules stand in the block in work: after all it wrote, with
@@ -453,7 +424,7 @@ impl Pending {
 }
 
 impl<'s> State<'s> {
-    pub fn new(mut region: Region, limits: Limits) -> Self {
+    pub fn new(mut region: Region, bounds: Bounds) -> Self {
         region.clear();
         let root = Instance(region.instances.push(InstanceNode {
             source: Source(0),
@@ -466,23 +437,15 @@ impl<'s> State<'s> {
                 resolved: Vec::new(),
             }],
             root,
-            limits,
-            steps: limits.steps,
-            stack: GrowingStack::new(limits.stack, limits.tuning.stacks),
+            bounds,
+            steps: bounds.steps(),
+            stack: GrowingStack::new(bounds.stack, bounds.stacks),
             pending: Vec::new(),
             computing: true,
-            checker: false,
-            shortcuts: limits.tuning.shortcuts,
-            collection: limits.tuning.collection,
             alive: 0,
             dropped: 0,
             running: false,
-            at_last: false,
             own_blocks: Vec::new(),
-            rows_in_work: Vec::new(),
-            rows_depth: 0,
-            matches_in_work: Vec::new(),
-            levels_aside: 0,
             standing: Standing::AFTER_ALL,
         }
     }
@@ -534,90 +497,129 @@ impl<'s> State<'s> {
             region: _,
             sources: _,
             root: _,
-            limits,
+            bounds,
             steps: _,
             stack: _,
             pending,
             computing,
-            checker,
-            shortcuts,
-            collection,
             alive,
             dropped,
             running,
-            at_last,
             own_blocks: _,
-            levels_aside,
-            rows_in_work,
-            rows_depth,
-            matches_in_work,
             // The driver says where it stands, between its attempts.
             standing: _,
             // What was read stays read.
         } = self;
         StateMark {
-            limits: *limits,
+            bounds: *bounds,
             pending: pending.len(),
             computing: *computing,
-            checker: *checker,
-            shortcuts: *shortcuts,
-            collection: *collection,
             alive: *alive,
             dropped: *dropped,
             running: *running,
-            at_last: *at_last,
-            levels_aside: *levels_aside,
-            rows_in_work: rows_in_work.clone(),
-            rows_depth: *rows_depth,
-            matches_in_work: matches_in_work.clone(),
             _sources: std::marker::PhantomData,
         }
     }
 
     pub fn back(&mut self, mark: StateMark<'s>) {
         let StateMark {
-            limits,
+            bounds,
             pending,
             computing,
-            checker,
-            shortcuts,
-            collection,
             alive,
             dropped,
             running,
-            at_last,
-            levels_aside,
-            rows_in_work,
-            rows_depth,
-            matches_in_work,
             _sources: _,
         } = mark;
-        self.limits = limits;
+        self.bounds = bounds;
         self.pending.truncate(pending);
         self.computing = computing;
-        self.checker = checker;
-        self.shortcuts = shortcuts;
-        self.collection = collection;
         self.alive = alive;
         self.dropped = dropped;
         self.running = running;
-        self.at_last = at_last;
-        self.levels_aside = levels_aside;
-        self.rows_in_work = rows_in_work;
-        self.rows_depth = rows_depth;
-        self.matches_in_work = matches_in_work;
     }
 
     /// From here on, the check spends within `limits`: each budget
     /// whole again, as a definition begins (`language/errors.md`,
     /// Limits). The tuning stays that of the check.
-    pub fn within(&mut self, limits: Limits) {
-        self.limits = Limits {
-            tuning: self.limits.tuning,
-            ..limits
+    pub fn within(&mut self, bounds: Bounds) {
+        self.bounds = Bounds {
+            steps: bounds.steps,
+            stack: bounds.stack,
+            space: bounds.space,
+            ..self.bounds
         };
-        self.steps = limits.steps;
-        self.stack.limit(limits.stack);
+        self.steps = bounds.steps;
+        self.stack.limit(bounds.stack);
+    }
+
+    /// The region of values the check held, for the next check.
+    #[must_use]
+    pub fn into_region(self) -> Region {
+        self.region
+    }
+
+    /// The region of values the check holds. O(1).
+    #[inline]
+    pub fn region(&self) -> &Region {
+        &self.region
+    }
+
+    /// The region of values the check holds, to make values in. O(1).
+    #[inline]
+    pub fn region_mut(&mut self) -> &mut Region {
+        &mut self.region
+    }
+
+    /// The reading of the block in work. O(1).
+    #[inline]
+    pub fn root(&self) -> Instance {
+        self.root
+    }
+
+    /// The steps left of the budget of the definition in work. O(1).
+    #[inline]
+    pub fn steps_left(&self) -> u64 {
+        self.steps
+    }
+
+    /// Makes the budget of steps whole again, and gives the steps that
+    /// were left, which `steps_back` gives back: what is spent between
+    /// the two is spent by no answer (`Check::steps_aside`). O(1).
+    pub fn steps_whole(&mut self) -> u64 {
+        std::mem::replace(&mut self.steps, self.bounds.steps)
+    }
+
+    /// Gives back the steps `steps_whole` gave. O(1).
+    pub fn steps_back(&mut self, left: u64) {
+        self.steps = left;
+    }
+
+    /// The stack the walks of the check grow: the rules and whoever
+    /// drives them run a level of their own walks on it
+    /// (`luminus_structures::deeper`), so one bound holds over all. O(1).
+    pub fn stack(&mut self) -> &mut GrowingStack {
+        &mut self.stack
+    }
+
+    /// Whether evaluation takes a shortcut. O(1).
+    #[inline]
+    pub fn takes(&self, shortcut: Shortcut) -> bool {
+        self.bounds.takes(shortcut)
+    }
+
+    /// Takes a shortcut or not from here on, and gives whether it was
+    /// taken. O(1).
+    pub fn take(&mut self, shortcut: Shortcut, on: bool) -> bool {
+        let was = self.takes(shortcut);
+        self.bounds = self.bounds.with(shortcut, on);
+        was
+    }
+
+    /// Reads a function the rules compute as one, or not, from here on,
+    /// and gives whether it was read so (`computing`). O(1).
+    pub fn compute(&mut self, computing: bool) -> bool {
+        std::mem::replace(&mut self.computing, computing)
     }
 
     pub fn step(&mut self) -> Result<(), Wrong> {
@@ -1387,7 +1389,9 @@ impl<'s> State<'s> {
         // A rule that asks a term outside a run reads its one value, as
         // an argument is read: forced once, and given back from its cell
         // after (`Region::suspended`).
-        if self.running || !self.shortcuts.values || !makes_a_node(self.form(work, instance, term))
+        if self.running
+            || !self.takes(Shortcut::Values)
+            || !makes_a_node(self.form(work, instance, term))
         {
             return self.machine(work, None, Control::Enter(closure));
         }
@@ -1431,7 +1435,7 @@ impl<'s> State<'s> {
     /// so evaluated once, not once a level. Nothing is made here, so a
     /// run costs one lookup for such a term and holds nothing more.
     fn held_or_entered(&mut self, work: &TermBuilder<'s>, closure: ClosureNode) -> Control {
-        if self.shortcuts.values
+        if self.takes(Shortcut::Values)
             && makes_a_node(self.form(work, closure.instance, closure.term))
             && let Some(suspended) =
                 self.region
@@ -1471,7 +1475,7 @@ impl<'s> State<'s> {
             // what is left for the checks after it is then the same
             // however often it collected on the way.
             if let Ok(value) = &mut result
-                && self.region.young_nodes() + self.dropped > self.collection.after
+                && self.region.young_nodes() + self.dropped > self.bounds.after
             {
                 let mut control = Control::Deliver(*value);
                 self.collect(&mut control);
@@ -1515,14 +1519,14 @@ impl<'s> State<'s> {
     /// not depend on it either.
     fn collect_at(&mut self, turn: u32, control: &mut Control) -> Result<(), Wrong> {
         const EVERY: u32 = 256;
-        let over = turn.is_multiple_of(EVERY) && self.held() > self.limits.space;
-        let due = self.collection.during == 0
+        let over = turn.is_multiple_of(EVERY) && self.held() > self.bounds.space();
+        let due = self.bounds.during == 0
             || (turn.is_multiple_of(EVERY)
-                && self.region.young_nodes() >= self.collection.during.max(4 * self.alive));
+                && self.region.young_nodes() >= self.bounds.during.max(4 * self.alive));
         if over || due {
             self.collect(control);
         }
-        if over && self.held() > self.limits.space {
+        if over && self.held() > self.bounds.space() {
             return Err(Wrong::Bound(crate::limits::Budget::Space));
         }
         Ok(())
@@ -2613,7 +2617,7 @@ impl<'s> State<'s> {
             return Ok(Value::Rigid(self.rigid_member(mention)));
         }
         let key = mention.key();
-        let shared = self.shortcuts.mentions;
+        let shared = self.takes(Shortcut::Mentions);
         if shared && let Some(value @ Value::Neutral(_)) = self.region.mentions.get(key) {
             return Ok(value);
         }
@@ -2630,7 +2634,7 @@ impl<'s> State<'s> {
     /// that knows the member is one (`member`). O(1) expected.
     pub fn rigid_member(&mut self, mention: Mention) -> Rigid {
         let key = mention.key();
-        let shared = self.shortcuts.mentions;
+        let shared = self.takes(Shortcut::Mentions);
         if shared && let Some(Value::Rigid(rigid)) = self.region.mentions.get(key) {
             return rigid;
         }
@@ -2974,7 +2978,7 @@ impl<'s> State<'s> {
         // A function computed with no definition has no other way.
         if computed
             && let Some(call) = self.computed_call(work, neutral)
-            && (self.shortcuts.computing || !call.is_definition())
+            && (self.takes(Shortcut::Computing) || !call.is_definition())
         {
             let opened = self.operand_slots(&call);
             self.pending.push(Pending::Operand {
@@ -3157,7 +3161,7 @@ impl<'s> State<'s> {
     /// every rule that compares too (`Region::stuck`). What it rested on
     /// is read again. A neutral whose head is an unknown hangs on it.
     pub fn waits(&mut self, work: &TermBuilder<'s>, neutral: Neutral, compared: bool) -> bool {
-        if !self.shortcuts.stuck {
+        if !self.takes(Shortcut::Stuck) {
             return false;
         }
         let kept = self
@@ -3227,7 +3231,7 @@ impl<'s> State<'s> {
         if self.waits_on_its_head(work, neutral) {
             return Control::Kept(neutral);
         }
-        if self.shortcuts.through
+        if self.takes(Shortcut::Through)
             && let Some(kept) = self
                 .region
                 .through

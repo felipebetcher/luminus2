@@ -198,7 +198,7 @@ impl<'s> Check<'s> {
         let mut naming = Vec::with_capacity(locals.len());
         let mut binders = Vec::with_capacity(locals.len() + stated.len());
         for local in locals {
-            let type_ = self.state.region.locals[local.0].type_;
+            let type_ = self.state.region()[*local].type_();
             let type_ = quote_closed(self, type_, &naming)?;
             let at = self.work.builder.bind();
             binders.push((at, binder(type_)));
@@ -316,11 +316,11 @@ impl<'s> Check<'s> {
         naming: &[(crate::rules::value::Local, luminus_terms::BinderLevel)],
     ) -> Result<Environment, Wrong> {
         let now = self.work.environment_now();
-        let (outside, depth) = (self.state.region.depth(now), self.work.depth());
+        let (outside, depth) = (self.state.region().depth(now), self.work.depth());
         let Some(count) = depth.binders_since(outside).filter(|count| *count > 0) else {
             return Ok(now);
         };
-        let start = self.state.region.reserve(count as usize).start;
+        let start = self.state.region_mut().reserve(count as usize).start();
         let opened = depth.binders().filter(|level| !outside.sees(*level));
         for (position, level) in opened.enumerate() {
             let &(local, _) = naming
@@ -328,14 +328,11 @@ impl<'s> Check<'s> {
                 .find(|&&(_, at)| at == level)
                 .ok_or(Wrong::Malformed)?;
             self.state
-                .region
+                .region_mut()
                 .give(start + position as u32, Value::Local(local));
         }
-        let frame = self.state.region.frame_over(now, start);
-        Ok(Environment {
-            frame: Some(frame),
-            visible: count,
-        })
+        let frame = self.state.region_mut().frame_over(now, start);
+        Ok(Environment::of(now, frame, count))
     }
 
     /// The value of an unknown made in the scope now, read here: what a
@@ -435,7 +432,7 @@ impl<'s> Check<'s> {
     /// (`luminus_levels`, `recorded.rs`). O(1).
     fn some_sort(&mut self) -> Result<Value, Wrong> {
         let site = self.new_site()?;
-        let root = self.state.root;
+        let root = self.state.root();
         let level = self.state.sort_level(&self.work, root, site)?;
         Ok(Value::Sort(None, level))
     }
@@ -492,10 +489,10 @@ impl<'s> Check<'s> {
         let Value::Rigid(rigid) = self.weak_head(of)? else {
             return Ok(None);
         };
-        let former = self.state.region.rigids[rigid.0];
-        let Some(constructor) = self
-            .state
-            .constructor_mention(&self.work, former.mention, number)
+        let former = self.state.region()[rigid];
+        let Some(constructor) =
+            self.state
+                .constructor_mention(&self.work, former.mention(), number)
         else {
             return Ok(None);
         };
@@ -503,13 +500,15 @@ impl<'s> Check<'s> {
         let (Some(mut telescope), _) = self.fields_of(former, constructor)? else {
             // A constructor with no binder is its value.
             let given = former
-                .arguments
+                .arguments()
                 .unwrap_or(crate::rules::value::Arguments::NONE);
             let value = fields.is_empty().then(|| {
-                self.state.region.rigid(crate::rules::value::RigidNode {
-                    mention: constructor,
-                    arguments: (given.count > 0).then_some(given),
-                })
+                self.state
+                    .region_mut()
+                    .rigid(crate::rules::value::RigidNode::new(
+                        constructor,
+                        (given.count() > 0).then_some(given),
+                    ))
             });
             return Ok(Some(ConstructorAt {
                 fields: Vec::new(),
@@ -527,14 +526,14 @@ impl<'s> Check<'s> {
         }
         let value = if fields.len() == count as usize {
             let given = former
-                .arguments
+                .arguments()
                 .unwrap_or(crate::rules::value::Arguments::NONE);
             let mut arguments = Vec::with_capacity((parameters + count) as usize);
             for position in 0..parameters {
                 arguments.push(
                     self.state
-                        .region
-                        .value(given.start + position)
+                        .region()
+                        .value(given.start() + position)
                         .ok_or(Wrong::Malformed)?,
                 );
             }
@@ -803,7 +802,9 @@ impl<'s> Check<'s> {
         // The term is the value written: the rule that takes it reads the
         // value it was written from, which a comparison then meets as it
         // stands elsewhere, and not one evaluated again from the term.
-        typed.value.set(Some((value, self.state.region.dropped)));
+        typed
+            .value
+            .set(Some((value, self.state.region().dropped())));
         Ok(Fitted::new(typed, waits, true))
     }
 
@@ -886,7 +887,7 @@ impl<'s> Check<'s> {
         let type_ = part.type_();
         let stated = self.stated_value(type_, Value::sort(None), &[])?;
         self.room(sequence, 1);
-        let binding = self.state.region.local(type_);
+        let binding = self.state.region_mut().local(type_);
         self.give_value(sequence.names_mut(), binding)?;
         self.bound_to(binding, None, began.entry());
         let Value::Local(local) = binding else {
@@ -907,7 +908,7 @@ impl<'s> Check<'s> {
         let (value, term) = self.unknown_here(type_)?;
         let environment = self.work.environment_now();
         let read = self.evaluate(term, environment)?;
-        self.state.region.locals[local.0].value = Some(read);
+        self.state.region_mut().set_value(local, Some(read));
         // A function whose body holds the statement leans on it until it
         // is settled: a call through the function asks then whether the
         // part gave a new value (`Check::leaned_decided`).
@@ -946,13 +947,13 @@ impl<'s> Check<'s> {
             // A new value: nothing read the value of the name, which had
             // none, and the value of the name is the name itself.
             Verdict::NoTerm => {
-                self.state.region.locals[local.0].value = None;
+                self.state.region_mut().set_value(local, None);
                 Some(self.work.builder.at(name))
             }
             Verdict::Term | Verdict::Undecided => {
                 let (term, made) = self.work.raise(reserved.part, name.outside());
                 if let Some(made) = made {
-                    let type_ = self.state.region.locals[local.0].type_;
+                    let type_ = self.state.region()[local].type_();
                     self.give_part(made, reserved.part, type_, reserved.environment);
                     self.made_as(made, crate::rules::entries::MadeAs::Raised);
                 }
@@ -966,11 +967,13 @@ impl<'s> Check<'s> {
             let start = kept.len() as u32;
             kept.extend_from_slice(members);
             let end = kept.len() as u32;
-            self.state.region.locals[local.0].provisional = Some((start, end));
+            self.state
+                .region_mut()
+                .set_provisional(local, Some((start, end)));
         }
         // The name and the part are each of the type of the name, at
         // which `reserve` made the entry: the statement shows it.
-        let shown = self.state.region.locals[local.0].type_;
+        let shown = self.state.region()[local].type_();
         self.give_entry(reserved.value, term, Showing::of_type(shown))?;
         self.reserved_gave(reserved.value, verdict, members);
         Ok(())
@@ -993,22 +996,22 @@ impl<'s> Check<'s> {
         let Value::Local(local) = binding else {
             return Ok(None);
         };
-        let node = self.state.region.locals[local.0];
-        let (Some(value), Some((start, end))) = (node.value, node.provisional) else {
+        let node = self.state.region()[local];
+        let (Some(value), Some((start, end))) = (node.value(), node.provisional()) else {
             return Ok(None);
         };
         let members = self.memos.provisional[start as usize..end as usize].to_vec();
         // The value as a term, and the name, of the scope inside it, where
         // the unknown stands.
-        let term = self.stated_value(value, node.type_, &[])?;
+        let term = self.stated_value(value, node.type_(), &[])?;
         let builder = &mut self.work.builder;
         let name = builder.at(builder.depth().innermost().expect("a binder is open"));
-        let (unknown, mention) = self.unknown_here(node.type_)?;
+        let (unknown, mention) = self.unknown_here(node.type_())?;
         let environment = self.work.environment_now();
         let read = self.evaluate(mention, environment)?;
-        let node = &mut self.state.region.locals[local.0];
-        node.value = Some(read);
-        node.provisional = None;
+        let region = self.state.region_mut();
+        region.set_value(local, Some(read));
+        region.set_provisional(local, None);
         Ok(Some(Late {
             local,
             members,
@@ -1036,14 +1039,14 @@ impl<'s> Check<'s> {
             .any(|leaned| self.leaned_decided_as(*leaned, acts));
         let term = match new_value {
             true => {
-                self.state.region.locals[late.local.0].value = None;
+                self.state.region_mut().set_value(late.local, None);
                 late.name
             }
             false => late.value,
         };
         // The name and its value are each of the type of the binding, at
         // which `decide_late` made the entry: the binding shows it.
-        let shown = self.state.region.locals[late.local.0].type_;
+        let shown = self.state.region()[late.local].type_();
         self.give_entry(late.unknown, term, Showing::of_type(shown))
     }
 }

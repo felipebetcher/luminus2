@@ -107,8 +107,8 @@ impl Check<'_> {
         let Value::Rigid(rigid) = self.weak_head(body)? else {
             return Err(Wrong::Cut.into());
         };
-        let node = self.state.region.rigids[rigid.0];
-        let Some(arguments) = node.arguments else {
+        let node = self.state.region()[rigid];
+        let Some(arguments) = node.arguments() else {
             return Err(Wrong::Cut.into());
         };
         if locals.len() != N {
@@ -122,11 +122,11 @@ impl Check<'_> {
             sought.push(local);
         }
         let mut places = [None; N];
-        for place in 0..arguments.count {
+        for place in 0..arguments.count() {
             let argument = self
                 .state
-                .region
-                .value(arguments.start + place)
+                .region()
+                .value(arguments.start() + place)
                 .ok_or(Wrong::Malformed)?;
             let argument = self.state.force(&self.work, argument)?;
             let Value::Local(local) = argument else {
@@ -173,18 +173,18 @@ impl Check<'_> {
         let Value::Rigid(rigid) = self.weak_head(token)? else {
             return Err(Wrong::Cut.into());
         };
-        let Some(arguments) = self.state.region.rigids[rigid.0].arguments else {
+        let Some(arguments) = self.state.region()[rigid].arguments() else {
             return Err(Wrong::Cut.into());
         };
         let mut read = Vec::with_capacity(N);
         for &place in &family.places {
-            if place as u32 >= arguments.count {
+            if place as u32 >= arguments.count() {
                 return Err(Wrong::Cut.into());
             }
             read.push(
                 self.state
-                    .region
-                    .value(arguments.start + place as u32)
+                    .region()
+                    .value(arguments.start() + place as u32)
                     .ok_or(Wrong::Malformed)?,
             );
         }
@@ -218,10 +218,7 @@ impl Check<'_> {
             if !self.has_cell(binder)? {
                 continue;
             }
-            let field = FieldAt {
-                constructor: frame.constructor,
-                field: (position - frame.parameters) as u32,
-            };
+            let field = FieldAt::new(frame.constructor, (position - frame.parameters) as u32);
             match self.field_cell(of, field)? {
                 cell @ (FieldCell::Type(_) | FieldCell::Mentions) => fields.push((field, cell)),
                 FieldCell::None => return Err(Wrong::CellType.into()),

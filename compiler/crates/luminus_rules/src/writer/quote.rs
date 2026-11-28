@@ -221,10 +221,13 @@ pub fn quote_settled<'s>(
         restricts: Restricts::Deeper,
         settled: true,
     };
-    let shortcuts = check.state.shortcuts;
-    check.state.shortcuts.computing = true;
+    let computing = check
+        .state
+        .take(luminus_values::limits::Shortcut::Computing, true);
     let written = check.steps_aside(|check| state.write(check, value));
-    check.state.shortcuts = shortcuts;
+    check
+        .state
+        .take(luminus_values::limits::Shortcut::Computing, computing);
     written
 }
 
@@ -608,7 +611,7 @@ impl Quote {
                     if let (Some(count), [item]) = (repeated, &terms[..]) {
                         let count = luminus_structures::natural::to_word(&count)
                             .and_then(|count| usize::try_from(count).ok())
-                            .filter(|count| count.saturating_mul(4) <= check.state.limits.space)
+                            .filter(|count| count.saturating_mul(4) <= check.limits.space)
                             .ok_or(Escape::Wrong(Wrong::Bound(crate::Budget::Space)))?;
                         terms = vec![*item; count];
                     }
@@ -657,7 +660,7 @@ impl Quote {
                         self.bound.truncate(bound);
                         let opened = match check.unfold(neutral)? {
                             Some(opened) => {
-                                if self.unfolding >= check.state.limits.unfoldings {
+                                if self.unfolding >= check.limits.unfoldings {
                                     return Err(Wrong::Bound(crate::Budget::Unfoldings).into());
                                 }
                                 self.unfolding += 1;
@@ -830,22 +833,22 @@ impl Quote {
         let Ok(form) = check.steps_aside(|check| check.natural_as_met(value)) else {
             return Ok(None);
         };
-        let Some(of) = form.of else {
+        let Some(of) = form.of() else {
             // No number: a variable it computes to is that variable.
             return Ok(match check.weak_head(value) {
                 Ok(now @ Value::Local(_)) => Some(self.value(check, now)?),
                 _ => None,
             });
         };
-        let zero = form.closed.iter().all(|&word| word == 0);
+        let zero = form.closed().iter().all(|&word| word == 0);
         let type_ = self.value(check, Value::Rigid(of))?;
-        Ok(match form.rest {
-            None => Some(Self::builder(check).number(type_, false, &form.closed)),
+        Ok(match form.rest() {
+            None => Some(Self::builder(check).number(type_, false, form.closed())),
             Some(rest) if zero && rest != value => Some(self.value(check, rest)?),
             Some(_) if zero => None,
             Some(rest) => {
                 let rest = self.value(check, rest)?;
-                Some(Self::builder(check).offset(type_, &form.closed, rest))
+                Some(Self::builder(check).offset(type_, form.closed(), rest))
             }
         })
     }
@@ -1093,7 +1096,7 @@ impl Quote {
         check: &mut Check<'s>,
         arguments: Arguments,
     ) -> Result<Vec<Term>, Escape> {
-        let mut terms = Vec::with_capacity(arguments.count());
+        let mut terms = Vec::with_capacity(arguments.count() as usize);
         for position in 0..arguments.count() {
             let argument = check.argument_at(arguments, position)?;
             terms.push(self.value(check, argument)?);
@@ -1122,7 +1125,7 @@ impl Quote {
         else {
             return Err(Wrong::Malformed.into());
         };
-        let mut terms = Vec::with_capacity(1 + items.count());
+        let mut terms = Vec::with_capacity(1 + items.count() as usize);
         for position in 0..items.count() {
             let cell = check.argument_at(items, position)?;
             let (Shape::Rigid(_, Some(fields)), _) = check.shape(cell)? else {
@@ -1406,9 +1409,9 @@ impl Quote {
                 let Some(EliminationShape::Match(again)) = check.neutral(now).elimination else {
                     return false;
                 };
-                let closures = &check.state.region.closures;
-                let (was, is) = (closures[closure.0], closures[again.0]);
-                (was.term, was.environment) == (is.term, is.environment)
+                let region = check.state.region();
+                let (was, is) = (region[closure], region[again]);
+                (was.term(), was.environment()) == (is.term(), is.environment())
             };
             if !same_match(check, now) {
                 return self.value(check, now);
@@ -1425,7 +1428,7 @@ impl Quote {
         // what the instance holds, whoever spelled it.
         if self.settled
             && let Some(EliminationShape::Project(field)) = shape.elimination
-            && let Some(of) = check.state.region.neutrals[neutral.0].eliminated()
+            && let Some(of) = check.state.region()[neutral].eliminated()
         {
             let opened = check.weak_head(of)?;
             let written = matches!(check.shape(opened)?.0, Shape::Tuple(_))
@@ -1440,7 +1443,7 @@ impl Quote {
         if let Some(EliminationShape::Match(closure)) = shape.elimination
             && let Some(index) = check.taken_variable(closure)?
         {
-            let taken = check.state.region.neutrals[neutral.0]
+            let taken = check.state.region()[neutral]
                 .eliminated()
                 .ok_or(Wrong::Malformed)?;
             return self.match_over_variable(check, (index, taken), closure);
@@ -1547,12 +1550,12 @@ impl Quote {
                 // A cut or a mend: its parts, evaluated where it stood,
                 // written back.
                 HeadShape::Unopened(closure) => {
-                    let node = check.state.region.closures[closure.0];
+                    let node = check.state.region()[closure];
                     let luminus_terms::Form::Primitive {
                         primitive: primitive @ (Primitive::Cut { .. } | Primitive::Mend { .. }),
                         type_,
                         parts,
-                    } = check.state.form(&check.work, node.instance, node.term)
+                    } = check.state.form(&check.work, node.instance(), node.term())
                     else {
                         return Err(Wrong::Malformed.into());
                     };
@@ -1561,9 +1564,9 @@ impl Quote {
                     for part in parts {
                         let value = check.state.argument(
                             &check.work,
-                            node.instance,
+                            node.instance(),
                             part,
-                            node.environment,
+                            node.environment(),
                         )?;
                         written.push(check.nested(|check| self.value(check, value))?);
                     }
@@ -1574,20 +1577,22 @@ impl Quote {
                 // is written into: what it was applied to is the
                 // elimination around it.
                 HeadShape::Decided(closure) => {
-                    let node = check.state.region.closures[closure.0];
+                    let node = check.state.region()[closure];
                     let luminus_terms::Form::Decided {
                         goal,
                         locals,
                         certificate,
-                    } = check.state.form(&check.work, node.instance, node.term)
+                    } = check.state.form(&check.work, node.instance(), node.term())
                     else {
                         return Err(Wrong::Malformed.into());
                     };
                     let certificate = certificate.to_vec();
-                    let value =
-                        check
-                            .state
-                            .argument(&check.work, node.instance, goal, node.environment)?;
+                    let value = check.state.argument(
+                        &check.work,
+                        node.instance(),
+                        goal,
+                        node.environment(),
+                    )?;
                     // Read where it is written: the block states what its
                     // reading reads.
                     check.decided_reads(value, locals, &certificate)?;
@@ -1608,10 +1613,7 @@ impl Quote {
                 // of the motive abstracted, whatever its head and however
                 // it is written, a name bound to it too, the `match` is on
                 // that variable now.
-                let over = match (
-                    self.abstracted,
-                    check.state.region.neutrals[neutral.0].eliminated(),
-                ) {
+                let over = match (self.abstracted, check.state.region()[neutral].eliminated()) {
                     (Some((scrutinee, _)), Some(taken)) if check.occurs_as(taken, scrutinee)? => {
                         Some(taken)
                     }
@@ -1620,27 +1622,27 @@ impl Quote {
                 self.match_written(check, (inner, over), closure)
             }
             Some(EliminationShape::Address(type_, field)) => {
-                let node = check.state.region.closures[type_.0];
+                let node = check.state.region()[type_];
                 let type_ = check.state.argument(
                     &check.work,
-                    node.instance,
-                    node.term,
-                    node.environment,
+                    node.instance(),
+                    node.term(),
+                    node.environment(),
                 )?;
                 let type_ = check.nested(|check| self.value(check, type_))?;
                 let primitive = Primitive::FieldAddress {
-                    constructor: field.constructor,
-                    field: field.field,
+                    constructor: field.constructor(),
+                    field: field.field(),
                 };
                 Ok(Self::builder(check).primitive(primitive, type_, &[inner]))
             }
             Some(EliminationShape::View(type_, values)) => {
-                let node = check.state.region.closures[type_.0];
+                let node = check.state.region()[type_];
                 let type_ = check.state.argument(
                     &check.work,
-                    node.instance,
-                    node.term,
-                    node.environment,
+                    node.instance(),
+                    node.term(),
+                    node.environment(),
                 )?;
                 let type_ = check.nested(|check| self.value(check, type_))?;
                 let mut parts = vec![inner];

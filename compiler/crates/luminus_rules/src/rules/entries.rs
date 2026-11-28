@@ -374,7 +374,7 @@ impl<'s> Check<'s> {
         type_: Value,
         environment: Environment,
     ) -> Result<(), Wrong> {
-        if self.state.region.depth(environment) != self.work.unknown_depth(unknown) {
+        if self.state.region().depth(environment) != self.work.unknown_depth(unknown) {
             return Err(Wrong::Malformed);
         }
         self.entries.make(unknown, Entry::Of { type_, environment });
@@ -589,8 +589,8 @@ impl<'s> Check<'s> {
         local: crate::rules::value::Local,
         environment: Environment,
     ) -> Option<BinderLevel> {
-        let level = self.state.region.locals[local.0].level?;
-        (self.state.region.at_level(environment, level) == Some(Value::Local(local)))
+        let level = self.state.region()[local].level()?;
+        (self.state.region().at_level(environment, level) == Some(Value::Local(local)))
             .then_some(level)
     }
 
@@ -611,7 +611,7 @@ impl<'s> Check<'s> {
     /// How many values the scope of an entry of a type holds; none for
     /// an entry of no type. O(1).
     pub fn scope_depth(&self, unknown: Unknown) -> Option<Depth> {
-        Some(self.state.region.depth(self.entry_environment(unknown)?))
+        Some(self.state.region().depth(self.entry_environment(unknown)?))
     }
 
     /// The local at a level of the scope of an entry of a type, where the
@@ -622,7 +622,7 @@ impl<'s> Check<'s> {
         level: BinderLevel,
     ) -> Option<crate::rules::value::Local> {
         let environment = self.entry_environment(unknown)?;
-        match self.state.region.at_level(environment, level)? {
+        match self.state.region().at_level(environment, level)? {
             Value::Local(local) => Some(local),
             _ => None,
         }
@@ -653,7 +653,7 @@ impl<'s> Check<'s> {
     /// Whether `inner` holds every value of `outer`, which it holds where
     /// it holds the innermost at its level. O(the frames walked).
     pub(crate) fn environment_within(&self, outer: Environment, inner: Environment) -> bool {
-        let region = &self.state.region;
+        let region = &self.state.region();
         let Some(innermost) = region.depth(outer).innermost() else {
             return true;
         };

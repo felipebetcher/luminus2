@@ -579,7 +579,7 @@ impl<'s> Check<'s> {
             let Value::Local(local) = *hypothesis else {
                 return Err(refusal(Wrong::Malformed));
             };
-            let type_ = self.state.region.locals[local.0].type_;
+            let type_ = self.state.region()[local].type_();
             let written = self.write_back(type_, Value::sort(None), &naming);
             opened.hypotheses.push(written.map_err(E::from)?);
             opened
@@ -626,7 +626,7 @@ impl<'s> Check<'s> {
         environment: Environment,
     ) -> Rule<Entry> {
         let arm = Arm::Constructor(number);
-        let before = self.state.region.refined();
+        let before = self.state.region().refined();
         let fits =
             self.fit::<Refusal>(former, constructor, scrutinee_type, scrutinee, environment)?;
         let Some(Fitted {
@@ -668,7 +668,7 @@ impl<'s> Check<'s> {
             return Ok(Entry::Branch(entering, equations));
         };
         if !has_branch {
-            self.state.region.restore(before, &mut self.memos);
+            self.state.region_mut().restore(before, &mut self.memos);
             return Ok(Entry::Missing);
         }
         // No value reaches the branch of a constructor that is never
@@ -781,8 +781,8 @@ impl<'s> Check<'s> {
                 let left = self.values(&left);
                 let right = self.values(&right);
                 let (left, right) = (
-                    self.state.region.tuple(left),
-                    self.state.region.tuple(right),
+                    self.state.region_mut().tuple(left),
+                    self.state.region_mut().tuple(right),
                 );
                 [equality.of, left, right]
             }
@@ -799,8 +799,8 @@ impl<'s> Check<'s> {
         let result = self.result(&telescope)?;
         let empty = match self.weak_head(result)? {
             Value::Rigid(rigid) => {
-                let rigid = self.state.region.rigids[rigid.0];
-                rigid.arguments.is_none()
+                let rigid = self.state.region()[rigid];
+                rigid.arguments().is_none()
                     && self.is_known(rigid.global(), |known| known == Known::Empty)
             }
             _ => false,
@@ -836,10 +836,10 @@ impl<'s> Check<'s> {
         let [mut arguments, _] = self.exclusion_arguments(exclusion)?;
         arguments.extend_from_slice(fields);
         let arguments = (!arguments.is_empty()).then(|| self.values(&arguments));
-        Ok(self.state.region.rigid(RigidNode {
-            mention: exclusion.constructor,
-            arguments,
-        }))
+        Ok(self
+            .state
+            .region_mut()
+            .rigid(RigidNode::new(exclusion.constructor, arguments)))
     }
 
     /// The parameters of the type of the scrutinee of an exclusion, and
@@ -848,10 +848,10 @@ impl<'s> Check<'s> {
         let parameters = self
             .state
             .parameters(&self.work, exclusion.former.global())?;
-        let given = exclusion.former.arguments.unwrap_or(Arguments::NONE);
-        let mut arguments = Vec::with_capacity(given.count as usize);
-        for position in 0..given.count {
-            let argument = self.state.region.value(given.start + position);
+        let given = exclusion.former.arguments().unwrap_or(Arguments::NONE);
+        let mut arguments = Vec::with_capacity(given.count() as usize);
+        for position in 0..given.count() {
+            let argument = self.state.region().value(given.start() + position);
             arguments.push(argument.ok_or(Wrong::Malformed)?);
         }
         if arguments.len() < parameters as usize {
@@ -877,7 +877,7 @@ impl<'s> Check<'s> {
             return Ok(None);
         }
         let former = exclusion.former;
-        let declared = self.state.declared_type(&self.work, former.mention)?;
+        let declared = self.state.declared_type(&self.work, former.mention())?;
         let Value::FunctionType(closure) = self.weak_head(declared)? else {
             return Err(Wrong::Malformed);
         };
@@ -902,10 +902,10 @@ impl<'s> Check<'s> {
         let [mut arguments, _] = self.exclusion_arguments(exclusion)?;
         arguments.extend_from_slice(indices);
         let arguments = (!arguments.is_empty()).then(|| self.values(&arguments));
-        Ok(self.state.region.rigid(RigidNode {
-            arguments,
-            ..exclusion.former
-        }))
+        Ok(self
+            .state
+            .region_mut()
+            .rigid(exclusion.former.at(arguments)))
     }
 
     /// The indices the constructor of an exclusion gives its value at
@@ -937,14 +937,14 @@ impl<'s> Check<'s> {
         let Value::Rigid(rigid) = self.weak_head(result)? else {
             return Err(Wrong::Malformed);
         };
-        let given = self.state.region.rigids[rigid.0]
-            .arguments
+        let given = self.state.region()[rigid]
+            .arguments()
             .unwrap_or(Arguments::NONE);
-        (parameters..given.count)
+        (parameters..given.count())
             .map(|position| {
                 self.state
-                    .region
-                    .value(given.start + position)
+                    .region()
+                    .value(given.start() + position)
                     .ok_or(Wrong::Malformed)
             })
             .collect()
@@ -1001,7 +1001,7 @@ impl<'s> Check<'s> {
         type_: Value,
     ) -> Result<(RigidNode, Vec<Mention>), E> {
         let former = match self.weak_head(type_).map_err(refusal)? {
-            Value::Rigid(rigid) => self.state.region.rigids[rigid.0],
+            Value::Rigid(rigid) => self.state.region()[rigid],
             other => return Err(self.refuse(other, Wrong::NotAnInductive).into()),
         };
         let Some(Declaration::Former { parameters, .. }) =
@@ -1009,8 +1009,10 @@ impl<'s> Check<'s> {
         else {
             return Err(refusal(Wrong::NotAnInductive));
         };
-        let constructors = self.state.constructor_mentions(&self.work, former.mention);
-        let given = former.arguments.map_or(0, |given| given.count);
+        let constructors = self
+            .state
+            .constructor_mentions(&self.work, former.mention());
+        let given = former.arguments().map_or(0, |given| given.count());
         // A record is read by its fields. A class of a quotient is no
         // record: a `match` alone reads its value.
         let quotient = self.is_known(former.global(), |known| {
@@ -1035,18 +1037,20 @@ impl<'s> Check<'s> {
         let Value::Rigid(rigid) = self.weak_head(type_)? else {
             return Err(Wrong::NotAnInductive.into());
         };
-        let former = self.state.region.rigids[rigid.0];
+        let former = self.state.region()[rigid];
         let built = self.constructors_built(former)?;
         let mut fitting = 0;
-        let constructors = self.state.constructor_mentions(&self.work, former.mention);
+        let constructors = self
+            .state
+            .constructor_mentions(&self.work, former.mention());
         for (constructor, built) in constructors.into_iter().zip(built) {
             if built == crate::rules::built::Built::Never {
                 continue;
             }
-            let before = self.state.region.refined();
-            let scrutinee = self.state.region.local(type_);
+            let before = self.state.region().refined();
+            let scrutinee = self.state.region_mut().local(type_);
             let fits = self.fit::<Refusal>(former, constructor, type_, scrutinee, environment);
-            self.state.region.restore(before, &mut self.memos);
+            self.state.region_mut().restore(before, &mut self.memos);
             fitting += u32::from(fits?.is_some());
         }
         Ok(fitting)
@@ -1066,14 +1070,16 @@ impl<'s> Check<'s> {
         let Value::Rigid(rigid) = self.weak_head(type_)? else {
             return Ok(None);
         };
-        let former = self.state.region.rigids[rigid.0];
+        let former = self.state.region()[rigid];
         if !matches!(
             self.state.declaration(&self.work, former.global()),
             Some(Declaration::Former { .. })
         ) {
             return Ok(None);
         }
-        let constructors = self.state.constructor_mentions(&self.work, former.mention);
+        let constructors = self
+            .state
+            .constructor_mentions(&self.work, former.mention());
         if let [constructor] = constructors[..] {
             let built = self.constructor_built(former, 0, constructor)?;
             return Ok((built != crate::rules::built::Built::Never).then_some(0));
@@ -1086,11 +1092,11 @@ impl<'s> Check<'s> {
             {
                 continue;
             }
-            let before = self.state.region.refined();
-            let scrutinee = self.state.region.local(type_);
+            let before = self.state.region().refined();
+            let scrutinee = self.state.region_mut().local(type_);
             let fits =
                 self.fit::<Refusal>(former, constructor, type_, scrutinee, Environment::EMPTY);
-            self.state.region.restore(before, &mut self.memos);
+            self.state.region_mut().restore(before, &mut self.memos);
             if fits?.is_some() {
                 if alone.is_some() {
                     return Ok(None);
@@ -1109,7 +1115,7 @@ impl<'s> Check<'s> {
         let Value::Rigid(rigid) = self.weak_head(type_)? else {
             return Ok(false);
         };
-        let former = self.state.region.rigids[rigid.0];
+        let former = self.state.region()[rigid];
         self.needs_tag(former.global())
     }
 
@@ -1127,7 +1133,7 @@ impl<'s> Check<'s> {
         let Value::Rigid(rigid) = self.weak_head(type_)? else {
             return Ok(self.is_proposition(type_)?);
         };
-        let former = self.state.region.rigids[rigid.0];
+        let former = self.state.region()[rigid];
         Ok(self.motive_matters(former, type_)?.is_some())
     }
 
@@ -1142,7 +1148,7 @@ impl<'s> Check<'s> {
         scrutinee: Value,
         environment: Environment,
     ) -> Result<Option<Fitted>, E> {
-        let before = self.state.region.refined();
+        let before = self.state.region().refined();
         let constructed = self
             .constructed(former, constructor, environment)
             .map_err(refusal)?;
@@ -1169,11 +1175,11 @@ impl<'s> Check<'s> {
             match self.unify_indices(whole, |_, local, value| defined.push((local, value))) {
                 Ok(Fit::Fits { left: of_value }) => left = of_value,
                 Ok(Fit::Never) => {
-                    self.state.region.restore(before, &mut self.memos);
+                    self.state.region_mut().restore(before, &mut self.memos);
                     return Ok(None);
                 }
                 Err(refusal) => {
-                    self.state.region.restore(before, &mut self.memos);
+                    self.state.region_mut().restore(before, &mut self.memos);
                     return Err(refusal.into());
                 }
             }
@@ -1195,29 +1201,29 @@ impl<'s> Check<'s> {
         constructed_type: Value,
     ) -> Result<Vec<Equation>, Wrong> {
         let parameters = self.state.parameters(&self.work, former.global())?;
-        let given = former.arguments.unwrap_or(Arguments::NONE);
-        if given.count == parameters {
+        let given = former.arguments().unwrap_or(Arguments::NONE);
+        if given.count() == parameters {
             return Ok(Vec::new());
         }
         let Value::Rigid(other) = self.weak_head(constructed_type)? else {
             return Err(Wrong::ConstructorResult);
         };
-        let other = self.state.region.rigids[other.0]
-            .arguments
+        let other = self.state.region()[other]
+            .arguments()
             .unwrap_or(Arguments::NONE);
-        if other.count != given.count {
+        if other.count() != given.count() {
             return Err(Wrong::ConstructorResult);
         }
-        let declared = self.state.declared_type(&self.work, former.mention)?;
+        let declared = self.state.declared_type(&self.work, former.mention())?;
         let Value::FunctionType(closure) = self.weak_head(declared)? else {
             return Err(Wrong::FormerType);
         };
         let (mut left_types, mut right_types) =
             (self.telescope_of(closure)?, self.telescope_of(closure)?);
-        let mut equations = Vec::with_capacity((given.count - parameters) as usize);
-        for position in 0..given.count {
-            let left = self.state.region.value(given.start + position);
-            let right = self.state.region.value(other.start + position);
+        let mut equations = Vec::with_capacity((given.count() - parameters) as usize);
+        for position in 0..given.count() {
+            let left = self.state.region().value(given.start() + position);
+            let right = self.state.region().value(other.start() + position);
             let (left, right) = (
                 left.ok_or(Wrong::Malformed)?,
                 right.ok_or(Wrong::Malformed)?,
@@ -1242,7 +1248,7 @@ impl<'s> Check<'s> {
     ///
     /// What the unification of its indices refuses.
     pub fn own_needs_tag(&mut self, former: luminus_terms::Member) -> Result<bool, Refusal> {
-        let root = self.state.root;
+        let root = self.state.root();
         let global = self
             .state
             .resolve(&self.work, root, luminus_terms::Target::Own(former));
@@ -1264,8 +1270,8 @@ impl<'s> Check<'s> {
         if self.state.constructors(&self.work, former).len() < 2 {
             return Ok(false);
         }
-        let key = (former.source.0, former.member);
-        if self.state.shortcuts.kept
+        let key = (former.source(), former.member());
+        if self.limits.tuning.shortcuts.kept
             && let Some(known) = self.memos.tags.get(&key)
         {
             return Ok(*known);
@@ -1288,28 +1294,22 @@ impl<'s> Check<'s> {
             self.memos.tags.insert(key, true);
             return Ok(true);
         };
-        let node = RigidNode {
-            mention,
-            arguments: Some(arguments),
-        };
+        let node = RigidNode::new(mention, Some(arguments));
         let constructors = self.state.constructor_mentions(&self.work, mention);
         let mut meet = false;
         'pairs: for (number, &one) in constructors.iter().enumerate() {
             for &other in &constructors[number + 1..] {
-                let before = self.state.region.refined();
+                let before = self.state.region().refined();
                 let one = self.constructed(node, one, crate::rules::value::Environment::EMPTY)?;
                 let other =
                     self.constructed(node, other, crate::rules::value::Environment::EMPTY)?;
                 let Value::Rigid(left) = self.weak_head(one.type_)? else {
                     return Err(Wrong::ConstructorResult.into());
                 };
-                let left = RigidNode {
-                    arguments: self.state.region.rigids[left.0].arguments,
-                    ..node
-                };
+                let left = node.at(self.state.region()[left].arguments());
                 let equations = self.index_equations(left, other.type_)?;
                 let fit = self.unify_indices(equations, |_, _, _| {})?;
-                self.state.region.restore(before, &mut self.memos);
+                self.state.region_mut().restore(before, &mut self.memos);
                 if let Fit::Fits { .. } = fit {
                     meet = true;
                     break 'pairs;
@@ -1330,7 +1330,7 @@ impl<'s> Check<'s> {
         let Value::Rigid(former) = self.weak_head(type_)? else {
             return Ok(false);
         };
-        let former = self.state.region.rigids[former.0];
+        let former = self.state.region()[former];
         Ok(matches!(
             self.state.declaration(&self.work, former.global()),
             Some(Declaration::Former { .. })
@@ -1350,7 +1350,7 @@ impl<'s> Check<'s> {
         let Value::Rigid(former) = self.weak_head(type_)? else {
             return Ok(None);
         };
-        let former = self.state.region.rigids[former.0];
+        let former = self.state.region()[former];
         let Some(Declaration::Former { parameters, .. }) =
             self.state.declaration(&self.work, former.global())
         else {
@@ -1361,7 +1361,7 @@ impl<'s> Check<'s> {
         }) {
             return Ok(None);
         }
-        let indexed = former.arguments.map_or(0, |given| given.count) != parameters;
+        let indexed = former.arguments().map_or(0, |given| given.count()) != parameters;
         let count = self.state.constructors(&self.work, former.global()).len();
         Ok((count > 1 || (indexed && count == 1)).then_some(count))
     }
@@ -1379,14 +1379,14 @@ impl<'s> Check<'s> {
         let Value::Rigid(former) = self.weak_head(type_)? else {
             return Ok(None);
         };
-        let former = self.state.region.rigids[former.0];
+        let former = self.state.region()[former];
         let Some(Declaration::Former { .. }) = self.state.declaration(&self.work, former.global())
         else {
             return Ok(None);
         };
         let Some(constructor) =
             self.state
-                .constructor_mention(&self.work, former.mention, number as usize)
+                .constructor_mention(&self.work, former.mention(), number as usize)
         else {
             return Ok(None);
         };
@@ -1402,8 +1402,8 @@ impl<'s> Check<'s> {
         constructor: Mention,
     ) -> Result<(Option<Telescope>, Value), Wrong> {
         let parameters = self.state.parameters(&self.work, former.global())?;
-        let given = former.arguments.unwrap_or(Arguments::NONE);
-        if given.count < parameters {
+        let given = former.arguments().unwrap_or(Arguments::NONE);
+        if given.count() < parameters {
             return Err(Wrong::FieldCount);
         }
         let declared = self.state.declared_type(&self.work, constructor)?;
@@ -1411,7 +1411,7 @@ impl<'s> Check<'s> {
             Value::FunctionType(closure) => {
                 let mut telescope = self.telescope_of(closure)?;
                 for position in 0..parameters {
-                    let value = self.state.region.value(given.start + position);
+                    let value = self.state.region().value(given.start() + position);
                     self.give(&mut telescope, value.ok_or(Wrong::Malformed)?)
                         .map_err(|_| Wrong::FieldCount)?;
                 }
@@ -1432,21 +1432,24 @@ impl<'s> Check<'s> {
         environment: Environment,
     ) -> Result<Constructed, Wrong> {
         let parameters = self.state.parameters(&self.work, former.global())?;
-        let of_type = former.arguments.unwrap_or(Arguments::NONE);
+        let of_type = former.arguments().unwrap_or(Arguments::NONE);
         let (mut telescope, declared) = self.fields_of(former, constructor)?;
         let fields = telescope
             .as_ref()
             .map_or(0, |telescope| telescope.count() - parameters);
-        let given = self.state.region.reserve((parameters + fields) as usize);
+        let given = self
+            .state
+            .region_mut()
+            .reserve((parameters + fields) as usize);
         let frame = self
             .state
-            .region
-            .frame_over(environment, given.start + parameters);
+            .region_mut()
+            .frame_over(environment, given.start() + parameters);
         let inside = Environment::of(environment, frame, fields);
         let mut bound = Vec::with_capacity(fields as usize);
-        for position in 0..given.count {
+        for position in 0..given.count() {
             let value = if position < parameters {
-                let value = self.state.region.value(of_type.start + position);
+                let value = self.state.region().value(of_type.start() + position);
                 value.ok_or(Wrong::Malformed)?
             } else {
                 let Some(telescope) = &mut telescope else {
@@ -1457,16 +1460,18 @@ impl<'s> Check<'s> {
                 bound.push((variable, mark));
                 variable
             };
-            self.state.region.give(given.start + position, value);
+            self.state
+                .region_mut()
+                .give(given.start() + position, value);
         }
         let type_ = match &telescope {
             Some(telescope) => self.result(telescope)?,
             None => declared,
         };
-        let value = self.state.region.rigid(RigidNode {
-            mention: constructor,
-            arguments: (given.count > 0).then_some(given),
-        });
+        let value = self.state.region_mut().rigid(RigidNode::new(
+            constructor,
+            (given.count() > 0).then_some(given),
+        ));
         Ok(Constructed {
             value,
             type_,
@@ -1481,19 +1486,19 @@ impl<'s> Check<'s> {
     /// (`refine_to`).
     #[must_use]
     pub fn refinement(&self) -> Option<Refinement> {
-        self.state.region.refined()
+        self.state.region().refined()
     }
 
     /// Whether what was learned under a refinement still holds: it is
     /// among those in force, or is none. O(the refinements in force).
     #[must_use]
     pub fn in_force(&self, refinement: Option<Refinement>) -> bool {
-        self.state.region.in_force(refinement)
+        self.state.region().in_force(refinement)
     }
 
     /// Makes the refinements in force those a `refinement` named.
     pub fn refine_to(&mut self, to: Option<Refinement>) {
-        self.state.region.restore(to, &mut self.memos);
+        self.state.region_mut().restore(to, &mut self.memos);
     }
 
     /// Whether a value mentions a variable that a refinement in force,
@@ -1509,7 +1514,7 @@ impl<'s> Check<'s> {
         value: Value,
         since: Option<Refinement>,
     ) -> Result<bool, Refusal> {
-        let refined = self.state.region.refined_under(since);
+        let refined = self.state.region().refined_under(since);
         if refined.is_empty() {
             return Ok(false);
         }
@@ -1531,7 +1536,9 @@ impl<'s> Check<'s> {
         &mut self,
         taking: Taking,
     ) -> Option<Box<crate::rules::holds::Holding>> {
-        self.state.region.restore(taking.before, &mut self.memos);
+        self.state
+            .region_mut()
+            .restore(taking.before, &mut self.memos);
         self.branch_ends();
         self.branches_end();
         let held = self.recursion.branch_held.split_off(taking.held_before);
@@ -1601,10 +1608,10 @@ impl<'s> Check<'s> {
         let scrutinee = self.value(&scrutinee)?;
         let (former, constructors) = self.taken_apart::<Refusal>(scrutinee_type)?;
         branches_stand(&own, None, constructors.len())?;
-        let variable = self.state.region.local(scrutinee_type);
-        let frame = self.state.region.frame(environment, 1);
-        let start = self.state.region.frames[frame.0].start;
-        self.state.region.give(start, variable);
+        let variable = self.state.region_mut().local(scrutinee_type);
+        let frame = self.state.region_mut().frame(environment, 1);
+        let start = self.state.region()[frame].start();
+        self.state.region_mut().give(start, variable);
         let inside = Environment::of(environment, frame, 1);
         self.names_its_value(subject)?;
         let taken = self.take_subject(
@@ -1737,7 +1744,7 @@ impl<'s> Check<'s> {
         (scrutinee, scrutinee_type): (Value, Value),
     ) -> Result<Vec<Exclusion>, Wrong> {
         let parameters = self.state.parameters(&self.work, former.global())?;
-        if numbers.is_empty() || former.arguments.map_or(0, |given| given.count) < parameters {
+        if numbers.is_empty() || former.arguments().map_or(0, |given| given.count()) < parameters {
             return Ok(Vec::new());
         }
         numbers
@@ -1758,7 +1765,7 @@ impl<'s> Check<'s> {
     /// A hypothesis a branch binds, of the type it states, once the rule
     /// checked it: an erased variable.
     fn hypothesis_bound(&mut self, stated: Value) -> Value {
-        let variable = self.state.region.local(stated);
+        let variable = self.state.region_mut().local(stated);
         self.bound(variable, Some(Class::Ghost), None, 0);
         variable
     }
@@ -1798,8 +1805,8 @@ impl<'s> AskingMotive {
                 // the rules has not in scope: its variable is named there.
                 Some(_) => {
                     let naming: Vec<_> = match variable {
-                        Value::Local(local) => check.state.region.locals[local.0]
-                            .level
+                        Value::Local(local) => check.state.region()[local]
+                            .level()
                             .map(|level| (local, level))
                             .into_iter()
                             .collect(),
@@ -2058,11 +2065,14 @@ impl<'s, K: SplitKind> Split<K> {
         let offset = entering.fields.len() as u32;
         let frame = check
             .state
-            .region
+            .region_mut()
             .frame(self.environment, offset as usize + says.len());
-        let start = check.state.region.frames[frame.0].start;
+        let start = check.state.region()[frame].start();
         for (field, variable) in entering.fields.iter().enumerate() {
-            check.state.region.give(start + field as u32, *variable);
+            check
+                .state
+                .region_mut()
+                .give(start + field as u32, *variable);
         }
         let binding = Binding {
             entering,
@@ -2196,9 +2206,9 @@ impl<'s, K: SplitKind> AskingHypothesis<K> {
             (Says::Exclusions(_), None) => return Err(Wrong::FieldCount.into()),
         };
         let variable = check.hypothesis_bound(stated);
-        let start = check.state.region.frames[binding.frame.0].start;
+        let start = check.state.region()[binding.frame].start();
         let at = binding.offset + position as u32;
-        check.state.region.give(start + at, variable);
+        check.state.region_mut().give(start + at, variable);
         binding.entering.hypotheses.push(variable);
         if binding.entering.hypotheses.len() < binding.says.len() {
             return split.asks_hypothesis(check, binding);
@@ -2373,28 +2383,34 @@ impl<'s> Respecting {
     fn begin(split: Box<Split<OfMatch>>, check: &mut Check<'s>) -> Rule<MatchEnds> {
         let class = *split.constructors.first().ok_or(Wrong::Malformed)?;
         let first = split.written.first().map(|(_, branch)| *branch);
-        let given = split.former.arguments.unwrap_or(Arguments::NONE);
+        let given = split.former.arguments().unwrap_or(Arguments::NONE);
         let argument = |check: &Check<'s>, position| {
             check
                 .state
-                .region
-                .value(given.start + position)
+                .region()
+                .value(given.start() + position)
                 .ok_or(Wrong::Malformed)
         };
         let of = argument(check, 0)?;
         let related = argument(check, 1)?;
-        let parameters: Vec<_> = (0..given.count)
+        let parameters: Vec<_> = (0..given.count())
             .map(|position| argument(check, position))
             .collect::<Result<_, _>>()?;
-        let (one, other) = (check.state.region.local(of), check.state.region.local(of));
+        let (one, other) = (
+            check.state.region_mut().local(of),
+            check.state.region_mut().local(of),
+        );
         let pair = check.values(&[one, other]);
         let related = check.state.applied(&check.work, related, pair)?;
-        let proof = check.state.region.local(related);
+        let proof = check.state.region_mut().local(related);
         let names = [one, other, proof];
-        let frame = check.state.region.frame(split.environment, 3);
-        let start = check.state.region.frames[frame.0].start;
+        let frame = check.state.region_mut().frame(split.environment, 3);
+        let start = check.state.region()[frame].start();
         for (position, name) in names.iter().enumerate() {
-            check.state.region.give(start + position as u32, *name);
+            check
+                .state
+                .region_mut()
+                .give(start + position as u32, *name);
         }
         let inside = Environment::of(split.environment, frame, 3);
         check.enter_type();
@@ -2421,10 +2437,10 @@ impl<'s> Respecting {
             let mut arguments = self.parameters.clone();
             arguments.push(value);
             let arguments = check.values(&arguments);
-            let at_class = check.state.region.rigid(RigidNode {
-                mention: self.class,
-                arguments: Some(arguments),
-            });
+            let at_class = check
+                .state
+                .region_mut()
+                .rigid(RigidNode::new(self.class, Some(arguments)));
             let type_ = self
                 .split
                 .kind
@@ -2645,7 +2661,7 @@ impl<'s> BindingRest {
                     let Value::Local(local) = *variable else {
                         return Err(Wrong::Malformed.into());
                     };
-                    let type_ = check.state.region.locals[local.0].type_;
+                    let type_ = check.state.region()[local].type_();
                     types.push(check.write_back(type_, Value::sort(None), &naming)?);
                 }
                 check.named_in(sequence, names.get(position).copied().flatten());

@@ -284,17 +284,17 @@ impl<'s> Check<'s> {
         let Value::Rigid(rigid) = self.force(call)? else {
             return Ok(None);
         };
-        let node = self.state.region.rigids[rigid.0];
-        let Some(given) = node.arguments else {
+        let node = self.state.region()[rigid];
+        let Some(given) = node.arguments() else {
             return Ok(None);
         };
-        if given.count != 1 || !matches!(self.known_name(node.global()), Some(Known::Layout)) {
+        if given.count() != 1 || !matches!(self.known_name(node.global()), Some(Known::Layout)) {
             return Ok(None);
         }
         let type_ = self
             .state
-            .region
-            .value(given.start)
+            .region()
+            .value(given.start())
             .ok_or(Wrong::Malformed)?;
         let Some(words) = self.layout_words(node)? else {
             return Ok(None);
@@ -316,17 +316,21 @@ impl<'s> Check<'s> {
         let [run] = runs else {
             return Ok(None);
         };
-        if run.count != 1 {
+        if run.count() != 1 {
             return Ok(None);
         }
-        let type_ = self.state.region.value(run.start).ok_or(Wrong::Malformed)?;
+        let type_ = self
+            .state
+            .region()
+            .value(run.start())
+            .ok_or(Wrong::Malformed)?;
         let Some(words) = self.layout_words(member)? else {
             return Ok(None);
         };
         // An array and `Unaligned` hold the call at what they hold.
         if let Value::Rigid(rigid) = self.weak_head(type_)? {
-            let node = self.state.region.rigids[rigid.0];
-            let given = node.arguments.unwrap_or(Arguments::NONE);
+            let node = self.state.region()[rigid];
+            let given = node.arguments().unwrap_or(Arguments::NONE);
             let table = match self.known_name(node.global()) {
                 Some(Known::Former { table, .. }) => table,
                 _ => None,
@@ -334,11 +338,11 @@ impl<'s> Check<'s> {
             let argument = |check: &Self, at: u32| {
                 check
                     .state
-                    .region
-                    .value(given.start + at)
+                    .region()
+                    .value(given.start() + at)
                     .ok_or(Wrong::Malformed)
             };
-            match (table, given.count) {
+            match (table, given.count()) {
                 (Some(Table::Array), 2) if !self.erased(type_)? => {
                     let element = self.layout_at(words, argument(self, 0)?)?;
                     let count = argument(self, 1)?;
@@ -402,7 +406,7 @@ impl<'s> Check<'s> {
 
     /// The call of `layout` at a type, as a value.
     fn layout_at(&mut self, words: Words, type_: Value) -> Result<Value, Wrong> {
-        let function = Value::Rigid(self.state.rigid_member(words.call.mention));
+        let function = Value::Rigid(self.state.rigid_member(words.call.mention()));
         let arguments = self.state.run_of(&[type_]);
         Ok(self
             .state
@@ -413,7 +417,7 @@ impl<'s> Check<'s> {
     /// off the type of `layout` and the fields of `.Scalar`, which
     /// `known.rs` checked.
     pub(crate) fn layout_words(&mut self, call: RigidNode) -> Result<Option<Words>, Wrong> {
-        let declared = self.state.declared_type(&self.work, call.mention)?;
+        let declared = self.state.declared_type(&self.work, call.mention())?;
         let Value::FunctionType(closure) = self.weak_head(declared)? else {
             return Ok(None);
         };
@@ -453,8 +457,8 @@ impl<'s> Check<'s> {
         let Some((constructor, field)) = place else {
             return Ok(None);
         };
-        let node = self.state.region.rigids[former.0];
-        let mentions = self.state.constructor_mentions(&self.work, node.mention);
+        let node = self.state.region()[former];
+        let mentions = self.state.constructor_mentions(&self.work, node.mention());
         let mention = *mentions.get(constructor).ok_or(Wrong::Malformed)?;
         let (Some(mut telescope), _) = self.fields_of(node, mention)? else {
             return Ok(None);
@@ -660,7 +664,7 @@ impl<'s> Check<'s> {
         let Value::Rigid(lanes) = self.weak_head(lanes_type)? else {
             return Ok(None);
         };
-        let mention = self.state.region.rigids[lanes.0].mention;
+        let mention = self.state.region()[lanes].mention();
         let constructors = self.state.constructor_mentions(&self.work, mention).len();
         for number in 0..constructors {
             let value = self
@@ -682,19 +686,19 @@ impl<'s> Check<'s> {
         let Value::Rigid(rigid) = self.weak_head(type_)? else {
             return Ok(None);
         };
-        let node = self.state.region.rigids[rigid.0];
+        let node = self.state.region()[rigid];
         Ok(match self.known_name(node.global()) {
             Some(Known::Former {
                 table: Some(Table::Vector { count }),
                 ..
-            }) if node.arguments.is_some_and(|given| given.count == 3) => Some((node, count)),
+            }) if node.arguments().is_some_and(|given| given.count() == 3) => Some((node, count)),
             _ => None,
         })
     }
 
     /// The argument of a former at a place, at its weak head.
     fn weak_argument(&mut self, node: RigidNode, at: usize) -> Result<Value, Wrong> {
-        let value = self.argument_at(node.arguments.unwrap_or(Arguments::NONE), at)?;
+        let value = self.argument_at(node.arguments().unwrap_or(Arguments::NONE), at as u32)?;
         self.weak_head(value)
     }
 
@@ -706,7 +710,7 @@ impl<'s> Check<'s> {
         count: luminus_terms::Target,
     ) -> Result<Value, Wrong> {
         let count = self.companion(node.global(), count)?;
-        let mention = self.state.unsited(count, node.mention.reading())?;
+        let mention = self.state.unsited(count, node.mention().reading())?;
         Ok(self.state.member(&self.work, mention)?)
     }
 
@@ -715,8 +719,7 @@ impl<'s> Check<'s> {
         let Value::Neutral(neutral) = count else {
             return Err(Wrong::Malformed);
         };
-        let crate::rules::value::Head::Definition(mention) =
-            self.state.region.neutrals[neutral.0].head
+        let crate::rules::value::Head::Definition(mention) = self.state.region()[neutral].head()
         else {
             return Err(Wrong::Malformed);
         };
@@ -788,14 +791,14 @@ impl<'s> Check<'s> {
         rigid: Rigid,
         in_work: &mut Vec<Global>,
     ) -> Result<Option<Laid>, Wrong> {
-        let node = self.state.region.rigids[rigid.0];
+        let node = self.state.region()[rigid];
         let global = node.global();
-        let given = node.arguments.unwrap_or(Arguments::NONE);
+        let given = node.arguments().unwrap_or(Arguments::NONE);
         let argument = |check: &Self, at: u32| {
             check
                 .state
-                .region
-                .value(given.start + at)
+                .region()
+                .value(given.start() + at)
                 .ok_or(Wrong::Malformed)
         };
         match self.known_name(global) {
@@ -828,7 +831,7 @@ impl<'s> Check<'s> {
                 let Some(table) = table else {
                     return Ok(None);
                 };
-                return match (table, given.count) {
+                return match (table, given.count()) {
                     (Table::Byte, 0) => self
                         .laid_scalar(words, ScalarKind::Byte {}, (1, 1), None, CType::Byte)
                         .map(Some),
@@ -961,7 +964,7 @@ impl<'s> Check<'s> {
         in_work: &mut Vec<Global>,
     ) -> Result<Option<Laid>, Wrong> {
         let global = node.global();
-        let constructors = self.state.constructor_mentions(&self.work, node.mention);
+        let constructors = self.state.constructor_mentions(&self.work, node.mention());
         let declared = self.declared_former(global)?;
         match constructors[..] {
             [] => return self.laid_empty(words, false).map(Some),
@@ -994,7 +997,7 @@ impl<'s> Check<'s> {
             (2.., _) => {}
             _ => {
                 if self.layout_stuck.is_some() {
-                    let type_ = self.state.region.rigid(node);
+                    let type_ = self.state.region_mut().rigid(node);
                     self.stuck_on(type_);
                 }
                 return Ok(None);
@@ -1165,7 +1168,7 @@ impl<'s> Check<'s> {
             self.state.step()?;
             match self.weak_head(at)? {
                 Value::Rigid(rigid) => {
-                    let node = self.state.region.rigids[rigid.0];
+                    let node = self.state.region()[rigid];
                     let global = node.global();
                     if in_work
                         .iter()
@@ -1182,12 +1185,12 @@ impl<'s> Check<'s> {
                     ) {
                         continue;
                     }
-                    let given = node.arguments.unwrap_or(Arguments::NONE);
-                    for position in 0..given.count {
+                    let given = node.arguments().unwrap_or(Arguments::NONE);
+                    for position in 0..given.count() {
                         work.push(
                             self.state
-                                .region
-                                .value(given.start + position)
+                                .region()
+                                .value(given.start() + position)
                                 .ok_or(Wrong::Malformed)?,
                         );
                     }
@@ -1303,11 +1306,11 @@ impl<'s> Check<'s> {
             negative: false,
             magnitude,
             ..
-        } = self.state.region.literals[literal.0]
+        } = self.state.region()[literal]
         else {
             return Ok(None);
         };
-        let words = self.state.region.words(magnitude).to_vec();
+        let words = self.state.region().words(magnitude).to_vec();
         Ok(Some(saturated(&Integer::from_natural(&words))))
     }
 
@@ -1326,7 +1329,7 @@ impl<'s> Check<'s> {
             }
             _ => None,
         };
-        Ok(RigidNode { mention, arguments })
+        Ok(RigidNode::new(mention, arguments))
     }
 
     /// The record of constructor `number` of a `type` at its arguments,
@@ -1339,14 +1342,14 @@ impl<'s> Check<'s> {
         number: usize,
         in_work: &mut Vec<Global>,
     ) -> Result<Option<Laid>, Wrong> {
-        let constructors = self.state.constructor_mentions(&self.work, node.mention);
+        let constructors = self.state.constructor_mentions(&self.work, node.mention());
         let constructor = *constructors.get(number).ok_or(Wrong::Malformed)?;
         let (Some(telescope), _) = self.fields_of(node, constructor)? else {
             return self.laid_empty(words, false).map(Some);
         };
         let generic = self
             .state
-            .constructor_mentions(&self.work, declared.mention);
+            .constructor_mentions(&self.work, declared.mention());
         let generic = *generic.get(number).ok_or(Wrong::Malformed)?;
         let (declared, _) = self.fields_of(declared, generic)?;
         self.laid_record(words, telescope, declared, in_work)

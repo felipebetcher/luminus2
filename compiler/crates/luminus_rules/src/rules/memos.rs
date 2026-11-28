@@ -14,7 +14,7 @@
 use luminus_structures::Map;
 use luminus_terms::{Member, Term};
 use luminus_values::answers::{Answers, AnswersMark, Stable, Waiting};
-use luminus_values::value::{Environment, Follows, Neutral, Pair, Value};
+use luminus_values::value::{Environment, Follows, Neutral, Pair, Source, Value};
 
 use crate::rules::action::{Leaned, Ran};
 
@@ -44,18 +44,18 @@ pub(crate) struct Memos {
     ran_before: Vec<(Term, Option<Ran>)>,
     /// Whether a declared function is an action by its type, by its block
     /// and its member.
-    pub(crate) by_type: Map<(u32, Member), bool>,
+    pub(crate) by_type: Map<(Source, Member), bool>,
     /// Whether a `type` needs a tag, by its block and its member
     /// (`matching.rs`).
-    pub(crate) tags: Map<(u32, Member), bool>,
+    pub(crate) tags: Map<(Source, Member), bool>,
     /// The binders the type of a function calls through, for each
     /// function type read: a range of `called_positions`.
-    pub(crate) called: Map<(u32, Term), (u32, u32)>,
+    pub(crate) called: Map<(Source, Term), (u32, u32)>,
     pub(crate) called_positions: Vec<u32>,
     /// For each member read, where its skipped positions start among
     /// `skipped_positions`, how many binders it has, and whether one is
     /// skipped (`convert.rs`).
-    pub(crate) skipped: Map<(u32, Member), (u32, u32, bool)>,
+    pub(crate) skipped: Map<(Source, Member), (u32, u32, bool)>,
     /// Whether each binder of those members is declared of a proposition
     /// or of a token type.
     pub(crate) skipped_positions: Vec<bool>,

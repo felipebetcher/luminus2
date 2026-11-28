@@ -103,9 +103,9 @@ impl<'s> Check<'s> {
     /// is stuck only at a constant of the definition in work.
     pub(crate) fn stuck_at(&mut self, value: Value, type_: Option<Value>) -> Rule<Option<StuckAt>> {
         // What the checker computes runs with its memory.
-        let outer = std::mem::replace(&mut self.state.checker, true);
+        let outer = std::mem::replace(&mut self.checker, true);
         let stuck = self.stuck_in_checker(value, type_);
-        self.state.checker = outer;
+        self.checker = outer;
         stuck
     }
 
@@ -120,15 +120,15 @@ impl<'s> Check<'s> {
                 | Value::Over(_)
                 | Value::Function(_) => {}
                 Value::Literal(literal) => {
-                    if let LiteralNode::List { items, .. } = self.state.region.literals[literal.0] {
-                        for at in 0..items.count {
-                            let item = self.state.region.value(items.start + at);
+                    if let LiteralNode::List { items, .. } = self.state.region()[literal] {
+                        for at in 0..items.count() {
+                            let item = self.state.region().value(items.start() + at);
                             work.push((item.ok_or(Wrong::Malformed)?, None));
                         }
                     }
                 }
                 Value::Tuple(tuple) => {
-                    let fields = self.state.region.tuples[tuple.0].fields;
+                    let fields = self.state.region()[tuple].fields();
                     let telescope = match type_.map(|type_| self.weak_head(type_)).transpose()? {
                         Some(Value::TupleType(closure)) => Some(self.telescope_of(closure)?),
                         _ => None,
@@ -136,14 +136,14 @@ impl<'s> Check<'s> {
                     self.held_parts(&mut work, fields, telescope, 0)?;
                 }
                 Value::Rigid(rigid) => {
-                    let node = self.state.region.rigids[rigid.0];
-                    let Some(arguments) = node.arguments else {
+                    let node = self.state.region()[rigid];
+                    let Some(arguments) = node.arguments() else {
                         continue;
                     };
                     let (telescope, parameters) =
                         match self.state.declaration(&self.work, node.global()) {
                             Some(Declaration::Constructor { .. }) => {
-                                let type_ = self.state.declared_type(&self.work, node.mention)?;
+                                let type_ = self.state.declared_type(&self.work, node.mention())?;
                                 let former = self
                                     .state
                                     .former_of(&self.work, node.global())
@@ -160,7 +160,7 @@ impl<'s> Check<'s> {
                                 if self.known_name(node.global())
                                     == Some(luminus_terms::Known::StaticAddress) =>
                             {
-                                (None, arguments.count)
+                                (None, arguments.count())
                             }
                             // An address at a constant offset from one that is a
                             // value form is one: its arguments in the program are.
@@ -169,7 +169,7 @@ impl<'s> Check<'s> {
                                     matches!(known, Known::AtOffset | Known::Retype)
                                 }) =>
                             {
-                                let type_ = self.state.declared_type(&self.work, node.mention)?;
+                                let type_ = self.state.declared_type(&self.work, node.mention())?;
                                 (Some(self.telescope(type_)?), 0)
                             }
                             // A declared function that gives no type has no
@@ -178,7 +178,7 @@ impl<'s> Check<'s> {
                                 return Ok(Some(StuckAt::Call(value)));
                             }
                             // A type is compared by its arguments.
-                            _ => (None, arguments.count),
+                            _ => (None, arguments.count()),
                         };
                     self.held_parts(&mut work, arguments, telescope, parameters)?;
                 }
@@ -188,7 +188,7 @@ impl<'s> Check<'s> {
                         // An address of the checker's memory is no value
                         // form: it never reaches the program.
                         if matches!(
-                            self.state.region.locals[local.0].origin,
+                            self.state.region()[local].origin(),
                             crate::rules::value::Origin::Allocated
                         ) {
                             return Ok(Some(StuckAt::Allocated));
@@ -204,10 +204,10 @@ impl<'s> Check<'s> {
                 // program are: `splat` or `insert` projected to its vector.
                 Value::Neutral(_)
                     if let Some((rigid, arguments)) = self.state.first_of_call(value)
-                        && self.known_name(self.state.region.rigids[rigid.0].global())
+                        && self.known_name(self.state.region()[rigid].global())
                             == Some(Known::VectorLiteral) =>
                 {
-                    let mention = self.state.region.rigids[rigid.0].mention;
+                    let mention = self.state.region()[rigid].mention();
                     let type_ = self.state.declared_type(&self.work, mention)?;
                     let telescope = self.telescope(type_)?;
                     self.held_parts(&mut work, arguments, Some(telescope), 0)?;
@@ -264,7 +264,7 @@ impl<'s> Check<'s> {
         else {
             return Ok(None);
         };
-        let outer = std::mem::replace(&mut self.state.checker, true);
+        let outer = std::mem::replace(&mut self.checker, true);
         let ran = (|| {
             let function = self.state.evaluate(
                 &self.work,
@@ -277,7 +277,7 @@ impl<'s> Check<'s> {
                     .eliminate_value(&self.work, function, Elimination::Apply(arguments))?;
             self.value_form(value)
         })();
-        self.state.checker = outer;
+        self.checker = outer;
         Ok(Some(Stepped::given(at + 1, ran?)))
     }
 
@@ -293,12 +293,12 @@ impl<'s> Check<'s> {
         self.state.step()?;
         let value = self.weak_head(value)?;
         let parts = |check: &mut Self, given: crate::rules::value::Arguments| {
-            let mut parts = Vec::with_capacity(given.count as usize);
-            for position in 0..given.count {
+            let mut parts = Vec::with_capacity(given.count() as usize);
+            for position in 0..given.count() {
                 let part = check
                     .state
-                    .region
-                    .value(given.start + position)
+                    .region()
+                    .value(given.start() + position)
                     .ok_or(Wrong::Malformed)?;
                 parts.push(check.value_form(part)?);
             }
@@ -306,22 +306,24 @@ impl<'s> Check<'s> {
         };
         Ok(match value {
             Value::Rigid(rigid) => {
-                let node = self.state.region.rigids[rigid.0];
-                match node.arguments {
+                let node = self.state.region()[rigid];
+                match node.arguments() {
                     Some(given) => {
                         let arguments = parts(self, given)?;
-                        self.state.region.rigid(crate::rules::value::RigidNode {
-                            mention: node.mention,
-                            arguments: Some(arguments),
-                        })
+                        self.state
+                            .region_mut()
+                            .rigid(crate::rules::value::RigidNode::new(
+                                node.mention(),
+                                Some(arguments),
+                            ))
                     }
                     None => value,
                 }
             }
             Value::Tuple(tuple) => {
-                let fields = self.state.region.tuples[tuple.0].fields;
+                let fields = self.state.region()[tuple].fields();
                 let fields = parts(self, fields)?;
-                self.state.region.tuple(fields)
+                self.state.region_mut().tuple(fields)
             }
             _ => value,
         })
@@ -338,11 +340,11 @@ impl<'s> Check<'s> {
         mut telescope: Option<crate::rules::typing::Telescope>,
         parameters: u32,
     ) -> Rule<()> {
-        for at in 0..parts.count {
+        for at in 0..parts.count() {
             let part = self
                 .state
-                .region
-                .value(parts.start + at)
+                .region()
+                .value(parts.start() + at)
                 .ok_or(Wrong::Malformed)?;
             let Some(telescope) = telescope
                 .as_mut()
@@ -369,14 +371,14 @@ impl<'s> Check<'s> {
     fn fields_of_address(&self, neutral: crate::rules::value::Neutral) -> bool {
         let mut at = neutral;
         loop {
-            let node = self.state.region.neutrals[at.0];
+            let node = self.state.region()[at];
             if !matches!(
-                node.elimination,
+                node.elimination(),
                 Some(Elimination::Address(..) | Elimination::View(..))
             ) {
                 return false;
             }
-            match node.of {
+            match node.of() {
                 Some(of) => at = of,
                 None => return true,
             }
@@ -386,7 +388,7 @@ impl<'s> Check<'s> {
     /// Whether a declared member gives a type: the result of its type,
     /// under a variable for each binder, is a sort. O(the binders).
     fn gives_a_type(&mut self, node: crate::rules::value::RigidNode) -> Rule<bool> {
-        let type_ = self.state.declared_type(&self.work, node.mention)?;
+        let type_ = self.state.declared_type(&self.work, node.mention())?;
         Ok(self.chosen_at_compile_time(type_)?
             && matches!(self.weak_head(type_)?, Value::FunctionType(_)))
     }
@@ -398,8 +400,8 @@ impl<'s> Check<'s> {
     fn neutral_stops(&mut self, subject: Subject) -> Rule<Stops> {
         let (head, elimination) = match subject {
             Subject::Node(neutral) => {
-                let node = self.state.region.neutrals[neutral.0];
-                (node.head, node.elimination)
+                let node = self.state.region()[neutral];
+                (node.head(), node.elimination())
             }
             Subject::Head(head) => (head, None),
         };
@@ -449,7 +451,7 @@ impl<'s> Check<'s> {
             Subject::Node(neutral) => Value::Neutral(neutral),
             Subject::Head(Head::Local(local)) => Value::Local(local),
             Subject::Head(Head::Member(rigid)) => Value::Rigid(rigid),
-            Subject::Head(head) => self.state.region.neutral(head, None, None),
+            Subject::Head(head) => self.state.region_mut().neutral(head, None, None),
         }
     }
 
@@ -462,17 +464,17 @@ impl<'s> Check<'s> {
         let mut lowest = (Subject::Node(neutral), false);
         let mut at = neutral;
         loop {
-            let node = self.state.region.neutrals[at.0];
+            let node = self.state.region()[at];
             if matches!(
-                node.elimination,
+                node.elimination(),
                 Some(Elimination::Match(_) | Elimination::Take(..))
             ) {
-                lowest = match node.of {
+                lowest = match node.of() {
                     Some(of) => (Subject::Node(of), true),
-                    None => (Subject::Head(node.head), true),
+                    None => (Subject::Head(node.head()), true),
                 };
             }
-            match node.of {
+            match node.of() {
                 Some(of) => at = of,
                 None => return lowest,
             }
@@ -497,8 +499,8 @@ impl<'s> Check<'s> {
     pub fn is_constant(&self, local: crate::rules::value::Local) -> bool {
         let mut at = local;
         loop {
-            let node = self.state.region.locals[at.0];
-            match (node.origin, node.value) {
+            let node = self.state.region()[at];
+            match (node.origin(), node.value()) {
                 (Origin::Constant, _) => return true,
                 (
                     Origin::Field {
@@ -639,7 +641,7 @@ impl<'s> Check<'s> {
         &self,
         telescope: &crate::rules::typing::Telescope,
     ) -> Result<Vec<u32>, Wrong> {
-        let node = self.state.region.closures[telescope.closure().0];
+        let node = self.state.region()[telescope.closure()];
         let mut keys = Vec::new();
         for position in telescope.given()..telescope.count() {
             if self

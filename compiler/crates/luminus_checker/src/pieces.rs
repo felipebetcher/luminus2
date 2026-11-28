@@ -221,7 +221,7 @@ pub(crate) fn token_type(
     else {
         return Err(luminus_rules::Wrong::Malformed.into());
     };
-    let inner = check.argument_at(arguments, position as usize)?;
+    let inner = check.argument_at(arguments, position)?;
     let product = memory_value(check, Role::PartProduct, &[outer, inner])?
         .ok_or(luminus_rules::Wrong::Malformed)?;
     Ok(check.replaced(
@@ -742,7 +742,7 @@ fn record_of_cell(
             let target = check.check.import(block, constructor);
             let mut all = Vec::new();
             if let Some(arguments) = arguments {
-                for position in 0..arguments.count().min(parameters) {
+                for position in 0..arguments.count().min(parameters as u32) {
                     all.push(check.argument_at(arguments, position)?);
                 }
             }

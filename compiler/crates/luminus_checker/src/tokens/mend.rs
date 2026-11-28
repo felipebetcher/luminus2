@@ -99,7 +99,7 @@ pub(super) fn mended_at(
                             }
                             _ => now,
                         };
-                        changed.push((field.field, now));
+                        changed.push((field.field(), now));
                     }
                     (Some(None), Some(_)) => {
                         same_content = false;
@@ -107,7 +107,7 @@ pub(super) fn mended_at(
                     }
                     _ => same_content = false,
                 }
-                found.push((field.field, held));
+                found.push((field.field(), held));
             }
             luminus_rules::Piece::Token {
                 field,

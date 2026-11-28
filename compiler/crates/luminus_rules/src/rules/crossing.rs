@@ -224,10 +224,7 @@ impl<'s> Check<'s> {
         let Value::Rigid(layout) = self.weak_head(layout)? else {
             return Ok(None);
         };
-        let call = RigidNode {
-            mention: self.state.region.rigids[layout.0].mention,
-            arguments: None,
-        };
+        let call = RigidNode::new(self.state.region()[layout].mention(), None);
         let Some(mut words) = self.layout_words(call)? else {
             return Ok(None);
         };

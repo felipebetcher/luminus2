@@ -161,8 +161,8 @@ enum Written {
 impl<'s> Check<'s> {
     pub(crate) fn symbol(&self, global: Global) -> Symbol {
         self.state.block_of(global).map_or_else(
-            || Symbol::in_work(global.member),
-            |block| Symbol::of(block, global.member),
+            || Symbol::in_work(global.member()),
+            |block| Symbol::of(block, global.member()),
         )
     }
 
@@ -192,7 +192,7 @@ impl<'s> Check<'s> {
         match value {
             Value::Local(_) | Value::Neutral(_) => true,
             Value::Rigid(rigid) => {
-                let global = self.state.region.rigids[rigid.0].global();
+                let global = self.state.region()[rigid].global();
                 self.state.has_no_body(&self.work, global)
             }
             _ => false,
@@ -202,11 +202,11 @@ impl<'s> Check<'s> {
     /// The call at the head of a value, where the head has a rule.
     fn head_call(&mut self, value: Value, conditional: bool) -> Option<(Call, &'s Node)> {
         let rigid_call = |check: &mut Self, rigid: crate::rules::value::Rigid, eliminations| {
-            let node = check.state.region.rigids[rigid.0];
+            let node = check.state.region()[rigid];
             let tree = check.tree_of(node.global(), conditional)?;
             Some((
                 Call {
-                    arguments: node.arguments?,
+                    arguments: node.arguments()?,
                     call: Value::Rigid(rigid),
                     eliminations,
                 },
@@ -218,24 +218,24 @@ impl<'s> Check<'s> {
             Value::Neutral(neutral) => neutral,
             _ => return None,
         };
-        let head = self.state.region.neutrals[neutral.0].head;
+        let head = self.state.region()[neutral].head();
         let tree = match head {
             Head::Definition(mention) => self.tree_of(mention.global(), conditional)?,
             Head::Member(rigid) => {
-                let global = self.state.region.rigids[rigid.0].global();
+                let global = self.state.region()[rigid].global();
                 self.tree_of(global, conditional)?
             }
             _ => return None,
         };
         let mut eliminations = Vec::new();
         loop {
-            let node = self.state.region.neutrals[neutral.0];
-            match (node.of, node.elimination, node.head) {
+            let node = self.state.region()[neutral];
+            match (node.of(), node.elimination(), node.head()) {
                 (None, Some(elimination), Head::Member(rigid)) => {
                     // A member alone is called by the elimination nearest
                     // it, as a call of one the machine computes stands.
                     if let (None, Elimination::Apply(arguments)) =
-                        (self.state.region.rigids[rigid.0].arguments, elimination)
+                        (self.state.region()[rigid].arguments(), elimination)
                     {
                         eliminations.reverse();
                         return Some((
@@ -252,9 +252,9 @@ impl<'s> Check<'s> {
                     return rigid_call(self, rigid, eliminations);
                 }
                 (Some(of), Some(elimination), Head::Definition(_)) => {
-                    let below = self.state.region.neutrals[of.0];
-                    if let (None, Elimination::Apply(arguments)) = (below.of, elimination)
-                        && below.elimination.is_none()
+                    let below = self.state.region()[of];
+                    if let (None, Elimination::Apply(arguments)) = (below.of(), elimination)
+                        && below.elimination().is_none()
                     {
                         eliminations.reverse();
                         return Some((
@@ -292,22 +292,22 @@ impl<'s> Check<'s> {
         };
         match value {
             Value::Rigid(rigid) => {
-                let node = self.state.region.rigids[rigid.0];
+                let node = self.state.region()[rigid];
                 Written::Applied(
                     self.symbol(node.global()),
-                    node.arguments.unwrap_or(Arguments::NONE),
+                    node.arguments().unwrap_or(Arguments::NONE),
                 )
             }
             Value::Neutral(neutral) => {
-                let node = self.state.region.neutrals[neutral.0];
+                let node = self.state.region()[neutral];
                 let (Some(of), Some(Elimination::Apply(arguments)), Head::Definition(mention)) =
-                    (node.of, node.elimination, node.head)
+                    (node.of(), node.elimination(), node.head())
                 else {
                     return Written::Other;
                 };
                 let global = mention.global();
-                let below = self.state.region.neutrals[of.0];
-                if below.of.is_none() && below.elimination.is_none() {
+                let below = self.state.region()[of];
+                if below.of().is_none() && below.elimination().is_none() {
                     Written::Applied(self.symbol(global), arguments)
                 } else {
                     Written::Other
@@ -326,17 +326,17 @@ impl<'s> Check<'s> {
                 negative,
                 magnitude,
                 ..
-            } = self.state.region.literals[literal.0]
+            } = self.state.region()[literal]
         {
-            let words = self.state.region.words(magnitude).to_vec();
+            let words = self.state.region().words(magnitude).to_vec();
             return Ok(Written::Number(negative, words));
         }
-        if self.state.layer(&self.work, value).of.is_none() {
+        if self.state.layer(&self.work, value).of().is_none() {
             return Ok(Written::Other);
         }
         let form = self.natural_form(value)?;
-        Ok(match form.rest {
-            None => Written::Number(false, form.closed),
+        Ok(match form.rest() {
+            None => Written::Number(false, form.closed().clone()),
             Some(rest) => match self.state.flexible(rest) {
                 Some(unknown) => Written::Unknown(unknown),
                 None => Written::Other,
@@ -408,13 +408,13 @@ impl<'s> Check<'s> {
                         break;
                     }
                     Written::Applied(symbol, arguments) => {
-                        if let Some(child) = node.child(symbol, arguments.count) {
+                        if let Some(child) = node.child(symbol, arguments.count()) {
                             let mut below = rest.to_vec();
-                            for position in (0..arguments.count).rev() {
+                            for position in (0..arguments.count()).rev() {
                                 let argument = self
                                     .state
-                                    .region
-                                    .value(arguments.start + position)
+                                    .region()
+                                    .value(arguments.start() + position)
                                     .ok_or(Wrong::Malformed)?;
                                 below.push(argument);
                             }
@@ -455,9 +455,9 @@ impl<'s> Check<'s> {
         let Some((call, tree)) = self.head_call(value, false) else {
             return Ok(Reading::None);
         };
-        let mut todo = Vec::with_capacity(call.arguments.count as usize);
-        for position in (0..call.arguments.count).rev() {
-            let argument = self.state.region.value(call.arguments.start + position);
+        let mut todo = Vec::with_capacity(call.arguments.count() as usize);
+        for position in (0..call.arguments.count()).rev() {
+            let argument = self.state.region().value(call.arguments.start() + position);
             todo.push(argument.ok_or(Wrong::Malformed)?);
         }
         let (mut bound, mut waits) = (Vec::new(), None);
@@ -508,9 +508,9 @@ impl<'s> Check<'s> {
         let Some((call, tree)) = self.head_call(value, true) else {
             return Ok(Vec::new());
         };
-        let mut todo = Vec::with_capacity(call.arguments.count as usize);
-        for position in (0..call.arguments.count).rev() {
-            let argument = self.state.region.value(call.arguments.start + position);
+        let mut todo = Vec::with_capacity(call.arguments.count() as usize);
+        for position in (0..call.arguments.count()).rev() {
+            let argument = self.state.region().value(call.arguments.start() + position);
             todo.push(argument.ok_or(Wrong::Malformed)?);
         }
         let (mut bound, mut waits, mut every) = (Vec::new(), None, Some(Vec::new()));
@@ -543,7 +543,7 @@ impl<'s> Check<'s> {
         let Value::Neutral(neutral) = lemma else {
             return Err(Wrong::NoRule);
         };
-        let Head::Definition(lemma) = self.state.region.neutrals[neutral.0].head else {
+        let Head::Definition(lemma) = self.state.region()[neutral].head() else {
             return Err(Wrong::NoRule);
         };
         Ok(Some(lemma))
@@ -552,16 +552,16 @@ impl<'s> Check<'s> {
     /// The environment of a closed term under these values, the first
     /// outermost.
     pub(crate) fn frame_of(&mut self, values: &[Value]) -> Environment {
-        let given = self.state.region.reserve(values.len());
+        let given = self.state.region_mut().reserve(values.len());
         for (position, value) in values.iter().enumerate() {
             self.state
-                .region
-                .give(given.start + position as u32, *value);
+                .region_mut()
+                .give(given.start() + position as u32, *value);
         }
         let frame = self
             .state
-            .region
-            .frame_over(Environment::EMPTY, given.start);
+            .region_mut()
+            .frame_over(Environment::EMPTY, given.start());
         Environment::of(Environment::EMPTY, frame, values.len() as u32)
     }
 
@@ -631,11 +631,8 @@ impl<'s> Check<'s> {
         match (left, right) {
             (Value::Neutral(_), Value::Neutral(_)) => self.written_compared(left, right),
             (Value::Rigid(left), Value::Rigid(right)) => {
-                let (left, right) = (
-                    self.state.region.rigids[left.0],
-                    self.state.region.rigids[right.0],
-                );
-                let (Some(left_given), Some(right_given)) = (left.arguments, right.arguments)
+                let (left, right) = (self.state.region()[left], self.state.region()[right]);
+                let (Some(left_given), Some(right_given)) = (left.arguments(), right.arguments())
                 else {
                     return Ok(different(self));
                 };
@@ -666,9 +663,9 @@ impl<'s> Check<'s> {
     /// none is in force on the head none reads any level. O(1) where no
     /// rule is in force; otherwise O(log32 of the blocks with rules).
     pub(crate) fn rules_on_head(&self, neutral: Neutral) -> bool {
-        let global = match self.state.region.neutrals[neutral.0].head {
+        let global = match self.state.region()[neutral].head() {
             Head::Definition(mention) => mention.global(),
-            Head::Member(rigid) => self.state.region.rigids[rigid.0].global(),
+            Head::Member(rigid) => self.state.region()[rigid].global(),
             _ => return false,
         };
         self.has_rules(global).is_some()
@@ -709,11 +706,11 @@ impl<'s> Check<'s> {
             at = self.state.force(&self.work, at)?;
             let known = match at {
                 Value::Neutral(neutral) => {
-                    let node = self.state.region.neutrals[neutral.0];
+                    let node = self.state.region()[neutral];
                     (first && below)
                         || asked.is_some_and(|asked| {
-                            node.of == Some(asked)
-                                && self.state.region.neutrals[asked.0].elimination.is_some()
+                            node.of() == Some(asked)
+                                && self.state.region()[asked].elimination().is_some()
                         })
                         || self.state.waits(&self.work, neutral, true)
                 }
@@ -732,17 +729,16 @@ impl<'s> Check<'s> {
             }
             let next = match at {
                 Value::Neutral(neutral) => {
-                    let node = self.state.region.neutrals[neutral.0];
+                    let node = self.state.region()[neutral];
                     let through = self
                         .state
-                        .region
-                        .through
-                        .get(neutral, |unknown| self.work.solution(unknown).is_none())
-                        .map(|kept| self.state.region.answer(kept));
-                    match (node.unfolded, through) {
+                        .region_mut()
+                        .kept_through(neutral, |unknown| self.work.solution(unknown).is_none());
+                    match (node.unfolded(), through) {
                         (Some(unfolded), _) => Some(unfolded),
                         (None, Some(through)) => {
-                            let (Some(of), Some(elimination)) = (node.of, node.elimination) else {
+                            let (Some(of), Some(elimination)) = (node.of(), node.elimination())
+                            else {
                                 return Err(Wrong::Malformed);
                             };
                             let inside = Value::Neutral(of);

@@ -216,9 +216,9 @@ impl<'s> Check<'s> {
             return Ok(None);
         }
         let abstracted = abstracted.family;
-        let frame = self.state.region.frame(environment, 1);
-        let start = self.state.region.frames[frame.0].start;
-        self.state.region.give(start, Value::Local(variable));
+        let frame = self.state.region_mut().frame(environment, 1);
+        let start = self.state.region()[frame].start();
+        self.state.region_mut().give(start, Value::Local(variable));
         let over_environment = Environment::of(environment, frame, 1);
         let over = self.evaluate(abstracted, over_environment)?;
         let variable_type = self.local_type(variable);
@@ -263,13 +263,11 @@ impl<'s> Check<'s> {
     /// What reading the declared type refuses.
     pub fn head_type(&mut self, value: Value) -> Result<Option<Value>, Wrong> {
         let mention = match self.state.force(&self.work, value)? {
-            Value::Rigid(rigid) => self.state.region.rigids[rigid.0].mention,
-            Value::Neutral(neutral) => match self.state.region.neutrals[neutral.0].head {
+            Value::Rigid(rigid) => self.state.region()[rigid].mention(),
+            Value::Neutral(neutral) => match self.state.region()[neutral].head() {
                 crate::rules::value::Head::Definition(mention) => mention,
                 // A member with no body, at its arguments.
-                crate::rules::value::Head::Member(rigid) => {
-                    self.state.region.rigids[rigid.0].mention
-                }
+                crate::rules::value::Head::Member(rigid) => self.state.region()[rigid].mention(),
                 _ => return Ok(None),
             },
             _ => return Ok(None),

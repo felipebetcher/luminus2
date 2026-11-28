@@ -31,12 +31,22 @@ use luminus_terms::TermBuilder;
 
 /// A sort of a block read under an instance.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
-pub struct Level(pub Id<LevelNode>);
+pub struct Level(pub(crate) Id<LevelNode>);
 
 #[derive(Clone, Copy, Debug)]
 pub struct LevelNode {
-    pub instance: Instance,
-    pub site: Site,
+    pub(crate) instance: Instance,
+    pub(crate) site: Site,
+}
+
+/// A level of the region, read by its handle. O(1).
+impl std::ops::Index<Level> for Region {
+    type Output = LevelNode;
+
+    #[inline]
+    fn index(&self, level: Level) -> &LevelNode {
+        &self.levels[level.0]
+    }
 }
 
 /// The level a rule found for a sort: the lowest level, one level, or a

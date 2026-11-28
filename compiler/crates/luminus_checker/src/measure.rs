@@ -582,10 +582,10 @@ fn type_argument(check: &mut Elaborator<'_>, type_: Value, position: usize) -> E
     else {
         return Ok(None);
     };
-    if position >= arguments.count() {
+    if position >= arguments.count() as usize {
         return Ok(None);
     }
-    Ok(Some(check.argument_at(arguments, position)?))
+    Ok(Some(check.argument_at(arguments, position as u32)?))
 }
 
 /// The member that plays a role, which the run has where it gives a fuel.

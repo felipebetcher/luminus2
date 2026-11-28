@@ -400,12 +400,12 @@ impl<'s> Check<'s> {
     /// O(1) beside `inside`.
     pub fn at_last<D: Driver<'s>, T>(driver: &mut D, inside: impl FnOnce(&mut D) -> T) -> T {
         let check = driver.check();
-        let around = std::mem::replace(&mut check.state.at_last, true);
+        let around = std::mem::replace(&mut check.comparisons.at_last, true);
         let opened = check.bracket_opens();
         let answer = inside(driver);
         let check = driver.check();
         if check.bracket_closes(opened) {
-            check.state.at_last = around;
+            check.comparisons.at_last = around;
         }
         answer
     }
@@ -435,13 +435,13 @@ impl<'s> Check<'s> {
     ) -> T {
         let check = driver.check();
         if pair.levels_aside {
-            check.state.levels_aside += 1;
+            check.comparisons.levels_aside += 1;
         }
         let opened = check.bracket_opens();
         let answer = inside(driver);
         let check = driver.check();
         if check.bracket_closes(opened) && pair.levels_aside {
-            check.state.levels_aside -= 1;
+            check.comparisons.levels_aside -= 1;
         }
         answer
     }

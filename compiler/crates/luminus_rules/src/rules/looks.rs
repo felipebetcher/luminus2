@@ -93,7 +93,7 @@ impl Check<'_> {
                     if self.counted_in_tracked(mark, type_)? {
                         given.push(type_);
                     }
-                    let variable = self.state.region.local(type_);
+                    let variable = self.state.region_mut().local(type_);
                     self.give(&mut fields, variable)?;
                 }
             }
@@ -146,18 +146,18 @@ impl Check<'_> {
         let Some((local, parts)) = self.looked_place(token)? else {
             return Ok(false);
         };
-        let node = self.state.region.locals[local.0];
+        let node = self.state.region()[local];
         let (Origin::Bound(Holding::Held { mark, tracked })
         | Origin::Field {
             holding: Holding::Held { mark, tracked },
             ..
-        }) = node.origin
+        }) = node.origin()
         else {
             return Ok(false);
         };
         let inside = if tracked { Held::Tracked } else { Held::Linear };
-        let mut held = self.held(mark, node.type_, inside)?;
-        let mut type_ = node.type_;
+        let mut held = self.held(mark, node.type_(), inside)?;
+        let mut type_ = node.type_();
         for (_, part, mark) in parts {
             held = self.held(mark, part, held)?;
             type_ = part;
@@ -176,12 +176,12 @@ impl Check<'_> {
             match at {
                 Value::Local(local) => break local,
                 Value::Neutral(neutral) => {
-                    let node = self.state.region.neutrals[neutral.0];
-                    let Some(Elimination::Project(field)) = node.elimination else {
+                    let node = self.state.region()[neutral];
+                    let Some(Elimination::Project(field)) = node.elimination() else {
                         return Ok(None);
                     };
                     read.push((at, field));
-                    at = match (node.of, node.head) {
+                    at = match (node.of(), node.head()) {
                         (Some(of), _) => Value::Neutral(of),
                         (None, Head::Local(local)) => Value::Local(local),
                         _ => return Ok(None),
@@ -192,7 +192,7 @@ impl Check<'_> {
         };
         read.reverse();
         let mut whole = Value::Local(local);
-        let mut whole_type = self.state.region.locals[local.0].type_;
+        let mut whole_type = self.state.region()[local].type_();
         let mut parts = Vec::with_capacity(read.len());
         for (value, field) in read {
             let (mark, type_) = self.field_type(whole_type, whole, field)?;

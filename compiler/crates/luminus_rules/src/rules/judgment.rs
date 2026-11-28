@@ -264,17 +264,17 @@ impl<'s> Check<'s> {
     pub fn judgment_at(&mut self, head: Value) -> Result<Option<Asked>, Wrong> {
         match head {
             Value::Rigid(rigid) => {
-                let node = self.state.region.rigids[rigid.0];
+                let node = self.state.region()[rigid];
                 match self.known_name(node.global()).and_then(Judgment::of) {
-                    Some(judgment) => self.judgment_of(judgment, node.arguments),
+                    Some(judgment) => self.judgment_of(judgment, node.arguments()),
                     None => Ok(None),
                 }
             }
             Value::Neutral(neutral) => {
-                let node = self.state.region.neutrals[neutral.0];
+                let node = self.state.region()[neutral];
                 if let (Head::Definition(mention), Some(of), Some(Elimination::Apply(arguments))) =
-                    (node.head, node.of, node.elimination)
-                    && self.state.region.neutrals[of.0].elimination.is_none()
+                    (node.head(), node.of(), node.elimination())
+                    && self.state.region()[of].elimination().is_none()
                     && let Some(judgment) = self.known_name(mention.global()).and_then(Judgment::of)
                 {
                     return self.judgment_of(judgment, Some(arguments));
@@ -291,13 +291,13 @@ impl<'s> Check<'s> {
         judgment: Judgment,
         arguments: Option<Arguments>,
     ) -> Result<Option<Asked>, Wrong> {
-        let Some(arguments) = arguments.filter(|arguments| arguments.count == 1) else {
+        let Some(arguments) = arguments.filter(|arguments| arguments.count() == 1) else {
             return Ok(None);
         };
         let part = self
             .state
-            .region
-            .value(arguments.start)
+            .region()
+            .value(arguments.start())
             .ok_or(Wrong::Malformed)?;
         Ok(Some((judgment, part)))
     }
@@ -484,20 +484,20 @@ impl<'s> Check<'s> {
     /// judgment or a proposition. O(the locals).
     fn facts_among(&mut self, mut environment: Environment) -> Rule<Vec<Fact>> {
         let mut facts = Vec::new();
-        while let Some(frame) = environment.frame {
-            let node = self.state.region.frames[frame.0];
-            for position in node.start..node.start + environment.visible {
-                let Some(Value::Local(local)) = self.state.region.value(position) else {
+        while let Some(frame) = environment.frame() {
+            let node = self.state.region()[frame];
+            for position in node.start()..node.start() + environment.visible() {
+                let Some(Value::Local(local)) = self.state.region().value(position) else {
                     continue;
                 };
-                let type_ = self.state.region.locals[local.0].type_;
+                let type_ = self.state.region()[local].type_();
                 if self.judgment_goal(type_)?.is_some()
                     || matches!(self.class_of(type_), Ok(class) if class.proposition)
                 {
                     facts.push(Fact { type_, over: false });
                 }
             }
-            environment = node.parent;
+            environment = node.parent();
         }
         Ok(facts)
     }
@@ -523,7 +523,7 @@ impl<'s> Check<'s> {
         let mut binders = Vec::new();
         while telescope.given() < telescope.count() {
             let type_ = self.parameter(&telescope)?;
-            let variable = self.state.region.local(type_);
+            let variable = self.state.region_mut().local(type_);
             let Value::Local(local) = variable else {
                 return Err(Wrong::Malformed.into());
             };
@@ -587,15 +587,12 @@ impl<'s> Check<'s> {
             let target = check.weak_head(target)?;
             match (pattern, target) {
                 (Value::Rigid(one), Value::Rigid(other)) => {
-                    let (one, other) = (
-                        check.state.region.rigids[one.0],
-                        check.state.region.rigids[other.0],
-                    );
+                    let (one, other) = (check.state.region()[one], check.state.region()[other]);
                     if check.state.same_global(one.global(), other.global()) {
                         let none = Arguments::NONE;
                         let (one, other) = (
-                            one.arguments.unwrap_or(none),
-                            other.arguments.unwrap_or(none),
+                            one.arguments().unwrap_or(none),
+                            other.arguments().unwrap_or(none),
                         );
                         return check.arguments_matched(one, other, binders, found);
                     }
@@ -619,13 +616,13 @@ impl<'s> Check<'s> {
         binders: &[Local],
         found: &mut [Option<Value>],
     ) -> Rule<bool> {
-        if pattern.count != target.count {
+        if pattern.count() != target.count() {
             return Ok(false);
         }
-        for position in 0..pattern.count {
+        for position in 0..pattern.count() {
             let (Some(one), Some(other)) = (
-                self.state.region.value(pattern.start + position),
-                self.state.region.value(target.start + position),
+                self.state.region().value(pattern.start() + position),
+                self.state.region().value(target.start() + position),
             ) else {
                 return Err(Wrong::Malformed.into());
             };
@@ -646,22 +643,19 @@ impl<'s> Check<'s> {
         binders: &[Local],
         found: &mut [Option<Value>],
     ) -> Rule<Option<bool>> {
-        let (one, other) = (
-            self.state.region.neutrals[pattern.0],
-            self.state.region.neutrals[target.0],
-        );
-        let (Head::Local(head), Head::Local(other_head)) = (one.head, other.head) else {
+        let (one, other) = (self.state.region()[pattern], self.state.region()[target]);
+        let (Head::Local(head), Head::Local(other_head)) = (one.head(), other.head()) else {
             return Ok(None);
         };
         let (Some(Elimination::Apply(arguments)), Some(Elimination::Apply(other_arguments))) =
-            (one.elimination, other.elimination)
+            (one.elimination(), other.elimination())
         else {
             return Ok(None);
         };
         if head != other_head {
             return Ok(Some(false));
         }
-        match (one.of, other.of) {
+        match (one.of(), other.of()) {
             (None, None) => {}
             (Some(inner), Some(other_inner)) => {
                 match self
@@ -721,7 +715,7 @@ impl<'s> Check<'s> {
         &mut self,
         formers: &[Member],
     ) -> Rule<Option<(Member, u32)>> {
-        let root = self.state.root;
+        let root = self.state.root();
         for &former in formers {
             let mention = self
                 .state
@@ -736,7 +730,7 @@ impl<'s> Check<'s> {
                     let mark = self.next_binder(&telescope)?.mark;
                     let type_ = self.parameter(&telescope)?;
                     if mark != Some(Class::Ghost) && self.mentions_of_its_thread(type_)?.is_some() {
-                        return Ok(Some((of.global().member, field)));
+                        return Ok(Some((of.global().member(), field)));
                     }
                     self.bind(&mut telescope)?;
                     field += 1;
@@ -812,7 +806,7 @@ impl<'s> Property<'s> for Judging<'_, '_> {
             // A function type that runs holds no token; an erased or a
             // tracked one reaches what its binders and its result reach.
             Shape::Function(closure) if judgment == Judgment::Depth => {
-                let node = check.state.region.closures[closure.0];
+                let node = check.state.region()[closure];
                 if check.kind_read(node)? == Kind::Runs {
                     holds
                 } else {
@@ -903,11 +897,11 @@ impl<'s> Property<'s> for Judging<'_, '_> {
                     .collect(),
             )),
             Judgment::Plain => {
-                let type_ = check.state.region.rigid(node);
+                let type_ = check.state.region_mut().rigid(node);
                 let alone = check.alone(type_)?;
                 let count = check
                     .state
-                    .constructor_mentions(&check.work, node.mention)
+                    .constructor_mentions(&check.work, node.mention())
                     .len();
                 Ok(Some(
                     (0..count)
@@ -943,7 +937,7 @@ impl<'s> Property<'s> for Judging<'_, '_> {
     // A record met again inside its own fields has no value, and so not
     // one; every other judgment holds there, coinductively.
     fn cycle(&self, check: &mut Check<'s>, node: RigidNode) -> Judged {
-        (self.judgment == Judgment::OneValue).then(|| check.state.region.rigid(node))
+        (self.judgment == Judgment::OneValue).then(|| check.state.region_mut().rigid(node))
     }
 
     // A reach is read again at other parameters: what it found is its
@@ -1131,12 +1125,12 @@ impl<'s> Judging<'_, '_> {
         else {
             return Ok(enters);
         };
-        let arguments = node.arguments.unwrap_or(Arguments::NONE);
-        let values: Vec<Value> = (0..arguments.count)
-            .map(|position| check.state.region.value(arguments.start + position))
+        let arguments = node.arguments().unwrap_or(Arguments::NONE);
+        let values: Vec<Value> = (0..arguments.count())
+            .map(|position| check.state.region().value(arguments.start() + position))
             .collect::<Option<_>>()
             .ok_or(Wrong::Malformed)?;
-        let declared = check.state.declared_type(&check.work, node.mention)?;
+        let declared = check.state.declared_type(&check.work, node.mention())?;
         let bound = *values.get(usize::from(position)).ok_or(Wrong::Malformed)?;
         match check.depth_binder(declared, &values, position)? {
             DepthBinder::Natural => self.bounds.push(Bound::Number(bound)),
@@ -1144,17 +1138,17 @@ impl<'s> Judging<'_, '_> {
                 let bound = check.weak_head(bound)?;
                 match check.state.taken(&check.work, bound)? {
                     Some((0, _)) => self.bounds.push(Bound::Top),
-                    Some((_, fields)) if fields.count == 1 => {
+                    Some((_, fields)) if fields.count() == 1 => {
                         let at = check
                             .state
-                            .region
-                            .value(fields.start)
+                            .region()
+                            .value(fields.start())
                             .ok_or(Wrong::Malformed)?;
                         self.bounds.push(Bound::Number(at));
                     }
                     Some(_) => return Err(Wrong::Malformed.into()),
                     None => {
-                        let whole = check.state.region.rigid(node);
+                        let whole = check.state.region_mut().rigid(node);
                         self.bounds.push(Bound::Part(whole));
                     }
                 }

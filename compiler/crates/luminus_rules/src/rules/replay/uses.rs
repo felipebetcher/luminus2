@@ -390,10 +390,8 @@ impl<'s> Analysis<'s> for Uses {
             fault(check, FaultKind::JoinCaptured, None);
             return Ok(());
         }
-        if matches!(
-            check.state.region.locals[local.0].origin,
-            Origin::Join { .. }
-        ) && !matches!(base, At::Callee)
+        if matches!(check.state.region()[local].origin(), Origin::Join { .. })
+            && !matches!(base, At::Callee)
         {
             fault(check, FaultKind::JoinNotCalled, None);
             return Ok(());
@@ -743,7 +741,7 @@ impl Uses {
         for root in roots {
             let binder = &paths.binders[self.nodes[root as usize].binder as usize];
             let (local, held) = (binder.local, binder.held);
-            let type_ = check.state.region.locals[local.0].type_;
+            let type_ = check.state.region()[local].type_();
             if self
                 .unused(check, root, type_, Value::Local(local), held)?
                 .is_none()
@@ -799,7 +797,7 @@ impl Uses {
                 continue;
             }
             let node = self.slots[binder as usize];
-            let type_ = check.state.region.locals[local.0].type_;
+            let type_ = check.state.region()[local].type_();
             if let Some(path) = self.unused(check, node, type_, Value::Local(local), held)? {
                 check.count.faults.push(Fault {
                     kind: FaultKind::NeverUsed,
@@ -874,7 +872,7 @@ impl<'s> Check<'s> {
             };
             let mark = self.next_binder(telescope)?.mark;
             let type_ = self.parameter(telescope)?;
-            let variable = self.state.region.local(type_);
+            let variable = self.state.region_mut().local(type_);
             self.give(telescope, variable)?;
             if field != read && self.held(mark, type_, Held::Linear)?.once() {
                 return Ok(true);

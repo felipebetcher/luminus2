@@ -50,14 +50,14 @@ impl<'s> Check<'s> {
         let Value::Rigid(rigid) = self.weak_head(type_)? else {
             return Err(Wrong::NotAnInductive.into());
         };
-        let former = self.state.region.rigids[rigid.0];
+        let former = self.state.region()[rigid];
         let Some(constructor) =
             self.state
-                .constructor_mention(&self.work, former.mention, number as usize)
+                .constructor_mention(&self.work, former.mention(), number as usize)
         else {
             return Err(Wrong::BranchCount.into());
         };
-        let before = self.state.region.refined();
+        let before = self.state.region().refined();
         let fitted = self.fit::<Refusal>(former, constructor, type_, value, environment);
         let hypotheses = match &fitted {
             Ok(Some(fitted)) => self.bound_equations(fitted.left()),
@@ -75,15 +75,15 @@ impl<'s> Check<'s> {
                 before,
             })),
             (Ok(Some(_)), Err(wrong)) => {
-                self.state.region.restore(before, &mut self.memos);
+                self.state.region_mut().restore(before, &mut self.memos);
                 Err(wrong.into())
             }
             (Ok(None), _) => {
-                self.state.region.restore(before, &mut self.memos);
+                self.state.region_mut().restore(before, &mut self.memos);
                 Ok(None)
             }
             (Err(refusal), _) => {
-                self.state.region.restore(before, &mut self.memos);
+                self.state.region_mut().restore(before, &mut self.memos);
                 Err(refusal)
             }
         }
@@ -91,7 +91,9 @@ impl<'s> Check<'s> {
 
     /// Ends what a probe defined.
     pub fn unprobe(&mut self, probe: Probe) {
-        self.state.region.restore(probe.before, &mut self.memos);
+        self.state
+            .region_mut()
+            .restore(probe.before, &mut self.memos);
     }
 
     /// How many hypotheses the branch of a constructor binds where a
@@ -110,7 +112,7 @@ impl<'s> Check<'s> {
             return Ok(None);
         };
         let variable = self.new_variable(of);
-        let environment = self.state.region.closures[closure.0].environment;
+        let environment = self.state.region()[closure].environment();
         match self.probe(of, variable, number, environment) {
             Ok(Some(probe)) => {
                 let bound = probe.hypotheses.len();

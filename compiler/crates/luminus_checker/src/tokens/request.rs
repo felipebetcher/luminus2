@@ -729,7 +729,7 @@ pub(super) fn argument_of(
     else {
         return Err(luminus_rules::Wrong::Malformed.into());
     };
-    Ok(check.argument_at(arguments, position)?)
+    Ok(check.argument_at(arguments, position as u32)?)
 }
 
 /// Two arguments compared.

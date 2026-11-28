@@ -354,7 +354,7 @@ pub(crate) struct Apart {
 /// how many erased positions stood around it, and how many locals the
 /// region held then.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct StatementDepth(Option<u32>, u32, usize);
+pub struct StatementDepth(Option<u32>, u32, crate::rules::value::LocalsMade);
 
 impl StatementDepth {}
 
@@ -1130,7 +1130,7 @@ pub(crate) struct Count {
 /// position around it, which its body stands outside of.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Lambda {
-    locals: usize,
+    locals: crate::rules::value::LocalsMade,
     kind: Kinded<Unknown>,
     result: Option<Value>,
     types: Option<u32>,
@@ -1942,11 +1942,11 @@ impl<'s> Check<'s> {
                     tracked: false,
                 },
             ..
-        }) = self.state.region.locals[local.0].origin
+        }) = self.state.region()[local].origin()
         else {
             return Ok(false);
         };
-        let type_ = self.state.region.locals[local.0].type_;
+        let type_ = self.state.region()[local].type_();
         Ok(matches!(
             self.held(mark, type_, crate::rules::class::Held::Linear)?,
             crate::rules::class::Held::Free | crate::rules::class::Held::Linear
@@ -1983,14 +1983,14 @@ impl<'s> Check<'s> {
                 | Value::TupleType(_) => {}
                 Value::Literal(literal) => {
                     if let crate::rules::value::LiteralNode::List { of, items, .. } =
-                        self.state.region.literals[literal.0]
+                        self.state.region()[literal]
                     {
-                        let element = self.state.region.rigids[of.0]
-                            .arguments
-                            .and_then(|given| self.state.region.value(given.start))
+                        let element = self.state.region()[of]
+                            .arguments()
+                            .and_then(|given| self.state.region().value(given.start()))
                             .ok_or(Wrong::Malformed)?;
-                        for position in 0..items.count {
-                            let item = self.state.region.value(items.start + position);
+                        for position in 0..items.count() {
+                            let item = self.state.region().value(items.start() + position);
                             work.push((item.ok_or(Wrong::Malformed)?, element));
                         }
                     }
@@ -2000,7 +2000,7 @@ impl<'s> Check<'s> {
                         return Ok(false);
                     };
                     let telescope = self.telescope_of(closure)?;
-                    let fields = self.state.region.tuples[tuple.0].fields;
+                    let fields = self.state.region()[tuple].fields();
                     self.fields_in_hand(telescope, fields, &mut work)?;
                 }
                 Value::Rigid(rigid) => {
@@ -2010,7 +2010,7 @@ impl<'s> Check<'s> {
                     // of these: what it gives names no value the program
                     // holds.
                     let Some((node, _)) = self.state.constructor_of(&self.work, value)? else {
-                        let global = self.state.region.rigids[rigid.0].global();
+                        let global = self.state.region()[rigid].global();
                         if matches!(
                             self.state.declaration(&self.work, global),
                             Some(luminus_terms::Declaration::Former { .. })
@@ -2022,16 +2022,16 @@ impl<'s> Check<'s> {
                     let Value::Rigid(former) = self.weak_head(type_)? else {
                         return Ok(false);
                     };
-                    let former = self.state.region.rigids[former.0];
-                    let (Some(telescope), _) = self.fields_of(former, node.mention)? else {
+                    let former = self.state.region()[former];
+                    let (Some(telescope), _) = self.fields_of(former, node.mention())? else {
                         continue;
                     };
-                    let given = node.arguments.ok_or(Wrong::Malformed)?;
+                    let given = node.arguments().ok_or(Wrong::Malformed)?;
                     self.fields_in_hand(telescope, given, &mut work)?;
                 }
                 Value::Neutral(neutral) => {
-                    let node = self.state.region.neutrals[neutral.0];
-                    let Some(crate::rules::value::Elimination::Project(_)) = node.elimination
+                    let node = self.state.region()[neutral];
+                    let Some(crate::rules::value::Elimination::Project(_)) = node.elimination()
                     else {
                         return Ok(false);
                     };
@@ -2039,7 +2039,7 @@ impl<'s> Check<'s> {
                     if self.held(None, type_, Held::Linear)? == Held::Ghost {
                         return Ok(false);
                     }
-                    let of = match (node.of, node.head) {
+                    let of = match (node.of(), node.head()) {
                         (Some(of), _) => Value::Neutral(of),
                         (None, crate::rules::value::Head::Local(local)) => Value::Local(local),
                         _ => return Ok(false),
@@ -2069,8 +2069,8 @@ impl<'s> Check<'s> {
             let position = telescope.given();
             let field = self
                 .state
-                .region
-                .value(values.start + position)
+                .region()
+                .value(values.start() + position)
                 .ok_or(Wrong::Malformed)?;
             let type_ = self.parameter(&telescope)?;
             let mark = self
@@ -2088,7 +2088,7 @@ impl<'s> Check<'s> {
     #[must_use]
     pub fn bound_where_counted(&self, local: Local) -> bool {
         matches!(
-            self.state.region.locals[local.0].origin,
+            self.state.region()[local].origin(),
             Origin::Bound(Holding::Held { .. })
                 | Origin::Field {
                     holding: Holding::Held { .. },
@@ -2119,14 +2119,14 @@ impl<'s> Check<'s> {
         let Some(&lambda) = self.count.lambdas.last() else {
             return;
         };
-        if self.count.types.is_some() || local.0.index() >= lambda.locals {
+        if self.count.types.is_some() || local.made_since(lambda.locals) {
             return;
         }
         self.count.captures.push(Capture {
             local,
             place: self.count.place,
             environment,
-            refinement: self.state.region.refined(),
+            refinement: self.state.region().refined(),
             kind: lambda.kind,
             result: lambda.result,
         });
@@ -2142,7 +2142,7 @@ impl<'s> Check<'s> {
         self.count
             .lambdas
             .last()
-            .is_some_and(|lambda| local.0.index() < lambda.locals)
+            .is_some_and(|lambda| !local.made_since(lambda.locals))
     }
 
     /// How many lambdas are open around the walk: a lambda's own body is
@@ -2600,11 +2600,14 @@ impl<'s> Check<'s> {
     pub(crate) fn bound_constant(&mut self, local: Value) {
         if let Value::Local(local) = local {
             let place = self.count.place;
-            self.state.region.locals[local.0].origin = if self.count.erased > 0 {
-                Origin::Bound(Holding::Erased)
-            } else {
-                Origin::Constant
-            };
+            self.state.region_mut().set_origin(
+                local,
+                if self.count.erased > 0 {
+                    Origin::Bound(Holding::Erased)
+                } else {
+                    Origin::Constant
+                },
+            );
             self.log(Event::Bind {
                 local,
                 mark: None,
@@ -2756,10 +2759,13 @@ impl<'s> Check<'s> {
                     tracked: self.count.tracked > 0,
                 }
             };
-            self.state.region.locals[local.0].origin = match from {
-                Some(from) => Origin::Field { holding, from },
-                None => Origin::Bound(holding),
-            };
+            self.state.region_mut().set_origin(
+                local,
+                match from {
+                    Some(from) => Origin::Field { holding, from },
+                    None => Origin::Bound(holding),
+                },
+            );
             self.log(Event::Bind {
                 local,
                 mark,
@@ -2788,13 +2794,13 @@ impl<'s> Check<'s> {
     /// keeps how many positions stand there. O(1).
     pub fn statement_depth(&mut self) -> StatementDepth {
         if self.count.erased > 0 {
-            return StatementDepth(None, self.count.erased, self.state.region.locals.len());
+            return StatementDepth(None, self.count.erased, self.state.region().locals_made());
         }
         self.count.push(Event::Begins);
         StatementDepth(
             Some(self.count.events.len() as u32 - 1),
             0,
-            self.state.region.locals.len(),
+            self.state.region().locals_made(),
         )
     }
 
@@ -2843,7 +2849,7 @@ impl<'s> Check<'s> {
     pub(crate) fn mention_local(&mut self, local: Local) -> Value {
         let place = self.count.place;
         self.log(Event::Use { local, place });
-        self.state.region.locals[local.0].type_
+        self.state.region()[local].type_()
     }
 
     /// A call compiled here, of a function with instance binders: the
@@ -3032,7 +3038,7 @@ impl<'s> Check<'s> {
             // lambda captures).
             let types = self.count.types;
             self.count.lambdas.push(Lambda {
-                locals: self.state.region.locals.len(),
+                locals: self.state.region().locals_made(),
                 kind,
                 result: None,
                 types,
@@ -3422,7 +3428,7 @@ impl<'s> Check<'s> {
         let Value::FunctionType(closure) = self.weak_head(type_)? else {
             return Ok(None);
         };
-        let closure = self.state.region.closures[closure.0];
+        let closure = self.state.region()[closure];
         Ok(match self.kind_now(closure)? {
             Kinding::Waits(unknown) => Some(unknown),
             Kinding::Is(_) | Kinding::Least(..) => None,
@@ -3439,7 +3445,7 @@ impl<'s> Check<'s> {
         match telescope.kind() {
             Some(kind) => Ok(Kinded::Is(kind)),
             None => {
-                let closure = self.state.region.closures[telescope.closure().0];
+                let closure = self.state.region()[telescope.closure()];
                 Ok(self.state.shape(&self.work, closure)?.0)
             }
         }
@@ -3455,7 +3461,7 @@ impl<'s> Check<'s> {
         match telescope.kind() {
             Some(kind) => Ok(kind),
             None => {
-                let closure = self.state.region.closures[telescope.closure().0];
+                let closure = self.state.region()[telescope.closure()];
                 self.kind_read(closure)
             }
         }

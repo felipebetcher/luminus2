@@ -640,8 +640,10 @@ impl<'s> Check<'s> {
         }
         let events = std::mem::take(&mut self.count.events);
         let place = self.count.place;
-        let refined = self.state.region.refined();
-        self.state.region.restore(engine.refined, &mut self.memos);
+        let refined = self.state.region().refined();
+        self.state
+            .region_mut()
+            .restore(engine.refined, &mut self.memos);
         // The records are read from the member's, each where its `Part`
         // stands: `returns` holds where to go on after each, and whether
         // what is read there is read for what it owes alone.
@@ -722,8 +724,8 @@ impl<'s> Check<'s> {
             }
         }
         debug_assert!(self.count.events.is_empty(), "the replay logs no event");
-        engine.refined = self.state.region.refined();
-        self.state.region.restore(refined, &mut self.memos);
+        engine.refined = self.state.region().refined();
+        self.state.region_mut().restore(refined, &mut self.memos);
         self.count.place = place;
         self.count.events = events;
     }
@@ -863,11 +865,11 @@ impl<'s> Check<'s> {
                 if replay.paths.tracked() && inside != Held::Ghost {
                     inside = Held::Tracked;
                 }
-                let origin = self.state.region.locals[local.0].origin;
+                let origin = self.state.region()[local].origin();
                 let held = if replay.paths.erased() {
                     Held::Ghost
                 } else {
-                    let type_ = self.state.region.locals[local.0].type_;
+                    let type_ = self.state.region()[local].type_();
                     match (origin, self.held(mark, type_, inside)?) {
                         // A constant is made again at each mention
                         // (`language/values.md`, In code that runs).
@@ -883,7 +885,7 @@ impl<'s> Check<'s> {
                 // which can be built has ended (rule 5 of Rules): what it
                 // leaves is excused, as after a `match` with no branch, but
                 // for the value that ended it, which is held at its class.
-                let type_ = self.state.region.locals[local.0].type_;
+                let type_ = self.state.region()[local].type_();
                 let never = matches!(self.built(type_), Ok(crate::rules::built::Built::Never));
                 let paths = &mut replay.paths;
                 let ends = never && !paths.never_returns;
@@ -1020,7 +1022,7 @@ impl<'s> Check<'s> {
                 each!(replay, branches_begin(events, index));
             }
             Event::Branch => {
-                let refined = self.state.region.refined();
+                let refined = self.state.region().refined();
                 let paths = &mut replay.paths;
                 let branches = paths.matches.last_mut().ok_or(Wrong::Malformed)?;
                 paths.never_returns = branches.never_returns;
@@ -1041,7 +1043,9 @@ impl<'s> Check<'s> {
                 }
             }
             Event::Refine { local, value } => {
-                self.state.region.refine(local, value, &mut self.memos);
+                self.state
+                    .region_mut()
+                    .refine(local, value, &mut self.memos);
             }
             Event::EndBranch { place } => {
                 let paths = &mut replay.paths;
@@ -1052,7 +1056,7 @@ impl<'s> Check<'s> {
                 }
                 let refined = branches.refined;
                 let ended = each_checked!(replay, self, branch_ends(place));
-                self.state.region.restore(refined, &mut self.memos);
+                self.state.region_mut().restore(refined, &mut self.memos);
                 ended?;
             }
             Event::EndBranches => {
@@ -1242,8 +1246,8 @@ impl<'s> Check<'s> {
     ) -> Rule<(Local, Vec<(u32, Value, Option<Class>)>)> {
         let mut taken = 0;
         while let Some(&(field, _, _)) = parts.get(taken) {
-            let node = self.state.region.locals[local.0];
-            let (true, Some(value)) = (node.refined, node.value) else {
+            let node = self.state.region()[local];
+            let (true, Some(value)) = (node.refined(), node.value()) else {
                 break;
             };
             let Some((rigid, _)) = self.state.constructor_of(&self.work, value)? else {
@@ -1254,13 +1258,14 @@ impl<'s> Check<'s> {
             };
             let parameters = self.state.parameters(&self.work, former)?;
             let given = rigid
-                .arguments
+                .arguments()
                 .unwrap_or(crate::rules::value::Arguments::NONE);
             let position = parameters.checked_add(field).ok_or(Wrong::Malformed)?;
-            if position >= given.count {
+            if position >= given.count() {
                 break;
             }
-            let Some(Value::Local(inner)) = self.state.region.value(given.start + position) else {
+            let Some(Value::Local(inner)) = self.state.region().value(given.start() + position)
+            else {
                 break;
             };
             local = inner;

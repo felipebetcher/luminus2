@@ -1640,7 +1640,7 @@ pub(crate) fn holds_equal(
     let Some(&Some(head)) = reader.heads.get(&key) else {
         return Ok(false);
     };
-    let mut argument_nodes = Vec::with_capacity(arguments.count());
+    let mut argument_nodes = Vec::with_capacity(arguments.count() as usize);
     for position in 0..arguments.count() {
         let argument = check.argument_at(arguments, position)?;
         let argument = check.force(argument)?;
@@ -1799,11 +1799,11 @@ fn exclusion(check: &mut Elaborator<'_>, type_: Value) -> Elab<Option<[Value; 3]
     else {
         return Ok(None);
     };
-    let Some(parameters) = arguments.count().checked_sub(fields.len()) else {
+    let Some(parameters) = (arguments.count() as usize).checked_sub(fields.len()) else {
         return Ok(None);
     };
     for (position, field) in fields.iter().enumerate() {
-        if check.argument_at(arguments, parameters + position)? != *field {
+        if check.argument_at(arguments, (parameters + position) as u32)? != *field {
             return Ok(None);
         }
     }
@@ -2359,7 +2359,7 @@ fn tuple_node<'s>(
     let Some(fields) = check.fields(type_)? else {
         return Ok(None);
     };
-    if !fields.of_tuple || fields.count != arguments.count() {
+    if !fields.of_tuple || fields.count != arguments.count() as usize {
         return Ok(None);
     }
     let Some(head) = tuple_head(check, reader, type_, fields.count)? else {
@@ -2368,7 +2368,7 @@ fn tuple_node<'s>(
     let mut nodes = Vec::with_capacity(fields.count);
     if let Some(mut telescope) = fields.telescope {
         for position in 0..fields.count {
-            let field = check.argument_at(arguments, position)?;
+            let field = check.argument_at(arguments, position as u32)?;
             let field_type = check.parameter(&telescope)?;
             nodes.push(intern(check, reader, field, field_type)?);
             crate::unify::give_fitted(check, &mut telescope, field)?;

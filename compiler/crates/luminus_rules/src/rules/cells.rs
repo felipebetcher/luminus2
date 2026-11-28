@@ -152,10 +152,10 @@ impl<'s> Check<'s> {
         at: FieldAt,
         given: &[Value],
     ) -> Rule<Vec<Value>> {
-        let Some(fresh) = self.frame_of_constructor(of, at.constructor)? else {
+        let Some(fresh) = self.frame_of_constructor(of, at.constructor())? else {
             return Err(Wrong::NotARecord.into());
         };
-        let position = fresh.parameters + at.field as usize;
+        let position = fresh.parameters + at.field() as usize;
         if position >= fresh.binders.len() {
             return Err(Wrong::FieldCount.into());
         }
@@ -167,7 +167,7 @@ impl<'s> Check<'s> {
             values[before] = value;
         }
         values.truncate(position);
-        let Some(frame) = self.frame_from(of, None, Some(at.constructor), &values)? else {
+        let Some(frame) = self.frame_from(of, None, Some(at.constructor()), &values)? else {
             return Err(Wrong::NotARecord.into());
         };
         Ok(mentioned
@@ -183,10 +183,10 @@ impl<'s> Check<'s> {
     ///
     /// `NotARecord`, `FieldCount`, and the unknown the type waits on.
     pub fn field_cell(&mut self, of: Value, at: FieldAt) -> Rule<FieldCell> {
-        let Some(frame) = self.frame_of_constructor(of, at.constructor)? else {
+        let Some(frame) = self.frame_of_constructor(of, at.constructor())? else {
             return Err(Wrong::NotARecord.into());
         };
-        let position = frame.parameters + at.field as usize;
+        let position = frame.parameters + at.field() as usize;
         let Some(&binder) = frame.binders.get(position) else {
             return Err(Wrong::FieldCount.into());
         };
@@ -377,7 +377,7 @@ impl<'s> Check<'s> {
         let Value::Rigid(rigid) = self.weak_head(of)? else {
             return Ok(None);
         };
-        let node = self.state.region.rigids[rigid.0];
+        let node = self.state.region()[rigid];
         let Some(Known::Former {
             table: Some(luminus_terms::Table::Unaligned),
             ..
@@ -385,13 +385,13 @@ impl<'s> Check<'s> {
         else {
             return Ok(None);
         };
-        let Some(given) = node.arguments.filter(|given| given.count == 1) else {
+        let Some(given) = node.arguments().filter(|given| given.count() == 1) else {
             return Ok(None);
         };
         let inner = self
             .state
-            .region
-            .value(given.start)
+            .region()
+            .value(given.start())
             .ok_or(Wrong::Malformed)?;
         Ok(Some((node, inner)))
     }
@@ -433,7 +433,7 @@ impl<'s> Check<'s> {
             return Ok(None);
         };
         let Some((_, read)) =
-            self.stated_mention(Stating::Packing { packs }, Some((of, global.member)))?
+            self.stated_mention(Stating::Packing { packs }, Some((of, global.member())))?
         else {
             return Ok(None);
         };
@@ -474,10 +474,10 @@ impl<'s> Check<'s> {
                 continue;
             }
             let given = self.state.run_of(&[binder.type_]);
-            let type_ = self.state.region.rigid(RigidNode {
-                mention: former.mention,
-                arguments: Some(given),
-            });
+            let type_ = self
+                .state
+                .region_mut()
+                .rigid(RigidNode::new(former.mention(), Some(given)));
             let local = match valued {
                 true => match self.packing(former, true, binder.type_, binder.local)? {
                     Some(packed) => packed,
@@ -562,11 +562,11 @@ impl<'s> Check<'s> {
     /// `NotARecord`, `FieldCount`, `NoCell` where the field is erased or
     /// `tracked`, and `CellType` where `cell` is another type.
     pub(crate) fn cell_stands(&mut self, of: Value, at: FieldAt, cell: Value) -> Rule<()> {
-        let Some(frame) = self.frame_of_constructor(of, at.constructor)? else {
+        let Some(frame) = self.frame_of_constructor(of, at.constructor())? else {
             let weak = self.weak_head(of)?;
             return Err(self.refuse(weak, Wrong::NotARecord));
         };
-        let position = frame.parameters + at.field as usize;
+        let position = frame.parameters + at.field() as usize;
         let Some(&binder) = frame.binders.get(position) else {
             return Err(Wrong::FieldCount.into());
         };
@@ -690,8 +690,8 @@ impl Parts for FieldAddress {
             |builder| {
                 builder.primitive(
                     Primitive::FieldAddress {
-                        constructor: field.constructor,
-                        field: field.field,
+                        constructor: field.constructor(),
+                        field: field.field(),
                     },
                     type_,
                     &[at],
@@ -736,7 +736,7 @@ impl Piece {
     #[must_use]
     pub fn field(&self) -> u32 {
         match *self {
-            Self::Cell { field, .. } => field.field,
+            Self::Cell { field, .. } => field.field(),
             Self::Token { field, .. } => field,
         }
     }
@@ -830,12 +830,12 @@ impl<'s> Check<'s> {
             return Ok(None);
         };
         let mut fields = Vec::new();
-        if let Some(arguments) = rigid.arguments {
-            for at in 0..arguments.count {
+        if let Some(arguments) = rigid.arguments() {
+            for at in 0..arguments.count() {
                 fields.push(
                     self.state
-                        .region
-                        .value(arguments.start + at)
+                        .region()
+                        .value(arguments.start() + at)
                         .ok_or(Wrong::Malformed)?,
                 );
             }
@@ -856,23 +856,23 @@ impl<'s> Check<'s> {
         let Value::Rigid(rigid) = self.weak_head(token)? else {
             return Ok(false);
         };
-        let rigid = self.state.region.rigids[rigid.0];
-        let Some(arguments) = rigid.arguments else {
+        let rigid = self.state.region()[rigid];
+        let Some(arguments) = rigid.arguments() else {
             return Ok(false);
         };
         let declared = self.state.type_by_rule(&self.work, rigid.global())?;
         let Some((place, _)) = self.part_binder(declared)? else {
             return Ok(false);
         };
-        if place >= arguments.count {
+        if place >= arguments.count() {
             return Ok(false);
         }
         let mut telescope = self.telescope(declared)?;
         for at in 0..place {
             let given = self
                 .state
-                .region
-                .value(arguments.start + at)
+                .region()
+                .value(arguments.start() + at)
                 .ok_or(Wrong::Malformed)?;
             self.give(&mut telescope, given)?;
         }
@@ -918,25 +918,22 @@ impl<'s> Check<'s> {
         for position in frame.parameters..frame.binders.len() {
             let binder = frame.binders[position];
             let field = (position - frame.parameters) as u32;
-            let at = FieldAt {
-                constructor: frame.constructor,
-                field,
-            };
+            let at = FieldAt::new(frame.constructor, field);
             if self.has_cell(binder)? {
                 let mentioned = self.mentioned_before(&fresh, position)?;
                 let (cell, packed) = if mentioned.is_empty() {
                     (FieldCell::Type(binder.type_), binder.local)
                 } else {
-                    let given = self.state.region.reserve(mentioned.len() + 1);
+                    let given = self.state.region_mut().reserve(mentioned.len() + 1);
                     for (at, &before) in mentioned.iter().enumerate() {
                         self.state
-                            .region
-                            .give(given.start + at as u32, frame.binders[before].local);
+                            .region_mut()
+                            .give(given.start() + at as u32, frame.binders[before].local);
                     }
                     self.state
-                        .region
-                        .give(given.start + mentioned.len() as u32, binder.local);
-                    (FieldCell::Mentions, self.state.region.tuple(given))
+                        .region_mut()
+                        .give(given.start() + mentioned.len() as u32, binder.local);
+                    (FieldCell::Mentions, self.state.region_mut().tuple(given))
                 };
                 pieces.push(Piece::Cell {
                     field: at,
@@ -1020,29 +1017,27 @@ impl<'s> Check<'s> {
                 else {
                     return Err(Wrong::Cut.into());
                 };
-                let (own, given) = (
-                    self.state.region.rigids[own.0],
-                    self.state.region.rigids[given.0],
-                );
-                let (Some(own_arguments), Some(given_arguments)) = (own.arguments, given.arguments)
+                let (own, given) = (self.state.region()[own], self.state.region()[given]);
+                let (Some(own_arguments), Some(given_arguments)) =
+                    (own.arguments(), given.arguments())
                 else {
                     return Err(Wrong::Cut.into());
                 };
                 if !self.state.same_global(own.global(), given.global())
-                    || own_arguments.count != given_arguments.count
+                    || own_arguments.count() != given_arguments.count()
                 {
                     return Err(Wrong::Cut.into());
                 }
-                for at in 0..own_arguments.count {
+                for at in 0..own_arguments.count() {
                     let mine = self
                         .state
-                        .region
-                        .value(own_arguments.start + at)
+                        .region()
+                        .value(own_arguments.start() + at)
                         .ok_or(Wrong::Malformed)?;
                     let theirs = self
                         .state
-                        .region
-                        .value(given_arguments.start + at)
+                        .region()
+                        .value(given_arguments.start() + at)
                         .ok_or(Wrong::Malformed)?;
                     if at == position {
                         if !self.is_part_product(theirs, part, mine)? {
@@ -1068,7 +1063,7 @@ impl<'s> Check<'s> {
         let Value::Rigid(rigid) = self.weak_head(type_)? else {
             return Ok(None);
         };
-        let node = self.state.region.rigids[rigid.0];
+        let node = self.state.region()[rigid];
         let declared = self.state.type_by_rule(&self.work, node.global())?;
         let Some((position, _)) = self.part_binder(declared)? else {
             return Ok(None);
@@ -1089,30 +1084,30 @@ impl<'s> Check<'s> {
         let Value::Neutral(neutral) = self.force(value)? else {
             return Ok(false);
         };
-        let node = self.state.region.neutrals[neutral.0];
+        let node = self.state.region()[neutral];
         let (
             crate::rules::value::Head::Definition(mention),
             Some(crate::rules::value::Elimination::Apply(arguments)),
-        ) = (node.head, node.elimination)
+        ) = (node.head(), node.elimination())
         else {
             return Ok(false);
         };
         if !matches!(
             self.operation_of(mention.global())?,
             Some((Operation::Product { .. }, Some(Known::Fraction { .. })))
-        ) || arguments.count != 2
+        ) || arguments.count() != 2
         {
             return Ok(false);
         }
         let first = self
             .state
-            .region
-            .value(arguments.start)
+            .region()
+            .value(arguments.start())
             .ok_or(Wrong::Malformed)?;
         let second = self
             .state
-            .region
-            .value(arguments.start + 1)
+            .region()
+            .value(arguments.start() + 1)
             .ok_or(Wrong::Malformed)?;
         Ok(self.converts_as_it_stands(first, outer)?
             && self.converts_as_it_stands(second, inner)?)
@@ -1149,8 +1144,8 @@ impl<'s> Check<'s> {
         let at = self.read_through(address)?;
         let at = self.weak_head(at)?;
         if let Value::Neutral(neutral) = at {
-            let node = self.state.region.neutrals[neutral.0];
-            let step = match node.elimination {
+            let node = self.state.region()[neutral];
+            let step = match node.elimination() {
                 Some(crate::rules::value::Elimination::Address(_, at)) => AddressStep::Field(at),
                 Some(crate::rules::value::Elimination::View(_, values)) => {
                     AddressStep::View { values }
@@ -1209,21 +1204,21 @@ impl<'s> Check<'s> {
         let Value::Rigid(rigid) = at else {
             return Ok(None);
         };
-        let node = self.state.region.rigids[rigid.0];
-        let Some(arguments) = node.arguments else {
+        let node = self.state.region()[rigid];
+        let Some(arguments) = node.arguments() else {
             return Ok(None);
         };
         let known = match self.known_name(node.global()) {
-            Some(known @ Known::AtOffset) if arguments.count == AT_OFFSET_BINDERS => known,
-            Some(known @ Known::Retype) if arguments.count == RETYPE_BINDERS => known,
+            Some(known @ Known::AtOffset) if arguments.count() == AT_OFFSET_BINDERS => known,
+            Some(known @ Known::Retype) if arguments.count() == RETYPE_BINDERS => known,
             _ => return Ok(None),
         };
-        let mut values = Vec::with_capacity(arguments.count as usize);
-        for place in 0..arguments.count {
+        let mut values = Vec::with_capacity(arguments.count() as usize);
+        for place in 0..arguments.count() {
             values.push(
                 self.state
-                    .region
-                    .value(arguments.start + place)
+                    .region()
+                    .value(arguments.start() + place)
                     .ok_or(Wrong::Malformed)?,
             );
         }
@@ -2094,24 +2089,24 @@ impl<'s> Check<'s> {
             return Err(Refusal::Stuck(unknown));
         }
         let rigid = match head {
-            Value::Rigid(rigid) => self.state.region.rigids[rigid.0],
+            Value::Rigid(rigid) => self.state.region()[rigid],
             other => return Err(self.refuse(other, Wrong::ListUnexpected)),
         };
         let (Some(Known::List), Some(parameters)) =
-            (self.known_name(rigid.global()), rigid.arguments)
+            (self.known_name(rigid.global()), rigid.arguments())
         else {
             return Err(self.refuse(head, Wrong::ListUnexpected));
         };
         let prepend = self
             .state
-            .constructor_mention(&self.work, rigid.mention, 1)
+            .constructor_mention(&self.work, rigid.mention(), 1)
             .ok_or(Wrong::Malformed)?;
         let declared = self.state.declared_type(&self.work, prepend)?;
         let mut telescope = self.telescope(declared)?;
         let of = self
             .state
-            .region
-            .value(parameters.start)
+            .region()
+            .value(parameters.start())
             .ok_or(Wrong::Malformed)?;
         self.give(&mut telescope, of)?;
         let mark = self.next_binder(&telescope)?.mark;
@@ -2171,7 +2166,7 @@ impl<'s> Check<'s> {
         }
         let closed = self.natural_form(length)?;
         let stated_count = luminus_structures::natural::from_word(count as u64);
-        if !repeated && (closed.rest.is_some() || closed.closed != stated_count) {
+        if !repeated && (closed.rest().is_some() || *closed.closed() != stated_count) {
             return Err(Wrong::Mismatch.into());
         }
         self.fits_alone(head, cells)?;
@@ -2428,8 +2423,8 @@ impl Parts for Sized {
                 let Value::Rigid(rigid) = check.weak_head(known)? else {
                     return Err(Wrong::KnownShape.into());
                 };
-                let rigid = check.state.region.rigids[rigid.0];
-                if rigid.arguments.is_some()
+                let rigid = check.state.region()[rigid];
+                if rigid.arguments().is_some()
                     || check.known_name(rigid.global()) != Some(Known::ArrayLength)
                 {
                     return Err(Wrong::KnownShape.into());

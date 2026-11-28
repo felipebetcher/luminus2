@@ -459,18 +459,19 @@ impl<'s> Check<'s> {
     ///
     /// At the bound of the check.
     pub fn value(&mut self, typed: &Typed) -> Result<Value, Wrong> {
-        let now = self.state.region.dropped;
-        let root = self.state.root;
+        let now = self.state.region().dropped();
+        let root = self.state.root();
         if let Some((value, found)) = typed.value.get() {
             // A value is still the one kept where nothing was dropped
             // since, and a suspension where its node is still the closure
             // of the term.
             let kept = found == now
                 || matches!(value, Value::Suspended(suspended)
-                if self.state.region.suspensions.get(suspended.0).is_some_and(|node| {
-                    node.closure.term == typed.term
-                        && node.closure.environment == typed.made.environment
-                        && node.closure.instance == root
+                if self.state.region().still(suspended).is_some_and(|node| {
+                    let closure = node.closure();
+                    closure.term() == typed.term
+                        && closure.environment() == typed.made.environment
+                        && closure.instance() == root
                 }));
             if kept {
                 return Ok(value);

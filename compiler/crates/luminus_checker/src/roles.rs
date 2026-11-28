@@ -1128,7 +1128,7 @@ fn played_call(
     {
         return Ok(None);
     }
-    let mut values = Vec::with_capacity(arguments.count());
+    let mut values = Vec::with_capacity(arguments.count() as usize);
     for position in 0..arguments.count() {
         values.push(check.argument_at(arguments, position)?);
     }

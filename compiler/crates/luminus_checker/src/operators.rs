@@ -528,7 +528,7 @@ fn field_member<'s>(
     else {
         return Ok(None);
     };
-    let held = check.argument_at(fields, parameters.count() + index)?;
+    let held = check.argument_at(fields, parameters.count() + index as u32)?;
     head_member(check, held, own)
 }
 

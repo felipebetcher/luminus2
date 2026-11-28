@@ -426,18 +426,18 @@ impl<'s> Check<'s> {
         ) {
             return Ok(None);
         }
-        let Some(arguments) = node.arguments.filter(|arguments| arguments.count() == 2) else {
+        let Some(arguments) = node.arguments().filter(|arguments| arguments.count() == 2) else {
             return Ok(None);
         };
         let held = self
             .state
-            .region
-            .value(arguments.start)
+            .region()
+            .value(arguments.start())
             .ok_or(Wrong::Malformed)?;
         let length = self
             .state
-            .region
-            .value(arguments.start + 1)
+            .region()
+            .value(arguments.start() + 1)
             .ok_or(Wrong::Malformed)?;
         if self
             .closed_natural(length)?
@@ -455,7 +455,7 @@ impl<'s> Check<'s> {
     fn known_proposition(&mut self, type_: Value) -> Rule<bool> {
         match self.weak_head(type_)? {
             Value::Rigid(rigid) => {
-                let node = self.state.region.rigids[rigid.0];
+                let node = self.state.region()[rigid];
                 Ok(self.stated_class(node)? == Some(Class::Proposition))
             }
             other => Ok(self.class_of(other)?.proposition),
@@ -477,13 +477,13 @@ impl<'s> Check<'s> {
     /// The class the sort that ends the declared type of a member writes,
     /// where the member is applied to all it takes.
     pub(crate) fn stated_class(&mut self, node: RigidNode) -> Rule<Option<Class>> {
-        let declared = self.state.declared_type(&self.work, node.mention)?;
-        let result = match node.arguments {
+        let declared = self.state.declared_type(&self.work, node.mention())?;
+        let result = match node.arguments() {
             None => declared,
             Some(arguments) => {
                 let mut telescope = self.telescope(declared)?;
-                for position in 0..arguments.count {
-                    let argument = self.state.region.value(arguments.start + position);
+                for position in 0..arguments.count() {
+                    let argument = self.state.region().value(arguments.start() + position);
                     self.give(&mut telescope, argument.ok_or(Wrong::Malformed)?)?;
                 }
                 self.result(&telescope)?
@@ -512,12 +512,12 @@ impl<'s> Check<'s> {
             left.unwrap_or(Arguments::NONE),
             right.unwrap_or(Arguments::NONE),
         );
-        if left.count.min(count) != right.count.min(count) {
+        if left.count().min(count) != right.count().min(count) {
             return Ok(false);
         }
-        for position in 0..left.count.min(count) {
-            let one = self.state.region.value(left.start + position);
-            let other = self.state.region.value(right.start + position);
+        for position in 0..left.count().min(count) {
+            let one = self.state.region().value(left.start() + position);
+            let other = self.state.region().value(right.start() + position);
             let (one, other) = (one.ok_or(Wrong::Malformed)?, other.ok_or(Wrong::Malformed)?);
             if !self.conversion(one, other)?.is_equal() {
                 return Ok(false);
@@ -535,7 +535,7 @@ impl<'s> Check<'s> {
     ) -> Rule<bool> {
         let mention = self.state.by_rule(former)?;
         let arguments = parameters.map(|telescope| self.given(telescope));
-        let class = self.class_by_fields(RigidNode { mention, arguments })?;
+        let class = self.class_by_fields(RigidNode::new(mention, arguments))?;
         Ok(class.used_once != Answer::No)
     }
 
@@ -544,7 +544,7 @@ impl<'s> Check<'s> {
     fn class_under_tracked(&mut self, type_: Value) -> Rule<TypeClass> {
         let weak = self.weak_head(type_)?;
         if let Value::Rigid(rigid) = weak {
-            let node = self.state.region.rigids[rigid.0];
+            let node = self.state.region()[rigid];
             if self.stated_class(node)? == Some(Class::Ghost)
                 && let Some(Declaration::Former { .. }) =
                     self.state.declaration(&self.work, node.global())
@@ -587,7 +587,7 @@ impl<'s> Check<'s> {
         while let Origin::Field {
             from: Value::Local(from),
             ..
-        } = self.state.region.locals[chain[chain.len() - 1].0].origin
+        } = self.state.region()[chain[chain.len() - 1]].origin()
         {
             if chain.contains(&from) {
                 break;
@@ -596,8 +596,8 @@ impl<'s> Check<'s> {
         }
         let mut held = Held::Linear;
         for &local in chain.iter().rev() {
-            let node = self.state.region.locals[local.0];
-            held = match node.origin {
+            let node = self.state.region()[local];
+            held = match node.origin() {
                 Origin::Bound(Holding::Erased)
                 | Origin::Field {
                     holding: Holding::Erased,
@@ -613,10 +613,10 @@ impl<'s> Check<'s> {
                     } else {
                         held
                     };
-                    self.held(mark, node.type_, inside)?
+                    self.held(mark, node.type_(), inside)?
                 }
                 Origin::Made | Origin::Constant | Origin::Allocated | Origin::Join { .. } => {
-                    self.held(None, node.type_, held)?
+                    self.held(None, node.type_(), held)?
                 }
             };
         }
@@ -637,18 +637,15 @@ impl<'s> Check<'s> {
     pub fn declared_erased(&mut self, type_: Value) -> Rule<bool> {
         let mut type_ = self.weak_head(type_)?;
         if let Value::Rigid(rigid) = type_ {
-            let former = self.state.region.rigids[rigid.0];
-            let declared = self.state.declared_type(&self.work, former.mention)?;
+            let former = self.state.region()[rigid];
+            let declared = self.state.declared_type(&self.work, former.mention())?;
             if let Value::FunctionType(closure) = self.weak_head(declared)? {
                 let mut telescope = self.telescope_of(closure)?;
                 while telescope.given() < telescope.count() {
                     self.bind(&mut telescope)?;
                 }
                 let arguments = Some(self.given(&telescope));
-                type_ = self.state.region.rigid(RigidNode {
-                    arguments,
-                    ..former
-                });
+                type_ = self.state.region_mut().rigid(former.at(arguments));
             }
         }
         match self.class_of(type_) {
@@ -673,7 +670,7 @@ impl<'s> Check<'s> {
         let Value::FunctionType(closure) = type_ else {
             return self.class_of(type_);
         };
-        let node = self.state.region.closures[closure.0];
+        let node = self.state.region()[closure];
         Ok(kind_class(self.kind_of_class(node)?))
     }
 
@@ -727,7 +724,7 @@ impl<'s> Check<'s> {
         let mut binders = Vec::new();
         while telescope.given() < telescope.count() {
             let type_ = self.parameter(&telescope)?;
-            let variable = self.state.region.local(type_);
+            let variable = self.state.region_mut().local(type_);
             self.give(&mut telescope, variable)?;
             binders.push((variable, type_));
         }
@@ -749,7 +746,7 @@ impl<'s> Check<'s> {
             let open = match self.weak_head(type_)? {
                 Value::Local(_) => true,
                 Value::Neutral(neutral) => {
-                    matches!(self.state.region.neutrals[neutral.0].head, Head::Local(_))
+                    matches!(self.state.region()[neutral].head(), Head::Local(_))
                 }
                 _ => false,
             };
@@ -804,7 +801,7 @@ impl<'s> Check<'s> {
             {
                 return Ok(true);
             }
-            let variable = self.state.region.local(type_);
+            let variable = self.state.region_mut().local(type_);
             self.give(&mut telescope, variable)?;
         }
         let result = self.result(&telescope)?;
@@ -858,7 +855,7 @@ impl<'s> Property<'s> for ClassOf {
             Shape::Unknown(unknown) => Err(Refusal::Stuck(unknown)),
             Shape::Sort => Ok(Some(TypeClass::GHOST)),
             Shape::Function(closure) => {
-                let node = check.state.region.closures[closure.0];
+                let node = check.state.region()[closure];
                 let class = kind_class(check.kind_of_class(node)?);
                 // A function type to a proposition is a proposition.
                 let mut telescope = check.telescope_of(closure)?;

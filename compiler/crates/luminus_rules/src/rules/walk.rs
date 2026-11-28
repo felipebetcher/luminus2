@@ -368,7 +368,7 @@ impl<'s> Check<'s> {
             Value::Over(_) => Shape::Row,
             Value::TupleType(closure) => Shape::Tuple(closure),
             Value::Rigid(rigid) => {
-                let node = self.state.region.rigids[rigid.0];
+                let node = self.state.region()[rigid];
                 match self.state.declaration(&self.work, node.global()) {
                     Some(Declaration::Former { .. }) => Shape::Former(node),
                     Some(Declaration::External { polarities, .. }) => {
@@ -381,7 +381,7 @@ impl<'s> Check<'s> {
             }
             Value::Neutral(neutral)
                 if matches!(
-                    self.state.region.neutrals[neutral.0].elimination,
+                    self.state.region()[neutral].elimination(),
                     Some(Elimination::Match(_))
                 ) =>
             {
@@ -408,7 +408,7 @@ impl<'s> Check<'s> {
                 while telescope.given() < telescope.count() {
                     let mark = self.next_binder(&telescope)?.mark;
                     let type_ = self.parameter(&telescope)?;
-                    let variable = self.state.region.local(type_);
+                    let variable = self.state.region_mut().local(type_);
                     let part = Part {
                         type_,
                         polarity: Polarity::Negative,
@@ -438,7 +438,7 @@ impl<'s> Check<'s> {
                 self.each_field(telescope, None, each)
             }
             Shape::Former(node) => {
-                let constructors = self.state.constructor_mentions(&self.work, node.mention);
+                let constructors = self.state.constructor_mentions(&self.work, node.mention());
                 for (number, constructor) in constructors.into_iter().enumerate() {
                     let of = Some((node.global(), number as u32));
                     if let (Some(telescope), _) = self.fields_of(node, constructor)?
@@ -450,18 +450,18 @@ impl<'s> Check<'s> {
                 Ok(false)
             }
             Shape::Declared(node, polarities) => {
-                let given = node.arguments.unwrap_or(Arguments::NONE);
-                if given.count == 0 {
+                let given = node.arguments().unwrap_or(Arguments::NONE);
+                if given.count() == 0 {
                     return Ok(false);
                 }
-                let declared = self.state.declared_type(&self.work, node.mention)?;
+                let declared = self.state.declared_type(&self.work, node.mention())?;
                 let mut telescope = self.telescope(declared)?;
-                for position in 0..given.count {
+                for position in 0..given.count() {
                     let binder = self.parameter(&telescope)?;
                     let value = self
                         .state
-                        .region
-                        .value(given.start + position)
+                        .region()
+                        .value(given.start() + position)
                         .ok_or(Wrong::Malformed)?;
                     let of_a_sort = matches!(self.weak_head(binder)?, Value::Sort(..));
                     let polarity = if of_a_sort {
@@ -519,7 +519,7 @@ impl<'s> Check<'s> {
         while telescope.given() < telescope.count() {
             let mark = self.next_binder(&telescope)?.mark;
             let type_ = self.parameter(&telescope)?;
-            let variable = self.state.region.local(type_);
+            let variable = self.state.region_mut().local(type_);
             self.walking.chosen.push(variable);
             let part = Part {
                 type_,
@@ -570,7 +570,7 @@ impl<'s> Check<'s> {
         // A local with a value is read through it.
         let (mut chosen, mut other) = (false, unknown);
         for local in met {
-            if self.state.region.locals[local.0].value.is_some() {
+            if self.state.region()[local].value().is_some() {
                 continue;
             }
             if self.walking.chosen.contains(&Value::Local(local)) {
@@ -601,13 +601,13 @@ impl<'s> Check<'s> {
         let asked = property.asked();
         let keeps = property.kept(property.assumed()).is_some();
         if keeps
-            && self.state.shortcuts.walked
+            && self.limits.tuning.shortcuts.walked
             && let Some(kept) = self.memos.walked.get((asked, type_), |unknown| {
                 self.work.solution(unknown).is_none()
             })
             && let Some(answer) = property.unkept(kept.answer(), type_)
         {
-            self.state.region.answer(kept);
+            self.state.region_mut().answer(kept);
             return Ok(answer);
         }
         let depth = self.walking.inside.len();
@@ -654,7 +654,7 @@ impl<'s> Check<'s> {
         node: RigidNode,
     ) -> Rule<P::Answer> {
         let own = self.state.own(node.global());
-        self.walking.unwhole |= own && !self.state.former_whole(node.global().member);
+        self.walking.unwhole |= own && !self.state.former_whole(node.global().member());
         let asked = property.asked();
         for at in 0..self.walking.inside.len() {
             let (met, Inside::Former(global, arguments, made)) = self.walking.inside[at] else {
@@ -672,7 +672,7 @@ impl<'s> Check<'s> {
         let made = self.walking.made.len();
         self.walking
             .inside
-            .push((asked, Inside::Former(node.global(), node.arguments, made)));
+            .push((asked, Inside::Former(node.global(), node.arguments(), made)));
         let fields = self.walk_parts(property, Shape::Former(node));
         self.walking.inside.truncate(depth);
         if self.walking.leaned >= depth {
@@ -694,7 +694,7 @@ impl<'s> Check<'s> {
             })?;
             return Ok(whole);
         };
-        let constructors = self.state.constructor_mentions(&self.work, node.mention);
+        let constructors = self.state.constructor_mentions(&self.work, node.mention());
         let read = property.constructors_read(self, node)?;
         let mut sum: Option<P::Answer> = None;
         for (number, constructor) in constructors.into_iter().enumerate() {
@@ -751,11 +751,11 @@ impl<'s> Check<'s> {
         type_: Value,
         neutral: Neutral,
     ) -> Rule<P::Answer> {
-        let node = self.state.region.neutrals[neutral.0];
-        let Some(Elimination::Match(closure)) = node.elimination else {
+        let node = self.state.region()[neutral];
+        let Some(Elimination::Match(closure)) = node.elimination() else {
             return Err(Wrong::Malformed.into());
         };
-        let closure = self.state.region.closures[closure.0];
+        let closure = self.state.region()[closure];
         let asked = property.asked();
         let again = self.walking.inside.iter().any(|&(met, inside)| {
             met == asked
@@ -764,7 +764,7 @@ impl<'s> Check<'s> {
         let former = match node.eliminated() {
             Some(scrutinee) => match self.matched_type(scrutinee)? {
                 Some(scrutinee_type) => match self.weak_head(scrutinee_type)? {
-                    Value::Rigid(former) => Some((scrutinee, self.state.region.rigids[former.0])),
+                    Value::Rigid(former) => Some((scrutinee, self.state.region()[former])),
                     _ => None,
                 },
                 None => None,
@@ -785,13 +785,15 @@ impl<'s> Check<'s> {
         // builds the type chooses: the `match` is each branch, as the
         // constructors of a `type` are.
         let chosen = self.names_chosen(scrutinee)?;
-        let constructors = self.state.constructor_mentions(&self.work, former.mention);
+        let constructors = self
+            .state
+            .constructor_mentions(&self.work, former.mention());
         let (written, default) = self.state.match_branches(&self.work, closure)?;
         type Branch = (Arm, Vec<Value>, Option<Value>);
         let mut arms: Vec<Branch> = Vec::new();
         for (number, _) in written {
             let constructor = *constructors.get(number as usize).ok_or(Wrong::Malformed)?;
-            let constructed = self.constructed(former, constructor, closure.environment)?;
+            let constructed = self.constructed(former, constructor, closure.environment())?;
             let bound: Vec<Value> = constructed
                 .fields
                 .into_iter()
@@ -811,9 +813,11 @@ impl<'s> Check<'s> {
         let mut whole: Option<P::Answer> = None;
         let mut outcome = Ok(());
         for (arm, bound, value) in arms {
-            let before = self.state.region.refined();
+            let before = self.state.region().refined();
             if let (Some(local), Some(value)) = (variable, value) {
-                self.state.region.refine(local, value, &mut self.memos);
+                self.state
+                    .region_mut()
+                    .refine(local, value, &mut self.memos);
             }
             // The pieces of a value chosen are chosen.
             let pieces = self.walking.chosen.len();
@@ -822,7 +826,7 @@ impl<'s> Check<'s> {
             }
             let branch = self.branch_answer(property, closure, arm, &bound);
             self.walking.chosen.truncate(pieces);
-            self.state.region.restore(before, &mut self.memos);
+            self.state.region_mut().restore(before, &mut self.memos);
             // A branch that is the same `match` again is, over a value
             // whoever builds the type chooses, a value further on, not the
             // same: it is what the walk assumes until it knows.
@@ -877,10 +881,9 @@ impl<'s> Check<'s> {
         let branch = self.state.enter_branch(&self.work, closure, arm, bound)?;
         let branch = self.weak_head(branch)?;
         if let Value::Neutral(neutral) = branch
-            && let Some(Elimination::Match(inner)) =
-                self.state.region.neutrals[neutral.0].elimination
+            && let Some(Elimination::Match(inner)) = self.state.region()[neutral].elimination()
         {
-            let inner = self.state.region.closures[inner.0];
+            let inner = self.state.region()[inner];
             if self.state.same_term(inner, closure) {
                 return Ok(None);
             }
@@ -906,17 +909,17 @@ impl<'s> Check<'s> {
         let parameters = self.state.parameters(&self.work, node.global())?;
         let (before, now) = (
             before.unwrap_or(Arguments::NONE),
-            node.arguments.unwrap_or(Arguments::NONE),
+            node.arguments().unwrap_or(Arguments::NONE),
         );
-        let count = before.count.min(parameters);
-        if count != now.count.min(parameters) {
+        let count = before.count().min(parameters);
+        if count != now.count().min(parameters) {
             return Ok(false);
         }
         let argument = |check: &Self, arguments: Arguments, position: u32| {
             check
                 .state
-                .region
-                .value(arguments.start + position)
+                .region()
+                .value(arguments.start() + position)
                 .ok_or(Wrong::Malformed)
         };
         let mut differ = Vec::new();
@@ -970,10 +973,10 @@ impl<'s> Check<'s> {
         opened: usize,
     ) -> Rule<bool> {
         let parameters = self.state.parameters(&self.work, node.global())?;
-        let now = node.arguments.unwrap_or(Arguments::NONE);
-        let mut arguments = Vec::with_capacity(now.count.min(parameters) as usize);
-        for position in 0..now.count.min(parameters) {
-            let argument = self.state.region.value(now.start + position);
+        let now = node.arguments().unwrap_or(Arguments::NONE);
+        let mut arguments = Vec::with_capacity(now.count().min(parameters) as usize);
+        for position in 0..now.count().min(parameters) {
+            let argument = self.state.region().value(now.start() + position);
             arguments.push(argument.ok_or(Wrong::Malformed)?);
         }
         let opened = opened.min(self.walking.made.len());
@@ -1021,24 +1024,26 @@ impl<'s> Check<'s> {
                 }
             }
         }
-        let outer = self.state.region.refined();
+        let outer = self.state.region().refined();
         for &(local, earlier) in &renamed {
-            self.state.region.refine(local, earlier, &mut self.memos);
+            self.state
+                .region_mut()
+                .refine(local, earlier, &mut self.memos);
         }
         let alike = (|| {
             for &(local, earlier) in &renamed {
-                let type_ = self.state.region.locals[local.0].type_;
+                let type_ = self.state.region()[local].type_();
                 let Value::Local(earlier) = earlier else {
                     return Ok(false);
                 };
-                let earlier_type = self.state.region.locals[earlier.0].type_;
+                let earlier_type = self.state.region()[earlier].type_();
                 if !self.conversion(type_, earlier_type)?.is_equal() {
                     return Ok(false);
                 }
             }
-            self.same_arguments(before, node.arguments, parameters)
+            self.same_arguments(before, node.arguments(), parameters)
         })();
-        self.state.region.restore(outer, &mut self.memos);
+        self.state.region_mut().restore(outer, &mut self.memos);
         Ok(alike?)
     }
 
@@ -1080,11 +1085,11 @@ impl<'s> Check<'s> {
             }
             match self.weak_head(at)? {
                 Value::Rigid(rigid) => {
-                    let given = self.state.region.rigids[rigid.0]
-                        .arguments
+                    let given = self.state.region()[rigid]
+                        .arguments()
                         .unwrap_or(Arguments::NONE);
-                    for position in 0..given.count {
-                        let argument = self.state.region.value(given.start + position);
+                    for position in 0..given.count() {
+                        let argument = self.state.region().value(given.start() + position);
                         work.push(argument.ok_or(Wrong::Malformed)?);
                     }
                 }
@@ -1124,7 +1129,7 @@ impl<'s> Property<'s> for HoldsCode {
     fn leaf(&mut self, check: &mut Check<'s>, _: Value, shape: Shape) -> Rule<Option<bool>> {
         Ok(match shape {
             Shape::Function(closure) => {
-                let node = check.state.region.closures[closure.0];
+                let node = check.state.region()[closure];
                 Some(check.kind_read(node)? == luminus_terms::Kind::Runs)
             }
             Shape::Tuple(_) | Shape::Former(_) | Shape::Declared(..) => None,
@@ -1256,7 +1261,7 @@ impl<'s> Property<'s> for HoldsChosen {
     fn leaf(&mut self, check: &mut Check<'s>, _: Value, shape: Shape) -> Rule<Option<bool>> {
         Ok(match shape {
             Shape::Function(closure) => {
-                let node = check.state.region.closures[closure.0];
+                let node = check.state.region()[closure];
                 Some(
                     check.kind_read(node)? == luminus_terms::Kind::Runs
                         && check.chooses_at_compile_time(closure)?,

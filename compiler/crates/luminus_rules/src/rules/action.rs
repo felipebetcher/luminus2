@@ -130,13 +130,13 @@ impl<'s> Check<'s> {
         match self.state.declaration(&self.work, global) {
             Some(Declaration::Definition { .. } | Declaration::Declared { .. }) => {
                 Ok(match self.state.block_of(global) {
-                    None => self.work.acts(global.member).map(Acts::is_action),
-                    Some(block) => block.acts(global.member).map(Acts::is_action),
+                    None => self.work.acts(global.member()).map(Acts::is_action),
+                    Some(block) => block.acts(global.member()).map(Acts::is_action),
                 })
             }
             Some(Declaration::External { .. }) => {
-                let key = (global.source.0, global.member);
-                if self.state.shortcuts.kept
+                let key = (global.source(), global.member());
+                if self.limits.tuning.shortcuts.kept
                     && let Some(known) = self.memos.by_type.get(&key)
                 {
                     return Ok(Some(*known));
@@ -166,7 +166,7 @@ impl<'s> Check<'s> {
             Some(Declaration::Definition { .. } | Declaration::Declared { .. })
         );
         if defined && self.state.block_of(global).is_none() {
-            self.reason(Reason::Member(global.member), acts);
+            self.reason(Reason::Member(global.member()), acts);
         } else if acts == Some(true) {
             self.reason(Reason::Own, acts);
         }
@@ -221,8 +221,8 @@ impl<'s> Check<'s> {
         let callee = self.state.force(&self.work, function)?;
         let named = match callee {
             Value::Neutral(neutral) => {
-                let node = self.state.region.neutrals[neutral.0];
-                matches!(node.head, Head::Definition { .. }) && node.elimination.is_none()
+                let node = self.state.region()[neutral];
+                matches!(node.head(), Head::Definition { .. }) && node.elimination().is_none()
             }
             _ => false,
         };
@@ -244,21 +244,21 @@ impl<'s> Check<'s> {
                     return Ok(Verdict::Term);
                 }
                 Value::Rigid(rigid) => {
-                    let node = self.state.region.rigids[rigid.0];
-                    let Some(arguments) = node.arguments else {
+                    let node = self.state.region()[rigid];
+                    let Some(arguments) = node.arguments() else {
                         return Ok(Verdict::Term);
                     };
-                    return self.all_known(arguments.start, arguments.count, members);
+                    return self.all_known(arguments.start(), arguments.count(), members);
                 }
                 Value::Tuple(tuple) => {
-                    let fields = self.state.region.tuples[tuple.0].fields;
-                    return self.all_known(fields.start, fields.count, members);
+                    let fields = self.state.region()[tuple].fields();
+                    return self.all_known(fields.start(), fields.count(), members);
                 }
                 // A number holds no function; a list holds its values.
                 Value::Literal(literal) => {
-                    return match self.state.region.literals[literal.0] {
+                    return match self.state.region()[literal] {
                         LiteralNode::List { items, .. } => {
-                            self.all_known(items.start, items.count, members)
+                            self.all_known(items.start(), items.count(), members)
                         }
                         _ => Ok(Verdict::Term),
                     };
@@ -270,14 +270,14 @@ impl<'s> Check<'s> {
                     None => return self.variable_known(local),
                 },
                 Value::Neutral(neutral) => {
-                    let node = self.state.region.neutrals[neutral.0];
-                    if let (Head::Definition(mention), None) = (node.head, node.elimination) {
+                    let node = self.state.region()[neutral];
+                    if let (Head::Definition(mention), None) = (node.head(), node.elimination()) {
                         let global = mention.global();
                         return Ok(match self.acts_of(global)? {
                             Some(true) => Verdict::NoTerm,
                             Some(false) => Verdict::Term,
                             None => {
-                                members.push(Leaned::Member(global.member));
+                                members.push(Leaned::Member(global.member()));
                                 Verdict::Undecided
                             }
                         });
@@ -301,7 +301,7 @@ impl<'s> Check<'s> {
     fn all_known(&mut self, start: u32, count: u32, members: &mut Vec<Leaned>) -> Rule<Verdict> {
         let mut verdict = Verdict::Term;
         for position in 0..count {
-            let part = self.state.region.value(start + position);
+            let part = self.state.region().value(start + position);
             let part = part.ok_or(Wrong::Malformed)?;
             verdict = verdict.max(self.nested(|check| check.known(part, members))?);
             if verdict == Verdict::NoTerm {
@@ -321,13 +321,13 @@ impl<'s> Check<'s> {
 
     /// What a call through a function written in place runs.
     fn ran_by(&mut self, closure: Closure, members: &mut Vec<Leaned>) -> Verdict {
-        let node = self.state.region.closures[closure.0];
+        let node = self.state.region()[closure];
         // A function of another block is reached only through a
         // definition that is no action, whose body runs none.
-        if node.instance != self.state.root {
+        if node.instance() != self.state.root() {
             return Verdict::Term;
         }
-        self.ran_of(node.term, members)
+        self.ran_of(node.term(), members)
     }
 
     /// What a call through a function of the block in work runs.
@@ -359,11 +359,11 @@ impl<'s> Check<'s> {
     /// value is held `ghost` where the value is, at any depth of
     /// patterns: O(that depth).
     fn variable_known(&mut self, local: Local) -> Rule<Verdict> {
-        let node = self.state.region.locals[local.0];
-        if node.called_through {
+        let node = self.state.region()[local];
+        if node.called_through() {
             return Ok(Verdict::Term);
         }
-        let holding = match node.origin {
+        let holding = match node.origin() {
             // A join point runs what its function runs, and nothing
             // through itself while its body is walked.
             Origin::Join { function } => {
@@ -377,7 +377,7 @@ impl<'s> Check<'s> {
         };
         let mut ghost = match holding {
             Holding::Erased => true,
-            Holding::Held { mark, tracked } => match self.held(mark, node.type_, Held::Linear) {
+            Holding::Held { mark, tracked } => match self.held(mark, node.type_(), Held::Linear) {
                 Ok(Held::Ghost) => true,
                 Ok(Held::Free) => tracked,
                 Ok(_) | Err(Refusal::Stuck(_)) => false,
@@ -388,7 +388,7 @@ impl<'s> Check<'s> {
         // holds it: `ghost` out of a value held `ghost`
         // (`language/syntax.md`, Taking a value apart). The value is read
         // as it was written, before what a branch learned of it.
-        if !ghost && let Origin::Field { from, .. } = node.origin {
+        if !ghost && let Origin::Field { from, .. } = node.origin() {
             ghost = match from {
                 Value::Local(outer) if outer != local => {
                     self.nested(|check| check.variable_known(outer))? == Verdict::Term
@@ -411,12 +411,12 @@ impl<'s> Check<'s> {
         let mut fields = Vec::new();
         let mut at = neutral;
         let local = loop {
-            let node = self.state.region.neutrals[at.0];
-            let Some(Elimination::Project(field)) = node.elimination else {
+            let node = self.state.region()[at];
+            let Some(Elimination::Project(field)) = node.elimination() else {
                 return Ok(false);
             };
             fields.push(field);
-            match (node.of, node.head) {
+            match (node.of(), node.head()) {
                 (Some(of), _) => at = of,
                 (None, Head::Local(local)) => break local,
                 _ => return Ok(false),
@@ -425,7 +425,7 @@ impl<'s> Check<'s> {
         if self.nested(|check| check.variable_known(local))? == Verdict::Term {
             return Ok(true);
         }
-        let mut type_ = self.state.region.locals[local.0].type_;
+        let mut type_ = self.state.region()[local].type_();
         let mut value = Value::Local(local);
         while let Some(field) = fields.pop() {
             let Some(record) = self.record(type_)? else {
@@ -464,18 +464,18 @@ impl<'s> Check<'s> {
     /// text of the type, once for each function type: O(the type), and
     /// O(1) after.
     pub(crate) fn called_through(&mut self, closure: Closure) -> Result<Vec<u32>, Wrong> {
-        let node = self.state.region.closures[closure.0];
-        let source = self.state.region.instances[node.instance.0].source;
-        let key = (source.0, node.term);
-        if self.state.shortcuts.kept
+        let node = self.state.region()[closure];
+        let source = self.state.region()[node.instance()].source();
+        let key = (source, node.term());
+        if self.limits.tuning.shortcuts.kept
             && let Some(&(start, end)) = self.memos.called.get(&key)
         {
             return Ok(self.memos.called_positions[start as usize..end as usize].to_vec());
         }
         let mut called = Vec::new();
         match self.state.block_at(source) {
-            None => calls_through(&self.work, node.term, &mut called),
-            Some(block) => calls_through(&**block, node.term, &mut called),
+            None => calls_through(&self.work, node.term(), &mut called),
+            Some(block) => calls_through(&**block, node.term(), &mut called),
         }
         called.sort_unstable();
         called.dedup();

@@ -74,11 +74,11 @@ impl<'s> Check<'s> {
     ) -> Result<Option<Value>, Wrong> {
         let mut given = Vec::with_capacity(2);
         for run in runs {
-            for position in 0..run.count {
+            for position in 0..run.count() {
                 given.push(
                     self.state
-                        .region
-                        .value(run.start + position)
+                        .region()
+                        .value(run.start() + position)
                         .ok_or(Wrong::Malformed)?,
                 );
             }
@@ -86,10 +86,10 @@ impl<'s> Check<'s> {
         let [type_, value] = given[..] else {
             return Ok(None);
         };
-        let rep = self.state.region.rigid(RigidNode {
-            mention: member.mention,
-            arguments: None,
-        });
+        let rep = self
+            .state
+            .region_mut()
+            .rigid(RigidNode::new(member.mention(), None));
         let Some(laid) = self.layout_of(member, type_)? else {
             return Ok(None);
         };
@@ -113,7 +113,7 @@ impl<'s> Check<'s> {
 
     /// The type `rep` states at a type and a value: `Rep(layout(T))`.
     fn rep_type(&mut self, rep: RigidNode, type_: Value, value: Value) -> Result<Value, Wrong> {
-        let declared = self.state.declared_type(&self.work, rep.mention)?;
+        let declared = self.state.declared_type(&self.work, rep.mention())?;
         let Value::FunctionType(closure) = self.weak_head(declared)? else {
             return Err(Wrong::Malformed);
         };
@@ -128,14 +128,14 @@ impl<'s> Check<'s> {
         let Value::Rigid(rigid) = self.weak_head(type_)? else {
             return Ok(None);
         };
-        let node = self.state.region.rigids[rigid.0];
-        let given = node.arguments.unwrap_or(Arguments::NONE);
-        let mut arguments = Vec::with_capacity(given.count as usize);
-        for position in 0..given.count {
+        let node = self.state.region()[rigid];
+        let given = node.arguments().unwrap_or(Arguments::NONE);
+        let mut arguments = Vec::with_capacity(given.count() as usize);
+        for position in 0..given.count() {
             arguments.push(
                 self.state
-                    .region
-                    .value(given.start + position)
+                    .region()
+                    .value(given.start() + position)
                     .ok_or(Wrong::Malformed)?,
             );
         }
@@ -194,7 +194,7 @@ impl<'s> Check<'s> {
                         let [byte] = items[..] else {
                             return Ok(None);
                         };
-                        let Value::Rigid(list_rigid) = self.state.region.rigid(list) else {
+                        let Value::Rigid(list_rigid) = self.state.region_mut().rigid(list) else {
                             return Err(Wrong::Malformed);
                         };
                         let parameters = self.state.run_of(&[byte]);
@@ -272,10 +272,10 @@ impl<'s> Check<'s> {
             return Ok(None);
         };
         let parameters = self.state.parameters(&self.work, former.global())?;
-        let arguments = node.arguments.unwrap_or(Arguments::NONE);
+        let arguments = node.arguments().unwrap_or(Arguments::NONE);
         Ok(Some((
             Fields::Given {
-                constructor: node.mention,
+                constructor: node.mention(),
                 arguments,
                 parameters,
             },
@@ -353,7 +353,7 @@ impl<'s> Check<'s> {
         types: [Value; 2],
         value: Value,
     ) -> Result<Value, Wrong> {
-        let Value::Rigid(sides) = self.state.region.rigid(sides) else {
+        let Value::Rigid(sides) = self.state.region_mut().rigid(sides) else {
             return Err(Wrong::Malformed);
         };
         let arguments = self.state.run_of(&[types[0], types[1], value]);
@@ -413,7 +413,7 @@ impl<'s> Check<'s> {
                     let Some((unit, _)) = self.former_of(result)? else {
                         return Ok(None);
                     };
-                    let Value::Rigid(unit) = self.state.region.rigid(unit) else {
+                    let Value::Rigid(unit) = self.state.region_mut().rigid(unit) else {
                         return Err(Wrong::Malformed);
                     };
                     break self
@@ -462,7 +462,7 @@ impl<'s> Check<'s> {
         let mut value = unit;
         for head in heads.into_iter().rev() {
             let pair = self.state.run_of(&[head, value]);
-            value = self.state.region.tuple(pair);
+            value = self.state.region_mut().tuple(pair);
         }
         Ok(Some(value))
     }
@@ -481,8 +481,8 @@ impl<'s> Check<'s> {
                 ..
             } => Ok(self
                 .state
-                .region
-                .value(arguments.start + parameters + position)),
+                .region()
+                .value(arguments.start() + parameters + position)),
         }
     }
 
@@ -500,7 +500,7 @@ impl<'s> Check<'s> {
             return Ok(None);
         };
         let Some((read_global, read)) =
-            self.stated_mention(Stating::RepWord(word), Some((of, global.member)))?
+            self.stated_mention(Stating::RepWord(word), Some((of, global.member())))?
         else {
             return Ok(None);
         };

@@ -540,10 +540,7 @@ pub(crate) fn field_of(
     else {
         return Err(no_such_field(check));
     };
-    let field = luminus_rules::FieldAt {
-        constructor: fields.constructor,
-        field: position as u32,
-    };
+    let field = luminus_rules::FieldAt::new(fields.constructor, position as u32);
     let cell = match check.field_cell(of, field)? {
         luminus_rules::FieldCell::None => return Ok(Field::Content(position as u32, at)),
         cell => cell_type(check, of, field, cell)?,

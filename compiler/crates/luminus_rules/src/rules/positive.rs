@@ -104,15 +104,15 @@ struct Reading {
     matches: Vec<ClosureNode>,
     /// The parameters each `type` and each definition uses only
     /// positively, once found.
-    positive: Map<(u32, Member), Vec<bool>>,
+    positive: Map<(crate::rules::value::Source, Member), Vec<bool>>,
     /// Those being found, outermost first, with what is assumed of each.
-    assumed: Vec<((u32, Member), Vec<bool>)>,
+    assumed: Vec<((crate::rules::value::Source, Member), Vec<bool>)>,
     /// The outermost of them that an answer leaned on since it was last
     /// raised: an answer found while leaning on an outer one is not kept.
     leaned: usize,
     /// Whether the body of a definition, with each parameter a variable,
     /// holds a type of the block only strictly positively.
-    bodies: Map<(u32, Member), bool>,
+    bodies: Map<(crate::rules::value::Source, Member), bool>,
 }
 
 type Rule<T> = Result<T, Refusal>;
@@ -137,7 +137,7 @@ impl<'s> Check<'s> {
             leaned: usize::MAX,
             bodies: Map::default(),
         };
-        let root = self.state.root;
+        let root = self.state.root();
         for &former in formers {
             let mention = self
                 .state
@@ -150,7 +150,7 @@ impl<'s> Check<'s> {
                     while telescope.given() < telescope.count() {
                         let type_ = self.parameter(telescope)?;
                         if !self.strictly(&mut reading, type_)? {
-                            return Ok(Some((of.global().member, Some(field))));
+                            return Ok(Some((of.global().member(), Some(field))));
                         }
                         self.bind(telescope)?;
                         field += 1;
@@ -163,13 +163,13 @@ impl<'s> Check<'s> {
                 let Value::Rigid(result) = self.weak_head(result)? else {
                     return Err(Wrong::ConstructorResult.into());
                 };
-                let given = self.state.region.rigids[result.0]
-                    .arguments
+                let given = self.state.region()[result]
+                    .arguments()
                     .unwrap_or(Arguments::NONE);
-                for index in parameters.len() as u32..given.count {
-                    let index = self.state.region.value(given.start + index);
+                for index in parameters.len() as u32..given.count() {
+                    let index = self.state.region().value(given.start() + index);
                     if self.occurs(&reading, index.ok_or(Wrong::Malformed)?, false)? {
-                        return Ok(Some((of.global().member, None)));
+                        return Ok(Some((of.global().member(), None)));
                     }
                 }
             }
@@ -190,14 +190,11 @@ impl<'s> Check<'s> {
                         variables.push(local);
                     }
                 }
-                Some(self.given(&telescope)).filter(|given| given.count > 0)
+                Some(self.given(&telescope)).filter(|given| given.count() > 0)
             }
             _ => None,
         };
-        let node = RigidNode {
-            mention: former,
-            arguments,
-        };
+        let node = RigidNode::new(former, arguments);
         Ok((node, variables))
     }
 
@@ -210,7 +207,7 @@ impl<'s> Check<'s> {
         let mut met = |met: Met| match (met, sought) {
             (Met::Local(local), Sought::Parameter(parameter)) => local == parameter,
             (Met::Global(global), Sought::Block) => {
-                if global.source.0 == 0 {
+                if global.source().is_work() {
                     globals.push(global);
                 }
                 false
@@ -228,7 +225,7 @@ impl<'s> Check<'s> {
         }
         for global in globals {
             let found = match self.state.declaration(&self.work, global) {
-                Some(Declaration::Former { .. }) => reading.block.contains(&global.member),
+                Some(Declaration::Former { .. }) => reading.block.contains(&global.member()),
                 Some(Declaration::Constructor { former, .. }) => {
                     choosing && reading.block.contains(&former)
                 }
@@ -249,10 +246,10 @@ impl<'s> Check<'s> {
         let type_ = self.state.force(&self.work, type_)?;
         self.nested(|check| match type_ {
             Value::Sort(..) => Ok(true),
-            Value::Unknown(flexible) => Err(Refusal::Stuck(
-                check.state.region.flexibles[flexible.0].unknown,
-            )),
-            Value::Local(local) => match check.state.region.locals[local.0].value {
+            Value::Unknown(flexible) => {
+                Err(Refusal::Stuck(check.state.region()[flexible].unknown()))
+            }
+            Value::Local(local) => match check.state.region()[local].value() {
                 Some(value) => check.strictly(reading, value),
                 None => Ok(true),
             },
@@ -280,7 +277,7 @@ impl<'s> Check<'s> {
                 Ok(true)
             }
             Value::Rigid(rigid) => {
-                let node = check.state.region.rigids[rigid.0];
+                let node = check.state.region()[rigid];
                 check.strictly_applied(reading, type_, node)
             }
             Value::Neutral(neutral) => check.strictly_waiting(reading, neutral),
@@ -299,25 +296,25 @@ impl<'s> Check<'s> {
         whole: Value,
         node: RigidNode,
     ) -> Rule<bool> {
-        let given = node.arguments.unwrap_or(Arguments::NONE);
+        let given = node.arguments().unwrap_or(Arguments::NONE);
         let argument = |check: &Self, position: u32| {
             check
                 .state
-                .region
-                .value(given.start + position)
+                .region()
+                .value(given.start() + position)
                 .ok_or(Wrong::Malformed)
         };
         match self.state.declaration(&self.work, node.global()) {
             Some(Declaration::Former { parameters, .. }) => {
                 let of_block = matches!(reading.sought, Sought::Block)
-                    && node.global().source.0 == 0
-                    && reading.block.contains(&node.global().member);
+                    && node.global().source().is_work()
+                    && reading.block.contains(&node.global().member());
                 let positive = if of_block {
                     Vec::new()
                 } else {
-                    self.positive_parameters(reading, node.mention)?
+                    self.positive_parameters(reading, node.mention())?
                 };
-                for position in 0..given.count {
+                for position in 0..given.count() {
                     let value = argument(self, position)?;
                     let read_on = position < parameters
                         && positive.get(position as usize).copied().unwrap_or(false);
@@ -335,7 +332,7 @@ impl<'s> Check<'s> {
             // A declared former reads each argument as its declaration
             // states, and holds none of an argument it does not name.
             Some(Declaration::External { polarities, .. }) => {
-                for position in 0..given.count {
+                for position in 0..given.count() {
                     let value = argument(self, position)?;
                     let stands = match polarities.of(position) {
                         Polarity::Contained => self.strictly(reading, value)?,
@@ -363,16 +360,14 @@ impl<'s> Check<'s> {
         let mut chain = Vec::new();
         let mut at = Some(neutral);
         while let Some(neutral) = at {
-            let node = self.state.region.neutrals[neutral.0];
-            chain.push((neutral, node.elimination));
-            at = node.of;
+            let node = self.state.region()[neutral];
+            chain.push((neutral, node.elimination()));
+            at = node.of();
         }
         chain.reverse();
-        let head = self.state.region.neutrals[neutral.0].head;
+        let head = self.state.region()[neutral].head();
         match head {
-            Head::Unknown(flexible) => Err(Refusal::Stuck(
-                self.state.region.flexibles[flexible.0].unknown,
-            )),
+            Head::Unknown(flexible) => Err(Refusal::Stuck(self.state.region()[flexible].unknown())),
             Head::Definition(mention) => {
                 let global = mention.global();
                 let inside = reading
@@ -391,8 +386,8 @@ impl<'s> Check<'s> {
                         return Ok(false);
                     }
                     let positive = self.positive_parameters(reading, mention)?;
-                    for position in 0..arguments.count {
-                        let value = self.state.region.value(arguments.start + position);
+                    for position in 0..arguments.count() {
+                        let value = self.state.region().value(arguments.start() + position);
                         let value = value.ok_or(Wrong::Malformed)?;
                         let stands = if positive.get(position as usize).copied().unwrap_or(false) {
                             self.strictly(reading, value)?
@@ -426,7 +421,7 @@ impl<'s> Check<'s> {
             | Head::Join(..)
             | Head::Unopened(_) => Ok(!self.occurs(reading, whole, false)?),
             Head::Local(local) => {
-                if self.state.region.locals[local.0].value.is_some()
+                if self.state.region()[local].value().is_some()
                     && let Some(opened) = self.state.unfolded(&self.work, neutral)?
                 {
                     return self.strictly(reading, opened);
@@ -463,10 +458,10 @@ impl<'s> Check<'s> {
         closure: crate::rules::value::Closure,
         after: &[Elimination],
     ) -> Rule<bool> {
-        let node = self.state.region.closures[closure.0];
+        let node = self.state.region()[closure];
         let former = match self.matched_type(scrutinee)? {
             Some(type_) => match self.weak_head(type_)? {
-                Value::Rigid(former) => Some(self.state.region.rigids[former.0]),
+                Value::Rigid(former) => Some(self.state.region()[former]),
                 _ => None,
             },
             None => None,
@@ -488,9 +483,9 @@ impl<'s> Check<'s> {
             let mut walk = Walk::new(&mut met).values_only();
             let mentions = self.mentions_term(&mut walk, motive)?;
             mentions != Mentions::No
-                || globals
-                    .iter()
-                    .any(|global| global.source.0 == 0 && reading.block.contains(&global.member))
+                || globals.iter().any(|global| {
+                    global.source().is_work() && reading.block.contains(&global.member())
+                })
         };
         let again = reading
             .matches
@@ -499,12 +494,14 @@ impl<'s> Check<'s> {
         let Some(former) = former.filter(|_| !chooses && !again) else {
             return Ok(!self.occurs(reading, whole, false)?);
         };
-        let constructors = self.state.constructor_mentions(&self.work, former.mention);
+        let constructors = self
+            .state
+            .constructor_mentions(&self.work, former.mention());
         let (written, default) = self.state.match_branches(&self.work, node)?;
         let mut arms: Vec<(Arm, Vec<Value>)> = Vec::new();
         for (number, _) in written {
             let constructor = *constructors.get(number as usize).ok_or(Wrong::Malformed)?;
-            let constructed = self.constructed(former, constructor, node.environment)?;
+            let constructed = self.constructed(former, constructor, node.environment())?;
             let fields = constructed
                 .fields
                 .into_iter()
@@ -537,7 +534,7 @@ impl<'s> Check<'s> {
     /// only positively.
     fn positive_parameters(&mut self, reading: &mut Reading, mention: Mention) -> Rule<Vec<bool>> {
         let global = mention.global();
-        let key = (global.source.0, global.member);
+        let key = (global.source(), global.member());
         if let Some(known) = reading.positive.get(&key) {
             return Ok(known.clone());
         }
@@ -612,7 +609,7 @@ impl<'s> Check<'s> {
     /// Whether every field of every constructor of a `type` applied
     /// holds what is looked for only strictly positively.
     fn fields_stand(&mut self, reading: &mut Reading, node: RigidNode) -> Rule<bool> {
-        for constructor in self.state.constructor_mentions(&self.work, node.mention) {
+        for constructor in self.state.constructor_mentions(&self.work, node.mention()) {
             let (Some(mut telescope), _) = self.fields_of(node, constructor)? else {
                 continue;
             };
@@ -655,7 +652,7 @@ impl<'s> Check<'s> {
     /// holds a type of the block only strictly positively.
     fn body_stands(&mut self, reading: &mut Reading, mention: Mention) -> Rule<bool> {
         let global = mention.global();
-        let key = (global.source.0, global.member);
+        let key = (global.source(), global.member());
         if let Some(known) = reading.bodies.get(&key) {
             return Ok(*known);
         }

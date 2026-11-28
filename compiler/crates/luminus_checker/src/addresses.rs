@@ -406,7 +406,7 @@ fn step_relation(
         Step::Field(asked) => {
             return Ok(match held {
                 Step::Field(held) if held == asked => Relation::Same,
-                Step::Field(held) if held.constructor == asked.constructor => Relation::Apart,
+                Step::Field(held) if held.constructor() == asked.constructor() => Relation::Apart,
                 // Fields of two constructors may share an offset, and no
                 // law relates their addresses (`language/memory.md`, A
                 // variant in a cell).

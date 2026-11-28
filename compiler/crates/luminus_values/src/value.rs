@@ -158,7 +158,7 @@ macro_rules! handle {
     ($(#[$doc:meta])* $name:ident, $node:ident) => {
         $(#[$doc])*
         #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
-        pub struct $name(pub Id<$node>);
+        pub struct $name(pub(crate) Id<$node>);
     };
 }
 
@@ -232,8 +232,22 @@ handle!(
 /// The values a term is read in.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Environment {
-    pub frame: Option<Frame>,
-    pub visible: u32,
+    pub(crate) frame: Option<Frame>,
+    pub(crate) visible: u32,
+}
+
+impl Environment {
+    #[inline]
+    #[must_use]
+    pub fn frame(&self) -> Option<Frame> {
+        self.frame
+    }
+
+    #[inline]
+    #[must_use]
+    pub fn visible(&self) -> u32 {
+        self.visible
+    }
 }
 
 impl Environment {
@@ -261,14 +275,79 @@ impl Environment {
 }
 
 /// A block read in a check: the block in work, or one it reaches.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Source(pub u32);
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Source(pub(crate) u32);
+
+impl Source {
+    /// Whether it is the block in work.
+    #[inline]
+    #[must_use]
+    pub fn is_work(self) -> bool {
+        self.0 == 0
+    }
+}
+
+/// Where the locals made so far end: a local made later stands after
+/// (`Local::made_since`).
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+pub struct LocalsMade(u32);
+
+impl LocalsMade {
+    /// The mark before every local.
+    pub const NONE: Self = Self(0);
+
+    /// The number of locals made before the mark, for an order that
+    /// names a local beside other things. O(1).
+    #[inline]
+    #[must_use]
+    pub fn count(self) -> u32 {
+        self.0
+    }
+}
+
+impl Local {
+    /// Whether the local was made at or after a mark.
+    #[inline]
+    #[must_use]
+    pub fn made_since(self, mark: LocalsMade) -> bool {
+        self.0.index() >= mark.0 as usize
+    }
+
+    /// The mark of the locals made after this one.
+    #[inline]
+    #[must_use]
+    pub fn after(self) -> LocalsMade {
+        LocalsMade(self.0.index() as u32 + 1)
+    }
+
+    /// The mark of the locals made from this one on: an order of the
+    /// locals, the order they were made in.
+    #[inline]
+    #[must_use]
+    pub fn made(self) -> LocalsMade {
+        LocalsMade(self.0.index() as u32)
+    }
+}
 
 /// A member of a block read in a check.
 #[derive(Clone, Copy, Debug)]
 pub struct Global {
-    pub source: Source,
-    pub member: Member,
+    pub(crate) source: Source,
+    pub(crate) member: Member,
+}
+
+impl Global {
+    #[inline]
+    #[must_use]
+    pub fn member(&self) -> Member {
+        self.member
+    }
+
+    #[inline]
+    #[must_use]
+    pub fn source(&self) -> Source {
+        self.source
+    }
 }
 
 /// A member as a mention reads it: the member, and the reading of its
@@ -430,32 +509,129 @@ impl<'s> crate::evaluate::State<'s> {
 /// A run of values of the region: the arguments of a call.
 #[derive(Clone, Copy, Debug)]
 pub struct Arguments {
-    pub start: u32,
-    pub count: u32,
+    pub(crate) start: u32,
+    pub(crate) count: u32,
+}
+
+impl Arguments {
+    /// The first `count` values of the run.
+    #[inline]
+    #[must_use]
+    pub fn first(self, count: u32) -> Self {
+        Self {
+            start: self.start,
+            count,
+        }
+    }
+
+    /// The values of the run past its first `count`.
+    #[inline]
+    #[must_use]
+    pub fn skipping(self, count: u32) -> Self {
+        Self {
+            start: self.start + count,
+            count: self.count - count,
+        }
+    }
+
+    #[inline]
+    #[must_use]
+    pub fn count(&self) -> u32 {
+        self.count
+    }
+
+    #[inline]
+    #[must_use]
+    pub fn start(&self) -> u32 {
+        self.start
+    }
 }
 
 impl Arguments {
     pub const NONE: Self = Self { start: 0, count: 0 };
-
-    /// How many values the run has.
-    #[must_use]
-    pub fn count(self) -> usize {
-        self.count as usize
-    }
 }
 
 #[derive(Clone, Copy, Debug)]
 pub struct ClosureNode {
-    pub instance: Instance,
-    pub term: Term,
-    pub environment: Environment,
+    pub(crate) instance: Instance,
+    pub(crate) term: Term,
+    pub(crate) environment: Environment,
+}
+
+impl ClosureNode {
+    /// The same term read in another environment.
+    #[inline]
+    #[must_use]
+    pub fn in_environment(self, environment: Environment) -> Self {
+        Self {
+            environment,
+            ..self
+        }
+    }
+
+    /// The term read in an instance and an environment.
+    #[inline]
+    #[must_use]
+    pub fn new(instance: Instance, term: Term, environment: Environment) -> Self {
+        Self {
+            instance,
+            term,
+            environment,
+        }
+    }
+
+    #[inline]
+    #[must_use]
+    pub fn environment(&self) -> Environment {
+        self.environment
+    }
+
+    #[inline]
+    #[must_use]
+    pub fn instance(&self) -> Instance {
+        self.instance
+    }
+
+    #[inline]
+    #[must_use]
+    pub fn term(&self) -> Term {
+        self.term
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
 pub struct RigidNode {
-    pub mention: Mention,
+    pub(crate) mention: Mention,
     /// None for the member alone, as a function not called yet is.
-    pub arguments: Option<Arguments>,
+    pub(crate) arguments: Option<Arguments>,
+}
+
+impl RigidNode {
+    /// A member as its mention reads it, at its arguments.
+    #[inline]
+    #[must_use]
+    pub fn new(mention: Mention, arguments: Option<Arguments>) -> Self {
+        Self { mention, arguments }
+    }
+
+    /// The same member at other arguments.
+    #[inline]
+    #[must_use]
+    pub fn at(self, arguments: Option<Arguments>) -> Self {
+        Self { arguments, ..self }
+    }
+
+    #[inline]
+    #[must_use]
+    pub fn arguments(&self) -> Option<Arguments> {
+        self.arguments
+    }
+
+    #[inline]
+    #[must_use]
+    pub fn mention(&self) -> Mention {
+        self.mention
+    }
 }
 
 impl RigidNode {
@@ -467,7 +643,15 @@ impl RigidNode {
 
 #[derive(Clone, Copy, Debug)]
 pub struct TupleNode {
-    pub fields: Arguments,
+    pub(crate) fields: Arguments,
+}
+
+impl TupleNode {
+    #[inline]
+    #[must_use]
+    pub fn fields(&self) -> Arguments {
+        self.fields
+    }
 }
 
 /// A natural number: in place where a word of 64 bits holds it, or a
@@ -528,28 +712,78 @@ pub enum LiteralNode {
 
 #[derive(Clone, Copy, Debug)]
 pub struct LocalNode {
-    pub type_: Value,
+    pub(crate) type_: Value,
     /// What a binding is bound to; none for a variable.
-    pub value: Option<Value>,
+    pub(crate) value: Option<Value>,
     /// Where it comes from, which says how it is held.
-    pub origin: Origin,
+    pub(crate) origin: Origin,
     /// Whether it is a binder that the type of its function calls
     /// through (`action.rs`).
-    pub called_through: bool,
+    pub(crate) called_through: bool,
     /// For a binding whose value is a call that is a term only where
     /// some members not decided yet are no actions: where those members
     /// are kept, until whoever writes the block sets its value aside to
     /// the end of the block (`Check::decide_late`).
-    pub provisional: Option<(u32, u32)>,
+    pub(crate) provisional: Option<(u32, u32)>,
     /// Whether its value is one a refinement in force gave it: it has
     /// none again when the refinement ends.
-    pub refined: bool,
+    pub(crate) refined: bool,
     /// What may not end its value holds, in the table of the region:
     /// it stands where the local is taken (`holds.rs`).
-    pub holding: Option<u32>,
+    pub(crate) holding: Option<u32>,
     /// The level of the binder the writer opened for it: how many
     /// binders stood outside it. None for a local no writer bound.
-    pub level: Option<luminus_terms::BinderLevel>,
+    pub(crate) level: Option<luminus_terms::BinderLevel>,
+}
+
+impl LocalNode {
+    #[inline]
+    #[must_use]
+    pub fn called_through(&self) -> bool {
+        self.called_through
+    }
+
+    #[inline]
+    #[must_use]
+    pub fn holding(&self) -> Option<u32> {
+        self.holding
+    }
+
+    #[inline]
+    #[must_use]
+    pub fn level(&self) -> Option<luminus_terms::BinderLevel> {
+        self.level
+    }
+
+    #[inline]
+    #[must_use]
+    pub fn origin(&self) -> Origin {
+        self.origin
+    }
+
+    #[inline]
+    #[must_use]
+    pub fn provisional(&self) -> Option<(u32, u32)> {
+        self.provisional
+    }
+
+    #[inline]
+    #[must_use]
+    pub fn refined(&self) -> bool {
+        self.refined
+    }
+
+    #[inline]
+    #[must_use]
+    pub fn type_(&self) -> Value {
+        self.type_
+    }
+
+    #[inline]
+    #[must_use]
+    pub fn value(&self) -> Option<Value> {
+        self.value
+    }
 }
 
 /// Where a local comes from, which says how it is held, for the verdict
@@ -640,13 +874,64 @@ pub enum Head {
 /// no rule reads it: a cast that a rule made on the way has none.
 #[derive(Clone, Copy, Debug)]
 pub struct CastNode {
-    pub from: Value,
-    pub to: Value,
-    pub value: Value,
-    pub proof: Option<Value>,
+    pub(crate) from: Value,
+    pub(crate) to: Value,
+    pub(crate) value: Value,
+    pub(crate) proof: Option<Value>,
     /// Of a list of cells seen as an array, a cast from the array type to
     /// itself, and how it was written, so that it is written back so.
-    pub seen: Option<Seen>,
+    pub(crate) seen: Option<Seen>,
+}
+
+impl CastNode {
+    /// A value of the type `from` seen at the type `to`, along a proof
+    /// where one is given, and seen as an array where it is.
+    #[must_use]
+    pub fn new(
+        from: Value,
+        to: Value,
+        value: Value,
+        proof: Option<Value>,
+        seen: Option<Seen>,
+    ) -> Self {
+        Self {
+            from,
+            to,
+            value,
+            proof,
+            seen,
+        }
+    }
+
+    #[inline]
+    #[must_use]
+    pub fn from(&self) -> Value {
+        self.from
+    }
+
+    #[inline]
+    #[must_use]
+    pub fn proof(&self) -> Option<Value> {
+        self.proof
+    }
+
+    #[inline]
+    #[must_use]
+    pub fn seen(&self) -> Option<Seen> {
+        self.seen
+    }
+
+    #[inline]
+    #[must_use]
+    pub fn to(&self) -> Value {
+        self.to
+    }
+
+    #[inline]
+    #[must_use]
+    pub fn value(&self) -> Value {
+        self.value
+    }
 }
 
 /// How a list of cells seen as an array was written: its value is the
@@ -697,10 +982,36 @@ pub enum RowNode {
 
 #[derive(Clone, Copy, Debug)]
 pub struct ApNode {
-    pub family: Value,
-    pub left: Value,
-    pub right: Value,
-    pub proof: Value,
+    pub(crate) family: Value,
+    pub(crate) left: Value,
+    pub(crate) right: Value,
+    pub(crate) proof: Value,
+}
+
+impl ApNode {
+    #[inline]
+    #[must_use]
+    pub fn family(&self) -> Value {
+        self.family
+    }
+
+    #[inline]
+    #[must_use]
+    pub fn left(&self) -> Value {
+        self.left
+    }
+
+    #[inline]
+    #[must_use]
+    pub fn proof(&self) -> Value {
+        self.proof
+    }
+
+    #[inline]
+    #[must_use]
+    pub fn right(&self) -> Value {
+        self.right
+    }
 }
 
 /// A field of a record in a cell, by the number of its constructor and
@@ -708,8 +1019,29 @@ pub struct ApNode {
 /// variant in a cell): a record is the case of its one constructor.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct FieldAt {
-    pub constructor: u32,
-    pub field: u32,
+    pub(crate) constructor: u32,
+    pub(crate) field: u32,
+}
+
+impl FieldAt {
+    /// The field of that number of the constructor of that number.
+    #[inline]
+    #[must_use]
+    pub fn new(constructor: u32, field: u32) -> Self {
+        Self { constructor, field }
+    }
+
+    #[inline]
+    #[must_use]
+    pub fn constructor(&self) -> u32 {
+        self.constructor
+    }
+
+    #[inline]
+    #[must_use]
+    pub fn field(&self) -> u32 {
+        self.field
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -735,26 +1067,58 @@ pub enum Elimination {
 
 #[derive(Clone, Copy, Debug)]
 pub struct NeutralNode {
-    pub head: Head,
+    pub(crate) head: Head,
     /// The neutral this one eliminates; none where it eliminates a local
     /// or an unknown itself, or is a definition alone.
-    pub of: Option<Neutral>,
+    pub(crate) of: Option<Neutral>,
     /// None for a definition alone.
-    pub elimination: Option<Elimination>,
+    pub(crate) elimination: Option<Elimination>,
     /// The same value opened, once it is asked: with its head opened
     /// one step, or, where `whole`, its weak head.
-    pub unfolded: Option<Value>,
+    pub(crate) unfolded: Option<Value>,
     /// Whether the cell holds the weak head of the neutral, which is no
     /// neutral and read no variable a refinement defined, in place of
     /// one step: the steps between are kept nowhere (Space).
-    pub whole: bool,
+    pub(crate) whole: bool,
     /// Whether a rule that compares filled the cell, a cast or a `match`
     /// on a proof: what it found may rest on a refinement, so no weak
     /// head is kept for a neutral that opened through it.
-    pub compared: bool,
+    pub(crate) compared: bool,
     /// Whether each elimination from the head on is a call or a
     /// projection: such a neutral over a proof is a proof (`convert.rs`).
-    pub plain: bool,
+    pub(crate) plain: bool,
+}
+
+impl NeutralNode {
+    #[inline]
+    #[must_use]
+    pub fn elimination(&self) -> Option<Elimination> {
+        self.elimination
+    }
+
+    #[inline]
+    #[must_use]
+    pub fn head(&self) -> Head {
+        self.head
+    }
+
+    #[inline]
+    #[must_use]
+    pub fn of(&self) -> Option<Neutral> {
+        self.of
+    }
+
+    #[inline]
+    #[must_use]
+    pub fn plain(&self) -> bool {
+        self.plain
+    }
+
+    #[inline]
+    #[must_use]
+    pub fn unfolded(&self) -> Option<Value> {
+        self.unfolded
+    }
 }
 
 impl NeutralNode {
@@ -783,33 +1147,89 @@ impl NeutralNode {
 
 #[derive(Clone, Copy, Debug)]
 pub struct FlexibleNode {
-    pub unknown: Unknown,
+    pub(crate) unknown: Unknown,
     /// The values of the binders the unknown was made under.
-    pub environment: Environment,
+    pub(crate) environment: Environment,
     /// The value of its solution here, once it is solved and asked.
-    pub solved: Option<Value>,
+    pub(crate) solved: Option<Value>,
+}
+
+impl FlexibleNode {
+    #[inline]
+    #[must_use]
+    pub fn environment(&self) -> Environment {
+        self.environment
+    }
+
+    #[inline]
+    #[must_use]
+    pub fn unknown(&self) -> Unknown {
+        self.unknown
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
 pub struct SuspensionNode {
-    pub closure: ClosureNode,
-    pub forced: Option<Value>,
+    pub(crate) closure: ClosureNode,
+    pub(crate) forced: Option<Value>,
+}
+
+impl SuspensionNode {
+    #[inline]
+    #[must_use]
+    pub fn closure(&self) -> ClosureNode {
+        self.closure
+    }
+
+    #[inline]
+    #[must_use]
+    pub fn forced(&self) -> Option<Value> {
+        self.forced
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
 pub struct FrameNode {
-    pub parent: Environment,
-    pub start: u32,
+    pub(crate) parent: Environment,
+    pub(crate) start: u32,
     /// The binders whose values stand outside it: those of `parent`.
     /// The first value of the frame is the binder opened there.
-    pub outside: luminus_terms::Depth,
+    pub(crate) outside: luminus_terms::Depth,
+}
+
+impl FrameNode {
+    #[inline]
+    #[must_use]
+    pub fn parent(&self) -> Environment {
+        self.parent
+    }
+
+    #[inline]
+    #[must_use]
+    pub fn start(&self) -> u32 {
+        self.start
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
 pub struct InstanceNode {
-    pub source: Source,
+    pub(crate) source: Source,
     /// The mention this reading is under; none for the block in work.
-    pub under: Option<(Instance, Option<Site>)>,
+    pub(crate) under: Option<(Instance, Option<Site>)>,
+}
+
+impl InstanceNode {
+    #[inline]
+    #[must_use]
+    pub fn source(&self) -> Source {
+        self.source
+    }
+
+    #[inline]
+    #[must_use]
+    pub fn under(&self) -> Option<(Instance, Option<Site>)> {
+        self.under
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -897,39 +1317,39 @@ pub enum ReadUnder {
 /// The storage of the values of one check. It is handed from one check to
 /// the next, cleared, so that its memory is asked for once.
 pub struct Region {
-    pub closures: Table<ClosureNode>,
-    pub rigids: Table<RigidNode>,
-    pub tuples: Table<TupleNode>,
-    pub literals: Table<LiteralNode>,
+    pub(crate) closures: Table<ClosureNode>,
+    pub(crate) rigids: Table<RigidNode>,
+    pub(crate) tuples: Table<TupleNode>,
+    pub(crate) literals: Table<LiteralNode>,
     /// The words of the magnitudes too long for their node.
-    pub words: Vec<u32>,
-    pub locals: Table<LocalNode>,
-    pub neutrals: Table<NeutralNode>,
-    pub suspensions: Table<SuspensionNode>,
-    pub flexibles: Table<FlexibleNode>,
-    pub casts: Table<CastNode>,
-    pub aps: Table<ApNode>,
-    pub rows: Table<RowNode>,
-    pub frames: Table<FrameNode>,
-    pub instances: Table<InstanceNode>,
+    pub(crate) words: Vec<u32>,
+    pub(crate) locals: Table<LocalNode>,
+    pub(crate) neutrals: Table<NeutralNode>,
+    pub(crate) suspensions: Table<SuspensionNode>,
+    pub(crate) flexibles: Table<FlexibleNode>,
+    pub(crate) casts: Table<CastNode>,
+    pub(crate) aps: Table<ApNode>,
+    pub(crate) rows: Table<RowNode>,
+    pub(crate) frames: Table<FrameNode>,
+    pub(crate) instances: Table<InstanceNode>,
     /// The instance of each path: the instance it stands under, the word
     /// of the site of the mention, and, for a mention with no site, one
     /// more than its block.
-    pub instance_keys: Memo<(Instance, u32, u32), Instance>,
-    pub levels: Table<LevelNode>,
-    pub level_keys: Memo<(Instance, Site), Level>,
+    pub(crate) instance_keys: Memo<(Instance, u32, u32), Instance>,
+    pub(crate) levels: Table<LevelNode>,
+    pub(crate) level_keys: Memo<(Instance, Site), Level>,
     /// The levels that are a `max`: a range of `atoms` each.
-    pub maxes: Vec<(u32, u32)>,
+    pub(crate) maxes: Vec<(u32, u32)>,
     /// The parts of the levels that are a `max`: a level, or the lowest
     /// one, and how far above it.
-    pub atoms: Vec<(Option<Level>, u32)>,
+    pub(crate) atoms: Vec<(Option<Level>, u32)>,
     /// The arguments of calls and the values of frames; none where a
     /// telescope has not given the value yet.
-    pub values: Vec<Option<Value>>,
+    pub(crate) values: Vec<Option<Value>>,
     /// For a neutral that eliminates an elimination, its elimination on
     /// the weak head of what it eliminates (`evaluate.rs`, `Weak`), where
     /// no cell keeps it: it read what a refinement gave, or is a neutral.
-    pub through: Answers<Neutral, Value, Stable>,
+    pub(crate) through: Answers<Neutral, Value, Stable>,
     /// The value of each member mentioned, by its mention: a member
     /// mentioned twice under one reading, at two sites or by a rule, is
     /// one value, a neutral for a definition, whose body is then opened
@@ -937,7 +1357,7 @@ pub struct Region {
     /// answer kept of it serves (`evaluate.rs`, `member`). No answer: a
     /// cell is taken back by the trail, and whether the member unfolds is
     /// read at each mention.
-    pub mentions: Memo<(Instance, u32, Member), Value>,
+    pub(crate) mentions: Memo<(Instance, u32, Member), Value>,
     /// The one value of a term in an environment, by the instance, the
     /// term and the environment: a suspension, forced once. A term
     /// written twice in one environment, as `self(w1) + self(w1)`, is one
@@ -945,37 +1365,37 @@ pub struct Region {
     /// asks twice (`State::evaluate`). What a run made is forgotten at
     /// each collection, which moves it; no answer, so forgetting changes
     /// nothing but the work.
-    pub suspended: Memo<(Instance, Term, Environment), Suspended>,
+    pub(crate) suspended: Memo<(Instance, Term, Environment), Suspended>,
     /// The neutrals found to open no further, so that a spine that waits
     /// is told to wait in O(1) while nothing it read changed. The answer
     /// says that no rule that compares opens it either, a cast, a `match`
     /// on a proof or a rule of computation (`convert.rs`, `opened`); a
     /// neutral kept with no says only that evaluation does not open it
     /// (`evaluate.rs`, `towards_weak_head`).
-    pub stuck: Answers<Neutral, bool, Waiting>,
+    pub(crate) stuck: Answers<Neutral, bool, Waiting>,
     /// How many times values were dropped, by a rollback or a clear: a
     /// value kept outside the region since an earlier count may name a
     /// node that is gone (`typed.rs`, `Typed`).
-    pub dropped: u64,
+    pub(crate) dropped: u64,
     /// What each term asked reads of its environment: a range of
     /// `read_entries`, or none where it may read all it sees
     /// (`reads.rs`). By the block of the term, the term, and whether the
     /// scrutinee of a `match` is passed over.
-    pub reads: Map<ReadsOf, Option<(u32, u32)>>,
+    pub(crate) reads: Map<ReadsOf, Option<(u32, u32)>>,
     /// The variables those terms read, each with a field or `WHOLE`.
-    pub read_entries: Vec<(luminus_terms::Index, u32)>,
-    pub trail: Vec<Cell>,
+    pub(crate) read_entries: Vec<(luminus_terms::Index, u32)>,
+    pub(crate) trail: Vec<Cell>,
     checkpoints: u32,
     /// Where the region stood when the run of the machine in work
     /// began; none between two runs (`collect.rs`).
-    pub young: Option<Young>,
+    pub(crate) young: Option<Young>,
     /// The cells and the slots of values older than the run in work
     /// that the run wrote: what is older reaches what the run made only
     /// through these.
-    pub written: Vec<Written>,
+    pub(crate) written: Vec<Written>,
     /// The memory of the last collection, for the next; none while one
     /// is in work, or before the first.
-    pub collecting: Option<Collecting>,
+    pub(crate) collecting: Option<Collecting>,
     /// How many times a read rested on the position: a member of the
     /// block in work was read, whose declaration and whether it unfolds
     /// follow where the rules stand (`State::declaration`). Read only by
@@ -1017,6 +1437,39 @@ pub struct Region {
     /// Those in force, outermost first.
     in_force: Vec<InForce>,
 }
+
+macro_rules! read_by_handle {
+    ($($handle:ident => $node:ident in $table:ident),* $(,)?) => {
+        $(
+            /// A node of the region, read by its handle. O(1).
+            impl std::ops::Index<$handle> for Region {
+                type Output = $node;
+
+                #[inline]
+                fn index(&self, handle: $handle) -> &$node {
+                    &self.$table[handle.0]
+                }
+            }
+        )*
+    };
+}
+
+read_by_handle!(
+    Closure => ClosureNode in closures,
+    Rigid => RigidNode in rigids,
+    Tuple => TupleNode in tuples,
+    Local => LocalNode in locals,
+    Neutral => NeutralNode in neutrals,
+    Suspended => SuspensionNode in suspensions,
+    Flexible => FlexibleNode in flexibles,
+    Cast => CastNode in casts,
+    Over => RowNode in rows,
+    Ap => ApNode in aps,
+    Literal => LiteralNode in literals,
+    Frame => FrameNode in frames,
+    Instance => InstanceNode in instances,
+    Refinement => RefinementNode in refinements,
+);
 
 /// What whoever reads values keeps beside the region that follows its
 /// refinements and the position, as the answers of the region do
@@ -1775,6 +2228,88 @@ impl Region {
             }
             environment = frame.parent;
         }
+    }
+
+    /// Where the locals made so far end. O(1).
+    #[inline]
+    #[must_use]
+    pub fn locals_made(&self) -> LocalsMade {
+        LocalsMade(self.locals.len() as u32)
+    }
+
+    /// How many times values were dropped, by a rollback or a clear: a
+    /// value kept outside the region since an earlier count may name a
+    /// node that is gone. O(1).
+    #[inline]
+    #[must_use]
+    pub fn dropped(&self) -> u64 {
+        self.dropped
+    }
+
+    /// The node of a suspension where the region still holds one at its
+    /// place: a suspension kept outside the region since values were
+    /// dropped may name none, or another. O(1).
+    #[must_use]
+    pub fn still(&self, suspended: Suspended) -> Option<&SuspensionNode> {
+        self.suspensions.get(suspended.0)
+    }
+
+    /// What an elimination gives through a spine, where it is kept and
+    /// read nothing that changed since (`answers.rs`); the reading in
+    /// work rests on what it rested on. O(1) expected.
+    pub fn kept_through(
+        &mut self,
+        neutral: Neutral,
+        unsolved: impl Fn(Unknown) -> bool,
+    ) -> Option<Value> {
+        let kept = self.through.get(neutral, unsolved)?;
+        Some(self.answer(kept))
+    }
+
+    /// The first `count` values of a frame, as a run. O(1).
+    #[must_use]
+    pub fn frame_values(&self, frame: Frame, count: u32) -> Arguments {
+        Arguments {
+            start: self.frames[frame.0].start,
+            count,
+        }
+    }
+
+    /// A new row of an equality of types. O(1).
+    pub fn row(&mut self, node: RowNode) -> Over {
+        Over(self.rows.push(node))
+    }
+
+    /// Gives a local the value it is bound to, or none. O(1).
+    pub fn set_value(&mut self, local: Local, value: Option<Value>) {
+        self.locals[local.0].value = value;
+    }
+
+    /// Says where a local comes from, which says how it is held. O(1).
+    pub fn set_origin(&mut self, local: Local, origin: Origin) {
+        self.locals[local.0].origin = origin;
+    }
+
+    /// Says that the type of its function calls through a local. O(1).
+    pub fn set_called_through(&mut self, local: Local) {
+        self.locals[local.0].called_through = true;
+    }
+
+    /// Says where what may not end the value of a local holds is kept,
+    /// in a table of whoever runs the rules. O(1).
+    pub fn set_holding(&mut self, local: Local, holding: u32) {
+        self.locals[local.0].holding = Some(holding);
+    }
+
+    /// Says where the members a binding leans on until it is settled are
+    /// kept, a range of a table of whoever runs the rules, or none. O(1).
+    pub fn set_provisional(&mut self, local: Local, provisional: Option<(u32, u32)>) {
+        self.locals[local.0].provisional = provisional;
+    }
+
+    /// Says which binder the writer opened for a local. O(1).
+    pub fn set_level(&mut self, local: Local, level: luminus_terms::BinderLevel) {
+        self.locals[local.0].level = Some(level);
     }
 
     /// A new variable of a type.

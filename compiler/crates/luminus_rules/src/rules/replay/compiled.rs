@@ -121,11 +121,11 @@ impl<'s> Analysis<'s> for Compiled {
             return Ok(());
         }
         let local = binder.local;
-        if matches!(check.state.region.locals[local.0].origin, Origin::Constant) {
+        if matches!(check.state.region()[local].origin(), Origin::Constant) {
             return Ok(());
         }
         let owed = Owed::Layout {
-            type_: check.state.region.locals[local.0].type_,
+            type_: check.state.region()[local].type_(),
             local: Some(local),
             place: binder.place,
         };
@@ -207,12 +207,12 @@ impl<'s> Analysis<'s> for Compiled {
         if !paths.runs() || paths.tracked() || paths.checked() {
             return Ok(());
         }
-        let mut values: Vec<Value> = Vec::with_capacity(arguments.count as usize);
-        for position in 0..arguments.count {
+        let mut values: Vec<Value> = Vec::with_capacity(arguments.count() as usize);
+        for position in 0..arguments.count() {
             let value = check
                 .state
-                .region
-                .value(arguments.start + position)
+                .region()
+                .value(arguments.start() + position)
                 .ok_or(Wrong::Malformed)?;
             values.push(value);
         }

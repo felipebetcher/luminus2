@@ -89,7 +89,7 @@ pub struct Young {
     casts: usize,
     aps: usize,
     frames: usize,
-    pub values: usize,
+    pub(crate) values: usize,
     rows: usize,
     through: usize,
     stuck: usize,

@@ -1201,7 +1201,7 @@ pub(crate) fn arguments(check: &mut Elaborator<'_>, value: Value) -> Elab<Option
     let (Shape::Rigid(_, Some(arguments)), _) = check.shape(value)? else {
         return Ok(None);
     };
-    let mut values = Vec::with_capacity(arguments.count());
+    let mut values = Vec::with_capacity(arguments.count() as usize);
     for position in 0..arguments.count() {
         values.push(check.argument_at(arguments, position)?);
     }

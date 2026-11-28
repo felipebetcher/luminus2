@@ -89,7 +89,7 @@ impl<'s> Check<'s> {
         match self.count.events[at as usize] {
             Event::Use { local, place } => LoggedEvent::Use { local, place },
             Event::Bind { local, field, .. } => {
-                let of = match self.state.region.locals[local.0].origin {
+                let of = match self.state.region()[local].origin() {
                     Origin::Field {
                         from: Value::Local(of),
                         ..

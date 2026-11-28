@@ -30,13 +30,13 @@ impl<'s> Check<'s> {
         let Value::Neutral(neutral) = self.state.force(&self.work, value)? else {
             return Ok(None);
         };
-        let node = self.state.region.neutrals[neutral.0];
+        let node = self.state.region()[neutral];
         let (None, Some(Elimination::Apply(arguments)), Head::Member(rigid)) =
-            (node.of, node.elimination, node.head)
+            (node.of(), node.elimination(), node.head())
         else {
             return Ok(None);
         };
-        let global = self.state.region.rigids[rigid.0].global();
+        let global = self.state.region()[rigid].global();
         if !matches!(
             self.known_name(global),
             Some(Known::NumberOf {
@@ -46,13 +46,13 @@ impl<'s> Check<'s> {
         ) {
             return Ok(None);
         }
-        if arguments.count == 0 {
+        if arguments.count() == 0 {
             return Ok(None);
         }
         let read = self
             .state
-            .region
-            .value(arguments.start + arguments.count - 1)
+            .region()
+            .value(arguments.start() + arguments.count() - 1)
             .ok_or(Wrong::Malformed)?;
         if self.state.force(&self.work, read)? != variable {
             return Ok(None);
@@ -60,7 +60,7 @@ impl<'s> Check<'s> {
         let Some(of) = self.state.block_of(global) else {
             return Ok(None);
         };
-        let from_bits = self.stated_mention(Stating::FromBits, Some((of, global.member)))?;
+        let from_bits = self.stated_mention(Stating::FromBits, Some((of, global.member())))?;
         Ok(from_bits.map(|(from_bits, _)| from_bits))
     }
 
@@ -103,15 +103,12 @@ impl<'s> Check<'s> {
             return Ok(None);
         }
         let magnitude = self.state.magnitude(bits)?;
-        let word = self.state.region.literal(LiteralNode::Word {
+        let word = self.state.region_mut().literal(LiteralNode::Word {
             of: word_type,
             negative: false,
             magnitude,
         });
-        let function = self.state.region.rigid(RigidNode {
-            mention,
-            arguments: None,
-        });
+        let function = self.state.region_mut().rigid(RigidNode::new(mention, None));
         let arguments = self.state.run_of(&[precision, word]);
         let call =
             self.state
