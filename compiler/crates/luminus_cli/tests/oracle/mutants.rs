@@ -472,6 +472,73 @@ fn is_key(block: &Block, member: Member, binder: usize) -> bool {
     }
 }
 
+/// The converse of `Ghost`: the binders of functions that run that the
+/// walk reads only where nothing runs (`copy.rs`, `Seen::runs`: in a
+/// type, in an erased function, or inside an argument of a call of an
+/// erased callee), of a type whose values exist where code runs, held at
+/// no mark that erases and no key. Held `ghost`, each must be admitted, as
+/// the copy of the block is. A function mentioned other than as a callee
+/// has its type compared, which the mark changes, and is left out; so is
+/// a tracked one, which counts what it holds though nothing runs. So the oracle's reading of where nothing
+/// runs is held to the kernel's in both ways: a place the oracle read as
+/// erased where the kernel counts writes one `Ghost` mutant fewer, which
+/// no failure shows, and here the kernel refuses the binder held `ghost`.
+/// O(the occurrences).
+pub fn ghost_stands(block: &Block, others: &Others) -> Vec<(Member, usize)> {
+    let mut runs = BTreeSet::new();
+    let mut erased = BTreeSet::new();
+    let mut callees = BTreeSet::new();
+    let mut mentioned = Vec::new();
+    let mut seen = |seen: Seen<'_>| {
+        match seen.form {
+            Form::Application { function, .. } => {
+                callees.insert(function);
+            }
+            Form::Mention(Target::Own(member), _) => mentioned.push((member, seen.term)),
+            _ => {}
+        }
+        let Some(variable) = &seen.variable else {
+            return;
+        };
+        let (Some(origin), Some((type_, mark))) = (variable.entry.origin, variable.entry.held)
+        else {
+            return;
+        };
+        if mark == Some(Class::Ghost) || !holds_at_run(block, type_) {
+            return;
+        }
+        if seen.runs {
+            runs.insert(origin);
+        } else {
+            erased.insert(origin);
+        }
+    };
+    walk(block, others, &mut seen);
+    let valued: BTreeSet<Member> = mentioned
+        .into_iter()
+        .filter(|(_, term)| !callees.contains(term))
+        .map(|(member, _)| member)
+        .collect();
+    let runs_kind = |member: Member| {
+        block.declaration(member).is_some_and(|declaration| {
+            matches!(
+                block.form(declaration.type_()),
+                Form::FunctionType {
+                    kind: Kinded::Is(Kind::Runs),
+                    ..
+                }
+            )
+        })
+    };
+    erased
+        .difference(&runs)
+        .copied()
+        .filter(|&(member, binder)| {
+            !is_key(block, member, binder) && !valued.contains(&member) && runs_kind(member)
+        })
+        .collect()
+}
+
 /// Every mutant of a block, in the order of the operators.
 pub fn mutants(block: &Block, others: &Others) -> Vec<Mutant> {
     let mut found = Vec::new();

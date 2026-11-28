@@ -896,7 +896,9 @@ public external Byte: free Type;
 - `copy_bytes` is `memcpy`: it reads through any part, writes through the
   whole access, and copies undefined bytes and pieces of addresses as they
   are. `freeze_bytes` is load, `freeze`, store: it leaves
-  `contents(numbers(values))` of some `values` as long as the bytes.
+  `contents(numbers(values))`, with `values` equal to `frozen` of the
+  bytes: the number of each byte that holds one, a piece's among them,
+  and at a byte nothing defined some number, the same at every read.
 - `Unaligned(T)`, `T: free Type`, of class `free`, is `T` at alignment 1;
   `pack` and `unpack` go between them, no instruction, and keep the bytes.
   A packed record is read and written by its fields at alignment 1.

@@ -185,6 +185,25 @@ fn as_cell<'s>(
     held_local(check, made[0])
 }
 
+/// An array token whose content is `.Uninitialized` as its cells, each
+/// `.Uninitialized`, through its former's instance of `Sliceable`: the
+/// one state spelled as a move asks it (`as_uninitialized` of
+/// `reinterpreted.rs` takes bytes as cells). None where the former has
+/// no instance.
+pub(super) fn spread_whole(
+    check: &mut Elaborator<'_>,
+    node: Node,
+    held: &Held,
+) -> Elab<Option<Held>> {
+    let Some(asked) = read(check, held.type_)? else {
+        return Ok(None);
+    };
+    let Some(instance) = instance_of(check, Role::Sliceable, &asked, Applied::Nothing)? else {
+        return Ok(None);
+    };
+    Ok(Some(spread(check, node, &instance, held)?))
+}
+
 /// `instance.spread(T, n, at, access)`: an array that is
 /// `.Uninitialized` as its cells, each `.Uninitialized`.
 fn spread<'s>(

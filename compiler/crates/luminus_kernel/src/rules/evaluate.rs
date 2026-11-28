@@ -2769,7 +2769,11 @@ impl<'s> State<'s> {
     }
 
     /// The neutral that eliminates a value whose head does not reduce.
-    fn eliminated(&mut self, value: Value, elimination: Elimination) -> Result<Value, Wrong> {
+    pub(crate) fn eliminated(
+        &mut self,
+        value: Value,
+        elimination: Elimination,
+    ) -> Result<Value, Wrong> {
         let (head, of) = match value {
             Value::Local(local) => (Head::Local(local), None),
             Value::Unknown(flexible) => (Head::Unknown(flexible), None),
