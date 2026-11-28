@@ -31,10 +31,24 @@ function, and `loops.rs` split into writes, labels and loops (`s3 f9`; unit
 
 ## What is left, in order
 
-1. **fill.** Two changes are written and set aside, not committed: in
+1. **fill.** On `main` now (after B), `cells()` is LUS2001 (bare: a
+   refusal made bare by an attempt given up) where `cells(access = _)`
+   passes; `syntax.md`, Holes, makes the two one ("`_` in the place of a
+   token is no hole"), so the defect is two paths. Written `_` is a
+   `Purpose::Token` unknown the stage of the search answers where the
+   statement ends, its type whole. Left out, the invariant is given last
+   and answered at `OthersWalked` (`tokens::answered_last`), at
+   `Access(buffer, .Initialized(_))`: the content still an unknown there,
+   so the search matches by the address alone and answers with the
+   loop's binder `access`, whose content is the one before the write.
+   Making `answered_last` meet the binder's type through
+   `expression::checked` changes nothing alone. What the `_` is, and
+   whether a token given last whose type holds what the statement's end
+   settles should wait as `_` does (one path), is the next step. The
+   older notes: in
    `call.rs`, `left_out`, a token found last is checked as a `_` written
-   there is (`expression::checked`, which casts along a fact), so
-   `cells()` passes where `cells(access = _)` did; and in the prelude,
+   there is (`expression::checked`, which casts along a fact), which made
+   `cells()` pass before B; and in the prelude,
    `contents_of_replicate_hold_item`, a rule of computation
    `contents(replicate(n, v))` to `replicate(n, .Initialized(v))`, proved
    by induction on `n` with `prepend_same` (a lambda that captures `item`
@@ -74,7 +88,23 @@ function, and `loops.rs` split into writes, labels and loops (`s3 f9`; unit
        full: append(replicate(k, Content.Initialized(value)), replicate(truncated_difference(n, k), .Uninitialized)) == replicate(n, .Initialized(value)))
        -> (access: Access(buffer, [value; n])) { (access) };
    ```
-2. **The address, the part and the type arguments.** `syntax.md` says only
+2. **The search behind one door.** The door is a list of readers by
+   name (`DECIDERS`), and the search meets a part by two more ways no
+   name can list: a decision that waits (`tokens::prove`: keeping every
+   part its goal holds where it is blocked keeps one a meeting opens,
+   `tokens/meetings` through a loop) and a comparison that chooses a move
+   (`converts_as_it_stands`, 26 calls in `tokens/`; `reinterpreted.rs`,
+   `from_bytes`, chose `as_value` over empty bytes whose content was a
+   part, closing run of `b42abd3d5`). Units 34, 36 and 47 each met the
+   door at a merge. To build with the next item, since it makes the
+   address and the type arguments parts and so every comparison of the
+   search meets one: the search as one reading, run in an attempt, given
+   up and run again where what it rested on reaches a part (the second
+   half of `heads::where_it_stands`), at most once for each part, with
+   `tokens/meetings` through a loop as the check that it keeps no more
+   than a reader would; then no reader inside
+   it needs a line, and the lines of the door for the search go.
+3. **The address, the part and the type arguments.** `syntax.md` says only
    the former is never opened; on the branch the address, the part and the
    type arguments of a carried token are no parts (`loops.rs`, `parted`,
    `tokens::choosing`). The text is right, and the design is to follow it:
@@ -91,20 +121,20 @@ function, and `loops.rs` split into writes, labels and loops (`s3 f9`; unit
    rest, and read through `heads::where_it_stands` what the search reads of a candidate
    before it indexes it by the root of its address (`tokens/index.rs`,
    `addresses.rs`, which unit 34 is changing; merge with it first).
-3. **Unit 62.** `expression.rs`, `checked`, takes up what a part waits on
+4. **Unit 62.** `expression.rs`, `checked`, takes up what a part waits on
    before the part meets its type (`unify::part_ends`); without it 12
    programs fail under the plain order of wakes. Try it without, now that
    a call of a loop waits on its head (`Step::Turn`), and see which fail.
-4. **24g** (`scratchpad/foundation/audit/owed.md`, 24g): a token given back
+5. **24g** (`scratchpad/foundation/audit/owed.md`, 24g): a token given back
    in the entry of a label does not reach the label's body (`label`,
    `handed_to_label`); a token in a field of a carried local, spent by a
    use of the field, is passed whole (`carried_operand`). A program for
    each first.
-5. **A call that comes back in a `tracked` function** (`values.md`, `loop`,
+6. **A call that comes back in a `tracked` function** (`values.md`, `loop`,
    Where nothing runs): `comes_back` asks `Standing::Erased`, which a
    tracked function's body is not. What says the kind of the function in
    work is to be found; a program in `tests/loops/comes_back.lus`.
-6. **The split of `loops.rs`** into writes, labels and loops (`s3 f9`).
+7. **The split of `loops.rs`** into writes, labels and loops (`s3 f9`).
 Each item lands by `./land.sh` when it passes, alone or with one other
 small one: `net=programs`, the structure test, and `net=meetings
 pairs=all` where it changes how rules meet. The last landing deletes

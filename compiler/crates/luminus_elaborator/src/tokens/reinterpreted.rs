@@ -227,11 +227,16 @@ fn from_bytes<'s>(
     to: Value,
 ) -> Elab<Held> {
     let bytes = cell(check, held)?;
-    let empty = match crate::heads::content_value(check, bytes.content)? {
-        Some(None) => true,
-        Some(Some(cells)) => all_empty(check, cells, bytes.of)?,
-        None => false,
-    };
+    // Which move is chosen reads the content where the step stands, the
+    // comparison with empty cells too: through the door of a loop's head,
+    // which keeps a part either rests on.
+    let empty = crate::heads::where_it_stands(check, |check| {
+        Ok(match crate::heads::content_value(check, bytes.content)? {
+            Some(None) => true,
+            Some(Some(cells)) => all_empty(check, cells, bytes.of)?,
+            None => false,
+        })
+    })?;
     let mut given = vec![
         ("T", value_operand(check, node, to)?),
         ("raw", value_operand(check, node, bytes.at)?),
