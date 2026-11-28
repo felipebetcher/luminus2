@@ -1234,6 +1234,32 @@ const DECIDERS: &[Decider] = &[
             "the one list of what leaves an attempt given up",
         )],
     ),
+    // Whether a request left to the search is the search's is read from
+    // the class of its type under its mark, never from the role it was
+    // made with: the role is fixed before the type is known, and a value
+    // stage handed a token builds it from nothing (unit 26c).
+    (
+        "answered_by_search(",
+        "luminus_elaborator/",
+        &[
+            (
+                "luminus_elaborator/src/unify.rs free solved_with",
+                "no comparison solves a request the search answers",
+            ),
+            (
+                "luminus_elaborator/src/unify.rs method of",
+                "a value stage is handed only what the search does not answer",
+            ),
+            (
+                "luminus_elaborator/src/unify.rs free staged",
+                "the stage of the search takes only what it answers",
+            ),
+            (
+                "luminus_elaborator/src/unify.rs the module",
+                "the one reader, declared",
+            ),
+        ],
+    ),
     // The stages that fill what a statement left open are run by one
     // driver (`unify.rs`, `stages`): the table of instances, a
     // hypothesis and the deciders each take a `ByStages`, which only it

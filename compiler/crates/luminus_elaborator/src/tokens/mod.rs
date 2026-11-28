@@ -990,7 +990,16 @@ pub(crate) fn answered_last(
                     check,
                     parameter.expected,
                     at_node(node),
-                    Purpose::Token { name, later },
+                    Purpose::Token {
+                        name,
+                        later,
+                        default: match parameter.default {
+                            luminus_kernel::DefaultShape::Given(default) => Some(default),
+                            luminus_kernel::DefaultShape::Written
+                            | luminus_kernel::DefaultShape::Found => None,
+                        },
+                        mark: parameter.mark,
+                    },
                 )?
                 .1,
             ))
