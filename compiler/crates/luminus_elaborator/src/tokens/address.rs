@@ -692,36 +692,75 @@ pub(crate) fn token_of_field(
     Ok(None)
 }
 
-/// The content the innermost access in scope at an address holds, a
-/// local or a field of one, among the tokens of its root; none where
-/// none is. O(the tokens of the root).
-pub(crate) fn held_at(check: &mut Elaborator<'_>, address: Value) -> Elab<Option<Value>> {
+/// The tokens in scope at an address, innermost first: those no use on
+/// the path spent, and those spent. The one
+/// reader of what is at an address by its root: the tokens of the roots
+/// of its class (`request.rs`, `of_class`), each address read through
+/// what its root is bound to and compared by the relation of two
+/// addresses (`addresses.rs`), so a token kept under one name an
+/// equation binds to an address is found under another bound to the
+/// same. A token above is found only where `above` asks it. O(the
+/// tokens of the class), each one relation.
+pub(crate) fn at_address(
+    check: &mut Elaborator<'_>,
+    node: Node,
+    address: Value,
+    above: bool,
+) -> Elab<(Vec<Held>, Vec<Held>)> {
+    use crate::addresses::Relation;
     let Value::Local(root) = crate::addresses::root(check, address)? else {
-        return Ok(None);
+        return Ok((Vec::new(), Vec::new()));
     };
-    for token in crate::unify::tokens_at(check, crate::addresses::Root::Local(root))? {
-        if let Some((at, content)) = access_parts(check, token.type_)?
-            && check.converts_as_it_stands(at, address)?
-        {
+    let tokens = of_class(check, crate::addresses::Root::Local(root))?;
+    let (live, spent) = sorted(check, tokens)?;
+    let asked = crate::addresses::read(check, address)?;
+    let placed = |check: &mut Elaborator<'_>, tokens: Vec<Held>| -> Elab<Vec<Held>> {
+        let mut found = Vec::new();
+        for held in tokens {
+            let Some(theirs) = address_of(check, held.type_)? else {
+                continue;
+            };
+            let theirs = crate::addresses::read(check, theirs)?;
+            match crate::addresses::relation(check, node, &asked, &theirs)? {
+                Relation::Same => found.push(held),
+                Relation::Inside(_) if above => found.push(held),
+                Relation::Stopped(spent) => return Err(budget(check, node, spent)),
+                _ => {}
+            }
+        }
+        Ok(found)
+    };
+    let live = placed(check, live)?;
+    let spent = placed(check, spent.into_iter().map(|(held, _)| held).collect())?;
+    Ok((live, spent))
+}
+
+/// The content the innermost access in scope at an address holds, a
+/// local or a field of one, spent or not; none where none is.
+pub(crate) fn held_at(
+    check: &mut Elaborator<'_>,
+    node: Node,
+    address: Value,
+) -> Elab<Option<Value>> {
+    let (live, spent) = at_address(check, node, address, false)?;
+    for held in live.into_iter().chain(spent) {
+        if let Some((_, content)) = access_parts(check, held.type_)? {
             return Ok(Some(content));
         }
     }
     Ok(None)
 }
 
-/// The part of the access at `address` no use on the path spent; none
-/// where no access is there.
-pub(crate) fn access_part_at(check: &mut Elaborator<'_>, address: Value) -> Elab<Option<Value>> {
-    let Value::Local(root) = crate::addresses::root(check, address)? else {
-        return Ok(None);
-    };
-    for token in crate::unify::tokens_at(check, crate::addresses::Root::Local(root))? {
-        if crate::unify::spent_whole(check, token.local, &token.path, token.type_)?.is_some() {
-            continue;
-        }
-        if let Some([_, at, _, part]) = check.access_parts(token.type_)?
-            && check.converts_as_it_stands(at, address)?
-        {
+/// The part of the access at `address`, or above it, that no use on the
+/// path spent; none where no access is there.
+pub(crate) fn access_part_at(
+    check: &mut Elaborator<'_>,
+    node: Node,
+    address: Value,
+) -> Elab<Option<Value>> {
+    let (live, _) = at_address(check, node, address, true)?;
+    for held in live {
+        if let Some([_, _, _, part]) = check.access_parts(held.type_)? {
             return Ok(Some(part));
         }
     }
@@ -735,24 +774,16 @@ pub(crate) fn access_part_at(check: &mut Elaborator<'_>, address: Value) -> Elab
 /// cell).
 pub(crate) fn stated_constructor(
     check: &mut Elaborator<'_>,
+    node: Node,
     of: Value,
     address: Value,
 ) -> Elab<Option<u32>> {
-    let Value::Local(root) = crate::addresses::root(check, address)? else {
-        return Ok(None);
-    };
-    for token in crate::unify::tokens_at(check, crate::addresses::Root::Local(root))? {
-        if crate::unify::spent_whole(check, token.local, &token.path, token.type_)?.is_some() {
-            continue;
-        }
-        if let Some([_, at, content, _]) = check.access_parts(token.type_)?
-            && check.converts_as_it_stands(at, address)?
-        {
+    let (live, _) = at_address(check, node, address, false)?;
+    for held in live {
+        if let Some([_, _, content, _]) = check.access_parts(held.type_)? {
             return crate::heads::content_constructor(check, of, content);
         }
-        if let Some([_, at, content, _, _, kept, _]) = check.shell_parts(token.type_)?
-            && check.converts_as_it_stands(at, address)?
-        {
+        if let Some([_, _, content, _, _, kept, _]) = check.shell_parts(held.type_)? {
             return Ok(match crate::heads::kept_constructor(check, kept)? {
                 Some(kept) => Some(kept),
                 None => crate::heads::content_constructor(check, of, content)?,

@@ -421,7 +421,26 @@ pub(super) fn at_class(
     (head, function): (&Head, Option<Value>),
     address: Value,
 ) -> Elab<(Vec<Held>, Vec<Spent>)> {
-    let roots = match crate::addresses::key(check, head, Some(address))? {
+    let key = crate::addresses::key(check, head, Some(address))?;
+    let tokens = of_class(check, key)?
+        .into_iter()
+        .filter(|token| &token.head == head)
+        .collect();
+    let tokens = same_head(check, function, tokens)?;
+    sorted(check, tokens)
+}
+
+/// The tokens in scope at the roots of the class of a key
+/// (`addresses.rs`, The class), innermost first by root: the one reader
+/// of the tokens kept by the root of their address, so a name bound in
+/// front to an address, as `index` binds one, is read through its
+/// equation by whoever asks. O(the links of the class and the tokens of
+/// its roots).
+pub(super) fn of_class(
+    check: &mut Elaborator<'_>,
+    key: crate::addresses::Root,
+) -> Elab<Vec<crate::unify::Token>> {
+    let roots = match key {
         crate::addresses::Root::Local(root) => crate::addresses::class(check, root)?
             .into_iter()
             .map(crate::addresses::Root::Local)
@@ -430,14 +449,9 @@ pub(super) fn at_class(
     };
     let mut tokens = Vec::new();
     for root in roots {
-        tokens.extend(
-            crate::unify::tokens_at(check, root)?
-                .into_iter()
-                .filter(|token| &token.head == head),
-        );
+        tokens.extend(crate::unify::tokens_at(check, root)?);
     }
-    let tokens = same_head(check, function, tokens)?;
-    sorted(check, tokens)
+    Ok(tokens)
 }
 
 /// The tokens of one key whose head is the one asked: for a head that is

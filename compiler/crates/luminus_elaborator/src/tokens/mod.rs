@@ -178,7 +178,8 @@ use request::*;
 use viewed::*;
 
 pub(crate) use address::{
-    access_address, access_holding, access_part_at, held_at, stated_constructor, token_of_field,
+    access_address, access_holding, access_part_at, at_address, held_at, stated_constructor,
+    token_of_field,
 };
 pub(crate) use facts::{fact, is_fact};
 pub(crate) use frozen::{refrozen, refrozen_in_front};
