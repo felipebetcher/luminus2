@@ -5,7 +5,7 @@
 | Row | Program | Today |
 |---|---|---|
 | a4.1 | `a4/m2/address_bound.lus` | closed (part 1) |
-| a5.18 | `a5/m2/checker_facts.lus` | closed (part 3): its two holes are the first two of `tests/tokens/what_the_checker_knows.lus` |
+| a5.18 | `a5/m2/checker_facts.lus` | closed (part 3, landed): its two holes are the first two of `tests/tokens/what_the_checker_knows.lus` |
 | a6.21 | two cells of one array apart, below | LUS3001: no law reads `at_cell` apart (part 4) |
 
 The program of a6.21:
@@ -22,10 +22,10 @@ cells = function (n: Natural, at: Pointer(Array(u64, n)), i: Natural, j: Natural
 1. `Bounded` of a `Pointer` in hand (a4.1): landed.
 2. The look in the kernel (`luminus_kernel`, `looks.rs`; `language/tokens.md`,
    A look): landed.
-3. The facts of tokens (a5.18): `token_facts.rs` (elaborator), whose top
-   says the design: a fact is an instance at a term a decided procedure
-   reads, found by one lookup in the scope's index (`unify.rs`, `by_root`
-   and `by_term`); the closure's facts in the rounds of the rules with a
+3. The facts of tokens (a5.18): landed. `token_facts.rs` (elaborator),
+   whose top says the design: a fact is an instance at a term a decided procedure
+   reads, found by one lookup (`tokens::at_address`; `unify.rs`,
+   `by_term`); the closure's facts in the rounds of the rules with a
    condition. Its cost is held by `luminus_cli/tests/depth.rs`,
    `a_fact_of_tokens_costs_the_tokens_its_hole_reads`.
 4. The laws of apartness (a6.21), below.

@@ -8,9 +8,10 @@
 //! token through a term its type holds: `placed` and `apart` through its
 //! address, `bounded` and `below_frozen` through its part, `agree`
 //! through its content. A term a decided procedure reads finds the
-//! accesses that hold it by one lookup in the index of the scope
-//! (`unify.rs`, `Hypotheses`): by the root of an address (`tokens_at`),
-//! by the head of a part or of a content (`accesses_holding`).
+//! accesses that hold it by one lookup: at an address, through the one
+//! reader of what is there (`tokens::at_address`, the class of its root);
+//! at a part or a content, in the index of the scope by the head of the
+//! term (`unify.rs`, `Hypotheses`, `accesses_holding`).
 //!
 //! - The arithmetic (`decided.rs`), at the atoms of its reading
 //!   (`of_atoms`), as it states the ranges of views: an atom that is the
