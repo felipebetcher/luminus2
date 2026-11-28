@@ -204,6 +204,12 @@ On `main` (`8143d464c`) and on the branch `unit/38-a-variant-in-a-cell-2`:
   token, runs where a branch runs, a value in the program used once or a
   new value (`replay/runs.rs`, `At::out_of_program`; `language/theory.md`,
   rule 5). Program: `tests/tokens/match_address.lus`, `ghost_scrutinee`.
+  A branch runs where it uses a value in the program used once, calls an
+  action that runs or holds what may not end; a move runs nothing
+  (`tests/usage/ghost_match_runs.lus`). The oracle makes the `Ghost`
+  mutant of each such scrutinee or checks it admitted, never neither
+  (`mutants.rs`, `scrutinees`); `model/README.md` has the row of what such
+  a `match` owes.
 - A cell of an array started (a4.35): the write of a start to
   `p.dereference[i]` starts the cell at the element's address
   (`places::element_written`); what is at an address is read through the
