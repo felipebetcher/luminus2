@@ -249,7 +249,8 @@ fn valid_value(
     let laid = Bytes::of(check, bytes)?;
     // The bytes as they were read, which convert with those asked: each
     // field reads the contents written out, not a call that opens to them.
-    let Some(read) = laid.as_read(check, bytes)? else {
+    let list = bytes_type(check, constructor, held)?;
+    let Some(read) = laid.as_read(check, list)? else {
         return Ok(Err(Unread::Because(NOT_READ)));
     };
     let mut reading = Reading {
@@ -276,6 +277,19 @@ fn valid_value(
         &[held, read, value],
         &words,
     )
+}
+
+/// The type of the bytes, `List(Content(Byte))`, as `Valid` declares its
+/// binder: read off its constructor at `T`, not off the value, which a
+/// search may hand over as a call whose type is not on its head.
+fn bytes_type(check: &mut Elaborator<'_>, constructor: Target, held: Value) -> Elab<Value> {
+    let (_, declared) =
+        crate::unify::applied(check, luminus_kernel::Callee::Member(constructor), &[])?;
+    let mut telescope = check
+        .telescope(declared)
+        .map_err(crate::elaboration::Stop::from)?;
+    crate::unify::give_fitted(check, &mut telescope, held)?;
+    Ok(check.parameter(&telescope)?)
 }
 
 /// A member called at the values given first and at a proof of each
@@ -646,11 +660,9 @@ impl Bytes {
         })
     }
 
-    /// The list read: the contents written out before what follows them.
-    fn as_read(&self, check: &mut Elaborator<'_>, bytes: Value) -> Elab<Option<Value>> {
-        let Some(list) = check.type_of_value(bytes)? else {
-            return Ok(None);
-        };
+    /// The list read, of the type `list`: the contents written out
+    /// before what follows them.
+    fn as_read(&self, check: &mut Elaborator<'_>, list: Value) -> Elab<Option<Value>> {
         let Some(content) = pointed_type(check, list)? else {
             return Ok(None);
         };
