@@ -74,21 +74,21 @@ struct Scrutinee {
 }
 
 /// The request for a token at an address answered under each constructor
-/// of the variable the address or a token's waits on. `given` is a token
-/// that is not a candidate.
+/// of the variable the address or a token's waits on, among the
+/// candidates of the request (`Asking::candidate`).
 pub(super) fn under_each_case(
     check: &mut Elaborator<'_>,
     node: Node,
     type_: Value,
     asked: &Asked,
     at: usize,
-    given: Option<Local>,
+    asking: &Asking<'_>,
 ) -> Elab<Cased> {
     let address = asked.arguments[at];
     let (live, _) = candidates(check, asked.key())?;
     let live: Vec<Held> = live
         .into_iter()
-        .filter(|held| Some(held.local) != given)
+        .filter(|held| asking.candidate(held))
         .collect();
     if live.is_empty() {
         return Ok(Cased::Not);

@@ -260,14 +260,24 @@ pub(crate) fn choosing(check: &mut Elaborator<'_>, type_: Value) -> Elab<Vec<usi
 }
 
 /// How a request is asked: whether moves may be written in front of its
-/// statement, the local a meeting is given and does not search for, and
-/// whether it is a meeting's, where what each path leaves is compared by
-/// `meetings.rs` and the content asked chooses nothing.
+/// statement, the local a meeting is given and does not search for, the
+/// tokens the requests of its call answered before it took, which none
+/// answers again, and whether it is a meeting's, where what each path
+/// leaves is compared by `meetings.rs` and the content asked chooses
+/// nothing.
 #[derive(Clone, Copy)]
-pub(super) struct Asking {
+pub(super) struct Asking<'t> {
     pub(super) moves: bool,
     pub(super) given: Option<Local>,
+    pub(super) taken: &'t [Held],
     pub(super) meeting: bool,
+}
+
+impl Asking<'_> {
+    /// Whether a token in hand is a candidate of the request.
+    pub(super) fn candidate(&self, held: &Held) -> bool {
+        Some(held.local) != self.given && !self.taken.iter().any(|other| same_token(other, held))
+    }
 }
 
 /// A token type read by its former.
@@ -510,7 +520,13 @@ pub(crate) fn search_call(check: &mut Elaborator<'_>, node: Node) -> Elab<()> {
     // addresses.
     for index in 0..asked.len() {
         if answers[index].is_none() && part_fixed_at_address(check, asked[index].1)? {
-            answers[index] = Some(answered(check, node, asked[index].1, &taken)?);
+            // It is answered by a piece of exactly its part, which the
+            // call takes: no later request reads it again.
+            let answer = answered(check, node, asked[index].1, &taken)?;
+            if let Answer::Held(held) = &answer {
+                taken.push(held.clone());
+            }
+            answers[index] = Some(answer);
         }
     }
     shared(check, node, &asked, &mut answers)?;
@@ -950,6 +966,7 @@ pub(crate) fn answer(
             Asking {
                 moves: true,
                 given,
+                taken: &[],
                 meeting: true,
             },
         )?,
@@ -1015,6 +1032,7 @@ pub(super) fn find_among(
             Asking {
                 moves,
                 given: None,
+                taken,
                 meeting: false,
             },
         ),
