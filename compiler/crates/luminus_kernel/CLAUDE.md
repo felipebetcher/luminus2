@@ -1141,8 +1141,8 @@ arm of the work (`luminus_cli/tests/structure.rs`).
   `Frame`, or a type with one in a field, `Check::holds_frame`) is
   taken only where `end_cell` takes its mark or where a statement opens
   it (`Made::frame`, `Check::take_place`, LUS4031), so the mark never
-  leaves the frame and the count ends each cell once. `held`
-  (`Known::Held`) stands only on a value the program has in hand
+  leaves the frame and the count ends each cell once. `held` and
+  `held_bounded` (`Known::Held`) stand only on a value the program has in hand
   (`Check::in_hand_value`, `language/memory.md`, Forgetting): a name
   held in the program, a field in the program of one, a tuple or a
   constructor of such values, numbers, lists and functions.

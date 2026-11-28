@@ -234,9 +234,9 @@ says:
   grows by the operation of `monoid`, a value of `Monoid` at the type of the
   index ([Where paths meet](#where-paths-meet)). It stands before a former,
   an `external` that gives a sort or a `type`, and each value is checked by its
-  type there, under the binders before the index, which it may read as the
-  type of the index does: `log(items = list_monoid())` before `ArrayList(T,
-  items)` is the monoid of lists of each `T`. A name that is no binder of the
+  type there, under the binders before the index, as the type of the index
+  is: `log(items = list_monoid())` before `ArrayList(T, items)` is the monoid
+  of lists of each `T`. A name that is no binder of the
   former, or one named twice, is LUS1015.
 
 Each says what the type of the declaration cannot. What a type can say, the

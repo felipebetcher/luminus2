@@ -213,10 +213,98 @@ of the size of the entries the path wrote (step 3) or a law applied
   before its index (`log_entries.rs`, `declared`); the block states it
   (`Stated::logs`, `TermBuilder::state_log`, bytes at format 6). The kernel
   reads no log and knows no `Monoid`: nothing it accepts rests on one.
-- [ ] Part 2
-- [ ] Part 3
+- [x] Part 2, the trace (on the branch, to land): a5.44
+  (`tests/meetings/trace.lus`), a1.26 (`tests/meetings/written_log.lus`).
+  What exists: `log_entries.rs`, `logs_of` (the one reader of a former's
+  logs, a line of `DECIDERS`), `taken_off` (the walk of the top of the
+  module), `answers` (the search's question at a log); the search's `Fit`
+  carries what a log answered (`tokens/request.rs`), the candidate is cast
+  along the steps (`tokens/address.rs`, `cast_fit`; `casts::cast_along`),
+  and the binder given last in the place of the entries is given them
+  where it is asked again (`tokens/mod.rs`, `found_for_last`,
+  `answered_last`): comparing `append(d, done)` with the token's index
+  cannot fix `d`, since `join` computes on what was added. A name standing
+  unapplied passes the lambda's written binders by position and leaves
+  its implicit ones to be found, as `values.md` says, and a result asked
+  with fields more than the call's, every one of the call's among them,
+  is found in the scope where the call is bound (`expression.rs`,
+  `given_back`, `tuple_written`). Changes of `language/`: none in part 2.
+- [ ] Part 3, the meetings: a2.18, a3.28. Not begun; what is left is below.
+
+## What is left: part 3
+
+Rows a2.18 (`scratchpad/foundation/audit/a2/p2/meet_log.lus`, to rewrite to
+`log(done = list_monoid())` or `opposite(...)` and move to
+`tests/meetings/log.lus`) and a3.28 (a loop over the `Effects`, a program
+to write: a `loop` whose turns each `puts`, its result
+`Effects(append(_, done))`). Today an index at a log that differs between
+the ends of a `match` is opened whole (`meetings.rs`, `differ`), and so is
+one at a loop's head, which loses `done` under it: `library/system.lus`,
+`read_into` (about line 470), a `match` whose two ends leave different
+traces, says LUS9003 there, and is the program to start from.
+
+**The structure to change first.** An opened part is a path of argument
+places (`Vec<u32>`), read by `opened_at`, `part_at`, `replaced`, the
+sharing in `decide` and `read_back`, and `heads.rs` keeps its own
+(`Part { carried, argument }`). A log's entries are no argument of the
+index: they are what is left of it once the start is taken off. So the
+part needs a second kind, the entries of the index at a path under a
+start, as a type (an enum of the two, not a sentinel step): its value at
+an end is `taken_off(start, index there).entry`, and where it is written
+back the index is `join(start, part)` (`log_entries::joined`). Every
+reader of a path then matches the two kinds, and the compiler says where
+one is missing.
+
+**A `match`, the ends of a block, the exits of a loop** (`meetings.rs`).
+At `begin`, note each token live of a former that declares a log
+(`log_entries::logs_of`), with its index: the start where the paths
+began. In `decide`, for each crossing whose type has a log at a place in
+`opened`, and a start noted of that former (the one that keeps the most of
+the crossing's other arguments, as `kept_most` chooses; two that keep as
+much are LUS4023): where every end's index takes the start off, the part
+is the entries under that start, else LUS2001 at the end that does not
+(`log_entries::not_held`). Entries that are one at every end are kept,
+as any part (`language/syntax.md` to say so, below). At `give`, an end
+whose steps are not empty casts its token along them
+(`casts::cast_along`) before it is given.
+
+**The head of a loop** (`heads.rs`, `loops.rs`, `signature`). Where the
+unknown for an argument of a carried token is made, at a log, make it
+`join(t0, E)` with `E` the unknown part and `t0` the index at the entry,
+so each call's index is over the head's own; the entry's value of `E` is
+the unit, each call's its index taken `t0` off (the call's token cast
+along the steps where `Step::Turn` is made at the call). `E` is then
+decided as any part: kept, following, opened.
+
+**`language/` to change with it**, `syntax.md`, Where paths meet, Logs:
+that the entries are a part as any other, kept where every path added the
+same (Parts that differ already says so of every part; "an opened part"
+alone loses what every path agrees on), and that a token no path began
+with has no `t`, so its index is a part as any other.
+
+**Then** the meetings with every pair on the programs of `meetings/` and
+`loops/` (a change in how rules meet), and the closing run's program
+`library/system.lus` read for what moved.
 
 ## Defects met
+
+- The rewrite `called-function` of the test of meetings moved a value of
+  a function type into a function it then calls at the top. A value that
+  names an action makes that function an action (rule 6 of Rules), and
+  its call where nothing runs is LUS4021, where the name alone at the top
+  runs nothing: the rewrite did not keep the meaning
+  (`meetings/written_log.lus`, `doer: Doer = put`, and the plain
+  `doer: Same = put` alike). It now takes no place whose stated type is a
+  function type, followed through names (`rewrites.rs`, `function_type`).
+
+- `is_open` (`tokens/request.rs`) read a binder given last inside a former
+  or a constructor only, not inside a call that does not reduce, so
+  `Effects(append(d, done))` with `d` given last was taken as fixed and
+  compared by conversion. It reads through every application now
+  (`Check::application`). `given_last_in`, whose doc said it finds what
+  `is_open` finds, had the same gap: `is_open` now reads the binders given
+  last through it, one walk for both. What refuses it again: that one
+  walk, and `tests/meetings/trace.lus`.
 
 - The checker accepted `opposite` written without `Capturable(T)`, whose
   lambdas capture `monoid: Monoid(T)`, and the kernel refused it
@@ -233,3 +321,20 @@ of the size of the entries the path wrote (step 3) or a law applied
 - `meetings.rs`, at its head, cites "rule 6 of `language/theory.md`,
   Rules" for "the search never reduces the operation"; rule 6 is now "an
   action is not a term". The header is rewritten with the rule in part 2.
+
+## Learned
+
+- No comparison fixes what a type leaves open at a log: `append(d, done)`
+  against a token's index computes on what was added, as far as the
+  constructors the program wrote go, and is then `done` or a list over it,
+  so `d` is never solved by unifying the two. The search gives it the
+  entries itself (`found_for_last`); a meeting gives each end's value of
+  its part the same way, never by unification.
+- A log's monoid is a function of the binders up to and with its index,
+  so of one binder at least: a member of type `ghost function () -> M`,
+  applied to no arguments by `Check::applied`, gave a value the kernel's
+  `weak_head` called `Malformed`. Whether a function type of no binders
+  is to be written at all was not looked into.
+- The search reads a request's index at a log as `join(t, u)` by asking
+  which two of its arguments `join` converts with it, so no form of the
+  operation (a member, the lambda of `opposite`) is read by its shape.

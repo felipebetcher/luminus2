@@ -1209,9 +1209,10 @@ impl<'s> Check<'s> {
         )
     }
 
-    /// Refuses a call of the member stated `held` whose value is not one
-    /// the program has in hand (`Check::in_hand_value`): only such a
-    /// value is filled by it. O(the nodes of the value).
+    /// Refuses a call of a member stated `Held` (`held`, `held_bounded`)
+    /// whose value is not one the program has in hand
+    /// (`Check::in_hand_value`): only of such a value does it hold.
+    /// O(the nodes of the value).
     fn held_in_hand(&mut self, function: Value, telescope: &Telescope) -> Result<(), Wrong> {
         let Value::Rigid(rigid) = self.state.force(&self.work, function)? else {
             return Ok(());

@@ -418,8 +418,9 @@ fn steps<'s, A: Into<Answer>>(
                 Answer::Given(part) => asking.answer(check, part)?,
                 Answer::Last(node) => {
                     searched_at.get_or_insert(node);
+                    let position = asking.parameter().position;
                     let (next, variable) = asking.answer_last(check)?;
-                    crate::tokens::stands_for(check, variable);
+                    crate::tokens::stands_for(check, position, variable);
                     next
                 }
             },
