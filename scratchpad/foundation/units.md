@@ -171,7 +171,14 @@ check comes first:
   it is built upon, `-- net=meetings pairs=all`, about 4 minutes in the
   background: five such changes each broke a meeting that `check.sh`
   does not hold, and finding them later took a session two hours of
-  halving.
+  halving. Only such a change needs it. For any other, the pairs on the
+  programs it concerns are enough before a landing, and the whole is the
+  closing run's, on `main` after it. Never run the whole on a commit of
+  `main`: the closing run did, and its passes are in
+  `/tmp/luminus-closing.passed`. And one whole run at a time on this
+  machine: three at once took five times as long each. Look before you
+  start one (`pgrep -f 'net=meetings pairs=all'`); if one runs, work on
+  something else until it ends.
 - `check.sh` whole is run by `./land.sh`, once, on the commit that
   lands, and the closing run follows on `main` (below). A whole run on
   a tip without `main` does not carry over, and five sessions paid both
