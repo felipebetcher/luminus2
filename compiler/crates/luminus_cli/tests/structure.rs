@@ -2372,6 +2372,10 @@ const TABLES: &[(&str, &str)] = &[
         "no answer: the cell of each local with an address in scope",
     ),
     (
+        "luminus_elaborator/src/logs.rs Logs started",
+        "no answer: the erased fields a start gave a value, by the shell of the start",
+    ),
+    (
         "luminus_elaborator/src/unify.rs Hypotheses by_head",
         "an answer read again: each hypothesis under the binder it was entered for, read where that binder's `Stamp` holds (`Indexed`)",
     ),

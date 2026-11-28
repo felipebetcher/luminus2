@@ -58,3 +58,20 @@ nested = function (p: Pointer(Outer), held: Access(p, .Uninitialized)) -> (held:
     mutable p.inner.high = 2;
     (held = _)
 };
+
+// An erased field given in a start has no cell: its value comes into
+// scope with no name, and the mend takes it for that field, checked
+// against the fields as they are then. A proposition left out is proved
+// there.
+Counted = type { Some(count: u64, below: count < 10), None };
+proved_at_mend = function (p: Pointer(Counted), held: Access(p, .Uninitialized)) -> (held: Access(p, _)) {
+    mutable p.dereference = .Some(count = .Uninitialized, below = .Uninitialized);
+    mutable p.count = 3;
+    (held = _)
+};
+Noted = type { (value: u64, note: ghost Natural) };
+ghost_given = function (p: Pointer(Noted), n: ghost Natural, held: Access(p, .Uninitialized)) -> (held: Access(p, Noted.(value = 4, note = n))) {
+    mutable p.dereference = .(value = .Uninitialized, note = n);
+    mutable p.value = 4;
+    (held = _)
+};

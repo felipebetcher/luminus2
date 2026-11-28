@@ -189,6 +189,11 @@ it is for, the rule it runs, its cost and what it does not read yet.
   told by its shape (`Check::some_type`): where one is formed, packed,
   gone through and viewed (`viewed`), and the some-type a local's cell is
   at (`of_cell`).
+- `starts`: a write or a binding that starts a constructor, a value with
+  an entry `.Uninitialized` at any depth: the cell cut at the constructor
+  with its shell keeping it, each field given written in its cell, an
+  erased one bound with no name for the mend of the shell
+  (`Logs::started`), and a local bound so given a cell made empty.
 - `statements`: a block and its statements, written as one sequence.
 - `tags`: a `match` on an address: the scrutinee is the value in the
   cell read for its tag through the access or the shell at the cell, and

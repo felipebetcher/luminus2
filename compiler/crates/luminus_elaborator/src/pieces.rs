@@ -262,19 +262,19 @@ fn pieces_type(
 /// pieces the kernel says it gives, each with the token it is opened
 /// into; the shell comes into scope with no name.
 pub(crate) fn cut(check: &mut Elaborator<'_>, node: Node, held: &Held) -> Elab<Vec<(Piece, Held)>> {
-    cut_at(check, node, held, None)
+    cut_at(check, node, held, None).map(|(pieces, _)| pieces)
 }
 
 /// A cut of a token, its shell keeping the constructor `kept` where it
 /// is the start of one: of the whole access to an empty cell, into an
 /// empty access to each field of that constructor (`language/memory.md`,
-/// A variant in a cell).
+/// A variant in a cell). The pieces, and the local of the shell.
 pub(crate) fn cut_at(
     check: &mut Elaborator<'_>,
     node: Node,
     held: &Held,
     kept: Option<u32>,
-) -> Elab<Vec<(Piece, Held)>> {
+) -> Elab<(Vec<(Piece, Held)>, luminus_kernel::Local)> {
     let Some(access) = check.access_parts(held.type_)? else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
@@ -333,7 +333,9 @@ pub(crate) fn cut_at(
     for (&piece, &local) in pieces.iter().zip(&locals) {
         out.push((piece, held_local(check, local)?));
     }
-    Ok(out)
+    // The shell comes after the pieces.
+    let shell = *locals.last().ok_or(Wrong::Malformed)?;
+    Ok((out, shell))
 }
 
 /// A mend, written in front of the statement in work: the shell and a

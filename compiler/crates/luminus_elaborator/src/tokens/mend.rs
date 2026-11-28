@@ -123,6 +123,24 @@ pub(super) fn mended_at(
         None if all_empty && whole => crate::pieces::content(check, of, None)?,
         _ => {
             let before = check.content_value(held_content)?.flatten();
+            // The erased fields the start of the shell gave, where their
+            // values are still in scope (`starts.rs`).
+            let given = check
+                .elaboration
+                .logs
+                .started
+                .get(&shell.local)
+                .cloned()
+                .unwrap_or_default();
+            for (field, local) in given {
+                let run = &check.elaboration;
+                let here = run
+                    .standing_for(run.origin_of(local))
+                    .is_some_and(|(_, standing)| standing == local);
+                if here && !changed.iter().any(|(at, _)| *at == field) {
+                    changed.push((field, Value::Local(local)));
+                }
+            }
             let record = match emptied_since {
                 true => None,
                 false => crate::pieces::record_of(check, node, of, (before, kept), &changed)?,
