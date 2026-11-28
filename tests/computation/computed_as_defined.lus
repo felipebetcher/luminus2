@@ -1,0 +1,19 @@
+// A function the checker computes in binary answers what its definition
+// does. An order that drops what its two operands share is the order
+// again on what each is more than as it was held, as the definition calls
+// itself on the fields its `match` binds, so the rule on
+// `length(contents(..))` still reads the call there.
+dropped = function (values: List(u8), at: Natural, inside: at < length(contents(values))) -> Unit {
+    match values {
+        .Nil { .() }
+        .Prepend(_, tail) {
+            match at {
+                .Zero { .() }
+                .Successor(at1) {
+                    again: at1 < length(contents(tail)) = inside;
+                    .()
+                }
+            }
+        }
+    }
+};

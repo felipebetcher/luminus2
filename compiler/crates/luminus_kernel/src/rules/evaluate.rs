@@ -2113,7 +2113,9 @@ impl<'s> State<'s> {
                 // A number more than a value is opened through the
                 // value too, so an operand is one closed part over what
                 // is no number, however it was written.
-                if let Some(under) = self.operand_opened(work, opened.start + position, value)? {
+                let written = self.operand(&call, position)?;
+                let slots = Self::operand_at(&call, opened, position);
+                if let Some(under) = self.operand_opened(work, slots, written, value)? {
                     self.pending.push(Pending::Operand {
                         neutral,
                         opened,
@@ -3101,7 +3103,7 @@ impl<'s> State<'s> {
             && let Some(call) = self.computed_call(work, neutral)
             && (self.shortcuts.computing || !call.is_definition())
         {
-            let opened = self.region.reserve(call.operands as usize);
+            let opened = self.operand_slots(&call);
             self.pending.push(Pending::Operand {
                 neutral,
                 opened,
