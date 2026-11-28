@@ -107,7 +107,7 @@ fn own_bytes(check: &mut Elaborator<'_>, held: Value, bytes: Value) -> Elab<bool
     let [of, _] = call[..] else {
         return Ok(false);
     };
-    check.converts_as_it_stands(of, held).map_err(Into::into)
+    check.converts_as_it_stands(of, held)
 }
 
 /// Why a hole is not proved: a reason, and the splits that may prove it.
@@ -556,21 +556,21 @@ fn held_bounded(
 }
 
 /// The locals in hand a value reads through the arguments of its calls,
-/// its constructors and its tuples, each with its type, once each. O(the
-/// nodes read), in a loop.
+/// its constructors and its tuples, each with its type, once each. Each
+/// value is read once, so a value that shares a part is read in O(its
+/// distinct nodes), in a loop.
 fn in_hand_read(
     check: &mut Elaborator<'_>,
     value: Value,
 ) -> Elab<Vec<(luminus_kernel::Local, Value)>> {
     let mut found: Vec<(luminus_kernel::Local, Value)> = Vec::new();
     let mut work = vec![value];
-    let mut seen = 0usize;
+    let mut seen: luminus_structures::Set<Value> = luminus_structures::Set::default();
     while let Some(value) = work.pop() {
-        seen += 1;
-        if seen > READ_BOUND {
-            break;
-        }
         let value = check.force(value)?;
+        if !seen.insert(value) {
+            continue;
+        }
         match value {
             Value::Local(local) => {
                 if !found.iter().any(|(other, _)| *other == local)
@@ -598,11 +598,6 @@ fn in_hand_read(
     }
     Ok(found)
 }
-
-/// The values a search for the locals in hand a value reads looks at:
-/// a value of the program is far smaller, and past it the search stops,
-/// which only leaves a hypothesis out.
-const READ_BOUND: usize = 4096;
 
 /// What reading a value keeps: the goal, the steps of the parts it asked,
 /// the bytes, the list they are read as, and for each integer read the

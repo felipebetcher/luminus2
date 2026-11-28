@@ -346,8 +346,8 @@ const DECIDERS: &[Decider] = &[
                 "the type of a token found",
             ),
             (
-                "luminus_elaborator/src/valid.rs free numbered_integer",
-                "the type of the numbers bytes are read from",
+                "luminus_elaborator/src/valid.rs free digit_of_scope",
+                "the type of a number of the scope a tag byte holds",
             ),
             (
                 "luminus_elaborator/src/views.rs free range_of",
@@ -386,10 +386,6 @@ const DECIDERS: &[Decider] = &[
             (
                 "luminus_elaborator/src/operators.rs free field_member",
                 "the value of an instance opened to its record: no goal",
-            ),
-            (
-                "luminus_elaborator/src/valid.rs free to_bytes_item",
-                "bytes opened a call at a time until `to_bytes` is met: no goal",
             ),
             (
                 "luminus_elaborator/src/operators.rs free head_member",
@@ -577,9 +573,9 @@ const DECIDERS: &[Decider] = &[
                 "the former of a type at its weak head, a former alone among them",
             ),
             (
-                "luminus_elaborator/src/valid.rs free to_bytes_item",
-                "a call met while a definition is opened a step at a time, whose \
-                 arguments are applied again",
+                "luminus_elaborator/src/valid.rs free in_hand_read",
+                "the arguments of a call a value reads, for the locals in hand \
+                 among them: no goal",
             ),
         ],
     ),
@@ -2154,12 +2150,12 @@ fn a_role_is_mentioned_as_a_part_only_where_listed() {
     );
 }
 
-#[test]
-fn the_search_names_no_token_former_but_the_cut() {
+/// The roles the files whose name starts with `prefix` name.
+fn roles_named(prefix: &str) -> Vec<String> {
     let mut named = Vec::new();
     for file in sources() {
         let name = name_of(&file);
-        if !name.starts_with("luminus_elaborator/src/tokens/") {
+        if !name.starts_with(prefix) {
             continue;
         }
         let text = strip(&std::fs::read_to_string(&file).expect("a source is read"));
@@ -2176,18 +2172,111 @@ fn the_search_names_no_token_former_but_the_cut() {
             }
         }
     }
-    let unlisted: Vec<_> = named
+    named
+}
+
+/// The roles named and not listed, and those listed and not named.
+fn roles_against<'a>(
+    named: &'a [String],
+    listed: &'a [(&'a str, &'a str)],
+) -> (Vec<&'a String>, Vec<&'a str>) {
+    let unlisted = named
         .iter()
-        .filter(|role| !TOKEN_ROLES.iter().any(|(listed, _)| listed == role))
+        .filter(|role| !listed.iter().any(|(listed, _)| listed == role))
         .collect();
-    let unused: Vec<_> = TOKEN_ROLES
+    let unused = listed
         .iter()
         .filter(|(listed, _)| !named.iter().any(|role| role == listed))
-        .map(|(listed, _)| listed)
+        .map(|(listed, _)| *listed)
         .collect();
+    (unlisted, unused)
+}
+
+#[test]
+fn the_search_names_no_token_former_but_the_cut() {
+    let named = roles_named("luminus_elaborator/src/tokens/");
+    let (unlisted, unused) = roles_against(&named, TOKEN_ROLES);
     assert!(
         unlisted.is_empty() && unused.is_empty(),
         "the search names roles not listed: {unlisted:?}; listed and not named: {unused:?}"
+    );
+}
+
+/// The roles the deciders of `Valid`, `Kept` and `Bounded` name
+/// (`luminus_elaborator`, `valid.rs`), each with why: the formers and
+/// the definitions a value is made of, which the walk reads by shape or
+/// builds, and the lemmas it still reads by role. A lemma is no shape: a
+/// fact the hole needs is a rule of the library the decided procedures
+/// read, so a lemma named here anew is refused until it is a line.
+const VALID_ROLES: &[(&str, &str)] = &[
+    (
+        "Valid",
+        "the goal, and the constructor the proof is made with",
+    ),
+    ("Kept", "the goal, and its two constructors"),
+    ("Bounded", "the goal of the bound of a value"),
+    (
+        "HeldBounded",
+        "the bound of a value in hand, which the kernel checks of one alone",
+    ),
+    (
+        "ToBytes",
+        "the bytes of a value, read where they are its own",
+    ),
+    ("LayoutOf", "the layout the walk reads the value by"),
+    ("SizeOf", "the size of a layout, the length the bytes owe"),
+    (
+        "Natural",
+        "the numbers of places and counts the walk writes",
+    ),
+    (
+        "List",
+        "the list of the bytes read, built of its constructors",
+    ),
+    ("Content", "a cell of an array, `.Initialized` of its value"),
+    (
+        "Contents",
+        "the stretch `contents(numbers(values))`, read by shape",
+    ),
+    ("Numbers", "the stretch, read by shape"),
+    ("Number", "a byte that is a number, read by shape"),
+    (
+        "Piece",
+        "a byte that is a piece of an address, read by shape",
+    ),
+    (
+        "AddressAs",
+        "an address read from its pieces at another type",
+    ),
+    ("FromNumbers", "an integer made of the numbers of its bytes"),
+    (
+        "FixedIntegerBytes",
+        "the word of an integer, the equation of its bytes stated",
+    ),
+    ("Take", "a window of the bytes or of the stretch"),
+    ("Drop", "a window of the bytes or of the stretch"),
+    ("NumberAt", "a `Byte` of the stretch at its index"),
+    (
+        "CellsAsArray",
+        "an array read cell by cell, seen as the array",
+    ),
+    (
+        "NumbersAtReadAsInteger",
+        "a lemma: an integer read from the stretch at an index",
+    ),
+    (
+        "NumberAtReadsAsByte",
+        "a lemma: a `Byte` read from the stretch at an index",
+    ),
+];
+
+#[test]
+fn the_decider_of_valid_names_its_roles() {
+    let named = roles_named("luminus_elaborator/src/valid.rs");
+    let (unlisted, unused) = roles_against(&named, VALID_ROLES);
+    assert!(
+        unlisted.is_empty() && unused.is_empty(),
+        "valid.rs names roles not listed: {unlisted:?}; listed and not named: {unused:?}"
     );
 }
 
