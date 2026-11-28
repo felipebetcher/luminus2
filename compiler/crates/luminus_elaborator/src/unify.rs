@@ -50,6 +50,13 @@
 //! It is tried on a pair where nothing else moves, each constructor in an
 //! attempt given up.
 //!
+//! An unknown under `natural`, `natural(?x)` met against a closed number,
+//! is the word of that number at its type, made by the rule of a literal,
+//! which refuses a number out of the range (`under_number`): `natural` is
+//! injective, so this is the one solution, as Agda's injectivity analysis
+//! solves an unknown under a constructor. It is what fixes the values of
+//! a view where the type asked names a number (`some.rs`, `viewed`).
+//!
 //! A comparison that waits is kept in a list threaded from the unknown it
 //! waits on, with the walks that wait on it (`walk.rs`); the kernel
 //! tells the unknowns it gave a value (`Check::take_given`), and each
