@@ -382,7 +382,7 @@ has no type. `at_cell` is `retype` of the range of one cell, read as
 | `fractional_of_access` | fact | `split_part`, `join_part` | `access.v`, `types.v` | less: the instance is the pair of these two moves, `split_part` taking `Splits T`, the premise. The library states it: defined over them, it would capture `content` | |
 | `Frozen` | name | `frozen` | `frozen.v` | | |
 | `Shell` | name | `shell_named`, at a record, at the family of `Access`; at another family, none: its reading is what the instance of `Shelled` of that family assumes | `builtin.v` | | |
-| `fractional_of_shell` | fact | `shell_split`, at a record; `variant_shell_fractional`, at a variant | `builtin.v`, `variant_cells.v` | less: Iris's `Fractional` of the reading, at every `taken` and `kept`, at the family of `Access` only, with no premise; at another family, none: owes that a shell of a family that splits splits, which the instance of `Shelled` of that family assumes | `whole` |
+| `fractional_of_shell` | fact | `shell_split`, at a record; `variant_shell_fractional`, at a variant | `builtin.v`, `variant_cells.v` | same, at the family of `Access`, which the left side of `whole` names: Iris's `Fractional` of the reading, at every `taken` and `kept`, whatever the content holds; at another family, the right side, none: owes that a shell of a family that splits splits, which the instance of `Shelled` of that family assumes | |
 | `at_offset` | name | `at_offset` | `types.v` | | |
 | `Exposed` | name | `exposed`: the address is in the set the machine exposed, and its type has a size | `numbers.v` | | |
 | `Allocation` | name | `alloc` | `types.v` | | |
@@ -1017,10 +1017,11 @@ The checker trusts these forms of memory
   `variant_cells.v`; it names no `kept`, which the checker writes at a
   start (the row above). At another family its reading is what the
   instance of `Shelled` of that family assumes, and the checker reads no
-  tag through it (`luminus_kernel`, `tags.rs`). `fractional_of_shell` and
-  `no_mask_of_shell` take the judgment of the token of the family as a
-  premise, which holds at the family of `Access` but for `Splits` of a
-  cell type whose content holds a token with no part.
+  tag through it (`luminus_kernel`, `tags.rs`). `no_mask_of_shell` takes
+  the judgment of the token of the family as a premise, which holds at the
+  family of `Access`. `fractional_of_shell` asks that the family is the
+  family of `Access` or that its token splits, so a shell of an access
+  splits whatever its content holds, as the model proves.
 
 ## Where the reading of concurrency differs from the library
 
