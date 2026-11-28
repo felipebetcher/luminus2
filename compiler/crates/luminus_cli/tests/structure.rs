@@ -1439,6 +1439,18 @@ const DECIDERS: &[Decider] = &[
             ),
         ],
     ),
+    // The logs a former declares are read by one reader, at a token's
+    // arguments, and every meeting and the search take a log from it: a
+    // second reader would read a log by the name of a former, or its
+    // monoid's fields by another place.
+    (
+        "stated.logs",
+        "luminus_elaborator/",
+        &[(
+            "luminus_elaborator/src/log_entries.rs free logs_of",
+            "the logs of a token's former, with their monoids at its arguments",
+        )],
+    ),
 ];
 
 /// The integer constants of the sources, by file, each group with

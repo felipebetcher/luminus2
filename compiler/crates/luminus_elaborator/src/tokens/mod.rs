@@ -50,7 +50,13 @@
 //! request fixes are proved the same (`same_argument`) and whose
 //! arguments it leaves open, wholly or in part, match them as one pattern
 //! (`matching`), and several are LUS4020; the unifier then fixes what
-//! was open where the token is written at its binder. Every argument a request fixes is compared so, and a token
+//! was open where the token is written at its binder. An argument at a
+//! log that the request leaves open as `join(t, u)` is answered by the
+//! entries of the candidate's taken `t` off (`log_entries.rs`): the
+//! candidate is cast along what the laws show, and what stands in the
+//! place of `u` is given the entries, which no comparison of the two
+//! indices would fix (`found_for_last`); a candidate whose index does not
+//! hold `t` is LUS2001. Every argument a request fixes is compared so, and a token
 //! proved the same that does not convert is cast to the request. A
 //! content the address chose that is not proved the same is LUS3002. In
 //! one call the requests one candidate answers are taken first; then the

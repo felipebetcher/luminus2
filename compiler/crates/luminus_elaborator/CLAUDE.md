@@ -145,8 +145,11 @@ it is for, the rule it runs, its cost and what it does not read yet.
   mentions, a `type` that nothing binds as the block of its shape, and
   the label of a `type`.
 - `log_entries`: logs (`#[log(binder = monoid)]`): the monoid of each
-  written as a member of its own over the former's binders before its
-  index, and stated on the former (`Stated::logs`).
+  written as a member of its own over the former's binders up to its
+  index, and stated on the former (`Stated::logs`); the one reader of
+  the logs of a token's former (`logs_of`); and the taking off of the
+  start of a log from an index (`taken_off`), which the search reads
+  where a type asks entries to be found (`answers`).
 - `logs`: what the elaboration of a block appends, held in one value so
   that an attempt given up drops all of it.
 - `loops`: a write to a local, a `loop`, a function in a body that calls

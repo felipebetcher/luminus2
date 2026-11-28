@@ -23,6 +23,9 @@
 //! solved with, and whether the cast stands, does not follow which pair
 //! of the two types comes first.
 //!
+//! A search that found its own proofs, as the laws of a log, casts along
+//! them at the places it names (`cast_along`), each planned as a pair is.
+//!
 //! A `match` on a proof of `Equal` whose type expected is no proposition,
 //! whose branch refines a variable that nothing else in scope names, is
 //! written as a `cast` along an `ap` (`transport`), its branch walked with
