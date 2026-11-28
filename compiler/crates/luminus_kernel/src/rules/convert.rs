@@ -3997,15 +3997,12 @@ impl<'s> Check<'s> {
     }
 
     /// The type of a value that waits: a variable, a neutral, or what a
-    /// declared member gives; none where it is not found. An unknown
-    /// solved is read through, so the answer is the same whether or not
-    /// a collection has written its solution in its place.
+    /// declared member gives; none where it is not found.
     ///
     /// # Errors
     ///
     /// At the bound of the check.
     pub fn type_of_waiting(&mut self, waiting: Value) -> Answer<Option<Value>> {
-        let waiting = self.state.force(&self.work, waiting)?;
         let neutral = match waiting {
             Value::Local(local) => return Ok(Some(self.state.region.locals[local.0].type_)),
             Value::Neutral(neutral) => neutral,

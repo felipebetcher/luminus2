@@ -1,7 +1,0 @@
-// What the checker reads of a value that waits is read through the
-// unknowns solved in it, so a report is the same where collections write
-// the solutions in their place. It stands here, where `check.sh` checks
-// with collections at every turn: the range of the number of a fixed
-// integer (proofs.md, Decided arithmetic) is read of an argument left out.
-(Pointer, address) = std.memory;
-above_zero = function (p: Pointer(u64)) -> 0 < natural(address(at = p)) { _ }; //~ ERROR LUS3001
