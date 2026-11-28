@@ -888,7 +888,8 @@ addresses and tokens, at the layouts of the target
   a code address and a type with no layout are stuck. `number(n)` of a literal
   is a value form there, and `value(number(n))` is `n`. `freeze_bytes` gives
   the numbers of bytes that are numbers, an undefined byte becoming a number
-  the checker does not know.
+  the checker does not know: one number, the same at every read, and no
+  value form.
 
 **Functions the checker runs.** A function whose result type is `constant U`
 runs in the checker at every call, with its memory. Each of its binders of

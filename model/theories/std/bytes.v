@@ -472,24 +472,53 @@ Section bytes.
   Definition number_contents (values : list Z) : list (content byte_ty) :=
     byte_contents (Some <$> (Num <$> values)).
 
-  (** [freeze_bytes]. It gives [values], [long], [stays] and the access to
+  (** [frozen(cells, undefined)]: what [freeze_bytes] leaves of [cells], as
+      [bytes.lus] defines it: [value_of] each full byte, a number or the
+      number of a piece, and [undefined i] at an empty byte [i]. *)
+  Fixpoint frozen (cells : list (content byte_ty)) (undefined : nat → Z) : list Z :=
+    match cells with
+    | [] => []
+    | c :: rest =>
+        match c with Uninit => undefined 0%nat | Init b => value_of b end
+        :: frozen rest (λ i, undefined (S i))
+    end.
+
+  (** A load of a byte the program holds reads it whole: [byte_num] of its
+      word is [value_of] it. *)
+  Lemma byte_num_value b : byte_ok b → byte_num (byte_lit b) = Some (value_of b).
+  Proof. destruct b; simpl; intros; [by apply byte_num_int|by apply byte_num_piece]. Qed.
+
+  (** The numbers [freeze_cells_spec] leaves are [frozen] of the cells, the
+      number each empty one became at its index. *)
+  Lemma frozen_of (cells : list (content byte_ty)) ws zs :
+    contents_held cells ws → Forall (content_wf byte_ty) cells →
+    Forall2 (λ w z, (0 ≤ z < 256)%Z ∧
+      ∀ b m, w = LitV b → byte_num b = Some m → z = m) ws zs →
+    zs = frozen cells (λ i, default 0 (zs !! i)).
+  Proof.
+    intros Hheld. revert zs. induction Hheld as [|c w cs ws Hc _ IH];
+      intros zs Hwf Hzs; inversion Hzs as [|? z ? zs' [_ Hz] Hzs']; subst; [done|].
+    inversion Hwf as [|? ? Hcw Hwf']; subst. simpl. f_equal; [|by apply IH].
+    destruct c as [|b]; [done|]. simpl in Hcw.
+    apply (Hz (byte_lit b)); [by apply Hc|by apply byte_num_value].
+  Qed.
+
+  (** [freeze_bytes]. It gives [values], [undefined], that [values] are
+      [frozen] of the cells, [long], and the access to
       [contents(numbers(values))]. The marks become full. Each cell holds
       a byte, an empty one too, so [FreezeOp] has a step on each. [values]
-      is no word of the program: it is in the logic only. *)
+      and [undefined] are no words of the program: they are in the logic
+      only. *)
   Lemma freeze_bytes tid E (n : nat) (count : Z) (cells : list (content byte_ty))
       l :
     ↑histN ⊆ E → in_width false 8 count → Z.to_nat count = n →
     {{{ access (array byte_ty n) l (Init cells) 1 }}}
       freeze_cells [ #l; #count ] @ tid; E
-    {{{ (values : list Z), RET #☠;
+    {{{ (values : list Z) (undefined : nat → Z), RET #☠;
         ⌜Forall (λ z, 0 ≤ z < 256)%Z values⌝ ∗
+        ⌜∀ i, (0 ≤ undefined i < 256)%Z⌝ ∗
+        ⌜values = frozen cells undefined⌝ ∗
         ⌜length values = n⌝ ∗
-        ⌜∀ (i : nat) (k : Z), (0 ≤ k < 256)%Z →
-           cells !! i = Some (Init (T:=byte_ty) (Num k)) →
-           number_contents values !! i = Some (Init (T:=byte_ty) (Num k))⌝ ∗
-        ⌜∀ (i : nat) l' k, cells !! i = Some (Init (T:=byte_ty) (Piece l' k)) →
-           number_contents values !! i =
-             Some (Init (T:=byte_ty) (Num (value_of (Piece l' k))))⌝ ∗
         access (array byte_ty n) l (Init (number_contents values)) 1 }}}.
   Proof.
     iIntros (? Hw Hn Φ) "[%Hp [(%ws & Hl & %Hl & Hc & _) [Hf _]]] Post".
@@ -507,32 +536,23 @@ Section bytes.
     { apply Forall_forall. intros z Hz.
       apply list_elem_of_lookup_1 in Hz as [i Hi].
       by destruct (Forall2_lookup_r _ _ _ _ _ Hzs Hi) as (w & _ & ? & _). }
-    iModIntro. iApply ("Post" $! zs). iSplit; [done|]. iSplit; [iPureIntro; lia|].
-    iSplit; [|iSplit].
-    - iPureIntro. intros i k Hk Hi.
-      destruct (Forall2_lookup_l _ _ _ _ _ Hheld Hi) as (w & Hw' & Hwk).
-      specialize (Hwk _ eq_refl).
-      destruct (Forall2_lookup_l _ _ _ _ _ Hzs Hw') as (z & Hz & _ & Hzk).
-      rewrite (Hzk (LitInt k) k Hwk (byte_num_int k Hk)) in Hz.
-      by rewrite /number_contents /byte_contents !list_lookup_fmap Hz.
-    - iPureIntro. intros i l' k Hi.
-      have Hk : (k < 8)%nat by apply (Forall_lookup_1 _ _ _ _ Hwf Hi).
-      destruct (Forall2_lookup_l _ _ _ _ _ Hheld Hi) as (w & Hw' & Hwk).
-      specialize (Hwk _ eq_refl).
-      destruct (Forall2_lookup_l _ _ _ _ _ Hzs Hw') as (z & Hz & _ & Hzk).
-      rewrite (Hzk (LitPiece l' k) _ Hwk (byte_num_piece l' k Hk)) in Hz.
-      by rewrite /number_contents /byte_contents !list_lookup_fmap Hz.
-    - rewrite /access /owned /number_contents /=.
-      rewrite array_fill_bytes array_ghost_bytes byte_mark_some !length_fmap.
-      have -> : length zs = n by lia.
-      iSplit; [done|]. iFrame "Hf". iSplitL "Hl"; [|iApply towers_bare].
-      iExists _. iFrame "Hl". iSplit; [done|]. iSplit.
-      + have -> : (λ z : Z, #z) <$> zs = (λ b, LitV (byte_lit b)) <$> (Num <$> zs)
-          by rewrite -list_fmap_compose.
-        iApply byte_contents_rep. apply bytes_held_some.
-        apply Forall_fmap. eapply Forall_impl; [exact Hok|]. done.
-      + iPureIntro. apply Forall_fmap. eapply Forall_impl; [exact Hok|].
-        intros z Hz. exact Hz.
+    iModIntro. iApply ("Post" $! zs (λ i, default 0 (zs !! i))).
+    iSplit; [done|]. iSplit.
+    { iPureIntro. intros i. destruct (zs !! i) as [z|] eqn:Hi; simpl; [|lia].
+      exact (Forall_lookup_1 _ _ _ _ Hok Hi). }
+    iSplit; [iPureIntro; by apply (frozen_of cells ws)|].
+    iSplit; [iPureIntro; lia|].
+    rewrite /access /owned /number_contents /=.
+    rewrite array_fill_bytes array_ghost_bytes byte_mark_some !length_fmap.
+    have -> : length zs = n by lia.
+    iSplit; [done|]. iFrame "Hf". iSplitL "Hl"; [|iApply towers_bare].
+    iExists _. iFrame "Hl". iSplit; [done|]. iSplit.
+    + have -> : (λ z : Z, #z) <$> zs = (λ b, LitV (byte_lit b)) <$> (Num <$> zs)
+        by rewrite -list_fmap_compose.
+      iApply byte_contents_rep. apply bytes_held_some.
+      apply Forall_fmap. eapply Forall_impl; [exact Hok|]. done.
+    + iPureIntro. apply Forall_fmap. eapply Forall_impl; [exact Hok|].
+      intros z Hz. exact Hz.
   Qed.
 
   (** [pack] and [unpack]: the words of a value of [T] are the words of

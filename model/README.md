@@ -734,7 +734,7 @@ the width.
 | `as_bytes` | move | `as_bytes` | `std/bytes.v` | same | |
 | `as_uninitialized` | move | `as_uninit` | `std/bytes.v` | same | |
 | `copy_bytes` | call to C | `copy_bytes`, over `copy_spec` | `std/bytes.v` | same | |
-| `freeze_bytes` | instruction | `freeze_bytes`, over `freeze_cells_spec`; `pieces`: a piece is frozen to its `value`, the byte `FreezeOp` gives | `std/bytes.v`, `layout.v` | same | |
+| `freeze_bytes` | instruction | `freeze_bytes`, over `freeze_cells_spec`, with `frozen` of `bytes.lus` written again: a full byte is frozen to its `value`, a piece too, the byte `FreezeOp` gives, and an empty one to `undefined` at its index | `std/bytes.v`, `layout.v` | same | |
 | `device.read` | instruction | `read`, over `freezes` | `std/device.v` | same | |
 | `device.write` | instruction | `write` | `std/device.v` | same | |
 | `puts` | call to C | `puts_spec` | `std/effects.v` | same | |
