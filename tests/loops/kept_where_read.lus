@@ -1,0 +1,30 @@
+// values.md, loop, The carried type: a read of a cell takes apart where it
+// stands, so a part of the head it reads is kept, its value at the entry, and
+// a call that gives it another value does not fit.
+(Pointer, Access) = std.memory;
+
+total = function (at: Pointer(u64), v: ghost u64, h: Access(at, v), n: u64)
+    -> (h: Access(at, v), last: u64) {
+    i: u64 = 0;
+    last: u64 = 0;
+    loop step {
+        .Yes = i < n else { .No { } };
+        mutable last = at.dereference;
+        mutable i = i + 1;
+        step()
+    };
+    (h = _, last = last)
+};
+stored = function (at: Pointer(u64), v: ghost u64, h: Access(at, v), n: u64)
+    -> (h: Access(at, _), last: u64) {
+    i: u64 = 0;
+    last: u64 = 0;
+    loop step {
+        .Yes = i < n else { .No { } };
+        mutable last = at.dereference;
+        mutable at.dereference = i;
+        mutable i = i + 1;
+        step() //~ ERROR LUS2001
+    };
+    (h = _, last = last)
+};

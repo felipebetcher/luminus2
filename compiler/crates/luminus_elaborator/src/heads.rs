@@ -312,6 +312,39 @@ pub(crate) fn decide(check: &mut Elaborator<'_>, head: usize) -> Elab<()> {
     Ok(())
 }
 
+/// A step that cannot wait, as a read of a cell that takes its equation
+/// apart where it stands, reads the parts in `value` of a head that waits:
+/// each is kept, its value at the entry, and the decision leaves it so. A
+/// call that gives it another value is refused when it is made, as any
+/// call that does not fit its join point. A part kept so where it cannot
+/// be written in the body is left for the step to say.
+pub(crate) fn needed(check: &mut Elaborator<'_>, value: Value) -> Elab<()> {
+    if !check
+        .elaboration
+        .heads
+        .iter()
+        .any(|head| head.opened.is_some() && head.decided.is_none())
+    {
+        return Ok(());
+    }
+    for unknown in check.unknowns_held(value)? {
+        let found = check
+            .elaboration
+            .heads
+            .iter()
+            .enumerate()
+            .find_map(|(head, at)| {
+                let waits = at.opened.is_some() && at.decided.is_none();
+                let part = at.parts.iter().position(|part| part.unknown == unknown)?;
+                waits.then_some((head, part))
+            });
+        if let Some((head, part)) = found {
+            solve(check, head, part, Choice::Kept)?;
+        }
+    }
+    Ok(())
+}
+
 /// Every part solved as `choices` say: the parts that could not be.
 fn applied(check: &mut Elaborator<'_>, head: usize, choices: &[Choice]) -> Elab<Vec<usize>> {
     let mut unsolved = Vec::new();

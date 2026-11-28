@@ -350,6 +350,9 @@ pub(crate) fn taken_apart(
     let mut bindings = Vec::new();
     let statement = writing.statement;
     let outcome = write_in_front(check, statement, (), |check, ()| {
+        // It takes the proof apart here, and cannot wait for a part of a
+        // loop's head its type holds (`heads.rs`, `needed`).
+        crate::heads::needed(check, check.local_type(proof))?;
         let subject = check.subject();
         let whole = check.variable(Fresh::NEW, proof)?;
         let sequence = &mut writing.sequence;
