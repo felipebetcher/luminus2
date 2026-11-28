@@ -1539,7 +1539,7 @@ pub struct Mending {
 /// What a mend through an instance of `Divisible` reads off it: what the
 /// instance tells, and each field the mend takes the token at, with its
 /// cell type.
-type Through = (Divided, Vec<(u32, Value)>);
+type Through = (Divided, Vec<(u32, FieldCell)>);
 
 impl Mending {
     /// How many pieces the mend takes.

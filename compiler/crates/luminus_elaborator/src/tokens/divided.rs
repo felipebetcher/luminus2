@@ -171,12 +171,14 @@ fn piece_types(
     pieces: &luminus_kernel::DividedPieces,
 ) -> Elab<Vec<Value>> {
     use luminus_kernel::Step;
-    let [_, at, _] = pieces.whole;
+    let [of, at, _] = pieces.whole;
     let [type_place, address_place, _] = pieces.places;
     // Only the values are read: what writing them walks stands nowhere.
     check.aside(|check| {
         let mut types = Vec::with_capacity(pieces.fields.len());
         for &(field, cell) in &pieces.fields {
+            // A field that mentions others is at its cell, a some-type.
+            let cell = crate::cells::cell_type(check, of, field, cell)?;
             let address = crate::pieces::field_address(check, at, field, cell)?;
             let type_ = check.replaced(whole, &[Step::Unfold, Step::Argument(type_place)], cell)?;
             let type_ = check.replaced(

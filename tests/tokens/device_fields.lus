@@ -30,3 +30,11 @@ gathered = function (at: Pointer(Block), s: Device(at.status.pointer), d: Device
 missing = function (at: Pointer(Block), s: Device(at.status.pointer)) -> (device: Device(at)) {
     (device = _) //~ ERROR LUS4018
 };
+
+// A register whose type mentions another is at its cell, a some-type of
+// what it mentions: the block is cut and mended through it as through any.
+Sized = type { (count: u32, data: Pointer(Array(u8, natural(count)))) };
+sized = function (at: Pointer(Sized), device: Device(at)) -> (got: u32, device: Device(at)) {
+    (got) = read(at = at.count.pointer);
+    (got = got, device = _)
+};
