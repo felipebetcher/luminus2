@@ -657,9 +657,10 @@ pub enum Known {
     /// `end_cell`, a declared function to `Unit` with one binder of a
     /// `Frame`: the end of a cell in the frame, which takes its mark.
     EndCell,
-    /// `held(T, value) -> Filled(value)`, a declared function: a value the
-    /// program has in hand is filled. A call stands only on a name held
-    /// in the program (`luminus_kernel`, `typing.rs`, `in_hand`).
+    /// A declared function of a value the program has in hand to what such
+    /// a value is: `held(T, value) -> Filled(value)` and
+    /// `held_bounded(T, value) -> Bounded(value)`. A call stands only on a
+    /// value in hand (`luminus_kernel`, `call.rs`, `held_in_hand`).
     Held,
     /// `Sign`: a `type` of two constructors of no field, unsigned then
     /// signed.

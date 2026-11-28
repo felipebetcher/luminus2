@@ -207,8 +207,9 @@ pub enum FaultKind {
     /// mark would leave the frame (`language/memory.md`, A local with an
     /// address).
     FrameMarkOutOfPlace,
-    /// `held` stands on a value that is no name held in the program: the
-    /// value is not known filled (`language/memory.md`, Arrays, in hand).
+    /// `held` or `held_bounded` stands on a value that is not in hand: the
+    /// value is not known filled, nor its addresses bounded
+    /// (`language/memory.md`, Arrays, in hand).
     NotInHand,
     /// While the `Opened` of an invariant that is not `.Local` is held,
     /// something runs that is no instruction on values and no one

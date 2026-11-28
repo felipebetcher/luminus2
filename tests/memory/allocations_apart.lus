@@ -1,0 +1,37 @@
+// memory.md, Addresses: two cells with a size, of two allocations, are at
+// two addresses; an allocation is of the frame, or a constant in read-only
+// data. tokens.md, The address: a candidate proved apart from the address
+// asked does not answer, and a request for an access that the call gives
+// back as it took it is answered, where no access answers, by a `Frozen`
+// at that address. So the access to `small`, of the frame, answers neither
+// for the bytes of "one" nor for `table`, and each string has its own
+// `Frozen`. examples/files.lus:37 and examples/lanes.lus:278 are these calls.
+(Effects, Text, puts) = std.effects;
+(Pointer, Access) = std.memory;
+beside_local = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) {
+    small: Array(u8, 1) = [240];
+    puts(text = "one");
+};
+two = function (
+    path: Pointer(Text),
+    path_bytes: ghost Text = _,
+    path_read: Access(path, path_bytes, part = _) = _,
+    mode: Pointer(Text),
+    mode_bytes: ghost Text = _,
+    mode_read: Access(mode, mode_bytes, part = _) = _,
+) -> (path_read = _, mode_read = _) {
+    (path_read = path_read, mode_read = mode_read)
+};
+two_strings = function (x: u64) -> u64 {
+    two(path = "/dev/null", mode = "r");
+    x
+};
+table: Array(u8, 2) = [1, 2];
+look = function (at: Pointer(Array(u8, 2)), cells: ghost Array(u8, 2) = _, read: Access(at, cells, part = _) = _) -> (read = _) {
+    (read = read)
+};
+beside_constant = function (x: u64) -> u64 {
+    small: Array(u8, 2) = [3, 4];
+    look(at = table.pointer);
+    x
+};
