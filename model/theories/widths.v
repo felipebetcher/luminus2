@@ -626,14 +626,27 @@ Fixpoint digits (n count : nat) : list byte :=
 Definition integer_bytes {s w} (x : integer s w) : list byte :=
   digits (Z.to_nat (pattern x)) (Z.to_nat (bits w `div` 8)).
 
+(** [little_endian(values)]: the number [values] are, the lowest first,
+    modulo [pow2_bits W64], step by step as [bytes.lus] writes it: each
+    step a [wrapping_convert] of a [u8] to [u64], a [wrapping_product] by
+    256 and a [wrapping_sum], whose patterns are these numbers modulo
+    [pow2_bits W64] ([convert_wrap_spec], [mul_wrap_spec],
+    [add_wrap_spec]). A [u64] is its pattern. *)
+Fixpoint little_endian (values : list (integer Unsigned W8)) : Z :=
+  match values with
+  | [] => 0
+  | x :: rest =>
+      (int_of x `mod` pow2_bits W64 +
+       (little_endian rest * 256) `mod` pow2_bits W64) `mod` pow2_bits W64
+  end.
+
 (** [from_numbers(values)]: the integer whose bytes, the lowest first, are
-    [values]. The number they are is [le_num], as a load of several bytes
-    reads it. The integer is the one of the range that is that number
-    modulo [pow2_bits]: where the values are as many as the bytes of the
-    width, the one whose pattern is that number. *)
+    [values], as [bytes.lus] defines it: [wrapping_convert] of
+    [little_endian(values)] to the sign and the width, the integer of the
+    range whose pattern is that number modulo [pow2_bits]. *)
 Definition from_numbers (s : sign) (w : width)
     (values : list (integer Unsigned W8)) : integer s w :=
-  integer_of (wrap_z s w (le_num (int_of <$> values))) (wrap_z_range _ _ _).
+  integer_of (wrap_z s w (little_endian values)) (wrap_z_range _ _ _).
 
 (** The bytes of a width are the bits of the width. *)
 Lemma width_bytes w : 256 ^ Z.to_nat (bits w `div` 8) = pow2_bits w.
@@ -672,6 +685,37 @@ Proof.
   rewrite /u8_byte Hlow Hhigh IH. done.
 Qed.
 
+(** [little_endian] is the number the values are, [le_num], as a load of
+    several bytes reads it, modulo [pow2_bits W64]. *)
+Lemma little_endian_mod values :
+  little_endian values = le_num (int_of <$> values) `mod` pow2_bits W64.
+Proof.
+  induction values as [|x values IH]; [done|].
+  rewrite fmap_cons. cbn [little_endian le_num]. rewrite IH.
+  rewrite Zmult_mod_idemp_l -Zplus_mod. f_equal. lia.
+Qed.
+
+(** No width is wider than 64 bits, so a number cut to 64 bits first is
+    cut to the width the same. *)
+Lemma wrap_z_mod_64 s w z :
+  wrap_z s w (z `mod` pow2_bits W64) = wrap_z s w z.
+Proof.
+  have Hdiv : (pow2_bits w | pow2_bits W64).
+  { rewrite !pow2_bits_unfold. destruct w; simpl;
+      [exists (2 ^ 56)|exists (2 ^ 48)|exists (2 ^ 32)|exists 1]; reflexivity. }
+  have Hm : z `mod` pow2_bits W64 `mod` pow2_bits w = z `mod` pow2_bits w.
+  { by apply Z.mod_mod_divide. }
+  destruct s; rewrite /wrap_z.
+  - exact Hm.
+  - f_equal. by rewrite -Zplus_mod_idemp_l Hm Zplus_mod_idemp_l.
+Qed.
+
+(** The integer [from_numbers] gives is the number its values are, cut to
+    the width. *)
+Lemma from_numbers_int s w values :
+  int_of (from_numbers s w values) = wrap_z s w (le_num (int_of <$> values)).
+Proof. by rewrite /from_numbers /= little_endian_mod wrap_z_mod_64. Qed.
+
 (** The pattern of [from_numbers] is the number its values are. *)
 Lemma pattern_from_numbers s w values :
   length values = Z.to_nat (bits w `div` 8) →
@@ -679,7 +723,7 @@ Lemma pattern_from_numbers s w values :
 Proof.
   intros Hlen. pose proof (le_num_range values) as Hm.
   rewrite Hlen width_bytes in Hm.
-  rewrite /pattern /from_numbers /= wrap_z_mod. by apply Z.mod_small.
+  rewrite /pattern from_numbers_int wrap_z_mod. by apply Z.mod_small.
 Qed.
 
 (** [bytes_from_numbers]: the bytes of [from_numbers(values)] are
@@ -737,7 +781,7 @@ Proof.
   rewrite /num_decode.
   have -> : mapM num_of (numbers values) = Some (int_of <$> values).
   { clear. induction values as [|x values IH]; [done|]. by rewrite /= IH. }
-  rewrite /= /from_pattern width_bytes. f_equal.
+  rewrite from_numbers_int /= /from_pattern width_bytes. f_equal.
   set (m := le_num (int_of <$> values)) in *.
   pose proof (pow2_bits_high w). pose proof (int_high_pos w).
   destruct s; rewrite /wrap_z /=.

@@ -185,10 +185,14 @@ impl<'s> Check<'s> {
                 }
             }
         }
+        // The function type is erased, and nothing in it counts what it
+        // closes over: each binder is held `ghost`, so a token in scope is
+        // no value used once it takes (`language/theory.md`, Where marks
+        // are written).
         let binder = |type_| luminus_terms::Binder {
             type_,
             name: None,
-            mark: None,
+            mark: Some(luminus_terms::Class::Ghost),
             constant: false,
             default: luminus_terms::Default::Written,
         };

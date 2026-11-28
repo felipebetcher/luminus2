@@ -658,7 +658,19 @@ fn record_of_cell(
                                 crate::elaboration::node(node),
                             ));
                         }
-                        crate::tokens::Proved::No(_) | crate::tokens::Proved::Stopped(_) => {
+                        // A budget passed is no answer: the limit refuses.
+                        crate::tokens::Proved::Stopped(budget) => {
+                            return Err(check.elaboration.error_found_by(
+                                luminus_diagnostics::Code::BudgetPassed,
+                                "errors.md#limits",
+                                crate::elaboration::node(node),
+                                crate::elaboration::passed(
+                                    "the decision of a fact of a record mended",
+                                    budget,
+                                ),
+                            ));
+                        }
+                        crate::tokens::Proved::No(_) => {
                             return Err(check.elaboration.error_found_by(
                                 luminus_diagnostics::Code::ArithmeticHoleFails,
                                 "proofs.md#decided-arithmetic",

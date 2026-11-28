@@ -339,9 +339,16 @@ fn decided_equation(
     Ok(match decided {
         crate::deciders::Quietly::Proved(proof) => Some((Proof::Found(proof), of)),
         crate::deciders::Quietly::Blocked(_) => Some((Proof::Waits, of)),
-        crate::deciders::Quietly::Refuted(())
-        | crate::deciders::Quietly::Stopped(_)
-        | crate::deciders::Quietly::NoAnswer => None,
+        // A budget passed is no answer: the limit refuses.
+        crate::deciders::Quietly::Stopped(budget) => {
+            return Err(check.elaboration.error_found_by(
+                luminus_diagnostics::Code::BudgetPassed,
+                "errors.md#limits",
+                at_node(node),
+                crate::elaboration::passed("the decision of an equation a cast reads", budget),
+            ));
+        }
+        crate::deciders::Quietly::Refuted(()) | crate::deciders::Quietly::NoAnswer => None,
     })
 }
 
