@@ -120,23 +120,17 @@ pub(super) fn by_address(
     {
         same.push((mended, None, true));
     }
+    // An address that waits on a `match` is answered under each case.
+    if same.is_empty() && moves {
+        match under_each_case(check, node, type_, asked, at, given)? {
+            Cased::Token(held) => same.push((held, None, true)),
+            Cased::Missing => return Ok(Found::Missing(None)),
+            Cased::Not => {}
+        }
+    }
     if same.is_empty() {
         if let Some(why) = doubt {
-            let message = if why.is_empty() {
-                Message::new(
-                    "a token in scope is at an address neither proved the same as the one asked nor apart from it",
-                )
-            } else {
-                Message::new(
-                    "a token in scope is at an address neither proved the same as the one asked nor apart from it: {why}",
-                )
-                .with("why", Named::Text(why))
-            };
-            return Err(check.elaboration.error(
-                Code::AddressesNeitherSameNorApart,
-                at_node(node),
-                message,
-            ));
+            return Err(in_doubt(check, node, why));
         }
         // A request that takes a part it leaves open reads only: a
         // `Frozen` at the address answers it, thawed.
@@ -182,6 +176,24 @@ pub(super) fn by_address(
         Some(content) => content_taken(check, node, asked, held, content, (moves, meeting))?,
         None => held,
     }))
+}
+
+/// LUS4008: a token in scope at an address neither proved the same as
+/// the one asked nor apart from it, with what the arithmetic found.
+pub(super) fn in_doubt(check: &mut Elaborator<'_>, node: Node, why: String) -> Stop {
+    let message = if why.is_empty() {
+        Message::new(
+            "a token in scope is at an address neither proved the same as the one asked nor apart from it",
+        )
+    } else {
+        Message::new(
+            "a token in scope is at an address neither proved the same as the one asked nor apart from it: {why}",
+        )
+        .with("why", Named::Text(why))
+    };
+    check
+        .elaboration
+        .error(Code::AddressesNeitherSameNorApart, at_node(node), message)
 }
 
 /// What a request takes of the pieces that answer it, each at what it
