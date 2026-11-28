@@ -303,7 +303,18 @@ pub(crate) fn applied<'s>(
                 }
             }
         };
-        crate::unify::give_fitted(check, &mut telescope, argument)?;
+        // The tree proposes a value for each binder the left side names,
+        // one occurrence of it read: where the binder stands twice, as `T`
+        // in `Valid(T, to_bytes(item))`, the value read at one may not be
+        // of the type the other gives it, and then the rule does not match.
+        match crate::unify::give_fitted(check, &mut telescope, argument) {
+            Ok(()) => {}
+            Err(
+                luminus_kernel::Refusal::Wrong(luminus_kernel::Wrong::Unfitted)
+                | luminus_kernel::Refusal::Differs(luminus_kernel::Wrong::Unfitted, _),
+            ) => return Ok(Applied::None),
+            Err(refusal) => return Err(refusal.into()),
+        }
         arguments.push(argument);
     }
     let stated = check.result(&telescope)?;

@@ -1218,6 +1218,21 @@ public address_retype_computes = function (T: Type = _, U: Type, at: Pointer(T),
     address_retype(U, at, fits)
 };
 
+// The address `of` at another type: the same word. It is erased: it names
+// the address bytes are read as (bytes.lus, `Valid`), and owes no bound,
+// which `Valid` asks; unlike `retype`, a cell of T may be larger. Its number
+// is the number of `of`.
+#[role(address_as)]
+public external address_as: ghost function (U: Type = _, T: Type, of: Pointer(U)) -> Pointer(T);
+
+public external address_as_number: function (U: Type = _, T: Type, of: Pointer(U))
+    -> natural(address(at = address_as(T, of))) == natural(address(at = of));
+
+public address_as_number_computes = function (U: Type = _, T: Type, of: Pointer(U))
+    -> Computes(address(at = address_as(T, of)), address(at = of)) {
+    address_as_number(T, of)
+};
+
 // A range of an array starts `i` cells after the array: its number is the
 // array's and `i` times the size of a cell, whatever its count. It is the
 // arithmetic of offsets on numbers, as `offset_of_offset` is on addresses,
