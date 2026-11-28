@@ -116,6 +116,25 @@ pub struct HeadForm {
     pub constructor: Option<Constructor>,
 }
 
+impl HeadForm {
+    /// Whether the argument at `position` may be put in the place of
+    /// another value equal to it, the others as they are: it is compared,
+    /// or a cast whose earlier positions stay, and the type of no later
+    /// binder reads it. Where one does, the call on the other value
+    /// would give that later argument a type it is not of: `Reads(layout,
+    /// value: Rep(layout), ..)` with `layout` replaced. O(the positions
+    /// after it, each the positions it reads).
+    #[must_use]
+    pub fn replaceable(&self, position: usize) -> bool {
+        matches!(
+            self.positions[position],
+            Position::Compared { .. } | Position::Cast { .. }
+        ) && !self.positions[position + 1..].iter().any(|later| {
+            matches!(later, Position::Cast { reads } if reads.contains(&(position as u32)))
+        })
+    }
+}
+
 /// Why two nodes were merged.
 #[derive(Clone, Copy, Debug)]
 enum Edge {

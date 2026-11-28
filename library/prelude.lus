@@ -2183,6 +2183,33 @@ public replicate = function (T: Type = _, count: Natural, item: T) -> List(T) {
     }
 };
 
+// `each` of every item, in order.
+public map = function (T: Type = _, U: Type = _, each: function (item: T) -> U, items: List(T)) -> List(U) {
+    match items {
+        .Nil { .Nil }
+        .Prepend(head, tail) { .Prepend(each(item = head), self(each, tail)) }
+    }
+};
+
+// What a cell holds: nothing, or a value of T (lang.md 2.10; the cells
+// below say more).
+#[role(Content)]
+public Content = ghost type (T: Type) {
+    public Uninitialized,
+    public Initialized(value: T),
+};
+
+// The contents of an array full of `items`. Written before `take` and
+// `drop`, as `map` is, so that the rules that move a `take` inside them end
+// (theory.md, Rules of computation).
+#[role(contents)]
+public contents = function (T: Type = _, items: List(T)) -> List(Content(T)) {
+    match items {
+        .Nil { .Nil }
+        .Prepend(head, tail) { .Prepend(.Initialized(head), self(tail)) }
+    }
+};
+
 #[role(take)]
 public take = function (T: Type = _, count: Natural, items: List(T)) -> List(T) {
     match count {
@@ -2338,6 +2365,77 @@ public list_monoid = function (T: Type = _) -> Monoid(List(T)) {
         unit_right = function (item) { append_with_empty_right_is_itself() },
         associative = append_is_associative,
     )
+};
+
+// A map keeps the length of its items, and a window of a map, or of the
+// contents of one, is the map of the window: each a rule, so whatever is
+// defined as a map (`numbers` of `bytes.lus`) is read through them, as the
+// bytes of a value are read (`Reads` of `bytes.lus`), a window at a time.
+public length_of_map_is_length = function (T: Type = _, U: Type = _, each: function (item: T) -> U, items: List(T))
+    -> Computes(length(map(each, items)), length(items)) {
+    match items {
+        .Nil { .Reflexivity }
+        .Prepend(_, tail) { congruence(function (n) { .Successor(n) }, self(each, tail)) }
+    }
+};
+
+public take_of_map_is_map_of_take = function (T: Type = _, U: Type = _, count: Natural, each: function (item: T) -> U, items: List(T))
+    -> Computes(take(count, map(each, items)), map(each, take(count, items))) {
+    match count {
+        .Zero { .Reflexivity }
+        .Successor(count1) {
+            match items {
+                .Nil { .Reflexivity }
+                .Prepend(_, tail) { prepend_same(self(count1, each, tail)) }
+            }
+        }
+    }
+};
+
+// A `drop` alone is not moved inside a map: `content_at(drop(n, c), i)` is
+// read as `content_at(c, n + i)` below, and `content_at` of a map has no
+// reading, so the two would not join. A window is.
+public window_of_map_is_map_of_window = function (T: Type = _, U: Type = _, count: Natural, at: Natural, each: function (item: T) -> U, items: List(T))
+    -> Computes(take(count, drop(at, map(each, items))), map(each, take(count, drop(at, items)))) {
+    match at {
+        .Zero { take_of_map_is_map_of_take(count, each, items) }
+        .Successor(at1) {
+            match items {
+                .Nil { take_of_map_is_map_of_take(count, each, .Nil) }
+                .Prepend(_, tail) { self(count, at1, each, tail) }
+            }
+        }
+    }
+};
+
+// The same through `contents`, which is no map: its rule of `replicate`
+// below and a `take` moved inside it would meet at `take(k,
+// contents(replicate(n, x)))`, which joins only by arithmetic conversion
+// does not do.
+public take_of_contents_of_map = function (T: Type = _, U: Type = _, count: Natural, each: function (item: T) -> U, items: List(T))
+    -> Computes(take(count, contents(map(each, items))), contents(map(each, take(count, items)))) {
+    match count {
+        .Zero { .Reflexivity }
+        .Successor(count1) {
+            match items {
+                .Nil { .Reflexivity }
+                .Prepend(_, tail) { prepend_same(self(count1, each, tail)) }
+            }
+        }
+    }
+};
+
+public window_of_contents_of_map = function (T: Type = _, U: Type = _, count: Natural, at: Natural, each: function (item: T) -> U, items: List(T))
+    -> Computes(take(count, drop(at, contents(map(each, items)))), contents(map(each, take(count, drop(at, items))))) {
+    match at {
+        .Zero { take_of_contents_of_map(count, each, items) }
+        .Successor(at1) {
+            match items {
+                .Nil { take_of_contents_of_map(count, each, .Nil) }
+                .Prepend(_, tail) { self(count, at1, each, tail) }
+            }
+        }
+    }
 };
 
 public length_of_append_is_sum_of_lengths = function (T: Type = _, left: List(T), right: List(T))
@@ -2697,12 +2795,6 @@ public NoSize = function (T: Type) -> proposition Type { size_of(layout(T)) == 0
 // reduces them in types and proofs with the steps of lang.md 3.1, and the
 // lemmas after them are those steps, each with its conditions as hypotheses.
 
-#[role(Content)]
-public Content = ghost type (T: Type) {
-    public Uninitialized,
-    public Initialized(value: T),
-};
-
 // n values of T at consecutive addresses, of the class of T. The checker and
 // the backend know it, as they know Pointer (lang.md 2.10). [e; n] and [a, b, c]
 // are its values. In an erased position it is the list of the contents of its
@@ -2899,15 +2991,6 @@ public full_content_is_initialized_filled_value = function (T: Type = _, content
     -> (value: ghost T = _, filled: Filled(value), same: content == .Initialized(value)) {
     match full {
         .(value = value, filled) { (filled, .Reflexivity) }
-    }
-};
-
-// The content of an array full of `items`.
-#[role(contents)]
-public contents = function (T: Type = _, items: List(T)) -> List(Content(T)) {
-    match items {
-        .Nil { .Nil }
-        .Prepend(head, tail) { .Prepend(.Initialized(head), self(tail)) }
     }
 };
 

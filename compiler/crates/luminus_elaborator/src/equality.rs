@@ -690,13 +690,10 @@ fn closed_arguments(
         return Ok(Vec::new());
     };
     let arguments = arguments.to_vec();
-    let positions = reader.closure.head_form(head).positions.clone();
+    let form = reader.closure.head_form(head).clone();
     let mut replaced = Vec::new();
     for (position, &argument) in arguments.iter().enumerate() {
-        if !matches!(
-            positions[position],
-            Position::Compared { .. } | Position::Cast { .. }
-        ) {
+        if !form.replaceable(position) {
             continue;
         }
         if let Some(closed) = closed_in_class(check, reader, argument)?
@@ -832,15 +829,12 @@ fn reduced(
             continue;
         }
         let arguments = arguments.to_vec();
-        let positions = form.positions.clone();
+        let form = form.clone();
         let mut replaced = Vec::new();
         // A node of the class of an argument is of its type, so a cast
         // position takes it as a compared one does.
         for (position, &argument) in arguments.iter().enumerate() {
-            if !matches!(
-                positions[position],
-                Position::Compared { .. } | Position::Cast { .. }
-            ) {
+            if !form.replaceable(position) {
                 continue;
             }
             // A closed argument is what its class can give; a closed value
@@ -865,7 +859,7 @@ fn reduced(
         // at a time, the first call of its class that gives something new.
         if replaced.is_empty() {
             if let Some(made) = stepped_in_class(
-                check, reader, lemmas, exchange, node, &arguments, &positions,
+                check, reader, lemmas, exchange, node, &arguments, &form,
             )? {
                 let (given, computed) = made;
                 let place = reader.closure.equation(node, computed);
@@ -904,13 +898,10 @@ fn stepped_in_class(
     exchange: &mut Exchange,
     node: Node,
     arguments: &[Node],
-    positions: &[Position],
+    form: &luminus_decide::closure::HeadForm,
 ) -> Elab<Option<(Given, Node)>> {
     for (position, &argument) in arguments.iter().enumerate() {
-        if !matches!(
-            positions[position],
-            Position::Compared { .. } | Position::Cast { .. }
-        ) {
+        if !form.replaceable(position) {
             continue;
         }
         let members: Vec<Node> = reader.closure.class_of(argument).to_vec();

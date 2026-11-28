@@ -15,3 +15,18 @@ by_field = function (n: Natural, k: Natural, same: Equal(n, k), s: Sized(n), t: 
 
 // The fields differ: not proved.
 apart = function (n: Natural, k: Natural, same: Equal(n, k), s: Sized(n), t: Sized(k)) -> Equal(sized(n, s), sized(n = k, s = t)) { _ }; //~ ERROR LUS3002
+
+// A later argument's type reads an argument whose class holds a
+// constructor: the call is not read again on the constructor with the
+// later argument as it is, which would not be of its type there. Cases
+// prove it.
+Shown = function (b: Bool) -> Type { match b { .Yes { Natural } .No { Unit } } };
+shown_count = function (b: Bool, x: Shown(b)) -> Natural { match b { .Yes { 1 } .No { 0 } } };
+known = function (b: Bool, x: Shown(b), yes: Equal(b, .Yes)) -> Equal(shown_count(b, x), 1) { _ };
+
+// A value that is no variable is split by a variable that stands for it,
+// and a hypothesis whose call has an argument whose type reads the value
+// is not read over the variable: there it would not type. It stays as
+// it is in each case.
+flipped = function (b: Bool) -> Bool { match b { .Yes { .No } .No { .Yes } } };
+twice = function (f: function (n: Natural) -> Bool, n: Natural, x: Shown(f(n)), h: Equal(shown_count(f(n), x), 1)) -> Equal(flipped(flipped(f(n))), f(n)) { _ };
