@@ -2748,23 +2748,9 @@ fn refined_path<'s>(
         else {
             return Ok(None);
         };
-        let Some(mut writing) = front::take(check) else {
+        let Some(bindings) = crate::front::opened_local(check, at, fields.count)? else {
             return Ok(None);
         };
-        writing.reserve(check, fields.count);
-        let mut bindings = Vec::with_capacity(fields.count);
-        let opened = crate::front::write_in_front(check, writing.statement, (), |check, ()| {
-            let subject = check.subject();
-            let whole = check.variable(Fresh::NEW, at)?;
-            let names = vec![None; fields.count];
-            bindings = check.open_statement(&mut writing.sequence, whole, &subject, &names)?;
-            Ok::<_, Stop>(())
-        });
-        for binding in &bindings {
-            writing.entered(check, None, *binding);
-        }
-        front::put(check, writing);
-        opened?;
         let Some(Value::Local(field)) = bindings.get(index).copied() else {
             return Ok(None);
         };
