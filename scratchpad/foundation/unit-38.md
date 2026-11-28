@@ -172,6 +172,12 @@ On `main` (`8143d464c`) and on the branch `unit/38-a-variant-in-a-cell-2`:
   contradiction has its open arguments decided by it
   (`tokens::refuted_arguments`, `Settled::Refuted`). `language/tokens.md`,
   Where the hypotheses contradict. Program: `tests/tokens/contradiction.lus`.
+- A request answered by the contradiction leaves it in scope: a
+  statement of `Empty` in front of the statement in work
+  (`tokens::refuted_in_front`), so what follows, at any depth, reads it in
+  one lookup; and an end of a meeting reads whether its value ended the
+  path once the value is walked (`meetings::met`, `ended_since`).
+  Program: `tests/tokens/contradiction.lus`, `read_nowhere`.
 - A cell of an array started (a4.35): the write of a start to
   `p.dereference[i]` starts the cell at the element's address
   (`places::element_written`); what is at an address is read through the
@@ -186,27 +192,6 @@ On `main` (`8143d464c`) and on the branch `unit/38-a-variant-in-a-cell-2`:
 
 ## What is left
 
-- A read where no access is in scope and the hypotheses contradict,
-  inside a block or a `match`: LUS9003 or LUS4001 under 132 rewrites and
-  pairs of the program below, though it passes as written. The request is
-  answered by the contradiction (`tokens::refuted_arguments` fixes what
-  the token would have), and the read gives back an access no path asks;
-  the end of a body binds the contradiction as `Empty`
-  (`statements::contradiction_bound`), which serves where the body's own
-  value leaves the token, not where a block or a `match` inside carries it
-  to the end, and there the statement of `Empty` stands in a front where
-  the kernel refuses it. What I would do next: where the search first
-  answers a request by the contradiction, leave that evidence in scope at
-  once, a statement of `Empty` after the statement in work, so every later
-  end and request reads it in one lookup (`never_built_here`), as after a
-  meeting none of whose ends is reached; then `contradiction_bound` at the
-  end of a body goes. The program, for `tests/tokens/contradiction.lus`
-  once it passes every pair:
-  ```lus
-  read_nowhere = function (at: Pointer(u64), one: Equal(1, 2)) -> u64 {
-      at.dereference
-  };
-  ```
 - A `tracked` field given in a start, `.D(token = t, value =
   .Uninitialized)`: LUS9004 today (`starts.rs`, `started`). What I found:
   the cut of a start is of an empty content, so `cut_pieces` gives no

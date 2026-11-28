@@ -30,3 +30,10 @@ neither = function (side: Side, count: Count(0),
     step();
     _
 };
+
+// A read where no access is in scope: the request is answered by the
+// contradiction, which stays in scope, so the access the read gives back
+// is asked nothing, at the end of the body or of any part it stands in.
+read_nowhere = function (at: Pointer(u64), one: Equal(1, 2)) -> u64 {
+    at.dereference
+};

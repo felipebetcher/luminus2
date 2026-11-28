@@ -19,7 +19,13 @@
 //! branch of a constructor that does not fit, where a value in scope is
 //! of a type no constructor of which can be built, or, where a token is at
 //! stake, where the hypotheses in scope contradict (`reached`; asked
-//! nowhere else, since it changes nothing there). Its value is a statement,
+//! nowhere else, since it changes nothing there). That is asked before
+//! the end's value is walked, which decides whether the value is named,
+//! and read again once it is (`met`, `ended_since`): a value whose walk
+//! ended the path, as a read the search answered by the contradiction,
+//! which leaves it in scope (`tokens::refuted_in_front`), makes the end
+//! one no value reaches, and what it brought into scope, as the access
+//! the read gives back, crosses nowhere. Its value is a statement,
 //! and it gives the result as a body with no value gives it there: the
 //! refutation of what the branch cannot hold (`statements.rs`,
 //! `refuted_body`), after which its path ends with what it holds (`End`).
@@ -333,7 +339,6 @@ pub(crate) fn end<'s>(
         true => Some(named_value(check, node, value, asked)?),
         false => None,
     };
-    let reach = ended_since(check, reach)?;
     crate::cells::ended_at(check, node, depth, false)?;
     let value = match named {
         Some(Value::Local(local)) => EndValue::Named(local),
@@ -464,7 +469,6 @@ pub(crate) fn broken<'s>(
             )?),
         },
     };
-    let reach = ended_since(check, reach)?;
     met(check, node, (meeting, reach), value, expected)
 }
 
@@ -490,12 +494,17 @@ fn reached(check: &mut Elaborator<'_>, node: Node, meeting: usize) -> Elab<Reach
     })
 }
 
-/// An end refuted before its value was made that the value has ended
-/// since, as one that gives a value of a type no constructor of which can
-/// be built: the kernel's count reads that path as ended, and it gives
-/// its value as such an end does.
+/// An end its value has ended since it was asked whether a value reaches
+/// it, as one that gives a value of a type no constructor of which can be
+/// built, or where the search answered a request of the value by the
+/// contradiction and left it in scope (`tokens::refuted_in_front`): the
+/// kernel's count reads that path as ended, and it gives its value as
+/// such an end does. So what the value brings into scope, as the access a
+/// read answered so gives back, is asked nothing. Asked once the value is
+/// made: by `met`, which is handed it, and where a meeting decided before
+/// its end names the value.
 fn ended_since(check: &mut Elaborator<'_>, reach: Reach) -> Elab<Reach> {
-    if reach == Reach::Refuted
+    if reach != Reach::Ended
         && (check.elaboration.unreached != 0 || crate::unify::never_built_here(check)?.is_some())
     {
         return Ok(Reach::Ended);
@@ -505,6 +514,8 @@ fn ended_since(check: &mut Elaborator<'_>, reach: Reach) -> Elab<Reach> {
 
 /// An end once its value is made and its cells ended: what crosses
 /// answered, then a step that waits for the meeting to be decided.
+/// `reach` is what was asked before the value was walked, and whether
+/// the value ended the path since is read here, where the value is.
 fn met<'s>(
     check: &mut Elaborator<'s>,
     node: Node,
@@ -515,6 +526,7 @@ fn met<'s>(
     // What the end leaves is read here, so a request on its path that
     // waits is answered first (`tokens/waiting.rs`, `pressed`).
     crate::tokens::pressed(check)?;
+    let reach = ended_since(check, reach)?;
     // An end in a branch no value reaches fixes nothing and is asked
     // nothing: it need not leave what the others leave.
     let first = reach == Reach::Reached && check.elaboration.meetings[meeting].crossing.is_none();
