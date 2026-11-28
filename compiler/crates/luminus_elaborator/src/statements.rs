@@ -528,12 +528,19 @@ pub(crate) fn block_value(
 
 /// The constructor a value of a type is of, told by the type alone: the
 /// one it has, or the one its indices leave that can be built
-/// (`Check::alone`). None where it waits.
+/// (`Check::alone`). None where it waits. It reads the indices where it
+/// stands, so a part of a loop's head it meets is kept (`heads::keeps`).
 pub(crate) fn alone(check: &mut Elaborator<'_>, type_: Value) -> Elab<Option<u32>> {
-    match check.alone(type_) {
-        Ok(alone) => Ok(alone),
-        Err(Refusal::Stuck(_)) => Ok(None),
-        Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => Err(wrong.into()),
+    loop {
+        match check.alone(type_) {
+            Ok(alone) => return Ok(alone),
+            Err(Refusal::Stuck(unknown)) => {
+                if !crate::heads::keeps(check, unknown)? {
+                    return Ok(None);
+                }
+            }
+            Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => return Err(wrong.into()),
+        }
     }
 }
 

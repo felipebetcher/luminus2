@@ -336,21 +336,30 @@ pub(crate) fn needed(check: &mut Elaborator<'_>, value: Value) -> Elab<()> {
         return Ok(());
     }
     for unknown in check.unknowns_held(value)? {
-        let found = check
-            .elaboration
-            .heads
-            .iter()
-            .enumerate()
-            .find_map(|(head, at)| {
-                let waits = at.opened.is_some() && at.decided.is_none();
-                let part = at.parts.iter().position(|part| part.unknown == unknown)?;
-                waits.then_some((head, part))
-            });
-        if let Some((head, part)) = found {
-            solve(check, head, part, Choice::Kept)?;
-        }
+        keeps(check, unknown)?;
     }
     Ok(())
+}
+
+/// A step that cannot wait met `unknown` (`needed`): where it is a part of
+/// a head that waits, it is kept, and the answer is whether it was.
+pub(crate) fn keeps(check: &mut Elaborator<'_>, unknown: Unknown) -> Elab<bool> {
+    let found = check
+        .elaboration
+        .heads
+        .iter()
+        .enumerate()
+        .find_map(|(head, at)| {
+            let waits = at.opened.is_some() && at.decided.is_none();
+            let part = at.parts.iter().position(|part| part.unknown == unknown)?;
+            waits.then_some((head, part))
+        });
+    match found {
+        Some((head, part)) if check.writer().solution(unknown).is_none() => {
+            solve(check, head, part, Choice::Kept)
+        }
+        _ => Ok(false),
+    }
 }
 
 /// Every part solved as `choices` say: the parts that could not be.
