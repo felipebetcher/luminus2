@@ -1112,13 +1112,14 @@ pub(crate) fn rows_told(check: &mut Elaborator<'_>) {
 
 /// Whether the weak head of a type is the former that plays `role`.
 pub(crate) fn type_plays(check: &mut Elaborator<'_>, type_: Value, role: Role) -> Elab<bool> {
-    let weak = check.weak_head(type_)?;
-    Ok(match check.shape(weak)?.0 {
-        luminus_kernel::Shape::Rigid(mentioned, _) => mentioned
-            .block
-            .is_some_and(|block| crate::operators::plays(check, block, mentioned.member, role)),
-        _ => false,
-    })
+    Ok(
+        match crate::shapes::called(check, crate::shapes::Stands::AsItStands, type_)? {
+            Some((mentioned, _)) => mentioned
+                .block
+                .is_some_and(|block| crate::operators::plays(check, block, mentioned.member, role)),
+            None => false,
+        },
+    )
 }
 
 /// The arguments of a value that is a call of the member that plays one
