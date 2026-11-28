@@ -962,6 +962,27 @@ fn search(
     for &(proof, type_) in hypotheses {
         given(check, &mut reader, proof, type_)?;
     }
+    // The calls the goal and the equations write, which the rules with a
+    // condition meet as written, where the goal is asked. In a case of a
+    // split the terms are read as the refinement computes them: a call
+    // there that computes to a value form only under the refinement is
+    // the split's, and read as written it sent the stage of cases down
+    // splits that do not end in a proof (`tests/memory/cells.lus`,
+    // `stepped`).
+    if !rules.0.within().is_some_and(|within| within.in_case) {
+        let mut sides = Vec::new();
+        if let Goal::Equal { left, right, .. } = opened.goal {
+            sides.extend([left, right]);
+        }
+        for &(_, type_) in hypotheses {
+            if let Some([_, left, right]) = check.equal_sides(type_)? {
+                sides.extend([left, right]);
+            }
+        }
+        for side in sides {
+            written_calls(check, &mut reader, side)?;
+        }
+    }
     let mut exchange = Exchange::default();
     let (asked, matching) = rules;
     let closed = exchanged(
@@ -1560,21 +1581,22 @@ fn intern_level<'s>(
     if reader.cuts == cuts {
         reader.interned.insert(key, (type_, node));
     }
-    written_calls(check, reader, value)?;
     Ok(node)
 }
 
 /// The calls written inside a value whose head has a rule with a
-/// condition, each a node of its own as it stands, given to the closure
-/// as equal to what it computes to (`.Reflexivity`, the two convert). A
-/// value is interned as it computes, so a call it computes past, as
+/// condition and that compute to a value form, each a node of its own as
+/// it stands, given to the closure as equal to what it computes to
+/// (`.Reflexivity`, the two convert). A value is interned as it
+/// computes, so a call it computes past, as
 /// `fixed_integer_bytes(from_numbers(s, w, values))`, which opens to its
 /// bytes, would otherwise be no node, and the rules with a condition,
 /// matched at the nodes that are calls (`conditional.rs`), would never
-/// meet it: the terms of the problem are the triggers, as an SMT solver
-/// instantiates at the terms it was given. A value is looked at once a
-/// reader. O(the calls written, through the arguments of calls and
-/// constructors), in a loop.
+/// meet it: the terms of the problem, the sides of the goal and of the
+/// equations in scope, are the triggers, as an SMT solver instantiates at
+/// the terms it was given. A value is looked at once a reader. O(the
+/// calls written, through the arguments of calls and constructors), in a
+/// loop.
 fn written_calls(check: &mut Elaborator<'_>, reader: &mut Reader, value: Value) -> Elab<()> {
     let mut work = vec![value];
     while let Some(value) = work.pop() {
@@ -1593,21 +1615,29 @@ fn written_calls(check: &mut Elaborator<'_>, reader: &mut Reader, value: Value) 
         for position in 0..arguments.count() {
             work.push(check.argument_at(arguments, position)?);
         }
-        if !check.has_conditional_rule(value) {
+        // A number the arithmetic reads by its operation stays its call
+        // already (`computed`).
+        if !check.has_conditional_rule(value) || check.is_number_operation(value)? {
             continue;
         }
         let Some(type_) = check.type_of_value(value)? else {
             continue;
         };
         let computed = intern(check, reader, value, type_)?;
+        // A call that stays stuck is read as the last call met, as it
+        // stands, which the rules meet already (`computed`).
+        let read = reader.nodes[computed.0 as usize].value;
+        if matches!(check.force(read)?, Value::Neutral(_)) {
+            continue;
+        }
         let Some(call) = call_node(check, reader, value, type_)? else {
             continue;
         };
         if reader.closure.class_name(call) == reader.closure.class_name(computed) {
             continue;
         }
-        let read = reader.nodes[computed.0 as usize].value;
-        let Some((proof, stated)) = crate::contents::reflexive(check, type_, value, read)? else {
+        let of = reader.nodes[computed.0 as usize].type_;
+        let Some((proof, stated)) = crate::contents::reflexive(check, of, value, read)? else {
             continue;
         };
         let place = reader.closure.equation(call, computed);
