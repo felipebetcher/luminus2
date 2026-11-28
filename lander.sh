@@ -42,7 +42,8 @@ while :; do
         git merge --abort 2>/dev/null
         git reset -q --hard
         git checkout -q --detach "$tip"
-        git commit -q --allow-empty -m "land: $branch did not land" -m "$(echo "$said" | tail -80)"
+        git commit -q --allow-empty -m "chore(landing): $branch did not land" -m "$(echo "$said" | tail -80)" ||
+            { echo "lander: the answer to $branch could not be written" >&2; exit 1; }
         git push -q -f origin "HEAD:refs/heads/refused/$branch"
     fi
     # Only what was taken goes: a branch handed over again meanwhile stays.
