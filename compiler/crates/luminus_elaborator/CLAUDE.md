@@ -218,7 +218,8 @@ it is for, the rule it runs, its cost and what it does not read yet.
   the one level of constructors the core sees, the driver of the
   kernel's rule of each split they write (`split_driven`), and the one
   reading of the motive of a `match` off the type expected, its
-  scrutinee abstracted where it is no variable (`motive_read_off`).
+  scrutinee abstracted where it is no variable (`motive_read_off`), which
+  the search for tokens writes its `match` with too.
 - `signatures`: the binders of a function type as the source writes
   them, the holes in the place of their arguments, and the one driver
   of a telescope of binders, of a function type and of a tuple type
@@ -246,9 +247,10 @@ it is for, the rule it runs, its cost and what it does not read yet.
   an index of the kernel's log of its own (`index.rs`), the answer by an address
   and the one reader of the tokens at an address, through the class of
   its root (`address.rs`, `at_address`), a request whose address waits on a `match` answered
-  under each constructor of its scrutinee, a field of a binder opened in
-  front first, the tokens each case finds
-  taken apart in front by a `match` the search writes (`cases.rs`), the
+  under each constructor of its scrutinee, one that is no variable read
+  over a variable that stands for it, the tokens each case finds
+  taken apart in front by the `match` the program would write on the
+  scrutinee (`cases.rs`), the
   mend (`mend.rs`), the cut and the mend of a token
   of another former than `Access` through its instance of `Divisible`,
   and its cut with a shell through its instance of `Shelled`
