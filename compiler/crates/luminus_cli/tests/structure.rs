@@ -820,6 +820,11 @@ const DECIDERS: &[Decider] = &[
                  case found, bound in front and opened as a call's are",
             ),
             (
+                "luminus_elaborator/src/tokens/mod.rs free refuted_in_front",
+                "the contradiction that answered a request, a statement of `Empty` bound in front \
+                 so that what follows reads it in one lookup",
+            ),
+            (
                 "luminus_elaborator/src/tokens/divided.rs free cut_through",
                 "the cut of a token through its former's instance of `Divisible`, a move of the \
                  search written in front as any move is",
@@ -2120,6 +2125,11 @@ const ROLE_MENTIONS: &[(&str, &str)] = &[
     (
         "luminus_elaborator/src/rows.rs",
         "`Empty` as the type of a branch, taken by the rule of the branch",
+    ),
+    (
+        "luminus_elaborator/src/tokens/mod.rs",
+        "`Empty` as the type of the statement that leaves the contradiction in scope, taken by \
+         `as_expected`",
     ),
 ];
 

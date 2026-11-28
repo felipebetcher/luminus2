@@ -197,7 +197,8 @@ it is for, the rule it runs, its cost and what it does not read yet.
 - `pieces`: the cut and the mend of an access to a record by field, and
   of a token of another former through its instance of `Shelled`, each
   of a family: the access's, read off the default of `Shell`, or the
-  instance's.
+  instance's; the mend derives its pieces in the kernel's order and asks
+  for each by the piece, which names its field (`Piece::field`).
 - `printer`: a core term written as the source writes it, resolved where
   the error stands, for messages and `luminus dump core`; and LUS2001,
   both sides of a mismatch. A value of a message is written as it
@@ -227,7 +228,7 @@ it is for, the rule it runs, its cost and what it does not read yet.
 - `starts`: a write or a binding that starts a constructor, a value with
   an entry `.Uninitialized` at any depth: the cell cut at the constructor
   with its shell keeping it, each field given written in its cell, an
-  erased one bound with no name for the mend of the shell
+  erased or `tracked` one bound with no name for the mend of the shell
   (`Logs::started`), and a local bound so given a cell made empty.
 - `statements`: a block and its statements, written as one sequence.
 - `tags`: a `match` on an address: the scrutinee is the value in the

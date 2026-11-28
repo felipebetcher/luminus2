@@ -162,6 +162,28 @@ On `main` (`8143d464c`) and on the branch `unit/38-a-variant-in-a-cell-2`:
   token is taken (`tokens/address.rs`); a refutation is a `match` with no
   branch written by the rule, so the count reads that the path ends
   (`statements.rs`, `refuted_body`).
+- The end of a path whose hypotheses contradict (a5.17, the 16 lines
+  of `waits.txt`): an end of a meeting where a token is at stake and the
+  hypotheses contradict is reached by no value, its value a statement and
+  its path ended by the refutation (`meetings.rs`, `reached`, `give`); a
+  meeting none of whose ends is reached gives an erased `Empty` beside its
+  value, so what follows it is read as contradicting in one lookup, by the
+  search too (`tokens::find_among`); a request answered by the
+  contradiction has its open arguments decided by it
+  (`tokens::refuted_arguments`, `Settled::Refuted`). `language/tokens.md`,
+  Where the hypotheses contradict. Program: `tests/tokens/contradiction.lus`.
+- A request answered by the contradiction leaves it in scope: a
+  statement of `Empty` in front of the statement in work
+  (`tokens::refuted_in_front`), so what follows, at any depth, reads it in
+  one lookup; and an end of a meeting reads whether its value ended the
+  path once the value is walked (`meetings::met`, `ended_since`).
+  Program: `tests/tokens/contradiction.lus`, `read_nowhere`.
+- A `tracked` field given in a start is bound with no name as an erased
+  one is, and the mend takes it as the piece of its field: a piece is
+  named by its field (`Piece::field`), and `pieces::mend` derives the
+  pieces of the new content in the kernel's order and asks its caller for
+  each by the piece (`tokens/mend.rs`, `mended_at`). Program:
+  `tests/memory/variant_starts.lus`, `key_given`.
 - A cell of an array started (a4.35): the write of a start to
   `p.dereference[i]` starts the cell at the element's address
   (`places::element_written`); what is at an address is read through the
@@ -176,42 +198,13 @@ On `main` (`8143d464c`) and on the branch `unit/38-a-variant-in-a-cell-2`:
 
 ## What is left
 
-- The end of a `match` where the hypotheses contradict (the 16 lines of
-  `waits.txt`, LUS4023): the rule says it is reached by no value. Built
-  and taken out: `met` asked `contradicts` where a token is at stake and
-  gave such an end the refutation whether tokens cross or not. With it
-  `tokens/match_address.lus` passes every pair, but the whole meetings
-  fail 24 checks (`memory/locals.lus`, `tokens/meetings.lus`,
-  `tokens/under_an_or_pattern.lus`, the same eight pairs): where the scope
-  around a whole `match` contradicts, every end is reached by no value,
-  nothing fixes what crosses, and a read after the `match` meets an open
-  part (LUS9003). An end is refuted only where the contradiction is its
-  own, not the scope's around the meeting: what the meeting's start
-  already contradicts stays as the ends before (the first end fixes what
-  crosses). Asking `contradicts` at an end inside a loop goes through
-  `heads::where_it_stands`. The end of a body whose parameters
-  contradict is the same rule, and with no rewrite: this is LUS4001,
-  the token the read gave back left on the path, and goes in
-  `tests/tokens/contradiction.lus` once it passes:
-  ```lus
-  (Pointer, Access) = std.memory;
-  Side = free type { First, Second };
-  written = function (side: Side, a: Pointer(u64), b: Pointer(u64), x: ghost u64, y: ghost u64,
-                      ha: Access(a, x), hb: Access(b, y), one: ghost Equal(side, Side.First), two: ghost Equal(side, Side.Second))
-      -> (value: u64, ha: Access(a, x), hb: Access(b, y)) {
-      at = match side { .First { a } .Second { b } };
-      value = at.dereference;
-      (value = value, ha = _, hb = _)
-  };
-  ```
-
-- `.Uninitialized` in a `tracked` field given in a start: its token would
-  be a piece the mend takes, which the mend does not ask yet.
-- a5.17, a scrutinee that is no variable: the rule binds it with no name
-  first, which is not built; `side: Side` given by a call, the `match`
-  waiting on a projection of the result, is still LUS4008. It needs the
-  value bound in front as a variable with its equation, as `cases.rs`,
-  `generalized`, does, and the tokens cast along it.
+- a5.17, a scrutinee that is no variable: `language/tokens.md`, An
+  address that is a `match`, says "A scrutinee that is no local with no
+  definition is first bound with no name", so LUS4008 there is a case not
+  built, not a refusal the language states. `side: Side` given by a call,
+  the `match` waiting on a projection of the result, is still LUS4008. It
+  needs the value bound in front as a variable with its equation, as
+  `cases.rs`, `generalized`, does, and the tokens cast along it.
 - a5.17, a token above the address in one case (a cut inside the branch)
   and several pieces at it (a join inside the branch): left to the
   search as before, and LUS4020.

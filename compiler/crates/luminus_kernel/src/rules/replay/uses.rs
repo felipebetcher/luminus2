@@ -517,6 +517,11 @@ impl Uses {
         let ended = paths.matches.last().ok_or(Wrong::Malformed)?;
         let (number, returning) = (ended.number, ended.returning);
         self.close(check, paths, bound, place)?;
+        // A log whose branch began past what was filled is no log the
+        // walk writes: refused, never a panic.
+        if trail > self.trail.len() {
+            return Err(Wrong::Malformed.into());
+        }
         let filled = self.trail.split_off(trail);
         let filled = self.whole_by_fields(check, paths, filled, binders)?;
         let returns = !paths.never_returns;
@@ -653,6 +658,11 @@ impl Uses {
         bound: usize,
         end: Spot,
     ) -> Rule<()> {
+        // A scope that began past the binders bound is no log the walk
+        // writes: refused, never a panic.
+        if bound > self.bound.len() {
+            return Err(Wrong::Malformed.into());
+        }
         for binder in self.bound.split_off(bound) {
             let (local, held, place, ends) = {
                 let binder = &paths.binders[binder as usize];

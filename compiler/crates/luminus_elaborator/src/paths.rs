@@ -145,23 +145,49 @@ pub(crate) fn leave<'s>(
             crate::cells::ended_at(check, node, depth, false)?;
             crate::writes::exit(check, node, ends, named, expected)
         }
-        Way::Value(leaves) => {
-            if !crate::cells::ending(check, depth, value) {
-                return crate::statements::block_value(check, node, value, expected);
-            }
-            let named = name(check, value, expected.map(|expected| expected.type_()))?;
-            match leaves {
-                Leaves::Block(_) => crate::cells::ended(check, node, depth)?,
-                Leaves::Around(_) => {
-                    crate::cells::ended_at(check, node, depth, false)?;
-                }
-            }
-            match named {
-                Some(local) => Ok(check.variable(Fresh::NEW, local)?),
-                None => crate::statements::block_value(check, node, None, expected),
+        Way::Value(leaves) => valued(check, node, value, (leaves, depth), expected),
+    }
+}
+
+/// The value of a path that gives the value of what it leaves, named
+/// where the cells bound since `depth` end after it.
+///
+/// The end of a body is a meeting of one path: where a token would be
+/// left there and the hypotheses contradict, no value reaches it, and the
+/// path ends there with what it holds (`language/tokens.md`, Where the
+/// hypotheses contradict): a statement of `Empty` the contradiction
+/// decides stands before the end (`statements::contradiction_bound`).
+fn valued(
+    check: &mut Elaborator<'_>,
+    node: Node,
+    value: Option<Node>,
+    (leaves, depth): (Leaves, usize),
+    expected: Option<Expected>,
+) -> Elab<Typed> {
+    let typed = if !crate::cells::ending(check, depth, value) {
+        crate::statements::block_value(check, node, value, expected)?
+    } else {
+        let named = name(check, value, expected.map(|expected| expected.type_()))?;
+        match leaves {
+            Leaves::Block(_) => crate::cells::ended(check, node, depth)?,
+            Leaves::Around(_) => {
+                crate::cells::ended_at(check, node, depth, false)?;
             }
         }
+        match named {
+            Some(local) => check.variable(Fresh::NEW, local)?,
+            None => crate::statements::block_value(check, node, None, expected)?,
+        }
+    };
+    if check.elaboration.of_statement.body == Some(node)
+        && check.elaboration.unreached == 0
+        && crate::unify::never_built_here(check)?.is_none()
+        && !crate::unify::live_held(check)?.is_empty()
+        && crate::tokens::contradicts(check, node)?
+    {
+        crate::statements::contradiction_bound(check, node)?;
     }
+    Ok(typed)
 }
 
 /// Whether a value is a part whose own ends end the part in work it
