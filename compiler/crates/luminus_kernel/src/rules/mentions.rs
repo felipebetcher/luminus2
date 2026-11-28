@@ -198,6 +198,27 @@ impl<'s> Check<'s> {
         ))
     }
 
+    /// Whether a value holds an unknown with no solution that conversion
+    /// may read: one whose type is not known to have one value. Two
+    /// values of a type of one value convert before either is opened
+    /// (`convert.rs`), so an unknown of one, as the proof of a premise a
+    /// call left as a hole, changes no comparison of the value, whatever
+    /// it is solved to. O(the value), and the walk of `OneValue` for the
+    /// type of each unknown it holds.
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check.
+    pub fn holds_compared_unknown(&mut self, value: Value) -> Result<bool, Wrong> {
+        for unknown in self.unknowns_held(value)? {
+            match self.entry_type(unknown) {
+                Some(type_) if self.one_value_type(type_)? => {}
+                _ => return Ok(true),
+            }
+        }
+        Ok(false)
+    }
+
     /// The unknowns with no solution a value holds, at any depth, as
     /// written: through the solutions of those solved, which the walk
     /// reads in their place. O(the value), as `mentions`.

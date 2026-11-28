@@ -83,21 +83,7 @@ pub(super) fn by_address(
         let theirs = argument_of(check, piece.type_, at)?;
         let piece = match check.converts_as_it_stands(theirs, address)? {
             true => piece,
-            // Where the cast cannot be written yet (`unit-34.md`), it is
-            // said so, and no fault of the compiler.
-            false => match cast_to(check, node, piece, asked, &[at]) {
-                Err(Stop::Refusal(luminus_kernel::Refusal::Wrong(
-                    luminus_kernel::Wrong::Malformed,
-                ))) => {
-                    return Err(crate::expression::not_built(
-                        check,
-                        node,
-                        "the cast of a piece of an array to the address asked",
-                        "tokens.md#the-search-for-tokens",
-                    ));
-                }
-                cast => cast?,
-            },
+            false => cast_to(check, node, piece, asked, &[at])?,
         };
         same.push((piece, None, true));
     } else if moves
