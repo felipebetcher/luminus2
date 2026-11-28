@@ -1071,8 +1071,14 @@ fn number_of_byte(check: &mut Elaborator<'_>, byte: Value) -> Elab<Option<u8>> {
     Ok(closed_number(check, n)?.and_then(|n| u8::try_from(n).ok()))
 }
 
-/// The arguments of a call of a member of `bytes.lus`, as it stands.
-fn bytes_call(check: &mut Elaborator<'_>, value: Value, name: Role) -> Elab<Option<Vec<Value>>> {
+/// The arguments of a call of the member of a role, as it stands: a
+/// declared member called is rigid, a definition waits. Unlike
+/// `contents::library_call`, it reads through no binding.
+pub(crate) fn bytes_call(
+    check: &mut Elaborator<'_>,
+    value: Value,
+    name: Role,
+) -> Elab<Option<Vec<Value>>> {
     let Some((block, member)) = check.elaboration.role(name) else {
         return Ok(None);
     };
