@@ -372,7 +372,7 @@ pub struct Copy<'b> {
     /// in.
     in_unused: u32,
     /// How many arguments of a call where nothing runs stand around the
-    /// term: of an erased callee, or of one that gives a proof.
+    /// term: of an erased callee.
     in_erased_call: u32,
     /// Where the next occurrence is the whole type of a binder, its place
     /// and its mark.
@@ -577,9 +577,13 @@ impl<'b> Copy<'b> {
                 gives_proof,
                 budget,
                 only_when_closed,
+                logs,
             } = &stated[&member];
             if let Some(budget) = budget {
                 self.builder.state_budget(member, *budget);
+            }
+            for log in logs.iter() {
+                self.builder.state_log(member, *log);
             }
             if *only_when_closed {
                 self.builder.state_only_when_closed(member);
@@ -1852,8 +1856,9 @@ pub fn shape(form: &Form<'_, Never>) -> &'static str {
 }
 
 /// Whether a call stands where nothing runs, whatever is around it: its
-/// callee is a member of an erased function type, or is stated to give a
-/// proof (`language/theory.md`, Where marks are written).
+/// callee is a member of an erased function type (`language/theory.md`,
+/// Where marks are written). A member stated to give a proof may run: a
+/// function that gives a `Unit` counts what it is given.
 fn erased_call(block: &Block, callee: Term) -> bool {
     let Form::Mention(target, _) = block.form(callee) else {
         return false;
@@ -1861,9 +1866,6 @@ fn erased_call(block: &Block, callee: Term) -> bool {
     let Some((other, member)) = resolve(block, target) else {
         return false;
     };
-    if other.gives_proof(member) {
-        return true;
-    }
     let Some(declaration) = other.declaration(member) else {
         return false;
     };

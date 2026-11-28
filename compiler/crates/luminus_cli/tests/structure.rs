@@ -1255,6 +1255,48 @@ const DECIDERS: &[Decider] = &[
             "whether that function is a member of its own, asked of the one reading",
         )],
     ),
+    // A search that spent its budget knows nothing of its goal: taken as
+    // no answer, the run says what the program lacks where it only ran
+    // out (unit 47: a cast said a fault of the compiler, a hole LUS2002).
+    // Each place that takes it so says why no answer rests on it.
+    (
+        "Quietly::Stopped(_)",
+        "luminus_elaborator/",
+        &[
+            (
+                "luminus_elaborator/src/measure.rs free nested_fuel",
+                "a fuel whose rest is not shown objective is not taken: the definition is measured otherwise, or refused for that",
+            ),
+            (
+                "luminus_elaborator/src/measure.rs free step_at",
+                "a measure not shown smaller in one order is asked in another; a measure found is proved",
+            ),
+        ],
+    ),
+    ("Proved::Stopped(_)", "luminus_elaborator/", &[]),
+    // A refusal taken whatever it holds is no answer, and a bound passed
+    // in it is then read as one: a hole of `Valid` said its bytes were no
+    // value where the check had run out of steps (unit 47). Each place
+    // that takes every refusal alike takes out the bound first, or
+    // hands the stop on.
+    (
+        "Stop::Refusal(_)",
+        "luminus_elaborator/",
+        &[
+            (
+                "luminus_elaborator/src/deciders.rs free quietly",
+                "a goal asked quietly: the bound is handed on first, and any other refusal is no answer",
+            ),
+            (
+                "luminus_elaborator/src/elaboration.rs free stopped",
+                "an attempt a refusal ended is given up, and the stop handed on",
+            ),
+            (
+                "luminus_elaborator/src/heads.rs free value_of",
+                "a part of a head kept is none where its type is refused there: the bound is handed on first",
+            ),
+        ],
+    ),
     // A content is read where a step stands, which cannot wait for a
     // loop's head to be decided: the one reader keeps a part of the head
     // it meets (`heads.rs`, `where_it_stands`). A reader of its own read a
@@ -1310,6 +1352,147 @@ const DECIDERS: &[Decider] = &[
         &[(
             "luminus_elaborator/src/statements.rs free alone",
             "the one reader of the constructor a type leaves where a step stands",
+        )],
+    ),
+    // An entry `_` asks the checker for its binder as `= _` would: one
+    // answer says which entries leave their binder out, for a call over
+    // entries and over operands alike. The call of a loop read `_` as
+    // written where every other call read it as left out, and a token
+    // given `_` there waited for the end of its statement (unit 41,
+    // `fill`). Each other reader of a `_` asks another question.
+    (
+        "Expression::Hole",
+        "luminus_elaborator/",
+        &[
+            (
+                "luminus_elaborator/src/expression.rs free left_out",
+                "the one answer: an entry that leaves its binder out",
+            ),
+            (
+                "luminus_elaborator/src/expression.rs free written_type",
+                "a `_` where a type is written is a type to find",
+            ),
+            (
+                "luminus_elaborator/src/expression.rs free infer_other",
+                "a `_` walked where no type is asked",
+            ),
+            (
+                "luminus_elaborator/src/expression.rs free check_form",
+                "a `_` walked against a type: a hole or a request",
+            ),
+            (
+                "luminus_elaborator/src/statements.rs free takes_its_type",
+                "a form whose value takes the type asked of it",
+            ),
+            (
+                "luminus_elaborator/src/blocks.rs free walk_with",
+                "a form that names nothing",
+            ),
+            (
+                "luminus_elaborator/src/signatures.rs free argument_holes",
+                "a `_` entry of a call in a signature is a binder of it",
+            ),
+            (
+                "luminus_elaborator/src/signatures.rs method default",
+                "a default `= _` is found",
+            ),
+        ],
+    ),
+    // A comparison as it stands answers equal, apart, or what it waits on
+    // (`luminus_kernel`, `AsItStands`), and the elaborator reads it in one
+    // place, the door of a loop's head, which keeps a part the answer
+    // would rest on (`heads.rs`, `compared_where_it_stands`): read as a
+    // yes or no it answered "no" where a part was not decided yet, and
+    // four units chose a move by that "no" (34, 36, 47, 38).
+    (
+        ".compared_as_it_stands(",
+        "luminus_elaborator/",
+        &[
+            (
+                "luminus_elaborator/src/heads.rs method converts_as_it_stands",
+                "the door: a comparison where a step stands",
+            ),
+            (
+                "luminus_elaborator/src/heads.rs method converts_with_parts_open",
+                "the comparison where a part that differs opens",
+            ),
+        ],
+    ),
+    (
+        ".compared_levels_aside(",
+        "luminus_elaborator/",
+        &[(
+            "luminus_elaborator/src/heads.rs method converts_levels_aside",
+            "the door, with levels aside",
+        )],
+    ),
+    // Where a part not decided yet may count as differing: where a part
+    // that differs opens, and where the reading of a goal keeps two
+    // leaves apart, which proves less and chooses nothing.
+    (
+        ".converts_with_parts_open(",
+        "luminus_elaborator/",
+        &[
+            (
+                "luminus_elaborator/src/meetings.rs free differ",
+                "the parts that differ where paths meet open",
+            ),
+            (
+                "luminus_elaborator/src/meetings.rs free decide",
+                "the opened parts of a meeting that are one field",
+            ),
+            (
+                "luminus_elaborator/src/meetings.rs free read_back",
+                "a part read back over a variable where every end agrees",
+            ),
+            (
+                "luminus_elaborator/src/loops.rs free followed",
+                "the written variables a part of a head may follow, its candidates",
+            ),
+            (
+                "luminus_elaborator/src/tokens/request.rs free compared_same",
+                "a head's decision (`same_part`); the search asks it inside the door (`same_argument`)",
+            ),
+            (
+                "luminus_elaborator/src/equality.rs free search",
+                "decided equality reads a goal: two sides that convert",
+            ),
+            (
+                "luminus_elaborator/src/equality.rs free intern_level",
+                "decided equality reads a goal: a node met again",
+            ),
+            (
+                "luminus_elaborator/src/equality.rs free intern_once",
+                "decided equality reads a goal: a value met again",
+            ),
+            (
+                "luminus_elaborator/src/equality.rs free other_leaf",
+                "decided equality reads a goal: one leaf for values that convert",
+            ),
+            (
+                "luminus_elaborator/src/equality.rs free seen_node",
+                "decided equality reads a goal: one head for each array type",
+            ),
+            (
+                "luminus_elaborator/src/equality.rs free tuple_head",
+                "decided equality reads a goal: one head for each tuple type",
+            ),
+            (
+                "luminus_elaborator/src/equality.rs free field_head",
+                "decided equality reads a goal: one head for each field",
+            ),
+        ],
+    ),
+    // The logs a former declares are read by one reader, at a token's
+    // arguments, and every meeting and the search take a log from it: a
+    // second reader would read a log by the name of a former, or its
+    // monoid's fields by another place.
+    (
+        "stated.logs",
+        "luminus_elaborator/",
+        &[(
+            "luminus_elaborator/src/log_entries.rs free logs_of",
+            "the logs of a token's former, with their monoids at its arguments",
         )],
     ),
 ];
@@ -1792,6 +1975,14 @@ const TOKEN_ROLES: &[(&str, &str)] = &[
     (
         "Reinterpretable",
         "the trait a token of a cell is seen as its bytes and back through",
+    ),
+    (
+        "BytesOf",
+        "the address of the bytes of a cell, which a narrower cell's way back mends",
+    ),
+    (
+        "Byte",
+        "the cells of the bytes of a cell, at whose range a narrower cell's bytes are cast",
     ),
     (
         "Retype",

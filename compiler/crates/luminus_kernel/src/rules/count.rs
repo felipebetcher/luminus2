@@ -207,8 +207,9 @@ pub enum FaultKind {
     /// mark would leave the frame (`language/memory.md`, A local with an
     /// address).
     FrameMarkOutOfPlace,
-    /// `held` stands on a value that is no name held in the program: the
-    /// value is not known filled (`language/memory.md`, Arrays, in hand).
+    /// `held` or `held_bounded` stands on a value that is not in hand: the
+    /// value is not known filled, nor its addresses bounded
+    /// (`language/memory.md`, Arrays, in hand).
     NotInHand,
     /// While the `Opened` of an invariant that is not `.Local` is held,
     /// something runs that is no instruction on values and no one
@@ -1208,8 +1209,7 @@ pub(crate) struct Lambda {
 /// position (`language/syntax.md`, What no lambda captures): the
 /// environment it stands in, whose facts answer for a part its type
 /// leaves open, the refinement in force there, under which it is judged,
-/// the kind and the result of the innermost lambda it crosses, and how
-/// long the log was, for an attempt given up.
+/// and the kind and the result of the innermost lambda it crosses.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Capture {
     pub(crate) local: Local,
@@ -1218,7 +1218,6 @@ pub(crate) struct Capture {
     pub(crate) refinement: Option<crate::rules::value::Refinement>,
     pub(crate) kind: Kinded<Unknown>,
     pub(crate) result: Option<Value>,
-    written: u32,
 }
 
 /// What `Count::mark` keeps of the count, to come back to.
@@ -1255,6 +1254,7 @@ pub(crate) struct CountMark {
     demanded: usize,
     lambdas: Vec<Lambda>,
     types: Option<u32>,
+    captures: usize,
     read_back: u32,
 }
 
@@ -1503,7 +1503,7 @@ impl Count {
             demanded,
             lambdas,
             types,
-            captures: _,
+            captures,
             read_back,
         } = self;
         CountMark {
@@ -1539,6 +1539,7 @@ impl Count {
             demanded: demanded.len(),
             lambdas: lambdas.clone(),
             types: *types,
+            captures: captures.len(),
             read_back: *read_back,
         }
     }
@@ -1547,8 +1548,11 @@ impl Count {
     /// of the walk), whatever ended the walk since, a refusal included,
     /// which leaves what was open as it stood.
     pub(crate) fn back(&mut self, mark: CountMark) {
+        // The captures only grow while a mark is open, so those noted
+        // since are its tail. The length of the log orders nothing: an
+        // elaborator empties it as its statements are counted.
+        self.captures.truncate(mark.captures);
         let written = mark.events as u32;
-        self.captures.retain(|capture| capture.written < written);
         self.records.truncate(mark.records);
         // A record older than the mark that was said since is open again:
         // O(the events and the records given up since).
@@ -1638,6 +1642,8 @@ impl Count {
             demanded,
             lambdas,
             types,
+            // Taken back first, above.
+            captures: _,
             read_back,
         } = mark;
         self.events.truncate(events);
@@ -2180,7 +2186,6 @@ impl<'s> Check<'s> {
             refinement: self.state.region.refined(),
             kind: lambda.kind,
             result: lambda.result,
-            written: self.count.events.len() as u32,
         });
     }
 

@@ -61,18 +61,12 @@
 //! point of shared rows; a statement that takes a value apart) decides the
 //! meeting first, with nothing crossing (`decided_before`).
 //!
-//! **Not written yet: logs** (`language/syntax.md`, Where paths meet).
-//! Where a result, an invariant of a loop or an exit asks a log with its
-//! entries left out, the entries are found by taking the index where the
-//! paths began off the other end of the index in scope, one step of the
-//! declared operation at a time: an application of the operation whose own
-//! entries are stuck, what a callee did, is one layer, and a `match` stuck
-//! on its scrutinee is a `match` among the entries. The proof that the
-//! index is the operation of the entries and the start is made of the unit
-//! and associativity lemmas `#[log]` names, `symmetry` and `transitivity`,
-//! and the token is cast along it. The search never reduces the operation
-//! over an index the program holds (rule 6 of `language/theory.md`,
-//! Rules).
+//! **Logs** (`language/syntax.md`, Where paths meet, Logs). Where a type
+//! asks a log's entries left out, the search finds them by taking the
+//! index it asks them added to off the token's (`log_entries.rs`). Not
+//! written yet: an index at a log that differs between the ends, which is
+//! opened whole here, where it is to be `join(t, E)` with `t` the index
+//! where the paths began and `E` a part over the entries of each end.
 //!
 //! Time: at each end, O(the tokens of the scope) to read what is live,
 //! and for each token that crosses one request of the search and one
@@ -808,7 +802,7 @@ fn differ(
     if opened.iter().any(|open| path.starts_with(open)) {
         return Ok(());
     }
-    if check.converts_as_it_stands(mine, theirs)? {
+    if check.converts_with_parts_open(mine, theirs)? {
         return Ok(());
     }
     if same_head(check, mine, theirs)?
@@ -1069,7 +1063,7 @@ pub(crate) fn decide(check: &mut Elaborator<'_>, node: Node, meeting: usize) -> 
                     }
                     let mine = opened_at(check, meeting, end, (at, &path))?;
                     let theirs = opened_at(check, meeting, end, (other, &other_path))?;
-                    if !check.converts_as_it_stands(mine, theirs)? {
+                    if !check.converts_with_parts_open(mine, theirs)? {
                         continue 'groups;
                     }
                 }
@@ -1553,7 +1547,7 @@ fn read_back(
         }
         match values.iter().find(|(one, _)| *one == number) {
             Some(&(_, other)) => {
-                if !check.converts_as_it_stands(value, other)? {
+                if !check.converts_with_parts_open(value, other)? {
                     return Ok(None);
                 }
             }

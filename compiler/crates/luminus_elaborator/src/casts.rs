@@ -23,6 +23,9 @@
 //! solved with, and whether the cast stands, does not follow which pair
 //! of the two types comes first.
 //!
+//! A search that found its own proofs, as the laws of a log, casts along
+//! them at the places it names (`cast_along`), each planned as a pair is.
+//!
 //! A `match` on a proof of `Equal` whose type expected is no proposition,
 //! whose branch refines a variable that nothing else in scope names, is
 //! written as a `cast` along an `ap` (`transport`), its branch walked with
@@ -336,9 +339,16 @@ fn decided_equation(
     Ok(match decided {
         crate::deciders::Quietly::Proved(proof) => Some((Proof::Found(proof), of)),
         crate::deciders::Quietly::Blocked(_) => Some((Proof::Waits, of)),
-        crate::deciders::Quietly::Refuted(())
-        | crate::deciders::Quietly::Stopped(_)
-        | crate::deciders::Quietly::NoAnswer => None,
+        // A budget passed is no answer: the limit refuses.
+        crate::deciders::Quietly::Stopped(budget) => {
+            return Err(check.elaboration.error_found_by(
+                luminus_diagnostics::Code::BudgetPassed,
+                "errors.md#limits",
+                at_node(node),
+                crate::elaboration::passed("the decision of an equation a cast reads", budget),
+            ));
+        }
+        crate::deciders::Quietly::Refuted(()) | crate::deciders::Quietly::NoAnswer => None,
     })
 }
 
@@ -636,6 +646,40 @@ pub(crate) fn cast_where_equal(
     // The value stands in the innermost cast, which stands in the next:
     // a cast stands where its value does.
     Ok(Ok(casts_over(check, node, &casts, typed)?))
+}
+
+/// A step of a cast a search found with its proof: the part at `path`
+/// of the type, of the type `of`, cast to `to` along `proof`, of the
+/// `Equal` of the two in either order.
+#[derive(Clone)]
+pub(crate) struct Along {
+    pub(crate) path: Vec<Step>,
+    pub(crate) of: Value,
+    pub(crate) to: Value,
+    pub(crate) proof: Value,
+}
+
+/// A value cast along steps whose proofs a search found, in turn, each
+/// planned as `cast_where_equal` plans a pair: the family the type as the
+/// steps before leave it, with a variable at the step's place. O(the
+/// steps), each the parts on its path.
+pub(crate) fn cast_along(
+    check: &mut Elaborator<'_>,
+    node: Node,
+    typed: Typed,
+    steps: &[Along],
+) -> Elab<Typed> {
+    let mut current = typed.type_();
+    let mut planned = Vec::with_capacity(steps.len());
+    for step in steps {
+        let from_side = check.at_path(current, &step.path)?;
+        let next = check.replaced(current, &step.path, step.to)?;
+        let place = Value::Local(check.proof_binder(step.of));
+        let family = (check.replaced(current, &step.path, place)?, place);
+        planned.push((step.of, (from_side, step.to), family, step.proof, current));
+        current = next;
+    }
+    casts_over(check, node, &planned, typed)
 }
 
 /// Whether two types that differ are one beside where they differ, once

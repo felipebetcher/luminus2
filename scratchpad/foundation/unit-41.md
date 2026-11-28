@@ -20,7 +20,7 @@ function, and `loops.rs` split into writes, labels and loops (`s3 f9`; unit
   tops of `heads.rs` and `loops.rs`.
 - [x] **Unit 22's item**: a call of a loop that does not fit is blamed at
   the call (`loops.rs`, `Jump::call`; `tests/loops/telescope.lus`).
-- [ ] **fill** (a3.29): one cause fixed and set aside, one open (below).
+- [ ] **fill** (a3.29): one cause left, at the call (below).
 - [x] **Unit 12's item**: a binding that hides a written variable is
   passed over at a call (`loops.rs`, `hiding`, `current_local`;
   `tests/loops/hidden.lus`).
@@ -31,79 +31,54 @@ function, and `loops.rs` split into writes, labels and loops (`s3 f9`; unit
 
 ## What is left, in order
 
-1. **fill.** On `main` now (after B), `cells()` is LUS2001 (bare: a
-   refusal made bare by an attempt given up) where `cells(access = _)`
-   passes; `syntax.md`, Holes, makes the two one ("`_` in the place of a
-   token is no hole"), so the defect is two paths. Written `_` is a
-   `Purpose::Token` unknown the stage of the search answers where the
-   statement ends, its type whole. Left out, the invariant is given last
-   and answered at `OthersWalked` (`tokens::answered_last`), at
-   `Access(buffer, .Initialized(_))`: the content still an unknown there,
-   so the search matches by the address alone and answers with the
-   loop's binder `access`, whose content is the one before the write.
-   Making `answered_last` meet the binder's type through
-   `expression::checked` changes nothing alone. What the `_` is, and
-   whether a token given last whose type holds what the statement's end
-   settles should wait as `_` does (one path), is the next step. The
-   older notes: in
-   `call.rs`, `left_out`, a token found last is checked as a `_` written
-   there is (`expression::checked`, which casts along a fact), which made
-   `cells()` pass before B; and in the prelude,
-   `contents_of_replicate_hold_item`, a rule of computation
-   `contents(replicate(n, v))` to `replicate(n, .Initialized(v))`, proved
-   by induction on `n` with `prepend_same` (a lambda that captures `item`
-   is refused by the kernel, LUS7001). `net=programs` passed with both.
-   The step is a lemma, not an `external`: no row of `model/README.md`.
-   The two, as written (the lemma after `contents_keep_length`):
-   ```lus
-   public contents_of_replicate_hold_item = function (T: Type = _, count: Natural = _, item: T)
-       -> Computes(contents(replicate(count, item)), replicate(count, Content.Initialized(item))) {
-       match count {
-           .Zero { .Reflexivity }
-           .Successor(_) { prepend_same(self(item)) }
-       }
-   };
-   ```
+1. **fill** (a3.29, `audit/a3/p2/fill.lus`). Done: `cells()` and
+   `cells(access = _)` take one path (`expression.rs`, `left_out`); the
+   exit holds by the prelude's `contents_of_replicate_hold_item`
+   (`tests/memory/repeated_cells.lus`); quote no longer writes a list
+   seen as an array as its list where its proof escapes (`quote.rs`).
+   With `i_ok` given at the call, `cells(i_ok = next_ok)` after
+   `next_ok: next <= n = _;`, the program passes whole. Left out, the
+   call is LUS3002, and this is the one cause left:
+   - the asked content is `.Initialized(Sized(append(..), p))`, and the
+     proof `p` of its length reads `i_ok` (it was decided at the head
+     with `i_ok` in scope). `access` is given last, so the kernel gives
+     `i_ok`, which its type reads, last too (`call.rs`,
+     `GivenLast::answer`), and at `OthersWalked` the search reads `i_ok`
+     as the variable standing for it. The proof of the content's
+     equation, and the cast to the request, are written in front of the
+     statement, where that variable is not in scope: quote escapes.
+   - Tried: a proposition a binder given last reads is given in its
+     turn (a proof is read for nothing but that it is one; the diff is
+     in the next paragraph). The content then holds `i_ok`'s unknown,
+     made in the statement, and `deciders::written` waits on it
+     (`danger`, `Danger::May`), so the search's proof is not written.
+   - The two ways on: decide a proposition the call leaves out at once
+     where its type holds no unknown, so nothing waits; or write a list
+     seen as an array in a proof from its list and a length proof found
+     where the proof stands (proof irrelevance: any proof of the length
+     converts), a `ProofPart` of its own in `writer/proof.rs`. The first
+     is smaller and serves every call; weigh it against when a hole of
+     a call is decided (`unify.rs`, the stages).
    ```rust
-   if let Some(found) = crate::tokens::answered_last(check, call, parameter, name.clone())? {
-       let checked = crate::expression::checked(check, call, found, parameter.expected)?;
-       return Ok(Answer::Given(checked));
-   }
+   // call.rs, GivenLast::answer: the change tried
+   let mut proof = Vec::with_capacity(types.len());
+   for &type_ in &types { proof.push(check.is_proposition(type_)?); }
+   // and `&& !proof[read]` where a read of a binder given last goes last
    ```
-   What is still open is the cast at the exit. The token is
-   `Access(buffer, .Initialized(append(...)))`, the result asks
-   `Access(buffer, .Initialized(contents(replicate(n, value))))`, and `full`
-   says `append(...) == replicate(n, .Initialized(value))`. `casts.rs`,
-   `differing`, proves the pair `.Initialized(X)` against
-   `.Initialized(Y)` whole, since it is no type, by decided equality, and
-   decided equality fails under the constructor ("differ at argument 2")
-   where it proves `X == Y` at the list type. The two sides stand at
-   `Array(u64, n)` and `List(Content(u64))`, which convert only by
-   `array_as_cells`. Look first at how `equality.rs` reads a constructor's
-   field at a type that converts so. The program to run:
-   ```lus
-   (Pointer, Access) = std.memory;
-   f = function (n: Natural, buffer: Pointer(Array(u64, n)), value: u64, k: Natural, fits: k <= n,
-       access: Access(buffer, append(replicate(k, Content.Initialized(value)), replicate(truncated_difference(n, k), .Uninitialized))),
-       full: append(replicate(k, Content.Initialized(value)), replicate(truncated_difference(n, k), .Uninitialized)) == replicate(n, .Initialized(value)))
-       -> (access: Access(buffer, [value; n])) { (access) };
-   ```
-2. **The search behind one door.** The door is a list of readers by
-   name (`DECIDERS`), and the search meets a part by two more ways no
-   name can list: a decision that waits (`tokens::prove`: keeping every
-   part its goal holds where it is blocked keeps one a meeting opens,
-   `tokens/meetings` through a loop) and a comparison that chooses a move
-   (`converts_as_it_stands`, 26 calls in `tokens/`; `reinterpreted.rs`,
-   `from_bytes`, chose `as_value` over empty bytes whose content was a
-   part, closing run of `b42abd3d5`). Units 34, 36 and 47 each met the
-   door at a merge. To build with the next item, since it makes the
-   address and the type arguments parts and so every comparison of the
-   search meets one: the search as one reading, run in an attempt, given
-   up and run again where what it rested on reaches a part (the second
-   half of `heads::where_it_stands`), at most once for each part, with
-   `tokens/meetings` through a loop as the check that it keeps no more
-   than a reader would; then no reader inside
-   it needs a line, and the lines of the door for the search go.
+2. **The search behind one door.** The comparison is done: a comparison
+   as it stands is the door (`heads.rs`, `compared_where_it_stands`, over
+   the kernel's `AsItStands`), and the yes or no that reads a part not
+   decided as apart is private to the kernel. What is left of the door:
+   - a decision that waits (`tokens::prove`): keeping every part its goal
+     holds where it is blocked keeps one a meeting opens
+     (`tokens/meetings` through a loop). The decision's answer as the
+     comparison's: `Quietly::Blocked(on)` keeps what `on` reaches and
+     decides again, in place of the coarse `where_it_stands` around
+     `same_argument`;
+   - a reader that matches a value's shape by hand where an unknown may
+     stand (`Shape::Unknown`, `force` then a `match`): no line names it.
+     With item 3 the address is a part, so `addresses::read` and
+     `is_open` are such readers; read them through the door there.
 3. **The address, the part and the type arguments.** `syntax.md` says only
    the former is never opened; on the branch the address, the part and the
    type arguments of a carried token are no parts (`loops.rs`, `parted`,
@@ -206,3 +181,53 @@ is still read when that end is walked, before any wake, at both: a call's
 (`heads::path`, `answering`) and an end of a `match`'s (`answered`). A
 meeting that waits for the claims of its paths is the one comparison to
 build there, for both.
+
+**The door (question 1).** The cause was the type of the answer: a
+comparison as it stands gave yes or no where there are three answers,
+and "waits on a part" came back as no. Where no opens a part (a
+meeting, a head's decision) or proves less (the reading of a goal),
+that is sound; where no chooses a move (the search), it is a wrong
+answer given quietly. The search cannot wait on the part instead: its
+moves stand in front of its statement and the rest of the body is read
+under them, while a part is decided only once the whole body is walked.
+So the third answer keeps the part, as `values.md` says of a step that
+reads where it stands, and the door is the comparison itself, not a
+run of the search given up: only the comparison runs again, it keeps
+nothing where it answers no (no log, no move, no unknown), and it runs
+at most once more for each part it keeps. What refuses the next reader
+of `tokens/` or `meetings.rs`: the kernel's yes or no is `pub(crate)`,
+so the elaborator compares only through the door, and the structure
+test lists who reads the three answers and who asks
+`converts_with_parts_open` (`DECIDERS`).
+
+**Units 42 and 26c (question 3).** Unit 42 needs the head of a loop as
+a meeting whose parts are decided over its paths, since a log carried
+at a head is one more choice of a part (`heads.rs`, `Choice`) beside
+the log rule of `meetings.rs`: on `main` since part B. With this
+landing the comparison of both meetings is behind the door, which 42's
+readers in `meetings.rs` ask. Nothing else of unit 41 is in its way.
+Unit 26c needs a meeting decided once every end is walked, at both
+meetings, with a call of a loop as a path that waits on its head: on
+`main` since part B (`heads::decide`, `meetings::decide`). What it
+builds on that is its own: which token answers at an end, read at the
+decision in place of where the end is walked (`heads::path`,
+`answering`; `meetings.rs`, `answered`), for both meetings. Item 3
+makes the address of a carried token a part; a request of 26c that
+reads it compares through the door like any other.
+
+**Fill's two paths (question 2).** The rule of `language/` is the path
+of a token left out: `syntax.md` makes `_` in the place of a token a
+request to the search, and `tokens.md` (Where the search runs) answers a
+request where its statement stands, waiting for its end only where it
+mentions an unknown that is no open argument of its call. The second
+path was a second copy of "left out": a call over operands, which a
+call of a loop is, counted only a missing operand, so a `_` there was
+an unknown answered at the end of its statement with no move. One
+function says it now (`expression.rs`, `left_out`), and the structure
+test lists every reader of a `_` (`DECIDERS`). Which programs change: a
+call over operands (a call of a loop or of a label, a call the checker
+writes from entries) that gives a token as `_` is now searched where a
+token left out is, with the moves a search writes (a cut, a mend, a
+cast, a split), where before it took a token only as it stood: such a
+program is accepted where it was LUS2002 or LUS3002. No program of
+`tests/` changed its answer.

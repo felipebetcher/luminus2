@@ -93,3 +93,20 @@ judgments = function (
     };
     g(n = 2)
 };
+
+// A capture noted before an attempt is kept when the attempt is given up:
+// the field after `join` is checked in attempts at a type that reads it.
+Joined = ghost type (T: Type) {
+    public (
+        unit: T,
+        join: ghost function (left: T, right: T) -> T,
+        associative: function (a: T, b: T, c: T) -> join(left = join(left = a, right = b), right = c) == join(left = a, right = join(left = b, right = c)),
+    ),
+};
+flipped = function (T: Type = _, joined: Joined(T)) -> Joined(T) {
+    .(
+        unit = joined.unit,
+        join = function (left, right) { joined.join(right, left) }, //~ ERROR LUS4028
+        associative = function (a, b, c) { symmetry(equal = joined.associative(c, b, a)) },
+    )
+};

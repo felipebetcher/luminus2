@@ -2365,9 +2365,16 @@ fn respected(
             check.elaboration.logs.hole_fails.insert(hole, failing);
             return Ok(typed);
         }
-        crate::deciders::Quietly::Refuted(_)
-        | crate::deciders::Quietly::Stopped(_)
-        | crate::deciders::Quietly::NoAnswer => {}
+        // A budget passed is no answer: the limit refuses.
+        crate::deciders::Quietly::Stopped(budget) => {
+            return Err(check.elaboration.error_found_by(
+                Code::BudgetPassed,
+                "errors.md#limits",
+                at_node(node),
+                crate::elaboration::passed("the decision of a hole", budget),
+            ));
+        }
+        crate::deciders::Quietly::Refuted(_) | crate::deciders::Quietly::NoAnswer => {}
     }
     Err(check.elaboration.error_found_by(
         Code::CannotInfer,

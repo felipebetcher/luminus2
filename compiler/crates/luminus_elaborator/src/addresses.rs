@@ -511,18 +511,23 @@ fn view_relation(
 }
 
 /// How a cell seen at a type held stands to the same cell seen at a type
-/// asked: the same where the two types convert. One cell seen at two
-/// types is two views of its first bytes, which neither proves apart.
-/// O(one conversion).
+/// asked: the same where the two types convert; inside where the type
+/// held is the cell's bytes, an array of `Byte`, which the same step cuts
+/// (`retype_retype`: the bytes seen at a type are the cell seen at it).
+/// Two other types are two views of its first bytes, which neither
+/// proves apart. O(one conversion and the array's type).
 fn retype_relation(check: &mut Elaborator<'_>, asked: Value, held: Step) -> Elab<Relation> {
     let Step::Retype(held) = held else {
         return Ok(Relation::Doubt(
             "a cell seen at another type and a step inside it".to_string(),
         ));
     };
-    Ok(match check.converts_as_it_stands(asked, held)? {
-        true => Relation::Same,
-        false => Relation::Doubt("one cell seen at two types".to_string()),
+    if check.converts_as_it_stands(asked, held)? {
+        return Ok(Relation::Same);
+    }
+    Ok(match crate::arrays::bytes_count(check, held)? {
+        Some(_) => Relation::Inside(vec![Step::Retype(asked)]),
+        None => Relation::Doubt("one cell seen at two types".to_string()),
     })
 }
 

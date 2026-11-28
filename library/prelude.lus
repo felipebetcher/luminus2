@@ -2299,6 +2299,47 @@ public append_prepend_front = function (T: Type = _, head: T = _, front: List(T)
     .Reflexivity
 };
 
+// ---- Monoids ----------------------------------------------------------------
+// A monoid: a unit and an associative operation that the unit leaves as it
+// is, the laws fields of the record. A log grows by the operation of one
+// (`#[log(binder = monoid)]`, lang.md, Where paths meet), and the checker
+// finds the entries of a log by these laws alone.
+#[role(Monoid)]
+public Monoid = ghost type (T: Type) {
+    public (
+        unit: T,
+        join: ghost function (left: T, right: T) -> T,
+        unit_left: function (item: T) -> join(left = unit, right = item) == item,
+        unit_right: function (item: T) -> join(left = item, right = unit) == item,
+        associative: function (a: T, b: T, c: T)
+            -> join(left = join(left = a, right = b), right = c) == join(left = a, right = join(left = b, right = c)),
+    ),
+};
+
+// The same monoid joined the other way round: what grows at the front of a
+// list, as the trace of the `Effects`, grows by the opposite of `append`.
+// Its lambdas capture `monoid`, a value of `T`, so `T` is capturable.
+public opposite = function (T: Type = _, capturable: Capturable(T) = _, monoid: Monoid(T)) -> Monoid(T) {
+    .(
+        unit = monoid.unit,
+        join = function (left, right) { monoid.join(right, left) },
+        unit_left = monoid.unit_right,
+        unit_right = monoid.unit_left,
+        associative = function (a, b, c) { symmetry(equal = monoid.associative(c, b, a)) },
+    )
+};
+
+// Lists under `append`: the free monoid on their items.
+public list_monoid = function (T: Type = _) -> Monoid(List(T)) {
+    .(
+        unit = List.Nil,
+        join = append,
+        unit_left = function (item) { .Reflexivity },
+        unit_right = function (item) { append_with_empty_right_is_itself() },
+        associative = append_is_associative,
+    )
+};
+
 public length_of_append_is_sum_of_lengths = function (T: Type = _, left: List(T), right: List(T))
     -> Computes(length(append(left, right)), natural_sum(length(left), length(right))) {
     match left {
@@ -3222,6 +3263,16 @@ public contents_keep_length = function (T: Type = _, items: List(T)) -> Computes
     match items {
         .Nil { .Reflexivity }
         .Prepend(_, tail) { congruence(function (n) { .Successor(n) }, self(tail)) }
+    }
+};
+
+// The contents of `count` copies of an item are `count` cells that hold it:
+// `[item; count]` seen as its cells, as a list of cells written so reads it.
+public contents_of_replicate_hold_item = function (T: Type = _, count: Natural = _, item: T)
+    -> Computes(contents(replicate(count, item)), replicate(count, Content.Initialized(item))) {
+    match count {
+        .Zero { .Reflexivity }
+        .Successor(_) { prepend_same(self(item)) }
     }
 };
 

@@ -633,6 +633,19 @@ impl Quote {
                 }
                 let (depth, bound) = (Self::builder(check).depth(), self.bound.len());
                 match self.of_neutral(check, neutral) {
+                    // A list of cells seen as an array opens to the list,
+                    // a value of another type than the array: written so,
+                    // it would stand where the array does and be refused.
+                    // Where its proof of length cannot be written, it
+                    // escapes.
+                    Err(Escape::OutOfScope)
+                        if check.state.sized_cells(Value::Neutral(neutral)).is_some() =>
+                    {
+                        Self::builder(check).abandon(depth);
+                        self.bound.truncate(bound);
+                        self.escaped.insert(Value::Neutral(neutral));
+                        Err(Escape::OutOfScope)
+                    }
                     Err(Escape::OutOfScope) => {
                         Self::builder(check).abandon(depth);
                         self.bound.truncate(bound);

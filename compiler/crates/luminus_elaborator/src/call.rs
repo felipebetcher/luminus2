@@ -418,8 +418,9 @@ fn steps<'s, A: Into<Answer>>(
                 Answer::Given(part) => asking.answer(check, part)?,
                 Answer::Last(node) => {
                     searched_at.get_or_insert(node);
+                    let position = asking.parameter().position;
                     let (next, variable) = asking.answer_last(check)?;
-                    crate::tokens::stands_for(check, variable);
+                    crate::tokens::stands_for(check, position, variable);
                     next
                 }
             },
@@ -453,11 +454,9 @@ pub(crate) fn argument(
     match entry {
         // A `_` given to a token, or to a binder given last, is left out.
         Some(entry)
-            if matches!(
-                check.elaboration.statement.expression(entry),
-                Expression::Hole
-            ) && (crate::tokens::goes_last(check, parameter.position)
-                || one_token(check, &parameter)?) =>
+            if crate::expression::left_out(check, Some(entry))
+                && (crate::tokens::goes_last(check, parameter.position)
+                    || one_token(check, &parameter)?) =>
         {
             left_out(check, entry, parameter, sign)
         }

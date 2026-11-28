@@ -360,7 +360,7 @@ fn alike(
         for (other, &number) in scrutinee.numbers.iter().enumerate() {
             let value = values[other];
             if !under(check, scrutinee, number, |check| {
-                Ok(check.converts_as_it_stands(candidate, value)?)
+                check.converts_as_it_stands(candidate, value)
             })? {
                 every = false;
                 break;

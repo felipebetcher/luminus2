@@ -325,6 +325,9 @@ struct Place {
     held: bool,
     /// Whether the stated type reads the same wherever a type stands.
     plain: bool,
+    /// Whether the stated type is a function type: the value names a
+    /// function, which may be an action.
+    function_typed: bool,
     /// Whether it is the body of a function, which must stay a block.
     body: bool,
     /// The type as written, where it can be written again as a type: not
@@ -419,6 +422,7 @@ fn places(tree: &SyntaxTree, named_elsewhere: &dyn Fn(&str) -> bool) -> Vec<Plac
                 top,
                 leaf,
                 plain: !reads_what_is_expected(tree, statement, stated),
+                function_typed: function_type(tree, statement, stated),
                 outer: body && top_value == Some(node),
                 held: in_program.contains(&source(tree, &statement.node_bytes(stated))),
                 body,
@@ -467,6 +471,77 @@ fn is_function(statement: Statement<'_>, value: luminus_syntax::Node) -> bool {
         statement.expression(form),
         Expression::Function { body: Some(_), .. } | Expression::Lambda { .. }
     )
+}
+
+/// Whether a stated type is a function type: written so, or the name of a
+/// definition of the file whose value is one, or a block whose value is
+/// one, through names that name names and blocks, at most once for each
+/// statement of the file.
+fn function_type(
+    tree: &SyntaxTree,
+    statement: Statement<'_>,
+    stated: luminus_syntax::Node,
+) -> bool {
+    let form =
+        |statement: Statement<'_>, node: luminus_syntax::Node| match statement.expression(node) {
+            Expression::Marked { operand, .. } => operand,
+            _ => node,
+        };
+    let (mut statement, mut node) = (statement, form(statement, stated));
+    for _ in 0..=tree.statements().count() {
+        let name = match statement.expression(node) {
+            Expression::Function { body: None, .. } => return true,
+            Expression::Name(name) => statement.token_text(name),
+            // A block is its value, or what a binding of it gives the
+            // name its value is.
+            Expression::Block {
+                items,
+                has_value: true,
+            } => {
+                let items: Vec<luminus_syntax::Node> = items.collect();
+                let Some((&value, statements)) = items.split_last() else {
+                    return false;
+                };
+                let bound = match statement.expression(value) {
+                    Expression::Name(name) => {
+                        let name = statement.token_text(name);
+                        statements
+                            .iter()
+                            .rev()
+                            .find_map(|&item| match statement.statement(item) {
+                                StatementForm::Binding { pattern, value, .. }
+                                    if matches!(
+                                        statement.pattern(pattern),
+                                        luminus_syntax::Pattern::Name(token)
+                                            if statement.token_text(token) == name
+                                    ) =>
+                                {
+                                    Some(value)
+                                }
+                                _ => None,
+                            })
+                    }
+                    _ => None,
+                };
+                node = form(statement, bound.unwrap_or(value));
+                continue;
+            }
+            _ => return false,
+        };
+        let Some((other, value)) =
+            tree.statements()
+                .find_map(|other| match other.statement(other.root()) {
+                    StatementForm::Definition { value, .. } if name_of(other) == Some(name) => {
+                        Some((other, value))
+                    }
+                    _ => None,
+                })
+        else {
+            return false;
+        };
+        (statement, node) = (other, form(other, value));
+    }
+    false
 }
 
 /// The names a file declares of a class in the program: a `type` or an
@@ -656,8 +731,13 @@ pub fn sites(
         // A function that runs captures erased variables only, so one is
         // written only where the value is closed.
         // And its result is no type read by what is expected of it.
+        // And the value is of no function type: a value of one names a
+        // function, and one that names an action where it runs makes the
+        // function around it an action, whose call where nothing runs is
+        // LUS4021, where the name alone at the top runs nothing
+        // (`language/theory.md`, rule 6 of Rules).
         Rewrite::CalledFunction => each(&|place| {
-            (place.top && place.plain).then_some(())?;
+            (place.top && place.plain && !place.function_typed).then_some(())?;
             place.typed(&[
                 // A type that is a function type would take the block
                 // after it for its body.

@@ -424,27 +424,6 @@ and what is left.
 - **Needs.** Units 13, 17 and 45.
 - **Size.** M, about 2,500 lines.
 
-#### 47. Bytes
-
-- **Subject.** Phases 24f's moves:
-  - between a cell and its bytes (`as_bytes`, `as_full_bytes`,
-    `as_value`, `as_uninitialized`);
-  - a narrower cell by `retype`;
-  - `copy_bytes` and `freeze_bytes`;
-  - the checker's memory read through them;
-  - no import for them.
-- **Compiler.** The bytes step, a kind of step of its own
-  (`addresses.rs`, The steps): a variant of `AddressStep` read in
-  `Check::address_step`, where `retype` is a step only over a range of one
-  cell at its element today, its relation in `step_relation`, and its cut
-  and mend through `moved_through`, with its moves as instances.
-- **Rows.**
-  - a5.20, a4.47, a3.52, a6.28, a6.29: programs over the moves of
-    `bytes.lus`.
-- **Library and model.** The moves over cells in `bytes.lus`. A model row and lemma for each new `external`.
-- **Needs.** Units 26, 31 and 33.
-- **Size.** L, about 3,000 lines.
-
 #### 48. The rest of `Valid`
 
 - **Subject.**

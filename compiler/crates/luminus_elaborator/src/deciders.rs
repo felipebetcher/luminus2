@@ -1016,6 +1016,9 @@ pub(crate) fn quietly<R: crate::elaboration::Leaves>(
         Ok(match made {
             Ok((Outcome::Solved, typed)) => match check.value(&typed) {
                 Ok(value) => Tried::Kept(value),
+                Err(luminus_kernel::Wrong::Bound(budget)) => {
+                    return Err(luminus_kernel::Wrong::Bound(budget).into());
+                }
                 Err(_) => Tried::GivenUp(Unanswered::NoAnswer),
             },
             Ok((Outcome::Failed(Failure::Refuted(refutation)), _)) => {
@@ -1026,6 +1029,15 @@ pub(crate) fn quietly<R: crate::elaboration::Leaves>(
             }
             Ok((Outcome::Open(Some(on)), _)) if on.index() < older => {
                 Tried::GivenUp(Unanswered::Blocked(on))
+            }
+            // A bound passed is no answer: the limit refuses, where the
+            // goal was asked (`language/errors.md`, Limits).
+            Err(
+                stop @ crate::elaboration::Stop::Refusal(luminus_kernel::Refusal::Wrong(
+                    luminus_kernel::Wrong::Bound(_),
+                )),
+            ) => {
+                return Err(stop);
             }
             Ok((Outcome::Open(_), _)) | Err(crate::elaboration::Stop::Refusal(_)) => {
                 Tried::GivenUp(Unanswered::NoAnswer)

@@ -23,9 +23,9 @@ An address outlives its cell. Once the cell ends, no access is at the address,
 and its number may be the number of a cell made since.
 
 There is no `+` on a `Pointer`. With `a` the number of a `Pointer(T)`,
-`0 < a` and `a + size(T) < 2^64`, of every `Pointer`, with or without an
-access, and nothing tests it at run time; this is the niche of a `Pointer`
-([Layout](compilation.md#layout)). A `Pointer` is made by these forms and no
+`0 < a` and `a + size(T) < 2^64`, of every `Pointer` that runs, with or
+without an access, and nothing tests it at run time; this is the niche of a
+`Pointer` ([Layout](compilation.md#layout)). A `Pointer` is made by these forms and no
 other, and each keeps the bound:
 
 - an allocation: of the heap, of static memory, of the frame, or a constant
@@ -896,7 +896,9 @@ public external Byte: free Type;
 - `copy_bytes` is `memcpy`: it reads through any part, writes through the
   whole access, and copies undefined bytes and pieces of addresses as they
   are. `freeze_bytes` is load, `freeze`, store: it leaves
-  `contents(numbers(values))` of some `values` as long as the bytes.
+  `contents(numbers(values))`, with `values` equal to `frozen` of the
+  bytes: the number of each byte that holds one, a piece's among them,
+  and at a byte nothing defined some number, the same at every read.
 - `Unaligned(T)`, `T: free Type`, of class `free`, is `T` at alignment 1;
   `pack` and `unpack` go between them, no instruction, and keep the bytes.
   A packed record is read and written by its fields at alignment 1.

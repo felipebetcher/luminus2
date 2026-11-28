@@ -17,7 +17,7 @@
 //! operator but those that look at the binders near a variable, which
 //! look at a bounded number. Space: the changes found.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use luminus_terms::{
@@ -470,6 +470,109 @@ fn is_key(block: &Block, member: Member, binder: usize) -> bool {
         }
         _ => false,
     }
+}
+
+/// The converse of `Ghost`: the binders of functions that run that the
+/// walk reads only where nothing runs (`copy.rs`, `Seen::runs`: in a
+/// type, in an erased function, or inside an argument of a call of an
+/// erased callee), of a type whose values exist where code runs, held at
+/// no mark that erases and no key. Held `ghost`, each must be admitted, as
+/// the copy of the block is. A function mentioned other than as a callee
+/// has its type compared, which the mark changes, and is left out; so is
+/// a tracked one, which counts what it holds though nothing runs. So the oracle's reading of where nothing
+/// runs is held to the kernel's in both ways: a place the oracle read as
+/// erased where the kernel counts writes one `Ghost` mutant fewer, which
+/// no failure shows, and here the kernel refuses the binder held `ghost`.
+/// A binder read inside a call of a member stated `Held` (`held`,
+/// `held_bounded`) is left out too: what that call gives holds of a value
+/// the program has in hand, which a name held `ghost` is not
+/// (`language/memory.md`, Arrays), so its mark is no licence.
+/// O(the occurrences).
+pub fn ghost_stands(block: &Block, others: &Others) -> Vec<(Member, usize)> {
+    let mut runs = BTreeSet::new();
+    let mut erased = BTreeSet::new();
+    let mut callees = BTreeSet::new();
+    let mut mentioned = Vec::new();
+    // Each occurrence's parent, the calls of a member stated `Held`, and
+    // where each variable is read, to find those inside such a call.
+    let mut parents = BTreeMap::new();
+    let mut held_calls = BTreeSet::new();
+    let mut variables = Vec::new();
+    let mut seen = |seen: Seen<'_>| {
+        parents.insert(seen.at, seen.parent);
+        match seen.form {
+            Form::Application { function, .. } => {
+                callees.insert(function);
+                if matches!(block.form(function), Form::Mention(target, _)
+                    if resolve(block, target)
+                        .is_some_and(|(other, member)| other.known(member) == Some(Known::Held)))
+                {
+                    held_calls.insert(seen.at);
+                }
+            }
+            Form::Mention(Target::Own(member), _) => mentioned.push((member, seen.term)),
+            _ => {}
+        }
+        let Some(variable) = &seen.variable else {
+            return;
+        };
+        if let Some(origin) = variable.entry.origin {
+            variables.push((seen.at, origin));
+        }
+        let (Some(origin), Some((type_, mark))) = (variable.entry.origin, variable.entry.held)
+        else {
+            return;
+        };
+        if mark == Some(Class::Ghost) || !holds_at_run(block, type_) {
+            return;
+        }
+        if seen.runs {
+            runs.insert(origin);
+        } else {
+            erased.insert(origin);
+        }
+    };
+    walk(block, others, &mut seen);
+    let in_hand: BTreeSet<_> = variables
+        .into_iter()
+        .filter(|&(at, _)| {
+            let mut around = parents.get(&at).copied().flatten();
+            while let Some(at) = around {
+                if held_calls.contains(&at) {
+                    return true;
+                }
+                around = parents.get(&at).copied().flatten();
+            }
+            false
+        })
+        .map(|(_, origin)| origin)
+        .collect();
+    let valued: BTreeSet<Member> = mentioned
+        .into_iter()
+        .filter(|(_, term)| !callees.contains(term))
+        .map(|(member, _)| member)
+        .collect();
+    let runs_kind = |member: Member| {
+        block.declaration(member).is_some_and(|declaration| {
+            matches!(
+                block.form(declaration.type_()),
+                Form::FunctionType {
+                    kind: Kinded::Is(Kind::Runs),
+                    ..
+                }
+            )
+        })
+    };
+    erased
+        .difference(&runs)
+        .copied()
+        .filter(|&(member, binder)| {
+            !is_key(block, member, binder)
+                && !valued.contains(&member)
+                && runs_kind(member)
+                && !in_hand.contains(&(member, binder))
+        })
+        .collect()
 }
 
 /// Every mutant of a block, in the order of the operators.

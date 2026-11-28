@@ -87,7 +87,11 @@ arm of the work (`luminus_cli/tests/structure.rs`).
   part held with it; a spine goes on past a pair apart only where the
   two are of one shape (`spines_compared`); and a question asked inside
   a comparison is conversion's. A pair waits only on an unknown not
-  solved (`Check::waiting_on`). A rule that is a value asks a part at a
+  solved (`Check::waiting_on`). A comparison as it stands that solves
+  nothing answers its driver the same three (`compared_as_it_stands`,
+  `AsItStands`, with the unknowns its pairs wait on); its yes or no,
+  `converts_as_it_stands`, is the rules' own, where an unknown is the
+  driver's to wait on. A rule that is a value asks a part at a
   type by `has_type_or_waits`, which gives a blocked comparison back as
   its pairs and the two types (`Compared`), and the rule answers its
   driver that it waits (`Waiting`); the driver's answer is told the run
@@ -535,7 +539,11 @@ arm of the work (`luminus_cli/tests/structure.rs`).
   result: where the result is an integer of a fixed type and an
   equation of its number, or of that number modulo the size of the
   range as `pattern` reads a signed value, at a closed number, the call
-  is that integer and a new variable for the proof. A result of two
+  is that integer and a new variable for the proof. A first field of
+  another type is named by a later field that equates it to a value or
+  puts one constructor around both; a field between is that field of the
+  call, left whole, and such a call computes only under a projection of
+  another field. A result of two
   constructors of one field each, a `Decision` or a checked form's
   `Result`, is the first side whose field computes: a record so named,
   or a proposition proved on closed numbers alone, with a new variable
@@ -1132,8 +1140,8 @@ arm of the work (`luminus_cli/tests/structure.rs`).
   `Frame`, or a type with one in a field, `Check::holds_frame`) is
   taken only where `end_cell` takes its mark or where a statement opens
   it (`Made::frame`, `Check::take_place`, LUS4031), so the mark never
-  leaves the frame and the count ends each cell once. `held`
-  (`Known::Held`) stands only on a value the program has in hand
+  leaves the frame and the count ends each cell once. `held` and
+  `held_bounded` (`Known::Held`) stand only on a value the program has in hand
   (`Check::in_hand_value`, `language/memory.md`, Forgetting): a name
   held in the program, a field in the program of one, a tuple or a
   constructor of such values, numbers, lists and functions.

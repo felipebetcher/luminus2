@@ -23,6 +23,12 @@
 //! A module of roles sees the roles of what it reaches; every other file
 //! waits on every module of roles, so sees each role.
 //!
+//! An expected type is written in the prelude's names and elaborated
+//! where the attribute stands: a `_` stands for a whole type (`-> _`),
+//! not for a part inside a field's result, and `size(T)` is written
+//! `size_of(layout(T))`. `Layout` is the type and `LayoutOf` the function
+//! `layout`.
+//!
 //! A role the elaborator writes into terms has the type it is read at,
 //! written beside its variant as source text: its names are roles and its
 //! own binders, and `_` stands where the compiler reads nothing. A
@@ -368,6 +374,7 @@ roles! {
     ToBytesReadsBack = "to_bytes_reads_back": "ghost function (T: Type = _, item: T, whole: whole(layout(T)) == .Yes) -> _",
     Bounded = "Bounded": "function (T: Type = _, value: T) -> ghost Type",
     HeldBounded = "held_bounded": "function (T: Type = _, value: T) -> Bounded(value)",
+    BytesOf = "bytes_of": "function (T: Type = _, at: Pointer(T)) -> Pointer(Array(Byte, size_of(layout(T))))",
     Number = "number": "function (n: FixedInteger(.Unsigned, .Bits8)) -> Byte",
     Piece = "piece": "ghost function (T: Type = _, of: Pointer(T), k: Natural) -> Byte",
     AddressAs = "address_as": "ghost function (U: Type = _, T: Type, of: Pointer(U)) -> Pointer(T)",
@@ -400,6 +407,9 @@ roles! {
     DecidableOrder = "DecidableOrder": "ghost function (T: free Type) -> free Type",
     DecidableEquality = "DecidableEquality": "ghost function (T: free Type) -> free Type",
     Addition = "Addition": "ghost function (T: Type) -> Type",
+    // The monoid a log grows by (`language/syntax.md`, Where paths meet),
+    // read by the places of the fields of its record.
+    Monoid = "Monoid": "ghost function (T: Type) -> ghost Type" { 0: "function (T: Type, unit: T, join: ghost function (left: T, right: T) -> T, unit_left: function (item: T) -> Equal(join(left = unit, right = item), item), unit_right: function (item: T) -> Equal(join(left = item, right = unit), item), associative: function (a: T, b: T, c: T) -> Equal(join(left = join(left = a, right = b), right = c), join(left = a, right = join(left = b, right = c)))) -> Monoid(T)" },
     Subtraction = "Subtraction": "ghost function (T: Type) -> Type",
     Multiplication = "Multiplication": "ghost function (T: Type) -> Type",
     Division = "Division": "ghost function (T: Type) -> Type",
