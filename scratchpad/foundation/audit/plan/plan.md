@@ -269,31 +269,6 @@ Stage 1, the defects and the structures their fixes need, is done.
 - **Needs.** Unit 34.
 - **Size.** M, about 2,500 lines.
 
-#### 36. Some-types
-
-- **Subject.** A some-type in memory and in types:
-  - `Pointer` over a some-type;
-  - a cell of a some-type and its access;
-  - `x.pointer` with the positional parameters left out;
-  - the cut through a some-type;
-  - views and their two moves;
-  - the erased address of a full type;
-  - the layout of a some-type.
-- **Compiler.** `some.rs`, `cells.rs`, the views, and the layout's
-  reading of a bare former as its some-type.
-  The cut through `Divisible` refuses a field that mentions another
-  (`divided.rs`, `divided_fields`, `CellType`): its piece would be the
-  family at the some-type of the field, which the rule has no way to
-  read off the piece's type; the cut of an access takes it.
-- **Rows.** Left: the views, a1.28, a4.22, a4.23, a4.24, a4.25
-  (`a1/p2/some_pointer.lus`, `a4/m2/views.lus`), and the cut through
-  `Divisible` below. a1.27, a4.5, a4.15, a4.21, a7.21 and the library's
-  `some_type_by_name.lus` stand in `tests/memory/some_type_cells.lus`
-  and `some_type_layout.lus`; `unit-36.md` holds the rest of the design.
-- **Library and model.** None.
-- **Needs.** Units 13 and 33.
-- **Size.** L, about 3,000 lines.
-
 #### 38. A variant in a cell
 
 - **Subject.** Phases 24e:
@@ -337,6 +312,13 @@ Stage 1, the defects and the structures their fixes need, is done.
   crate); and a shell that names the family it was cut from, since
   `Shell(at, content, part, taken, kept)` gives an access back. It is this
   unit's, since this unit reworks the shell (`kept`).
+- **From unit 36.** A step `View` stands in `AddressStep` (kernel,
+  `cells.rs`) and in `addresses::Step`: the cell of a some-type viewed at
+  values. The step of a constructor meets it in `view_relation`
+  (`addresses.rs`), which answers `Doubt` for a view against any other
+  step at the same place; a cell of a some-type whose value is a variant
+  is cut at `.C` at its view, where its access is moved
+  (`tokens/viewed.rs`).
 - **Library and model.** None.
 - **Needs.** Units 32, 33 and 37.
 - **Size.** L, about 3,500 lines (phases 24e).
@@ -898,6 +880,7 @@ the kernel calls is whoever finds the ranks of levels
 | Conditional rules in a tree of their own per head (`Head::conditional`, which conversion, the critical pairs and `Kernel::admit` never read); `Check::conditional_matches(value) -> Vec<Matched { rule, values }>`; the one matcher, called by the arithmetic and the closure; the status per head for the order by which rules end (`Rules::ordered`, `Rules::statuses`; LUS2051 where two rules disagree) | kernel `computation.rs`, `rules_in_force.rs`; elab `conditional.rs` | 31 (done) | 32, 33, 34, 47, 48 |
 | Rules of a goal: a lemma to `Gives(G)` is a rule of the head of `G` (`Known::Gives`, `Rule::of_a_goal`), asked by the driver where the head's decider does not prove a goal, its conditions parts (`conditional::by_rules`); a judgment a walk reads is stated by an instance and refused as a rule (LUS2051, `OfJudgment`). A part asked by a decider that builds a value, named by a local (`Goal::named_part`); a part of function type under its binders (`ProofPart::Sequence`, `PartBinder` with its mark). `FilledCells` is a goal form. A value in hand read over a value (`Check::in_hand_value`). The one type a `match` takes its scrutinee at, an array as the list of its cells (`Check::matched_type`; the `Known::Former` of `Array` states `List` and `Content`) | kernel `rules_in_force.rs`, `writer/proof.rs`, `count.rs`, `convert.rs`; elab `deciders.rs`, `conditional.rs`, `contents.rs` | 32 | 20, 38, 48, 63 |
 | Steps of an address: the one reader of a step (`Check::address_step`, `AddressStep`: a field, a cell, a range), the search's `Step` and `relation` (`Same`, `Equal`, `Inside`, `Covers`, `Apart`, `Overlap`, `Doubt`), each kind's cut (`cut_down`) and mend; the cut and the mend by field of a token of another former through its instance of `Divisible`, the instance in the place of the shell (`Primitive::Cut` and `Mend`, `through`) | kernel `cells.rs`, `divided.rs`; elab `addresses.rs`, `tokens/divided.rs` | 33 (done) | 34, 35, 36, 38, 47 |
+| The view of a cell of a some-type: its address (`Primitive::View`, `AddressStep::View`, `addresses::Step::View`), the two moves (`Primitive::Viewed`), an address viewed where the full type is asked, its values by unification (`some::viewed`), the moves the search writes (`tokens/viewed.rs`) | kernel `cell_views.rs`; elab `some.rs`, `tokens/viewed.rs` | 36 (done) | 34, 38 |
 | The one decoder of a layout node: `LayoutNode<V>`, `ScalarKind<V>`, `Check::layout_node`, `scalar_kind`, `layout_value`, read by `layout.rs`, `rep.rs`, `valid.rs` and `known.rs` | kernel `rules/layout_node.rs` | 39 (done) | 36, 48, 56 |
 | A fact read off a hypothesis, `Check::read_fact` (its relation by `Check::relation`, unit 29); `Walking::chosen`, the field variables `each_field` binds, so a type that waits only on fields before it can be built (rule 5) | kernel `reading.rs`, `walk.rs` | 39 (done) | 30, 36, 38, 48 |
 | The walk of copies: every definition that runs is a root; a copy is recorded where the replay meets a call whose key and `Type` arguments are known, and walked once when the block ends; a failure in a copy is reported at the call that chose its values. LUS6004 by the graph of ECMA-335 II.9.2 | kernel `rules/copies.rs` | 10 (done) | 39, 43, 56 (lowers them) |
