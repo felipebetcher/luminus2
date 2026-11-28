@@ -68,3 +68,27 @@ runs = function (n: Count) -> Count {
         }
     }
 };
+
+// In a tracked function nothing runs either, so a call there comes back.
+// It gives the loop's result where it stands: the exits meet there, over
+// the exits walked before it, and each part of a token the loop carries
+// is kept.
+Steps = tracked type (n: Natural) { Made };
+external step: tracked function (n: Natural = _, steps: Steps(n) = _) -> (steps: Steps(n));
+external done: tracked function (n: Natural = _, steps: Steps(n) = _);
+tracked_count = tracked function (n: Count, steps: Steps(0)) -> Count {
+    m = n;
+    counted = loop walk {
+        match m {
+            .None { m }
+            .More(less) {
+                mutable m = less;
+                step();
+                rest = walk();
+                .More(less = rest)
+            }
+        }
+    };
+    done();
+    counted
+};
