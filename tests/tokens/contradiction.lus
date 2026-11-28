@@ -1,0 +1,32 @@
+// Where the hypotheses contradict no value reaches, and the search does
+// nothing there (`language/tokens.md`, Where the hypotheses contradict).
+(Pointer, Access) = std.memory;
+external Count: function (n: Natural) -> tracked Type;
+external no_mask_of_count: function (n: Natural) -> NoMask(Count(n));
+external step: function (n: Natural = _, count: Count(n) = _) -> (count: Count(n + 1));
+Side = free type { First, Second };
+
+// The end of a body whose own hypotheses contradict: the read gives back
+// the access it found under the case it took, and nothing asks it.
+written = function (side: Side, a: Pointer(u64), b: Pointer(u64), x: ghost u64, y: ghost u64,
+                    ha: Access(a, x), hb: Access(b, y), one: ghost Equal(side, Side.First), two: ghost Equal(side, Side.Second))
+    -> (value: u64, ha: Access(a, x), hb: Access(b, y)) {
+    at = match side { .First { a } .Second { b } };
+    value = at.dereference;
+    (value = value, ha = _, hb = _)
+};
+
+// Each end of the `match` contradicts by its own hypotheses, and the scope
+// around it does not: no path reaches the end of the `match`, so it gives
+// `Empty` beside its value, and what follows it stands where no value
+// reaches. The `Count(1)` only the branches make is asked after it.
+neither = function (side: Side, count: Count(0),
+                    not_first: Not(Equal(side, Side.First)), not_second: Not(Equal(side, Side.Second)))
+    -> Count(2) {
+    match side {
+        .First { step(); }
+        .Second { step(); }
+    };
+    step();
+    _
+};

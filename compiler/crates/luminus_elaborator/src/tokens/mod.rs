@@ -968,6 +968,7 @@ pub(crate) fn answered_last(
         // the definition.
         Some((_, Answer::Refuted(at))) => {
             let type_ = at.unwrap_or(parameter.expected.type_());
+            refuted_arguments(check, node, type_)?;
             let asked = check.as_type(type_)?;
             let (hole, typed) = crate::expression::unknown_at(
                 check,
@@ -1027,6 +1028,9 @@ pub(crate) enum Settled {
     Token(Local, Vec<u32>),
     /// A fact, which no use counts.
     Fact(Value),
+    /// The contradiction in scope, a value of every type, with the
+    /// arguments the request left open decided by it too.
+    Refuted,
 }
 
 /// Answers a request that waited, at the end of its statement, where it
@@ -1039,7 +1043,11 @@ pub(crate) fn settled(
     match find(check, node, type_, false)? {
         Found::Token(held) => Ok(Some(Settled::Token(held.local, held.path))),
         Found::Fact(value) => Ok(Some(Settled::Fact(value))),
-        Found::Waits | Found::Built | Found::Missing(_) | Found::Refuted(_) => Ok(None),
+        Found::Refuted(_) => {
+            refuted_arguments(check, node, type_)?;
+            Ok(Some(Settled::Refuted))
+        }
+        Found::Waits | Found::Built | Found::Missing(_) => Ok(None),
     }
 }
 
@@ -1125,6 +1133,13 @@ pub(super) fn find_among(
             found => Ok(found),
         };
     }
+    // A value in scope of a type no constructor of which can be built, as
+    // the `Empty` after a meeting no path of which a value reaches, is a
+    // contradiction read in one lookup: the search does nothing there
+    // (`language/tokens.md`, Where the hypotheses contradict).
+    if crate::unify::never_built_here(check)?.is_some() {
+        return Ok(Found::Refuted(None));
+    }
     let answer = |check: &mut Elaborator<'_>| match asked.roles.address {
         Some(at) => by_address(
             check,
@@ -1188,16 +1203,41 @@ pub(super) fn find_among(
 /// decided equality proves `Empty` where the search stands. There no
 /// value reaches, and the search does nothing (`language/tokens.md`,
 /// Where the hypotheses contradict). Asked only where it would change
-/// what is done: no token answers, one is in doubt, or an address is
-/// proved the same by no more than decided equality (`address.rs`).
+/// what is done: no token answers, one is in doubt, an address is proved
+/// the same by no more than decided equality (`address.rs`), or a token
+/// is at stake at the end of a meeting (`meetings.rs`, `reached`).
 pub(crate) fn contradicts(check: &mut Elaborator<'_>, node: Node) -> Elab<bool> {
-    let decided = check.aside(|check| {
+    check.aside(|check| {
         let Some(empty) = crate::contents::library_value(check, Role::Empty, &[])? else {
             return Ok::<_, Stop>(false);
         };
         Ok(matches!(prove(check, node, empty)?, Proved::Yes(_)))
-    })?;
-    Ok(decided)
+    })
+}
+
+/// Each argument a request answered by the contradiction leaves open,
+/// which the token taken would have fixed, decided by the contradiction
+/// too: a value of every type, as the request is (`language/tokens.md`,
+/// Where the hypotheses contradict). So what a token fixes is fixed where
+/// none is taken, and nothing after reads it open. An argument whose type
+/// waits on another is left to what fixes that one. O(the arguments of
+/// the request), each one decided goal.
+fn refuted_arguments(check: &mut Elaborator<'_>, node: Node, type_: Value) -> Elab<()> {
+    let Some(asked) = read(check, type_)? else {
+        return Ok(());
+    };
+    for (position, &argument) in asked.arguments.iter().enumerate() {
+        let weak = check.weak_head(argument)?;
+        let (luminus_kernel::Shape::Unknown { unknown, .. }, _) = check.shape(weak)? else {
+            continue;
+        };
+        let goal = asked.types[position];
+        if check.holds_unknown(goal)? {
+            continue;
+        }
+        crate::deciders::contradicted(check, unknown, goal, at_node(node))?;
+    }
+    Ok(())
 }
 
 /// Cuts an access in scope whose content holds, in a field at any depth,

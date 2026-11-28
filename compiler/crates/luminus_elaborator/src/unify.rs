@@ -1499,6 +1499,9 @@ fn token(check: &mut Elaborator<'_>, open: &Open) -> Elab<bool> {
                 (value, Some((local, path)))
             }
             crate::tokens::Settled::Fact(value) => (value, None),
+            crate::tokens::Settled::Refuted => {
+                return crate::deciders::contradicted(check, unknown, type_, at);
+            }
         };
         let held = match check.type_of_waiting(value)? {
             Some(held) => held,

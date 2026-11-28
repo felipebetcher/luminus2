@@ -593,6 +593,35 @@ pub(crate) fn refuted_body(
     })
 }
 
+/// A statement of `Empty` the contradiction in scope decides, bound where
+/// the walk stands: the path then holds a value of a type no constructor
+/// of which can be built, so it has ended there and what it leaves is
+/// excused (`language/syntax.md`, A branch that contradicts; the count's
+/// `never_returns`). False, with nothing bound, where the hypotheses in
+/// scope do not contradict. O(one decided goal).
+pub(crate) fn contradiction_bound(check: &mut Elaborator<'_>, node: Node) -> Elab<bool> {
+    use crate::elaboration::Tried;
+    let Some(empty) = role_mention(check, Role::Empty)? else {
+        return Ok(false);
+    };
+    let tried = crate::elaboration::attempt(check, |check| {
+        let mut decided = false;
+        let mut walk = |check: &mut Elaborator<'_>| {
+            let asked = check.as_expected(&empty)?;
+            let (hole, proof) =
+                unknown_at(check, asked, at_node(node), Purpose::Hole { owed: None })?;
+            decided = crate::deciders::contradicted(check, hole, asked.type_(), at_node(node))?;
+            Ok(proof)
+        };
+        bind_walked(check, node, &mut walk)?;
+        Ok(match decided {
+            true => Tried::Kept(()),
+            false => Tried::GivenUp(()),
+        })
+    })?;
+    Ok(matches!(tried, Tried::Kept(())))
+}
+
 /// The error of a block with no value where the type expected has no
 /// value with every entry left out.
 pub(crate) fn no_value(check: &mut Elaborator<'_>, node: Node) -> Stop {

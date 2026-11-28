@@ -16,10 +16,22 @@
 //! cross.
 //!
 //! An end no value reaches fixes nothing and is asked nothing: one in a
-//! branch of a constructor that does not fit, or where a value in scope
-//! is of a type no constructor of which can be built. It gives the
-//! result as a body with no value gives it there: the refutation of what
-//! the branch cannot hold (`statements.rs`, `refuted_body`).
+//! branch of a constructor that does not fit, where a value in scope is
+//! of a type no constructor of which can be built, or, where a token is at
+//! stake, where the hypotheses in scope contradict (`reached`; asked
+//! nowhere else, since it changes nothing there). Its value is a statement,
+//! and it gives the result as a body with no value gives it there: the
+//! refutation of what the branch cannot hold (`statements.rs`,
+//! `refuted_body`), after which its path ends with what it holds. A
+//! meeting none of whose ends a value reaches is reached by no value
+//! itself: nothing crosses, and its tuple holds, after the opened parts,
+//! an erased `Empty`, so what follows it holds a value of a type no
+//! constructor of which can be built, which the search and every later
+//! end read in one lookup (`language/tokens.md`, Where the hypotheses
+//! contradict). Lean closes such a goal by `absurd`; Rust types a `match`
+//! whose arms all diverge as `!` and reads the code after it as
+//! unreachable; Silicon joins only the branches whose path condition is
+//! feasible, and verifies nothing past a point none reaches.
 //!
 //! **What opens.** Two types are compared from the top, each before any
 //! definition in it is unfolded: a part that converts is kept; where both
@@ -158,6 +170,11 @@ struct Decided {
     read: Vec<(Opened, Value)>,
     /// Whether the result is the tuple, or the value alone.
     tuple: bool,
+    /// Whether no end is reached by a value: the tuple then holds, after
+    /// the opened parts, an erased value of `Empty`, which each end gives
+    /// by its refutation, so what follows the meeting stands where the
+    /// hypotheses contradict.
+    unreached: bool,
 }
 
 /// What an end gives once the meeting is decided: its value, walked
@@ -228,7 +245,14 @@ pub(crate) fn end<'s>(
         .as_ref()
         .map(|decided| decided.tuple)
     {
+        // An end no value reaches gives the refutation, and its path
+        // ends there with what it holds.
         let asked = decided_asked(check, (ends, meeting), tuple, expected)?;
+        if !reached(check, node, meeting)? {
+            named_value(check, node, value, asked)?;
+            crate::cells::ended_at(check, node, depth, false)?;
+            return refuted(check, node, expected);
+        }
         let named = Some(named_value(check, node, value, asked)?);
         crate::cells::ended_at(check, node, depth, false)?;
         return match (tuple, named) {
@@ -254,9 +278,12 @@ pub(crate) fn end<'s>(
     // search is answered at the end of that statement, before what the
     // end leaves is read, a move of the search may stand between it and
     // the tuple, and the tuple takes it inside its rule. Otherwise it is
-    // the part as walked, which the end gives as it is.
-    let tuple = tuple_asked(check, meeting)?;
-    let named = match cells || tuple {
+    // the part as walked, which the end gives as it is. At an end no
+    // value reaches it is a statement too, which stands before the
+    // refutation the end gives.
+    let reached = reached(check, node, meeting)?;
+    let tuple = tuple_asked(check, reached, meeting)?;
+    let named = match cells || tuple || !reached {
         true => Some(named_value(check, node, value, asked)?),
         false => None,
     };
@@ -271,7 +298,7 @@ pub(crate) fn end<'s>(
             Some(asked),
         )?),
     };
-    met(check, node, meeting, value, expected)
+    met(check, node, (meeting, reached), value, expected)
 }
 
 /// The type an end's value is asked at: the value of the meeting, as the
@@ -337,8 +364,7 @@ fn decided_asked(
 /// tuple, or what it holds to a move of the search: where names are
 /// written or handed, a token crosses, or a token is live where the end
 /// is reached.
-fn tuple_asked(check: &mut Elaborator<'_>, meeting: usize) -> Elab<bool> {
-    let reached = reached(check)?;
+fn tuple_asked(check: &mut Elaborator<'_>, reached: bool, meeting: usize) -> Elab<bool> {
     let at = &check.elaboration.meetings[meeting];
     let asks = reached
         && at
@@ -364,9 +390,10 @@ pub(crate) fn broken<'s>(
     if check.elaboration.meetings[meeting].decided.is_some() {
         return crate::loops::exit(check, node, ends, named, expected);
     }
+    let reached = reached(check, node, meeting)?;
     let value = match named {
         Some(local) => EndValue::Named(local),
-        None => match tuple_asked(check, meeting)? {
+        None => match tuple_asked(check, reached, meeting)? || !reached {
             true => match named_value(check, node, None, asked)? {
                 Value::Local(local) => EndValue::Named(local),
                 _ => return Err(luminus_kernel::Wrong::Malformed.into()),
@@ -379,15 +406,26 @@ pub(crate) fn broken<'s>(
             )?),
         },
     };
-    met(check, node, meeting, value, expected)
+    met(check, node, (meeting, reached), value, expected)
 }
 
 /// Whether a value reaches the end where the walk stands: it is in no
-/// branch of a constructor that does not fit, and no value in scope is of
-/// a type no constructor of which can be built (rule 5 of
-/// `language/theory.md`, Rules).
-fn reached(check: &mut Elaborator<'_>) -> Elab<bool> {
-    Ok(check.elaboration.unreached == 0 && crate::unify::never_built_here(check)?.is_none())
+/// branch of a constructor that does not fit, no value in scope is of a
+/// type no constructor of which can be built (rule 5 of
+/// `language/theory.md`, Rules), and, where a token is at stake (one
+/// live there, or one the meeting fixed to cross), the hypotheses in
+/// scope do not contradict (`language/tokens.md`, Where the hypotheses
+/// contradict).
+fn reached(check: &mut Elaborator<'_>, node: Node, meeting: usize) -> Elab<bool> {
+    if check.elaboration.unreached != 0 || crate::unify::never_built_here(check)?.is_some() {
+        return Ok(false);
+    }
+    let at_stake = check.elaboration.meetings[meeting]
+        .crossing
+        .as_ref()
+        .is_some_and(|crossing| !crossing.is_empty())
+        || !crate::unify::live_held(check)?.is_empty();
+    Ok(!(at_stake && crate::tokens::contradicts(check, node)?))
 }
 
 /// An end once its value is made and its cells ended: what crosses
@@ -395,13 +433,12 @@ fn reached(check: &mut Elaborator<'_>) -> Elab<bool> {
 fn met<'s>(
     check: &mut Elaborator<'s>,
     node: Node,
-    meeting: usize,
+    (meeting, reached): (usize, bool),
     value: EndValue,
     expected: Expected,
 ) -> Elab<Typed> {
     // An end in a branch no value reaches fixes nothing and is asked
     // nothing: it need not leave what the others leave.
-    let reached = reached(check)?;
     let first = reached && check.elaboration.meetings[meeting].crossing.is_none();
     // What the value holds it gives: it is no token that crosses.
     let given = match &value {
@@ -1087,7 +1124,15 @@ pub(crate) fn decide(check: &mut Elaborator<'_>, node: Node, meeting: usize) -> 
         }
     }
     let shared = erased;
+    // A meeting no end of which a value reaches is reached by no value:
+    // what follows it holds the `Empty` its ends give.
+    let unreached = ends > 0
+        && check.elaboration.meetings[meeting]
+            .ends
+            .iter()
+            .all(Option::is_none);
     let tuple = !crosses.is_empty()
+        || unreached
         || !check.elaboration.meetings[meeting].written.is_empty()
         || !check.elaboration.meetings[meeting].handed.is_empty();
     check.elaboration.meetings[meeting].decided = Some(Decided {
@@ -1095,6 +1140,7 @@ pub(crate) fn decide(check: &mut Elaborator<'_>, node: Node, meeting: usize) -> 
         shared,
         read,
         tuple,
+        unreached,
     });
     let result = check.elaboration.meetings[meeting].result;
     let decided = match tuple {
@@ -1137,7 +1183,7 @@ pub(crate) fn decide(check: &mut Elaborator<'_>, node: Node, meeting: usize) -> 
 /// value, the opened parts, erased, then the tokens that cross at their
 /// types over those parts.
 fn result_type(check: &mut Elaborator<'_>, meeting: usize) -> Elab<Typed> {
-    let (written, handed, value, shared, crosses, read) = {
+    let (written, handed, value, shared, crosses, read, unreached) = {
         let meeting = &check.elaboration.meetings[meeting];
         let decided = meeting.decided.as_ref().unwrap();
         (
@@ -1147,6 +1193,7 @@ fn result_type(check: &mut Elaborator<'_>, meeting: usize) -> Elab<Typed> {
             decided.shared.clone(),
             decided.crosses.clone(),
             decided.read.clone(),
+            decided.unreached,
         )
     };
     let mut fields: Vec<(Option<&str>, Value, Option<luminus_terms::Class>)> = Vec::new();
@@ -1174,6 +1221,11 @@ fn result_type(check: &mut Elaborator<'_>, meeting: usize) -> Elab<Typed> {
             return Err(luminus_kernel::Wrong::Malformed.into());
         };
         fields.push((None, type_, Some(luminus_terms::Class::Ghost)));
+    }
+    if unreached {
+        let empty = crate::contents::library_value(check, crate::roles::Role::Empty, &[])?
+            .ok_or(luminus_kernel::Wrong::Malformed)?;
+        fields.push((None, empty, Some(luminus_terms::Class::Ghost)));
     }
     let first = fields.len();
     let depth = check.elaboration.scope.len();
@@ -1275,15 +1327,12 @@ pub(crate) fn give<'s>(
     // the path has ended: the refutation of what can never be built, at
     // the type of the tuple (`language/syntax.md`, `match`, A branch that
     // contradicts).
-    if tuple && check.elaboration.meetings[meeting].ends[end].is_none() {
-        // Its value was walked as a part where no tuple was asked of an
-        // end no value reaches: the refutation stands in its place.
-        if let EndValue::Part(part) = value {
-            check.given_up(part);
-        }
-        return match crate::statements::refuted_body(check, node, expected, true)? {
-            Some(typed) => crate::expression::checked(check, node, typed, expected),
-            None => Err(crate::statements::no_value(check, node)),
+    if check.elaboration.meetings[meeting].ends[end].is_none() {
+        // Its value is a statement before it, and the path ends there
+        // with what it holds.
+        return match value {
+            EndValue::Named(_) => refuted(check, node, expected),
+            EndValue::Part(_) => Err(luminus_kernel::Wrong::Malformed.into()),
         };
     }
     let value = match value {
@@ -1327,6 +1376,16 @@ pub(crate) fn give<'s>(
     })
 }
 
+/// The refutation an end no value reaches gives at the type expected,
+/// as a body with no value gives it there: a `match` with no branch,
+/// after which the path ends (`statements.rs`, `refuted_body`).
+pub(crate) fn refuted(check: &mut Elaborator<'_>, node: Node, expected: Expected) -> Elab<Typed> {
+    match crate::statements::refuted_body(check, node, expected, true)? {
+        Some(typed) => crate::expression::checked(check, node, typed, expected),
+        None => Err(crate::statements::no_value(check, node)),
+    }
+}
+
 /// What the tuple of a decided meeting opens into in front, after the
 /// written names and the value: none for each opened part, and for each
 /// token that crosses, the local it stands for where it is an outside
@@ -1342,7 +1401,10 @@ pub(crate) fn opened_fields<'s>(
     };
     let mut fields: Vec<Option<crate::loops::Handed<'s>>> =
         meeting.handed.iter().copied().map(Some).collect();
-    fields.extend(vec![None; decided.shared.len()]);
+    fields.extend(vec![
+        None;
+        decided.shared.len() + usize::from(decided.unreached)
+    ]);
     for &at in &decided.crosses {
         let crossing = &meeting.crossing.as_ref().unwrap()[at];
         let outside = match &crossing.outside {
