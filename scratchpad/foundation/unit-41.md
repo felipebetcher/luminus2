@@ -13,84 +13,138 @@ function, and `loops.rs` split into writes, labels and loops (`s3 f9`; unit
 
 ## State
 
-- [x] **A, the entry finds the invariants** (landed, `main` 323c2049b):
-  a3.18 closed. `loops.rs`, `entry_invariants`, `invariant_type`;
-  `signatures.rs`, `SourceBinders::bound_for`, `mark`.
-- [ ] **B, the head as a meeting**: on the branch, not landed. `tally` and
-  `exit_opens` pass; `net=programs` has two regressions (below), and
-  `net=meetings pairs=all` was not run yet.
-- [ ] **fill** (a3.29): two causes of its own (below).
-- [ ] **C**: the unit 12, 22, 62 and 24g items, the call that comes back in
-  a `tracked` function, the split of `loops.rs`. Not begun.
+- [x] **A, the entry finds the invariants** (`main` 323c2049b): a3.18.
+- [ ] **B, the head as a meeting**: on the branch, not landed. `tally`,
+  `exit_opens`, `net=programs` (447), the structure test and the oracle
+  over `loops/` pass. `net=meetings pairs=all` does not: under the
+  rewrite `through-loop` nine programs fail (below, first item). What
+  exists is in `compiler/architecture.md` (Where paths meet, the head of a
+  loop), the elaborator's `CLAUDE.md` (`heads`), and the tops of
+  `heads.rs` and `loops.rs`.
+- [x] **Unit 22's item**: a call of a loop that does not fit is blamed at
+  the call (`loops.rs`, `Jump::call`; `tests/loops/telescope.lus`).
+- [ ] **fill** (a3.29): one cause fixed and set aside, one open (below).
+- [ ] **C**: unit 12, 62 and 24g items, the call that comes back in a
+  `tracked` function, the split of `loops.rs`. Not begun.
+- [ ] **The address, the part and the type arguments** of a carried token
+  as parts (below).
 
-## B as it stands on the branch
+## What is left, in order
 
-- `heads.rs` (new): a `Head` per loop whose carried values have parts.
-  `path` records a call (which token answers each carried value with parts,
-  the value of each part there); `decide` runs the rounds once the body is
-  walked and takes up what they wake (`unify::part_ends`); `opens` solves
-  the gate the calls wait on. `loops::turned` makes each call with the
-  recorded tokens and the tuple of the parts.
-- `loops.rs`: `Layout`/`Place` (written, opened binder, carried, invariants,
-  fuel); `Parted`/`parted` (which arguments are parts: not the address, not
-  the part, not a type, which say which token it is and stay as the entry
-  wrote them over the binders); `part_unknowns` (each part an unknown made
-  outside the join statement, a function of the written variables and the
-  opened binder); `opened_tuple` (the opened binder holds a field for every
-  part, at its type at the entry); `jumped` keeps a call as `Step::Turn`
-  while the head waits.
-- `walk.rs`: `Step::Turn`, with no statement reserved (a jump ends its
-  path) and exempt from "a call that gives a new value must be known where
-  its statement ends".
-- `unify.rs`, `solved_with`: in Miller's case, an unknown of a deeper scope
-  on the other side is solved to the function applied first, before the
-  function is pruned (a callee's `= _` binder against a part).
-- `meetings.rs`: `kept_most` split into `most`/`keeping_most`; `part_at`,
-  `arguments`, `argument_types` public; `decide` adds the parts that name a
-  local of the meeting, read once every end is walked.
-- `tokens`: `same_part` (conversion, then decided equality; a budget stopped
-  is that budget's error), `choosing` (the address and the part).
-- `expression.rs`: `Operand::Values`, a tuple of values at the binder's type.
-
-## What is left of B, in order
-
-1. **`concurrency/atomic_region.lus`**: after a loop that never uses its
-   `Opened`, the token comes out `Opened(_, _, _, _)`. The exits' meeting
-   fixed its opened paths at its first end (`meetings.rs`, `fixed`,
-   `inside`) while the parts were still `?k(x, o)`, which names the body's
-   binders; `decide` only adds paths. Keep what `inside` found apart from
-   what `answered` opened (a field of `Crossing`), and compute `inside`
-   again in `decide`.
-2. **`memory/locals.lus`, `read_only`**: a read of a cell through a carried
-   access needs its content at its statement (LUS2002 at the read), and the
-   head decides only once the body is walked. To build: a part a step of a
-   statement needs when the statement ends is kept there, the strongest
-   candidate, and each call is checked against it by the call's rule (the
-   error at the call where it differs): the optimistic round `s3 f5` gives a
-   cycle. `syntax.md`, Where paths meet, Cycles, says such a part opens,
-   which would refuse this program, so the text changes with it (news for
-   the report). Hook: where a statement in a body whose head waits ends
-   (`unify.rs`, `settled_statement`), a part a step or an unknown of the
-   statement waits on is solved Kept (`heads::solve`) and becomes `Fixed`.
-3. `net=programs`, then `net=meetings pairs=all`; `tests/meetings/pairs.txt`
-   with `write-table` where a pair gained its statement.
-4. The documents: `heads.rs` in the elaborator's `CLAUDE.md` and in
-   `compiler/architecture.md` (the row of Meetings: the head of a loop),
-   `values.md`, The carried type (a part a step fixes, the address and the
-   part that are no parts, the cycle), the top of `loops.rs` (its "Not read
-   yet" loses the rounds), a mutant of the oracle that changes a part of a
-   carried binder's type (the coordinator's third question), and what the
-   structure test asks.
-
-## What `fill` needs (a3.29)
-
-- A token left out at a call of a loop, found given last, is not cast along
-  a fact as one written `_` is: `cells()` fails where `cells(access = _)`
-  passes (`tokens/mod.rs`, `answered_last` writes the token as it is).
-- Its exit asks `Access(buffer, .Initialized(contents(replicate(n,
-  value))))`, and the fact `full` gives `append(...) == replicate(n,
-  .Initialized(value))`: `contents(replicate(n, v))` against
-  `replicate(n, .Initialized(v))` needs a step the library states.
+0. **B's meetings under `through-loop`.** Every program is put inside a
+   loop by that rewrite, so every token it uses is carried with parts. A
+   step that reads a part where it stands and cannot wait keeps it
+   (`heads::needed`, `keeps`, `content_value`); the steps found so far are
+   a read of a cell or element, a cut, a path to a field, the constructor
+   a type's indices leave, the search's comparison of a fixed argument,
+   and the search that cuts for a token. Run
+   `LUMINUS_THREADS=4 nice -n 10 cargo test -q -p luminus_cli --test programs -- net=meetings pairs=all rewrite=through-loop`
+   (after merging `origin/main` for the variable); these fail:
+   `tokens/fixed_part` (`equal`: a term the checker wrote is `Malformed`
+   where the whole token is taken at part 1/2; it failed at 813db371 too),
+   `tokens/meetings` (`both`: a keep the search makes inside an attempt
+   that is given up is undone with it, so the part stays open; a keep must
+   outlast the attempt, or be made before it), `concurrency/orders`
+   (LUS7001, `CaptureOfFactNotObjective`), `memory/paths`,
+   `concurrency/sequential_region`, `tokens/cells`, `tokens/parts`,
+   `memory/mend_one_value`, `tokens/open_pattern`. Read each on its
+   program (`rewrite=through-loop PROGRAM`); write the rewritten function
+   to a file and check it with `luminus check` to iterate fast.
+1. **fill.** Two changes are written and set aside, not committed: in
+   `call.rs`, `left_out`, a token found last is checked as a `_` written
+   there is (`expression::checked`, which casts along a fact), so
+   `cells()` passes where `cells(access = _)` did; and in the prelude,
+   `contents_of_replicate_hold_item`, a rule of computation
+   `contents(replicate(n, v))` to `replicate(n, .Initialized(v))`, proved
+   by induction on `n` with `prepend_same` (a lambda that captures `item`
+   is refused by the kernel, LUS7001). `net=programs` passed with both.
+   The step is a lemma, not an `external`: no row of `model/README.md`.
+   The two, as written (the lemma after `contents_keep_length`):
+   ```lus
+   public contents_of_replicate_hold_item = function (T: Type = _, count: Natural = _, item: T)
+       -> Computes(contents(replicate(count, item)), replicate(count, Content.Initialized(item))) {
+       match count {
+           .Zero { .Reflexivity }
+           .Successor(_) { prepend_same(self(item)) }
+       }
+   };
+   ```
+   ```rust
+   if let Some(found) = crate::tokens::answered_last(check, call, parameter, name.clone())? {
+       let checked = crate::expression::checked(check, call, found, parameter.expected)?;
+       return Ok(Answer::Given(checked));
+   }
+   ```
+   What is still open is the cast at the exit. The token is
+   `Access(buffer, .Initialized(append(...)))`, the result asks
+   `Access(buffer, .Initialized(contents(replicate(n, value))))`, and `full`
+   says `append(...) == replicate(n, .Initialized(value))`. `casts.rs`,
+   `differing`, proves the pair `.Initialized(X)` against
+   `.Initialized(Y)` whole, since it is no type, by decided equality, and
+   decided equality fails under the constructor ("differ at argument 2")
+   where it proves `X == Y` at the list type. The two sides stand at
+   `Array(u64, n)` and `List(Content(u64))`, which convert only by
+   `array_as_cells`. Look first at how `equality.rs` reads a constructor's
+   field at a type that converts so. The program to run:
+   ```lus
+   (Pointer, Access) = std.memory;
+   f = function (n: Natural, buffer: Pointer(Array(u64, n)), value: u64, k: Natural, fits: k <= n,
+       access: Access(buffer, append(replicate(k, Content.Initialized(value)), replicate(truncated_difference(n, k), .Uninitialized))),
+       full: append(replicate(k, Content.Initialized(value)), replicate(truncated_difference(n, k), .Uninitialized)) == replicate(n, .Initialized(value)))
+       -> (access: Access(buffer, [value; n])) { (access) };
+   ```
+2. **Unit 12: a binding that hides a written variable.** The defect is
+   real: in the program below the call passes the `i = 0` that hides the
+   written `i` (LUS5005, "`natural(i✝)` = 0"). `loops.rs`, `current`, reads
+   the innermost local of the name (`local_of`); it should read the
+   written variable's current local. The program goes to
+   `tests/loops/hidden.lus` with the fix.
+   ```lus
+   hidden = function (n: u64, small: n < 100) -> u64 {
+       i: u64 = 0;
+       loop step {
+           .Yes = i < n else { .No { i } };
+           mutable i = i + 1;
+           i = 0;
+           step()
+       }
+   };
+   ```
+3. **The address, the part and the type arguments.** `syntax.md` says only
+   the former is never opened; on the branch the address, the part and the
+   type arguments of a carried token are no parts (`loops.rs`, `parted`,
+   `tokens::choosing`). The text is right, and the design is to follow it:
+   decision 1.10 says the access is no exception, and `meetings.rs` already
+   opens a differing address at a `match` (a branch that allocates), so
+   the loop's head is the one place the rule is two. Where the design
+   parts from the text: an address or a part whose value at the entry is a
+   written variable's but which the entry wrote over another local (the
+   text keeps it first, then follows the variable; the branch refuses the
+   call), and one no step of the body searches for that a call changes
+   (the text opens it; the branch refuses the call). A body that searches
+   for the token reads its address and part where it stands, so by the
+   kept rule they are kept under either. To build: make them parts as the
+   rest, and keep (`heads::keeps`) what the search reads of a candidate
+   before it indexes it by the root of its address (`tokens/index.rs`,
+   `addresses.rs`, which unit 34 is changing; merge with it first).
+4. **Unit 62.** `expression.rs`, `checked`, takes up what a part waits on
+   before the part meets its type (`unify::part_ends`); without it 12
+   programs fail under the plain order of wakes. Try it without, now that
+   a call of a loop waits on its head (`Step::Turn`), and see which fail.
+5. **24g** (`scratchpad/foundation/audit/owed.md`, 24g): a token given back
+   in the entry of a label does not reach the label's body (`label`,
+   `handed_to_label`); a token in a field of a carried local, spent by a
+   use of the field, is passed whole (`carried_operand`). A program for
+   each first.
+6. **A call that comes back in a `tracked` function** (`values.md`, `loop`,
+   Where nothing runs): `comes_back` asks `Standing::Erased`, which a
+   tracked function's body is not. What says the kind of the function in
+   work is to be found; a program in `tests/loops/comes_back.lus`.
+7. **The split of `loops.rs`** into writes, labels and loops (`s3 f9`).
+8. Then `net=programs`, `net=meetings pairs=all` (about 20 minutes under
+   load, with `nice -n 10`), the structure test, and `./land.sh`; this file
+   and the entry of `plan.md` go in that commit, what stays true placed
+   next to the code.
 
 ## Learned
 
@@ -99,52 +153,48 @@ function, and `loops.rs` split into writes, labels and loops (`s3 f9`; unit
   entry's values. So the entry's tuple holds the written variables as erased
   fields, and the invariants are walked over them.
 - A join point's function is typed under its own name (`join.rs`), so the
-  body's binders stand one level past the signature's. An unknown made in
-  the signature is read in the body at shifted levels, and nothing can solve
-  a callee's unknown to it (`quote.rs`, `unknown`). The result unknown of
-  the exits' meeting never meets this: it is solved from outside the body.
-  So a part is an unknown made outside the join statement, a function of
-  the binders it reads, as Agda's metavariables are.
-- An unknown in the type of such a binder (the opened binder's type) makes
-  `solve_to_spine` wait. So the opened binder's type is known before the
-  body, a field for every part (`s3 f5`'s binder reserved per part), and a
-  gate of its own is what calls wait on.
-- A net of the tests holds a wake to the end of its statement; the calls
-  were then taken up after the join point ended and missed its measure
-  (LUS7001 "Recursion"). The decision takes up what it wakes itself.
-- A cast of a recorded token in front of a call taken up at the end of a
-  body has no statement to stand in. The call is given the token, and
-  `expression::checked` casts it in place.
+  body's binders stand one level past the signature's. So a part is an
+  unknown made outside the join statement, a function of the binders it
+  reads, as Agda's metavariables are.
+- The opened binder's type is known before the body, a field for every
+  part: an unknown in a binder's type makes `solve_to_spine` wait.
+- The decision takes up what it wakes itself: a net held a wake to the end
+  of its statement, and the calls missed the join point's measure.
+- A step that takes a value apart where it stands (a read of a cell, the
+  constructor a type's indices leave, a cut, a path to a field) cannot wait
+  for the head: the rest of its block is read under it. It keeps the parts
+  it meets (`heads::needed`, `heads::keeps`, and `heads::content_value`,
+  the one reader of a content, which `DECIDERS` holds). Anything that
+  answers "none" where an index is unknown is such a step, and gave a
+  wrong answer quietly before.
+- A defect a test of the branch showed only under a meeting's rewrite
+  (`tokens/candidates_indexed` through a loop): run `net=meetings` on
+  `tokens/` after a change to the head.
 
 ## Answers to the coordinator
 
-**The order of weakening.** Houdini's argument needs the checks to be
-monotone in the candidates kept, and ours are not in general: a part's value
-at a call may name another part. So the rounds are simultaneous: each round
-checks every part under one assignment and moves every part that fails to its
-next candidate at once. No order of the parts or of the calls is read; the
+**The order of weakening.** The rounds are simultaneous: each checks every
+part under one assignment and moves every part that fails to its next
+candidate at once. No order of the parts or of the calls is read; the
 order of a part's candidates is the text's (kept, the written variables in
-the order of their bindings, opened). Two parts that fail only together both
-move. At most the parts times (the written variables + 2) rounds, each the
-paths times the parts checks. A check a budget stopped is that budget's error
-(LUS9002), so no part opens because something ran out.
+the order of their bindings, opened). At most the parts times (the written
+variables + 2) rounds, each the paths times the parts checks. A check a
+budget stopped is that budget's error (LUS9002).
 
-**Said by hand.** Every part can be written. A token the loop's list states as
-an invariant is found at the entry and at each call and is not carried (part
-A), so nothing of it is inferred. `loop tally_loop (items: ghost List(u64),
-held: Tally(natural(counted), items))` checks today, and the kernel checks
-the entry and every call against that telescope. Nothing is stated only by
-the inference.
+**Said by hand.** Every part can be written: a token the loop's list
+states as an invariant is found at the entry and at each call and is not
+carried (part A).
 
-**Where a path that holds something unsettled would wait (unit 26c).** At a
-loop's head a call is a path that waits (`Step::Turn`) on the head's gate,
-which the head solves once the body is walked and every part decided; the
-call is then made where it stood, with the tokens its path recorded. A path
-whose waiting request leaves a name of an unknown type comes to the same
-door: the head's record of the path (`heads::path`) reads which token
-answers, so where that token's type is still an unknown, the part's value
-waits, the comparison fails and the part opens by the rounds. For a
-`match`, the result is already an unknown each end waits on (`Step::Meet`);
-a meeting that must wait for its paths' claims would be decided where the
-last claim settles, not where the `match` is walked. Both read one
-comparison, `tokens::same_part`.
+**The mutant of the oracle** that changes a carried part: `JoinSuccessor`
+(`tests/oracle/mutants.rs`). It makes an argument of the `Natural` in a
+carried binder's type one past what it was, in the join point's type and
+its function alike; the kernel refuses it at the entry call.
+
+**Unit 26c's door.** At a loop's head it is there: a call is a path that
+waits (`Step::Turn`) on the head's gate (`heads::waited_on`), decided once
+the body is walked (`heads::decide`), and the call is then made where it
+stood with the tokens its path recorded (`heads::path`, `answers`). At a
+`match` half of it is: what opens is now read at the decision over every
+end (`meetings.rs`, `decide`), but which token answers at an end is still
+read when that end is walked (`answered`), before any wake; a meeting
+that waits for its paths' claims is not built.
