@@ -1,8 +1,8 @@
 //! The rules through its public interface: the rules run by someone who
 //! has unknowns.
 use luminus_rules::{
-    Blocked, Check, Conversion, Environment, Fresh, Given, Limits, NotFrozen, Refusal, Region,
-    Showing, Value, Writer, Wrong,
+    Admissions, Blocked, Check, Conversion, Environment, Fault, Fresh, Given, LeastRanks, Limits,
+    Refusal, Region, Showing, Value, Writer, Wrong,
 };
 use luminus_structures::Map;
 use luminus_terms::{
@@ -180,7 +180,7 @@ fn a_comparison_waits_on_an_unknown_and_one_given_up_leaves_nothing() {
     let add = builder.mention(add, None);
     let sum = builder.application(add, &[unknown_term, zero]);
 
-    let mut check = Check::new(Writer::over(builder), Region::new(), Limits::default());
+    let mut check = checked(Writer::over(builder));
     let natural = value_of(&mut check, natural);
     check.declare_entry(unknown, natural).unwrap();
     let mut terms = Terms::default();
@@ -253,7 +253,7 @@ fn a_definition_opened_where_it_unfolds_is_shut_where_it_does_not() {
     builder.close_cycle(&[(member, &[], Box::default())]);
     let closed = builder.clock();
     let mention = builder.mention(Target::Own(member), None);
-    let mut check = Check::new(Writer::over(builder), Region::new(), Limits::default());
+    let mut check = checked(Writer::over(builder));
     let zero = check.evaluate(zero, Environment::EMPTY).unwrap();
     let opened = check.evaluate(mention, Environment::EMPTY).unwrap();
     let weak = check.weak_head(opened).unwrap();
@@ -271,7 +271,7 @@ fn value_of<'s>(check: &mut Check<'s>, term: Term) -> Value {
 /// The check of a block with a member `T`, a `type` with no
 /// constructor, and an unknown, by the test's run.
 fn with_a_type(builder: TermBuilder<'_>) -> Check<'_> {
-    Check::new(Writer::over(builder), Region::new(), Limits::default())
+    checked(Writer::over(builder))
 }
 
 /// That a value waits is told again only while the unknowns it read
@@ -308,7 +308,7 @@ fn a_value_found_to_wait_opens_once_what_it_read_is_solved() {
     let p = builder.bind();
     let at_successor = builder.branch(&[(p, None)], zero);
     let chosen = builder.match_(called, motive, &[(0, at_zero), (1, at_successor)], None);
-    let mut check = Check::new(Writer::over(builder), Region::new(), Limits::default());
+    let mut check = checked(Writer::over(builder));
     let natural = value_of(&mut check, natural);
     check.declare_entry(unknown, natural).unwrap();
     let one = value_of(&mut check, one);
@@ -395,7 +395,7 @@ fn a_value_forced_in_an_attempt_given_up_is_forced_again() {
     let held_zero = builder.tuple(&[zero]);
     let held_one = builder.tuple(&[one]);
     let natural = naturals.type_(&mut builder);
-    let mut check = Check::new(Writer::over(builder), Region::new(), Limits::default());
+    let mut check = checked(Writer::over(builder));
     let natural = value_of(&mut check, natural);
     check.declare_entry(unknown, natural).unwrap();
     let (zero_value, one_value) = (value_of(&mut check, zero), value_of(&mut check, one));
@@ -531,8 +531,8 @@ fn an_open_entry_is_given_one_value_of_its_type_in_its_scope() {
 }
 
 /// The writer leaves a check only frozen, and a block with an entry
-/// open does not freeze: one that failed gives up what it left open
-/// first, and then freezes.
+/// open is not admitted: it gives up what it left open first, and then
+/// freezes.
 #[test]
 fn a_block_with_an_entry_open_does_not_freeze() {
     let naturals = naturals();
@@ -550,20 +550,37 @@ fn a_block_with_an_entry_open_does_not_freeze() {
         check.declare_entry(entry, natural).unwrap();
         check
     };
-    let freezes = |check: Check<'_>| {
-        let (frozen, _) = check.freeze(&[]);
-        frozen.map(|_| ())
-    };
-    assert_eq!(freezes(with_an_entry()), Err(NotFrozen::Open));
-    let mut failed = with_an_entry();
-    failed.give_up_open();
-    assert_eq!(failed.entries_open(), 0);
-    assert_eq!(freezes(failed), Ok(()));
+    // Admitted, it is not: it freezes only once what it left open is
+    // given up, and stands nowhere.
+    let mut admitted = with_an_entry();
+    let end = admitted.block_ends();
+    let (frozen, _) = admitted.admit(end, &mut Admissions::default(), &[]);
+    assert!(frozen.is_ok_and(|frozen| frozen.shown.admitted.is_err()));
+    // Given up, it freezes, and is not admitted.
+    let (frozen, _) = with_an_entry().end_given_up(&[]);
+    assert!(frozen.is_ok_and(|frozen| frozen.shown.admitted.is_err()));
+}
+
+/// A check of a block written by hand, which keeps the facts about
+/// levels it is asked.
+fn checked(writer: Writer<'_>) -> Check<'_> {
+    Check::new(
+        writer,
+        Region::new(),
+        Limits::default(),
+        LeastRanks::new(Limits::default()),
+    )
+}
+
+/// What the replay of the statement in work refuses, where it ends with
+/// no body.
+fn settled(check: &mut Check<'_>) -> Result<Vec<Fault>, Wrong> {
+    check.statement_ends(&[]).and_then(|ended| ended.faults)
 }
 
 #[test]
 fn a_part_stands_twice_only_where_nothing_is_counted() {
-    let mut check = Check::new(Writer::default(), Region::new(), Limits::default());
+    let mut check = checked(Writer::default());
 
     // Walked where its uses count, a part stands once.
     let counted = check.sort(Fresh::NEW, None, false).unwrap();
@@ -587,19 +604,19 @@ fn a_part_stands_twice_only_where_nothing_is_counted() {
 /// which the replay refuses in every build.
 #[test]
 fn a_part_walked_and_dropped_is_a_fault_of_the_driver() {
-    let mut check = Check::new(Writer::default(), Region::new(), Limits::default());
+    let mut check = checked(Writer::default());
     let part = check.part_begins();
     // An event logged: a subject no rule takes stands as nothing.
     let _subject = check.subject();
     let walked = check.sort(Fresh::NEW, None, false);
     let dropped = check.part_ends(part, walked).unwrap();
     drop(dropped);
-    assert!(matches!(check.settle(), Err(Wrong::PartDropped)));
+    assert!(matches!(settled(&mut check), Err(Wrong::PartDropped)));
 }
 
 #[test]
 fn a_part_walked_is_taken_or_given_up() {
-    let mut check = Check::new(Writer::default(), Region::new(), Limits::default());
+    let mut check = checked(Writer::default());
     // Given up, they stand nowhere, said so.
     let part = check.part_begins();
     // An event logged: a subject no rule takes stands as nothing.
@@ -607,7 +624,7 @@ fn a_part_walked_is_taken_or_given_up() {
     let walked = check.sort(Fresh::NEW, None, false);
     let given_up = check.part_ends(part, walked).unwrap();
     check.given_up(given_up);
-    assert!(check.settle().is_ok());
+    assert!(settled(&mut check).is_ok());
 
     // Walked aside, they stand nowhere at once, and the answer is the
     // walk's alone.
@@ -619,7 +636,7 @@ fn a_part_walked_is_taken_or_given_up() {
         .map(|typed| typed.type_());
     let sort = check.aside_ends(aside, walked).unwrap();
     assert!(matches!(sort, Value::Sort(..)));
-    assert!(check.settle().is_ok());
+    assert!(settled(&mut check).is_ok());
 }
 
 /// The rules run no code of its driver: a driver opens a bracket around
@@ -628,11 +645,11 @@ fn a_part_walked_is_taken_or_given_up() {
 /// fault of the driver, which the replay refuses in every build.
 #[test]
 fn a_bracket_left_open_is_a_fault_of_the_driver() {
-    let new = || Check::new(Writer::default(), Region::new(), Limits::default());
+    let new = || checked(Writer::default());
     // Left open: the walk failed, and the driver went on.
     let mut check = new();
     let _part = check.part_begins();
-    assert!(matches!(check.settle(), Err(Wrong::LeftOpen)));
+    assert!(matches!(settled(&mut check), Err(Wrong::LeftOpen)));
 
     // Closed out of turn: the outer closes nothing, so the inner stays
     // open once it is closed in turn.
@@ -641,7 +658,7 @@ fn a_bracket_left_open_is_a_fault_of_the_driver() {
     let inner = check.definition_walk_begins();
     check.aside_ends(outer, ());
     check.definition_walk_ends(inner, ());
-    assert!(matches!(check.settle(), Err(Wrong::LeftOpen)));
+    assert!(matches!(settled(&mut check), Err(Wrong::LeftOpen)));
 
     // Closed in turn, whatever the code between answered.
     let mut check = new();
@@ -650,7 +667,7 @@ fn a_bracket_left_open_is_a_fault_of_the_driver() {
     let failed: Result<(), Wrong> = Err(Wrong::Malformed);
     let failed = check.at_last_ends(inner, failed);
     let _ = check.aside_ends(outer, failed);
-    assert!(check.settle().is_ok());
+    assert!(settled(&mut check).is_ok());
 }
 
 #[test]

@@ -58,7 +58,7 @@ pub(crate) fn view_of(check: &mut Elaborator<'_>, type_: Value) -> Elab<Option<V
         return Ok(None);
     };
     let target = match block {
-        Some(block) => check.writer_mut().import(block, member),
+        Some(block) => check.check.import(block, member),
         None => luminus_terms::Target::Own(member),
     };
     let mut values = Vec::with_capacity(arguments.count());
@@ -101,7 +101,7 @@ pub(crate) fn lemma(
     let Some((block, member)) = check.elaboration.role(role) else {
         return Ok(None);
     };
-    let target = check.writer_mut().import(block, member);
+    let target = check.check.import(block, member);
     let mut given = vec![view.of, view.system, view.view];
     given.extend_from_slice(values);
     let Ok((proof, type_)) =
@@ -171,7 +171,7 @@ pub(crate) fn through_goal(
     let Some((block, member)) = check.elaboration.role(Role::Equal) else {
         return Ok(None);
     };
-    let equal = check.writer_mut().import(block, member);
+    let equal = check.check.import(block, member);
     let Ok((numbers, _)) = crate::unify::applied(
         check,
         luminus_rules::Callee::Member(equal),
@@ -187,7 +187,7 @@ pub(crate) fn through_goal(
     let Some((block, member)) = check.elaboration.role(Role::ViewInjective) else {
         return Ok(None);
     };
-    let target = check.writer_mut().import(block, member);
+    let target = check.check.import(block, member);
     let given = [
         view.of,
         view.system,

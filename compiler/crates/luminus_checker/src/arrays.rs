@@ -122,7 +122,7 @@ fn erased_here(check: &Elaborator<'_>) -> bool {
 /// `List(Content(held))`, the type of the cells of an array of `held`.
 fn cells_type(check: &mut Elaborator<'_>, node: Node, held: Value) -> Elab<Value> {
     let mut member = |name: Role| {
-        let (run, writer) = (&mut check.elaboration, check.check.writer_mut());
+        let (run, writer) = (&mut check.elaboration, &mut check.check);
         let (block, member) = run.role(name)?;
         Some(writer.import(block, member))
     };
@@ -160,7 +160,7 @@ fn array_of_length(check: &mut Elaborator<'_>, like: ArrayType, length: Value) -
     let Some(block) = former.block else {
         return Err(luminus_rules::Wrong::Malformed.into());
     };
-    let array = check.writer_mut().import(block, former.member);
+    let array = check.check.import(block, former.member);
     Ok(crate::unify::applied(
         check,
         luminus_rules::Callee::Member(array),

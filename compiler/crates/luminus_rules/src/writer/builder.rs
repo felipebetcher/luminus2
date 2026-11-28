@@ -12,6 +12,7 @@ use luminus_terms::{
     Name, Read, Site, Target, Term, TermBuilder, Unknown, Variable, Written,
 };
 
+use crate::rules::run::Wrong;
 use crate::rules::typed::{Fresh, Typed};
 use crate::rules::value::Environment;
 
@@ -25,6 +26,11 @@ pub struct Writer<'s> {
     /// The mention the block states it read of each member it imports
     /// so, by its slot: an index of what the builder states.
     stated: luminus_structures::Map<Target, Term>,
+    /// The members a statement that failed left (`fail`).
+    failed: Vec<Member>,
+    /// How many times something was stated of a member or an unknown
+    /// was given a value (`changes`).
+    changes: u64,
 }
 
 /// What the rules ask of the writer of the block in work.
@@ -34,10 +40,12 @@ impl<'s> Writer<'s> {
     }
 
     pub(crate) fn take_back(&mut self, unknown: Unknown) {
+        self.changes += 1;
         self.builder.unsolve(unknown);
     }
 
     pub(crate) fn fill(&mut self, unknown: Unknown, value: Term) {
+        self.changes += 1;
         self.builder.solve(unknown, value);
     }
 
@@ -87,7 +95,7 @@ impl<'s> Writer<'s> {
         node.existing().is_none().then(|| self.builder.bind())
     }
 
-    pub fn stand_in(&mut self, node: Fresh, environment: Environment) {
+    pub(crate) fn stand_in(&mut self, node: Fresh, environment: Environment) {
         if node.existing().is_none() {
             self.environment = environment;
         }
@@ -177,25 +185,21 @@ impl<'s> Writer<'s> {
             builder,
             environment: Environment::EMPTY,
             stated: luminus_structures::Map::default(),
+            failed: Vec::new(),
+            changes: 0,
         }
     }
 
     /// Sets the binders open aside, and stands under `depth` binders no
     /// variable names: a walk taken up stands where it stood. O(1).
-    pub fn detach(&mut self, depth: u32) -> luminus_terms::Detached {
+    pub(crate) fn detach(&mut self, depth: u32) -> luminus_terms::Detached {
         self.builder.detach(depth)
     }
 
     /// Brings back the binders `detach` set aside, closing with no term
     /// any opened since. O(1).
-    pub fn attach(&mut self, detached: luminus_terms::Detached) {
+    pub(crate) fn attach(&mut self, detached: luminus_terms::Detached) {
         self.builder.attach(detached);
-    }
-
-    /// Closes, with no term, every binder opened past `depth`: what was
-    /// being written under them is given up.
-    pub fn abandon(&mut self, depth: u32) {
-        self.builder.abandon(depth);
     }
 
     /// The environment of the scope the next node stands in.
@@ -204,15 +208,15 @@ impl<'s> Writer<'s> {
         self.environment
     }
 
-    pub fn name(&mut self, text: &str) -> Name {
+    pub(crate) fn name(&mut self, text: &str) -> Name {
         self.builder.name(text)
     }
 
-    pub fn reserve(&mut self) -> Member {
+    pub(crate) fn reserve(&mut self) -> Member {
         self.builder.reserve()
     }
 
-    pub fn import(&mut self, block: &'s Arc<Block>, member: Member) -> Target {
+    pub(crate) fn import(&mut self, block: &'s Arc<Block>, member: Member) -> Target {
         self.builder.import(block, member)
     }
 
@@ -231,58 +235,71 @@ impl<'s> Writer<'s> {
         self.builder.members()
     }
 
-    pub fn state_gives_proof(&mut self, member: Member, gives_proof: bool) {
+    /// The members a statement that failed left: none stands, and the
+    /// block is not admitted while one is (`Check::failed`).
+    #[must_use]
+    pub fn failed(&self) -> &[Member] {
+        &self.failed
+    }
+
+    /// How many times something was stated of a member or an unknown
+    /// was given a value: what the judgments where the block ends read
+    /// is what stood at that count (`Check::admit`).
+    pub(crate) fn changes(&self) -> u64 {
+        self.changes
+    }
+
+    pub(crate) fn state_gives_proof(&mut self, member: Member, gives_proof: bool) {
+        self.changes += 1;
         self.builder.state_gives_proof(member, gives_proof);
     }
 
-    pub fn state_budget(&mut self, member: Member, budget: std::num::NonZeroU64) {
+    pub(crate) fn state_budget(&mut self, member: Member, budget: std::num::NonZeroU64) {
+        self.changes += 1;
         self.builder.state_budget(member, budget);
     }
 
-    pub fn state_only_when_closed(&mut self, member: Member) {
+    pub(crate) fn state_only_when_closed(&mut self, member: Member) {
+        self.changes += 1;
         self.builder.state_only_when_closed(member);
     }
 
     /// States that a former declares a log (`TermBuilder::state_log`).
-    pub fn state_log(&mut self, former: Member, log: luminus_terms::Log) {
+    pub(crate) fn state_log(&mut self, former: Member, log: luminus_terms::Log) {
+        self.changes += 1;
         self.builder.state_log(former, log);
     }
 
-    pub fn state_known(&mut self, member: Member, known: Option<Known>) {
+    pub(crate) fn state_known(&mut self, member: Member, known: Option<Known>) {
+        self.changes += 1;
         self.builder.state_known(member, known);
     }
 
-    pub fn close_cycle(&mut self, cycle: &[luminus_terms::Ending<'_>]) {
+    pub(crate) fn close_cycle(&mut self, cycle: &[luminus_terms::Ending<'_>]) {
+        self.changes += 1;
         self.builder.close_cycle(cycle);
     }
 
     /// Declares a member ahead of its body, of a type a rule typed.
-    pub fn declare(&mut self, member: Member, type_: &Typed) {
+    pub(crate) fn declare(&mut self, member: Member, type_: &Typed) {
+        self.changes += 1;
         self.builder.declare_ahead(member, type_.term);
     }
 
-    /// The body of a member declared ahead, a term a rule typed.
-    ///
-    /// # Panics
-    ///
-    /// Where the member is not declared ahead.
-    pub fn define(&mut self, member: Member, body: &Typed) {
-        let Some(Declaration::Declared { type_ }) = self.builder.declaration(member) else {
-            panic!("a member is declared ahead before its body is given");
-        };
-        self.builder.define(member, type_, body.term);
-    }
-
-    /// A definition given a new body a rule typed, at its type
-    /// (`TermBuilder::rewrite_body`).
-    pub fn rewrite_body(&mut self, member: Member, body: &Typed) {
-        self.builder.rewrite_body(member, body.term);
+    /// The body of a member declared ahead, a term a rule typed; or the
+    /// new body of a definition, at its type (`TermBuilder::rewrite_body`).
+    pub(crate) fn define(&mut self, member: Member, body: &Typed) {
+        self.changes += 1;
+        match self.builder.declaration(member) {
+            Some(Declaration::Declared { type_ }) => self.builder.define(member, type_, body.term),
+            _ => self.builder.rewrite_body(member, body.term),
+        }
     }
 
     /// A member declared with no body, of a type a rule typed, held as a
     /// mark says, with the polarity of each binder and the binder of its
     /// depth where it is a former.
-    pub fn external(
+    pub(crate) fn external(
         &mut self,
         member: Member,
         type_: &Typed,
@@ -290,50 +307,55 @@ impl<'s> Writer<'s> {
         variadic: Option<u32>,
         (polarities, depth): (luminus_terms::Polarities, Option<u8>),
     ) {
+        self.changes += 1;
         self.builder
             .external_held(member, type_.term, mark, variadic, polarities, depth);
     }
 
-    /// A member declared ahead whose body failed: it keeps its type, and
-    /// is assumed. Nothing is written but the declaration.
-    pub fn keep_declared(&mut self, member: Member) {
-        if let Some(Declaration::Declared { type_ }) = self.builder.declaration(member) {
-            self.builder.external(member, type_);
+    /// A member a statement that failed left: one declared ahead keeps
+    /// its type, and a definition its type with no body, each assumed;
+    /// one with no type, or `closed`, is declared of the tuple type of no
+    /// field, which is closed. It is the recovery after an error, and the
+    /// block is not admitted.
+    pub(crate) fn fail(&mut self, member: Member, closed: bool) {
+        self.changes += 1;
+        if !self.failed.contains(&member) {
+            self.failed.push(member);
         }
-    }
-
-    /// A member that a statement which failed reserved and nothing
-    /// mentions: declared of the tuple type of no field, which is closed.
-    /// It is the recovery after an error, and the block is not
-    /// admitted.
-    pub fn failed(&mut self, member: Member) {
-        let nothing = self.builder.tuple_type(&[]);
-        self.builder.external(member, nothing);
+        match self.builder.declaration(member) {
+            Some(Declaration::Declared { type_ }) if !closed => {
+                self.builder.external(member, type_);
+            }
+            Some(Declaration::Definition { .. }) => self.builder.assume(member),
+            Some(Declaration::Declared { .. }) | None => {
+                let nothing = self.builder.tuple_type(&[]);
+                self.builder.external(member, nothing);
+            }
+            Some(_) => {}
+        }
     }
 
     /// A former, of a type a rule typed, with `parameters` parameters
     /// and the bytes of the tag an attribute fixes.
-    pub fn former(
+    pub(crate) fn former(
         &mut self,
         member: Member,
         type_: &Typed,
         parameters: u32,
         tag: Option<luminus_terms::TagWidth>,
     ) {
+        self.changes += 1;
         self.builder.former(member, type_.term, parameters, tag);
     }
 
     /// A constructor of a former, of a type a rule typed.
-    pub fn constructor(&mut self, member: Member, former: Member, type_: &Typed) {
+    pub(crate) fn constructor(&mut self, member: Member, former: Member, type_: &Typed) {
+        self.changes += 1;
         self.builder.constructor(member, former, type_.term);
     }
 
-    /// A member of a cycle no list ends, assumed at its type.
-    pub fn assume(&mut self, member: Member) {
-        self.builder.assume(member);
-    }
-
-    pub fn set_acts(&mut self, member: Member, acts: Acts) {
+    pub(crate) fn set_acts(&mut self, member: Member, acts: Acts) {
+        self.changes += 1;
         self.builder.set_acts(member, acts);
     }
 
@@ -360,7 +382,7 @@ impl<'s> Writer<'s> {
     /// # Errors
     ///
     /// As `TermBuilder::freeze_group`.
-    pub fn freeze_group(
+    pub(crate) fn freeze_group(
         &self,
         group: &[Member],
         before: &[(&[Member], &std::sync::Arc<Block>)],
@@ -445,21 +467,165 @@ pub enum NotFrozen {
 }
 
 impl<'s> crate::rules::check::Check<'s> {
-    /// The writer of the block in work, for what writes no term: names,
-    /// imports, what a block states.
+    /// The writer of the block in work, read: what it declares and
+    /// states, and where it stands. Whoever runs the rules writes
+    /// through them alone.
     pub fn writer(&self) -> &Writer<'s> {
         &self.work
     }
 
-    /// The writer of the block in work, for what writes no term.
-    pub fn writer_mut(&mut self) -> &mut Writer<'s> {
-        &mut self.work
+    /// A name of the block in work, which the terms its rules write
+    /// read: no statement of the theory.
+    pub fn name(&mut self, text: &str) -> Name {
+        self.work.name(text)
+    }
+
+    /// A new member of the block in work, with no declaration: no
+    /// statement until a rule declares it, and the block freezes only
+    /// with each member declared.
+    pub fn reserve_member(&mut self) -> Member {
+        self.work.reserve()
+    }
+
+    /// A mention of a member of another block, through the table of
+    /// imports of the block in work: whether that block stood is held
+    /// where the block is admitted (`Admissions`).
+    pub fn import(&mut self, block: &'s Arc<Block>, member: Member) -> Target {
+        self.work.import(block, member)
+    }
+
+    /// Sets aside the binders the writer has open, and stands under
+    /// `depth` binders no variable names: a walk of the driver taken up
+    /// stands where it stood. O(1).
+    pub fn detach(&mut self, depth: u32) -> luminus_terms::Detached {
+        self.work.detach(depth)
+    }
+
+    /// Brings back the binders `detach` set aside, closing with no term
+    /// any opened since. O(1).
+    pub fn attach(&mut self, detached: luminus_terms::Detached) {
+        self.work.attach(detached);
+    }
+
+    /// Stands, for the next node written, in the scope of `environment`:
+    /// where the driver walks from one scope to another.
+    pub fn stand_in(&mut self, node: Fresh, environment: Environment) {
+        self.work.stand_in(node, environment);
+    }
+
+    /// Declares a member reserved ahead of its body, of a type a rule
+    /// typed.
+    ///
+    /// # Errors
+    ///
+    /// `Malformed` where the member is declared already, or the part is
+    /// no type.
+    pub fn declare(&mut self, member: Member, type_: &Typed) -> Result<(), Wrong> {
+        self.is_type_of_member(member, type_)?;
+        self.work.declare(member, type_);
+        Ok(())
+    }
+
+    /// Declares a member with no body, of a type a rule typed, held as a
+    /// mark says (`Declaration::External`): what it states is trusted,
+    /// as `extern` is the trust boundary.
+    ///
+    /// # Errors
+    ///
+    /// `Malformed` where the member is declared already, or the part is
+    /// no type.
+    pub fn declare_external(
+        &mut self,
+        member: Member,
+        type_: &Typed,
+        mark: Option<luminus_terms::Class>,
+        variadic: Option<u32>,
+        polarities: (luminus_terms::Polarities, Option<u8>),
+    ) -> Result<(), Wrong> {
+        self.is_type_of_member(member, type_)?;
+        self.work
+            .external(member, type_, mark, variadic, polarities);
+        Ok(())
+    }
+
+    /// Whether a part can be the type of a member declared now: the
+    /// member has no declaration, and the part is of a sort. O(1).
+    fn is_type_of_member(&mut self, member: Member, type_: &Typed) -> Result<(), Wrong> {
+        if self.work.declaration(member).is_some() {
+            return Err(Wrong::Malformed);
+        }
+        match self.weak_head(type_.type_())? {
+            crate::rules::value::Value::Sort(..) => Ok(()),
+            _ => Err(Wrong::Malformed),
+        }
+    }
+
+    /// A member a statement that failed left (`Writer::fail`): it stays
+    /// with its type, or of a closed type, so that what mentions it is
+    /// still checked, and the block is not admitted.
+    pub fn failed(&mut self, member: Member) {
+        self.work.fail(member, false);
+    }
+
+    /// States whether a definition is an action, as the driver found it
+    /// from the reasons the rules logged: held, where the block ends,
+    /// against those reasons (`ends.rs`, `stated_action`).
+    pub fn state_acts(&mut self, member: Member, acts: luminus_terms::Acts) {
+        self.work.set_acts(member, acts);
+    }
+
+    /// States that a cycle of calls is whole and how each of its
+    /// definitions ends, as the driver found it: from here on each
+    /// unfolds. Held, where the block ends, against the mentions and the
+    /// places the rules logged (`ends.rs`, `stated_termination`,
+    /// `stated_holds`).
+    pub fn close_cycle(&mut self, cycle: &[luminus_terms::Ending<'_>]) {
+        self.work.close_cycle(cycle);
+    }
+
+    /// States the `n` of `budget(n)` a member is checked within: a
+    /// limit, which only refuses.
+    pub fn state_budget(&mut self, member: Member, budget: std::num::NonZeroU64) {
+        self.work.state_budget(member, budget);
+    }
+
+    /// States that a definition unfolds only where its arguments are
+    /// closed (`#[unfolds_only_when_closed]`): it unfolds in fewer places,
+    /// and conversion decides less, never otherwise.
+    pub fn state_only_when_closed(&mut self, member: Member) {
+        self.work.state_only_when_closed(member);
+    }
+
+    /// States that a former declares a log at a binder
+    /// (`TermBuilder::state_log`), which the backend reads: no statement
+    /// a rule reads.
+    pub fn state_log(&mut self, former: Member, log: luminus_terms::Log) {
+        self.work.state_log(former, log);
+    }
+
+    /// States that a member is a name the rules know, or none, and holds
+    /// it at once (`stated_known`): one refused is stated none.
+    ///
+    /// # Errors
+    ///
+    /// What `stated_known` refuses.
+    pub fn state_known(
+        &mut self,
+        member: Member,
+        known: Option<Known>,
+    ) -> Result<(), crate::rules::run::Refusal> {
+        self.work.state_known(member, known);
+        let held = self.stated_known(member);
+        if held.is_err() {
+            self.work.state_known(member, None);
+        }
+        held
     }
 
     /// Gives up every entry still open, for a block that failed: nothing
     /// will give one a value, and no term the block keeps holds one, so
     /// the block freezes (`freeze`). O(the unknowns of the block).
-    pub fn give_up_open(&mut self) {
+    pub(crate) fn give_up_open(&mut self) {
         let open: Vec<Unknown> = self
             .work
             .builder
@@ -490,7 +656,7 @@ impl<'s> crate::rules::check::Check<'s> {
     /// `NotFrozen::Open` where an entry is still open, which a block that
     /// stands may not leave and a block that failed gives up first
     /// (`give_up_open`), and what the builder refuses.
-    pub fn freeze(
+    pub(crate) fn freeze(
         self,
         apart: &[(Vec<Member>, Arc<Block>)],
     ) -> (

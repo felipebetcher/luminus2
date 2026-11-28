@@ -517,7 +517,7 @@ fn result_type<'s>(
                 None => fields[position],
             };
             let type_ = rebinding.written(check, type_, level, position)?;
-            let name = name.map(|name| check.writer_mut().name(name));
+            let name = name.map(|name| check.check.name(name));
             Ok::<_, Stop>(BinderPart {
                 name,
                 mark,
@@ -760,7 +760,7 @@ pub(crate) fn opened<'s>(
     );
     let interned: Vec<Option<luminus_terms::Name>> = names
         .iter()
-        .map(|name| name.map(|name| check.writer_mut().name(name)))
+        .map(|name| name.map(|name| check.check.name(name)))
         .collect();
     let mut bindings = Vec::with_capacity(names.len());
     // The name is opened where the statement in front stands, its use

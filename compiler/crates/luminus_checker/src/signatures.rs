@@ -161,7 +161,7 @@ impl<'a> SourceBinders<'a> {
         position: usize,
     ) -> Option<luminus_terms::Name> {
         let written = self.written_name(check, position)?;
-        Some(check.writer_mut().name(written))
+        Some(check.check.name(written))
     }
 
     /// The name a binder writes, where it writes one.

@@ -245,17 +245,18 @@ logs! {
     /// The comparisons that wait on one of those values at the end of
     /// their statement, asked again when the block ends.
     late_comparisons: Appended<crate::elaboration::LateComparison>,
-    /// The functions the statement in work wrote as members of their
-    /// own, each with its type and its term: they are given their bodies
-    /// when the statement stands (`expression.rs`, `lifted`).
-    lifted: Appended<(Member, luminus_rules::Typed)>,
+    /// The body of each definition the statement in work wrote, its own
+    /// and each function it wrote as a member of its own (`expression.rs`,
+    /// `lifted`): the rules write them where the statement ends
+    /// (`Check::statement_ends`).
+    bodies: Appended<(Member, luminus_rules::Typed)>,
     /// The definitions of the statement in work that may be names the
     /// rules know: each is stated once its cycle of calls is closed
     /// (`definition.rs`, `state_role`).
     known_owed: Appended<((crate::roles::Role, luminus_syntax::Node), Member)>,
-    /// The types whose class was asked of a rule while another type of
-    /// the block lacked constructors, each with the statement and the
-    /// place of its name: they are asked again when the block ends.
+    /// Each `type` of the block, with the statement and the place of its
+    /// name: where what its class reads was not final, the rules ask it
+    /// again where the block ends, and say there what it refuses.
     formers_owed: Appended<(Member, u32, At)>,
     /// The addresses an access was thawed at for a call that gives it
     /// back, to be frozen again after the read or the statement, with

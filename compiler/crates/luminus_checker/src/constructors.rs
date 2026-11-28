@@ -319,7 +319,7 @@ fn constructing(
 
     let target = match mentioned.block {
         None => Target::Own(constructor.member),
-        Some(block) => check.writer_mut().import(block, constructor.member),
+        Some(block) => check.check.import(block, constructor.member),
     };
     let head = check.mention(Fresh::NEW, target)?;
     Ok(Constructing {

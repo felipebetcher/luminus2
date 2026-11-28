@@ -115,7 +115,7 @@ pub(crate) fn declared(
             binder: binder as u32,
             monoid: Target::Own(monoid),
         };
-        check.writer_mut().state_log(former, log);
+        check.check.state_log(former, log);
     }
     crate::unify::finish(check, first)
 }
@@ -178,7 +178,7 @@ fn monoid_type(
             let name = names[position]
                 .name
                 .as_deref()
-                .map(|name| check.writer_mut().name(name));
+                .map(|name| check.check.name(name));
             Ok::<_, Stop>(BinderPart {
                 name,
                 mark: None,

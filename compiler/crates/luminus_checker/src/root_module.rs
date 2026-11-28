@@ -134,7 +134,7 @@ fn applied<'s>(
     (block, member): (&'s std::sync::Arc<luminus_terms::Block>, Member),
     values: &[Value],
 ) -> Elab<Value> {
-    let target = check.writer_mut().import(block, member);
+    let target = check.check.import(block, member);
     Ok(crate::unify::applied(check, luminus_rules::Callee::Member(target), values)?.0)
 }
 

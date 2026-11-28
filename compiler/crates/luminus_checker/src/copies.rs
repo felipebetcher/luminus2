@@ -1,33 +1,32 @@
-//! The copies a block demands, walked when it ends (`luminus_rules`,
-//! `copies.rs`; `language/values.md`, Keys; `language/compilation.md`,
-//! Instances).
+//! What stops a copy a block demands, said (`luminus_rules`, `copies.rs`;
+//! `language/values.md`, Keys; `language/compilation.md`, Instances).
 //!
 //! Each call compiled at value forms of the instance binders of its
 //! callee was kept by the replay with its place. Once every definition of
-//! the block is written and no cycle of it grows (LUS6004), each such copy
-//! is walked with every copy it demands, each once, and what stops one is
-//! said at the call that chose the values: the place where the program
-//! can change them.
+//! the block is written and no cycle of it grows (LUS6004), the rules walk
+//! each such copy with every copy it demands, each once, where the block
+//! ends (`Check::block_ends`), and what stops one is said here at the call
+//! that chose the values: the place where the program can change them.
 //!
 //! Time: what the walk of a finished term costs. Space: the copies walked.
 
 use luminus_diagnostics::{Code, Diagnostic, Message};
-use luminus_rules::{CopyFails, CopyStopped, CrossingRefused};
+use luminus_rules::{CopiesWalked, CopyFails, CopyStopped, CrossingRefused, Wrong};
 
 use crate::elaboration::Elaborator;
 
-/// Walks the copies the block demanded and says what stops each. Whether
-/// none stopped.
-pub(crate) fn settle(check: &mut Elaborator<'_>) -> bool {
-    if check.elaboration.cycles.copies_without_end {
-        check.take_demanded();
-        return true;
-    }
-    let (stopped, crossed) = match check.copies_demanded() {
-        Ok(walked) => (walked.stopped, walked.crossed),
-        Err(_) => return true,
+/// Says what stops each copy the block demanded, as the rules walked them
+/// where it ends (`Check::block_ends`), and keeps each C function a copy
+/// calls for the table of the run.
+pub(crate) fn said(check: &mut Elaborator<'_>, walked: &Result<CopiesWalked, Wrong>) {
+    let (stopped, crossed) = match walked {
+        Ok(walked) => (walked.stopped.clone(), walked.crossed.clone()),
+        Err(wrong) => {
+            let at = check.elaboration.statement.root();
+            crate::elaboration::blame(check, (*wrong).into(), crate::elaboration::node(at));
+            return;
+        }
     };
-    let errors = check.elaboration.logs.diagnostics.len();
     // A C function a copy calls has a C type there, which the table of
     // the run compares with its other ones (LUS6006). A declared function
     // of the library is an instruction, which the table holds none of.
@@ -86,7 +85,6 @@ pub(crate) fn settle(check: &mut Elaborator<'_>) -> bool {
             place,
         });
     }
-    let none = stopped.is_empty() && check.elaboration.logs.diagnostics.len() == errors;
     for (fails, member, place) in stopped {
         let run = &mut check.elaboration;
         let Some(place) = crate::names::Place::of_spot(place)
@@ -109,7 +107,6 @@ pub(crate) fn settle(check: &mut Elaborator<'_>) -> bool {
             .diagnostics
             .push(Diagnostic::new(code, place, Message::new(text)).found_by(section));
     }
-    none
 }
 
 /// The error of a copy that stopped, by what stopped it: its code, the

@@ -1,8 +1,8 @@
 //! The blocks of a run that stood: each block its check admitted, and
 //! the block of each shape.
 //!
-//! A block stands when the check that wrote it ends with nothing refused
-//! (`luminus_checker`, `definition.rs`). What is admitted here is held
+//! A block stands when the check that wrote it ends with every judgment
+//! it owes standing (`ends.rs`, `Check::admit`). What is admitted here is held
 //! against what the check kept, and nothing is walked again: every block
 //! it imports stood; what it states it read in a role is the member the
 //! rows of its scope answer, for every row its rules asked; and the
@@ -121,7 +121,8 @@ fn role_of(lemma: &Arc<Block>, member: Member) -> Option<(Stating, Option<Symbol
     Some((stating, named))
 }
 
-/// A block of the run that stood. Only `Admissions` makes one.
+/// A block of the run that stood. Only `Admissions` makes one, from a
+/// check that ended (`Check::admit`, `Check::shape_apart`).
 #[derive(Clone, Debug)]
 pub struct Admitted {
     block: Arc<Block>,
@@ -257,18 +258,19 @@ impl Admissions {
         self.limits
     }
 
-    /// Admits a block its elaboration checked: every block it imports is
-    /// admitted; each member it states it read in a role is the one the
-    /// rows of its scope (`rows`) answer, for every row its rules asked
-    /// (`asked`); it states what the check kept of its levels, `sites`
-    /// giving for each site it was written with the site it has, and the
-    /// ranks stand with every fact. It is admitted from here on. Nothing
-    /// is walked again.
-    pub fn admit_elaborated(
+    /// Admits a block its check wrote, once every judgment it owes where
+    /// it ends stood (`ends.rs`, `Check::admit`): every block it imports
+    /// is admitted; each member it states it read in a role is the one
+    /// the rows of its scope (`rows`) answer, for every row its rules
+    /// asked (`asked`); it states what the check kept of its levels,
+    /// `sites` giving for each site it was written with the site it has,
+    /// and the ranks stand with every fact. It is admitted from here on.
+    /// Nothing is walked again.
+    pub(crate) fn admit_block(
         &mut self,
         block: Block,
         (rows, asked): (RowsInForce<'_>, &[StatedRow]),
-        levels: Option<LevelsKept>,
+        levels: LevelsKept,
         sites: &[Option<Site>],
     ) -> Shown {
         // What the block states it read in a role is as the rows
@@ -303,19 +305,20 @@ impl Admissions {
         })
     }
 
-    /// Admits a block that is its shape, which the elaboration that wrote
-    /// it checked, as `admit_elaborated` admits a block, stating the
-    /// levels `levels` gives (`Check::levels_set_apart`). One that stands
+    /// Admits a block that is its shape, which the check that wrote it
+    /// set apart (`ends.rs`, `Check::shape_apart`), as `admit_block`
+    /// admits a block, stating the levels `levels` gives
+    /// (`Check::levels_set_apart`). One that stands
     /// is that shape's from here on, where no thread admitted the shape
     /// meanwhile: the first kept is the shape's, and is the answer. A
     /// refused block is not kept, so each that is shown again is refused
     /// again: the same words get the same answer, whoever shows them
     /// first. O(the words of the block), and the check of the table.
-    pub fn admit_shape(
+    pub(crate) fn admit_shape(
         &mut self,
         block: Block,
         extra: Vec<u8>,
-        levels: Option<LevelsKept>,
+        levels: LevelsKept,
         sites: &[Option<Site>],
     ) -> Shown {
         let key = (block.shape(), extra);
@@ -353,7 +356,7 @@ impl Admissions {
         &mut self,
         mut block: Block,
         read: impl FnOnce(&Block) -> Result<(), Refused>,
-        levels: Option<LevelsKept>,
+        levels: LevelsKept,
         sites: &[Option<Site>],
     ) -> Shown {
         let known = |block: &Arc<Block>| Arc::as_ptr(block) as usize;
@@ -380,21 +383,15 @@ impl Admissions {
                 blamed: None,
             };
         }
-        let mut blamed = None;
-        let stated = match levels {
-            None => Ok(()),
-            Some(kept) => {
-                blamed = kept.blamed.and_then(frozen_site);
-                match kept.recorded {
-                    Ok(recorded) => {
-                        recorded.renumbered(sites).state(&mut block);
-                        check_table(&block).map_err(refused)
-                    }
-                    Err((reason, site)) => {
-                        blamed = site.and_then(frozen_site).or(blamed);
-                        Err(refused(reason))
-                    }
-                }
+        let mut blamed = levels.blamed.and_then(frozen_site);
+        let stated = match levels.recorded {
+            Ok(recorded) => {
+                recorded.renumbered(sites).state(&mut block);
+                check_table(&block).map_err(refused)
+            }
+            Err((reason, site)) => {
+                blamed = site.and_then(frozen_site).or(blamed);
+                Err(refused(reason))
             }
         };
         let block = Arc::new(block);

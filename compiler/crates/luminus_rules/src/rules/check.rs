@@ -86,8 +86,9 @@ pub struct Check<'s> {
     /// rules asks each again (`take_handed_back`), as a rule that waits
     /// hands its comparison to its driver.
     pub(crate) handed_back: Vec<crate::rules::undecided::Comparison>,
-    /// The facts about levels the rules ask, where the check keeps them
-    /// (`keep_levels`, `facts.rs`).
+    /// The facts about levels the rules ask, which a check that writes a
+    /// block keeps (`new`, `facts.rs`); none for a check that asks
+    /// (`asking`).
     keeping: Option<Box<Keeping<'s>>>,
 }
 
@@ -113,9 +114,24 @@ pub struct Checkpoint<'s> {
 
 impl<'s> Check<'s> {
     /// A check of the block in work `work`, that uses the memory of a
-    /// region, emptied first, and keeps no fact about levels: each it is
-    /// asked holds.
-    pub fn new(work: Writer<'s>, region: Region, limits: Limits) -> Self {
+    /// region, emptied first. It keeps each fact about levels the rules
+    /// ask, with whoever finds the ranks, and the block states the
+    /// levels it kept where it is admitted (`ends.rs`, `admit`).
+    pub fn new(
+        work: Writer<'s>,
+        region: Region,
+        limits: Limits,
+        ranks: impl crate::rules::facts::Ranks + 'static,
+    ) -> Self {
+        let mut check = Self::asking(work, region, limits);
+        check.keeping = Some(Box::new(Keeping::new(limits, Box::new(ranks))));
+        check
+    }
+
+    /// A check that keeps no fact about levels: each it is asked holds.
+    /// It writes no block that is admitted, and asks of blocks that
+    /// stood (`rule_stands.rs`).
+    pub(crate) fn asking(work: Writer<'s>, region: Region, limits: Limits) -> Self {
         Self {
             work,
             state: State::new(region, limits),
@@ -143,17 +159,9 @@ impl<'s> Check<'s> {
         }
     }
 
-    /// Keeps, from here on, each fact about levels the rules ask, with
-    /// whoever finds the ranks: the check of a block being written, whose
-    /// levels are stated where it is frozen (`take_levels`).
-    pub fn keep_levels(&mut self, ranks: impl crate::rules::facts::Ranks + 'static) {
-        let limits = self.limits();
-        self.keeping = Some(Box::new(Keeping::new(limits, Box::new(ranks))));
-    }
-
-    /// What was kept of the levels since `keep_levels`, once the walk
-    /// ended; none where the check kept none.
-    pub fn take_levels(&mut self) -> Option<crate::rules::facts::LevelsKept> {
+    /// What was kept of the levels, once the walk ended; none where the
+    /// check kept none (`asking`).
+    pub(crate) fn take_levels(&mut self) -> Option<crate::rules::facts::LevelsKept> {
         let mut keeping = self.keeping.take()?;
         let blamed = keeping.blamed();
         Some(crate::rules::facts::LevelsKept {
@@ -167,7 +175,7 @@ impl<'s> Check<'s> {
     /// read by the sites of that block (`Admissions::admit_shape`); none
     /// where the check keeps no facts. The facts stay as they are.
     /// O(the facts kept, and the ranks found).
-    pub fn levels_set_apart(&mut self) -> Option<crate::rules::facts::LevelsKept> {
+    pub(crate) fn levels_set_apart(&mut self) -> Option<crate::rules::facts::LevelsKept> {
         let keeping = self.keeping.as_deref_mut()?;
         let blamed = keeping.blamed();
         Some(crate::rules::facts::LevelsKept {
@@ -182,7 +190,7 @@ impl<'s> Check<'s> {
     /// from here on the facts read the sort as that `max`, and nothing
     /// the block in work asks of it makes it greater (`facts.rs`,
     /// `close`). O(the sorts of the block in work).
-    pub fn close_sorts(&mut self, sites: &[Option<luminus_terms::Site>]) {
+    pub(crate) fn close_sorts(&mut self, sites: &[Option<luminus_terms::Site>]) {
         if let Some(keeping) = self.keeping.as_deref_mut() {
             keeping.close(|site| sites.get(site.index()).copied().flatten().is_some());
         }
@@ -421,9 +429,12 @@ impl<'s> Check<'s> {
     }
 
     /// The rows the rules asked since this was last asked, each once, in
-    /// the order first asked: whoever drives says what they rest on.
+    /// the order first asked: whoever drives says what they rest on. The
+    /// check keeps them all for the admission of the block (`ends.rs`).
     pub fn take_rows_asked(&mut self) -> Vec<crate::rules::stated::StatedRow> {
-        self.rows_asked.drain().collect()
+        let asked: Vec<_> = self.rows_asked.drain().collect();
+        self.ended.rows_asked.extend(asked.iter().copied());
+        asked
     }
 
     /// Says which `type` of the block in work has its constructors being

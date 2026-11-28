@@ -47,7 +47,7 @@ impl<'s> Instance<'s> {
         let InstanceOf::Member(block, member) = self.of else {
             return Ok(None);
         };
-        let target = check.writer_mut().import(block, member);
+        let target = check.check.import(block, member);
         Ok(Some(check.declared_type_of(target)?))
     }
 
@@ -59,7 +59,7 @@ impl<'s> Instance<'s> {
         let InstanceOf::Member(block, member) = self.of else {
             return Ok(None);
         };
-        let target = check.writer_mut().import(block, member);
+        let target = check.check.import(block, member);
         Ok(Some(
             crate::unify::applied(check, luminus_rules::Callee::Member(target), &[])?.1,
         ))
@@ -478,7 +478,7 @@ pub(crate) fn memory_value(
     let Some((block, member)) = check.elaboration.role(name) else {
         return Ok(None);
     };
-    let target = check.writer_mut().import(block, member);
+    let target = check.check.import(block, member);
     Ok(Some(
         crate::unify::applied(check, luminus_rules::Callee::Member(target), arguments)?.0,
     ))

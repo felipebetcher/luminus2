@@ -578,7 +578,7 @@ impl<'s> Check<'s> {
     /// # Errors
     ///
     /// The bound of the check, and a type no typed term has.
-    pub fn settle(&mut self) -> Result<Faults<'s>, Wrong> {
+    pub(crate) fn settle(&mut self) -> Result<Faults<'s>, Wrong> {
         if self.count.part_dropped() {
             return Err(Wrong::PartDropped);
         }

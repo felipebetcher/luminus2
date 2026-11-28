@@ -3545,7 +3545,7 @@ impl<'s> Check<'s> {
     /// # Errors
     ///
     /// The bound of the check, and a type no typed term has.
-    pub fn settle_owed(&mut self) -> Result<Faults<'s>, Wrong> {
+    pub(crate) fn settle_owed(&mut self) -> Result<Faults<'s>, Wrong> {
         let place = self.count.place;
         for (obligation, at) in std::mem::take(&mut self.count.owed) {
             self.count.place = at;
@@ -3561,7 +3561,7 @@ impl<'s> Check<'s> {
     }
 
     /// Forgets the log of a member that is given up.
-    pub fn discard_count(&mut self) {
+    pub(crate) fn discard_count(&mut self) {
         self.count.declaring = false;
         self.count.clear_log();
         self.count.faults.clear();
@@ -3578,7 +3578,7 @@ impl<'s> Check<'s> {
     /// be an action, in the order of the log: for the member in work, or
     /// for the member named, whose function stood around the reason
     /// (`member_begins`).
-    pub fn take_reasons(&mut self) -> Vec<(Option<Member>, Reason)> {
+    pub(crate) fn take_reasons(&mut self) -> Vec<(Option<Member>, Reason)> {
         std::mem::take(&mut self.count.reasons)
     }
 

@@ -92,7 +92,7 @@ pub(crate) fn full(check: &mut Elaborator<'_>, goal: &Goal<'_>) -> Elab<Answer> 
     else {
         return Ok(Answer::NotMine);
     };
-    let constructor = check.writer_mut().import(full_block, constructor);
+    let constructor = check.check.import(full_block, constructor);
     let proof = crate::unify::applied(
         check,
         luminus_rules::Callee::Member(constructor),
@@ -313,7 +313,7 @@ fn by_lemma(
     let Some((block, member)) = check.elaboration.role(name) else {
         return Ok(Err(Answer::NotMine));
     };
-    let target = check.writer_mut().import(block, member);
+    let target = check.check.import(block, member);
     let (lemma, type_) = crate::unify::applied(check, luminus_rules::Callee::Member(target), &[])?;
     let mut telescope = check.telescope(type_)?;
     let mut arguments = Vec::with_capacity(telescope.count() as usize);
@@ -435,7 +435,7 @@ pub(crate) fn library_value(
     let Some((block, member)) = check.elaboration.role(name) else {
         return Ok(None);
     };
-    let target = check.writer_mut().import(block, member);
+    let target = check.check.import(block, member);
     Ok(Some(
         crate::unify::applied(check, luminus_rules::Callee::Member(target), arguments)?.0,
     ))
@@ -507,7 +507,7 @@ pub(crate) fn lemma(
     let Some((block, member)) = check.elaboration.role(name) else {
         return Ok(None);
     };
-    let target = check.writer_mut().import(block, member);
+    let target = check.check.import(block, member);
     Ok(crate::unify::applied(check, luminus_rules::Callee::Member(target), arguments).ok())
 }
 
@@ -543,7 +543,7 @@ pub(crate) fn reflexive(
     };
     let target = match mentioned.block {
         None => luminus_terms::Target::Own(constructor),
-        Some(block) => check.writer_mut().import(block, constructor),
+        Some(block) => check.check.import(block, constructor),
     };
     let proof = crate::unify::applied(check, luminus_rules::Callee::Member(target), &[of, one])?.0;
     Ok(Some((proof, type_)))

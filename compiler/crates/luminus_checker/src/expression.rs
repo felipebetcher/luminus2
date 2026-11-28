@@ -797,7 +797,7 @@ pub(crate) fn unapplied<'s>(
     let (block, member) = callee;
     // A function whose type fits the type expected as it stands is the
     // name itself; any other is called by the lambda.
-    let target = check.writer_mut().import(block, member);
+    let target = check.check.import(block, member);
     let declared = check.declared_type_of(target)?;
     if !matches!(check.weak_head(declared)?, Value::FunctionType(_)) {
         return Ok(None);
@@ -1276,11 +1276,14 @@ pub(crate) fn lifted_member<'s>(
     check.elaboration.of_statement.self_value = self_value;
     check.caller_ends();
     check.member_ends();
-    let (run, writer) = (&mut check.elaboration, check.check.writer_mut());
+    let (run, writer) = (&mut check.elaboration, &mut check.check);
     match walked {
         Ok((signature, type_, function)) => {
-            writer.declare(member, &signature);
-            run.logs.lifted.push((member, function));
+            if let Err(wrong) = writer.declare(member, &signature) {
+                writer.failed(member);
+                return Err(wrong.into());
+            }
+            run.logs.bodies.push((member, function));
             crate::definition::decide_by_type(check, member, type_);
             Ok(member)
         }

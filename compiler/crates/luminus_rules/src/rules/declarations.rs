@@ -135,7 +135,7 @@ impl<'s> Check<'s> {
     /// # Errors
     ///
     /// `MarkDoesNotFit`, and what `class_of` refuses.
-    pub fn stated_class_fits(&mut self, former: Member) -> Result<(), Refusal> {
+    pub(crate) fn stated_class_fits(&mut self, former: Member) -> Result<(), Refusal> {
         let Some(Declaration::Former { type_, .. }) = self.work.declaration(former) else {
             return Ok(());
         };
@@ -208,7 +208,7 @@ impl<'s> Check<'s> {
         parameters: u32,
         tag: Option<luminus_terms::TagWidth>,
     ) -> Result<(), Refusal> {
-        self.writer_mut().former(member, type_, parameters, tag);
+        self.work.former(member, type_, parameters, tag);
         self.former(type_.term, parameters)
     }
 
@@ -224,7 +224,7 @@ impl<'s> Check<'s> {
         former: Member,
         type_: &Typed,
     ) -> Result<(), Refusal> {
-        self.writer_mut().constructor(member, former, type_);
+        self.work.constructor(member, former, type_);
         let levels = self
             .field_levels
             .get(&type_.term)

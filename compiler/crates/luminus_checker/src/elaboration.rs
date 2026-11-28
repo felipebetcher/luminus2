@@ -212,17 +212,6 @@ impl<'s> Elaborator<'s> {
         self.check.as_asked_ends(asked, answer)
     }
 
-    /// What a question answers, and whether it is final
-    /// (`Check::answered_begins`).
-    pub(crate) fn answered<T>(
-        &mut self,
-        walk: impl FnOnce(&mut Self) -> T,
-    ) -> luminus_rules::Answered<T> {
-        let answering = self.check.answered_begins();
-        let value = walk(self);
-        self.check.answered_ends(answering, value)
-    }
-
     /// The head of a goal, read a step at a time (`Check::goal_reading`):
     /// each value met on the way is shown to `stop`, which says what it is
     /// where the reading stops there, and a function type it does not
@@ -326,7 +315,7 @@ pub(crate) fn step<'c, 's>(
 pub(crate) fn start<'s>(check: &mut Elaborator<'s>, statement: Statement<'s>, index: u32) {
     unknowns(check);
     // The binders a failed statement left open are given up.
-    let writer = check.writer_mut();
+    let writer = &mut check.check;
     drop(writer.detach(0));
     writer.stand_in(luminus_rules::Fresh::NEW, Environment::EMPTY);
     check.elaboration.start(statement, index);
@@ -428,9 +417,9 @@ pub(crate) fn elsewhere<'s, T>(
     to: Surroundings,
     walk: impl FnOnce(&mut Elaborator<'s>) -> T,
 ) -> T {
-    let (run, writer) = (&mut check.elaboration, check.check.writer_mut());
+    let (run, writer) = (&mut check.elaboration, &mut check.check);
     let from = (
-        run.standing(writer.environment_now()),
+        run.standing(writer.writer().environment_now()),
         run.of_statement.result_parameters.take(),
     );
     let standing = to.standing;
@@ -445,7 +434,7 @@ pub(crate) fn elsewhere<'s, T>(
         Parts::Apart => Some(std::mem::take(&mut run.context)),
     };
     let answer = walk(check);
-    let (run, writer) = (&mut check.elaboration, check.check.writer_mut());
+    let (run, writer) = (&mut check.elaboration, &mut check.check);
     if let Some(context) = parts {
         run.context = context;
     }
@@ -1589,6 +1578,7 @@ pub(crate) fn blame(check: &mut Elaborator<'_>, stop: Stop, at: At) -> Stop {
             | Wrong::RecordMatched
             | Wrong::Undeclared
             | Wrong::NotAdmitted
+            | Wrong::Failed
             | Wrong::Recursion
             | Wrong::MayNotEnd
             | Wrong::Position

@@ -717,7 +717,10 @@ impl<'s> Check<'s> {
     /// # Errors
     ///
     /// The unknown a field waits on, and the bound of the check.
-    pub fn stored_of_its_thread(&mut self, formers: &[Member]) -> Rule<Option<(Member, u32)>> {
+    pub(crate) fn stored_of_its_thread(
+        &mut self,
+        formers: &[Member],
+    ) -> Rule<Option<(Member, u32)>> {
         let root = self.state.root;
         for &former in formers {
             let mention = self

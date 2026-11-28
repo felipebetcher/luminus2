@@ -326,6 +326,11 @@ impl<'s> Check<'s> {
     }
 
     fn body_begins(&mut self, body: Body) -> AwaitedBody {
+        // The member whose body the rules begin first in a statement is
+        // the one its logs are kept under (`ends.rs`).
+        if let (true, Body::Member(member)) = (self.recursion.callers.is_empty(), body) {
+            self.ended.typing.get_or_insert(member);
+        }
         let recursion = &mut self.recursion;
         recursion.parameters.push(Vec::new());
         let serial = recursion.begun;
@@ -427,7 +432,7 @@ impl<'s> Check<'s> {
     /// # Errors
     ///
     /// At the bound of the check.
-    pub fn take_mentions(&mut self) -> Result<Vec<CycleMention>, Wrong> {
+    pub(crate) fn take_mentions(&mut self) -> Result<Vec<CycleMention>, Wrong> {
         self.recursion.callers.clear();
         self.recursion.callee = None;
         // What an argument is of the parameters is read now, when what
@@ -509,13 +514,13 @@ impl<'s> Check<'s> {
 
     /// The places the bodies held what may not end, each with its
     /// definition, since they were last taken.
-    pub fn take_not_ending(&mut self) -> Vec<(Member, luminus_terms::Holds)> {
+    pub(crate) fn take_not_ending(&mut self) -> Vec<(Member, luminus_terms::Holds)> {
         std::mem::take(&mut self.recursion.not_ending)
     }
 
     /// What the bodies held of definitions whose places were not stated
     /// yet, since they were last taken.
-    pub fn take_asked(&mut self) -> Vec<crate::rules::holds::HoldsQuestion> {
+    pub(crate) fn take_asked(&mut self) -> Vec<crate::rules::holds::HoldsQuestion> {
         std::mem::take(&mut self.recursion.asked)
     }
 

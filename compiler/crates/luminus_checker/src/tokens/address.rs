@@ -857,7 +857,7 @@ pub(crate) fn access_holding(
     else {
         return Ok(None);
     };
-    let target = check.writer_mut().import(block, initialized);
+    let target = check.check.import(block, initialized);
     values[2] =
         crate::unify::applied(check, luminus_rules::Callee::Member(target), &[held, value])?.0;
     memory_value(check, Role::Access, &values)

@@ -7,28 +7,32 @@
 //! fails gives one error; where it has a type it stays in the block as an
 //! assumed member of that type, so that what mentions it is still
 //! checked, and where it has none what mentions it is listed as not
-//! checked (`language/errors.md`, What a run reports). A block with a
-//! statement that failed is not whole, and is not admitted.
+//! checked (`language/errors.md`, What a run reports). A failed member
+//! keeps the block from being admitted (`Check::failed`).
 //!
-//! Whether each definition is an action is stated when the block ends,
-//! from the reasons the rules found in each body (`actions.rs`). A member
-//! is decided as soon as it has a type where the type alone says: an
-//! action, or an erased function. The block is written once: the end of
-//! the block decides each binding that waited for the answer
-//! (`actions.rs`).
+//! Each statement ends in the rules (`Check::statement_ends`, or
+//! `statement_fails`), given the body of each definition it wrote: they
+//! write it, settle the count of uses, and give back what their logs hold
+//! for the searches here. Whether each definition is an action is stated
+//! when the block ends, from the reasons the rules found in each body
+//! (`actions.rs`), and how each cycle of calls ends as it closes
+//! (`termination.rs`). A member is decided as soon as it has a type where
+//! the type alone says: an action, or an erased function. The block is
+//! written once: the end of the block decides each binding that waited
+//! for the answer (`actions.rs`).
 //!
 //! `elaborate` gives an `Elaborated`: the frozen block, the names it gives,
 //! the place of each member, its diagnostics and what was not checked.
 //!
-//! The check of the block keeps the facts about levels its rules ask
-//! (`Check::keep_levels`, with `LeastRanks` to find the ranks of its
-//! levels), and a block that stands is admitted before it is shared, by
-//! what the check kept (`Admissions::admit_elaborated`): it states those
-//! levels, and a refusal is LUS7001 at the member refused. The check
-//! writes a site on each sort and on each mention of a block that has a
-//! level, and none on a mention of a block with none. A cycle of levels
-//! is LUS2006 at the place the site that closes it was written
-//! (`admission_refused`).
+//! Where the block ends the rules run every judgment it owes there
+//! (`Check::block_ends`), what they refuse is said here, and the check
+//! ends: as given up where an error was said (`Check::end_given_up`), or
+//! admitted by the rules, which freeze the block and state the levels the
+//! check kept (`Check::admit`); a refusal of the admission is LUS7001 at
+//! the member refused. The check writes a site on each sort and on each
+//! mention of a block that has a level, and none on a mention of a block
+//! with none. A cycle of levels is LUS2006 at the place the site that
+//! closes it was written (`admission_refused`).
 //!
 //! The kinds of the function types that read a `type` while it lacks
 //! constructors are found when it has its last one, in place, and what
@@ -38,9 +42,7 @@
 //! (`#[role(name)]`) is stated so in its block, and a shape the rule does
 //! not read is LUS1015 at the attribute (`state_role`); a role with an
 //! expected type is checked against the type the role is read at
-//! (`roles.rs`, `fits_expected`). Each member whose
-//! type has a proposition for its result is stated to give a proof at any
-//! arguments (`state_proofs`).
+//! (`roles.rs`, `fits_expected`).
 //!
 //! The shape of a `type` and of its constructors is not judged here: the
 //! rules of a declaration answer as each is declared
@@ -80,16 +82,17 @@ use crate::signatures::{as_written, binders_to};
 use crate::unify::finish;
 use luminus_structures::{Map, Set};
 
-/// The end of a statement of the block, with what it gave: what its body
-/// runs and holds, its mentions, the bodies it wrote and the cycles they
-/// close, and the roles it owes. Whether it stands.
+/// The end of a statement of the block: the rules end it with the bodies
+/// it wrote (`Check::statement_ends`), or as failed; what the count of
+/// uses refuses is said, the cycles the bodies close are closed, and the
+/// roles it owes are stated. An error said is what keeps the block from
+/// standing (`elaborate`).
 pub(crate) fn statement_ends(
     check: &mut Elaborator<'_>,
     outcome: Elab<()>,
     diagnostics: usize,
     declared: usize,
-) -> bool {
-    let mut whole = true;
+) {
     // What the rows the statement asked rest on is its own.
     crate::roles::rows_told(check);
     check.declaring(false);
@@ -97,76 +100,51 @@ pub(crate) fn statement_ends(
     if outcome.is_ok() {
         crate::root_module::defined(check);
     }
-    state_proofs(check, declared);
-    if outcome.is_ok() {
-        whole &= crate::usage::settle(check);
-        // What the body runs is known with its replay.
-        let defining = check.elaboration.of_statement.defining;
-        let logged = check.statement_ends(defining);
-        let cycles = &mut check.elaboration.cycles;
-        for (member, place) in logged.not_ending {
-            cycles.not_ending.entry(member).or_default().push(place);
+    let bodies = check.elaboration.logs.bodies.take();
+    let ended = match outcome {
+        Ok(()) => check.check.statement_ends(&bodies).map_err(Stop::from),
+        Err(stop) => Err(stop),
+    };
+    let ended = match ended {
+        Ok(ended) => ended,
+        Err(stop) => {
+            check.elaboration.logs.known_owed.clear();
+            check.check.statement_fails();
+            let root = check.elaboration.statement.root();
+            blame(check, stop, at_node(root));
+            debug_assert!(
+                check.elaboration.logs.diagnostics.len() > diagnostics
+                    || check.elaboration.of_statement.mentions_untyped.is_some(),
+                "a statement that fails says why"
+            );
+            return;
         }
-        for ask in logged.asked {
-            cycles.asked.entry(ask.member).or_default().push(ask);
-        }
-        let mentions = match logged.mentions {
-            Ok(mentions) => mentions,
-            Err(wrong) => {
-                whole = false;
-                let root = check.elaboration.statement.root();
-                blame(check, wrong.into(), at_node(root));
-                Vec::new()
-            }
-        };
-        let (run, writer) = (&mut check.elaboration, check.check.writer_mut());
-        let defining = run.of_statement.defining;
-        run.logs.reasons.extend(logged.reasons);
-        // A function written as a member of its own has its body now.
-        let mut bodies = Vec::new();
-        for (member, function) in run.logs.lifted.take() {
-            writer.define(member, &function);
-            bodies.push(member);
-        }
-        bodies.extend(defining.filter(|member| {
-            matches!(
-                writer.declaration(*member),
-                Some(Declaration::Definition { .. })
-            )
-        }));
-        // Each cycle of calls that is whole now is closed.
-        crate::termination::bodies_written(check, &bodies, mentions);
-        // A cycle that would make copies without end is said, and the
-        // rules are not shown it.
-        whole &= !check.elaboration.cycles.copies_without_end;
-        // A definition the rules know is checked by its body, which
-        // unfolds once its cycle is closed.
-        for (role, member) in check.elaboration.logs.known_owed.take() {
-            whole &= state_role(check, Some(role), Some(member)).is_ok();
-        }
-    } else {
-        check.elaboration.logs.known_owed.clear();
-        check.discard_count();
-        // What the statement logged is dropped with it.
-        check.statement_dropped();
-        // What the statement lifted stays as members nothing
-        // mentions, of a type that is closed.
-        let (run, writer) = (&mut check.elaboration, check.check.writer_mut());
-        for (member, _) in run.logs.lifted.take() {
-            writer.failed(member);
-        }
+    };
+    let root = check.elaboration.statement.root();
+    crate::usage::said(check, ended.faults, at_node(root));
+    let cycles = &mut check.elaboration.cycles;
+    for (member, place) in ended.not_ending {
+        cycles.not_ending.entry(member).or_default().push(place);
     }
-    if let Err(stop) = outcome {
-        whole = false;
-        let root = check.elaboration.statement.root();
-        blame(check, stop, at_node(root));
-        debug_assert!(
-            check.elaboration.logs.diagnostics.len() > diagnostics
-                || check.elaboration.of_statement.mentions_untyped.is_some(),
-            "a statement that fails says why"
-        );
+    for ask in ended.asked {
+        cycles.asked.entry(ask.member).or_default().push(ask);
     }
-    whole
+    let mentions = match ended.mentions {
+        Ok(mentions) => mentions,
+        Err(wrong) => {
+            blame(check, wrong.into(), at_node(root));
+            Vec::new()
+        }
+    };
+    check.elaboration.logs.reasons.extend(ended.reasons);
+    let written: Vec<Member> = bodies.iter().map(|(member, _)| *member).collect();
+    // Each cycle of calls that is whole now is closed.
+    crate::termination::bodies_written(check, &written, mentions);
+    // A definition the rules know is checked by its body, which
+    // unfolds once its cycle is closed.
+    for (role, member) in check.elaboration.logs.known_owed.take() {
+        let _ = state_role(check, Some(role), Some(member));
+    }
 }
 
 /// Elaborates one block of a file, given the statements of the file, the
@@ -185,12 +163,12 @@ pub fn elaborate<'s>(
     admissions: &'s mut Admissions,
 ) -> (Elaborated, Region) {
     let first = statements[source.statements[0] as usize];
+    // The levels of the block are what its rules ask of them.
+    let ranks = luminus_rules::LeastRanks::new(limits);
     let mut check = Elaborator {
-        check: Check::new(luminus_rules::Writer::new(), region, limits),
+        check: Check::new(luminus_rules::Writer::new(), region, limits, ranks),
         elaboration: Elaboration::new((statements, first), (names, program), admissions),
     };
-    // The levels of the block are what its rules ask of them.
-    check.keep_levels(luminus_rules::LeastRanks::new(limits));
     // The rules of the lemmas of the blocks of the file before this one,
     // and of the modules below that state one.
     check.rules_in_force(names.rules_in_force(program));
@@ -198,7 +176,6 @@ pub fn elaborate<'s>(
     // and of the modules of roles below by the row a rule asks them by.
     check.rows_in_force(names.rows_in_force(program));
     let mut exports = Vec::new();
-    let mut whole = true;
     for &index in &source.statements {
         crate::elaboration::start(&mut check, statements[index as usize], index);
         check.forming(None);
@@ -211,73 +188,51 @@ pub fn elaborate<'s>(
         let diagnostics = check.elaboration.logs.diagnostics.len();
         let declared = check.elaboration.places.len();
         let outcome = statement(&mut check, &mut exports);
-        whole &= statement_ends(&mut check, outcome, diagnostics, declared);
+        statement_ends(&mut check, outcome, diagnostics, declared);
         // A definition alone in its cycle with no list is walked again,
         // its function as one that calls itself (`measure.rs`, `again`).
-        whole &= crate::measure::again_owed(&mut check, statements);
+        crate::measure::again_owed(&mut check, statements);
     }
-    whole &= undefined(&mut check);
-    for (former, index, name) in check.elaboration.logs.formers_owed.take() {
-        let run = &mut check.elaboration;
-        run.statement = statements[index as usize];
-        run.statement_index = index;
-        whole &= former_stands(&mut check, former, name).is_ok();
-    }
-    whole &= crate::usage::settle_owed(&mut check);
-    let errors = check.elaboration.logs.diagnostics.len();
+    undefined(&mut check);
+    // What the checker searches where the block ends, which the rules
+    // hold where it ends: how each cycle left open ends, and which
+    // definitions are actions.
     crate::termination::block_ends(&mut check);
-    whole &= check.elaboration.logs.diagnostics.len() == errors;
-    whole &= positivity(&mut check);
-    // The copies the block demands owe what each is given.
-    whole &= crate::copies::settle(&mut check);
-    let errors = check.elaboration.logs.diagnostics.len();
     crate::actions::settle(&mut check);
-    whole &= check.elaboration.logs.diagnostics.len() == errors;
-
-    let rows_asked = crate::roles::rows_told(&mut check);
-    // A block that said an error does not stand, whichever stage said it:
-    // what mentions it rests on that error.
-    whole &= !check
+    crate::roles::rows_told(&mut check);
+    let end = check.check.block_ends();
+    block_end_said(&mut check, &end, statements);
+    // A block that said an error does not stand, whichever stage said it,
+    // and one that mentions a name with no type: what mentions it rests
+    // on that.
+    let said = check
         .elaboration
         .logs
         .diagnostics
         .iter()
         .any(|diagnostic| diagnostic.code.severity() == luminus_diagnostics::Severity::Error);
-    // What the block states of its definitions is held against what
-    // their statements logged.
-    if whole && let Err(refused) = check.block_stated() {
-        whole = false;
-        let run = &mut check.elaboration;
-        if let Some(said) = admission_refused(refused, None, &run.places, &[], &[]) {
-            run.logs.diagnostics.push(said);
-        }
-    }
-    // One that failed freezes its names, and the terms that held what it
-    // left open are not kept, so nothing will give those a value. One that
-    // stands holds no open entry, which freezing refuses.
-    if !whole {
-        check.give_up_open();
-    }
+    let given_up = said || !check.elaboration.logs.not_checked.is_empty();
     let sites_made = check.take_sites();
-    let mut levels = check.take_levels();
     // Each `type` that nothing binds, with its constructors, is set apart
     // in a block of its own where it mentions no other member, and is
-    // that shape's block of the run (`Admissions::admit_shape`).
+    // that shape's block of the run (`Check::shape_apart`).
     let shapes = std::mem::take(&mut check.elaboration.shapes);
     let Elaborator {
         check: block_check,
         elaboration,
     } = check;
-    let (frozen, region) = block_check.freeze(&shapes);
-    let (frozen, set_apart) = match frozen {
-        Ok((frozen, at)) => (Ok(frozen), at),
-        Err(refused) => (Err(refused), Vec::new()),
+    let mut run = elaboration;
+    let (frozen, region) = match given_up {
+        true => block_check.end_given_up(&shapes),
+        false => block_check.admit(end, run.admissions, &shapes),
     };
-    let set_apart: Vec<(Arc<Block>, Vec<Member>)> = set_apart
+    let set_apart: Vec<(Arc<Block>, Vec<Member>)> = frozen
+        .as_ref()
+        .map(|frozen| frozen.set_apart.clone())
+        .unwrap_or_default()
         .into_iter()
         .map(|at| (Arc::clone(&shapes[at].1), shapes[at].0.clone()))
         .collect();
-    let mut run = elaboration;
     // A block of no member is none.
     let frozen = (!run.places.is_empty()).then_some(frozen);
     let roles_read = std::mem::take(&mut run.roles_read);
@@ -293,13 +248,14 @@ pub fn elaborate<'s>(
     let mut said = Set::default();
     diagnostics.retain(|diagnostic| said.insert((diagnostic.code, diagnostic.place)));
     let mut rules = Vec::new();
+    let mut whole = !given_up;
     // The members that stay are numbered anew, and what names them follows.
     let mut members: Vec<Option<Member>> = Vec::new();
     let block = match frozen {
         None => None,
-        Some(Ok(apart)) => {
-            let (block, sites) = (apart.block, apart.sites);
-            members = apart.members;
+        Some(Ok(frozen)) => {
+            let sites = frozen.sites;
+            members = frozen.members;
             run.places = std::mem::take(&mut run.places)
                 .into_iter()
                 .zip(&members)
@@ -313,17 +269,11 @@ pub fn elaborate<'s>(
             // A block that stands so far is admitted before it is
             // shared: it states the levels its check kept, with the
             // ranks found here, or the admission says why not.
-            let (block, admitted) = if whole {
-                let rows = names.rows_in_force(program);
-                let shown = run.admissions.admit_elaborated(
-                    block,
-                    (rows, &rows_asked),
-                    levels.take(),
-                    &sites,
-                );
-                match shown.admitted {
-                    Ok(admitted) => (shown.block, Some(admitted)),
-                    Err(refused) => {
+            let shown = frozen.shown;
+            let admitted = match shown.admitted {
+                Ok(admitted) => Some(admitted),
+                Err(refused) => {
+                    if !given_up {
                         whole = false;
                         diagnostics.extend(admission_refused(
                             refused,
@@ -332,12 +282,11 @@ pub fn elaborate<'s>(
                             &sites_made,
                             &sites,
                         ));
-                        (shown.block, None)
                     }
+                    None
                 }
-            } else {
-                (Arc::new(block), None)
             };
+            let block = shown.block;
             // A lemma that states a rule of computation is asked what
             // keeps conversion a decision, with the rules in force
             // where it is declared.
@@ -685,14 +634,14 @@ pub(crate) fn decide_by_type(check: &mut Elaborator<'_>, member: Member, type_: 
             },
             false => Acts::No,
         };
-        check.writer_mut().set_acts(member, acts);
+        check.check.state_acts(member, acts);
     }
 }
 
 /// A forward declaration with no definition is an error, and its name is
-/// assumed at its type. Answers whether there was none.
-fn undefined(check: &mut Elaborator<'_>) -> bool {
-    let (run, writer) = (&mut check.elaboration, check.check.writer_mut());
+/// assumed at its type.
+fn undefined(check: &mut Elaborator<'_>) {
+    let (run, writer) = (&mut check.elaboration, &mut check.check);
     let mut left: Vec<(Member, u32)> = run
         .own
         .values()
@@ -701,22 +650,21 @@ fn undefined(check: &mut Elaborator<'_>) -> bool {
         .collect();
     left.sort_unstable();
     for &(member, _) in &left {
-        writer.keep_declared(member);
+        writer.failed(member);
         run.logs.diagnostics.push(Diagnostic::new(
             Code::DeclarationWithoutDefinition,
             run.places[member.index()],
             Message::new(""),
         ));
     }
-    left.is_empty()
 }
 
 /// A new member, at the place its errors are reported.
 pub(crate) fn reserve(check: &mut Elaborator<'_>, at: At) -> Member {
-    let (run, writer) = (&mut check.elaboration, check.check.writer_mut());
+    let (run, writer) = (&mut check.elaboration, &mut check.check);
     let place = run.place(at);
     run.places.push(place);
-    writer.reserve()
+    writer.reserve_member()
 }
 
 /// Refuses a name that the file or the block already defines.
@@ -787,14 +735,17 @@ fn statement<'s>(check: &mut Elaborator<'s>, exports: &mut Vec<Export>) -> Elab<
             let written = new_name(check, name)?;
             let reserved = reserve(check, at_token(name));
             let declared = signature(check, reserved, declared_type, first);
+            let declared = declared.and_then(|(typed, type_)| {
+                check.check.declare(reserved, &typed)?;
+                Ok((typed, type_))
+            });
             let member = match &declared {
-                Ok((typed, type_)) => {
-                    check.writer_mut().declare(reserved, typed);
+                Ok((_, type_)) => {
                     decide_by_type(check, reserved, *type_);
                     Some(reserved)
                 }
                 Err(_) => {
-                    check.writer_mut().failed(reserved);
+                    check.check.failed(reserved);
                     None
                 }
             };
@@ -839,14 +790,17 @@ fn statement<'s>(check: &mut Elaborator<'s>, exports: &mut Vec<Export>) -> Elab<
                 let stated = crate::attributes::placed(check, &attributes, (&what, Some(type_)))?;
                 Ok((typed, type_, stated))
             });
-            let member = declared.as_ref().ok().map(|(typed, _, polarities)| {
-                let member = reserve(check, at_token(name));
-                let variadic = crate::signatures::variadic_place(check, unmarked);
-                check
-                    .writer_mut()
-                    .external(member, typed, mark, variadic, *polarities);
-                (member, variadic)
-            });
+            let member = match &declared {
+                Ok((typed, _, polarities)) => {
+                    let member = reserve(check, at_token(name));
+                    let variadic = crate::signatures::variadic_place(check, unmarked);
+                    check
+                        .check
+                        .declare_external(member, typed, mark, variadic, *polarities)?;
+                    Some((member, variadic))
+                }
+                Err(_) => None,
+            };
             if let (Some((member, variadic)), Ok((_, type_, _))) = (member, &declared) {
                 crate::crossing::declared(
                     check,
@@ -927,12 +881,17 @@ fn statement<'s>(check: &mut Elaborator<'s>, exports: &mut Vec<Export>) -> Elab<
                     if let Some(written_type) = declared_type
                         && let Err(stop) = declaration_converts(check, member, written_type, first)
                     {
-                        check.writer_mut().keep_declared(member);
+                        check.check.failed(member);
                         return Err(stop);
                     }
-                    return define_ahead(check, member, value, first).and_then(|declared| {
+                    let outcome = define_ahead(check, member, value, first).and_then(|declared| {
                         crate::attributes::placed(check, &attributes, (&declared, None)).map(|_| ())
                     });
+                    if outcome.is_err() {
+                        // It keeps its declared type, and is assumed.
+                        check.check.failed(member);
+                    }
+                    return outcome;
                 }
                 if let Some(declared_type) = declared_type {
                     return Err(not_built(
@@ -953,7 +912,7 @@ fn statement<'s>(check: &mut Elaborator<'s>, exports: &mut Vec<Export>) -> Elab<
                     Some(member),
                 );
                 if outcome.is_err() {
-                    check.writer_mut().keep_declared(member);
+                    check.check.failed(member);
                 }
                 return untyped(check, written, outcome);
             }
@@ -1005,7 +964,7 @@ fn statement<'s>(check: &mut Elaborator<'s>, exports: &mut Vec<Export>) -> Elab<
             }
             if let (Err(_), Some(member)) = (&outcome, member) {
                 // It keeps its declared type, and is assumed.
-                check.writer_mut().keep_declared(member);
+                check.check.failed(member);
             }
             let outcome = state_instance(check, attributes.instance, name, member, outcome);
             check.elaboration.own.insert(
@@ -1110,43 +1069,21 @@ fn module_pattern<'s>(
     outcome
 }
 
-/// States, of each member a statement declared, whether it gives a proof
-/// at any arguments: the result of its type is known to be a proposition.
-/// `declared` is how many members the block had before the statement.
 /// States the `budget(n)` of the statement on what it declared from
 /// `declared` on and on the member it defined, which the rules read.
 fn state_budget(check: &mut Elaborator<'_>, declared: usize) {
-    let (run, writer) = (&mut check.elaboration, check.check.writer_mut());
+    let (run, writer) = (&mut check.elaboration, &mut check.check);
     let Some(budget) = run.of_statement.budget else {
         return;
     };
     let members: Vec<Member> = writer
+        .writer()
         .members()
         .skip(declared)
         .take(run.places.len() - declared)
         .collect();
     for member in members.into_iter().chain(run.of_statement.defining) {
         writer.state_budget(member, budget);
-    }
-}
-
-fn state_proofs(check: &mut Elaborator<'_>, declared: usize) {
-    for index in declared..check.elaboration.places.len() {
-        let member = check
-            .writer()
-            .members()
-            .nth(index)
-            .expect("each place is of a member");
-        let Some(declaration) = check.writer().declaration(member) else {
-            continue;
-        };
-        let Ok(type_) = check.evaluate(declaration.type_(), luminus_rules::Environment::EMPTY)
-        else {
-            continue;
-        };
-        if matches!(check.class_of(type_), Ok(class) if class.proposition) {
-            check.writer_mut().state_gives_proof(member, true);
-        }
     }
 }
 
@@ -1294,7 +1231,7 @@ fn state_instance(
             Ok(match address {
                 0 => luminus_terms::Target::Own(member),
                 address => {
-                    let (run, writer) = (&mut check.elaboration, check.check.writer_mut());
+                    let (run, writer) = (&mut check.elaboration, &mut check.check);
                     let Some(block) = run.block_at(address) else {
                         return Err(luminus_rules::Wrong::Malformed.into());
                     };
@@ -1310,9 +1247,7 @@ fn state_instance(
                 former,
             },
         };
-        check.writer_mut().state_known(member, Some(known));
-        if check.stated_known(member).is_err() {
-            check.writer_mut().state_known(member, None);
+        if check.check.state_known(member, Some(known)).is_err() {
             return Err(does_not_fit(
                 check,
                 "this instance does not have the shape the kernel reads it by",
@@ -1355,7 +1290,7 @@ fn state_role(
     // A role the member names beside itself, where the run has it.
     let mut missing = None;
     let mut companion = |name: Role| {
-        let (run, writer) = (&mut check.elaboration, check.check.writer_mut());
+        let (run, writer) = (&mut check.elaboration, &mut check.check);
         let found = run.role(name);
         if found.is_none() {
             missing.get_or_insert(name);
@@ -1767,23 +1702,18 @@ fn state_role(
         "the role `{}` has neither a rule of the kernel, an expected type nor constructors read by place",
         name.name()
     );
-    if known.is_some() {
-        check.writer_mut().state_known(member, known);
-        if check.stated_known(member).is_err() {
-            check.writer_mut().state_known(member, None);
-            return Err(check.elaboration.error_found_by(
-                Code::AttributeDoesNotFit,
-                "library.md#roles",
-                at_node(node),
-                Message::new(
-                    "this declaration does not have the shape the role `{role}` is read by",
-                )
+    if known.is_some() && check.check.state_known(member, known).is_err() {
+        return Err(check.elaboration.error_found_by(
+            Code::AttributeDoesNotFit,
+            "library.md#roles",
+            at_node(node),
+            Message::new("this declaration does not have the shape the role `{role}` is read by")
                 .with("role", Named::Text(name.name().to_owned())),
-            ));
-        }
+        ));
     }
     if let Err(stop) = crate::roles::fits_expected(check, name, member, node) {
-        check.writer_mut().state_known(member, None);
+        // A member stated no known name stands as any other.
+        let _ = check.check.state_known(member, None);
         return Err(stop);
     }
     check.elaboration.roles_in_work.push((name, member));
@@ -1907,20 +1837,14 @@ fn define_ahead(
     let Some(Declaration::Declared { type_ }) = check.writer().declaration(member) else {
         return Err(Wrong::Malformed.into());
     };
-    // A body that fails leaves the member with its type alone. One that
-    // stands is the definition, whatever the class of its type refuses,
-    // as it is where the definition states its type itself.
-    if let Err(stop) = body(check, member, value, first) {
-        check.writer_mut().keep_declared(member);
-        return Err(stop);
-    }
+    body(check, member, value, first)?;
     let environment = check.writer().environment_now();
     let type_ = check.evaluate(type_, environment)?;
     top_level_class(check, type_, false, None, value)
 }
 
 fn body(check: &mut Elaborator<'_>, member: Member, value: Node, first: usize) -> Elab<()> {
-    let (run, writer) = (&mut check.elaboration, check.check.writer_mut());
+    let (run, writer) = (&mut check.elaboration, &mut check.check);
     run.of_statement.self_value = Some(member);
     run.of_statement.self_function = own_function(run.statement, value);
     run.of_statement.self_label = run.of_statement.self_function.and_then(|function| {
@@ -1963,8 +1887,9 @@ fn body(check: &mut Elaborator<'_>, member: Member, value: Node, first: usize) -
     .and_then(|body| finish(check, first).map(|()| body));
     check.caller_ends();
     let body = body?;
-    let (run, writer) = (&mut check.elaboration, check.check.writer_mut());
-    writer.define(member, &body);
+    let run = &mut check.elaboration;
+    // The rules write the body where the statement ends.
+    run.logs.bodies.push((member, body));
     if let Some(source) = crate::measure::Source::of(run.statement, run.statement_index, value) {
         run.cycles.sources.insert(member, source);
     }
@@ -2003,7 +1928,7 @@ fn definition<'s>(
     let reserved = reserve(check, at_token(name));
     let defined = definition_of(check, reserved, declared_type, value, first, member);
     if member.is_none() {
-        check.writer_mut().failed(reserved);
+        check.check.failed(reserved);
     }
     defined
 }
@@ -2019,7 +1944,7 @@ fn definition_of<'s>(
     let statement = check.elaboration.statement;
     if let Some(declared_type) = declared_type {
         let (typed, type_) = signature(check, reserved, declared_type, first)?;
-        check.writer_mut().declare(reserved, &typed);
+        check.check.declare(reserved, &typed)?;
         decide_by_type(check, reserved, type_);
         *member = Some(reserved);
         body(check, reserved, value, first)?;
@@ -2038,8 +1963,8 @@ fn definition_of<'s>(
         let label = label.map(|label| statement.token_text(label));
         let mut declare = |check: &mut Elaborator<'s>, signature: &Typed| {
             finish(check, first)?;
-            let (run, writer) = (&mut check.elaboration, check.check.writer_mut());
-            writer.declare(reserved, signature);
+            let (run, writer) = (&mut check.elaboration, &mut check.check);
+            writer.declare(reserved, signature)?;
             run.of_statement.self_value = Some(reserved);
             run.of_statement.self_label = label.map(|label| (label, reserved));
             run.of_statement.defining = Some(reserved);
@@ -2077,13 +2002,15 @@ fn definition_of<'s>(
         if member.is_none() || written.signature.is_none() {
             return Err(Wrong::Malformed.into());
         }
-        let (run, writer) = (&mut check.elaboration, check.check.writer_mut());
-        writer.define(reserved, &written.typed);
+        let run = &mut check.elaboration;
+        let type_ = written.typed.type_();
+        // The rules write the body where the statement ends.
+        run.logs.bodies.push((reserved, written.typed));
         if let Some(source) = crate::measure::Source::of(run.statement, run.statement_index, value)
         {
             run.cycles.sources.insert(reserved, source);
         }
-        return top_level_class(check, written.typed.type_(), false, None, value);
+        return top_level_class(check, type_, false, None, value);
     }
     let subject = check.subject();
     check.caller_begins(reserved);
@@ -2105,9 +2032,10 @@ fn definition_of<'s>(
         });
     check.caller_ends();
     let (typed, found, signature) = walked?;
-    let (run, writer) = (&mut check.elaboration, check.check.writer_mut());
-    writer.declare(reserved, &signature);
-    writer.define(reserved, &typed);
+    let (run, writer) = (&mut check.elaboration, &mut check.check);
+    writer.declare(reserved, &signature)?;
+    // The rules write the body where the statement ends.
+    run.logs.bodies.push((reserved, typed));
     run.of_statement.defining = Some(reserved);
     if run.of_statement.only_when_closed {
         writer.state_only_when_closed(reserved);
@@ -2414,13 +2342,15 @@ fn type_labelled(
         .kinds_owed()
         .map_err(|refusal| blame(check, refusal.into(), name))?;
     crate::unify::drain(check)?;
-    if !former_stands(check, former, name)? {
-        let run = &mut check.elaboration;
-        run.logs
-            .formers_owed
-            .push((former, run.statement_index, name));
-    }
-    Ok(())
+    // Where what its class reads is not final, the rules ask it again
+    // where the block ends, and the refusal is said at its name.
+    let run = &mut check.elaboration;
+    run.logs
+        .formers_owed
+        .push((former, run.statement_index, name));
+    check
+        .former_ends(former)
+        .map_err(|refusal| blame(check, refusal.into(), name))
 }
 
 /// Whether the type a binder writes is a sort, marked or not: the
@@ -2428,24 +2358,6 @@ fn type_labelled(
 fn writes_a_sort(statement: Statement<'_>, declared_type: Node) -> bool {
     matches!(statement.expression(declared_type), Expression::Sort)
         || matches!(marking(statement, declared_type), Marking::Sort(..))
-}
-
-/// Asks of a `type` whose constructors are written what its class and a
-/// `proposition` it states ask of its fields. The answer is whether what
-/// was read is final: none of it was a `type` of the block that lacks
-/// constructors.
-fn former_stands(check: &mut Elaborator<'_>, former: Member, name: At) -> Elab<bool> {
-    let asked = check.answered(|check| {
-        check
-            .stated_class_fits(former)
-            .and_then(|()| check.proposition_holds(former))
-    });
-    match asked {
-        luminus_rules::Answered::NotFinal(_) => Ok(false),
-        luminus_rules::Answered::Final(asked) => asked
-            .map(|()| true)
-            .map_err(|refusal| blame(check, refusal.into(), name)),
-    }
 }
 
 /// How many of the parameters of a `type` are parameters, and not
@@ -2534,63 +2446,72 @@ fn stated_parameters(check: &Elaborator<'_>, parameters: &[Node], constructors: 
     stated
 }
 
-/// Asks positivity of the types of the block, once every member has its
-/// body: a field that breaks the rule is LUS5004 where it is written.
-fn positivity(check: &mut Elaborator<'_>) -> bool {
-    let mut formers: Vec<Member> = check.elaboration.own_types.keys().copied().collect();
-    formers.sort_unstable();
-    let broken = match check.positive(&formers) {
-        Ok(broken) => broken,
+/// Says what the judgments the block owes where it ends refused
+/// (`Check::block_ends`): what the classes owed, the class and the
+/// proposition of a `type` at its name, a field not strictly positive
+/// (LUS5004) or that holds a value of its thread (LUS4025) where it is
+/// written, and the copies the block demands.
+fn block_end_said<'s>(
+    check: &mut Elaborator<'s>,
+    end: &luminus_rules::BlockEnd,
+    statements: &'s [Statement<'s>],
+) {
+    let root = check.elaboration.statement.root();
+    crate::usage::said(check, end.owed.clone(), at_node(root));
+    for (former, refusal) in &end.formers {
+        let written = check
+            .elaboration
+            .logs
+            .formers_owed
+            .iter()
+            .find(|(owed, _, _)| owed == former)
+            .map(|&(_, index, name)| (index, name));
+        if let Some((index, name)) = written {
+            let run = &mut check.elaboration;
+            run.statement = statements[index as usize];
+            run.statement_index = index;
+            blame(check, (*refusal).into(), name);
+        }
+    }
+    let stuck = |check: &mut Elaborator<'s>, refusal: &luminus_rules::Refusal| match refusal {
         // What a field waits on was said where it was written.
-        Err(luminus_rules::Refusal::Stuck(_)) => None,
-        Err(luminus_rules::Refusal::Wrong(wrong) | luminus_rules::Refusal::Differs(wrong, _)) => {
+        luminus_rules::Refusal::Stuck(_) => {}
+        luminus_rules::Refusal::Wrong(wrong) | luminus_rules::Refusal::Differs(wrong, _) => {
             let at = check.elaboration.statement.root();
-            blame(check, wrong.into(), at_node(at));
-            return false;
+            blame(check, (*wrong).into(), at_node(at));
         }
     };
-    let Some((constructor, field)) = broken else {
-        return of_its_thread(check, &formers);
-    };
-    let message = match field {
-        Some(_) => "the type being defined stands here where it is not strictly positive",
-        None => "the type being defined stands in an index",
-    };
-    let place = field_place(check, constructor, field);
-    check.elaboration.logs.diagnostics.push(Diagnostic::new(
-        Code::NotStrictlyPositive,
-        place,
-        Message::new(message),
-    ));
-    false
-}
-
-/// Asks of each field of the types of the block that its type mention
-/// no former of its thread (`language/concurrency.md`, Masks): LUS4025
-/// where one does.
-fn of_its_thread(check: &mut Elaborator<'_>, formers: &[Member]) -> bool {
-    let stored = match check.stored_of_its_thread(formers) {
-        Ok(stored) => stored,
-        // What a field waits on was said where it was written.
-        Err(luminus_rules::Refusal::Stuck(_)) => None,
-        Err(luminus_rules::Refusal::Wrong(wrong) | luminus_rules::Refusal::Differs(wrong, _)) => {
-            let at = check.elaboration.statement.root();
-            blame(check, wrong.into(), at_node(at));
-            return false;
+    match &end.positive {
+        Err(refusal) => stuck(check, refusal),
+        Ok(Some((constructor, field))) => {
+            let message = match field {
+                Some(_) => "the type being defined stands here where it is not strictly positive",
+                None => "the type being defined stands in an index",
+            };
+            let place = field_place(check, *constructor, *field);
+            check.elaboration.logs.diagnostics.push(Diagnostic::new(
+                Code::NotStrictlyPositive,
+                place,
+                Message::new(message),
+            ));
         }
-    };
-    let Some((constructor, field)) = stored else {
-        return true;
-    };
-    let place = field_place(check, constructor, Some(field));
-    check.elaboration.logs.diagnostics.push(Diagnostic::new(
-        Code::OfItsThreadStored,
-        place,
-        Message::new(
-            "a field holds a value of its thread, as a `Mask` or an `Opened`, which stays where its thread holds it: pass it as a binder instead",
-        ),
-    ));
-    false
+        Ok(None) => {}
+    }
+    match &end.of_its_thread {
+        Err(refusal) => stuck(check, refusal),
+        Ok(Some((constructor, field))) => {
+            let place = field_place(check, *constructor, Some(*field));
+            check.elaboration.logs.diagnostics.push(Diagnostic::new(
+                Code::OfItsThreadStored,
+                place,
+                Message::new(
+                    "a field holds a value of its thread, as a `Mask` or an `Opened`, which stays where its thread holds it: pass it as a binder instead",
+                ),
+            ));
+        }
+        Ok(None) => {}
+    }
+    crate::copies::said(check, &end.copies);
 }
 
 /// Where a field of a constructor is written, or its result where no

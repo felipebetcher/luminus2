@@ -229,7 +229,7 @@ pub(crate) fn tuple_of<'s>(
                     Ok(luminus_rules::Held::Ghost)
                 ))
             .then_some(Class::Ghost);
-            let name = Some(check.writer_mut().name(name));
+            let name = Some(check.check.name(name));
             Ok::<_, Stop>(BinderPart {
                 name,
                 mark,

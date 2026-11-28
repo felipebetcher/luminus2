@@ -266,7 +266,7 @@ pub(crate) fn empty_type(check: &mut Elaborator<'_>) -> Elab<Option<Value>> {
     let Some((block, member)) = check.elaboration.role(Role::Empty) else {
         return Ok(None);
     };
-    let import = check.writer_mut().import(block, member);
+    let import = check.check.import(block, member);
     Ok(Some(
         crate::unify::applied(check, luminus_rules::Callee::Member(import), &[])?.0,
     ))
@@ -387,7 +387,7 @@ pub(crate) fn of_atoms(
     let mut types = [None, None];
     for (at, name) in [Role::Natural, Role::Integer].into_iter().enumerate() {
         if let Some((block, member)) = check.elaboration.role(name) {
-            let import = check.writer_mut().import(block, member);
+            let import = check.check.import(block, member);
             types[at] =
                 Some(crate::unify::applied(check, luminus_rules::Callee::Member(import), &[])?.0);
         }
@@ -976,7 +976,7 @@ fn lemmas(check: &mut Elaborator<'_>) -> Elab<Option<Lemmas>> {
         let Some((block, member)) = check.elaboration.role(name) else {
             return Ok(None);
         };
-        let import = check.writer_mut().import(block, member);
+        let import = check.check.import(block, member);
         Ok(Some((
             import,
             crate::unify::applied(check, luminus_rules::Callee::Member(import), &[])?.0,
@@ -2643,7 +2643,7 @@ fn head_of<'s>(
         return Ok(head);
     }
     let import = match block {
-        Some(block) => check.writer_mut().import(block, member),
+        Some(block) => check.check.import(block, member),
         None => Import::Own(member),
     };
     let declaration = match block {

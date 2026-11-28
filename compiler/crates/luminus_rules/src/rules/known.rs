@@ -683,7 +683,7 @@ impl<'s> Check<'s> {
     /// the driver gives; a rule's lemma names itself. The mention is
     /// written once a member, at a site of its own where its block has
     /// levels, and the admission refuses a block that states another
-    /// member than a row it asked answers (`Admissions::admit_elaborated`).
+    /// member than a row it asked answers (`Admissions::admit_block`).
     /// O(1) expected.
     fn stated_read(
         &mut self,
@@ -756,7 +756,7 @@ impl<'s> Check<'s> {
     ///
     /// `KnownShape` where the shape is another, and what the rules
     /// refuse.
-    pub fn stated_known(&mut self, member: Member) -> Rule<()> {
+    pub(crate) fn stated_known(&mut self, member: Member) -> Rule<()> {
         let Some(known) = self.work.known(member) else {
             return Ok(());
         };

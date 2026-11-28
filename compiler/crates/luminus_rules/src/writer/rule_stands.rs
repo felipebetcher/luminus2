@@ -165,7 +165,7 @@ pub fn rule_stands(
     // which mentions the lemma of each rule it reads. It keeps no level.
     // The rules in force are those of the file, the one asked about
     // among them, and those of the other modules.
-    let mut check = Check::new(Writer::new(), Region::new(), limits);
+    let mut check = Check::asking(Writer::new(), Region::new(), limits);
     check.rules_in_force(InForce::new(&with, Some(beyond)));
     // A rule with a condition is read by the decided procedures alone,
     // as an equation: nothing of conversion is asked of it.

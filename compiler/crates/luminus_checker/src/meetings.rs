@@ -1684,7 +1684,7 @@ fn result_type(check: &mut Elaborator<'_>, meeting: usize) -> Elab<Typed> {
                 None => fields[position],
             };
             let type_ = rebinding.written(check, type_, level, position)?;
-            let name = name.map(|name| check.writer_mut().name(name));
+            let name = name.map(|name| check.check.name(name));
             Ok::<_, Stop>(BinderPart {
                 name,
                 mark,

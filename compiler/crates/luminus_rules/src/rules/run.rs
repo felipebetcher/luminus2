@@ -107,6 +107,10 @@ pub enum Wrong {
     ConstantNotClosed,
     /// A block mentions a block the rules did not admit.
     NotAdmitted,
+    /// A statement of the block failed, and left a member that stands
+    /// for nothing (`Check::failed`), or a check that keeps no levels
+    /// ends: the block is not admitted.
+    Failed,
     /// A call inside a cycle of calls is not smaller by the lists the
     /// block states, or a member of the cycle is mentioned and not
     /// called (`termination.rs`).

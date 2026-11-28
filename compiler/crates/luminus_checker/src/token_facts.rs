@@ -429,7 +429,7 @@ fn fact_of(
     let Some((block, member)) = check.elaboration.role(role) else {
         return Ok(Vec::new());
     };
-    let target = check.writer_mut().import(block, member);
+    let target = check.check.import(block, member);
     let Ok((_, type_)) = crate::unify::applied(check, Callee::Member(target), &[]) else {
         return Ok(Vec::new());
     };

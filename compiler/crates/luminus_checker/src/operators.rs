@@ -565,7 +565,7 @@ fn instance_field<'s>(
     else {
         return Ok(None);
     };
-    let target = check.writer_mut().import(block, member);
+    let target = check.check.import(block, member);
     // The field is read off the instance's type, and what reading did is
     // taken back.
     let tried = crate::elaboration::attempt(check, |check| {
@@ -715,7 +715,7 @@ pub(crate) fn held<'s>(
     };
     let found = match check.elaboration.instance((trait_, former)) {
         InTable::Declared(Some(block), member) => {
-            let target = check.writer_mut().import(block, member);
+            let target = check.check.import(block, member);
             let tried = crate::elaboration::attempt(check, |check| {
                 Ok(crate::elaboration::Tried::<(), _>::GivenUp(field_member(
                     check,
@@ -771,7 +771,7 @@ fn gives_tuple<'s>(
     block: &'s std::sync::Arc<luminus_terms::Block>,
     member: luminus_terms::Member,
 ) -> Elab<bool> {
-    let target = check.writer_mut().import(block, member);
+    let target = check.check.import(block, member);
     let mut type_ = check.declared_type_of(target)?;
     while let Value::FunctionType(_) = check.weak_head(type_)? {
         let mut telescope = check.telescope(type_)?;
@@ -795,7 +795,7 @@ pub(crate) fn held_by<'s>(
     block: &'s std::sync::Arc<luminus_terms::Block>,
     member: luminus_terms::Member,
 ) -> Elab<Option<(Held, Key)>> {
-    let target = check.writer_mut().import(block, member);
+    let target = check.check.import(block, member);
     let mut type_ = check.declared_type_of(target)?;
     let mut last = None;
     while let Value::FunctionType(_) = check.weak_head(type_)? {
@@ -1062,7 +1062,7 @@ pub(crate) fn from_table(
         above = check.elaboration.premises.get(&parent).copied();
     }
     let target = match block {
-        Some(block) => check.writer_mut().import(block, member),
+        Some(block) => check.check.import(block, member),
         None => luminus_terms::Target::Own(member),
     };
     // Given up where the instance is of another type (true), or does

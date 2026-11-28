@@ -6,8 +6,8 @@
 //! declaration that could be wrong: it is what the rules ask of the
 //! term, derived where they type it. A rule that needs `lower + steps <=
 //! upper`, or two mentions made one, asks the check (`level.rs`). A
-//! check keeps each here once its driver asks it to (`Keeping`,
-//! `Check::keep_levels`); one that keeps none answers yes. When the check
+//! check that writes a block keeps each here (`Keeping`, `Check::new`);
+//! one that keeps none answers yes. When the check
 //! ends, what was kept is what the block states (`luminus_terms`,
 //! `Levels`), by the sites the frozen block keeps (`Recorded::renumbered`):
 //! the edges, the mentions made one, and the sort of each `type` as the
@@ -159,7 +159,7 @@ enum Undo {
 }
 
 /// The facts a check keeps, and who finds the ranks that show they
-/// stand together (`Check::keep_levels`). Only it states the levels of a
+/// stand together (`Check::new`). Only it states the levels of a
 /// block (`recorded`).
 pub(crate) struct Keeping<'s> {
     facts: Facts<'s>,

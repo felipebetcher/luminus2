@@ -51,7 +51,7 @@ fn library_at(check: &mut Elaborator<'_>, name: Role, arguments: &[Value]) -> El
     let Some((block, member)) = found else {
         return Err(luminus_rules::Wrong::Malformed.into());
     };
-    let target = check.writer_mut().import(block, member);
+    let target = check.check.import(block, member);
     Ok(crate::unify::applied(check, luminus_rules::Callee::Member(target), arguments)?.0)
 }
 
@@ -75,7 +75,7 @@ fn constructor_at(
     else {
         return Err(luminus_rules::Wrong::Malformed.into());
     };
-    let target = check.writer_mut().import(block, constructor);
+    let target = check.check.import(block, constructor);
     Ok(crate::unify::applied(check, luminus_rules::Callee::Member(target), arguments)?.0)
 }
 
@@ -163,7 +163,7 @@ fn sited_type<'s>(
         luminus_terms::Member,
     ),
 ) -> Elab<Value> {
-    let target = check.writer_mut().import(block, member);
+    let target = check.check.import(block, member);
     Ok(crate::unify::applied(check, luminus_rules::Callee::Member(target), &[])?.1)
 }
 
@@ -739,7 +739,7 @@ fn record_of_cell(
             let Some(block) = mentioned.block else {
                 return Ok(None);
             };
-            let target = check.writer_mut().import(block, constructor);
+            let target = check.check.import(block, constructor);
             let mut all = Vec::new();
             if let Some(arguments) = arguments {
                 for position in 0..arguments.count().min(parameters) {

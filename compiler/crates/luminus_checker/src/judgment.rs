@@ -149,7 +149,7 @@ fn judgment_head(
     let Some(name) = crate::roles::Role::of_judgment(judgment) else {
         return Ok(None);
     };
-    let (run, writer) = (&mut check.elaboration, check.check.writer_mut());
+    let (run, writer) = (&mut check.elaboration, &mut check.check);
     let Some((block, member)) = run.role(name) else {
         return Ok(None);
     };

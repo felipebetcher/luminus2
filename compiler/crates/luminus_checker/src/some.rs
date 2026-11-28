@@ -206,7 +206,7 @@ pub(crate) fn formed<'s>(
             if position < left.len() {
                 let type_ = check.parameter(&forming.telescope)?;
                 let name = signs[upto].name.clone();
-                let name = name.map(|name| check.writer_mut().name(&name));
+                let name = name.map(|name| check.check.name(&name));
                 return Ok::<_, Stop>(BinderPart {
                     name,
                     mark: Some(Class::Ghost),
@@ -228,7 +228,7 @@ pub(crate) fn formed<'s>(
                 };
                 checked(check, node, typed, parameter.expected)
             })?;
-            let name = Some(check.writer_mut().name("self"));
+            let name = Some(check.check.name("self"));
             Ok(BinderPart {
                 name,
                 mark: None,
@@ -515,7 +515,7 @@ fn left_out(
             let values = walk.borrow().values.clone();
             let (value, _) =
                 crate::unify::applied(check, luminus_rules::Callee::Value(former), &values)?;
-            let name = Some(check.writer_mut().name("self"));
+            let name = Some(check.check.name("self"));
             Ok(BinderPart {
                 name,
                 mark: None,

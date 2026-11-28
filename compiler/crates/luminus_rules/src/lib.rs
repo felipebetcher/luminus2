@@ -19,7 +19,7 @@ pub use rules::cell_views::{ViewPart, ViewedPart};
 pub use rules::cells::{AddressStep, CutPart, FieldAt, FieldCell, MendPart, Piece, SizedPart};
 pub use rules::certificate::{Reach, Read, Unrefuted, reach, refutes};
 pub use rules::check::{Check, Checkpoint};
-pub use rules::class::{Answer, Answered, Answering, Held, TypeClass};
+pub use rules::class::{Answer, Answered, Held, TypeClass};
 pub use rules::computation::{Classes, Matched};
 pub use rules::convert::{AsItStands, No, RestsOn};
 pub use rules::copies::{
@@ -33,7 +33,7 @@ pub use rules::crossing::{CType, Crossing, CrossingRefused, Place, Prototype};
 pub use rules::decided::{Decided, Goal};
 pub use rules::declarations::{Declared, DeclaringType, DefiningBody};
 pub use rules::divided::DividedPieces;
-pub use rules::ends::StatementLogged;
+pub use rules::ends::{BlockEnd, Frozen, StatementEnded};
 pub use rules::entries::{Made, MadeAs, Numbered, Showing};
 pub use rules::enumerations;
 pub use rules::equality::{Ap, ApPart, Cast, CastPart};

@@ -289,7 +289,7 @@ pub(crate) fn closes(check: &mut Elaborator<'_>) -> Elab<()> {
         |check, position, _| {
             let (name, type_) = fields[position].clone();
             let type_ = check.written_typed(type_)?;
-            let name = name.map(|name| check.writer_mut().name(&name));
+            let name = name.map(|name| check.check.name(&name));
             Ok::<_, Stop>(BinderPart {
                 name,
                 mark: None,

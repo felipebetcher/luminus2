@@ -259,7 +259,7 @@ pub(crate) fn fueled_type<'s>(
             let shape = check.binder_shape(&at)?;
             let parameter = check.parameter(&at)?;
             drop(at);
-            let name = shape.name.map(|name| check.writer_mut().name(&name));
+            let name = shape.name.map(|name| check.check.name(&name));
             Ok::<_, crate::elaboration::Stop>(BinderPart {
                 name,
                 mark: shape.mark,
@@ -606,7 +606,7 @@ fn library_applied(
     name: Role,
     values: &[Value],
 ) -> Elab<(Value, Value)> {
-    let (run, writer) = (&mut check.elaboration, check.check.writer_mut());
+    let (run, writer) = (&mut check.elaboration, &mut check.check);
     let Some((block, member)) = run.role(name) else {
         return Err(luminus_rules::Wrong::Malformed.into());
     };
@@ -1556,18 +1556,15 @@ fn type_names_any(writer: &luminus_rules::Writer<'_>, member: Member, members: &
     false
 }
 
-/// Walks again each part owed it (`walks_again`). Whether every one
-/// stands.
+/// Walks again each part owed it (`walks_again`).
 pub(crate) fn again_owed<'s>(
     check: &mut Elaborator<'s>,
     statements: &[luminus_syntax::Statement<'s>],
-) -> bool {
-    let mut whole = true;
+) {
     while !check.elaboration.cycles.again.is_empty() {
         let part = check.elaboration.cycles.again.remove(0);
-        whole &= again_part(check, statements, &part);
+        again_part(check, statements, &part);
     }
-    whole
 }
 
 /// What a second walk said since `diagnostics`: the measure's verdict
@@ -1629,11 +1626,11 @@ fn again_part<'s>(
     check: &mut Elaborator<'s>,
     statements: &[luminus_syntax::Statement<'s>],
     members: &[Member],
-) -> bool {
+) {
     let mut sources = Vec::with_capacity(members.len());
     for member in members {
         let Some(source) = check.elaboration.cycles.sources.get_mut(member) else {
-            return false;
+            return;
         };
         source.walked = true;
         sources.push(*source);
@@ -1646,6 +1643,7 @@ fn again_part<'s>(
     let run = &mut check.elaboration;
     let diagnostics = run.logs.diagnostics.len();
     let declared = run.places.len();
+    // The reasons of the first walk stand for the first bodies alone.
     run.logs.reasons.retain(|(of, _)| !members.contains(of));
     let walked = walk_part(check, statements, members, &sources);
     let (outcome, part) = match walked {
@@ -1653,18 +1651,17 @@ fn again_part<'s>(
         Err(stop) => (Err(stop), None),
     };
     check.elaboration.cycles.renamed.clear();
-    let mut whole = crate::definition::statement_ends(check, outcome, diagnostics, declared);
+    crate::definition::statement_ends(check, outcome, diagnostics, declared);
     verdicts_only(check, diagnostics);
     let Some((part, maker)) = part else {
         for &member in members {
-            check.writer_mut().assume(member);
+            check.check.failed(member);
         }
-        return false;
+        return;
     };
     for again in &part {
-        whole &= rewritten(check, statements, again, maker);
+        rewritten(check, statements, again, maker);
     }
-    whole
 }
 
 /// The walk of a cycle again, in the statement of its first definition:
@@ -1686,7 +1683,7 @@ fn walk_part<'s>(
         let type_ = declared_type(check, member)?;
         let (typed, made, position) = fueled_type(check, function, type_, &names)?;
         let fueled = crate::definition::reserve(check, At::Node(function));
-        check.writer_mut().declare(fueled, &typed);
+        check.check.declare(fueled, &typed)?;
         let value = check.value(&typed)?;
         crate::definition::decide_by_type(check, fueled, value);
         check.elaboration.cycles.renamed.push((member, fueled));
@@ -1714,7 +1711,7 @@ fn walk_part<'s>(
                 .ok_or(luminus_rules::Wrong::Malformed)?
                 .current = at;
             let function = walk_fueled(check, statements, again)?;
-            check.elaboration.logs.lifted.push((again.fueled, function));
+            check.elaboration.logs.bodies.push((again.fueled, function));
         }
         Ok::<_, crate::elaboration::Stop>(())
     })();
@@ -1820,7 +1817,7 @@ fn walk_fueled<'s>(
                         .get(position)
                         .copied()
                         .flatten()
-                        .map(|name| check.writer_mut().name(name))
+                        .map(|name| check.check.name(name))
                 },
                 |check, position, local, mark| match names.get(position) {
                     Some(name) => check.elaboration.enter(*name, local),
@@ -1849,14 +1846,13 @@ fn walk_fueled<'s>(
 
 /// A definition of a cycle walked again, rewritten in a statement of its
 /// own: its function calling its definition with a fuel, with its
-/// binders and the fuel of its measure, which `maker` makes. Whether it
-/// stands.
+/// binders and the fuel of its measure, which `maker` makes.
 fn rewritten<'s>(
     check: &mut Elaborator<'s>,
     statements: &[luminus_syntax::Statement<'s>],
     again: &Again<'s>,
     maker: Value,
-) -> bool {
+) {
     let index = again.source.statement;
     crate::elaboration::start(check, statements[index as usize], index);
     let limits = check.elaboration.admissions.limits();
@@ -1884,7 +1880,7 @@ fn rewritten<'s>(
                     .get(position)
                     .copied()
                     .flatten()
-                    .map(|name| check.writer_mut().name(name))
+                    .map(|name| check.check.name(name))
             },
             |check, position, local, mark| {
                 let name = names.get(position).copied().flatten();
@@ -1939,14 +1935,14 @@ fn rewritten<'s>(
     })
     .and_then(|body| crate::unify::finish(check, first_unknown).map(|()| body));
     check.caller_ends();
-    let outcome = body.map(|body| check.writer_mut().rewrite_body(again.member, &body));
+    // The rules write the new body where the statement ends.
+    let outcome = body.map(|body| check.elaboration.logs.bodies.push((again.member, body)));
     let failed = outcome.is_err();
-    let whole = crate::definition::statement_ends(check, outcome, diagnostics, declared);
+    crate::definition::statement_ends(check, outcome, diagnostics, declared);
     verdicts_only(check, diagnostics);
     if failed {
-        check.writer_mut().assume(again.member);
+        check.check.failed(again.member);
     }
-    whole
 }
 
 /// The function a value is, under its mark, where it is one written

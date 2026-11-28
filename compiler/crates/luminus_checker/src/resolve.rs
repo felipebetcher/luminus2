@@ -110,7 +110,7 @@ pub(crate) fn member<'s>(
     block: &'s Arc<Block>,
     member: Member,
 ) -> Elab<Typed> {
-    let target = check.writer_mut().import(block, member);
+    let target = check.check.import(block, member);
     Ok(check.mention(Fresh::NEW, target)?)
 }
 

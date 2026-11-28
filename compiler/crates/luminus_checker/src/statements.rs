@@ -161,7 +161,7 @@ impl<'s> Writing<'s> {
         let value = value(check)?;
         let valued = binding.answer(check, value)?;
         let valued = crate::unify::next(check, valued)?;
-        let name = written.map(|written| check.writer_mut().name(written));
+        let name = written.map(|written| check.check.name(written));
         Ok(valued.bound(check, &mut self.sequence, name)?)
     }
 
@@ -1075,7 +1075,7 @@ pub(crate) fn opened_statement<'s>(
     let count = names.len();
     let interned: Vec<Option<luminus_terms::Name>> = names
         .iter()
-        .map(|name| name.map(|name| check.writer_mut().name(name)))
+        .map(|name| name.map(|name| check.check.name(name)))
         .collect();
     let mut writing = writing(check)?;
     writing.new_statement();
@@ -1164,7 +1164,7 @@ fn bind_with<'s>(
     writing.in_statement.clear();
     writing.reserve(check, 1);
     let named = writing.written(check, name).and_then(|written| {
-        let name = written.map(|written| check.writer_mut().name(written));
+        let name = written.map(|written| check.check.name(written));
         let valued = binding.answer(check, typed)?;
         let valued = crate::unify::next(check, valued)?;
         let binding = valued.bound(check, &mut writing.sequence, name)?;

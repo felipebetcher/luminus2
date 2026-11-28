@@ -126,7 +126,7 @@ impl<'s> Check<'s> {
     /// # Errors
     ///
     /// The unknown a field waits on, and the bound of the check.
-    pub fn positive(&mut self, formers: &[Member]) -> Rule<Option<(Member, Option<u32>)>> {
+    pub(crate) fn positive(&mut self, formers: &[Member]) -> Rule<Option<(Member, Option<u32>)>> {
         let mut reading = Reading {
             block: formers.to_vec(),
             sought: Sought::Block,

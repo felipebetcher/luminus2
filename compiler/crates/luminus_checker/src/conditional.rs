@@ -396,7 +396,7 @@ pub(crate) fn applied<'s>(
     proof: &mut Vec<ProofStep>,
 ) -> Elab<Applied> {
     let (block, member) = matched.rule.lemma();
-    let target = check.writer_mut().import(block, member);
+    let target = check.check.import(block, member);
     let (lemma, type_) = crate::unify::applied(check, luminus_rules::Callee::Member(target), &[])?;
     let mut telescope = check.telescope(type_)?;
     let mut arguments = Vec::with_capacity(matched.values.len());
@@ -443,7 +443,7 @@ fn right_side<'s>(
     matched: &luminus_rules::Matched<'s>,
 ) -> Elab<Option<Value>> {
     let (block, member) = matched.rule.lemma();
-    let target = check.writer_mut().import(block, member);
+    let target = check.check.import(block, member);
     let (_, type_) = crate::unify::applied(check, luminus_rules::Callee::Member(target), &[])?;
     let mut telescope = check.telescope(type_)?;
     let mut conditions = Vec::new();

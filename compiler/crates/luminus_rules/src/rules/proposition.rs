@@ -59,7 +59,7 @@ impl<'s> Check<'s> {
     /// # Errors
     ///
     /// `FieldNotObjective`, and what the classes refuse.
-    pub fn proposition_holds(&mut self, former: Member) -> Rule<()> {
+    pub(crate) fn proposition_holds(&mut self, former: Member) -> Rule<()> {
         let Some(Declaration::Former { parameters, .. }) = self.work.declaration(former) else {
             return Ok(());
         };

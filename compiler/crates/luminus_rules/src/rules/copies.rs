@@ -270,7 +270,7 @@ impl<'s> Check<'s> {
     /// The copies the replays of the block demanded since they were last
     /// taken, each with the member whose body demanded it and the place
     /// of its call.
-    pub fn take_demanded(&mut self) -> Vec<Demanded> {
+    pub(crate) fn take_demanded(&mut self) -> Vec<Demanded> {
         std::mem::take(&mut self.count.demanded)
     }
 
@@ -283,7 +283,7 @@ impl<'s> Check<'s> {
     /// # Errors
     ///
     /// At the bound of the check.
-    pub fn copies_demanded(&mut self) -> Result<CopiesWalked, Wrong> {
+    pub(crate) fn copies_demanded(&mut self) -> Result<CopiesWalked, Wrong> {
         let demanded = self.take_demanded();
         if demanded.is_empty() {
             return Ok(CopiesWalked {

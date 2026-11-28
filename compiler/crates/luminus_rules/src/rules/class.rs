@@ -342,13 +342,13 @@ pub type BinderAt = (usize, Value);
 /// (`Check::answered_begins`). Only `Check::answered_ends` takes it.
 #[derive(Debug)]
 #[must_use]
-pub struct Answering(bool, Opened);
+pub(crate) struct Answering(bool, Opened);
 
 impl<'s> Check<'s> {
     /// Opens a question whose answer is told with whether it is final
     /// (`answered_ends`). What is read around it is told nothing of it.
     /// O(1).
-    pub fn answered_begins(&mut self) -> Answering {
+    pub(crate) fn answered_begins(&mut self) -> Answering {
         let before = std::mem::replace(&mut self.walking.unwhole, false);
         Answering(before, self.bracket_opens(Bracket::Answered))
     }
@@ -357,7 +357,7 @@ impl<'s> Check<'s> {
     /// and whether that is final, whether no class it read was found from
     /// a `type` that lacks constructors or from a kind that is the least
     /// so far. O(1).
-    pub fn answered_ends<T>(&mut self, answering: Answering, value: T) -> Answered<T> {
+    pub(crate) fn answered_ends<T>(&mut self, answering: Answering, value: T) -> Answered<T> {
         let Answering(before, opened) = answering;
         if !self.bracket_closes(Bracket::Answered, opened) {
             return Answered::NotFinal(value);

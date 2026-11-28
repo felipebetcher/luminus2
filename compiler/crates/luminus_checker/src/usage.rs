@@ -3,8 +3,9 @@
 //!
 //! The rules log the count while the walk goes (`luminus_rules`,
 //! `count.rs`), and the walk says where each part stands. When a statement
-//! is whole its log is replayed, since the class of a type may wait on
-//! an unknown until then, and each fault is written here with the
+//! is whole its log is replayed by the rules where it ends, since the
+//! class of a type may wait on an unknown until then
+//! (`Check::statement_ends`), and each fault is written here with the
 //! name of the local it is about, the field of it where the count is of a
 //! field, and the other place it names: the first use, or the end of the
 //! path that lacks one.
@@ -12,9 +13,9 @@
 //! Time: O(1) for each fault, beside the fields of the path it names.
 
 use luminus_diagnostics::{Code, Diagnostic, Message, Value as Named};
-use luminus_rules::{Fault, FaultKind};
+use luminus_rules::{Fault, FaultKind, Wrong};
 
-use crate::elaboration::{Elaborator, node as at_node};
+use crate::elaboration::Elaborator;
 use crate::names::{At, Place};
 
 /// The code of a fault.
@@ -335,31 +336,25 @@ fn stuck_at(check: &mut Elaborator<'_>, stuck: Option<luminus_rules::StuckAt>) -
     }
 }
 
-/// Replays the log of the statement in work and writes what it refuses.
-/// The answer is whether the statement stands.
-pub(crate) fn settle(check: &mut Elaborator<'_>) -> bool {
-    let root = check.elaboration.statement.root();
-    let whole = check.elaboration.place(at_node(root));
-    let faults = match check.settle() {
-        Ok(faults) => faults,
-        Err(wrong) => {
-            let stop = crate::elaboration::blame(check, wrong.into(), at_node(root));
-            debug_assert!(matches!(stop, crate::elaboration::Stop::Reported));
-            return false;
+/// Writes what the classes and the count of uses refused of a statement
+/// or of the block where it ends (`Check::statement_ends`,
+/// `Check::block_ends`), or blames at `whole` why they could not say.
+pub(crate) fn said(check: &mut Elaborator<'_>, faults: Result<Vec<Fault>, Wrong>, whole: At) {
+    match faults {
+        Ok(faults) => {
+            let whole = check.elaboration.place(whole);
+            report(check, faults, whole);
         }
-    };
-    let stands = report(check, faults, whole);
-    check.discard_count();
-    stands
+        Err(wrong) => {
+            crate::elaboration::blame(check, wrong.into(), whole);
+        }
+    }
 }
 
-/// Writes what the classes and the count of uses refused, and answers
-/// whether nothing but a warning was said. A fault with no place of its
-/// own is said at `whole`.
-fn report(check: &mut Elaborator<'_>, faults: Vec<Fault>, whole: Place) -> bool {
-    let mut stands = true;
+/// Writes what the classes and the count of uses refused. A fault with
+/// no place of its own is said at `whole`.
+fn report(check: &mut Elaborator<'_>, faults: Vec<Fault>, whole: Place) {
     for fault in faults {
-        stands &= fault.kind.is_warning();
         let place = Place::of_spot(fault.place).unwrap_or(whole);
         if fault.kind == FaultKind::Stuck {
             let diagnostic = stuck(check, place, text(fault.kind), Stopped::At(fault.stuck));
@@ -440,7 +435,6 @@ fn report(check: &mut Elaborator<'_>, faults: Vec<Fault>, whole: Place) -> bool 
         }
         check.elaboration.logs.diagnostics.push(diagnostic);
     }
-    stands
 }
 
 /// The word of a class known whole: whether its values are in the program
@@ -456,19 +450,4 @@ fn class_word(class: luminus_rules::TypeClass) -> Option<&'static str> {
     .into_iter()
     .find(|(known, _)| (known.in_program, known.used_once) == (class.in_program, class.used_once))
     .map(|(_, word)| word)
-}
-
-/// Asks, when the block ends, what the rules owed of a class that read a
-/// `type` whose constructors were not all written, and writes what is
-/// refused. The answer is whether the block stands.
-pub(crate) fn settle_owed(check: &mut Elaborator<'_>) -> bool {
-    let root = check.elaboration.statement.root();
-    let whole = check.elaboration.place(at_node(root));
-    match check.settle_owed() {
-        Ok(faults) => report(check, faults, whole),
-        Err(wrong) => {
-            crate::elaboration::blame(check, wrong.into(), at_node(root));
-            false
-        }
-    }
 }

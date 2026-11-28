@@ -61,7 +61,7 @@ pub(crate) fn label_ended(
     let entry = crate::unify::next(check, entry)?;
     let interned: Vec<Option<luminus_terms::Name>> = names
         .iter()
-        .map(|name| name.map(|name| check.writer_mut().name(name)))
+        .map(|name| name.map(|name| check.check.name(name)))
         .collect();
     Ok(entry.ends(check, sequence, &interned)?)
 }
@@ -273,7 +273,7 @@ fn label_signature<'s>(
         |check, position, _| {
             let (name, type_) = given[position];
             let type_ = rebinding.written(check, type_, level, position)?;
-            let name = name.map(|name| check.writer_mut().name(name));
+            let name = name.map(|name| check.check.name(name));
             Ok::<_, Stop>(BinderPart {
                 name,
                 mark: None,

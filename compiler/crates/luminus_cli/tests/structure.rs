@@ -2552,7 +2552,7 @@ fn the_decider_of_valid_names_its_roles() {
 /// whoever finds the ranks, the one call of the rules, and a search of
 /// the proposer's own in `writer/`, which the rules never run.
 const HANDED_CODE: &[(&str, &str)] = &[
-    ("luminus_rules/src/rules/check.rs keep_levels", RANKS),
+    ("luminus_rules/src/rules/check.rs new", RANKS),
     (
         "luminus_rules/src/writer/rule_stands.rs rule_stands",
         "the proposer's own search for an order its rule ends under, which no rule runs: it is \

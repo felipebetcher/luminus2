@@ -38,11 +38,11 @@
 //! A `type` that nothing binds is the same former, and its value where
 //! it is written is the former at those locals. Once it has its last
 //! constructor it is frozen alone (`luminus_terms`, `freeze_group`), and
-//! the run keeps one block for each shape (`Admissions::admit_shape`,
+//! the run keeps one block for each shape (`Check::shape_apart`,
 //! `compiler/architecture.md`, A block). A shape new to the run is
-//! admitted by what the check kept of its levels so far
-//! (`Check::levels_set_apart`), and from then on the check reads the sort
-//! of the `type` as that block states it (`Check::close_sorts`). It is
+//! judged as a block where it ends and admitted by what the check kept of
+//! its levels so far, and from then on the check reads the sort of the
+//! `type` as that block states it. It is
 //! the former of a block the file reaches where one holds the shape (an
 //! earlier block of the file or a module below it, never a module it
 //! does not reach, which may have written the shape first), of
@@ -353,7 +353,7 @@ fn function_member<'s>(
     // The signature is the member's declared type before the body is
     // read, so a call of `self` there is a call of the member.
     let mut declare = |check: &mut Elaborator<'s>, signature: &Typed| {
-        check.writer_mut().declare(member, signature);
+        check.check.declare(member, signature)?;
         let type_ = check.value(signature)?;
         crate::definition::decide_by_type(check, member, type_);
         Ok(())
@@ -377,11 +377,11 @@ fn function_member<'s>(
             if written.signature.is_none() {
                 return Err(luminus_rules::Wrong::Malformed.into());
             }
-            check.elaboration.logs.lifted.push((member, written.typed));
+            check.elaboration.logs.bodies.push((member, written.typed));
             Ok(member)
         }
         Err(stop) => {
-            check.writer_mut().failed(member);
+            check.check.failed(member);
             Err(stop)
         }
     }
@@ -427,7 +427,7 @@ pub(crate) fn unbound_type(
 /// Time: the freeze of its members and a lookup of their words; for a
 /// shape new to the run, the facts about levels the check kept so far.
 fn shaped<'s>(check: &mut Elaborator<'s>, former: Member) -> Elab<Typed> {
-    let (run, writer) = (&mut check.elaboration, check.check.writer_mut());
+    let (run, writer) = (&mut check.elaboration, &mut check.check);
     let constructors = run.own_types.get(&former).map(Vec::as_slice).unwrap_or(&[]);
     let group: Vec<Member> = std::iter::once(former)
         .chain(constructors.iter().map(|constructor| constructor.member))
@@ -437,39 +437,32 @@ fn shaped<'s>(check: &mut Elaborator<'s>, former: Member) -> Elab<Typed> {
         .iter()
         .map(|(members, block)| (members.as_slice(), block))
         .collect();
-    let Ok((block, sites)) = writer.freeze_group(&group, &before) else {
-        return own(check, former);
-    };
     let key = crate::definition::shape_key(&run.own_types, former);
     // A shape new to the run states the levels the check kept of its
     // members, and from here on the check reads the sort of the `type`
     // as the block of the shape states it.
-    let shown = match run.admissions.held_shape(&block, &key) {
-        Some(held) => held,
-        None => {
-            let levels = check.check.levels_set_apart();
-            let run = &mut check.elaboration;
-            run.admissions.admit_shape(block, key, levels, &sites)
-        }
+    let Some((shown, sites)) = writer.shape_apart(&group, &before, key, run.admissions) else {
+        return own(check, former);
     };
-    check.check.close_sorts(&sites);
-    let run = &mut check.elaboration;
     if let Err(refused) = shown.admitted {
-        let places: Vec<crate::names::Place> = group
-            .iter()
-            .map(|member| run.places[member.index()])
-            .collect();
+        // What the block of the shape does not stand by is said at its
+        // former, where no member of it is named.
+        let refused = luminus_rules::Refused {
+            member: refused.member.or(Some(former)),
+            ..refused
+        };
         let said = crate::definition::admission_refused(
             refused,
             shown.blamed,
-            &places,
-            check.sites_made(),
+            &check.elaboration.places,
+            check.check.sites_made(),
             &sites,
         );
         check.elaboration.logs.diagnostics.extend(said);
         return Err(Stop::Reported);
     }
     let block = shown.block;
+    let run = &mut check.elaboration;
     let earlier = run
         .shapes
         .iter()

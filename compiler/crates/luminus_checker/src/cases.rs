@@ -924,7 +924,7 @@ fn generalized(
     let Some((block, member)) = check.elaboration.role(Role::Equal) else {
         return Ok(None);
     };
-    let equal = check.writer_mut().import(block, member);
+    let equal = check.check.import(block, member);
     let variable = check.proof_binder(type_);
     let equation_type = crate::unify::applied(
         check,

@@ -440,7 +440,7 @@ impl Rows {
         }
         let interned: Vec<Option<luminus_terms::Name>> = written
             .iter()
-            .map(|written| written.map(|written| check.writer_mut().name(written)))
+            .map(|written| written.map(|written| check.check.name(written)))
             .collect();
         // A proof is opened where its sequence reads its type, which a
         // meeting of the ends gives once decided (`meetings.rs`).
@@ -854,7 +854,7 @@ impl Rows {
                     signs.get(position).and_then(|sign| sign.name.clone()),
                 ),
             );
-            let (run, writer) = (&mut check.elaboration, check.check.writer_mut());
+            let (run, writer) = (&mut check.elaboration, &mut check.check);
             let level = run.scope.len() as u32;
             let written = name.map(|name| statement.token_text(name));
             bound.push(written.map(|written| writer.name(written)));
@@ -1477,7 +1477,7 @@ impl Rows {
                 all.get(position)
                     .copied()
                     .flatten()
-                    .map(|name| check.writer_mut().name(name))
+                    .map(|name| check.check.name(name))
             },
             |check, position, local, mark| {
                 let name = all.get(position).copied().flatten();
@@ -1591,7 +1591,7 @@ impl Rows {
                 let type_ = check
                     .written_typed_naming(type_, &naming(position))
                     .map_err(|_| paths_disagree(check, body))?;
-                let name = name.map(|name| check.writer_mut().name(name));
+                let name = name.map(|name| check.check.name(name));
                 Ok::<_, Stop>(BinderPart {
                     name,
                     mark,
@@ -2133,7 +2133,7 @@ impl Rows {
                     }
                     let interned: Vec<Option<luminus_terms::Name>> = written
                         .iter()
-                        .map(|written| written.map(|written| check.writer_mut().name(written)))
+                        .map(|written| written.map(|written| check.check.name(written)))
                         .collect();
                     stand_at(check, at_node(self.blamed(place, pattern)));
                     let asking = check.take_statement(

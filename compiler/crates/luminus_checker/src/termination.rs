@@ -77,9 +77,6 @@ pub(crate) struct Cycles {
     /// What those bodies held of definitions whose places were not
     /// stated yet, by the definition that held it.
     pub(crate) asked: Map<Member, Vec<HoldsQuestion>>,
-    /// Whether an instance binder grows around a cycle (LUS6004): the
-    /// copies of the block are then not walked, since they have no end.
-    pub(crate) copies_without_end: bool,
     /// The function each definition is, where its statement wrote one
     /// with its body: what a second walk reads (`measure.rs`, `again`).
     pub(crate) sources: Map<Member, crate::measure::Source>,
@@ -98,7 +95,7 @@ pub(crate) fn bodies_written(
     bodies: &[Member],
     mentions: Vec<Mention>,
 ) {
-    let (run, writer) = (&mut check.elaboration, check.check.writer_mut());
+    let (run, writer) = (&mut check.elaboration, &mut check.check);
     let mut waited_for = false;
     for &member in bodies {
         waited_for |= run.cycles.awaited.remove(&member);
@@ -107,7 +104,7 @@ pub(crate) fn bodies_written(
     for mention in mentions {
         if !bodies.contains(&mention.callee)
             && matches!(
-                writer.declaration(mention.callee),
+                writer.writer().declaration(mention.callee),
                 Some(Declaration::Declared { .. })
             )
         {
@@ -140,7 +137,7 @@ fn close(check: &mut Elaborator<'_>, candidates: &[Member]) {
     if candidates.is_empty() {
         return;
     }
-    let (run, writer) = (&mut check.elaboration, check.check.writer_mut());
+    let (run, writer) = (&mut check.elaboration, &mut check.check);
     let index: Map<Member, usize> = candidates
         .iter()
         .enumerate()
@@ -156,10 +153,10 @@ fn close(check: &mut Elaborator<'_>, candidates: &[Member]) {
                 edges[at].push(to);
                 continue;
             }
-            held[at] |= match writer.declaration(mention.callee) {
+            held[at] |= match writer.writer().declaration(mention.callee) {
                 // Whole where the block states how it ends.
                 Some(Declaration::Definition { .. }) => {
-                    writer.termination(mention.callee).is_none()
+                    writer.writer().termination(mention.callee).is_none()
                 }
                 Some(Declaration::Declared { .. }) => true,
                 _ => false,
@@ -195,7 +192,7 @@ fn close(check: &mut Elaborator<'_>, candidates: &[Member]) {
 /// assumed at their types, so that nothing unfolds what may not end.
 fn close_part(check: &mut Elaborator<'_>, members: &[Member]) {
     let (holds, ends) = holds_of_part(check, members);
-    let (run, writer) = (&mut check.elaboration, check.check.writer_mut());
+    let (run, writer) = (&mut check.elaboration, &mut check.check);
     let index: Map<Member, usize> = members
         .iter()
         .enumerate()
@@ -245,7 +242,6 @@ fn close_part(check: &mut Elaborator<'_>, members: &[Member]) {
     let mut grows = false;
     for place in instances.growing() {
         grows = true;
-        run.cycles.copies_without_end = true;
         run.logs.diagnostics.push(Diagnostic::new(
             Code::InstanceGrows,
             place,
@@ -266,7 +262,7 @@ fn close_part(check: &mut Elaborator<'_>, members: &[Member]) {
             // A part is walked again with a fuel (`measure.rs`), once and
             // where the statements wrote its functions. It stays open and
             // unfolds nowhere meanwhile.
-            Err(_) if crate::measure::walks_again(run, writer, members) => {
+            Err(_) if crate::measure::walks_again(run, writer.writer(), members) => {
                 run.cycles.again.push(members.to_vec());
                 run.cycles.open.retain(|member| !members.contains(member));
                 return;
@@ -302,7 +298,7 @@ fn close_part(check: &mut Elaborator<'_>, members: &[Member]) {
         }
         None => {
             for &member in members {
-                writer.assume(member);
+                writer.failed(member);
             }
         }
     }

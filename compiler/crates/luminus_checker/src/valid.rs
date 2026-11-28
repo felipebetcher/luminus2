@@ -244,7 +244,7 @@ fn constructor_at(check: &mut Elaborator<'_>, name: Role, place: usize) -> Optio
         .constructors(Some(block), former)?
         .get(place)?
         .member;
-    Some(check.writer_mut().import(block, member))
+    Some(check.check.import(block, member))
 }
 
 /// A proof of `Valid(T, bytes)`: the value read off the bytes, given to
@@ -1586,7 +1586,7 @@ fn pointed_type(check: &mut Elaborator<'_>, held: Value) -> Elab<Option<Value>> 
 
 /// A member a role names, of the file itself or of its module.
 fn bytes_member(check: &mut Elaborator<'_>, name: Role) -> Option<Target> {
-    let (run, writer) = (&mut check.elaboration, check.check.writer_mut());
+    let (run, writer) = (&mut check.elaboration, &mut check.check);
     let (block, member) = run.role(name)?;
     Some(writer.import(block, member))
 }
@@ -1681,7 +1681,7 @@ fn record(
                     return not_read;
                 };
                 let target = match former.block {
-                    Some(block) => check.writer_mut().import(block, constructor),
+                    Some(block) => check.check.import(block, constructor),
                     None => Target::Own(constructor),
                 };
                 let mut parameters = Vec::new();

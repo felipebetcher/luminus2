@@ -706,7 +706,7 @@ fn join_in<'s>(
         .meeting
         .filter(|&meeting| !crate::meetings::is_decided(check, meeting));
     writing.reserve(check, 1);
-    let interned = check.writer_mut().name(name);
+    let interned = check.check.name(name);
     // A join point is code of the function around it, and of its kind
     // where it stands.
     let kind = check.kind_here();
@@ -777,8 +777,8 @@ fn join_in<'s>(
         Some(kind),
         layout.count(),
         |check, position| match layout.place(position) {
-            Place::Written(at) => Some(check.writer_mut().name(written[at])),
-            Place::Carried(at) => carried[at].name.map(|name| check.writer_mut().name(name)),
+            Place::Written(at) => Some(check.check.name(written[at])),
+            Place::Carried(at) => carried[at].name.map(|name| check.check.name(name)),
             Place::Opened | Place::Fuel => None,
             Place::Invariant(at) => source.name(check, at),
         },
@@ -1305,7 +1305,7 @@ fn signature<'s>(
                 let constant = matches!(local_of(check, name),
                     Some((Value::Local(local), _)) if check.is_constant(local));
                 Ok::<_, Stop>(BinderPart {
-                    name: Some(check.writer_mut().name(name)),
+                    name: Some(check.check.name(name)),
                     mark,
                     constant,
                     type_,
@@ -1347,9 +1347,7 @@ fn signature<'s>(
                         .ok_or(luminus_rules::Wrong::Malformed)?;
                     type_ = check.written_typed(with)?;
                 }
-                let name = carried[index]
-                    .name
-                    .map(|name| check.writer_mut().name(name));
+                let name = carried[index].name.map(|name| check.check.name(name));
                 Ok(BinderPart {
                     name,
                     mark,
@@ -1489,7 +1487,7 @@ fn entry_invariants<'s>(
             Some(name) => {
                 let type_ = type_of(check, name)?;
                 let type_ = rebinding.written(check, type_, level, position)?;
-                let name = Some(check.writer_mut().name(name));
+                let name = Some(check.check.name(name));
                 Ok(BinderPart {
                     name,
                     mark: Some(luminus_terms::Class::Ghost),
@@ -2150,7 +2148,7 @@ fn recursive_join<'s>(
     body: Node,
 ) -> Elab<luminus_rules::Local> {
     writing.reserve(check, 1);
-    let interned = label.map(|label| check.writer_mut().name(label));
+    let interned = label.map(|label| check.check.name(label));
     // The join point has a fuel after the function's binders, whose
     // measure is found once its body is walked (`measure.rs`).
     let fueled = crate::measure::available(check);
@@ -2191,7 +2189,7 @@ fn recursive_join<'s>(
                 .get(position)
                 .copied()
                 .flatten()
-                .map(|name| check.writer_mut().name(name))
+                .map(|name| check.check.name(name))
         },
         |check, position, local, mark| match names.get(position) {
             Some(name) => check.elaboration.enter(*name, local),
