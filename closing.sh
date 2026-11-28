@@ -28,9 +28,10 @@ while :; do
         continue
     fi
     git checkout -q --detach "$tip" || { echo "closing: this checkout has work of its own" >&2; exit 1; }
-    # At the lowest priority: it follows the landings, and must not slow the
-    # sessions at work or whoever sits at the machine.
-    if (cd compiler && nice -n 19 cargo test -q -p luminus_cli --test programs -- tunings=all pairs=all) > /tmp/luminus-closing.log 2>&1; then
+    # At the lowest priority and on two fifths of the cores: it follows the
+    # landings, and must not slow the sessions at work or whoever sits at
+    # the machine.
+    if (cd compiler && LUMINUS_THREADS=$(( $(sysctl -n hw.ncpu) * 2 / 5 )) nice -n 19 cargo test -q -p luminus_cli --test programs -- tunings=all pairs=all) > /tmp/luminus-closing.log 2>&1; then
         echo "$tip" >> "$passed"
         last=$tip
     else

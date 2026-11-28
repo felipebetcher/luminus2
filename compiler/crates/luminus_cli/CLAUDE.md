@@ -72,8 +72,10 @@ The program `luminus`, and the library it is made of.
 - `parallel`: `in_parallel`, the same work over many things on several
   threads, and `in_order`, the same where a thing waits on others: a
   queue of the things whose waits are over, the longest chain first,
-  with a thread started only where a thing is ready and none waits. A
-  walk that nests grows its own stack, so no thread is sized.
+  with a thread started only where a thing is ready and none waits. Both
+  draw on one budget of threads for the process, `LUMINUS_THREADS` or
+  the cores, however they nest. A walk that nests grows its own stack,
+  so no thread is sized.
 
 `tests/programs.rs` is the run of the programs of `tests/`
 (`tests/CLAUDE.md`): `cargo test -p luminus_cli --test programs --

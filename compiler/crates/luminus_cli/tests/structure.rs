@@ -93,7 +93,12 @@ const RECURSIONS: &[(&str, &str)] = &[
     (
         "luminus_cli/src/parallel.rs serve",
         "no nesting: a thread spawns the next thread of the queue, which serves on a stack \
-         of its own, and no more threads are started than the machine runs",
+         of its own, and no more threads are started than the budget of the process holds",
+    ),
+    (
+        "luminus_cli/src/parallel.rs start",
+        "no nesting: a thread of `in_parallel` spawns the next, which serves on a stack of \
+         its own, and no more threads are started than the budget of the process holds",
     ),
     (
         "luminus_cli/src/sources.rs collect",
