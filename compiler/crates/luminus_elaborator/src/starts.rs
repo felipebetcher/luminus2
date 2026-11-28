@@ -31,7 +31,7 @@
 
 use luminus_diagnostics::{Code, Message};
 use luminus_kernel::{Shape, Typed, Value};
-use luminus_syntax::{Expression, Node, Postfix, Token};
+use luminus_syntax::{Expression, Node, Postfix, Statement, Token};
 use luminus_terms::Class;
 
 use crate::elaboration::{Elab, Elaborator, node as at_node};
@@ -45,7 +45,7 @@ pub(crate) fn started(
     at: &Typed,
     value: Node,
 ) -> Elab<bool> {
-    let Some((name, entries)) = constructor_entries(check, value) else {
+    let Some((name, entries)) = constructor_entries(check.elaboration.statement, value) else {
         return Ok(false);
     };
     let statement = check.elaboration.statement;
@@ -56,10 +56,10 @@ pub(crate) fn started(
         let Some(field) = entry.name else {
             return Ok(false);
         };
-        let uninitialized = is_uninitialized(check, entry.value);
+        let uninitialized = is_uninitialized(check.elaboration.statement, entry.value);
         // A field written a start is started in its own cell
         // (`places::write_cell`).
-        empty |= uninitialized || is_start(check, entry.value);
+        empty |= uninitialized || is_start(check.elaboration.statement, entry.value);
         given.push((field, entry.value, uninitialized));
     }
     if !empty {
@@ -132,16 +132,15 @@ fn field_mark(
 /// Whether a value written is a start: a constructor called with an entry
 /// written `.Uninitialized`, or with an entry that is a start itself, at
 /// any depth. A loop over the entries, each read once.
-pub(crate) fn is_start(check: &Elaborator<'_>, value: Node) -> bool {
-    let statement = check.elaboration.statement;
+pub fn is_start(statement: Statement<'_>, value: Node) -> bool {
     let mut values = vec![value];
     while let Some(value) = values.pop() {
-        let Some((_, entries)) = constructor_entries(check, value) else {
+        let Some((_, entries)) = constructor_entries(statement, value) else {
             continue;
         };
         for entry in entries {
             let entry = statement.entry(entry).value;
-            if is_uninitialized(check, entry) {
+            if is_uninitialized(statement, entry) {
                 return true;
             }
             values.push(entry);
@@ -188,8 +187,10 @@ pub(crate) fn binding(
 
 /// The constructor a value written is, by its name or none for `.(...)`,
 /// and its entries; none where it is no constructor called.
-fn constructor_entries(check: &Elaborator<'_>, value: Node) -> Option<(Option<Token>, Vec<Node>)> {
-    let statement = check.elaboration.statement;
+fn constructor_entries(
+    statement: Statement<'_>,
+    value: Node,
+) -> Option<(Option<Token>, Vec<Node>)> {
     match statement.expression(value) {
         Expression::UnnamedConstructor { entries } => Some((None, entries.collect())),
         Expression::Operand { primary, postfixes } => {
@@ -210,8 +211,7 @@ fn constructor_entries(check: &Elaborator<'_>, value: Node) -> Option<(Option<To
 }
 
 /// Whether an entry is written `.Uninitialized`.
-fn is_uninitialized(check: &Elaborator<'_>, value: Node) -> bool {
-    let statement = check.elaboration.statement;
+fn is_uninitialized(statement: Statement<'_>, value: Node) -> bool {
     let named = |node: Node| match statement.expression(node) {
         Expression::Constructor { name } => statement.token_text(name) == "Uninitialized",
         _ => false,

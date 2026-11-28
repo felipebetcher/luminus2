@@ -397,6 +397,13 @@ fn places(tree: &SyntaxTree, named_elsewhere: &dyn Fn(&str) -> bool) -> Vec<Plac
             if statement.kind(value) == NodeKind::Type {
                 continue;
             }
+            // A start is a form of the binding, not a value: its
+            // `.Uninitialized` entry stands only where it is the whole
+            // value of a local with its type written, and elsewhere is
+            // LUS2024 (`language/memory.md`, A local with an address).
+            if !body && luminus_elaborator::is_start(statement, value) {
+                continue;
+            }
             let top = node.index() == 0;
             // A function written as a field of a record, in the value of
             // a top-level definition, is a definition of its own: under
