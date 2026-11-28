@@ -429,7 +429,9 @@ pub struct Limits {
     /// pivots bounds no time.
     pub operations: u64,
     /// The merges the closure of decided equality makes for one goal
-    /// (`luminus_decide`, `closure.rs`).
+    /// (`luminus_decide`, `closure.rs`), and the instances of the rules
+    /// with a condition one search of it tries (`luminus_elaborator`,
+    /// `conditional.rs`).
     pub merges: u64,
     /// The branches a proof by cases of decided equality makes for one
     /// goal, at every depth (`luminus_elaborator`, `equality.rs`).

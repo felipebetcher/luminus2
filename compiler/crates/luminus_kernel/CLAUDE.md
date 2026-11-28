@@ -1317,7 +1317,9 @@ arm of the work (`luminus_cli/tests/structure.rs`).
   that the block in work states it read (`Check::stated_mention`). A
   match that meets an unsolved unknown waits, and the comparison is
   stuck. `Check::conditional_matches` is the same walk of the tree of the
-  rules with a condition, every leaf kept, for the decided procedures;
+  rules with a condition, every leaf kept, for the decided procedures,
+  each position a left side names a call at read as every member of its
+  class where the caller gives the classes it found (`Classes`);
   `Kernel::admit` refuses a block that states such a rule.
 - `rule_stands.rs` is what LUS2051 asks of a lemma that states a rule:
   the recursive path order with a status for each member, the open ones

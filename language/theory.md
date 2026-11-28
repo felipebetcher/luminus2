@@ -793,7 +793,10 @@ decided where the rule is read; where it is neither decided nor refuted, the
 goal is checked under each case. What the rule gives there is an equation the
 procedure adds to what it reads, the lemma at the values matched and at the
 proof of each condition, not a reading of the call, so a rule with a
-condition is asked neither to end nor to join.
+condition is asked neither to end nor to join. The procedure matches `lhs` up to
+the equations it holds: where `lhs` names a call at a position, each value
+it holds equal to the argument there is read in its place, so `f(g(x))`
+matches where `y == g(x)` is held and `f(y)` is read.
 
 The lemma of a rule stands in the file that defines the head of `lhs`. The
 rule computes in the [blocks](#universes) of that file that stand after the
