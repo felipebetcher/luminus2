@@ -95,7 +95,7 @@ only way to make one, and the block a finished one is frozen into.
   proof, and of a former the indices it declares logs, each with the
   member its monoid is (`Log`), which no rule reads. It names members
   by the imports of its block, so it leaves the block only through `Stated::renamed`, which takes each table apart
-  whole: freezing and the oracle's copy both go through it, and a table
+  whole: freezing goes through it, and a table
   added, or a member named in one, does not compile until it is
   renamed there.
 - A number is one node that states its type, its sign and its
@@ -148,10 +148,7 @@ only way to make one, and the block a finished one is frozen into.
 - `freeze_apart` sets groups of members apart, each that mentions no
   other member of the builder in a block of its own, which the block
   then imports, and renumbers the members that stay; `freeze_group`
-  writes the block one group would be set apart in. `freeze_keeping`
-  keeps terms of the builder beside the members, shared with them, and
-  gives the term of the block each is: what the oracle tries in place
-  of a term of the block (`luminus_kernel`, `Kernel::admit_trying`). A
+  writes the block one group would be set apart in. A
   block numbers the positions of its clock from one, with no gap. `Block::shape` is what a
   block is written of, whole and owned, the key of a block that is its
   shape.
@@ -181,9 +178,7 @@ only way to make one, and the block a finished one is frozen into.
   the digest its caller gives the import. The hash is the caller's.
 - `Read` is how a builder and a block are read alike, one form at a time.
   A reader of a block sees no unknown, by type. `Read::tag` is the form
-  of a term without its parts (`Tag`), for a rule that asks no more: a
-  reader that watches what is read (the oracle's tries) does not count
-  it.
+  of a term without its parts (`Tag`), for a rule that asks no more.
 - The place in the source is not in a term. A name is in a binder and in
   the table of names of its block. A site is a number of its block on a
   mention and on a sort, but a sort at the lowest level (`lowest`), which

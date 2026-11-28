@@ -56,8 +56,6 @@ use luminus_terms::{
     Block, Form, Imports, Name, Never, Read, Site, Term, TermBuilder, Unknown, Variable,
 };
 
-use crate::rules::tries::Trying;
-
 use crate::rules::check::Check;
 use crate::rules::count::{Logged, Position};
 use crate::rules::holds::Holding;
@@ -146,16 +144,6 @@ impl<'s> Work<'s> {
     /// A node to write, for the writer; none for a frozen block.
     pub(crate) fn fresh(&self) -> Option<Fresh> {
         self.writes().then_some(Fresh::NEW)
-    }
-
-    /// The alternatives the kernel's driver tries of the terms of the
-    /// block where it first walks them (`tries.rs`): none but for the
-    /// oracle's walk.
-    pub(crate) fn tries(&self) -> Option<&'s Trying> {
-        match self {
-            Self::Frozen(frozen) => frozen.tries,
-            Self::Writer(_) => None,
-        }
     }
 
     /// The mention, in the block in work, of a member of another block
@@ -492,35 +480,18 @@ impl Read for Work<'_> {
     }
 }
 
-/// The kernel's work: a frozen block, read, with the oracle's tries where
-/// it shows them, each read of a term that has tries noted (`tries.rs`).
-/// It writes nothing and has no unknown, so a check of it reaches no
+/// The kernel's work: a frozen block, read. It writes nothing and has no unknown, so a check of it reaches no
 /// constructor of a term, by type.
 #[derive(Clone, Copy)]
 pub struct Frozen<'s> {
     block: &'s Block,
-    tries: Option<&'s Trying>,
 }
 
 impl<'s> Frozen<'s> {
-    /// A frozen block, read with no tries.
+    /// A frozen block, read.
     #[must_use]
     pub(crate) fn new(block: &'s Block) -> Self {
-        Self { block, tries: None }
-    }
-
-    /// A frozen block, read with tries, which note each read.
-    pub(crate) fn trying(block: &'s Block, tries: &'s Trying) -> Self {
-        Self {
-            block,
-            tries: Some(tries),
-        }
-    }
-
-    fn note(&self, term: Term) {
-        if let Some(tries) = self.tries {
-            tries.note(term);
-        }
+        Self { block }
     }
 }
 
@@ -542,7 +513,6 @@ impl Read for Frozen<'_> {
     }
 
     fn form(&self, term: Term) -> Form<'_, Never> {
-        self.note(term);
         self.block.form(term)
     }
 
@@ -555,12 +525,9 @@ impl Read for Frozen<'_> {
     }
 
     fn free_range(&self, term: Term) -> u32 {
-        self.note(term);
         self.block.free_range(term)
     }
 
-    /// Not noted: an alternative is its term written again below its
-    /// head, which it keeps.
     fn tag(&self, term: Term) -> luminus_terms::Tag {
         self.block.tag(term)
     }

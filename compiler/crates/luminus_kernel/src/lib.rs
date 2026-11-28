@@ -7,7 +7,6 @@ mod writer;
 pub use luminus_structures::Stacks;
 pub use oracle::admit::{
     Admitted, AdmittedBlocks, Declared, DeclaringType, DefiningBody, Kernel, Refused, Shown,
-    rows_stated,
 };
 pub use rules::action::{Leaned, Ran, Reason, Verdict};
 pub use rules::binders::{
@@ -75,7 +74,6 @@ pub use rules::tags::{Tag, TagPart};
 pub use rules::termination::{
     AwaitedBody, AwaitedSignature, CycleMention, Handed, Passed, goes_down,
 };
-pub use rules::tries::Tried;
 pub use rules::typed::{
     Checked, CheckedWaits, Expected, Fresh, Frozen, HoldsWhat, Mismatched, Typed, Work,
 };

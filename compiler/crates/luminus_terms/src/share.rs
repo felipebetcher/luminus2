@@ -88,9 +88,8 @@ struct Sharer {
 }
 
 /// The store of a frozen block from the copy `freeze` made, in which a
-/// site is still in its node, and the term each of `kept` is there, laid
-/// out after the members and the rules.
-pub(crate) fn share(mut from: Store, kept: &[Term]) -> (Store, Vec<Term>) {
+/// site is still in its node.
+pub(crate) fn share(mut from: Store) -> Store {
     let mut to = Store::new();
     to.shared = true;
     to.imports = std::mem::take(&mut from.imports);
@@ -155,9 +154,8 @@ pub(crate) fn share(mut from: Store, kept: &[Term]) -> (Store, Vec<Term>) {
         let rule = sharer.term(rule);
         sharer.to.rules.push(rule);
     }
-    let kept = kept.iter().map(|&term| sharer.term(term)).collect();
     sharer.to.nodes = sharer.nodes;
-    (sharer.to, kept)
+    sharer.to
 }
 
 impl Sharer {

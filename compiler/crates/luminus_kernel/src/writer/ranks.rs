@@ -70,29 +70,12 @@ pub struct LeastRanks {
     trail: Vec<Undo>,
     /// How many raises a check may still make.
     budget: u64,
-    /// Whether the search reads through the links of two mentions made
-    /// one (`Facts::linked`).
-    through_links: bool,
 }
 
 impl LeastRanks {
     /// The least ranks along every edge that leaves a level.
     #[must_use]
     pub fn new(limits: Limits) -> Self {
-        Self::reading(limits, true)
-    }
-
-    /// The least ranks found through no link of two mentions made one:
-    /// they tie no level under one to the same path under the other, and
-    /// answer yes to every two mentions made one. They admit nothing the
-    /// least ranks refuse, since the check of the table reads the links
-    /// itself (`level.rs`, `check_table`); the oracle shows the kernel so.
-    #[must_use]
-    pub fn through_no_link(limits: Limits) -> Self {
-        Self::reading(limits, false)
-    }
-
-    fn reading(limits: Limits, through_links: bool) -> Self {
         Self {
             paths: Vec::new(),
             named: Map::default(),
@@ -102,7 +85,6 @@ impl LeastRanks {
             lowest: Vec::new(),
             trail: Vec::new(),
             budget: limits.steps,
-            through_links,
         }
     }
 
@@ -175,9 +157,7 @@ impl LeastRanks {
     ) -> Result<Option<VecDeque<(Reached, u32)>>, Wrong> {
         let path = self.path(level);
         let mut edges = facts.kept(&path);
-        if self.through_links {
-            edges.extend(facts.linked(&path)?);
-        }
+        edges.extend(facts.linked(&path)?);
         edges.extend(facts.read(&path)?);
         let mut asked = VecDeque::with_capacity(edges.len());
         for (upper, steps) in edges {
@@ -260,9 +240,6 @@ impl Ranks for LeastRanks {
     }
 
     fn linked(&mut self, facts: &Facts<'_>, left: &[Site], right: &[Site]) -> Result<bool, Wrong> {
-        if !self.through_links {
-            return Ok(true);
-        }
         for (mention, other) in [(left, right), (right, left)] {
             // The levels under the mention this search raised, and those a
             // block on the way raised: every other level under it has the

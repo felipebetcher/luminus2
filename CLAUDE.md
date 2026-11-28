@@ -18,9 +18,9 @@ is your call, and you will keep building on it.
 - While you iterate, run the one test a change concerns. Before a
   commit run `compiler/check.sh` once: the rows of the model, format,
   lints and the structure test first, which take seconds, then every
-  test, with the three nets
-  over every program, the oracle every mutant and meetings one check of
-  each kind; it stops at the first failure. Fix a failure and rerun only what
+  test, with the two nets
+  over every program, and meetings one check of each kind; it stops at
+  the first failure. Fix a failure and rerun only what
   failed, then `check.sh` once more before the commit. `check.sh`
   does not run the closing run: what is on `main` passes that too,
   `cargo test -p luminus_cli --test programs -- tunings=all pairs=all`

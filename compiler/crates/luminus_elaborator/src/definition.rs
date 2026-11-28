@@ -244,14 +244,12 @@ pub fn elaborate<'s>(
     let errors = check.elaboration.logs.diagnostics.len();
     crate::termination::block_ends(&mut check);
     whole &= check.elaboration.logs.diagnostics.len() == errors;
-    let positive = positivity(&mut check);
-    whole &= judged(&mut check, positive);
+    whole &= positivity(&mut check);
     // The copies the block demands owe what each is given.
     whole &= crate::copies::settle(&mut check);
     let errors = check.elaboration.logs.diagnostics.len();
     crate::actions::settle(&mut check);
-    let acts = check.elaboration.logs.diagnostics.len() == errors;
-    whole &= judged(&mut check, acts);
+    whole &= check.elaboration.logs.diagnostics.len() == errors;
 
     let rows_asked = crate::roles::rows_told(&mut check);
     // A block that said an error does not stand, whichever stage said it:
@@ -487,18 +485,11 @@ pub fn elaborate<'s>(
     // A block that stood is the one the kernel admitted; one that did not
     // holds no admission, though the kernel admitted it before a lemma
     // of it was found to state no rule.
-    let for_a_rule = run.refused_for_a_rule;
     let standing = match block {
         Some((_, Some(admitted))) if whole => Standing::Stands(Some(admitted)),
-        Some((block, _)) => Standing::Failed {
-            block: Some(block),
-            for_a_rule,
-        },
+        Some((block, _)) => Standing::Failed(Some(block)),
         None if whole => Standing::Stands(None),
-        None => Standing::Failed {
-            block: None,
-            for_a_rule,
-        },
+        None => Standing::Failed(None),
     };
     let elaborated = Elaborated {
         standing,
@@ -577,18 +568,6 @@ fn types_of(
 /// table, so two `type`s that differ only by it are one.
 pub(crate) fn shape_key(own_types: &Map<Member, Vec<Constructor>>, former: Member) -> Vec<u8> {
     shape_key_of(own_types.get(&former).map(Vec::as_slice).unwrap_or(&[]))
-}
-
-/// What a judgement the kernel makes again on its own walk answered of a
-/// block whose statements are written: positivity and the actions. The
-/// count of uses notes each fault the term shows (`usage.rs`, `report`),
-/// and the copies each copy that stopped (`copies.rs`, `settle`), but not
-/// how a declared function crosses to C, which is the run's to judge.
-/// Where one refused, the block is noted refused for a rule
-/// (`Elaborated::refused_for_a_rule`). O(1).
-fn judged(check: &mut Elaborator<'_>, stood: bool) -> bool {
-    check.elaboration.refused_for_a_rule |= !stood;
-    stood
 }
 
 /// What a proposer adds to the key of a shape (`Kernel::admit_shape`):

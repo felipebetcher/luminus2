@@ -35,7 +35,7 @@ could stand here.
 
 The crate is three modules, and what each reaches is held by its type.
 `rules/` is the rules every run runs, with the facts about levels the
-check keeps and the tries of its driver; `oracle/` is `Kernel::admit`;
+check keeps; `oracle/` is `Kernel::admit`;
 `writer/` is what only a check that writes a block with
 unknowns reaches: the `Writer`, the rules of a check whose unknowns are
 the writer's, quote,
@@ -751,23 +751,11 @@ arm of the work (`luminus_cli/tests/structure.rs`).
   states the same levels whoever proposed it. Two mentions made one are
   a link, kept once and read where a level under one is read
   (`Facts::linked`, `level.rs`, `leaving`), never kept a level at a time.
-- `tries.rs` is `Kernel::admit_trying`: a block admitted with
-  alternatives of its terms tried where the driver first walks each,
-  data its check is given when it is made (`Check::keeping`,
-  `try_alternatives`), each from the state the walk has there and rolled
-  back by the checkpoint of the check. Its reader of the block notes each read of a term that has
-  tries, so a try answers for the block with the alternative written in
-  place, or says it cannot (`Tried::Read`). It is how the oracle shows
-  the kernel the mutants of a block in one walk of it; the admission of
-  every other block reads the block itself (`Reading`).
 - `ranks.rs` is the `Ranks` a proposer uses, `LeastRanks`: the least
   rank of each level, raised as the facts come along every edge and link
   that leaves a level raised, with the fact that closes a cycle answered
   no; two mentions made one ask the link of each level under them whose
   rank may differ from its twin's. `Kernel::admit` never makes one.
-  `LeastRanks::through_no_link` reads through no link: the oracle shows
-  with it that the check of the table refuses a cycle through a link
-  whatever the ranks tied.
 - Fit is a direction of conversion (`convert_fit`): a sort at a level at
   most the other's, a function type by its result, a `type` by its
   covariant levels. `fit_or_waits` and `has_type_or_waits` ask it;
@@ -1482,7 +1470,7 @@ arm of the work (`luminus_cli/tests/structure.rs`).
   `Region::checkpoint`), so a field added does not compile until it says
   how it comes back. The steps spent stay spent, and the blocks read
   stay read, since the answers kept by block are keyed by their source.
-  An elaborator gives up an attempt with it, and the oracle a try.
+  An elaborator gives up an attempt with it.
 - `collect.rs` drops what a run of the machine made and nothing reaches,
   during the run and at its end, and slides the rest down. What is older
   than the run never moves, so the rules, which hold values by index,

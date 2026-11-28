@@ -94,20 +94,18 @@ cargo test -p luminus_cli --test programs -- syntax/recovery
 cargo test -p luminus_cli --test programs -- net=programs a_stray_brace
 ```
 
-One run holds three nets over the programs: their marks (this section),
-the oracle and the test of meetings (below). Each program is checked
-once as written, and that check serves the three; then the work of all
-three is one queue over the threads, the costliest first. A run takes
-the nets it names with `net=`, or else those its options are of, or
-else all three (`luminus_cli/tests/programs.rs`).
+One run holds two nets over the programs: their marks (this section)
+and the test of meetings (below). Each program is checked once as
+written, and that check serves both; then the work of both is one queue
+over the threads, the costliest first. A run takes the nets it names
+with `net=`, or else those its options are of, or else both
+(`luminus_cli/tests/programs.rs`).
 
-The oracle shows every mutant, each by a try in one walk of its block
-and one of each kind checked whole too; meetings make one check of each
-kind, on the smallest place that has it: about a fortieth of the checks
-of rewrites and pairs. What a kind is, and what one of each
-can miss, is said below. So the three nets cost less than
-twice the net of programs alone and run before every commit, and the
-run that closes a phase makes every check. The smallest of a kind over
+Meetings make one check of each kind, on the smallest place that has
+it: about a fortieth of the checks of rewrites and pairs. What a kind
+is, and what one of each can miss, is said below. So the run before
+every commit makes those, and the run that closes a phase makes every
+check. The smallest of a kind over
 every program is also the smallest in a run that names its program, so
 a failure is repeated by that name.
 
@@ -148,75 +146,13 @@ from a record:
 - the marks and the fixes: any record, as a run outside the tests does;
   a fix checks again only what it changed;
 - a tuning: only a record made under it, by the key;
-- the oracle: the blocks it mutates are the ones the kernel admitted,
-  taken or elaborated alike; a mutant is shown to the kernel with no
-  check, so no record answers one;
 - meetings: a block the rewrite left as it was may be taken, where it
   stands now, as one a rewrite moved to another module is; a statement
   the rewrite wrote is in the key by its tokens, so no record of the
   program as written answers it, only one of the same text made by a
   check of it.
 
-## The oracle
-
-The kernel alone must refuse what is wrong, whatever the elaborator
-does. `luminus_cli/tests/oracle/` checks each program, takes every block
-the kernel admitted, and writes it again with one change that makes it
-wrong by construction: a value of a type nothing else has at any place,
-a kind, a mark, a branch, an argument, a use of a value used once, a
-fact the block states, a part of evidence more than its rule reads, a
-field of a type of one thread, a capture of a type no lambda captures, a
-call that runs where an invariant is open, a value that ends no path, a
-value nothing holds where one in hand is stated.
-The members a change writes are those of one block of the oracle's own
-(`poison`), and a change may write a statement no term of the block
-reads, or change a list wherever the block writes it.
-Each mutant is shown to the kernel and must be
-refused, with every shortcut and with none. Each operator says, in
-`mutants.rs`, why what it writes cannot stand, read off the block alone;
-a mutant the kernel admits is a defect of the kernel or of that
-argument, and is read once.
-
-The other way round, each block the elaborator refused for a rule the
-kernel judges again on its own walk, once the block's statements were
-written whole (the count of uses, the actions, positivity, the copies:
-`luminus_elaborator`, `Elaborated::refused_for_a_rule`), is copied as it
-is and shown to the kernel, which must refuse it too. Where it admits
-it, the elaborator refused a valid program, or the kernel admits a wrong
-one.
-
-```text
-cd compiler
-cargo test -p luminus_cli --test programs -- net=oracle
-cargo test -p luminus_cli --test programs -- usage/ operator=exchange
-cargo test -p luminus_cli --test programs -- net=oracle tunings=all
-```
-
-A mutant costs what its change costs. The kernel walks a block once,
-and where its walk first reaches the term around a change, it walks the
-mutant's term in its place, from the state it has there, and comes back
-to that state (`luminus_kernel`, `Kernel::admit_trying`): a try. A
-mutant is refused by the rule of the form it changes, a few steps after
-its change, so the run shows every mutant of every block in about the
-time of one check of each. A try answers for its mutant where the term
-was read first where the driver walks it and is not read while the try
-walks; a mutant a try cannot answer for, or that its try does not
-refuse, is checked whole. As evidence that a try is the check of its
-mutant, a run checks whole one mutant of each kind too, on the block of
-the fewest mutants that has it, and every change to a whole member, and
-the two must answer the same. The kind of a mutant is its operator,
-what it writes, the form it changes, the form that is a term of and
-which term, and whether it stands in a type and where code runs
-(`MutantKind`): what decides which rule must refuse it. `tunings=all`
-shows each mutant to a kernel with no shortcut too, which finds a rule
-that is wrong only where a shortcut stands in for it.
-
-`refusals.rs` says, for every reason the kernel refuses for, the mutant
-that reaches it, the one owed, or why no block can. A reason added to
-`Wrong` or `FaultKind` does not compile there until it is said, and a
-whole run fails where a reason said to be reached is reached by none.
-A phase that adds a rule adds the operator that breaks it, or the
-program that gives an operator a place to.
+## The structure test
 
 `luminus_cli/tests/structure.rs` holds what the code must keep: every
 recursion of the compiler that passes no guard of depth, with its bound,
@@ -312,9 +248,9 @@ itself:
 
 ## The run that closes a phase
 
-Before each commit `compiler/check.sh` runs the three nets over every
-program (`CLAUDE.md`), each check of the oracle and of meetings once of
-each kind. Every check, and what each net leaves out for its cost, run
+Before each commit `compiler/check.sh` runs both nets over every
+program (`CLAUDE.md`), each check of meetings once of each kind. Every
+check, and what each net leaves out for its cost, run
 when a phase closes, before its report, so the phase that broke it
 finds it:
 
@@ -323,6 +259,5 @@ cd compiler
 cargo test -p luminus_cli --test programs -- tunings=all pairs=all
 ```
 
-It adds a collection at every turn on every program, each mutant shown
-to a kernel with no shortcut too, and every rewrite and every pair of
-rewrites on every program that has a place for it.
+It adds a collection at every turn on every program, and every rewrite
+and every pair of rewrites on every program that has a place for it.

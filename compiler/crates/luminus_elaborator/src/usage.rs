@@ -360,10 +360,6 @@ fn report(check: &mut Elaborator<'_>, faults: Vec<Fault>, whole: Place) -> bool 
     let mut stands = true;
     for fault in faults {
         stands &= fault.kind.is_warning();
-        // A refusal the term shows is the kernel's to make again
-        // (`definition.rs`, `judged`).
-        check.elaboration.refused_for_a_rule |=
-            !fault.kind.is_warning() && fault.kind.of_the_term();
         let place = Place::of_spot(fault.place).unwrap_or(whole);
         if fault.kind == FaultKind::Stuck {
             let diagnostic = stuck(check, place, text(fault.kind), Stopped::At(fault.stuck));

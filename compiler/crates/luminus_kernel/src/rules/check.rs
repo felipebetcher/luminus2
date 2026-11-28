@@ -13,7 +13,6 @@ use crate::rules::evaluate::{State, StateMark};
 use crate::rules::facts::{FactsMark, Keeping};
 use crate::rules::run::{Limits, Wrong};
 use crate::rules::termination::{Recursion, RecursionMark};
-use crate::rules::tries::Trying;
 use crate::rules::typed::Work;
 use crate::rules::value::{Environment, Region, RegionMark, Value};
 
@@ -150,9 +149,8 @@ impl<'s> Check<'s> {
     }
 
     /// Runs `walk` over a check that keeps each fact about levels its
-    /// rules ask and asks who finds the ranks whether it can stand, and
-    /// tries the alternatives its work holds where its driver first walks
-    /// a term: the kernel's. Gives back what `walk` answered, the region,
+    /// rules ask and asks who finds the ranks whether it can stand: the
+    /// kernel's. Gives back what `walk` answered, the region,
     /// and the facts kept, which only this gives.
     pub(crate) fn keeping<T>(
         work: Work<'s>,
@@ -206,11 +204,6 @@ impl<'s> Check<'s> {
     /// Whether the check keeps the facts about levels it is asked.
     pub(crate) fn keeps_facts(&self) -> bool {
         self.keeping.is_some()
-    }
-
-    /// The alternatives its driver tries, where it is given any.
-    pub(crate) fn tries(&self) -> Option<&'s Trying> {
-        self.work.tries()
     }
 
     /// Ends the check and gives back the block in work and the region,

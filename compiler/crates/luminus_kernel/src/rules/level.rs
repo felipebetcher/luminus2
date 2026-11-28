@@ -60,9 +60,7 @@
 //! So the check reads every link from every level that could break it,
 //! and no fact a level at a time is needed for a link: whoever finds the
 //! ranks may raise a level under a mention made one and keep nothing for
-//! it, and a cycle through the link is refused all the same. The oracle
-//! shows the kernel every mutant refused for its levels with ranks found
-//! through no link (`LeastRanks::through_no_link`), and each is refused.
+//! it, and a cycle through the link is refused all the same.
 //!
 //! Time: a fact is O(depth) lookups, the depth being that of the path.
 //! The check of a table is one lookup for each edge, and for each rank

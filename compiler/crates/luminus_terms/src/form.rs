@@ -13,15 +13,6 @@ use crate::store::{Node, StatementKind};
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub struct Term(pub(crate) Id<Node>, pub(crate) u32);
 
-impl Term {
-    /// The structure of the term, with no site: two terms of one store
-    /// that differ only by their sites have one structure.
-    #[must_use]
-    pub fn structure(self) -> u32 {
-        self.0.word()
-    }
-}
-
 /// A branch of a `match`, or its motive: the names it binds and a body
 /// under them. It is no term, and stands only in a `match`. It holds
 /// where its sites start, as a term does.
@@ -2230,8 +2221,7 @@ pub trait Read {
     fn free_range(&self, term: Term) -> u32;
 
     /// The form of a term without its parts: a read that tells no two
-    /// terms of one form apart, so a term written again below its head
-    /// answers the same (the oracle's tries, `luminus_kernel`). O(1).
+    /// terms of one form apart. O(1).
     fn tag(&self, term: Term) -> crate::store::Tag;
 
     /// The value an unknown was given, a term under the binders it was

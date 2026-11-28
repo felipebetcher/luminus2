@@ -64,7 +64,7 @@ pub fn caught<T>(work: impl FnOnce() -> T) -> Result<T, String> {
 }
 
 /// Runs a piece of work on a thread with the stack a walk of the tests
-/// needs: the oracle's copy of a block nests as the terms do.
+/// needs: a walk of a term nests as the term does.
 pub fn on_large_stack<T: Send>(work: impl FnOnce() -> T + Send) -> T {
     std::thread::scope(|scope| {
         std::thread::Builder::new()

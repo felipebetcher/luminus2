@@ -93,11 +93,6 @@ pub(crate) fn settle(check: &mut Elaborator<'_>) -> bool {
         });
     }
     let none = stopped.is_empty() && check.elaboration.logs.diagnostics.len() == errors;
-    // A copy that stopped the kernel's admission judges again
-    // (`Wrong::CopyFails`); how a declared function crosses is the run's
-    // to judge, since the kernel knows no symbol (`definition.rs`,
-    // `judged`).
-    check.elaboration.refused_for_a_rule |= !stopped.is_empty();
     for (fails, member, place) in stopped {
         let run = &mut check.elaboration;
         let Some(place) = crate::names::Place::of_spot(place)

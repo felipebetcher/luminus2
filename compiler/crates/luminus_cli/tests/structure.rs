@@ -2617,7 +2617,6 @@ fn the_oracle_and_the_rules_name_nothing_of_the_writer() {
 /// the proposer's own in `writer/`, which the kernel never runs.
 const HANDED_CODE: &[(&str, &str)] = &[
     ("luminus_kernel/src/oracle/admit.rs admit", RANKS),
-    ("luminus_kernel/src/oracle/admit.rs admit_trying", RANKS),
     ("luminus_kernel/src/oracle/admit.rs admit_shape", RANKS),
     ("luminus_kernel/src/oracle/admit.rs admit_recorded", RANKS),
     ("luminus_kernel/src/rules/check.rs keep_levels", RANKS),

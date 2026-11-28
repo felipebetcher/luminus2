@@ -2220,7 +2220,6 @@ impl<'s> Check<'s> {
         environment: Environment,
         signature: Option<AwaitedSignature>,
     ) -> Rule<Typed> {
-        self.try_alternatives(term, environment, None);
         let closed = self.work.free_range(term) == 0;
         let key = (
             term,
@@ -3418,7 +3417,6 @@ impl<'s> Check<'s> {
         expected: Value,
         body: Option<AwaitedBody>,
     ) -> Rule<Typed> {
-        self.try_alternatives(term, environment, Some(expected));
         match self.work.form(term) {
             Form::Function { .. } => {
                 return self

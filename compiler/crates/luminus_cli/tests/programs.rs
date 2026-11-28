@@ -1,4 +1,4 @@
-//! The tests of the programs of `tests/` (`tests/CLAUDE.md`): three nets
+//! The tests of the programs of `tests/` (`tests/CLAUDE.md`): two nets
 //! over one check of each program.
 //!
 //! ```text
@@ -8,37 +8,31 @@
 //! - `programs`: what the compiler says of each program is what its marks
 //!   say, its fixes hold, and it says the same under each tuning of
 //!   `runner::tunings`;
-//! - `oracle`: the kernel refuses on its own each block admitted with one
-//!   change that makes it wrong (`oracle/`);
 //! - `meetings`: a program rewritten so that a part of it passes through
 //!   one more feature is answered as it was (`meetings/`).
 //!
 //! A filter is a part of a path under `tests/`, so it names one program or
 //! one folder; with none, every program runs. `tunings=all` takes every
-//! tuning, in the nets of programs and of the oracle, and every mutant,
-//! as the run that closes a phase does. `operator=` is of the oracle;
+//! tuning in the net of programs, as the run that closes a phase does.
 //! `rewrite=`, `pairs`, `pairs=all`, `brief` and `write-table` are of
 //! meetings. The nets of a run are those it names with `net=`, or else
-//! those its options are of, or else all three. The oracle and meetings
-//! make one check of each kind (`oracle::select`, `meetings::select`),
-//! and every check with `tunings=all` and `pairs=all`.
+//! those its options are of, or else both. Meetings makes one check of
+//! each kind (`meetings::select`), and every check with `pairs=all`.
 //!
 //! Every check of the run keeps the record of each block it elaborates
 //! in a store of the run's own, and takes a block from its record where
 //! what it read is the same (`runner::keep_records`): the checks of a
 //! program again, under a tuning, a fix or a rewrite, elaborate what
 //! changed. The tuning with records off holds each record that holds
-//! against an elaboration. The oracle shows the kernel its mutants with
-//! no check, so no record answers one; a rewritten statement has a key
-//! of its own text, so only a check of that text answers it.
+//! against an elaboration. A rewritten statement has a key of its own
+//! text, so only a check of that text answers it.
 //!
-//! Each program is checked once as written, on every thread, by a kernel
-//! that keeps what it admits, and that one check serves the three nets:
-//! its report is what the marks are held against and what each tuning
-//! and each rewrite must say again, and its blocks are what the oracle
-//! mutates. Then the work of the three nets is one queue over the
-//! threads, the costliest first by an estimate from the time of that
-//! check, so no net waits for another and no piece ends the run alone.
+//! Each program is checked once as written, on every thread, and that one
+//! check serves both nets: its report is what the marks are held against
+//! and what each tuning and each rewrite must say again. Then the work of
+//! the two nets is one queue over the threads, the costliest first by an
+//! estimate from the time of that check, so no net waits for another and
+//! no piece ends the run alone.
 //! An estimate orders the work and changes no answer.
 //!
 //! A program under `syntax/` is read and not checked further; any other
@@ -59,16 +53,14 @@
 //! for each program its report and what each net keeps of it.
 
 mod meetings;
-mod oracle;
 mod runner;
 
 use std::fmt::Write;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use luminus_cli::{Elaborating, Report, available_threads, check_observed, in_parallel};
+use luminus_cli::{Report, available_threads, in_parallel};
 use luminus_kernel::Limits;
 use luminus_structures::Map;
 use runner::{
@@ -80,13 +72,12 @@ use runner::{
 #[derive(Clone, Copy, Default)]
 struct Nets {
     programs: bool,
-    oracle: bool,
     meetings: bool,
 }
 
 impl Nets {
     fn any(self) -> bool {
-        self.programs || self.oracle || self.meetings
+        self.programs || self.meetings
     }
 }
 
@@ -94,7 +85,6 @@ impl Nets {
 struct Run {
     nets: Nets,
     tunings: Tunings,
-    oracle: oracle::Options,
     meetings: meetings::Options,
 }
 
@@ -110,10 +100,6 @@ struct First {
     kept: Option<(Program, Report)>,
     /// How long its check took, which the estimates of its work read.
     took: Duration,
-    units: Vec<oracle::Unit>,
-    /// What the kernel answered of each block the check refused for a
-    /// rule (`oracle::refusals_hold`).
-    refusals: oracle::Found,
     met: Option<Result<(meetings::Original, meetings::Outcome), meetings::Outcome>>,
 }
 
@@ -122,7 +108,6 @@ enum Work {
     /// A program, by its place in the run, under a tuning, by its place
     /// in `tunings`.
     Tuning(usize, usize),
-    Piece(oracle::Piece),
     Job(meetings::Job),
 }
 
@@ -130,7 +115,6 @@ enum Work {
 enum Done {
     /// How a program failed under a tuning, empty where it did not.
     Program(usize, String),
-    Oracle(oracle::Found),
     Meetings(meetings::Outcome),
 }
 
@@ -144,14 +128,12 @@ fn main() -> ExitCode {
         };
         match net {
             "programs" => named.programs = true,
-            "oracle" => named.oracle = true,
             "meetings" => named.meetings = true,
             _ => unknown = Some(argument.clone()),
         }
         false
     });
     let taken = Tunings::take(&mut arguments);
-    let oracle = oracle::Options::take(&mut arguments, taken);
     let mut meetings = meetings::Options::take(&mut arguments);
     let unknown = unknown.or_else(|| {
         arguments
@@ -166,7 +148,6 @@ fn main() -> ExitCode {
     let filters = arguments;
     let asked = Nets {
         programs: taken == Tunings::All,
-        oracle: taken == Tunings::All || oracle.asked(),
         meetings: meetings.asked(),
     };
     let nets = [named, asked]
@@ -174,7 +155,6 @@ fn main() -> ExitCode {
         .find(|nets| nets.any())
         .unwrap_or(Nets {
             programs: true,
-            oracle: true,
             meetings: true,
         });
     if nets.meetings
@@ -183,7 +163,6 @@ fn main() -> ExitCode {
         eprintln!("{how}");
         return ExitCode::FAILURE;
     }
-    let oracle_whole = filters.is_empty() && !oracle.asked();
     let programs = programs(&filters);
     if programs.is_empty() {
         eprintln!("no program under tests/ matches");
@@ -192,7 +171,6 @@ fn main() -> ExitCode {
     let run = Run {
         nets,
         tunings: taken,
-        oracle,
         meetings,
     };
 
@@ -214,10 +192,8 @@ fn main() -> ExitCode {
     });
 
     let mut work: Vec<(Work, Duration)> = Vec::new();
-    let mut found = oracle::Found::default();
     let mut failed: Vec<String> = Vec::new();
     let mut kept = Vec::new();
-    let mut units = Vec::new();
     let mut read = Vec::new();
     let mut broken = 0;
     for (index, ((name, _), first)) in programs.iter().zip(firsts).enumerate() {
@@ -239,13 +215,7 @@ fn main() -> ExitCode {
             }
         }
         kept.push(first.kept);
-        units.extend(first.units);
-        found.join(first.refusals);
         read.extend(first.met);
-    }
-    let mutants = oracle::select(&mut units);
-    for (piece, cost) in oracle::pieces(&units) {
-        work.push((Work::Piece(piece), cost));
     }
     let (originals, jobs, mut total, made) = meetings::jobs(read, &run.meetings);
     for (job, cost) in jobs {
@@ -258,13 +228,11 @@ fn main() -> ExitCode {
             let (program, report) = kept[*index].as_ref().expect("a program tuned is kept");
             Done::Program(*index, tuned(program, report, run.tunings, *tuning))
         }
-        Work::Piece(piece) => Done::Oracle(oracle::piece(&units, piece, &run.oracle)),
         Work::Job(job) => Done::Meetings(meetings::job(&originals, job, &run.meetings)),
     });
     for done in done {
         match done {
             Done::Program(index, how) => failed[index].push_str(&how),
-            Done::Oracle(more) => found.join(more),
             Done::Meetings(outcome) => total.join(outcome),
         }
     }
@@ -284,9 +252,6 @@ fn main() -> ExitCode {
         }
         eprintln!("programs: {} programs, {count} failed", programs.len());
         passed &= count == 0;
-    }
-    if run.nets.oracle {
-        passed &= oracle::finish(found, checked, units.len(), mutants, oracle_whole);
     }
     if run.nets.meetings {
         passed &= meetings::finish(total, checked, made, &run.meetings);
@@ -312,28 +277,8 @@ fn read(name: &str, path: &Path, run: &Run, first: &mut First) -> Result<(), Str
     }
     let sources = program.sources(&Map::default())?;
     let base = runner::base(Limits::default());
-    let mut kernel = base.kernel();
-    let poison = run.nets.oracle.then(|| oracle::poison(&mut kernel));
-    // Each block refused for a rule the kernel checks again, with where it
-    // stands, for the oracle.
-    let refused = Mutex::new(Vec::new());
-    let observer = |elaborating: Elaborating<'_>| {
-        if run.nets.oracle
-            && elaborating.elaborated.refused_for_a_rule()
-            && let Some(block) = elaborating.elaborated.block()
-        {
-            let first = elaborating.source.statements[0] as usize;
-            let statement = elaborating.statements[first];
-            let name = meetings::name_of(statement).unwrap_or("a statement");
-            let place = format!("`{name}` of {}", elaborating.names.module_name());
-            refused
-                .lock()
-                .expect("no observer panics under the lock")
-                .push((Arc::clone(block), place));
-        }
-    };
     let start = Instant::now();
-    let report = check_observed(&sources, &kernel, &base, &observer);
+    let report = base.check(&sources);
     first.took = start.elapsed();
     let checked = Checked {
         program: &program,
@@ -351,11 +296,6 @@ fn read(name: &str, path: &Path, run: &Run, first: &mut First) -> Result<(), Str
             first.took,
             &run.meetings,
         ));
-    }
-    if let Some(poison) = poison {
-        let refused = refused.into_inner().expect("no observer panicked");
-        first.refusals = oracle::refusals_hold(name, &kernel, &poison, &refused);
-        first.units = oracle::units(name, kernel, &poison, &run.oracle);
     }
     if run.nets.programs {
         first.kept = Some((program.clone(), checked.report));

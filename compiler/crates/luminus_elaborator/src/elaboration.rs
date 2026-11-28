@@ -657,9 +657,6 @@ pub(crate) struct Elaboration<'s> {
 
     /// The cycles of calls of the block (`termination.rs`).
     pub(crate) cycles: crate::termination::Cycles,
-    /// Whether a judgement the kernel makes again refused the block once
-    /// its statements were written (`definition.rs`, `judged`).
-    pub(crate) refused_for_a_rule: bool,
 
     pub(crate) places: Vec<Place>,
     /// Where each site was written, for what its levels refuse.
@@ -790,7 +787,6 @@ impl<'s> Elaboration<'s> {
             finishing: false,
             conditions_asked: Vec::new(),
             cycles: crate::termination::Cycles::default(),
-            refused_for_a_rule: false,
             places: Vec::new(),
             sequences_ended: Vec::new(),
             closed: Vec::new(),

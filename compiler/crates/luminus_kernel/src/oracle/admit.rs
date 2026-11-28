@@ -57,9 +57,8 @@ use crate::rules::facts::{Keeping, Ranks};
 use crate::rules::level::check_table;
 use crate::rules::rules_in_force::{InForce, Rule, Rules, Symbol};
 use crate::rules::run::{Limits, Refusal, Wrong};
-use crate::rules::stated::{RowsInForce, StatedRow, StatedRows};
+use crate::rules::stated::{RowsInForce, StatedRow};
 use crate::rules::termination::AwaitedSignature;
-use crate::rules::tries::{Tried, Trying};
 use crate::rules::typed::Typed;
 use crate::rules::typed::{Expected, Frozen};
 use crate::rules::value::{Environment, Global, Region, Value};
@@ -681,27 +680,6 @@ fn role_of(lemma: &Arc<Block>, member: Member) -> Option<(Stating, Option<Symbol
     Some((stating, named))
 }
 
-/// The rows a block the kernel admitted read, each with the member that
-/// answered it: the members it states it read in a role. Admitted, it
-/// states exactly what the rows of its scope answered for every row
-/// its rules asked (`Kernel::admit`), so a copy of it is shown again
-/// with these and no scope. O(the mentions it states).
-#[must_use]
-pub fn rows_stated(block: &Block) -> StatedRows {
-    let mut rows = StatedRows::default();
-    for &mention in block.rules() {
-        if let Some((lemma, member)) = stated_member(block, mention)
-            && let Some((stating, named)) = role_of(lemma, member)
-        {
-            rows.insert(
-                StatedRow::Stating(stating, named),
-                (Arc::clone(lemma), member),
-            );
-        }
-    }
-    rows
-}
-
 /// A block the kernel admitted. Only `Kernel::admit` makes one.
 #[derive(Clone, Debug)]
 pub struct Admitted {
@@ -751,12 +729,6 @@ pub struct AdmittedBlocks {
 type Shapes = Map<(Shape, Vec<u8>), Arc<Block>>;
 
 impl AdmittedBlocks {
-    /// Every block, in no order. O(the blocks).
-    #[must_use]
-    pub fn blocks(&self) -> Vec<Arc<Block>> {
-        self.blocks.values().cloned().collect()
-    }
-
     /// Whether these are the blocks of another value: one freeze. O(1).
     #[must_use]
     pub fn same(&self, other: &Self) -> bool {
@@ -801,19 +773,12 @@ impl Kernel {
     /// set of blocks, with a region of its own.
     #[must_use]
     pub fn beside(&self) -> Self {
-        self.beside_within(self.limits)
-    }
-
-    /// A kernel that admits into the same set of blocks, within other
-    /// bounds or with another tuning.
-    #[must_use]
-    pub fn beside_within(&self, limits: Limits) -> Self {
         Self {
             admitted: Arc::clone(&self.admitted),
             shapes: Arc::clone(&self.shapes),
             beneath: self.beneath.clone(),
             region: Region::new(),
-            limits,
+            limits: self.limits,
         }
     }
 
@@ -852,27 +817,6 @@ impl Kernel {
         self.limits
     }
 
-    /// Whether a block is admitted, by this kernel, those beside it or
-    /// beneath. O(1).
-    #[must_use]
-    pub fn admits(&self, block: &Arc<Block>) -> bool {
-        let key = Arc::as_ptr(block) as usize;
-        self.beneath.blocks.contains_key(&key)
-            || self
-                .admitted
-                .lock()
-                .expect("no admission panics")
-                .contains_key(&key)
-    }
-
-    /// Every block admitted by this kernel and those beside it, in no
-    /// order, and none of those beneath. O(the blocks).
-    #[must_use]
-    pub fn admitted(&self) -> Vec<Arc<Block>> {
-        let admitted = self.admitted.lock().expect("no admission panics");
-        admitted.values().cloned().collect()
-    }
-
     /// Checks a block and admits it, in one walk of its terms. The
     /// block is shown before it is shared, with who finds the ranks of
     /// its levels (`facts.rs`): the walk keeps each fact about levels
@@ -894,7 +838,7 @@ impl Kernel {
         rows: RowsInForce<'_>,
         ranks: impl Ranks + 'static,
     ) -> Shown {
-        self.admit_reading(block, rows, ranks, &[], true).0
+        self.admit_reading(block, rows, ranks, true)
     }
 
     /// Admits a block read back from its record, in one walk of its
@@ -909,7 +853,7 @@ impl Kernel {
         rows: RowsInForce<'_>,
         ranks: impl Ranks + 'static,
     ) -> Shown {
-        self.admit_reading(block, rows, ranks, &[], false).0
+        self.admit_reading(block, rows, ranks, false)
     }
 
     /// Admits a block its elaboration checked: every block it imports is
@@ -995,38 +939,14 @@ impl Kernel {
         }
     }
 
-    /// Admits a block as `admit` does, and tries each pair of a term of
-    /// the block and an alternative of it, a term of the block that its
-    /// members do not reach, where the walk first reaches the term
-    /// (`tries.rs`): what each try answered, in their order. The block
-    /// is admitted or refused as it would be with no try.
-    ///
-    /// Time: what `admit` costs, and for each try the walk of its
-    /// alternative until it ends or is refused.
-    pub fn admit_trying(
-        &mut self,
-        block: Block,
-        rows: RowsInForce<'_>,
-        ranks: impl Ranks + 'static,
-        tries: &[(Term, Term)],
-    ) -> (Shown, Vec<Tried>) {
-        let (shown, answers) = self.admit_reading(block, rows, ranks, tries, true);
-        (
-            shown,
-            answers.unwrap_or_else(|| vec![Tried::NotWalked; tries.len()]),
-        )
-    }
-
-    /// The admission, with the tries of its walk: what each answered,
-    /// none where the block was refused before its walk.
+    /// The admission of a block, in one walk of its terms.
     fn admit_reading(
         &mut self,
         mut block: Block,
         rows: RowsInForce<'_>,
         ranks: impl Ranks + 'static,
-        tries: &[(Term, Term)],
         states_what_it_read: bool,
-    ) -> (Shown, Option<Vec<Tried>>) {
+    ) -> Shown {
         let refused = |reason| Refused {
             member: None,
             reason,
@@ -1039,48 +959,33 @@ impl Kernel {
         });
         drop(admitted);
         if !all {
-            return (
-                Shown {
-                    block: Arc::new(block),
-                    admitted: Err(refused(Wrong::NotAdmitted)),
-                    blamed: None,
-                },
-                None,
-            );
+            return Shown {
+                block: Arc::new(block),
+                admitted: Err(refused(Wrong::NotAdmitted)),
+                blamed: None,
+            };
         }
         // What a block states of its levels is the walk's to write: the
         // walk reads the `max` of a sort of the block in work from the
         // block, so a table stated before it would be read unchecked.
         block.forget_levels();
-        let (walked, asked, recorded, blamed, given) = {
+        let (walked, asked, recorded, blamed) = {
             let stated = match Stated::of(&block) {
                 Ok(stated) => stated,
                 Err(reason) => {
-                    return (
-                        Shown {
-                            block: Arc::new(block),
-                            admitted: Err(refused(reason)),
-                            blamed: None,
-                        },
-                        None,
-                    );
+                    return Shown {
+                        block: Arc::new(block),
+                        admitted: Err(refused(reason)),
+                        blamed: None,
+                    };
                 }
             };
             let keeping = Keeping::new(self.limits, Box::new(ranks));
-            if tries.is_empty() {
-                let (walked, asked, keeping) =
-                    self.walk(&block, Frozen::new(&block), &stated, rows, keeping);
-                let blamed = keeping.blamed();
-                let recorded = keeping.finish();
-                (walked, asked, recorded, blamed, Vec::new())
-            } else {
-                let trying = Trying::new(tries);
-                let work = Frozen::trying(&block, &trying);
-                let (walked, asked, keeping) = self.walk(&block, work, &stated, rows, keeping);
-                let blamed = keeping.blamed();
-                let recorded = keeping.finish();
-                (walked, asked, recorded, blamed, trying.answers())
-            }
+            let (walked, asked, keeping) =
+                self.walk(&block, Frozen::new(&block), &stated, rows, keeping);
+            let blamed = keeping.blamed();
+            let recorded = keeping.finish();
+            (walked, asked, recorded, blamed)
         };
         // What the block states it read in a role is the walk's to keep
         // too: the rows its rules asked, so that the block states what it
@@ -1125,14 +1030,11 @@ impl Kernel {
             Err(refused) if refused.reason == Wrong::Level => blamed,
             _ => None,
         };
-        (
-            Shown {
-                block,
-                admitted,
-                blamed,
-            },
-            Some(given),
-        )
+        Shown {
+            block,
+            admitted,
+            blamed,
+        }
     }
 
     /// The walk of a block, read as `work`: each member typed by a check
