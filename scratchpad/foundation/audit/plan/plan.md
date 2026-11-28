@@ -498,6 +498,8 @@ and what is left.
 - **Rows.**
   - a5.20, a4.47, a3.52, a6.28, a6.29: programs over the moves of
     `bytes.lus`.
+  - On `main`: a4.47, a3.52, a6.28, a6.29. Left: a5.20, which unit
+    34's mend by range now allows (`unit-47.md`).
 - **Library and model.** The moves over cells in `bytes.lus`. A model row and lemma for each new `external`.
 - **Needs.** Units 26, 31 and 33.
 - **Size.** L, about 3,000 lines.

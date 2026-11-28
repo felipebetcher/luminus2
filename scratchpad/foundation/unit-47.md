@@ -123,71 +123,36 @@ with its trait and instance.
 
 ## State
 
-Open. On the branch, pushed (`unit/47-bytes`):
+Open. Two parts landed on `main`: the moves (`e9cb6fb41`), and a3.52,
+the checker's memory (this branch, `unit/47-bytes`). a3.52 stands as:
 
-- The laws of `retype` as rules of computation (`memory.lus`).
-- Seven defects fixed at their cause, each in a commit of its own with
-  the program that shows it:
-  - the closure: a congruence with no argument proved (`By::Converts`);
-  - decided equality: a rule on a call of an external not read;
-  - the worklist of conditional rules: arguments of a call with no rule
-    skipped, and a call of a definition not visited opened;
-  - `cast_where_equal`: gave up on any unknown in either type, where only
-    the paths that differ matter (likely unit 34's open item 1 too);
-  - `is_open`: a proof left open made an address open;
-  - the hole of `Valid`: `to_bytes(item)` not found behind a definition
-    that opens to it (`content_bytes`);
-  - decided equality: a hole of an equation whose sides convert was not
-    proved by `.Reflexivity`.
-- The step `Retype` (kernel `AddressStep::Retype`, search `Step::Retype`),
-  the trait `Reinterpretable` and its instance at `Access`, the cut and
-  the way back (`tokens/reinterpreted.rs`), `value(number(n))` as `n`.
-  `tests/memory/bytes.lus`: the moves both ways, below part 1, an empty
-  cell, `copy_bytes` (a4.47), a narrower cell read, LUS4019, LUS3005,
-  and LUS3002 for a layout not whole (a6.28).
-- `tests/memory/bytes.lus` also holds a6.29: `freeze_bytes` over the
-  bytes of a cell holding an address, with `pieces` and `value_piece`.
-- The net over every program passed (450), and the meetings with every
-  pair on the fixes and the step (54,618 checks); the last fix, of
-  `.Reflexivity`, passed the net over every program and `net=meetings`.
-- Landed on `main` at `e9cb6fb41`, a part whole in itself; the unit
-  stays open for what follows. The landing found one more defect, in
-  the oracle: its `ghost` mutant counted a field of a constructor of a
-  `ghost type` and a term inside an argument of an erased call as
-  places where code runs (`6d38cc5ae`).
-- Counts after the part landed: 380 externals, 49 rows owed, as
-  before (`sh model/rows.sh --count`).
+- `from_numbers` is a definition of `bytes.lus`, `wrapping_convert` of
+  `little_endian(values)`, each step a wrapping form whose equation
+  names its value: on closed numbers it is the literal. The external
+  went, its law `bytes_from_numbers` stands over the same definition
+  (`widths.v`, `from_numbers_int`). Counts: 380 externals and 49 rows
+  owed before, 379 and 49 after.
+- `freeze_bytes` names `values == frozen(cells, undefined)`, `frozen` a
+  definition of `bytes.lus`, `undefined` a ghost field of the call; the
+  facts `stays` and `pieces` are lemmas (`frozen_keeps_number`,
+  `frozen_keeps_piece`). The model states it over `frozen`
+  (`std/bytes.v`, `frozen_of`).
+- `equation.rs` reads a result whose first field a later equation names,
+  `r == v`, with each field between left to the call (a projection
+  nothing opens, `left_to_call`); such a call computes only under a
+  projection of another field.
+- `tests/constants/checker_memory_bytes.lus`: an integer read from
+  numbers, the bytes of a value frozen, an empty cell frozen and an
+  address of the checker's memory frozen (both LUS2029).
 
-What is left, in order:
-
-1. The narrower cell's way back into the wider cell: the mend of the
-   range of its bytes with the rest, unit 34's mend by range, not on
-   `main` on November 28. Fetch `origin/main` first; with the mend there, `mended` in
-   `reinterpreted.rs` takes the narrower token to its bytes, mends them
-   with the rest, then `as_value` at the wide type. Without it, the row
-   stays open here.
-2. a3.52, the checker's memory: what a cell holds is in the type of its
-   access, so `bytes_of` already gives `to_bytes` of a closed value as
-   numbers, and a value read back is the value (`to_bytes_item`). Owed:
-   - `from_numbers` on closed numbers computes to the integer (an
-     integer read through a view from numbers is `from_numbers(...)`,
-     stuck today). The design: `from_numbers` a definition, the `.value`
-     of an external renamed from it whose result is named by an
-     equation, `(value: FixedInteger(sign, width), same: pattern(value)
-     == modulo(little_endian(values), power_of_two(bits(width))))`, the
-     shape `wrapping_convert` has, which `equation.rs` reads on closed
-     numbers; `little_endian` a definition of `bytes.lus`. In the model
-     it is `from_numbers` of `widths.v` with `pattern_from_numbers` and
-     `wrap_z_mod`: a row `fact`, proved, the count of externals the
-     same;
-   - `freeze_bytes` computed where the checker runs: its result named
-     so `equation.rs` reads it (a field `values` a later equation
-     names), with the model's lemma in `std/bytes.v` stated again;
-   - a piece of an address of the checker's memory stays stuck (true
-     today: `piece` is erased and `value` of one has no rule).
-3. The rows' programs into `tests/` whole, `tests/meetings/pairs.txt`
-   written again (`-- net=meetings`), the plan's entry and this file
-   gone in the commit that lands.
+What is left: a5.20, the narrower cell's way back into the wider cell.
+Unit 34's mend by range is on `main` (`2125c17bc`, `tokens/sliced.rs`,
+`mended`). `mended` in `reinterpreted.rs` takes the narrower token to
+its bytes, mends them with the rest by `sliced::mended`, then
+`as_value` at the wide type. Unit 41 changed `reinterpreted.rs`
+(`from_bytes` reads through `heads::where_it_stands`, `2a3cadd88`).
+The program: `narrower` in `tests/memory/bytes.lus`, its `drop`s
+replaced by the cell read back whole.
 
 What the documents do not say:
 
