@@ -1600,12 +1600,16 @@ impl Quote {
                 Ok(Self::builder(check).projection(inner, field))
             }
             Some(EliminationShape::Match(closure)) => {
-                // Where the scrutinee was written as the variable of the
-                // motive abstracted, whatever its head, the `match` is on
+                // Where the value the `match` takes apart is the scrutinee
+                // of the motive abstracted, whatever its head and however
+                // it is written, a name bound to it too, the `match` is on
                 // that variable now.
-                let over = match self.abstracted {
-                    Some((_, level)) if inner == Self::builder(check).at(level) => {
-                        check.state.region.neutrals[neutral.0].eliminated()
+                let over = match (
+                    self.abstracted,
+                    check.state.region.neutrals[neutral.0].eliminated(),
+                ) {
+                    (Some((scrutinee, _)), Some(taken)) if check.occurs_as(taken, scrutinee)? => {
+                        Some(taken)
                     }
                     _ => None,
                 };
@@ -1650,7 +1654,7 @@ impl Quote {
 
     /// A `match` written back on a scrutinee already written, its motive
     /// and its branches read from its closure. Where the scrutinee, the
-    /// value `over`, was written as the variable of a motive, each branch
+    /// value `over`, is the variable of a motive, each branch
     /// states what the rule binds on a variable of its type (`probe`):
     /// the equations of the indices it stated, and not the equation of
     /// the scrutinee against its constructor, which a branch stated last
