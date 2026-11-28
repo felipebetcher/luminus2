@@ -31,8 +31,9 @@ pub(super) fn thawed(
     let Some(type_) = instance.trait_at(check)? else {
         return Ok(None);
     };
-    let weak = check.weak_head(type_)?;
-    let (Shape::Rigid(_, Some(families)), _) = check.shape(weak)? else {
+    let Some((_, Some(families))) =
+        crate::shapes::called(check, crate::shapes::Stands::WhereTheStepStands, type_)?
+    else {
         return Ok(None);
     };
     let fact = check.argument_at(families, 1)?;
@@ -48,9 +49,12 @@ pub(super) fn thawed(
         (Role::TextAddress, Role::TextFrozen),
         (Role::ConstantAddress, Role::ConstantFrozen),
     ] {
-        if let Some(arguments) =
-            crate::roles::library_call(check, asked_address.root, &[address_of])?
-            && let Some(fact) = memory_value(check, frozen_of, &arguments)?
+        if let Some(arguments) = crate::roles::library_call(
+            check,
+            crate::shapes::Stands::WhereTheStepStands,
+            asked_address.root,
+            &[address_of],
+        )? && let Some(fact) = memory_value(check, frozen_of, &arguments)?
         {
             let type_ = check
                 .type_of_waiting(fact)?

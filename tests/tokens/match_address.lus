@@ -28,14 +28,43 @@ written = function (side: Side, a: Pointer(u64), b: Pointer(u64), x: ghost u64, 
 };
 
 // The scrutinee is a field of a binder with no value, which no `match` of
-// the program opened: it is first bound with no name, the binder opened
-// in front, and the field read as the name it gets.
+// the program opened: it is first bound with no name, and the cases read
+// the equation over the variable that stands for it.
 Choice = free type { (side: Side, count: u64) };
 external chosen: function (choice: Choice, first: Pointer(u64), second: Pointer(u64))
     -> (larger: Pointer(u64), same: Equal(larger, match choice.side { .First { first } .Second { second } }));
 field_of_binder = function (choice: Choice, a: Pointer(u64), b: Pointer(u64), x: ghost u64, y: ghost u64,
                             ha: Access(a, x), hb: Access(b, y)) -> (value: u64, ha: Access(a, x), hb: Access(b, y)) {
     (larger) = chosen(choice = choice, first = a, second = b);
+    value = larger.dereference;
+    (value = value, ha = _, hb = _)
+};
+
+// The scrutinee is a field of what a call gives, which has a value: the
+// `match` written is on the field, each branch with the equation of the
+// field and its constructor, along which the token is cast.
+external pick_choice: function (first: Pointer(u64), second: Pointer(u64))
+    -> (choice: Choice, larger: Pointer(u64),
+        same: Equal(larger, match choice.side { .First { first } .Second { second } }));
+field_of_call = function (a: Pointer(u64), b: Pointer(u64), x: ghost u64, y: ghost u64,
+                          ha: Access(a, x), hb: Access(b, y)) -> (value: u64, ha: Access(a, x), hb: Access(b, y)) {
+    (larger) = pick_choice(first = a, second = b);
+    value = larger.dereference;
+    (value = value, ha = _, hb = _)
+};
+
+// The scrutinee is `ghost`: the `match` written gives tokens alone, so
+// its value is out of the program and it runs nothing, whatever its
+// constructors (`language/theory.md`, rule 5).
+external pick_ghost: function (first: Pointer(u64), second: Pointer(u64), x: ghost u64 = _, y: ghost u64 = _,
+                 left: Access(first, x, part = _) = _, right: Access(second, y, part = _) = _)
+    -> (is_second: ghost Decision(natural(x) < natural(y)),
+        larger: Pointer(u64),
+        same: Equal(larger, match is_second { .Yes { second } .No { first } }),
+        left, right);
+ghost_scrutinee = function (a: Pointer(u64), b: Pointer(u64), x: ghost u64, y: ghost u64,
+                            ha: Access(a, x), hb: Access(b, y)) -> (value: u64, ha: Access(a, x), hb: Access(b, y)) {
+    (larger) = pick_ghost(first = a, second = b);
     value = larger.dereference;
     (value = value, ha = _, hb = _)
 };

@@ -23,9 +23,18 @@
 //! neutral eliminates. The first variable is split. Where there is none,
 //! the first other value is taken over by a new variable `s`, with
 //! `Equal(e, s)` and each hypothesis that reads `e` read over `s`, the
-//! goal too, and `s` is split (`generalized`): `(function (s, h: Equal(e,
-//! s), h1: H1(s), ..) -> G(s) { match s { .. } })(e, .Reflexivity, h1,
-//! ..)`. As Lean's `split` generalizes the discriminant of a `match`.
+//! goal too, and `s` is split (`generalized`), as Lean's `split`
+//! generalizes the discriminant of a `match`. The proof is the `match` on
+//! `e` itself, whose motive takes the hypotheses read over its variable
+//! and whose branches have the rule's own `Equal(e, .C(fields))` for the
+//! equation: `(match e { .C(..) { function (h1: H1(.C(..)), ..) { .. } }
+//! })(h1, ..)` (`luminus_kernel`, `TakenOver`). A `match` on a value that
+//! waits is stuck, so the proof is written back as it was checked; the
+//! function of `s` called on `e` would reduce, and its binders would hold
+//! the hypotheses at their types over `e`. A value taken over at another
+//! type than its own, an array by the list of its cells, is no scrutinee
+//! of the rule of a `match`, and its proof stays that function, called on
+//! `e`, `.Reflexivity` and the proofs of the hypotheses.
 //!
 //! **The split.** Every constructor of the former of the type is asked of
 //! the kernel's probe, the unification of `match` (`Check::probe`): one
@@ -144,7 +153,6 @@ pub(crate) fn split(
                     taken,
                     bounded,
                     decided,
-                    in_case: true,
                 };
                 let split = Split {
                     variable,
@@ -162,7 +170,6 @@ pub(crate) fn split(
                     taken: taken.clone(),
                     bounded,
                     decided: decided.clone(),
-                    in_case: true,
                 };
                 if let Some(answer) = split_decision(check, goal, when, base, condition)? {
                     return Ok(Some(answer));
@@ -208,7 +215,6 @@ pub(crate) fn split(
             taken,
             bounded,
             decided,
-            in_case: true,
         };
         let split = Split {
             variable,
@@ -260,7 +266,6 @@ pub(crate) fn split(
             taken: taken.clone(),
             bounded,
             decided: decided.clone(),
-            in_case: true,
         };
         if let Some(answer) =
             generalized(check, goal, when, base, (scrutinee, type_, count, former))?
@@ -284,7 +289,6 @@ pub(crate) fn split(
             taken: taken.clone(),
             bounded,
             decided: decided.clone(),
-            in_case: true,
         };
         if let Some(answer) = split_decision(check, goal, when, base, equation)? {
             return Ok(Some(answer));
@@ -362,21 +366,7 @@ type Bounds = (Option<Value>, Value);
 /// where it is zero. None for any other atom. O(the constructors), a
 /// probe and a weak head each.
 fn bounds(check: &mut Elaborator<'_>, atom: Value) -> Elab<Option<Bounds>> {
-    let weak = check.weak_head(atom)?;
-    let (Shape::Neutral(neutral), _) = check.shape(weak)? else {
-        return Ok(None);
-    };
-    let shape = check.neutral(neutral);
-    let (Some(EliminationShape::Match(_)), None, HeadShape::Local(variable)) =
-        (shape.elimination, shape.of, shape.head)
-    else {
-        return Ok(None);
-    };
-    if check.local_value(variable).is_some() {
-        return Ok(None);
-    }
-    let type_ = check.local_type(variable);
-    let Some(count) = check.constructors_split(type_)? else {
+    let Some((variable, type_, count)) = waited_variable(check, atom)? else {
         return Ok(None);
     };
     let environment = check.writer().environment_now();
@@ -432,16 +422,45 @@ fn spent(check: &mut Elaborator<'_>, goal: &Goal<'_>) -> Elab<bool> {
     Ok(crate::deciders::budget(check, goal)?.split())
 }
 
-/// The former at the weak head of a type.
-fn former_of(check: &mut Elaborator<'_>, type_: Value) -> Elab<Option<Former>> {
-    let weak = check.weak_head(type_)?;
-    Ok(match check.shape(weak)? {
-        (Shape::Rigid(mentioned, _), _) => Some((
-            crate::constructors::address(mentioned.block).unwrap_or(0),
-            mentioned.member.index() as u32,
-        )),
-        _ => None,
-    })
+/// The variable with no value a value waits on by a `match` at its weak
+/// head, its type, and how many constructors that type splits into;
+/// none for any other value. What `bounds` and `inverse` probe.
+fn waited_variable(
+    check: &mut Elaborator<'_>,
+    value: Value,
+) -> Elab<Option<(Local, Value, usize)>> {
+    let weak = check.weak_head(value)?;
+    let Some(neutral) = crate::shapes::stuck(check, crate::shapes::Stands::AsItStands, weak)?
+    else {
+        return Ok(None);
+    };
+    let shape = check.neutral(neutral);
+    let (Some(EliminationShape::Match(_)), None, HeadShape::Local(variable)) =
+        (shape.elimination, shape.of, shape.head)
+    else {
+        return Ok(None);
+    };
+    if check.local_value(variable).is_some() {
+        return Ok(None);
+    }
+    let type_ = check.local_type(variable);
+    Ok(check
+        .constructors_split(type_)?
+        .map(|count| (variable, type_, count)))
+}
+
+/// The former at the weak head of a type, by the address of its block
+/// and its place there.
+pub(crate) fn former_of(check: &mut Elaborator<'_>, type_: Value) -> Elab<Option<Former>> {
+    Ok(
+        match crate::shapes::called(check, crate::shapes::Stands::AsItStands, type_)? {
+            Some((mentioned, _)) => Some((
+                crate::constructors::address(mentioned.block).unwrap_or(0),
+                mentioned.member.index() as u32,
+            )),
+            _ => None,
+        },
+    )
 }
 
 /// The scrutinees of the `match`es the values wait on, in the order the
@@ -582,7 +601,6 @@ fn split_variable(
             taken: base.taken.clone(),
             bounded: base.bounded,
             decided: base.decided.clone(),
-            in_case: true,
         };
         let answer = check.nested(|check| {
             let (at_head, decider) = deciders::at_head(check, motive)?;
@@ -623,6 +641,7 @@ fn split_variable(
             scrutinee: variable,
             motive: Box::new(ProofPart::Value(motive)),
             branches,
+            over: None,
         },
     }))
 }
@@ -729,7 +748,6 @@ fn split_decision(
             taken: base.taken.clone(),
             bounded: base.bounded,
             decided,
-            in_case: true,
         };
         let answer = check.nested(|check| {
             let (at_head, decider) = deciders::at_head(check, goal.type_())?;
@@ -761,6 +779,7 @@ fn split_decision(
         scrutinee: variable,
         motive: Box::new(ProofPart::Value(goal.type_())),
         branches,
+        over: None,
     };
     let binders = vec![(variable, ProofPart::Value(decision_type), None)];
     Ok(Some(Answer::Proved(Proof {
@@ -798,7 +817,9 @@ pub(crate) fn constructor_head(
     {
         weak = check.constructor_written(weak)?;
     }
-    let (Shape::Rigid(mentioned, _), _) = check.shape(weak)? else {
+    let Some((mentioned, _)) =
+        crate::shapes::called(check, crate::shapes::Stands::AsItStands, weak)?
+    else {
         return Ok(None);
     };
     let declaration = match mentioned.block {
@@ -839,21 +860,7 @@ pub(crate) fn inverse(
     check: &mut Elaborator<'_>,
     call: Value,
 ) -> Elab<Option<(Local, Vec<ConstructorHead>)>> {
-    let weak = check.weak_head(call)?;
-    let (Shape::Neutral(neutral), _) = check.shape(weak)? else {
-        return Ok(None);
-    };
-    let shape = check.neutral(neutral);
-    let (Some(EliminationShape::Match(_)), None, HeadShape::Local(variable)) =
-        (shape.elimination, shape.of, shape.head)
-    else {
-        return Ok(None);
-    };
-    if check.local_value(variable).is_some() {
-        return Ok(None);
-    }
-    let type_ = check.local_type(variable);
-    let Some(count) = check.constructors_split(type_)? else {
+    let Some((variable, type_, count)) = waited_variable(check, call)? else {
         return Ok(None);
     };
     let environment = check.writer().environment_now();
@@ -896,20 +903,8 @@ fn generalized(
     )?
     .0;
     let equation = check.proof_binder(equation_type);
-    let reflexive = crate::unify::applied(
-        check,
-        luminus_kernel::Callee::Member(equal),
-        &[type_, scrutinee, scrutinee],
-    )?
-    .0;
-    let reflexivity = crate::unify::constructor_fields(check, reflexive, 0, &[])?
-        .and_then(|at| at.value)
-        .ok_or(luminus_kernel::Wrong::Malformed)?;
-    let mut binders = vec![
-        (variable, ProofPart::Value(type_), None),
-        (equation, ProofPart::Value(equation_type), None),
-    ];
-    let mut arguments = vec![ProofPart::Value(scrutinee), ProofPart::Value(reflexivity)];
+    let mut binders = Vec::new();
+    let mut arguments = Vec::new();
     let mut inside = Vec::with_capacity(base.hypotheses.len() + 1);
     for &(proof, type_) in &base.hypotheses {
         match check.over_variable(type_, scrutinee, variable) {
@@ -929,7 +924,7 @@ fn generalized(
         Ok(None) | Err(_) => goal.type_(),
     };
     // A split that takes nothing over reduces nothing.
-    if binders.len() == 2 && motive == goal.type_() {
+    if binders.is_empty() && motive == goal.type_() {
         return Ok(None);
     }
     inside.push((Value::Local(equation), equation_type));
@@ -941,7 +936,6 @@ fn generalized(
         taken,
         bounded: base.bounded,
         decided: base.decided,
-        in_case: true,
     };
     let split = Split {
         variable,
@@ -951,23 +945,81 @@ fn generalized(
         ancestry: Rc::from([]),
     };
     let cases = match split_variable(check, goal, when, motive, within, split)? {
-        Answer::Proved(proof) => proof.result,
+        Answer::Proved(proof) => proof,
         other => return Ok(Some(other)),
     };
-    let function_type = ProofPart::FunctionType {
-        binders: binders.clone(),
-        result: Box::new(ProofPart::Value(motive)),
+    // A value of another type than the variable, an array taken over by
+    // the list of its cells, is no scrutinee of the rule of a `match`:
+    // the proof is the function of the variable, its equation and the
+    // hypotheses, called on the value, `.Reflexivity` and their proofs.
+    let own_type = match check.type_of_value(scrutinee)? {
+        Some(of) => check.converts_as_it_stands(of, type_)?,
+        None => true,
     };
-    let function = ProofPart::Function {
+    if !own_type {
+        let reflexive = crate::unify::applied(
+            check,
+            luminus_kernel::Callee::Member(equal),
+            &[type_, scrutinee, scrutinee],
+        )?
+        .0;
+        let reflexivity = crate::unify::constructor_fields(check, reflexive, 0, &[])?
+            .and_then(|at| at.value)
+            .ok_or(luminus_kernel::Wrong::Malformed)?;
+        let mut all = vec![
+            (variable, ProofPart::Value(type_), None),
+            (equation, ProofPart::Value(equation_type), None),
+        ];
+        all.append(&mut binders);
+        let mut given = vec![ProofPart::Value(scrutinee), ProofPart::Value(reflexivity)];
+        given.append(&mut arguments);
+        let function_type = ProofPart::FunctionType {
+            binders: all.clone(),
+            result: Box::new(ProofPart::Value(motive)),
+        };
+        let function = ProofPart::Function {
+            binders: all,
+            body: Box::new(cases.result),
+        };
+        return Ok(Some(Answer::Proved(Proof {
+            steps: vec![ProofStep {
+                type_: function_type,
+                value: function,
+                names: None,
+            }],
+            result: ProofPart::Apply(Box::new(ProofPart::Step(0)), given),
+        })));
+    }
+    let Proof {
+        steps,
+        result:
+            ProofPart::Cases {
+                scrutinee: taken,
+                motive,
+                branches,
+                over: None,
+            },
+    } = cases
+    else {
+        return Err(luminus_kernel::Wrong::Malformed.into());
+    };
+    // The `match` on the value itself, so that the proof is written back
+    // as it was checked (`TakenOver`): the variable and its equation are
+    // the rule's own in each branch, and the hypotheses taken over are
+    // binders of its motive.
+    let over = luminus_kernel::TakenOver {
+        value: scrutinee,
+        equation,
         binders,
-        body: Box::new(cases),
+        arguments,
     };
     Ok(Some(Answer::Proved(Proof {
-        steps: vec![ProofStep {
-            type_: function_type,
-            value: function,
-            names: None,
-        }],
-        result: ProofPart::Apply(Box::new(ProofPart::Step(0)), arguments),
+        steps,
+        result: ProofPart::Cases {
+            scrutinee: taken,
+            motive,
+            branches,
+            over: Some(Box::new(over)),
+        },
     })))
 }

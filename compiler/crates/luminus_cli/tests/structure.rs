@@ -561,16 +561,16 @@ const DECIDERS: &[Decider] = &[
         "luminus_elaborator/",
         &[
             (
-                "luminus_elaborator/src/roles.rs free library_call",
+                "luminus_elaborator/src/roles.rs free played_call",
                 "the one finder of a call of the member that plays a role",
+            ),
+            (
+                "luminus_elaborator/src/shapes.rs free member_called",
+                "the member a value is a call of at its weak head, rigid or waiting",
             ),
             (
                 "luminus_elaborator/src/unify.rs free side_of",
                 "the head a side of an equation is kept under, whatever member it is",
-            ),
-            (
-                "luminus_elaborator/src/root_module.rs free head_arguments",
-                "the former of a type at its weak head, a former alone among them",
             ),
             (
                 "luminus_elaborator/src/valid.rs free in_hand_read",
@@ -1532,6 +1532,179 @@ const DECIDERS: &[Decider] = &[
     // tracked function, which a call there refused (LUS4021).
     ("=> luminus_terms::Kind::Runs", "luminus_elaborator/", &[]),
     ("=> Kind::Runs", "luminus_elaborator/", &[]),
+    // A value read by its shape (`luminus_kernel`, `shape.rs`), where an
+    // unknown at the head is one of the answers: a reader that sends what
+    // it does not match to an `else` takes a part of a loop's head for
+    // "none". So the elaborator reads a value by its shape through one
+    // reader for each question (`shapes.rs`), told where it reads, and
+    // the places below read every shape, name the unknown, or read a
+    // term as written, before it is opened.
+    (
+        ".shape(",
+        "luminus_elaborator/",
+        &[
+            (
+                "luminus_elaborator/src/cases.rs free constructor_head",
+                "a list written as a literal read as its constructors, as the kernel reads it",
+            ),
+            (
+                "luminus_elaborator/src/cases.rs free waited",
+                "the walk for what a value waits on by a `match`, through every head",
+            ),
+            (
+                "luminus_elaborator/src/constructors.rs free constructing",
+                "an unknown type expected of a constructor is its own error, LUS2014",
+            ),
+            (
+                "luminus_elaborator/src/decide.rs free at_head",
+                "the stop of `goal_head`, which waited on an unknown before",
+            ),
+            (
+                "luminus_elaborator/src/decide.rs free decided_at",
+                "the stop of `goal_head`, which waited on an unknown before",
+            ),
+            (
+                "luminus_elaborator/src/deciders.rs free played_at",
+                "the stop of `goal_head`, which waited on an unknown before",
+            ),
+            (
+                "luminus_elaborator/src/equality.rs free call_node",
+                "decided equality: a term as written, before it is opened, interned by its head",
+            ),
+            (
+                "luminus_elaborator/src/equality.rs free closed",
+                "decided equality: a node of the closure that is a literal, as written",
+            ),
+            (
+                "luminus_elaborator/src/equality.rs free computed",
+                "decided equality: a value computed as far as it goes, a literal or a variable",
+            ),
+            (
+                "luminus_elaborator/src/equality.rs free holds_equal",
+                "decided equality: a call as written, rigid or waiting",
+            ),
+            (
+                "luminus_elaborator/src/equality.rs free intern_once",
+                "decided equality: a term as written, by every head the closure interns",
+            ),
+            (
+                "luminus_elaborator/src/equality.rs free without_body",
+                "decided equality: the member at the head of a call that waits",
+            ),
+            (
+                "luminus_elaborator/src/equality.rs free written_calls",
+                "decided equality: the calls a goal writes, rigid or waiting",
+            ),
+            (
+                "luminus_elaborator/src/expression.rs free may_be_sort",
+                "a type that is a sort or may become one: an unknown or a call that waits",
+            ),
+            (
+                "luminus_elaborator/src/expression.rs free signs_of",
+                "waits on an unknown head where the fields of a type are asked",
+            ),
+            (
+                "luminus_elaborator/src/judgment.rs free bound_at",
+                "a rule's reading of the bounded side of an order, which answers a refusal",
+            ),
+            (
+                "luminus_elaborator/src/local.rs free held",
+                "`Names::shape`, the block of a shape, no value",
+            ),
+            (
+                "luminus_elaborator/src/meetings.rs free arguments",
+                "where paths meet a type is read before any definition in it unfolds",
+            ),
+            (
+                "luminus_elaborator/src/meetings.rs free same_head",
+                "where paths meet a type is read before any definition in it unfolds",
+            ),
+            (
+                "luminus_elaborator/src/operators.rs free head_member",
+                "the member a value is read to through the unfoldings of its own block",
+            ),
+            (
+                "luminus_elaborator/src/outside.rs free shape",
+                "`Names::shape`, the block of a shape, no value",
+            ),
+            (
+                "luminus_elaborator/src/roles.rs free played_call",
+                "a call of a role's member read through its bindings, before a definition unfolds",
+            ),
+            (
+                "luminus_elaborator/src/rows.rs method kind",
+                "waits on an unknown head where the constructors of a type are asked",
+            ),
+            (
+                "luminus_elaborator/src/shapes.rs free called_as_it_stands",
+                "the one reader of the member at a value's head",
+            ),
+            (
+                "luminus_elaborator/src/shapes.rs free kind",
+                "the one reader of the kind of a type",
+            ),
+            (
+                "luminus_elaborator/src/shapes.rs free literal",
+                "the one reader of whether a value is a literal",
+            ),
+            (
+                "luminus_elaborator/src/shapes.rs free member_called",
+                "the one reader of the member a value is a call of, rigid or waiting",
+            ),
+            (
+                "luminus_elaborator/src/shapes.rs free stuck",
+                "the one reader of the neutral a value is",
+            ),
+            (
+                "luminus_elaborator/src/some.rs free view_at",
+                "waits on an unknown value a view is asked at",
+            ),
+            (
+                "luminus_elaborator/src/statements.rs free block_value",
+                "a body with no value at a tuple, a record or an unknown type",
+            ),
+            (
+                "luminus_elaborator/src/tags.rs free in_cell",
+                "a value in a cell a branch can name: a variable, a path or a constructor",
+            ),
+            (
+                "luminus_elaborator/src/tokens/mod.rs free refuted_arguments",
+                "an argument of a request that is an unknown, refuted by the contradiction",
+            ),
+            (
+                "luminus_elaborator/src/tokens/request.rs free headed",
+                "the search reads the type a request asks by every head",
+            ),
+            (
+                "luminus_elaborator/src/tokens/request.rs free matched",
+                "the search compares a candidate with a request by every head",
+            ),
+            (
+                "luminus_elaborator/src/tuples.rs free tuple",
+                "a tuple at an unknown type makes its own",
+            ),
+            (
+                "luminus_elaborator/src/unify.rs free side_of",
+                "unification: the head a side of an equation is kept under, as it stands",
+            ),
+            (
+                "luminus_elaborator/src/unify.rs free solved_with",
+                "unification: the unknown and the environment it is read in",
+            ),
+            (
+                "luminus_elaborator/src/unify.rs free spine",
+                "unification: an unknown applied to variables, Miller's pattern",
+            ),
+            (
+                "luminus_elaborator/src/unify.rs free under_number",
+                "unification: a member with no body at an unknown, as a number",
+            ),
+            (
+                "luminus_elaborator/src/valid.rs free closed_number",
+                "a closed number, a literal or the constructors of the `Natural`",
+            ),
+        ],
+    ),
     // Where a part not decided yet may count as differing: where a part
     // that differs opens, and where the reading of a goal keeps two
     // leaves apart, which proves less and chooses nothing.

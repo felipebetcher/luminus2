@@ -1,0 +1,17 @@
+// A default branch is handed the scrutinee back (`language/syntax.md`,
+// The hypotheses of a branch): a name there of a `ghost` scrutinee holds
+// it out of the program, so a `match` on it runs nothing either.
+Choice = free type { Left, Right };
+external Token: tracked Type;
+unheld = function (option: ghost Choice) {
+    match option {
+        .Left { }
+        other { match other { .Left { } .Right { } } }
+    };
+};
+tokened = function (option: ghost Choice, token: Token) -> Token {
+    match option {
+        .Left { token }
+        other { match other { .Left { token } .Right { token } } }
+    }
+};

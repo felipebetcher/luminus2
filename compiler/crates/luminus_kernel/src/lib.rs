@@ -95,7 +95,9 @@ pub use rules::value::{
 pub use writer::applied::Callee;
 pub use writer::builder::{NotFrozen, Writer};
 pub use writer::logged::LoggedEvent;
-pub use writer::proof::{DecidedPart, PartBinder, ProofBinder, ProofCase, ProofPart, ProofStep};
+pub use writer::proof::{
+    DecidedPart, PartBinder, ProofBinder, ProofCase, ProofPart, ProofStep, TakenOver,
+};
 pub use writer::quote::{
     Abstracted, ClosedBinder, Escape, Renaming, Restricts, Target as QuoteTarget, quote,
     quote_abstracting, quote_naming, quote_renamed, quote_settled,

@@ -203,9 +203,8 @@ fn decided_at(check: &mut Elaborator<'_>, read: Value) -> Elab<Option<Vec<Value>
     let [type_, a, b] = values[..] else {
         return Ok(None);
     };
-    let weak = check.weak_head(type_)?;
-    let mut keys = match check.shape(weak)? {
-        (Shape::Rigid(_, Some(arguments)), _) => (0..arguments.count())
+    let mut keys = match crate::shapes::called(check, crate::shapes::Stands::AsItStands, type_)? {
+        Some((_, Some(arguments))) => (0..arguments.count())
             .map(|position| check.argument_at(arguments, position))
             .collect::<Result<Vec<_>, _>>()?,
         _ => Vec::new(),

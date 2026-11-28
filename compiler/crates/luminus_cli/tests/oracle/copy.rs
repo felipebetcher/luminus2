@@ -261,6 +261,9 @@ pub struct Entry {
     variable: Variable,
     /// Its type and its mark, where its type is closed.
     pub held: Option<(Term, Option<Class>)>,
+    /// Its type as its binder writes it and its mark, closed or not, for
+    /// a binder of a function.
+    pub declared: Option<(Term, Option<Class>)>,
     /// The value a statement binds it to, and how many binders stand
     /// around the value.
     pub value: Option<(Term, usize)>,
@@ -885,19 +888,21 @@ impl<'b> Copy<'b> {
     }
 
     fn bind(&mut self) -> Variable {
-        self.bind_entry(None, None)
+        self.bind_entry(None, None, None)
     }
 
     /// Opens a binder of the block, with what is known of it.
     fn bind_entry(
         &mut self,
         held: Option<(Term, Option<Class>)>,
+        declared: Option<(Term, Option<Class>)>,
         value: Option<(Term, usize)>,
     ) -> Variable {
         let variable = self.builder.bind();
         self.scope.push(Entry {
             variable,
             held,
+            declared,
             value,
             origin: None,
             lambdas: self.kinds.len() - self.join_bodies,
@@ -1334,7 +1339,7 @@ impl<'b> Copy<'b> {
                             let depth = self.scope.len();
                             let value_written = self.term(value);
                             let held = (from.free_range(type_) == 0).then_some((type_, mark));
-                            let variable = self.bind_entry(held, Some((value, depth)));
+                            let variable = self.bind_entry(held, None, Some((value, depth)));
                             names.push((variable, self.name(name)));
                             bound.push(Bound::Bind {
                                 type_: type_written,
@@ -1753,7 +1758,7 @@ impl<'b> Copy<'b> {
             };
             let held =
                 (self.from.free_range(binder.type_) == 0).then_some((binder.type_, binder.mark));
-            let variable = self.bind_entry(held, None);
+            let variable = self.bind_entry(held, Some((binder.type_, binder.mark)), None);
             if let Some(member) = body_of {
                 self.scope.last_mut().unwrap().origin = Some((member, index));
             }

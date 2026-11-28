@@ -128,7 +128,7 @@ codes! {
     DepthNotBelowLevel = 3006, Error, "the depth of a type is not below a level", ["proofs.md#depth"];
     ObjectiveFails = 3007, Error, "`Objective` fails", ["proofs.md#objective"];
     ArithmeticHoleNotDecided = 3008, Error, "an arithmetic hole is not decided", ["proofs.md#decided-arithmetic"];
-    UsageDoesNotMatchClass = 4001, Error, "usage of a binder does not match its class", ["theory.md#classes", "values.md#loop", "library.md#main", "syntax.md#functions", "syntax.md#match", "syntax.md#where-paths-meet", "theory.md#where-marks-are-written", "theory.md#rules", "values.md#literals"];
+    UsageDoesNotMatchClass = 4001, Error, "usage of a binder does not match its class", ["theory.md#classes", "values.md#loop", "library.md#main", "syntax.md#functions", "syntax.md#match", "syntax.md#where-paths-meet", "theory.md#where-marks-are-written", "theory.md#rules", "values.md#literals", "tokens.md#a-look"];
     ErasedDefinitionUsedAtRuntime = 4002, Error, "an erased definition is used at runtime", ["theory.md#where-marks-are-written"];
     MatchWithNothingToLookAt = 4003, Error, "a match that runs has nothing to look at", ["theory.md#rules", "proofs.md#the-classical-module"];
     CaptureOfRuntimeVariable = 4004, Error, "a lambda or a local function captures a runtime variable", ["syntax.md#functions"];
@@ -138,7 +138,7 @@ codes! {
     NoAccessHere = 4018, Error, "there is no access here", ["memory.md", "tokens.md#the-search-for-tokens"];
     AccessNotWhole = 4019, Error, "an access is not whole", ["memory.md", "tokens.md#the-search-for-tokens", "library.md#the-stack", "proofs.md#splits"];
     SeveralTokensAnswer = 4020, Error, "several tokens answer a request", ["tokens.md#the-search-for-tokens"];
-    CallIsNoTerm = 4021, Error, "a call that is no term stands where nothing runs", ["theory.md#rules", "values.md#constants-and-keys"];
+    CallIsNoTerm = 4021, Error, "a call that is no term stands where nothing runs", ["theory.md#rules", "values.md#constants-and-keys", "tokens.md#a-look"];
     TokensOpenedOutsideModule = 4022, Error, "a value that holds tokens is opened outside its module", ["tokens.md#the-search-for-tokens", "memory.md#the-cut", "syntax.md#modules-and-visibility"];
     TokensDifferWherePathsMeet = 4023, Error, "tokens differ where paths meet, or a loop cannot tell which token comes back", ["syntax.md#match", "values.md#loop", "tokens.md#the-search-for-tokens", "syntax.md#where-paths-meet"];
     StepInvariantDoesNotAdmit = 4024, Error, "a step that an open atomic invariant does not admit", ["concurrency.md#invariants"];

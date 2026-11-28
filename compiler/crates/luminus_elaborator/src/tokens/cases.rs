@@ -4,28 +4,41 @@
 //!
 //! **The scrutinee.** The values read for it are the address asked, the
 //! address of each token of the former in scope, and the other side of
-//! each equation in scope one of those is a side of; the first variable
-//! with no value whose type has constructors that a `match` among them
-//! waits on is split (`cases.rs`, `waited`, the walk proof by cases makes).
+//! each equation in scope one of those is a side of; the first value a
+//! `match` among them waits on whose type has constructors is split, a
+//! variable with no value first (`cases.rs`, `waited`, the walk proof by
+//! cases makes). A scrutinee that is no variable, as a field of a local or
+//! of what a call gives, is first bound with no name: a new variable
+//! stands for it in the cases (`Scrutinee::read`), as proof by cases takes
+//! a value over (`cases.rs`, `generalized`).
 //!
 //! **The cases.** Under each constructor that fits, asked of the kernel's
-//! probe as proof by cases asks it (`Check::probe`), each token is
-//! compared with the address asked as the search compares one
-//! (`address.rs`, `compare`): the refinement makes a `match` on the
-//! variable its branch, and decided equality reads the equations in scope
-//! under it. Exactly one token answers in each case; none is LUS4008 where
-//! one is in doubt and LUS4018 otherwise, several LUS4020. Where no case
-//! answers, the request is left to the search as it was.
+//! probe as proof by cases asks it (`Check::probe`), a token answers where
+//! its address is the address asked as the case reads both (`in_case`):
+//! each value, what it computes to under the refinement, and the other
+//! side of each equation in scope it is a side of, read over the
+//! variable, until nothing new comes; two are one by conversion. Else it
+//! is compared as the search compares one (`address.rs`, `compare`),
+//! where decided equality reads the equations in scope under the
+//! refinement of a variable. Exactly one token answers in each case; none
+//! is LUS4008 where one is in doubt and LUS4018 otherwise, several
+//! LUS4020. Where no case answers, the request is left to the search as
+//! it was.
 //!
-//! **What is written.** A `match` on the variable, bound in front of the
+//! **What is written.** A `match` on the scrutinee, bound in front of the
 //! statement and opened: each branch gives the tuple of every token some
 //! case chose, the one its case chose first, checked at the type asked
 //! (cast along what the case proves where the two do not convert), then
-//! the others in order. Each field has the type every case gives it: an
-//! argument that is one value in every case is that value, and one that
-//! differs is the `match` on the variable of the value in each case,
-//! which decided arithmetic reads as an atom. So the first field answers
-//! the request, and the others stay in scope for the requests after.
+//! the others in order. It is the `match` the program would write on that
+//! scrutinee (`rows.rs`, `motive_read_off`): a value that is no variable
+//! is read in the type asked as the variable of the rule, and each branch
+//! has its equation with the constructor, `Equal(e, .C(fields))`, which
+//! the cast reads (`language/syntax.md`, The hypotheses of a branch). Each
+//! field has the type every case gives it: an argument that is one value
+//! in every case is that value, and one that differs is the `match` on
+//! the scrutinee of the value in each case, which decided arithmetic reads
+//! as an atom. So the first field answers the request, and the others stay
+//! in scope for the requests after.
 //! Lean's `split` tactic and Agda's `with` rewrite the goal and the
 //! hypotheses along the equation of each case and give back one term by
 //! cases; Iris's points-to at a conditional location is destructed the
@@ -34,21 +47,9 @@
 //! the goal read under each case, and nothing new in the kernel: the
 //! `match` is checked by its rule as any other.
 //!
-//! A scrutinee that is no variable is first bound with no name: where it
-//! is a path of fields of a local with no value, the local is opened in
-//! front a record at a time (`front::opened_local`), as for a `match` the
-//! program writes on such a path (`expression.rs`, `refined_path`), and
-//! the path then reads as the name of its last field, a variable. The
-//! kernel's probe refines a variable only, and decided equality reads
-//! the equations in scope through the definition the opening gives, so
-//! the cases read every hypothesis that names the path under each case.
-//!
-//! Not read yet: a scrutinee that is no path of a local, as a call of a
-//! member with no body, which is left to the search as it was (LUS4008);
-//! a token above the
-//! address asked in a case, which would be cut inside the branch; and
-//! pieces at the address in one case, which would be joined there and
-//! are LUS4020.
+//! Not read yet: a token above the address asked in a case, which would
+//! be cut inside the branch; and pieces at the address in one case, which
+//! would be joined there and are LUS4020.
 //!
 //! Time: the walk for the scrutinee, O(the values read); then for each
 //! constructor a probe and O(the tokens of the former in scope)
@@ -58,7 +59,7 @@
 //! tokens chosen, one field each, and their arguments in each case.
 
 use luminus_kernel::{
-    Arm, BranchPart, Expected, Fresh, MatchEnds, Motive, OfMatch, SplitStep, Step, Typed,
+    Arm, BranchPart, Expected, Fresh, MatchEnds, OfMatch, SplitStep, Step, Typed,
 };
 
 use super::*;
@@ -74,21 +75,32 @@ pub(super) enum Cased {
     Missing,
 }
 
-/// What the cases split, as the values read show it.
-enum Found {
-    /// A variable with no value.
-    Variable(Scrutinee),
-    /// A path of fields of a local with no value and no cell, by the
-    /// numbers of its fields from the local: opened first.
-    Path(Local, Vec<u32>),
-}
-
-/// A variable the cases split: it, its type, and the constructors that
-/// fit, by number.
+/// What the cases split: the value a `match` waits on, which the `match`
+/// written is on; the variable the probes refine, the value itself where
+/// it is a variable with no value and a new one that stands for it
+/// otherwise; its type; and the constructors that fit, by number.
 struct Scrutinee {
+    value: Value,
     variable: Local,
     type_: Value,
     numbers: Vec<u32>,
+}
+
+impl Scrutinee {
+    /// A value as a case reads it: over the variable that stands for the
+    /// scrutinee, so that the probe of a constructor computes it (as
+    /// `cases.rs`, `generalized`, reads a hypothesis); as it is where the
+    /// scrutinee is that variable, or where it does not occur. O(the
+    /// value).
+    fn read(&self, check: &mut Elaborator<'_>, value: Value) -> Value {
+        if matches!(self.value, Value::Local(variable) if variable == self.variable) {
+            return value;
+        }
+        match check.over_variable(value, self.value, self.variable) {
+            Ok(Some(over)) => over,
+            Ok(None) | Err(_) => value,
+        }
+    }
 }
 
 /// The request for a token at an address answered under each constructor
@@ -111,54 +123,58 @@ pub(super) fn under_each_case(
     if live.is_empty() {
         return Ok(Cased::Not);
     }
-    // Which variable is split reads the addresses where the step stands:
-    // through the door of a loop's head, which keeps a part it rests on.
-    // A probe that meets a part not decided refuses as stuck; inside the
-    // door that is an answer, so the door keeps the part and reads again.
-    // A scrutinee that is a path of fields of a local with no value is
-    // first bound with no name: the local is opened in front, a record at
-    // a time, after which the path reads as the name of its field, a
-    // variable, which is read again. Each path is opened once.
-    let mut opened: Vec<Local> = Vec::new();
-    let scrutinee = loop {
-        let found = crate::heads::where_it_stands(check, |check| {
-            match scrutinee(check, address, &live, at) {
-                Err(Stop::Refusal(luminus_kernel::Refusal::Stuck(on))) => Ok(Err(on)),
-                found => found.map(Ok),
-            }
+    // What is split reads the addresses where the step stands: through
+    // the door of a loop's head, which keeps a part it rests on. A probe
+    // that meets a part not decided refuses as stuck; inside the door
+    // that is an answer, so the door keeps the part and reads again.
+    let found =
+        crate::heads::where_it_stands(check, |check| match scrutinee(check, address, &live, at) {
+            Err(Stop::Refusal(luminus_kernel::Refusal::Stuck(on))) => Ok(Err(on)),
+            found => found.map(Ok),
         })?;
-        match found {
-            Ok(Some(Found::Variable(scrutinee))) => break scrutinee,
-            Ok(Some(Found::Path(root, steps)))
-                if !opened.contains(&root) && opened_path(check, root, &steps)? =>
-            {
-                opened.push(root);
-            }
-            Ok(Some(Found::Path(..)) | None) => return Ok(Cased::Not),
-            Err(on) => return Err(Stop::Refusal(luminus_kernel::Refusal::Stuck(on))),
-        }
+    let scrutinee = match found {
+        Ok(Some(scrutinee)) => scrutinee,
+        Ok(None) => return Ok(Cased::Not),
+        Err(on) => return Err(Stop::Refusal(luminus_kernel::Refusal::Stuck(on))),
     };
-    // The token each case chooses.
+    let addresses: Vec<Value> = live
+        .iter()
+        .map(|held| argument_of(check, held.type_, at))
+        .collect::<Elab<_>>()?;
+    // The token each case chooses: one whose address is the address asked
+    // as the case reads both (`in_case`), else as the search compares two
+    // addresses, which reads the refinement of a variable.
     let mut chosen = Vec::with_capacity(scrutinee.numbers.len());
     let mut lacking = None;
     for &number in &scrutinee.numbers {
         let found = under(check, &scrutinee, number, |check| {
-            let mut same = Vec::new();
+            let asked_values = in_case(check, &scrutinee, address)?;
             let mut doubt = None;
             let mut answering = Vec::new();
             for (index, held) in live.iter().enumerate() {
-                let before = same.len();
-                compare(
-                    check,
-                    node,
-                    asked,
-                    (at, address),
-                    held.clone(),
-                    true,
-                    (&mut same, &mut Vec::new(), &mut Vec::new(), &mut Vec::new()),
-                    &mut doubt,
-                )?;
-                if same.len() > before {
+                let mut one = false;
+                for value in in_case(check, &scrutinee, addresses[index])? {
+                    for &asked_value in &asked_values {
+                        if check.converts_as_it_stands(value, asked_value)? {
+                            one = true;
+                        }
+                    }
+                }
+                if !one {
+                    let mut same = Vec::new();
+                    compare(
+                        check,
+                        node,
+                        asked,
+                        (at, address),
+                        held.clone(),
+                        true,
+                        (&mut same, &mut Vec::new(), &mut Vec::new(), &mut Vec::new()),
+                        &mut doubt,
+                    )?;
+                    one = !same.is_empty();
+                }
+                if one {
                     answering.push(index);
                 }
             }
@@ -238,47 +254,40 @@ pub(super) fn under_each_case(
     Ok(Cased::Token(held))
 }
 
-/// The first scrutinee of a `match` among the values read that the cases
-/// can split, a variable with no value whose type has constructors or a
-/// path of fields of a local with no value: the address asked, the
-/// address of each token and the other side of each equation in scope
-/// with one of those as a side. None where there is none.
+/// The first scrutinee of a `match` among the values read whose type has
+/// constructors, a variable first (`cases.rs`, `waited`): the address
+/// asked, the address of each token and the other side of each equation
+/// in scope with one of those as a side. None where there is none.
 fn scrutinee(
     check: &mut Elaborator<'_>,
     address: Value,
     live: &[Held],
     at: usize,
-) -> Elab<Option<Found>> {
-    let mut addresses = vec![address];
+) -> Elab<Option<Scrutinee>> {
+    let mut read = sides(check, address)?;
     for held in live {
-        addresses.push(argument_of(check, held.type_, at)?);
-    }
-    let mut read = addresses.clone();
-    for &side in &addresses {
-        for (_, type_) in crate::unify::equations_of_sides(check, (side, side))? {
-            let Some([_, left, right]) = check.equal_sides(type_)? else {
-                continue;
-            };
-            if check.converts_as_it_stands(left, side)? {
-                read.push(right);
-            } else if check.converts_as_it_stands(right, side)? {
-                read.push(left);
-            }
-        }
+        let theirs = argument_of(check, held.type_, at)?;
+        read.extend(sides(check, theirs)?);
     }
     for waits in crate::cases::waited(check, &read)? {
-        let variable = match waits {
-            crate::cases::Waited::Variable(variable) => variable,
-            crate::cases::Waited::Value(value) => match path_of(check, value)? {
-                Some((root, steps)) => return Ok(Some(Found::Path(root, steps))),
+        let (value, variable, type_) = match waits {
+            crate::cases::Waited::Variable(variable) => {
+                let type_ = check.local_type(variable);
+                (Value::Local(variable), variable, type_)
+            }
+            // A scrutinee that is no variable is first bound with no name
+            // (`language/tokens.md`, An address that is a `match`): a new
+            // variable stands for it in the cases.
+            crate::cases::Waited::Value(value) => match check.matched_type(value)? {
+                Some(type_) => (value, check.proof_binder(type_), type_),
                 None => continue,
             },
         };
-        let type_ = check.local_type(variable);
         let Some(count) = check.constructors_split(type_)? else {
             continue;
         };
         let scrutinee = Scrutinee {
+            value,
             variable,
             type_,
             numbers: Vec::new(),
@@ -289,66 +298,64 @@ fn scrutinee(
                 numbers.push(number);
             }
         }
-        return Ok(Some(Found::Variable(Scrutinee {
+        return Ok(Some(Scrutinee {
             numbers,
             ..scrutinee
-        })));
+        }));
     }
     Ok(None)
 }
 
-/// A value that is fields of a local with no value and no cell, as the
-/// local and the numbers of the fields from it; none for any other
-/// value. O(the fields on the path).
-fn path_of(check: &mut Elaborator<'_>, value: Value) -> Elab<Option<(Local, Vec<u32>)>> {
-    use luminus_kernel::{EliminationShape, HeadShape};
-    let mut steps = Vec::new();
-    let mut at = value;
-    loop {
-        let (Shape::Neutral(neutral), _) = check.shape(at)? else {
-            return Ok(None);
-        };
-        let shape = check.neutral(neutral);
-        let Some(EliminationShape::Project(field)) = shape.elimination else {
-            return Ok(None);
-        };
-        steps.push(field);
-        match (shape.of, shape.head) {
-            (Some(of), _) => at = Value::Neutral(of),
-            (None, HeadShape::Local(root))
-                if check.local_value(root).is_none()
-                    && crate::cells::cell_of(check, root).is_none() =>
-            {
-                steps.reverse();
-                return Ok(Some((root, steps)));
+/// What a value is in the case under the probe: the value, what it
+/// computes to there, and, of each, the other side of each equation in
+/// scope it is a side of, each read over the variable
+/// (`Scrutinee::read`), again until nothing new comes. So the equations that name the
+/// scrutinee read the case as decided equality reads the equations of a
+/// variable the probe refined. O(the values met, each the equations with
+/// a side at its head), the values met at most the sides of the
+/// equations in scope and what each computes to.
+fn in_case(check: &mut Elaborator<'_>, scrutinee: &Scrutinee, value: Value) -> Elab<Vec<Value>> {
+    let mut values = vec![scrutinee.read(check, value)];
+    let mut at = 0;
+    while at < values.len() {
+        let value = values[at];
+        at += 1;
+        let computed = check.weak_head(value)?;
+        let mut met = vec![scrutinee.read(check, computed)];
+        for side in sides(check, value)?.into_iter().skip(1) {
+            met.push(scrutinee.read(check, side));
+        }
+        for new in met {
+            let mut seen = false;
+            for &old in &values {
+                if check.converts_as_it_stands(old, new)? {
+                    seen = true;
+                    break;
+                }
             }
-            _ => return Ok(None),
+            if !seen {
+                values.push(new);
+            }
         }
     }
+    Ok(values)
 }
 
-/// A path of fields of `root` opened in front of the statement in work,
-/// a record or a tuple at a time (`front::opened_local`), as a `match`
-/// the program writes on such a path opens it (`expression.rs`,
-/// `refined_path`): each is then defined as its constructor over the
-/// names of its fields, so the path reads as the name of its last field.
-/// Whether it was. O(the fields of the records on the path).
-fn opened_path(check: &mut Elaborator<'_>, root: Local, steps: &[u32]) -> Elab<bool> {
-    let mut at = root;
-    for &step in steps {
-        let type_ = check.local_type(at);
-        let Some((fields, _)) = crate::expression::field_signs(check, type_)? else {
-            return Ok(false);
+/// A value and the other side of each equation in scope it is a side
+/// of. O(the equations with a side at its head).
+fn sides(check: &mut Elaborator<'_>, value: Value) -> Elab<Vec<Value>> {
+    let mut read = vec![value];
+    for (_, type_) in crate::unify::equations_of_sides(check, (value, value))? {
+        let Some([_, left, right]) = check.equal_sides(type_)? else {
+            continue;
         };
-        let Some(bindings) = crate::front::opened_local(check, at, fields.count)? else {
-            return Ok(false);
-        };
-        let Some(Value::Local(field)) = bindings.get(step as usize).copied() else {
-            return Ok(false);
-        };
-        at = field;
+        if check.converts_as_it_stands(left, value)? {
+            read.push(right);
+        } else if check.converts_as_it_stands(right, value)? {
+            read.push(left);
+        }
     }
-    Ok(true)
+    Ok(read)
 }
 
 /// What `ask` answers with the variable refined to the constructor of
@@ -542,15 +549,29 @@ fn matched(
     branch: &mut dyn FnMut(&mut Elaborator<'_>, usize, Expected) -> Elab<Typed>,
 ) -> Elab<Typed> {
     let subject = check.subject();
-    let variable = check.variable(Fresh::NEW, scrutinee.variable)?;
+    let typed = match scrutinee.value {
+        Value::Local(variable) => check.variable(Fresh::NEW, variable)?,
+        value => {
+            let of = check.written_typed(scrutinee.type_)?;
+            let of = check.as_expected(&of)?;
+            crate::unify::written_back(check, value, of)?
+        }
+    };
     let asking = check.eliminate(
         Fresh::NEW,
-        variable,
+        typed,
         &subject,
         scrutinee.numbers.clone(),
         false,
     )?;
-    let mut step: SplitStep<OfMatch> = asking.answer(check, Motive::Constant(motive))?;
+    // The motive a `match` the program writes on that scrutinee would
+    // have: a value that is no variable is read in the type asked as the
+    // variable of the rule, so each branch has the type at its
+    // constructor, and its hypothesis `Equal(e, .C(fields))` beside.
+    let abstracted = crate::rows::abstracts(check, scrutinee.value, scrutinee.type_)?;
+    let motive =
+        crate::rows::motive_read_off(check, motive, scrutinee.value, asking.inside(), abstracted)?;
+    let mut step: SplitStep<OfMatch> = asking.answer(check, motive)?;
     loop {
         let next = match step {
             SplitStep::AsksHypothesis(asking) => {

@@ -1242,8 +1242,8 @@ fn local_names(check: &mut Elaborator<'_>, term: Term) -> Vec<(u32, LocalNames)>
             Ok(Some((_, signs))) => Some(signs.into_iter().map(|sign| sign.name).collect()),
             _ => None,
         };
-        let constructors = match check.weak_head(type_).and_then(|weak| check.shape(weak)) {
-            Ok((luminus_kernel::Shape::Rigid(mentioned, _), _)) => {
+        let constructors = match crate::shapes::called_as_it_stands(check, type_) {
+            Ok(Some((mentioned, _))) => {
                 let reader = match mentioned.block {
                     None => Reader::Work(check.writer()),
                     Some(block) => Reader::Done(block),

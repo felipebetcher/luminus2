@@ -997,8 +997,9 @@ fn is_member(check: &mut Elaborator<'_>, value: Value, name: Role) -> Elab<bool>
     let Some((block, member)) = check.elaboration.role(name) else {
         return Ok(false);
     };
-    let weak = check.weak_head(value)?;
-    let (Shape::Rigid(mentioned, None), _) = check.shape(weak)? else {
+    let Some((mentioned, None)) =
+        crate::shapes::called(check, crate::shapes::Stands::AsItStands, value)?
+    else {
         return Ok(false);
     };
     Ok(mentioned.member == member
@@ -1050,13 +1051,8 @@ fn search(
         given(check, &mut reader, proof, type_)?;
     }
     // The calls the goal and the equations write, which the rules with a
-    // condition meet as written, where the goal is asked. In a case of a
-    // split the terms are read as the refinement computes them: a call
-    // there that computes to a value form only under the refinement is
-    // the split's, and read as written it sent the stage of cases down
-    // splits that do not end in a proof (`tests/memory/cells.lus`,
-    // `stepped`).
-    if !rules.0.within().is_some_and(|within| within.in_case) {
+    // condition meet as written.
+    {
         let mut sides = Vec::new();
         if let Goal::Equal { left, right, .. } = opened.goal {
             sides.extend([left, right]);
@@ -1773,8 +1769,9 @@ fn exclusion(check: &mut Elaborator<'_>, type_: Value) -> Elab<Option<[Value; 3]
         return Ok(None);
     }
     // The constructor at its parameters, then at the fields in order.
-    let weak = check.weak_head(call)?;
-    let (Shape::Rigid(_, Some(arguments)), _) = check.shape(weak)? else {
+    let Some((_, Some(arguments))) =
+        crate::shapes::called(check, crate::shapes::Stands::AsItStands, call)?
+    else {
         return Ok(None);
     };
     let Some(parameters) = arguments.count().checked_sub(fields.len()) else {
@@ -1899,13 +1896,20 @@ fn written_calls(check: &mut Elaborator<'_>, reader: &mut Reader, value: Value) 
         let Some(type_) = check.type_of_value(value)? else {
             continue;
         };
-        let computed = intern(check, reader, value, type_)?;
         // A call that stays stuck is read as the last call met, as it
-        // stands, which the rules meet already (`computed`).
-        let read = reader.nodes[computed.0 as usize].value;
-        if matches!(check.force(read)?, Value::Neutral(_)) {
+        // stands, which the rules meet already (`computed`); one that
+        // computes to a value form only by what a refinement in force
+        // gave, as a case of a split, is read as the refinement computes
+        // it, its call as written no term of the problem there: read so,
+        // it named splits of numbers the cases did not end
+        // (`tests/memory/cells.lus`, `stepped`).
+        let start = check.reading_starts();
+        let opened = computed(check, value)?;
+        if check.rests_on(start).refined || matches!(check.force(opened)?, Value::Neutral(_)) {
             continue;
         }
+        let computed = intern(check, reader, value, type_)?;
+        let read = reader.nodes[computed.0 as usize].value;
         let Some(call) = call_node(check, reader, value, type_)? else {
             continue;
         };
@@ -2223,7 +2227,7 @@ fn same_stuck(check: &Elaborator<'_>, before: Value, after: Value) -> bool {
 /// The member and the arguments of a call of a definition, where a
 /// neutral is one.
 pub(crate) fn called<'s>(
-    check: &Elaborator<'s>,
+    check: &luminus_kernel::Check<'s>,
     neutral: luminus_kernel::Neutral,
 ) -> Option<Call<'s>> {
     let shape = check.neutral(neutral);
@@ -2287,8 +2291,8 @@ fn eta<'s>(
         }
         return Ok(Some(node));
     }
-    let weak = check.weak_head(type_)?;
-    let (Shape::Rigid(former, _), _) = check.shape(weak)? else {
+    let Some((former, _)) = crate::shapes::called(check, crate::shapes::Stands::AsItStands, type_)?
+    else {
         return Ok(None);
     };
     let key = (
@@ -3449,9 +3453,10 @@ fn refutation(
     // A type met again on the way down holds itself, as `Chain = type {
     // (next: Self) }`: never built, and refuted by no `match` of finite
     // depth.
-    let weak = check.weak_head(type_)?;
     let mut met = false;
-    if let (Shape::Rigid(mentioned, _), _) = check.shape(weak)? {
+    if let Some((mentioned, _)) =
+        crate::shapes::called(check, crate::shapes::Stands::AsItStands, type_)?
+    {
         let former = (
             mentioned
                 .block
@@ -3504,8 +3509,8 @@ fn refutation_at(
             return Ok(None);
         }
         let weak = check.weak_head(type_)?;
-        let count = match check.shape(weak)? {
-            (Shape::Rigid(mentioned, _), _) => check
+        let count = match crate::shapes::called(check, crate::shapes::Stands::AsItStands, weak)? {
+            Some((mentioned, _)) => check
                 .elaboration
                 .constructors(mentioned.block, mentioned.member)
                 .map_or(0, <[_]>::len),
@@ -3572,6 +3577,7 @@ fn refutation_at(
             scrutinee: variable,
             motive: Box::new(Part::Value(motive)),
             branches,
+            over: None,
         }))
     })
 }

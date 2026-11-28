@@ -485,16 +485,24 @@ impl Rows {
             (Stands::Root, Some((_, pointer))) => pointer,
             _ => type_,
         };
-        // A name of a value held `tracked` holds it so, where its class
-        // alone would not: a `ghost type` is read by its fields there
-        // (`language/theory.md`, The class).
+        // A name of a value held `tracked` or `ghost` holds it so, where
+        // its class alone would not: a `ghost type` is read by its fields
+        // under `tracked` (`language/theory.md`, The class), and a value
+        // out of the program, as a `ghost` scrutinee a default branch is
+        // handed back, is named out of it.
         let mark = match value {
-            Value::Local(local)
-                if check.held_local(local)? == luminus_kernel::Held::Tracked
-                    && check.held(None, type_, luminus_kernel::Held::Linear)?
-                        != luminus_kernel::Held::Tracked =>
-            {
-                Some(luminus_terms::Class::Tracked)
+            Value::Local(local) => {
+                let held = check.held_local(local)?;
+                let alone = check.held(None, type_, luminus_kernel::Held::Linear)?;
+                match held {
+                    luminus_kernel::Held::Tracked if alone != held => {
+                        Some(luminus_terms::Class::Tracked)
+                    }
+                    luminus_kernel::Held::Ghost if alone != held => {
+                        Some(luminus_terms::Class::Ghost)
+                    }
+                    _ => None,
+                }
             }
             _ => None,
         };
@@ -932,12 +940,7 @@ impl Rows {
                 // no refinement reaches: the motive is the type expected
                 // with each occurrence of it abstracted, where the type so
                 // read still checks.
-                // A scrutinee whose type has one value, a proof or a
-                // token, is every value of its type: nothing of the type
-                // expected is read as it.
-                let abstracted = !matches!(check.weak_head(value)?, Value::Local(_))
-                    && !check.one_value_type(type_)?
-                    && matches!(check.one_value(type_), Ok(None));
+                let abstracted = abstracts(check, value, type_)?;
                 let node = self.node;
                 // The type expected is read for the scrutinee before any
                 // branch: a meeting of the ends is decided first.
@@ -948,18 +951,7 @@ impl Rows {
                 stand_at(check, at_node(self.blamed(place, pattern)));
                 let asking = check.eliminate(Fresh::NEW, typed, &subject, own, default);
                 let asking = self.answered(check, place, &constructors, asking)?;
-                let constant = Motive::Constant(expected);
-                let motive = if abstracted {
-                    let level = check.writer().depth() - 1;
-                    match luminus_kernel::quote_abstracting(check, expected.type_(), value, level) {
-                        Ok(read) if read.occurs => {
-                            family_motive(check, read.family, asking.inside())?.unwrap_or(constant)
-                        }
-                        _ => constant,
-                    }
-                } else {
-                    constant
-                };
+                let motive = motive_read_off(check, expected, value, asking.inside(), abstracted)?;
                 let step = asking.answer(check, motive);
                 let step = self.answered(check, place, &constructors, step)?;
                 let arms = Arms {
@@ -2235,6 +2227,46 @@ struct Arms<'r> {
     places: usize,
 }
 
+/// Whether the motive of a `match` on `value`, of `type_`, is read off
+/// the type expected with the scrutinee abstracted (`language/syntax.md`,
+/// Refinement): a scrutinee that is no variable, which no refinement
+/// reaches. One whose type has one value, a proof or a token, is every
+/// value of its type: nothing of the type expected is read as it.
+pub(crate) fn abstracts(check: &mut Elaborator<'_>, value: Value, type_: Value) -> Elab<bool> {
+    Ok(!matches!(check.weak_head(value)?, Value::Local(_))
+        && !check.one_value_type(type_)?
+        && matches!(check.one_value(type_), Ok(None)))
+}
+
+/// The motive of a `match` on `value` at the type expected, its rule's
+/// variable under `inside`: where it `abstracts`, the type expected with
+/// each occurrence of the scrutinee read as that variable, where it
+/// occurs and the family so read types; otherwise the type expected.
+/// The `match` a program writes and the one the search for tokens writes
+/// on an address that waits (`tokens/cases.rs`) take it so. O(the type
+/// expected), and one typing of the family.
+pub(crate) fn motive_read_off(
+    check: &mut Elaborator<'_>,
+    expected: Expected,
+    value: Value,
+    inside: luminus_kernel::Environment,
+    abstracted: bool,
+) -> Elab<Motive> {
+    let constant = Motive::Constant(expected);
+    if !abstracted {
+        return Ok(constant);
+    }
+    let level = check.writer().depth() - 1;
+    Ok(
+        match luminus_kernel::quote_abstracting(check, expected.type_(), value, level) {
+            Ok(read) if read.occurs => {
+                family_motive(check, read.family, inside)?.unwrap_or(constant)
+            }
+            _ => constant,
+        },
+    )
+}
+
 /// The motive of a `match` read off the type expected, the scrutinee
 /// abstracted, where it types: a family under the variable of the rule.
 /// None where it does not, and what typing it did is given up.
@@ -2546,9 +2578,9 @@ fn opens(check: &mut Elaborator<'_>, type_: Value, pattern: Node, of_tuple: bool
         Pattern::Constructor { name, .. } => Some(statement.token_text(name)),
         _ => None,
     };
-    let weak = check.weak_head(type_)?;
-    let (of, known) = match check.shape(weak)? {
-        (Shape::Rigid(mentioned, _), _) if !of_tuple => (
+    let (of, known) = match crate::shapes::called(check, crate::shapes::Stands::AsItStands, type_)?
+    {
+        Some((mentioned, _)) if !of_tuple => (
             crate::constructors::address(mentioned.block),
             check
                 .elaboration
@@ -2641,8 +2673,9 @@ fn pattern_value(check: &mut Elaborator<'_>, pattern: Node, type_: Value) -> Ela
     let statement = check.elaboration.statement;
     match statement.pattern(pattern) {
         Pattern::Constructor { name, fields } => {
-            let weak = check.weak_head(type_)?;
-            let (Shape::Rigid(mentioned, _), _) = check.shape(weak)? else {
+            let Some((mentioned, _)) =
+                crate::shapes::called(check, crate::shapes::Stands::AsItStands, type_)?
+            else {
                 return Ok(None);
             };
             let written = statement.token_text(name);

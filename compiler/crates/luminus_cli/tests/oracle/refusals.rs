@@ -237,6 +237,8 @@ reasons! {
     ),
     Wrong::Fault(FaultKind::NoLayout) => Mutant,
     Wrong::Fault(FaultKind::NotInHand) => Mutant,
+    Wrong::Fault(FaultKind::LookedNotHeld) => Mutant,
+    Wrong::Fault(FaultKind::LookedTwice) => Mutant,
     Wrong::Fault(FaultKind::FrameMarkOutOfPlace) => Owed(
         "the mark of a cell in the frame given where its cell does not end, as \
         the result of the function: no operator moves a mark",

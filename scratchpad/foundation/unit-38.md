@@ -184,12 +184,26 @@ On `main` (`8143d464c`) and on the branch `unit/38-a-variant-in-a-cell-2`:
   pieces of the new content in the kernel's order and asks its caller for
   each by the piece (`tokens/mend.rs`, `mended_at`). Program:
   `tests/memory/variant_starts.lus`, `key_given`.
-- a5.17, a scrutinee that is a field of a local with no value, which no
-  `match` of the program opened: the local is opened in front a record at
-  a time, so the field reads as a variable the cases split
-  (`tokens/cases.rs`, `path_of`, `opened_path`; `front::opened_local`,
-  the one opening of a local in front). Program:
-  `tests/tokens/match_address.lus`, `field_of_binder`.
+- a5.17, a scrutinee that is no variable (a field of a local with no
+  value, a field of what a call gives): a new variable stands for it in
+  the cases, the address asked and each token, at its address and at the
+  other side of each equation in scope it is a side of, read over it
+  (`tokens/cases.rs`, `Scrutinee::read`, `sides`); the `match` written is
+  on the scrutinee with the motive a program's `match` gets
+  (`rows.rs`, `motive_read_off`, shared with the rows), each branch with
+  its `Equal(e, .C(fields))`, along which the token is cast. Programs:
+  `tests/tokens/match_address.lus`, `field_of_binder`, `field_of_call`.
+- A proof by cases on a value that is no variable is the `match` on the
+  value, its motive the function type of the hypotheses read over its
+  variable, applied to them (`luminus_kernel`, `TakenOver`;
+  `cases.rs`, `generalized`): the function of the variable called on the
+  value reduced where a cast wrote the proof back, and the kernel refused
+  it. Program: `tests/equality/cases_written_back.lus`.
+- The `match` the checker writes on a `ghost` scrutinee runs nothing: a
+  `match` whose value is out of the program, nothing keeps it or it is a
+  token, runs where a branch runs, a value in the program used once or a
+  new value (`replay/runs.rs`, `At::out_of_program`; `language/theory.md`,
+  rule 5). Program: `tests/tokens/match_address.lus`, `ghost_scrutinee`.
 - A cell of an array started (a4.35): the write of a start to
   `p.dereference[i]` starts the cell at the element's address
   (`places::element_written`); what is at an address is read through the
@@ -204,46 +218,43 @@ On `main` (`8143d464c`) and on the branch `unit/38-a-variant-in-a-cell-2`:
 
 ## What is left
 
-- a5.17, a scrutinee that is no variable: `language/tokens.md`, An
-  address that is a `match`, says "A scrutinee that is no local with no
-  definition is first bound with no name". Built: a field of a local with
-  no value, the local opened in front (`tokens/cases.rs`, `path_of`,
-  `opened_path`; `front::opened_local`). Left: a field of what a call of
-  a member with no body gives. The program, LUS4008 today:
+- A token above the address in one case (a cut inside the branch), or
+  several pieces at it (a join inside the branch): left to the search,
+  LUS4008 or LUS4020. `tokens.md` says the request is answered under each
+  constructor "as in a branch", where the search cuts and mends, so this
+  is a case not built, not the language's answer. What it needs: in each
+  case, `compare` already sorts a token above the address (`below`, its
+  steps) and the pieces (`covered`); the branch of the written `match`
+  (`tokens/cases.rs`, `written_in_front`, the closure `matched` takes)
+  must then answer the request as the search does where the probe's
+  refinement holds, with the moves in front of the branch's own value.
+  The branch is an expression today, with no statement to stand moves in
+  front of: its body would be a sequence the rule of a sequence writes,
+  so that `front::write_in_front` finds a statement there, and the
+  search's own answer (`address.rs`, `by_address`) runs in it, the
+  refinement of the branch in force. A cut or a join that holds in every
+  case, of a field or at a cell whose index is decided outside the case,
+  could stand in front of the `match` instead, but a bound that only the
+  case proves needs the branch.
+- Met, not mine yet: a hole in a branch of a `match` the program writes
+  directly on a call, read by an equation of a `match` on the same call,
+  is LUS2008: a proof by cases there writes a `match` whose branch states
+  fewer hypotheses than the rule asks (`Check::branch`, `FieldCount`),
+  with the old form of the proof too. Program:
   ```lus
-  Choice = free type { (side: Side, count: u64) };
-  external pick: function (first: Pointer(u64), second: Pointer(u64))
-      -> (choice: Choice, larger: Pointer(u64),
-          same: Equal(larger, match choice.side { .First { first } .Second { second } }));
-  called = function (a: Pointer(u64), b: Pointer(u64), x: ghost u64, y: ghost u64,
-                     ha: Access(a, x), hb: Access(b, y)) -> (value: u64, ha: Access(a, x), hb: Access(b, y)) {
-      (larger) = pick(first = a, second = b);
-      value = larger.dereference;
-      (value = value, ha = _, hb = _)
+  Color = type { Red, Green, Blue };
+  external pick: function (n: Natural) -> Color;
+  external chosen: function (n: Natural)
+      -> (color: Color, same: Equal(color, match pick(n) { .Red { .Green } .Green { .Blue } .Blue { .Red } }));
+  hole_in_branch = function (n: Natural) {
+      (color) = chosen(n = n);
+      match pick(n) {
+          .Red { proved: Equal(color, .Green) = _; }
+          .Green { }
+          .Blue { }
+      };
   };
   ```
-  What I found: the names `(larger) = pick(...)` opens are fields of the
-  call, which has a value (`Head::Member`), so `choice.side` is
-  `pick(a, b).0.0`, no path of a local with no value, and the kernel's
-  probe refines a variable only. What I would do next, as Agda's `with
-  ... in eq` and Coq's `destruct e eqn:` after `revert` do: a variable
-  `x` stands for `e` (`Check::proof_binder`), and the probes split `x`;
-  the address asked, each token's and the side of each equation in scope
-  that names `e` are read over `x` (`Check::over_variable`), and a token
-  answers a case where its address is the case's value of the address or
-  of such a side. The `match` written is on `e`, its motive the type
-  asked abstracted over `e` (`quote_abstracting`, `rows.rs`,
-  `family_motive`) and taking each hypothesis that names `e` as a binder,
-  a function type, so each branch has it at its constructor and casts its
-  token along it; the `match` is then applied to those hypotheses.
-  `cases.rs`, `generalized`, does the same for a proof by cases, with
-  `ProofPart::Function`.
-- a5.17, a token above the address in one case (a cut inside the branch)
-  and several pieces at it (a join inside the branch): left to the
-  search as before, and LUS4020.
-- The `match` the checker writes for a5.17 runs, so a scrutinee whose
-  type is not in the program is LUS4003. A `match` that only moves
-  tokens could be erased: a question for the count.
 - The model, the niche read through an access: `le_num_bytes_of`
   (`wide.v`) fixes the bytes of the number a load reads at every width;
   the reading of the niche's cells out of the access is owed
