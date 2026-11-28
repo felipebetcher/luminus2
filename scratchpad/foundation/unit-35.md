@@ -219,26 +219,45 @@ Left, in order:
 
 ## What part 2 needs in the kernel (read, not built)
 
-- A `tracked` callee is no term: `action.rs`, `callee_verdict`, arm
-  `Kind::Tracked`. A look (every counted result gives back a counted
-  binder at its type, nothing else counted) is a term there.
-- A call that is no term where nothing runs is LUS4021 in `count.rs`,
-  `called`, and in `replay/runs.rs`.
-- The kernel already has a look: `Given::looked` (`count.rs`), used by
-  the tag of a `match` on an address (`tags.rs`). The replay
-  (`replay.rs`, `held_position`) answers `At::Erased` before it reads
-  `is_looked`, so a look where nothing runs is not checked today. In
-  `replay/uses.rs`, `At::Looked` refuses where any use on the path took
-  the token (`first_use`). A fact needs "in hand where its statement
-  began", so that `(h = _, fact = _)` stands: a second kind of look,
-  which compares the event of the use with the `Event::Begins` of the
-  innermost statement around it.
-- Distinct tokens (`apart(h, h)` proves `Empty`): check this in the rule
-  of the call, beside `held_in_hand` (`call.rs`). Each argument at a
+Each site, as `main` stands at `3d925436`:
+
+- **The verdict.** `action.rs`, `callee_verdict`: `Kind::Tracked =>
+  Verdict::NoTerm`. A look (every counted result gives back a counted
+  binder at its type, nothing else counted, read off the function type)
+  is `Verdict::Term` there. Then `count.rs`, `called` (the arm
+  `Verdict::NoTerm if self.count.erased > 0`, LUS4021) and
+  `nothing_runs_since` let it stand where nothing runs, and so does
+  `replay/runs.rs`.
+- **How each token is held.** `call.rs`, about line 1015: `to` is
+  `Given::tracked_binder()` for a tracked callee. A look gives its
+  counted binders a new `Given` (`count.rs`, `GivenTo`): looked at where
+  its statement began. `Given::looked` exists, for the tag of a `match`
+  on an address (`tags.rs`), and asks that no use on the path took the
+  token (`replay/uses.rs`, the arm `At::Looked`, `first_use`). A fact
+  needs less: no use before the innermost statement around it began, so
+  `(h = _, fact = bounded(access = h).fact)` stands. Compare the event of
+  `first_use` with the `Event::Begins` of that statement.
+- **The order in the replay.** `replay.rs`, `held_position`, answers
+  `At::Erased` before it reads `is_looked`, so a look where nothing runs
+  is checked by nothing today. The look's arm goes first. Check then
+  that a tag looked at where nothing runs still passes the programs of
+  `tokens/` (a `match` on an address in a proof).
+- **Distinct tokens.** In the rule of the call, beside `held_in_hand`
+  (`call.rs`, about line 1206, `Known::Held`): each argument at a
   counted binder of a look is a `Value::Local` held `tracked`, all
-  different. `held_in_hand` is the shape to follow (`Known::Held`).
-- The oracle: a new reason in `FaultKind` does not compile in
-  `refusals.rs` until its mutant is said.
+  different, so `apart(h, h)` does not prove `Empty`.
+- **The oracle.** A new reason in `FaultKind` does not compile in
+  `luminus_cli/tests/oracle/refusals.rs` until its mutant is said: a
+  look given one token twice, and one given a token a use took before
+  the statement.
+- **The elaborator.** The five roles (`roles.rs`, `roles!`, each with
+  its expected type as `memory.lus` declares it) and the triggers, in
+  the shape of `in_hand_bounds` (`decided.rs`), which reads each atom
+  of a problem and states `held_bounded` where it is the number of an
+  address in hand: `bounded` where an atom is the part of a token in
+  hand, `apart` where the closure reads two addresses of tokens of one
+  type, and so on, from the index of tokens of the scope (`unify.rs`,
+  `Hypotheses`, `by_root`, `by_token_head`).
 
 ## Open
 
