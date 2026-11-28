@@ -163,9 +163,11 @@ it is for, the rule it runs, its cost and what it does not read yet.
 - `log_entries`: logs (`#[log(binder = monoid)]`): the monoid of each
   written as a member of its own over the former's binders up to its
   index, and stated on the former (`Stated::logs`); the one reader of
-  the logs of a token's former (`logs_of`); and the taking off of the
-  start of a log from an index (`taken_off`), which the search reads
-  where a type asks entries to be found (`answers`).
+  the logs of a token's former (`stated`, read by `logs_of` and
+  `declares_log`); and the taking off of the start of a log from an
+  index (`taken_off`), which the search reads where a type asks entries
+  to be found (`answers`) and a meeting where an index differs
+  (`meetings.rs`).
 - `logs`: what the elaboration of a block appends, held in one value so
   that an attempt given up drops all of it.
 - `loops`: a `loop`, a function in a body that calls itself, the
@@ -177,7 +179,8 @@ it is for, the rule it runs, its cost and what it does not read yet.
   and no list of its binders goes down: a loop, a function in a body, or
   the definitions of the block of a cycle, walked again with a fuel.
 - `meetings`: where the paths of a block, a `match` and a loop meet,
-  and the tokens their ends leave.
+  and the tokens their ends leave; an index at a log that differs is
+  its start joined with what each end added (`Opening::Entries`).
 - `names`: the names of a file, the module a file is once checked, and
   the modules of a run; what a block gives them (`Elaborated`), which
   holds the kernel's `Admitted` where the block stood, and its block
