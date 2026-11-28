@@ -224,43 +224,105 @@ On `main` (`8143d464c`) and on the branch `unit/38-a-variant-in-a-cell-2`:
 
 ## What is left
 
-- A token above the address in one case (a cut inside the branch), or
-  several pieces at it (a join inside the branch): left to the search,
-  LUS4008 or LUS4020. `tokens.md` says the request is answered under each
-  constructor "as in a branch", where the search cuts and mends, so this
-  is a case not built, not the language's answer. What it needs: in each
-  case, `compare` already sorts a token above the address (`below`, its
-  steps) and the pieces (`covered`); the branch of the written `match`
-  (`tokens/cases.rs`, `written_in_front`, the closure `matched` takes)
-  must then answer the request as the search does where the probe's
-  refinement holds, with the moves in front of the branch's own value.
-  The branch is an expression today, with no statement to stand moves in
-  front of: its body would be a sequence the rule of a sequence writes,
-  so that `front::write_in_front` finds a statement there, and the
-  search's own answer (`address.rs`, `by_address`) runs in it, the
-  refinement of the branch in force. A cut or a join that holds in every
-  case, of a field or at a cell whose index is decided outside the case,
-  could stand in front of the `match` instead, but a bound that only the
-  case proves needs the branch.
-- Met, not mine yet: a hole in a branch of a `match` the program writes
-  directly on a call, read by an equation of a `match` on the same call,
-  is LUS2008: a proof by cases there writes a `match` whose branch states
-  fewer hypotheses than the rule asks (`Check::branch`, `FieldCount`),
-  with the old form of the proof too. Program:
-  ```lus
-  Color = type { Red, Green, Blue };
-  external pick: function (n: Natural) -> Color;
-  external chosen: function (n: Natural)
-      -> (color: Color, same: Equal(color, match pick(n) { .Red { .Green } .Green { .Blue } .Blue { .Red } }));
-  hole_in_branch = function (n: Natural) {
-      (color) = chosen(n = n);
-      match pick(n) {
-          .Red { proved: Equal(color, .Green) = _; }
-          .Green { }
-          .Blue { }
-      };
-  };
-  ```
+Two landings, in this order: item 2, then item 3, which closes the unit
+(this file and the plan's entry 38 go in its commit).
+
+**2. A proof by cases states hypotheses the rule does not offer
+(LUS2008, and LUS7001 `FieldCount`).** Program of the hand-over:
+
+```lus
+Color = type { Red, Green, Blue };
+external pick: function (n: Natural) -> Color;
+external chosen: function (n: Natural)
+    -> (color: Color, same: Equal(color, match pick(n) { .Red { .Green } .Green { .Blue } .Blue { .Red } }));
+hole_in_branch = function (n: Natural) {
+    (color) = chosen(n = n);
+    match pick(n) {
+        .Red { proved: Equal(color, .Green) = _; }
+        .Green { }
+        .Blue { }
+    };
+};
+```
+
+and one the kernel refuses after the elaborator accepted it (LUS7001,
+`FieldCount`, `typing.rs`, `stated_hypothesis`):
+
+```lus
+Choice = free type { Left, Right };
+Nothing = free type { };
+external nothing_here: function (start: u64) -> Nothing;
+external Token: function (n: u64) -> tracked Type;
+refuted_left = function (option: Choice, h: Token(1)) -> Token(match option { .Left { 1 } .Right { 5 } }) {
+    match option {
+        .Right {
+            n = nothing_here(start = 0);
+            match n { }
+        }
+        .Left { h }
+    }
+};
+```
+
+The cause, found: the two writers of a proof by cases
+(`luminus_kernel`, `writer/proof.rs`: `ProofPart::Cases` writes no
+hypothesis on a variable, `cases_over` always one, the equation of the
+value) count the hypotheses of a branch themselves. The rule of a
+`match` decides them by its unification where the term is checked
+(`matching.rs`, `fit`, `one_typed`): no equation where the scrutinee
+converts with the constructor or is a variable it defines, one where it
+is neither. In the first program the scrutinee the writer writes,
+`pick(n)`, is in the kernel's check a local the outer `match` refined to
+`.Red` (`Local` with a value, `Rigid` of the constructor): the equation
+is dropped and the rule offers no hypothesis where `cases_over` states
+one (`branch`, `FieldCount`). The search did not know `pick(n)` is
+`.Red` because the `pick(n)` of `same`'s type is another neutral than
+the term the outer `match` refined; so the search split on it where
+nothing was to split. In the second the scrutinee is `option`, refined
+by the outer branch, so the rule leaves an equation where `Cases` states
+none.
+
+The fix: the writer takes each branch's hypotheses from the rule. A
+probe already runs the rule's `fit` (`writer/search.rs`, `probe`); it
+should carry the equations left after `one_typed`, and both writers
+probe the scrutinee as written (the value of the written term in the
+scope, not the variable that stood for it), write a branch only for a
+constructor that fits, and state exactly those equations. Where the
+rule drops the equation `cases_over` names (`over.equation`), the case
+body gets it as `.Reflexivity`, by applying the function of the
+equation to it; the elaborator builds that value already
+(`cases.rs`, `generalized`, `reflexivity`). What refuses it again: the
+count of hypotheses has then one source, the probe, so no writer can
+state another; the structure test can list `branch_with` of a proof as
+written only from a probe (`DECIDERS`). The deeper question, why the
+refinement of a scrutinee that is no variable reaches the term and not
+the same neutral elsewhere, is worth reading before the fix: if the
+search read `pick(n)` as `.Red`, it would prove the hole by `same`.
+
+**3. A token above the address in one case, or several pieces at it**
+(LUS4008, LUS4020). `tokens.md` says a case is answered as in a branch,
+where the search cuts and mends, so this is a case not built. The answer
+to the coordinator's question: the `match` the checker writes for the
+cases (`tokens/cases.rs`, `written_in_front`, `matched`) is not one more
+caller of the writer of a branch's body. It drives the kernel's rule of
+a `match` itself (`eliminate`, the steps of `SplitStep`), as the rows
+do (`rows.rs`, `split_driven`, `Rows::branch`), and shares the motive
+(`motive_read_off`), but each branch is an expression its closure
+writes (`expression::checked` of a token, or `call::tupled`), with no
+sequence of its own. A program's branch is a block walked by
+`statements`, which opens a front (`front.rs`, `Front::Body`), so
+`front::statement_began` finds the branch's statement and the moves of
+the search stand in front of it under the branch's refinement. In the
+checker's `match` no front opens: `statement_began` finds the outer
+statement (`Front::Writing`), where the case's refinement is not in
+force, so a cut or a join the case needs has nowhere to stand. The fix:
+the branch body is a sequence the rule of a sequence writes (a body of
+no statement and its value, through the driver `statements` uses), so
+that a front opens in it and the search's answer by an address
+(`address.rs`, `by_address`) runs there. It is no new mechanism: the
+checker's branch becomes one more caller of the one writer of a
+branch's body.
+
 - The model, the niche read through an access: `le_num_bytes_of`
   (`wide.v`) fixes the bytes of the number a load reads at every width;
   the reading of the niche's cells out of the access is owed
