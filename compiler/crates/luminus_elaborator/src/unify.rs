@@ -1588,6 +1588,9 @@ fn token(check: &mut Elaborator<'_>, open: &Open, ending: Ending) -> Elab<Staged
             }
             crate::tokens::Settled::Fact(value) => (value, None),
             crate::tokens::Settled::Waits(on) => return Ok(Staged::Waits(on)),
+            crate::tokens::Settled::Refuted => {
+                return crate::deciders::contradicted(check, unknown, type_, at).map(Staged::from);
+            }
         };
         let held = match check.type_of_waiting(value)? {
             Some(held) => held,
