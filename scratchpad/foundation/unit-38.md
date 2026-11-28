@@ -159,22 +159,71 @@ On `main` (`8143d464c`) and on the branch `unit/38-a-variant-in-a-cell-2`:
 - The search under hypotheses that contradict (`tokens.md`, Where the
   hypotheses contradict): an address proved the same by decided equality
   alone is answered by the contradiction at that token's type, and no
-  token is taken (`tokens/address.rs`); an end there is reached by no
-  value (`meetings.rs`, `met`, `End::contradicted`) and its value is the
-  refutation, a `match` with no branch written by the rule
-  (`statements.rs`, `refuted_body`). The 16 lines of `waits.txt` are
-  gone. Program: `tests/tokens/contradiction.lus`.
+  token is taken (`tokens/address.rs`); a refutation is a `match` with no
+  branch written by the rule, so the count reads that the path ends
+  (`statements.rs`, `refuted_body`).
 - `fractional_of_shell` splits a shell of an access whatever its content
   holds (`Or` of the family of `Access` and `Splits` of the family's
   token). Program: `tests/tokens/shell_fractional.lus`.
 
 ## What is left
 
+- The end of a `match` where the hypotheses contradict (the 16 lines of
+  `waits.txt`, LUS4023): the rule says it is reached by no value. Built
+  and taken out: `met` asked `contradicts` where a token is at stake and
+  gave such an end the refutation whether tokens cross or not. With it
+  `tokens/match_address.lus` passes every pair, but the whole meetings
+  fail 24 checks (`memory/locals.lus`, `tokens/meetings.lus`,
+  `tokens/under_an_or_pattern.lus`, the same eight pairs): where the scope
+  around a whole `match` contradicts, every end is reached by no value,
+  nothing fixes what crosses, and a read after the `match` meets an open
+  part (LUS9003). An end is refuted only where the contradiction is its
+  own, not the scope's around the meeting: what the meeting's start
+  already contradicts stays as the ends before (the first end fixes what
+  crosses). Asking `contradicts` at an end inside a loop goes through
+  `heads::where_it_stands`. The end of a body whose parameters
+  contradict is the same rule, and with no rewrite: this is LUS4001,
+  the token the read gave back left on the path, and goes in
+  `tests/tokens/contradiction.lus` once it passes:
+  ```lus
+  (Pointer, Access) = std.memory;
+  Side = free type { First, Second };
+  written = function (side: Side, a: Pointer(u64), b: Pointer(u64), x: ghost u64, y: ghost u64,
+                      ha: Access(a, x), hb: Access(b, y), one: ghost Equal(side, Side.First), two: ghost Equal(side, Side.Second))
+      -> (value: u64, ha: Access(a, x), hb: Access(b, y)) {
+      at = match side { .First { a } .Second { b } };
+      value = at.dereference;
+      (value = value, ha = _, hb = _)
+  };
+  ```
+
 - `.Uninitialized` in a `tracked` field given in a start: its token would
   be a piece the mend takes, which the mend does not ask yet.
 - A cell of an array started (a4.35): unit 34's cut by cell is on `main`
-  (`tokens/sliced.rs`, `Sliceable` with `as_cell` and `as_array`); the
-  start at a cell is the start of `starts.rs` at the cell the cut gives.
+  (`tokens/sliced.rs`, `Sliceable` with `as_cell` and `as_array`). Tried
+  and set aside, three steps, the first two working:
+  `mutable p.dereference[0] = .Taken(guest = 1, since = .Uninitialized)`
+  goes from `places::element_written` to `write_cell` at the address
+  `element_address` gives where `starts::is_start` holds; `whole_empty`
+  then needs the part of the access above the cell, and
+  `tokens::access_part_at` reads only the root of the address, which for
+  the name `index` binds in front is a projection with no local root:
+  read the root through its equation too (`addresses::read`), as the
+  search does. The start then passes. The third is open: a later path
+  `p.dereference[0].since` is written through another name `index`
+  binds, and `stated_constructor` finds no shell, since the shell is
+  kept under the root of the first name. The index of tokens by root
+  (`unify::tokens_at`) has to read such an address on through its
+  equation, or `stated_constructor` compare by `addresses::relation`
+  over the tokens of the read root. Program:
+  ```lus
+  Seat = type { Free, Taken(guest: u64, since: u64) };
+  started = function (p: Pointer(Array(Seat, 2)), held: Access(p, [Content(Seat).Uninitialized; 2])) -> (held: Access(p, _)) {
+      mutable p.dereference[0] = .Taken(guest = 1, since = .Uninitialized);
+      mutable p.dereference[0].since = 2;
+      (held = _)
+  };
+  ```
 - a5.17, a scrutinee that is no variable: the rule binds it with no name
   first, which is not built; `side: Side` given by a call, the `match`
   waiting on a projection of the result, is still LUS4008. It needs the

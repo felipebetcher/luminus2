@@ -1106,9 +1106,8 @@ pub(super) fn find_among(
 /// decided equality proves `Empty` where the search stands. There no
 /// value reaches, and the search does nothing (`language/tokens.md`,
 /// Where the hypotheses contradict). Asked only where it would change
-/// what is done: no token answers, one is in doubt, an address is proved
-/// the same by no more than decided equality (`address.rs`), or an end of
-/// a `match` where a token is in scope (`meetings.rs`, `reached`).
+/// what is done: no token answers, one is in doubt, or an address is
+/// proved the same by no more than decided equality (`address.rs`).
 pub(crate) fn contradicts(check: &mut Elaborator<'_>, node: Node) -> Elab<bool> {
     let decided = check.aside(|check| {
         let Some(empty) = crate::contents::library_value(check, Role::Empty, &[])? else {
