@@ -324,6 +324,23 @@ All under `tests/concurrency/`:
   the part itself). Until it is fixed, the programs state the token in
   the list.
 
+- **The meetings: a `match` behind a name counts a ghost fact as used
+  once.** `tests/concurrency/obligations.lus`, `parent`, under the
+  rewrite `rows-behind-name` (and its pairs): LUS4001 on
+  `threads.spawn(...).made.made`, the `Made(end)` of the `.Ok` side, at the
+  end of the `.Error` path. The program as written is accepted. `Made` is
+  `ghost`, so the rewrite's report is the wrong one. Every other program
+  holds every pair; this is the one failure of `net=meetings pairs=all` on
+  the branch. Cause not found yet: the count of a field of a `match`'s
+  scrutinee bound to a name, where the field is of a side the path does
+  not take.
+- **The meetings: `declared-ahead` warns where the program does not.**
+  `Given = function (state: (signal: Signal, made: Made(signal), unset:
+  Unset(signal))) -> Type { Unit }` declared ahead is LUS2057 (a binder
+  held `ghost` that reads as counted); as written, nothing. The program
+  now writes `state: ghost (...)`, which both accept; the case as first
+  written is the program of the defect.
+
 ## What I learned that the documents do not say
 
 - On this machine a test of one program takes 30 to 55 seconds, most of it
