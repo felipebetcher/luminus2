@@ -133,13 +133,25 @@ dependencies = [
 ]
 
 [[package]]
-name = "luminus_cli"
+name = "luminus_checker"
 version = "0.0.0"
 dependencies = [
  "luminus_decide",
  "luminus_diagnostics",
- "luminus_elaborator",
- "luminus_kernel",
+ "luminus_rules",
+ "luminus_structures",
+ "luminus_syntax",
+ "luminus_terms",
+]
+
+[[package]]
+name = "luminus_cli"
+version = "0.0.0"
+dependencies = [
+ "luminus_checker",
+ "luminus_decide",
+ "luminus_diagnostics",
+ "luminus_rules",
  "luminus_structures",
  "luminus_syntax",
  "luminus_terms",
@@ -149,7 +161,7 @@ dependencies = [
 name = "luminus_decide"
 version = "0.0.0"
 dependencies = [
- "luminus_kernel",
+ "luminus_rules",
  "luminus_structures",
  "luminus_terms",
 ]
@@ -162,19 +174,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "luminus_elaborator"
-version = "0.0.0"
-dependencies = [
- "luminus_decide",
- "luminus_diagnostics",
- "luminus_kernel",
- "luminus_structures",
- "luminus_syntax",
- "luminus_terms",
-]
-
-[[package]]
-name = "luminus_kernel"
+name = "luminus_rules"
 version = "0.0.0"
 dependencies = [
  "luminus_structures",

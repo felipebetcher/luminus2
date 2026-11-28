@@ -1,0 +1,163 @@
+//! The log of the count as whoever runs the rules reads it: a view that
+//! writes nothing. The rules keep the log for its own count and holds
+//! nothing of a search; a search that asks what a path used builds its
+//! own index of the log from this view (`luminus_checker`,
+//! `tokens/index.rs`).
+//!
+//! The log grows at its end, and a checkpoint taken back cuts it
+//! (`Check::rollback`). Each event has a stamp, given once and never
+//! taken back (`Count::stamps`), so a reader that kept the stamp of the
+//! last event it read finds the part of what it read that still stands
+//! (`kept_through`) and reads on from there: nobody has to tell it that
+//! a checkpoint was taken back.
+//!
+//! What can change of an event read before is where its record stands:
+//! a part is placed, or placed nowhere, when a rule takes it or gives it
+//! up, and a subject says its kind once its rule knows it. So a reader
+//! keeps the events that never change (uses, bindings, branches,
+//! statements in front) and reads the rest where it asks.
+//!
+//! Time: each read O(1), `kept_through` O(log of the events). Space:
+//! nothing beside the log but its stamps, four bytes an event.
+
+use crate::rules::check::Check;
+use crate::rules::count::{Event, NONE, SubjectKind};
+use crate::rules::value::{Local, Origin, Value};
+
+use crate::rules::count::Spot;
+
+/// What a reader outside the rules read of an event.
+#[derive(Clone, Copy, Debug)]
+pub enum LoggedEvent {
+    /// A use of a local.
+    Use {
+        local: Local,
+        place: Spot,
+    },
+    /// A local bound, as the field `field` of the subject it is bound
+    /// inside, and the local it is a field of where it is one.
+    Bound {
+        local: Local,
+        field: u32,
+        of: Option<Local>,
+    },
+    /// The branches of a `match` begin, one begins, and they end.
+    Branches,
+    Branch,
+    BranchesEnd,
+    /// A statement in front of the statement that began at the event
+    /// `began` begins, and it ends.
+    Front {
+        began: u32,
+    },
+    FrontEnd,
+    /// A subject read through a field of it, and one a pattern opened
+    /// into names, as their rules said.
+    Projected {
+        field: u32,
+    },
+    Opened,
+    /// Anything else.
+    Other,
+}
+
+impl<'s> Check<'s> {
+    /// How many events the log holds.
+    #[must_use]
+    pub fn log_length(&self) -> u32 {
+        self.count.events.len() as u32
+    }
+
+    /// The stamp of the event at `at`.
+    #[must_use]
+    pub fn log_stamp(&self, at: u32) -> u32 {
+        self.count.stamps[at as usize]
+    }
+
+    /// How many events, from the start, are those a reader read up to
+    /// the event of stamp `stamp`: the stamps grow along the log, and a
+    /// cut and what was logged since have none at most `stamp`. O(log of
+    /// the events).
+    #[must_use]
+    pub fn log_kept_through(&self, stamp: u32) -> u32 {
+        self.count.stamps.partition_point(|&kept| kept <= stamp) as u32
+    }
+
+    /// The event at `at`.
+    #[must_use]
+    pub fn logged(&self, at: u32) -> LoggedEvent {
+        match self.count.events[at as usize] {
+            Event::Use { local, place } => LoggedEvent::Use { local, place },
+            Event::Bind { local, field, .. } => {
+                let of = match self.state.region.locals[local.0].origin {
+                    Origin::Field {
+                        from: Value::Local(of),
+                        ..
+                    } => Some(of),
+                    _ => None,
+                };
+                LoggedEvent::Bound { local, field, of }
+            }
+            Event::Branches => LoggedEvent::Branches,
+            Event::Branch => LoggedEvent::Branch,
+            Event::EndBranches => LoggedEvent::BranchesEnd,
+            Event::Front { began } => LoggedEvent::Front { began },
+            Event::EndFront => LoggedEvent::FrontEnd,
+            Event::EnterSubject {
+                kind: SubjectKind::Project { field, .. },
+                ..
+            } => LoggedEvent::Projected { field },
+            Event::EnterSubject {
+                kind: SubjectKind::Opened { .. },
+                ..
+            } => LoggedEvent::Opened,
+            _ => LoggedEvent::Other,
+        }
+    }
+
+    /// The event before `at` in its record, none for its first.
+    #[must_use]
+    pub fn logged_before(&self, at: u32) -> Option<u32> {
+        let before = self.count.before[at as usize];
+        (before != NONE).then_some(before)
+    }
+
+    /// The record the event at `at` is in.
+    #[must_use]
+    pub fn logged_in(&self, at: u32) -> u32 {
+        self.count.owner[at as usize]
+    }
+
+    /// The `Part` event that places a record, none where it is not
+    /// placed yet or placed nowhere.
+    #[must_use]
+    pub fn record_placed(&self, record: u32) -> Option<u32> {
+        self.count.placed_at(record)
+    }
+
+    /// Whether what a record holds is counted on a path: it is neither
+    /// placed nowhere nor placed where nothing is counted.
+    #[must_use]
+    pub fn record_counted(&self, record: u32) -> bool {
+        match self.count.placed_at(record) {
+            Some(part) => !matches!(
+                self.count.events[part as usize],
+                Event::Part { erased: true, .. }
+            ),
+            None => !self.count.said(record),
+        }
+    }
+
+    /// The record a record was opened inside, none for the member's.
+    #[must_use]
+    pub fn record_within(&self, record: u32) -> Option<u32> {
+        (record != 0).then(|| self.count.records[record as usize].within)
+    }
+
+    /// The first event of a record, none where it holds none yet.
+    #[must_use]
+    pub fn record_first(&self, record: u32) -> Option<u32> {
+        let first = self.count.records[record as usize].first;
+        (first != NONE).then_some(first)
+    }
+}

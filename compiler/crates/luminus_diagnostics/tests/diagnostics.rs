@@ -41,7 +41,7 @@ fn sections() -> Set<String> {
 }
 
 /// Each string of a source of the compiler written `"file.md#anchor"`, as
-/// the section a LUS9004 names (`luminus_elaborator`, `not_built`), with
+/// the section a LUS9004 names (`luminus_checker`, `not_built`), with
 /// the file it stands in.
 fn sections_named() -> Vec<(String, String)> {
     let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");

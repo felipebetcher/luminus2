@@ -1,11 +1,11 @@
 # The compiler
 
-- A rule of the language has one implementation, in `luminus_kernel`,
-  over one type of value. The elaborator runs it over the block it
+- A rule of the language has one implementation, in `luminus_rules`,
+  over one type of value. The checker runs it over the block it
   writes, whose unknowns are open entries of the check, and the check
   that writes a block is the one check of it: what the rules typed
   (`Typed`) and the blocks that stood (`Admitted`) only the rules make.
-  The rules run no code of whoever drives them. The elaborator searches
+  The rules run no code of whoever drives them. The checker searches
   and proposes; a rule decides.
 - A type that holds an invariant has no public field and no public
   constructor. Only the functions that keep the invariant make a value of
@@ -26,22 +26,22 @@ why nothing can.
   capable.** Nothing can: whether a structure is the right one is a
   judgement of the design, which a review makes.
 - **The general case.** A declaration of the library is named in one
-  table, `roles!` (`luminus_elaborator`, `roles.rs`), and a role's
+  table, `roles!` (`luminus_checker`, `roles.rs`), and a role's
   expected type is checked at its attribute. A constructor of the library
-  the kernel reads by its place is read through one table of names
-  (`luminus_kernel`, `enumerations.rs`), which the role of its type checks
+  the rules read by its place is read through one table of names
+  (`luminus_rules`, `enumerations.rs`), which the role of its type checks
   the library against, and the structure test that each table is
   checked; a rule written later that reads one by a bare number, past
   that table, is refused by nothing but a review. Nothing more can be
   written: a name compared by hand is a string, which a scan cannot tell
   from a word of the language (`self`, `decide`) or an entry of a call a
   role states.
-- **One place for each piece of information.** A table the elaborator
+- **One place for each piece of information.** A table the checker
   keeps across steps is listed with what keeps it (`TABLES`), and an
-  answer the kernel keeps takes what it read, which only the region
+  answer the rules keep takes what it read, which only the region
   makes (`answers.rs`, `Reads`).
 - **One implementation of each thing.** Each question with one answerer
-  is a line of `DECIDERS`; the elaborator names no builder of terms.
+  is a line of `DECIDERS`; the checker names no builder of terms.
 - **Equal by its shape.** Terms are interned by their builder, so equal
   shapes are one term; a `type` nothing binds is one block for each
   shape (`Admissions::admit_shape`); no map orders anything by an address,
@@ -56,13 +56,13 @@ why nothing can.
   or scan reads.
 - **Whoever searches leaves evidence.** A frozen block's forms read
   `Never` where an unknown would stand, so no block that stood holds an
-  open entry, and no public function of the kernel takes code of its
+  open entry, and no public function of the rules takes code of its
   driver but those listed with their reason (`HANDED_CODE`).
 - **Wait in place of doing again.** That two values differ has one maker
   (`No`, private), and so has a decider's refusal (`Failure::refuted`);
   an attempt is a closure and the stages are one driver (`DECIDERS`).
 - **An answer keeps what it depended on.** As above, `Reads` and the
-  tables of the elaborator; a checkpoint names every field it restores,
+  tables of the checker; a checkpoint names every field it restores,
   so a field added does not compile until it says how it comes back.
 - **A sequence is a loop over an array.** Every recursion passes a guard
   or is listed with what bounds it (`RECURSIONS`).

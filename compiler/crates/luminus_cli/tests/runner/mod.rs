@@ -24,7 +24,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use luminus_cli::{Base, Report, Sources, Target, available_threads, check_syntax};
 use luminus_diagnostics::{Code, Diagnostic, Location, Severity, Sources as _, write_text};
-use luminus_kernel::{Collection, Limits, Replayed, Shortcuts, Stacks, Tuning, Woken};
+use luminus_rules::{Collection, Limits, Replayed, Shortcuts, Stacks, Tuning, Woken};
 use luminus_structures::Map;
 
 /// The folder of the programs.

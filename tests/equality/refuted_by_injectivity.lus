@@ -2,7 +2,7 @@
 // reads `n == m` off `same` by injectivity, and the hole is refuted with
 // it. `differ` says the goal negated, so the certificate may weigh it
 // too; the decided term names only the hypotheses its kernel reads as
-// facts (`luminus_kernel`, `decided.rs`).
+// facts (`luminus_rules`, `decided.rs`).
 
 Signed = type {
     Up(n: Natural),

@@ -2,7 +2,7 @@
 //! Decided equality), with constructors injective and disjoint, and the
 //! explanation of what it found as steps a term is written from.
 //!
-//! It reads no term. The reader (`luminus_elaborator`, `equality.rs`)
+//! It reads no term. The reader (`luminus_checker`, `equality.rs`)
 //! interns each side of each equation as nodes: a leaf, or a head applied
 //! to nodes. A head says, for each of its arguments, whether congruence
 //! is taken there (`Compared`), whether the argument is a proposition and
@@ -47,7 +47,7 @@
 //! (Cockx, Devriese and Piessens, "Unifiers as equivalences", ICFP 2016,
 //! the cycle rule). It is found by a walk of the classes along those
 //! fields once nothing is left to merge, and proved as a node equal to a
-//! term built over it, which the reader refutes as the kernel's
+//! term built over it, which the reader refutes as the rules'
 //! unification does.
 //!
 //! **Numbers.** Two arguments at a compared position whose type is a

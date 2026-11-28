@@ -29,7 +29,7 @@ fn constructor(closure: &mut Closure, of: u32, number: u32, fields: usize) -> He
 
 const COMPARED: Position = Position::Compared { number: false };
 
-/// Replays each step against the closure's nodes, as a kernel that reads
+/// Replays each step against the closure's nodes, as the rules that read
 /// the term written from them would: each proves its left equal to its
 /// right from what it names.
 fn replay(closure: &Closure, steps: &[Step]) {

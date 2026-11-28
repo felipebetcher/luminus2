@@ -143,7 +143,7 @@ impl Equality {
     /// The `Equal` of a run, where a declaration plays it and is a `type`
     /// whose first constructor has a name.
     pub fn of(sources: &luminus_cli::Sources) -> Option<Self> {
-        let (module, statement) = sources.role_declaration(luminus_elaborator::Role::Equal)?;
+        let (module, statement) = sources.role_declaration(luminus_checker::Role::Equal)?;
         let StatementForm::Definition { name, value, .. } = statement.statement(statement.root())
         else {
             return None;
@@ -407,7 +407,7 @@ fn places(tree: &SyntaxTree, named_elsewhere: &dyn Fn(&str) -> bool) -> Vec<Plac
             // `.Uninitialized` entry stands only where it is the whole
             // value of a local with its type written, and elsewhere is
             // LUS2024 (`language/memory.md`, A local with an address).
-            if !body && luminus_elaborator::is_start(statement, value) {
+            if !body && luminus_checker::is_start(statement, value) {
                 continue;
             }
             let top = node.index() == 0;

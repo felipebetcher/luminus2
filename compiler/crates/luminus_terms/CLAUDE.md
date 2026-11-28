@@ -52,13 +52,13 @@ only way to make one, and the block a finished one is frozen into.
   rewrote before its cycle closed is given the new one, defined anew on
   the clock (`rewrite_body`).
 - A definition states whether it is an action, with a rank (`Acts`):
-  whoever writes the block says so (`set_acts`), and the kernel checks it.
+  whoever writes the block says so (`set_acts`), and the rules check it.
   A builder answers none for a definition not stated yet (`Read::acts`).
 - A definition states how it ends (`Termination`): the position at which
   its cycle of calls was whole and the list its calls go down by.
   Whoever writes the block says so (`close_cycle`), with where each
   definition holds what may not end (`Holds`, a place of fields, alone
-  or through another definition), and the kernel checks it. A
+  or through another definition), and the rules check it. A
   builder has a clock, which advances at each declaration, each body
   and each cycle closed; a member holds where its type and its
   body were written (`Written`). A definition nobody closed is closed
@@ -88,7 +88,7 @@ only way to make one, and the block a finished one is frozen into.
   it gives a proof at any arguments (`gives_proof`), and whether a
   definition unfolds only on closed arguments (`only_when_closed`,
   `#[unfolds_only_when_closed]`). Whoever writes the
-  block says both, and the kernel checks the shape of the one and the
+  block says both, and the rules check the shape of the one and the
   type of the other.
 - What a block states of a member beside its terms is one `Stated`:
   whether it acts, how it ends, the name it is and whether it gives a
@@ -117,7 +117,7 @@ only way to make one, and the block a finished one is frozen into.
   unknowns stand for products)
   and the certificate that refutes it, its steps in preorder, held as
   words in its node. `Products` multiplies two forms out over that table
-  and numbers a product it has none for: the kernel's check and the
+  and numbers a product it has none for: the rules' check and the
   search that writes a `Multiply` both go through it. `Decided` is the
   term of a hole the checker decided, closed: a function type over the
   locals it reads and its hypotheses to what it proves, how many of its
@@ -161,7 +161,7 @@ only way to make one, and the block a finished one is frozen into.
 - A block holds no number of the run. A mention names a member of its own
   block, or a slot of the block's imports, which holds the other block. So
   there is no signature here: a block reaches all it mentions, and which
-  blocks stand is the kernel's to say (`Admitted`).
+  blocks stand is the rules' to say (`Admitted`).
 - `bytes.rs` writes a frozen block as bytes and reads it back
   (`Block::to_bytes`, `from_bytes`): its tables word for word, each
   import as the number its writer gives it, and no levels, nor the
@@ -195,7 +195,7 @@ only way to make one, and the block a finished one is frozen into.
   stands. The table is written when the block is admitted, before it is
   shared: what the check that wrote the block kept as its rules asked,
   and the ranks a proposer found, which the admission then checks
-  (`luminus_kernel`, `admitted.rs`). A mention of a member
+  (`luminus_rules`, `admitted.rs`). A mention of a member
   reads a level only where a term of a member writes a site that is no
   constant (`Block::has_levels`): a site only the check writes beside
   the terms is the block's own.
@@ -209,7 +209,7 @@ only way to make one, and the block a finished one is frozen into.
   found in its place and refuses one with none, so a block states
   every kind.
 
-A form whose rule the kernel does not have yet is added as a new tag when
+A form whose rule the rules do not have yet is added as a new tag when
 its rule is; `store.rs` lists the layout. A tag is a `Tag`, and every
 walk of the store (`Form`, freeze, sharing) matches each with no arm for
 the others, so a new tag does not compile until each says what its

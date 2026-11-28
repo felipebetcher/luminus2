@@ -1367,7 +1367,7 @@ impl Original {
 /// and of the one that plays `absurd`, as the run says: a library may play
 /// them under other names (`language/library.md`, Roles).
 fn propositions(sources: &luminus_cli::Sources) -> (Vec<String>, Option<String>) {
-    use luminus_elaborator::Role;
+    use luminus_checker::Role;
     let name = |role| {
         let (_, statement) = sources.role_declaration(role)?;
         name_of(statement).map(str::to_owned)

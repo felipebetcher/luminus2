@@ -4,7 +4,7 @@
 //!
 //! A run is given roots, each a name and a directory, and paths. The
 //! files of the paths are read first. Each file is scanned for the paths
-//! it writes from a root (`luminus_elaborator`, `reaches`), which needs
+//! it writes from a root (`luminus_checker`, `reaches`), which needs
 //! its tree alone, and a file such a path ends in is read in turn: a
 //! module is loaded when first reached, a wave of files at a time, each
 //! wave read, parsed and scanned on every thread. So the whole graph is
@@ -38,8 +38,8 @@
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 
+use luminus_checker::{Reached, Role, Roles, reaches, roles_declared};
 use luminus_diagnostics::{Code, Diagnostic, File, Location, Message, Source, Value};
-use luminus_elaborator::{Reached, Role, Roles, reaches, roles_declared};
 use luminus_structures::Lines;
 use luminus_syntax::{Statement, SyntaxTree, parse};
 
@@ -228,7 +228,7 @@ impl Sources {
                 let shown = shown.to_string_lossy().into_owned();
                 let read = SourceFile::new(shown, format!("{LIBRARY}.{name}"), text)?;
                 for statement in whole_statements(&read.tree) {
-                    for name in luminus_elaborator::exported(statement) {
+                    for name in luminus_checker::exported(statement) {
                         bare_names.insert(statement.token_text(name).to_owned());
                     }
                 }

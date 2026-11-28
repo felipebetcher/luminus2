@@ -1,6 +1,6 @@
 // A part may be of a function type whose kind is found only later: where
 // a `match` meets such a part, its type is written back with the kind
-// not found yet, and reading it waits for the kind (`luminus_kernel`,
+// not found yet, and reading it waits for the kind (`luminus_rules`,
 // `typing.rs`, `kind_value`).
 Resource = linear type { Of(bits: u64) };
 Word = free type { Of(bits: u64) };

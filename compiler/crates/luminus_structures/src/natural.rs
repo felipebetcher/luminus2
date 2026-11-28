@@ -3,8 +3,8 @@
 //! A number is a slice of words of 32 bits, the lowest first, with no
 //! zero word at its high end: zero is the empty slice, and a number has
 //! one spelling. Every function takes numbers so written and gives one
-//! so written. This is what the kernel trusts where it computes a
-//! function of the library on closed numbers (`luminus_kernel`,
+//! so written. This is what the rules trust where they compute a
+//! function of the library on closed numbers (`luminus_rules`,
 //! `numbers.rs`), so it is written here, with the schoolbook algorithms
 //! and nothing faster: the least there is to trust.
 //!

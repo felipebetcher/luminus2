@@ -7,18 +7,18 @@ crate depends on one below it.
 |---|---|---|
 | `luminus_structures` | the structures every crate uses | nothing |
 | `luminus_terms` | core terms, their constructors, the frozen block | structures |
-| `luminus_kernel` | the rules of the language, once, and the blocks of a run that stood | terms, structures |
+| `luminus_rules` | the rules of the language, once, and the blocks of a run that stood | terms, structures |
 | `luminus_diagnostics` | errors as data, and how one is written | structures |
 | `luminus_syntax` | tokens and the tree of the source | diagnostics, structures |
-| `luminus_decide` | the search that decides a hole | terms, kernel, structures |
-| `luminus_elaborator` | the source into terms | syntax, terms, kernel, decide, diagnostics, structures |
+| `luminus_decide` | the search that decides a hole | terms, rules, structures |
+| `luminus_checker` | the source into terms | syntax, terms, rules, decide, diagnostics, structures |
 | `luminus_cache` | bytes under the hash of a question, which no crate uses yet | nothing |
 | `luminus_backend` | erasure and code | nothing |
-| `luminus_cli` | the program `luminus` | elaborator, decide, kernel, syntax, diagnostics, terms, structures |
+| `luminus_cli` | the program `luminus` | checker, decide, rules, syntax, diagnostics, terms, structures |
 
-The elaborator elaborates: it turns the source into terms, searches and
-proposes. The rules decide: each is written once, in `luminus_kernel`,
-and the elaborator runs them over the block it writes. That run is the
+The checker elaborates: it turns the source into terms, searches and
+proposes. The rules decide: each is written once, in `luminus_rules`,
+and the checker runs them over the block it writes. That run is the
 one check of a block: what the rules typed (`Typed`) and the blocks that
 stood (`Admitted`) only the rules make, and nothing walks a block again.
 Whoever needs a rule calls it. The rules call nothing above them.
@@ -37,7 +37,7 @@ definition: a block reaches all it mentions, from any thread, with no lock.
 
 Two types say how far a block has come. A `Block` is frozen: anyone
 freezes one. An `Admitted` is a block that stood, and only the admission
-of what its check kept makes one (`luminus_kernel`, `admitted.rs`,
+of what its check kept makes one (`luminus_rules`, `admitted.rs`,
 `Admissions::admit_elaborated`): every statement of the block stood, the
 check that wrote it refused nothing at the end of the block, and the
 admission holds what the check kept against what the block states, by
@@ -48,7 +48,7 @@ kept, which the block states from then on, stand with the ranks found
 (`level.rs`, `check_table`). It is admitted before it is shared, and
 given back shared. What must read only blocks that stood, as the
 backend, takes an `Admitted`. What a block gives the file
-(`luminus_elaborator`, `Elaborated`) holds the `Admitted` of a block that
+(`luminus_checker`, `Elaborated`) holds the `Admitted` of a block that
 stood and reads its block from it; one that did not stand holds its
 block bare.
 
@@ -57,7 +57,7 @@ inside another value), and a block is the one object of a shape: each
 member is one member of one block, compared by its address. So such a
 `type` that mentions no other member of its block is a block of its own,
 one in the run for each shape, as Unison names a structural type by the
-hash of what it is written of. The elaborator writes it in the block in
+hash of what it is written of. The checker writes it in the block in
 work and freezes it alone once it has its last constructor
 (`luminus_terms`, `freeze_group`). The run keeps the first block of each
 shape admitted, by its words and the names of its constructors, beside
@@ -77,50 +77,50 @@ or message reads which module that is.
 
 ## Who runs the rules
 
-The rules are the methods of `Check` in `luminus_kernel`. A check holds
+The rules are the methods of `Check` in `luminus_rules`. A check holds
 the block in work: the writer of the block being written, whose
 unknowns are open entries of the check. Every rule writes through that
 writer, over one type of value, and a node it is given may exist
 already, a term written before (`Fresh`), which the rule reads where a
 new node would be written.
 
-The kernel runs no code of whoever drives it. What the check does around
-code of the driver is a bracket (`luminus_kernel`, `count.rs`,
+The rules run no code of whoever drives them. What the check does around
+code of the driver is a bracket (`luminus_rules`, `count.rs`,
 `Bracket`): a part walked in a record of its own, a question aside, a
-statement in front, a walk taken up where it stood. The kernel gives a
+statement in front, a walk taken up where it stood. The rules give a
 mark where the bracket opens, the driver runs its code, and the function
 the mark is given back to closes it, taking what the code answered, so
 the path that failed is closed as the one that did not. This is how
 Lean's `MetaM` holds a bracket over `CoreM` (`withNewMCtxDepth`, a
-`try` and `finally` in the elaborator's monad) and Idris 2's `Core` a
+`try` and `finally` in the checker's monad) and Idris 2's `Core` a
 `Ref` (`wrapRef`), with the difference that a Rust error is an answer:
 the close takes it. Brackets nest, and one left open where the member is
 settled, or closed out of turn, is refused in every build
-(`Wrong::LeftOpen`). A question the kernel asks in the middle of a rule
+(`Wrong::LeftOpen`). A question the rules ask in the middle of a rule
 is a step the driver advances (the reading of a goal's head,
 `Check::goal_read`) or data the driver gives (the defaults no rule finds,
 the members a verdict leans on, the facts of the walk of a judgment,
 whose premises the walk hands back where it reads them, owed). The one
-call of the kernel is whoever finds the ranks of levels, asked as each
+call of the rules is whoever finds the ranks of levels, asked as each
 fact comes, since its answer steers the walk where a rule asks whether
 two mentions are one: it is handed the facts by a shared reference and
 trusted for nothing. It and the proposer's own search whether a lemma
-states a rule, which the kernel never runs, are listed with their reason
+states a rule, which the rules never run, are listed with their reason
 (`luminus_cli/tests/structure.rs`, `HANDED_CODE`).
 
-The elaborator holds the check and its own state side by side
-(`Elaborator`, `luminus_elaborator`, `elaboration.rs`), which
+The checker holds the check and its own state side by side
+(`Elaborator`, `luminus_checker`, `elaboration.rs`), which
 `elaborate` makes, walks the block with, and takes apart once the walk
-is done to freeze the check. A function of the elaborator is given both; a function
-of the kernel is given the check alone, and reaches nothing of the
-elaborator by its type. Each bracket the elaborator runs its code inside
+is done to freeze the check. A function of the checker is given both; a function
+of the rules is given the check alone, and reaches nothing of the
+checker by its type. Each bracket the checker runs its code inside
 is a method of `Elaborator`, which opens it, runs the code and closes it on
 every path; so does a level of its walk that nests, run on the stack
 the check grows (`Check::stack`), so one bound holds over the walks of
-the rules and the elaborator's.
+the rules and the checker's.
 
 Conversion calls no one. It answers equal, apart, or blocked
-(`luminus_kernel`, `undecided.rs`): blocked holds the pairs it could not
+(`luminus_rules`, `undecided.rs`): blocked holds the pairs it could not
 decide, each a value headed by an unsolved unknown against the other
 value, or a pair whose difference read one, with the unknown it waits
 on. The two values convert exactly where every pair does, and apart is
@@ -129,11 +129,11 @@ never turns a no into a yes. Conversion goes on past a pair it cannot
 decide, so a pair apart decides whatever the order of the pairs. Apart
 says only that the two differ: it holds no pair, and a comparison that
 answers it has caused nothing to be solved. A rule answers a blocked
-comparison to its driver as a step (below). A question the elaborator
-asks the kernel, a fit or a value applied by the proposer, answers what
+comparison to its driver as a step (below). A question the checker
+asks the rules, a fit or a value applied by the proposer, answers what
 it left blocked beside its answer (`Fitted`), whose answer comes only
-once the asker says what came of the pairs; a conversion the elaborator
-asks is conversion alone. The kernel calls no one: the elaborator
+once the asker says what came of the pairs; a conversion the checker
+asks is conversion alone. The rules call no one: the checker
 solves from the pairs in one place (`unify.rs`, `undecided`) and asks
 the rest again, never the two values whole. A
 check a rule makes of what it derives itself, or a lookup, solves
@@ -145,11 +145,11 @@ values differ holds is a type parameter of the answer, so the two are
 one text and a caller that asks only the answer pays nothing for it.
 
 Typing is shared in full. A rule of typing owns its steps and its checks
-and is given each part by its driver. The kernel's own driver walks a
+and is given each part by its driver. The driver of a finished term walks a
 term written already, as a value written back by quote; the
-elaborator's walks the source. A rule whose premises
+checker's walks the source. A rule whose premises
 depend on the premises before it is a value its driver advances, as a
-rule is in Andromeda's nucleus (`luminus_kernel`, `call.rs`, whose top
+rule is in Andromeda's nucleus (`luminus_rules`, `call.rs`, whose top
 says the pattern: the rule of a call and of a tuple; `parts.rs`: a rule
 whose every premise is a part, as `cast`, `ap`, `decided` and the rules
 of a cell; `matching.rs`: a `match` and a statement that takes a value
@@ -179,11 +179,11 @@ the writer stood, and a statement that failed leaves nothing past
 itself. A rule writes its own node, through the writer of its check,
 which holds the builder of the block and gives no one else a term of
 it: a node to write, or the term read where it exists (`Fresh`). So
-the elaborator writes no term and types none, and a rule has one
+the checker writes no term and types none, and a rule has one
 text.
 
 What crosses between a rule and a driver is made by a rule
-(`luminus_kernel`, `typed.rs`). A part is a `Typed`: its term, its type,
+(`luminus_rules`, `typed.rs`). A part is a `Typed`: its term, its type,
 and what the count holds of its walk, which no driver can write. Each
 driver walks every part between `Check::part_begins` and `part_ends`, so a part carries the
 record of the events of its walk, and the rule that takes it places the
@@ -196,21 +196,21 @@ before the step that asks it, and a part a rule made with no walk of
 its own is taken only in the position it was made in (`Misplaced`); a
 part stands twice only where nothing is counted (`Check::again`). The
 type a rule asks a part at is an `Expected`, which only a rule makes. A
-value written back as a term is quote, which is in the kernel and is
+value written back as a term is quote, which is in the rules and is
 reached only by a check that writes; its answer is
-typed by the kernel's driver before a rule takes it, and a comparison
-that driver leaves blocked is handed back to the elaborator, which asks
-it again (`Check::take_handed_back`). What the elaborator
+typed by the driver of a finished term before a rule takes it, and a comparison
+that driver leaves blocked is handed back to the checker, which asks
+it again (`Check::take_handed_back`). What the checker
 searches, the solution of an unknown, it writes through quote too, and
-the kernel checks it against the unknown's type as it gives it (Unknowns).
+the rules check it against the unknown's type as they give it (Unknowns).
 
 ## A call
 
-The kernel is shown every argument of a call and searches for none. What
-a call of the source leaves out, the elaborator finds and writes. The
+The rules are shown every argument of a call and search for none. What
+a call of the source leaves out, the checker finds and writes. The
 rule of a call asks its driver each binder, with its type under the
-arguments before it and its default as a value there; the elaborator's
-driver (`luminus_elaborator`, `call.rs`, `driven`) answers the entry
+arguments before it and its default as a value there; the checker's
+driver (`luminus_checker`, `call.rs`, `driven`) answers the entry
 the source writes, or an unknown for a binder left out. The entries of a call, a constructor, a tuple, a lambda and a
 pattern are read against the binders in one place: by name, a bare name
 as the binder of its name where the callee is counted, and the rest by
@@ -219,13 +219,13 @@ position over the binders that write no default.
 A token left out is given last, with the binders left out its type
 reads: a variable stands for each while the other arguments are walked,
 the rule answers a step there before it asks them again, and the
-elaborator searches for the token at that step, among the tokens no use on the
-path spent (`luminus_elaborator`, `tokens/`), so what a later argument
+checker searches for the token at that step, among the tokens no use on the
+path spent (`luminus_checker`, `tokens/`), so what a later argument
 bound in front gave back is in scope, and so is each move it writes. A
 token no candidate answers is built where the module may write its
 constructor. Each thing the search does to a token is a move, a call
 through an instance of a trait of `memory.lus` at the token's former,
-bound in front of the statement (`luminus_elaborator`, `tokens/moves.rs`):
+bound in front of the statement (`luminus_checker`, `tokens/moves.rs`):
 `split` and `joined` through `Fractional`, `forgotten` through
 `Forgettable`, `thawed` and the freeze after it through `Freezable`. The
 instance is the one the table holds at the former, or, at a spine head
@@ -248,16 +248,16 @@ loop) presses the claims of moves reserved on it the same way, since
 their names have no type until the moves are written, and one that still
 holds there is LUS2002 for what it waits on. A unit that adds a move adds a trait and its instances,
 and calls `moved_through` with a `Held`; the search names no token former
-but the kernel's cut of an access (`luminus_cli/tests/structure.rs`,
+but the rules' cut of an access (`luminus_cli/tests/structure.rs`,
 `TOKEN_ROLES`). An address is a root and its steps, each read by the
-kernel's one reader (`luminus_kernel`, `cells.rs`, `address_step`):
+rules' one reader (`luminus_rules`, `cells.rs`, `address_step`):
 a field of the record of a constructor (`FieldAt`: a record is the case
 of its one constructor, a variant in a cell that of the one its token
 states), a range, a cell, a view of a cell of a some-type, and a cell
 seen at another type, `retype` (its bytes, a cell over bytes, a narrower
 cell). Each kind of step gives its relation to
-another (`luminus_elaborator`, `addresses.rs`), its cut and its mend. A
-field step is cut and mended by a rule of the kernel, since its pieces
+another (`luminus_checker`, `addresses.rs`), its cut and its mend. A
+field step is cut and mended by a rule, since its pieces
 are the record's fields, a tuple no declaration states for every record:
 an access with its shell, a token of another former that holds its
 content through its instance of `Shelled`, with a shell that names its
@@ -273,11 +273,10 @@ type, through `Reinterpretable` of `bytes.lus`
 (`tokens/reinterpreted.rs`): to the bytes, a range of them cut, and from
 them to the cell asked, the value `Valid` reads off the bytes proved
 where the move is written.
-A view is cut and mended by the two moves of a view, one rule of the
-kernel (`cell_views.rs`), since no declaration states them for every
+A view is cut and mended by the two moves of a view, one rule (`cell_views.rs`), since no declaration states them for every
 some-type: a request at a view takes the access to the cell there, and
 one at the cell takes the access at a view of it back
-(`luminus_elaborator`, `tokens/viewed.rs`). A unit that adds a kind of step adds its variant of `AddressStep`, its
+(`luminus_checker`, `tokens/viewed.rs`). A unit that adds a kind of step adds its variant of `AddressStep`, its
 relation in `step_relation`, and its cut and its mend in `cut_down` and
 the mend. An unknown made for a binder left out
 carries what fills it. When its
@@ -301,7 +300,7 @@ error.
 
 A block of statements is one term, a sequence: statements that each bind
 names for those after them, then a result. Its names are one frame of the
-environment, which evaluation, the rule of typing, the elaborator, quote
+environment, which evaluation, the rule of typing, the checker, quote
 and freeze each fill or copy in a loop, so a body costs its statements
 and nests no deeper for their number. The rule gives each name a binding:
 a local that has a value. It is the local wherever it is mentioned, so a
@@ -314,7 +313,7 @@ and conversion has eta for it.
 A loop, a function written in a body that calls itself, and the code a
 jump goes to are one statement: a join point, a function bound by a
 statement of its sequence, typed in the scope around it under its own
-name, whose name is never a value (`luminus_kernel`, `join.rs`). The
+name, whose name is never a value (`luminus_rules`, `join.rs`). The
 code after a part that jumps out of itself is a label: a join point
 whose body is the rest of the same sequence, so a body with a jump in
 every statement is one frame, as it is with none. It is
@@ -327,7 +326,7 @@ A write to a local is a new binding of the name; a part that writes a
 local bound outside it gives what is read of its writes beside its
 value, opened in front of its statement, so a sequence stays flat. A
 statement bound in front of another is counted where that one began,
-as the kernel walks it among the statements of its sequence.
+as the rules walk it among the statements of its sequence.
 
 Where a statement ends, each index of a token it made that is built over
 the index before, as `.Prepend(e, done)` of a trace or
@@ -340,7 +339,7 @@ token it would be N nodes copied into each of up to N types, N² in all.
 ## Depth
 
 No walk is refused for the depth of the stack of a thread. Evaluation is
-a machine whose stack is in the heap (`luminus_kernel`, `evaluate.rs`):
+a machine whose stack is in the heap (`luminus_rules`, `evaluate.rs`):
 a chain of definitions or of bindings that each wait on the one before,
 and a function that calls itself and reads the answer, cost an entry of
 a few bytes a link, and the steps of the check are their bound. Two
@@ -360,7 +359,7 @@ typing rules under both drivers, quote, and a question conversion asks
 of another rule that compares again (the class of a type, the type of a
 value that waits, a cast opened by its rules, the row of an equality).
 Each level of those goes through `Check::nested`,
-or the elaborator's `Elaborator::nested` on the same stack (`Check::stack`),
+or the checker's `Elaborator::nested` on the same stack (`Check::stack`),
 which goes on to a new stack where the one in use is near its end
 (`luminus_structures`, `GrowingStack`), up to the bytes `Limits::stack`
 allows. So a check starts on any thread, and reserves nothing it does
@@ -381,7 +380,7 @@ a check is what one run of the machine of evaluation made: there the
 control and the stack of the machine, the cells the run wrote into
 older values and the answers it kept are every root. A collection
 marks from them and slides the kept values down in their order
-(`luminus_kernel`, `collect.rs`), while the run goes on and when it
+(`luminus_rules`, `collect.rs`), while the run goes on and when it
 ends. What is older than the run never moves.
 
 A collection alone would free nothing, since the cell of each neutral
@@ -394,13 +393,13 @@ rule of computation reads of a value that still waits. A member
 mentioned under one reading is one value, so the body of a definition is
 held once, and a term in an environment is one value, its suspension,
 which a part holds, a rule that asks the term again reads, and the
-machine reads where it meets the term at a subject (`luminus_kernel`,
+machine reads where it meets the term at a subject (`luminus_rules`,
 `evaluate.rs`, One value of a term). So a value found once is the value
 an answer kept of it is keyed by, wherever it is asked again.
 
 A check keeps answers to read again: the pairs conversion found one,
 the types it found, what an elimination gives through a spine, that a
-neutral waits, what the walk of a type found (`luminus_kernel`,
+neutral waits, what the walk of a type found (`luminus_rules`,
 `answers.rs`). Each is kept with what it read that may change, a
 refinement, an unknown not solved or the position in the block, and
 lives as long as that holds; one that read nothing lasts the check.
@@ -413,7 +412,7 @@ collection.
 
 ## A match
 
-The kernel's `match` refines, and nothing is compiled to a recursor. A
+The rules' `match` refines, and nothing is compiled to a recursor. A
 `type` states which of its binders are parameters; the rest are indices,
 which the result of each constructor fixes. For each constructor the rule
 unifies the indices of the type of the scrutinee with those of the
@@ -423,7 +422,7 @@ equivalence. A constructor that does not fit needs no branch. The branch
 of one that fits is checked with each variable the unification defined
 as a binding, in place, for the extent of the branch: nothing is
 substituted in the context, and what the check found under a definition
-is forgotten when it ends. The rule is a value (`luminus_kernel`,
+is forgotten when it ends. The rule is a value (`luminus_rules`,
 `matching.rs`): the step that asks a branch holds its refinement in
 force while the driver walks the branch, and the answer ends it, so a
 branch is given only under its own refinement and no refinement outlives
@@ -431,8 +430,8 @@ its step; a driver that leaves work under a branch keeps the refinement
 and stands under it again to take the work up (`Check::refinement`,
 `refine_to`). A constructor that fits and has no branch is the step's
 refusal, which names it. Both runs of the rules take the same
-unification, so the elaborator writes no proof of it and the kernel
-trusts none. What the unification could not decide is a hypothesis: a
+unification, so the checker writes no proof of it and the rules
+trust none. What the unification could not decide is a hypothesis: a
 branch binds, after its fields, an erased variable for each equation
 left, and the term states the type of each, which the rule checks
 against its own equation. So the proofs of block 4 and a binder left out
@@ -452,7 +451,7 @@ open, erased fields of the result, or, over a variable, the `match` of
 the variable over what each end leaves. So the result is an unknown each
 end waits on as a step of the walk, solved when the part is walked, and
 each end then gives its value or its tuple where it stood
-(`luminus_elaborator`, `meetings.rs`): no branch is walked twice. Which
+(`luminus_checker`, `meetings.rs`): no branch is walked twice. Which
 part a block ends is read from the walk by the block's node, never from
 the type it is checked against (`writes.rs`, `hand_on`). A rule that
 reads the result before its ends are walked, a `cast` or a join point
@@ -460,7 +459,7 @@ that takes no value used once, decides the meeting first, with nothing
 crossing.
 
 The head of a loop, where its entry and its calls meet, is the same
-rule over paths the body has not reached yet (`luminus_elaborator`,
+rule over paths the body has not reached yet (`luminus_checker`,
 `heads.rs`). Each argument of the type of a value carried with parts is
 an unknown made outside the join point, a function of its written
 variables and of one erased binder that holds a field for each part. The
@@ -469,24 +468,24 @@ carried and waits on the head as a step of the walk (`Step::Turn`). Once
 the body is walked each part is decided over the paths by simultaneous
 rounds, kept, following a written variable, or opened to its field, and
 each call is made where it stood with what its path recorded, which the
-kernel checks against the join point's telescope as any call. A step
+rules check against the join point's telescope as any call. A step
 that takes a value apart where it stands, as a read of a cell does, cannot
 wait for that: a part its reading rests on is kept there, and a call
 that changes it does not fit. Such a step reads through one door,
 `heads::where_it_stands`, which takes what the reading rested on from
-the kernel's record of what a reading met (`Check::rested_on`), or from
-the unknown a reading refused for. A rule of the kernel whose premises
+the rules' record of what a reading met (`Check::rested_on`), or from
+the unknown a reading refused for. A rule whose premises
 are parts, the cut, the mend and the address of a field among them,
 reads each part before it takes it, writing nothing, and where that
 reading meets an unknown the step rests (`PartStep::Rests`): its one
 driver keeps through the door what the reading met and asks again
-(`luminus_elaborator`, `parts.rs`). A token whose address starts from a
+(`luminus_checker`, `parts.rs`). A token whose address starts from a
 part not decided is kept by the search under no root
 (`addresses::Root::Waiting`) and read only where a search at an address
 compares with it, so an address no step reads stays open to the
 decision. A
-comparison as it stands is the door itself: the kernel answers equal,
-apart, or the unknowns it waits on (`AsItStands`), and the elaborator's
+comparison as it stands is the door itself: the rules answer equal,
+apart, or the unknowns it waits on (`AsItStands`), and the checker's
 `converts_as_it_stands` keeps a part those reach and compares again, so
 no step takes a part not decided for one apart; a meeting, a head's
 decision and the reading of a goal, where a part that differs opens or
@@ -498,7 +497,7 @@ decided after the head.
 A `match` on an address takes apart the value in the cell where it
 lies: its scrutinee is that value read for its tag through the access or
 the shell at the cell, which it looks at and does not take
-(`luminus_kernel`, `tags.rs`, `Primitive::Tag`; `luminus_elaborator`,
+(`luminus_rules`, `tags.rs`, `Primitive::Tag`; `luminus_checker`,
 `tags.rs`), so each branch refines the value and the access with it, and
 the count reads the `match` as one that looks at a tag in the cell.
 
@@ -506,7 +505,7 @@ A binding by a pattern is a statement of its sequence that takes the
 value apart, the other constructors going to branches of their own, so a
 block of such statements is one frame.
 
-The elaborator writes the rows of the source as that one level of
+The checker writes the rows of the source as that one level of
 constructors: a tree that splits the first place in reading order where
 the first row has a constructor, the rows that test nothing there going
 to the default branch. The motive is the type expected, since a variable
@@ -535,8 +534,8 @@ type of a value that waits is found only where the answer would
 otherwise be that two values differ, and kept.
 
 The names the rules know, `Equal` among them, are members of ordinary
-blocks. A block states which of its members they are, and the kernel
-checks the shape each rule reads, so no table of the run holds them.
+blocks. A block states which of its members they are, and the rules
+check the shape each rule reads, so no table of the run holds them.
 
 `Equal(T, a, b)` stays that former as a value, and a `match` on a proof
 of it refines as on any `type` with an index. What it stands for by the
@@ -548,7 +547,7 @@ computes by the heads of its two types and on its value, never on its
 proof, and it is its value between two types that convert. Those rules
 compare, so they stand with conversion and not with evaluation: reading
 the head of a value opens a cast, and evaluating a term does not. The
-elaborator writes one where a `match` on a proof of `Equal` gives data,
+checker writes one where a `match` on a proof of `Equal` gives data,
 and wherever a part meets a type expected that it does not fit
 (`expression::checked`, the one place they meet): where the two types
 are one function, any function, at arguments that a proof in scope or a
@@ -563,13 +562,13 @@ along does not follow the order of the pairs.
 A file is a module, and a module is never a term. The language lets one
 stand only on the right of a definition or of a pattern and at the head
 of a path, so every path through a module is resolved where it is
-written, to the member it ends in, and the kernel is shown a mention of
+written, to the member it ends in, and the rules are shown a mention of
 that member: it sees finished blocks and nothing to resolve. A
 definition whose value is nothing but such a path binds its name to the
 module or to the member itself, at the top level and in a block, so a
 type exported again is the same member and nothing unfolds.
 
-A file that is checked is a `Module` (`luminus_elaborator`, `names.rs`):
+A file that is checked is a `Module` (`luminus_checker`, `names.rs`):
 its names, each with whether it is `public` and what it stands for, the
 constructors of its types, and its rules of computation. It is frozen
 and shared by `Arc`. A file that reaches it copies nothing: a field is
@@ -588,22 +587,22 @@ longest chain of modules below a module, then by path (`order.rs`): the
 modules of one height reach none of each other and are elaborated at
 the same time, each reading the frozen modules below it with no lock.
 
-Names, paths and visibility are the elaborator's, and the kernel checks
-nothing of them. Visibility says what a source may name, and the kernel
-never sees the source: a type found by unfolding a `public` function of
+Names, paths and visibility are the checker's, and the rules check
+nothing of them. Visibility says what a source may name, and the rules
+never see the source: a type found by unfolding a `public` function of
 another module is written back with the private members it computes to,
-so a rule of the kernel on mentions would refuse valid blocks. What
+so a rule on mentions would refuse valid blocks. What
 `language/tokens.md` promises of a private constructor, that every
 value of the type comes out of a function of its module, therefore
-rests on the elaborator: on one lookup that every way of writing a
+rests on the checker: on one lookup that every way of writing a
 constructor goes through (`Elaboration::may_write`), on the one that
 reads a name of another module (`Module::field`), and on the search for
 tokens asking the first before it builds or opens a value.
 
 What a block asks of what is outside it, beside the names it looks up
 in a module and the parts of members the rules read, has one function
-for each question (`luminus_elaborator`, `outside.rs`): a name of the
-file, a path, a root, a role, an instance at a slot the elaborator asks
+for each question (`luminus_checker`, `outside.rs`): a name of the
+file, a path, a root, a role, an instance at a slot the checker asks
 the table, the constructors of a `type` and the symbol of an external.
 The elaboration asks through it.
 
@@ -628,14 +627,14 @@ rule and the values of its parameters. The call is then compared with the
 left side at those values, and is the right side there: a reading rests
 on conversion and on the lemma. The two sides are read under a mention of
 the lemma, which the block in work states, so the lemma is an import as
-any member, its levels are those of one mention, and the kernel reads the
+any member, its levels are those of one mention, and the rules read the
 rules a block states and no other. A block mentions only blocks admitted
 before it, so no rule is read inside the block of its lemma.
 
-The kernel checks nothing of what keeps conversion a decision: that a
+The rules check nothing of what keeps conversion a decision: that a
 rule ends, that its critical pairs with the other rules join and that it
-joins the definitions are asked by the elaborator where the lemma is
-declared (`luminus_kernel`, `rule_stands.rs`), with the rules in scope
+joins the definitions are asked by the checker where the lemma is
+declared (`luminus_rules`, `rule_stands.rs`), with the rules in scope
 and the order of the definitions, which no block holds. The rules of a
 file keep, beside the trees, the statuses under which each of its rules
 ends, so a member has one status in every rule. A set of rules that does
@@ -643,13 +642,13 @@ not end reaches the bound of a check, which refuses.
 
 A rule with a condition is in a tree of its own on its head, which
 conversion never reads, and no block states one. The two decided
-procedures read it (`luminus_elaborator`, `conditional.rs`) over the
+procedures read it (`luminus_checker`, `conditional.rs`) over the
 nodes of a congruence closure: the tree proposes the values of the
 parameters its left side names, reading at each position it names a
 call every member of the class there (`Check::conditional_matches`
 with `Classes`, E-matching), each condition is a part of the goal
 asked of the driver, and the instance is the lemma at those values and
-at the proofs, a hypothesis the kernel types as any call, given to the
+at the proofs, a hypothesis the rules type as any call, given to the
 closure as an equation. Each instance is tried once for its rule and
 the classes it binds, in rounds until none is new. A condition neither
 proved nor refuted is split on its decision (`cases.rs`).
@@ -658,7 +657,7 @@ proved nor refuted is split on its decision (`cases.rs`).
 
 A number, a closed number more than a value, and a list are each one
 node of the term that states its type (`luminus_terms`: `Number`,
-`Offset`, `List`), and one kind of value of the kernel: a closed
+`Offset`, `List`), and one kind of value of the rules: a closed
 `Natural` in binary, a closed number more than a value that is no
 number, an integer of a fixed type as a sign and a magnitude, a list as
 a run of values. So a numeral costs its bits to read, to hold, to
@@ -666,14 +665,14 @@ compare and to add, a list of a million items is one node walked by a
 loop, and nothing costs the value of a number.
 
 `Natural`, `Integer`, `List`, `Sign`, `Width` and `FixedInteger` are
-types of the library, and the functions the kernel computes in binary
+types of the library, and the functions the rules compute in binary
 are definitions of the library by recursion. A block states which
-member is which, as it does for `Equal`, and the kernel checks each
+member is which, as it does for `Equal`, and the rules check each
 statement: the shape of a type, and for a function the equations that
 define it on `.Zero` and `.Successor`, by conversion on variables with
 nothing computed in binary. What is trusted is that the routines of
 `luminus_structures::natural` compute the functions of arithmetic
-(`luminus_kernel`, `numbers.rs`, gives the argument). One function
+(`luminus_rules`, `numbers.rs`, gives the argument). One function
 reads a number or a list as the constructor it stands for, for a
 `match`, the unification of indices, a row of `Equal`, a `cast` and a
 rule of computation; a number written in the left side of a rule is one
@@ -685,21 +684,21 @@ numbers are. The type is declared before the members that read its
 numbers, so no statement of its block can name them: the block in work
 states the member it read, as it states a rule of computation.
 
-The elaborator types a literal by the type expected of it. Where that
+The checker types a literal by the type expected of it. Where that
 type is an unknown the literal waits, and when its definition ends it
 is of the `Natural`, or of the `Integer` below zero, where nothing
 runs, and LUS2002 where code runs. An operator is a role, by one
-table (`luminus_elaborator`, `operators.rs`), and the call is written
+table (`luminus_checker`, `operators.rs`), and the call is written
 as any call.
 
 ## Decided holes
 
 A `_` whose type is a goal is decided at the end of its statement by
-one driver (`luminus_elaborator`, `deciders.rs`): a decider is chosen by
+one driver (`luminus_checker`, `deciders.rs`): a decider is chosen by
 the role of the goal's head, read a step at a time, and answers with a
 proof, a failure, not its goal, or the unknown it waits on. The driver
 stands where the hole was made, opens a function type into hypotheses,
-writes the proof through one writer of the kernel (`proof.rs`, whose
+writes the proof through one writer of the rules (`proof.rs`, whose
 `ProofPart` holds a `decided` term too), keeps a wait, asks a
 contradiction in scope where the goal was not proved, then splits it by
 cases on what it waits on (`cases.rs`), and reports. A proof is found as
@@ -707,26 +706,26 @@ parts and written once, at the hole: a branch of a proof by cases, and a
 part of a goal, are goals with the hypotheses they hold, never holes. A
 goal is an `Expected` (`Check::as_type`), and every value a decider
 builds a goal or a proof from is made by the rule of a call over values
-(`luminus_kernel`, `writer/applied.rs`): each value fitted to its binder,
+(`luminus_rules`, `writer/applied.rs`): each value fitted to its binder,
 so a goal of the wrong type is refused where it is made, with both
-types, and no rule-less builder of values is the elaborator's. The
+types, and no rule-less builder of values is the checker's. The
 deciders are each in the module of what they decide: the arithmetic
 (`decided.rs`), decided equality (`equality.rs`), the judgments
 (`judgment.rs`), `Full` and `Filled` (`contents.rs`), `Valid` and
 `Kept` (`valid.rs`), a disjunction (`disjunction.rs`).
 
 A goal of arithmetic is decided so (`decided.rs`). Three crates share the work, each
-once. The kernel reads the goal and the types of the hypotheses into a
-problem (`luminus_kernel`, `reading.rs`): unknowns, facts, differences and
+once. The rules read the goal and the types of the hypotheses into a
+problem (`luminus_rules`, `reading.rs`): unknowns, facts, differences and
 guarded facts (`luminus_terms`, `arithmetic.rs`). `luminus_decide`
-searches it with a simplex and gives a certificate. The kernel checks
+searches it with a simplex and gives a certificate. The rules check
 the certificate by adding and multiplying integers (`certificate.rs`),
 and every step must be read: an end reaches it through the facts each
-step reads. The searcher cuts its certificate to the steps the kernel's
-check reads (`luminus_kernel`, `reach`; `luminus_decide`, `cut`), so the
+step reads. The searcher cuts its certificate to the steps the rules'
+check reads (`luminus_rules`, `reach`; `luminus_decide`, `cut`), so the
 rule that checks a certificate is the one that trims it.
-The elaborator runs the reading to search and the kernel runs it again
-to check, so nothing of a reading is stored and the two cannot read two
+The checker runs the reading to search and the rule of a decided term
+runs it to check, so nothing of a reading is stored and the two cannot read two
 problems. A closed number is read as what it computes to, whatever was
 computed before, for the same reason.
 
@@ -736,14 +735,14 @@ hypothesis the certificate names, at the type the reading read it at,
 to what it proves; the term says how many binders are locals, and holds
 its certificate. The hole is that term applied to the locals and to the
 hypotheses, which the rule of a call checks at the binders, as any
-arguments. The kernel types the goal where no local is visible, so a
+arguments. The rules type the goal where no local is visible, so a
 decided term that reads its scope cannot stand, and reads the problem
 over the goal's own variables: a value given at the site to a local the
 proof was read over, as a call of a signature that holds one gives its
 binders, reaches only what it is applied to, never the problem the
 certificate refutes. A hypothesis no step read names, a fact of a
 judgment no part of its walk is first answered by, and a `respects` a
-`match` owes none of are refused (`luminus_kernel`, `asked.rs`), so a
+`match` owes none of are refused (`luminus_rules`, `asked.rs`), so a
 term says no more than was checked. A local with a value (a binding, or
 a variable a branch defined) that is no proof is no binder: it is
 written where it is mentioned as its value, so the closed term reads
@@ -754,18 +753,18 @@ rules of computation and the instances of the table, is stated by the
 block the term stands in, so a writer that writes a decided term into
 another block reads it there (`writer/quote.rs`, `decided_reads`). A function of
 numbers the reading reads by its rule is stated by the block, one role
-whatever its number system (`Known::Operation`), and the kernel checks
+whatever its number system (`Known::Operation`), and the rules check
 the statement: by the equations of the `Natural`, by the reading at each
 run of constructors of its operands, or by the body of a fraction type
 (`known.rs`, `stated_operation`).
 
 A hole of `Equal` at any type, or one the arithmetic does not refute,
 is decided by the congruence closure of the equations in scope
-(`luminus_elaborator`, `equality.rs`). The elaborator reads the goal and
+(`luminus_checker`, `equality.rs`). The checker reads the goal and
 the hypotheses into nodes, `luminus_decide` closes them and explains
 what it found (`closure.rs`), and the explanation is written as a term
 of the lemmas of the prelude, one statement for each step, which the
-rules write and type where the hole stands (`luminus_kernel`,
+rules write and type where the hole stands (`luminus_rules`,
 `proof.rs`). Nothing of the closure is trusted: the rules type the
 proof as any term, and taking constructors apart,
 two constructors that meet and a value that is its own part are each a
@@ -780,7 +779,7 @@ that one. A binder of a trait left out takes the instance of the table
 (`language/tokens.md`, The table of instances): the declaration written
 `#[instance]` at the slot of the trait and the former at the head of the
 type, or of the body of a family of types, as `Fractional` of a token as a
-function of its part (`Check::family_head`). The table is the elaborator's (`luminus_elaborator`,
+function of its part (`Check::family_head`). The table is the checker's (`luminus_checker`,
 `operators.rs`). Each module holds the instances it declares by slot, and
 only the module of the trait or of the former may declare one, so a slot
 is read in at most two modules and coherence needs no check across the
@@ -793,8 +792,8 @@ statement on, as a name does, so the blocks of a file are found from its
 syntax before any type. An instance is given at the
 end of the statement of the binder, after unification and before a
 default, and at the end of the definition where the head was open then;
-the block states it as the argument of the key, and the kernel checks it
-as it checks any key: of its type, closed, computed. So the kernel holds
+the block states it as the argument of the key, and the rules check it
+as it checks any key: of its type, closed, computed. So the rules hold
 no table and searches nothing, and two fillings at one type are one
 term, which phase 27 compiles once. What a key's argument is asked, that it holds no action
 where the callee's type calls through it, is asked at the replay of the
@@ -803,14 +802,14 @@ count where the argument was filled later (`count.rs`, `CalledThrough`).
 Every member of the library the compiler reads plays a role, which its
 declaration states (`#[role(name)]`, `language/library.md`, Roles). A
 role is a variant of one enum, `Role`, looked up in one place
-(`luminus_elaborator`, `roles.rs`), which `structure.rs` guards: no name
+(`luminus_checker`, `roles.rs`), which `structure.rs` guards: no name
 of a scope is searched, so a file that binds the role's name to
 something else changes no role. The run knows the one declaration of
 each role from the syntax before it checks anything, and loads every
 module of roles; each module keeps the roles its blocks play. A
 declaration is checked where it plays its role, by each reader it has: a
-kernel `Known` by its rule when the block states it, and a role the
-elaborator writes into terms against the type it writes it at, written
+`Known` by its rule when the block states it, and a role the
+checker writes into terms against the type it writes it at, written
 once beside its variant as source text whose names are roles
 (`roles.rs`, `fits_expected`).
 
@@ -818,7 +817,7 @@ once beside its variant as source text whose names are roles
 
 The class of a type is found on its value, after substitution: whether a
 value of it is in the program and whether it is used once, each yes, no
-or not known (`luminus_kernel`, `class.rs`). A binder holds its value as
+or not known (`luminus_rules`, `class.rs`). A binder holds its value as
 its mark and that class say. The backend erases by the same answer.
 
 A `type` of the block in work has its class with its last constructor.
@@ -839,7 +838,7 @@ found together when the `type` has its last constructor, from the least
 up, so they are the least that agree with the classes; a rule that
 branches on one before then waits on its unknown, as on any, and
 finding the kinds wakes it. A block is written once. Freezing writes each kind found in its
-term, so a frozen block states every kind and the kernel reads it as
+term, so a frozen block states every kind and the rules read it as
 stated.
 
 The count of uses is a log (`count.rs`) and its replay (`replay.rs`): one
@@ -851,7 +850,7 @@ driver counts. One engine replays the log, each event once, in the
 order of the source: a use fills the slot of its local, a second use is
 refused where it stands, and the branches of a `match` are joined on a
 trail of the slots they filled. The rules write the log of the block in
-work, and the elaborator replays each
+work, and the checker replays each
 statement of a sequence of the definition's own once it is finished,
 where no attempt is open and every unknown so far is solved, so that no
 class it reads waits, and what is left when the definition is whole: a
@@ -863,25 +862,25 @@ that lacks one.
 ## Actions
 
 Each definition of a frozen block states whether it is an action, with a
-rank (`luminus_terms`, `Acts`). The elaborator writes it and the rules
+rank (`luminus_terms`, `Acts`). The checker writes it and the rules
 check it with no search where the block ends, against the reasons each
-statement logged (`luminus_kernel`, `ends.rs`, `Check::block_stated`). While a body is typed, the rule of a mention and
+statement logged (`luminus_rules`, `ends.rs`, `Check::block_stated`). While a body is typed, the rule of a mention and
 the rule of a call log each reason the definition has to be an action, and
 the replay of the count keeps those that stand where code runs. A
 definition stated no action has no reason that holds; one stated an action
 has a reason of its own, or mentions a member of its block stated at a
 lower rank, so the set is the least one and no member is an action through
-itself (`luminus_kernel`, `action.rs`).
+itself (`luminus_rules`, `action.rs`).
 
 The rule of a call answers whether the call is a term. One that is not
 gives a new value that only its type speaks of, and that value always has
 a name: a rule refuses such a call inside a part it looks at or gives to a
-binder. So the elaborator writes that part as a statement in front of the
+binder. So the checker writes that part as a statement in front of the
 statement in work, in the sequence of the block, of the function body or
 of the branch around it, and gives the name. A definition that is an
 action never unfolds, and nothing else of such a call is ever evaluated.
 
-An elaborator does not know, while it writes a cycle, which members their
+A checker does not know, while it writes a cycle, which members their
 bodies make actions. It reads a member not decided as none, and the rules
 say where they leaned on that: the call is bound as a binding whose value
 is an unknown until the block ends, so a rule that needs the value waits
@@ -909,7 +908,7 @@ statement so written binds a constant. `constant e` elsewhere where
 code runs is such a statement bound in front of its statement. The value
 of a key at a call that is compiled, of a constant, and of a definition
 of class `free` at the top level is what the checker computes where it
-is written (`luminus_kernel`, `constant.rs`). Two questions are
+is written (`luminus_rules`, `constant.rs`). Two questions are
 asked of it. That it is closed is read off the log of the count, as
 Davies and Pfenning type the term of a box with the ordinary context
 emptied: a use there of a local that is a variable of the program is
@@ -922,8 +921,8 @@ calls through, so a call through one is a term. A binder whose type is
 a sort or a family of types of a function that runs is a key without
 the word. A function a block binds by name that has one is a member of
 its own over the locals it closes over (lambda lifting,
-`luminus_elaborator`, `local.rs`): its signature is read once where it
-is written, the kernel's rule says whether it chooses at compile time,
+`luminus_checker`, `local.rs`): its signature is read once where it
+is written, the rule says whether it chooses at compile time,
 and the member's declared type is that reading written back with a
 binder before its own for each local (`Check::written_over_locals`).
 
@@ -939,7 +938,7 @@ that reads it; across checks, the record of a computed constant is
 keyed by the structure of its closed term (phases 31 and 32).
 
 The copies a program makes are found from every definition that runs
-(`luminus_kernel`, `copies.rs`): the replay of each definition keeps
+(`luminus_rules`, `copies.rs`): the replay of each definition keeps
 each call compiled at value forms of its callee's instance binders, and
 when the block ends each such copy is walked with every copy it demands,
 each once, at its values, for what it owes: a constant that computes, a
@@ -959,7 +958,7 @@ steps that `Check::weak_head` and conversion both ask.
 
 Each definition of a frozen block states how it ends (`luminus_terms`,
 `Termination`): a list of its parameters and of ranks, and the position at
-which its cycle of calls was whole. The elaborator writes it and the
+which its cycle of calls was whole. The checker writes it and the
 rules check it with no search where the block ends (`ends.rs`). While a
 body is typed, the rule of a
 mention logs each mention of a definition of the block whose cycle is not
@@ -968,7 +967,7 @@ parameters of the definition in work: the parameter itself, a piece of
 it, or neither, read off the value of the argument. A call inside a cycle
 stands where the two lists, compared place by place, come to a place
 where the argument is a piece or the rank is lower
-(`luminus_kernel`, `termination.rs`). The parameters are the binders of
+(`luminus_rules`, `termination.rs`). The parameters are the binders of
 the function that is the body: the step that begins the body of a
 definition or of a join point makes a value, `AwaitedBody`, which its
 driver gives the rule of that one function. No other function, written
@@ -982,7 +981,7 @@ each cycle closed, and it states where each member was written. A
 definition unfolds inside its block only at a position after the one its
 cycle was closed at. The rules read it off what the block in work states,
 at the position whoever drives them says they stand at (`Check::stand_at`):
-the elaborator stands after all it wrote, where a cycle it closed is
+the checker stands after all it wrote, where a cycle it closed is
 stated. So nothing unfolds before it is known to end, and the typing of
 a body does not lean on whether its own cycle ends.
 
@@ -990,25 +989,25 @@ A definition states too where its value, or its function's result,
 holds what may not end (`language/syntax.md`, In a record): places of
 fields, each everything below it or what another definition holds
 below a path, a grammar of paths with no bound on their depth
-(`luminus_kernel`, `holds.rs`). A definition whose whole value holds
+(`luminus_rules`, `holds.rs`). A definition whose whole value holds
 some may not end: it never unfolds, and stands nowhere nothing runs
 (LUS5003). A part carries what it holds through calls, fields,
 constructors, branches and bindings to whoever takes it. The rules check
 that each place the body logs is stated: stating more only refuses
-more. The elaborator states what each body logged, and what a
+more. The checker states what each body logged, and what a
 body held of a member of its own cycle when the cycle closes, as a
 least fixed point.
 
-The elaborator closes a cycle when the statement that gives its last body
+The checker closes a cycle when the statement that gives its last body
 stands: the strongly connected parts of the definitions still open, each
 after those it mentions. It finds the lists of a part one column at a
 time: a parameter of one definition, followed back along the calls, which
 fixes that of every other; the calls that pass a piece are done, and what
 is left is split again, with a rank to tell its parts apart
-(`luminus_elaborator`, `termination.rs`).
+(`luminus_checker`, `termination.rs`).
 
 A part with no lists gets an inferred measure, one order for all of it
-(`luminus_elaborator`, `measure.rs`). The functions of its definitions are
+(`luminus_checker`, `measure.rs`). The functions of its definitions are
 walked again from their source, in a statement made for the part, each
 as the body of a definition with a fuel, a last binder `fuel:
 Accessible(T, less, m)`; each call leaves the fuel out and is kept where
@@ -1045,7 +1044,7 @@ a mention of a block with none writes no site: two mentions of one
 member are then one term.
 
 A site is no part of a structure. A builder writes it in the node of its
-mention or of its sort, so that the elaborator reads a site where it
+mention or of its sort, so that the checker reads a site where it
 wrote one. A frozen block holds each structure once and the sites in a
 vector beside them: a term of a block is a structure and where its sites
 start, and a node holds where those of each child start
@@ -1056,7 +1055,7 @@ A rule that needs `lower + steps <= upper` asks the check, and so does
 the comparison that finds two mentions of one member to be one. Nobody
 writes a level, so these facts are no statement that could be wrong:
 they are what the rules ask of the terms, derived where they type. The
-check of a block keeps each fact it asks (`luminus_kernel`, `facts.rs`,
+check of a block keeps each fact it asks (`luminus_rules`, `facts.rs`,
 `Check::keep_levels`), a comparison given up takes back what it kept
 with the rest of the check, and when the block is admitted they are
 what the block states, by the sites the frozen block keeps
@@ -1108,7 +1107,7 @@ environment it is read in, and its solution is a term of its scope,
 written by quoting the other side of a comparison at that depth: the
 side as conversion found it, a call as the call, and its weak head only
 where the call does not stand in that scope. An unknown
-is an open entry of the kernel's table (`luminus_kernel`, `entries.rs`):
+is an open entry of the rules' table (`luminus_rules`, `entries.rs`):
 its type and its scope, and the value it is given once, by one function,
 which reads what showed the value's type where a rule typed it and
 checks the value against the type in the scope where nothing did; a
@@ -1122,7 +1121,7 @@ What waits on an unknown hangs on a list of that unknown, and solving it
 wakes that list and nothing else. An answer a check keeps that more
 knowledge may change, that a value waits or the class of a type, hangs
 on the unknowns it met in the same way, and solving one drops those
-answers and no others (`luminus_kernel`, `answers.rs`). A comparison that waits is asked
+answers and no others (`luminus_rules`, `answers.rs`). A comparison that waits is asked
 again. Conversion solves none: an unknown is solved from a pair a
 blocked answer holds, or the question of where two types differ gives
 (`unify.rs`, `undecided`), alone, applied to variables, or inverted,
@@ -1141,7 +1140,7 @@ values and the solutions together, and no walk is taken up inside one.
 A lambda whose binder is of a type of class `tracked` not known yet
 waits for the rest of its statement, the search among it, and is walked
 where the statement ends; the stages are then asked again. A binder still
-of such a type there is the lambda's **environment** (`luminus_elaborator`,
+of such a type there is the lambda's **environment** (`luminus_checker`,
 `environment.rs`; `language/syntax.md`, A lambda's environment): the body
 reads each token of the scope around through it, a name reserved in front
 of the statement where the token is first used whose part is the field
@@ -1153,11 +1152,11 @@ takes a `Kept`, as `make`, `create` and `spawn` do. Inside a lambda no
 token of the scope around is a candidate of the search but through its
 environment: the search asks the count which locals the innermost lambda
 would capture (`Check::made_outside_lambda`), the rule the count holds.
-There is no scheduler: the elaborator walks the source in order, keeps a
+There is no scheduler: the checker walks the source in order, keeps a
 step that waits where it stopped, and runs its stages where a statement
 ends. No rule is a task, and no hole is a cell of a store others share.
 
-The elaborator reads a member of another block as it was proposed, and
+The checker reads a member of another block as it was proposed, and
 every such read goes through one function of the rules, which keeps the
 part read on the check, each once in the order it was first read, where
 the driver asks for it (`Check::keep_reads`): the kind of the member,
@@ -1167,8 +1166,8 @@ its type, its body or its constructors.
 
 A limit only refuses: where one is passed, the answer is that the
 compiler stopped (LUS9002, or LUS9005 for a `constant`), and no answer
-changes with the number. The kernel's are the fields of `Limits`
-(`luminus_kernel`, `run.rs`): the steps of evaluation and of
+changes with the number. The rules' are the fields of `Limits`
+(`luminus_rules`, `run.rs`): the steps of evaluation and of
 conversion, the bytes of stack its walks may grow to, the bytes of
 values it holds, and the definitions a quote may open one inside
 another. A search has its own: the merges of one closure
@@ -1190,7 +1189,7 @@ under each tuning (`Tuning`) and compare what it says.
 ## The source
 
 `luminus_syntax` turns the text of a file into a `SyntaxTree`: its tokens,
-its top-level statements and its syntax errors. The elaborator reads a
+its top-level statements and its syntax errors. The checker reads a
 top-level statement through a `Statement`, and groups statements into the
 blocks of `language/theory.md` itself, since a cycle of forward
 declarations is told by the names its members mention.
@@ -1218,14 +1217,14 @@ every value by its name.
 
 The place is what the holder of the diagnostic can keep. The parser makes
 a `SyntaxError`, a kind and its bytes, and `SyntaxError::diagnostic` gives
-the diagnostic over bytes. The elaborator keeps a token or a node of a
+the diagnostic over bytes. The checker keeps a token or a node of a
 statement. `Diagnostic::map_places` turns either into a `Location`, a file
 of the run and bytes in it, and that form is the one sorted into a report,
 written as text or as JSON, and fixed: a `FixRound` chooses the fixes
 that go together and gives each new text, and `--fix` applies rounds of
 them to the files the paths name, each round checked again over a base
 of the first check and held against it (`luminus_cli`, `fix.rs`). A term in a message is written
-by the elaborator, which knows what each name resolves to where the error
+by the checker, which knows what each name resolves to where the error
 stands; a diagnostic holds its text.
 
 ## A run

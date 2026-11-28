@@ -18,11 +18,11 @@ workspace = true
 [dependencies]
 luminus_structures = { workspace = true }
 luminus_terms = { workspace = true }
-luminus_kernel = { workspace = true }
+luminus_rules = { workspace = true }
 luminus_syntax = { workspace = true }
 luminus_diagnostics = { workspace = true }
 luminus_decide = { workspace = true }
-luminus_elaborator = { workspace = true }
+luminus_checker = { workspace = true }
 
 [[test]]
 name = "programs"

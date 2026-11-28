@@ -20,7 +20,7 @@ use std::thread::ThreadId;
 
 use luminus_cli::{Base, Sources, Target, available_threads, check, in_order};
 use luminus_diagnostics::Sources as _;
-use luminus_kernel::Limits;
+use luminus_rules::Limits;
 use luminus_structures::{Map, Set};
 
 /// A folder of this test's own, emptied.
@@ -215,7 +215,7 @@ fn a_run_over_a_base_takes_each_module_that_is_the_same() {
     assert_eq!(over.taken(), CHANGED + 1, "the links below and `broken`");
     assert_eq!(over.diagnostics(), check(&sources).diagnostics());
     // A admissions that does not stand on the base takes nothing from it.
-    let admissions = luminus_kernel::Admissions::new(Limits::default());
+    let admissions = luminus_rules::Admissions::new(Limits::default());
     assert_eq!(
         luminus_cli::check_with(&sources, &admissions, &base).taken(),
         0

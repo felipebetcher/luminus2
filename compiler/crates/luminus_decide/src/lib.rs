@@ -1,8 +1,8 @@
 //! The search that decides a hole: a problem of decided arithmetic in,
 //! a certificate or a counterexample out (`language/proofs.md`, Decided
-//! arithmetic). It reads no term: the kernel reads the goal and its
+//! arithmetic). It reads no term: the rules read the goal and its
 //! hypotheses into the problem, and checks the certificate. And the
-//! congruence closure of decided equality, over nodes the elaborator
+//! congruence closure of decided equality, over nodes the checker
 //! interns, with the explanation a proof is written from (`closure.rs`).
 
 mod bounded;

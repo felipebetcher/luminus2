@@ -51,8 +51,8 @@
 //!   over the 2^64 of an address, where `r' >= 2` is `q - q' >= 1` on
 //!   the whole points and `r' <= 7` is `q - q' <= 0`.
 //!
-//! A split is a `Split` of the certificate on a whole form, so the kernel
-//! checks nothing new.
+//! A split is a `Split` of the certificate on a whole form, so the rules
+//! check nothing new.
 //!
 //! Time: at a node whose values are not whole, O(n² · the equalities)
 //! for their Hermite form and O(n² · the bounds) to make each bound

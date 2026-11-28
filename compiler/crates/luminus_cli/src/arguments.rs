@@ -4,7 +4,7 @@
 
 use std::path::PathBuf;
 
-use luminus_kernel::{Budget, Limits};
+use luminus_rules::{Budget, Limits};
 
 use crate::Target;
 

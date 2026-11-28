@@ -9,7 +9,7 @@ The program `luminus`, and the library it is made of.
   clash of roots or of a file with a folder (LUS1013). The modules bare
   in every file are read before any other, and a root named as one of
   their `public` names is refused (LUS1013) before a path is followed
-  through it (`luminus_elaborator::exported`). Every module of roles, a
+  through it (`luminus_checker::exported`). Every module of roles, a
   file under `std` that declares one, is loaded in every run, and a file
   that no module of roles reaches waits on each (`waits_on_roles`); the
   one declaration of each role is read from their syntax (`Sources::roles`).
@@ -37,8 +37,8 @@ The program `luminus`, and the library it is made of.
   checked once; a run over it takes each that is the same (its name,
   its text, and each path reaching the same module) and checks the
   rest. `dump_core` is a check that writes each file the paths name as
-  the core holds it, through the elaborator's printer
-  (`luminus_elaborator::dump_core`). Once every module is checked, the run reads the externals each
+  the core holds it, through the checker's printer
+  (`luminus_checker::dump_core`). Once every module is checked, the run reads the externals each
   kept, in the order it reports, and a symbol whose C type differs
   from its first declaration is LUS6006 (`symbols_agree`): a symbol is
   of the program, so no module's answer holds it.

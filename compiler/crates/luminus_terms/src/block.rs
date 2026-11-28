@@ -25,7 +25,7 @@
 //! Lean's `instantiateMVars` beta-reduces an assigned metavariable at the
 //! head of an application (`instantiateMVars`, `betaRev`) and Agda applies
 //! a meta's solution by substitution (`instantiateFull`), no frozen term
-//! holds a function a solution was written as: the kernel would judge it
+//! holds a function a solution was written as: the rules would judge it
 //! as a function the program wrote, and what it captures as a capture.
 //! The value is the same, and a function that runs nowhere counts no use
 //! of its arguments, so no rule reads another answer. A function the
@@ -120,7 +120,7 @@ impl Block {
 
     /// The rules of computation the check of the block reads, each as
     /// the mention of its lemma, in the order they were stated. The
-    /// kernel reads no other rule.
+    /// rules read no other rule.
     #[must_use]
     pub fn rules(&self) -> &[Term] {
         &self.store.rules
@@ -132,15 +132,16 @@ impl Block {
         &self.levels
     }
 
-    /// States the levels of the block. The kernel does, when its walk of
-    /// the block ends, before the block is shared: what its walk kept,
-    /// with the ranks a proposer found, which it then checks.
+    /// States the levels of the block: what the check that wrote it
+    /// kept, with the ranks a proposer found, which the admission then
+    /// checks, before the block is shared (`luminus_rules`,
+    /// `admitted.rs`).
     pub fn set_levels(&mut self, levels: Levels) {
         self.levels = levels;
     }
 
     /// Takes back what the block states of its levels, and the paths
-    /// named for it: the kernel does before its walk, which states them
+    /// named for it: the rules do before its walk, which states them
     /// again. O(the paths named for the levels).
     pub fn forget_levels(&mut self) {
         self.levels = Levels::default();
@@ -196,7 +197,7 @@ impl Block {
 /// are the same words, numbered by first appearance as freezing numbers
 /// them, and import the same members of the same blocks. A block it
 /// imports is named by its address, which the block holds alive. Its
-/// levels are not in it: the kernel derives them from the words.
+/// levels are not in it: the rules derive them from the words.
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub struct Shape {
     words: Vec<u32>,

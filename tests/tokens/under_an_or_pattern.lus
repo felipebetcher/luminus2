@@ -2,7 +2,7 @@
 // in it states its type under its own binder: an unknown made there
 // stands in that binder's scope, and is solved there. The meeting of the
 // writes to a cell, and the token a call leaves out, are found so
-// (`luminus_kernel`, `matching.rs`, the motive written back).
+// (`luminus_rules`, `matching.rs`, the motive written back).
 (Pointer, Access, Allocator) = std.memory;
 Choice = free type { Left, Right };
 Side = free type { Here, There };

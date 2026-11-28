@@ -17,7 +17,7 @@ uses it. Nothing here knows a term or a rule.
 - `natural`: arithmetic on natural numbers of any size, written as words
   of 32 bits: the order, the sum, the difference, the product, the
   quotient and the remainder, the shifts, and decimal numerals. It is
-  what the kernel trusts where it computes on closed numbers, so it is
+  what the rules trust where they compute on closed numbers, so it is
   the schoolbook algorithms and no library.
 - `integer`: `Integer`, a word while its value fits one and words of
   `natural` past it, and `Rational`, each with one spelling. A

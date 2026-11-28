@@ -1,0 +1,4032 @@
+//! Decided equality (`language/proofs.md`, Decided equality): a goal
+//! `Equal(a, b)` at any type or `Empty`, under the binders of a function
+//! type the driver opened as `Not(Equal(a, b))` (`deciders.rs`), decided
+//! by the congruence closure of the `Equal`
+//! hypotheses in scope (`luminus_decide`, `closure.rs`), and its
+//! explanation written as the proof.
+//!
+//! **The reading.** Each side of the goal and of each hypothesis is
+//! brought to its normal form by computation, one level at a time, and
+//! interned as nodes of the closure: a call of a member, stuck, or a
+//! member that never unfolds at its arguments, is its head applied to the
+//! nodes of its arguments, a list literal read as its constructors; any
+//! other value is a leaf, one leaf for values that convert at types that
+//! convert, so a variable read at two types is two leaves. What congruence
+//! does at each argument of a head is read off its type once: a binder the
+//! result reads is fixed, a proposition is skipped, a binder whose type
+//! reads an earlier one is a cast position, the others are compared,
+//! numbers among them.
+//! A constructor states its type and its number, and takes apart each
+//! field whose type reads no other field; `.Class` of a quotient takes
+//! none apart. Only the searcher reads this way: the rules type the
+//! proof, and reads no closure.
+//!
+//! **Numbers** (`language/proofs.md`, Two procedures). The closure and
+//! the arithmetic tell each other what they find until neither finds
+//! more (`exchanged`), as Nelson and Oppen combine two procedures. A
+//! node of a number type the arithmetic reads is a term both see. A call
+//! of an operation of a number is read as that call and not as what it
+//! opens to, so `p + q` of a fraction type is one number of the
+//! arithmetic and not the parts of the fraction (the purification of
+//! Nelson and Oppen, with the node as the new name). Of each class, each
+//! node the two share is stated to the arithmetic equal to the first of
+//! its class, a proof the closure writes, so `Equal(.Some(a), .Some(b +
+//! 1))` gives it `a == b + 1` (`shared`). Where the arithmetic read a
+//! problem, the nodes it shares are its atoms, the numbers it is asked
+//! of, the nodes it reads as more than an atom
+//! (`Check::read_as_more_than_an_atom`) and their numbers; a call of no
+//! number of its own, as a call the rules with a condition make, is the
+//! closure's alone, so it is told one equation where the closure merged
+//! many (`Exchange::read_by_the_arithmetic`). With no reading, every
+//! number node is shared. The proof of an equation stated is a hole the
+//! closure solves, or, where its explanation reads an instance of a rule
+//! with a condition, a step after the conditions (`stated_equal`). Where two calls would be one but for two
+//! numbers (`Closure::numbers_asked`, the care graph of cvc5), the
+//! arithmetic is asked of the two, quietly, with the hypotheses in scope
+//! and what was stated (`decided.rs`), and an equation it decides is
+//! given back to the closure. A member with no body, as `natural` of a
+//! fixed integer, is a head as a call that does not unfold is.
+//!
+//! **A list seen as an array** is the list under a head of its own, one
+//! for each array type, whose congruence is the prelude's
+//! `equal_contents_give_equal_arrays` (`seen_node`): an equation at
+//! `List(Content(T))` is then one of the arrays the lists are, and the
+//! node writes back the array as written. A variable of an array type
+//! is still a leaf of its own beside the list it is.
+//!
+//! **A call meets a constructor.** A call whose argument's class holds a
+//! constructor or a closed number is equal to what the call computes to
+//! at it (`reduced`), its proof a congruence the rules read by
+//! conversion: `x == [a, b]` gives `contents(x) == [.Initialized(a),
+//! .Initialized(b)]`.
+//!
+//! **What it names for cases.** Where the goal is not proved, the closure
+//! names the variable each inverted call in a class with a constructor
+//! waits on, and the pairs of numbers the arithmetic did not decide
+//! (`splits_named`), and the values it read, where cases look
+//! (`calls_read`).
+//!
+//! **Casts.** Where two calls would be one but at a cast position, the
+//! argument of the one is cast to the type the other's has there and read
+//! as a node (`language/theory.md`, a field whose type mentions earlier
+//! fields; observational type theory's dependent pair), and the closure
+//! makes the two one where that node meets the other's argument. Its
+//! proof is the congruence over the tuple of the position and the ones
+//! whose types read it (`congruence_of_tuple`). A cast that does not
+//! compute is no node: its term holds its proof, which the closure has
+//! not found when it reads it. Lean's congruence closure for dependent
+//! types (Selsam and de Moura, IJCAR 2016) lets a class hold values of
+//! two types under `HEq` instead; asking the cast keeps each class at one
+//! type, and the injectivity of constructors class by class.
+//!
+//! The hypotheses are the equations, the differences and the constructors
+//! a default branch excludes in scope, a record of them by its fields. A
+//! value of a record is read as its constructor at its fields, the
+//! positions of a head are read off its type at its own mention, a tuple
+//! is a constructor of one case, and a field of a value that waits is the
+//! head of that field.
+//!
+//! **The proof** is a sequence of statements, one for each step of the
+//! explanation, written by the rules (`luminus_rules`, `proof.rs`): a
+//! hypothesis is its proof, `symmetry` and `transitivity` are calls of the
+//! lemmas, a congruence is `congruence` over the function of one
+//! argument that differs, in turn where several do, and a field of an
+//! equation of two constructors is that field of its proof. A
+//! contradiction is the `match` with no branch on a proof of `Empty`: an
+//! equation of two constructors of one type, a difference applied to the
+//! proof of its sides, or the equation of a node with a term built over it
+//! under constructors, refuted inside a function of that node, where it
+//! is a variable, as the rules' unification refutes a cycle.
+//! The proof is a term and not a certificate of steps checked by
+//! lookups (Z3's proof DAG): injectivity and disjointness are already
+//! the rows of `Equal` at constructors, so a checker of steps would
+//! state them a second time. Each step is named once and mentioned
+//! after, so a step two paths reach is written once.
+//! A goal `Empty` is a contradiction of the hypotheses, which the driver
+//! asks of any goal not proved (`deciders.rs`): two constructors that
+//! meet, a value its own part, or a difference whose sides meet.
+//! LUS3002 where the goal is not proved. A goal that waits on a `match`
+//! is split by the driver (`cases.rs`), and each case asked here again.
+//!
+//! **Not written yet: a `congruence` for a move of the search.** A
+//! `congruence` written for a hole or a request must name nothing of the
+//! scope that a lambda does not capture: the values it would name are
+//! passed first in a tuple, `function (held: H, x: A(held)) { .. }`, by
+//! `congruence_with` of the prelude. A value is a variable with its fields
+//! taken, and the tuple also takes each value whose type names one it
+//! takes. It is erased.
+//!
+//! Time: the reading of the goal and of the hypotheses that are
+//! equations or differences, each value once a level; the closure; and
+//! the proof, O(its steps), each a quote of the values it names. Space:
+//! the nodes.
+
+use luminus_decide::closure::{
+    By, Closed, Closure, Conflict, Constructor, Head, HeadForm, Node, Position, Step,
+};
+use luminus_diagnostics::{Code, Message};
+use luminus_rules::{
+    Budget, EliminationShape, HeadShape, Local, Numeric, ProofCase, ProofPart as Part, ProofStep,
+    Shape, Value,
+};
+use luminus_terms::{Member, Read as _, Target as Import};
+
+use crate::deciders::{self, Answer, Failure, Proof, Split};
+use crate::elaboration::{Elab, Elaborator};
+use crate::roles::Role;
+use luminus_structures::{Map, Set};
+
+/// The form of a goal: an equation, or `Empty`, which a contradiction of
+/// the hypotheses decides.
+#[derive(Clone, Copy)]
+enum Goal {
+    Equal {
+        of: Value,
+        left: Value,
+        right: Value,
+    },
+    Empty,
+}
+
+/// What a search is to prove.
+struct Opened {
+    goal: Goal,
+}
+
+/// A node with the value it was read from and its type, and for a call
+/// the type of its head as its mention reads it.
+struct Read {
+    value: Value,
+    type_: Value,
+    callee: Option<Value>,
+}
+
+/// What a head is beside its form: what it calls, how many of its
+/// arguments are parameters of a constructor, and for each argument the
+/// later ones of a proposition whose types read it.
+struct Callee {
+    kind: Calls,
+    parameters: usize,
+    dependents: Vec<Vec<usize>>,
+}
+
+/// What a head calls.
+#[derive(Clone, Copy)]
+enum Calls {
+    /// A member, at its arguments.
+    Member(Import),
+    /// The tuple of its arguments.
+    Tuple,
+    /// The field of that number of its one argument.
+    Field(u32),
+    /// A list of cells seen as the array of this element type and count:
+    /// its one argument is the list (`language/memory.md`, Arrays).
+    Seen { element: Value, count: Value },
+}
+
+/// An equation or a difference given to the closure: its proof and its
+/// type, and whether its proof names a step of the proof of the goal: an
+/// instance of a rule with a condition, whose conditions are steps
+/// (`conditional.rs`), and which no value of the scope can name.
+#[derive(Clone, Copy)]
+struct Given {
+    proof: Value,
+    type_: Value,
+    after_steps: bool,
+}
+
+/// The lemmas a proof is written with, each a mention.
+struct Lemmas {
+    equal: Import,
+    symmetry: Value,
+    transitivity: Value,
+    congruence: Value,
+    empty: Value,
+    /// `equal_contents_give_equal_arrays`, the congruence of a list seen
+    /// as an array, where the run has it.
+    equal_arrays: Option<Value>,
+}
+
+/// The values read into nodes.
+pub(crate) struct Reader {
+    pub(crate) closure: Closure,
+    nodes: Vec<Read>,
+    heads: Map<(usize, Member), Option<Head>>,
+    callees: Vec<Callee>,
+    /// The leaves of each variable, one for each type it is read at that
+    /// converts with no other: an equation at `List(Content(T))` says
+    /// nothing of an array read at `Array(T, n)`.
+    locals: Map<Local, Vec<Node>>,
+    /// The leaves that are no variable, told apart by conversion.
+    others: Vec<Node>,
+    /// The heads of tuples and of fields made, each with the type it reads,
+    /// told apart by conversion.
+    tuples: Vec<(Value, Head)>,
+    fields: Vec<(u32, Value, Head)>,
+    /// The heads of lists seen as arrays, each with its array type, told
+    /// apart by conversion.
+    seen: Vec<(Value, Head)>,
+    /// The records being read as their constructor, so that one which
+    /// reaches itself through its fields is read once.
+    expanding: Vec<(usize, Member)>,
+    /// How many times a reading met a record being expanded and read it
+    /// as a leaf, which it does not read as elsewhere.
+    cuts: u64,
+    /// The node of each value read plain or not, with the type it was
+    /// read at, where its reading met no record being expanded: a value
+    /// two places share, as both operands of `self(w1) + self(w1)`, is
+    /// read once, inside the expansion of a record as outside.
+    interned: Map<(Value, bool), (Value, Node)>,
+    /// The values as written whose calls were looked at for a rule with a
+    /// condition (`written_calls`).
+    written: Set<Value>,
+    /// Each former whose constructors were met, numbered.
+    formers: Map<(usize, Member), u32>,
+    quotient: Option<(usize, Member)>,
+    /// The proof and the type of each equation given, by its place.
+    equations: Vec<Given>,
+    /// The proof and the type of each difference given, by its place.
+    differences: Vec<Given>,
+    /// The proof and the type of each exclusion given, by its place.
+    exclusions: Vec<Given>,
+}
+
+/// The decider of `Equal` (`deciders.rs`): the arithmetic where it reads
+/// the goal, then the closure of the equations in scope.
+pub(crate) fn equal(check: &mut Elaborator<'_>, goal: &deciders::Goal<'_>) -> Elab<Answer> {
+    let arithmetic = crate::decided::arithmetic(check, goal)?;
+    if matches!(arithmetic, Answer::Proved(_) | Answer::Waits(_)) || check.elaboration.closing {
+        return Ok(arithmetic);
+    }
+    Ok(deciders::first_failure(arithmetic, closure(check, goal)?))
+}
+
+/// The type `Empty`, where the run has its role.
+pub(crate) fn empty_type(check: &mut Elaborator<'_>) -> Elab<Option<Value>> {
+    let Some((block, member)) = check.elaboration.role(Role::Empty) else {
+        return Ok(None);
+    };
+    let import = check.writer_mut().import(block, member);
+    Ok(Some(
+        crate::unify::applied(check, luminus_rules::Callee::Member(import), &[])?.0,
+    ))
+}
+
+/// A goal `Equal(a, b)` or `Empty` decided by the closure of the
+/// equations, the differences and the exclusions of the hypotheses
+/// (LUS3002 where it is not proved); not mine for any other goal.
+pub(crate) fn closure(check: &mut Elaborator<'_>, goal: &deciders::Goal<'_>) -> Elab<Answer> {
+    let type_ = goal.type_();
+    if let Some(on) = check.unknown_held(type_)? {
+        return Ok(match on == goal.hole() {
+            true => Answer::NotMine,
+            false => Answer::Waits(on),
+        });
+    }
+    let opened = match check.equal_sides(type_)? {
+        Some([of, left, right]) => Opened {
+            goal: Goal::Equal { of, left, right },
+        },
+        None if is_member(check, type_, Role::Empty)? => Opened { goal: Goal::Empty },
+        None => return Ok(Answer::NotMine),
+    };
+    let Some(lemmas) = lemmas(check)? else {
+        return Ok(Answer::NotMine);
+    };
+    let hypotheses = goal.hypotheses(check)?;
+    // The rules with a condition, matched over the closure's classes in
+    // its rounds (`conditional.rs`).
+    let mut matching = crate::conditional::Matching::default();
+    matching.facts = crate::token_facts::Facts::at(goal.at());
+    let searched = check
+        .nested(|check| search(check, &lemmas, &opened, &hypotheses, (goal, &mut matching)))?;
+    let mut steps = matching.steps;
+    if let Some(budget) = steps.stopped {
+        return Ok(Answer::Fails(Failure::Stopped(budget)));
+    }
+    let mut conditions = Vec::new();
+    steps.proof_placed(&mut conditions);
+    let undecided = steps.undecided;
+    Ok(match searched {
+        // The proofs of the conditions the hypotheses made rest on, each
+        // a step before it.
+        Searched::Found(found, result) => {
+            let mut steps = conditions;
+            let result = Proof {
+                steps: found,
+                result,
+            }
+            .placed(&mut steps);
+            Answer::Proved(Proof { steps, result })
+        }
+        Searched::Stopped(budget) => Answer::Fails(Failure::Stopped(budget)),
+        Searched::Unproved(place, read, splits) => {
+            let said = match opened.goal {
+                Goal::Equal { left, right, .. } => {
+                    deciders::Said::NotEqual(NotEqual { left, right, place })
+                }
+                Goal::Empty => deciders::Said::Made(
+                    Message::new("the hypotheses in scope do not contradict each other"),
+                    String::new(),
+                ),
+            };
+            Answer::Fails(Failure::refuted_by(
+                Code::EqualityHoleFails,
+                "proofs.md#decided-equality",
+                said,
+                read,
+                undecided
+                    .into_iter()
+                    .map(deciders::Split::Condition)
+                    .chain(splits)
+                    .collect(),
+            ))
+        }
+    })
+}
+
+/// The hypotheses the checker makes of the atoms of a reading by the
+/// closure of the equations in scope (`language/proofs.md`, Hypotheses
+/// the checker makes, group 2), each a proof and its type: of the terms
+/// the closure and the arithmetic share in one class, that each is the
+/// first (`shared`); of an atom whose class holds a closed number, that
+/// it is that number; of a call whose arguments the closure proves equal
+/// to closed values, that it is the number the call on those computes
+/// to; and of a product, a quotient or a remainder the reading read
+/// (`calls`), with an operand the closure proves equal to a closed
+/// number, that it is the call with that number in its place.
+/// Each proof is a hole the closure solves. `atoms` holds each atom with
+/// whether it is of the `Integer`.
+///
+/// The closure is the one the rules with a condition were matched in for
+/// this goal (`conditional::steps`), given the equations in scope now, so
+/// the rules are matched modulo them too and no instance is read twice.
+/// What its instances asked is left in `stepping` for the caller.
+pub(crate) fn of_atoms(
+    check: &mut Elaborator<'_>,
+    goal: &deciders::Goal<'_>,
+    (atoms, fractions, calls): ReadAtoms<'_>,
+    hypotheses: &[(Value, Value)],
+    stepping: &mut crate::conditional::Stepping,
+) -> Elab<Of> {
+    if (atoms.is_empty() && fractions.is_empty() && calls.is_empty()) || check.elaboration.closing {
+        return Ok(Of::default());
+    }
+    let mut equations = Vec::new();
+    for &(proof, type_) in hypotheses {
+        if !check.holds_unknown(type_)? && check.equal_sides(type_)?.is_some() {
+            equations.push((proof, type_));
+        }
+    }
+    if equations.is_empty() && !stepping.instances_given() {
+        return Ok(Of::default());
+    }
+    let Some(lemmas) = lemmas(check)? else {
+        return Ok(Of::default());
+    };
+    let mut types = [None, None];
+    for (at, name) in [Role::Natural, Role::Integer].into_iter().enumerate() {
+        if let Some((block, member)) = check.elaboration.role(name) {
+            let import = check.writer_mut().import(block, member);
+            types[at] =
+                Some(crate::unify::applied(check, luminus_rules::Callee::Member(import), &[])?.0);
+        }
+    }
+    let (reader, matching, exchange) = stepping.parts(check);
+    let mut nodes = Vec::with_capacity(atoms.len());
+    for &(atom, integer) in atoms {
+        let Some(type_) = types[usize::from(integer)] else {
+            return Ok(Of::default());
+        };
+        let node = intern(check, reader, atom, type_)?;
+        exchange.atom_read(node);
+        nodes.push(node);
+    }
+    for &atom in fractions {
+        if let Some(type_) = check.type_of_waiting(atom)? {
+            let node = intern(check, reader, atom, type_)?;
+            exchange.atom_read(node);
+        }
+    }
+    // The products, quotients and remainders read, each of its type.
+    let mut read_calls = Vec::with_capacity(calls.len());
+    for &call in calls {
+        if let Some(type_) = check.type_of_waiting(call)? {
+            let node = intern(check, reader, call, type_)?;
+            if !read_calls.contains(&node) {
+                read_calls.push(node);
+            }
+        }
+    }
+    let before = reader.closure.given_count();
+    for (proof, type_) in equations {
+        given(check, reader, proof, type_)?;
+    }
+    exchange.hypotheses_given(check, reader, before);
+    let shared_before = exchange.shared_count();
+    if !matches!(
+        exchanged(
+            check,
+            reader,
+            &lemmas,
+            hypotheses,
+            exchange,
+            None,
+            Some((goal, &mut *matching))
+        )?,
+        Closed::Consistent
+    ) || matching.steps.stopped.is_some()
+    {
+        return Ok(Of::default());
+    }
+    shared(check, reader, &lemmas, exchange)?;
+    let splits = splits_named(check, reader, &lemmas, hypotheses, exchange, &nodes)?;
+    let mut made = exchange.shared_from(shared_before).to_vec();
+    matching.steps.place(exchange.take_steps());
+    // Last, a product, a quotient or a remainder with an operand the
+    // closure proves equal to a closed number: the call with that number
+    // in its place, which the reading reads by a literal.
+    for &node in &read_calls {
+        let replaced = closed_arguments(check, reader, node)?;
+        if replaced.is_empty() {
+            continue;
+        }
+        if let Some((given, _)) = on_values(check, reader, &lemmas, node, &replaced, false)? {
+            made.push((given.proof, given.type_));
+        }
+    }
+    Ok((made, splits))
+}
+
+/// What the closure of the arithmetic's steps proves of the terms it
+/// shares with the arithmetic since it last told it (`shared`), each a
+/// local and its type, and the steps that name them. O(the nodes, and the explanation of each equation
+/// stated).
+pub(crate) fn shared_of_atoms(
+    check: &mut Elaborator<'_>,
+    reader: &Reader,
+    exchange: &mut Exchange,
+) -> Elab<Stated> {
+    let Some(lemmas) = lemmas(check)? else {
+        return Ok((Vec::new(), Vec::new()));
+    };
+    let before = exchange.shared.len();
+    shared(check, reader, &lemmas, exchange)?;
+    Ok((exchange.shared[before..].to_vec(), exchange.take_steps()))
+}
+
+/// The equations stated to the arithmetic, each a proof and its type,
+/// and the steps that name those whose proofs are steps.
+pub(crate) type Stated = (Vec<(Value, Value)>, Vec<ProofStep>);
+
+/// What the closure makes of the atoms of a reading: the hypotheses, and
+/// the splits it names for cases.
+pub(crate) type Of = (Vec<(Value, Value)>, Vec<Split>);
+
+/// The atoms of a reading, each with whether it is of the `Integer`, its
+/// atoms of a fraction type, and the products, quotients and remainders
+/// it read.
+pub(crate) type ReadAtoms<'a> = (&'a [(Value, bool)], &'a [Value], &'a [Value]);
+
+/// A reader with nothing read.
+pub(crate) fn new_reader(check: &mut Elaborator<'_>) -> Reader {
+    let quotient = check
+        .elaboration
+        .role(Role::Quotient)
+        .map(|(block, member)| (std::sync::Arc::as_ptr(block) as usize, member));
+    Reader {
+        closure: Closure::new(),
+        nodes: Vec::new(),
+        heads: Map::default(),
+        callees: Vec::new(),
+        locals: Map::default(),
+        others: Vec::new(),
+        tuples: Vec::new(),
+        seen: Vec::new(),
+        fields: Vec::new(),
+        expanding: Vec::new(),
+        cuts: 0,
+        interned: Map::default(),
+        written: Set::default(),
+        formers: Map::default(),
+        quotient,
+        equations: Vec::new(),
+        differences: Vec::new(),
+        exclusions: Vec::new(),
+    }
+}
+
+impl Reader {
+    /// The classes of the values read, for the matcher of the rules with
+    /// a condition (`conditional.rs`): the value of each node a member of
+    /// its class, and each value interned read as its node's class. O(the
+    /// nodes and the values interned).
+    pub(crate) fn classes(&self) -> luminus_rules::Classes {
+        let mut classes = luminus_rules::Classes::default();
+        for (at, read) in self.nodes.iter().enumerate() {
+            let class = self.closure.class_name(Node(at as u32)).0;
+            classes.insert(read.value, class, true);
+        }
+        for (&(value, _), &(_, node)) in &self.interned {
+            classes.insert(value, self.closure.class_name(node).0, false);
+        }
+        classes
+    }
+
+    /// The node of each value read: the value of a node, or a value
+    /// interned as it. O(the nodes and the values interned).
+    pub(crate) fn nodes_of_values(&self) -> Map<Value, Node> {
+        let mut nodes = Map::default();
+        for (&(value, _), &(_, node)) in &self.interned {
+            nodes.insert(value, node);
+        }
+        for (at, read) in self.nodes.iter().enumerate() {
+            nodes.entry(read.value).or_insert(Node(at as u32));
+        }
+        nodes
+    }
+
+    /// The nodes that are calls, in the order they were read.
+    pub(crate) fn calls(&self) -> Vec<Node> {
+        (0..self.nodes.len() as u32)
+            .map(Node)
+            .filter(|&node| self.closure.applied(node).is_some())
+            .collect()
+    }
+
+    /// How many nodes were read.
+    pub(crate) fn len(&self) -> usize {
+        self.nodes.len()
+    }
+
+    /// The value a node was read from and its type.
+    pub(crate) fn read_at(&self, node: Node) -> (Value, Value) {
+        let read = &self.nodes[node.0 as usize];
+        (read.value, read.type_)
+    }
+
+    /// Whether two nodes are one class.
+    pub(crate) fn same_class(&self, one: Node, other: Node) -> bool {
+        self.closure.equal(one, other)
+    }
+
+    /// The value a node was read from.
+    pub(crate) fn value_of(&self, node: Node) -> Value {
+        self.nodes[node.0 as usize].value
+    }
+}
+
+/// A node of the class of a node that is a closed value: a number, or a
+/// constructor whose fields are closed. O(the class and what its
+/// constructors hold).
+fn closed_in_class(check: &mut Elaborator<'_>, reader: &Reader, node: Node) -> Elab<Option<Node>> {
+    for &member in reader.closure.class_of(node) {
+        if closed(check, reader, member)? {
+            return Ok(Some(member));
+        }
+    }
+    Ok(None)
+}
+
+/// Whether a node is a closed value: a number written in binary, or a
+/// constructor at closed fields.
+fn closed(check: &mut Elaborator<'_>, reader: &Reader, node: Node) -> Elab<bool> {
+    let mut work = vec![node];
+    while let Some(at) = work.pop() {
+        match reader.closure.applied(at) {
+            None => {
+                let value = reader.nodes[at.0 as usize].value;
+                if !matches!(check.shape(value)?.0, Shape::Literal(_)) {
+                    return Ok(false);
+                }
+            }
+            Some((head, arguments)) => {
+                let Some(constructor) = &reader.closure.head_form(head).constructor else {
+                    return Ok(false);
+                };
+                for (position, &argument) in arguments.iter().enumerate() {
+                    if constructor.fields[position] {
+                        work.push(argument);
+                    }
+                }
+            }
+        }
+    }
+    Ok(true)
+}
+
+/// The proof of an equation of two nodes of one class the closure states
+/// to the arithmetic, with its type. Where its explanation reads only
+/// hypotheses of the scope, a hole the closure solves, a value any
+/// question asked in the scope may read: none where the hole is not
+/// solved. Where it reads an instance of a rule with a condition, whose
+/// conditions are steps of the proof (`conditional.rs`), a local the last
+/// of the steps written names, which stand after them in that proof, as
+/// a condition does (`deciders::Goal::named_part`).
+fn stated_equal(
+    check: &mut Elaborator<'_>,
+    reader: &Reader,
+    lemmas: &Lemmas,
+    (left, right): (Node, Node),
+    steps: &mut Vec<ProofStep>,
+) -> Elab<Option<(Value, Value)>> {
+    let type_ = equation_of(check, reader, lemmas, left, right)?;
+    let mut writing = Writing {
+        steps: Vec::new(),
+        placed: Map::default(),
+    };
+    let place = proof_of(check, reader, lemmas, &mut writing, left, right)?;
+    let after_steps = reader
+        .closure
+        .explain(left, right)
+        .is_some_and(|(explained, _)| {
+            explained.iter().any(|step| {
+            matches!(step.by, By::Given(place) if reader.equations[place as usize].after_steps)
+        })
+        });
+    if !after_steps {
+        return solved_hole(check, type_, &writing, place);
+    }
+    let value = Proof {
+        steps: writing.steps,
+        result: Part::Step(place),
+    }
+    .placed(steps);
+    let named = check.proof_binder(type_);
+    steps.push(ProofStep {
+        type_: Part::Value(type_),
+        value,
+        names: Some(named),
+    });
+    Ok(Some((Value::Local(named), type_)))
+}
+
+/// A hole of a type solved by the steps written, the last at `place`:
+/// its value and its type, or none where the rules refuse the proof.
+fn solved_hole(
+    check: &mut Elaborator<'_>,
+    type_: Value,
+    writing: &Writing,
+    place: usize,
+) -> Elab<Option<(Value, Value)>> {
+    let (hole, typed) = check.hole_of(type_)?;
+    match check.solve_proof(hole, &[], &writing.steps, &Part::Step(place)) {
+        Ok(Ok(())) => Ok(Some((check.value(&typed)?, type_))),
+        Ok(Err(_)) | Err(_) => {
+            check.give_up_entry(hole)?;
+            Ok(None)
+        }
+    }
+}
+
+/// The compared arguments of a call that the closure proves equal to
+/// closed values, each with its position, its node and the closed node.
+fn closed_arguments(
+    check: &mut Elaborator<'_>,
+    reader: &Reader,
+    node: Node,
+) -> Elab<Vec<(usize, Node, Node)>> {
+    let Some((head, arguments)) = reader.closure.applied(node) else {
+        return Ok(Vec::new());
+    };
+    let arguments = arguments.to_vec();
+    let positions = reader.closure.head_form(head).positions.clone();
+    let mut replaced = Vec::new();
+    for (position, &argument) in arguments.iter().enumerate() {
+        if !matches!(
+            positions[position],
+            Position::Compared { .. } | Position::Cast { .. }
+        ) {
+            continue;
+        }
+        if let Some(closed) = closed_in_class(check, reader, argument)?
+            && closed != argument
+        {
+            replaced.push((position, argument, closed));
+        }
+    }
+    Ok(replaced)
+}
+
+/// A call with arguments replaced by nodes of their classes, each a
+/// position, the node and the node in its place: the proof that the call
+/// is the call on those, a congruence, its type, and where `computes`
+/// the node of what that call computes to, the right side of the
+/// equation, which conversion reads. None where it computes to nothing
+/// new, or where the rules refuse the proof.
+fn on_values(
+    check: &mut Elaborator<'_>,
+    reader: &mut Reader,
+    lemmas: &Lemmas,
+    node: Node,
+    replaced: &[(usize, Node, Node)],
+    computes: bool,
+) -> Elab<Option<(Given, Option<Node>)>> {
+    let Some((head, arguments)) = reader.closure.applied(node) else {
+        return Ok(None);
+    };
+    let arguments = arguments.to_vec();
+    let value_of = |reader: &Reader, at: Node| reader.nodes[at.0 as usize].value;
+    let left_values: Vec<Value> = arguments.iter().map(|&at| value_of(reader, at)).collect();
+    let mut right_values = left_values.clone();
+    let mut right_nodes = arguments.clone();
+    for &(position, _, value) in replaced {
+        right_values[position] = value_of(reader, value);
+        right_nodes[position] = value;
+    }
+    let Calls::Member(import) = reader.callees[head.0 as usize].kind else {
+        return Ok(None);
+    };
+    let on_values =
+        crate::unify::applied(check, luminus_rules::Callee::Member(import), &right_values)?.0;
+    let of = reader.nodes[node.0 as usize].type_;
+    let (computed, right) = match computes {
+        true => {
+            let computed = intern(check, reader, on_values, of)?;
+            // A call that computes to nothing new is the congruence the
+            // closure takes.
+            let same = reader
+                .closure
+                .applied(computed)
+                .is_some_and(|(at, nodes)| at == head && nodes == right_nodes.as_slice());
+            if same || reader.closure.equal(node, computed) {
+                return Ok(None);
+            }
+            (Some(computed), reader.nodes[computed.0 as usize].value)
+        }
+        false => (None, on_values),
+    };
+    let read = &reader.nodes[node.0 as usize];
+    let (of, atom) = (read.type_, read.value);
+    let Some(callee) = read.callee else {
+        return Ok(None);
+    };
+    let mut writing = Writing {
+        steps: Vec::new(),
+        placed: Map::default(),
+    };
+    let mut proofs = Vec::with_capacity(replaced.len());
+    for &(position, argument, value) in replaced {
+        let place = proof_of(check, reader, lemmas, &mut writing, argument, value)?;
+        proofs.push((position as u32, place));
+    }
+    let called = Called {
+        import,
+        callee,
+        result: of,
+    };
+    let place = congruence_over(
+        check,
+        lemmas,
+        &mut writing,
+        &called,
+        (left_values, atom),
+        (&right_values, on_values),
+        &proofs,
+    )?;
+    let type_ = crate::unify::applied(
+        check,
+        luminus_rules::Callee::Member(lemmas.equal),
+        &[of, atom, right],
+    )?
+    .0;
+    Ok(
+        solved_hole(check, type_, &writing, place)?.map(|(proof, type_)| {
+            (
+                Given {
+                    proof,
+                    type_,
+                    after_steps: false,
+                },
+                computed,
+            )
+        }),
+    )
+}
+
+/// Each call with a compared argument whose class holds a constructor or
+/// a closed number, made equal to what the call computes to there
+/// (`language/proofs.md`, Decided equality, Constructors): `x == [a, b]`
+/// gives `contents(x) == [.Initialized(a), .Initialized(b)]`; where none
+/// does, a call of the class at which a rule of computation reads the
+/// call on (`stepped_in_class`). Each call with each choice of values
+/// once; whether one was made. O(the calls, each argument's class, and
+/// what a call made computes to).
+fn reduced(
+    check: &mut Elaborator<'_>,
+    reader: &mut Reader,
+    lemmas: &Lemmas,
+    exchange: &mut Exchange,
+) -> Elab<bool> {
+    let mut new = false;
+    let count = reader.nodes.len();
+    for at in 0..count {
+        let node = Node(at as u32);
+        let Some((head, arguments)) = reader.closure.applied(node) else {
+            continue;
+        };
+        let form = reader.closure.head_form(head);
+        if form.constructor.is_some()
+            || !matches!(reader.callees[head.0 as usize].kind, Calls::Member(_))
+        {
+            continue;
+        }
+        let arguments = arguments.to_vec();
+        let positions = form.positions.clone();
+        let mut replaced = Vec::new();
+        // A node of the class of an argument is of its type, so a cast
+        // position takes it as a compared one does.
+        for (position, &argument) in arguments.iter().enumerate() {
+            if !matches!(
+                positions[position],
+                Position::Compared { .. } | Position::Cast { .. }
+            ) {
+                continue;
+            }
+            // A closed argument is what its class can give; a closed value
+            // computes the call the furthest.
+            if closed(check, reader, argument)? {
+                continue;
+            }
+            let value = match closed_in_class(check, reader, argument)? {
+                Some(closed) => Some(closed),
+                None => reader.closure.constructor_in(argument),
+            };
+            if let Some(value) = value
+                && value != argument
+            {
+                replaced.push((position, argument, value));
+            }
+        }
+        // Where no argument's class holds a value, a call in it at which
+        // the call is read on by a rule of computation, as
+        // `at_offset(first, 1)` where `first == at_offset(at, 0)`, which
+        // the laws of addresses read as `at_offset(at, 1)`: one argument
+        // at a time, the first call of its class that gives something new.
+        if replaced.is_empty() {
+            if let Some(made) = stepped_in_class(
+                check, reader, lemmas, exchange, node, &arguments, &positions,
+            )? {
+                let (given, computed) = made;
+                let place = reader.closure.equation(node, computed);
+                debug_assert_eq!(place as usize, reader.equations.len());
+                reader.equations.push(given);
+                new = true;
+            }
+            continue;
+        }
+        let key: Vec<u32> = std::iter::once(node.0)
+            .chain(replaced.iter().map(|&(_, _, value)| value.0))
+            .collect();
+        if !exchange.reduced.insert(key) {
+            continue;
+        }
+        if let Some((given, Some(computed))) =
+            on_values(check, reader, lemmas, node, &replaced, true)?
+        {
+            let place = reader.closure.equation(node, computed);
+            debug_assert_eq!(place as usize, reader.equations.len());
+            reader.equations.push(given);
+            new = true;
+        }
+    }
+    Ok(new)
+}
+
+/// A call read at a call of the class of one of its compared arguments,
+/// where what it computes to there is new: the proof and the node, as
+/// `on_values` gives them. Each call with each choice once. O(the
+/// compared arguments, each the calls of its class).
+fn stepped_in_class(
+    check: &mut Elaborator<'_>,
+    reader: &mut Reader,
+    lemmas: &Lemmas,
+    exchange: &mut Exchange,
+    node: Node,
+    arguments: &[Node],
+    positions: &[Position],
+) -> Elab<Option<(Given, Node)>> {
+    for (position, &argument) in arguments.iter().enumerate() {
+        if !matches!(
+            positions[position],
+            Position::Compared { .. } | Position::Cast { .. }
+        ) {
+            continue;
+        }
+        let members: Vec<Node> = reader.closure.class_of(argument).to_vec();
+        for member in members {
+            if member == argument || reader.closure.applied(member).is_none() {
+                continue;
+            }
+            // Kept apart from the keys of the values in place (`reduced`).
+            let key = vec![u32::MAX, node.0, position as u32, member.0];
+            if !exchange.reduced.insert(key) {
+                continue;
+            }
+            // Only where a rule of computation steps the call read there:
+            // any other call of the class gives a congruence the closure
+            // has, and reading each would make the nodes it reads again.
+            if !stepped_there(check, reader, node, position, member)? {
+                continue;
+            }
+            let replaced = [(position, argument, member)];
+            if let Some((given, Some(computed))) =
+                on_values(check, reader, lemmas, node, &replaced, true)?
+            {
+                return Ok(Some((given, computed)));
+            }
+        }
+    }
+    Ok(None)
+}
+
+/// Whether a rule of computation steps the call of `node` with the
+/// argument at `position` read as `member` (`Check::rule_read`). O(the
+/// arguments, and one walk of the tree of the head's rules).
+fn stepped_there(
+    check: &mut Elaborator<'_>,
+    reader: &Reader,
+    node: Node,
+    position: usize,
+    member: Node,
+) -> Elab<bool> {
+    let Some((head, arguments)) = reader.closure.applied(node) else {
+        return Ok(false);
+    };
+    let Calls::Member(import) = reader.callees[head.0 as usize].kind else {
+        return Ok(false);
+    };
+    let mut values: Vec<Value> = arguments
+        .iter()
+        .map(|at| reader.nodes[at.0 as usize].value)
+        .collect();
+    values[position] = reader.nodes[member.0 as usize].value;
+    let Ok((value, _)) =
+        crate::unify::applied(check, luminus_rules::Callee::Member(import), &values)
+    else {
+        return Ok(false);
+    };
+    Ok(check.rule_read(value)?.is_some())
+}
+
+/// The lemmas of the library a proof is written with; none where the
+/// library has them not.
+fn lemmas(check: &mut Elaborator<'_>) -> Elab<Option<Lemmas>> {
+    let mention = |check: &mut Elaborator<'_>, name: Role| -> Elab<Option<(Import, Value)>> {
+        let Some((block, member)) = check.elaboration.role(name) else {
+            return Ok(None);
+        };
+        let import = check.writer_mut().import(block, member);
+        Ok(Some((
+            import,
+            crate::unify::applied(check, luminus_rules::Callee::Member(import), &[])?.0,
+        )))
+    };
+    let (
+        Some((equal, _)),
+        Some((_, symmetry)),
+        Some((_, transitivity)),
+        Some((_, congruence)),
+        Some((_, empty)),
+    ) = (
+        mention(check, Role::Equal)?,
+        mention(check, Role::Symmetry)?,
+        mention(check, Role::Transitivity)?,
+        mention(check, Role::Congruence)?,
+        mention(check, Role::Empty)?,
+    )
+    else {
+        return Ok(None);
+    };
+    let equal_arrays = mention(check, Role::EqualContentsGiveEqualArrays)?.map(|(_, value)| value);
+    Ok(Some(Lemmas {
+        equal,
+        symmetry,
+        transitivity,
+        congruence,
+        empty,
+        equal_arrays,
+    }))
+}
+
+/// Whether a value is a member of the library, unapplied.
+fn is_member(check: &mut Elaborator<'_>, value: Value, name: Role) -> Elab<bool> {
+    let Some((block, member)) = check.elaboration.role(name) else {
+        return Ok(false);
+    };
+    let Some((mentioned, None)) =
+        crate::shapes::called(check, crate::shapes::Stands::AsItStands, value)?
+    else {
+        return Ok(false);
+    };
+    Ok(mentioned.member == member
+        && mentioned
+            .block
+            .is_some_and(|of| std::sync::Arc::ptr_eq(of, block)))
+}
+
+/// What a search found.
+enum Searched {
+    /// The proof: its steps and its value.
+    Found(Vec<ProofStep>, Part),
+    /// This budget was spent: nothing is known.
+    Stopped(Budget),
+    /// Not proved: where the two sides differ, the
+    /// values of the calls the closure read, where cases look, and the
+    /// splits it names.
+    Unproved(Place, Vec<Value>, Vec<Split>),
+}
+
+/// The closure of the hypotheses and the goal, and the proof it finds.
+fn search(
+    check: &mut Elaborator<'_>,
+    lemmas: &Lemmas,
+    opened: &Opened,
+    hypotheses: &[(Value, Value)],
+    rules: (&deciders::Goal<'_>, &mut crate::conditional::Matching),
+) -> Elab<Searched> {
+    // Two sides that convert are one: `.Reflexivity`, as a proof written
+    // by hand is, whatever the closure reads of them.
+    if let Goal::Equal { left, right, .. } = opened.goal
+        && check.converts_with_parts_open(left, right)?
+    {
+        return Ok(Searched::Found(
+            Vec::new(),
+            Part::Value(reflexivity(check, lemmas, opened)?),
+        ));
+    }
+    let mut reader = new_reader(check);
+    let goal = match opened.goal {
+        Goal::Equal { of, left, right } => {
+            let left = intern(check, &mut reader, left, of)?;
+            let right = intern(check, &mut reader, right, of)?;
+            Some((left, right))
+        }
+        Goal::Empty => None,
+    };
+    for &(proof, type_) in hypotheses {
+        given(check, &mut reader, proof, type_)?;
+    }
+    // The calls the goal and the equations write, which the rules with a
+    // condition meet as written.
+    {
+        let mut sides = Vec::new();
+        if let Goal::Equal { left, right, .. } = opened.goal {
+            sides.extend([left, right]);
+        }
+        for &(_, type_) in hypotheses {
+            if let Some([_, left, right]) = check.equal_sides(type_)? {
+                sides.extend([left, right]);
+            }
+        }
+        for side in sides {
+            written_calls(check, &mut reader, side)?;
+        }
+    }
+    let mut exchange = Exchange::default();
+    exchange.hypotheses_given(check, &reader, 0);
+    let (asked, matching) = rules;
+    let closed = exchanged(
+        check,
+        &mut reader,
+        lemmas,
+        hypotheses,
+        &mut exchange,
+        goal,
+        Some((asked, &mut *matching)),
+    )?;
+    if let Some(budget) = matching.steps.stopped {
+        return Ok(Searched::Stopped(budget));
+    }
+    // What was stated to the arithmetic stands after the conditions its
+    // explanations read, and before the proof that reads it.
+    matching.steps.place(exchange.take_steps());
+    let conflict = match closed {
+        Closed::Contradiction(conflict) => Some(conflict),
+        Closed::Stopped => return Ok(Searched::Stopped(Budget::Merges)),
+        Closed::Consistent => None,
+    };
+    let mut writing = Writing {
+        steps: Vec::new(),
+        placed: Map::default(),
+    };
+    let result = match (conflict, goal) {
+        (Some(conflict), _) => {
+            let empty = refuted(check, &mut reader, lemmas, &mut writing, &conflict)?;
+            match opened.goal {
+                Goal::Empty => empty,
+                Goal::Equal { of, left, right } => {
+                    let motive = crate::unify::applied(
+                        check,
+                        luminus_rules::Callee::Member(lemmas.equal),
+                        &[of, left, right],
+                    )?
+                    .0;
+                    Part::NoBranch {
+                        scrutinee: Box::new(empty),
+                        motive: Box::new(Part::Value(motive)),
+                    }
+                }
+            }
+        }
+        (None, Some((left, right))) if left == right => {
+            Part::Value(reflexivity(check, lemmas, opened)?)
+        }
+        (None, Some((left, right))) if reader.closure.equal(left, right) => {
+            let (steps, last) = reader.closure.explain(left, right).expect("one class");
+            let place = written(check, &reader, lemmas, &mut writing, &steps, last)?;
+            Part::Step(place)
+        }
+        (None, Some((left, right))) => {
+            let splits = splits_named(
+                check,
+                &reader,
+                lemmas,
+                hypotheses,
+                &exchange,
+                &[left, right],
+            )?;
+            let read = calls_read(&reader);
+            return Ok(Searched::Unproved(
+                differ_at(&reader, left, right),
+                read,
+                splits,
+            ));
+        }
+        (None, None) => {
+            // A contradiction is asked of the differences and exclusions.
+            let mut roots = Vec::new();
+            for place in 0..reader.differences.len() as u32 {
+                let (left, right) = reader.closure.difference_given(place);
+                roots.extend([left, right]);
+            }
+            for place in 0..reader.exclusions.len() as u32 {
+                roots.push(reader.closure.exclusion_given(place));
+            }
+            let splits = splits_named(check, &reader, lemmas, hypotheses, &exchange, &roots)?;
+            let read = calls_read(&reader);
+            return Ok(Searched::Unproved(Place(None), read, splits));
+        }
+    };
+    Ok(Searched::Found(writing.steps, result))
+}
+
+/// What the closure and the arithmetic told each other in one search
+/// (`language/proofs.md`, Decided equality, Two procedures).
+#[derive(Default)]
+pub(crate) struct Exchange {
+    /// The equations of numbers stated to the arithmetic, each a local
+    /// a step of `steps` names and its type.
+    shared: Vec<(Value, Value)>,
+    /// The steps that prove what was stated, not yet taken into the proof
+    /// of the goal, which they stand before (`take_steps`).
+    steps: Vec<ProofStep>,
+    /// Of each node, an earlier node the arithmetic knows it equal to:
+    /// a forest whose trees are what it knows, by a hypothesis it reads,
+    /// an equation stated or one it proved.
+    known: Vec<u32>,
+    /// The nodes that are atoms the arithmetic read, or a number asked
+    /// of it: with what it interprets, the terms the two share
+    /// (`read_by_the_arithmetic`). None where nothing read the atoms,
+    /// and every number is one.
+    atoms: Option<Set<Node>>,
+    /// Whether the arithmetic reads each node as more than an atom
+    /// (`Check::read_as_more_than_an_atom`).
+    interpreted: Map<Node, bool>,
+    /// Each pair of numbers asked of the arithmetic, with how many
+    /// equations had been stated when it was asked: asked again only once
+    /// more are.
+    asked: Map<(Node, Node), usize>,
+    /// The pairs of calls asked cast.
+    cast: Vec<(Node, Node)>,
+    /// The pairs asked of the arithmetic that it did not prove equal.
+    undecided: Vec<(Node, Node)>,
+    /// Each call made equal to what it computes to, with the nodes put
+    /// in place of its arguments (`reduced`).
+    reduced: Set<Vec<u32>>,
+    /// Whether each node is of a number type the arithmetic reads.
+    numbers: Map<Node, bool>,
+}
+
+impl Exchange {
+    /// An exchange whose arithmetic reads a problem: the nodes it shares
+    /// are the atoms of that problem (`atom_read`) and what it
+    /// interprets.
+    pub(crate) fn of_a_reading() -> Self {
+        Self {
+            atoms: Some(Set::default()),
+            ..Self::default()
+        }
+    }
+
+    /// A node the arithmetic read as an atom of its problem.
+    pub(crate) fn atom_read(&mut self, node: Node) {
+        if let Some(atoms) = self.atoms.as_mut() {
+            atoms.insert(node);
+        }
+    }
+
+    /// The equations stated to the arithmetic, from the place given on.
+    pub(crate) fn shared_from(&self, place: usize) -> &[(Value, Value)] {
+        &self.shared[place..]
+    }
+
+    /// The steps that prove the equations stated since they were last
+    /// taken: they stand in the proof of the goal before what reads them.
+    pub(crate) fn take_steps(&mut self) -> Vec<ProofStep> {
+        std::mem::take(&mut self.steps)
+    }
+
+    /// How many equations were stated to the arithmetic.
+    pub(crate) fn shared_count(&self) -> usize {
+        self.shared.len()
+    }
+
+    fn root(&mut self, node: Node) -> u32 {
+        while self.known.len() <= node.0 as usize {
+            self.known.push(self.known.len() as u32);
+        }
+        let mut at = node.0;
+        while self.known[at as usize] != at {
+            let up = self.known[at as usize];
+            self.known[at as usize] = self.known[up as usize];
+            at = up;
+        }
+        at
+    }
+
+    /// Records that the arithmetic knows two nodes equal: whether it did
+    /// not before.
+    fn know(&mut self, left: Node, right: Node) -> bool {
+        let (left, right) = (self.root(left), self.root(right));
+        if left == right {
+            return false;
+        }
+        let (low, high) = if left < right {
+            (left, right)
+        } else {
+            (right, left)
+        };
+        self.known[high as usize] = low;
+        true
+    }
+
+    /// Records that the arithmetic reads the equations given to the
+    /// closure from the place given on, which are hypotheses: it knows
+    /// their sides equal, and is not told them again.
+    fn hypotheses_given(&mut self, check: &mut Elaborator<'_>, reader: &Reader, from: u32) {
+        for place in from..reader.closure.given_count() {
+            let (left, right) = reader.closure.given(place);
+            if self.is_number(check, reader, left) {
+                self.know(left, right);
+            }
+        }
+    }
+
+    fn is_number(&mut self, check: &mut Elaborator<'_>, reader: &Reader, node: Node) -> bool {
+        if let Some(&number) = self.numbers.get(&node) {
+            return number;
+        }
+        let number = is_number_type(check, reader.nodes[node.0 as usize].type_);
+        self.numbers.insert(node, number);
+        number
+    }
+
+    /// Whether the arithmetic reads a node as more than an atom: a
+    /// number, an operation, a quotient. Asked of the reading once.
+    fn is_interpreted(
+        &mut self,
+        check: &mut Elaborator<'_>,
+        reader: &Reader,
+        node: Node,
+    ) -> Elab<bool> {
+        if let Some(&interpreted) = self.interpreted.get(&node) {
+            return Ok(interpreted);
+        }
+        let read = &reader.nodes[node.0 as usize];
+        let interpreted = check.read_as_more_than_an_atom(read.type_, read.value)?;
+        self.interpreted.insert(node, interpreted);
+        Ok(interpreted)
+    }
+
+    /// The terms the closure and the arithmetic share (Nelson and Oppen's
+    /// shared variables, after purification): the atoms the arithmetic
+    /// read, the numbers it was asked of, each node of a number it
+    /// interprets, and the numbers such a node is made of, which it reads
+    /// as atoms of their own. With no reading, every number. A node's
+    /// arguments are read before it, so one walk from the last node
+    /// marks them. O(the nodes), each asked of the reading once.
+    fn read_by_the_arithmetic(
+        &mut self,
+        check: &mut Elaborator<'_>,
+        reader: &Reader,
+    ) -> Elab<Vec<bool>> {
+        let count = reader.nodes.len();
+        let mut read = vec![false; count];
+        for at in (0..count).rev() {
+            let node = Node(at as u32);
+            if !self.is_number(check, reader, node) {
+                read[at] = false;
+                continue;
+            }
+            let Some(atoms) = &self.atoms else {
+                read[at] = true;
+                continue;
+            };
+            let atom = atoms.contains(&node);
+            let interpreted = self.is_interpreted(check, reader, node)?;
+            read[at] = read[at] || atom || interpreted;
+            if read[at]
+                && interpreted
+                && let Some((_, arguments)) = reader.closure.applied(node)
+            {
+                for argument in arguments {
+                    read[argument.0 as usize] = true;
+                }
+            }
+        }
+        Ok(read)
+    }
+}
+
+/// Whether a type is a number the arithmetic reads: the `Natural`, the
+/// `Integer`, a fraction type.
+fn is_number_type(check: &mut Elaborator<'_>, type_: Value) -> bool {
+    matches!(
+        check.numeric(type_),
+        Ok(Numeric::Natural | Numeric::Integer | Numeric::Part | Numeric::Rational)
+    )
+}
+
+/// The closure and the arithmetic, each told what the other found until
+/// neither finds more (Nelson and Oppen, "Simplification by cooperating
+/// decision procedures", TOPLAS 1(2), 1979). Where a pair is asked of
+/// the arithmetic, of each class the closure makes, each node the two
+/// share is stated equal to the first of its class first, a proof the
+/// closure writes (`shared`), so `Equal(.Some(a), .Some(b + 1))` gives
+/// the arithmetic `a == b + 1`. Each pair of numbers
+/// that would make two calls one (`Closure::numbers_asked`, the care
+/// graph of cvc5) is asked of the arithmetic with the hypotheses and what
+/// was stated, and an equation it proves is given back to the closure
+/// with its `decided` term. Arguments of two calls one but at a cast
+/// position are cast (`arguments_cast`). Only equalities are shared:
+/// a disjunction of them is split by cases (`cases.rs`).
+///
+/// Each round merges a class or ends, so the rounds are at most the
+/// classes of numbers; a round is one close of the closure and one
+/// search of the arithmetic for each pair asked anew or since more was
+/// stated. It ends where the goal's two sides meet, at a contradiction,
+/// or at the budget of merges.
+fn exchanged(
+    check: &mut Elaborator<'_>,
+    reader: &mut Reader,
+    lemmas: &Lemmas,
+    hypotheses: &[(Value, Value)],
+    exchange: &mut Exchange,
+    goal: Option<(Node, Node)>,
+    rules: Option<(&deciders::Goal<'_>, &mut crate::conditional::Matching)>,
+) -> Elab<Closed> {
+    let mut rules = rules;
+    loop {
+        match reader.closure.close(check.limits().merges) {
+            Closed::Consistent => {}
+            stopped => return Ok(stopped),
+        }
+        if let Some((left, right)) = goal
+            && reader.closure.equal(left, right)
+        {
+            return Ok(Closed::Consistent);
+        }
+        let mut new = reduced(check, reader, lemmas, exchange)?;
+        // What the arithmetic is asked of, it reads: the closure tells it
+        // what it proves of the terms they share first, and only where
+        // something is asked.
+        let numbers_asked = reader.closure.numbers_asked();
+        if !numbers_asked.is_empty() {
+            for &(left, right) in &numbers_asked {
+                exchange.atom_read(left);
+                exchange.atom_read(right);
+            }
+            shared(check, reader, lemmas, exchange)?;
+        }
+        let mut known: Option<Vec<(Value, Value)>> = None;
+        for (left, right) in numbers_asked {
+            if exchange.asked.get(&(left, right)) == Some(&exchange.shared.len()) {
+                continue;
+            }
+            exchange.asked.insert((left, right), exchange.shared.len());
+            let known = known.get_or_insert_with(|| {
+                hypotheses.iter().chain(&exchange.shared).copied().collect()
+            });
+            if let Some(proof) = numbers_equal(check, reader, lemmas, known, left, right)? {
+                exchange.know(left, right);
+                let place = reader.closure.equation(left, right);
+                debug_assert_eq!(place as usize, reader.equations.len());
+                reader.equations.push(proof);
+                new = true;
+            } else if !exchange.undecided.contains(&(left, right)) {
+                exchange.undecided.push((left, right));
+            }
+        }
+        // Two calls one but at a cast position: the argument of the one
+        // cast to the type of the other's, read as a node.
+        for (left, right) in reader.closure.casts_asked() {
+            if exchange.cast.contains(&(left, right)) {
+                continue;
+            }
+            exchange.cast.push((left, right));
+            if let Some(casts) = arguments_cast(check, reader, left, right)? {
+                reader.closure.cast_congruence(left, right, casts);
+                new = true;
+            }
+        }
+        // The rules with a condition, matched modulo the classes as they
+        // stand; each instance an equation given.
+        if let Some((asked, matching)) = rules.as_mut() {
+            if crate::conditional::instances(check, asked, reader, matching)? {
+                new = true;
+            }
+            // What the checker knows of the tokens at the nodes read
+            // (`token_facts.rs`): instances of the same rounds.
+            if crate::token_facts::instances(check, reader, &mut matching.facts)? {
+                new = true;
+            }
+            if matching.facts.tried() as u64 > check.limits().merges {
+                matching.steps.stopped = Some(Budget::Merges);
+            }
+            if matching.steps.stopped.is_some() {
+                return Ok(Closed::Consistent);
+            }
+        }
+        if !new {
+            return Ok(Closed::Consistent);
+        }
+    }
+}
+
+/// The values the closure read that are no constructor, each once: what
+/// a `match` may wait on, where cases look first (`Failure::Refuted`,
+/// `read`), so that they walk no term twice. O(the nodes).
+fn calls_read(reader: &Reader) -> Vec<Value> {
+    (0..reader.nodes.len())
+        .filter(|&at| {
+            reader
+                .closure
+                .applied(Node(at as u32))
+                .is_none_or(|(head, _)| reader.closure.head_form(head).constructor.is_none())
+        })
+        .map(|at| reader.nodes[at].value)
+        .collect()
+}
+
+/// The nodes under the roots: each node of the class of one, and each
+/// argument of such a node, down. Only a pair of numbers among them can
+/// make two calls one that bear on what the roots ask. O(the nodes).
+fn below_roots(reader: &Reader, roots: &[Node]) -> Vec<bool> {
+    let mut below = vec![false; reader.nodes.len()];
+    let mut work: Vec<Node> = roots.to_vec();
+    while let Some(node) = work.pop() {
+        if below[node.0 as usize] {
+            continue;
+        }
+        for &member in reader.closure.class_of(node) {
+            if below[member.0 as usize] {
+                continue;
+            }
+            below[member.0 as usize] = true;
+            if let Some((_, arguments)) = reader.closure.applied(member) {
+                work.extend(arguments.iter().copied());
+            }
+        }
+    }
+    below
+}
+
+/// The splits the closure names for cases where it does not prove its
+/// goal (`deciders::Split`): first the variable each inverted call waits
+/// on, where the call is in a class with a constructor; then each pair
+/// of numbers the arithmetic proves neither equal nor apart and the
+/// closure did not make one, under the roots (`below_roots`). O(the calls in a class with a constructor, each inverted
+/// once by `cases::inverse`, and the pairs).
+fn splits_named(
+    check: &mut Elaborator<'_>,
+    reader: &Reader,
+    lemmas: &Lemmas,
+    hypotheses: &[(Value, Value)],
+    exchange: &Exchange,
+    roots: &[Node],
+) -> Elab<Vec<Split>> {
+    let mut splits = Vec::new();
+    let mut inverted: Vec<Local> = Vec::new();
+    for at in 0..reader.nodes.len() {
+        let node = Node(at as u32);
+        let Some((head, _)) = reader.closure.applied(node) else {
+            continue;
+        };
+        if reader.closure.head_form(head).constructor.is_some()
+            || reader.closure.constructor_in(node).is_none()
+        {
+            continue;
+        }
+        let call = reader.nodes[at].value;
+        if let Some((variable, _)) = crate::cases::inverse(check, call)?
+            && !inverted.contains(&variable)
+        {
+            inverted.push(variable);
+            splits.push(Split::Inverted(variable));
+        }
+    }
+    let below = below_roots(reader, roots);
+    for &(left, right) in &exchange.undecided {
+        if reader.closure.equal(left, right) || !(below[left.0 as usize] || below[right.0 as usize])
+        {
+            continue;
+        }
+        // Two numbers the arithmetic proves apart need no split.
+        let known: Vec<(Value, Value)> =
+            hypotheses.iter().chain(&exchange.shared).copied().collect();
+        if numbers_apart(check, reader, lemmas, &known, left, right)? {
+            continue;
+        }
+        let (of, left, right) = (
+            reader.nodes[left.0 as usize].type_,
+            reader.nodes[left.0 as usize].value,
+            reader.nodes[right.0 as usize].value,
+        );
+        splits.push(Split::Equality { of, left, right });
+    }
+    Ok(splits)
+}
+
+/// States to the arithmetic, of each class, each term the two share
+/// (`Exchange::read_by_the_arithmetic`) it does not know equal to the
+/// first of its class. O(the nodes, and the explanation of each equation
+/// stated).
+fn shared(
+    check: &mut Elaborator<'_>,
+    reader: &Reader,
+    lemmas: &Lemmas,
+    exchange: &mut Exchange,
+) -> Elab<()> {
+    let read = exchange.read_by_the_arithmetic(check, reader)?;
+    let mut firsts: Map<Node, Node> = Map::default();
+    for (at, &read) in read.iter().enumerate() {
+        if !read {
+            continue;
+        }
+        let node = Node(at as u32);
+        let name = reader.closure.class_name(node);
+        let Some(&first) = firsts.get(&name) else {
+            firsts.insert(name, node);
+            continue;
+        };
+        if exchange.know(first, node)
+            && let Some(proof) =
+                stated_equal(check, reader, lemmas, (first, node), &mut exchange.steps)?
+        {
+            exchange.shared.push(proof);
+        }
+    }
+    Ok(())
+}
+
+/// The proof of a goal whose two sides are one node: `.Reflexivity`.
+fn reflexivity(check: &mut Elaborator<'_>, lemmas: &Lemmas, opened: &Opened) -> Elab<Value> {
+    let Goal::Equal { of, left, .. } = opened.goal else {
+        unreachable!("an equation");
+    };
+    let type_ = crate::unify::applied(
+        check,
+        luminus_rules::Callee::Member(lemmas.equal),
+        &[of, left, left],
+    )?
+    .0;
+    Ok(crate::unify::constructor_fields(check, type_, 0, &[])?
+        .and_then(|at| at.value)
+        .ok_or(luminus_rules::Wrong::Malformed)?)
+}
+
+/// Whether the closure holds a node equal to a value already, read
+/// without making a node: the value of a node, or a call of a head the
+/// reader read whose arguments are values of nodes, found by its
+/// signature (`Closure::congruent_call`). No where the value is none of
+/// those, which says nothing: what is not read here is no node yet.
+/// O(the arguments of the call).
+pub(crate) fn holds_equal(
+    check: &mut Elaborator<'_>,
+    reader: &Reader,
+    node: Node,
+    value: Value,
+    nodes: &Map<Value, Node>,
+) -> Elab<bool> {
+    let value = check.force(value)?;
+    if let Some(&other) = nodes.get(&value) {
+        return Ok(reader.closure.equal(node, other));
+    }
+    let (shape, _) = check.shape(value)?;
+    let applied = match shape {
+        Shape::Rigid(mentioned, arguments) => Some((mentioned.block, mentioned.member, arguments)),
+        Shape::Neutral(neutral) => called(check, neutral)
+            .map(|(block, member, arguments)| (block, member, Some(arguments))),
+        _ => None,
+    };
+    let Some((block, member, Some(arguments))) = applied else {
+        return Ok(false);
+    };
+    let key = (
+        block.map_or(0, |block| std::sync::Arc::as_ptr(block) as usize),
+        member,
+    );
+    let Some(&Some(head)) = reader.heads.get(&key) else {
+        return Ok(false);
+    };
+    let mut argument_nodes = Vec::with_capacity(arguments.count());
+    for position in 0..arguments.count() {
+        let argument = check.argument_at(arguments, position)?;
+        let argument = check.force(argument)?;
+        let Some(&argument) = nodes.get(&argument) else {
+            return Ok(false);
+        };
+        argument_nodes.push(argument);
+    }
+    Ok(reader
+        .closure
+        .congruent_call(head, &argument_nodes)
+        .is_some_and(|other| reader.closure.equal(node, other)))
+}
+
+/// Gives the closure a hypothesis that is an equation or a difference.
+pub(crate) fn given(
+    check: &mut Elaborator<'_>,
+    reader: &mut Reader,
+    proof: Value,
+    type_: Value,
+) -> Elab<()> {
+    given_after(check, reader, (proof, type_), false)
+}
+
+/// Gives the closure an instance of a rule with a condition, an
+/// equation whose proof names the steps that prove its conditions.
+pub(crate) fn instance_given(
+    check: &mut Elaborator<'_>,
+    reader: &mut Reader,
+    proof: Value,
+    type_: Value,
+) -> Elab<()> {
+    given_after(check, reader, (proof, type_), true)
+}
+
+/// Gives the closure a hypothesis, saying whether its proof names a step
+/// of the proof of the goal (`Given::after_steps`).
+fn given_after(
+    check: &mut Elaborator<'_>,
+    reader: &mut Reader,
+    (proof, type_): (Value, Value),
+    after_steps: bool,
+) -> Elab<()> {
+    // A record of facts is read by its fields, each a record met once on
+    // the way down: a hypothesis that is a proposition is in scope whole,
+    // and a lemma of several facts gives one.
+    let mut work = vec![(proof, type_, Vec::new())];
+    while let Some((proof, type_, inside)) = work.pop() {
+        if check.holds_unknown(type_)? {
+            continue;
+        }
+        if let Some([of, left, right]) = check.equal_sides(type_)? {
+            let left = intern(check, reader, left, of)?;
+            let right = intern(check, reader, right, of)?;
+            if left != right {
+                reader.closure.equation(left, right);
+                reader.equations.push(Given {
+                    proof,
+                    type_,
+                    after_steps,
+                });
+            }
+            continue;
+        }
+        if let Some(equation) = check.negated(type_)? {
+            if let Some([of, left, right]) = check.equal_sides(equation)? {
+                let left = intern(check, reader, left, of)?;
+                let right = intern(check, reader, right, of)?;
+                reader.closure.difference(left, right);
+                reader.differences.push(Given {
+                    proof,
+                    type_,
+                    after_steps,
+                });
+            }
+            continue;
+        }
+        if let Some([of, scrutinee, call]) = exclusion(check, type_)? {
+            let scrutinee = intern(check, reader, scrutinee, of)?;
+            let call = intern(check, reader, call, of)?;
+            let excluded = reader.closure.applied(call).and_then(|(head, _)| {
+                let form = reader.closure.head_form(head).constructor.as_ref()?;
+                Some((form.of, form.number))
+            });
+            if let Some((of, number)) = excluded {
+                reader.closure.excluded(scrutinee, of, number);
+                reader.exclusions.push(Given {
+                    proof,
+                    type_,
+                    after_steps,
+                });
+            }
+            continue;
+        }
+        let Ok(Some((fields, _))) = crate::expression::field_signs(check, type_) else {
+            continue;
+        };
+        let head = crate::unify::head_of(check, type_)?;
+        if head.is_some() && inside.contains(&head) {
+            continue;
+        }
+        let mut inside = inside;
+        inside.push(head);
+        let Some(mut telescope) = fields.telescope else {
+            continue;
+        };
+        for field in 0..fields.count {
+            let field_type = check.parameter(&telescope)?;
+            let field_value = check.field_of(proof, field as u32)?;
+            crate::unify::give_fitted(check, &mut telescope, field_value)?;
+            work.push((field_value, field_type, inside.clone()));
+        }
+    }
+    Ok(())
+}
+
+/// A hypothesis of a default branch, `function (fields, Equal(s,
+/// .C(fields))) -> Empty` with a field or more: the type of `s`, `s`, and
+/// `.C` at new variables for its fields. With no field it is a
+/// difference, read as one.
+fn exclusion(check: &mut Elaborator<'_>, type_: Value) -> Elab<Option<[Value; 3]>> {
+    if !matches!(check.weak_head(type_)?, Value::FunctionType(_)) {
+        return Ok(None);
+    }
+    let mut telescope = check.telescope(type_)?;
+    let count = telescope.count() as usize;
+    if count < 2 {
+        return Ok(None);
+    }
+    let mut fields = Vec::with_capacity(count - 1);
+    for _ in 1..count {
+        fields.push(check.bind(&mut telescope)?);
+    }
+    let equation = check.parameter(&telescope)?;
+    let Some([of, scrutinee, call]) = check.equal_sides(equation)? else {
+        return Ok(None);
+    };
+    // Of a `type` with an index, the equation is of the tuples of the
+    // indices and the value: the scrutinee and the constructor are the
+    // last fields.
+    let [of, scrutinee, call] = match check.weak_head(of)? {
+        Value::TupleType(_) => match indexed_last(check, [of, scrutinee, call])? {
+            Some(last) => last,
+            None => return Ok(None),
+        },
+        _ => [of, scrutinee, call],
+    };
+    check.bind(&mut telescope)?;
+    let result = check.result(&telescope)?;
+    if !matches!(check.known_head(result)?, Some(luminus_terms::Known::Empty)) {
+        return Ok(None);
+    }
+    // The constructor at its parameters, then at the fields in order.
+    let Some((_, Some(arguments))) =
+        crate::shapes::called(check, crate::shapes::Stands::AsItStands, call)?
+    else {
+        return Ok(None);
+    };
+    let Some(parameters) = arguments.count().checked_sub(fields.len()) else {
+        return Ok(None);
+    };
+    for (position, field) in fields.iter().enumerate() {
+        if check.argument_at(arguments, parameters + position)? != *field {
+            return Ok(None);
+        }
+    }
+    Ok(Some([of, scrutinee, call]))
+}
+
+/// Of an equation of two tuples, the type of the last field and the last
+/// field of each; none where the type has no field.
+fn indexed_last(
+    check: &mut Elaborator<'_>,
+    [of, left, right]: [Value; 3],
+) -> Elab<Option<[Value; 3]>> {
+    let Some((fields, _)) = crate::expression::field_signs(check, of)? else {
+        return Ok(None);
+    };
+    let (Some(mut telescope), Some(last)) = (fields.telescope, fields.count.checked_sub(1)) else {
+        return Ok(None);
+    };
+    for field in 0..last {
+        let value = check.field_of(left, field as u32)?;
+        crate::unify::give_fitted(check, &mut telescope, value)?;
+    }
+    let type_ = check.parameter(&telescope)?;
+    let last = last as u32;
+    Ok(Some([
+        type_,
+        check.field_of(left, last)?,
+        check.field_of(right, last)?,
+    ]))
+}
+
+/// The node of a value of a type, brought to its normal form one level at
+/// a time.
+pub(crate) fn intern<'s>(
+    check: &mut Elaborator<'s>,
+    reader: &mut Reader,
+    value: Value,
+    type_: Value,
+) -> Elab<Node> {
+    check.nested(|check| intern_level(check, reader, value, type_, false))
+}
+
+/// The node of a value as it stands, a value of a record not read as its
+/// constructor: what a field of it is the field of.
+fn intern_plain<'s>(
+    check: &mut Elaborator<'s>,
+    reader: &mut Reader,
+    value: Value,
+    type_: Value,
+) -> Elab<Node> {
+    check.nested(|check| intern_level(check, reader, value, type_, true))
+}
+
+/// The node of a value, or the one it was read as before. A reading that
+/// met a record being expanded read it as a leaf, which it does not read
+/// as elsewhere, so that reading is not kept; any other is, inside an
+/// expansion as outside.
+fn intern_level<'s>(
+    check: &mut Elaborator<'s>,
+    reader: &mut Reader,
+    value: Value,
+    type_: Value,
+    plain: bool,
+) -> Elab<Node> {
+    let key = (value, plain);
+    if let Some(&(read_at, node)) = reader.interned.get(&key)
+        && check.converts_with_parts_open(read_at, type_)?
+    {
+        return Ok(node);
+    }
+    let cuts = reader.cuts;
+    let node = intern_once(check, reader, value, type_, plain)?;
+    if reader.cuts == cuts {
+        reader.interned.insert(key, (type_, node));
+    }
+    Ok(node)
+}
+
+/// The calls written inside a value whose head has a rule with a
+/// condition and that compute to a value form, each a node of its own as
+/// it stands, given to the closure as equal to what it computes to
+/// (`.Reflexivity`, the two convert). A value is interned as it
+/// computes, so a call it computes past, as
+/// `fixed_integer_bytes(from_numbers(s, w, values))`, which opens to its
+/// bytes, would otherwise be no node, and the rules with a condition,
+/// matched at the nodes that are calls (`conditional.rs`), would never
+/// meet it: the terms of the problem, the sides of the goal and of the
+/// equations in scope, are the triggers, as an SMT solver instantiates at
+/// the terms it was given. A value is looked at once a reader. O(the
+/// calls written, through the arguments of calls and constructors), in a
+/// loop.
+fn written_calls(check: &mut Elaborator<'_>, reader: &mut Reader, value: Value) -> Elab<()> {
+    let mut work = vec![value];
+    while let Some(value) = work.pop() {
+        let value = check.read_through(value)?;
+        if !reader.written.insert(value) {
+            continue;
+        }
+        let arguments = match check.shape(value)?.0 {
+            Shape::Rigid(_, Some(arguments)) => arguments,
+            Shape::Neutral(neutral) => match called(check, neutral) {
+                Some((_, _, arguments)) => arguments,
+                None => continue,
+            },
+            _ => continue,
+        };
+        for position in 0..arguments.count() {
+            work.push(check.argument_at(arguments, position)?);
+        }
+        // A number the arithmetic reads by its operation stays its call
+        // already (`computed`).
+        if !check.has_conditional_rule(value) || check.is_number_operation(value)? {
+            continue;
+        }
+        let Some(type_) = check.type_of_value(value)? else {
+            continue;
+        };
+        // A call that stays stuck is read as the last call met, as it
+        // stands, which the rules meet already (`computed`); one that
+        // computes to a value form only by what a refinement in force
+        // gave, as a case of a split, is read as the refinement computes
+        // it, its call as written no term of the problem there: read so,
+        // it named splits of numbers the cases did not end
+        // (`tests/memory/cells.lus`, `stepped`).
+        let start = check.reading_starts();
+        let opened = computed(check, value)?;
+        if check.rests_on(start).refined || matches!(check.force(opened)?, Value::Neutral(_)) {
+            continue;
+        }
+        let computed = intern(check, reader, value, type_)?;
+        let read = reader.nodes[computed.0 as usize].value;
+        let Some(call) = call_node(check, reader, value, type_)? else {
+            continue;
+        };
+        if reader.closure.class_name(call) == reader.closure.class_name(computed) {
+            continue;
+        }
+        let of = reader.nodes[computed.0 as usize].type_;
+        let Some((proof, stated)) = crate::contents::reflexive(check, of, value, read)? else {
+            continue;
+        };
+        let place = reader.closure.equation(call, computed);
+        debug_assert_eq!(place as usize, reader.equations.len());
+        reader.equations.push(Given {
+            proof,
+            type_: stated,
+            after_steps: false,
+        });
+    }
+    Ok(())
+}
+
+fn intern_once<'s>(
+    check: &mut Elaborator<'s>,
+    reader: &mut Reader,
+    value: Value,
+    type_: Value,
+    plain: bool,
+) -> Elab<Node> {
+    if let Some(node) = seen_node(check, reader, value, type_)? {
+        return Ok(node);
+    }
+    let mut read = computed(check, value)?;
+    // A list written as a literal is its constructors, as the rules
+    // read it: `[a]` is `.Prepend(a, .Nil)`. A number stays a leaf,
+    // which the arithmetic reads.
+    if let (Shape::Literal(literal), _) = check.shape(read)?
+        && let luminus_rules::LiteralShape::List { .. } = check.literal(literal)
+    {
+        read = check.constructor_written(read)?;
+    }
+    let (shape, forced) = check.shape(read)?;
+    // A value of a record that is no constructor is read as the
+    // constructor at its fields (`language/theory.md`, Eta).
+    let written_with_constructor = match shape {
+        Shape::Tuple(_) => true,
+        Shape::Rigid(mentioned, _) => {
+            let declaration = match mentioned.block {
+                Some(block) => block.declaration(mentioned.member),
+                None => check.writer().declaration(mentioned.member),
+            };
+            matches!(
+                declaration,
+                Some(luminus_terms::Declaration::Constructor { .. })
+            )
+        }
+        _ => false,
+    };
+    if !plain
+        && !written_with_constructor
+        && let Some(node) = eta(check, reader, forced, type_)?
+    {
+        return Ok(node);
+    }
+    if let Shape::Tuple(arguments) = shape
+        && let Some(node) = tuple_node(check, reader, forced, type_, arguments)?
+    {
+        return Ok(node);
+    }
+    if let Shape::Neutral(neutral) = shape
+        && let Some(node) = field_node(check, reader, neutral, forced, type_)?
+    {
+        return Ok(node);
+    }
+    if let Some(node) = call_node(check, reader, forced, type_)? {
+        return Ok(node);
+    }
+    if let Shape::Local(local) = shape {
+        let read = reader.locals.get(&local).cloned().unwrap_or_default();
+        for node in read {
+            if check.converts_with_parts_open(reader.nodes[node.0 as usize].type_, type_)? {
+                return Ok(node);
+            }
+        }
+        let node = leaf(reader, forced, type_);
+        reader.locals.entry(local).or_default().push(node);
+        return Ok(node);
+    }
+    other_leaf(check, reader, forced, type_)
+}
+
+/// The node of a call as it stands, its arguments interned: none where
+/// the value is no call the closure reads by its head.
+fn call_node(
+    check: &mut Elaborator<'_>,
+    reader: &mut Reader,
+    forced: Value,
+    type_: Value,
+) -> Elab<Option<Node>> {
+    let shape = check.shape(forced)?.0;
+    let applied = match shape {
+        Shape::Rigid(mentioned, arguments) => Some((mentioned.block, mentioned.member, arguments)),
+        Shape::Neutral(neutral) => called(check, neutral)
+            .or(without_body(check, neutral)?)
+            .map(|(block, member, arguments)| (block, member, Some(arguments))),
+        _ => None,
+    };
+    if let Some((block, member, arguments)) = applied {
+        let values = match arguments {
+            Some(arguments) => (0..arguments.count())
+                .map(|position| check.argument_at(arguments, position))
+                .collect::<Result<Vec<_>, _>>()?,
+            None => Vec::new(),
+        };
+        if let Some(callee_type) = check.head_type(forced)?
+            && let Some(head) = head_of(check, reader, block, member, callee_type)?
+            && reader.closure.head_form(head).positions.len() == values.len()
+        {
+            let mut nodes = Vec::with_capacity(values.len());
+            if !values.is_empty() {
+                let mut telescope = check.telescope(callee_type)?;
+                for &argument in &values {
+                    let argument_type = check.parameter(&telescope)?;
+                    nodes.push(intern(check, reader, argument, argument_type)?);
+                    crate::unify::give_fitted(check, &mut telescope, argument)?;
+                }
+            }
+            let node = reader.closure.apply(head, &nodes);
+            if node.0 as usize == reader.nodes.len() {
+                reader.nodes.push(Read {
+                    value: forced,
+                    type_,
+                    callee: Some(callee_type),
+                });
+            }
+            return Ok(Some(node));
+        }
+    }
+    Ok(None)
+}
+
+/// The leaf of a value that is no variable: one with a leaf of its type
+/// it converts with.
+fn other_leaf(
+    check: &mut Elaborator<'_>,
+    reader: &mut Reader,
+    value: Value,
+    type_: Value,
+) -> Elab<Node> {
+    for at in 0..reader.others.len() {
+        let other = reader.others[at];
+        let read = &reader.nodes[other.0 as usize];
+        let (other_value, other_type) = (read.value, read.type_);
+        if check.converts_with_parts_open(other_type, type_)?
+            && check.converts_with_parts_open(other_value, value)?
+        {
+            return Ok(other);
+        }
+    }
+    let node = leaf(reader, value, type_);
+    reader.others.push(node);
+    Ok(node)
+}
+
+/// A call: the block of its member, none for the block in work, the
+/// member and the arguments.
+pub(crate) type Call<'s> = (
+    Option<&'s std::sync::Arc<luminus_terms::Block>>,
+    Member,
+    luminus_rules::Arguments,
+);
+
+/// A member with no body at its arguments, as `natural(x)` of an
+/// `external`: a head the closure reads as any call that does not
+/// unfold. None for any other neutral.
+fn without_body<'s>(
+    check: &mut Elaborator<'s>,
+    neutral: luminus_rules::Neutral,
+) -> Elab<Option<Call<'s>>> {
+    let shape = check.neutral(neutral);
+    let (HeadShape::Member(member), Some(EliminationShape::Apply(arguments)), None) =
+        (shape.head, shape.elimination, shape.of)
+    else {
+        return Ok(None);
+    };
+    let (Shape::Rigid(mentioned, None), _) = check.shape(member)? else {
+        return Ok(None);
+    };
+    Ok(Some((mentioned.block, mentioned.member, arguments)))
+}
+
+/// A value computed as far as it goes, a call opened one step at a time,
+/// and a call that is stuck by a rule of computation on it, as conversion
+/// steps it (`Check::rule_read`): where what a call opens to is stuck, the
+/// last call met, as it stands,
+/// whose arguments are then read (`language/proofs.md`, Decided
+/// arithmetic, Terms: a stuck call is an atom), read as written
+/// (`Check::read_through`). The rules with a condition are matched at
+/// this value too (`conditional.rs`, `steps`): it is the one the closure
+/// interns.
+pub(crate) fn computed(check: &mut Elaborator<'_>, value: Value) -> Elab<Value> {
+    let mut at = check.read_through(value)?;
+    let mut last_call = None;
+    let mut operation = None;
+    loop {
+        match at {
+            Value::Neutral(neutral) if called(check, neutral).is_some() => {
+                last_call = Some(at);
+                if operation.is_none() && check.is_number_operation(at)? {
+                    operation = Some(at);
+                }
+                // A call that is stuck is read by a rule of computation on
+                // it before it is opened, as conversion reads it.
+                if let Some(next) = check.rule_read(at)? {
+                    at = check.read_through(next)?;
+                    continue;
+                }
+                match check.unfold(neutral)? {
+                    Some(next) if check.force(next)? != at => at = check.force(next)?,
+                    _ => break,
+                }
+            }
+            Value::Neutral(neutral) => {
+                // One step, so that a call it opens to is met; a step that
+                // gives the same stuck value again is none.
+                if let Some(next) = check.unfold(neutral)? {
+                    let next = check.force(next)?;
+                    if !same_stuck(check, at, next) {
+                        at = next;
+                        continue;
+                    }
+                }
+                let weak = check.weak_head(at)?;
+                if weak == at {
+                    break;
+                }
+                at = weak;
+            }
+            Value::Local(local) => {
+                // A binding is its value.
+                if let Some(next) = check.local_value(local) {
+                    at = check.read_through(next)?;
+                    continue;
+                }
+                let weak = check.weak_head(at)?;
+                if weak == at {
+                    break;
+                }
+                at = weak;
+            }
+            // A call of a declared member is read by a rule of
+            // computation on its head, as conversion reads it.
+            Value::Rigid(_) => {
+                let weak = check.weak_head(at)?;
+                if weak == at {
+                    break;
+                }
+                at = weak;
+            }
+            _ => break,
+        }
+    }
+    Ok(match (at, last_call, operation) {
+        // A number the arithmetic reads by its operation, as `p + q` of a
+        // fraction type, is not read as what it opens to: it stays the
+        // call, a number the arithmetic is told of (`language/proofs.md`,
+        // Two procedures: a number inside a term is named first, as Nelson
+        // and Oppen purify a term). One that computes to a closed number
+        // or to a variable is that.
+        (_, _, Some(operation))
+            if !matches!(check.shape(at)?.0, Shape::Literal(_) | Shape::Local(_)) =>
+        {
+            operation
+        }
+        (Value::Neutral(_), Some(call), _) => call,
+        _ => at,
+    })
+}
+
+/// Whether a value a step gave is the stuck value it was given, made
+/// again: one head, one elimination of one kind, of one value.
+fn same_stuck(check: &Elaborator<'_>, before: Value, after: Value) -> bool {
+    if before == after {
+        return true;
+    }
+    let (Value::Neutral(before), Value::Neutral(after)) = (before, after) else {
+        return false;
+    };
+    let (one, other) = (check.neutral(before), check.neutral(after));
+    let heads = match (one.head, other.head) {
+        (HeadShape::Local(one), HeadShape::Local(other)) => one == other,
+        (HeadShape::Definition(one), HeadShape::Definition(other)) => {
+            one.member == other.member
+                && one.block.map(std::sync::Arc::as_ptr) == other.block.map(std::sync::Arc::as_ptr)
+        }
+        _ => false,
+    };
+    heads
+        && one.of == other.of
+        && std::mem::discriminant(&one.elimination) == std::mem::discriminant(&other.elimination)
+        && match (one.elimination, other.elimination) {
+            (Some(EliminationShape::Match(_)), Some(EliminationShape::Match(_))) | (None, None) => {
+                true
+            }
+            (Some(EliminationShape::Project(one)), Some(EliminationShape::Project(other))) => {
+                one == other
+            }
+            (
+                Some(EliminationShape::Address(_, one)),
+                Some(EliminationShape::Address(_, other)),
+            ) => one == other,
+            _ => false,
+        }
+}
+
+/// The member and the arguments of a call of a definition, where a
+/// neutral is one.
+pub(crate) fn called<'s>(
+    check: &luminus_rules::Check<'s>,
+    neutral: luminus_rules::Neutral,
+) -> Option<Call<'s>> {
+    let shape = check.neutral(neutral);
+    let (HeadShape::Definition(mentioned), Some(EliminationShape::Apply(arguments))) =
+        (shape.head, shape.elimination)
+    else {
+        return None;
+    };
+    // The call eliminates the head itself, or the head alone.
+    if let Some(of) = shape.of
+        && check.neutral(of).elimination.is_some()
+    {
+        return None;
+    }
+    Some((mentioned.block, mentioned.member, arguments))
+}
+
+/// A value of a `type` of one constructor and no index that is not
+/// written with it, read as that constructor at its fields (`language/
+/// theory.md`, Eta): the node of the constructor's value. None for a
+/// value of any other type, of a proposition, or of a record the reading
+/// is already inside, which reaches itself through its fields.
+fn eta<'s>(
+    check: &mut Elaborator<'s>,
+    reader: &mut Reader,
+    value: Value,
+    type_: Value,
+) -> Elab<Option<Node>> {
+    let Some(fields) = check.fields(type_)? else {
+        return Ok(None);
+    };
+    if check.is_proposition(type_)? {
+        return Ok(None);
+    }
+    let mut values = Vec::with_capacity(fields.count);
+    for field in 0..fields.count {
+        let Ok(projected) = check.field_of(value, field as u32) else {
+            return Ok(None);
+        };
+        values.push(projected);
+    }
+    if fields.of_tuple {
+        let Some(head) = tuple_head(check, reader, type_, fields.count)? else {
+            return Ok(None);
+        };
+        let mut nodes = Vec::with_capacity(values.len());
+        if let Some(mut telescope) = fields.telescope {
+            for &field in &values {
+                let field_type = check.parameter(&telescope)?;
+                nodes.push(intern(check, reader, field, field_type)?);
+                crate::unify::give_fitted(check, &mut telescope, field)?;
+            }
+        }
+        let node = reader.closure.apply(head, &nodes);
+        if node.0 as usize == reader.nodes.len() {
+            reader.nodes.push(Read {
+                value,
+                type_,
+                callee: Some(type_),
+            });
+        }
+        return Ok(Some(node));
+    }
+    let Some((former, _)) = crate::shapes::called(check, crate::shapes::Stands::AsItStands, type_)?
+    else {
+        return Ok(None);
+    };
+    let key = (
+        former
+            .block
+            .map_or(0, |block| std::sync::Arc::as_ptr(block) as usize),
+        former.member,
+    );
+    if reader.expanding.contains(&key) {
+        reader.cuts += 1;
+        return Ok(None);
+    }
+    let Ok(Some(built)) = crate::unify::constructor_fields(check, type_, 0, &values)
+        .map(|at| at.and_then(|at| at.value))
+    else {
+        return Ok(None);
+    };
+    reader.expanding.push(key);
+    let node = intern(check, reader, built, type_);
+    reader.expanding.pop();
+    let node = node?;
+    // The node stands for the value as it was met, which converts with
+    // the constructor at its fields.
+    if reader.closure.applied(node).is_some() {
+        reader.nodes[node.0 as usize].value = value;
+    }
+    Ok(Some(node))
+}
+
+/// The node of a tuple written out: the head of the tuples of its type
+/// at the nodes of its fields. None where its type is no tuple type.
+fn tuple_node<'s>(
+    check: &mut Elaborator<'s>,
+    reader: &mut Reader,
+    value: Value,
+    type_: Value,
+    arguments: luminus_rules::Arguments,
+) -> Elab<Option<Node>> {
+    let Some(fields) = check.fields(type_)? else {
+        return Ok(None);
+    };
+    if !fields.of_tuple || fields.count != arguments.count() {
+        return Ok(None);
+    }
+    let Some(head) = tuple_head(check, reader, type_, fields.count)? else {
+        return Ok(None);
+    };
+    let mut nodes = Vec::with_capacity(fields.count);
+    if let Some(mut telescope) = fields.telescope {
+        for position in 0..fields.count {
+            let field = check.argument_at(arguments, position)?;
+            let field_type = check.parameter(&telescope)?;
+            nodes.push(intern(check, reader, field, field_type)?);
+            crate::unify::give_fitted(check, &mut telescope, field)?;
+        }
+    }
+    let node = reader.closure.apply(head, &nodes);
+    if node.0 as usize == reader.nodes.len() {
+        reader.nodes.push(Read {
+            value,
+            type_,
+            callee: Some(type_),
+        });
+    }
+    Ok(Some(node))
+}
+
+/// The node of a list of cells seen as an array: the head of lists
+/// seen at its array type applied to the node of the list, read at the
+/// list's own type. So an equation of two lists is one of the arrays
+/// they are, which an equation at `List(Content(T))` alone says nothing
+/// of, and the value of the node is the array as written, which a proof
+/// writes back where the array is asked. None for any other value, or
+/// where the run has no `equal_contents_give_equal_arrays`.
+fn seen_node<'s>(
+    check: &mut Elaborator<'s>,
+    reader: &mut Reader,
+    value: Value,
+    type_: Value,
+) -> Elab<Option<Node>> {
+    let Some(list) = check.list_seen_as_array(value)? else {
+        return Ok(None);
+    };
+    if check
+        .elaboration
+        .role(Role::EqualContentsGiveEqualArrays)
+        .is_none()
+    {
+        return Ok(None);
+    }
+    let Some(array) = crate::arrays::array_type(check, type_)? else {
+        return Ok(None);
+    };
+    let Some(list_type) = check.type_of_value(list)? else {
+        return Ok(None);
+    };
+    let mut head = None;
+    for &(other, made) in &reader.seen {
+        if check.converts_with_parts_open(other, type_)? {
+            head = Some(made);
+            break;
+        }
+    }
+    let head = match head {
+        Some(head) => head,
+        None => {
+            let head = reader.closure.head(HeadForm {
+                positions: vec![Position::Compared { number: false }],
+                constructor: None,
+            });
+            debug_assert_eq!(head.0 as usize, reader.callees.len());
+            reader.callees.push(Callee {
+                kind: Calls::Seen {
+                    element: array.held,
+                    count: array.length,
+                },
+                parameters: 0,
+                dependents: vec![Vec::new()],
+            });
+            reader.seen.push((type_, head));
+            head
+        }
+    };
+    let inner = intern(check, reader, list, list_type)?;
+    let node = reader.closure.apply(head, &[inner]);
+    if node.0 as usize == reader.nodes.len() {
+        let value = check.force(value)?;
+        reader.nodes.push(Read {
+            value,
+            type_,
+            callee: None,
+        });
+    }
+    Ok(Some(node))
+}
+
+/// The head of the tuples of a tuple type: a constructor of one case,
+/// which takes apart each field whose type reads no other; a field a
+/// later one reads is fixed. One head for types that convert.
+fn tuple_head(
+    check: &mut Elaborator<'_>,
+    reader: &mut Reader,
+    type_: Value,
+    count: usize,
+) -> Elab<Option<Head>> {
+    for &(other, head) in &reader.tuples {
+        if check.converts_with_parts_open(other, type_)? {
+            return Ok(Some(head));
+        }
+    }
+    let Some(fields) = check.fields(type_)? else {
+        return Ok(None);
+    };
+    let mut types = Vec::with_capacity(count);
+    let mut locals = Vec::with_capacity(count);
+    if let Some(mut telescope) = fields.telescope {
+        for _ in 0..count {
+            types.push(check.parameter(&telescope)?);
+            match check.bind(&mut telescope)? {
+                Value::Local(local) => locals.push(local),
+                _ => return Ok(None),
+            }
+        }
+    }
+    let mut positions = Vec::with_capacity(count);
+    let mut taken_apart = Vec::with_capacity(count);
+    for position in 0..count {
+        let mut read_later = false;
+        for later in &types[position + 1..] {
+            if check.names_any_through(*later, &[locals[position]], &[])? {
+                read_later = true;
+                break;
+            }
+        }
+        let number = is_number_type(check, types[position]);
+        positions.push(if read_later {
+            Position::Fixed
+        } else if check.is_proposition(types[position])? {
+            Position::Skipped
+        } else {
+            Position::Compared { number }
+        });
+        taken_apart.push(!check.names_any_through(types[position], &locals[..position], &[])?);
+    }
+    let of = reader.formers.len() as u32 + reader.tuples.len() as u32 + (1 << 30);
+    let head = reader.closure.head(HeadForm {
+        positions,
+        constructor: Some(Constructor {
+            of,
+            number: 0,
+            fields: vec![true; count],
+            taken_apart,
+        }),
+    });
+    debug_assert_eq!(head.0 as usize, reader.callees.len());
+    reader.callees.push(Callee {
+        kind: Calls::Tuple,
+        parameters: 0,
+        dependents: vec![Vec::new(); count],
+    });
+    reader.tuples.push((type_, head));
+    Ok(Some(head))
+}
+
+/// The node of a field of a value that waits: the head of that field of
+/// its type applied to the node of the value as it stands
+/// (`language/proofs.md`, Decided equality: a field is the function that
+/// takes it). None for a neutral that is no field, or a field of a value
+/// whose type is not found.
+fn field_node<'s>(
+    check: &mut Elaborator<'s>,
+    reader: &mut Reader,
+    neutral: luminus_rules::Neutral,
+    value: Value,
+    type_: Value,
+) -> Elab<Option<Node>> {
+    let shape = check.neutral(neutral);
+    let Some(EliminationShape::Project(field)) = shape.elimination else {
+        return Ok(None);
+    };
+    let subject = match (shape.of, shape.head) {
+        (Some(of), _) => Value::Neutral(of),
+        (None, HeadShape::Local(local)) => Value::Local(local),
+        (None, HeadShape::Member(member)) => member,
+        _ => return Ok(None),
+    };
+    let Some(subject_type) = check.type_of_waiting(subject)? else {
+        return Ok(None);
+    };
+    let Some(head) = field_head(check, reader, field, subject_type)? else {
+        return Ok(None);
+    };
+    let subject = intern_plain(check, reader, subject, subject_type)?;
+    let node = reader.closure.apply(head, &[subject]);
+    if node.0 as usize == reader.nodes.len() {
+        reader.nodes.push(Read {
+            value,
+            type_,
+            callee: Some(subject_type),
+        });
+    }
+    Ok(Some(node))
+}
+
+/// The head of a field of a record type: one argument, compared where the
+/// field's type reads no field before it, so that it does not read the
+/// value. One head for types that convert.
+fn field_head(
+    check: &mut Elaborator<'_>,
+    reader: &mut Reader,
+    field: u32,
+    type_: Value,
+) -> Elab<Option<Head>> {
+    for &(number, other, head) in &reader.fields {
+        if number == field && check.converts_with_parts_open(other, type_)? {
+            return Ok(Some(head));
+        }
+    }
+    let Some(fields) = check.fields(type_)? else {
+        return Ok(None);
+    };
+    let Some(mut telescope) = fields.telescope else {
+        return Ok(None);
+    };
+    // The parameters of a constructor are given already: the binders left
+    // are its fields.
+    let mut locals = Vec::new();
+    let mut reads_value = false;
+    for at in 0..fields.count {
+        let binder_type = check.parameter(&telescope)?;
+        if at == field as usize {
+            reads_value = check.names_any_through(binder_type, &locals, &[])?;
+            break;
+        }
+        if let Value::Local(local) = check.bind(&mut telescope)? {
+            locals.push(local);
+        }
+    }
+    let position = if reads_value {
+        Position::Fixed
+    } else {
+        Position::Compared { number: false }
+    };
+    let head = reader.closure.head(HeadForm {
+        positions: vec![position],
+        constructor: None,
+    });
+    debug_assert_eq!(head.0 as usize, reader.callees.len());
+    reader.callees.push(Callee {
+        kind: Calls::Field(field),
+        parameters: 0,
+        dependents: vec![Vec::new()],
+    });
+    reader.fields.push((field, type_, head));
+    Ok(Some(head))
+}
+
+fn leaf(reader: &mut Reader, value: Value, type_: Value) -> Node {
+    let node = reader.closure.leaf();
+    debug_assert_eq!(node.0 as usize, reader.nodes.len());
+    reader.nodes.push(Read {
+        value,
+        type_,
+        callee: None,
+    });
+    node
+}
+
+/// The head of a member, read off its type once: none where it is no
+/// head the closure reads, whose calls are then leaves.
+fn head_of<'s>(
+    check: &mut Elaborator<'s>,
+    reader: &mut Reader,
+    block: Option<&'s std::sync::Arc<luminus_terms::Block>>,
+    member: Member,
+    type_: Value,
+) -> Elab<Option<Head>> {
+    let key = (
+        block.map_or(0, |block| std::sync::Arc::as_ptr(block) as usize),
+        member,
+    );
+    if let Some(&head) = reader.heads.get(&key) {
+        return Ok(head);
+    }
+    let import = match block {
+        Some(block) => check.writer_mut().import(block, member),
+        None => Import::Own(member),
+    };
+    let declaration = match block {
+        Some(block) => block.declaration(member),
+        None => check.writer().declaration(member),
+    };
+    let head = match declaration {
+        Some(declaration) => read_head(check, reader, import, block, key, declaration, type_)?,
+        None => None,
+    };
+    reader.heads.insert(key, head);
+    Ok(head)
+}
+
+fn read_head<'s>(
+    check: &mut Elaborator<'s>,
+    reader: &mut Reader,
+    import: Import,
+    block: Option<&'s std::sync::Arc<luminus_terms::Block>>,
+    key: (usize, Member),
+    declaration: luminus_terms::Declaration,
+    type_: Value,
+) -> Elab<Option<Head>> {
+    let mut types = Vec::new();
+    let mut locals = Vec::new();
+    let mut result = type_;
+    if let Value::FunctionType(_) = check.weak_head(type_)? {
+        let mut telescope = check.telescope(type_)?;
+        for _ in 0..telescope.count() {
+            types.push(check.parameter(&telescope)?);
+            match check.bind(&mut telescope)? {
+                Value::Local(local) => locals.push(local),
+                _ => return Ok(None),
+            }
+        }
+        result = check.result(&telescope)?;
+    }
+    // A binder the result reads is fixed. One that later binders read is
+    // compared, and those are its dependents, which a congruence takes
+    // with it: a proposition is skipped, and a binder whose type reads
+    // earlier ones that are not fixed is a cast position, where the
+    // argument of one call is cast to the type of the other's
+    // (`language/theory.md`, the field whose type mentions earlier fields).
+    let mut propositions = Vec::with_capacity(types.len());
+    let mut fixed = Vec::with_capacity(types.len());
+    for (position, type_) in types.iter().enumerate() {
+        propositions.push(check.is_proposition(*type_)?);
+        fixed.push(check.names_any_through(result, &[locals[position]], &[])?);
+    }
+    let mut positions = Vec::with_capacity(types.len());
+    let mut dependents = vec![Vec::new(); types.len()];
+    let mut reads = vec![Vec::new(); types.len()];
+    for position in 0..types.len() {
+        for later in position + 1..types.len() {
+            if check.names_any_through(types[later], &[locals[position]], &[])? {
+                dependents[position].push(later);
+                if !fixed[position] {
+                    reads[later].push(position as u32);
+                }
+            }
+        }
+    }
+    for position in 0..types.len() {
+        positions.push(if fixed[position] {
+            Position::Fixed
+        } else if !propositions[position] && !reads[position].is_empty() {
+            Position::Cast {
+                reads: std::mem::take(&mut reads[position]),
+            }
+        } else if propositions[position] {
+            Position::Skipped
+        } else {
+            let number = is_number_type(check, types[position]);
+            Position::Compared { number }
+        });
+    }
+    let mut parameters = 0;
+    let constructor = match declaration {
+        luminus_terms::Declaration::Constructor { former, number, .. } => {
+            let former_declaration = match block {
+                Some(block) => block.declaration(former),
+                None => check.writer().declaration(former),
+            };
+            let Some(luminus_terms::Declaration::Former {
+                parameters: count, ..
+            }) = former_declaration
+            else {
+                return Ok(None);
+            };
+            parameters = (count as usize).min(types.len());
+            let former_key = (key.0, former);
+            let next = reader.formers.len() as u32;
+            let of = *reader.formers.entry(former_key).or_insert(next);
+            let quotient = reader.quotient == Some(former_key);
+            let fields: Vec<bool> = (0..types.len()).map(|at| at >= parameters).collect();
+            let mut taken_apart = Vec::with_capacity(types.len());
+            for at in 0..types.len() {
+                let apart = !quotient
+                    && at >= parameters
+                    && !check.names_any_through(types[at], &locals[parameters..at], &[])?;
+                taken_apart.push(apart);
+            }
+            Some(Constructor {
+                of,
+                number,
+                fields,
+                taken_apart,
+            })
+        }
+        _ => None,
+    };
+    let head = reader.closure.head(HeadForm {
+        positions,
+        constructor,
+    });
+    debug_assert_eq!(head.0 as usize, reader.callees.len());
+    reader.callees.push(Callee {
+        kind: Calls::Member(import),
+        parameters,
+        dependents,
+    });
+    Ok(Some(head))
+}
+
+/// The arguments of `left` at its cast positions where `right` has
+/// others, each cast to the type of `right`'s there and read as a node,
+/// with its position. None where a cast does not compute: a cast holds
+/// its proof as a term, and the node of one that waits would hold none.
+fn arguments_cast(
+    check: &mut Elaborator<'_>,
+    reader: &mut Reader,
+    left: Node,
+    right: Node,
+) -> Elab<Option<Vec<(u32, Node)>>> {
+    let (head, left_arguments) = reader.closure.applied(left).expect("a call");
+    let (_, right_arguments) = reader.closure.applied(right).expect("a call");
+    let (left_arguments, right_arguments) = (left_arguments.to_vec(), right_arguments.to_vec());
+    let positions = reader.closure.head_form(head).positions.clone();
+    let (Some(left_callee), Some(right_callee)) = (
+        reader.nodes[left.0 as usize].callee,
+        reader.nodes[right.0 as usize].callee,
+    ) else {
+        return Ok(None);
+    };
+    let value_of = |reader: &Reader, at: Node| reader.nodes[at.0 as usize].value;
+    let mut from = check.telescope(left_callee)?;
+    let mut to = check.telescope(right_callee)?;
+    let mut casts = Vec::new();
+    for (position, kind) in positions.iter().enumerate() {
+        let (one, other) = (left_arguments[position], right_arguments[position]);
+        let (from_type, to_type) = (check.parameter(&from)?, check.parameter(&to)?);
+        if matches!(kind, Position::Cast { .. }) && one != other {
+            let Some(value) = check.cast_opened(from_type, to_type, value_of(reader, one))? else {
+                return Ok(None);
+            };
+            casts.push((position as u32, intern(check, reader, value, to_type)?));
+        }
+        crate::unify::give_fitted(check, &mut from, value_of(reader, one))?;
+        crate::unify::give_fitted(check, &mut to, value_of(reader, other))?;
+    }
+    Ok(Some(casts))
+}
+
+/// A proof that two numbers are equal, which the arithmetic decides,
+/// quietly, from the hypotheses: none where it does not.
+fn numbers_equal(
+    check: &mut Elaborator<'_>,
+    reader: &Reader,
+    lemmas: &Lemmas,
+    hypotheses: &[(Value, Value)],
+    left: Node,
+    right: Node,
+) -> Elab<Option<Given>> {
+    let (of, one, other) = (
+        reader.nodes[left.0 as usize].type_,
+        reader.nodes[left.0 as usize].value,
+        reader.nodes[right.0 as usize].value,
+    );
+    let goal = crate::unify::applied(
+        check,
+        luminus_rules::Callee::Member(lemmas.equal),
+        &[of, one, other],
+    )?
+    .0;
+    // The arithmetic alone: the closure in work asks it.
+    let closing = std::mem::replace(&mut check.elaboration.closing, true);
+    let decided = crate::decided::from_given(check, goal, hypotheses);
+    check.elaboration.closing = closing;
+    Ok(match decided? {
+        deciders::Quietly::Proved(proof) => Some(Given {
+            proof,
+            type_: goal,
+            after_steps: false,
+        }),
+        _ => None,
+    })
+}
+
+/// Whether the arithmetic decides, quietly, from the hypotheses, that two
+/// numbers differ.
+fn numbers_apart(
+    check: &mut Elaborator<'_>,
+    reader: &Reader,
+    lemmas: &Lemmas,
+    hypotheses: &[(Value, Value)],
+    left: Node,
+    right: Node,
+) -> Elab<bool> {
+    let (of, one, other) = (
+        reader.nodes[left.0 as usize].type_,
+        reader.nodes[left.0 as usize].value,
+        reader.nodes[right.0 as usize].value,
+    );
+    let equation = crate::unify::applied(
+        check,
+        luminus_rules::Callee::Member(lemmas.equal),
+        &[of, one, other],
+    )?
+    .0;
+    let Some(goal) = crate::contents::library_value(check, Role::Not, &[equation])? else {
+        return Ok(false);
+    };
+    let closing = std::mem::replace(&mut check.elaboration.closing, true);
+    let decided = crate::decided::from_given(check, goal, hypotheses);
+    check.elaboration.closing = closing;
+    Ok(matches!(decided?, deciders::Quietly::Proved(_)))
+}
+
+/// The steps written so far, and the place each step of the closure's
+/// explanation was written at.
+struct Writing {
+    steps: Vec<ProofStep>,
+    placed: Map<u32, usize>,
+}
+
+impl Writing {
+    fn push(&mut self, type_: Value, value: Part) -> usize {
+        self.steps.push(ProofStep {
+            type_: Part::Value(type_),
+            value,
+            names: None,
+        });
+        self.steps.len() - 1
+    }
+}
+
+/// Writes the steps of an explanation up to `last`, each once, and gives
+/// the place of the last.
+fn written(
+    check: &mut Elaborator<'_>,
+    reader: &Reader,
+    lemmas: &Lemmas,
+    writing: &mut Writing,
+    steps: &[Step],
+    last: u32,
+) -> Elab<usize> {
+    for place in 0..=last {
+        if writing.placed.contains_key(&place) {
+            continue;
+        }
+        let at = written_step(check, reader, lemmas, writing, steps, place)?;
+        writing.placed.insert(place, at);
+    }
+    Ok(writing.placed[&last])
+}
+
+/// The type of an equation of two nodes, at the type of the first.
+fn equation_of(
+    check: &mut Elaborator<'_>,
+    reader: &Reader,
+    lemmas: &Lemmas,
+    left: Node,
+    right: Node,
+) -> Elab<Value> {
+    let node = |at: Node| &reader.nodes[at.0 as usize];
+    let (of, left, right) = (node(left).type_, node(left).value, node(right).value);
+    Ok(crate::unify::applied(
+        check,
+        luminus_rules::Callee::Member(lemmas.equal),
+        &[of, left, right],
+    )?
+    .0)
+}
+
+/// Writes one step of an explanation, every step it names written.
+fn written_step(
+    check: &mut Elaborator<'_>,
+    reader: &Reader,
+    lemmas: &Lemmas,
+    writing: &mut Writing,
+    steps: &[Step],
+    place: u32,
+) -> Elab<usize> {
+    let step = &steps[place as usize];
+    let value_of = |at: Node| reader.nodes[at.0 as usize].value;
+    let of = reader.nodes[step.left.0 as usize].type_;
+    Ok(match &step.by {
+        By::Given(given) => {
+            let given = reader.equations[*given as usize];
+            writing.push(given.type_, Part::Value(given.proof))
+        }
+        By::Symmetry(before) => {
+            let type_ = equation_of(check, reader, lemmas, step.left, step.right)?;
+            let value = Part::Apply(
+                Box::new(Part::Value(lemmas.symmetry)),
+                vec![
+                    Part::Value(of),
+                    Part::Value(value_of(step.right)),
+                    Part::Value(value_of(step.left)),
+                    Part::Step(writing.placed[before]),
+                ],
+            );
+            writing.push(type_, value)
+        }
+        By::Transitivity(first, second) => {
+            let middle = steps[*first as usize].right;
+            let type_ = equation_of(check, reader, lemmas, step.left, step.right)?;
+            let value = Part::Apply(
+                Box::new(Part::Value(lemmas.transitivity)),
+                vec![
+                    Part::Value(of),
+                    Part::Value(value_of(step.left)),
+                    Part::Value(value_of(middle)),
+                    Part::Value(value_of(step.right)),
+                    Part::Step(writing.placed[first]),
+                    Part::Step(writing.placed[second]),
+                ],
+            );
+            writing.push(type_, value)
+        }
+        By::Congruence(proofs) => {
+            let proofs: Vec<(u32, usize)> = proofs
+                .iter()
+                .map(|(position, at)| (*position, writing.placed[at]))
+                .collect();
+            congruence(
+                check, reader, lemmas, writing, step.left, step.right, &proofs,
+            )?
+        }
+        By::Converts => {
+            // `.Reflexivity` at the left side, of the type of the step:
+            // the two sides convert.
+            let type_ = equation_of(check, reader, lemmas, step.left, step.right)?;
+            let reflexive = crate::unify::applied(
+                check,
+                luminus_rules::Callee::Member(lemmas.equal),
+                &[of, value_of(step.left), value_of(step.left)],
+            )?
+            .0;
+            let reflexivity = crate::unify::constructor_fields(check, reflexive, 0, &[])?
+                .and_then(|at| at.value)
+                .ok_or(luminus_rules::Wrong::Malformed)?;
+            writing.push(type_, Part::Value(reflexivity))
+        }
+        By::Field {
+            step: before,
+            position,
+        } => {
+            let calls = steps[*before as usize].left;
+            let (constructor, _) = reader.closure.applied(calls).expect("a call");
+            let parameters = reader.callees[constructor.0 as usize].parameters as u32;
+            let type_ = equation_of(check, reader, lemmas, step.left, step.right)?;
+            writing.push(
+                type_,
+                Part::Field(
+                    Box::new(Part::Step(writing.placed[before])),
+                    position - parameters,
+                ),
+            )
+        }
+    })
+}
+
+/// The congruence of two calls of one head whose arguments differ at the
+/// positions of `proofs`, each with the place of the step that proves
+/// its two arguments equal: `congruence` over the function of one
+/// argument, in turn for each, joined by `transitivity`.
+fn congruence(
+    check: &mut Elaborator<'_>,
+    reader: &Reader,
+    lemmas: &Lemmas,
+    writing: &mut Writing,
+    left: Node,
+    right: Node,
+    proofs: &[(u32, usize)],
+) -> Elab<usize> {
+    let (head, left_arguments) = reader.closure.applied(left).expect("a call");
+    let (_, right_arguments) = reader.closure.applied(right).expect("a call");
+    let import = match reader.callees[head.0 as usize].kind {
+        Calls::Member(import) => import,
+        Calls::Tuple => {
+            return congruence_of_tuples(check, reader, lemmas, writing, left, right, proofs);
+        }
+        Calls::Seen { element, count } => {
+            return congruence_of_seen(
+                check,
+                reader,
+                lemmas,
+                writing,
+                (left, right),
+                [element, count],
+                proofs,
+            );
+        }
+        Calls::Field(field) => {
+            return congruence_of_field(
+                check,
+                reader,
+                lemmas,
+                writing,
+                (left, right),
+                field,
+                proofs,
+            );
+        }
+    };
+    let dependents = &reader.callees[head.0 as usize].dependents;
+    if proofs
+        .iter()
+        .any(|&(position, _)| !dependents[position as usize].is_empty())
+    {
+        return congruence_of_tuple(check, reader, lemmas, writing, left, right, proofs);
+    }
+    let value_of = |at: Node| reader.nodes[at.0 as usize].value;
+    let called = Called {
+        import,
+        callee: reader.nodes[left.0 as usize]
+            .callee
+            .ok_or(luminus_rules::Wrong::Malformed)?,
+        result: reader.nodes[left.0 as usize].type_,
+    };
+    let left_values: Vec<Value> = left_arguments.iter().map(|&at| value_of(at)).collect();
+    let right_values: Vec<Value> = right_arguments.iter().map(|&at| value_of(at)).collect();
+    congruence_over(
+        check,
+        lemmas,
+        writing,
+        &called,
+        (left_values, value_of(left)),
+        (&right_values, value_of(right)),
+        proofs,
+    )
+}
+
+/// The congruence of two lists seen as arrays of one type, from the
+/// equation of the lists: `equal_contents_give_equal_arrays` at them.
+fn congruence_of_seen(
+    check: &mut Elaborator<'_>,
+    reader: &Reader,
+    lemmas: &Lemmas,
+    writing: &mut Writing,
+    (left, right): (Node, Node),
+    [element, count]: [Value; 2],
+    proofs: &[(u32, usize)],
+) -> Elab<usize> {
+    let (Some(lemma), [(_, proof)]) = (lemmas.equal_arrays, proofs) else {
+        return Err(luminus_rules::Wrong::Malformed.into());
+    };
+    let value_of = |at: Node| reader.nodes[at.0 as usize].value;
+    let type_ = equation_of(check, reader, lemmas, left, right)?;
+    let value = Part::Apply(
+        Box::new(Part::Value(lemma)),
+        vec![
+            Part::Value(element),
+            Part::Value(count),
+            Part::Value(value_of(left)),
+            Part::Value(value_of(right)),
+            Part::Step(*proof),
+        ],
+    );
+    Ok(writing.push(type_, value))
+}
+
+/// The congruence of two calls of one head where a proposition among
+/// its arguments reads an argument that differs (`language/proofs.md`,
+/// Decided equality: `nth(items, i, p)` and `nth(items, j, q)` are equal
+/// where `i` and `j` are): `congruence` over the function of the tuple
+/// of the arguments that differ and the propositions that read them, the
+/// equality of the tuples being the proof of each argument that differs
+/// and the value of `Unit` for each proposition, whose equality it is.
+fn congruence_of_tuple(
+    check: &mut Elaborator<'_>,
+    reader: &Reader,
+    lemmas: &Lemmas,
+    writing: &mut Writing,
+    left: Node,
+    right: Node,
+    proofs: &[(u32, usize)],
+) -> Elab<usize> {
+    let (head, left_arguments) = reader.closure.applied(left).expect("a call");
+    let (_, right_arguments) = reader.closure.applied(right).expect("a call");
+    let callee = &reader.callees[head.0 as usize];
+    let Calls::Member(import) = callee.kind else {
+        return Err(luminus_rules::Wrong::Malformed.into());
+    };
+    let callee_type = reader.nodes[left.0 as usize]
+        .callee
+        .ok_or(luminus_rules::Wrong::Malformed)?;
+    let value_of = |at: Node| reader.nodes[at.0 as usize].value;
+    let result_type = reader.nodes[left.0 as usize].type_;
+    let mut fields: Vec<usize> = proofs.iter().map(|&(at, _)| at as usize).collect();
+    for &(position, _) in proofs {
+        fields.extend(callee.dependents[position as usize].iter().copied());
+    }
+    fields.sort_unstable();
+    fields.dedup();
+    // The types of the fields, each over a new variable for those before.
+    let left_values: Vec<Value> = left_arguments.iter().map(|&at| value_of(at)).collect();
+    let mut telescope = check.telescope(callee_type)?;
+    let mut binders = Vec::with_capacity(fields.len());
+    for (position, &argument) in left_values.iter().enumerate() {
+        let type_ = check.parameter(&telescope)?;
+        if fields.contains(&position) {
+            let variable = check.proof_binder(type_);
+            binders.push((variable, Part::Value(type_), None));
+            crate::unify::give_fitted(check, &mut telescope, Value::Local(variable))?;
+        } else {
+            crate::unify::give_fitted(check, &mut telescope, argument)?;
+        }
+    }
+    let tuple_type = Part::TupleType {
+        binders: binders.clone(),
+    };
+    // The function of the tuple: the call at its fields. Its binder is
+    // named by a variable, and the body is written over it as parts.
+    let whole = check.proof_name();
+    let Some(head_value) = head_alone(check, value_of(left), import)? else {
+        return Err(luminus_rules::Wrong::Malformed.into());
+    };
+    let arguments: Vec<Part> = left_values
+        .iter()
+        .enumerate()
+        .map(
+            |(position, &argument)| match fields.iter().position(|&at| at == position) {
+                Some(field) => {
+                    Part::Field(Box::new(Part::Value(Value::Local(whole))), field as u32)
+                }
+                None => Part::Value(argument),
+            },
+        )
+        .collect();
+    let body = Part::Apply(Box::new(Part::Value(head_value)), arguments);
+    // The equality of each field: the proof of an argument that differs,
+    // and of a proposition `.Reflexivity` at the right side's, since two
+    // proofs of one proposition are one.
+    let right_values: Vec<Value> = right_arguments.iter().map(|&at| value_of(at)).collect();
+    let mut right_types = Vec::with_capacity(right_values.len());
+    let mut telescope = check.telescope(callee_type)?;
+    for &argument in &right_values {
+        right_types.push(check.parameter(&telescope)?);
+        crate::unify::give_fitted(check, &mut telescope, argument)?;
+    }
+    let mut equalities = Vec::with_capacity(fields.len());
+    for &position in &fields {
+        match proofs.iter().find(|&&(at, _)| at as usize == position) {
+            Some(&(_, proof)) => equalities.push(Part::Step(proof)),
+            None => {
+                let (of, proof) = (right_types[position], right_values[position]);
+                let type_ = crate::unify::applied(
+                    check,
+                    luminus_rules::Callee::Member(lemmas.equal),
+                    &[of, proof, proof],
+                )?
+                .0;
+                let reflexivity = crate::unify::constructor_fields(check, type_, 0, &[])?
+                    .and_then(|at| at.value)
+                    .ok_or(luminus_rules::Wrong::Malformed)?;
+                equalities.push(Part::Value(reflexivity));
+            }
+        }
+    }
+    let left_tuple = Part::Tuple(
+        fields
+            .iter()
+            .map(|&position| Part::Value(left_values[position]))
+            .collect(),
+    );
+    let right_tuple = Part::Tuple(
+        fields
+            .iter()
+            .map(|&position| Part::Value(right_values[position]))
+            .collect(),
+    );
+    let type_ = crate::unify::applied(
+        check,
+        luminus_rules::Callee::Member(lemmas.equal),
+        &[result_type, value_of(left), value_of(right)],
+    )?
+    .0;
+    let value = Part::Apply(
+        Box::new(Part::Value(lemmas.congruence)),
+        vec![
+            tuple_type.clone(),
+            Part::Value(result_type),
+            Part::Function {
+                binders: vec![(whole, tuple_type, None)],
+                body: Box::new(body),
+            },
+            left_tuple,
+            right_tuple,
+            Part::Tuple(equalities),
+        ],
+    );
+    Ok(writing.push(type_, value))
+}
+
+/// The congruence of two tuples of one tuple type: the tuple of the
+/// equalities of their fields, which is what `Equal` at a tuple type is,
+/// each the proof of fields that differ or `.Reflexivity`.
+fn congruence_of_tuples(
+    check: &mut Elaborator<'_>,
+    reader: &Reader,
+    lemmas: &Lemmas,
+    writing: &mut Writing,
+    left: Node,
+    right: Node,
+    proofs: &[(u32, usize)],
+) -> Elab<usize> {
+    let (_, left_arguments) = reader.closure.applied(left).expect("a tuple");
+    let (_, right_arguments) = reader.closure.applied(right).expect("a tuple");
+    let mut fields = Vec::with_capacity(left_arguments.len());
+    for (position, (&one, &other)) in left_arguments.iter().zip(right_arguments).enumerate() {
+        match proofs.iter().find(|&&(at, _)| at as usize == position) {
+            Some(&(_, proof)) => fields.push(Part::Step(proof)),
+            None => {
+                // The same field, or two proofs of one proposition.
+                let read = &reader.nodes[if one == other { one } else { other }.0 as usize];
+                let (of, value) = (read.type_, read.value);
+                let type_ = crate::unify::applied(
+                    check,
+                    luminus_rules::Callee::Member(lemmas.equal),
+                    &[of, value, value],
+                )?
+                .0;
+                let reflexivity = crate::unify::constructor_fields(check, type_, 0, &[])?
+                    .and_then(|at| at.value)
+                    .ok_or(luminus_rules::Wrong::Malformed)?;
+                fields.push(Part::Value(reflexivity));
+            }
+        }
+    }
+    let type_ = equation_of(check, reader, lemmas, left, right)?;
+    Ok(writing.push(type_, Part::Tuple(fields)))
+}
+
+/// The congruence of a field of two values: `congruence` over the
+/// function that takes the field.
+fn congruence_of_field(
+    check: &mut Elaborator<'_>,
+    reader: &Reader,
+    lemmas: &Lemmas,
+    writing: &mut Writing,
+    (left, right): (Node, Node),
+    field: u32,
+    proofs: &[(u32, usize)],
+) -> Elab<usize> {
+    let [(_, proof)] = proofs else {
+        return Err(luminus_rules::Wrong::Malformed.into());
+    };
+    let (_, left_subject) = reader.closure.applied(left).expect("a field");
+    let (_, right_subject) = reader.closure.applied(right).expect("a field");
+    let read = &reader.nodes[left.0 as usize];
+    let (result_type, record) = (
+        read.type_,
+        read.callee.ok_or(luminus_rules::Wrong::Malformed)?,
+    );
+    let variable = check.proof_binder(record);
+    let type_ = equation_of(check, reader, lemmas, left, right)?;
+    let value = Part::Apply(
+        Box::new(Part::Value(lemmas.congruence)),
+        vec![
+            Part::Value(record),
+            Part::Value(result_type),
+            Part::Function {
+                binders: vec![(variable, Part::Value(record), None)],
+                body: Box::new(Part::Field(
+                    Box::new(Part::Value(Value::Local(variable))),
+                    field,
+                )),
+            },
+            Part::Value(reader.nodes[left_subject[0].0 as usize].value),
+            Part::Value(reader.nodes[right_subject[0].0 as usize].value),
+            Part::Step(*proof),
+        ],
+    );
+    Ok(writing.push(type_, value))
+}
+
+/// The head of a call alone, unapplied: for a call of a definition the
+/// mention the call holds, which is no new mention; for a member that
+/// never unfolds, its mention. None for any other value.
+fn head_alone(check: &mut Elaborator<'_>, call: Value, import: Import) -> Elab<Option<Value>> {
+    match check.force(call)? {
+        Value::Neutral(neutral) => {
+            let shape = check.neutral(neutral);
+            Ok(shape.of.map(Value::Neutral))
+        }
+        Value::Rigid(_) => Ok(Some(
+            crate::unify::applied(check, luminus_rules::Callee::Member(import), &[])?.0,
+        )),
+        _ => Ok(None),
+    }
+}
+
+/// A call as a congruence reads it: its member, the type of its head at
+/// its mention, and the type of its result.
+struct Called {
+    import: Import,
+    callee: Value,
+    result: Value,
+}
+
+/// The congruence of a call at the arguments `left`, whose value it is,
+/// and the same call at `right`, whose arguments differ at the positions
+/// of `proofs`.
+fn congruence_over(
+    check: &mut Elaborator<'_>,
+    lemmas: &Lemmas,
+    writing: &mut Writing,
+    called: &Called,
+    (left_arguments, left_value): (Vec<Value>, Value),
+    (right_arguments, right_value): (&[Value], Value),
+    proofs: &[(u32, usize)],
+) -> Elab<usize> {
+    let (import, callee_type, result_type) = (called.import, called.callee, called.result);
+    let mut current = left_arguments;
+    let mut current_value = left_value;
+    let mut chain: Option<usize> = None;
+    for (turn, &(position, proof)) in proofs.iter().enumerate() {
+        let position = position as usize;
+        // The type of the argument, under the arguments before it.
+        let mut telescope = check.telescope(callee_type)?;
+        for argument in &current[..position] {
+            crate::unify::give_fitted(check, &mut telescope, *argument)?;
+        }
+        let argument_type = check.parameter(&telescope)?;
+        let variable = check.proof_binder(argument_type);
+        let mut over = current.clone();
+        over[position] = Value::Local(variable);
+        let body = crate::unify::applied(check, luminus_rules::Callee::Member(import), &over)?.0;
+        let mut next = current.clone();
+        next[position] = right_arguments[position];
+        let next_value = if turn + 1 == proofs.len() {
+            right_value
+        } else {
+            crate::unify::applied(check, luminus_rules::Callee::Member(import), &next)?.0
+        };
+        let type_ = crate::unify::applied(
+            check,
+            luminus_rules::Callee::Member(lemmas.equal),
+            &[result_type, current_value, next_value],
+        )?
+        .0;
+        let value = Part::Apply(
+            Box::new(Part::Value(lemmas.congruence)),
+            vec![
+                Part::Value(argument_type),
+                Part::Value(result_type),
+                Part::Function {
+                    binders: vec![(variable, Part::Value(argument_type), None)],
+                    body: Box::new(Part::Value(body)),
+                },
+                Part::Value(current[position]),
+                Part::Value(next[position]),
+                Part::Step(proof),
+            ],
+        );
+        let step = writing.push(type_, value);
+        chain = Some(match chain {
+            None => step,
+            Some(before) => {
+                let start = left_value;
+                let type_ = crate::unify::applied(
+                    check,
+                    luminus_rules::Callee::Member(lemmas.equal),
+                    &[result_type, start, next_value],
+                )?
+                .0;
+                let value = Part::Apply(
+                    Box::new(Part::Value(lemmas.transitivity)),
+                    vec![
+                        Part::Value(result_type),
+                        Part::Value(start),
+                        Part::Value(current_value),
+                        Part::Value(next_value),
+                        Part::Step(before),
+                        Part::Step(step),
+                    ],
+                );
+                writing.push(type_, value)
+            }
+        });
+        current = next;
+        current_value = next_value;
+    }
+    Ok(chain.expect("a congruence where an argument differs"))
+}
+
+/// The refutation of the innermost value in scope whose type no
+/// constructor of which can be built (rule 5 of `language/theory.md`,
+/// Rules), at the type `motive`: the `match` with no branch on the
+/// value, or on its field of such a type, or, of a `type` of several
+/// constructors on a variable, the `match` whose branch for each that
+/// fits refutes such a field. None where no value in scope is of such a
+/// type, or the evidence passes through a value of several constructors
+/// that is no variable. O(the depth of the evidence, and the constructors
+/// at each level).
+pub(crate) fn refuted_by_scope(check: &mut Elaborator<'_>, motive: Value) -> Elab<Option<Part>> {
+    let Some((value, type_)) = crate::unify::never_built_here(check)? else {
+        return Ok(None);
+    };
+    refutation(
+        check,
+        value,
+        Part::Value(value),
+        type_,
+        motive,
+        &mut Vec::new(),
+    )
+}
+
+/// The refutation of a value of a type no constructor of which can be
+/// built, written as `part` (`refuted_by_scope`).
+fn refutation(
+    check: &mut Elaborator<'_>,
+    value: Value,
+    part: Part,
+    type_: Value,
+    motive: Value,
+    path: &mut Vec<(usize, Member)>,
+) -> Elab<Option<Part>> {
+    // A type met again on the way down holds itself, as `Chain = type {
+    // (next: Self) }`: never built, and refuted by no `match` of finite
+    // depth.
+    let mut met = false;
+    if let Some((mentioned, _)) =
+        crate::shapes::called(check, crate::shapes::Stands::AsItStands, type_)?
+    {
+        let former = (
+            mentioned
+                .block
+                .map_or(0, |block| std::sync::Arc::as_ptr(block) as usize),
+            mentioned.member,
+        );
+        if path.contains(&former) {
+            return Ok(None);
+        }
+        path.push(former);
+        met = true;
+    }
+    let refuted = refutation_at(check, value, part, type_, motive, path);
+    if met {
+        path.pop();
+    }
+    refuted
+}
+
+/// `refutation` one level down, under the formers met on the way.
+fn refutation_at(
+    check: &mut Elaborator<'_>,
+    value: Value,
+    part: Part,
+    type_: Value,
+    motive: Value,
+    path: &mut Vec<(usize, Member)>,
+) -> Elab<Option<Part>> {
+    check.nested(|check| {
+        let never = |check: &mut Elaborator<'_>, type_| {
+            Ok::<_, crate::elaboration::Stop>(matches!(
+                check.built(type_),
+                Ok(luminus_rules::Built::Never)
+            ))
+        };
+        // A record or a tuple: its field of such a type.
+        if let Some((fields, _)) = crate::expression::field_signs(check, type_)? {
+            let Some(mut telescope) = fields.telescope else {
+                return Ok(None);
+            };
+            for field in 0..fields.count as u32 {
+                let field_type = check.parameter(&telescope)?;
+                let field_value = check.field_of(value, field)?;
+                crate::unify::give_fitted(check, &mut telescope, field_value)?;
+                if never(check, field_type)? {
+                    let field_part = Part::Field(Box::new(part), field);
+                    return refutation(check, field_value, field_part, field_type, motive, path);
+                }
+            }
+            return Ok(None);
+        }
+        let weak = check.weak_head(type_)?;
+        let count = match crate::shapes::called(check, crate::shapes::Stands::AsItStands, weak)? {
+            Some((mentioned, _)) => check
+                .elaboration
+                .constructors(mentioned.block, mentioned.member)
+                .map_or(0, <[_]>::len),
+            _ => return Ok(None),
+        };
+        if count == 0 {
+            return Ok(Some(Part::NoBranch {
+                scrutinee: Box::new(part),
+                motive: Box::new(Part::Value(motive)),
+            }));
+        }
+        let Value::Local(variable) = value else {
+            return Ok(None);
+        };
+        let environment = check.writer().environment_now();
+        let mut branches = Vec::with_capacity(count);
+        for number in 0..count as u32 {
+            let Some(probe) = check.probe(weak, value, number, environment)? else {
+                continue;
+            };
+            let mut found = None;
+            for &field in &probe.fields {
+                let Value::Local(local) = field else {
+                    continue;
+                };
+                let field_type = check.local_type(local);
+                if never(check, field_type)? {
+                    found = Some((local, field_type));
+                    break;
+                }
+            }
+            let bound = crate::cases::case_bound(check, &probe);
+            let result = match (found, &bound) {
+                (Some((local, field_type)), Ok(Some(_))) => refutation(
+                    check,
+                    Value::Local(local),
+                    Part::Value(Value::Local(local)),
+                    field_type,
+                    motive,
+                    path,
+                ),
+                _ => Ok(None),
+            };
+            check.unprobe(probe);
+            let (Some(result), Some(bound)) = (result?, bound?) else {
+                return Ok(None);
+            };
+            branches.push(ProofCase {
+                number,
+                fields: bound.fields,
+                hypotheses: bound.hypotheses,
+                steps: Vec::new(),
+                result,
+            });
+        }
+        Ok(Some(Part::Cases {
+            scrutinee: variable,
+            motive: Box::new(Part::Value(motive)),
+            branches,
+            over: None,
+        }))
+    })
+}
+
+/// The proof of `Empty` from a contradiction the closure found.
+fn refuted(
+    check: &mut Elaborator<'_>,
+    reader: &mut Reader,
+    lemmas: &Lemmas,
+    writing: &mut Writing,
+    conflict: &Conflict,
+) -> Elab<Part> {
+    match conflict {
+        Conflict::Disjoint(one, other) => {
+            let place = proof_of(check, reader, lemmas, writing, *one, *other)?;
+            Ok(Part::NoBranch {
+                scrutinee: Box::new(Part::Step(place)),
+                motive: Box::new(Part::Value(lemmas.empty)),
+            })
+        }
+        Conflict::Differs(place) => {
+            let (left, right) = reader.closure.difference_given(*place);
+            let difference = reader.differences[*place as usize];
+            let proof = proof_of(check, reader, lemmas, writing, left, right)?;
+            Ok(Part::Apply(
+                Box::new(Part::Value(difference.proof)),
+                vec![Part::Step(proof)],
+            ))
+        }
+        Conflict::Excluded(place, call) => {
+            let scrutinee = reader.closure.exclusion_given(*place);
+            let exclusion = reader.exclusions[*place as usize];
+            let proof = proof_of(check, reader, lemmas, writing, scrutinee, *call)?;
+            // The hypothesis at the fields of the call and the proof that
+            // the scrutinee is it.
+            let (head, arguments) = reader
+                .closure
+                .applied(*call)
+                .ok_or(luminus_rules::Wrong::Malformed)?;
+            let constructor = reader
+                .closure
+                .head_form(head)
+                .constructor
+                .as_ref()
+                .ok_or(luminus_rules::Wrong::Malformed)?;
+            let fields: Vec<Value> = arguments
+                .iter()
+                .zip(&constructor.fields)
+                .filter(|(_, field)| **field)
+                .map(|(node, _)| reader.nodes[node.0 as usize].value)
+                .collect();
+            let equality =
+                excluded_equality(check, reader, lemmas, writing, exclusion, &fields, proof)?;
+            let mut parts: Vec<Part> = fields.into_iter().map(Part::Value).collect();
+            parts.push(equality);
+            Ok(Part::Apply(Box::new(Part::Value(exclusion.proof)), parts))
+        }
+        Conflict::Cycle(cycle) => cycle_refuted(check, reader, lemmas, writing, cycle),
+    }
+}
+
+/// The proof of the equation an exclusion takes at the fields of a value
+/// of its constructor, given the step that proves the scrutinee that
+/// value: that step itself, or of a `type` with an index the tuple of
+/// the equalities of the indices and that step, the value cast along
+/// indices that convert being the value. Each index is proved as the
+/// closure proves its two sides equal, or by `.Reflexivity` where they
+/// convert.
+fn excluded_equality(
+    check: &mut Elaborator<'_>,
+    reader: &mut Reader,
+    lemmas: &Lemmas,
+    writing: &mut Writing,
+    exclusion: Given,
+    fields: &[Value],
+    proof: usize,
+) -> Elab<Part> {
+    let mut telescope = check.telescope(exclusion.type_)?;
+    for &field in fields {
+        crate::unify::give_fitted(check, &mut telescope, field)?;
+    }
+    let equation = check.parameter(&telescope)?;
+    let Some([of, left, right]) = check.equal_sides(equation)? else {
+        return Err(luminus_rules::Wrong::Malformed.into());
+    };
+    if !matches!(check.weak_head(of)?, Value::TupleType(_)) {
+        return Ok(Part::Step(proof));
+    }
+    let Some((signs, _)) = crate::expression::field_signs(check, of)? else {
+        return Err(luminus_rules::Wrong::Malformed.into());
+    };
+    let mut tuple = signs.telescope.ok_or(luminus_rules::Wrong::Malformed)?;
+    let mut equalities = Vec::with_capacity(signs.count);
+    for field in 0..signs.count.saturating_sub(1) as u32 {
+        let type_ = check.parameter(&tuple)?;
+        let (one, other) = (check.field_of(left, field)?, check.field_of(right, field)?);
+        crate::unify::give_fitted(check, &mut tuple, one)?;
+        let (one_node, other_node) = (
+            intern(check, reader, one, type_)?,
+            intern(check, reader, other, type_)?,
+        );
+        if reader.closure.equal(one_node, other_node) {
+            let step = proof_of(check, reader, lemmas, writing, one_node, other_node)?;
+            equalities.push(Part::Step(step));
+        } else {
+            let reflexive = crate::unify::applied(
+                check,
+                luminus_rules::Callee::Member(lemmas.equal),
+                &[type_, one, one],
+            )?
+            .0;
+            let reflexivity = crate::unify::constructor_fields(check, reflexive, 0, &[])?
+                .and_then(|at| at.value)
+                .ok_or(luminus_rules::Wrong::Malformed)?;
+            equalities.push(Part::Value(reflexivity));
+        }
+    }
+    equalities.push(Part::Step(proof));
+    Ok(Part::Tuple(equalities))
+}
+
+/// The step that proves two nodes of one class equal, written with the
+/// steps it needs.
+fn proof_of(
+    check: &mut Elaborator<'_>,
+    reader: &Reader,
+    lemmas: &Lemmas,
+    writing: &mut Writing,
+    left: Node,
+    right: Node,
+) -> Elab<usize> {
+    if left == right {
+        // One node: `.Reflexivity`.
+        let node = &reader.nodes[left.0 as usize];
+        let (of, value) = (node.type_, node.value);
+        let type_ = crate::unify::applied(
+            check,
+            luminus_rules::Callee::Member(lemmas.equal),
+            &[of, value, value],
+        )?
+        .0;
+        let proof = crate::unify::constructor_fields(check, type_, 0, &[])?
+            .and_then(|at| at.value)
+            .ok_or(luminus_rules::Wrong::Malformed)?;
+        return Ok(writing.push(type_, Part::Value(proof)));
+    }
+    let (steps, last) = reader.closure.explain(left, right).expect("one class");
+    // A fresh explanation numbers its steps from zero.
+    writing.placed.clear();
+    written(check, reader, lemmas, writing, &steps, last)
+}
+
+/// A cycle refuted: with `x` the field the last constructor of the cycle
+/// leads back by, and `t` the first constructor with each field of the
+/// cycle replaced by the next constructor, down to `x`, the steps prove
+/// `x == t`; `t` holds `x` under constructors only, and the function
+/// `function (z, same: Equal(z, t[z])) -> Empty { match same { } }`,
+/// whose `z` is a variable, is applied to `x` and that proof.
+fn cycle_refuted(
+    check: &mut Elaborator<'_>,
+    reader: &mut Reader,
+    lemmas: &Lemmas,
+    writing: &mut Writing,
+    cycle: &[(Node, u32)],
+) -> Elab<Part> {
+    let value_of = |reader: &Reader, at: Node| reader.nodes[at.0 as usize].value;
+    let &(last, last_position) = cycle.last().expect("a cycle of one constructor or more");
+    let x = reader.closure.applied(last).expect("a constructor").1[last_position as usize];
+    let of = reader.nodes[x.0 as usize].type_;
+    // The term over `x`, built from the last constructor inwards: each
+    // constructor's value with its field replaced by the term so far.
+    let variable = check.proof_binder(of);
+    let (mut over_x, mut over_z) = (value_of(reader, x), Value::Local(variable));
+    let mut terms = Vec::with_capacity(cycle.len());
+    for &(constructor, position) in cycle.iter().rev() {
+        let (head, arguments) = reader.closure.applied(constructor).expect("a constructor");
+        let Calls::Member(import) = reader.callees[head.0 as usize].kind else {
+            return Err(luminus_rules::Wrong::Malformed.into());
+        };
+        let mut values: Vec<Value> = arguments.iter().map(|&at| value_of(reader, at)).collect();
+        values[position as usize] = over_x;
+        over_x = crate::unify::applied(check, luminus_rules::Callee::Member(import), &values)?.0;
+        values[position as usize] = over_z;
+        over_z = crate::unify::applied(check, luminus_rules::Callee::Member(import), &values)?.0;
+        terms.push(over_x);
+    }
+    terms.reverse();
+    // `x == c0`, then `c_k == t_k` by congruence at the field of the
+    // cycle, from `arg == c_(k+1)` and `c_(k+1) == t_(k+1)`.
+    let first = cycle[0].0;
+    let mut proof = if x == first {
+        None
+    } else {
+        Some(proof_of(check, reader, lemmas, writing, x, first)?)
+    };
+    let mut inner: Option<usize> = None;
+    for at in (0..cycle.len()).rev() {
+        let (constructor, position) = cycle[at];
+        let (head, arguments) = reader.closure.applied(constructor).expect("a constructor");
+        let field = arguments[position as usize];
+        let next_term = if at + 1 == cycle.len() {
+            None
+        } else {
+            Some((cycle[at + 1].0, terms[at + 1]))
+        };
+        let Some((next_constructor, next_term)) = next_term else {
+            // The last constructor is its own term: `t_last` is `c_last`.
+            continue;
+        };
+        // `field == next_term`: `field == c_(k+1)`, then `c_(k+1) ==
+        // t_(k+1)` where that is no one node.
+        let to_constructor = if field == next_constructor {
+            None
+        } else {
+            Some(proof_of(
+                check,
+                reader,
+                lemmas,
+                writing,
+                field,
+                next_constructor,
+            )?)
+        };
+        let field_type = reader.nodes[field.0 as usize].type_;
+        let field_proof = match (to_constructor, inner) {
+            (Some(one), Some(two)) => {
+                let type_ = crate::unify::applied(
+                    check,
+                    luminus_rules::Callee::Member(lemmas.equal),
+                    &[field_type, value_of(reader, field), next_term],
+                )?
+                .0;
+                let value = Part::Apply(
+                    Box::new(Part::Value(lemmas.transitivity)),
+                    vec![
+                        Part::Value(field_type),
+                        Part::Value(value_of(reader, field)),
+                        Part::Value(value_of(reader, next_constructor)),
+                        Part::Value(next_term),
+                        Part::Step(one),
+                        Part::Step(two),
+                    ],
+                );
+                writing.push(type_, value)
+            }
+            (Some(one), None) => one,
+            (None, Some(two)) => two,
+            (None, None) => {
+                // The field is the next constructor, which is its own
+                // term: so is this constructor.
+                inner = None;
+                continue;
+            }
+        };
+        // `c_k == t_k`, by congruence at the field.
+        let Calls::Member(import) = reader.callees[head.0 as usize].kind else {
+            return Err(luminus_rules::Wrong::Malformed.into());
+        };
+        let callee_type = reader.nodes[constructor.0 as usize]
+            .callee
+            .ok_or(luminus_rules::Wrong::Malformed)?;
+        let values: Vec<Value> = arguments
+            .iter()
+            .map(|&node| value_of(reader, node))
+            .collect();
+        let mut telescope = check.telescope(callee_type)?;
+        for argument in &values[..position as usize] {
+            crate::unify::give_fitted(check, &mut telescope, *argument)?;
+        }
+        let argument_type = check.parameter(&telescope)?;
+        let bound = check.proof_binder(argument_type);
+        let mut over = values.clone();
+        over[position as usize] = Value::Local(bound);
+        let body = crate::unify::applied(check, luminus_rules::Callee::Member(import), &over)?.0;
+        let result_type = reader.nodes[constructor.0 as usize].type_;
+        let type_ = crate::unify::applied(
+            check,
+            luminus_rules::Callee::Member(lemmas.equal),
+            &[result_type, value_of(reader, constructor), terms[at]],
+        )?
+        .0;
+        let value = Part::Apply(
+            Box::new(Part::Value(lemmas.congruence)),
+            vec![
+                Part::Value(argument_type),
+                Part::Value(result_type),
+                Part::Function {
+                    binders: vec![(bound, Part::Value(argument_type), None)],
+                    body: Box::new(Part::Value(body)),
+                },
+                Part::Value(value_of(reader, field)),
+                Part::Value(next_term),
+                Part::Step(field_proof),
+            ],
+        );
+        inner = Some(writing.push(type_, value));
+    }
+    // `x == t0`.
+    let t0 = terms[0];
+    let to_term = match (proof.take(), inner) {
+        (Some(one), Some(two)) => {
+            let type_ = crate::unify::applied(
+                check,
+                luminus_rules::Callee::Member(lemmas.equal),
+                &[of, value_of(reader, x), t0],
+            )?
+            .0;
+            let value = Part::Apply(
+                Box::new(Part::Value(lemmas.transitivity)),
+                vec![
+                    Part::Value(of),
+                    Part::Value(value_of(reader, x)),
+                    Part::Value(value_of(reader, first)),
+                    Part::Value(t0),
+                    Part::Step(one),
+                    Part::Step(two),
+                ],
+            );
+            writing.push(type_, value)
+        }
+        (Some(one), None) => one,
+        (None, Some(two)) => two,
+        (None, None) => unreachable!("a node is not its own constructor"),
+    };
+    // The refutation, over `z`.
+    let same_type = crate::unify::applied(
+        check,
+        luminus_rules::Callee::Member(lemmas.equal),
+        &[of, Value::Local(variable), over_z],
+    )?
+    .0;
+    let same = check.proof_binder(same_type);
+    let function = Part::Function {
+        binders: vec![
+            (variable, Part::Value(of), None),
+            (same, Part::Value(same_type), None),
+        ],
+        body: Box::new(Part::NoBranch {
+            scrutinee: Box::new(Part::Value(Value::Local(same))),
+            motive: Box::new(Part::Value(lemmas.empty)),
+        }),
+    };
+    let function_type = Part::FunctionType {
+        binders: vec![
+            (variable, Part::Value(of), None),
+            (same, Part::Value(same_type), None),
+        ],
+        result: Box::new(Part::Value(lemmas.empty)),
+    };
+    writing.steps.push(ProofStep {
+        type_: function_type,
+        value: function,
+        names: None,
+    });
+    let refutation = writing.steps.len() - 1;
+    Ok(Part::Apply(
+        Box::new(Part::Step(refutation)),
+        vec![Part::Value(value_of(reader, x)), Part::Step(to_term)],
+    ))
+}
+
+/// What the message of two terms not proved equal is made from
+/// (`deciders::Said`): the two, printed only when the message is made,
+/// and where they differ (`differ_at`).
+pub(crate) struct NotEqual {
+    left: Value,
+    right: Value,
+    place: Place,
+}
+
+impl NotEqual {
+    /// The message, the two sides printed where the walk stands.
+    pub(crate) fn message(&self, check: &mut Elaborator<'_>) -> Message {
+        let left = crate::printer::printed(check, self.left);
+        let right = crate::printer::printed(check, self.right);
+        Message::new(
+            "`{left}` and `{right}` are not proved equal by the equations in scope: they differ {place}",
+        )
+        .with("left", luminus_diagnostics::Value::Text(left))
+        .with("right", luminus_diagnostics::Value::Text(right))
+        .with("place", luminus_diagnostics::Value::Text(self.place.said()))
+    }
+}
+
+/// Where the two sides of a goal not proved differ: the argument taken
+/// at each head, outermost first, empty where they differ at their
+/// heads; or nothing said of where.
+struct Place(Option<Vec<usize>>);
+
+impl Place {
+    /// As a message says it.
+    fn said(&self) -> String {
+        let Some(path) = &self.0 else {
+            return String::new();
+        };
+        if path.is_empty() {
+            return "at their heads".to_string();
+        }
+        let places: Vec<String> = path
+            .iter()
+            .rev()
+            .map(|at| format!("argument {at}"))
+            .collect();
+        format!("at {}", places.join(" of "))
+    }
+}
+
+/// Where the two sides of a goal not proved differ: down the arguments
+/// of one head while all but one are equal.
+fn differ_at(reader: &Reader, left: Node, right: Node) -> Place {
+    let mut path = Vec::new();
+    let (mut one, mut other) = (left, right);
+    while let (Some((head, one_arguments)), Some((other_head, other_arguments))) =
+        (reader.closure.applied(one), reader.closure.applied(other))
+    {
+        if head != other_head {
+            break;
+        }
+        let form = reader.closure.head_form(head);
+        let differing: Vec<usize> = (0..one_arguments.len())
+            .filter(|&at| {
+                !matches!(form.positions[at], Position::Skipped)
+                    && !reader.closure.equal(one_arguments[at], other_arguments[at])
+            })
+            .collect();
+        let [at] = differing.as_slice() else {
+            break;
+        };
+        path.push(*at + 1);
+        one = one_arguments[*at];
+        other = other_arguments[*at];
+    }
+    Place(Some(path))
+}

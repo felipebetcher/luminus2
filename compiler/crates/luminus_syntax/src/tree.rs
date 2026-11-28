@@ -21,7 +21,7 @@
 //! Zig holds its tree as arrays of small nodes with places found from the
 //! tokens (`lib/std/zig/Ast.zig`); its nodes name their children by index,
 //! where these lie in order, as the subtrees of Carbon's tree do
-//! (`toolchain/parse/tree.h`), but parent first, since the elaborator reads
+//! (`toolchain/parse/tree.h`), but parent first, since the checker reads
 //! a parent before its children.
 //!
 //! A node of a kind other than `Error` has the whole shape of its form and

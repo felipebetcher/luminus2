@@ -240,7 +240,7 @@ impl<'s> TermBuilder<'s> {
     }
 
     /// Gives a definition a new body, at the same type: the body its
-    /// checker rewrote before its cycle closed (`luminus_elaborator`,
+    /// checker rewrote before its cycle closed (`luminus_checker`,
     /// `measure.rs`). It is defined now, on the clock of the block, since
     /// the new body may mention members declared since. What was stated
     /// of it stays.
@@ -400,8 +400,8 @@ impl<'s> TermBuilder<'s> {
         });
     }
 
-    /// States that a member gives a proof at any arguments. The kernel
-    /// checks that the result of its type is a proposition.
+    /// States that a member gives a proof at any arguments. The rules
+    /// check that the result of its type is a proposition.
     ///
     /// # Panics
     ///
@@ -457,7 +457,7 @@ impl<'s> TermBuilder<'s> {
     }
 
     /// States that a member is a name the rules know, or none. The
-    /// kernel checks its shape.
+    /// rules check its shape.
     ///
     /// # Panics
     ///
@@ -474,7 +474,7 @@ impl<'s> TermBuilder<'s> {
     /// need mention: the lemma of a rule of computation, or the member
     /// that reads the number of an integer of a fixed type, by which two
     /// such integers are equal. `lemma` is a mention of it, at a site of
-    /// its own where its block has levels. The kernel reads those
+    /// its own where its block has levels. The rules read those
     /// stated and no other.
     pub fn state_rule(&mut self, lemma: Term) {
         self.rules.push(lemma);
@@ -482,7 +482,7 @@ impl<'s> TermBuilder<'s> {
 
     /// States that a cycle of calls is whole and how each of its
     /// definitions ends: from the next declaration on, each unfolds
-    /// inside the block. The kernel checks each list against the calls
+    /// inside the block. The rules check each list against the calls
     /// of the bodies.
     ///
     /// # Panics
@@ -512,7 +512,7 @@ impl<'s> TermBuilder<'s> {
         self.clock
     }
 
-    /// States whether a definition is an action. The kernel checks it
+    /// States whether a definition is an action. The rules check it
     /// against what the body mentions.
     ///
     /// # Panics
@@ -611,7 +611,7 @@ impl<'s> TermBuilder<'s> {
 
     /// States that a site of the block mentions a member of another
     /// block, where a mention is read at the site with no term written
-    /// for it: a value a proposer offers (`luminus_kernel`,
+    /// for it: a value a proposer offers (`luminus_rules`,
     /// `Check::applied`), which may be written back through the site.
     pub fn mention_read_at(&mut self, site: Site, import: Import) {
         self.store.mention_at(site.0.word(), import);

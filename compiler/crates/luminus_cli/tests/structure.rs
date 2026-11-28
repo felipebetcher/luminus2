@@ -14,7 +14,7 @@
 //!   question of the same shape. A function that decides it again by
 //!   hand fails here in the commit that writes it.
 //! - A form of evidence holds no part its rule does not read
-//!   (`luminus_kernel`, `asked.rs`). The kernel's driver of a finished
+//!   (`luminus_rules`, `asked.rs`). The driver of a finished term of a finished
 //!   term names every part of each form it reads in one pattern, so a
 //!   part added to a form does not compile there until the driver hands
 //!   it to a rule, and a form read only with `..` fails here in the
@@ -24,9 +24,9 @@
 //!   `COSTLESS` lists each module that states none, with why it holds no
 //!   algorithm. A module added with no cost fails here.
 //! - No answer follows the order in which the library lists the
-//!   constructors of a type the kernel reads by their place
-//!   (`luminus_kernel`, `enumerations.rs`): each table of them is checked
-//!   at the role of its type (`luminus_elaborator`, `roles.rs`,
+//!   constructors of a type the rules read by their place
+//!   (`luminus_rules`, `enumerations.rs`): each table of them is checked
+//!   at the role of its type (`luminus_checker`, `roles.rs`,
 //!   `constructor_names`). A table added that no role checks fails here.
 //! - A diagnostic names the one section of its rule (`language/errors.md`).
 //!   A maker that writes a code of several sections, `Code::Name` as the
@@ -42,7 +42,7 @@
 //! The scan works by name within a file: a function is a `fn` and the
 //! braces of its body, a method one inside an `impl`. A call is its name
 //! followed by `(`: bare, of a free function; on `self` or `Self`, of a
-//! method; and in the kernel, on the `check` or the `state` a closure of
+//! method; and in the rules, on the `check` or the `state` a closure of
 //! a rule is given, of a method. A call inside the parentheses of
 //! `nested(` or `deeper(` is guarded. So a
 //! cycle through a function of another file, or through a closure kept
@@ -59,24 +59,24 @@ use std::path::{Path, PathBuf};
 /// and the file, and what bounds the depth of the recursion.
 const RECURSIONS: &[(&str, &str)] = &[
     (
-        "luminus_elaborator/src/tokens/divided.rs mended_through",
+        "luminus_checker/src/tokens/divided.rs mended_through",
         "one level for each field of a record held in place in a cell, mended through an \
          instance of `Divisible` from the token at each field: the nesting of the cell type \
          as written",
     ),
     (
-        "luminus_elaborator/src/tokens/divided.rs piece_of",
+        "luminus_checker/src/tokens/divided.rs piece_of",
         "one level for each field of a record held in place in a cell, mended through an \
          instance of `Divisible` from the token at each field: the nesting of the cell type \
          as written",
     ),
     (
-        "luminus_elaborator/src/tokens/mend.rs mended_at",
+        "luminus_checker/src/tokens/mend.rs mended_at",
         "one level for each field of a record held in place in a cell, mended from the \
          pieces of its cut: the nesting of the cell type as written",
     ),
     (
-        "luminus_elaborator/src/tokens/mend.rs piece_at",
+        "luminus_checker/src/tokens/mend.rs piece_at",
         "one level for each field of a record held in place in a cell, mended from the \
          pieces of its cut: the nesting of the cell type as written",
     ),
@@ -100,63 +100,63 @@ const RECURSIONS: &[(&str, &str)] = &[
         "two levels: a value of a message is a list of texts at most",
     ),
     (
-        "luminus_kernel/src/rules/count.rs judge",
+        "luminus_rules/src/rules/count.rs judge",
         "one level: a field defaulted is judged as one binder defaulted",
     ),
     (
-        "luminus_kernel/src/rules/convert.rs compare",
+        "luminus_rules/src/rules/convert.rs compare",
         "two levels: a comparison tried as written runs the machine again, and as written no comparison is tried nor an equality read by its rows (`compare_waiting`, `compare_heads`), so a run begins inside a run once",
     ),
     (
-        "luminus_kernel/src/rules/convert.rs compare_equalities",
+        "luminus_rules/src/rules/convert.rs compare_equalities",
         "two levels: a comparison tried as written runs the machine again, and as written no comparison is tried nor an equality read by its rows (`compare_waiting`, `compare_heads`), so a run begins inside a run once",
     ),
     (
-        "luminus_kernel/src/rules/convert.rs compare_heads",
+        "luminus_rules/src/rules/convert.rs compare_heads",
         "two levels: a comparison tried as written runs the machine again, and as written no comparison is tried nor an equality read by its rows (`compare_waiting`, `compare_heads`), so a run begins inside a run once",
     ),
     (
-        "luminus_kernel/src/rules/convert.rs compare_towards",
+        "luminus_rules/src/rules/convert.rs compare_towards",
         "two levels: a comparison tried as written runs the machine again, and as written no comparison is tried nor an equality read by its rows (`compare_waiting`, `compare_heads`), so a run begins inside a run once",
     ),
     (
-        "luminus_kernel/src/rules/convert.rs compare_waiting",
+        "luminus_rules/src/rules/convert.rs compare_waiting",
         "two levels: a comparison tried as written runs the machine again, and as written no comparison is tried nor an equality read by its rows (`compare_waiting`, `compare_heads`), so a run begins inside a run once",
     ),
     (
-        "luminus_kernel/src/rules/convert.rs equalities_rows",
+        "luminus_rules/src/rules/convert.rs equalities_rows",
         "two levels: a comparison tried as written runs the machine again, and as written no comparison is tried nor an equality read by its rows (`compare_waiting`, `compare_heads`), so a run begins inside a run once",
     ),
     (
-        "luminus_kernel/src/rules/convert.rs machine",
+        "luminus_rules/src/rules/convert.rs machine",
         "two levels: a comparison tried as written runs the machine again, and as written no comparison is tried nor an equality read by its rows (`compare_waiting`, `compare_heads`), so a run begins inside a run once",
     ),
     (
-        "luminus_kernel/src/rules/convert.rs resume",
+        "luminus_rules/src/rules/convert.rs resume",
         "two levels: a comparison tried as written runs the machine again, and as written no comparison is tried nor an equality read by its rows (`compare_waiting`, `compare_heads`), so a run begins inside a run once",
     ),
     (
-        "luminus_kernel/src/rules/convert.rs run",
+        "luminus_rules/src/rules/convert.rs run",
         "two levels: a comparison tried as written runs the machine again, and as written no comparison is tried nor an equality read by its rows (`compare_waiting`, `compare_heads`), so a run begins inside a run once",
     ),
     (
-        "luminus_kernel/src/rules/convert.rs turn",
+        "luminus_rules/src/rules/convert.rs turn",
         "two levels: a comparison tried as written runs the machine again, and as written no comparison is tried nor an equality read by its rows (`compare_waiting`, `compare_heads`), so a run begins inside a run once",
     ),
     (
-        "luminus_kernel/src/rules/convert.rs turn_steps",
+        "luminus_rules/src/rules/convert.rs turn_steps",
         "two levels: a comparison tried as written runs the machine again, and as written no comparison is tried nor an equality read by its rows (`compare_waiting`, `compare_heads`), so a run begins inside a run once",
     ),
     (
-        "luminus_kernel/src/rules/convert.rs equalities_by_rows",
+        "luminus_rules/src/rules/convert.rs equalities_by_rows",
         "two levels: the sides of two equalities are compared first where no row is in work, and again from the rows only where one is, so the sides begin again from the rows once",
     ),
     (
-        "luminus_kernel/src/rules/convert.rs sides_begin",
+        "luminus_rules/src/rules/convert.rs sides_begin",
         "two levels: the sides of two equalities are compared first where no row is in work, and again from the rows only where one is, so the sides begin again from the rows once",
     ),
     (
-        "luminus_kernel/src/rules/convert.rs sides_next",
+        "luminus_rules/src/rules/convert.rs sides_next",
         "two levels: the sides of two equalities are compared first where no row is in work, and again from the rows only where one is, so the sides begin again from the rows once",
     ),
     (
@@ -177,7 +177,7 @@ type Decider = (
 
 const DECIDERS: &[Decider] = &[
     // A step of a rule that compares reads the bottom of a spine through
-    // the one walk (`luminus_kernel`, `spine.rs`): a step that walked its
+    // the one walk (`luminus_rules`, `spine.rs`): a step that walked its
     // own saw a call under a `match` as none (units 30 and 43). A walk
     // steps down a spine by `= of` or `].of`, and each other one here asks
     // another question of the nodes, or names no spine.
@@ -186,31 +186,31 @@ const DECIDERS: &[Decider] = &[
         "luminus_",
         &[
             (
-                "luminus_kernel/src/rules/spine.rs method spine",
+                "luminus_rules/src/rules/spine.rs method spine",
                 "the one walk of a spine for the steps of a rule that compares",
             ),
             (
-                "luminus_kernel/src/rules/termination.rs method made_of",
+                "luminus_rules/src/rules/termination.rs method made_of",
                 "the variable a piece is made of, the head of its spine",
             ),
             (
-                "luminus_kernel/src/rules/copies.rs method waits_on_constant",
+                "luminus_rules/src/rules/copies.rs method waits_on_constant",
                 "whether the head of a value a copy computes is a constant",
             ),
             (
-                "luminus_kernel/src/rules/computation.rs method head_call",
+                "luminus_rules/src/rules/computation.rs method head_call",
                 "the first call on the way whose head has a rule of computation",
             ),
             (
-                "luminus_kernel/src/rules/reading.rs method stated_law",
+                "luminus_rules/src/rules/reading.rs method stated_law",
                 "a binding of a fraction type, no spine",
             ),
             (
-                "luminus_kernel/src/rules/reading.rs method stated_fraction_function",
+                "luminus_rules/src/rules/reading.rs method stated_fraction_function",
                 "a binding of a fraction type, no spine",
             ),
             (
-                "luminus_kernel/src/rules/cells.rs method frame_of_record",
+                "luminus_rules/src/rules/cells.rs method frame_of_record",
                 "a binding of a record type, no spine",
             ),
         ],
@@ -220,23 +220,23 @@ const DECIDERS: &[Decider] = &[
         "luminus_",
         &[
             (
-                "luminus_kernel/src/rules/action.rs method field_held_ghost",
+                "luminus_rules/src/rules/action.rs method field_held_ghost",
                 "whether a field on the way is held ghost, at each node",
             ),
             (
-                "luminus_kernel/src/rules/constant.rs method fields_of_address",
+                "luminus_rules/src/rules/constant.rs method fields_of_address",
                 "whether every elimination on the way is the address of a field",
             ),
             (
-                "luminus_kernel/src/rules/constant.rs method lowest_branch",
+                "luminus_rules/src/rules/constant.rs method lowest_branch",
                 "the subject of the lowest `match` on the way, for what stops a constant",
             ),
             (
-                "luminus_kernel/src/rules/convert.rs method is_call",
+                "luminus_rules/src/rules/convert.rs method is_call",
                 "whether the head is a call, for which side opens first",
             ),
             (
-                "luminus_elaborator/src/unify.rs free spine",
+                "luminus_checker/src/unify.rs free spine",
                 "the runs of arguments an unknown is applied to, for its solution",
             ),
         ],
@@ -245,7 +245,7 @@ const DECIDERS: &[Decider] = &[
         "].of;",
         "luminus_",
         &[(
-            "luminus_kernel/src/rules/convert.rs method type_of_waiting",
+            "luminus_rules/src/rules/convert.rs method type_of_waiting",
             "the type each node of a waiting value is taken at",
         )],
     ),
@@ -255,96 +255,96 @@ const DECIDERS: &[Decider] = &[
     // value that waits for another question, said beside it.
     (
         "type_of_waiting(",
-        "luminus_kernel/",
+        "luminus_rules/",
         &[
             (
-                "luminus_kernel/src/rules/convert.rs the module",
+                "luminus_rules/src/rules/convert.rs the module",
                 "its definition",
             ),
             (
-                "luminus_kernel/src/rules/convert.rs method matched_type",
+                "luminus_rules/src/rules/convert.rs method matched_type",
                 "the one answer: the type a match takes what it waits on at",
             ),
             (
-                "luminus_kernel/src/rules/convert.rs method record_of",
+                "luminus_rules/src/rules/convert.rs method record_of",
                 "the record a projection reads its field through",
             ),
             (
-                "luminus_kernel/src/rules/convert.rs method unless_one_value",
+                "luminus_rules/src/rules/convert.rs method unless_one_value",
                 "whether the type of a value that waits has one value",
             ),
             (
-                "luminus_kernel/src/rules/class.rs method selected_class",
+                "luminus_rules/src/rules/class.rs method selected_class",
                 "the sort of a type that waits",
             ),
             (
-                "luminus_kernel/src/rules/judgment.rs method waiting",
+                "luminus_rules/src/rules/judgment.rs method waiting",
                 "the sort of a type that waits",
             ),
             (
-                "luminus_kernel/src/rules/copies.rs method copy_call",
+                "luminus_rules/src/rules/copies.rs method copy_call",
                 "the type of a callee, for the telescope of its call",
             ),
             (
-                "luminus_kernel/src/rules/count.rs method in_hand_value",
+                "luminus_rules/src/rules/count.rs method in_hand_value",
                 "the type of what a projection reads a field of",
             ),
             (
-                "luminus_kernel/src/rules/call.rs method outer_result",
+                "luminus_rules/src/rules/call.rs method outer_result",
                 "the type of a record whose field an address names",
             ),
             (
-                "luminus_kernel/src/writer/applied.rs method type_of_value",
+                "luminus_rules/src/writer/applied.rs method type_of_value",
                 "the type of a value a proposer applies or fits to a binder",
             ),
         ],
     ),
     (
         "type_of_waiting(",
-        "luminus_elaborator/",
+        "luminus_checker/",
         &[
             (
-                "luminus_elaborator/src/contents.rs free filled_cells",
+                "luminus_checker/src/contents.rs free filled_cells",
                 "the array type of cells in hand, which `held` is at",
             ),
             (
-                "luminus_elaborator/src/contents.rs free length_step",
+                "luminus_checker/src/contents.rs free length_step",
                 "the array type of a list whose length is read",
             ),
             (
-                "luminus_elaborator/src/decided.rs free typed_atoms",
+                "luminus_checker/src/decided.rs free typed_atoms",
                 "the type an atom of the arithmetic is interned at",
             ),
             (
-                "luminus_elaborator/src/equality.rs free field_node",
+                "luminus_checker/src/equality.rs free field_node",
                 "the record type a projection reads",
             ),
             (
-                "luminus_elaborator/src/equality.rs free of_atoms",
+                "luminus_checker/src/equality.rs free of_atoms",
                 "the type of an atom of the closure",
             ),
             (
-                "luminus_elaborator/src/token_facts.rs free fact_of",
+                "luminus_checker/src/token_facts.rs free fact_of",
                 "the type of a fact a look gives, a field of the call it writes",
             ),
             (
-                "luminus_elaborator/src/tokens/frozen.rs free thawed",
+                "luminus_checker/src/tokens/frozen.rs free thawed",
                 "the type of a fact found",
             ),
             (
-                "luminus_elaborator/src/tokens/request.rs free read",
+                "luminus_checker/src/tokens/request.rs free read",
                 "the type of a function called",
             ),
             (
-                "luminus_elaborator/src/unify.rs free token",
+                "luminus_checker/src/unify.rs free token",
                 "the type of a token found",
             ),
             (
-                "luminus_elaborator/src/valid.rs free digit_of_scope",
+                "luminus_checker/src/valid.rs free digit_of_scope",
                 "the type of a number of the scope a tag byte holds",
             ),
             (
-                "luminus_elaborator/src/views.rs free range_of",
+                "luminus_checker/src/views.rs free range_of",
                 "the type a view reads a value of",
             ),
         ],
@@ -354,14 +354,11 @@ const DECIDERS: &[Decider] = &[
     // branch of cases holds is in the goal alone.
     (
         "hypotheses_in_scope(",
-        "luminus_elaborator/",
+        "luminus_checker/",
         &[
+            ("luminus_checker/src/unify.rs the module", "its definition"),
             (
-                "luminus_elaborator/src/unify.rs the module",
-                "its definition",
-            ),
-            (
-                "luminus_elaborator/src/deciders.rs method scope",
+                "luminus_checker/src/deciders.rs method scope",
                 "the one answer: the hypotheses of a goal asked where its hole stands",
             ),
         ],
@@ -371,56 +368,56 @@ const DECIDERS: &[Decider] = &[
     // question.
     (
         ".unfold(",
-        "luminus_elaborator/",
+        "luminus_checker/",
         &[
             (
-                "luminus_elaborator/src/equality.rs free computed",
+                "luminus_checker/src/equality.rs free computed",
                 "a value computed a call at a time, to the last call it is stuck at: no goal",
             ),
             (
-                "luminus_elaborator/src/operators.rs free field_member",
+                "luminus_checker/src/operators.rs free field_member",
                 "the value of an instance opened to its record: no goal",
             ),
             (
-                "luminus_elaborator/src/operators.rs free head_member",
+                "luminus_checker/src/operators.rs free head_member",
                 "the member a value calls: no goal",
             ),
         ],
     ),
     (
         ".opened_value(",
-        "luminus_kernel/src/rules/",
+        "luminus_rules/src/rules/",
         &[
             (
-                "luminus_kernel/src/rules/shape.rs method goal_read",
+                "luminus_rules/src/rules/shape.rs method goal_read",
                 "the one reader of a goal's head, a step at a time",
             ),
             (
-                "luminus_kernel/src/rules/convert.rs method compare_waiting",
+                "luminus_rules/src/rules/convert.rs method compare_waiting",
                 "a side of a comparison opened: conversion's own step",
             ),
             (
-                "luminus_kernel/src/rules/convert.rs method opened_side",
+                "luminus_rules/src/rules/convert.rs method opened_side",
                 "a side of a comparison opened: conversion's own step",
             ),
             (
-                "luminus_kernel/src/rules/computation.rs method match_node",
+                "luminus_rules/src/rules/computation.rs method match_node",
                 "a value matched against the left side of a rule of computation",
             ),
             (
-                "luminus_kernel/src/rules/equation.rs method number_side",
+                "luminus_rules/src/rules/equation.rs method number_side",
                 "a side of an equation read as a number",
             ),
             (
-                "luminus_kernel/src/rules/reading.rs method fraction_order",
+                "luminus_rules/src/rules/reading.rs method fraction_order",
                 "an operand of an order of a fraction type read as a number",
             ),
             (
-                "luminus_kernel/src/rules/reading.rs method fraction_variables",
+                "luminus_rules/src/rules/reading.rs method fraction_variables",
                 "a value read as a variable of a fraction type",
             ),
             (
-                "luminus_kernel/src/rules/reading.rs method read_number_once",
+                "luminus_rules/src/rules/reading.rs method read_number_once",
                 "a value read as a number",
             ),
         ],
@@ -428,23 +425,23 @@ const DECIDERS: &[Decider] = &[
     // What the walk of a judgment asks of the facts, a part or a premise
     // of an instance, is asked by the walk and answered by one reader of
     // the facts it is given as data, the first that answers
-    // (`Check::fact_answering`); a premise no fact answers the elaborator
+    // (`Check::fact_answering`); a premise no fact answers the checker
     // owes, and searches as a part of the goal once the walk hands it
     // back (`FactRead::Owed`).
     (
         "FactAsked::",
-        "luminus_kernel/",
+        "luminus_rules/",
         &[
             (
-                "luminus_kernel/src/rules/judgment.rs method fact_answering",
+                "luminus_rules/src/rules/judgment.rs method fact_answering",
                 "the one reader of facts, of whoever gives them: the first that answers",
             ),
             (
-                "luminus_kernel/src/rules/judgment.rs method leaf",
+                "luminus_rules/src/rules/judgment.rs method leaf",
                 "the walk asks a part",
             ),
             (
-                "luminus_kernel/src/rules/judgment.rs method premise",
+                "luminus_rules/src/rules/judgment.rs method premise",
                 "the walk asks a premise of an instance",
             ),
         ],
@@ -456,39 +453,39 @@ const DECIDERS: &[Decider] = &[
     // rules name the judgment.
     (
         "Judgment::OneValue",
-        "luminus_kernel/",
+        "luminus_rules/",
         &[
             (
-                "luminus_kernel/src/rules/judgment.rs method one_value_walk",
+                "luminus_rules/src/rules/judgment.rs method one_value_walk",
                 "the one answer, with no fact, which conversion and the mend ask",
             ),
             (
-                "luminus_kernel/src/rules/judgment.rs method leaf",
+                "luminus_rules/src/rules/judgment.rs method leaf",
                 "the walk at a sort and a function type",
             ),
             (
-                "luminus_kernel/src/rules/judgment.rs method enters",
+                "luminus_rules/src/rules/judgment.rs method enters",
                 "the walk enters the fields of a record and the result of a function type",
             ),
             (
-                "luminus_kernel/src/rules/judgment.rs method cycle",
+                "luminus_rules/src/rules/judgment.rs method cycle",
                 "a record met again in its own fields has no value",
             ),
             (
-                "luminus_kernel/src/rules/judgment.rs method waiting",
+                "luminus_rules/src/rules/judgment.rs method waiting",
                 "the walk at a type that waits, by its sort",
             ),
             (
-                "luminus_kernel/src/rules/judgment.rs method former",
+                "luminus_rules/src/rules/judgment.rs method former",
                 "the walk at a `type`, one value only where it is a record",
             ),
         ],
     ),
     (
         "FactRead::Owed",
-        "luminus_elaborator/",
+        "luminus_checker/",
         &[(
-            "luminus_elaborator/src/judgment.rs free judged",
+            "luminus_checker/src/judgment.rs free judged",
             "a premise the walk owes, searched as a part of the goal (`Goal::named_part`)",
         )],
     ),
@@ -497,51 +494,51 @@ const DECIDERS: &[Decider] = &[
     // beside the block of another.
     (
         "Global {",
-        "luminus_kernel/",
+        "luminus_rules/",
         &[
             (
-                "luminus_kernel/src/rules/evaluate.rs method resolve_in",
+                "luminus_rules/src/rules/evaluate.rs method resolve_in",
                 "the member a target of a block names",
             ),
             (
-                "luminus_kernel/src/rules/numbers.rs method companion",
+                "luminus_rules/src/rules/numbers.rs method companion",
                 "the member a known name names in its own block",
             ),
             (
-                "luminus_kernel/src/rules/evaluate.rs method constructor_globals",
+                "luminus_rules/src/rules/evaluate.rs method constructor_globals",
                 "the constructors a former's declaration names",
             ),
             (
-                "luminus_kernel/src/rules/evaluate.rs method former_of",
+                "luminus_rules/src/rules/evaluate.rs method former_of",
                 "the former a constructor's declaration names",
             ),
             (
-                "luminus_kernel/src/rules/value.rs method constructor_mentions",
+                "luminus_rules/src/rules/value.rs method constructor_mentions",
                 "the constructors a former's declaration names, at its reading",
             ),
             (
-                "luminus_kernel/src/rules/value.rs method constructor_mention",
+                "luminus_rules/src/rules/value.rs method constructor_mention",
                 "the constructor a former's declaration names, at its reading",
             ),
             (
-                "luminus_kernel/src/rules/value.rs method former_mention",
+                "luminus_rules/src/rules/value.rs method former_mention",
                 "the former a constructor's declaration names, at its reading",
             ),
             (
-                "luminus_kernel/src/rules/evaluate.rs the module",
+                "luminus_rules/src/rules/evaluate.rs the module",
                 "the result type of a function, no member paired",
             ),
             (
-                "luminus_kernel/src/rules/value.rs the module",
+                "luminus_rules/src/rules/value.rs the module",
                 "the type itself and the result type of a function",
             ),
         ],
     ),
     (
         ".roles.get(",
-        "luminus_elaborator/",
+        "luminus_checker/",
         &[(
-            "luminus_elaborator/src/outside.rs free role",
+            "luminus_checker/src/outside.rs free role",
             "the one lookup of a role: the file's own, then the module of roles the run's table \
              names, which the elaboration asks and whoever verifies a record of it",
         )],
@@ -552,22 +549,22 @@ const DECIDERS: &[Decider] = &[
     // that read the call of a neutral ask another question of it.
     (
         "equality::called(",
-        "luminus_elaborator/",
+        "luminus_checker/",
         &[
             (
-                "luminus_elaborator/src/roles.rs free played_call",
+                "luminus_checker/src/roles.rs free played_call",
                 "the one finder of a call of the member that plays a role",
             ),
             (
-                "luminus_elaborator/src/shapes.rs free member_called",
+                "luminus_checker/src/shapes.rs free member_called",
                 "the member a value is a call of at its weak head, rigid or waiting",
             ),
             (
-                "luminus_elaborator/src/unify.rs free side_of",
+                "luminus_checker/src/unify.rs free side_of",
                 "the head a side of an equation is kept under, whatever member it is",
             ),
             (
-                "luminus_elaborator/src/valid.rs free in_hand_read",
+                "luminus_checker/src/valid.rs free in_hand_read",
                 "the arguments of a call a value reads, for the locals in hand \
                  among them: no goal",
             ),
@@ -580,30 +577,30 @@ const DECIDERS: &[Decider] = &[
     // name for the same cell (unit 38).
     (
         "unify::tokens_at(",
-        "luminus_elaborator/",
+        "luminus_checker/",
         &[
             (
-                "luminus_elaborator/src/token_facts.rs free at_address",
+                "luminus_checker/src/token_facts.rs free at_address",
                 "the accesses a fact of tokens is stated of, at an address as it stands: \
                  owed to read through `tokens::at_address` (scratchpad/foundation/unit-35.md)",
             ),
             (
-                "luminus_elaborator/src/tokens/request.rs free of_class",
+                "luminus_checker/src/tokens/request.rs free of_class",
                 "the one reader of the tokens kept by root: those of every root of the class",
             ),
         ],
     ),
     (
         "addresses::root(",
-        "luminus_elaborator/",
+        "luminus_checker/",
         &[
             (
-                "luminus_elaborator/src/token_facts.rs free at_address",
+                "luminus_checker/src/token_facts.rs free at_address",
                 "the key of the accesses a fact of tokens is stated of: owed to read through \
                  `tokens::at_address` (scratchpad/foundation/unit-35.md)",
             ),
             (
-                "luminus_elaborator/src/tokens/address.rs free at_address",
+                "luminus_checker/src/tokens/address.rs free at_address",
                 "the key of the class of the tokens at an address, each then compared by the \
                  relation of two addresses",
             ),
@@ -611,92 +608,92 @@ const DECIDERS: &[Decider] = &[
     ),
     (
         "Declaration::Constructor",
-        "luminus_kernel/",
+        "luminus_rules/",
         &[
             (
-                "luminus_kernel/src/rules/evaluate.rs method taken",
+                "luminus_rules/src/rules/evaluate.rs method taken",
                 "the one answer: which constructor a value a match, a statement or a reader of one takes apart is of",
             ),
             (
-                "luminus_kernel/src/rules/evaluate.rs method constructor_of",
+                "luminus_rules/src/rules/evaluate.rs method constructor_of",
                 "the one answer: whether a value is written with a constructor, for a cast and a row of Equal",
             ),
             (
-                "luminus_kernel/src/rules/evaluate.rs method former_of",
+                "luminus_rules/src/rules/evaluate.rs method former_of",
                 "the one answer: the former of a constructor, a member of its block",
             ),
             (
-                "luminus_kernel/src/rules/unify.rs method unify_step",
+                "luminus_rules/src/rules/unify.rs method unify_step",
                 "injectivity and conflict: the former of two constructors, whose parameters the equations skip",
             ),
             (
-                "luminus_kernel/src/rules/arithmetic.rs method integer_constructor",
+                "luminus_rules/src/rules/arithmetic.rs method integer_constructor",
                 "a value of the Integer the rules know, by its former",
             ),
             (
-                "luminus_kernel/src/rules/numbers.rs method natural_constructor",
+                "luminus_rules/src/rules/numbers.rs method natural_constructor",
                 "a value of the Natural the rules know, by its former",
             ),
             (
-                "luminus_kernel/src/rules/value.rs method former_mention",
+                "luminus_rules/src/rules/value.rs method former_mention",
                 "the former of a constructor as a mention, read where the constructor is",
             ),
             (
-                "luminus_kernel/src/rules/numbers.rs method numeric",
+                "luminus_rules/src/rules/numbers.rs method numeric",
                 "the Sign and the Width of a fixed type, by the number of their constructors",
             ),
             (
-                "luminus_kernel/src/rules/call.rs method builds_a_value",
+                "luminus_rules/src/rules/call.rs method builds_a_value",
                 "what a name before a dot builds: a declaration, not a value",
             ),
             (
-                "luminus_kernel/src/rules/constant.rs method stuck_in_checker",
+                "luminus_rules/src/rules/constant.rs method stuck_in_checker",
                 "a normal form is a value form: a constructor at its head",
             ),
             (
-                "luminus_kernel/src/rules/level.rs free places",
+                "luminus_rules/src/rules/level.rs free places",
                 "the site walk: a constructor's type stands where its former's fields do",
             ),
             (
-                "luminus_kernel/src/rules/mentions.rs method mentions",
+                "luminus_rules/src/rules/mentions.rs method mentions",
                 "what a member mentions, through its declaration",
             ),
             (
-                "luminus_kernel/src/rules/positive.rs method occurs",
+                "luminus_rules/src/rules/positive.rs method occurs",
                 "positivity reads the constructors of a former",
             ),
             (
-                "luminus_kernel/src/rules/holds.rs method fields_never_called",
+                "luminus_rules/src/rules/holds.rs method fields_never_called",
                 "a field of a record read as its constructor declares it, not as a value",
             ),
         ],
     ),
     (
         ".plain",
-        "luminus_kernel/",
+        "luminus_rules/",
         &[
             (
-                "luminus_kernel/src/rules/value.rs method neutral",
+                "luminus_rules/src/rules/value.rs method neutral",
                 "where the bit is made",
             ),
             (
-                "luminus_kernel/src/rules/value.rs method piece_of",
+                "luminus_rules/src/rules/value.rs method piece_of",
                 "the one answer: a projection or an application of a variable",
             ),
             (
-                "luminus_kernel/src/rules/convert.rs method single",
+                "luminus_rules/src/rules/convert.rs method single",
                 "a call or a field of a proof is a proof",
             ),
             (
-                "luminus_kernel/src/rules/proposition.rs method match_step",
+                "luminus_rules/src/rules/proposition.rs method match_step",
                 "a neutral that holds no match has no match to take by its indices",
             ),
             (
-                "luminus_kernel/src/rules/evaluate.rs method waits_on_its_head",
+                "luminus_rules/src/rules/evaluate.rs method waits_on_its_head",
                 "a spine of calls and projections on a variable opens by no rule",
             ),
             (
-                "luminus_kernel/src/writer/rule_stands.rs method pattern_at",
+                "luminus_rules/src/writer/rule_stands.rs method pattern_at",
                 "a definition waits on a match on its parameter",
             ),
         ],
@@ -735,30 +732,30 @@ const DECIDERS: &[Decider] = &[
     // class read where `ghost function` stated a kind.
     (
         "Expression::Marked",
-        "luminus_elaborator/",
+        "luminus_checker/",
         &[
             (
-                "luminus_elaborator/src/marks.rs free marking",
+                "luminus_checker/src/marks.rs free marking",
                 "the one reader of what the prefixes at the head of a node say",
             ),
             (
-                "luminus_elaborator/src/expression.rs free infer_form",
+                "luminus_checker/src/expression.rs free infer_form",
                 "sends a marked node to `marking`",
             ),
             (
-                "luminus_elaborator/src/expression.rs free infer_other",
+                "luminus_checker/src/expression.rs free infer_other",
                 "sends a marked node to `marking`",
             ),
             (
-                "luminus_elaborator/src/expression.rs free check_form",
+                "luminus_checker/src/expression.rs free check_form",
                 "sends a marked node to `marking`",
             ),
             (
-                "luminus_elaborator/src/signatures.rs free argument_holes",
+                "luminus_checker/src/signatures.rs free argument_holes",
                 "a walk of the syntax that looks through every prefix and reads none",
             ),
             (
-                "luminus_elaborator/src/blocks.rs free walk_with",
+                "luminus_checker/src/blocks.rs free walk_with",
                 "the walk of what a statement mentions, which reads no mark",
             ),
         ],
@@ -767,9 +764,9 @@ const DECIDERS: &[Decider] = &[
     // keeps the `match`es open there for a search answered there.
     (
         "check.later()",
-        "luminus_elaborator/",
+        "luminus_checker/",
         &[(
-            "luminus_elaborator/src/tokens/index.rs free later",
+            "luminus_checker/src/tokens/index.rs free later",
             "the one mark, which the index reads the log at",
         )],
     ),
@@ -778,22 +775,22 @@ const DECIDERS: &[Decider] = &[
     // caller hands it to the statement that binds it.
     (
         ".computed(",
-        "luminus_elaborator/",
+        "luminus_checker/",
         &[
             (
-                "luminus_elaborator/src/elaboration.rs method computed_value",
+                "luminus_checker/src/elaboration.rs method computed_value",
                 "the value of a part the checker computes, the part given up once read",
             ),
             (
-                "luminus_elaborator/src/expression.rs free computed",
+                "luminus_checker/src/expression.rs free computed",
                 "`constant e` where code runs, bound in front of its statement",
             ),
             (
-                "luminus_elaborator/src/writes.rs free writing_part",
+                "luminus_checker/src/writes.rs free writing_part",
                 "a constant a write names, bound in front of its statement",
             ),
             (
-                "luminus_elaborator/src/places.rs free element_address",
+                "luminus_checker/src/places.rs free element_address",
                 "the address of a cell of an array where code runs, bound in front as a \
                  constant",
             ),
@@ -801,99 +798,99 @@ const DECIDERS: &[Decider] = &[
     ),
     (
         "write_in_front(",
-        "luminus_elaborator/",
+        "luminus_checker/",
         &[
             (
-                "luminus_elaborator/src/front.rs free opened_local",
+                "luminus_checker/src/front.rs free opened_local",
                 "a local opened in front into names for its fields: a call bound in front, the \
                  tokens it gives back into scope, and a record on the path a `match` reads, of \
                  the program or of the search, so that the path is refined as it stands; and the \
                  statement reserved for the moves of a request that waits",
             ),
             (
-                "luminus_elaborator/src/tokens/moves.rs free moved_through",
+                "luminus_checker/src/tokens/moves.rs free moved_through",
                 "a move of the search through an instance: the instance, then the call of its \
                  field, each a statement in front walked where the statement in work began",
             ),
             (
-                "luminus_elaborator/src/tokens/cases.rs free written_in_front",
+                "luminus_checker/src/tokens/cases.rs free written_in_front",
                 "the `match` the search writes where an address waits on one: the tokens each \
                  case found, bound in front and opened as a call's are",
             ),
             (
-                "luminus_elaborator/src/tokens/mod.rs free refuted_in_front",
+                "luminus_checker/src/tokens/mod.rs free refuted_in_front",
                 "the contradiction that answered a request, a statement of `Empty` bound in front \
                  so that what follows reads it in one lookup",
             ),
             (
-                "luminus_elaborator/src/tokens/divided.rs free cut_through",
+                "luminus_checker/src/tokens/divided.rs free cut_through",
                 "the cut of a token through its former's instance of `Divisible`, a move of the \
                  search written in front as any move is",
             ),
             (
-                "luminus_elaborator/src/tokens/divided.rs free mended_through",
+                "luminus_checker/src/tokens/divided.rs free mended_through",
                 "the mend of a token through its former's instance of `Divisible`, a move of the \
                  search written in front as any move is",
             ),
             (
-                "luminus_elaborator/src/pieces.rs free cut_of",
+                "luminus_checker/src/pieces.rs free cut_of",
                 "the cut of an access, or of a token through its former's instance of `Shelled`, \
                  a move of the search written in front as any move is",
             ),
             (
-                "luminus_elaborator/src/pieces.rs free mend",
+                "luminus_checker/src/pieces.rs free mend",
                 "the mend of an access, a move of the search written in front as any move is",
             ),
             (
-                "luminus_elaborator/src/tokens/viewed.rs free moved",
+                "luminus_checker/src/tokens/viewed.rs free moved",
                 "a move of a view, into it or back, a move of the search written in front as any \
                  move is",
             ),
             (
-                "luminus_elaborator/src/tokens/address.rs free cast_in_front",
+                "luminus_checker/src/tokens/address.rs free cast_in_front",
                 "a token or a fact cast to the arguments a request fixes, a statement in front \
                  that uses the token as a move does",
             ),
             (
-                "luminus_elaborator/src/front.rs free taken_apart",
+                "luminus_checker/src/front.rs free taken_apart",
                 "the equation a read gives, taken apart in front so that the value read is the \
                  content",
             ),
             (
-                "luminus_elaborator/src/front.rs free bind",
+                "luminus_checker/src/front.rs free bind",
                 "a part walked for the statement in work, bound in front of it from where it began",
             ),
             (
-                "luminus_elaborator/src/front.rs free reserved_local",
+                "luminus_checker/src/front.rs free reserved_local",
                 "a statement reserved for a part whose walk waits, which hands in the unknown that stands for the part",
             ),
             (
-                "luminus_elaborator/src/walk.rs free keep_moves",
+                "luminus_checker/src/walk.rs free keep_moves",
                 "the mark of the moves of a request that waits, taken in front of its statement, \
                  where they are written once it is answered",
             ),
             (
-                "luminus_elaborator/src/loops.rs free join_point",
+                "luminus_checker/src/loops.rs free join_point",
                 "a loop's join point, which hands in no part",
             ),
             (
-                "luminus_elaborator/src/rows.rs method sides_with_exits",
+                "luminus_checker/src/rows.rs method sides_with_exits",
                 "the label the sides of a binding with else call, whose entry is walked inside, which hands in no part",
             ),
             (
-                "luminus_elaborator/src/rows.rs method join_row",
+                "luminus_checker/src/rows.rs method join_row",
                 "the join point of a body several leaves take, which hands in no part",
             ),
             (
-                "luminus_elaborator/src/writes.rs free opened",
+                "luminus_checker/src/writes.rs free opened",
                 "the statement that opens a part's tuple, which hands in no part",
             ),
             (
-                "luminus_elaborator/src/loops.rs free local_recursion",
+                "luminus_checker/src/loops.rs free local_recursion",
                 "a function's join point, which hands in no part",
             ),
             (
-                "luminus_elaborator/src/labels.rs free label",
+                "luminus_checker/src/labels.rs free label",
                 "a label, whose entry is walked inside, which hands in no part",
             ),
         ],
@@ -904,38 +901,38 @@ const DECIDERS: &[Decider] = &[
     // alone took a `match` on such a name for one that runs.
     (
         "Origin::Constant",
-        "luminus_kernel/",
+        "luminus_rules/",
         &[
             (
-                "luminus_kernel/src/rules/constant.rs method is_constant",
+                "luminus_rules/src/rules/constant.rs method is_constant",
                 "the one answer",
             ),
             (
-                "luminus_kernel/src/rules/count.rs method bound_constant",
+                "luminus_rules/src/rules/count.rs method bound_constant",
                 "the maker: a binder the checker computes",
             ),
             (
-                "luminus_kernel/src/rules/action.rs method variable_known",
+                "luminus_rules/src/rules/action.rs method variable_known",
                 "how a variable is held, for the verdict of a call through it",
             ),
             (
-                "luminus_kernel/src/rules/class.rs method held_local",
+                "luminus_rules/src/rules/class.rs method held_local",
                 "the class a local is held at",
             ),
             (
-                "luminus_kernel/src/rules/replay.rs method replay",
+                "luminus_rules/src/rules/replay.rs method replay",
                 "a mention of a key is made again, and counts no use",
             ),
             (
-                "luminus_kernel/src/rules/replay/closed.rs method bound",
+                "luminus_rules/src/rules/replay/closed.rs method bound",
                 "a constant is judged once, where its value is computed",
             ),
             (
-                "luminus_kernel/src/rules/replay/closed.rs free closed_by_origin",
+                "luminus_rules/src/rules/replay/closed.rs free closed_by_origin",
                 "closed by the origin alone, a wider question than a constant; a field and a name are followed by their events, and a constant not found closed is refused (`Wrong::ConstantNotClosed`)",
             ),
             (
-                "luminus_kernel/src/rules/replay/compiled.rs method bound",
+                "luminus_rules/src/rules/replay/compiled.rs method bound",
                 "a key has no cell in the frame, so no layout is asked of it",
             ),
         ],
@@ -946,23 +943,23 @@ const DECIDERS: &[Decider] = &[
     // next rule, as a `match` read a literal of its scrutinee.
     (
         ".checked(",
-        "luminus_elaborator/",
+        "luminus_checker/",
         &[(
-            "luminus_elaborator/src/expression.rs free by_rule",
+            "luminus_checker/src/expression.rs free by_rule",
             "the one driver of the rule, which the meeting under `checked` reaches, and \
              its steps: a list of cells seen as the array expected, the family of a cast",
         )],
     ),
     (
         ".resume(",
-        "luminus_elaborator/",
+        "luminus_checker/",
         &[
             (
-                "luminus_elaborator/src/walk.rs free take_up_alone",
+                "luminus_checker/src/walk.rs free take_up_alone",
                 "a step kept with the place it stood in, taken up there",
             ),
             (
-                "luminus_elaborator/src/unify.rs free token",
+                "luminus_checker/src/unify.rs free token",
                 "a token the search found for a binder a call left out, used where the binder was marked",
             ),
         ],
@@ -971,113 +968,113 @@ const DECIDERS: &[Decider] = &[
     // sequence says it stands (`Check::statement_part`).
     (
         ".statements.push(",
-        "luminus_kernel/src/rules/",
+        "luminus_rules/src/rules/",
         &[(
-            "luminus_kernel/src/rules/typing.rs method push_written",
+            "luminus_rules/src/rules/typing.rs method push_written",
             "the one writer of a statement of a sequence a rule writes",
         )],
     ),
     // A type found is compared with a type expected by `Check::checked`,
-    // which waits where the run can wait. The elaborator compares by
+    // which waits where the run can wait. The checker compares by
     // hand only where it builds the waiting itself, or tries a fit it
     // gives up.
     (
         "unify::fit(",
-        "luminus_elaborator/",
+        "luminus_checker/",
         &[
             (
-                "luminus_elaborator/src/unify.rs free fits_or_waits",
+                "luminus_checker/src/unify.rs free fits_or_waits",
                 "a comparison that waits: the one place it is kept",
             ),
             (
-                "luminus_elaborator/src/unify.rs free compare",
+                "luminus_checker/src/unify.rs free compare",
                 "a comparison that waited, asked again",
             ),
             (
-                "luminus_elaborator/src/expression.rs free unapplied",
+                "luminus_checker/src/expression.rs free unapplied",
                 "a fit tried and given up: whether a name stands for the function expected",
             ),
             (
-                "luminus_elaborator/src/measure.rs free fitted",
+                "luminus_checker/src/measure.rs free fitted",
                 "the fuel's type solved to the type of what the entry passes: three \
                  unknowns the fit solves, some through the unknowns quote made of them",
             ),
             (
-                "luminus_elaborator/src/some.rs free viewed",
+                "luminus_checker/src/some.rs free viewed",
                 "the values of a view found from the type asked before the rule states it, a \
                  fit whose refusal gives the part back to the mismatch it was",
             ),
             (
-                "luminus_elaborator/src/unify.rs free token",
+                "luminus_checker/src/unify.rs free token",
                 "the fit of the token found for a request that waited, which solves its open \
                  arguments before the token stands for it",
             ),
             (
-                "luminus_elaborator/src/tokens/facts.rs free fact",
+                "luminus_checker/src/tokens/facts.rs free fact",
                 "the fit of the fact found for a `_` no call gives last, which solves its open \
                  arguments before the fact stands for it",
             ),
             (
-                "luminus_elaborator/src/unify.rs free answer_all",
+                "luminus_checker/src/unify.rs free answer_all",
                 "a fit tried and given up: whether a hypothesis answers a proposition whose \
                  type holds an unknown, the next tried where a later one is left with none",
             ),
             (
-                "luminus_elaborator/src/operators.rs free from_table",
+                "luminus_checker/src/operators.rs free from_table",
                 "a fit tried and given up: whether a premise asks the goal of an instance \
                  above it on the chain of the table",
             ),
             (
-                "luminus_elaborator/src/judgment.rs free bound_at",
+                "luminus_checker/src/judgment.rs free bound_at",
                 "a fit tried and given up: whether a fact of function type bounds the depth \
                  of a part, its binders the unknowns the fit solves",
             ),
         ],
     ),
-    (".convert_fit(", "luminus_elaborator/", &[]),
-    // The kernel calls no one: a fit answers what it left blocked to its
+    (".convert_fit(", "luminus_checker/", &[]),
+    // The rules call no one: a fit answers what it left blocked to its
     // asker (`Fitted`), which goes on from the pairs in one place.
     (
         ".fits(",
-        "luminus_elaborator/",
+        "luminus_checker/",
         &[(
-            "luminus_elaborator/src/unify.rs free fit",
-            "the one asker of the kernel's fit, which goes on from what it left blocked",
+            "luminus_checker/src/unify.rs free fit",
+            "the one asker of the rules' fit, which goes on from what it left blocked",
         )],
     ),
-    // Which parts the kernel only checks is `Check::inferable`.
+    // Which parts the rules only check is `Check::inferable`.
     (
         "Form::Function",
-        "luminus_elaborator/",
+        "luminus_checker/",
         &[
             (
-                "luminus_elaborator/src/printer.rs free binders_of",
+                "luminus_checker/src/printer.rs free binders_of",
                 "the printer writes each form as text and decides nothing of it",
             ),
             (
-                "luminus_elaborator/src/printer.rs method fields_of_former",
+                "luminus_checker/src/printer.rs method fields_of_former",
                 "the printer writes each form as text and decides nothing of it",
             ),
             (
-                "luminus_elaborator/src/printer.rs method result_of",
+                "luminus_checker/src/printer.rs method result_of",
                 "the printer writes each form as text and decides nothing of it",
             ),
             (
-                "luminus_elaborator/src/printer.rs method term",
+                "luminus_checker/src/printer.rs method term",
                 "the printer writes each form as text and decides nothing of it",
             ),
         ],
     ),
     (
         "Form::Tuple",
-        "luminus_elaborator/",
+        "luminus_checker/",
         &[
             (
-                "luminus_elaborator/src/printer.rs method fields_of_type",
+                "luminus_checker/src/printer.rs method fields_of_type",
                 "the printer writes each form as text and decides nothing of it",
             ),
             (
-                "luminus_elaborator/src/printer.rs method term",
+                "luminus_checker/src/printer.rs method term",
                 "the printer writes each form as text and decides nothing of it",
             ),
         ],
@@ -1087,9 +1084,9 @@ const DECIDERS: &[Decider] = &[
     // met an unknown not solved yet (`convert.rs`, `No`).
     (
         "No { made",
-        "luminus_kernel/",
+        "luminus_rules/",
         &[(
-            "luminus_kernel/src/rules/convert.rs method different_after",
+            "luminus_rules/src/rules/convert.rs method different_after",
             "the one maker of a difference, from the reading that found it",
         )],
     ),
@@ -1101,39 +1098,39 @@ const DECIDERS: &[Decider] = &[
     // and only these ask them.
     (
         "quietly(",
-        "luminus_elaborator/",
+        "luminus_checker/",
         &[
             (
-                "luminus_elaborator/src/deciders.rs the module",
+                "luminus_checker/src/deciders.rs the module",
                 "the two declared",
             ),
             (
-                "luminus_elaborator/src/decided.rs free from_given",
+                "luminus_checker/src/decided.rs free from_given",
                 "the closure of decided equality asks the arithmetic with its hypotheses \
                  given, and reads no scope",
             ),
             (
-                "luminus_elaborator/src/casts.rs free decided_equation",
+                "luminus_checker/src/casts.rs free decided_equation",
                 "the proof of a pair of a cast, where the walk stands",
             ),
             (
-                "luminus_elaborator/src/tokens/request.rs free prove",
+                "luminus_checker/src/tokens/request.rs free prove",
                 "what the search for tokens asks where it stands",
             ),
             (
-                "luminus_elaborator/src/measure.rs free below",
+                "luminus_checker/src/measure.rs free below",
                 "the measure going down at a call, where the call stands",
             ),
             (
-                "luminus_elaborator/src/measure.rs free step_at",
+                "luminus_checker/src/measure.rs free step_at",
                 "what the measure does at a call, where the call stands",
             ),
             (
-                "luminus_elaborator/src/measure.rs free nested_fuel",
+                "luminus_checker/src/measure.rs free nested_fuel",
                 "that the measure of an order is objective",
             ),
             (
-                "luminus_elaborator/src/rows.rs free respected",
+                "luminus_checker/src/rows.rs free respected",
                 "the proof a match on a class of a quotient owes",
             ),
         ],
@@ -1144,22 +1141,22 @@ const DECIDERS: &[Decider] = &[
     // otherwise where none was made (unit 64).
     (
         ".searching",
-        "luminus_elaborator/",
+        "luminus_checker/",
         &[
             (
-                "luminus_elaborator/src/deciders.rs free searching",
+                "luminus_checker/src/deciders.rs free searching",
                 "the one maker of the budget of the question in work",
             ),
             (
-                "luminus_elaborator/src/deciders.rs free budget",
+                "luminus_checker/src/deciders.rs free budget",
                 "the budget, through the goal asked",
             ),
             (
-                "luminus_elaborator/src/deciders.rs free hole_quietly",
+                "luminus_checker/src/deciders.rs free hole_quietly",
                 "refuses where a question is in work",
             ),
             (
-                "luminus_elaborator/src/deciders.rs free quietly",
+                "luminus_checker/src/deciders.rs free quietly",
                 "refuses where a question is in work and no hypotheses are given",
             ),
         ],
@@ -1170,14 +1167,14 @@ const DECIDERS: &[Decider] = &[
     // raw attempt is held open only where a closure cannot hold it.
     (
         "begin_attempt(",
-        "luminus_elaborator/",
+        "luminus_checker/",
         &[
             (
-                "luminus_elaborator/src/elaboration.rs free attempt",
+                "luminus_checker/src/elaboration.rs free attempt",
                 "the one attempt, a closure",
             ),
             (
-                "luminus_elaborator/src/unify.rs free answer_all",
+                "luminus_checker/src/unify.rs free answer_all",
                 "a stack of choices, each an attempt open across the loop that takes the next; \
                  what leaves one given up is the loop's place in it",
             ),
@@ -1191,42 +1188,39 @@ const DECIDERS: &[Decider] = &[
     // did until unit 62).
     (
         "in_own_scope(",
-        "luminus_elaborator/",
+        "luminus_checker/",
         &[
             (
-                "luminus_elaborator/src/deciders.rs free contradicted",
+                "luminus_checker/src/deciders.rs free contradicted",
                 "a hole only a contradiction decides, asked where it was made",
             ),
             (
-                "luminus_elaborator/src/deciders.rs free hole_quietly",
+                "luminus_checker/src/deciders.rs free hole_quietly",
                 "a goal asked quietly, outside every decider (it refuses inside one)",
             ),
+            ("luminus_checker/src/deciders.rs free quietly", "the same"),
             (
-                "luminus_elaborator/src/deciders.rs free quietly",
-                "the same",
-            ),
-            (
-                "luminus_elaborator/src/unify.rs free answer_all",
+                "luminus_checker/src/unify.rs free answer_all",
                 "the stage that answers the propositions with unknowns together",
             ),
             (
-                "luminus_elaborator/src/unify.rs free default",
+                "luminus_checker/src/unify.rs free default",
                 "the stage of a default, which reads the binder where it was made",
             ),
             (
-                "luminus_elaborator/src/unify.rs free from_table",
+                "luminus_checker/src/unify.rs free from_table",
                 "the stage of the table of instances",
             ),
             (
-                "luminus_elaborator/src/unify.rs free propositions_with_unknowns",
+                "luminus_checker/src/unify.rs free propositions_with_unknowns",
                 "the same stage, choosing which propositions it answers",
             ),
             (
-                "luminus_elaborator/src/unify.rs free staged",
+                "luminus_checker/src/unify.rs free staged",
                 "the stages of the driver: a hypothesis and the deciders",
             ),
             (
-                "luminus_elaborator/src/unify.rs free token",
+                "luminus_checker/src/unify.rs free token",
                 "the stage of the search for a token",
             ),
         ],
@@ -1235,9 +1229,9 @@ const DECIDERS: &[Decider] = &[
     // one that holds no value of the region.
     (
         "Leaves for ",
-        "luminus_elaborator/",
+        "luminus_checker/",
         &[(
-            "luminus_elaborator/src/elaboration.rs the module",
+            "luminus_checker/src/elaboration.rs the module",
             "the one list of what leaves an attempt given up",
         )],
     ),
@@ -1247,14 +1241,14 @@ const DECIDERS: &[Decider] = &[
     // presses the claims on its path first (unit 26c).
     (
         "crate::tokens::pressed(",
-        "luminus_elaborator/",
+        "luminus_checker/",
         &[
             (
-                "luminus_elaborator/src/meetings.rs free met",
+                "luminus_checker/src/meetings.rs free met",
                 "an end of a `match` or a block, before what crosses is read",
             ),
             (
-                "luminus_elaborator/src/heads.rs free path",
+                "luminus_checker/src/heads.rs free path",
                 "a call of a loop, before the tokens that answer its parts are read",
             ),
         ],
@@ -1265,22 +1259,22 @@ const DECIDERS: &[Decider] = &[
     // stage handed a token builds it from nothing (unit 26c).
     (
         "answered_by_search(",
-        "luminus_elaborator/",
+        "luminus_checker/",
         &[
             (
-                "luminus_elaborator/src/unify.rs free solved_with",
+                "luminus_checker/src/unify.rs free solved_with",
                 "no comparison solves a request the search answers",
             ),
             (
-                "luminus_elaborator/src/unify.rs method of",
+                "luminus_checker/src/unify.rs method of",
                 "a value stage is handed only what the search does not answer",
             ),
             (
-                "luminus_elaborator/src/unify.rs free staged",
+                "luminus_checker/src/unify.rs free staged",
                 "the stage of the search takes only what it answers",
             ),
             (
-                "luminus_elaborator/src/unify.rs the module",
+                "luminus_checker/src/unify.rs the module",
                 "the one reader, declared",
             ),
         ],
@@ -1292,21 +1286,21 @@ const DECIDERS: &[Decider] = &[
     // order (units 25 and 25b).
     (
         "ByStages(())",
-        "luminus_elaborator/",
+        "luminus_checker/",
         &[
             (
-                "luminus_elaborator/src/unify.rs free staged",
+                "luminus_checker/src/unify.rs free staged",
                 "the one maker: a stage asked by the driver of stages",
             ),
             (
-                "luminus_elaborator/src/unify.rs the module",
+                "luminus_checker/src/unify.rs the module",
                 "the type declared",
             ),
         ],
     ), // A decided term is read in the block it is written into: the rules
     // and the instances its reading reads are those the block states. So
     // a node is built by the rule that read it, by the writer of a hole
-    // the elaborator read in the block in work, and by quote, which reads
+    // the checker read in the block in work, and by quote, which reads
     // it again where it writes it (`decided_reads`). One that copied it
     // into another block read nothing there (unit 62).
     (
@@ -1314,28 +1308,28 @@ const DECIDERS: &[Decider] = &[
         "luminus_",
         &[
             (
-                "luminus_kernel/src/rules/decided.rs method taken",
+                "luminus_rules/src/rules/decided.rs method taken",
                 "the rule, which read it",
             ),
             (
-                "luminus_kernel/src/writer/writes.rs method closed_decided",
-                "the hole the elaborator read in the block in work",
+                "luminus_rules/src/writer/writes.rs method closed_decided",
+                "the hole the checker read in the block in work",
             ),
             (
-                "luminus_kernel/src/writer/quote.rs method of_neutral",
+                "luminus_rules/src/writer/quote.rs method of_neutral",
                 "a decided value written back, read again by `decided_reads`",
             ),
         ],
     ),
-    // A block that stood holds the kernel's `Admitted`, which only the
-    // kernel makes (`luminus_elaborator`, `Elaborated`). That a statement
+    // A block that stood holds the rules' `Admitted`, which only the
+    // rules make (`luminus_checker`, `Elaborated`). That a statement
     // with no member stood, so that there is no block to admit, is what
     // the type cannot say: one place says it.
     (
         "Standing::Stands(None)",
         "luminus_",
         &[(
-            "luminus_elaborator/src/definition.rs free elaborate",
+            "luminus_checker/src/definition.rs free elaborate",
             "the block of no member, whose every statement stood",
         )],
     ),
@@ -1345,17 +1339,17 @@ const DECIDERS: &[Decider] = &[
     // types hold (unit 40).
     (
         "functions::signature(",
-        "luminus_elaborator/",
+        "luminus_checker/",
         &[(
-            "luminus_elaborator/src/local.rs free read",
+            "luminus_checker/src/local.rs free read",
             "the signature of a function a block binds, read where it is written",
         )],
     ),
     (
         "type_chooses_at_compile_time(",
-        "luminus_elaborator/",
+        "luminus_checker/",
         &[(
-            "luminus_elaborator/src/local.rs free read",
+            "luminus_checker/src/local.rs free read",
             "whether that function is a member of its own, asked of the one reading",
         )],
     ),
@@ -1365,19 +1359,19 @@ const DECIDERS: &[Decider] = &[
     // Each place that takes it so says why no answer rests on it.
     (
         "Quietly::Stopped(_)",
-        "luminus_elaborator/",
+        "luminus_checker/",
         &[
             (
-                "luminus_elaborator/src/measure.rs free nested_fuel",
+                "luminus_checker/src/measure.rs free nested_fuel",
                 "a fuel whose rest is not shown objective is not taken: the definition is measured otherwise, or refused for that",
             ),
             (
-                "luminus_elaborator/src/measure.rs free step_at",
+                "luminus_checker/src/measure.rs free step_at",
                 "a measure not shown smaller in one order is asked in another; a measure found is proved",
             ),
         ],
     ),
-    ("Proved::Stopped(_)", "luminus_elaborator/", &[]),
+    ("Proved::Stopped(_)", "luminus_checker/", &[]),
     // A refusal taken whatever it holds is no answer, and a bound passed
     // in it is then read as one: a hole of `Valid` said its bytes were no
     // value where the check had run out of steps (unit 47). Each place
@@ -1385,18 +1379,18 @@ const DECIDERS: &[Decider] = &[
     // hands the stop on.
     (
         "Stop::Refusal(_)",
-        "luminus_elaborator/",
+        "luminus_checker/",
         &[
             (
-                "luminus_elaborator/src/deciders.rs free quietly",
+                "luminus_checker/src/deciders.rs free quietly",
                 "a goal asked quietly: the bound is handed on first, and any other refusal is no answer",
             ),
             (
-                "luminus_elaborator/src/elaboration.rs free stopped",
+                "luminus_checker/src/elaboration.rs free stopped",
                 "an attempt a refusal ended is given up, and the stop handed on",
             ),
             (
-                "luminus_elaborator/src/heads.rs free value_of",
+                "luminus_checker/src/heads.rs free value_of",
                 "a part of a head kept is none where its type is refused there: the bound is handed on first",
             ),
         ],
@@ -1409,9 +1403,9 @@ const DECIDERS: &[Decider] = &[
     // `match` on an address (`tags.rs`) a third time.
     (
         "check.content_value(",
-        "luminus_elaborator/",
+        "luminus_checker/",
         &[(
-            "luminus_elaborator/src/heads.rs free content_value",
+            "luminus_checker/src/heads.rs free content_value",
             "the one reader of a content where a step stands",
         )],
     ),
@@ -1420,54 +1414,54 @@ const DECIDERS: &[Decider] = &[
     // type leaves by its indices.
     (
         ".cut_pieces(",
-        "luminus_elaborator/",
+        "luminus_checker/",
         &[(
-            "luminus_elaborator/src/heads.rs free cut_pieces",
+            "luminus_checker/src/heads.rs free cut_pieces",
             "the one reader of a cut where a step stands",
         )],
     ),
     (
         ".divided_pieces(",
-        "luminus_elaborator/",
+        "luminus_checker/",
         &[(
-            "luminus_elaborator/src/heads.rs free divided_pieces",
+            "luminus_checker/src/heads.rs free divided_pieces",
             "the one reader of a cut by `Divisible` where a step stands",
         )],
     ),
     (
         ".content_constructor(",
-        "luminus_elaborator/",
+        "luminus_checker/",
         &[(
-            "luminus_elaborator/src/heads.rs free content_constructor",
+            "luminus_checker/src/heads.rs free content_constructor",
             "the one reader of the constructor a content holds where a step stands",
         )],
     ),
     (
         ".kept_constructor(",
-        "luminus_elaborator/",
+        "luminus_checker/",
         &[(
-            "luminus_elaborator/src/heads.rs free kept_constructor",
+            "luminus_checker/src/heads.rs free kept_constructor",
             "the one reader of the constructor a shell keeps where a step stands",
         )],
     ),
-    // Whether a token is whole is read so too: the kernel's answer
+    // Whether a token is whole is read so too: the rules' answer
     // refuses with the unknown it waits on, and the one reader keeps a
     // part of a head it reaches. Read as it stood, a carried access's part
     // was "not whole" and every cut, mend and write of a whole cell after
     // it was LUS4019 (unit 41).
     (
         ".is_whole(",
-        "luminus_elaborator/",
+        "luminus_checker/",
         &[(
-            "luminus_elaborator/src/heads.rs free is_whole",
+            "luminus_checker/src/heads.rs free is_whole",
             "the one reader of whether a part is the whole where a step stands",
         )],
     ),
     (
         "check.alone(",
-        "luminus_elaborator/",
+        "luminus_checker/",
         &[(
-            "luminus_elaborator/src/statements.rs free alone",
+            "luminus_checker/src/statements.rs free alone",
             "the one reader of the constructor a type leaves where a step stands",
         )],
     ),
@@ -1479,245 +1473,245 @@ const DECIDERS: &[Decider] = &[
     // `fill`). Each other reader of a `_` asks another question.
     (
         "Expression::Hole",
-        "luminus_elaborator/",
+        "luminus_checker/",
         &[
             (
-                "luminus_elaborator/src/expression.rs free left_out",
+                "luminus_checker/src/expression.rs free left_out",
                 "the one answer: an entry that leaves its binder out",
             ),
             (
-                "luminus_elaborator/src/expression.rs free written_type",
+                "luminus_checker/src/expression.rs free written_type",
                 "a `_` where a type is written is a type to find",
             ),
             (
-                "luminus_elaborator/src/expression.rs free infer_other",
+                "luminus_checker/src/expression.rs free infer_other",
                 "a `_` walked where no type is asked",
             ),
             (
-                "luminus_elaborator/src/expression.rs free check_form",
+                "luminus_checker/src/expression.rs free check_form",
                 "a `_` walked against a type: a hole or a request",
             ),
             (
-                "luminus_elaborator/src/statements.rs free takes_its_type",
+                "luminus_checker/src/statements.rs free takes_its_type",
                 "a form whose value takes the type asked of it",
             ),
             (
-                "luminus_elaborator/src/blocks.rs free walk_with",
+                "luminus_checker/src/blocks.rs free walk_with",
                 "a form that names nothing",
             ),
             (
-                "luminus_elaborator/src/signatures.rs free argument_holes",
+                "luminus_checker/src/signatures.rs free argument_holes",
                 "a `_` entry of a call in a signature is a binder of it",
             ),
             (
-                "luminus_elaborator/src/signatures.rs method default",
+                "luminus_checker/src/signatures.rs method default",
                 "a default `= _` is found",
             ),
         ],
     ),
     // A comparison as it stands answers equal, apart, or what it waits on
-    // (`luminus_kernel`, `AsItStands`), and the elaborator reads it in one
+    // (`luminus_rules`, `AsItStands`), and the checker reads it in one
     // place, the door of a loop's head, which keeps a part the answer
     // would rest on (`heads.rs`, `compared_where_it_stands`): read as a
     // yes or no it answered "no" where a part was not decided yet, and
     // four units chose a move by that "no" (34, 36, 47, 38).
     (
         ".compared_as_it_stands_asked(",
-        "luminus_elaborator/",
+        "luminus_checker/",
         &[
             (
-                "luminus_elaborator/src/heads.rs method converts_as_it_stands",
+                "luminus_checker/src/heads.rs method converts_as_it_stands",
                 "the door: a comparison where a step stands",
             ),
             (
-                "luminus_elaborator/src/heads.rs method converts_with_parts_open",
+                "luminus_checker/src/heads.rs method converts_with_parts_open",
                 "the comparison where a part that differs opens",
             ),
         ],
     ),
     (
         ".compared_levels_aside(",
-        "luminus_elaborator/",
+        "luminus_checker/",
         &[(
-            "luminus_elaborator/src/heads.rs method converts_levels_aside",
+            "luminus_checker/src/heads.rs method converts_levels_aside",
             "the door, with levels aside",
         )],
     ),
     // The kind of a join point is the kind of the code where it stands,
-    // which the kernel's count says (`Check::kind_here`): three join
+    // which the rules' count says (`Check::kind_here`): three join
     // points chose it by the standing alone and made one that runs in a
     // tracked function, which a call there refused (LUS4021).
-    ("=> luminus_terms::Kind::Runs", "luminus_elaborator/", &[]),
-    ("=> Kind::Runs", "luminus_elaborator/", &[]),
-    // A value read by its shape (`luminus_kernel`, `shape.rs`), where an
+    ("=> luminus_terms::Kind::Runs", "luminus_checker/", &[]),
+    ("=> Kind::Runs", "luminus_checker/", &[]),
+    // A value read by its shape (`luminus_rules`, `shape.rs`), where an
     // unknown at the head is one of the answers: a reader that sends what
     // it does not match to an `else` takes a part of a loop's head for
-    // "none". So the elaborator reads a value by its shape through one
+    // "none". So the checker reads a value by its shape through one
     // reader for each question (`shapes.rs`), told where it reads, and
     // the places below read every shape, name the unknown, or read a
     // term as written, before it is opened.
     (
         ".shape(",
-        "luminus_elaborator/",
+        "luminus_checker/",
         &[
             (
-                "luminus_elaborator/src/cases.rs free constructor_head",
-                "a list written as a literal read as its constructors, as the kernel reads it",
+                "luminus_checker/src/cases.rs free constructor_head",
+                "a list written as a literal read as its constructors, as the rules read it",
             ),
             (
-                "luminus_elaborator/src/cases.rs free waited",
+                "luminus_checker/src/cases.rs free waited",
                 "the walk for what a value waits on by a `match`, through every head",
             ),
             (
-                "luminus_elaborator/src/constructors.rs free constructing",
+                "luminus_checker/src/constructors.rs free constructing",
                 "an unknown type expected of a constructor is its own error, LUS2014",
             ),
             (
-                "luminus_elaborator/src/decide.rs free at_head",
+                "luminus_checker/src/decide.rs free at_head",
                 "the stop of `goal_head`, which waited on an unknown before",
             ),
             (
-                "luminus_elaborator/src/decide.rs free decided_at",
+                "luminus_checker/src/decide.rs free decided_at",
                 "the stop of `goal_head`, which waited on an unknown before",
             ),
             (
-                "luminus_elaborator/src/deciders.rs free played_at",
+                "luminus_checker/src/deciders.rs free played_at",
                 "the stop of `goal_head`, which waited on an unknown before",
             ),
             (
-                "luminus_elaborator/src/equality.rs free call_node",
+                "luminus_checker/src/equality.rs free call_node",
                 "decided equality: a term as written, before it is opened, interned by its head",
             ),
             (
-                "luminus_elaborator/src/equality.rs free closed",
+                "luminus_checker/src/equality.rs free closed",
                 "decided equality: a node of the closure that is a literal, as written",
             ),
             (
-                "luminus_elaborator/src/equality.rs free computed",
+                "luminus_checker/src/equality.rs free computed",
                 "decided equality: a value computed as far as it goes, a literal or a variable",
             ),
             (
-                "luminus_elaborator/src/equality.rs free holds_equal",
+                "luminus_checker/src/equality.rs free holds_equal",
                 "decided equality: a call as written, rigid or waiting",
             ),
             (
-                "luminus_elaborator/src/equality.rs free intern_once",
+                "luminus_checker/src/equality.rs free intern_once",
                 "decided equality: a term as written, by every head the closure interns",
             ),
             (
-                "luminus_elaborator/src/equality.rs free without_body",
+                "luminus_checker/src/equality.rs free without_body",
                 "decided equality: the member at the head of a call that waits",
             ),
             (
-                "luminus_elaborator/src/equality.rs free written_calls",
+                "luminus_checker/src/equality.rs free written_calls",
                 "decided equality: the calls a goal writes, rigid or waiting",
             ),
             (
-                "luminus_elaborator/src/expression.rs free may_be_sort",
+                "luminus_checker/src/expression.rs free may_be_sort",
                 "a type that is a sort or may become one: an unknown or a call that waits",
             ),
             (
-                "luminus_elaborator/src/expression.rs free signs_of",
+                "luminus_checker/src/expression.rs free signs_of",
                 "waits on an unknown head where the fields of a type are asked",
             ),
             (
-                "luminus_elaborator/src/judgment.rs free bound_at",
+                "luminus_checker/src/judgment.rs free bound_at",
                 "a rule's reading of the bounded side of an order, which answers a refusal",
             ),
             (
-                "luminus_elaborator/src/local.rs free held",
+                "luminus_checker/src/local.rs free held",
                 "`Names::shape`, the block of a shape, no value",
             ),
             (
-                "luminus_elaborator/src/meetings.rs free arguments",
+                "luminus_checker/src/meetings.rs free arguments",
                 "where paths meet a type is read before any definition in it unfolds",
             ),
             (
-                "luminus_elaborator/src/meetings.rs free same_head",
+                "luminus_checker/src/meetings.rs free same_head",
                 "where paths meet a type is read before any definition in it unfolds",
             ),
             (
-                "luminus_elaborator/src/operators.rs free head_member",
+                "luminus_checker/src/operators.rs free head_member",
                 "the member a value is read to through the unfoldings of its own block",
             ),
             (
-                "luminus_elaborator/src/outside.rs free shape",
+                "luminus_checker/src/outside.rs free shape",
                 "`Names::shape`, the block of a shape, no value",
             ),
             (
-                "luminus_elaborator/src/roles.rs free played_call",
+                "luminus_checker/src/roles.rs free played_call",
                 "a call of a role's member read through its bindings, before a definition unfolds",
             ),
             (
-                "luminus_elaborator/src/rows.rs method kind",
+                "luminus_checker/src/rows.rs method kind",
                 "waits on an unknown head where the constructors of a type are asked",
             ),
             (
-                "luminus_elaborator/src/shapes.rs free called_as_it_stands",
+                "luminus_checker/src/shapes.rs free called_as_it_stands",
                 "the one reader of the member at a value's head",
             ),
             (
-                "luminus_elaborator/src/shapes.rs free kind",
+                "luminus_checker/src/shapes.rs free kind",
                 "the one reader of the kind of a type",
             ),
             (
-                "luminus_elaborator/src/shapes.rs free literal",
+                "luminus_checker/src/shapes.rs free literal",
                 "the one reader of whether a value is a literal",
             ),
             (
-                "luminus_elaborator/src/shapes.rs free member_called",
+                "luminus_checker/src/shapes.rs free member_called",
                 "the one reader of the member a value is a call of, rigid or waiting",
             ),
             (
-                "luminus_elaborator/src/shapes.rs free stuck",
+                "luminus_checker/src/shapes.rs free stuck",
                 "the one reader of the neutral a value is",
             ),
             (
-                "luminus_elaborator/src/some.rs free view_at",
+                "luminus_checker/src/some.rs free view_at",
                 "waits on an unknown value a view is asked at",
             ),
             (
-                "luminus_elaborator/src/statements.rs free block_value",
+                "luminus_checker/src/statements.rs free block_value",
                 "a body with no value at a tuple, a record or an unknown type",
             ),
             (
-                "luminus_elaborator/src/tags.rs free in_cell",
+                "luminus_checker/src/tags.rs free in_cell",
                 "a value in a cell a branch can name: a variable, a path or a constructor",
             ),
             (
-                "luminus_elaborator/src/tokens/mod.rs free refuted_arguments",
+                "luminus_checker/src/tokens/mod.rs free refuted_arguments",
                 "an argument of a request that is an unknown, refuted by the contradiction",
             ),
             (
-                "luminus_elaborator/src/tokens/request.rs free headed",
+                "luminus_checker/src/tokens/request.rs free headed",
                 "the search reads the type a request asks by every head",
             ),
             (
-                "luminus_elaborator/src/tokens/request.rs free matched",
+                "luminus_checker/src/tokens/request.rs free matched",
                 "the search compares a candidate with a request by every head",
             ),
             (
-                "luminus_elaborator/src/tuples.rs free tuple",
+                "luminus_checker/src/tuples.rs free tuple",
                 "a tuple at an unknown type makes its own",
             ),
             (
-                "luminus_elaborator/src/unify.rs free side_of",
+                "luminus_checker/src/unify.rs free side_of",
                 "unification: the head a side of an equation is kept under, as it stands",
             ),
             (
-                "luminus_elaborator/src/unify.rs free solved_with",
+                "luminus_checker/src/unify.rs free solved_with",
                 "unification: the unknown and the environment it is read in",
             ),
             (
-                "luminus_elaborator/src/unify.rs free spine",
+                "luminus_checker/src/unify.rs free spine",
                 "unification: an unknown applied to variables, Miller's pattern",
             ),
             (
-                "luminus_elaborator/src/unify.rs free under_number",
+                "luminus_checker/src/unify.rs free under_number",
                 "unification: a member with no body at an unknown, as a number",
             ),
             (
-                "luminus_elaborator/src/valid.rs free closed_number",
+                "luminus_checker/src/valid.rs free closed_number",
                 "a closed number, a literal or the constructors of the `Natural`",
             ),
         ],
@@ -1727,72 +1721,72 @@ const DECIDERS: &[Decider] = &[
     // leaves apart, which proves less and chooses nothing.
     (
         ".converts_with_parts_open(",
-        "luminus_elaborator/",
+        "luminus_checker/",
         &[
             (
-                "luminus_elaborator/src/meetings.rs free differ",
+                "luminus_checker/src/meetings.rs free differ",
                 "the parts that differ where paths meet open",
             ),
             (
-                "luminus_elaborator/src/meetings.rs free decide",
+                "luminus_checker/src/meetings.rs free decide",
                 "the opened parts of a meeting that are one field",
             ),
             (
-                "luminus_elaborator/src/meetings.rs free read_back",
+                "luminus_checker/src/meetings.rs free read_back",
                 "a part read back over a variable where every end agrees",
             ),
             (
-                "luminus_elaborator/src/log_entries.rs free converts",
+                "luminus_checker/src/log_entries.rs free converts",
                 "the taking off of a log's start where a meeting or a head decides its parts by it",
             ),
             (
-                "luminus_elaborator/src/meetings.rs free logged",
+                "luminus_checker/src/meetings.rs free logged",
                 "the starts of a log that keep as much, one where their indices are one",
             ),
             (
-                "luminus_elaborator/src/heads.rs free holds",
+                "luminus_checker/src/heads.rs free holds",
                 "a head's decision: whether a part's place at a call is of its candidate's type",
             ),
             (
-                "luminus_elaborator/src/loops.rs free followed",
+                "luminus_checker/src/loops.rs free followed",
                 "the written variables a part of a head may follow, its candidates",
             ),
             (
-                "luminus_elaborator/src/tokens/request.rs free compared_same",
+                "luminus_checker/src/tokens/request.rs free compared_same",
                 "a head's decision (`same_part`); the search asks it inside the door (`same_argument`)",
             ),
             (
-                "luminus_elaborator/src/equality.rs free search",
+                "luminus_checker/src/equality.rs free search",
                 "decided equality reads a goal: two sides that convert",
             ),
             (
-                "luminus_elaborator/src/equality.rs free intern_level",
+                "luminus_checker/src/equality.rs free intern_level",
                 "decided equality reads a goal: a node met again",
             ),
             (
-                "luminus_elaborator/src/equality.rs free intern_once",
+                "luminus_checker/src/equality.rs free intern_once",
                 "decided equality reads a goal: a value met again",
             ),
             (
-                "luminus_elaborator/src/equality.rs free other_leaf",
+                "luminus_checker/src/equality.rs free other_leaf",
                 "decided equality reads a goal: one leaf for values that convert",
             ),
             (
-                "luminus_elaborator/src/equality.rs free seen_node",
+                "luminus_checker/src/equality.rs free seen_node",
                 "decided equality reads a goal: one head for each array type",
             ),
             (
-                "luminus_elaborator/src/equality.rs free tuple_head",
+                "luminus_checker/src/equality.rs free tuple_head",
                 "decided equality reads a goal: one head for each tuple type",
             ),
             (
-                "luminus_elaborator/src/equality.rs free field_head",
+                "luminus_checker/src/equality.rs free field_head",
                 "decided equality reads a goal: one head for each field",
             ),
         ],
     ),
     // What a branch of a `match` binds after its fields is one answer,
-    // the rule's (`luminus_kernel`, `matching.rs`, `bound_equations`),
+    // the rule's (`luminus_rules`, `matching.rs`, `bound_equations`),
     // which the probe gives whoever writes a branch: two writers that
     // counted the hypotheses themselves wrote a proof the rule refused
     // (unit 38). A branch is written with its hypotheses by the rule, by
@@ -1800,48 +1794,48 @@ const DECIDERS: &[Decider] = &[
     // checked states.
     (
         ".branch_with(",
-        "luminus_kernel/",
+        "luminus_rules/",
         &[
             (
-                "luminus_kernel/src/writer/builder.rs method write_branch",
+                "luminus_rules/src/writer/builder.rs method write_branch",
                 "the node of a branch a rule writes, the hypotheses it asked",
             ),
             (
-                "luminus_kernel/src/writer/proof.rs method part_level",
+                "luminus_rules/src/writer/proof.rs method part_level",
                 "a proof by cases on a variable, its hypotheses those of the probe (`case_binders`)",
             ),
             (
-                "luminus_kernel/src/writer/proof.rs method cases_over",
+                "luminus_rules/src/writer/proof.rs method cases_over",
                 "a proof by cases on a value, its hypotheses those of the probe of the value",
             ),
             (
-                "luminus_kernel/src/writer/quote.rs method match_written",
+                "luminus_rules/src/writer/quote.rs method match_written",
                 "a `match` written back, what it states, as many as the probe of a variable gives where its scrutinee is the variable of a motive",
             ),
             (
-                "luminus_kernel/src/writer/quote.rs method sequence",
+                "luminus_rules/src/writer/quote.rs method sequence",
                 "a statement that takes a value apart written back, what it states",
             ),
         ],
     ),
     (
         "bound_equations(",
-        "luminus_kernel/",
+        "luminus_rules/",
         &[
             (
-                "luminus_kernel/src/rules/matching.rs the module",
+                "luminus_rules/src/rules/matching.rs the module",
                 "the answer, where it is defined",
             ),
             (
-                "luminus_kernel/src/rules/matching.rs method hypotheses",
+                "luminus_rules/src/rules/matching.rs method hypotheses",
                 "the rule, at a branch of a `match`",
             ),
             (
-                "luminus_kernel/src/rules/matching.rs method bind",
+                "luminus_rules/src/rules/matching.rs method bind",
                 "the rule, at a statement that takes a value apart",
             ),
             (
-                "luminus_kernel/src/writer/search.rs method probe",
+                "luminus_rules/src/writer/search.rs method probe",
                 "the probe, for whoever writes a branch",
             ),
         ],
@@ -1852,9 +1846,9 @@ const DECIDERS: &[Decider] = &[
     // monoid's fields by another place.
     (
         "stated.logs",
-        "luminus_elaborator/",
+        "luminus_checker/",
         &[(
-            "luminus_elaborator/src/log_entries.rs free stated",
+            "luminus_checker/src/log_entries.rs free stated",
             "the logs of a token's former, which `logs_of` makes the monoids of at its arguments and `declares_log` asks of",
         )],
     ),
@@ -1905,18 +1899,18 @@ const CONSTANTS: &[(&str, &[&str], &str)] = &[
         "the sizes of a test of the store",
     ),
     (
-        "luminus_elaborator/src/call.rs",
+        "luminus_checker/src/call.rs",
         &["SCANNED"],
         "tuning: how many binders a name is looked for among before a map is made; \
          either way finds the same binder",
     ),
     (
-        "luminus_elaborator/src/context.rs",
+        "luminus_checker/src/context.rs",
         &["KIND", "KINDS"],
         "a mark: the kind of a frame, and how many kinds there are",
     ),
     (
-        "luminus_kernel/src/rules/cells.rs",
+        "luminus_rules/src/rules/cells.rs",
         &[
             "AT_OFFSET_BINDERS",
             "AT_OFFSET_ELEMENT",
@@ -1931,29 +1925,29 @@ const CONSTANTS: &[(&str, &[&str], &str)] = &[
          of each the step of an address reads",
     ),
     (
-        "luminus_kernel/src/rules/count.rs",
+        "luminus_rules/src/rules/count.rs",
         &["NONE"],
         "a mark: no event, at the end or the start of a record of the log",
     ),
     (
-        "luminus_kernel/src/rules/layout.rs",
+        "luminus_rules/src/rules/layout.rs",
         &["WORD"],
         "the bytes of a word of the target, which an address and a code address are \
          (language/compilation.md, Layout)",
     ),
     (
-        "luminus_kernel/src/rules/layout.rs",
+        "luminus_rules/src/rules/layout.rs",
         &["VECTOR_ALIGN"],
         "the greatest alignment of a vector, which `malloc` gives on every target \
          (language/compilation.md, Layout)",
     ),
     (
-        "luminus_kernel/src/rules/reads.rs",
+        "luminus_rules/src/rules/reads.rs",
         &["WHOLE"],
         "a mark: a variable read whole, not a field of it",
     ),
     (
-        "luminus_kernel/src/rules/evaluate.rs",
+        "luminus_rules/src/rules/evaluate.rs",
         &["EVERY"],
         "tuning: how often the bound of space is asked, which refuses the same at \
          any spacing since it is asked again after each collection",
@@ -2049,7 +2043,7 @@ const CONSTANTS: &[(&str, &[&str], &str)] = &[
         "the tags of a step of a certificate, in its first word",
     ),
     (
-        "luminus_kernel/src/rules/reading.rs",
+        "luminus_rules/src/rules/reading.rs",
         &[
             "TRUNCATED",
             "HALF",
@@ -2072,7 +2066,7 @@ const CONSTANTS: &[(&str, &[&str], &str)] = &[
         "a mark: a start of the sites that is absolute, not relative",
     ),
     (
-        "luminus_elaborator/src/measure.rs",
+        "luminus_checker/src/measure.rs",
         &["MOST_COLUMNS"],
         "a bound: the columns of candidates a part's measure is searched among, one choice a \
          definition; past it the search stops and says so (LUS9002)",
@@ -2090,8 +2084,8 @@ fn every_recursion_passes_a_guard_or_is_listed() {
     let mut found = BTreeSet::new();
     for file in sources() {
         let text = std::fs::read_to_string(&file).expect("a source is read");
-        let kernel = name_of(&file).starts_with("luminus_kernel/");
-        for function in unguarded_cycles(&strip(&text), kernel) {
+        let rules = name_of(&file).starts_with("luminus_rules/");
+        for function in unguarded_cycles(&strip(&text), rules) {
             found.insert(format!("{} {function}", name_of(&file)));
         }
     }
@@ -2135,7 +2129,7 @@ fn each_table_read_by_place_is_checked_at_a_role() {
     let read = |path: &str| std::fs::read_to_string(crates.join(path)).expect("a source is read");
     let mut tables = Vec::new();
     // The enums of `enumeration!`, a name alone on its line before `{`.
-    let enumerations = strip(&read("luminus_kernel/src/rules/enumerations.rs"));
+    let enumerations = strip(&read("luminus_rules/src/rules/enumerations.rs"));
     let mut rest = enumerations.as_str();
     while let Some(at) = rest.find("enumeration! {") {
         rest = &rest[at + "enumeration! {".len()..];
@@ -2147,7 +2141,7 @@ fn each_table_read_by_place_is_checked_at_a_role() {
         tables.push(name);
     }
     // The tables of `constructors!`, `Name of Field:`.
-    let nodes = strip(&read("luminus_kernel/src/rules/layout_node.rs"));
+    let nodes = strip(&read("luminus_rules/src/rules/layout_node.rs"));
     for line in nodes.lines() {
         if let Some((name, field)) = line.trim().split_once(" of ")
             && field.ends_with(':')
@@ -2157,7 +2151,7 @@ fn each_table_read_by_place_is_checked_at_a_role() {
         }
     }
     assert!(tables.len() >= 8, "the tables are found: {tables:?}");
-    let roles = read("luminus_elaborator/src/roles.rs");
+    let roles = read("luminus_checker/src/roles.rs");
     let checked = body_of(&roles, "fn constructor_names(").expect("the roles name the tables");
     let unchecked: Vec<_> = tables
         .iter()
@@ -2226,15 +2220,15 @@ fn each_question_is_decided_where_it_is_listed() {
     );
 }
 
-/// The elaborator writes no term but through a rule of the kernel, and
+/// The checker writes no term but through a rule, and
 /// tells no rule a type that no rule answered: it names no builder of
 /// terms, and no sort it makes up as the type of a part.
 #[test]
-fn the_elaborator_writes_through_the_rules_alone() {
+fn the_checker_writes_through_the_rules_alone() {
     let mut found = Vec::new();
     for file in sources() {
         let name = name_of(&file);
-        if !name.starts_with("luminus_elaborator/") {
+        if !name.starts_with("luminus_checker/") {
             continue;
         }
         let text = strip(&std::fs::read_to_string(&file).expect("a source is read"));
@@ -2244,22 +2238,22 @@ fn the_elaborator_writes_through_the_rules_alone() {
             }
         }
     }
-    assert!(found.is_empty(), "the elaborator names: {found:?}");
+    assert!(found.is_empty(), "the checker names: {found:?}");
 }
 
-/// The roles the search for tokens names (`luminus_elaborator`,
+/// The roles the search for tokens names (`luminus_checker`,
 /// `tokens/`), each with why. A move is a call through an instance of a
 /// trait (`language/tokens.md`, The moves), so the search names no token
-/// former but those of the cut built into the kernel, and a former the
+/// former but those of the cut built into the rules, and a former the
 /// search would handle by its name is refused here until it is a line.
 const TOKEN_ROLES: &[(&str, &str)] = &[
     (
         "Access",
-        "the access, whose cut by field and mend are the kernel's",
+        "the access, whose cut by field and mend are the rules'",
     ),
     (
         "Shell",
-        "what the kernel's cut of an access, or of a token through `Shelled`, leaves",
+        "what the rules' cut of an access, or of a token through `Shelled`, leaves",
     ),
     (
         "Content",
@@ -2367,27 +2361,27 @@ const TOKEN_ROLES: &[(&str, &str)] = &[
 /// up once its value is read (`computed_value`).
 const ROLE_MENTIONS: &[(&str, &str)] = &[
     (
-        "luminus_elaborator/src/expression.rs",
+        "luminus_checker/src/expression.rs",
         "`role_value` gives it up once its value is read (`computed_value`)",
     ),
     (
-        "luminus_elaborator/src/literals.rs",
+        "luminus_checker/src/literals.rs",
         "`library`, a part its callers give a rule: a callee, a type",
     ),
     (
-        "luminus_elaborator/src/roles.rs",
+        "luminus_checker/src/roles.rs",
         "a role read where another's expected type is read, a part the rule of the type takes",
     ),
     (
-        "luminus_elaborator/src/statements.rs",
+        "luminus_checker/src/statements.rs",
         "`Unit` and `Empty` as types, each taken by `as_expected` or the rule of a type",
     ),
     (
-        "luminus_elaborator/src/rows.rs",
+        "luminus_checker/src/rows.rs",
         "`Empty` as the type of a branch, taken by the rule of the branch",
     ),
     (
-        "luminus_elaborator/src/tokens/mod.rs",
+        "luminus_checker/src/tokens/mod.rs",
         "`Empty` as the type of the statement that leaves the contradiction in scope, taken by \
          `as_expected`",
     ),
@@ -2464,7 +2458,7 @@ fn roles_against<'a>(
 
 #[test]
 fn the_search_names_no_token_former_but_the_cut() {
-    let named = roles_named("luminus_elaborator/src/tokens/");
+    let named = roles_named("luminus_checker/src/tokens/");
     let (unlisted, unused) = roles_against(&named, TOKEN_ROLES);
     assert!(
         unlisted.is_empty() && unused.is_empty(),
@@ -2473,7 +2467,7 @@ fn the_search_names_no_token_former_but_the_cut() {
 }
 
 /// The roles the deciders of `Valid`, `Kept` and `Bounded` name
-/// (`luminus_elaborator`, `valid.rs`), each with why: the formers and
+/// (`luminus_checker`, `valid.rs`), each with why: the formers and
 /// the definitions a value is made of, which the walk reads by shape or
 /// builds, and the lemmas it still reads by role. A lemma is no shape: a
 /// fact the hole needs is a rule of the library the decided procedures
@@ -2487,7 +2481,7 @@ const VALID_ROLES: &[(&str, &str)] = &[
     ("Bounded", "the goal of the bound of a value"),
     (
         "HeldBounded",
-        "the bound of a value in hand, which the kernel checks of one alone",
+        "the bound of a value in hand, which the rules check of one alone",
     ),
     (
         "ToBytes",
@@ -2542,7 +2536,7 @@ const VALID_ROLES: &[(&str, &str)] = &[
 
 #[test]
 fn the_decider_of_valid_names_its_roles() {
-    let named = roles_named("luminus_elaborator/src/valid.rs");
+    let named = roles_named("luminus_checker/src/valid.rs");
     let (unlisted, unused) = roles_against(&named, VALID_ROLES);
     assert!(
         unlisted.is_empty() && unused.is_empty(),
@@ -2550,40 +2544,40 @@ fn the_decider_of_valid_names_its_roles() {
     );
 }
 
-/// The functions of the kernel a driver may hand code of its own, each
-/// with why it may. Everywhere else the kernel answers and calls nothing
+/// The functions of the rules a driver may hand code of its own, each
+/// with why it may. Everywhere else the rules answer and calls nothing
 /// of whoever drives it, which runs its own code between the two ends of
 /// a bracket (`count.rs`, `Bracket`), advances a step, or gives data, as
 /// the facts of a judgment are given (`judgment.rs`). What is listed is
-/// whoever finds the ranks, the one call of the kernel, and a search of
-/// the proposer's own in `writer/`, which the kernel never runs.
+/// whoever finds the ranks, the one call of the rules, and a search of
+/// the proposer's own in `writer/`, which the rules never run.
 const HANDED_CODE: &[(&str, &str)] = &[
-    ("luminus_kernel/src/rules/check.rs keep_levels", RANKS),
+    ("luminus_rules/src/rules/check.rs keep_levels", RANKS),
     (
-        "luminus_kernel/src/writer/rule_stands.rs rule_stands",
+        "luminus_rules/src/writer/rule_stands.rs rule_stands",
         "the proposer's own search for an order its rule ends under, which no rule runs: it is \
          handed the proposer's two orders, read by a shared reference",
     ),
 ];
 
-/// Why the kernel asks whoever finds the ranks (`facts.rs`, `Ranks`).
+/// Why the rules ask whoever finds the ranks (`facts.rs`, `Ranks`).
 const RANKS: &str = "whoever finds the ranks, asked as each fact about levels comes: its \
     answer steers the walk where a rule asks whether two mentions are one, so it cannot be data \
     given before the walk; it is handed the facts by a shared reference, holds nothing of whoever \
     runs the rules, and is trusted for nothing, every fact checked against the ranks it states \
     at the end";
 
-/// No public function of the kernel takes code of whoever drives it but
+/// No public function of the rules takes code of whoever drives it but
 /// those of `HANDED_CODE`: a closure, a function, or a name of one.
 #[test]
-fn the_kernel_runs_no_code_of_whoever_drives_it() {
+fn the_rules_run_no_code_of_whoever_drives_them() {
     let markers = [
         "impl Fn", "dyn Fn", "FnMut", "FnOnce", "Opens<", "Stops<", "Ranks",
     ];
     let mut found = Vec::new();
     for file in sources() {
         let name = name_of(&file);
-        if !name.starts_with("luminus_kernel/src/") {
+        if !name.starts_with("luminus_rules/src/") {
             continue;
         }
         let text = strip(&std::fs::read_to_string(&file).expect("a source is read"));
@@ -2611,7 +2605,7 @@ fn the_kernel_runs_no_code_of_whoever_drives_it() {
     );
 }
 
-/// The kernel's driver of a finished term names every part of each form
+/// The driver of a finished term of a finished term names every part of each form
 /// it reads, in one pattern at least: the one its rule is handed the
 /// parts by. So a part added to a form does not compile there until the
 /// driver hands it to a rule, and a rule that never asks for it is
@@ -2622,7 +2616,7 @@ fn the_kernel_runs_no_code_of_whoever_drives_it() {
 fn the_driver_names_every_part_of_a_form() {
     let file = sources()
         .into_iter()
-        .find(|file| name_of(file) == "luminus_kernel/src/rules/typing.rs")
+        .find(|file| name_of(file) == "luminus_rules/src/rules/typing.rs")
         .expect("the driver is read");
     let text = strip(&std::fs::read_to_string(&file).expect("a source is read"));
     let bytes = text.as_bytes();
@@ -2675,23 +2669,20 @@ const COSTLESS: &[(&str, &str)] = &[
         "a trait: what a writer reads of the files",
     ),
     (
-        "luminus_elaborator/src/lib.rs",
+        "luminus_checker/src/lib.rs",
         "the modules of the crate and what it exports",
     ),
     (
-        "luminus_kernel/src/lib.rs",
+        "luminus_rules/src/lib.rs",
         "the modules of the crate and what it exports",
     ),
+    ("luminus_rules/src/rules/mod.rs", "the modules of the rules"),
     (
-        "luminus_kernel/src/rules/mod.rs",
-        "the modules of the rules",
-    ),
-    (
-        "luminus_kernel/src/rules/run.rs",
+        "luminus_rules/src/rules/run.rs",
         "types: what a rule answers and the limits of a check",
     ),
     (
-        "luminus_kernel/src/writer/mod.rs",
+        "luminus_rules/src/writer/mod.rs",
         "the modules of the writer",
     ),
     ("luminus_structures/src/lib.rs", "the modules of the crate"),
@@ -2770,7 +2761,7 @@ fn collect(directory: &Path, files: &mut Vec<PathBuf>) {
     }
 }
 
-/// A file by its crate and its path in the crate: `luminus_kernel/src/count.rs`.
+/// A file by its crate and its path in the crate: `luminus_rules/src/count.rs`.
 fn name_of(file: &Path) -> String {
     let parts: Vec<_> = file
         .components()
@@ -2980,14 +2971,14 @@ fn guarded(text: &str) -> Vec<(usize, usize)> {
 }
 
 /// The functions of a text on a cycle of calls that passes no guard. In
-/// the kernel, a closure's `check` and `state` are the rule's own.
-fn unguarded_cycles(text: &str, kernel: bool) -> Vec<String> {
+/// the rules, a closure's `check` and `state` are the rule's own.
+fn unguarded_cycles(text: &str, rules: bool) -> Vec<String> {
     let bytes = text.as_bytes();
     let functions = functions(text);
     let names: BTreeSet<&str> = functions.iter().map(|(name, ..)| name.as_str()).collect();
     let guards = guarded(text);
     let mut edges: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
-    let receivers: &[&str] = if kernel {
+    let receivers: &[&str] = if rules {
         &["self.", "Self::", "check.", "state."]
     } else {
         &["self.", "Self::"]
@@ -3080,107 +3071,107 @@ fn integer_constants(text: &str) -> Vec<String> {
     found
 }
 
-/// Every table the elaborator keeps across steps of the walk, the
+/// Every table the checker keeps across steps of the walk, the
 /// fields of `Elaboration`, `OfStatement`, `Logs` and its two indices that
 /// are a `Map`, a `Set` or a `Keyed`, each with what it is: an answer read
 /// again, with what keeps it where it holds (a `Stamp` of what its reading
-/// read, `luminus_elaborator`, `kept.rs`), or no answer and what it is. A
+/// read, `luminus_checker`, `kept.rs`), or no answer and what it is. A
 /// table added fails here until it says which.
 const TABLES: &[(&str, &str)] = &[
     (
-        "luminus_elaborator/src/elaboration.rs Elaboration alias_versions",
+        "luminus_checker/src/elaboration.rs Elaboration alias_versions",
         "no answer: the names a block binds to a module, a version for each state of the walk",
     ),
     (
-        "luminus_elaborator/src/elaboration.rs Elaboration held",
+        "luminus_checker/src/elaboration.rs Elaboration held",
         "an answer read again, off with `Shortcuts::kept`: the member a field of an instance holds, read off the table of instances, which no refinement gives",
     ),
     (
-        "luminus_elaborator/src/elaboration.rs Elaboration own",
+        "luminus_checker/src/elaboration.rs Elaboration own",
         "no answer: the members the block binds by name",
     ),
     (
-        "luminus_elaborator/src/elaboration.rs Elaboration own_types",
+        "luminus_checker/src/elaboration.rs Elaboration own_types",
         "no answer: the constructors of each `type` of the block",
     ),
     (
-        "luminus_elaborator/src/elaboration.rs Elaboration fields",
+        "luminus_checker/src/elaboration.rs Elaboration fields",
         "no answer: where each constructor of the block was written",
     ),
     (
-        "luminus_elaborator/src/elaboration.rs Elaboration innermost",
+        "luminus_checker/src/elaboration.rs Elaboration innermost",
         "no answer: the innermost entry of the scope of each name",
     ),
     (
-        "luminus_elaborator/src/elaboration.rs Elaboration innermost_of",
+        "luminus_checker/src/elaboration.rs Elaboration innermost_of",
         "no answer: the innermost entry of the scope of each origin",
     ),
     (
-        "luminus_elaborator/src/elaboration.rs Elaboration locals",
+        "luminus_checker/src/elaboration.rs Elaboration locals",
         "no answer: the place of each local in scope",
     ),
     (
-        "luminus_elaborator/src/elaboration.rs Elaboration premises",
-        "no answer: the chain of goals the table of instances gave, by the unknown of each premise, which a goal that repeats an ancestor reads (`operators.rs`, `from_table`); an unknown is made once in a block, and one an attempt gave up is given up in the kernel's table and never asked again",
+        "luminus_checker/src/elaboration.rs Elaboration premises",
+        "no answer: the chain of goals the table of instances gave, by the unknown of each premise, which a goal that repeats an ancestor reads (`operators.rs`, `from_table`); an unknown is made once in a block, and one an attempt gave up is given up in the table of the rules and never asked again",
     ),
     (
-        "luminus_elaborator/src/elaboration.rs OfStatement ends_at",
+        "luminus_checker/src/elaboration.rs OfStatement ends_at",
         "no answer: the part in work each block, `match` or loop ends, by its node",
     ),
     (
-        "luminus_elaborator/src/logs.rs Logs as_written",
+        "luminus_checker/src/logs.rs Logs as_written",
         "no answer: the text a local bound with no name was written as",
     ),
     (
-        "luminus_elaborator/src/logs.rs Logs kept_decisions",
+        "luminus_checker/src/logs.rs Logs kept_decisions",
         "no answer: the hypotheses of the scope a hole that waits is decided again from, kept when it waited",
     ),
     (
-        "luminus_elaborator/src/logs.rs Logs hole_fails",
+        "luminus_checker/src/logs.rs Logs hole_fails",
         "no answer: what a hole a part left to the stages says where it fails",
     ),
     (
-        "luminus_elaborator/src/logs.rs Logs cells",
+        "luminus_checker/src/logs.rs Logs cells",
         "no answer: the cell of each local with an address in scope",
     ),
     (
-        "luminus_elaborator/src/logs.rs Logs started",
+        "luminus_checker/src/logs.rs Logs started",
         "no answer: the erased fields a start gave a value, by the shell of the start",
     ),
     (
-        "luminus_elaborator/src/unify.rs Hypotheses by_head",
+        "luminus_checker/src/unify.rs Hypotheses by_head",
         "an answer read again: each hypothesis under the binder it was entered for, read where that binder's `Stamp` holds (`Indexed`)",
     ),
     (
-        "luminus_elaborator/src/unify.rs Hypotheses by_side",
+        "luminus_checker/src/unify.rs Hypotheses by_side",
         "an answer read again, as `by_head`",
     ),
     (
-        "luminus_elaborator/src/unify.rs Hypotheses by_result_head",
+        "luminus_checker/src/unify.rs Hypotheses by_result_head",
         "an answer read again, as `by_head`",
     ),
     (
-        "luminus_elaborator/src/unify.rs Hypotheses by_token_head",
+        "luminus_checker/src/unify.rs Hypotheses by_token_head",
         "an answer read again, as `by_head`",
     ),
     (
-        "luminus_elaborator/src/unify.rs Hypotheses by_root",
+        "luminus_checker/src/unify.rs Hypotheses by_root",
         "an answer read again, as `by_head`",
     ),
     (
-        "luminus_elaborator/src/unify.rs Hypotheses by_term",
+        "luminus_checker/src/unify.rs Hypotheses by_term",
         "an answer read again, as `by_head`",
     ),
     (
-        "luminus_elaborator/src/unify.rs Hypotheses defined_by",
+        "luminus_checker/src/unify.rs Hypotheses defined_by",
         "an answer read again, as `by_head`",
     ),
     (
-        "luminus_elaborator/src/unify.rs Hypotheses defined_under",
+        "luminus_checker/src/unify.rs Hypotheses defined_under",
         "an answer read again, as `by_head`",
     ),
     (
-        "luminus_elaborator/src/loops.rs Dependents of",
+        "luminus_checker/src/loops.rs Dependents of",
         "an answer read again: the locals whose types name a local, read off the mentions as written, which no refinement gives; read while its binder stands (`indexed`)",
     ),
 ];
@@ -3235,11 +3226,11 @@ fn body_of<'t>(text: &'t str, opening: &str) -> Option<&'t str> {
 }
 
 #[test]
-fn every_table_of_the_elaborator_is_listed() {
+fn every_table_of_the_checker_is_listed() {
     let mut found = Vec::new();
     for file in sources() {
         let name = name_of(&file);
-        if !name.starts_with("luminus_elaborator/src/") {
+        if !name.starts_with("luminus_checker/src/") {
             continue;
         }
         let text = strip(&std::fs::read_to_string(&file).expect("a source is read"));

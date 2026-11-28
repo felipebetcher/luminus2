@@ -53,7 +53,7 @@ use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
 use luminus_cli::{Report, available_threads, in_parallel};
-use luminus_kernel::Limits;
+use luminus_rules::Limits;
 use luminus_structures::Map;
 use runner::{
     Checked, Mark, Program, Tunings, caught, on_large_stack, programs, real, severity_word,

@@ -5,7 +5,7 @@
 //! values the template names, so whatever a message says is a value a
 //! program reads without reading the message, and making a diagnostic
 //! formats nothing. The place is whatever its holder can keep: the
-//! elaborator keeps a place that does not move when the text before a
+//! checker keeps a place that does not move when the text before a
 //! statement changes, and `map_places` turns it into a `Location`, the
 //! bytes of a file, when the diagnostic is written.
 //!

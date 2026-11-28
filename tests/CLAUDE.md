@@ -120,7 +120,7 @@ count replayed once each definition is whole rather than over each
 statement as it is finished (`Replayed`). No answer depends on how a check runs,
 so the report must be the same; where a run has a smaller bound, a
 budget passed may stand for an answer. A memo or a shortcut added to the
-kernel gets its switch in `Shortcuts`, and a knob added to `Tuning` does
+rules gets its switch in `Shortcuts`, and a knob added to `Tuning` does
 not compile in `tunings` until it is run there. A collection at every
 turn costs about seven times the check, so the run before a commit
 takes it only on the programs of `computation/` and `loops/`, and

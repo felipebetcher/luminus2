@@ -1,11 +1,11 @@
-//! The search over problems written by hand as the kernel reads them:
+//! The search over problems written by hand as the rules read them:
 //! `a <= b` is `b - a >= 0`, `a < b` is `b - a - 1 >= 0`, an equality two
 //! facts, and `truncated_difference` an unknown with two guarded facts.
-//! Every answer is read back: a certificate through the kernel's check,
+//! Every answer is read back: a certificate through the rules' check,
 //! and a counterexample through `Problem::holds`.
 
 use luminus_decide::{Answer, decide};
-use luminus_kernel::refutes;
+use luminus_rules::refutes;
 use luminus_structures::{Integer, Rational};
 use luminus_terms::arithmetic::{Form, Guarded, Problem};
 

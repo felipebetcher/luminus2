@@ -2,9 +2,9 @@
 
 The search that decides a hole. It takes a problem and gives a
 certificate that refutes it, or a counterexample. It reads no term and
-is trusted for nothing: the kernel reads the goal and its hypotheses
+is trusted for nothing: the rules read the goal and its hypotheses
 into the problem and checks the certificate (`luminus_terms`,
-`arithmetic.rs`; `luminus_kernel`, `reading.rs` and `certificate.rs`).
+`arithmetic.rs`; `luminus_rules`, `reading.rs` and `certificate.rs`).
 
 - `simplex`: the general simplex of Dutertre and de Moura over the
   rationals with an infinitesimal, so a strict bound is a bound. Its
@@ -20,7 +20,7 @@ into the problem and checks the certificate (`luminus_terms`,
 - `search`: the branches above it, a loop over a stack. It splits
   lazily on a difference or a guard that the values break, and writes
   the certificate in preorder as it goes. Then `cut` drops the steps
-  the kernel does not read (`luminus_kernel`, `reach`), which it would
+  the rules do not read (`luminus_rules`, `reach`), which it would
   refuse, and numbers again the facts and the products kept.
 - `products`: where the values found give a product another value than
   that of its factors, the facts of products, read off the problem, are
@@ -43,18 +43,18 @@ into the problem and checks the certificate (`luminus_terms`,
   every bounded direction is whole. A split is a `Split` on a whole
   form, so the certificate gains no step.
 - `closure`: the congruence closure of decided equality, over nodes the
-  elaborator interns, a leaf or a head applied to nodes, each head saying
+  checker interns, a leaf or a head applied to nodes, each head saying
   what congruence does at each argument and whether it is a constructor.
   Union-find by moving the smaller class, a table of signatures, a proof
   forest; constructors taken apart and disjoint, a difference met and a
   cycle under constructors are its contradictions. Its explanation is a
   flat array of steps, each pair proved once, walked as a loop over a
-  stack; it is no certificate, but what the elaborator writes a term
-  from, which the kernel types. It names the pairs of numbers that would
-  make two calls one, which the elaborator asks the arithmetic of and
+  stack; it is no certificate, but what the checker writes a term
+  from, which the rules type. It names the pairs of numbers that would
+  make two calls one, which the checker asks the arithmetic of and
   gives back as equations, and the pairs of calls that are one but at a
   position whose argument's type reads another, whose argument the
-  elaborator casts and gives back as a node. A call congruent to a
+  checker casts and gives back as a node. A call congruent to a
   head at nodes is found in its table of signatures without making a
   node (`congruent_call`). A budget of merges only refuses.
 
@@ -67,6 +67,6 @@ its row (`simplex.rs`, `Tableau::operations`):
 is refuted, bounded or not, and every other has its point found.
 
 It depends on `luminus_terms`, `luminus_structures` and
-`luminus_kernel`, whose check of a certificate says which steps it
+`luminus_rules`, whose check of a certificate says which steps it
 reads, so a certificate is cut by the one rule that checks it. The closure's
 tests replay each step of an explanation against its nodes.

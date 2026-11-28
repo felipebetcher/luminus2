@@ -12,10 +12,10 @@
 //! the rationals, a difference may be of either, and a guarded fact names
 //! the integer sort alone. A hypothesis that is a function from facts to
 //! facts, or to `Empty`, is read as a guarded fact, or as a negation.
-//! The kernel reads a goal and its hypotheses into one
-//! (`luminus_kernel`, `reading.rs`), the search refutes it
-//! (`luminus_decide`), and the kernel checks the refutation
-//! (`luminus_kernel`, `certificate.rs`).
+//! The rules read a goal and its hypotheses into one
+//! (`luminus_rules`, `reading.rs`), the search refutes it
+//! (`luminus_decide`), and the rules check the refutation
+//! (`luminus_rules`, `certificate.rs`).
 //!
 //! **The certificate** is the language of Coq's Micromega (`ZArithProof`
 //! of `ZMicromega.v`: a Farkas combination, a cut, a split) cut to the

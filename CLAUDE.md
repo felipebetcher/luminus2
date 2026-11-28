@@ -31,7 +31,7 @@ is your call, and you will keep building on it.
   on the commit that lands; `closing.sh` runs the closing run on `main`
   after it.
 - Every test and lint runs in the one profile `cargo test` builds, with
-  no `--release`. After a change in the kernel that profile rebuilds in
+  no `--release`. After a change in the rules that profile rebuilds in
   seconds, incrementally; `--release` rebuilds from scratch, about two
   minutes of CPU each time, to run the programs a quarter faster.
 - A run that proves a point is short, so give each command a limit of a
@@ -71,7 +71,7 @@ language.
   cheaply enough is derived where it is read, not stored beside it. Two
   copies drift apart, and the second one costs space on every node.
 - **One implementation of each thing.** A rule of the language is written
-  once, in the kernel, and whoever needs it runs it. Two copies of a rule
+  once, in the rules, and whoever needs it runs it. Two copies of a rule
   drift until one place accepts what the other refuses.
 - **Equal by its shape is the same object.** A name, a place in the source
   and a numbering stay beside the structure, never inside it. Then a

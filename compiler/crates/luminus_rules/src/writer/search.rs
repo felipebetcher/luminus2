@@ -1,0 +1,124 @@
+//! What a search asks of a `match` before it is written and no rule
+//! asks: whether a constructor fits a value before a split is written,
+//! and what its branch binds there (`probe`). Only a proposer asks it:
+//! no rule searches.
+//!
+//! Time: O(one unification) for a probe; O(1) to stand where a search stood; O(the uses of a local, each
+//! with the fields read of it) to tell what a path used. Space: none
+//! beside the log of the count.
+
+use crate::rules::check::Check;
+use crate::rules::run::{Refusal, Wrong};
+use crate::rules::unify::Equation;
+use crate::rules::value::{Closure, Environment, Refinement, Value};
+
+/// A constructor that fits a value, asked before a split is written
+/// (`Check::probe`): what its branch binds, new variables for its fields
+/// and the equations the rule states a hypothesis for, in order, and the
+/// refinement to come back to. Whoever writes a branch of a `match`
+/// states these hypotheses and no others: the rule asks exactly them
+/// where the branch is checked (`matching.rs`, `bound_equations`).
+#[must_use]
+pub struct Probe {
+    pub fields: Vec<Value>,
+    pub hypotheses: Vec<Equation>,
+    before: Option<Refinement>,
+}
+
+impl<'s> Check<'s> {
+    /// What a driver asks of a split before it writes one: whether the
+    /// constructor of a number fits a value of a type, by the unification
+    /// of its indices and of the value with the constructor, as the rule
+    /// of a `match` asks it. Where it fits, the answer holds new
+    /// variables for its fields and the equations the branch binds a
+    /// hypothesis for, and what the unification defined stays in force,
+    /// so that a split under it is asked under it, until the driver gives
+    /// the probe back (`unprobe`). Nothing is logged and nothing is
+    /// written: the rows of a `match` count the leaves each row reaches
+    /// this way before they are written (`rows.rs`). O(one unification).
+    ///
+    /// # Errors
+    ///
+    /// `NotAnInductive`, and the unknown an index waits on.
+    pub fn probe(
+        &mut self,
+        type_: Value,
+        value: Value,
+        number: u32,
+        environment: Environment,
+    ) -> Result<Option<Probe>, Refusal> {
+        let Value::Rigid(rigid) = self.weak_head(type_)? else {
+            return Err(Wrong::NotAnInductive.into());
+        };
+        let former = self.state.region.rigids[rigid.0];
+        let Some(constructor) =
+            self.state
+                .constructor_mention(&self.work, former.mention, number as usize)
+        else {
+            return Err(Wrong::BranchCount.into());
+        };
+        let before = self.state.region.refined();
+        let fitted = self.fit::<Refusal>(former, constructor, type_, value, environment);
+        let hypotheses = match &fitted {
+            Ok(Some(fitted)) => self.bound_equations(fitted.left()),
+            _ => Ok(Vec::new()),
+        };
+        match (fitted, hypotheses) {
+            (Ok(Some(fitted)), Ok(hypotheses)) => Ok(Some(Probe {
+                fields: fitted
+                    .constructed
+                    .fields
+                    .iter()
+                    .map(|(field, _)| *field)
+                    .collect(),
+                hypotheses,
+                before,
+            })),
+            (Ok(Some(_)), Err(wrong)) => {
+                self.state.region.restore(before);
+                Err(wrong.into())
+            }
+            (Ok(None), _) => {
+                self.state.region.restore(before);
+                Ok(None)
+            }
+            (Err(refusal), _) => {
+                self.state.region.restore(before);
+                Err(refusal)
+            }
+        }
+    }
+
+    /// Ends what a probe defined.
+    pub fn unprobe(&mut self, probe: Probe) {
+        self.state.region.restore(probe.before);
+    }
+
+    /// How many hypotheses the branch of a constructor binds where a
+    /// `match` on a value is written on a new variable of its type in its
+    /// place, as quote writes the scrutinee of a motive abstracted: the
+    /// probe of the variable. None where the constructor does not fit a
+    /// variable, or the type waits, and the branch states what it stated.
+    /// O(one unification).
+    pub(crate) fn bound_on_a_variable(
+        &mut self,
+        value: Value,
+        number: u32,
+        closure: Closure,
+    ) -> Result<Option<usize>, Wrong> {
+        let Some(of) = self.matched_type(value)? else {
+            return Ok(None);
+        };
+        let variable = self.new_variable(of);
+        let environment = self.state.region.closures[closure.0].environment;
+        match self.probe(of, variable, number, environment) {
+            Ok(Some(probe)) => {
+                let bound = probe.hypotheses.len();
+                self.unprobe(probe);
+                Ok(Some(bound))
+            }
+            Ok(None) | Err(Refusal::Stuck(_)) => Ok(None),
+            Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => Err(wrong),
+        }
+    }
+}

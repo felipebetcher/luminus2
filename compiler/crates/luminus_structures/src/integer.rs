@@ -8,7 +8,7 @@
 //! denominator above zero with no common factor, so it too has one
 //! spelling.
 //!
-//! The kernel checks a certificate with these, so they are what is
+//! The rules check a certificate with these, so they are what is
 //! trusted there beside `natural`: each operation on two words is the
 //! checked operation of the machine, and goes to the words of `natural`
 //! where that overflows.

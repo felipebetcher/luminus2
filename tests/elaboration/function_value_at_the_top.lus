@@ -1,7 +1,7 @@
 // The value of a definition whose type is found from it stands where
 // nothing runs, and so does a function value given in it: a statement
 // of that function, counted once it is finished, is read where it
-// stands (`luminus_kernel`, `replay.rs`, `count_finished`).
+// stands (`luminus_rules`, `replay.rs`, `count_finished`).
 keeps = function (k: function (y: Natural) -> Natural) -> Natural { 0 };
 given = keeps(function (y: Natural) -> Natural { m: Natural = 0; m });
 nested = keeps(function (y: Natural) -> Natural { { m: Natural = 0; m } });

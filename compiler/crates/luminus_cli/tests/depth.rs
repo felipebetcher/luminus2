@@ -1,7 +1,7 @@
 //! Programs whose depth is their point, written by a loop and checked
 //! through the library: what a program computes or writes at any depth
 //! is accepted, since evaluation keeps its stack in the heap and every
-//! other walk grows the stack it nests on (`luminus_kernel`, `Limits`).
+//! other walk grows the stack it nests on (`luminus_rules`, `Limits`).
 //!
 //! - a chain of definitions that each compute on the one before;
 //! - a function that calls itself and reads each answer, in a proof by
@@ -36,7 +36,7 @@ use std::fmt::Write;
 mod runner;
 
 use luminus_cli::Sources;
-use luminus_kernel::{Limits, Stacks, Tuning};
+use luminus_rules::{Limits, Stacks, Tuning};
 use luminus_structures::Map;
 
 const TYPES: &str = "
@@ -435,7 +435,7 @@ fn accesses_and(count: usize, whole: bool, fact: &str) -> String {
 #[test]
 fn a_fact_of_tokens_costs_the_tokens_its_hole_reads() {
     // The facts are found by the terms a hole reads, one lookup each in
-    // the index of the scope (`luminus_elaborator`, `token_facts.rs`):
+    // the index of the scope (`luminus_checker`, `token_facts.rs`):
     // `apart` of the two whole accesses whose addresses the closure holds
     // equal, `bounded` of the one whose part the arithmetic reads. Each
     // fact tried counts as a merge of the closure, so a budget of merges

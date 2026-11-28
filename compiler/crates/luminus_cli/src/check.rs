@@ -46,7 +46,7 @@
 //! its file, so the blocks of a file are elaborated in their order.
 //!
 //! An elaboration and the admissions's check run on a thread nothing sized: a
-//! walk that nests grows its own stack (`luminus_kernel`, `Limits`).
+//! walk that nests grows its own stack (`luminus_rules`, `Limits`).
 //!
 //! Time: the order of the modules, the elaboration of the blocks over
 //! the threads, the admissions's check of each, O(the text and the paths) of
@@ -54,11 +54,11 @@
 //! mention) for what a root says, and the sort of what is reported.
 //! Space: the blocks of the run, and one region for each thread.
 
-use luminus_diagnostics::{Code, Diagnostic, File, Location, Message, Severity, Value};
-use luminus_elaborator::{
+use luminus_checker::{
     Below, Failure, Gives, Header, Module, Names, Program, Stands, blocks, elaborate, written,
 };
-use luminus_kernel::{Admissions, AdmittedBlocks, Limits, Prototype, Region, Rule};
+use luminus_diagnostics::{Code, Diagnostic, File, Location, Message, Severity, Value};
+use luminus_rules::{Admissions, AdmittedBlocks, Limits, Prototype, Region, Rule};
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -239,7 +239,7 @@ pub fn check_with(sources: &Sources, admissions: &Admissions, base: &Base) -> Re
 /// Modules checked once, which a later run takes where a file of it is
 /// one of them: the same name, the same text, and each path it writes
 /// reaching the same module. A module's check reads nothing else of its
-/// run (`luminus_elaborator`, `Header`), so the key is inductive, each
+/// run (`luminus_checker`, `Header`), so the key is inductive, each
 /// module by the identity of those below it, as a build system keys an
 /// action by its inputs. Each module is checked within the bounds of
 /// the base, and its blocks are admitted beneath every run over it.
@@ -692,7 +692,7 @@ pub fn dump_core(sources: &Sources, limits: Limits) -> (Report, String) {
             continue;
         }
         out.push_str(&format!("// {}\n", sources.module(*file)));
-        out.push_str(&luminus_elaborator::dump_core(module, &run.program));
+        out.push_str(&luminus_checker::dump_core(module, &run.program));
     }
     (run.report(sources), out)
 }
@@ -861,9 +861,8 @@ fn check_file(
             &mut admissions,
         );
         region = used;
-        let place = |place: luminus_elaborator::Place| {
-            at(place.bytes(statements[place.statement as usize]))
-        };
+        let place =
+            |place: luminus_checker::Place| at(place.bytes(statements[place.statement as usize]));
         let said = found.diagnostics.len();
         for diagnostic in &elaborated.diagnostics {
             found.diagnostics.push(diagnostic.clone().map_places(place));
@@ -964,7 +963,7 @@ fn check_file(
         names.add(&elaborated);
     }
     // A root module built with no `main` is said at its start.
-    if root_module && !names.defines(luminus_elaborator::MAIN) {
+    if root_module && !names.defines(luminus_checker::MAIN) {
         found.diagnostics.push(Diagnostic::new(
             Code::WrongMain,
             at(0..0),

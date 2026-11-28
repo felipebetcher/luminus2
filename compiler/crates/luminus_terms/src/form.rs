@@ -312,7 +312,7 @@ pub enum Measure {
 /// How a definition ends: when the cycle of calls it belongs to was
 /// whole, on the clock of its block, and the list each call of its cycle
 /// goes down by, in lexicographic order. Whoever writes the block states
-/// it, and the kernel checks each call against it with no search.
+/// it, and the rules check each call against it with no search.
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub struct Termination {
     /// The position at which the body of the definition, and the bodies
@@ -325,8 +325,8 @@ pub struct Termination {
     /// may not end (`language/syntax.md`, Termination, In a record). It
     /// may not end itself where they reach its whole value: such a
     /// definition never unfolds. Stated of one that ends, they only keep
-    /// it from unfolding and refuse more of what reads it; the kernel
-    /// checks that what its body holds is stated.
+    /// it from unfolding and refuse more of what reads it; the rules
+    /// check that what its body holds is stated.
     pub holds: Box<[Holds]>,
 }
 
@@ -347,10 +347,10 @@ impl Termination {
     }
 }
 
-/// What a block states of a member beside its terms, which the kernel
-/// checks: whether it is an action, how it ends, the name of the
+/// What a block states of a member beside its terms, which the rules
+/// check: whether it is an action, how it ends, the name of the
 /// language it is, and whether it gives a proof; the `n` of
-/// `budget(n)` it is checked within, which the kernel reads and need not
+/// `budget(n)` it is checked within, which the rules read and need not
 /// check, since a budget only refuses; and whether it unfolds only on
 /// closed arguments (`#[unfolds_only_when_closed]`), which only holds a
 /// definition back and so needs no check either. It names members by
@@ -361,10 +361,10 @@ impl Termination {
 ///
 /// A former states the indices it declares logs (`#[log(binder =
 /// monoid)]`, `language/syntax.md`, Where paths meet), each with the
-/// member its monoid is, which no rule of the kernel reads: only whoever
+/// member its monoid is, which no rule reads: only whoever
 /// writes a block reads a log, to find the entries of one, and the
-/// proof it writes of them from the monoid's laws is a term the kernel
-/// types, so a log that is wrong is refused there and accepts nothing.
+/// proof it writes of them from the monoid's laws is a term the rules
+/// type, so a log that is wrong is refused there and accepts nothing.
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Default)]
 pub struct Stated {
     pub acts: Acts,
@@ -465,7 +465,7 @@ pub struct Written {
 
 /// A name the rules of the language know (`language/theory.md`,
 /// Conversion and equality). A block states which of its members are
-/// these, each with the members its rule produces, and the kernel checks
+/// these, each with the members its rule produces, and the rules check
 /// that the member has the shape the rule reads: so any type of that
 /// shape may be stated, and a wrong statement is refused.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -483,7 +483,7 @@ pub enum Known {
     /// `Quotient(T, Related, objective)`, whose one constructor holds a
     /// `T`. Two of its values are equal where `equivalent` says.
     Quotient { equivalent: Target },
-    /// The former of a judgment read off a type (`luminus_kernel`,
+    /// The former of a judgment read off a type (`luminus_rules`,
     /// `judgment.rs`): `Objective`, `Splits`, `Capturable` and `NoMask`
     /// declared formers of one type, `NoSize` and `Plain` definitions of
     /// one type that the judgment proves. A hole of it is decided by
@@ -500,14 +500,14 @@ pub enum Known {
     /// `type` of one parameter, a family of tokens over a cell's type, its
     /// address and a part. The cut through an instance gives the token
     /// at each field of the record in the program, at the same part, and
-    /// the mend takes them all back (`luminus_kernel`, `cells.rs`).
+    /// the mend takes them all back (`luminus_rules`, `cells.rs`).
     Divisible,
     /// `Shelled(Token)` of `memory.lus`, the trait of what is cut by field
     /// with a shell (`language/tokens.md`, Cutting and mending): a `type`
     /// of one parameter, a family of tokens over a cell's type, its
     /// address, its content and a part. The cut through an instance is
     /// that of an access, its pieces and its shell of the family
-    /// (`luminus_kernel`, `cells.rs`).
+    /// (`luminus_rules`, `cells.rs`).
     Shelled,
     /// The instance of a judgment at a former, the slot of the table of
     /// instances it is declared at (`language/tokens.md`, The table of
@@ -539,7 +539,7 @@ pub enum Known {
     /// tuple whose last field is of a `type` of two constructors, the
     /// first of no field and the second of one, as `Option`: in a run of
     /// the checker it never fails, and gives the second at a new address
-    /// and new tokens of the checker's memory (`luminus_kernel`,
+    /// and new tokens of the checker's memory (`luminus_rules`,
     /// `equation.rs`, `allocated_call`).
     Allocates,
     /// The address in read-only static data of a value its keys give,
@@ -547,14 +547,14 @@ pub enum Known {
     /// of `memory.lus`): a declared function that runs, each of whose
     /// binders is a key or chosen at compile time. A call of it at value
     /// forms is a value form (`language/values.md`, Value forms;
-    /// `luminus_kernel`, `constant.rs`).
+    /// `luminus_rules`, `constant.rs`).
     StaticAddress,
     /// `at_offset(T, n, at, from, count)` of `memory.lus`: a declared
     /// function of five binders whose result is a `Pointer`, the range of
     /// `count` cells from the cell `from` of the array at `at`. A call
     /// whose arguments in the program are value forms is a value form, so
     /// the address of an element at a closed index inside a constant is
-    /// one (`language/values.md`, Value forms; `luminus_kernel`,
+    /// one (`language/values.md`, Value forms; `luminus_rules`,
     /// `constant.rs`), and a call is a step of an address (`cells.rs`,
     /// `address_step`).
     AtOffset,
@@ -568,14 +568,14 @@ pub enum Known {
     /// a proof, to an address of it. A call whose `field` is in normal
     /// form the address of a field of the record at `r` is typed as the
     /// type of `r` and converts to `r`; any other `field` is refused
-    /// (`luminus_kernel`, `typing.rs`, `outer_result`).
+    /// (`luminus_rules`, `typing.rs`, `outer_result`).
     Outer,
     /// `pack(T, item)` (`packs`) or `unpack(T, item)` of `bytes.lus`: a
     /// declared function of a type and a value to the same value at
     /// alignment 1, `Unaligned(T)` of the former `unaligned`, or back.
     /// Each undoes the other by computation, and the frame of a cell of
     /// `Unaligned` of a record reads its fields through them
-    /// (`luminus_kernel`, `cells.rs`).
+    /// (`luminus_rules`, `cells.rs`).
     Packing { packs: bool, unaligned: Target },
     /// `from_bits(precision, bits)` of `floats.lus`: a declared function
     /// of a precision and an unsigned word to the tuple of a float and a
@@ -585,24 +585,24 @@ pub enum Known {
     /// `lane(v, i)` of `simd.lus`, a declared function of a vector and a
     /// `Natural` to a `Natural`: the number lane `i` holds, which a vector
     /// is known by as an integer is by its number. A call of it reads
-    /// the statements of what made the vector (`luminus_kernel`,
+    /// the statements of what made the vector (`luminus_rules`,
     /// `equation.rs`).
     Lane,
     /// `splat` and `insert` of `simd.lus`, which a vector literal is
     /// written with: a declared function whose result is a tuple whose
     /// first field is a vector. Its call at value forms, projected to the
     /// vector, is a value form (`language/values.md`, Value forms;
-    /// `luminus_kernel`, `constant.rs`).
+    /// `luminus_rules`, `constant.rs`).
     VectorLiteral,
     /// `layout(T)`, a declared function of one type to `Layout`, a `type`
     /// of no binder whose twelve constructors are those of
     /// `language/memory.md`, Layout: the checker computes it
-    /// (`luminus_kernel`, `layout.rs`).
+    /// (`luminus_rules`, `layout.rs`).
     Layout,
     /// `rep(T, value)`, a declared function of a type and a value of it,
     /// with `layout` beside it: the value seen through the layout of its
     /// type, which the checker computes by that layout
-    /// (`luminus_kernel`, `rep.rs`).
+    /// (`luminus_rules`, `rep.rs`).
     Rep { layout: Target },
     /// What `rep` of the member `rep` gives at a kind of layout whose
     /// words are written by the library, each a definition: of the cells
@@ -651,7 +651,7 @@ pub enum Known {
     /// A declared function of a value the program has in hand to what such
     /// a value is: `held(T, value) -> Filled(value)` and
     /// `held_bounded(T, value) -> Bounded(value)`. A call stands only on a
-    /// value in hand (`luminus_kernel`, `call.rs`, `held_in_hand`).
+    /// value in hand (`luminus_rules`, `call.rs`, `held_in_hand`).
     Held,
     /// `Sign`: a `type` of two constructors of no field, unsigned then
     /// signed.
@@ -672,7 +672,7 @@ pub enum Known {
     /// whose value decided arithmetic reads as the rational `top(x) /
     /// bottom(x)`, `top` of the `Integer` where `signed` and of the
     /// `Natural` otherwise, `bottom` of the `Natural`, and this member the
-    /// value of the ratio `t / b` (`luminus_kernel`, `reading.rs`). The
+    /// value of the ratio `t / b` (`luminus_rules`, `reading.rs`). The
     /// laws, the functions and the orders of the type name this member.
     Fraction {
         of: Target,
@@ -687,12 +687,12 @@ pub enum Known {
     /// An operation of the number system `of`: the `Natural`, the
     /// `Integer`, or the member `fraction` of a fraction type. Conversion
     /// and decided arithmetic read it as that operation, whatever its
-    /// body (`luminus_kernel`, `reading.rs`), and the kernel checks the
+    /// body (`luminus_rules`, `reading.rs`), and the rules check the
     /// body computes it (`Operation`).
     Operation { operation: Operation, of: Target },
     /// The number of a literal in the number system `of`, the `Natural`
     /// or the `Integer`: a declared function computed in binary on a
-    /// literal word or float (`luminus_kernel`, `numbers.rs`).
+    /// literal word or float (`luminus_rules`, `numbers.rs`).
     NumberOf { number: NumberOf, of: Target },
     /// `View(T, N)`, the trait of a view of a type into a number system
     /// (`language/proofs.md`, Decided arithmetic, Terms): a `type` of two
@@ -702,14 +702,14 @@ pub enum Known {
     /// The instance of `View` at the former `former`, from the table of
     /// instances: its type, past the binders of the former in order, is
     /// `View` at the former applied to them. The row of `Equal` at a
-    /// declared former reads it (`luminus_kernel`, `equality.rs`).
+    /// declared former reads it (`luminus_rules`, `equality.rs`).
     ViewOf { view: Target, former: Target },
     /// `Opened(name, kind, thread, bound)` of `invariant.lus`, the token of
     /// an invariant that is open: a declared former to a `tracked` sort
     /// whose binder at 1 is of a `type` of three constructors, `.Atomic`
     /// of no field, `.Local` of one and `.Sequential` of one, a `List` of
     /// addresses. While one is held whose kind is not `.Local`, what runs
-    /// is one instruction (`luminus_kernel`, `replay/region.rs`).
+    /// is one instruction (`luminus_rules`, `replay/region.rs`).
     Opened,
     /// A declared function that runs and is one instruction of the target
     /// (`language/compilation.md`, Declared functions).
@@ -779,7 +779,7 @@ impl Table {
 }
 
 /// What a declared former of `memory.lus` is to the rules of a record in
-/// a cell (`luminus_kernel`, `cells.rs`).
+/// a cell (`luminus_rules`, `cells.rs`).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Memory {
     /// `Pointer(T)`, an address.
@@ -1008,7 +1008,7 @@ pub enum AtDeclared {
 /// What a block states it read of a member that plays a role, beside
 /// its terms (`Block::rules`), as the rules that read it ask for it: the
 /// kind of the role, which with the member it names where it names one
-/// (`Known::stating`) is the one key the kernel looks a mention up by. A
+/// (`Known::stating`) is the one key the rules look a mention up by. A
 /// rule of computation names its own lemma; `layout` names none, since a
 /// run has one.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -1275,7 +1275,7 @@ pub enum NumberOf {
     Integer { fixed: Target },
     /// The number the bits of a float spell, `bits_of` of `floats.lus`, a
     /// declared function of a precision and a float: the bits of a float
-    /// literal (`luminus_kernel`, `floats.rs`).
+    /// literal (`luminus_rules`, `floats.rs`).
     Bits,
 }
 
@@ -1340,7 +1340,7 @@ pub enum Declaration {
         /// where the declaration writes one: a C function that takes
         /// more arguments than it names (`language/compilation.md`,
         /// Declared functions). Only the C boundary reads it
-        /// (`luminus_kernel`, `crossing.rs`).
+        /// (`luminus_rules`, `crossing.rs`).
         variadic: Option<u32>,
         /// How its values hold the argument of each binder, where it
         /// gives a sort and its declaration states some

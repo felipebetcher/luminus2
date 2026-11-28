@@ -19,7 +19,7 @@
 //! `nlinarith`, cut to what a product joins. The certificate names each
 //! product these bring at its root, in one order (`Product`), then
 //! derives each fact as a `Multiply`, so every branch reads it and the
-//! kernel numbers the products as the search did.
+//! rules number the products as the search did.
 //!
 //! Time: O(the products times their proper divisors times the facts and
 //! guards that name their factors, and the bounds of two factors

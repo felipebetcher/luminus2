@@ -6,9 +6,7 @@
 //! writes a block says how another run finds each block it imports, and
 //! whoever reads it gives that block back. What a block states of its
 //! levels is not written, nor the paths named for it, past every site
-//! the terms write: the kernel derives them again when it admits the
-//! block read back, as it does of any block shown to it, from the levels
-//! of the blocks it reads as they stand then.
+//! the terms write.
 //!
 //! The bytes are words of 32 bits, little-endian. They begin with
 //! `FORMAT`, and a reader of another format gives `Unreadable`. A table
@@ -25,7 +23,7 @@
 //! format, each length, each tag, and each member, import, node and
 //! site an entry or a table names), which is what a writer of another
 //! version would get wrong first, and not each record of a node against
-//! its form. What the terms say is the kernel's to check.
+//! its form. What the terms say is the rules' to check.
 //!
 //! Time and space: O(the words of the block) each way.
 
