@@ -60,11 +60,13 @@
 use luminus_terms::{Atom, Block, Edge as StatedEdge, Levels, Member, One, OneKind, Site};
 
 use crate::rules::level::{
-    Relation, block_at, leaving, places, raised_under, rank_at, read_whole, relation, up, variance,
+    Relation, block_at, leaving, places, raised_under_first, rank_at, read_whole, relation, up,
+    variance,
 };
 use crate::rules::run::{Limits, Wrong};
 use luminus_structures::Map;
 use luminus_structures::{GrowingStack, deeper};
+use std::sync::Arc;
 
 /// A level, or a mention on the way to one, named by a rule.
 type Node = u32;
@@ -155,12 +157,20 @@ pub(crate) struct FactsMark {
 }
 
 impl<'s> Keeping<'s> {
-    /// No fact kept yet about the levels of `root`, the block in work.
-    pub(crate) fn new(root: &'s Block, limits: Limits, ranks: Box<dyn Ranks>) -> Self {
+    /// No fact kept yet about the levels of the block in work.
+    pub(crate) fn new(limits: Limits, ranks: Box<dyn Ranks>) -> Self {
         Self {
-            facts: Facts::new(root, limits),
+            facts: Facts::new(limits),
             ranks,
         }
+    }
+
+    /// Says which block the mention at a site of the block in work
+    /// reads: the check says it of the first site of each path it names,
+    /// before the fact (`level.rs`), so the facts read the block in work
+    /// nowhere, written or being written. O(1).
+    pub(crate) fn mentions(&mut self, site: Site, block: &'s Arc<Block>) {
+        self.facts.mentioned.insert(site, block);
     }
 
     /// Keeps `lower + steps <= upper`: no where it closes a cycle.
@@ -232,7 +242,9 @@ impl<'s> Keeping<'s> {
 
 /// The facts of one block, by the paths of their levels.
 pub struct Facts<'s> {
-    root: &'s Block,
+    /// The block each mention of the block in work reads, by its site,
+    /// for the first site of each path named.
+    mentioned: Map<Site, &'s Arc<Block>>,
     nodes: Vec<NodeOf<'s>>,
     named: Map<(Option<Node>, Site), Node>,
     /// The facts kept, by their ends, with their steps.
@@ -268,9 +280,9 @@ pub(crate) struct Recorded {
 }
 
 impl<'s> Facts<'s> {
-    fn new(root: &'s Block, limits: Limits) -> Self {
+    fn new(limits: Limits) -> Self {
         Self {
-            root,
+            mentioned: Map::default(),
             nodes: Vec::new(),
             named: Map::default(),
             facts: Map::default(),
@@ -336,20 +348,32 @@ impl<'s> Facts<'s> {
     fn block(&mut self, node: Node) -> Result<&'s Block, Wrong> {
         let mut path = Vec::new();
         let mut at = Some(node);
-        let mut inside = self.root;
+        // None is the block in work.
+        let mut inside = None;
         while let Some(here) = at {
             if let Some(block) = self.nodes[here as usize].block {
-                inside = block;
+                inside = Some(block);
                 break;
             }
             path.push(here);
             at = self.nodes[here as usize].parent;
         }
         for here in path.into_iter().rev() {
-            inside = block_at(inside, self.nodes[here as usize].site)?.0.as_ref();
-            self.nodes[here as usize].block = Some(inside);
+            let site = self.nodes[here as usize].site;
+            let read = match inside {
+                None => self.first(site)?,
+                Some(inside) => block_at(inside, site)?.0.as_ref(),
+            };
+            self.nodes[here as usize].block = Some(read);
+            inside = Some(read);
         }
-        Ok(inside)
+        inside.ok_or(Wrong::Malformed)
+    }
+
+    /// The block the mention at a site of the block in work reads.
+    fn first(&self, site: Site) -> Result<&'s Block, Wrong> {
+        let block: &'s Arc<Block> = self.mentioned.get(&site).ok_or(Wrong::Malformed)?;
+        Ok(block.as_ref())
     }
 
     /// The first mention of the path of a node, and the path below it;
@@ -366,8 +390,11 @@ impl<'s> Facts<'s> {
     /// The block a path of mentions reads, from the block in work.
     /// O(depth) lookups.
     fn read_under(&self, mentions: &[Site]) -> Result<&'s Block, Wrong> {
-        let mut read = self.root;
-        for site in mentions {
+        let [first, rest @ ..] = mentions else {
+            return Err(Wrong::Malformed);
+        };
+        let mut read = self.first(*first)?;
+        for site in rest {
             read = block_at(read, *site)?.0.as_ref();
         }
         Ok(read)
@@ -385,7 +412,7 @@ impl<'s> Facts<'s> {
         match sites {
             [] => Err(Wrong::Malformed),
             [_] => Ok(0),
-            [first, rest @ ..] => rank_at(block_at(self.root, *first)?.0, rest),
+            [first, rest @ ..] => rank_at(self.first(*first)?, rest),
         }
     }
 
@@ -497,7 +524,7 @@ impl<'s> Facts<'s> {
         if rest.is_empty() {
             return Ok(Vec::new());
         }
-        let block = block_at(self.root, *first)?.0;
+        let block = self.first(*first)?;
         Ok(leaving(block, rest)?
             .into_iter()
             .map(|(upper, steps)| {
@@ -516,7 +543,10 @@ impl<'s> Facts<'s> {
     ///
     /// `Malformed` where a site on the way is of no mention.
     pub(crate) fn raised_under(&self, mention: &[Site]) -> Result<Vec<Vec<Site>>, Wrong> {
-        Ok(raised_under(self.root, mention)?
+        let [first, ..] = mention else {
+            return Err(Wrong::Malformed);
+        };
+        Ok(raised_under_first(self.first(*first)?, mention)?
             .into_iter()
             .map(|(_, below)| mention.iter().chain(&below).copied().collect())
             .collect())

@@ -945,7 +945,7 @@ impl Kernel {
                     );
                 }
             };
-            let keeping = Keeping::new(&block, self.limits, Box::new(ranks));
+            let keeping = Keeping::new(self.limits, Box::new(ranks));
             if tries.is_empty() {
                 let (walked, asked, keeping) =
                     self.walk(&block, Frozen::new(&block), &stated, rows, keeping);

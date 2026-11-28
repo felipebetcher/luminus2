@@ -412,6 +412,8 @@ impl<'s> Check<'s> {
         let (Some(lower), Some(upper)) = (sites(lower), sites(upper)) else {
             return Ok(false);
         };
+        self.path_named(lower.as_deref().unwrap_or(&[]));
+        self.path_named(upper.as_deref().unwrap_or(&[]));
         match self.kept() {
             Some(kept) => kept.fact(lower.as_deref(), steps, upper.as_deref()),
             None => Ok(true),
@@ -440,6 +442,8 @@ impl<'s> Check<'s> {
         else {
             return Ok(false);
         };
+        self.path_named(&left);
+        self.path_named(&right);
         match self.kept() {
             Some(kept) => kept.one(&left, &right, kind, member),
             None => Ok(true),
@@ -461,6 +465,8 @@ impl<'s> Check<'s> {
         let (Some(lower), Some(sort)) = (lower, self.level_sites(sort)) else {
             return false;
         };
+        self.path_named(lower.as_deref().unwrap_or(&[]));
+        self.path_named(&sort);
         self.kept()
             .is_some_and(|kept| kept.field(lower.as_deref(), steps, &sort))
     }
@@ -472,10 +478,28 @@ impl<'s> Check<'s> {
         if !self.keeps_facts() {
             return;
         }
-        if let Some(sites) = self.level_sites(level)
-            && let Some(kept) = self.kept()
-        {
-            kept.definable(&sites);
+        if let Some(sites) = self.level_sites(level) {
+            self.path_named(&sites);
+            if let Some(kept) = self.kept() {
+                kept.definable(&sites);
+            }
+        }
+    }
+
+    /// Tells the facts kept which block the first site of a path reads,
+    /// where it is the site of a mention: the facts read the block in
+    /// work through this alone, so they are kept of a block being written
+    /// as of one written. O(1).
+    fn path_named(&mut self, sites: &[Site]) {
+        let Some(&first) = sites.first() else {
+            return;
+        };
+        let Some(import) = self.work.of_site(first).mentioned else {
+            return;
+        };
+        let (block, _) = luminus_terms::Imports::imported(&self.work, import);
+        if let Some(kept) = self.kept() {
+            kept.mentions(first, block);
         }
     }
 
@@ -982,10 +1006,24 @@ pub(crate) fn raised_under<'b>(
     block: &'b Block,
     mention: &[Site],
 ) -> Result<Vec<(&'b Block, Vec<Site>)>, Wrong> {
+    let [first, ..] = mention else {
+        return Ok(Vec::new());
+    };
+    raised_under_first(block_at(block, *first)?.0, mention)
+}
+
+/// `raised_under`, given the block the first site of the mention reads
+/// in place of the block the mention is of.
+pub(crate) fn raised_under_first<'b>(
+    first: &'b Block,
+    mention: &[Site],
+) -> Result<Vec<(&'b Block, Vec<Site>)>, Wrong> {
     let mut raised = Vec::new();
-    let mut through = block;
+    let mut through = first;
     for depth in 1..mention.len() {
-        through = block_at(through, mention[depth - 1])?.0;
+        if depth > 1 {
+            through = block_at(through, mention[depth - 1])?.0;
+        }
         let mut read = through;
         for site in &mention[depth..] {
             read = block_at(read, *site)?.0;
