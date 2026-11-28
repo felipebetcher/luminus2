@@ -566,7 +566,7 @@ pub(crate) fn stated_constructor(
         if let Some([_, at, content, _]) = check.access_parts(token.type_)?
             && check.converts_as_it_stands(at, address)?
         {
-            return Ok(crate::heads::content_constructor(check, of, content)?);
+            return crate::heads::content_constructor(check, of, content);
         }
         if let Some([_, at, content, _, _, kept]) = check.shell_parts(token.type_)?
             && check.converts_as_it_stands(at, address)?
