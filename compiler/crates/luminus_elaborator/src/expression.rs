@@ -747,8 +747,10 @@ fn named_member<'s>(
 
 /// A name of a function standing unapplied where a function is expected
 /// (`language/values.md`, A name standing unapplied): the lambda over
-/// the binders of the type expected that calls it with each, by
-/// position, its binders that write a default found as at any call. The
+/// the binders of the type expected that calls it with each it writes,
+/// by position, its binders that write a default found as at any call,
+/// and gives back what the call gives at the result expected
+/// (`given_back`). The
 /// function of an operation of the prelude whose operands are of a
 /// number of the table is the definition the table gives there
 /// (`Accessible(Less, m)` with `m: Natural` is
@@ -838,9 +840,16 @@ pub(crate) fn unapplied<'s>(
                 .map(|entry| entry.local)
                 .collect();
             front::body(check, (result, None), |check| {
+                let began = check.began();
                 let function = crate::resolve::member(check, block, member)?;
                 let mut operands = Vec::new();
-                for local in locals {
+                // Its binders that write a default are the callee's
+                // implicit ones, found as at any call: a token by the
+                // search, among the binders in scope.
+                for (local, sign) in locals.into_iter().zip(&signs) {
+                    if sign.asked != luminus_kernel::Asked::Written {
+                        continue;
+                    }
                     let Value::Local(local) = local else {
                         return Err(luminus_kernel::Wrong::Malformed.into());
                     };
@@ -848,11 +857,10 @@ pub(crate) fn unapplied<'s>(
                     operands.push((None, Operand::Walked { node, part }));
                 }
                 let called = call_written(check, node, function, operands)?;
-                checked(check, node, called, result)
+                given_back(check, node, (&began, called), result)
             })
         },
     );
-    check.elaboration.leave(depth);
     lambda.map(Some)
 }
 
@@ -2270,16 +2278,19 @@ fn met_in_one_binder(
     Ok(met)
 }
 
-/// Which binders the entries of a call leave out: those with no entry
-/// and those given `_`.
+/// Which binders the entries of a call leave out (`left_out`).
 pub(crate) fn left_out_of(check: &Elaborator<'_>, filled: &[Option<Node>]) -> Vec<bool> {
+    filled.iter().map(|&entry| left_out(check, entry)).collect()
+}
+
+/// Whether an entry leaves its binder out: none is written, or `_`,
+/// which asks the checker for the binder at this call as `= _` would
+/// (`language/syntax.md`, `_` at a call). The one answer, for a call over
+/// entries and over operands alike (`fill_and_call`): a token given `_`
+/// is then searched for where a token left out is.
+pub(crate) fn left_out(check: &Elaborator<'_>, entry: Option<Node>) -> bool {
     let statement = check.elaboration.statement;
-    filled
-        .iter()
-        .map(|entry| {
-            entry.is_none_or(|entry| matches!(statement.expression(entry), Expression::Hole))
-        })
-        .collect()
+    entry.is_none_or(|entry| matches!(statement.expression(entry), Expression::Hole))
 }
 
 /// An operand of a call the checker writes for a form of the language,
@@ -2294,6 +2305,10 @@ pub(crate) enum Operand {
     /// No part: the binder is left out, as a call that does not give it
     /// leaves it, at the node it is blamed at.
     LeftOut(Node),
+    /// A value the checker wrote, written back where the binder that
+    /// takes it stands and at its type (`Check::written_operand`), with
+    /// the node it is blamed at.
+    Value { node: Node, value: Value },
     /// The tuple of values the checker read, at the type of the binder,
     /// with the node it is blamed at: the opened parts a loop's call gives
     /// (`heads.rs`).
@@ -2307,6 +2322,7 @@ impl Operand {
             Self::Node(node)
             | Self::Walked { node, .. }
             | Self::LeftOut(node)
+            | Self::Value { node, .. }
             | Self::Values { node, .. } => *node,
         }
     }
@@ -2454,7 +2470,11 @@ fn fill_and_call(
     let telescope = check.telescope(function.type_())?;
     let left_out: Vec<bool> = filled
         .iter()
-        .map(|operand| matches!(operand, None | Some(Operand::LeftOut(_))))
+        .map(|operand| match operand {
+            None | Some(Operand::LeftOut(_)) => true,
+            Some(Operand::Node(entry)) => left_out(check, Some(*entry)),
+            Some(Operand::Walked { .. } | Operand::Value { .. } | Operand::Values { .. }) => false,
+        })
         .collect();
     let last = crate::tokens::given_last(check, &telescope, &left_out)?;
     let step = check.call(Fresh::NEW, function, &subject, count)?;
@@ -2468,29 +2488,157 @@ fn fill_and_call(
         {
             return fuel.map(Answer::from);
         }
-        match filled[position].take() {
-            Some(Operand::Node(entry)) => {
-                argument(check, node, Some(entry), parameter, &signs[position])
-            }
-            Some(Operand::Walked { node: at, part }) => {
-                stand_at(check, at_node(at));
-                checked(check, at, part, parameter.expected).map(Answer::from)
-            }
-            Some(Operand::Values { node: at, values }) => {
-                stand_at(check, at_node(at));
-                let count = values.len();
-                crate::call::tupled(check, parameter.expected, count, |check, field| {
-                    let part = values[field.position];
-                    let part = crate::unify::written_back(check, part, field.expected)?;
-                    checked(check, at, part, field.expected).map(Answer::from)
-                })
-                .map(Answer::from)
-            }
-            None | Some(Operand::LeftOut(_)) => {
-                argument(check, node, None, parameter, &signs[position])
-            }
-        }
+        let operand = filled[position].take();
+        operand_answer(check, node, operand, parameter, &signs[position])
     })
+}
+
+/// What a binder of a call or a field of a tuple the checker writes is
+/// given: its operand, or what stands for it where it is left out.
+fn operand_answer(
+    check: &mut Elaborator<'_>,
+    node: Node,
+    operand: Option<Operand>,
+    parameter: luminus_kernel::Parameter,
+    sign: &luminus_kernel::Sign,
+) -> Elab<Answer> {
+    match operand {
+        Some(Operand::Node(entry)) => argument(check, node, Some(entry), parameter, sign),
+        Some(Operand::Walked { node: at, part }) => {
+            stand_at(check, at_node(at));
+            checked(check, at, part, parameter.expected).map(Answer::from)
+        }
+        Some(Operand::Value { node: at, value }) => {
+            stand_at(check, at_node(at));
+            let type_ = parameter.expected.type_();
+            let part = check
+                .walked_apart(|check| Ok::<_, Stop>(check.written_operand(value, Some(type_))?))?;
+            checked(check, at, part, parameter.expected).map(Answer::from)
+        }
+        Some(Operand::Values { node: at, values }) => {
+            stand_at(check, at_node(at));
+            let count = values.len();
+            crate::call::tupled(check, parameter.expected, count, |check, field| {
+                let part = values[field.position];
+                let part = crate::unify::written_back(check, part, field.expected)?;
+                checked(check, at, part, field.expected).map(Answer::from)
+            })
+            .map(Answer::from)
+        }
+        None | Some(Operand::LeftOut(_)) => argument(check, node, None, parameter, sign),
+    }
+}
+
+/// The rule of a tuple at the tuple type expected over operands the
+/// checker gives, each filling the field of its name: a field none fills
+/// is left out, and found as a tuple of the source that leaves it out
+/// finds it, a token by the search. O(the fields).
+pub(crate) fn tuple_written(
+    check: &mut Elaborator<'_>,
+    node: Node,
+    operands: Vec<(&str, Operand)>,
+    expected: Expected,
+) -> Elab<Typed> {
+    let weak = check.weak_head(expected.type_())?;
+    let telescope = check.open(weak)?;
+    let signs = check.signature(&telescope)?;
+    let mut filled: Vec<Option<Operand>> = (0..signs.len()).map(|_| None).collect();
+    for (name, operand) in operands {
+        let position = signs
+            .iter()
+            .position(|sign| sign.name.as_deref() == Some(name))
+            .ok_or(luminus_kernel::Wrong::ArgumentCount)?;
+        filled[position] = Some(operand);
+    }
+    let left_out: Vec<bool> = filled.iter().map(Option::is_none).collect();
+    let last = crate::tokens::given_last(check, &telescope, &left_out)?;
+    stand_at(check, at_node(node));
+    let step = check.tuple(Fresh::NEW, expected, signs.len())?;
+    crate::call::driven(check, last, step, |check, parameter| {
+        let position = parameter.position;
+        let operand = filled[position].take();
+        operand_answer(check, node, operand, parameter, &signs[position])
+    })
+}
+
+/// What a function a lambda the checker writes calls gives back, at the
+/// result the lambda is asked: the call as it is, but where the result
+/// asked is a tuple that asks every field the call's names and more, as
+/// where a log's entries are asked to be found (`language/syntax.md`, A written log
+/// where one is found), the call is bound in front, opened into its
+/// fields, and the result asked is the tuple of the fields of that name
+/// that are no token, the rest found there, a token by the search, which
+/// takes the entries of a log off its index (`log_entries.rs`).
+fn given_back(
+    check: &mut Elaborator<'_>,
+    node: Node,
+    (began, called): (&luminus_kernel::Began, Typed),
+    result: Expected,
+) -> Elab<Typed> {
+    let asked = check.weak_head(result.type_())?;
+    let has = check.weak_head(called.type_())?;
+    if !matches!(
+        (check.shape(asked)?.0, check.shape(has)?.0),
+        (Shape::TupleType, Shape::TupleType)
+    ) {
+        return checked(check, node, called, result);
+    }
+    let asked_names: Vec<Option<String>> = {
+        let telescope = check.open(asked)?;
+        check
+            .signature(&telescope)?
+            .into_iter()
+            .map(|sign| sign.name)
+            .collect()
+    };
+    let has_names: Vec<Option<String>> = {
+        let telescope = check.open(has)?;
+        check
+            .signature(&telescope)?
+            .into_iter()
+            .map(|sign| sign.name)
+            .collect()
+    };
+    // Only where the result asked has fields more than the call gives, as
+    // the entries of a log asked to be found, and asks every field it
+    // gives: anything else is compared as it is.
+    let asks_every_given = has_names.iter().all(|name| {
+        name.as_deref().is_some_and(|name| {
+            asked_names
+                .iter()
+                .any(|asked| asked.as_deref() == Some(name))
+        })
+    });
+    if asked_names == has_names || !asks_every_given {
+        return checked(check, node, called, result);
+    }
+    let Some(locals) = front::opened(check, node, began, called, has_names.len())? else {
+        return Err(luminus_kernel::Wrong::Malformed.into());
+    };
+    let mut operands = Vec::new();
+    for (local, name) in locals.into_iter().zip(&has_names) {
+        let Some(name) = name.as_deref() else {
+            continue;
+        };
+        if !asked_names
+            .iter()
+            .any(|asked| asked.as_deref() == Some(name))
+        {
+            continue;
+        }
+        let Some(type_) = check.type_of_value(Value::Local(local))? else {
+            continue;
+        };
+        if matches!(
+            check.held(None, type_, luminus_kernel::Held::Linear),
+            Ok(luminus_kernel::Held::Tracked)
+        ) {
+            continue;
+        }
+        let part = check.walked_apart(|check| check.variable(Fresh::NEW, local))?;
+        operands.push((name, Operand::Walked { node, part }));
+    }
+    tuple_written(check, node, operands, result)
 }
 
 /// The field of that number of a value the checker wrote, with its

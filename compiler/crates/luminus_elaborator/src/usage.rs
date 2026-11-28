@@ -134,7 +134,7 @@ pub(crate) fn text(kind: FaultKind) -> &'static str {
             "`{name}` is used once, and is used here from around a function that calls itself: take it as a binder"
         }
         FaultKind::NotInHand => {
-            "`held` stands on a value the program has in hand alone: give `Filled` of this value"
+            "`held` and `held_bounded` stand on a value the program has in hand alone: give `Filled` or `Bounded` of this value"
         }
         FaultKind::FrameMarkOutOfPlace => {
             "the mark of a cell in the frame is taken only where the cell ends: it does not leave the frame"

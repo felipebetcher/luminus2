@@ -1515,7 +1515,7 @@ fn state_role(
         Role::Replicate => Some(Known::Replicate),
         Role::Frame => Some(Known::Frame),
         Role::EndCell => Some(Known::EndCell),
-        Role::Held => Some(Known::Held),
+        Role::Held | Role::HeldBounded => Some(Known::Held),
         Role::Sign => Some(Known::Sign),
         Role::Width => Some(Known::Width),
         Role::Part => Some(Known::Part),
@@ -1727,7 +1727,6 @@ fn state_role(
         | Role::LengthOfBytesIsSize
         | Role::ToBytesReadsBack
         | Role::Bounded
-        | Role::HeldBounded
         | Role::BytesOf
         | Role::Number
         | Role::Piece

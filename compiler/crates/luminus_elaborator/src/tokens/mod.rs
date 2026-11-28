@@ -50,7 +50,13 @@
 //! request fixes are proved the same (`same_argument`) and whose
 //! arguments it leaves open, wholly or in part, match them as one pattern
 //! (`matching`), and several are LUS4020; the unifier then fixes what
-//! was open where the token is written at its binder. Every argument a request fixes is compared so, and a token
+//! was open where the token is written at its binder. An argument at a
+//! log that the request leaves open as `join(t, u)` is answered by the
+//! entries of the candidate's taken `t` off (`log_entries.rs`): the
+//! candidate is cast along what the laws show, and what stands in the
+//! place of `u` is given the entries, which no comparison of the two
+//! indices would fix (`found_for_last`); a candidate whose index does not
+//! hold `t` is LUS2001. Every argument a request fixes is compared so, and a token
 //! proved the same that does not convert is cast to the request. A
 //! content the address chose that is not proved the same is LUS3002. In
 //! one call the requests one candidate answers are taken first; then the
@@ -58,7 +64,11 @@
 //! leave it open share the token that covers their addresses, a half
 //! each, before any move is written (`search_call`, `shared`). Where no
 //! token answers and the scope contradicts, the contradiction answers
-//! (`Found::Refuted`). A content
+//! (`Found::Refuted`), and so where a token is in doubt or an address is
+//! proved the same by no more than decided equality, which proves any two
+//! one there (`language/tokens.md`, Where the hypotheses contradict): no
+//! token is taken, and the answer is written at the type of such a token,
+//! which fixes what the request leaves open. A content
 //! `.Uninitialized` asked of one of class `free` is forgotten first, and
 //! of one used once is LUS4006. Where no access answers a request that
 //! leaves its part open, a fact at the address does, of the former the
@@ -174,6 +184,7 @@ pub(crate) use facts::{fact, is_fact};
 pub(crate) use frozen::{refrozen, refrozen_in_front};
 pub(crate) use moves::{held_local, memory_value, token_walked, value_operand, written};
 pub(crate) use report::no_room;
+pub(crate) use request::{Bound, Matched, is_open, matching};
 pub(crate) use request::{Proved, address_of, prove, same_part, token_head};
 
 /// What a request is answered by, and the tokens of the scope are kept
@@ -260,14 +271,24 @@ pub(crate) fn choosing(check: &mut Elaborator<'_>, type_: Value) -> Elab<Vec<usi
 }
 
 /// How a request is asked: whether moves may be written in front of its
-/// statement, the local a meeting is given and does not search for, and
-/// whether it is a meeting's, where what each path leaves is compared by
-/// `meetings.rs` and the content asked chooses nothing.
+/// statement, the local a meeting is given and does not search for, the
+/// tokens the requests of its call answered before it took, which none
+/// answers again, and whether it is a meeting's, where what each path
+/// leaves is compared by `meetings.rs` and the content asked chooses
+/// nothing.
 #[derive(Clone, Copy)]
-pub(super) struct Asking {
+pub(super) struct Asking<'t> {
     pub(super) moves: bool,
     pub(super) given: Option<Local>,
+    pub(super) taken: &'t [Held],
     pub(super) meeting: bool,
+}
+
+impl Asking<'_> {
+    /// Whether a token in hand is a candidate of the request.
+    pub(super) fn candidate(&self, held: &Held) -> bool {
+        Some(held.local) != self.given && !self.taken.iter().any(|other| same_token(other, held))
+    }
 }
 
 /// A token type read by its former.
@@ -310,7 +331,13 @@ pub(super) type Spent = (Held, Option<crate::names::Place>);
 /// ran, before any binder given last is asked again.
 pub(crate) struct CallInWork {
     pub(super) last: Vec<bool>,
-    pub(super) standing: Vec<Value>,
+    /// The variable that stands for each binder given last, by its
+    /// position, until the rule asks it again.
+    pub(super) standing: Vec<(usize, Value)>,
+    /// The values the search found for binders given last that it does
+    /// not fix by the token it writes: the entries of a log
+    /// (`log_entries.rs`), by the variable that stands for the binder.
+    pub(super) entries: Vec<(Value, Value)>,
     pub(super) asked: Vec<(usize, Value, Option<luminus_terms::Class>)>,
     /// The cells its binders given last ask empty: the content and the
     /// index of each `content_at(cells, i) == .Uninitialized`.
@@ -324,6 +351,7 @@ impl CallInWork {
         Self {
             last,
             standing: Vec::new(),
+            entries: Vec::new(),
             asked: Vec::new(),
             emptied: Vec::new(),
             found: None,
@@ -335,8 +363,10 @@ impl CallInWork {
 #[derive(Clone)]
 pub(super) enum Answer {
     Held(Held),
-    /// None, in a scope that contradicts: the contradiction answers.
-    Refuted,
+    /// None, in a scope that contradicts: the contradiction answers, at
+    /// the type of a token whose address only decided equality proved the
+    /// same where there is one (`Found::Refuted`).
+    Refuted(Option<Value>),
     /// A fact, copied: no use is counted of it.
     Fact(Value),
     Waits,
@@ -367,10 +397,31 @@ pub(crate) fn given_last(
 
 /// The variable that stands for a binder the call in work gives last,
 /// until the rule asks it again.
-pub(crate) fn stands_for(check: &mut Elaborator<'_>, variable: Value) {
+pub(crate) fn stands_for(check: &mut Elaborator<'_>, position: usize, variable: Value) {
     if let Some(call) = check.elaboration.context.last_mut::<CallInWork>() {
-        call.standing.push(variable);
+        call.standing.push((position, variable));
     }
+}
+
+/// Notes the value the search found for what a variable that stands for
+/// a binder given last stands in: the entries of a log, which the binder
+/// is given where it is asked again (`answered_last`). Nothing where the
+/// value stands for no binder given last.
+pub(super) fn found_for_last(
+    check: &mut Elaborator<'_>,
+    variable: Value,
+    value: Value,
+) -> Elab<()> {
+    let variable = check.force(variable)?;
+    if let Some(call) = check.elaboration.context.last_mut::<CallInWork>()
+        && call
+            .standing
+            .iter()
+            .any(|(_, standing)| *standing == variable)
+    {
+        call.entries.push((variable, value));
+    }
+    Ok(())
 }
 
 /// Whether a value is a variable that stands for a binder given last of
@@ -381,7 +432,29 @@ pub(crate) fn stands_for_last(check: &Elaborator<'_>, value: Value) -> bool {
         .elaboration
         .context
         .iter::<CallInWork>()
-        .any(|(_, call)| call.standing.contains(&value))
+        .any(|(_, call)| call.standing.iter().any(|(_, standing)| *standing == value))
+}
+
+/// Whether a value names, anywhere in it, a variable that stands for a
+/// binder given last of a call in work: what is bound after the
+/// statement of the call begins, which nothing written in front of that
+/// statement may name. O(the calls in work and what they give last,
+/// each a walk of the value).
+pub(crate) fn names_given_last(check: &mut Elaborator<'_>, value: Value) -> Elab<bool> {
+    let standing: Vec<Value> = check
+        .elaboration
+        .context
+        .iter::<CallInWork>()
+        .flat_map(|(_, call)| call.standing.iter().map(|&(_, variable)| variable))
+        .collect();
+    for variable in standing {
+        if let Value::Local(local) = variable
+            && check.names_local(value, local)?
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// Whether the call in work gives a binder last.
@@ -434,8 +507,8 @@ fn cell_asked_empty(check: &mut Elaborator<'_>, type_: Value) -> Elab<Option<(Va
         if !matches!(crate::heads::content_value(check, empty)?, Some(None)) {
             continue;
         }
-        if let Some(call) = crate::contents::library_call(check, read, &[Role::ContentAt])?
-            && let [_, cells, index] = call.arguments[..]
+        if let Some(call) = crate::roles::library_call(check, read, &[Role::ContentAt])?
+            && let [_, cells, index] = call[..]
         {
             return Ok(Some((cells, index)));
         }
@@ -510,7 +583,13 @@ pub(crate) fn search_call(check: &mut Elaborator<'_>, node: Node) -> Elab<()> {
     // addresses.
     for index in 0..asked.len() {
         if answers[index].is_none() && part_fixed_at_address(check, asked[index].1)? {
-            answers[index] = Some(answered(check, node, asked[index].1, &taken)?);
+            // It is answered by a piece of exactly its part, which the
+            // call takes: no later request reads it again.
+            let answer = answered(check, node, asked[index].1, &taken)?;
+            if let Answer::Held(held) = &answer {
+                taken.push(held.clone());
+            }
+            answers[index] = Some(answer);
         }
     }
     shared(check, node, &asked, &mut answers)?;
@@ -736,7 +815,7 @@ fn answered(check: &mut Elaborator<'_>, node: Node, type_: Value, taken: &[Held]
         Found::Fact(value) => Answer::Fact(value),
         Found::Waits => Answer::Waits,
         Found::Built => Answer::Built,
-        Found::Refuted => Answer::Refuted,
+        Found::Refuted(at) => Answer::Refuted(at),
         Found::Missing(_) => return Err(luminus_kernel::Wrong::Malformed.into()),
     })
 }
@@ -765,7 +844,7 @@ fn answered_by_one(
     }
     let (mut live, _) = candidates(check, asked.key())?;
     live.retain(|held| !taken.iter().any(|other| same_token(other, held)));
-    Ok(answering(check, node, &asked, live)?.len() == 1)
+    Ok(answering(check, node, &asked, live)?.0.len() == 1)
 }
 
 /// Whether a token is taken whole by a request: its former has no part.
@@ -798,9 +877,15 @@ fn fixed_by_another(check: &mut Elaborator<'_>, type_: Value, others: &[Value]) 
     Ok(false)
 }
 
-/// The binders of the call in work given last that stand in a value, as
-/// `is_open` finds them. O(the nodes of the value down to them).
-fn given_last_in(check: &mut Elaborator<'_>, value: Value, found: &mut Vec<Local>) -> Elab<()> {
+/// The binders of the calls in work given last that stand in a value,
+/// through every application: a former, a constructor, and a call that
+/// does not reduce, as `append(d, done)` with `d` given last, which
+/// `is_open` reads too. O(the nodes of the value down to them).
+pub(super) fn given_last_in(
+    check: &mut Elaborator<'_>,
+    value: Value,
+    found: &mut Vec<Local>,
+) -> Elab<()> {
     let forced = check.force(value)?;
     if stands_for_last(check, forced) {
         if let Value::Local(local) = forced {
@@ -808,11 +893,10 @@ fn given_last_in(check: &mut Elaborator<'_>, value: Value, found: &mut Vec<Local
         }
         return Ok(());
     }
-    let (Shape::Rigid(_, Some(arguments)), _) = check.shape(forced)? else {
+    let Some((_, arguments)) = check.application(forced)? else {
         return Ok(());
     };
-    for position in 0..arguments.count() {
-        let argument = check.argument_at(arguments, position)?;
+    for argument in arguments {
         check.nested(|check| given_last_in(check, argument, found))?;
     }
     Ok(())
@@ -843,6 +927,25 @@ pub(crate) fn answered_last(
     parameter: Parameter,
     name: Option<String>,
 ) -> Elab<Option<Typed>> {
+    // A value the search found for it, as the entries of a log.
+    let entry = check
+        .elaboration
+        .context
+        .last::<CallInWork>()
+        .and_then(|call| {
+            let (_, variable) = call
+                .standing
+                .iter()
+                .find(|(position, _)| *position == parameter.position)?;
+            let (_, value) = call
+                .entries
+                .iter()
+                .find(|(standing, _)| standing == variable)?;
+            Some(*value)
+        });
+    if let Some(value) = entry {
+        return Ok(Some(check.written_typed(value)?));
+    }
     let answer = check
         .elaboration
         .context
@@ -858,17 +961,24 @@ pub(crate) fn answered_last(
         None => Ok(None),
         Some((_, Answer::Held(held))) => written(check, &held).map(Some),
         Some((_, Answer::Fact(value))) => Ok(Some(check.written_typed(value)?)),
-        // A hole the contradiction decides, at the end of the statement
-        // or of the definition, where what its type leaves open is fixed.
-        Some((_, Answer::Refuted)) => Ok(Some(
-            crate::expression::unknown_at(
+        // A hole the contradiction decides where the call stands, so a
+        // step after it reads a token and no unknown; where what its type
+        // leaves open is not fixed yet, at the end of the statement or of
+        // the definition.
+        Some((_, Answer::Refuted(at))) => {
+            let type_ = at.unwrap_or(parameter.expected.type_());
+            let asked = check.as_type(type_)?;
+            let (hole, typed) = crate::expression::unknown_at(
                 check,
-                parameter.expected,
+                asked,
                 at_node(node),
                 Purpose::Hole { owed: None },
-            )?
-            .1,
-        )),
+            )?;
+            if !check.holds_unknown(type_)? {
+                crate::deciders::contradicted(check, hole, type_, at_node(node))?;
+            }
+            crate::expression::checked(check, node, typed, parameter.expected).map(Some)
+        }
         Some((_, Answer::Built)) => {
             crate::statements::block_value(check, node, None, Some(parameter.expected)).map(Some)
         }
@@ -903,8 +1013,11 @@ pub(super) enum Found {
     Missing(Option<crate::names::Place>),
     /// No token answers, and the hypotheses in scope contradict: the
     /// contradiction is a value of every type (`language/syntax.md`, A
-    /// branch that contradicts).
-    Refuted,
+    /// branch that contradicts). Where a token's address was proved the
+    /// same by no more than decided equality, it is written at that
+    /// token's type, which fixes what the request leaves open as a token
+    /// found does, and no token is taken.
+    Refuted(Option<Value>),
 }
 
 /// What answers a request that waited, at the end of its statement.
@@ -925,7 +1038,7 @@ pub(crate) fn settled(
     match find(check, node, type_, false)? {
         Found::Token(held) => Ok(Some(Settled::Token(held.local, held.path))),
         Found::Fact(value) => Ok(Some(Settled::Fact(value))),
-        Found::Waits | Found::Built | Found::Missing(_) | Found::Refuted => Ok(None),
+        Found::Waits | Found::Built | Found::Missing(_) | Found::Refuted(_) => Ok(None),
     }
 }
 
@@ -950,6 +1063,7 @@ pub(crate) fn answer(
             Asking {
                 moves: true,
                 given,
+                taken: &[],
                 meeting: true,
             },
         )?,
@@ -961,7 +1075,9 @@ pub(crate) fn answer(
     };
     Ok(match found {
         Found::Token(held) => Some(held),
-        Found::Fact(_) | Found::Waits | Found::Built | Found::Missing(_) | Found::Refuted => None,
+        Found::Fact(_) | Found::Waits | Found::Built | Found::Missing(_) | Found::Refuted(_) => {
+            None
+        }
     })
 }
 
@@ -971,7 +1087,9 @@ pub(crate) fn answer(
 pub(crate) fn found(check: &mut Elaborator<'_>, node: Node, type_: Value) -> Elab<Option<Held>> {
     Ok(match find(check, node, type_, true)? {
         Found::Token(held) => Some(held),
-        Found::Fact(_) | Found::Waits | Found::Built | Found::Missing(_) | Found::Refuted => None,
+        Found::Fact(_) | Found::Waits | Found::Built | Found::Missing(_) | Found::Refuted(_) => {
+            None
+        }
     })
 }
 
@@ -1015,6 +1133,7 @@ pub(super) fn find_among(
             Asking {
                 moves,
                 given: None,
+                taken,
                 meeting: false,
             },
         ),
@@ -1038,7 +1157,7 @@ pub(super) fn find_among(
     match found {
         // None answers: a value the module may build is built.
         Found::Missing(_) if moves && buildable(check, type_)? => Ok(Found::Built),
-        Found::Missing(_) if contradicts(check, node)? => Ok(Found::Refuted),
+        Found::Missing(_) if contradicts(check, node)? => Ok(Found::Refuted(None)),
         Found::Missing(went) => {
             let (live, _) = candidates(check, asked.key())?;
             let request = crate::printer::printed(check, type_);
@@ -1065,9 +1184,12 @@ pub(super) fn find_among(
 }
 
 /// Whether the hypotheses in scope contradict: decided arithmetic or
-/// decided equality proves `Empty` where the search stands. Asked only
-/// where no token answers, so it costs nothing where one does.
-pub(super) fn contradicts(check: &mut Elaborator<'_>, node: Node) -> Elab<bool> {
+/// decided equality proves `Empty` where the search stands. There no
+/// value reaches, and the search does nothing (`language/tokens.md`,
+/// Where the hypotheses contradict). Asked only where it would change
+/// what is done: no token answers, one is in doubt, or an address is
+/// proved the same by no more than decided equality (`address.rs`).
+pub(crate) fn contradicts(check: &mut Elaborator<'_>, node: Node) -> Elab<bool> {
     let decided = check.aside(|check| {
         let Some(empty) = crate::contents::library_value(check, Role::Empty, &[])? else {
             return Ok::<_, Stop>(false);

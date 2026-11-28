@@ -556,6 +556,37 @@ const DECIDERS: &[Decider] = &[
              names, which the elaboration asks and whoever verifies a record of it",
         )],
     ),
+    // A call of the member that plays a role is found by one finder,
+    // which reads through bindings and reads a rigid call and one that
+    // waits: three copies each read a part of that (unit 35). The others
+    // that read the call of a neutral ask another question of it.
+    (
+        "equality::called(",
+        "luminus_elaborator/",
+        &[
+            (
+                "luminus_elaborator/src/roles.rs free library_call",
+                "the one finder of a call of the member that plays a role",
+            ),
+            (
+                "luminus_elaborator/src/unify.rs free side_of",
+                "the head a side of an equation is kept under, whatever member it is",
+            ),
+            (
+                "luminus_elaborator/src/root_module.rs free head_arguments",
+                "the former of a type at its weak head, a former alone among them",
+            ),
+            (
+                "luminus_elaborator/src/conditional.rs free push_arguments",
+                "the arguments of any call, to visit",
+            ),
+            (
+                "luminus_elaborator/src/valid.rs free to_bytes_item",
+                "a call met while a definition is opened a step at a time, whose \
+                 arguments are applied again",
+            ),
+        ],
+    ),
     (
         "Declaration::Constructor",
         "luminus_kernel/",
@@ -1358,6 +1389,50 @@ const DECIDERS: &[Decider] = &[
             "the one reader of the constructor a type leaves where a step stands",
         )],
     ),
+    // An entry `_` asks the checker for its binder as `= _` would: one
+    // answer says which entries leave their binder out, for a call over
+    // entries and over operands alike. The call of a loop read `_` as
+    // written where every other call read it as left out, and a token
+    // given `_` there waited for the end of its statement (unit 41,
+    // `fill`). Each other reader of a `_` asks another question.
+    (
+        "Expression::Hole",
+        "luminus_elaborator/",
+        &[
+            (
+                "luminus_elaborator/src/expression.rs free left_out",
+                "the one answer: an entry that leaves its binder out",
+            ),
+            (
+                "luminus_elaborator/src/expression.rs free written_type",
+                "a `_` where a type is written is a type to find",
+            ),
+            (
+                "luminus_elaborator/src/expression.rs free infer_other",
+                "a `_` walked where no type is asked",
+            ),
+            (
+                "luminus_elaborator/src/expression.rs free check_form",
+                "a `_` walked against a type: a hole or a request",
+            ),
+            (
+                "luminus_elaborator/src/statements.rs free takes_its_type",
+                "a form whose value takes the type asked of it",
+            ),
+            (
+                "luminus_elaborator/src/blocks.rs free walk_with",
+                "a form that names nothing",
+            ),
+            (
+                "luminus_elaborator/src/signatures.rs free argument_holes",
+                "a `_` entry of a call in a signature is a binder of it",
+            ),
+            (
+                "luminus_elaborator/src/signatures.rs method default",
+                "a default `= _` is found",
+            ),
+        ],
+    ),
     // A comparison as it stands answers equal, apart, or what it waits on
     // (`luminus_kernel`, `AsItStands`), and the elaborator reads it in one
     // place, the door of a loop's head, which keeps a part the answer
@@ -1442,6 +1517,18 @@ const DECIDERS: &[Decider] = &[
                 "decided equality reads a goal: one head for each field",
             ),
         ],
+    ),
+    // The logs a former declares are read by one reader, at a token's
+    // arguments, and every meeting and the search take a log from it: a
+    // second reader would read a log by the name of a former, or its
+    // monoid's fields by another place.
+    (
+        "stated.logs",
+        "luminus_elaborator/",
+        &[(
+            "luminus_elaborator/src/log_entries.rs free logs_of",
+            "the logs of a token's former, with their monoids at its arguments",
+        )],
     ),
 ];
 

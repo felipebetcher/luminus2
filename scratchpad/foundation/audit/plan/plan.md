@@ -177,6 +177,9 @@ Stage 1, the defects and the structures their fixes need, is done.
 
 #### 35. The facts of tokens and apartness
 
+Open, in part landed: `scratchpad/foundation/unit-35.md` says what stands
+and what is left (a4.1 is closed).
+
 - **Subject.** What the checker knows of its tokens:
   - the five facts are hypotheses of every hole;
   - `bounded`, `apart`, `agree`, `below_frozen` and `placed` are stated
@@ -219,12 +222,8 @@ and what is left.
   - a2.11: `a2/p2/match_address.lus`.
   - a5.17: `a5/m2/match_address.lus`.
   - a4.2 and the `whole_coin` half of a4.4: `a4/m2/full_variant.lus`.
-- **From unit 37.** The mend owes the index equation where the fields fix
-  an index that does not convert with the cell's, and casts the content
-  along it (`memory.md`, An index). Today that is LUS9003:
-  `type (n: u64) { Holds(k: u64): Self(k) }` in a cell of `Self(3)`,
-  after `mutable at.k = m` with `Equal(m, 3)` in scope (`unit-38.md`, What
-  is left).
+- **From unit 37.** The mend owes the index equation and casts the
+  content along it: built (`tests/memory/index_record.lus`).
 - **From unit 36.** A step `View` stands in `AddressStep` (kernel,
   `cells.rs`) and in `addresses::Step`: the cell of a some-type viewed at
   values. The step of a constructor meets it in `view_relation`
@@ -266,7 +265,7 @@ and what is left.
   - a3.24, a3.25, a3.26, a3.27: `a3/p2/loop_tally.lus`.
   - a3.18: `a3/p2/token_invariant.lus`.
   - a2.13: `a2/p2/meet_loop_exit.lus`.
-  - a3.29: `a3/p2/fill.lus`.
+  - a3.29: `tests/loops/fill.lus` (closed).
 - **From unit 12.**
   - Possible defect, untested: inside a loop, a plain binding `i = q`
     that shadows a written variable is passed at a call as the current
@@ -283,14 +282,9 @@ and what is left.
   needs the head decided from the entry and each call before they are
   checked, which is this unit's walk with the parts as unknowns. The
   mark turns with it.
-- **From unit 62.** A `match` with `break`s and writes cannot wait
-  inside its loop: taken up after the loop around it went on, it no
-  longer stands in that loop, so `expression.rs`, `checked`, takes up
-  what a part waits on before the part meets its type
-  (`tests/loops/in_an_expression.lus`, `mutable c = c + match 0 < m {
-  .No { again.break(c) } .Yes { ...; 1 } }`). Without that, 12 programs
-  fail under the plain order of wakes. A step kept inside a loop that
-  stands in it when taken up is this unit's walk of the body.
+- **From unit 62.** Settled: the take-up of what a part's meeting woke
+  (`expression.rs`, `checked`) is the general rule that a part ends where
+  it meets its type, which 13 programs in seven folders need.
 - **Library and model.** None.
 - **Needs.** Units 15, 16 and 28 (for `fill`).
 - **Size.** L+, about 4,000 lines (`s3 f5`: "large, but it replaces the

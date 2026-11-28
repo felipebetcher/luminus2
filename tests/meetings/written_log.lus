@@ -1,0 +1,11 @@
+// A function value whose result writes a log's entries stands where they
+// are asked to be found, wrapped in a lambda (syntax.md, A written log
+// where one is found).
+(Effects, Event) = std.effects;
+external put: function (done: List(Event) = _, effects: Effects(done) = _, n: u64) -> (effects: Effects(.Prepend(.Spawned, done)));
+Doer = function (done: List(Event) = _, effects: Effects(done) = _, n: u64) -> (effects: Effects(append(_, done)));
+doer: Doer = put;
+// The reverse: the entries a body finds are no part of its type.
+Spawner = function (done: List(Event) = _, effects: Effects(done) = _, n: u64) -> (effects: Effects(.Prepend(.Spawned, done)));
+external found: function (done: List(Event) = _, effects: Effects(done) = _, n: u64) -> (effects: Effects(append(_, done)));
+spawner: Spawner = found; //~ ERROR LUS2001

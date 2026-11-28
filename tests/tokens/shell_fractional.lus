@@ -1,0 +1,13 @@
+// A shell of an access splits whatever its content holds: the tokens of the
+// content came out with the pieces (`fractional_of_shell` of memory.lus,
+// `language/tokens.md`, The moves). Here the content holds `Lone`, a token
+// with no part, and the shell is split into two halves.
+(Pointer, Shell) = std.memory;
+external Lone: tracked Type;
+#[instance]
+external no_mask_of_lone: NoMask(Lone);
+Holder = type { (count: u64, lone: Lone) };
+halves = function (at: Pointer(Holder), c: ghost Holder, s: Shell(at, .Initialized(c)))
+    -> (left: Shell(at, .Initialized(c), part = 1/2), right: Shell(at, .Initialized(c), part = 1/2)) {
+    (left = _, right = _)
+};

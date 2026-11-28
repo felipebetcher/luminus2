@@ -61,18 +61,12 @@
 //! point of shared rows; a statement that takes a value apart) decides the
 //! meeting first, with nothing crossing (`decided_before`).
 //!
-//! **Not written yet: logs** (`language/syntax.md`, Where paths meet).
-//! Where a result, an invariant of a loop or an exit asks a log with its
-//! entries left out, the entries are found by taking the index where the
-//! paths began off the other end of the index in scope, one step of the
-//! declared operation at a time: an application of the operation whose own
-//! entries are stuck, what a callee did, is one layer, and a `match` stuck
-//! on its scrutinee is a `match` among the entries. The proof that the
-//! index is the operation of the entries and the start is made of the unit
-//! and associativity lemmas `#[log]` names, `symmetry` and `transitivity`,
-//! and the token is cast along it. The search never reduces the operation
-//! over an index the program holds (rule 6 of `language/theory.md`,
-//! Rules).
+//! **Logs** (`language/syntax.md`, Where paths meet, Logs). Where a type
+//! asks a log's entries left out, the search finds them by taking the
+//! index it asks them added to off the token's (`log_entries.rs`). Not
+//! written yet: an index at a log that differs between the ends, which is
+//! opened whole here, where it is to be `join(t, E)` with `t` the index
+//! where the paths began and `E` a part over the entries of each end.
 //!
 //! Time: at each end, O(the tokens of the scope) to read what is live,
 //! and for each token that crosses one request of the search and one
@@ -1190,7 +1184,7 @@ fn result_type(check: &mut Elaborator<'_>, meeting: usize) -> Elab<Typed> {
     // The opened parts are binders of the tuple type, entered in the scope
     // after the written names, the value and what is handed.
     let opened_from = depth + written.len() + 1 + handed.len();
-    let typed = crate::signatures::tuple_type_driven(
+    crate::signatures::tuple_type_driven(
         check,
         first + crosses.len(),
         |check, position, _| {
@@ -1245,9 +1239,7 @@ fn result_type(check: &mut Elaborator<'_>, meeting: usize) -> Elab<Typed> {
         },
         |_, _, _, _| Ok(DefaultPart::Written),
         |check, _, local| check.elaboration.enter(None, local),
-    );
-    check.elaboration.leave(depth);
-    typed
+    )
 }
 
 /// What an end gives once its meeting is decided, where it stood: its

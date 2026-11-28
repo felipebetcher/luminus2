@@ -1,0 +1,38 @@
+// A token the loop carries, given back in the entry of a label (a `match`
+// that jumps out of itself, with code after it), reaches the label's body
+// (`language/values.md`, `loop`, The translation).
+Mark = tracked type (n: Natural) { Made };
+external look: function (n: Natural = _, mark: Mark(n) = _) -> (mark: Mark(n));
+external finish: function (n: Natural = _, mark: Mark(n) = _) -> u64;
+given_back = function (start: u64, mark: Mark(0)) -> u64 {
+    n = start;
+    fuel = every_natural_is_accessible(n = natural(n));
+    loop walk {
+        match 0 < n {
+            .No { walk.break(finish()) }
+            .Yes {
+                look();
+                mutable n = n - 1;
+                mutable fuel = fuel.below(_);
+            }
+        };
+        walk()
+    }
+};
+// The body of the label reads the token by its type alone.
+read_after = function (start: u64, mark: Mark(0)) -> u64 {
+    n = start;
+    fuel = every_natural_is_accessible(n = natural(n));
+    loop walk {
+        match 0 < n {
+            .No { walk.break(finish()) }
+            .Yes {
+                look();
+                mutable n = n - 1;
+                mutable fuel = fuel.below(_);
+            }
+        };
+        look();
+        walk()
+    }
+};

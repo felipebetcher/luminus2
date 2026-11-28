@@ -42,7 +42,7 @@ today.
 | `loop`, **The carried type**: an opened part follows a written variable of its value at the entry | none | No part is opened. | `p2/loop_tally.lus` | 1.10 |
 | `loop`, **The carried type**: the body is read once with the opened parts as unknowns, in any order of the calls | none | No part is opened. | `p2/loop_tally.lus` | 1.10 |
 | `loop`, **The carried type**: an index a former declares a log is carried by the log rule; the `Effects` is no exception | none | No log is read. `#[log(…)]` is LUS1014, and `effects.lus` does not check. | Declaration: `#[log(done, append, front, …)]` on `Effects` | 1.10 |
-| `loop`, **What is written**: the `fill` example | part | Refused at its result type: `Access(buffer, [value; n])` is LUS2001, though `memory.md` reads a `T` where a `Content(T)` is expected as its `.Initialized`. The example's import line is also wrong (see the defects). | `p2/fill.lus` | own |
+| `loop`, **What is written**: the `fill` example | whole | Accepted (unit 41). | `tests/loops/fill.lus` | own |
 | `loop`, **How it ends**: every definition that calls itself, a top-level one included, is accepted by a list or an inferred measure | part | The measure is inferred for loops and functions in a body only. A top-level definition is LUS5001. | `p2/top_level_measure.lus` | 1.18 |
 | `loop`, **How it ends**, Inferred measure: `b - a` of each test `a < b` with a side that leaves | part | No candidate when the bound is a literal (`j < 10`), when the side leaves by `name.break()`, or when the variable was bound to an untyped literal. | `p2/measure_candidates.lus` | 1.18 |
 | `loop`, **How it ends**: in a cycle each member has a measure, all into one order | none | A cycle of forward declarations is LUS5001. | `p2/measure_cycle.lus` | 1.18 |
@@ -98,9 +98,3 @@ today.
   - `p2/key_cycle.lus:18`: LUS2034 on a local function with a key;
   - `p2/const_stuck_one_error.lus:3`: LUS3001 for LUS2029;
   - `p2/loop_name_value.lus`: LUS5002 and LUS1004 for LUS2011.
-- **An example of the text the rules refuse.** `values.md`, What is
-  written, opens the `fill` example with `(Pointer, Access, Content) =
-  std.memory;`. `Content` is a name of the prelude, and `std.memory` has
-  none: LUS2011. The line should be `(Pointer, Access) = std.memory;`.
-  `p2/fill.lus` has it fixed and still fails, at its result type (the
-  `fill` row above).

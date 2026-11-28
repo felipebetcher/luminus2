@@ -147,8 +147,11 @@ it is for, the rule it runs, its cost and what it does not read yet.
   mentions, a `type` that nothing binds as the block of its shape, and
   the label of a `type`.
 - `log_entries`: logs (`#[log(binder = monoid)]`): the monoid of each
-  written as a member of its own over the former's binders before its
-  index, and stated on the former (`Stated::logs`).
+  written as a member of its own over the former's binders up to its
+  index, and stated on the former (`Stated::logs`); the one reader of
+  the logs of a token's former (`logs_of`); and the taking off of the
+  start of a log from an index (`taken_off`), which the search reads
+  where a type asks entries to be found (`answers`).
 - `logs`: what the elaboration of a block appends, held in one value so
   that an attempt given up drops all of it.
 - `loops`: a write to a local, a `loop`, a function in a body that calls
@@ -200,7 +203,9 @@ it is for, the rule it runs, its cost and what it does not read yet.
   depth, and the local used whole after it.
 - `resolve`: what a name and a path of the source stand for.
 - `roles`: the roles the compiler reads, the run's table of their
-  declarations, and the one lookup, `Elaboration::role`.
+  declarations, the one lookup, `Elaboration::role`, and the one finder
+  of a call of the member that plays a role (`library_call`), read
+  through bindings, rigid or waiting.
 - `root_module`: `main` of the root module of a build, its type and
   where it may be named.
 - `rows`: the rows of a `match` and of a binding by a pattern, written as
@@ -209,7 +214,9 @@ it is for, the rule it runs, its cost and what it does not read yet.
 - `signatures`: the binders of a function type as the source writes
   them, the holes in the place of their arguments, and the one driver
   of a telescope of binders, of a function type and of a tuple type
-  (`function_type_driven`, `tuple_type_driven`).
+  (`function_type_driven`, `tuple_type_driven`), each of which, as
+  `functions::function_driven`, leaves the scope as it found it on every
+  path, so no caller leaves the binders it entered open.
 - `some`: some value of a type, which is a tuple type to the kernel,
   told by its shape (`Check::some_type`): where one is formed, packed,
   gone through and viewed (`viewed`), and the some-type a local's cell is

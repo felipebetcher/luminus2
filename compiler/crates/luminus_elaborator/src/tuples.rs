@@ -23,7 +23,6 @@ use luminus_kernel::{QuoteTarget, quote_naming};
 /// argument is a field with no name. The scope is left as it was found.
 pub(crate) fn tuple_type(check: &mut Elaborator<'_>, binders: &[Node]) -> Elab<Typed> {
     let run = &mut check.elaboration;
-    let depth = run.scope.len();
     let holes = run.of_statement.signature_holes.len();
     let binders = &if run.of_statement.result_parameters.is_some() {
         of_signature(check, binders)
@@ -38,9 +37,11 @@ pub(crate) fn tuple_type(check: &mut Elaborator<'_>, binders: &[Node]) -> Elab<T
         |check, position, _, asked| source.default(check, position, asked),
         |check, position, local| source.bound(check, position, local),
     );
-    let run = &mut check.elaboration;
-    run.leave(depth);
-    run.of_statement.signature_holes.truncate(holes);
+    check
+        .elaboration
+        .of_statement
+        .signature_holes
+        .truncate(holes);
     typed
 }
 
@@ -239,7 +240,6 @@ pub(crate) fn tuple_of<'s>(
         |_, _, _, _| Ok(DefaultPart::Written),
         |check, _, local| check.elaboration.enter(None, local),
     );
-    check.elaboration.leave(depth);
     let expected = check.as_expected(&tuple_type?)?;
     let count = fields.len();
     crate::call::tupled(check, expected, count, |check, parameter| {

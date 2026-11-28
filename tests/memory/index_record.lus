@@ -14,3 +14,20 @@ built = function (at: Pointer(Three(3)), held: Access(at, .Uninitialized)) -> (h
     mutable at.y = 2;
     (held = _)
 };
+// An index the fields fix that does not convert with the cell's is an
+// equation the mend owes, and the content is cast along it.
+Counted = type (n: u64) { Holds(k: u64): Self(k) };
+counted = function (at: Pointer(Counted(3)), v: ghost Counted(3), held: Access(at, v), m: u64, same: Equal(m, 3))
+    -> (got: u64, kept: Equal(got, m), held: Access(at, _)) {
+    mutable at.k = m;
+    got = at.k;
+    (got = got, kept = .Reflexivity, held = _)
+};
+other_index = function (at: Pointer(Counted(3)), v: ghost Counted(3), held: Access(at, v)) -> (held: Access(at, _)) {
+    mutable at.k = 4;
+    (held = _) //~ ERROR LUS2001 expected="Counted(3)" found="Counted(4)"
+};
+unproved = function (at: Pointer(Counted(3)), v: ghost Counted(3), held: Access(at, v), m: u64) -> (held: Access(at, _)) {
+    mutable at.k = m;
+    (held = _) //~ ERROR LUS2001 expected="Counted(3)" found="Counted(m)"
+};

@@ -138,7 +138,10 @@
 //! stands before a token left out and the binders its type reads, as the
 //! kernel's walk of the finished term has it. Which binders a driver may
 //! give last is `Check::given_last`; none the call computes (a key of a
-//! call that is compiled), which has no variable to stand for it.
+//! call that is compiled), which has no variable to stand for it, and no
+//! proposition for being read by one given last: a type reads a proof for
+//! nothing but that it is one, so the driver answers it in its turn
+//! (`language/syntax.md`, A proposition left out).
 //!
 //! Time: O(1) for each binder beside the class of its type and the
 //! comparison of the part's type with it; where a binder is given last,
@@ -915,11 +918,18 @@ impl GivenLast {
             reads.push(read);
         }
         // What a binder given last reads and is left out goes last too,
-        // the last first, so the reads of each are known.
+        // the last first, so the reads of each are known; but a
+        // proposition, which a type reads for nothing but that its proof
+        // is one: any proof converts, so no request needs it open, and it
+        // is given in its turn (`language/syntax.md`, A proposition left
+        // out).
         for position in (0..types.len()).rev() {
             if last[position] {
                 for &read in &reads[position] {
-                    if self.left_out.get(read) == Some(&true) {
+                    if self.left_out.get(read) == Some(&true)
+                        && !last[read]
+                        && !check.is_proposition(types[read])?
+                    {
                         last[read] = true;
                     }
                 }
@@ -1199,9 +1209,10 @@ impl<'s> Check<'s> {
         )
     }
 
-    /// Refuses a call of the member stated `held` whose value is not one
-    /// the program has in hand (`Check::in_hand_value`): only such a
-    /// value is filled by it. O(the nodes of the value).
+    /// Refuses a call of a member stated `Held` (`held`, `held_bounded`)
+    /// whose value is not one the program has in hand
+    /// (`Check::in_hand_value`): only of such a value does it hold.
+    /// O(the nodes of the value).
     fn held_in_hand(&mut self, function: Value, telescope: &Telescope) -> Result<(), Wrong> {
         let Value::Rigid(rigid) = self.state.force(&self.work, function)? else {
             return Ok(());
@@ -1262,7 +1273,8 @@ impl<'s> Check<'s> {
     /// or of a type that may be of that class once the call fixes it,
     /// or whose type the driver searches for (a fact of an elaborator)
     /// left out, each binder left out that the type of one given last
-    /// reads, and each binder left out whose type reads one given last,
+    /// reads but a proposition, and each binder left out whose type reads
+    /// one given last,
     /// but none the call computes (`computed_binder`) and none that a
     /// binder given in its turn reads. Its first step walks the
     /// telescope once and asks the driver which of the binders left out

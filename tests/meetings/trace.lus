@@ -1,0 +1,30 @@
+// library.md, The trace: a function with effects gives
+// `Effects(append(_, done))`, the `_` what its body did, found where it
+// ends by taking `done` off the trace there (syntax.md, Where paths meet).
+(Effects, Event, puts) = std.effects;
+greet = function (done: List(Event) = _, effects: Effects(done) = _, x: u64) -> (effects: Effects(append(_, done)) = _, x: u64) {
+    puts(text = "a");
+    puts(text = "b");
+    (x = x)
+};
+// Nothing done: the entries are the unit.
+idle = function (done: List(Event) = _, effects: Effects(done) = _, x: u64) -> (effects: Effects(append(_, done)) = _, x: u64) {
+    (x = x)
+};
+// What a callee did stands in front, joined with what was done before.
+twice = function (done: List(Event) = _, effects: Effects(done) = _, x: u64) -> (effects: Effects(append(_, done)) = _, x: u64) {
+    greet(x);
+    greet(x);
+    (x = x)
+};
+// The events written are checked by conversion.
+written = function (done: List(Event) = _, effects: Effects(done) = _, x: u64) -> (effects: Effects(.Prepend(.Put(_), done)) = _, x: u64) {
+    puts(text = "a");
+    (x = x)
+};
+// A trace that does not hold `done` under what was added: a log only grows.
+external reset: function (done: List(Event) = _, effects: Effects(done) = _) -> (effects: Effects(List.Nil));
+lost = function (done: List(Event) = _, effects: Effects(done) = _, x: u64) -> (effects: Effects(append(_, done)) = _, x: u64) {
+    reset();
+    (x = x) //~ ERROR LUS2001
+};

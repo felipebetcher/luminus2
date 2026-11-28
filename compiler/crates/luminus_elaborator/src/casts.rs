@@ -23,6 +23,9 @@
 //! solved with, and whether the cast stands, does not follow which pair
 //! of the two types comes first.
 //!
+//! A search that found its own proofs, as the laws of a log, casts along
+//! them at the places it names (`cast_along`), each planned as a pair is.
+//!
 //! A `match` on a proof of `Equal` whose type expected is no proposition,
 //! whose branch refines a variable that nothing else in scope names, is
 //! written as a `cast` along an `ap` (`transport`), its branch walked with
@@ -222,7 +225,6 @@ fn cast_over<'s>(
 /// a function type and of a function, and bound with its type.
 fn family_of(check: &mut Elaborator<'_>, of: Value, whole: Value, leaf: Value) -> Elab<Typed> {
     let began = check.began();
-    let depth = check.elaboration.scope.len();
     let family_type = crate::signatures::function_type_driven(
         check,
         1,
@@ -240,7 +242,6 @@ fn family_of(check: &mut Elaborator<'_>, of: Value, whole: Value, leaf: Value) -
         |check, _, local| check.elaboration.enter(None, local),
         |check, _| sort(check, None, false),
     );
-    check.elaboration.leave(depth);
     let (family_type, _) = family_type?;
     let asked = check.as_expected(&family_type)?;
     let family = crate::functions::function_driven(
@@ -259,7 +260,6 @@ fn family_of(check: &mut Elaborator<'_>, of: Value, whole: Value, leaf: Value) -
             Ok(crate::expression::by_rule(check, typed, result)??)
         },
     );
-    check.elaboration.leave(depth);
     with_its_type(check, family?, &began)
 }
 
@@ -646,6 +646,40 @@ pub(crate) fn cast_where_equal(
     // The value stands in the innermost cast, which stands in the next:
     // a cast stands where its value does.
     Ok(Ok(casts_over(check, node, &casts, typed)?))
+}
+
+/// A step of a cast a search found with its proof: the part at `path`
+/// of the type, of the type `of`, cast to `to` along `proof`, of the
+/// `Equal` of the two in either order.
+#[derive(Clone)]
+pub(crate) struct Along {
+    pub(crate) path: Vec<Step>,
+    pub(crate) of: Value,
+    pub(crate) to: Value,
+    pub(crate) proof: Value,
+}
+
+/// A value cast along steps whose proofs a search found, in turn, each
+/// planned as `cast_where_equal` plans a pair: the family the type as the
+/// steps before leave it, with a variable at the step's place. O(the
+/// steps), each the parts on its path.
+pub(crate) fn cast_along(
+    check: &mut Elaborator<'_>,
+    node: Node,
+    typed: Typed,
+    steps: &[Along],
+) -> Elab<Typed> {
+    let mut current = typed.type_();
+    let mut planned = Vec::with_capacity(steps.len());
+    for step in steps {
+        let from_side = check.at_path(current, &step.path)?;
+        let next = check.replaced(current, &step.path, step.to)?;
+        let place = Value::Local(check.proof_binder(step.of));
+        let family = (check.replaced(current, &step.path, place)?, place);
+        planned.push((step.of, (from_side, step.to), family, step.proof, current));
+        current = next;
+    }
+    casts_over(check, node, &planned, typed)
 }
 
 /// Whether two types that differ are one beside where they differ, once

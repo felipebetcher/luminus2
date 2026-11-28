@@ -164,6 +164,14 @@ pub(super) fn mended_at(
                     ),
                 ));
             };
+            // The fields fix the index they fix: where it does not convert
+            // with the cell's, the equation is owed and the record is cast
+            // along it, as any part that meets its type
+            // (`language/memory.md`, An index).
+            let typed = check.written_typed(record)?;
+            let asked = check.as_type(of)?;
+            let cast = crate::expression::checked(check, node, typed, asked)?;
+            let record = check.value(&cast)?;
             crate::pieces::content(check, of, Some(record))?
         }
     };

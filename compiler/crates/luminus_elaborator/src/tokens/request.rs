@@ -204,9 +204,10 @@ pub(super) fn read(check: &mut Elaborator<'_>, type_: Value) -> Elab<Option<Aske
 /// an unknown that is no proof, or a binder of its call given last stands
 /// in it, as `.Initialized(v)` with `v` given last, which the token found
 /// fixes. A proof left open, as the `fits` of `retype(U = u16, at = a)`,
-/// fixes nothing: two proofs of one proposition are one. O(the nodes of
-/// the argument down to what stands for a binder).
-pub(super) fn is_open(check: &mut Elaborator<'_>, value: Value) -> Elab<bool> {
+/// fixes nothing: two proofs of one proposition are one. The binders
+/// given last are those `given_last_in` finds. O(the unknowns held, and
+/// the nodes of the argument down to what stands for a binder).
+pub(crate) fn is_open(check: &mut Elaborator<'_>, value: Value) -> Elab<bool> {
     for unknown in check.unknowns_held(value)? {
         let proof = match check.entry_type(unknown) {
             Some(type_) => check.is_proposition(type_)?,
@@ -216,25 +217,14 @@ pub(super) fn is_open(check: &mut Elaborator<'_>, value: Value) -> Elab<bool> {
             return Ok(true);
         }
     }
-    let forced = check.force(value)?;
-    if super::stands_for_last(check, forced) {
-        return Ok(true);
-    }
-    let (Shape::Rigid(_, Some(arguments)), _) = check.shape(forced)? else {
-        return Ok(false);
-    };
-    for position in 0..arguments.count() {
-        let argument = check.argument_at(arguments, position)?;
-        if check.nested(|check| is_open(check, argument))? {
-            return Ok(true);
-        }
-    }
-    Ok(false)
+    let mut last = Vec::new();
+    super::given_last_in(check, value, &mut last)?;
+    Ok(!last.is_empty())
 }
 
 /// How an argument a request leaves open matches a candidate's.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Matched {
+pub(crate) enum Matched {
     Yes,
     /// The two cannot be one: the candidate does not answer.
     No,
@@ -247,13 +237,13 @@ pub(super) enum Matched {
 /// A variable of the pattern an open argument is: a binder of its call
 /// given last, or an unknown.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Variable {
+pub(crate) enum Variable {
     Last(Local),
     Unknown(Unknown),
 }
 
 /// What each variable of the pattern met so far was matched with.
-pub(super) type Bound = Vec<(Variable, Value)>;
+pub(crate) type Bound = Vec<(Variable, Value)>;
 
 /// Matches an argument a request leaves open, wholly or in part, with the
 /// candidate's (`language/tokens.md`, The search): the argument is a
@@ -277,7 +267,7 @@ pub(super) type Bound = Vec<(Variable, Value)>;
 /// the search never guesses. The search chooses where it stands, so the
 /// candidate is read there (`heads::where_it_stands`). O(the nodes of the
 /// argument).
-pub(super) fn matching(
+pub(crate) fn matching(
     check: &mut Elaborator<'_>,
     asked: Value,
     theirs: Value,
@@ -553,18 +543,30 @@ pub(super) fn by_arguments(
     spent: &[Spent],
     moves: bool,
 ) -> Elab<Found> {
-    let fitting = answering(check, node, asked, live)?;
+    let (fitting, not_held) = answering(check, node, asked, live)?;
+    // A candidate that answers but at a log whose index does not grow from
+    // the start the request asks: a log only grows.
+    if fitting.is_empty()
+        && let Some(not_held) = not_held
+    {
+        return Err(crate::log_entries::not_held(check, at_node(node), not_held));
+    }
     // A token with a part is taken by part: the pieces that answer but
     // for their part are one token (`address.rs`, `taken`).
     if asked.roles.part.is_some() && !fitting.is_empty() {
-        if !moves && (fitting.len() > 1 || fitting.iter().any(|(_, proved)| !proved.is_empty())) {
+        if !moves
+            && (fitting.len() > 1
+                || fitting
+                    .iter()
+                    .any(|fit| !fit.proved.is_empty() || !fit.logged.is_empty()))
+        {
             return Err(no_room(check, node));
         }
         let mut pieces = Vec::with_capacity(fitting.len());
-        for (held, proved) in fitting {
-            pieces.push(match proved.is_empty() {
-                true => held,
-                false => cast_to(check, node, held, asked, &proved)?,
+        for fit in fitting {
+            pieces.push(match fit.proved.is_empty() && fit.logged.is_empty() {
+                true => fit.held,
+                false => cast_fit(check, node, fit, asked)?,
             });
         }
         return Ok(Found::Token(taken(
@@ -572,29 +574,42 @@ pub(super) fn by_arguments(
         )?));
     }
     match <[Fit; 1]>::try_from(fitting) {
-        Ok([(held, proved)]) if proved.is_empty() => Ok(Found::Token(held)),
+        Ok([fit]) if fit.proved.is_empty() && fit.logged.is_empty() => Ok(Found::Token(fit.held)),
         Ok(_) if !moves => Err(no_room(check, node)),
-        Ok([(held, proved)]) => Ok(Found::Token(cast_to(check, node, held, asked, &proved)?)),
+        Ok([fit]) => Ok(Found::Token(cast_fit(check, node, fit, asked)?)),
         Err(fitting) if fitting.is_empty() => {
             Ok(Found::Missing(spent.first().and_then(|(_, place)| *place)))
         }
-        Err(fitting) => Err(several(check, node, fitting.iter().map(|(held, _)| held))),
+        Err(fitting) => Err(several(check, node, fitting.iter().map(|fit| &fit.held))),
     }
 }
 
-/// A candidate that answers a request, with the positions of the
-/// arguments proved the same that do not convert.
-pub(super) type Fit = (Held, Vec<usize>);
+/// A candidate that answers a request: the positions of the arguments
+/// proved the same that do not convert, and of those at a log, each with
+/// the index it is cast to there, what the request left open there in
+/// the place of the entries, and what was taken off.
+pub(super) struct Fit {
+    pub(super) held: Held,
+    pub(super) proved: Vec<usize>,
+    pub(super) logged: Vec<(usize, Value, Value, crate::log_entries::Taken)>,
+}
+
+/// A candidate's index at a log, and the start the request asks it to
+/// grow from, which it does not hold.
+pub(super) type NotHeld = (Value, Value);
 
 /// The candidates that answer a request, innermost first: those each
 /// argument of whose type the request fixes is proved the same, and each
-/// it leaves open matches (`matching`).
+/// it leaves open matches (`matching`); and the first that would answer
+/// but at a log whose index does not grow from the start the request
+/// asks, with that index and that start.
 pub(super) fn answering(
     check: &mut Elaborator<'_>,
     node: Node,
     asked: &Asked,
     live: Vec<Held>,
-) -> Elab<Vec<Fit>> {
+) -> Elab<(Vec<Fit>, Option<NotHeld>)> {
+    let mut not_held = None;
     let mut fixed = Vec::with_capacity(asked.arguments.len());
     for &argument in &asked.arguments {
         fixed.push(!is_open(check, argument)?);
@@ -602,7 +617,15 @@ pub(super) fn answering(
     let mut fitting = Vec::new();
     'candidates: for held in live {
         let mut proved = Vec::new();
+        let mut logged = Vec::new();
+        let mut held_not = None;
         let mut bound = Bound::new();
+        // The logs of the former, read only where the request leaves an
+        // argument open, which a log may answer.
+        let logs = match fixed.iter().all(|fixed| *fixed) {
+            true => Vec::new(),
+            false => crate::log_entries::logs_of(check, held.type_)?,
+        };
         for (position, &argument) in asked.arguments.iter().enumerate() {
             // The part chooses no candidate: a token is taken by part.
             if Some(position) == asked.roles.part {
@@ -610,6 +633,21 @@ pub(super) fn answering(
             }
             let theirs = argument_of(check, held.type_, position)?;
             if !fixed[position] {
+                if let Some(log) = logs.iter().find(|log| log.position == position) {
+                    use crate::log_entries::Answers;
+                    match crate::log_entries::answers(check, log, (argument, theirs), &mut bound)? {
+                        Answers::Apart => continue 'candidates,
+                        Answers::NotHeld(start) => {
+                            held_not = Some((theirs, start));
+                            continue;
+                        }
+                        Answers::Found(index, rest, taken) => {
+                            logged.push((position, index, rest, taken));
+                            continue;
+                        }
+                        Answers::NoJoin => {}
+                    }
+                }
                 if matching(check, argument, theirs, &mut bound)? == Matched::No {
                     continue 'candidates;
                 }
@@ -622,15 +660,23 @@ pub(super) fn answering(
                 Same::Apart | Same::Doubt(_) => continue 'candidates,
             }
         }
-        fitting.push((held, proved));
+        if let Some(held_not) = held_not {
+            not_held.get_or_insert(held_not);
+            continue;
+        }
+        fitting.push(Fit {
+            held,
+            proved,
+            logged,
+        });
     }
     // Where some candidate converts, those answer: one proved the same
     // otherwise, as by a contradiction in scope, names no other, as an
     // address does (`by_address`).
-    if fitting.iter().any(|(_, proved)| proved.is_empty()) {
-        fitting.retain(|(_, proved)| proved.is_empty());
+    if fitting.iter().any(|fit| fit.proved.is_empty()) {
+        fitting.retain(|fit| fit.proved.is_empty());
     }
-    Ok(fitting)
+    Ok((fitting, not_held))
 }
 
 /// An argument of a token type, by its position.
@@ -678,7 +724,7 @@ pub(super) fn same_argument(
     apart: bool,
 ) -> Elab<Same> {
     crate::heads::where_it_stands(check, |check| {
-        compared_same(check, node, of, theirs, asked, apart)
+        compared_same(check, node, of, theirs, asked, (apart, true))
     })
 }
 
@@ -691,10 +737,18 @@ fn compared_same(
     of: Value,
     theirs: Value,
     asked: Value,
-    apart: bool,
+    (apart, in_front): (bool, bool),
 ) -> Elab<Same> {
     if check.converts_with_parts_open(theirs, asked)? {
         return Ok(Same::Converts);
+    }
+    // The search's proof that the two are the same, and the move that
+    // casts along it, stand in front of the statement, so an argument
+    // that names a binder its call gives last, bound after the statement
+    // begins, has no proof there: refused here, where it is asked, and
+    // not answered as not proved.
+    if in_front && super::names_given_last(check, asked)? {
+        return Err(super::report::no_room(check, node));
     }
     // Two closed values that compute to a form, as two literals, are
     // values: conversion has told them apart, and no hypothesis, nor a
@@ -718,7 +772,7 @@ pub(crate) fn same_part(
     one: Value,
     other: Value,
 ) -> Elab<bool> {
-    match compared_same(check, node, of, one, other, false)? {
+    match compared_same(check, node, of, one, other, (false, false))? {
         Same::Converts | Same::Proved(_) => Ok(true),
         Same::Apart | Same::Doubt(_) => Ok(false),
         Same::Stopped(spent) => Err(budget(check, node, spent)),

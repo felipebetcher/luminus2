@@ -971,9 +971,11 @@ public external no_mask_of_shell: function (
     whole: NoMask(family(T, at, content, part)),
 ) -> NoMask(Shell(at, content, part = part, taken = taken, kept = kept, family = family));
 
-// By part, where the token it was cut from splits: a shell is what is left
-// of that token, so it splits where the token did, and the halves are mended
-// with the halves of the pieces.
+// By part, and the halves are mended with the halves of the pieces. A shell
+// of an access splits whatever its content holds: the tokens of the content
+// came out with the pieces, and what is left is the erased fields and the
+// padding. A shell of another family is what is left of that family's token,
+// so it splits where the token does.
 #[instance]
 public external fractional_of_shell: tracked function (
     T: Type,
@@ -982,7 +984,10 @@ public external fractional_of_shell: tracked function (
     taken: List(Piece),
     kept: Option(Natural),
     family: function (T: Type, at: Pointer(T), content: Content(T), part: Part) -> tracked Type,
-    whole: Splits(family(T, at, content, 1)),
+    whole: Or(
+        Equal(family, function (T, at, content, part) { Access(at, content, part = part) }),
+        Splits(family(T, at, content, 1)),
+    ),
 ) -> Fractional(function (part) { Shell(at, content, part = part, taken = taken, kept = kept, family = family) });
 
 // ---- Reads and writes ------------------------------------------------------
