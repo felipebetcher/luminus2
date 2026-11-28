@@ -202,6 +202,11 @@ purpose, since every session waits behind it: land from the worktree
 you built in, never from a new one, whose build from nothing would be
 done inside the turn.
 
+One machine lands, the one the sessions began on. A session on another
+machine runs the same `./land.sh`: there it hands the branch over, and
+`lander.sh` on the machine that lands takes it in the same turn. It ends
+the same way, by saying where `main` is or why the branch did not land.
+
 A unit of several parts lands each part when it passes, not all of them
 at the end. A branch that holds a part for days pays for it: `main`
 moves under it, each merge brings readers that must follow the part's
