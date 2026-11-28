@@ -382,7 +382,7 @@ has no type. `at_cell` is `retype` of the range of one cell, read as
 | `fractional_of_access` | fact | `split_part`, `join_part` | `access.v`, `types.v` | less: the instance is the pair of these two moves, `split_part` taking `Splits T`, the premise. The library states it: defined over them, it would capture `content` | |
 | `Frozen` | name | `frozen` | `frozen.v` | | |
 | `Shell` | name | `shell_named`, at a record | `builtin.v` | | |
-| `fractional_of_shell` | fact | | | none: owes `shell Ts l c (p + q) ⊣⊢ shell Ts l c p ∗ shell Ts l c q`, which the cut by field reads | |
+| `fractional_of_shell` | fact | `shell_split`, at a record; `variant_shell_fractional`, at a variant | `builtin.v`, `variant_cells.v` | same: Iris's `Fractional` of the reading, at every `taken` and `kept` | |
 | `at_offset` | name | `at_offset` | `types.v` | | |
 | `Exposed` | name | `exposed`: the address is in the set the machine exposed, and its type has a size | `numbers.v` | | |
 | `Allocation` | name | `alloc` | `types.v` | | |
@@ -524,7 +524,7 @@ on a lemma of `atomics/cell.v` or `atomics/views.v` for a free `tid`.
 | `Cell` | name | `acell` | `atomics/cell.v` | |
 | `objective_of_cell` | fact | `cell_objective` | `atomics/cell.v` | same |
 | `Seen` | name | `aseen` | `atomics/cell.v` | |
-| `fractional_of_seen` | fact | | | none: owes `aseen l γ (p + q) ⊣⊢ aseen l γ p ∗ aseen l γ q`, which the instructions that take a part of it read |
+| `fractional_of_seen` | fact | `aseen_split` | `atomics/cell.v` | same: Iris's `Fractional` of the reading |
 | `Turn` | name | `turn` | `atomics/cell.v` | |
 | `Wrote` | name | `wrote` | `atomics/cell.v` | |
 | `objective_of_wrote` | fact | `wrote_objective` | `atomics/cell.v` | same |

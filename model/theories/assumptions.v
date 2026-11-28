@@ -85,6 +85,7 @@ Print Assumptions variant_cut_mend.
 Print Assumptions variant_mend_whole.
 Print Assumptions variant_uninit_mend_whole.
 Print Assumptions variant_shell_tag.
+Print Assumptions variant_shell_fractional.
 Print Assumptions shell_reads_tag.
 Print Assumptions untagged_cut_mend.
 Print Assumptions untagged_mend_whole.
