@@ -117,6 +117,15 @@ pub(crate) enum Step<'s> {
         field: u32,
         text: String,
     },
+    /// An address of a cell of a some-type walked where an address of
+    /// a type that waits is asked: viewed once that type is known
+    /// (`some.rs`, `viewed`).
+    View {
+        node: Node,
+        value: Typed,
+        expected: Expected,
+        values: Vec<luminus_kernel::Value>,
+    },
     /// A comparison of two operands walked, one of a type that waits
     /// (`operators.rs`, `compared`).
     Compare {
@@ -184,9 +193,11 @@ pub(crate) fn postpone<'s>(
                 None => (typed, None),
             }
         }
-        Step::Check { .. } | Step::Project { .. } | Step::Meet { .. } | Step::Compare { .. } => {
-            (typed, None)
-        }
+        Step::Check { .. }
+        | Step::Project { .. }
+        | Step::View { .. }
+        | Step::Meet { .. }
+        | Step::Compare { .. } => (typed, None),
     };
     let run = &mut check.elaboration;
     let walk = Walk {
@@ -463,6 +474,12 @@ impl<'s> Step<'s> {
                 given,
                 expected,
             } => crate::meetings::give(check, node, given, expected),
+            Self::View {
+                node,
+                value,
+                expected,
+                values,
+            } => crate::some::view_at(check, node, value, expected, values),
             Self::Compare {
                 node,
                 relation,

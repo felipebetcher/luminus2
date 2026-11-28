@@ -422,7 +422,13 @@ impl<R: Read> Printer<'_, R> {
                     }
                     then.push(Work::Text("]"));
                 }
-                Primitive::Sized => then.push(Work::Term(parts.get(0), around)),
+                // A view is the address it views, as the source writes it.
+                Primitive::Sized | Primitive::View => then.push(Work::Term(parts.get(0), around)),
+                Primitive::Viewed { .. } => {
+                    then.push(Work::Text("viewed("));
+                    then.push(Work::Term(parts.get(0), Around::Given));
+                    then.push(Work::Text(")"));
+                }
             },
             Form::Cast { value, .. } => then.push(Work::Term(value, around)),
             Form::Decided { .. } | Form::Ap { .. } => then.push(Work::Text("_")),
@@ -532,7 +538,7 @@ impl<R: Read> Printer<'_, R> {
                     .and_then(|level| self.naming.fields(FieldsOf::Pointed(level)))
             }
             Form::Primitive {
-                primitive: Primitive::FieldAddress(_),
+                primitive: Primitive::FieldAddress(_) | Primitive::View,
                 type_,
                 ..
             } => match self.terms.form(type_) {
@@ -1201,7 +1207,7 @@ fn local_names(check: &mut Elaborator<'_>, term: Term) -> Vec<(u32, LocalNames)>
             Form::Projection { value, .. } => Some(value),
             Form::Match { scrutinee, .. } => Some(scrutinee),
             Form::Primitive {
-                primitive: Primitive::FieldAddress(_),
+                primitive: Primitive::FieldAddress(_) | Primitive::View,
                 parts,
                 ..
             } => Some(parts.get(0)),

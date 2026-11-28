@@ -84,6 +84,7 @@ use crate::rules::action::Verdict;
 use crate::rules::asked::Asked;
 use crate::rules::binders::{BindersStep, Closing, FunctionStep};
 use crate::rules::call::CallStep;
+use crate::rules::cell_views::{ViewPart, ViewedPart};
 use crate::rules::cells::{CutPart, MendPart, SizedPart};
 use crate::rules::check::Check;
 use crate::rules::class::Held;
@@ -2261,6 +2262,8 @@ impl<'s> Check<'s> {
                 Primitive::Mend { .. } => self.infer_mend(term, environment),
                 Primitive::Array { .. } => self.infer_array(term, environment),
                 Primitive::Sized => self.infer_sized(term, environment),
+                Primitive::View => self.infer_view(term, environment),
+                Primitive::Viewed { into } => self.infer_viewed(term, environment, into),
             },
             Form::Cast { .. } => self.infer_cast(term, environment),
             Form::Ap { .. } => self.infer_ap(term, environment),
@@ -2539,6 +2542,47 @@ impl<'s> Check<'s> {
         let at = self.infer(parts.get(0), environment)?;
         let step = self.field_address(Self::read_node(term, environment), at, field)?;
         self.parts_driven(step, |check, _, _| check.infer(type_, environment))
+    }
+
+    /// The type of the address of a view of a finished term.
+    #[inline(never)]
+    fn infer_view(&mut self, term: Term, environment: Environment) -> Rule<Typed> {
+        let Form::Primitive {
+            primitive: Primitive::View,
+            type_,
+            parts,
+        } = self.work.form(term)
+        else {
+            return Err(Wrong::Malformed.into());
+        };
+        let address = parts.get(0);
+        let values: Vec<Term> = parts.from(1).iter().collect();
+        let at = self.infer(address, environment)?;
+        let step = self.view(Self::read_node(term, environment), at, values.len())?;
+        self.parts_driven(step, |check, part, _| {
+            let term = match part {
+                ViewPart::Value(position) => *values.get(position).ok_or(Wrong::Malformed)?,
+                ViewPart::Type => type_,
+            };
+            check.infer(term, environment)
+        })
+    }
+
+    /// The type of a move of a view of a finished term.
+    #[inline(never)]
+    fn infer_viewed(&mut self, term: Term, environment: Environment, into: bool) -> Rule<Typed> {
+        let Form::Primitive { type_, parts, .. } = self.work.form(term) else {
+            return Err(Wrong::Malformed.into());
+        };
+        let token = parts.get(0);
+        let step = self.viewed(Self::read_node(term, environment), into);
+        self.parts_driven(step, |check, part, _| {
+            let term = match part {
+                ViewedPart::Type => type_,
+                ViewedPart::Token => token,
+            };
+            check.infer(term, environment)
+        })
     }
 
     /// The type of a cut of a finished term.

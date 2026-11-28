@@ -676,9 +676,14 @@ impl<'s> Check<'s> {
                 parts: of,
                 ..
             } => match primitive {
-                Primitive::FieldAddress(_) | Primitive::Cut { .. } | Primitive::Mend { .. } => {
+                Primitive::FieldAddress(_)
+                | Primitive::Cut { .. }
+                | Primitive::Mend { .. }
+                | Primitive::Viewed { .. } => {
                     parts.extend(of.iter().map(at));
                 }
+                // The values a view is at are erased.
+                Primitive::View => parts.push(at(of.get(0))),
                 Primitive::Array { .. } => parts.extend(of.from(1).iter().map(at)),
                 Primitive::Sized => {}
             },

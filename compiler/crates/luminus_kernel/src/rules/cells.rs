@@ -999,7 +999,8 @@ impl<'s> Check<'s> {
     /// The one reader of a step of an address (`language/tokens.md`,
     /// Cutting and mending): the address it is a step of, and the step.
     /// The address of a field is its elimination
-    /// (`Elimination::Address`); a call of `at_offset` is a range of
+    /// (`Elimination::Address`), and so is a view (`Elimination::View`);
+    /// a call of `at_offset` is a range of
     /// the array there; `retype` to the element type of a range of one
     /// cell is that cell. None for any other value, which is a root.
     /// Whoever reads an address by its steps reads it here: the search
@@ -1016,10 +1017,16 @@ impl<'s> Check<'s> {
         let at = self.weak_head(at)?;
         if let Value::Neutral(neutral) = at {
             let node = self.state.region.neutrals[neutral.0];
-            let Some(crate::rules::value::Elimination::Address(_, field)) = node.elimination else {
-                return Ok(None);
+            let step = match node.elimination {
+                Some(crate::rules::value::Elimination::Address(_, field)) => {
+                    AddressStep::Field(field)
+                }
+                Some(crate::rules::value::Elimination::View(_, values)) => {
+                    AddressStep::View { values }
+                }
+                _ => return Ok(None),
             };
-            return Ok(node.eliminated().map(|of| (of, AddressStep::Field(field))));
+            return Ok(node.eliminated().map(|of| (of, step)));
         }
         let Some((known, arguments)) = self.address_call(at)? else {
             return Ok(None);
@@ -1218,13 +1225,13 @@ impl<'s> Check<'s> {
     /// holds it, as an argument of a `tracked function` is: `holder` is a
     /// type of the class it is held at. The position is left where the
     /// token is taken.
-    fn token_begins(&mut self, holder: Value) -> Rule<()> {
+    pub(crate) fn token_begins(&mut self, holder: Value) -> Rule<()> {
         Ok(self.enter_held(holder, None, crate::rules::count::Given::binder())?)
     }
 
     /// A move gives a new value, and emits no code: it moves tokens, as a
     /// tracked function does. `place` is where it began.
-    fn moved(&mut self, place: Spot) {
+    pub(crate) fn moved(&mut self, place: Spot) {
         self.called(
             place,
             luminus_terms::Kind::Tracked,
@@ -1532,7 +1539,7 @@ pub struct Mending {
 /// What a mend through an instance of `Divisible` reads off it: what the
 /// instance tells, and each field the mend takes the token at, with its
 /// cell type.
-type Through = (Divided, Vec<(u32, Value)>);
+type Through = (Divided, Vec<(u32, FieldCell)>);
 
 impl Mending {
     /// How many pieces the mend takes.
@@ -1746,6 +1753,11 @@ pub enum AddressStep {
     Cell { index: Value },
     /// The `count` cells of the array from the cell `from`.
     Range { from: Value, count: Value },
+    /// The cell of a some-type viewed at the values of the binders it
+    /// leaves out (`cell_views.rs`), the address of the same cell.
+    View {
+        values: crate::rules::value::Arguments,
+    },
 }
 
 /// The binders of `at_offset(T, n, at, from, count)`, which `known.rs`

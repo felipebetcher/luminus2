@@ -240,6 +240,9 @@ pub enum EliminationShape {
     /// The address of the field of that number, of the type the closure
     /// is, read through `address_type`.
     Address(Closure, u32),
+    /// The view of the address at the values, of the type the closure
+    /// is.
+    View(Closure, Arguments),
 }
 
 /// A term in its environment, not evaluated yet: the body of a function,
@@ -695,6 +698,7 @@ impl<'s> Check<'s> {
                 Elimination::Take(closure, cursor) => EliminationShape::Take(closure, cursor),
                 Elimination::Project(field) => EliminationShape::Project(field),
                 Elimination::Address(type_, field) => EliminationShape::Address(type_, field),
+                Elimination::View(type_, values) => EliminationShape::View(type_, values),
             }),
         }
     }

@@ -130,6 +130,7 @@ reasons! {
         "a cut stating the pieces of the cut of another access of the block: no \
         program yet cuts two accesses of two types",
     ),
+    Wrong::View => Mutant,
     Wrong::Mend => Mutant,
     Wrong::NotAFieldAddress => Owed(
         "a call of `outer` whose `field` is the address `at` it is given in place of \

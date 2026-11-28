@@ -146,6 +146,7 @@ mod moves;
 mod report;
 mod request;
 mod sliced;
+mod viewed;
 
 use address::*;
 use facts::*;
@@ -154,6 +155,7 @@ use mend::*;
 use moves::*;
 use report::*;
 use request::*;
+use viewed::*;
 
 pub(crate) use address::{access_address, access_holding, held_at, token_of_field};
 pub(crate) use facts::{fact, is_fact};

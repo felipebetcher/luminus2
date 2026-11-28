@@ -50,6 +50,13 @@
 //! It is tried on a pair where nothing else moves, each constructor in an
 //! attempt given up.
 //!
+//! An unknown under `natural`, `natural(?x)` met against a closed number,
+//! is the word of that number at its type, made by the rule of a literal,
+//! which refuses a number out of the range (`under_number`): `natural` is
+//! injective, so this is the one solution, as Agda's injectivity analysis
+//! solves an unknown under a constructor. It is what fixes the values of
+//! a view where the type asked names a number (`some.rs`, `viewed`).
+//!
 //! A comparison that waits is kept in a list threaded from the unknown it
 //! waits on, with the walks that wait on it (`walk.rs`); the kernel
 //! tells the unknowns it gave a value (`Check::take_given`), and each
@@ -171,6 +178,12 @@ pub(crate) fn undecided(
                 continue;
             }
             let Some((unknown, flexible, other)) = pair.headed() else {
+                if let Some((unknown, flexible, word)) = under_number(check, &pair)?
+                    && let Solving::Solved = check
+                        .as_asked(&pair, |check| solved_with(check, unknown, flexible, word))?
+                {
+                    continue;
+                }
                 waiting.push(pair);
                 continue;
             };
@@ -443,6 +456,73 @@ fn inverted_any(
         }
     }
     Ok(false)
+}
+
+/// A pair `natural(?x)` against a closed number, the number of an
+/// unsigned integer of a fixed type whose word is an unknown alone: the
+/// unknown, read as the pair reads it, and the word of that number at
+/// its type, which the rule of a literal makes only where the number is
+/// in the range of the type. `natural` is injective, so that word is the
+/// one solution, as Agda solves an unknown under a constructor. None
+/// for any other pair. O(the words of the number).
+fn under_number(
+    check: &mut Elaborator<'_>,
+    pair: &Undecided,
+) -> Result<Option<(Unknown, Value, Value)>, Wrong> {
+    let Some((block, member)) = check.elaboration.role(crate::roles::Role::NaturalOf) else {
+        return Ok(None);
+    };
+    let block = block.clone();
+    let (left, right) = pair.sides();
+    for (number, other) in [(left, right), (right, left)] {
+        // A call of a member with no body at an unknown is a head
+        // nothing opens, at those arguments.
+        let number = check.weak_head(number)?;
+        let (head, arguments) = match check.shape(number)?.0 {
+            Shape::Neutral(neutral) => match check.neutral(neutral) {
+                luminus_kernel::NeutralShape {
+                    head: luminus_kernel::HeadShape::Member(head),
+                    of: None,
+                    elimination: Some(luminus_kernel::EliminationShape::Apply(arguments)),
+                } => (head, arguments),
+                _ => continue,
+            },
+            _ => continue,
+        };
+        let (Shape::Rigid(of, None), _) = check.shape(head)? else {
+            continue;
+        };
+        if of.member != member
+            || !of
+                .block
+                .is_some_and(|of| std::sync::Arc::ptr_eq(of, &block))
+        {
+            continue;
+        }
+        let word = check.argument_at(arguments, arguments.count() - 1)?;
+        let (Shape::Unknown { unknown, .. }, _) = check.shape(word)? else {
+            continue;
+        };
+        let Some(words) = check.closed_natural(other)? else {
+            continue;
+        };
+        let Ok(Some(type_)) = check.type_of_value(word) else {
+            continue;
+        };
+        let Ok(expected) = check.as_type(type_) else {
+            continue;
+        };
+        let made = check.walked_apart(move |check| {
+            Ok::<_, Stop>(check.number(luminus_kernel::Fresh::NEW, expected, false, &words)?)
+        });
+        let Ok(literal) = made else {
+            continue;
+        };
+        let value = check.value(&literal)?;
+        check.given_up(literal);
+        return Ok(Some((unknown, word, value)));
+    }
+    Ok(None)
 }
 
 /// Solves `unknown` with `other`, or says why it waits.

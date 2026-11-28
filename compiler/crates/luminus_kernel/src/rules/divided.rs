@@ -20,10 +20,11 @@
 //! record (`Check::frame`). They differ by what a piece is: an access
 //! holding the field of the content, with the shell that keeps the rest,
 //! or the token of the family at the field, with nothing kept, since a
-//! token of the family holds no content. A field that mentions another,
-//! whose cell is a some-type no rule makes, is not cut so (`CellType`),
-//! nor a record with no field in the program, whose mend would make a
-//! token from nothing.
+//! token of the family holds no content. A field that mentions another
+//! is at its cell, a some-type no rule makes: the piece states it, and
+//! the rule derives it and compares (`Check::cell_stands`), as for an
+//! access. A record with no field in the program is not cut so, since
+//! its mend would make a token from nothing.
 //!
 //! Time: O(the fields of the record) a cut or a mend, each piece a
 //! conversion of the family at its arguments.
@@ -130,9 +131,9 @@ impl Check<'_> {
     }
 
     /// The fields of the record a token of the family is at, in the
-    /// program, each its number and its cell type; `Cut` where none is,
-    /// or a field mentions another. O(the frame).
-    pub(crate) fn divided_fields(&mut self, of: Value) -> Rule<Vec<(u32, Value)>> {
+    /// program, each its number and its cell; `Cut` where none is. O(the
+    /// frame).
+    pub(crate) fn divided_fields(&mut self, of: Value) -> Rule<Vec<(u32, FieldCell)>> {
         let Some(frame) = self.frame(of)? else {
             let weak = self.weak_head(of)?;
             return Err(self.refuse(weak, Wrong::NotARecord));
@@ -145,8 +146,8 @@ impl Check<'_> {
             }
             let field = (position - frame.parameters) as u32;
             match self.field_cell(of, field)? {
-                FieldCell::Type(cell) => fields.push((field, cell)),
-                FieldCell::Mentions | FieldCell::None => return Err(Wrong::CellType.into()),
+                cell @ (FieldCell::Type(_) | FieldCell::Mentions) => fields.push((field, cell)),
+                FieldCell::None => return Err(Wrong::CellType.into()),
             }
         }
         if fields.is_empty() {
@@ -156,13 +157,16 @@ impl Check<'_> {
     }
 
     /// Refuses unless `piece` is the token of the family at the field
-    /// `field`, of the cell type `cell`, of the record at the address of
-    /// `whole`, at its part. O(the arguments of the former).
+    /// `field`, of its cell type, of the record at the address of
+    /// `whole`, at its part. The cell of a field that mentions others is
+    /// the some-type the token states, which `cell_stands` derives and
+    /// compares, as the cut of an access does. O(the arguments of the
+    /// former), and the frame up to the field where it mentions others.
     pub(crate) fn divided_piece(
         &mut self,
         divided: Divided,
         whole: Whole,
-        (field, cell): (u32, Value),
+        (field, cell): (u32, FieldCell),
         piece: Value,
     ) -> Rule<()> {
         let [type_, address, part] = self.divided_whole(divided, piece)?;
@@ -173,7 +177,11 @@ impl Check<'_> {
             return Err(Wrong::Cut.into());
         }
         self.fits_alone(of, whole[1])?;
-        self.fits_alone(cell, type_)?;
+        match cell {
+            FieldCell::Type(cell) => self.fits_alone(cell, type_)?,
+            FieldCell::Mentions => self.cell_stands(whole[0], field, type_)?,
+            FieldCell::None => return Err(Wrong::Cut.into()),
+        }
         self.fits_alone(whole[2], part)?;
         Ok(())
     }
@@ -182,12 +190,12 @@ impl Check<'_> {
 /// What the cut through an instance of `Divisible` gives of a token, as a
 /// proposer reads it: the cell type, the address and the part of the
 /// token, the places of each among the arguments of its former, and each
-/// field in the program with its cell type. A piece is the token with
-/// the cell type and the address of its field at their places.
+/// field in the program with its cell. A piece is the token with the
+/// cell type and the address of its field at their places.
 pub struct DividedPieces {
     pub whole: Whole,
     pub places: [u32; 3],
-    pub fields: Vec<(u32, Value)>,
+    pub fields: Vec<(u32, FieldCell)>,
 }
 
 impl Check<'_> {
@@ -197,8 +205,7 @@ impl Check<'_> {
     /// # Errors
     ///
     /// `Cut` where the instance or the token is not of the family, or the
-    /// record has no field in the program; `CellType` where a field
-    /// mentions another.
+    /// record has no field in the program.
     pub fn divided_pieces(&mut self, instance: Value, token: Value) -> Rule<DividedPieces> {
         let divided = self.divided(instance)?;
         let whole = self.divided_whole(divided, token)?;

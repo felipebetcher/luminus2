@@ -108,6 +108,13 @@ pub(super) fn by_address(
     {
         same.push((mended, None, true));
     } else if moves
+        && asks_access(check, asked)
+        && let target = crate::addresses::read(check, address)?
+        && let Some(back) = viewed_back(check, node, &target)?
+    {
+        // A cell of a some-type held at a view of it is taken back.
+        same.push((back, None, true));
+    } else if moves
         && !asks_access(check, asked)
         && let Some(mended) = super::divided::mended_through(check, node, type_, asked)?
     {
@@ -330,6 +337,22 @@ pub(super) fn cut_down(
     for &step in steps {
         let asked = match step {
             Step::Field(asked) => asked,
+            // A cell of a some-type is taken at a view of it: empty at
+            // any values, full at the values its content packs alone.
+            Step::View(values) => {
+                let Some([some, at, ..]) = check.access_parts(held.type_)? else {
+                    return Err(missing(check, node, None, None));
+                };
+                let values = (0..values.count())
+                    .map(|position| check.argument_at(values, position))
+                    .collect::<Result<Vec<_>, _>>()?;
+                let view = crate::pieces::view_address(check, at, some, &values)?;
+                held = match into_view(check, node, &held, view)? {
+                    Some(viewed) => viewed,
+                    None => return Err(missing(check, node, None, None)),
+                };
+                continue;
+            }
             Step::Cell(_) | Step::Range { .. } => {
                 held = match super::sliced::cut_by(check, node, held, step)? {
                     Some(piece) => piece,

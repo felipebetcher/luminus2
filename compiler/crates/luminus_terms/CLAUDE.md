@@ -126,7 +126,10 @@ only way to make one, and the block a finished one is frozen into.
   the tuple type of its pieces; `Mend` the mend, of the type of the
   access it gives, from its shell and its pieces; each `through` an
   instance of `Divisible`, which stands in the place of the shell, is
-  the cut and the mend of a token of another former; `Array` the values of
+  the cut and the mend of a token of another former; `View` the address
+  of a cell of a some-type at values of the binders it leaves out, of
+  `Pointer` of the value's type at them; `Viewed` a move of a view, into
+  it or back, of the type of the access it gives; `Array` the values of
   an array where code runs, with the type of its cells, one item
   `repeated` or each; `Sized` a list of cells seen as an array, with the
   proof of its length and the mention of `array_length` that states it.

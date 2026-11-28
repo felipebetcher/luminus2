@@ -79,6 +79,9 @@ pub(crate) enum Step {
     Cell(Value),
     /// The cells of the array there from one, of a count.
     Range { from: Value, count: Value },
+    /// The cell of a some-type there, viewed at the values of the
+    /// binders it leaves out: the same cell.
+    View(luminus_kernel::Arguments),
 }
 
 /// An address read as the value it starts from and its steps, outermost
@@ -136,6 +139,7 @@ fn steps_off(check: &mut Elaborator<'_>, address: Value) -> Elab<SteppedOff> {
             AddressStep::Field(field) => Step::Field(field),
             AddressStep::Cell { index } => Step::Cell(index),
             AddressStep::Range { from, count } => Step::Range { from, count },
+            AddressStep::View { values } => Step::View(values),
         });
         (written, at) = (of, check.read_through(of)?);
     }
@@ -235,10 +239,12 @@ fn step_relation(
     held: Step,
 ) -> Elab<Relation> {
     let (asked_from, asked_count, asked_cell) = match asked {
+        Step::View(asked) => return view_relation(check, asked, held),
         Step::Field(asked) => {
             return Ok(match held {
                 Step::Field(held) if held == asked => Relation::Same,
                 Step::Field(_) => Relation::Apart,
+                Step::View(_) => Relation::Doubt("a field and a view of one cell".to_string()),
                 _ => Relation::Doubt("a field and a cell of one address".to_string()),
             });
         }
@@ -246,6 +252,9 @@ fn step_relation(
         Step::Range { from, count } => (from, Some(count), false),
     };
     let (held_from, held_count, held_cell) = match held {
+        Step::View(_) => {
+            return Ok(Relation::Doubt("a cell and a view of one cell".to_string()));
+        }
         Step::Field(_) => {
             return Ok(Relation::Doubt(
                 "a field and a cell of one address".to_string(),
@@ -307,6 +316,33 @@ fn step_relation(
         Some(budget) => Relation::Stopped(budget),
         None => Relation::Doubt(numbers.why),
     })
+}
+
+/// How a view held stands to a view asked of one cell: the same where
+/// their values convert, one by one. Two views of one cell at other
+/// values hold the same cell at two types, which neither proves apart.
+/// O(the values).
+fn view_relation(
+    check: &mut Elaborator<'_>,
+    asked: luminus_kernel::Arguments,
+    held: Step,
+) -> Elab<Relation> {
+    let Step::View(held) = held else {
+        return Ok(Relation::Doubt("a view and a step of one cell".to_string()));
+    };
+    if asked.count() != held.count() {
+        return Err(luminus_kernel::Wrong::Malformed.into());
+    }
+    for position in 0..asked.count() {
+        let one = check.argument_at(asked, position)?;
+        let other = check.argument_at(held, position)?;
+        if !check.converts_as_it_stands(one, other)? {
+            return Ok(Relation::Doubt(
+                "one cell viewed at other values".to_string(),
+            ));
+        }
+    }
+    Ok(Relation::Same)
 }
 
 /// The decided goals over the numbers of two steps, asked where the

@@ -870,7 +870,9 @@ impl<'s> State<'s> {
                                 let environment_of = self.region.closures[closure.0].environment;
                                 environment(&self.region, &mut stack, environment_of)?;
                             }
-                            Some(Elimination::Address(..)) => return Ok(false),
+                            Some(Elimination::Address(..) | Elimination::View(..)) => {
+                                return Ok(false);
+                            }
                         }
                         if node.of.is_none() {
                             match node.head {
@@ -1747,6 +1749,19 @@ impl<'s> State<'s> {
                         .push(Pending::Eliminate(Elimination::Address(type_, field)));
                     return Ok(Control::Enter(inside(parts.get(0))));
                 }
+                // The view of an address keeps its type and its values.
+                Primitive::View => {
+                    let type_ = self.region.closure(inside(type_));
+                    let values = parts.from(1);
+                    let given = self.region.reserve(values.len());
+                    for (position, value) in values.iter().enumerate() {
+                        let value = self.argument(work, instance, value, environment)?;
+                        self.region.give(given.start + position as u32, value);
+                    }
+                    self.pending
+                        .push(Pending::Eliminate(Elimination::View(type_, given)));
+                    return Ok(Control::Enter(inside(parts.get(0))));
+                }
                 Primitive::Array { .. } => self.array_at(work, closure, Copies::AsItStands)?,
                 // A list of cells seen as an array is that list, where a
                 // rule that compares opens it: a cast from the array type
@@ -1768,7 +1783,7 @@ impl<'s> State<'s> {
                     self.region.cast(node)
                 }
                 // A move of tokens nothing opens.
-                Primitive::Cut { .. } | Primitive::Mend { .. } => {
+                Primitive::Cut { .. } | Primitive::Mend { .. } | Primitive::Viewed { .. } => {
                     let closure = self.region.closure(inside(term));
                     self.region.neutral(Head::Unopened(closure), None, None)
                 }
@@ -2001,9 +2016,9 @@ impl<'s> State<'s> {
             }
             // The address of a field is the address it is of and a step:
             // nothing opens it.
-            Pending::Eliminate(elimination @ Elimination::Address(..)) => {
-                Control::Return(self.eliminated(value, elimination)?)
-            }
+            Pending::Eliminate(
+                elimination @ (Elimination::Address(..) | Elimination::View(..)),
+            ) => Control::Return(self.eliminated(value, elimination)?),
             Pending::Eliminate(Elimination::Match(made)) => {
                 let closure = self.region.closures[made.0];
                 self.scrutinize(work, value, closure, Some(made))?
@@ -2657,7 +2672,11 @@ impl<'s> State<'s> {
             | Form::Projection { .. }
             | Form::Primitive {
                 primitive:
-                    Primitive::FieldAddress(_) | Primitive::Cut { .. } | Primitive::Mend { .. },
+                    Primitive::FieldAddress(_)
+                    | Primitive::View
+                    | Primitive::Cut { .. }
+                    | Primitive::Mend { .. }
+                    | Primitive::Viewed { .. },
                 ..
             }
             | Form::Cast { .. }

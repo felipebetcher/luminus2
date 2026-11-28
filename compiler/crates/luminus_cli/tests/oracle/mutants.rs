@@ -132,6 +132,7 @@ impl Part {
             | Edit::Double { .. }
             | Edit::DropArgument(_)
             | Edit::Collapse(_)
+            | Edit::OtherWay
             | Edit::Negative
             | Edit::Lambda
             | Edit::Applied
@@ -221,6 +222,14 @@ pub enum Operator {
     /// there alone: another argument, a variable of a type used once
     /// given to a counted binder, loses its use on that path.
     Collapse,
+    /// The address of a view is the address it views alone: an address
+    /// of the some-type, a tuple type whose last binder is the type of the
+    /// view, which no tuple type of it is, where the view's type is asked.
+    Unviewed,
+    /// A move of a view is made the other way: the token taken is then
+    /// read as at the view, whose address is a view of the address of the
+    /// access given, and no address is a view of itself.
+    OtherWay,
     /// A variable of a type used once, counted, is given a second time
     /// in place of another argument of the same closed type.
     Double,
@@ -644,6 +653,14 @@ fn occurrence(block: &Block, seen: &Seen<'_>, found: &mut Vec<Mutant>, members: 
                 Edit::DropArgument(parts.len() - 1),
             );
         }
+        Form::Primitive {
+            primitive: Primitive::View,
+            ..
+        } => term(found, block, Operator::Unviewed, seen, Edit::Collapse(0)),
+        Form::Primitive {
+            primitive: Primitive::Viewed { .. },
+            ..
+        } => term(found, block, Operator::OtherWay, seen, Edit::OtherWay),
         Form::Function {
             kind: Kinded::Is(kind),
             binders,

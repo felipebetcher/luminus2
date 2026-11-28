@@ -215,6 +215,11 @@ pub enum Wrong {
     /// The type an address of a field states is not the cell of the
     /// field (`cells.rs`).
     CellType,
+    /// A view of an address of no some-type, at values not of its
+    /// binders or at a type stated that is not the value's at them, or a
+    /// move of a view whose two accesses are not one cell at the view
+    /// (`cell_views.rs`).
+    View,
     /// A cut whose pieces are not what the cut of its access gives, or
     /// of a content that is no constructor of `Content` (`cells.rs`).
     Cut,

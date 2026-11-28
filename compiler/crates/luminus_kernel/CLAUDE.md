@@ -114,8 +114,9 @@ arm of the work (`luminus_cli/tests/structure.rs`).
   Every rule whose premises are parts is a value its driver advances
   (`call.rs`, whose top says the pattern): `call` and `tuple`; the rules
   whose every premise is a part (`parts.rs`: `cast`, `ap`, `decided`,
-  and of `cells.rs` the address of a field, the cut, the mend, a list,
-  an array and `sized`); `eliminate` and `take_statement`
+  of `cells.rs` the address of a field, the cut, the mend, a list,
+  an array and `sized`, and of `cell_views.rs` the address of a view and
+  a move of one); `eliminate` and `take_statement`
   (`matching.rs`); `function_type`, `tuple_type`, `function` and
   `function_of` (`binders.rs`); for sequences `read_type`, `bind_type`
   with `Binding::answer` and `Valued::bound`, `open_statement` and
@@ -1151,11 +1152,22 @@ arm of the work (`luminus_cli/tests/structure.rs`).
   value, which nothing opens (`Head::Unopened`). `Known::Former` states which
   former of `memory.lus` is `Pointer`, `Access` and `Shell` (`Memory`).
   `Check::address_step` is the one reader of a step of an address: the
-  address of a field, a range of an array (`at_offset`), and `retype` of
-  a range of one cell to its element, that cell; the search reads an
+  address of a field, a range of an array (`at_offset`), `retype` of
+  a range of one cell to its element, that cell, and a view; the search reads an
   address through it (`luminus_elaborator`, `addresses.rs`), and a step
   added (the bytes of a cell, a cell at a constructor) is a variant of
   `AddressStep` there.
+- `cell_views.rs` is a view of a cell of a some-type (`language/memory.md`,
+  Views): its address (`Primitive::View`), the address and values of the
+  binders the some-type leaves out, of the type it states, `Pointer` of
+  the value's type at them, which asks no layout; its value is the
+  address eliminated by the view (`Elimination::View`), which keeps its
+  type and its values, so quote writes it back and two views compare by
+  their values. The two moves (`Primitive::Viewed { into }`) take an
+  access at the some-type at the view and back: an empty cell at any
+  values, a full one at the values its content packs alone. The rule
+  takes on trust that the two accesses are one, owed to the model. A
+  move is a new value, as a cut is (`Head::Unopened`).
 - `divided.rs` is the cut by field of a token of another former than
   `Access` through its instance of `Divisible`, and its mend: the same
   rules as an access's (`Primitive::Cut` and `Mend`, `through`), the
@@ -1163,7 +1175,8 @@ arm of the work (`luminus_cli/tests/structure.rs`).
   where the cell type, the address and the part stand among the
   former's arguments, so the rule reads them off the token and each
   piece and builds nothing: each piece is the family at a field in the
-  program, at the part of the whole.
+  program, at the part of the whole, at the field's cell, the some-type
+  of what it mentions where it mentions others (`cell_stands`).
 - `layout.rs` is `layout(T)` (`Known::Layout`): the layout of a type as
   a value of `Layout`, read where a rule that compares opens the call,
   as the equation of an external is (`equation.rs`, `called_value`).
