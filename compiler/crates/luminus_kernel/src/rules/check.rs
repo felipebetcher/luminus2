@@ -16,18 +16,15 @@ use crate::rules::termination::{Recursion, RecursionMark};
 use crate::rules::value::{Environment, Region, RegionMark, Value};
 use crate::writer::builder::Writer;
 
-/// The rules, run over a block in work. The kernel makes one to admit a
-/// frozen block; an elaborator makes one for the block it writes, and
-/// holds its own state beside it: the check calls no code of whoever
-/// drives it, which opens brackets around its own (`count.rs`,
-/// `Bracket`).
+/// The rules, run over a block in work. An elaborator makes one for the
+/// block it writes, and holds its own state beside it: the check calls
+/// no code of whoever drives it, which opens brackets around its own
+/// (`count.rs`, `Bracket`).
 pub struct Check<'s> {
-    /// The block in work: the frozen block the kernel reads, or the
-    /// writer of a block with unknowns (`typed.rs`, `Work`).
+    /// The block in work: the writer of a block with unknowns.
     pub(crate) work: Writer<'s>,
     pub(crate) state: State<'s>,
-    /// The open entries of the block in work (`entries.rs`): none for a
-    /// run that reads a frozen block.
+    /// The open entries of the block in work (`entries.rs`).
     pub(crate) entries: crate::rules::entries::Entries,
     /// The log of the count of uses of the member in work.
     pub(crate) count: Count,
@@ -167,7 +164,7 @@ impl<'s> Check<'s> {
 
     /// What the facts kept so far state of the levels, for members of the
     /// block in work set apart in a block of their own (`Writer::freeze_group`),
-    /// read by the sites of that block (`Kernel::admit_shape`); none
+    /// read by the sites of that block (`Admissions::admit_shape`); none
     /// where the check keeps no facts. The facts stay as they are.
     /// O(the facts kept, and the ranks found).
     pub fn levels_set_apart(&mut self) -> Option<crate::rules::facts::LevelsKept> {

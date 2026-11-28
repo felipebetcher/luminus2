@@ -46,9 +46,9 @@
 //! environment, which go with the check, with a rollback, or, for what a
 //! run made, at a collection.
 //!
-//! One evaluator reads the terms of the block in work, a builder or a
-//! frozen block, and those of every block it reaches: a closure names its
-//! instance, and the instance its block.
+//! One evaluator reads the terms of the block in work, a builder, and
+//! those of every frozen block it reaches: a closure names its instance,
+//! and the instance its block.
 //!
 //! A sequence is evaluated in a loop: one frame holds the names of all its
 //! statements, each statement is evaluated in order into its slots, with

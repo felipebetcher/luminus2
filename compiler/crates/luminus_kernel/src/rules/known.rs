@@ -683,7 +683,7 @@ impl<'s> Check<'s> {
     /// the driver gives; a rule's lemma names itself. The mention is
     /// written once a member, at a site of its own where its block has
     /// levels, and the admission refuses a block that states another
-    /// member than a row it asked answers (`Kernel::admit_elaborated`).
+    /// member than a row it asked answers (`Admissions::admit_elaborated`).
     /// O(1) expected.
     fn stated_read(
         &mut self,

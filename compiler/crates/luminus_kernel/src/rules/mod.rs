@@ -1,8 +1,8 @@
-//! The rules of the language, which every run runs: the kernel's over a
-//! finished block, and an elaborator's over the block it writes. Nothing
-//! here names the writer (`crate::writer`).
+//! The rules of the language, run over the block a check writes, and the
+//! blocks of a run that stood.
 
 pub(crate) mod action;
+pub(crate) mod admitted;
 pub(crate) mod answers;
 pub(crate) mod arithmetic;
 pub(crate) mod asked;
@@ -23,6 +23,7 @@ pub(crate) mod copies;
 pub(crate) mod count;
 pub(crate) mod crossing;
 pub(crate) mod decided;
+pub(crate) mod declarations;
 pub(crate) mod divided;
 pub(crate) mod ends;
 pub(crate) mod entries;

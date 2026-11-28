@@ -1,7 +1,6 @@
-//! The rules only a run that writes its block runs: a value written back
-//! where a node states it, a hole, and a part bound in front of the
-//! statement in work. `Kernel::admit`'s check does not write, so it
-//! reaches none of these: its work is `Frozen`.
+//! The rules that write a term beside the node of a rule: a value written
+//! back where a node states it, a hole, and a part bound in front of the
+//! statement in work.
 //!
 //! Time: each is O(1) beside the quote of the value it writes back.
 
@@ -261,11 +260,11 @@ impl<'s> Check<'s> {
         }
     }
 
-    /// Reads a term written back from a value as the kernel's driver
-    /// reads it in the frozen block, where nothing is counted: no rule
-    /// wrote it, and the mentions and the calls it holds of members of
-    /// the block in work whose cycle is not whole are logged so
-    /// (`termination.rs`), as the kernel logs them. O(the term).
+    /// Reads a term written back from a value by the driver of a finished
+    /// term, where nothing is counted: no rule wrote it, and the mentions
+    /// and the calls it holds of members of the block in work whose cycle
+    /// is not whole are logged so (`termination.rs`), as a rule logs
+    /// them. O(the term).
     pub(crate) fn written_read(
         &mut self,
         term: Term,
@@ -651,7 +650,7 @@ impl<'s> Check<'s> {
     /// A value written back as an operand of the binder that takes it, of
     /// type `expected` where it is known: the term written by quote, typed by the
     /// rules where the part stands, so what it uses is counted at that
-    /// binder, as the kernel's walk of the finished term counts it. A term
+    /// binder, as a walk of the finished term counts it. A term
     /// the kernel's driver only checks, a function or a tuple, is checked
     /// against `expected`, as it stands in the finished term; any other is
     /// inferred, and the rule that takes it compares the type. A part

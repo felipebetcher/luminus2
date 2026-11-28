@@ -2683,10 +2683,6 @@ const COSTLESS: &[(&str, &str)] = &[
         "the modules of the crate and what it exports",
     ),
     (
-        "luminus_kernel/src/oracle/mod.rs",
-        "the modules of the admission",
-    ),
-    (
         "luminus_kernel/src/rules/mod.rs",
         "the modules of the rules",
     ),

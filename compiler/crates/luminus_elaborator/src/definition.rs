@@ -22,7 +22,7 @@
 //! it read of other blocks.
 //!
 //! A block that stands is shown to the kernel before it is shared
-//! (`Kernel::admit`, with `LeastRanks` to find the ranks of its levels): the
+//! (`Admissions::admit`, with `LeastRanks` to find the ranks of its levels): the
 //! kernel's walk keeps what the block states of its levels, and its refusal
 //! is LUS7001 at the member refused. The walk keeps no level: it writes a
 //! site on each sort and on each mention of a block that has a level, and
@@ -52,7 +52,7 @@ use std::sync::Arc;
 
 use luminus_diagnostics::{Code, Diagnostic, Message, Value as Named};
 use luminus_kernel::{
-    Check, Fresh, Kernel, Limits, NotFrozen, Refused, Region, Rule, RuleRefused, Typed, Value,
+    Admissions, Check, Fresh, Limits, NotFrozen, Refused, Region, Rule, RuleRefused, Typed, Value,
     Wrong, rule_stands,
 };
 use luminus_syntax::{BinderForm, Expression, Node, Postfix, Statement, StatementForm, Token};
@@ -181,12 +181,12 @@ pub fn elaborate<'s>(
     program: &'s Program,
     region: Region,
     limits: Limits,
-    kernel: &'s mut Kernel,
+    admissions: &'s mut Admissions,
 ) -> (Elaborated, Region) {
     let first = statements[source.statements[0] as usize];
     let mut check = Elaborator {
         check: Check::new(luminus_kernel::Writer::new(), region, limits),
-        elaboration: Elaboration::new((statements, first), (names, program), kernel),
+        elaboration: Elaboration::new((statements, first), (names, program), admissions),
     };
     // The levels of the block are what its rules ask of them.
     check.keep_levels(luminus_kernel::LeastRanks::new(limits));
@@ -205,7 +205,7 @@ pub fn elaborate<'s>(
         check.forget_met();
         // Each statement spends within the budgets of the run, and its
         // `budget(n)` raises them from the attribute on.
-        let run = check.elaboration.kernel.limits();
+        let run = check.elaboration.admissions.limits();
         check.within(run);
         let diagnostics = check.elaboration.logs.diagnostics.len();
         let declared = check.elaboration.places.len();
@@ -261,7 +261,7 @@ pub fn elaborate<'s>(
     let mut levels = check.take_levels();
     // Each `type` that nothing binds, with its constructors, is set apart
     // in a block of its own where it mentions no other member, and is
-    // that shape's block of the run (`Kernel::admit_shape`).
+    // that shape's block of the run (`Admissions::admit_shape`).
     let shapes = std::mem::take(&mut check.elaboration.shapes);
     let Elaborator {
         check: block_check,
@@ -315,9 +315,12 @@ pub fn elaborate<'s>(
             // here, and admits it or says why not.
             let (block, admitted) = if whole {
                 let rows = names.rows_in_force(program);
-                let shown =
-                    run.kernel
-                        .admit_elaborated(block, (rows, &rows_asked), levels.take(), &sites);
+                let shown = run.admissions.admit_elaborated(
+                    block,
+                    (rows, &rows_asked),
+                    levels.take(),
+                    &sites,
+                );
                 match shown.admitted {
                     Ok(admitted) => (shown.block, Some(admitted)),
                     Err(refused) => {
@@ -544,7 +547,7 @@ pub(crate) fn shape_key(own_types: &Map<Member, Vec<Constructor>>, former: Membe
     shape_key_of(own_types.get(&former).map(Vec::as_slice).unwrap_or(&[]))
 }
 
-/// What a proposer adds to the key of a shape (`Kernel::admit_shape`):
+/// What a proposer adds to the key of a shape (`Admissions::admit_shape`):
 /// whether each constructor is `public`, and its name. Two `type`s of
 /// one shape whose constructors are named or seen otherwise are two
 /// blocks.

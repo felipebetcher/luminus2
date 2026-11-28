@@ -38,8 +38,8 @@
 //! A `type` that nothing binds is the same former, and its value where
 //! it is written is the former at those locals. Once it has its last
 //! constructor it is frozen alone (`luminus_terms`, `freeze_group`) and
-//! the kernel keeps one block for each shape in the run
-//! (`Kernel::admit_shape`, `compiler/architecture.md`, A block): it is
+//! the admissions keeps one block for each shape in the run
+//! (`Admissions::admit_shape`, `compiler/architecture.md`, A block): it is
 //! the former of a block the file reaches where one holds the shape (an
 //! earlier block of the file or a module below it, never a module it
 //! does not reach, which may have written the shape first), of
@@ -122,7 +122,7 @@ pub(crate) enum Function {
 /// runs, and says whether the function is a member of its own: what it
 /// has is chosen at compile time, a result `constant U`, a key, or a
 /// binder whose type is a sort or a family of types (`language/values.md`,
-/// What is chosen at compile time). The kernel's rule says which binder
+/// What is chosen at compile time). The admissions's rule says which binder
 /// is chosen (`Check::type_chooses_at_compile_time`), asked of the
 /// signature once what it leaves open is filled. A function type is a
 /// type, and no member. O(the binders), beside the walk of the signature.
@@ -413,8 +413,8 @@ pub(crate) fn unbound_type(
 
 /// The former of a `type` that nothing binds, which has its last
 /// constructor, by its shape: set apart with its constructors in a block
-/// of its own, which the kernel admits as the block of that shape in the
-/// run (`Kernel::admit_shape`). Where a block the file reaches holds it,
+/// of its own, which the admissions admits as the block of that shape in the
+/// run (`Admissions::admit_shape`). Where a block the file reaches holds it,
 /// its former there; where a `type` written before in the block is that
 /// shape, its former; and its own former otherwise, which is the same
 /// type once the block freezes. One that mentions another member of the
@@ -439,12 +439,12 @@ fn shaped<'s>(check: &mut Elaborator<'s>, former: Member) -> Elab<Typed> {
     // A shape new to the run states the levels the check kept of its
     // members, and from here on the check reads the sort of the `type`
     // as the block of the shape states it.
-    let shown = match run.kernel.held_shape(&block, &key) {
+    let shown = match run.admissions.held_shape(&block, &key) {
         Some(held) => held,
         None => {
             let levels = check.check.levels_set_apart();
             let run = &mut check.elaboration;
-            run.kernel.admit_shape(block, key, levels, &sites)
+            run.admissions.admit_shape(block, key, levels, &sites)
         }
     };
     check.check.close_sorts(&sites);

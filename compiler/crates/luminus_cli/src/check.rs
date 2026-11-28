@@ -24,7 +24,7 @@
 //! order in which it stands after the blocks it mentions; when its
 //! blocks are done it is a `Module`, frozen, that the files above it
 //! read with no lock. A block that is whole is frozen and shown to the
-//! kernel where it was elaborated, before it is shared: the kernel's
+//! admissions where it was elaborated, before it is shared: the admissions's
 //! walk keeps what the block states of its levels, which the blocks
 //! after it read. The kernels of the threads of a run admit into one
 //! set of blocks, over the blocks of the base.
@@ -32,7 +32,7 @@
 //! What is shown is final: a frozen block does not change, the blocks
 //! it mentions are frozen, and a cycle of forward declarations is one
 //! block, so nothing declared ahead is ever read as final. A block that
-//! mentions one the kernel refused is refused in turn, and only the
+//! mentions one the admissions refused is refused in turn, and only the
 //! first refusal is reported.
 //!
 //! A run reports what the files of its paths say. A file it reaches only
@@ -45,11 +45,11 @@
 //! A block is given the names and the rules of every block before it in
 //! its file, so the blocks of a file are elaborated in their order.
 //!
-//! An elaboration and the kernel's check run on a thread nothing sized: a
+//! An elaboration and the admissions's check run on a thread nothing sized: a
 //! walk that nests grows its own stack (`luminus_kernel`, `Limits`).
 //!
 //! Time: the order of the modules, the elaboration of the blocks over
-//! the threads, the kernel's check of each, O(the text and the paths) of
+//! the threads, the admissions's check of each, O(the text and the paths) of
 //! a module taken from the base, O(the blocks that failed and what they
 //! mention) for what a root says, and the sort of what is reported.
 //! Space: the blocks of the run, and one region for each thread.
@@ -58,7 +58,7 @@ use luminus_diagnostics::{Code, Diagnostic, File, Location, Message, Severity, V
 use luminus_elaborator::{
     Below, Failure, Gives, Header, Module, Names, Program, Stands, blocks, elaborate, written,
 };
-use luminus_kernel::{AdmittedBlocks, Kernel, Limits, Prototype, Region, Rule};
+use luminus_kernel::{Admissions, AdmittedBlocks, Limits, Prototype, Region, Rule};
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -226,13 +226,13 @@ pub fn check_within(sources: &Sources, limits: Limits) -> Report {
     Base::none(limits).check(sources)
 }
 
-/// Checks the files, each block admitted by a kernel beside the one
+/// Checks the files, each block admitted by a admissions beside the one
 /// given, within its bounds: whoever gives it reads what was admitted.
 /// A file that is a module of the base is taken from it, where the
-/// kernel stands on the base and checks within its bounds.
+/// admissions stands on the base and checks within its bounds.
 #[must_use]
-pub fn check_with(sources: &Sources, kernel: &Kernel, base: &Base) -> Report {
-    let run = run(sources, kernel, base);
+pub fn check_with(sources: &Sources, admissions: &Admissions, base: &Base) -> Report {
+    let run = run(sources, admissions, base);
     run.report(sources)
 }
 
@@ -277,8 +277,8 @@ impl Base {
     #[must_use]
     pub fn new(sources: &Sources, limits: Limits) -> (Self, Report) {
         let none = Self::none(limits);
-        let kernel = none.kernel();
-        let run = run(sources, &kernel, &none);
+        let admissions = none.admissions();
+        let run = run(sources, &admissions, &none);
         let mut modules = Map::default();
         for file in sources.files() {
             let Some(module) = &run.modules[file.index()] else {
@@ -306,17 +306,17 @@ impl Base {
         }
         let base = Self {
             limits,
-            admitted: kernel.finish(),
+            admitted: admissions.finish(),
             modules,
         };
         (base, run.report(sources))
     }
 
-    /// A kernel that stands on the base: a run over it admits into a
+    /// A admissions that stands on the base: a run over it admits into a
     /// set of its own.
     #[must_use]
-    pub fn kernel(&self) -> Kernel {
-        Kernel::over(&self.admitted, self.limits)
+    pub fn admissions(&self) -> Admissions {
+        Admissions::over(&self.admitted, self.limits)
     }
 
     /// The blocks the base admitted.
@@ -328,7 +328,7 @@ impl Base {
     /// Checks the files over the base.
     #[must_use]
     pub fn check(&self, sources: &Sources) -> Report {
-        check_with(sources, &self.kernel(), self)
+        check_with(sources, &self.admissions(), self)
     }
 
     /// The module a file is, where it is one of the base: what its file
@@ -438,7 +438,7 @@ impl Run {
 /// the lemmas whose rules are on a head it mentions; through each that
 /// said no error, to those that did. Each of those says its errors once,
 /// with a note at the definition of the paths that reached it first. A
-/// block that stood rests on no failure, since the kernel admits a block
+/// block that stood rests on no failure, since the admissions admits a block
 /// only over blocks it admitted, so the walk enters only blocks that
 /// failed. O(the blocks that failed and their mentions).
 fn reached_failures(sources: &Sources, found: &[Found]) -> Vec<Diagnostic<Location>> {
@@ -539,9 +539,9 @@ struct Taken {
     reached: Option<Vec<Arc<Module>>>,
 }
 
-fn run(sources: &Sources, kernel: &Kernel, base: &Base) -> Run {
-    let limits = kernel.limits();
-    let base = (kernel.beneath().same(&base.admitted) && limits == base.limits).then_some(base);
+fn run(sources: &Sources, admissions: &Admissions, base: &Base) -> Run {
+    let limits = admissions.limits();
+    let base = (admissions.beneath().same(&base.admitted) && limits == base.limits).then_some(base);
     let order = order(sources);
     let count = sources.files().len();
     let mut diagnostics = sources.diagnostics().to_vec();
@@ -634,8 +634,13 @@ fn run(sources: &Sources, kernel: &Kernel, base: &Base) -> Run {
         match from_base {
             Some((found, module)) => (found, module, true),
             None => {
-                let (found, module) =
-                    check_file(sources, taken.file, taken.header, &taken.program, kernel);
+                let (found, module) = check_file(
+                    sources,
+                    taken.file,
+                    taken.header,
+                    &taken.program,
+                    admissions,
+                );
                 (found, module, false)
             }
         }
@@ -677,7 +682,7 @@ fn run(sources: &Sources, kernel: &Kernel, base: &Base) -> Run {
 #[must_use]
 pub fn dump_core(sources: &Sources, limits: Limits) -> (Report, String) {
     let base = Base::none(limits);
-    let run = run(sources, &base.kernel(), &base);
+    let run = run(sources, &base.admissions(), &base);
     let mut out = String::new();
     for file in &run.order.files {
         let Some(module) = &run.modules[file.index()] else {
@@ -776,7 +781,7 @@ fn graph_errors(
 }
 
 /// What elaborating the blocks of a file finds, and the module the file
-/// is. Each block that is whole goes to the kernel as soon as it is
+/// is. Each block that is whole goes to the admissions as soon as it is
 /// frozen.
 /// A symbol has one C type (LUS6006, `language/compilation.md`, Declared
 /// functions). A symbol is of the program, not of a module, so no
@@ -830,9 +835,9 @@ fn check_file(
     file: File,
     header: Header,
     program: &Program,
-    kernel: &Kernel,
+    admissions: &Admissions,
 ) -> (Found, Arc<Module>) {
-    let limits = kernel.limits();
+    let limits = admissions.limits();
     let tree = sources.tree(file);
     let at = |bytes: std::ops::Range<u32>| Location {
         file,
@@ -844,7 +849,7 @@ fn check_file(
     let root_module = header.root_module;
     let mut names = Names::new(header);
     let mut region = Region::new();
-    let mut kernel = kernel.beside();
+    let mut admissions = admissions.beside();
     for block in blocks(&statements) {
         let (elaborated, used) = elaborate(
             &statements,
@@ -853,7 +858,7 @@ fn check_file(
             program,
             region,
             limits,
-            &mut kernel,
+            &mut admissions,
         );
         region = used;
         let place = |place: luminus_elaborator::Place| {

@@ -13,7 +13,7 @@
 //! known. `read` checks what the form of the statement shows: a
 //! definition or an `external`, a definition of a `function` with a body
 //! or of a `type`, a file under the root `std`. `placed` checks what the
-//! kernel answers of the type (`Check::declared_class`): a function that
+//! admissions answers of the type (`Check::declared_class`): a function that
 //! runs, a declaration that gives a sort, and the binders of type a sort
 //! that `polarity` names. That a `type` needs a tag is checked where its
 //! constructors are known (`definition.rs`, `type_definition`).
@@ -28,7 +28,7 @@
 //! is LUS1015. `budget(n)` multiplies each budget of the run for the
 //! definition: the checker spends `n` times each from the attribute on,
 //! and the block states `n` on what the statement defines, which the
-//! kernel reads. `role(name)` names the role the declaration plays
+//! admissions reads. `role(name)` names the role the declaration plays
 //! (`language/library.md`, Roles), and a name that is no role is LUS1015;
 //! whether the declaration has the role's shape is checked once it is
 //! declared (`definition.rs`, `state_role`). `instance` puts the
@@ -40,7 +40,7 @@
 //! (`luminus_kernel`, `judgment.rs`). `unfolds_only_when_closed` is stated
 //! on the member the statement defines, before its body is walked
 //! (`definition.rs`, `defining`), so every comparison reads it as the
-//! kernel's does. `log` names binders of a former, each with the value of
+//! admissions's does. `log` names binders of a former, each with the value of
 //! the monoid its index grows by, which `log_entries.rs` writes and the
 //! block states on the former once it is declared (`Stated::logs`); a
 //! name that is no binder of it, or one named twice, is LUS1015.
@@ -409,7 +409,7 @@ pub(crate) fn read(
                     unreachable!("the argument of `budget` is a number")
                 };
                 check.elaboration.of_statement.budget = Some(factor);
-                let limits = check.elaboration.kernel.limits().times(factor.get());
+                let limits = check.elaboration.admissions.limits().times(factor.get());
                 check.within(limits);
             }
         }
@@ -418,7 +418,7 @@ pub(crate) fn read(
 }
 
 /// What the attributes ask of the type of what they stand before, now
-/// that the kernel has said what it is: its kind, whether it gives a
+/// that the admissions has said what it is: its kind, whether it gives a
 /// sort, and the names of its binders, which `polarity` and `depth` name.
 /// The answer is the polarity of each binder, which only a former
 /// declared with `polarity` states, and the binder `depth` names, whose

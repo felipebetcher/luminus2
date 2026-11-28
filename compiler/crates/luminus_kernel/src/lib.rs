@@ -1,14 +1,11 @@
-//! The rules of the language, once, and the check of a finished definition.
+//! The rules of the language, once, and the blocks of a run that stood.
 
-mod oracle;
 mod rules;
 mod writer;
 
 pub use luminus_structures::Stacks;
-pub use oracle::admit::{
-    Admitted, AdmittedBlocks, Declared, DeclaringType, DefiningBody, Kernel, Refused, Shown,
-};
 pub use rules::action::{Leaned, Ran, Reason, Verdict};
+pub use rules::admitted::{Admissions, Admitted, AdmittedBlocks, Refused, Shown};
 pub use rules::binders::{
     AskingBinder, AskingBody, AskingDefault, AskingFunctionBinder, AskingFunctionDefault,
     AskingResult, Binders, BindersStep, BindersWaits, Closing, Entered, Function, FunctionStep,
@@ -34,6 +31,7 @@ pub use rules::count::{
 };
 pub use rules::crossing::{CType, Crossing, CrossingRefused, Place, Prototype};
 pub use rules::decided::{Decided, Goal};
+pub use rules::declarations::{Declared, DeclaringType, DefiningBody};
 pub use rules::divided::DividedPieces;
 pub use rules::ends::StatementLogged;
 pub use rules::entries::{Made, MadeAs, Numbered, Showing};

@@ -608,7 +608,7 @@ pub(crate) struct Elaboration<'s> {
     pub(crate) shapes: Vec<(Vec<Member>, Arc<Block>)>,
     /// The kernel of the run, which admits the block of each shape as the
     /// `type` that is it is written (`local.rs`, `unbound_type`).
-    pub(crate) kernel: &'s mut luminus_kernel::Kernel,
+    pub(crate) admissions: &'s mut luminus_kernel::Admissions,
     /// Where each constructor of the block was written.
     pub(crate) fields: Map<Member, Written>,
 
@@ -734,10 +734,10 @@ impl<'s> Elaboration<'s> {
     pub(crate) fn new(
         (statements, statement): (&'s [Statement<'s>], Statement<'s>),
         (names, program): (&'s Names, &'s Program),
-        kernel: &'s mut luminus_kernel::Kernel,
+        admissions: &'s mut luminus_kernel::Admissions,
     ) -> Self {
         Self {
-            kernel,
+            admissions,
             program,
             statements,
             alias_versions: vec![PersistentMap::new()],

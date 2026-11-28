@@ -3,10 +3,10 @@
 //! equality), each a statement of one sequence, named once and mentioned
 //! by the steps after it. The proposer says what each step is, over
 //! values and the steps before it (`ProofPart`); the writer writes the terms,
-//! and the term is read where the hole stands as the kernel's driver
-//! reads it, so a step the rules refuse is refused here, before the hole
-//! is solved. Nothing of it is trusted: the kernel types the term in the
-//! frozen block as any other.
+//! and the term is read where the hole stands by the driver of a finished
+//! term, so a step the rules refuse is refused here, before the hole is
+//! solved. Nothing of it is trusted: the rules type the term as any
+//! other.
 //!
 //! Time: O(the parts written), each value by its quote. Space: the term.
 

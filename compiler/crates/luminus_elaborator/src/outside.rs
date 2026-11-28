@@ -143,7 +143,7 @@ pub fn constructors<'a>(
 /// constructors: the file's, where an earlier block of it wrote the
 /// shape, or a module's below the file that writes it (`Below`). The
 /// kernel keeps one block of a shape for the whole run
-/// (`Kernel::admit_shape`), whichever module wrote it first, so a module
+/// (`Admissions::admit_shape`), whichever module wrote it first, so a module
 /// that also writes it and that the file does not reach may be checked
 /// by then or not: it is no fact of the file, and none is read. O(log32
 /// of the shapes below).

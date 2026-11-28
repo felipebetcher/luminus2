@@ -2,7 +2,7 @@
 //! gives before a rule runs and does not change while one does, as the
 //! rules in force are. The elaborator's check and the kernel's admission
 //! of a block are given the rows of the scope of the block alike
-//! (`Kernel::admit`).
+//! (`Admissions::admit`).
 //!
 //! A row is what a rule asks for: a member the block in work may state
 //! it read beside its terms (`Block::rules`) in a role `Stating` of the

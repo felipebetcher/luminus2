@@ -1640,7 +1640,7 @@ fn again_part<'s>(
     }
     let first = sources[0].statement;
     crate::elaboration::start(check, statements[first as usize], first);
-    let limits = check.elaboration.kernel.limits();
+    let limits = check.elaboration.admissions.limits();
     check.within(limits);
     check.forming(None);
     let run = &mut check.elaboration;
@@ -1859,7 +1859,7 @@ fn rewritten<'s>(
 ) -> bool {
     let index = again.source.statement;
     crate::elaboration::start(check, statements[index as usize], index);
-    let limits = check.elaboration.kernel.limits();
+    let limits = check.elaboration.admissions.limits();
     check.within(limits);
     check.forming(None);
     let run = &mut check.elaboration;

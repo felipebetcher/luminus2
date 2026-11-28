@@ -57,8 +57,7 @@ use crate::rules::run::{Given, Refusal, Wrong};
 use crate::rules::value::{Environment, Value};
 use crate::writer::builder::Writer;
 
-/// What indexes the table: an unknown of the writer, or the unknown of a
-/// frozen block, of which there is none.
+/// What indexes the table: an unknown of the writer.
 pub trait Numbered: Copy {
     /// Its place among the unknowns of the block in work.
     fn number(self) -> usize;

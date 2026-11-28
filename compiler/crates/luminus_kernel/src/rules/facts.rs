@@ -1,19 +1,29 @@
 //! The facts about levels the typing of a block asks, kept by the check
-//! of the kernel's one walk as its rules ask them (`language/theory.md`,
+//! that writes the block as its rules ask them (`language/theory.md`,
 //! Universes).
 //!
 //! Nobody writes a level, so what a block says of its levels is no
 //! declaration that could be wrong: it is what the rules ask of the
-//! term, and the kernel derives it where it types. A rule that needs
-//! `lower + steps <= upper`, or two mentions made one, asks the check
-//! (`level.rs`). What a check does with the facts is given when it is
-//! made: the kernel's walk keeps each here (`Keeping`, `Check::keeping`),
-//! and an elaborator's keeps none and answers yes (`Check::new`). When
-//! the walk ends, what was kept is what the block states (`luminus_terms`,
-//! `Levels`): the edges, the mentions made one, and the sort of each
-//! `type` as the `max` of its fields. A comparison tried and given up
-//! takes its facts back with the rest of the check (`Check::rollback`,
-//! and the trial of conversion).
+//! term, derived where they type it. A rule that needs `lower + steps <=
+//! upper`, or two mentions made one, asks the check (`level.rs`). A
+//! check keeps each here once its driver asks it to (`Keeping`,
+//! `Check::keep_levels`); one that keeps none answers yes. When the check
+//! ends, what was kept is what the block states (`luminus_terms`,
+//! `Levels`), by the sites the frozen block keeps (`Recorded::renumbered`):
+//! the edges, the mentions made one, and the sort of each `type` as the
+//! `max` of its fields. A comparison tried and given up takes its facts
+//! back with the rest of the check (`Check::rollback`, and the trial of
+//! conversion).
+//!
+//! **A `type` set apart.** A `type` that nothing binds is set apart in a
+//! block of its own once it has its last constructor
+//! (`Admissions::admit_shape`). That block states what the facts kept so
+//! far say of its sites (`Keeping::recorded`, which leaves them as they
+//! are), and from then on the sort of the `type` is closed in the check
+//! (`Facts::close`): what is at most it is read against the parts its
+//! block states it is the `max` of, as a fact under the sort of a block
+//! read is (`level.rs`, `levels_at_most`), and is never one more part of
+//! it. So the check reads the sort as the block of the shape states it.
 //!
 //! What can fail is of the whole: the facts together, with those of the
 //! blocks read at their sites, must go up a level around no cycle. The
@@ -54,8 +64,12 @@
 //!
 //! Time: O(depth) for a fact or two mentions made one, to name the paths
 //! a rule names, and what the ranks cost; nothing is read of the blocks
-//! read but where the ranks read it. Space: the levels the rules named,
-//! the facts and the links kept.
+//! read but where the ranks read it. What a block states is O(the facts
+//! kept, the levels each sort comes to, and the ranks found), and so is
+//! what the block of a `type` set apart states: the facts the check kept
+//! so far, for each shape new to the run. Closing the sorts of a `type`
+//! set apart is O(the sorts of the block). Space: the levels the rules
+//! named, the facts and the links kept.
 
 use luminus_terms::{Atom, Block, Edge as StatedEdge, Levels, Member, One, OneKind, Site};
 
@@ -76,7 +90,7 @@ type Node = u32;
 pub type Edge = (Option<Vec<Site>>, u32);
 
 /// Who finds the ranks that show the facts of a block stand together.
-/// Whoever proposes a block hands one to `Kernel::admit`. It is asked as
+/// Whoever proposes a block hands one to `Admissions::admit`. It is asked as
 /// the facts come, reads them and writes none, and what it answers is
 /// checked when the walk ends.
 pub trait Ranks {
@@ -145,9 +159,8 @@ enum Undo {
 }
 
 /// The facts a check keeps, and who finds the ranks that show they
-/// stand together: what the kernel's walk is given when its check is
-/// made (`Check::keeping`), and gives back when it ends. Only it states
-/// the levels of a block (`finish`).
+/// stand together (`Check::keep_levels`). Only it states the levels of a
+/// block (`recorded`).
 pub(crate) struct Keeping<'s> {
     facts: Facts<'s>,
     ranks: Box<dyn Ranks>,

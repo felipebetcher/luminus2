@@ -346,7 +346,7 @@ pub struct Below {
     /// A module below that writes each shape, by the address of its
     /// block: one that holds the names of its constructors, the same in
     /// each. The kernel keeps one block of a shape for the whole run
-    /// (`Kernel::admit_shape`), so the block of a shape a file writes may
+    /// (`Admissions::admit_shape`), so the block of a shape a file writes may
     /// be first written by a module it does not reach, which it never
     /// reads.
     shapes: PersistentMap<usize, Arc<Module>>,

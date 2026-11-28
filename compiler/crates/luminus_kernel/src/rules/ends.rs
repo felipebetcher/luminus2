@@ -15,8 +15,8 @@
 
 use luminus_terms::{Declaration, Holds, Member, Read};
 
-use crate::oracle::admit::Refused;
 use crate::rules::action::Reason;
+use crate::rules::admitted::Refused;
 use crate::rules::check::Check;
 use crate::rules::copies::Cycles;
 use crate::rules::holds::HoldsQuestion;

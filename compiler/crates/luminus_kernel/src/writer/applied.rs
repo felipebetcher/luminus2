@@ -2,8 +2,8 @@
 //! values a proposer gives, each value fitted to its binder, where the
 //! value and its type are what the rule answers. A goal a decider asks and
 //! a value it builds a goal or a proof from are made so, so a goal of the
-//! wrong type is refused where it is made, with the two types, and not at
-//! the definition by the kernel's walk of a proof that reads it. This is
+//! wrong type is refused where it is made, with the two types, and not
+//! later where a proof that reads it is typed. This is
 //! Lean's `mkAppM`, which infers each argument's type and compares it with
 //! its binder, beside `mkApp`, which the kernel's own rules keep
 //! (`State::applied`): their values are typed by the rule that made them.

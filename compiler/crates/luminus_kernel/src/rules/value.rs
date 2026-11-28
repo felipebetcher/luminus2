@@ -1590,8 +1590,8 @@ impl Region {
     /// every position, and a cell, which outlives the refinement in force
     /// and a move of the position, may keep it. A definition of the block
     /// in work opened where its cycle is whole is so read nowhere it is
-    /// not, though the kernel's walk goes back from the position where
-    /// every cycle is whole to that of each body.
+    /// not, though a walk may go back from the position where every
+    /// cycle is whole to that of a body.
     fn keeps(&self, since: Since) -> bool {
         self.dependent == since.dependent
             && self.positional.load(std::sync::atomic::Ordering::Relaxed) == since.positional

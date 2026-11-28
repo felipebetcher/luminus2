@@ -7,7 +7,7 @@ use luminus_elaborator::{
     Below, BlockSource, Elaborated, Header, Names, Program, Roles, blocks, elaborate,
     roles_declared,
 };
-use luminus_kernel::{Collection, Kernel, Limits, Region, Tuning};
+use luminus_kernel::{Admissions, Collection, Limits, Region, Tuning};
 use luminus_structures::Set;
 use luminus_syntax::parse;
 use luminus_terms::{Declaration, Form, Kind, Kinded, Read, SequenceStatement};
@@ -22,7 +22,7 @@ Sized = type (size: Natural) { Make };
 four: Sized(.Successor(.Successor(two))) = .Make;
 ";
 
-/// Elaborates a text, and has the kernel admit every block, on a stack
+/// Elaborates a text, and has the admissions admit every block, on a stack
 /// that may not grow: what stands here nests no deeper than the stack
 /// of the thread holds.
 fn elaborated(text: &str) -> Vec<Elaborated> {
@@ -62,16 +62,16 @@ fn elaborated_within(text: &str, limits: Limits) -> Vec<Elaborated> {
     all
 }
 
-/// The blocks of a text, each admitted by the kernel that comes with
+/// The blocks of a text, each admitted by the admissions that comes with
 /// them.
-fn elaborated_under(text: &str, limits: Limits) -> (Vec<Elaborated>, Kernel) {
-    let (all, kernel, _) = elaborated_with_region(text, limits);
-    (all, kernel)
+fn elaborated_under(text: &str, limits: Limits) -> (Vec<Elaborated>, Admissions) {
+    let (all, admissions, _) = elaborated_with_region(text, limits);
+    (all, admissions)
 }
 
-/// The blocks of a text, the kernel that admitted them, and the region
+/// The blocks of a text, the admissions that admitted them, and the region
 /// as the check of the last block left it.
-fn elaborated_with_region(text: &str, limits: Limits) -> (Vec<Elaborated>, Kernel, Region) {
+fn elaborated_with_region(text: &str, limits: Limits) -> (Vec<Elaborated>, Admissions, Region) {
     let checked = checked(text, limits);
     for found in &checked.0 {
         assert!(
@@ -84,7 +84,7 @@ fn elaborated_with_region(text: &str, limits: Limits) -> (Vec<Elaborated>, Kerne
 }
 
 /// The same, whatever is reported of each block.
-fn checked(text: &str, limits: Limits) -> (Vec<Elaborated>, Kernel, Region) {
+fn checked(text: &str, limits: Limits) -> (Vec<Elaborated>, Admissions, Region) {
     let tree = parse(text.to_owned()).unwrap();
     assert!(tree.errors().is_empty());
     let statements: Vec<_> = tree.statements().collect();
@@ -104,7 +104,7 @@ fn checked(text: &str, limits: Limits) -> (Vec<Elaborated>, Kernel, Region) {
         Roles::new([(0, "test".to_owned(), roles_declared(&statements))]),
     );
     let mut region = Region::new();
-    let mut kernel = Kernel::new(limits);
+    let mut admissions = Admissions::new(limits);
     let mut all = Vec::new();
     for block in blocks(&statements) {
         let (found, used) = elaborate(
@@ -114,13 +114,13 @@ fn checked(text: &str, limits: Limits) -> (Vec<Elaborated>, Kernel, Region) {
             &program,
             region,
             limits,
-            &mut kernel,
+            &mut admissions,
         );
         region = used;
         names.add(&found);
         all.push(found);
     }
-    (all, kernel, region)
+    (all, admissions, region)
 }
 
 #[test]
@@ -390,7 +390,7 @@ held = Holds(function (n) { m = Natural.Successor(n); .(low, high) = pair(m); hi
 /// The count of uses costs what is written: a token carried through
 /// thousands of statements, each binding a local used once, then a
 /// `match` of hundreds of branches that each use the last one, is counted
-/// by the elaborator and again by the kernel, with a slot for each local
+/// by the elaborator and again by the admissions, with a slot for each local
 /// and no table for each branch.
 #[test]
 fn a_long_body_and_a_wide_match_are_counted_in_what_is_written() {
@@ -563,7 +563,7 @@ long = function (start: Natural) -> Natural {
 /// A cycle of thousands of members, the first of which runs an action:
 /// every member is an action, found in one walk of what each mentions,
 /// and each is stated at one rank above the member it calls, which is
-/// what the kernel checks.
+/// what the admissions checks.
 #[test]
 fn a_cycle_of_thousands_of_actions_is_ranked_along_its_calls() {
     use luminus_terms::Acts;
@@ -984,7 +984,7 @@ fn stated(text: &str) -> (Stated, std::time::Duration) {
 fn what_a_program_states_of_its_levels_grows_with_what_it_reads() {
     // Each family at a size and at twice it: what the size adds is what
     // the block states for it, and doubling the size adds it twice. The
-    // kernel admits every block. Run with `--nocapture` for the table.
+    // admissions admits every block. Run with `--nocapture` for the table.
     let families = [
         "climb in one body",
         "climb across definitions",
