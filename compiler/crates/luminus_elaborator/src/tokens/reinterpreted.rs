@@ -123,7 +123,8 @@ pub(super) fn cut_by(
 /// `address`. None where no token in scope is at such a step below it,
 /// or its former has no instance of `Reinterpretable`. A token at a
 /// narrower cell is taken back by the mend of the range of its bytes
-/// with the rest (`sliced.rs`), not built yet.
+/// with the rest (`sliced.rs`, `mended`), which this module does not ask
+/// yet.
 pub(super) fn mended(
     check: &mut Elaborator<'_>,
     node: Node,

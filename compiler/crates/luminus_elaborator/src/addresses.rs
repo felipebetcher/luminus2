@@ -17,7 +17,9 @@
 //! - its relation to a step of the other address at the same place
 //!   (`step_relation`): a field by its number and its constructor, where
 //!   two constructors' fields are in doubt; a cell or a range by
-//!   decided arithmetic over its start and its count, conversion first,
+//!   decided arithmetic over its start and its count, conversion first and
+//!   two closed numbers by their values, which a scope that contradicts
+//!   does not change,
 //!   as VeriFast decides which chunk of an array a request falls in and
 //!   Viper's quantified permissions leave containment to the solver;
 //! - its cut (`tokens/address.rs`, `cut_down`; a range and a cell in

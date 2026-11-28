@@ -14,11 +14,14 @@
 //! VeriFast splits a `chars` chunk by its lemma `chars_split` and Iris
 //! takes a cell of a list by `big_sepL_insert_acc`.
 //!
-//! **The mend** (`mended`). The tokens below the address asked that tile
-//! it are taken in order of address, each by its window, its last step
-//! below the steps it shares with the address asked, read as one step
-//! (`addresses.rs`, `read`), the windows chained from the first cell asked
-//! by conversion and then decided arithmetic. The content is the one
+//! **The mend** (`mended`). The tokens below the address asked, each
+//! inside it, are all taken in order of address, each by its window, its
+//! last step below the steps it shares with the address asked, read as
+//! one step (`addresses.rs`, `read`), the windows chained from the first
+//! cell asked, a start that converts before one decided arithmetic
+//! proves, and the end asked once no piece is left: so a scope that
+//! contradicts, where every goal is proved, takes the moves any other
+//! does. The content is the one
 //! asked, or where the request leaves it open the content the pieces
 //! were cut from with each piece that changed applied by its row, in
 //! order of address (`content_mended`). The proof is the converse of

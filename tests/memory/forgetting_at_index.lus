@@ -28,10 +28,10 @@ empty = function (at: Pointer(Array(u64, 2)), held: Access(at, [.Uninitialized; 
 // Where the scope contradicts, a token neither the same as the address
 // asked nor apart from it answers nothing, and the contradiction answers
 // (`language/tokens.md`, The search for tokens).
-external look: function (at: Pointer(Array(u64, 2)), held: Access(at, [.Uninitialized; 2]) = _) -> (n: Natural);
-contradiction = function (at: Pointer(Array(u64, 4)), never: 0 == 1, held: Access(at_offset(at, 0, count = 3), [.Uninitialized; 3]))
-    -> (held: Access(at_offset(at, 0, count = 3), [.Uninitialized; 3])) {
-    (piece, same) = slice(at = at, from = 1, count = 2);
-    (n) = look(at = piece);
+external look: function (n: Natural = _, at: Pointer(Array(u64, n)), held: Access(at, [.Uninitialized; n]) = _) -> (got: Natural);
+contradiction = function (m: Natural, k: u64, at: Pointer(Array(u64, 4)), never: 0 == 1, held: Access(at_offset(at, 0, count = m), [.Uninitialized; m]))
+    -> (held: Access(at_offset(at, 0, count = m), [.Uninitialized; m])) {
+    (piece, same) = slice(at = at, from = 0, count = k);
+    (got) = look(at = piece);
     (held = held)
 };
