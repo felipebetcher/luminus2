@@ -683,7 +683,12 @@ arm of the work (`luminus_cli/tests/structure.rs`).
   (`position_moved`), and no cell keeps what read it.
   A rule that makes a call go down in a new way is a new `Measure`
   (`luminus_terms`), compared in `goes_down`, and a new answer of
-  `Check::passed` for what an argument is.
+  `Check::passed` for what an argument is. A join point whose turns wait
+  states the binder of its signals before its list (`Descent::Waits`):
+  a call goes down there by a wait spent on that binder
+  (`Passed::Waited`, read off a call of the member stated `Known::Wait`,
+  and off a name bound to one, which keeps what it waited on,
+  `bound_to_a_wait`), and such a join point never opens.
 - `level.rs` is universe levels. A level is a sort of a block read under
   an instance, and one path is one level and one instance. A sort holds
   the level a rule found for it: one level, one above, or a `max`. A rule

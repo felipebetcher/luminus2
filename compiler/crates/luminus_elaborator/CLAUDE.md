@@ -170,7 +170,9 @@ it is for, the rule it runs, its cost and what it does not read yet.
   that an attempt given up drops all of it.
 - `loops`: a `loop`, a function in a body that calls itself, the
   jumps to them and what a join point is handed, with the driver of the
-  end of a join point (`join_ended`).
+  end of a join point (`join_ended`); the signals a loop waits on passed
+  at a call that leaves them out, the last of its loop in scope, and the
+  calls that wait set apart at its end (`waits_at_call`, `waiting`).
 - `marks`: what the prefixes at the head of a node say, read in one
   place.
 - `measure`: the measure the checker finds where a part calls itself

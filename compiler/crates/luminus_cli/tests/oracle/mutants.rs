@@ -144,6 +144,7 @@ impl Part {
             | Edit::BindType { .. }
             | Edit::TakeType { .. }
             | Edit::JoinOrder { .. }
+            | Edit::JoinWaits { .. }
             | Edit::JoinKey { .. }
             | Edit::JoinSuccessor { .. }
             | Edit::Successor { .. }
@@ -390,6 +391,11 @@ pub enum Operator {
     /// stated to go down by none: it calls itself, as `unbounded` says of
     /// a loop that does, so no call of it goes down by an empty list.
     JoinOrder,
+    /// A join point whose turns wait is stated to wait on the binder after
+    /// the one they do: a turn that waits spends a wait on its own binder
+    /// alone (`luminus_kernel`, `Passed::Waited`), so such a call goes down
+    /// at no place.
+    JoinWaits,
     /// A binder of a join point that goes down by a list, or is
     /// `unbounded`, is made a key in its type and in its function alike:
     /// the binder is what each call of the join point gives it, a value
@@ -1161,6 +1167,15 @@ fn occurrence(block: &Block, seen: &Seen<'_>, found: &mut Vec<Mutant>, members: 
                                 Operator::JoinOrder,
                                 seen,
                                 Edit::JoinOrder { statement },
+                            );
+                        }
+                        if matches!(ends, luminus_terms::Ends::Waits { .. }) {
+                            term(
+                                found,
+                                block,
+                                Operator::JoinWaits,
+                                seen,
+                                Edit::JoinWaits { statement },
                             );
                         }
                         if !matches!(ends, luminus_terms::Ends::Rest(_))

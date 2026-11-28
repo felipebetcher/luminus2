@@ -673,8 +673,16 @@ concurrency.
 | `prophecy.resolve` | instruction | `resolve_valid`, over `resolve_spec` | `atomics/prophecy.v` | same | that `V` is of class `free` |
 | `prophecy.end` | move | `prophecy_end` | `atomics/prophecy.v` | same | |
 | `threads.spawn` | call to C | `spawn_spec` | `threads/spawn.v` | less | |
-| `threads.join` | call to C | `join_spec` | `threads/spawn.v` | same | |
-| `no_mask_of_own`, `no_mask_of_trade`, `no_mask_of_prophecy` | fact |  |  | none: `NoMask` is `True` in the model (`prelude.lus`) |  |
+| `threads.join` | call to C | `join_spec` | `threads/spawn.v` | less | |
+| `Obligations` | name | the owed list of `thread_is t (Thread fs owed)` | `waits/logic.v` | | |
+| `Made` | name | `flag_is lf sg ∗ level_is sg l` | `waits/logic.v` | | |
+| `Unset` | name | `unset sg` | `waits/logic.v` | | |
+| `Observed` | name | `observation t sg` | `waits/logic.v` | | |
+| `make_signal` | move | | | none: owes `wp_make` with the flag's cell kept in an invariant of `waits/logic.v` | |
+| `set_signal` | instruction | | | none: owes `wp_set` over a store at `SeqCst` of the flag, the cell from that invariant | |
+| `observe_signal` | instruction | | | none: owes `wp_observe` over a load at `SeqCst` of the flag | |
+| `wait` | move | | | none: owes `wp_wait`, the rank and the ceiling being the compiler's | |
+| `no_mask_of_own`, `no_mask_of_trade`, `no_mask_of_prophecy`, `no_mask_of_unset` | fact |  |  | none: `NoMask` is `True` in the model (`prelude.lus`) |  |
 
 - `Own A γ a` is the `own` of Iris at one camera for every algebra over `M`,
   `piecesR M` of `pieces.v`: the content of an invariant is a code, made
@@ -699,6 +707,20 @@ concurrency.
   any reading of `Blocking`. `spawn_spec` states less than `spawn`: it asks
   one level above the depth of every result, `∀ rs, below (Q rs) l`, which
   the external does not ask, and it says nothing of the trace.
+- `spawn` and `join` take and give `Obligations`, and `join` is a wait on
+  the signal the thread's end sets. Their lemmas hold no `Obligations`:
+  `wp_spawn` and `wp_wait` of `waits/logic.v` are the rules of the waits,
+  in the logic of the waits, which has no invariants by level. So both rows
+  are less, and `join` waits as a spin on that signal would, which
+  `pthread_join` is trusted to refine (`language/README.md`, What is
+  guaranteed).
+- The waits (`make_signal`, `set_signal`, `observe_signal`, `wait`) are the
+  ghost operations of `waits/machine.v`: a make and a wait emit no code, a
+  set and an observation are the store and the load of the flag. Each
+  owes its lemma as a rule of `waits/logic.v` over the flag's cell, which
+  is not proved yet. Those rules are not of the logic of the other rows,
+  and no theorem yet holds a program that uses both (below, What the model
+  does not cover), so each will be less where it is proved.
 
 ## `bytes.lus`, `device.lus`, `effects.lus`
 

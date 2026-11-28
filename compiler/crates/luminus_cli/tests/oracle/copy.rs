@@ -126,6 +126,9 @@ pub enum Edit {
     /// A statement that binds a join point states it goes down by no
     /// list.
     JoinOrder { statement: usize },
+    /// A statement that binds a join point whose turns wait states they
+    /// wait on the binder after the one they do.
+    JoinWaits { statement: usize },
     /// A statement `_: Poison = step()` stands just before the statement
     /// of that place.
     StepBefore { statement: usize },
@@ -1398,6 +1401,18 @@ impl<'b> Copy<'b> {
                                 }
                                 luminus_terms::Ends::Order(order) => {
                                     luminus_terms::JoinEnds::Order(order.to_vec())
+                                }
+                                luminus_terms::Ends::Waits { waits, order } => {
+                                    luminus_terms::JoinEnds::Waits {
+                                        waits: match edit
+                                            == Some(Edit::JoinWaits {
+                                                statement: position,
+                                            }) {
+                                            true => waits + 1,
+                                            false => waits,
+                                        },
+                                        order: order.to_vec(),
+                                    }
                                 }
                                 luminus_terms::Ends::Unbounded => {
                                     luminus_terms::JoinEnds::Unbounded

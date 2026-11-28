@@ -2160,6 +2160,11 @@ pub(crate) fn call<'s>(
         {
             return fuel.map(Answer::from);
         }
+        if filled[position].is_none()
+            && let Some(waits) = crate::loops::waits_at_call(check, called, &parameter, node)
+        {
+            return waits.map(Answer::from);
+        }
         argument(check, node, filled[position], parameter, &signs[position])
     })
 }
@@ -2499,6 +2504,11 @@ fn fill_and_call(
             && let Some(fuel) = crate::measure::at_call(check, callee, &parameter, at_node(node))
         {
             return fuel.map(Answer::from);
+        }
+        if filled[position].is_none()
+            && let Some(waits) = crate::loops::waits_at_call(check, callee, &parameter, node)
+        {
+            return waits.map(Answer::from);
         }
         let operand = filled[position].take();
         operand_answer(check, node, operand, parameter, &signs[position])

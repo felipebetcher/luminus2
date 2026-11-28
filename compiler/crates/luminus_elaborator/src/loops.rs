@@ -58,7 +58,9 @@
 //! Space: one entry for each loop in work.
 
 use luminus_diagnostics::{Code, Message};
-use luminus_kernel::{BinderPart, DefaultPart, Expected, Fresh, Held, Standing, Typed, Value};
+use luminus_kernel::{
+    BinderPart, DefaultPart, Descent, Expected, Fresh, Held, Standing, Typed, Value,
+};
 use luminus_syntax::{Children, Expression, Node, NodeKind, Postfix, Token};
 
 use crate::elaboration::{Elab, Elaborator, Stop, node as at_node};
@@ -101,6 +103,99 @@ impl InWork<'_> {
     pub(crate) fn ends(&self) -> usize {
         self.ends
     }
+}
+
+/// The signals a loop waits on, where a call of it leaves them out
+/// (`language/values.md`, How it ends, 3): the latest value of the role
+/// `Waits` its body bound, which is the binder itself or a wait spent on
+/// it (`threads.wait`). The kernel reads which (`luminus_kernel`,
+/// `termination.rs`, `Descent::Waits`). A call of an outer loop from an
+/// inner one reads only what the outer body bound around the inner loop.
+/// None for any other binder, and for a call from outside the loop.
+/// O(the scope of the loop).
+pub(crate) fn waits_at_call(
+    check: &mut Elaborator<'_>,
+    function: Value,
+    parameter: &luminus_kernel::Parameter,
+    node: Node,
+) -> Option<Elab<Typed>> {
+    let loops: Vec<(Value, usize)> = check
+        .elaboration
+        .context
+        .iter::<InWork>()
+        .map(|(_, in_work)| (in_work.join, in_work.depth))
+        .collect();
+    let at = loops.iter().position(|&(join, _)| join == function)?;
+    match crate::roles::type_plays(check, parameter.expected.type_(), crate::roles::Role::Waits) {
+        Ok(true) => {}
+        Ok(false) => return None,
+        Err(stop) => return Some(Err(stop)),
+    }
+    let from = loops[at].1;
+    let innermost = at + 1 == loops.len();
+    let to = loops
+        .get(at + 1)
+        .map_or(check.elaboration.scope.len(), |&(_, depth)| depth);
+    Some(waits_of(check, from, to).and_then(|found| {
+        let (latest, binder) = found.ok_or(luminus_kernel::Wrong::Malformed)?;
+        if innermost && latest != binder {
+            check.elaboration.logs.waited.push((function, node));
+        }
+        let typed = check.variable(Fresh::NEW, latest)?;
+        crate::expression::checked(check, node, typed, parameter.expected)
+    }))
+}
+
+/// The innermost and the outermost local of the scope between `from` and
+/// `to` whose type plays the role `Waits`: a wait spent last, and the
+/// binder of the loop.
+fn waits_of(
+    check: &mut Elaborator<'_>,
+    from: usize,
+    to: usize,
+) -> Elab<Option<(luminus_kernel::Local, luminus_kernel::Local)>> {
+    let mut found = None;
+    for at in from..to {
+        let Value::Local(local) = check.elaboration.scope[at].local else {
+            continue;
+        };
+        let type_ = check.local_type(local);
+        if crate::roles::type_plays(check, type_, crate::roles::Role::Waits)? {
+            found = Some(match found {
+                None => (local, local),
+                Some((_, binder)) => (local, binder),
+            });
+        }
+    }
+    Ok(found)
+}
+
+/// The position of the binder a loop's turns wait on, read off what
+/// each call passes (`luminus_kernel`, `Passed::Waited`), and the calls
+/// that do not wait.
+fn waiting(
+    calls: &[Box<[luminus_kernel::Passed]>],
+) -> (Option<u32>, Vec<Box<[luminus_kernel::Passed]>>) {
+    let waits = calls
+        .iter()
+        .flat_map(|passed| passed.iter())
+        .find_map(|passed| match passed {
+            luminus_kernel::Passed::Waited(position) => Some(*position),
+            _ => None,
+        });
+    let rest = calls
+        .iter()
+        .filter(|passed| {
+            !waits.is_some_and(|waits| {
+                matches!(
+                    passed.get(waits as usize),
+                    Some(luminus_kernel::Passed::Waited(_))
+                )
+            })
+        })
+        .cloned()
+        .collect();
+    (waits, rest)
 }
 
 /// Whether a local is an access to the cell of a local with an address.
@@ -842,6 +937,7 @@ fn join_in<'s>(
         }
     };
     let calls = check.join_calls()?;
+    let (waits, calls) = waiting(&calls);
     let place = check.elaboration.place(at_node(node));
     let order = match (unbounded, fueled) {
         (true, _) => Ok(None),
@@ -863,19 +959,24 @@ fn join_in<'s>(
         Err(stop) => {
             // The statement is written as one that may not end, so the
             // sequence stays whole; the error refuses it.
-            join_ended(check, &mut writing.sequence, binding, function, None)?;
+            join_ended(
+                check,
+                &mut writing.sequence,
+                binding,
+                function,
+                Descent::Unbounded,
+            )?;
             return Err(stop);
         }
     };
     // What the statement says of how the loop ends stands at the loop.
     stand_at(check, at_node(node));
-    join_ended(
-        check,
-        &mut writing.sequence,
-        binding,
-        function,
-        order.as_deref(),
-    )?;
+    let descent = match (&order, waits) {
+        (None, _) => Descent::Unbounded,
+        (Some(order), None) => Descent::Order(order),
+        (Some(order), Some(waits)) => Descent::Waits { waits, order },
+    };
+    join_ended(check, &mut writing.sequence, binding, function, descent)?;
     Ok(in_work)
 }
 
@@ -887,11 +988,11 @@ pub(crate) fn join_ended(
     sequence: &mut luminus_kernel::Sequence,
     binding: luminus_kernel::JoinBinding,
     function: Typed,
-    order: Option<&[u32]>,
+    descent: Descent<'_>,
 ) -> Elab<Value> {
     let walked = binding.function(check, function)?;
     let walked = crate::unify::next(check, walked)?;
-    Ok(walked.ends(check, sequence, order)?)
+    Ok(walked.ends(check, sequence, descent)?)
 }
 
 /// The places of a loop's binders (`language/values.md`, `loop`, The
@@ -2177,7 +2278,7 @@ fn recursive_join<'s>(
         &mut writing.sequence,
         binding,
         function,
-        Some(order.as_deref().map_or(&[][..], |order| order)),
+        Descent::Order(order.as_deref().map_or(&[][..], |order| order)),
     );
     let _ = order?;
     ends?;

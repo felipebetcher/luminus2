@@ -88,6 +88,10 @@ pub enum JoinEnds {
     /// Its function: each call of it inside it goes down by the
     /// binders of these positions, in lexicographic order.
     Order(Vec<u32>),
+    /// Its function, each call of which inside it waits on one of the
+    /// signals of the binder at `waits`, or passes that binder as it is
+    /// and goes down by `order` (`language/concurrency.md`, Waits).
+    Waits { waits: u32, order: Vec<u32> },
     /// Its function, whose calls inside it are not shown to go down.
     Unbounded,
     /// A label of so many parameters: its body is the rest of its
@@ -984,6 +988,12 @@ impl<'s> TermBuilder<'s> {
                     let name = names[before].1.map_or(0, Id::word);
                     let (flag, words): (u32, Vec<u32>) = match ends {
                         JoinEnds::Order(order) => (crate::store::ORDERED, order.clone()),
+                        JoinEnds::Waits { waits, order } => (
+                            crate::store::JOIN_WAITS,
+                            std::iter::once(*waits)
+                                .chain(order.iter().copied())
+                                .collect(),
+                        ),
                         JoinEnds::Unbounded => (crate::store::UNBOUNDED, Vec::new()),
                         // The names of its parameters, which follow its
                         // own.

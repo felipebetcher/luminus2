@@ -268,6 +268,10 @@ logs! {
     /// Each join point of the definition that has a fuel, with the
     /// position of its fuel binder.
     fueled: Appended<(Local, usize)>,
+    /// Each call of a loop that waits, by the loop's join point and the
+    /// node of the call (`loops.rs`, `waits_at_call`): its fuel is the
+    /// entry's at its values, since a wait leaves the measure free.
+    waited: Appended<(Value, luminus_syntax::Node)>,
     /// Each use of a token of the scope around a lambda read through its
     /// environment (`environment.rs`).
     environments: Appended<crate::environment::Reached>,

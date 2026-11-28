@@ -112,6 +112,8 @@ struct Call {
     /// call stands.
     fuel: Unknown,
     passed: Value,
+    /// The type of the fuel it passes, at its values.
+    expected: Value,
     at: At,
     refined: Option<luminus_kernel::Refinement>,
     /// The definition it calls, by its place in the part.
@@ -744,6 +746,7 @@ fn inner_call(
     let call = Call {
         fuel,
         passed,
+        expected: parameter.expected.type_(),
         at,
         refined,
         callee,
@@ -828,26 +831,47 @@ pub(crate) fn ends(
     place: Place,
     what: Recursion,
 ) -> Elab<Vec<u32>> {
-    let fuel = check.elaboration.context.pop::<Fuel>();
-    let measured = &fuel.members[0];
-    let Callee::Join(join) = measured.callee else {
+    let mut fuel = check.elaboration.context.pop::<Fuel>();
+    let Callee::Join(join) = fuel.members[0].callee else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
+    // A call that waits goes down by its wait, and its next turn may have
+    // any measure: it passes the entry's fuel at its values, and no
+    // measure is asked to go down at it (`loops.rs`, `waits_at_call`).
+    let waited: Vec<luminus_syntax::Node> = check
+        .elaboration
+        .logs
+        .waited
+        .iter()
+        .filter(|(of, _)| *of == Value::Local(join))
+        .map(|&(_, node)| node)
+        .collect();
+    let (waiting, going): (Vec<Call>, Vec<Call>) = std::mem::take(&mut fuel.members[0].calls)
+        .into_iter()
+        .partition(|call| matches!(call.at, At::Node(node) if waited.contains(&node)));
+    fuel.members[0].calls = going;
+    let measured = &fuel.members[0];
     let binder = measured.binder.ok_or(luminus_kernel::Wrong::Malformed)?;
     if let Some(order) = crate::termination::join_order(calls, place) {
         // The list goes down: the fuel is passed as it is.
         let (every, every_type) = library_applied(check, Role::EveryNaturalIsAccessible, &[])?;
         let zero = natural(check, 0)?;
         fitted(check, measured, every_type, zero)?;
-        for call in &measured.calls {
+        for call in measured.calls.iter().chain(&waiting) {
             solve_call(check, call, Value::Local(binder))?;
         }
         check.elaboration.logs.fuel_makers.push((join, every));
         return Ok(order);
     }
     let maker = decide(check, &fuel, place, what)?;
+    for call in &waiting {
+        let measure = measure_of(check, call.expected)?;
+        let value =
+            crate::unify::applied(check, luminus_kernel::Callee::Value(maker), &[measure])?.0;
+        solve_call(check, call, value)?;
+    }
     check.elaboration.logs.fuel_makers.push((join, maker));
-    Ok(vec![measured.position as u32])
+    Ok(vec![fuel.members[0].position as u32])
 }
 
 /// What a definition of a part takes as its measure in one column of an

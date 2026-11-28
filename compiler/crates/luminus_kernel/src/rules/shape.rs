@@ -1616,6 +1616,13 @@ impl<'s> Check<'s> {
                     luminus_terms::Ends::Order(order) => {
                         (luminus_terms::JoinEnds::Order(order.to_vec()), None)
                     }
+                    luminus_terms::Ends::Waits { waits, order } => (
+                        luminus_terms::JoinEnds::Waits {
+                            waits,
+                            order: order.to_vec(),
+                        },
+                        None,
+                    ),
                     luminus_terms::Ends::Unbounded => (luminus_terms::JoinEnds::Unbounded, None),
                     luminus_terms::Ends::Rest(names) => (
                         luminus_terms::JoinEnds::Rest(names.len() as u32),

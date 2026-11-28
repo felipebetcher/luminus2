@@ -187,6 +187,14 @@ roles! {
     // The token of an invariant that is open, and the instructions of the
     // target an atomic region admits (`luminus_kernel`, `replay/region.rs`).
     Opened = "Opened",
+    // The waits (`language/concurrency.md`, Waits): what a thread owes, a
+    // wait it may spend, the signals a loop waits on, and the call that
+    // spends a wait at a turn (`luminus_kernel`, `termination.rs`,
+    // `Descent`), whose binder at 2 is the `Waits` it spends one of.
+    Obligations = "Obligations": "function (thread: _, owed: _) -> tracked Type",
+    Observed = "Observed": "function (thread: _, signal: _) -> tracked Type",
+    Waits = "Waits": "ghost function (signals: _) -> ghost Type",
+    Wait = "wait",
     Fence = "fence",
     Load = "load",
     Store = "store",
@@ -1100,6 +1108,17 @@ pub(crate) fn rows_told(check: &mut Elaborator<'_>) {
         };
         run.role_rested_on(role);
     }
+}
+
+/// Whether the weak head of a type is the former that plays `role`.
+pub(crate) fn type_plays(check: &mut Elaborator<'_>, type_: Value, role: Role) -> Elab<bool> {
+    let weak = check.weak_head(type_)?;
+    Ok(match check.shape(weak)?.0 {
+        luminus_kernel::Shape::Rigid(mentioned, _) => mentioned
+            .block
+            .is_some_and(|block| crate::operators::plays(check, block, mentioned.member, role)),
+        _ => false,
+    })
 }
 
 /// The arguments of a value that is a call of the member that plays one

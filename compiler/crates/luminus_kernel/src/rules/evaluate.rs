@@ -3199,8 +3199,11 @@ impl<'s> State<'s> {
                             environment: Environment::of(node.environment, frame, 1),
                         })
                     }
-                    // A label opens where it is called (`label_called`).
-                    (_, _, Ends::Unbounded | Ends::Rest(_)) => Control::Kept(neutral),
+                    // A label opens where it is called (`label_called`);
+                    // one whose turns wait ends by no order of the logic.
+                    (_, _, Ends::Unbounded | Ends::Waits { .. } | Ends::Rest(_)) => {
+                        Control::Kept(neutral)
+                    }
                 }
             }
             // A call of an action never reduces.
@@ -3436,7 +3439,7 @@ impl<'s> State<'s> {
                     (_, _, Ends::Order(order)) => next(&mut order.iter().map(|&at| Some(at))),
                     // A label is never called in its body: a call of it
                     // always opens.
-                    (_, _, Ends::Unbounded | Ends::Rest(_)) => None,
+                    (_, _, Ends::Unbounded | Ends::Waits { .. } | Ends::Rest(_)) => None,
                 }
             }
             _ => None,
