@@ -347,6 +347,9 @@ pub(crate) fn relation(
     for place in 0..common {
         // What the decisions log stands nowhere: only the answer is read.
         let (asked_step, held_step) = (asked.steps[place], held.steps[place]);
+        if step_converts(check, asked_step, held_step)? {
+            continue;
+        }
         match check.aside(|check| step_relation(check, node, asked_step, held_step))? {
             Relation::Same => {}
             Relation::Equal => proved = true,
@@ -382,6 +385,70 @@ pub(crate) fn relation(
         Relation::Inside(rest)
     } else {
         Relation::Covers
+    })
+}
+
+/// Whether two addresses are one as they are written, the `Same` of
+/// `relation`: the roots convert, each step converts with the step at its
+/// place (`step_converts`), they have as many steps, and neither was read
+/// through a law conversion does not read (`retyped_twice`). It asks the
+/// arithmetic nothing, so a reader that wants no more than the address
+/// itself decides no goal: the facts of tokens, which the arithmetic
+/// states as it reads a goal, read the tokens at an address through it
+/// (`tokens::at_address`), and a question that would ask itself is not
+/// written. O(the steps), a conversion each.
+pub(crate) fn same(check: &mut Elaborator<'_>, asked: &Address, held: &Address) -> Elab<bool> {
+    if asked.retyped_twice || held.retyped_twice || asked.steps.len() != held.steps.len() {
+        return Ok(false);
+    }
+    if !check.converts_as_it_stands(asked.root, held.root)? {
+        return Ok(false);
+    }
+    for (&asked_step, &held_step) in asked.steps.iter().zip(&held.steps) {
+        if !step_converts(check, asked_step, held_step)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// Whether two steps at one place are the same step: a field by its
+/// number and constructor, a cell, a range, a view and a cell at another
+/// type by conversion of what each holds. The one reading of two steps
+/// the same; `step_relation` is asked only of two that are not.
+fn step_converts(check: &mut Elaborator<'_>, asked: Step, held: Step) -> Elab<bool> {
+    Ok(match (asked, held) {
+        (Step::Field(asked), Step::Field(held)) => asked == held,
+        (Step::Cell(asked), Step::Cell(held)) | (Step::Retype(asked), Step::Retype(held)) => {
+            check.converts_as_it_stands(asked, held)?
+        }
+        (
+            Step::Range {
+                from: asked_from,
+                count: asked_count,
+            },
+            Step::Range {
+                from: held_from,
+                count: held_count,
+            },
+        ) => {
+            check.converts_as_it_stands(asked_from, held_from)?
+                && check.converts_as_it_stands(asked_count, held_count)?
+        }
+        (Step::View(asked), Step::View(held)) => {
+            if asked.count() != held.count() {
+                return Err(luminus_kernel::Wrong::Malformed.into());
+            }
+            for position in 0..asked.count() {
+                let one = check.argument_at(asked, position)?;
+                let other = check.argument_at(held, position)?;
+                if !check.converts_as_it_stands(one, other)? {
+                    return Ok(false);
+                }
+            }
+            true
+        }
+        _ => false,
     })
 }
 
@@ -675,10 +742,7 @@ pub(crate) fn is_at(
     target: &Address,
 ) -> Elab<bool> {
     let read = read(check, address)?;
-    Ok(matches!(
-        relation(check, node, target, &read)?,
-        Relation::Same
-    ))
+    same(check, target, &read)
 }
 
 /// The address an equation of addresses in scope gives `root`, where

@@ -378,30 +378,21 @@ fn of_term(
     Ok(made)
 }
 
-/// The accesses in scope at an address: those kept under its root whose
-/// address converts with it as it stands (`unify.rs`, `by_root`). It
-/// asks no relation of two addresses (`tokens::at_address`), which reads
-/// the arithmetic: through it, three programs of `tests/` broke
-/// (`scratchpad/foundation/unit-35.md`).
+/// The accesses in scope at an address, live and spent, through the one
+/// reader of what is at an address (`tokens::at_address`); none for a
+/// goal at a token, where no fact at an address is stated.
 fn at_address(
     check: &mut Elaborator<'_>,
-    _node: Option<luminus_syntax::Node>,
+    node: Option<luminus_syntax::Node>,
     at: Value,
 ) -> Elab<Vec<Found>> {
-    let Value::Local(root) = crate::addresses::root(check, at)? else {
+    let Some(node) = node else {
         return Ok(Vec::new());
     };
+    let (live, spent) = crate::tokens::at_address(check, node, at, false)?;
     let mut found = Vec::new();
-    for token in crate::unify::tokens_at(check, crate::addresses::Root::Local(root))? {
-        let Some(parts) = check.access_parts(token.type_)? else {
-            continue;
-        };
-        if check.converts_as_it_stands(parts[1], at)? {
-            let token = Held {
-                local: token.local,
-                path: token.path,
-                type_: token.type_,
-            };
+    for token in live.into_iter().chain(spent) {
+        if let Some(parts) = check.access_parts(token.type_)? {
             found.push(Found { token, parts });
         }
     }

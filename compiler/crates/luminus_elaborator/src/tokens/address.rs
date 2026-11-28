@@ -728,9 +728,17 @@ pub(crate) fn at_address(
                 continue;
             };
             let theirs = crate::addresses::read(check, theirs)?;
+            // A token at the address is one whose address is the same as
+            // written, which asks the arithmetic nothing (`addresses::same`);
+            // one above it, only where `above` asks it, by the relation.
+            if !above {
+                if crate::addresses::same(check, &asked, &theirs)? {
+                    found.push(held);
+                }
+                continue;
+            }
             match crate::addresses::relation(check, node, &asked, &theirs)? {
-                Relation::Same => found.push(held),
-                Relation::Inside(_) if above => found.push(held),
+                Relation::Same | Relation::Inside(_) => found.push(held),
                 Relation::Stopped(spent) => return Err(budget(check, node, spent)),
                 _ => {}
             }
