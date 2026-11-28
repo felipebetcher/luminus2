@@ -398,18 +398,30 @@ fn bytes_member(check: &mut Elaborator<'_>, name: Role) -> Option<Target> {
 }
 
 /// The item where the bytes are `to_bytes(item)` at a type that converts
-/// with `T`.
+/// with `T`, or a call of a definition that opens to that, as
+/// `content_bytes(.Initialized(item))` does: each call opened a step at a
+/// time until `to_bytes` is met, which is not opened. O(the steps).
 fn to_bytes_item(check: &mut Elaborator<'_>, held: Value, bytes: Value) -> Elab<Option<Value>> {
     let Some((block, to_bytes)) = check.elaboration.role(Role::ToBytes) else {
         return Ok(None);
     };
-    let Value::Neutral(neutral) = check.read_through(bytes)? else {
-        return Ok(None);
+    let mut at = check.read_through(bytes)?;
+    let arguments = loop {
+        let Value::Neutral(neutral) = at else {
+            return Ok(None);
+        };
+        if let Some((Some(called), member, arguments)) = crate::equality::called(check, neutral)
+            && member == to_bytes
+            && std::sync::Arc::ptr_eq(called, block)
+        {
+            break arguments;
+        }
+        match check.unfold(neutral)? {
+            Some(next) if check.read_through(next)? != at => at = check.read_through(next)?,
+            _ => return Ok(None),
+        }
     };
-    let Some((Some(called), member, arguments)) = crate::equality::called(check, neutral) else {
-        return Ok(None);
-    };
-    if member != to_bytes || !std::sync::Arc::ptr_eq(called, block) || arguments.count() != 2 {
+    if arguments.count() != 2 {
         return Ok(None);
     }
     let of = check.argument_at(arguments, 0)?;

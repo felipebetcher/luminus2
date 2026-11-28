@@ -384,6 +384,10 @@ const DECIDERS: &[Decider] = &[
                 "the value of an instance opened to its record: no goal",
             ),
             (
+                "luminus_elaborator/src/valid.rs free to_bytes_item",
+                "bytes opened a call at a time until `to_bytes` is met: no goal",
+            ),
+            (
                 "luminus_elaborator/src/operators.rs free head_member",
                 "the member a value calls: no goal",
             ),
