@@ -769,6 +769,14 @@ fn value_of(
     let typed = match choice {
         Choice::Kept => match rebinding.written(check, entry, level, given) {
             Ok(typed) => typed,
+            // A bound passed refuses where it was met.
+            Err(
+                stop @ Stop::Refusal(luminus_kernel::Refusal::Wrong(luminus_kernel::Wrong::Bound(
+                    _,
+                ))),
+            ) => {
+                return Err(stop);
+            }
             Err(Stop::Refusal(_)) => return Ok(None),
             Err(stop) => return Err(stop),
         },

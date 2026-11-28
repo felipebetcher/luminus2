@@ -539,7 +539,11 @@ arm of the work (`luminus_cli/tests/structure.rs`).
   result: where the result is an integer of a fixed type and an
   equation of its number, or of that number modulo the size of the
   range as `pattern` reads a signed value, at a closed number, the call
-  is that integer and a new variable for the proof. A result of two
+  is that integer and a new variable for the proof. A first field of
+  another type is named by a later field that equates it to a value or
+  puts one constructor around both; a field between is that field of the
+  call, left whole, and such a call computes only under a projection of
+  another field. A result of two
   constructors of one field each, a `Decision` or a checked form's
   `Result`, is the first side whose field computes: a record so named,
   or a proposition proved on closed numbers alone, with a new variable

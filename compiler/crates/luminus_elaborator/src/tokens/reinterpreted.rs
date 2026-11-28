@@ -229,14 +229,21 @@ fn from_bytes<'s>(
     let bytes = cell(check, held)?;
     // Which move is chosen reads the content where the step stands, the
     // comparison with empty cells too: through the door of a loop's head,
-    // which keeps a part either rests on.
-    let empty = crate::heads::where_it_stands(check, |check| {
+    // which keeps a part either rests on. Bytes `.Uninitialized` whole
+    // are first spread into their cells, the form `as_uninitialized`
+    // takes them in.
+    let (empty, whole_empty) = crate::heads::where_it_stands(check, |check| {
         Ok(match crate::heads::content_value(check, bytes.content)? {
-            Some(None) => true,
-            Some(Some(cells)) => all_empty(check, cells, bytes.of)?,
-            None => false,
+            Some(None) => (true, true),
+            Some(Some(cells)) => (all_empty(check, cells, bytes.of)?, false),
+            None => (false, false),
         })
     })?;
+    let spread = match whole_empty {
+        true => super::sliced::spread_whole(check, node, held)?,
+        false => None,
+    };
+    let held = spread.as_ref().unwrap_or(held);
     let mut given = vec![
         ("T", value_operand(check, node, to)?),
         ("raw", value_operand(check, node, bytes.at)?),

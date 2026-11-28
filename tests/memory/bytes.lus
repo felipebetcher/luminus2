@@ -70,6 +70,15 @@ not_whole = function (at: Pointer(u8), aligned: Aligned(Ghostly, at), access: Ac
     (access)
 };
 
+// Bytes read out whole are the cell empty again: `.Uninitialized` of the
+// bytes and their cells each `.Uninitialized` spell one state.
+(move_out) = std.memory;
+read_out = function (at: Pointer(u32), aligned: Aligned(u32, at), access: Access(at, 7)) -> (access: Access(at, .Uninitialized)) {
+    (got, same, access) = move_out(at = bytes_of(at = at));
+    (access) = keep_empty(cell = at);
+    (access)
+};
+
 // A narrower cell is the same moves at the first bytes of the cell: the
 // first two bytes of a cell of u32, seen as a u16. The rest of the bytes
 // stays in scope; `drop` takes each piece.
@@ -83,7 +92,7 @@ narrower = function (at: Pointer(u32), aligned: Aligned(u16, at), access: Access
 };
 
 (address) = std.memory;
-(freeze_bytes, piece, numbers, value, value_piece) = std.bytes;
+(freeze_bytes, frozen_keeps_piece, to_bytes, piece, numbers, value, value_piece) = std.bytes;
 // `freeze_bytes` over the bytes of a cell that holds an address leaves, at
 // each byte that was a piece of it, the number of that piece, which
 // `value_piece` names (`language/proofs.md`, The number of a piece).
@@ -95,8 +104,9 @@ frozen_piece = function (of: Pointer(u64), at: Pointer(Pointer(u64)), access: Ac
         left: content_at(contents(numbers(values)), 0) == .Initialized(number(n = value(b = piece(of, 0)))),
         low: natural(value(b = piece(of, 0))) == natural_total_remainder(natural(address(at = of)), 256),
     ) {
-    (values, long, stays, pieces, access) = freeze_bytes(count = 8, at = bytes_of(at = at));
-    left = pieces(i = 0, of = of, k = 0, was = _);
+    (values, undefined, same, long, access) = freeze_bytes(count = 8, at = bytes_of(at = at));
+    first = frozen_keeps_piece(cells = to_bytes(item = of), undefined = undefined, i = 0, of = of, k = 0, was = _);
+    left: content_at(contents(numbers(values)), 0) == .Initialized(number(n = value(b = piece(of, 0)))) = _;
     low = value_piece(of = of, k = 0, below = _);
     (values, long, access, left, low)
 };

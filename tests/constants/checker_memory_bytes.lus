@@ -1,0 +1,116 @@
+// The checker's memory read through views (`language/values.md`, The
+// checker's memory).
+
+(Pointer, Access, move_out, write, placed, allocate, deallocate, checker_heap, close_checker_heap) = std.memory;
+(bytes_of, value_at, number, freeze_bytes) = std.bytes;
+
+// Two numbers written as the bytes of a cell of u16, and the cell read: an
+// integer is read from numbers, lowest first.
+from_two = function (low: constant u8, high: constant u8) -> constant u16 {
+    heap = checker_heap();
+    (state, made) = allocate(T = u16, state = heap);
+    match made {
+        .None {
+            close_checker_heap(heap = state);
+            0
+        }
+        .Some(value = cell) {
+            (at, access, allocation) = cell;
+            (access, aligned, not_null, inside) = placed(at = at);
+            (access) = write(at = bytes_of(at = at), value = [number(n = low), number(n = high)]);
+            (got, same, access) = move_out(at = at);
+            (state) = deallocate(state = state, at = at, access = access, allocation = allocation);
+            close_checker_heap(heap = state);
+            got
+        }
+    }
+};
+word = from_two(low = 4, high = 1);
+word_is: Equal(word, 260) = .Reflexivity;
+
+// `freeze_bytes` over the bytes of a cell that holds a value: each byte is a
+// number, which the checker knows.
+frozen_word = function (word: constant u16) -> constant List(u8) {
+    heap = checker_heap();
+    (state, made) = allocate(T = u16, state = heap);
+    match made {
+        .None {
+            close_checker_heap(heap = state);
+            .Nil
+        }
+        .Some(value = cell) {
+            (at, access, allocation) = cell;
+            (access, aligned, not_null, inside) = placed(at = at);
+            (access) = write(at = at, access = access, value = word);
+            (values, undefined, same, long, access) = freeze_bytes(count = 2, at = bytes_of(at = at));
+            (got, same, access) = move_out(at = at);
+            (state) = deallocate(state = state, at = at, access = access, allocation = allocation);
+            close_checker_heap(heap = state);
+            values
+        }
+    }
+};
+two_bytes = frozen_word(word = 260);
+two_bytes_are: Equal(two_bytes, [4, 1]) = .Reflexivity;
+
+// Over an empty cell, each byte becomes a number the checker does not
+// know: the cell read back is no value it computes.
+frozen_empty = function () -> constant u16 {
+    heap = checker_heap();
+    (state, made) = allocate(T = u16, state = heap);
+    match made {
+        .None {
+            close_checker_heap(heap = state);
+            0
+        }
+        .Some(value = cell) {
+            (at, access, allocation) = cell;
+            (access, aligned, not_null, inside) = placed(at = at);
+            (values, undefined, same, long, access) = freeze_bytes(count = 2, at = bytes_of(at = at));
+            (got, same, access) = move_out(at = at);
+            (state) = deallocate(state = state, at = at, access = access, allocation = allocation);
+            close_checker_heap(heap = state);
+            got
+        }
+    }
+};
+unknown = frozen_empty(); //~ ERROR LUS2029
+
+// An address of the checker's memory is eight pieces, and a piece read as
+// a number is stuck there: the number of the address never reaches the
+// program.
+external discard: tracked function (T: tracked Type = _, token: T);
+frozen_address = function () -> constant u64 {
+    heap = checker_heap();
+    (state, made) = allocate(T = u16, state = heap);
+    match made {
+        .None {
+            close_checker_heap(heap = state);
+            0
+        }
+        .Some(value = cell) {
+            (at, access, allocation) = cell;
+            (state, made = held) = allocate(T = Pointer(u16), state = state);
+            match held {
+                .None {
+                    (state) = deallocate(state = state, at = at, access = access, allocation = allocation);
+                    close_checker_heap(heap = state);
+                    0
+                }
+                .Some(value = slot) {
+                    (at = where, access = slot_access, allocation = slot_allocation) = slot;
+                    (access = slot_access, aligned, not_null, inside) = placed(at = where);
+                    (access = slot_access) = write(at = where, access = slot_access, value = at);
+                    (values, undefined, same, long, access = slot_access) = freeze_bytes(count = 8, at = bytes_of(at = where));
+                    (got, same, access = slot_access) = move_out(at = value_at(T = u64, raw = bytes_of(at = where)));
+                    discard(token = slot_access);
+                    discard(token = slot_allocation);
+                    (state) = deallocate(state = state, at = at, access = access, allocation = allocation);
+                    close_checker_heap(heap = state);
+                    got
+                }
+            }
+        }
+    }
+};
+address_number = frozen_address(); //~ ERROR LUS2029

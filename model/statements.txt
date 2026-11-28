@@ -213,7 +213,7 @@ std/bytes.v as_full_bytes c187495f8f510ab4
 std/bytes.v as_uninit b71e566bd2d4f71b
 std/bytes.v as_value 177c3c7b7417d8bd
 std/bytes.v copy_bytes dd638275e08c57d6
-std/bytes.v freeze_bytes 8da7dcc9c0cd641b
+std/bytes.v freeze_bytes 2879110e245f229f
 std/bytes.v freeze_cells_spec 59d35da02114ab92
 std/bytes.v from_to_bytes c2092ee4c72b94c3
 std/bytes.v held 389a212697358722

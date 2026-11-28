@@ -1255,6 +1255,48 @@ const DECIDERS: &[Decider] = &[
             "whether that function is a member of its own, asked of the one reading",
         )],
     ),
+    // A search that spent its budget knows nothing of its goal: taken as
+    // no answer, the run says what the program lacks where it only ran
+    // out (unit 47: a cast said a fault of the compiler, a hole LUS2002).
+    // Each place that takes it so says why no answer rests on it.
+    (
+        "Quietly::Stopped(_)",
+        "luminus_elaborator/",
+        &[
+            (
+                "luminus_elaborator/src/measure.rs free nested_fuel",
+                "a fuel whose rest is not shown objective is not taken: the definition is measured otherwise, or refused for that",
+            ),
+            (
+                "luminus_elaborator/src/measure.rs free step_at",
+                "a measure not shown smaller in one order is asked in another; a measure found is proved",
+            ),
+        ],
+    ),
+    ("Proved::Stopped(_)", "luminus_elaborator/", &[]),
+    // A refusal taken whatever it holds is no answer, and a bound passed
+    // in it is then read as one: a hole of `Valid` said its bytes were no
+    // value where the check had run out of steps (unit 47). Each place
+    // that takes every refusal alike takes out the bound first, or
+    // hands the stop on.
+    (
+        "Stop::Refusal(_)",
+        "luminus_elaborator/",
+        &[
+            (
+                "luminus_elaborator/src/deciders.rs free quietly",
+                "a goal asked quietly: the bound is handed on first, and any other refusal is no answer",
+            ),
+            (
+                "luminus_elaborator/src/elaboration.rs free stopped",
+                "an attempt a refusal ended is given up, and the stop handed on",
+            ),
+            (
+                "luminus_elaborator/src/heads.rs free value_of",
+                "a part of a head kept is none where its type is refused there: the bound is handed on first",
+            ),
+        ],
+    ),
     // A content is read where a step stands, which cannot wait for a
     // loop's head to be decided: the one reader keeps a part of the head
     // it meets (`heads.rs`, `where_it_stands`). A reader of its own read a

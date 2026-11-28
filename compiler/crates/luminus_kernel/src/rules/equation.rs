@@ -25,6 +25,19 @@
 //! number modulo the size of the range of the type, as `pattern` reads
 //! a signed value, names one value within the range too.
 //!
+//! **A field named by an equation.** A result whose first field is no
+//! integer is named the same way where a later field states it: `r ==
+//! v`, or one constructor around `r` and around `v` (`read` names the
+//! value it gives by the content of its access). A field between `r` and
+//! that equation is that field of the call, which nothing opens, so `v`
+//! may name it and stays one value at every read: `freeze_bytes` names
+//! its numbers as `frozen` of the bytes and of `undefined`, so a byte
+//! that held a number is that number and a byte nothing defined is
+//! `undefined(i)` of the call, which the checker does not know
+//! (`language/values.md`, The checker's memory). Such a call computes
+//! only under a projection of a field it does not leave to itself: used
+//! whole, read field by field, it would come back to itself.
+//!
 //! **One side.** A result of two constructors of one field each, a
 //! `Decision` or a checked form's `Result`, is the first side whose field
 //! computes: a record whose equation names its value, or a proposition
@@ -89,7 +102,28 @@ impl<'s> Check<'s> {
             (None, _) => return Ok(None),
         };
         loop {
-            if let Some(computed) = self.called_value(member, &runs)? {
+            // The call: the member at its arguments, or the node that
+            // applies it last.
+            let call = match below {
+                0 => Value::Rigid(rigid),
+                _ => Value::Neutral(spine.nodes()[below - 1]),
+            };
+            if let Some(computed) = self.called_value(member, &runs, Some(call))? {
+                // A call with a field its equation leaves to it computes
+                // only under a projection of another field: that field of
+                // the call, opened, would be itself again, and so would
+                // the call used whole, read field by field.
+                let projected = spine.nodes().get(below).and_then(|node| {
+                    match self.state.region.neutrals[node.0].elimination {
+                        Some(Elimination::Project(field)) => Some(field),
+                        _ => None,
+                    }
+                });
+                if self.leaves_to_call(computed, call)
+                    && projected.is_none_or(|field| self.left_to_call(computed, field, call))
+                {
+                    return Ok(None);
+                }
                 return Ok(Some(Stepped::given(below, computed)));
             }
             let more = spine
@@ -124,7 +158,37 @@ impl<'s> Check<'s> {
         let Some(arguments) = member.arguments else {
             return Ok(None);
         };
-        self.called_value(member, &[arguments])
+        let call = Value::Rigid(rigid);
+        let computed = self.called_value(member, &[arguments], Some(call))?;
+        // Used whole, a call with a field left to it stays as it is.
+        Ok(computed.filter(|computed| !self.leaves_to_call(*computed, call)))
+    }
+
+    /// Whether a computed call holds a field left to the call.
+    fn leaves_to_call(&self, computed: Value, call: Value) -> bool {
+        let Value::Tuple(tuple) = computed else {
+            return false;
+        };
+        let count = self.state.region.tuples[tuple.0].fields.count;
+        (0..count).any(|field| self.left_to_call(computed, field, call))
+    }
+
+    /// Whether the field of that number of a computed call is that field
+    /// of the call itself: one its equation leaves to it.
+    fn left_to_call(&self, computed: Value, field: u32, call: Value) -> bool {
+        let Value::Tuple(tuple) = computed else {
+            return false;
+        };
+        let fields = self.state.region.tuples[tuple.0].fields;
+        let Some(Value::Neutral(neutral)) = (field < fields.count)
+            .then(|| self.state.region.value(fields.start + field))
+            .flatten()
+        else {
+            return false;
+        };
+        let node = self.state.region.neutrals[neutral.0];
+        matches!(node.elimination, Some(Elimination::Project(at)) if at == field)
+            && node.eliminated() == Some(call)
     }
 
     /// A declared member called on runs of arguments, computed as
@@ -133,6 +197,7 @@ impl<'s> Check<'s> {
         &mut self,
         member: crate::rules::value::RigidNode,
         runs: &[crate::rules::value::Arguments],
+        call: Option<Value>,
     ) -> Result<Option<Value>, Wrong> {
         if !matches!(
             self.state
@@ -220,7 +285,7 @@ impl<'s> Check<'s> {
             }
         }
         let result = self.result(&telescope)?;
-        match self.named_by_equation(result)? {
+        match self.named_by_equation(result, call)? {
             Some(computed) => Ok(Some(computed)),
             None => self.one_side(result),
         }
@@ -409,13 +474,17 @@ impl<'s> Check<'s> {
 
     /// The value of a result type `(r: FixedInteger(s, w), same: P(r))`
     /// whose equation names `r`, as the top of the module says.
-    fn named_by_equation(&mut self, result: Value) -> Result<Option<Value>, Wrong> {
+    fn named_by_equation(
+        &mut self,
+        result: Value,
+        call: Option<Value>,
+    ) -> Result<Option<Value>, Wrong> {
         let Value::TupleType(closure) = self.weak_head(result)? else {
             return Ok(None);
         };
         let mut telescope = self.telescope_of(closure)?;
         if telescope.count() != 2 {
-            return self.named_by_constructor(closure);
+            return self.named_by_constructor(closure, call);
         }
         let word_type = self.parameter(&telescope)?;
         let (signed, bits) = match self.numeric(word_type) {
@@ -435,7 +504,7 @@ impl<'s> Check<'s> {
                 crate::rules::run::Refusal::Wrong(wrong)
                 | crate::rules::run::Refusal::Differs(wrong, _),
             ) => return Err(wrong),
-            Ok(Numeric::Other) => return self.named_by_constructor(closure),
+            Ok(Numeric::Other) => return self.named_by_constructor(closure, call),
             // A number of a type whose sign, width or precision is open
             // is named by no constructor: the call stays as it is, and a
             // comparison that asked waits on an unknown the type holds,
@@ -578,27 +647,93 @@ impl<'s> Check<'s> {
         Ok(Some(self.state.region.tuple(values)))
     }
 
-    /// The value of a result type `(r: T, same: P(r), ...)` whose
-    /// equation names `r` through a constructor: `P(r)` comes to
-    /// `Equal(C(.., r, ..), C(.., v, ..))`, one constructor on both sides,
-    /// so `r` is `v` by its injectivity, as `read` names the value it
-    /// gives by its content (`language/memory.md`, `Access`: reading is
-    /// knowing). Each field after the first is a new variable of its
-    /// type, a proof or a token, which nothing reads. None for any other
-    /// result. O(the fields, and the weak heads of the two sides).
+    /// The value of a result type `(r: T, ..., same: P(r), ...)` whose
+    /// equation names `r`: `P(r)` comes to `Equal(r, v)` or `Equal(v, r)`,
+    /// with `v` not naming `r`, or to `Equal(C(.., r, ..), C(.., v, ..))`,
+    /// one constructor on both sides, so `r` is `v` by its injectivity, as
+    /// `read` names the value it gives by its content
+    /// (`language/memory.md`, `Access`: reading is knowing). The equation
+    /// is the first field after `r` that names it; each field between,
+    /// whose type does not name `r`, is that field of the call, which
+    /// nothing opens (`left_to_call`), and `v` may name it: so
+    /// `freeze_bytes` names its numbers over the numbers its undefined
+    /// bytes became, one value however often it is read, which the
+    /// checker does not know (`language/values.md`, The checker's
+    /// memory). A call read where no call is at hand, a side of a
+    /// decision, has no such field. Each field after the
+    /// equation is a new variable too, a proof or a token, which nothing
+    /// reads. None for any other result. O(the fields, and the weak heads
+    /// of the sides of each equation).
     fn named_by_constructor(
         &mut self,
         closure: crate::rules::value::Closure,
+        call: Option<Value>,
     ) -> Result<Option<Value>, Wrong> {
         let mut telescope = self.telescope_of(closure)?;
         if telescope.count() < 2 {
             return Ok(None);
         }
         let variable = self.bind(&mut telescope)?;
-        let equation = self.parameter(&telescope)?;
+        let Value::Local(named) = variable else {
+            return Ok(None);
+        };
+        let mut between = Vec::new();
+        let value = loop {
+            if telescope.given() >= telescope.count() {
+                return Ok(None);
+            }
+            let type_ = self.parameter(&telescope)?;
+            if let Some(value) = self.named_value(type_, variable, named)? {
+                break value;
+            }
+            let Some(call) = call else {
+                return Ok(None);
+            };
+            if self.names_any(type_, &[named])? {
+                return Ok(None);
+            }
+            let position = telescope.given();
+            let field = self
+                .state
+                .eliminated(call, Elimination::Project(position))?;
+            self.give(&mut telescope, field)?;
+            between.push(field);
+        };
+        let mut at_value = self.telescope_of(closure)?;
+        self.give(&mut at_value, value)?;
+        let mut fields = vec![value];
+        for field in between {
+            self.give(&mut at_value, field)?;
+            fields.push(field);
+        }
+        while at_value.given() < at_value.count() {
+            let type_ = self.parameter(&at_value)?;
+            let field = self.state.region.local(type_);
+            self.give(&mut at_value, field)?;
+            fields.push(field);
+        }
+        let fields = self.state.run_of(&fields);
+        Ok(Some(self.state.region.tuple(fields)))
+    }
+
+    /// What an equation names the variable `variable` as: the other side
+    /// where one side is the variable and the other does not name it, or
+    /// the field at its place where both sides are one constructor. None
+    /// for any other type.
+    fn named_value(
+        &mut self,
+        equation: Value,
+        variable: Value,
+        named: crate::rules::value::Local,
+    ) -> Result<Option<Value>, Wrong> {
         let Some(equal) = self.equality(equation)? else {
             return Ok(None);
         };
+        for (one, other) in [(equal.left, equal.right), (equal.right, equal.left)] {
+            if self.state.force(&self.work, one)? == variable && !self.names_any(other, &[named])? {
+                return Ok(Some(other));
+            }
+        }
         let side = |check: &mut Self, value| -> Result<Option<Written>, Wrong> {
             let head = check.weak_head(value)?;
             let Some((rigid, _)) = check.state.constructor_of(&check.work, head)? else {
@@ -627,26 +762,13 @@ impl<'s> Check<'s> {
         if !self.state.same_global(left.global(), right.global()) || written.len() != values.len() {
             return Ok(None);
         }
-        let mut named = None;
+        let mut named_as = None;
         for (field, value) in written.iter().zip(&values) {
             if self.state.force(&self.work, *field)? == variable {
-                named = Some(*value);
+                named_as = Some(*value);
             }
         }
-        let Some(value) = named else {
-            return Ok(None);
-        };
-        let mut at_value = self.telescope_of(closure)?;
-        self.give(&mut at_value, value)?;
-        let mut fields = vec![value];
-        while at_value.given() < at_value.count() {
-            let type_ = self.parameter(&at_value)?;
-            let field = self.state.region.local(type_);
-            self.give(&mut at_value, field)?;
-            fields.push(field);
-        }
-        let fields = self.state.run_of(&fields);
-        Ok(Some(self.state.region.tuple(fields)))
+        Ok(named_as)
     }
 
     /// The value of a result type `(r: Float(p), same: P(r))` whose
@@ -721,7 +843,7 @@ impl<'s> Check<'s> {
                 return Ok(None);
             }
             let field = self.parameter(&telescope)?;
-            let value = match self.named_by_equation(field)? {
+            let value = match self.named_by_equation(field, None)? {
                 Some(value) => value,
                 None => {
                     if !self.proved_closed(field)? {
