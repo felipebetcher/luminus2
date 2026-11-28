@@ -29,14 +29,14 @@ NAME` on the programs or the folder you touch. The whole of the meetings
 and the oracle over every program are not yours to run. When an item is
 finished, run `compiler/check.sh` once.
 
-Handing over. When an item is finished, push the branch, push it again as
-`ready/<branch>`, and go on with the next item on the same branch:
+Handing over. When everything you were given is finished and
+`compiler/check.sh` passes, and only then, push the branch and push it
+again as `ready/<branch>`:
 
     git push origin HEAD
     git push -f origin HEAD:refs/heads/ready/$(git rev-parse --abbrev-ref HEAD)
 
-One session joins the `ready/` branches to `main`. Start each item with
-`git fetch origin main && git merge origin/main`.
+One session joins the `ready/` branches to `main`.
 
 On the Mac, which is shared: `LUMINUS_THREADS=4 nice -n 10` on a net, one
 build or test at a time, and no session of your own that builds or tests.
