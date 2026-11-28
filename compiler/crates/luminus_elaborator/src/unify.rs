@@ -2573,9 +2573,7 @@ pub(crate) fn live_held(check: &mut Elaborator<'_>) -> Elab<Vec<(usize, crate::t
             }
             continue;
         }
-        // A record opened into names that its value does not name is
-        // read through those names.
-        if !token.path.is_empty() && crate::tokens::index::opened_into_names(check, token.local) {
+        if read_through_names(check, token.local, &token.path) {
             continue;
         }
         if spent_whole(check, token.local, &token.path, token.type_)?.is_some() {
@@ -2643,6 +2641,18 @@ pub(crate) fn spent_whole(
         crate::unify::give_fitted(check, &mut telescope, field_value)?;
     }
     Ok(last)
+}
+
+/// Whether the token at `path` of `local` is a field of a record a
+/// statement opened into names that its value does not name: it is read
+/// through those names, so the field is no token of its own, and the
+/// field and its name are not two tokens. O(the uses of the local).
+pub(crate) fn read_through_names(
+    check: &mut Elaborator<'_>,
+    local: luminus_kernel::Local,
+    path: &[u32],
+) -> bool {
+    !path.is_empty() && crate::tokens::index::opened_into_names(check, local)
 }
 
 /// The name a statement gave the field at `path` of a record it opened:

@@ -523,14 +523,18 @@ fn frozen_at(check: &mut Elaborator<'_>, at: Value) -> Elab<Vec<Fact>> {
 }
 
 /// A token as a value, where a look may take it: the local that stands
-/// for its origin, with no value, so that one token is one entry.
+/// for its origin, with no value, and no field of a record opened into
+/// names (`unify::read_through_names`), so that one token is one entry.
 fn held(check: &mut Elaborator<'_>, token: &Held) -> Elab<Option<Value>> {
     let origin = check.elaboration.origin_of(token.local);
     let innermost = check
         .elaboration
         .standing_for(origin)
         .is_none_or(|(_, standing)| standing == token.local);
-    if !innermost || check.local_value(token.local).is_some() {
+    if !innermost
+        || check.local_value(token.local).is_some()
+        || crate::unify::read_through_names(check, token.local, &token.path)
+    {
         return Ok(None);
     }
     let mut value = Value::Local(token.local);
