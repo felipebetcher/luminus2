@@ -180,6 +180,25 @@ On `main` (`8143d464c`) and on the branch `unit/38-a-variant-in-a-cell-2`:
 - a5.17, a token above the address in one case (a cut inside the branch)
   and several pieces at it (a join inside the branch): left to the
   search as before, and LUS4020.
+- The search where the hypotheses in scope contradict (`waits.txt`, the
+  16 lines of unit 38: `tokens/match_address.lus` under pairs that nest a
+  `match meeting_where()` in another, or put a row behind a default that
+  excludes it). There decided equality proves any two addresses one, so
+  `at.dereference` takes both `ha` and `hb` cast to `at` and joins them,
+  and the tuple's `ha = _` and `hb = _` answer by moves that use one
+  token twice (LUS4001), or the end leaves a token the first end does
+  not (LUS4023). It needs no rewrite: `written` with `one: ghost
+  Equal(side, Side.First)` and `two: ghost Equal(side, Side.Second)` as
+  parameters is refused with LUS4001. The design: a request where the
+  hypotheses contradict is answered by the contradiction, a token of any
+  type, with no token taken (`syntax.md`, A branch that contradicts: a
+  block there has a value of every type), asked only on the path where
+  decided equality would prove an address; and an end there is reached
+  by no value, as one of a constructor that does not fit, asked at the
+  first end that falls through where a token is or was in scope, and at
+  a later end only where it would be refused (`meetings.rs`, `met`,
+  `answered`). The second alone was tried: it turns the LUS4023 into the
+  LUS4001 of the first.
 - The `match` the checker writes for a5.17 runs, so a scrutinee whose
   type is not in the program is LUS4003. A `match` that only moves
   tokens could be erased: a question for the count.
