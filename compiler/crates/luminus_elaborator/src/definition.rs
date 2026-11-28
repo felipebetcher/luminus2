@@ -52,8 +52,8 @@ use std::sync::Arc;
 
 use luminus_diagnostics::{Code, Diagnostic, Message, Value as Named};
 use luminus_kernel::{
-    Check, Fresh, Kernel, LeastRanks, Limits, NotFrozen, Refused, Region, Rule, RuleRefused, Typed,
-    Value, Wrong, rule_stands,
+    Check, Fresh, Kernel, Limits, NotFrozen, Refused, Region, Rule, RuleRefused, Typed, Value,
+    Wrong, rule_stands,
 };
 use luminus_syntax::{BinderForm, Expression, Node, Postfix, Statement, StatementForm, Token};
 use luminus_terms::{
@@ -335,8 +335,7 @@ pub fn elaborate<'s>(
             // block states of its levels, with the ranks found
             // here, and admits it or says why not.
             let (block, admitted) = if whole {
-                let rows = names.rows_in_force(program);
-                let shown = run.kernel.admit(block, rows, LeastRanks::new(limits));
+                let shown = run.kernel.admit_elaborated(block);
                 match shown.admitted {
                     Ok(admitted) => (shown.block, Some(admitted)),
                     Err(refused) => {

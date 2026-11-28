@@ -845,6 +845,36 @@ impl Kernel {
         self.admit_reading(block, rows, ranks, &[]).0
     }
 
+    /// Admits a block its elaboration checked: every block it imports is
+    /// admitted, and it is one from here on. Nothing is walked again.
+    pub fn admit_elaborated(&mut self, block: Block) -> Shown {
+        let known = |block: &Arc<Block>| Arc::as_ptr(block) as usize;
+        let mut admitted = self.admitted.lock().expect("no admission panics");
+        let all = block.imports().all(|import| {
+            let key = known(import);
+            admitted.contains_key(&key) || self.beneath.blocks.contains_key(&key)
+        });
+        let block = Arc::new(block);
+        if !all {
+            return Shown {
+                block,
+                admitted: Err(Refused {
+                    member: None,
+                    reason: Wrong::NotAdmitted,
+                }),
+                blamed: None,
+            };
+        }
+        admitted.insert(known(&block), Arc::clone(&block));
+        Shown {
+            admitted: Ok(Admitted {
+                block: Arc::clone(&block),
+            }),
+            block,
+            blamed: None,
+        }
+    }
+
     /// Admits a block as `admit` does, and tries each pair of a term of
     /// the block and an alternative of it, a term of the block that its
     /// members do not reach, where the walk first reaches the term
