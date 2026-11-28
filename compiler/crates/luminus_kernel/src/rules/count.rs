@@ -560,8 +560,9 @@ impl StatementDepth {
 /// What a subject is, once its rule knows.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum SubjectKind {
-    /// The function of a call.
-    Callee,
+    /// The function of a call, of its type: one of a type held `ghost`
+    /// stands where a value nothing keeps does.
+    Callee { type_: Value },
     /// A value a field is read of: its type, and the number, the type
     /// and the mark of the field.
     Project {

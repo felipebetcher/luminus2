@@ -1123,7 +1123,12 @@ impl<'s> Check<'s> {
         let in_cycle = self.callee_in_cycle(function)?;
         let telescope = self.telescope(function_type)?;
         self.names_its_value(subject)?;
-        self.take_subject(subject, SubjectKind::Callee);
+        self.take_subject(
+            subject,
+            SubjectKind::Callee {
+                type_: function_type,
+            },
+        );
         if (telescope.count() - telescope.given()) as usize != count {
             return Err(Wrong::ArgumentCount.into());
         }

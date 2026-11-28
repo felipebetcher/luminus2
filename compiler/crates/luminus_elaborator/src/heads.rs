@@ -171,6 +171,9 @@ struct Path {
     /// with the casts that show its index at each log is `join(t0, part)`.
     answers: Vec<Answered>,
     values: Vec<Option<Value>>,
+    /// The type of each part's place at the call, read over the token's
+    /// own arguments before it.
+    types: Vec<Option<Value>>,
 }
 
 /// The token that answers a value carried with parts on a path: the
@@ -279,20 +282,20 @@ pub(crate) fn path(check: &mut Elaborator<'_>, node: Node, head: usize) -> Elab<
         .map(|part| (part.carried, part.argument, part.log))
         .collect();
     let mut values = Vec::with_capacity(parts.len());
+    let mut types = Vec::with_capacity(parts.len());
     let mut casts: Vec<(usize, Vec<crate::casts::Along>)> = Vec::new();
     for (carried, argument, log) in parts {
         let held = answers
             .iter()
             .find(|(index, _)| *index == carried)
             .and_then(|(_, held)| held.as_ref());
-        let Some(held) = held else {
-            values.push(None);
-            continue;
+        let at = match held {
+            Some(held) => crate::meetings::part_at(check, held.type_, &[argument])?,
+            None => None,
         };
-        let value =
-            crate::meetings::part_at(check, held.type_, &[argument])?.map(|(value, _)| value);
-        values.push(match (value, log) {
-            (Some(index), Some((log, start))) => {
+        types.push(at.map(|(_, type_)| type_));
+        values.push(match (at, log) {
+            (Some((index, _)), Some((log, start))) => {
                 let Some(taken) = grown(check, (&log, start), index, argument)? else {
                     let at = at_node(node);
                     return Err(crate::log_entries::not_held(check, at, (index, start)));
@@ -300,7 +303,7 @@ pub(crate) fn path(check: &mut Elaborator<'_>, node: Node, head: usize) -> Elab<
                 casts.push((carried, taken.steps));
                 Some(taken.entry)
             }
-            (value, _) => value,
+            (at, _) => at.map(|(value, _)| value),
         });
     }
     let paths = &mut check.elaboration.heads[head].paths;
@@ -320,6 +323,7 @@ pub(crate) fn path(check: &mut Elaborator<'_>, node: Node, head: usize) -> Elab<
         at: None,
         answers,
         values,
+        types,
     });
     Ok(paths.len() - 1)
 }
@@ -855,13 +859,24 @@ fn holds(
     (path, part): (usize, usize),
     choice: Choice,
 ) -> Elab<bool> {
-    let Some(value) = check.elaboration.heads[head].paths[path].values[part] else {
+    let (Some(value), Some(there)) = (
+        check.elaboration.heads[head].paths[path].values[part],
+        check.elaboration.heads[head].paths[path].types[part],
+    ) else {
         return Ok(false);
     };
     let (node, entry, type_) = {
         let at = &check.elaboration.heads[head];
         (at.node, at.parts[part].entry, at.parts[part].type_)
     };
+    // Where the type of its place at the call is not the candidate's, an
+    // argument before it differs there: a part, which moves on its own,
+    // or one that is no part, where the call does not fit whatever this
+    // part is, LUS2001 at the call. The call says nothing of this part,
+    // and two values of two types are never compared.
+    if !check.converts_with_parts_open(there, type_)? {
+        return Ok(true);
+    }
     let asked = match choice {
         Choice::Kept => crate::writes::telescoped(check, entry)?,
         Choice::Follows(at) => {
@@ -982,8 +997,10 @@ fn value_of(
 }
 
 /// The values of the parts on a path, the fields of the opened binder:
-/// at a call, its values, none where no token answered; at the entry,
-/// where `path` is none, the entry's.
+/// at a call, the value of each part that opens there, none where no
+/// token answered, and of each other part its value at the entry, which
+/// nothing reads and which is of its field's type whatever the call
+/// gives; at the entry, where `path` is none, the entry's.
 pub(crate) fn opened_values(
     check: &Elaborator<'_>,
     head: usize,
@@ -991,9 +1008,15 @@ pub(crate) fn opened_values(
 ) -> Vec<Option<Value>> {
     let at = &check.elaboration.heads[head];
     (0..at.parts.len())
-        .map(|part| match path {
-            Some(path) => at.paths[path].values[part],
-            None => Some(at.parts[part].entry),
+        .map(|part| {
+            let opens = at
+                .decided
+                .as_ref()
+                .is_none_or(|choices| matches!(choices[part], Choice::Opened(_)));
+            match path {
+                Some(path) if opens => at.paths[path].values[part],
+                _ => Some(at.parts[part].entry),
+            }
         })
         .collect()
 }

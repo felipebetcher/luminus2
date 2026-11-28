@@ -40,7 +40,8 @@
 //! the kernel's probe, the unification of `match` (`Check::probe`): one
 //! that does not fit has no branch, so a type with indices splits as its
 //! `match` does. In each branch the variable is that constructor at new
-//! fields, the goal and the hypotheses that wait on it compute under the
+//! fields, each equation the rule binds a hypothesis for there is one of
+//! the branch (`case_bound`), the goal and the hypotheses that wait on it compute under the
 //! refinement, and the goal is asked of the driver again
 //! (`deciders::proved`): the decider of its head, a contradiction, cases.
 //! The decider is asked at each node before it splits, as DPLL(T) asks
@@ -577,23 +578,25 @@ fn split_variable(
         let Some(probe) = check.probe(type_, Value::Local(variable), number, environment)? else {
             continue;
         };
-        let fields: Vec<Local> = probe
-            .fields
-            .iter()
-            .filter_map(|field| match field {
-                Value::Local(local) => Some(*local),
-                _ => None,
-            })
-            .collect();
-        if fields.len() != probe.fields.len() {
-            check.unprobe(probe);
-            return Ok(Answer::NotMine);
-        }
+        let bound = match case_bound(check, &probe) {
+            Ok(Some(bound)) => bound,
+            Ok(None) => {
+                check.unprobe(probe);
+                return Ok(Answer::NotMine);
+            }
+            Err(stop) => {
+                check.unprobe(probe);
+                return Err(stop);
+            }
+        };
         let mut hypotheses = base.hypotheses.clone();
         let mut made = base.made.clone();
-        for &field in &fields {
+        for &field in &bound.fields {
             hypotheses.push((Value::Local(field), check.local_type(field)));
             made.push((field, below.clone()));
+        }
+        for &hypothesis in &bound.hypotheses {
+            hypotheses.push((Value::Local(hypothesis), check.local_type(hypothesis)));
         }
         let within = Within {
             hypotheses,
@@ -623,7 +626,8 @@ fn split_variable(
         match answer? {
             Answer::Proved(proof) => branches.push(ProofCase {
                 number,
-                fields,
+                fields: bound.fields,
+                hypotheses: bound.hypotheses,
                 steps: proof.steps,
                 result: proof.result,
             }),
@@ -644,6 +648,42 @@ fn split_variable(
             over: None,
         },
     }))
+}
+
+/// What a branch of a proof by cases binds where the probe of its
+/// constructor stands: its fields, and a new variable for each hypothesis
+/// the rule binds after them, of the `Equal` of its equation
+/// (`Probe::hypotheses`). The writer states these and no others
+/// (`luminus_kernel`, `writer/proof.rs`). None where a field is no
+/// variable, or a hypothesis is bound and no declaration plays `Equal`.
+/// O(the fields and the hypotheses).
+pub(crate) fn case_bound(
+    check: &mut Elaborator<'_>,
+    probe: &luminus_kernel::Probe,
+) -> Elab<Option<CaseBound>> {
+    let mut fields = Vec::with_capacity(probe.fields.len());
+    for field in &probe.fields {
+        let Value::Local(local) = field else {
+            return Ok(None);
+        };
+        fields.push(*local);
+    }
+    let mut hypotheses = Vec::with_capacity(probe.hypotheses.len());
+    for equation in &probe.hypotheses {
+        let Some(equal) = crate::expression::role_value(check, Role::Equal)? else {
+            return Ok(None);
+        };
+        let sides = [equation.left_type, equation.left, equation.right];
+        let type_ = crate::unify::applied(check, luminus_kernel::Callee::Value(equal), &sides)?.0;
+        hypotheses.push(check.proof_binder(type_));
+    }
+    Ok(Some(CaseBound { fields, hypotheses }))
+}
+
+/// What a branch of a proof by cases binds (`case_bound`).
+pub(crate) struct CaseBound {
+    pub(crate) fields: Vec<Local>,
+    pub(crate) hypotheses: Vec<Local>,
 }
 
 /// A failure of a branch of a split, said of the goal as it was asked,
@@ -726,18 +766,18 @@ fn split_decision(
         else {
             continue;
         };
-        let fields: Vec<Local> = probe
-            .fields
-            .iter()
-            .filter_map(|field| match field {
-                Value::Local(local) => Some(*local),
-                _ => None,
-            })
-            .collect();
-        let [field] = fields[..] else {
-            check.unprobe(probe);
-            return Ok(None);
+        let bound = match case_bound(check, &probe) {
+            Ok(Some(bound)) if bound.fields.len() == 1 && bound.hypotheses.is_empty() => bound,
+            Ok(_) => {
+                check.unprobe(probe);
+                return Ok(None);
+            }
+            Err(stop) => {
+                check.unprobe(probe);
+                return Err(stop);
+            }
         };
+        let field = bound.fields[0];
         let mut hypotheses = base.hypotheses.clone();
         hypotheses.push((Value::Local(field), check.local_type(field)));
         let mut decided = base.decided.clone();
@@ -761,7 +801,8 @@ fn split_decision(
         match answer? {
             Answer::Proved(proof) => branches.push(ProofCase {
                 number,
-                fields,
+                fields: bound.fields,
+                hypotheses: bound.hypotheses,
                 steps: proof.steps,
                 result: proof.result,
             }),
@@ -948,6 +989,15 @@ fn generalized(
         Answer::Proved(proof) => proof,
         other => return Ok(Some(other)),
     };
+    let reflexive = crate::unify::applied(
+        check,
+        luminus_kernel::Callee::Member(equal),
+        &[type_, scrutinee, scrutinee],
+    )?
+    .0;
+    let reflexivity = crate::unify::constructor_fields(check, reflexive, 0, &[])?
+        .and_then(|at| at.value)
+        .ok_or(luminus_kernel::Wrong::Malformed)?;
     // A value of another type than the variable, an array taken over by
     // the list of its cells, is no scrutinee of the rule of a `match`:
     // the proof is the function of the variable, its equation and the
@@ -957,15 +1007,6 @@ fn generalized(
         None => true,
     };
     if !own_type {
-        let reflexive = crate::unify::applied(
-            check,
-            luminus_kernel::Callee::Member(equal),
-            &[type_, scrutinee, scrutinee],
-        )?
-        .0;
-        let reflexivity = crate::unify::constructor_fields(check, reflexive, 0, &[])?
-            .and_then(|at| at.value)
-            .ok_or(luminus_kernel::Wrong::Malformed)?;
         let mut all = vec![
             (variable, ProofPart::Value(type_), None),
             (equation, ProofPart::Value(equation_type), None),
@@ -1012,6 +1053,7 @@ fn generalized(
         equation,
         binders,
         arguments,
+        reflexivity,
     };
     Ok(Some(Answer::Proved(Proof {
         steps,

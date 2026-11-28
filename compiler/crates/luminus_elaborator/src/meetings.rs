@@ -2120,25 +2120,18 @@ fn read_back(
         let Some(probe) = check.probe(of, Value::Local(variable), number, environment)? else {
             continue;
         };
-        let fields: Vec<luminus_kernel::Local> = probe
-            .fields
-            .iter()
-            .filter_map(|field| match field {
-                Value::Local(local) => Some(*local),
-                _ => None,
-            })
-            .collect();
-        let whole = fields.len() == probe.fields.len();
+        let bound = crate::cases::case_bound(check, &probe);
         check.unprobe(probe);
         let Some(&(_, value)) = values.iter().find(|(one, _)| *one == number) else {
             return Ok(None);
         };
-        if !whole {
+        let Some(bound) = bound? else {
             return Ok(None);
-        }
+        };
         branches.push(luminus_kernel::ProofCase {
             number,
-            fields,
+            fields: bound.fields,
+            hypotheses: bound.hypotheses,
             steps: Vec::new(),
             result: luminus_kernel::ProofPart::Value(value),
         });

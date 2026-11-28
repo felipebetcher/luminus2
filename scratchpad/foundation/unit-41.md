@@ -108,9 +108,11 @@ function, and `loops.rs` split into writes, labels and loops (`s3 f9`).
    types, which conversion reads as numbers (`linear_one`, `layers`,
    `cancelled`) and never ends: with `--budget steps=N` for N of 1, 4 and
    16 million, the run stops at N each time. The loop is walked once and
-   nothing is walked again for each turn. The fix, on its own branch:
-   `holds` compares only where the types convert; with `T` no part,
-   `grows` is then LUS2001 at the call.
+   nothing is walked again for each turn. Now `heads::holds` compares a
+   part only where the type of its place at the call converts with its
+   candidate's, and a call gives the field of a part that does not open
+   its value at the entry (`opened_values`): with `T` no part, `grows` is
+   LUS2001 at the call (`tests/loops/type_changes.lus`).
    ```
    external Box: function (T: Type, x: T) -> tracked Type;
    external grow: function (T: ghost Type = _, x: ghost T = _, b: Box(T, x) = _)

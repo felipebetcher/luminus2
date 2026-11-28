@@ -3567,17 +3567,9 @@ fn refutation_at(
                     break;
                 }
             }
-            let fields: Vec<Local> = probe
-                .fields
-                .iter()
-                .filter_map(|field| match field {
-                    Value::Local(local) => Some(*local),
-                    _ => None,
-                })
-                .collect();
-            let whole = fields.len() == probe.fields.len();
-            let result = match (found, whole) {
-                (Some((local, field_type)), true) => refutation(
+            let bound = crate::cases::case_bound(check, &probe);
+            let result = match (found, &bound) {
+                (Some((local, field_type)), Ok(Some(_))) => refutation(
                     check,
                     Value::Local(local),
                     Part::Value(Value::Local(local)),
@@ -3588,12 +3580,13 @@ fn refutation_at(
                 _ => Ok(None),
             };
             check.unprobe(probe);
-            let Some(result) = result? else {
+            let (Some(result), Some(bound)) = (result?, bound?) else {
                 return Ok(None);
             };
             branches.push(ProofCase {
                 number,
-                fields,
+                fields: bound.fields,
+                hypotheses: bound.hypotheses,
                 steps: Vec::new(),
                 result,
             });
