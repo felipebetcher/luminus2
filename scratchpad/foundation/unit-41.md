@@ -64,6 +64,24 @@ function, and `loops.rs` split into writes, labels and loops (`s3 f9`; unit
    rest, and read through `heads::where_it_stands` what the search reads of a candidate
    before it indexes it by the root of its address (`tokens/index.rs`,
    `addresses.rs`, which unit 34 is changing; merge with it first).
+   The door for a reader by shape (question 2 of round 3). The elaborator
+   asks `Check::shape` in 141 places. A reader that matches
+   `Shape::Rigid(..)` and sends the rest to `else { return Ok(None) }`
+   takes an unknown head for "no constructor, no address". It never names
+   `Shape::Unknown`, so a scan for that pattern does not catch it, and Rust
+   cannot make a `let ... else` handle a variant. What can refuse it is a
+   type with no unknown in it. Readers get a shape whose head holds no
+   unknown: where the head is a part of a head that waits, it is kept
+   (`kept_rested`) and read again; where it is another unknown, the
+   reading stops with `Refusal::Stuck`, which `?` carries to the driver
+   as a wait and no `else` can swallow. Unification, meetings and the
+   head read the head as it is, through the kernel's present `shape`,
+   which becomes `pub(crate)` beside one public reader listed in
+   `DECIDERS` with who may ask it, as was done for the comparison. The
+   risk: readers that now answer "none" at an unknown and are right to
+   (the search, which waits at the end of its statement) would wait
+   instead. Read each of the 141 for which of the two it is before
+   changing the type.
 3. **Unit 62.** `expression.rs`, `checked`, takes up what a part waits on
    before the part meets its type (`unify::part_ends`); without it 12
    programs fail under the plain order of wakes. Try it without, now that
