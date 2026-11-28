@@ -1669,9 +1669,12 @@ fn doubled(block: &Block, seen: &Seen<'_>, function: Term, count: usize, found: 
     }
 }
 
+/// The mark and the type as written of each binder of a function type.
+type Binders = Vec<(Option<Class>, Term)>;
+
 /// The marks and the types as written of the binders of a member called
 /// whose type is a tracked function, and the block of the member.
-fn tracked_binders(block: &Block, callee: Term) -> Option<(Vec<(Option<Class>, Term)>, &Block)> {
+fn tracked_binders(block: &Block, callee: Term) -> Option<(Binders, &Block)> {
     let Form::Mention(target, _) = block.form(callee) else {
         return None;
     };
