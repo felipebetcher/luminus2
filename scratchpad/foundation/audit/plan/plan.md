@@ -164,10 +164,10 @@ Stage 1, the defects and the structures their fixes need, is done.
   the log and the open entries (`entries.rs`). Lean postpones an
   instance problem and retries it only when a metavariable in its type is
   assigned (`Elab/SyntheticMVars.lean`, `isStuckTCUnchanged`).
-- **Where it stands.** The second item landed. The first is built on
-  the branch `unit/26c-moves` and fails the meetings where the request
-  stands in a join point or where paths meet: what is left, and what to
-  do, is in `unit-26c.md`.
+- **Where it stands.** The second item landed. Of the third, the
+  program of this entry passes (`tests/tokens/type_waits_on_a_default.lus`);
+  `examples/heap.lus` needs the claim of the first. The first is in work
+  on `unit/26c-waits-b`: `unit-26c.md`.
 - **Needs.** Unit 41, for what is left: both failures are in what unit
   41 rebuilds (a local handed to a join point, `loops.rs`; the one
   comparison of what paths leave where they meet, `meetings.rs`), and a
