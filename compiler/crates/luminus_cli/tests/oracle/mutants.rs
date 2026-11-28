@@ -332,7 +332,9 @@ pub enum Operator {
     Unlaid,
     /// A binder of a definition, of a type whose values exist where code
     /// runs, that its body counts and that is no key and not held `ghost`
-    /// already, is held `ghost`, in its type and in its body alike.
+    /// already, is held `ghost`, in its type and in its body alike: the
+    /// scrutinee of a `match` counts where the `match` gives a value in
+    /// the program.
     Ghost,
     /// A binder of a definition of a type stated used once, with no mark,
     /// is held `free`, in its type and in its body alike: a mark the type
@@ -891,7 +893,10 @@ fn occurrence(block: &Block, seen: &Seen<'_>, found: &mut Vec<Mutant>, members: 
             term(found, block, Operator::ExtraBinder, seen, Edit::ExtraBinder);
         }
         Form::Match {
-            branches, default, ..
+            branches,
+            default,
+            motive,
+            ..
         } => {
             for (number, branch) in branches.iter() {
                 let to = 1 << 20;
@@ -952,6 +957,10 @@ fn occurrence(block: &Block, seen: &Seen<'_>, found: &mut Vec<Mutant>, members: 
             } else {
                 term(found, block, Operator::Surplus, seen, Edit::SurplusRespects);
             }
+            // A `match` whose own value is out of the program, a token,
+            // runs where its branches run (`language/theory.md`, rule 5):
+            // its scrutinee held `ghost` is refused only where its value
+            // is in the program.
             if seen.runs
                 && let Some(Entry {
                     origin: Some(origin),
@@ -960,6 +969,7 @@ fn occurrence(block: &Block, seen: &Seen<'_>, found: &mut Vec<Mutant>, members: 
                 }) = seen.scrutinee
                 && mark != Some(Class::Ghost)
                 && holds_at_run(block, type_)
+                && holds_at_run(block, block.branch_form(motive).body)
             {
                 members.ghost.insert(origin);
             }
