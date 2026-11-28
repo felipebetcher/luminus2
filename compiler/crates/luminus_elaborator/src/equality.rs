@@ -284,12 +284,13 @@ pub(crate) fn closure(check: &mut Elaborator<'_>, goal: &deciders::Goal<'_>) -> 
     let mut matching = crate::conditional::Matching::default();
     let searched = check
         .nested(|check| search(check, &lemmas, &opened, &hypotheses, (goal, &mut matching)))?;
-    let steps = matching.steps;
+    let mut steps = matching.steps;
     if let Some(budget) = steps.stopped {
         return Ok(Answer::Fails(Failure::Stopped(budget)));
     }
+    let mut conditions = Vec::new();
+    steps.proof_placed(&mut conditions);
     let undecided = steps.undecided;
-    let conditions = steps.proof;
     Ok(match searched {
         // The proofs of the conditions the hypotheses made rest on, each
         // a step before it.

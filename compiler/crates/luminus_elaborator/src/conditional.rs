@@ -104,10 +104,20 @@ pub(crate) struct Steps {
     pub(crate) undecided: Vec<Value>,
     /// The proofs of the conditions, each a step that names it, which
     /// the proofs among `made` mention: they stand before the proof of
-    /// the goal (`Proof::placed`).
-    pub(crate) proof: Vec<ProofStep>,
+    /// the goal. Each step names the others by its place here, so they
+    /// leave only placed (`proof_placed`).
+    proof: Vec<ProofStep>,
     /// The budget the instances spent, where they did.
     pub(crate) stopped: Option<Budget>,
+}
+
+impl Steps {
+    /// The proofs of the conditions, placed after the steps of a proof:
+    /// each mention of one moved by where they now begin
+    /// (`deciders::steps_placed`).
+    pub(crate) fn proof_placed(&mut self, steps: &mut Vec<ProofStep>) {
+        crate::deciders::steps_placed(std::mem::take(&mut self.proof), steps);
+    }
 }
 
 /// What the instances of one search tried and gave, kept across its

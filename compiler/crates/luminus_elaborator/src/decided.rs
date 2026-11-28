@@ -134,13 +134,13 @@ fn from_hypotheses(
             &mut stepped,
         )?);
         let roots = typed_atoms(check, &reading)?;
-        let rules = crate::conditional::steps(check, goal, &roots, &mut stepping)?;
+        let mut rules = crate::conditional::steps(check, goal, &roots, &mut stepping)?;
         if let Some(budget) = rules.stopped {
             return Ok(Answer::Fails(Failure::Stopped(budget)));
         }
-        made.extend(rules.made);
-        undecided.extend(rules.undecided);
-        conditions.extend(rules.proof);
+        made.append(&mut rules.made);
+        undecided.append(&mut rules.undecided);
+        rules.proof_placed(&mut conditions);
         if made.is_empty() {
             break;
         }

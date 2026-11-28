@@ -141,14 +141,21 @@ impl Proof {
     /// value.
     pub(crate) fn placed(self, steps: &mut Vec<ProofStep>) -> ProofPart {
         let offset = steps.len();
-        for mut step in self.steps {
-            moved(&mut step.type_, offset);
-            moved(&mut step.value, offset);
-            steps.push(step);
-        }
+        steps_placed(self.steps, steps);
         let mut result = self.result;
         moved(&mut result, offset);
         result
+    }
+}
+
+/// Steps written apart placed after those of a proof: each mention of
+/// one of them moved by where they now begin. O(the steps).
+pub(crate) fn steps_placed(written: Vec<ProofStep>, steps: &mut Vec<ProofStep>) {
+    let offset = steps.len();
+    for mut step in written {
+        moved(&mut step.type_, offset);
+        moved(&mut step.value, offset);
+        steps.push(step);
     }
 }
 
