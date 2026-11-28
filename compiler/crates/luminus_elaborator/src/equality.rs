@@ -3577,6 +3577,7 @@ fn refutation_at(
             scrutinee: variable,
             motive: Box::new(Part::Value(motive)),
             branches,
+            over: None,
         }))
     })
 }
