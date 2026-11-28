@@ -1477,6 +1477,20 @@ pub(crate) fn role_mention(check: &mut Elaborator<'_>, role: Role) -> Elab<Optio
     }
 }
 
+/// The member that plays a role, as a value: its mention walked aside,
+/// since no rule takes the part. A mention walked where the walk stands
+/// and left to no rule is read there, and a member that is erased, as
+/// `Equal`, would be one used where code runs.
+pub(crate) fn role_value(check: &mut Elaborator<'_>, role: Role) -> Elab<Option<Value>> {
+    let mentioned = check.aside(|check| -> Elab<Option<Value>> {
+        match role_mention(check, role)? {
+            Some(typed) => Ok(Some(check.value(&typed)?)),
+            None => Ok(None),
+        }
+    })?;
+    Ok(mentioned)
+}
+
 /// A primary and what follows it: calls, and a constructor after the type
 /// that gives it.
 pub(crate) fn operand<'s>(
@@ -2449,9 +2463,8 @@ pub(crate) fn field_written(check: &mut Elaborator<'_>, typed: Typed, field: u32
 /// The role `Equal` at a type and two sides; LUS1004 where the run does
 /// not play it with `Unit` and `Empty`.
 pub(crate) fn equal_of_role(check: &mut Elaborator<'_>, at: At, sides: [Value; 3]) -> Elab<Value> {
-    let equal = match role_mention(check, Role::Equal)? {
+    let equal = match role_value(check, Role::Equal)? {
         Some(former) => {
-            let former = check.value(&former)?;
             Some(crate::unify::applied(check, luminus_kernel::Callee::Value(former), &sides)?.0)
         }
         None => None,
