@@ -168,7 +168,10 @@ pub(super) fn by_address(
             Some(_) => cast_to(check, node, held, asked, &[at])?,
         });
     }
-    let held = taken(check, node, asked, Some(address), pieces, moves)?;
+    let held = match taken(check, node, asked, Some(address), pieces, moves)? {
+        Taken::Held(held) => held,
+        Taken::Waits { held, on } => return Ok(Found::Deferred { held, on }),
+    };
     Ok(Found::Token(match asked.roles.content {
         Some(content) => content_taken(check, node, asked, held, content, (moves, meeting))?,
         None => held,
@@ -324,7 +327,7 @@ pub(super) fn taken(
     address: Option<Value>,
     mut pieces: Vec<Held>,
     moves: bool,
-) -> Elab<Held> {
+) -> Elab<Taken> {
     if pieces.len() > 1
         && let Some(part) = asked.roles.part
         && !is_open(check, asked.arguments[part])?
@@ -342,7 +345,7 @@ pub(super) fn taken(
             )? {
                 Same::Converts | Same::Proved(_) => holding.push(index),
                 Same::Stopped(spent) => return Err(budget(check, node, spent)),
-                Same::Apart | Same::Doubt(_) => {}
+                Same::Apart | Same::Doubt(_) | Same::Waits(_) => {}
             }
         }
         if let [one] = holding[..] {
@@ -360,7 +363,7 @@ pub(super) fn taken(
     }
     match asked.roles.part {
         Some(part) => part_taken(check, node, asked, address, held, part, moves),
-        None => Ok(held),
+        None => Ok(Taken::Held(held)),
     }
 }
 
@@ -451,6 +454,10 @@ pub(super) fn compare(
         Same::Apart => {}
         Same::Doubt(why) => {
             doubt.get_or_insert(why);
+        }
+        // Asked with `apart`, a decision that waits is in doubt.
+        Same::Waits(_) => {
+            doubt.get_or_insert_with(String::new);
         }
         Same::Stopped(spent) => return Err(budget(check, node, spent)),
     }

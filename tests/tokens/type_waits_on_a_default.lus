@@ -17,3 +17,22 @@ main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) {
     drop(box = b);
     close_heap();
 };
+
+// A later request that the waiting one could answer reads what it takes,
+// where it stands, so it presses it: inside the statement of `made`, the
+// `else` branch's `puts` and `close_heap` find the default of `A` given and
+// `made`'s `state` answered first, and take the `Heap` `made` gives back.
+(puts) = std.effects;
+external made: function (A: constant Allocator = malloc, instance: A.Instance = A.home(.()), state: A.State(instance))
+    -> (state, made: Option(Box(A = A, instance = instance)));
+in_a_branch = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) {
+    open_heap();
+    .Some(value = b) = made().made else {
+        .None {
+            puts(text = "out of memory");
+            close_heap();
+        }
+    };
+    drop(box = b);
+    close_heap();
+};

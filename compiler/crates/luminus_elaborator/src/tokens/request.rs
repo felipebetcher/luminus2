@@ -481,6 +481,11 @@ pub(super) fn sorted(
     let (mut live, mut spent) = (Vec::new(), Vec::new());
     let mut by_path = Vec::new();
     for token in tokens {
+        // A token a request that waits claimed is that request's
+        // (`waiting.rs`).
+        if claimed(check, token.local, &token.path).is_some() {
+            continue;
+        }
         // A lambda uses no token of the scope around it: it would capture
         // it (`language/syntax.md`, Lambdas). Its environment reads one
         // (`environment.rs`).
@@ -578,9 +583,10 @@ pub(super) fn by_arguments(
                 false => cast_fit(check, node, fit, asked)?,
             });
         }
-        return Ok(Found::Token(taken(
-            check, node, asked, None, pieces, moves,
-        )?));
+        return Ok(match taken(check, node, asked, None, pieces, moves)? {
+            Taken::Held(held) => Found::Token(held),
+            Taken::Waits { held, on } => Found::Deferred { held, on },
+        });
     }
     match <[Fit; 1]>::try_from(fitting) {
         Ok([fit]) if fit.proved.is_empty() && fit.logged.is_empty() => Ok(Found::Token(fit.held)),
@@ -666,7 +672,7 @@ pub(super) fn answering(
                 Same::Converts => {}
                 Same::Proved(_) => proved.push(position),
                 Same::Stopped(spent) => return Err(budget(check, node, spent)),
-                Same::Apart | Same::Doubt(_) => continue 'candidates,
+                Same::Apart | Same::Doubt(_) | Same::Waits(_) => continue 'candidates,
             }
         }
         if let Some(held_not) = held_not {
@@ -713,6 +719,9 @@ pub(super) enum Same {
     Apart,
     /// Neither is proved: what the arithmetic found.
     Doubt(String),
+    /// Neither is proved, and what the decision read waits on that
+    /// unknown, not solved yet: the answer may still change.
+    Waits(Unknown),
     /// This budget stopped the decision.
     Stopped(Budget),
 }
@@ -783,7 +792,8 @@ pub(crate) fn same_part(
 ) -> Elab<bool> {
     match compared_same(check, node, of, one, other, (false, false))? {
         Same::Converts | Same::Proved(_) => Ok(true),
-        Same::Apart | Same::Doubt(_) => Ok(false),
+        // A comparison that waits fails: the part opens (`heads.rs`).
+        Same::Apart | Same::Doubt(_) | Same::Waits(_) => Ok(false),
         Same::Stopped(spent) => Err(budget(check, node, spent)),
     }
 }
@@ -813,6 +823,7 @@ fn decided(
         Proved::Yes(proof) => return Ok(Same::Proved(proof)),
         Proved::Stopped(budget) => return Ok(Same::Stopped(budget)),
         Proved::No(why) => why,
+        Proved::Waits(on) if !apart => return Ok(Same::Waits(on)),
         Proved::Waits(_) => String::new(),
     };
     if !apart {

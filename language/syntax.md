@@ -1032,8 +1032,10 @@ otherwise, as above).
   no step brings to `.Initialized` is opened first
   ([The search for tokens](tokens.md#the-search-for-tokens)). With no access at
   `p` it reads the tag through a shell, where [A variant in a cell](memory.md#a-variant-in-a-cell)
-  allows it. It takes nothing, and the access must be one no earlier statement
-  on its path took.
+  allows it. It takes nothing: it is a [look](tokens.md#a-look) where code
+  runs, so the access is in hand where the load runs, taken by no use on its
+  path before it. Where nothing runs it reads the value the access's type
+  names, and nothing of the access.
 - The scrutinee is `v`, erased. Each branch refines `v` with
   `Equal(v, .C(fields))`, so the access states `.C(fields)` there. A `v`
   that is not a name, a path or a constructor is LUS2013: no branch could

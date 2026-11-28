@@ -246,6 +246,21 @@ pub enum Operator {
     /// same closed type was: the first is used once less on its path and
     /// the second once more.
     Exchange,
+    /// A call of a member whose type is a tracked function, given
+    /// variables at two binders not held `ghost` of types stated used
+    /// once, gives the first at both. Where code runs the call counts the
+    /// first twice; where nothing runs it is a look, which takes each of
+    /// its tokens once, or no term (`language/tokens.md`, A look); and
+    /// where the two types differ the first is not of the second binder's
+    /// type.
+    DoubleLook,
+    /// A binder of a definition, of a type stated used once and of no
+    /// mark, that its body gives where code runs to a binder not held
+    /// `ghost` of a member whose type is a tracked function, is held
+    /// `ghost`, in its type and in its body alike. Where the call counts,
+    /// it counts an erased value; where nothing runs it is a look, which
+    /// takes a token the program holds, or no term.
+    UnheldToken,
     /// A variable bound by a lambda that runs is, at one place, a
     /// variable of the program around the lambda, of the same closed
     /// type, whose values exist where code runs.
@@ -615,6 +630,17 @@ pub fn mutants(block: &Block, others: &Others) -> Vec<Mutant> {
             },
         });
     }
+    for (member, binder) in members.unheld {
+        found.push(Mutant {
+            operator: Operator::UnheldToken,
+            kind: None,
+            change: Change::MarkMember {
+                member,
+                binder,
+                mark: Some(Class::Ghost),
+            },
+        });
+    }
     for (member, binder, operator, mark) in marks(block, &members.given) {
         found.push(Mutant {
             operator,
@@ -713,6 +739,9 @@ fn passes_opened(block: &Block, type_: Term) -> bool {
 struct Members {
     /// Binders of definitions their bodies count.
     ghost: BTreeSet<(Member, usize)>,
+    /// Binders of definitions of a type stated used once that their
+    /// bodies give where code runs to a binder of a tracked callee.
+    unheld: BTreeSet<(Member, usize)>,
     /// Definitions called where code runs and counts, or whose bodies
     /// call an action where code runs.
     erased: BTreeSet<Member>,
@@ -974,6 +1003,13 @@ fn occurrence(block: &Block, seen: &Seen<'_>, found: &mut Vec<Mutant>, members: 
                     Edit::DropArgument(arguments.len() - 1),
                 );
             }
+            double_look(
+                block,
+                seen,
+                function,
+                &arguments.iter().collect::<Vec<_>>(),
+                found,
+            );
             let counted_here = seen.runs && is_counted_place(block, seen);
             if counted_here {
                 doubled(block, seen, function, arguments.len(), found);
@@ -1414,6 +1450,18 @@ fn variable(block: &Block, seen: &Seen<'_>, found: &mut Vec<Mutant>, members: &m
     {
         term(found, block, Operator::Grown, seen, Edit::Grown);
     }
+    if let Some(origin) = variable.entry.origin
+        && let Some((type_, None)) = variable.entry.declared
+        && stated_once(block, type_)
+        && let Some((callee, position)) = seen.argument_of
+        && let Some((binders, _)) = tracked_binders(block, callee)
+        && binders
+            .get(position)
+            .is_some_and(|&(mark, _)| mark != Some(Class::Ghost))
+        && !is_key(block, origin.0, origin.1)
+    {
+        members.unheld.insert(origin);
+    }
     let counted = is_counted_place(block, seen) && seen.argument_of.is_some();
     if counted
         && let Some(origin) = variable.entry.origin
@@ -1613,6 +1661,73 @@ fn doubled(block: &Block, seen: &Seen<'_>, function: Term, count: usize, found: 
                     found,
                     block,
                     Operator::Double,
+                    seen,
+                    Edit::Double { from, to },
+                );
+            }
+        }
+    }
+}
+
+/// The mark and the type as written of each binder of a function type.
+type Binders = Vec<(Option<Class>, Term)>;
+
+/// The marks and the types as written of the binders of a member called
+/// whose type is a tracked function, and the block of the member.
+fn tracked_binders(block: &Block, callee: Term) -> Option<(Binders, &Block)> {
+    let Form::Mention(target, _) = block.form(callee) else {
+        return None;
+    };
+    let (other, member) = resolve(block, target)?;
+    let declaration = other.declaration(member)?;
+    let Form::FunctionType {
+        kind: Kinded::Is(Kind::Tracked),
+        binders,
+        ..
+    } = other.form(declaration.type_())
+    else {
+        return None;
+    };
+    let binders = (0..binders.len())
+        .map(|index| {
+            let binder = binders.get(index);
+            (binder.mark, binder.type_)
+        })
+        .collect();
+    Some((binders, other))
+}
+
+/// A call of a tracked function given, at a binder that takes a token,
+/// the variable it gives at another (`Operator::DoubleLook`).
+fn double_look(
+    block: &Block,
+    seen: &Seen<'_>,
+    function: Term,
+    arguments: &[Term],
+    found: &mut Vec<Mutant>,
+) {
+    let Some((binders, other)) = tracked_binders(block, function) else {
+        return;
+    };
+    if binders.len() != arguments.len() {
+        return;
+    }
+    let takes = |position: usize| {
+        let (mark, type_) = binders[position];
+        mark != Some(Class::Ghost)
+            && stated_once(other, type_)
+            && matches!(block.form(arguments[position]), Form::Variable(..))
+    };
+    for from in 0..arguments.len() {
+        if !takes(from) {
+            continue;
+        }
+        for to in 0..arguments.len() {
+            if to != from && takes(to) {
+                term(
+                    found,
+                    block,
+                    Operator::DoubleLook,
                     seen,
                     Edit::Double { from, to },
                 );

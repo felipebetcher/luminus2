@@ -25,7 +25,9 @@
 //! **A tag that is a number of the scope.** A byte of the tag that is
 //! `number(n = t)` with `t` no closed number takes the digit the facts in
 //! scope fix: of the digits the constructors left by the bytes below have
-//! there, the first `t == d` the driver proves, asked quietly. Where none
+//! there, the first `t == d` the driver proves, a part whose proof is a
+//! hypothesis of the fields, `d` made by the rule of a number at the type
+//! of `t` (`number_of`), as a literal is, whoever wrote the type. Where none
 //! is proved, the hole fails naming the split of the first `t == d` not
 //! decided on the path (`Split::Equality`), so that the stage of cases
 //! asks again under each decision (`cases.rs`); past the last digit no
@@ -636,8 +638,9 @@ fn in_hand_read(
 }
 
 /// What reading a value keeps: the goal, the steps of the parts it asked,
-/// the bytes, the list they are read as, and for each integer read the
-/// equation of its bytes with its word, a hypothesis of the fields.
+/// the bytes, the list they are read as, and the facts the fields read:
+/// for each integer read the equation of its bytes with its word, and for
+/// each digit of a tag of the scope its equation with the number.
 struct Reading<'r, 'g> {
     goal: &'r Goal<'g>,
     steps: &'r mut Vec<ProofStep>,
@@ -1190,7 +1193,7 @@ fn digit_of_scope(
         .unwrap_or_default();
     let mut undecided = None;
     for digit in digits {
-        let Some(literal) = check.natural_like(n, &words(digit))? else {
+        let Some(literal) = number_of(check, of, digit)? else {
             continue;
         };
         let Some(equation) =
@@ -1198,7 +1201,13 @@ fn digit_of_scope(
         else {
             continue;
         };
-        if let Answer::Proved(_) = reading.goal.part(check, equation, &[])? {
+        // The digit proved is a hypothesis of the fields: `read` compares
+        // the tag's byte with the number of the constructor.
+        if let Ok(proof) = reading
+            .goal
+            .named_part(check, equation, &[], reading.steps)?
+        {
+            reading.words.push((proof, equation));
             return Ok(Ok(digit));
         }
         let mut split_before = false;
@@ -1220,6 +1229,33 @@ fn digit_of_scope(
         Some(split) => Unread::Splits(vec![split]),
         None => Unread::Because(NOT_READ),
     }))
+}
+
+/// The number `number` at the type `of`, by the rule of a number, the one
+/// every literal of the source goes through (`Check::number`): it reads
+/// the type by its role (`Check::numeric`), the `Natural` or an integer
+/// type of a closed sign and width, so a digit is made at the type of the
+/// byte it is compared with, whoever wrote that type. None where the
+/// number is of no such type or does not fit it.
+fn number_of(check: &mut Elaborator<'_>, of: Value, number: u64) -> Elab<Option<Value>> {
+    let written = check.written_typed(of)?;
+    let expected = check.as_expected(&written)?;
+    let magnitude = words(number);
+    let made = check.walked_apart(move |check| {
+        Ok::<_, crate::elaboration::Stop>(check.number(
+            luminus_kernel::Fresh::NEW,
+            expected,
+            false,
+            &magnitude,
+        )?)
+    });
+    match made {
+        Ok(typed) => Ok(Some(check.value(&typed)?)),
+        Err(crate::elaboration::Stop::Refusal(luminus_kernel::Refusal::Wrong(
+            luminus_kernel::Wrong::DoesNotFit | luminus_kernel::Wrong::NoNumber,
+        ))) => Ok(None),
+        Err(other) => Err(other),
+    }
 }
 
 /// The chain of fields of the record of the constructor `chosen` in a
