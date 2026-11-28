@@ -63,7 +63,7 @@ pub(crate) struct Writing<'s> {
     /// How deep the scope was where it began.
     pub(crate) depth: usize,
     /// The part in work the block of the sequence ends, where it ends
-    /// one (`loops.rs`, `hand_on`).
+    /// one (`writes.rs`, `hand_on`).
     pub(crate) ends: Option<usize>,
     /// Whether a block with no statement of its own stands in the
     /// statement in work: its value is a part of that statement, and a
@@ -349,7 +349,7 @@ fn block_in<'s>(
     // The block is a front: a part of a statement, or of its value, that
     // gives a new value is bound in it.
     let mut writing = Writing::new(check, items.len(), expected);
-    writing.ends = crate::loops::ends_at(check, node);
+    writing.ends = crate::writes::ends_at(check, node);
     check.elaboration.context.push(Front::Writing(writing));
     let mut walked = Ok(());
     if !owed.is_empty() {
@@ -539,13 +539,14 @@ pub(crate) fn alone(check: &mut Elaborator<'_>, type_: Value) -> Elab<Option<u32
 }
 
 /// A body with no value where the hypotheses in scope contradict
-/// (`language/syntax.md`, A branch that contradicts): a hole of the type
-/// expected that the contradiction decides where it stands
-/// (`deciders.rs`). In a branch for a constructor unification leaves out,
-/// whose hypotheses contradict, it is otherwise the `match` with no
-/// branch on a hole of `Empty`, which the contradiction decides at the
-/// end of the statement, as it decides the binder of `absurd()`: `dead`
-/// says the body is in such a branch. None elsewhere.
+/// (`language/syntax.md`, A branch that contradicts): the `match` with no
+/// branch on a hole of `Empty` the contradiction decides where it stands
+/// (`deciders.rs`), written by the rule of a `match`, so the count reads
+/// that the path ends there and excuses what it leaves, as the kernel's
+/// walk of the finished term reads it. In a branch for a constructor
+/// unification leaves out, whose hypotheses contradict, the hole may be
+/// decided only at the end of the statement, as the binder of `absurd()`
+/// is: `dead` says the body is in such a branch. None elsewhere.
 pub(crate) fn refuted_body(
     check: &mut Elaborator<'_>,
     node: Node,
@@ -553,37 +554,43 @@ pub(crate) fn refuted_body(
     dead: bool,
 ) -> Elab<Option<Typed>> {
     use crate::elaboration::Tried;
-    let tried = crate::elaboration::attempt(check, |check| {
-        let role = Purpose::Hole { owed: None };
-        let (unknown, typed) = unknown_at(check, expected, at_node(node), role)?;
-        Ok(
-            match crate::deciders::contradicted(check, unknown, expected.type_(), at_node(node))? {
-                true => Tried::Kept(typed),
-                false => Tried::GivenUp(()),
-            },
-        )
-    })?;
-    if let Tried::Kept(typed) = tried {
-        return Ok(Some(typed));
-    }
-    if !dead {
-        return Ok(None);
-    }
     let Some(empty) = role_mention(check, Role::Empty)? else {
         return Ok(None);
     };
-    let empty = check.as_expected(&empty)?;
-    let (_, proof) = unknown_at(check, empty, at_node(node), Purpose::Hole { owed: None })?;
-    let refutation = luminus_kernel::ProofPart::NoBranch {
-        scrutinee: Box::new(luminus_kernel::ProofPart::Value(check.value(&proof)?)),
-        motive: Box::new(luminus_kernel::ProofPart::Value(expected.type_())),
-    };
-    let (unknown, typed) =
-        unknown_at(check, expected, at_node(node), Purpose::Hole { owed: None })?;
-    match check.solve_proof(unknown, &[], &[], &refutation)? {
-        Ok(()) => Ok(Some(typed)),
-        Err(_) => Err(luminus_kernel::Wrong::Malformed.into()),
-    }
+    let tried = crate::elaboration::attempt(check, |check| {
+        let asked = check.as_expected(&empty)?;
+        let (hole, proof) = unknown_at(check, asked, at_node(node), Purpose::Hole { owed: None })?;
+        let empty_type = asked.type_();
+        let decided = crate::deciders::contradicted(check, hole, empty_type, at_node(node))?;
+        if !decided && !dead {
+            return Ok(Tried::GivenUp(()));
+        }
+        let subject = check.subject();
+        let asking = check.eliminate(Fresh::NEW, proof, &subject, Vec::new(), false)?;
+        let mut step: luminus_kernel::SplitStep<luminus_kernel::OfMatch> =
+            asking.answer(check, luminus_kernel::Motive::Constant(expected))?;
+        loop {
+            step = match step {
+                luminus_kernel::SplitStep::AsksHypothesis(asking) => {
+                    let stated = crate::rows::stated(check, node, &asking.hypothesis())?;
+                    asking.answer(check, stated)?
+                }
+                luminus_kernel::SplitStep::Waits(waiting) => {
+                    crate::unify::answered(check, *waiting)??
+                }
+                luminus_kernel::SplitStep::Ends(luminus_kernel::MatchEnds::Typed(typed)) => {
+                    return Ok(Tried::Kept(typed));
+                }
+                luminus_kernel::SplitStep::AsksBranch(_) | luminus_kernel::SplitStep::Ends(_) => {
+                    return Err(luminus_kernel::Wrong::Malformed.into());
+                }
+            };
+        }
+    })?;
+    Ok(match tried {
+        Tried::Kept(typed) => Some(typed),
+        Tried::GivenUp(()) => None,
+    })
 }
 
 /// The error of a block with no value where the type expected has no
@@ -692,7 +699,7 @@ fn member_or_function(
 }
 
 /// A binding of the source just made: one that hides a variable a loop
-/// in work writes is marked so (`loops.rs`, `hiding`), and one that has a
+/// in work writes is marked so (`writes.rs`, `hiding`), and one that has a
 /// cell (`places.rs`, `has_cell`) has its name stand for the cell from
 /// here on.
 pub(crate) fn addressed<'s>(
@@ -701,7 +708,7 @@ pub(crate) fn addressed<'s>(
     name: Token,
     binding: Value,
 ) -> Elab<()> {
-    crate::loops::hiding(check, check.elaboration.statement.token_text(name), binding);
+    crate::writes::hiding(check, check.elaboration.statement.token_text(name), binding);
     let Value::Local(local) = binding else {
         return Ok(());
     };
@@ -870,7 +877,7 @@ pub(crate) fn statement<'s>(check: &mut Elaborator<'s>, item: Node) -> Elab<()> 
             }
         }
         StatementForm::Write { name, steps, value } => {
-            crate::loops::write(check, item, name, steps, value)
+            crate::writes::write(check, item, name, steps, value)
         }
         _ => Err(not_built(
             check,
@@ -958,7 +965,7 @@ pub(crate) enum Declared {
 
 /// A statement of the block in work that binds a value the source writes
 /// to no name, of a type: the value of an exit of a loop, which runs as a
-/// statement does whatever its type (`loops.rs`, `exit`). The answer is
+/// statement does whatever its type (`writes.rs`, `exit`). The answer is
 /// the name.
 /// In a sequence lent to a block with no statement of its own, the value
 /// is a part of the statement in work, and is bound in front of it.
@@ -979,7 +986,7 @@ pub(crate) fn bind_unnamed(
 }
 
 /// The statement of a write, `mutable name = value;`: a new local of the
-/// name, of the type of the local it hides (`loops.rs`, `write`).
+/// name, of the type of the local it hides (`writes.rs`, `write`).
 pub(crate) fn bind_written(
     check: &mut Elaborator<'_>,
     name: Token,
@@ -1010,7 +1017,7 @@ pub(crate) fn bind<'s>(
 
 /// A statement that binds a value with no name, which `walk` gives: a
 /// part the checker writes where the source writes another form, as a
-/// write of a cell (`loops.rs`, `write`). `node` is where it is blamed.
+/// write of a cell (`writes.rs`, `write`). `node` is where it is blamed.
 pub(crate) fn bind_walked<'s>(
     check: &mut Elaborator<'s>,
     node: Node,
@@ -1111,8 +1118,8 @@ fn bind_with<'s>(
     // after it, is the entry of a label in front of the statement.
     let typed = match binding.expected() {
         _ if let Some(walk) = walk => walk(check),
-        _ if crate::loops::jumps_out(check, value) => {
-            crate::loops::label(check, value, binding.expected())
+        _ if crate::labels::jumps_out(check, value) => {
+            crate::labels::label(check, value, binding.expected())
         }
         Some(expected) => check_against(check, value, expected),
         None => infer(check, value),

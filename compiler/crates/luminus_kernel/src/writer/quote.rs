@@ -633,6 +633,19 @@ impl Quote {
                 }
                 let (depth, bound) = (Self::builder(check).depth(), self.bound.len());
                 match self.of_neutral(check, neutral) {
+                    // A list of cells seen as an array opens to the list,
+                    // a value of another type than the array: written so,
+                    // it would stand where the array does and be refused.
+                    // Where its proof of length cannot be written, it
+                    // escapes.
+                    Err(Escape::OutOfScope)
+                        if check.state.sized_cells(Value::Neutral(neutral)).is_some() =>
+                    {
+                        Self::builder(check).abandon(depth);
+                        self.bound.truncate(bound);
+                        self.escaped.insert(Value::Neutral(neutral));
+                        Err(Escape::OutOfScope)
+                    }
                     Err(Escape::OutOfScope) => {
                         Self::builder(check).abandon(depth);
                         self.bound.truncate(bound);
@@ -1233,6 +1246,13 @@ impl Quote {
         }
         let type_ = check.local_type(local);
         let type_term = self.value(check, type_)?;
+        Ok(Self::bound_with_type(check, term, type_term))
+    }
+
+    /// A term the kernel's driver only checks, a function or a tuple,
+    /// written where it infers: the name of a sequence that binds it with
+    /// its type (`Writer::bound_with_type`). O(1).
+    fn bound_with_type(check: &mut Check<'_>, term: Term, type_term: Term) -> Term {
         let builder = Self::builder(check);
         let level = builder.depth();
         let variable = builder.bind();
@@ -1243,7 +1263,43 @@ impl Quote {
             constant: false,
             value: term,
         };
-        Ok(builder.sequence(&[statement], &[(variable, None)], name))
+        builder.sequence(&[statement], &[(variable, None)], name)
+    }
+
+    /// The family of an `ap`, which its rule infers. A family is a
+    /// function of one binder to a type, and a function has no type of
+    /// its own (`Check::inferable_term`): where the family is written as
+    /// one, it is bound with the function type of its binder to the sort
+    /// of the family at `left`, as the elaborator writes the family of a
+    /// cast it makes (`casts.rs`, `family_of`). O(the family as a term).
+    fn family<'s>(
+        &mut self,
+        check: &mut Check<'s>,
+        family: Value,
+        left: Value,
+    ) -> Result<Term, Escape> {
+        let term = check.nested(|check| self.value(check, family))?;
+        if check.inferable_term(term) {
+            return Ok(term);
+        }
+        let luminus_terms::Form::Function { kind, binders, .. } =
+            luminus_terms::Read::form(&check.work, term)
+        else {
+            return Err(Wrong::Malformed.into());
+        };
+        if binders.len() != 1 {
+            return Err(Wrong::Malformed.into());
+        }
+        let binder = binders.get(0);
+        let at_left = check.applied_to(family, &[left])?;
+        let Some(sort) = check.type_of_value(at_left)? else {
+            return Err(Wrong::Malformed.into());
+        };
+        let sort = check.nested(|check| self.value(check, sort))?;
+        let builder = Self::builder(check);
+        let variable = builder.bind();
+        let type_term = builder.function_type(kind, &[(variable, binder)], sort);
+        Ok(Self::bound_with_type(check, term, type_term))
     }
 
     fn unknown<'s>(
@@ -1485,10 +1541,11 @@ impl Quote {
                     right,
                     proof,
                 } => {
+                    let family = self.family(check, family, left)?;
                     let mut part = |check: &mut Check<'s>, value| {
                         check.nested(|check| self.value(check, value))
                     };
-                    let (family, left) = (part(check, family)?, part(check, left)?);
+                    let left = part(check, left)?;
                     let (right, proof) = (part(check, right)?, part(check, proof)?);
                     Self::builder(check).ap(family, left, right, proof)
                 }

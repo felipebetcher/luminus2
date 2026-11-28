@@ -428,7 +428,7 @@ end waits on as a step of the walk, solved when the part is walked, and
 each end then gives its value or its tuple where it stood
 (`luminus_elaborator`, `meetings.rs`): no branch is walked twice. Which
 part a block ends is read from the walk by the block's node, never from
-the type it is checked against (`loops.rs`, `hand_on`). A rule that
+the type it is checked against (`writes.rs`, `hand_on`). A rule that
 reads the result before its ends are walked, a `cast` or a join point
 that takes no value used once, decides the meeting first, with nothing
 crossing.
@@ -615,12 +615,16 @@ not end reaches the bound of a check, which refuses.
 
 A rule with a condition is in a tree of its own on its head, which
 conversion never reads, and no block states one. The two decided
-procedures read it (`luminus_elaborator`, `conditional.rs`): the tree
-proposes the values of the parameters its left side names
-(`Check::conditional_matches`), each condition is a part of the goal
+procedures read it (`luminus_elaborator`, `conditional.rs`) over the
+nodes of a congruence closure: the tree proposes the values of the
+parameters its left side names, reading at each position it names a
+call every member of the class there (`Check::conditional_matches`
+with `Classes`, E-matching), each condition is a part of the goal
 asked of the driver, and the instance is the lemma at those values and
-at the proofs, a hypothesis the kernel types as any call. A condition
-neither proved nor refuted is split on its decision (`cases.rs`).
+at the proofs, a hypothesis the kernel types as any call, given to the
+closure as an equation. Each instance is tried once for its rule and
+the classes it binds, in rounds until none is new. A condition neither
+proved nor refuted is split on its decision (`cases.rs`).
 
 ## Numbers
 

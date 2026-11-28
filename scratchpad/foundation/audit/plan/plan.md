@@ -177,6 +177,9 @@ Stage 1, the defects and the structures their fixes need, is done.
 
 #### 35. The facts of tokens and apartness
 
+Open, in part landed: `scratchpad/foundation/unit-35.md` says what stands
+and what is left (a4.1 is closed).
+
 - **Subject.** What the checker knows of its tokens:
   - the five facts are hypotheses of every hole;
   - `bounded`, `apart`, `agree`, `below_frozen` and `placed` are stated
@@ -219,12 +222,8 @@ and what is left.
   - a2.11: `a2/p2/match_address.lus`.
   - a5.17: `a5/m2/match_address.lus`.
   - a4.2 and the `whole_coin` half of a4.4: `a4/m2/full_variant.lus`.
-- **From unit 37.** The mend owes the index equation where the fields fix
-  an index that does not convert with the cell's, and casts the content
-  along it (`memory.md`, An index). Today that is LUS9003:
-  `type (n: u64) { Holds(k: u64): Self(k) }` in a cell of `Self(3)`,
-  after `mutable at.k = m` with `Equal(m, 3)` in scope (`unit-38.md`, What
-  is left).
+- **From unit 37.** The mend owes the index equation and casts the
+  content along it: built (`tests/memory/index_record.lus`).
 - **From unit 36.** A step `View` stands in `AddressStep` (kernel,
   `cells.rs`) and in `addresses::Step`: the cell of a some-type viewed at
   values. The step of a constructor meets it in `view_relation`
@@ -250,9 +249,8 @@ and what is left.
   - a token invariant found at the entry and each call;
   - a loop's exit where a field is a token whose index the loop opened.
 
-  `loops.rs` splits into writes, labels and loops (`s3 f9`). The other
-  items of phases 24g come with it: a token given back in a label's
-  entry, and a token in a field of a carried local.
+  The other items of phases 24g come with it: a token given back in a
+  label's entry, and a token in a field of a carried local.
 - **Compiler.** `loops.rs` `signature` and `join_in`, one reserved erased
   binder per part, and `meetings.rs`. An unknown is an open entry of the
   kernel's table (`entries.rs`), and a statement in front is opened
@@ -266,7 +264,7 @@ and what is left.
   - a3.24, a3.25, a3.26, a3.27: `a3/p2/loop_tally.lus`.
   - a3.18: `a3/p2/token_invariant.lus`.
   - a2.13: `a2/p2/meet_loop_exit.lus`.
-  - a3.29: `a3/p2/fill.lus`.
+  - a3.29: `tests/loops/fill.lus` (closed).
 - **From unit 12.**
   - Possible defect, untested: inside a loop, a plain binding `i = q`
     that shadows a written variable is passed at a call as the current
@@ -283,14 +281,9 @@ and what is left.
   needs the head decided from the entry and each call before they are
   checked, which is this unit's walk with the parts as unknowns. The
   mark turns with it.
-- **From unit 62.** A `match` with `break`s and writes cannot wait
-  inside its loop: taken up after the loop around it went on, it no
-  longer stands in that loop, so `expression.rs`, `checked`, takes up
-  what a part waits on before the part meets its type
-  (`tests/loops/in_an_expression.lus`, `mutable c = c + match 0 < m {
-  .No { again.break(c) } .Yes { ...; 1 } }`). Without that, 12 programs
-  fail under the plain order of wakes. A step kept inside a loop that
-  stands in it when taken up is this unit's walk of the body.
+- **From unit 62.** Settled: the take-up of what a part's meeting woke
+  (`expression.rs`, `checked`) is the general rule that a part ends where
+  it meets its type, which 13 programs in seven folders need.
 - **Library and model.** None.
 - **Needs.** Units 15, 16 and 28 (for `fill`).
 - **Size.** L+, about 4,000 lines (`s3 f5`: "large, but it replaces the
@@ -773,7 +766,7 @@ the kernel calls is whoever finds the ranks of levels
 | The two procedures as one reasoner: the closure and the arithmetic exchange equalities until nothing is new (`equality.rs`, `exchanged`), a call of an operation of a number kept as one number (`Check::is_number_operation`), a call meeting a constructor computed (`reduced`); the splits a decider names for cases, an inverted variable first and two undecided numbers last (`deciders::Split`, `cases::inverse`, `split_decision`); a failure out of an attempt given up drops what it read (`deciders::given_up`) | elab `equality.rs`, `deciders.rs`, `cases.rs`; kernel `reading.rs` | 28 | 29 (a view's number is a node), 30, 31, 32 |
 | Unification of a `match` on an unknown met by a constructor (`unify.rs`, `inverted`), and of an unknown applied to distinct variables (`spine`, kernel `solve_to_spine`, `quote_over_spine`); an equation goal stated in one place at a place (`casts::equation_goal(check, at, ..)`); equations in scope by their sides (`unify::equations_of_sides`) | elab `unify.rs`, `casts.rs`; kernel `writer/` | 28 | 16b (open arguments), 30, 40 |
 | The search: a request read (`request.rs`, `read`, `Asked { types }`), each fixed argument by conversion then decided equality (`same_argument`, `answering`), facts (`facts.rs`), the requests of a call planned before any move: one candidate first, fixed parts, shares (`mod.rs`, `search_call`, `shared`), a fixed part's rest `part_rest` of `memory.lus`, a token cast in front (`address.rs`, `cast_in_front`); what a path used is the search's own account, an index of the kernel's log (`tokens/index.rs`), which the count of the finished statement judges, and a token left out is given last (`given_last`, `answer_last`) | elab `tokens/`; kernel `writer/search.rs`, `writer/logged.rs` | 16 (done), then 16b | 26, 33, 34, 35, 40, 41, 47 |
-| Meetings: anti-unification at the ends of a block and a `match`, the read back over a variable; the destination of a block by its node (`loops::hand_on`, `ends_at`); a level of the writer (`loops::WriterLevel`) | elab `meetings.rs`, `paths.rs`, `loops.rs` | 15 (done) | 41 (a loop's head), 42 (logs) |
+| Meetings: anti-unification at the ends of a block and a `match`, the read back over a variable; the destination of a block by its node (`writes::hand_on`, `ends_at`); a level of the writer (`writes::WriterLevel`) | elab `meetings.rs`, `paths.rs`, `loops.rs` | 15 (done) | 41 (a loop's head), 42 (logs) |
 | A part decided unless a loop carries it (`meetings::decided_unless_carried`); a branch no value reaches gives its result by refutation | elab `meetings.rs` | 15 (done) | 41, 42 |
 | `Check::inferable_term`, `Check::motive_matters`; the count's records, each placed where its part is taken (`Event::Part`) | kernel | 15 (done) | 19, 21, 40, 41 |
 | Conditional rules in a tree of their own per head (`Head::conditional`, which conversion, the critical pairs and `Kernel::admit` never read); `Check::conditional_matches(value) -> Vec<Matched { rule, values }>`; the one matcher, called by the arithmetic and the closure; the status per head for the order by which rules end (`Rules::ordered`, `Rules::statuses`; LUS2051 where two rules disagree) | kernel `computation.rs`, `rules_in_force.rs`; elab `conditional.rs` | 31 (done) | 32, 33, 34, 47, 48 |

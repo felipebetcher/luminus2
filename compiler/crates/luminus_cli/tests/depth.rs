@@ -15,6 +15,9 @@
 //!   over a variable and over a call a rule of computation is on;
 //! - a rule of computation whose left side nests as deep, read for the
 //!   order that shows it ends;
+//! - a chain of `retype`s, each pair one by a rule with a condition,
+//!   proved by decided equality in as many instances as the chain has
+//!   links, at a length and at twice it;
 //! - two definitions of one cycle, one under a larger budget that grows
 //!   the stack and one refused for the stack, the same in either order.
 //!
@@ -48,6 +51,11 @@ not = function (b: Bool) -> Bool {
 /// Checks a program of one file over the library, as the programs of
 /// `tests/` are (`runner::base`), and says how many diagnostics it has.
 fn diagnostics(name: &str, text: &str) -> usize {
+    diagnostics_within(name, text, Limits::default())
+}
+
+/// The same, within the budgets of `limits`.
+fn diagnostics_within(name: &str, text: &str, limits: Limits) -> usize {
     let folder = std::env::temp_dir().join(format!("luminus-depth-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&folder);
     std::fs::create_dir_all(&folder).expect("a folder for the test");
@@ -56,15 +64,15 @@ fn diagnostics(name: &str, text: &str) -> usize {
     let roots = vec![(runner::LIBRARY.to_owned(), runner::library())];
     let sources = Sources::load(&roots, &[main], &Map::default(), runner::TARGET, 4)
         .expect("the files are read");
-    let report = runner::base(Limits::default()).check(&sources);
+    let report = runner::base(limits).check(&sources);
     // Again on the smallest stacks, on a thread of the room they are said
     // to have: a walk that nests with no guard overflows it.
     let limits = Limits {
         tuning: Tuning {
             stacks: Stacks::SMALLEST,
-            ..Tuning::default()
+            ..limits.tuning
         },
-        ..Limits::default()
+        ..limits
     };
     let small = std::thread::scope(|scope| {
         std::thread::Builder::new()
@@ -259,6 +267,36 @@ rule = function (w: Wrap) -> Computes(strip({nested}), strip(w)) {{ proved(w) }}
 "
     );
     assert_eq!(diagnostics("rule", &text), 0);
+}
+
+#[test]
+fn a_chain_of_retypes_takes_an_instance_a_link() {
+    // `bytes_of` and `value_at` are each a `retype`, and `retype_retype`
+    // makes two in a row one where the last is no larger. Matched modulo
+    // the classes of the closure, each instance is tried once for its
+    // rule and the classes it binds: `length - 1` instances. Each counts
+    // as a merge, so a budget of merges twice the length refuses any
+    // matching that grows with the ways the chain can be rewritten, as
+    // a matching of values written in place did (281 instances at a
+    // length of 4, 15385 at 6).
+    for length in [16, 32] {
+        let mut chain = String::from("where");
+        for link in 0..length {
+            chain = match link % 2 {
+                0 => format!("bytes_of(at = {chain})"),
+                _ => format!("value_at(T = u64, raw = {chain})"),
+            };
+        }
+        let text = format!(
+            "(Pointer) = std.memory;\n(value_at, bytes_of) = std.bytes;\n\
+             chain = function (where: Pointer(u64)) -> Equal({chain}, where) {{ _ }};\n"
+        );
+        let limits = Limits {
+            merges: 2 * length,
+            ..Limits::default()
+        };
+        assert_eq!(diagnostics_within("retypes", &text, limits), 0, "{length}");
+    }
 }
 
 #[test]

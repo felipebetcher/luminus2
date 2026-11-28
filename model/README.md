@@ -382,7 +382,7 @@ has no type. `at_cell` is `retype` of the range of one cell, read as
 | `fractional_of_access` | fact | `split_part`, `join_part` | `access.v`, `types.v` | less: the instance is the pair of these two moves, `split_part` taking `Splits T`, the premise. The library states it: defined over them, it would capture `content` | |
 | `Frozen` | name | `frozen` | `frozen.v` | | |
 | `Shell` | name | `shell_named`, at a record, at the family of `Access`; at another family, none: its reading is what the instance of `Shelled` of that family assumes | `builtin.v` | | |
-| `fractional_of_shell` | fact | `shell_split`, at a record; `variant_shell_fractional`, at a variant | `builtin.v`, `variant_cells.v` | less: Iris's `Fractional` of the reading, at every `taken` and `kept`, at the family of `Access` only, with no premise; at another family, none: owes that a shell of a family that splits splits, which the instance of `Shelled` of that family assumes | `whole` |
+| `fractional_of_shell` | fact | `shell_split`, at a record; `variant_shell_fractional`, at a variant | `builtin.v`, `variant_cells.v` | same, at the family of `Access`, which the left side of `whole` names: Iris's `Fractional` of the reading, at every `taken` and `kept`, whatever the content holds; at another family, the right side, none: owes that a shell of a family that splits splits, which the instance of `Shelled` of that family assumes | |
 | `at_offset` | name | `at_offset` | `types.v` | | |
 | `Exposed` | name | `exposed`: the address is in the set the machine exposed, and its type has a size | `numbers.v` | | |
 | `Allocation` | name | `alloc` | `types.v` | | |
@@ -995,7 +995,7 @@ The checker trusts these forms of memory
 | the mend of a variant at part 1 | `variant_mend_whole`, `variant_uninit_mend_whole` | `variant_cells.v` | |
 | the start of a constructor `n` in an empty cell: the cut of `access l T Uninit 1` into a shell keeping `n` and an empty access to each field of `n`, its code the store of the tag | `variant_start`, at the tag shape: the store of the tag cuts `access l T Uninit 1` into `variant_shell` at a value `v` of `n` and the empty access to the record of `n`, which `record_uninit_cut_mend` cuts into its fields. Less: the shell of the model names a value, not a constructor alone, so the lemma asks a value of `n`; `variant_mend_whole` mends to any value of `n`, and `variant_uninit_mend_whole` back to `.Uninitialized` | `variant_cells.v` | |
 | a `match` on the address of a variant, through the shell of its cut | `shell_reads_tag`, with `variant_shell_tag` | `variant_cells.v` | |
-| a `match` on the address of a variant, through its access | at the tag shape, `variant_cut_mend`, then `shell_reads_tag`, then `variant_cut_mend` back; at the niche shape, none: owes the load of the niche from `access l T (Init v) q`, given back | `variant_cells.v` | |
+| a `match` on the address of a variant, through its access | at the tag shape, `variant_cut_mend`, then `shell_reads_tag`, then `variant_cut_mend` back; at the niche shape, none: owes the load of the niche from `access l T (Init v) q`, given back. The bytes a load reads are fixed by its number at every width (`le_num_bytes_of`, `wide.v`); what is owed is reading the cells of the niche out of `ty_rep` of the field that holds it inside the access, as `variant_shell_tag` reads the tag out of the shell, and giving them back | `variant_cells.v` | |
 | the cut, the mend and the mend at part 1 of a variant with no tag | `untagged_cut_mend`, `untagged_mend_whole`, `untagged_uninit_mend_whole` | `variant_cells.v` | |
 | the cut, the mend and the mend at part 1 of a variant of the niche shape | `niche_cut_mend`, `niche_mend_whole`, `niche_uninit_mend_whole` | `variant_cells.v` | |
 | the cut and the mend with a shell of a token of another former than `Access`, through its instance of `Shelled` | none: an instance is an `external` of the program that writes it, and assumes its former is cut so; its reading is that of the access, the family in the place of `access` | | |
@@ -1020,10 +1020,11 @@ The checker trusts these forms of memory
   `variant_cells.v`; it names no `kept`, which the checker writes at a
   start (the row above). At another family its reading is what the
   instance of `Shelled` of that family assumes, and the checker reads no
-  tag through it (`luminus_kernel`, `tags.rs`). `fractional_of_shell` and
-  `no_mask_of_shell` take the judgment of the token of the family as a
-  premise, which holds at the family of `Access` but for `Splits` of a
-  cell type whose content holds a token with no part.
+  tag through it (`luminus_kernel`, `tags.rs`). `no_mask_of_shell` takes
+  the judgment of the token of the family as a premise, which holds at the
+  family of `Access`. `fractional_of_shell` asks that the family is the
+  family of `Access` or that its token splits, so a shell of an access
+  splits whatever its content holds, as the model proves.
 
 ## Where the reading of concurrency differs from the library
 

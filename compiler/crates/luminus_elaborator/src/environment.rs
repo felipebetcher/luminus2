@@ -283,7 +283,6 @@ pub(crate) fn closes(check: &mut Elaborator<'_>) -> Elab<()> {
         fields.push((name, reached.type_));
         seen.push((reached.local, reached.path));
     }
-    let depth = check.elaboration.scope.len();
     let tuple = crate::signatures::tuple_type_driven(
         check,
         fields.len(),
@@ -301,7 +300,6 @@ pub(crate) fn closes(check: &mut Elaborator<'_>) -> Elab<()> {
         |_, _, _, _| Ok(DefaultPart::Found),
         |check, _, local| check.elaboration.enter(None, local),
     );
-    check.elaboration.leave(depth);
     let tuple = tuple?;
     let value = check.value(&tuple)?;
     check.given_up(tuple);

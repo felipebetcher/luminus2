@@ -7,8 +7,9 @@
 # `refused/<branch>`: its last commit says why, and `land.sh` on the other
 # side prints it.
 #
-# It runs until it is stopped. While it is not running, a landing from
-# another machine waits, and gives up after an hour.
+# It runs until it is stopped; with the argument `once` it lands what waits
+# and ends. While none runs, a landing from another machine waits, and gives
+# up after an hour.
 set -u
 cd "$(git rev-parse --show-toplevel)" || exit 1
 PATH="$HOME/.cargo/bin:$PATH"
@@ -22,6 +23,7 @@ while :; do
     git fetch -q --prune origin main '+refs/heads/land/*:refs/remotes/origin/land/*'
     ref=$(git for-each-ref --sort=committerdate --format='%(refname)' refs/remotes/origin/land/ | head -1)
     if [ -z "$ref" ]; then
+        [ "${1:-}" = once ] && exit 0
         sleep 20
         continue
     fi

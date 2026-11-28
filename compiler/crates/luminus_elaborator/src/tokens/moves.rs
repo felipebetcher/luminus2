@@ -442,47 +442,6 @@ pub(crate) fn memory_value(
     ))
 }
 
-/// The arguments of a value that is a call of a member of the module of
-/// memory, read as written; none for any other value.
-pub(super) fn memory_call(
-    check: &mut Elaborator<'_>,
-    value: Value,
-    name: Role,
-) -> Elab<Option<Vec<Value>>> {
-    let Some((home, named)) = check.elaboration.role(name) else {
-        return Ok(None);
-    };
-    // A call of a member with no body is a rigid value, and of a
-    // definition a neutral one.
-    let read = check.read_through(value)?;
-    let arguments = match read {
-        Value::Neutral(neutral) => match crate::equality::called(check, neutral) {
-            Some((Some(block), member, arguments))
-                if member == named && std::sync::Arc::ptr_eq(home, block) =>
-            {
-                arguments
-            }
-            _ => return Ok(None),
-        },
-        _ => match check.shape(read)? {
-            (Shape::Rigid(of, Some(arguments)), _)
-                if of.member == named
-                    && of
-                        .block
-                        .is_some_and(|block| std::sync::Arc::ptr_eq(home, block)) =>
-            {
-                arguments
-            }
-            _ => return Ok(None),
-        },
-    };
-    let mut values = Vec::with_capacity(arguments.count());
-    for position in 0..arguments.count() {
-        values.push(check.argument_at(arguments, position)?);
-    }
-    Ok(Some(values))
-}
-
 /// The content asked of a token: the token where its content is that one;
 /// where `.Uninitialized` is asked of a content of class `free`, the token
 /// after `forget`; where a full content is asked of a full one, the token
@@ -656,10 +615,15 @@ pub(crate) fn token_walked(check: &mut Elaborator<'_>, held: &Held) -> Elab<Type
     check.walked_apart(|check| written(check, &held))
 }
 
-/// A value as the operand of a move, counted where the rule that takes
-/// it places it (`Check::written_operand`).
+/// A value as the operand of a move, written back and counted where the
+/// rule that takes it places it (`Check::written_operand`). A function or a
+/// tuple has no type of its own, so it is written back where the binder
+/// that takes it stands, at the binder's type (`Operand::Value`).
 pub(crate) fn value_operand(check: &mut Elaborator<'_>, node: Node, value: Value) -> Elab<Operand> {
-    let part = check.walked_apart(|check| Ok::<_, Stop>(check.written_operand(value)?))?;
+    if matches!(check.force(value)?, Value::Function(_) | Value::Tuple(_)) {
+        return Ok(Operand::Value { node, value });
+    }
+    let part = check.walked_apart(|check| Ok::<_, Stop>(check.written_operand(value, None)?))?;
     Ok(Operand::Walked { node, part })
 }
 

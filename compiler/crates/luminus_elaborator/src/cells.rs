@@ -246,7 +246,7 @@ pub(crate) fn read(
     cell: Cell,
 ) -> Elab<luminus_kernel::Typed> {
     if matches!(check.standing(), luminus_kernel::Standing::Erased) {
-        let Some(held) = crate::tokens::held_at(check, Value::Local(at))? else {
+        let Some(held) = crate::tokens::held_at(check, node, Value::Local(at))? else {
             return Err(check.elaboration.error_found_by(
                 Code::NoAccessHere,
                 "memory.md",
@@ -501,7 +501,7 @@ pub(crate) fn field_of(
             let address = check.value(&at)?;
             let stated = match known {
                 Some(known) => Some(known),
-                None => crate::tokens::stated_constructor(check, of, address)?,
+                None => crate::tokens::stated_constructor(check, node, of, address)?,
             };
             match stated {
                 Some(constructor) => (
@@ -575,7 +575,7 @@ pub(crate) fn content_field(
             Message::new("no access to this cell is in scope"),
         )
     };
-    let Some(content) = crate::tokens::held_at(check, address)? else {
+    let Some(content) = crate::tokens::held_at(check, node, address)? else {
         return Err(no_access(check));
     };
     let Some(record) = check.cell_record(of)? else {
@@ -624,7 +624,6 @@ pub(crate) fn cell_type(
         };
     };
     let count = check.cell_binder_types(of, field, &[])?.len();
-    let depth = check.elaboration.scope.len();
     let bound = std::cell::RefCell::new(Vec::with_capacity(count));
     let typed = crate::signatures::tuple_type_driven(
         check,
@@ -654,6 +653,5 @@ pub(crate) fn cell_type(
             bound.borrow_mut().push(variable);
         },
     );
-    check.elaboration.leave(depth);
     Ok(check.value(&typed?)?)
 }

@@ -75,3 +75,12 @@ ghost_given = function (p: Pointer(Noted), n: ghost Natural, held: Access(p, .Un
     mutable p.value = 4;
     (held = _)
 };
+
+// A cell of an array is started as a cell of its own, and a later path to
+// it, through another name its index binds, reads the shell the start
+// left.
+started_cell = function (p: Pointer(Array(Seat, 2)), held: Access(p, [Content(Seat).Uninitialized; 2])) -> (held: Access(p, _)) {
+    mutable p.dereference[0] = .Taken(guest = 1, since = .Uninitialized);
+    mutable p.dereference[0].since = 2;
+    (held = _)
+};

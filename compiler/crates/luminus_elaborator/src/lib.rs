@@ -30,6 +30,7 @@ mod functions;
 mod heads;
 mod judgment;
 mod kept;
+mod labels;
 mod literals;
 mod local;
 mod log_entries;
@@ -65,6 +66,7 @@ mod usage;
 mod valid;
 mod views;
 mod walk;
+mod writes;
 
 pub use blocks::{BlockSource, PathWritten, blocks, exported, mentions, reaches, written};
 pub use definition::{elaborate, shape_key_of};

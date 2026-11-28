@@ -308,7 +308,8 @@ arm of the work (`luminus_cli/tests/structure.rs`).
   of one value left out, or of a type that may be one once the call
   fixes it, and those whose type the driver searches for (a fact of the
   elaborator, which it answers as a step, `GivenLast`), the binders
-  left out their types read and
+  left out their types read but a proposition, which a type reads for
+  nothing but that its proof is one, and
   those left out whose types read them, but none the call computes (a
   key of a call that is compiled, `computed_binder`), which has no
   variable to stand for it, and none a binder given in its turn reads.
@@ -405,7 +406,10 @@ arm of the work (`luminus_cli/tests/structure.rs`).
   the term.
 - `count.rs` is the log of the count of uses. A rule of typing says
   where each part stands before it asks its driver for the part, and logs
-  what it binds, what is used and each call. One engine replays it, each
+  what it binds, what is used and each call. It says the kind of the code
+  where the walk stands (`Check::kind_here`: erased, tracked in a
+  tracked function, or code that runs), which a driver gives a join
+  point. One engine replays it, each
   event once (`replay.rs`, `Engine`): an elaborator over each statement
   of a sequence of the definition's own once it is finished, where no
   attempt is open and every unknown so far is solved
@@ -1313,7 +1317,9 @@ arm of the work (`luminus_cli/tests/structure.rs`).
   that the block in work states it read (`Check::stated_mention`). A
   match that meets an unsolved unknown waits, and the comparison is
   stuck. `Check::conditional_matches` is the same walk of the tree of the
-  rules with a condition, every leaf kept, for the decided procedures;
+  rules with a condition, every leaf kept, for the decided procedures,
+  each position a left side names a call at read as every member of its
+  class where the caller gives the classes it found (`Classes`);
   `Kernel::admit` refuses a block that states such a rule.
 - `rule_stands.rs` is what LUS2051 asks of a lemma that states a rule:
   the recursive path order with a status for each member, the open ones
@@ -1551,7 +1557,7 @@ by rows, at a sort too, `cast` and `ap`, a `match` on a proof by its
 indices, the hypotheses of a branch, a class of a quotient, the equality
 of two and a `match` on one that gives data, and rule 4. Not there yet: a
 cast on a constructor of a `type` with an index whose indices do not
-convert, which waits; what an `Equal` stands for kept across its
+convert, which waits, but for a field of it (`cast.rs`, `cast_projected`); what an `Equal` stands for kept across its
 openings.
 The rules of computation are there, a number in a left side, a list
 written in one and a closed `Natural` read as a constructor included, and

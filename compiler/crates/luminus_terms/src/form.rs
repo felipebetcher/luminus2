@@ -387,7 +387,7 @@ pub struct Stated {
 
 /// An index a former declares a log: the position of its binder among
 /// the former's, and the member that is its monoid, a function of the
-/// binders before it to the `Monoid` of the prelude at the binder's type.
+/// binders up to it to the `Monoid` of the prelude at the binder's type.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Log {
     pub binder: u32,

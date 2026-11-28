@@ -51,8 +51,10 @@ it is for, the rule it runs, its cost and what it does not read yet.
 - `cells`: a binder with an address, and a value in no place that is
   indexed, as a cell in the frame.
 - `conditional`: the rules of computation with a condition, read by the
-  two decided procedures: matched by the kernel's tree, each condition a
-  part of the goal, each instance a hypothesis; and the rules of a goal
+  two decided procedures: matched by the kernel's tree modulo the
+  classes of a congruence closure, each instance tried once for its rule
+  and the classes it binds, each condition a part of the goal, each
+  instance an equation given to the closure; and the rules of a goal
   (`Gives`), each proving a goal of its head under its conditions
   (`by_rules`), which the driver asks where the decider of the head does
   not prove it.
@@ -131,28 +133,33 @@ it is for, the rule it runs, its cost and what it does not read yet.
   keeps, of a cut and of a cut by `Divisible` where a step stands are its
   (`content_value`, `content_constructor`, `kept_constructor`,
   `cut_pieces`, `divided_pieces`).
-- `kept`: what an answer kept across steps of the walk read, the
-  deepest refinement its reading read (`Stamp`), and where it still
-  holds; nothing kept is read again where the run takes no shortcut.
 - `judgment`: the decider of the judgments read off a type, `Objective`,
   `Splits`, `Capturable`, `NoSize`, `Plain`, `NoMask` and `OneValue`: the kernel's
   walk with the facts of the scope as data, and each premise of an
   instance that is no judgment it hands back searched, in its order, as a
   part of the goal (`Goal::named_part`).
+- `kept`: what an answer kept across steps of the walk read, the
+  deepest refinement its reading read (`Stamp`), and where it still
+  holds; nothing kept is read again where the run takes no shortcut.
+- `labels`: the code after a part that jumps out of itself, a label
+  bound in front of its statement whose entry is the part, with the
+  drivers of a label (`label_bound`, `label_ended`).
 - `literals`: numbers, floats, lists, a value repeated, vectors, strings
   and the address of a constant.
 - `local`: a member a block binds by name, written over the locals it
   mentions, a `type` that nothing binds as the block of its shape, and
   the label of a `type`.
 - `log_entries`: logs (`#[log(binder = monoid)]`): the monoid of each
-  written as a member of its own over the former's binders before its
-  index, and stated on the former (`Stated::logs`).
+  written as a member of its own over the former's binders up to its
+  index, and stated on the former (`Stated::logs`); the one reader of
+  the logs of a token's former (`logs_of`); and the taking off of the
+  start of a log from an index (`taken_off`), which the search reads
+  where a type asks entries to be found (`answers`).
 - `logs`: what the elaboration of a block appends, held in one value so
   that an attempt given up drops all of it.
-- `loops`: a write to a local, a `loop`, a function in a body that calls
-  itself, and the ends and labels of parts that write or jump, with the
-  drivers of the end of a join point and of a label (`join_ended`,
-  `label_bound`, `label_ended`).
+- `loops`: a `loop`, a function in a body that calls itself, the
+  jumps to them and what a join point is handed, with the driver of the
+  end of a join point (`join_ended`).
 - `marks`: what the prefixes at the head of a node say, read in one
   place.
 - `measure`: the measure the checker finds where a part calls itself
@@ -198,7 +205,9 @@ it is for, the rule it runs, its cost and what it does not read yet.
   depth, and the local used whole after it.
 - `resolve`: what a name and a path of the source stand for.
 - `roles`: the roles the compiler reads, the run's table of their
-  declarations, and the one lookup, `Elaboration::role`.
+  declarations, the one lookup, `Elaboration::role`, and the one finder
+  of a call of the member that plays a role (`library_call`), read
+  through bindings, rigid or waiting.
 - `root_module`: `main` of the root module of a build, its type and
   where it may be named.
 - `rows`: the rows of a `match` and of a binding by a pattern, written as
@@ -207,7 +216,9 @@ it is for, the rule it runs, its cost and what it does not read yet.
 - `signatures`: the binders of a function type as the source writes
   them, the holes in the place of their arguments, and the one driver
   of a telescope of binders, of a function type and of a tuple type
-  (`function_type_driven`, `tuple_type_driven`).
+  (`function_type_driven`, `tuple_type_driven`), each of which, as
+  `functions::function_driven`, leaves the scope as it found it on every
+  path, so no caller leaves the binders it entered open.
 - `some`: some value of a type, which is a tuple type to the kernel,
   told by its shape (`Check::some_type`): where one is formed, packed,
   gone through and viewed (`viewed`), and the some-type a local's cell is
@@ -227,7 +238,8 @@ it is for, the rule it runs, its cost and what it does not read yet.
   the order they are answered in (`mod.rs`), what a request is and which
   candidates answer it (`request.rs`), what the path used, read from
   an index of the kernel's log of its own (`index.rs`), the answer by an address
-  (`address.rs`), a request whose address waits on a `match` answered
+  and the one reader of the tokens at an address, through the class of
+  its root (`address.rs`, `at_address`), a request whose address waits on a `match` answered
   under each constructor of its scrutinee, the tokens each case finds
   taken apart in front by a `match` the search writes (`cases.rs`), the
   mend (`mend.rs`), the cut and the mend of a token
@@ -263,6 +275,9 @@ it is for, the rule it runs, its cost and what it does not read yet.
   unknown it waits on, and what one chooses for itself where its
   statement or its definition ends (`Chosen`), walked by the rule of its
   form, which cannot wait again.
+- `writes`: a write to a local, a part that writes, the ends of a part
+  (`Ends`, `exit`, `hand_on`) and the rebinding of the scope over the
+  binders of a loop (`Rebinding`).
 
 ## Across modules
 

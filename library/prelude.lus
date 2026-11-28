@@ -3266,6 +3266,16 @@ public contents_keep_length = function (T: Type = _, items: List(T)) -> Computes
     }
 };
 
+// The contents of `count` copies of an item are `count` cells that hold it:
+// `[item; count]` seen as its cells, as a list of cells written so reads it.
+public contents_of_replicate_hold_item = function (T: Type = _, count: Natural = _, item: T)
+    -> Computes(contents(replicate(count, item)), replicate(count, Content.Initialized(item))) {
+    match count {
+        .Zero { .Reflexivity }
+        .Successor(_) { prepend_same(self(item)) }
+    }
+};
+
 // A write inside the full part of an array, which a `spare` part follows, is a
 // set_nth of the items: the content of a ArrayList after a store.
 public update_inside_items_sets_element = function (

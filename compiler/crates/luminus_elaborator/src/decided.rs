@@ -23,7 +23,8 @@
 //! call of a lemma of the library, in this order: of two values of a
 //! type with a view, that their numbers differ or are equal
 //! (`through_views`); of each atom read that is the number of a view, its
-//! range (`ranges`), and the bounds of a `depth`
+//! range (`ranges`); of each that is the number of an address in hand,
+//! its bound by `held_bounded` (`in_hand_bounds`); the bounds of a `depth`
 //! (`judgment.rs`, `depth_bounds`); the step of each `length` of a
 //! content that the problem reads as an atom, in the order found
 //! (`contents.rs`, `length_steps`). The problem is read again with them
@@ -116,12 +117,13 @@ fn from_hypotheses(
     // brings atoms of its own, which are stepped in turn: each is a part
     // of the list before it, so the steps end.
     let mut made = ranges(check, &reading)?;
+    made.extend(in_hand_bounds(check, &reading)?);
     made.extend(crate::judgment::depth_bounds(check, goal, &reading)?);
     // The steps of the atoms: the length of a list seen as an array, and
     // the rules with a condition (`conditional.rs`), whose right sides
     // bring atoms of their own, read in turn.
     let mut stepped = Vec::new();
-    let mut visited = crate::conditional::Visited::default();
+    let mut stepping = crate::conditional::Stepping::default();
     let mut undecided = Vec::new();
     let mut conditions = Vec::new();
     let mut reading = reading;
@@ -131,7 +133,8 @@ fn from_hypotheses(
             &reading,
             &mut stepped,
         )?);
-        let rules = crate::conditional::steps(check, goal, &atoms_read(&reading), &mut visited)?;
+        let roots = typed_atoms(check, &reading)?;
+        let rules = crate::conditional::steps(check, goal, &roots, &mut stepping)?;
         if let Some(budget) = rules.stopped {
             return Ok(Answer::Fails(Failure::Stopped(budget)));
         }
@@ -294,6 +297,31 @@ fn atoms_read(reading: &Reading) -> Vec<Value> {
         .collect()
 }
 
+/// The atoms of a reading, each with its type: the type it waits at,
+/// else the `Natural` or the `Integer` it stands for.
+fn typed_atoms(check: &mut Elaborator<'_>, reading: &Reading) -> Elab<Vec<(Value, Value)>> {
+    let mut typed = Vec::new();
+    for stands in &reading.unknowns {
+        let (atom, role) = match stands {
+            StandsFor::Natural(atom) => (*atom, Some(crate::roles::Role::Natural)),
+            StandsFor::Above(atom) | StandsFor::Below(atom) => {
+                (*atom, Some(crate::roles::Role::Integer))
+            }
+            StandsFor::Fraction(atom) => (*atom, None),
+            _ => continue,
+        };
+        let type_ = match (check.type_of_waiting(atom)?, role) {
+            (Some(type_), _) => Some(type_),
+            (None, Some(role)) => crate::contents::library_value(check, role, &[])?,
+            (None, None) => None,
+        };
+        if let Some(type_) = type_ {
+            typed.push((atom, type_));
+        }
+    }
+    Ok(typed)
+}
+
 /// A problem searched within the operations the question in work has left,
 /// which it spends (`deciders::budget`).
 fn searched(
@@ -330,6 +358,47 @@ fn ranges(check: &mut Elaborator<'_>, reading: &Reading) -> Elab<Vec<(Value, Val
         };
         if let Some(range) = crate::views::range_of(check, *atom)? {
             made.push(range);
+        }
+    }
+    Ok(made)
+}
+
+/// The bound of each address read whose `Pointer` the program has in
+/// hand (`language/memory.md`, Addresses): `held_bounded` at it, a
+/// hypothesis whose type, `Bounded(at)`, the reading reads as numbers.
+/// The kernel checks that the value is in hand. O(the atoms).
+fn in_hand_bounds(check: &mut Elaborator<'_>, reading: &Reading) -> Elab<Vec<(Value, Value)>> {
+    use crate::roles::Role;
+    let mut made = Vec::new();
+    let mut bounded = Vec::new();
+    for stands in &reading.unknowns {
+        let (StandsFor::Natural(atom) | StandsFor::Above(atom)) = stands else {
+            continue;
+        };
+        // The atom is the number of the address through its view.
+        let weak = check.weak_head(*atom)?;
+        let Some((_, arguments)) = check.application(weak)? else {
+            continue;
+        };
+        let Some(&number_of) = arguments.last() else {
+            continue;
+        };
+        let Some(call) = crate::roles::library_call(check, number_of, &[Role::AddressOf])? else {
+            continue;
+        };
+        let [_, at] = call[..] else {
+            continue;
+        };
+        let Value::Local(local) = check.force(at)? else {
+            continue;
+        };
+        if bounded.contains(&local) || !matches!(check.in_hand(local), Ok(true)) {
+            continue;
+        }
+        bounded.push(local);
+        let type_ = check.local_type(local);
+        if let Some(fact) = crate::contents::lemma(check, Role::HeldBounded, &[type_, at])? {
+            made.push(fact);
         }
     }
     Ok(made)

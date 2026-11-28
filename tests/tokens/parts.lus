@@ -15,6 +15,13 @@ halves = function (at: Pointer(u64), value: ghost u64, held: Access(at, value))
     (got = got, left = _)
 };
 
+// The whole is given as two halves in one call: the half the first
+// request took is no candidate of the second.
+split_in_two = function (at: Pointer(u64), value: ghost u64, held: Access(at, value))
+    -> (one: Access(at, value, part = 1/2), other: Access(at, value, part = 1/2)) {
+    (one = _, other = _)
+};
+
 // Two halves are joined where the whole is asked.
 joined = function (at: Pointer(u64), value: ghost u64,
                    one: Access(at, value, part = 1/2), other: Access(at, value, part = 1/2))

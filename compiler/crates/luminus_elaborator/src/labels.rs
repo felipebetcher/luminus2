@@ -1,0 +1,302 @@
+//! A label: the code after a part that jumps out of itself
+//! (`language/values.md`, `loop`, The translation).
+//!
+//! A block, `match` or `loop` that jumps out of itself and is the whole
+//! value of its statement is the entry of a label bound in front of the
+//! statement: its ends call the label with what it writes, its value and
+//! what is used once after it, and the rest of the sequence is the
+//! label's body (`label`). One inside an expression is the entry of a
+//! label the same way, bound in front of its statement in the order the
+//! statement runs: the terms of the statement written before it are
+//! raised under the label's parameters (`front.rs`), and the rest of the
+//! statement is the start of the label's body. A statement form that
+//! takes the value of a part that jumps out of itself some other way than
+//! by a name, as a pattern does, joins `label` where it walks it.
+//!
+//! Not read yet: a token given back in the entry of a label, which does
+//! not reach the label's body.
+//!
+//! Time: O(the names handed to the label) for its signature, and one
+//! statement in front. Space: one entry for the entry's ends.
+
+use luminus_kernel::{BinderPart, DefaultPart, Expected, Fresh, Typed, Value};
+use luminus_syntax::{Expression, Node};
+
+use crate::elaboration::{Elab, Elaborator, Stop, node as at_node};
+use crate::expression::{check_against, stand_at, unknown_type};
+use crate::front;
+use crate::loops::{Handed, InWork, Recursive, calls_a_loop, handed_locals, not_a_jump, standing};
+use crate::writes::{
+    Ends, Rebinding, WriterLevel, begin_ends, end_ends, places_of, read_after, type_of,
+    written_locals,
+};
+
+/// The rule of a statement that binds a label, from its type to its name
+/// bound, driven: `written` walks the type in the position the rule
+/// entered (`luminus_kernel`, `join.rs`).
+pub(crate) fn label_bound<'s>(
+    check: &mut Elaborator<'s>,
+    sequence: &mut luminus_kernel::Sequence,
+    written: impl FnOnce(&mut Elaborator<'s>) -> Elab<Typed>,
+) -> Elab<luminus_kernel::LabelBinding> {
+    let declaring = check.label_begins(Fresh::NEW, sequence, None)?;
+    let written = written(check)?;
+    let typed = declaring.answer(check, written)?;
+    let typed = crate::unify::next(check, typed)?;
+    Ok(typed.bound(check, sequence)?)
+}
+
+/// The end of the rule of a statement that binds a label, driven: its
+/// entry compared with the type of the sequence, then its parameters
+/// bound, each named as `names` says, and the rest of the sequence
+/// opened as its body. The answer is the parameters.
+pub(crate) fn label_ended(
+    check: &mut Elaborator<'_>,
+    sequence: &mut luminus_kernel::Sequence,
+    binding: luminus_kernel::LabelBinding,
+    entry: Typed,
+    names: &[Option<&str>],
+) -> Elab<Vec<Value>> {
+    let entry = binding.entry(check, entry)?;
+    let entry = crate::unify::next(check, entry)?;
+    let interned: Vec<Option<luminus_terms::Name>> = names
+        .iter()
+        .map(|name| name.map(|name| check.writer_mut().name(name)))
+        .collect();
+    Ok(entry.ends(check, sequence, &interned)?)
+}
+
+/// Whether a part is a block, a `match` or a `loop` whose syntax calls a
+/// loop in work around it: a jump out of the part. O(the nodes of the
+/// part).
+pub(crate) fn jumps_out(check: &Elaborator<'_>, node: Node) -> bool {
+    let statement = check.elaboration.statement;
+    matches!(
+        statement.expression(node),
+        Expression::Block { .. } | Expression::Match { .. } | Expression::Loop { .. }
+    ) && calls_a_loop(check, node)
+}
+
+/// The locals of the scope a part writes that are read after it, and
+/// those used once that are named after it in the body of the innermost
+/// loop in work or that the loop hands on: what a label after the part
+/// takes, since its body reads nothing used once from before it
+/// (`luminus_kernel`, `join.rs`). Such a name is the loop's, so every
+/// end of the loop hands it on. O(the forms around the part, and the log
+/// of the places of each name).
+fn handed_to_label<'s>(
+    check: &mut Elaborator<'s>,
+    node: Node,
+) -> Elab<(Vec<&'s str>, Vec<Handed<'s>>)> {
+    let written = written_locals(check, node)?;
+    let written = read_after(check, node, &written);
+    let run = &mut check.elaboration;
+    let statement = run.statement;
+    // A call of the loop in work after the part passes all it writes
+    // and carries.
+    let Some((until, handed, also)) = run.context.last::<InWork>().map(|in_work| {
+        (
+            in_work.node,
+            in_work.written.clone(),
+            in_work
+                .carried
+                .iter()
+                .copied()
+                .filter(|handed| !handed.cell)
+                .collect::<Vec<_>>(),
+        )
+    }) else {
+        return Err(luminus_kernel::Wrong::Malformed.into());
+    };
+    let (places, _) = run
+        .of_statement
+        .name_places
+        .get_or_insert_with(|| places_of(statement));
+    let end =
+        |node: Node| (statement.first_token(node).index() + statement.token_count(node)) as u32;
+    let (from, to) = (end(node), end(until));
+    let mut after: Vec<&'s str> = places
+        .iter()
+        .filter(|(_, places)| {
+            let first = places.partition_point(|&place| place < from);
+            places.get(first).is_some_and(|&place| place < to)
+        })
+        .map(|(name, _)| *name)
+        .chain(handed)
+        .collect();
+    after.sort_unstable();
+    after.dedup();
+    let carried = handed_locals(check, after, &also, &written, false)?;
+    Ok((written, carried))
+}
+
+/// A part that jumps out of itself, the whole value of its statement,
+/// with code after it (`language/values.md`, `loop`, The translation):
+/// the code after it, to the end of its sequence, is a label bound in
+/// front of the statement, whose entry is the part. An end of the part
+/// that does not jump calls the label with what the part writes, its
+/// value and what is used once after it; the label's parameters are
+/// those names from then on, and the part is its value. So the code
+/// after the part is the rest of the same sequence, and nothing nests
+/// for the number of such parts. `declared` is the type of the value,
+/// where the statement writes one.
+pub(crate) fn label<'s>(
+    check: &mut Elaborator<'s>,
+    node: Node,
+    declared: Option<Expected>,
+) -> Elab<Typed> {
+    let (written, carried) = handed_to_label(check, node)?;
+    let value = match declared {
+        Some(declared) => declared,
+        None => {
+            let typed = unknown_type(check, at_node(node))?;
+            check.as_expected(&typed)?
+        }
+    };
+    let declared_value = value;
+    let Some(mut writing) = front::take(check) else {
+        return Err(not_a_jump(check, node));
+    };
+    // The sequence stands at an end of a part in work, whose jumps stand
+    // at the ends of the part.
+    let at = writing.ends.zip(writing.sequence.expected());
+    let Some((outer, result)) = at else {
+        front::put(check, writing);
+        return Err(not_a_jump(check, node));
+    };
+    // The entry is checked against a type of its own, which the type of
+    // the sequence solves, so that its ends are told from any other.
+    let own = unknown_type(check, at_node(node))?;
+    let own = check.as_expected(&own)?;
+    let statement = writing.statement;
+    let kind = check.kind_here();
+    let names: Vec<Option<&'s str>> = written
+        .iter()
+        .map(|name| Some(*name))
+        .chain([None])
+        .chain(carried.iter().map(|handed| handed.name))
+        .collect();
+    let mut bound = Vec::with_capacity(names.len());
+    let mark = check.began().raised();
+    let outcome = crate::front::write_in_front(check, statement, (), |check, ()| {
+        let binding = label_bound(check, &mut writing.sequence, |check| {
+            label_signature(
+                check,
+                kind,
+                (&written, &carried),
+                value.type_(),
+                result.type_(),
+            )
+        })?;
+        // The label is a name of the sequence with no name of the source.
+        check.elaboration.enter(None, binding.name());
+        crate::unify::fits(check, own.type_(), result.type_(), at_node(node))?;
+        let depth = check.elaboration.scope.len();
+        let ends = begin_ends(
+            check,
+            node,
+            Ends {
+                result: own,
+                written: written.clone(),
+                carried: carried.clone(),
+                value: value.type_(),
+                label: match binding.name() {
+                    Value::Local(local) => Some((local, outer)),
+                    _ => None,
+                },
+                depth,
+                meeting: None,
+                tails: Vec::new(),
+            },
+        );
+        // The entry is a body of its own, where what it binds in front
+        // stands.
+        let entry = front::body(check, (own, Some(ends)), |check| {
+            check_against(check, node, own)
+        });
+        end_ends(check);
+        let entry = entry?;
+        let parameters = label_ended(check, &mut writing.sequence, binding, entry, &names)?;
+        bound.extend(names.iter().copied().zip(parameters));
+        Ok::<_, Stop>(())
+    });
+    for (field, (name, local)) in bound.iter().enumerate() {
+        match field.checked_sub(written.len() + 1) {
+            Some(at) => writing.entered_standing_for(check, *name, *local, carried[at].origin),
+            None => {
+                writing.entered(check, *name, *local);
+            }
+        }
+    }
+    // The entry gives the value of the sequence: what its calls give
+    // that is a new value, the sequence gives, and not the statement in
+    // work, which takes the label's parameter.
+    let verdict = check.verdict_since(mark);
+    let members = check.undecided_since(mark).to_vec();
+    writing.holds.join(verdict, &members);
+    check.bound_since(mark);
+    front::put(check, writing);
+    outcome?;
+    stand_at(check, at_node(node));
+    let Some(&(_, Value::Local(value))) = bound.get(written.len()) else {
+        return Err(luminus_kernel::Wrong::Malformed.into());
+    };
+    let parameter = check.variable(Fresh::NEW, value)?;
+    crate::expression::checked(check, node, parameter, declared_value)
+}
+
+/// The function type of a label: what its part writes and is used once
+/// after it at their types, and its value, to the type of its sequence.
+fn label_signature<'s>(
+    check: &mut Elaborator<'s>,
+    kind: luminus_terms::Kind,
+    (written, carried): (&[&'s str], &[Handed<'s>]),
+    value: Value,
+    result: Value,
+) -> Elab<Typed> {
+    let mut given: Vec<(Option<&'s str>, Value)> = Vec::new();
+    for name in written {
+        given.push((Some(*name), type_of(check, name)?));
+    }
+    given.push((None, value));
+    for &handed in carried {
+        let local = standing(check, handed)?;
+        given.push((handed.name, check.local_type(local)));
+    }
+    let rebinding = Rebinding::of(check, written, true, carried)?;
+    let level = WriterLevel::now(check);
+    let typed = crate::signatures::function_type_driven(
+        check,
+        given.len(),
+        Some(kind),
+        (None, None),
+        |check, position, _| {
+            let (name, type_) = given[position];
+            let type_ = rebinding.written(check, type_, level, position)?;
+            let name = name.map(|name| check.writer_mut().name(name));
+            Ok::<_, Stop>(BinderPart {
+                name,
+                mark: None,
+                constant: false,
+                type_,
+            })
+        },
+        |_, _, _, _| Ok(DefaultPart::Written),
+        |check, position, local| check.elaboration.enter(given[position].0, local),
+        |check, _| Ok(check.written_typed(result)?),
+    );
+    Ok(typed?.0)
+}
+
+/// The join point a label names, where no local bound since hides it.
+pub(crate) fn label_join(check: &Elaborator<'_>, name: &str) -> Option<luminus_kernel::Local> {
+    let run = &check.elaboration;
+    let (_, recursive) = run
+        .context
+        .iter::<Recursive>()
+        .find(|(_, recursive)| recursive.label == Some(name))?;
+    match run.find_depth(name) {
+        Some(depth) if depth >= recursive.depth => None,
+        _ => Some(recursive.join),
+    }
+}

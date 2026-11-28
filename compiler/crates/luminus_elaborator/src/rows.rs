@@ -61,7 +61,7 @@
 //! its sides, each giving the tuple of the names it bound, and the
 //! statement that opens the tuple. With `else`, the rest of the block is a
 //! label whose entry is the `match` of its sides and of its other
-//! branches, each side calling it (`loops.rs`, `label`). A pattern as a
+//! branches, each side calling it (`labels.rs`, `label`). A pattern as a
 //! binder of a lambda is a binding of the binder at the head of the body.
 //!
 //! **What a branch binds.** The hypotheses of a branch are names of the
@@ -302,7 +302,7 @@ pub(crate) fn match_rows<'s>(
         front::put(check, writing);
         joined?;
     }
-    let ends = crate::loops::ends_at(check, node);
+    let ends = crate::writes::ends_at(check, node);
     front::body(check, (expected, ends), |check| {
         rows.tree(check, written, expected)
     })
@@ -396,11 +396,11 @@ fn scrutinee_apart(root: Typed) -> Elab<Typed> {
 impl Rows {
     /// The part in work each branch ends: what the `match` ends, and for a
     /// binding with `else`, what the block around it ends, whose value a
-    /// branch after `else` gives (`loops.rs`, `hand_on`).
+    /// branch after `else` gives (`writes.rs`, `hand_on`).
     fn ends(&self, check: &Elaborator<'_>) -> Option<usize> {
         match self.block {
             Some((_, ends)) => ends,
-            None => crate::loops::ends_at(check, self.node),
+            None => crate::writes::ends_at(check, self.node),
         }
     }
 
@@ -1233,7 +1233,7 @@ impl Rows {
                     self.name_places(check, row)?;
                     // A branch ends what the `match` ends.
                     if let Some(ends) = self.ends(check) {
-                        crate::loops::hand_on(check, body, ends);
+                        crate::writes::hand_on(check, body, ends);
                     }
                     match self.block {
                         // A branch after `else` gives the value of the
@@ -1350,7 +1350,7 @@ impl Rows {
                 check
                     .elaboration
                     .context
-                    .get::<crate::loops::Ends>(ends)
+                    .get::<crate::writes::Ends>(ends)
                     .meeting()
             })
             .filter(|&meeting| !crate::meetings::is_decided(check, meeting));
@@ -1358,7 +1358,7 @@ impl Rows {
             // The body ends what the `match` ends, walked once in its join
             // point.
             if let Some(ends) = ends {
-                crate::loops::hand_on(check, body, ends);
+                crate::writes::hand_on(check, body, ends);
             }
             let facts = self.facts(check, rows, body)?;
             let join = Self::join_row(
@@ -1451,10 +1451,7 @@ impl Rows {
         (names, texts, carried, facts): JoinBinders<'_, 's>,
         (expected, meeting): (Expected, Option<usize>),
     ) -> Elab<Value> {
-        let kind = match check.standing() {
-            luminus_kernel::Standing::Erased => luminus_terms::Kind::Erased,
-            _ => luminus_terms::Kind::Runs,
-        };
+        let kind = check.kind_here();
         let all: Vec<Option<&'s str>> = texts
             .iter()
             .map(|text| Some(*text))
@@ -1476,10 +1473,9 @@ impl Rows {
             crate::meetings::decided_unless_carried(check, body, meeting, join)?;
         }
         check.elaboration.enter(None, binding.name());
-        let inside = check.elaboration.scope.len();
-        let level = crate::loops::WriterLevel::now(check);
+        let level = crate::writes::WriterLevel::now(check);
         let rebinding =
-            crate::loops::Rebinding::standing_for(Self::stood_for(check, names, carried)?);
+            crate::writes::Rebinding::standing_for(Self::stood_for(check, names, carried)?);
         let function = crate::functions::function_driven(
             check,
             (binding.expected(), Some(awaited)),
@@ -1508,15 +1504,14 @@ impl Rows {
             // The body reads the binders in place of the locals they stand
             // for, as a loop's does.
             |check, _, asked| {
-                let ends = crate::loops::ends_at(check, body);
-                crate::loops::under_binders(check, (&rebinding, level), |check| {
+                let ends = crate::writes::ends_at(check, body);
+                crate::writes::under_binders(check, (&rebinding, level), |check| {
                     front::body(check, (asked, ends), |check| {
                         check_against(check, body, asked)
                     })
                 })
             },
         );
-        check.elaboration.leave(inside);
         let function = function?;
         let name = binding.name();
         crate::loops::join_ended(check, &mut writing.sequence, binding, function, Some(&[]))?;
@@ -1569,8 +1564,7 @@ impl Rows {
             let mark = check.elaboration.mark_of_local(local);
             given.push((handed.name, check.local_type(local), mark));
         }
-        let depth = check.elaboration.scope.len();
-        let level = crate::loops::WriterLevel::now(check);
+        let level = crate::writes::WriterLevel::now(check);
         let naming = |open: usize| -> Vec<(luminus_kernel::Local, u32)> {
             stands_for[..open]
                 .iter()
@@ -1633,7 +1627,7 @@ impl Rows {
                     let typed = crate::expression::unknown_type(check, at_node(body))?;
                     let value = check.value(&typed)?;
                     let inner = check.waits_on(value)?.ok_or(Wrong::Malformed)?;
-                    let rebinding = crate::loops::Rebinding::standing_for(stands_for.clone());
+                    let rebinding = crate::writes::Rebinding::standing_for(stands_for.clone());
                     crate::meetings::read_under(
                         check,
                         meeting,
@@ -1650,7 +1644,6 @@ impl Rows {
                 Ok(check.written_typed_naming(expected.type_(), &naming)?)
             },
         );
-        check.elaboration.leave(depth);
         Ok(typed?.0)
     }
 
@@ -1863,7 +1856,7 @@ impl Rows {
     /// first side, and the values used once that the rest reads; its
     /// entry is the `match`, whose sides call it and whose other branches
     /// give the value of the block. So the rest is read once and the
-    /// block stays flat, as after a part that jumps (`loops.rs`, `label`).
+    /// block stays flat, as after a part that jumps (`labels.rs`, `label`).
     /// `names` is what the rest is given, from the walk of the tree that
     /// counted its leaves (`bind_rows`).
     fn sides_with_exits<'s>(
@@ -1884,10 +1877,7 @@ impl Rows {
             .map(|text| Some(*text))
             .chain(carried.iter().map(|handed| handed.name))
             .collect();
-        let kind = match check.standing() {
-            luminus_kernel::Standing::Erased => luminus_terms::Kind::Erased,
-            _ => luminus_terms::Kind::Runs,
-        };
+        let kind = check.kind_here();
         let expected = check.sequence_type(&mut writing.sequence)?;
         let node = self.node;
         let mark = check.began().raised();
@@ -1897,7 +1887,7 @@ impl Rows {
         let at = check.statement_depth();
         let made = crate::front::write_in_front(check, at, (), |check, ()| {
             writing.reserve(check, all.len() + 1);
-            let binding = crate::loops::label_bound(check, &mut writing.sequence, |check| {
+            let binding = crate::labels::label_bound(check, &mut writing.sequence, |check| {
                 Self::join_signature(
                     check,
                     (kind, node),
@@ -1918,7 +1908,7 @@ impl Rows {
             });
             self.rest = None;
             let parameters =
-                crate::loops::label_ended(check, &mut writing.sequence, binding, entry?, &all)?;
+                crate::labels::label_ended(check, &mut writing.sequence, binding, entry?, &all)?;
             bound.extend(all.iter().copied().zip(parameters));
             Ok::<_, Stop>(())
         });
@@ -2424,7 +2414,6 @@ fn excluded(check: &mut Elaborator<'_>, node: Node, exclusion: &Exclusion) -> El
         .as_ref()
         .map_or(0, |fields| (fields.count() - fields.given()) as usize);
     let exclusion = *exclusion;
-    let depth = check.elaboration.scope.len();
     // The fields' telescope, given each binder as it is bound, and the
     // binders bound so far.
     let state = std::cell::RefCell::new((fields, Vec::new()));
@@ -2473,7 +2462,6 @@ fn excluded(check: &mut Elaborator<'_>, node: Node, exclusion: &Exclusion) -> El
         },
         |check, _| empty(check, node),
     );
-    check.elaboration.leave(depth);
     let (typed, _) = typed?;
     Ok(check.value(&typed)?)
 }
@@ -2492,7 +2480,6 @@ fn indexed_sides(
     value: Value,
 ) -> Elab<[Value; 3]> {
     let count = indices.len();
-    let depth = check.elaboration.scope.len();
     let state = std::cell::RefCell::new((family, Vec::with_capacity(count)));
     let typed = crate::signatures::tuple_type_driven(
         check,
@@ -2524,7 +2511,6 @@ fn indexed_sides(
             check.elaboration.enter(None, local);
         },
     );
-    check.elaboration.leave(depth);
     let of = check.value(&typed?)?;
     let mut left = indices;
     left.push(exclusion.scrutinee);
@@ -2724,7 +2710,6 @@ fn pattern_value(check: &mut Elaborator<'_>, pattern: Node, type_: Value) -> Ela
 /// `function (Equal(left, right)) -> Empty` at a type, written by the
 /// rule of a function type.
 fn difference(check: &mut Elaborator<'_>, node: Node, sides: [Value; 3]) -> Elab<Value> {
-    let depth = check.elaboration.scope.len();
     let typed = crate::signatures::function_type_driven(
         check,
         1,
@@ -2743,7 +2728,6 @@ fn difference(check: &mut Elaborator<'_>, node: Node, sides: [Value; 3]) -> Elab
         |check, _, local| check.elaboration.enter(None, local),
         |check, _| empty(check, node),
     );
-    check.elaboration.leave(depth);
     let (typed, _) = typed?;
     Ok(check.value(&typed)?)
 }

@@ -111,12 +111,13 @@ struct Bound {
 }
 
 /// A variable with a bound in force: its form over the unknowns, whole
-/// coefficients with no common factor, which of its bounds are, and
-/// whether the two are one value: an equality in force.
+/// coefficients with no common factor, the real part of each of its
+/// bounds that is, and whether the two are one value: an equality in
+/// force. A bound of the integer sort is whole.
 pub(crate) struct Bounded {
     pub(crate) form: Vec<(u32, Integer)>,
-    pub(crate) lower: bool,
-    pub(crate) upper: bool,
+    pub(crate) lower: Option<Rational>,
+    pub(crate) upper: Option<Rational>,
     pub(crate) fixed: bool,
 }
 
@@ -340,8 +341,8 @@ impl Tableau {
             };
             found.push(Bounded {
                 form,
-                lower: lower.is_some(),
-                upper: upper.is_some(),
+                lower: lower.as_ref().map(|bound| bound.value.real.clone()),
+                upper: upper.as_ref().map(|bound| bound.value.real.clone()),
                 fixed,
             });
         }

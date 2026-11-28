@@ -62,7 +62,10 @@
 //! **The class.** A request reads the tokens of its root, of the root
 //! its links lead up to, and of every local the links define under that
 //! one (`unify.rs`, `Hypotheses`, which keeps the tokens by the root of
-//! their address as written). Where two roots do not convert, decided
+//! their address as written). Whoever reads what is at an address reads
+//! the class, through one reader (`tokens/request.rs`, `of_class`), and
+//! compares each token by `relation` (`tokens/address.rs`, `at_address`):
+//! the root as written is a key and no answer. Where two roots do not convert, decided
 //! equality compares the two addresses whole: the congruence closure
 //! decides the pair and writes the proof the cast reads. The class is a
 //! union of roots and not a class of the closure: a token at `a` covers

@@ -296,7 +296,6 @@ pub(crate) fn fueled_type<'s>(
             Ok(check.written_typed(result)?)
         },
     );
-    check.elaboration.leave(depth);
     let (typed, _) = typed?;
     let made = made.ok_or(luminus_kernel::Wrong::Malformed)?;
     Ok((typed, made, count))
@@ -1808,7 +1807,6 @@ fn walk_fueled<'s>(
     check.member_begins(again.fueled);
     let awaited = check.function_caller_begins(again.fueled);
     let expected = check.as_expected(&again.typed);
-    let depth = check.elaboration.scope.len();
     let names = &again.names;
     let count = again.position + 1;
     let walked = expected.map_err(Into::into).and_then(|expected| {
@@ -1842,7 +1840,6 @@ fn walk_fueled<'s>(
             )
         })
     });
-    check.elaboration.leave(depth);
     check.caller_ends();
     check.member_ends();
     let run = &mut check.elaboration;
@@ -1878,7 +1875,7 @@ fn rewritten<'s>(
     let fueled = again.fueled;
     let body = crate::definition::body_driven(check, again.member, |check, expected| {
         let depth = check.elaboration.scope.len();
-        let function = crate::functions::function_driven(
+        crate::functions::function_driven(
             check,
             (expected, Some(awaited)),
             None,
@@ -1940,9 +1937,7 @@ fn rewritten<'s>(
                     })
                 })
             },
-        );
-        check.elaboration.leave(depth);
-        function
+        )
     })
     .and_then(|body| crate::unify::finish(check, first_unknown).map(|()| body));
     check.caller_ends();

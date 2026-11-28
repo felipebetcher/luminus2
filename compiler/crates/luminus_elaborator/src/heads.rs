@@ -83,7 +83,8 @@ use luminus_terms::Read as _;
 use luminus_terms::Unknown;
 
 use crate::elaboration::{Elab, Elaborator, Stop, node as at_node};
-use crate::loops::{Handed, Rebinding, WriterLevel};
+use crate::loops::Handed;
+use crate::writes::{Rebinding, WriterLevel};
 
 /// The head of a loop in work or decided, by its place among
 /// `Elaboration::heads`.
@@ -342,6 +343,27 @@ pub(crate) fn decide(check: &mut Elaborator<'_>, head: usize) -> Elab<()> {
     check.elaboration.heads[head].decided = Some(choices);
     crate::unify::part_ends(check, woken)?;
     Ok(())
+}
+
+/// A head read where a call of its loop that comes back stands
+/// (`loops.rs`, `comes_back`): the call gives the loop's result there,
+/// which reads every part, so each part is kept, as a step that cannot
+/// wait keeps what it reads, and the head is decided over the paths
+/// walked so far. A call walked before that gives a part another value
+/// does not fit its join point, LUS2001 at that call.
+pub(crate) fn decided_where_read(check: &mut Elaborator<'_>, head: usize) -> Elab<()> {
+    if !waits(check, head) {
+        return Ok(());
+    }
+    let parts: Vec<Unknown> = check.elaboration.heads[head]
+        .parts
+        .iter()
+        .map(|part| part.unknown)
+        .collect();
+    for unknown in parts {
+        keeps(check, unknown)?;
+    }
+    decide(check, head)
 }
 
 /// A reading by a step that cannot wait, the one door through which such
@@ -688,10 +710,10 @@ fn holds(
         (at.node, at.parts[part].entry, at.parts[part].type_)
     };
     let asked = match choice {
-        Choice::Kept => crate::loops::telescoped(check, entry)?,
+        Choice::Kept => crate::writes::telescoped(check, entry)?,
         Choice::Follows(at) => {
             let (name, _, view) = check.elaboration.heads[head].parts[part].follows[at];
-            let current = crate::loops::current(check, name)?;
+            let current = crate::writes::current(check, name)?;
             let current = check.value(&current)?;
             match view {
                 Some(view) => number(check, view, current)?,

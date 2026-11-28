@@ -195,17 +195,100 @@ its budget.
    - a rule restated wrongly: LUS2051 at the library, and the programs that
      rest on it fail.
 
-## Order of work
+## State: not finished
 
-1. The kernel's check of `held_bounded`, with its oracle operator: the
-   soundness hole first. Land.
-2. The decider asks the driver for every field; `read_cells_make_valid_array`
-   and the `to_bytes` lemmas go (rule of a goal); `Bounded`'s decider; the
-   rules of the reading in the library. a6.26, a6.27, `rep_of_pack` in
-   `tests/`. Land.
-3. The prefix before a stretch (a6.31) and the tag of the scope (a6.25).
-   Land.
+Landed on `main`:
 
-## Left, and what was learned
+- `held_bounded` stands on a value in hand alone (`Known::Held`, beside
+  `held`); the oracle's `ghost_stands` leaves out a binder such a call
+  reads (main 341c8568).
+- A call of a member with no body (a `ghost` external, `address_as(T,
+  of)`) is no value in hand (`count.rs`, `in_hand_value`): before,
+  `held` and `held_bounded` stood on it, so `Bounded` of an address read
+  at another type held with no bound. Program: `tests/memory/in_hand.lus`,
+  `made_erased` (main a2169935).
+- A left side that names a definition holding no parameter, as `u8` in
+  `take(T = u8, ..)`, matches where the value holds it opened
+  (`rules_in_force.rs`, `Key::Any`; critical pairs unify it with
+  anything). Program: `tests/computation/conditional.lus`, `taken`
+  (main a2169935). Meetings with every pair over every program passed.
 
-(filled as the unit goes)
+On this branch, commit `wip(valid)` and the merge after it, not passing:
+
+- `valid.rs` rewritten: one walk over the layout gives the value, and
+  each field of `Valid` is a part asked of the driver; `proved` and the
+  hints are gone. Arrays are read anywhere in the layout, in a record too
+  (the value is `cells_as_array` of the cells, a maker of `bytes.lus`,
+  `long` given as `.Reflexivity`).
+- `Valid(T, to_bytes(item))` at its own type is the rule of a goal
+  `valid_bytes_of_value` of `bytes.lus`; the decider leaves it to the rule
+  (`own_bytes`). `length_of_bytes_is_size`, `to_bytes_reads_back`,
+  `read_cells_make_valid_array`, `bytes_of_valid_value`, the two
+  `retyped_*` and `pieces_of_retyped_address_are_same` are no role;
+  `tag_after`, `tag_past`, `tag_past_last` are gone.
+- `Bounded` has a decider (`valid.rs`, `bounded`): in hand by
+  `held_bounded`, else the goal it computes to, with `held_bounded` of
+  each local in hand it reads as hypotheses; `address(at = address_as(T,
+  of))` is `address(of)` by the rule `address_as_number_computes`, for
+  which `address_as` and `address_as_number` moved to `memory.lus` (their
+  rows of `model/README.md` moved with them; the counts stay 379 and 49).
+- An integer read from written numbers states its word as a part, the
+  equation of its bytes with `contents(fixed_integer_bytes(x))`, proved by
+  the rule `numbers_are_integer_bytes`, a hypothesis of the fields.
+- The stretch `contents(numbers(values))` is still read at an index by
+  `numbers_at_read_as_integer` and `number_at_reads_as_byte`, named by
+  role: two lemmas of the table remain.
+- `conditional.rs`: a value the tree proposes whose type is not its
+  binder's (a binder named twice in a left side) is no match, where it
+  was a compiler fault. `Check::natural_of`, a closed `Natural` of the
+  former.
+
+What fails on the branch:
+
+- `tests/memory/bytes.lus`, `narrower` and `narrower_written`: LUS9004 at
+  `read(at = retype(U = u16, at = at))`: a part the decider asks answers
+  a wait where the search for tokens keeps none. Not read further.
+- `tests/constants/checker_memory_bytes.lus`: `Valid(u16, [number(low),
+  number(high)])` asked by the search for tokens inside a function the
+  checker runs fails, though the same hole written in a body passes.
+- `tests/memory/valid.lus`, `other` (a pair read as a `u16`): passed
+  before the merge of `main` at a2169935, which brought
+  `roles::library_call` (reads through bindings) in place of the file's
+  own finder; fails after.
+- `tests/memory/address_bound.lus`, `erased`: marked LUS3001, now
+  LUS3005 from the decider of `Bounded`, which `proofs.md` names for a
+  bound not shown. The mark is likely what changes.
+- `Kept` below part 1 over numbers no closed value gives: `same` needs the
+  word hypotheses of the `Valid` read, which `kept_of` does not pass on.
+
+Rows: a6.26 and `rep_of_pack` pass written in a body that runs (no
+program in `tests/` yet); a6.27 (`narrower`) passes with the decider of
+`Bounded`; a6.25 and a6.31 are not done. For the tag, `digit_of_scope`
+asks `t == d` and names `Split::Equality`, but makes the candidate with
+`natural_like(n, ..)`, which makes no number of a `u8`: it needs a
+literal of the type of `t`.
+
+What was learned that the documents do not say:
+
+- Decided equality interns a value as it computes it (`equality.rs`,
+  `computed`), so a rule with a condition is met only at a call that
+  stands in the goal or a hypothesis: `contents(rep(x))` computes past
+  `fixed_integer_bytes(x)`, and the rule on it is never read. A decider
+  that needs the rule states the call in a hypothesis.
+- Splits a decider names one inside another (the stretch split at
+  `values`, then at its tail) are proved in every case, and writing the
+  proof by cases then escapes (`Escape::OutOfScope`); with the outer
+  `match` written by hand it stands. The cause is in `writer/proof.rs`,
+  `ProofPart::Cases` nested, not found. Reading the stretch by cases, with
+  no lemma, waits on it.
+- A step's local given as the proof inside a value that unfolds to a
+  `Sized` cast (`cells_as_array(.., long)`) was written back as the bare
+  list (LUS2001); with `.Reflexivity` it stands. Not traced.
+- A rule over `numbers(take(c, v))` does not join the definitions
+  (LUS2051); stated with a condition it is the decided procedures' only.
+
+Next: fix the four failing programs and `Kept`, land the rewrite; then
+the tag (a literal of a fixed integer type), the prefix (a scalar across
+written bytes and the stretch), the programs of the rows in
+`tests/memory/`, and the stretch with no lemma once nested cases are
+written.

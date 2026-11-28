@@ -101,10 +101,10 @@ pub(crate) fn valid(check: &mut Elaborator<'_>, goal: &Goal<'_>) -> Elab<Answer>
 /// Whether the bytes are `to_bytes(item)` at a type that converts with
 /// `T`, as they stand.
 fn own_bytes(check: &mut Elaborator<'_>, held: Value, bytes: Value) -> Elab<bool> {
-    let Some(call) = contents::library_call(check, bytes, &[Role::ToBytes])? else {
+    let Some(call) = crate::roles::library_call(check, bytes, &[Role::ToBytes])? else {
         return Ok(false);
     };
-    let [of, _] = call.arguments[..] else {
+    let [of, _] = call[..] else {
         return Ok(false);
     };
     check.converts_as_it_stands(of, held).map_err(Into::into)
@@ -184,11 +184,11 @@ type Asked = (Target, Value, Value);
 /// The constructor of `Valid`, `T` and the bytes, where the type is
 /// `Valid(T, bytes)`.
 fn asked(check: &mut Elaborator<'_>, type_: Value) -> Elab<Option<Asked>> {
-    let Some(call) = contents::library_call(check, type_, &[Role::Valid])? else {
+    let Some(call) = crate::roles::library_call(check, type_, &[Role::Valid])? else {
         let weak = check.weak_head(type_)?;
         return asked_rigid(check, weak);
     };
-    let [held, bytes] = call.arguments[..] else {
+    let [held, bytes] = call[..] else {
         return Ok(None);
     };
     Ok(only_constructor(check, Role::Valid)?.map(|constructor| (constructor, held, bytes)))
@@ -333,10 +333,10 @@ fn reason(field: usize) -> &'static str {
 /// `.Exact` at `from_bytes` of a proof of `Valid` of the bytes, each
 /// field a part. LUS3005 where none holds.
 pub(crate) fn kept(check: &mut Elaborator<'_>, goal: &Goal<'_>) -> Elab<Answer> {
-    let Some(call) = contents::library_call(check, goal.type_(), &[Role::Kept])? else {
+    let Some(call) = crate::roles::library_call(check, goal.type_(), &[Role::Kept])? else {
         return kept_rigid(check, goal);
     };
-    let [held, bytes, part] = call.arguments[..] else {
+    let [held, bytes, part] = call[..] else {
         return Ok(Answer::NotMine);
     };
     kept_of(check, goal, [held, bytes, part])
@@ -463,10 +463,10 @@ fn alone_proved(
 /// hand by `held_bounded`; otherwise the goal it computes to, with the
 /// bound of each value in hand it reads a hypothesis.
 pub(crate) fn bounded(check: &mut Elaborator<'_>, goal: &Goal<'_>) -> Elab<Answer> {
-    let Some(call) = contents::library_call(check, goal.type_(), &[Role::Bounded])? else {
+    let Some(call) = crate::roles::library_call(check, goal.type_(), &[Role::Bounded])? else {
         return Ok(Answer::NotMine);
     };
-    let [held, value] = call.arguments[..] else {
+    let [held, value] = call[..] else {
         return Ok(Answer::NotMine);
     };
     for part in [held, value] {
@@ -483,7 +483,7 @@ pub(crate) fn bounded(check: &mut Elaborator<'_>, goal: &Goal<'_>) -> Elab<Answe
     }
     // What `Bounded` computes to: a goal of another head, or none.
     let opened = check.weak_head(asked)?;
-    if contents::library_call(check, opened, &[Role::Bounded])?.is_some() {
+    if crate::roles::library_call(check, opened, &[Role::Bounded])?.is_some() {
         return Ok(fails("Bounded", NOT_BOUNDED));
     }
     let mut hypotheses = Vec::new();
@@ -694,13 +694,13 @@ impl Bytes {
 
 /// `values` where the bytes are `contents(numbers(values))`.
 fn numbers_of(check: &mut Elaborator<'_>, bytes: Value) -> Elab<Option<Value>> {
-    let Some(call) = contents::library_call(check, bytes, &[Role::Contents])? else {
+    let Some(call) = crate::roles::library_call(check, bytes, &[Role::Contents])? else {
         return Ok(None);
     };
-    let [_, list] = call.arguments[..] else {
+    let [_, list] = call[..] else {
         return Ok(None);
     };
-    Ok(match bytes_call(check, list, Role::Numbers)?.as_deref() {
+    Ok(match crate::roles::library_call(check, list, &[Role::Numbers])?.as_deref() {
         Some([values]) => Some(*values),
         _ => None,
     })
@@ -1058,7 +1058,7 @@ fn tag_number(
         let Some(byte) = contents::initialized_value(check, *content)? else {
             return Ok(Err(Unread::Because(NOT_READ)));
         };
-        let Some(call) = bytes_call(check, byte, Role::Number)? else {
+        let Some(call) = crate::roles::library_call(check, byte, &[Role::Number])? else {
             return Ok(Err(Unread::Because(NOT_READ)));
         };
         let [n] = call[..] else {
@@ -1162,7 +1162,7 @@ fn closed_bytes(check: &mut Elaborator<'_>, contents: &[Value]) -> Elab<Option<V
         let Some(byte) = contents::initialized_value(check, *content)? else {
             return Ok(None);
         };
-        let Some(call) = bytes_call(check, byte, Role::Number)? else {
+        let Some(call) = crate::roles::library_call(check, byte, &[Role::Number])? else {
             return Ok(None);
         };
         let [n] = call[..] else {
@@ -1176,32 +1176,6 @@ fn closed_bytes(check: &mut Elaborator<'_>, contents: &[Value]) -> Elab<Option<V
     Ok(Some(digits))
 }
 
-/// The arguments of a call of a member of `bytes.lus`, as it stands.
-fn bytes_call(check: &mut Elaborator<'_>, value: Value, name: Role) -> Elab<Option<Vec<Value>>> {
-    let Some((block, member)) = check.elaboration.role(name) else {
-        return Ok(None);
-    };
-    // A declared member called is rigid, a definition waits.
-    let forced = check.force(value)?;
-    let (called, named, arguments) = match (forced, check.shape(forced)?) {
-        (_, (Shape::Rigid(mentioned, Some(arguments)), _)) => {
-            (mentioned.block, mentioned.member, arguments)
-        }
-        (Value::Neutral(neutral), _) => match crate::equality::called(check, neutral) {
-            Some(call) => call,
-            None => return Ok(None),
-        },
-        _ => return Ok(None),
-    };
-    if named != member || !called.is_some_and(|called| std::sync::Arc::ptr_eq(called, block)) {
-        return Ok(None);
-    }
-    let mut values = Vec::with_capacity(arguments.count());
-    for position in 0..arguments.count() {
-        values.push(check.argument_at(arguments, position)?);
-    }
-    Ok(Some(values))
-}
 
 /// An integer of the type `held` from its bytes: `from_numbers` of the
 /// numbers written there, then of `take(k, drop(j, values))` of the
@@ -1238,7 +1212,7 @@ fn integer(check: &mut Elaborator<'_>, held: Value, window: &Window) -> Elab<Opt
         let Some(byte) = contents::initialized_value(check, *content)? else {
             return Ok(None);
         };
-        let Some(call) = bytes_call(check, byte, Role::Number)? else {
+        let Some(call) = crate::roles::library_call(check, byte, &[Role::Number])? else {
             return Ok(None);
         };
         let [n] = call[..] else {
@@ -1345,7 +1319,7 @@ fn address(check: &mut Elaborator<'_>, held: Value, window: &Window) -> Elab<Opt
         let Some(byte) = contents::initialized_value(check, *content)? else {
             return Ok(None);
         };
-        let Some(call) = bytes_call(check, byte, Role::Piece)? else {
+        let Some(call) = crate::roles::library_call(check, byte, &[Role::Piece])? else {
             return Ok(None);
         };
         let [pointed, address, k] = call[..] else {

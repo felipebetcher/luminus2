@@ -125,6 +125,12 @@
 //! of a function written with its body, compared first with the type
 //! expected of the function, and the written type of a binding, are each
 //! ended so before what they type is read (`functions.rs`, `Before`).
+//! A proposition a call leaves out whose type holds no unknown is
+//! answered where it stands, by a hypothesis or a decider, before the
+//! tokens of its statement (`answered_where_it_stands`, `call.rs`,
+//! `left_out`): one that no stage answers there is left for the end of
+//! its statement, which says why, so a part that marks its holes after
+//! its call (`literals.rs`, `fit_holes`) still says its own error.
 
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_kernel::{
@@ -1094,6 +1100,10 @@ enum Ending {
     /// Binders close before their statement ends: what a hypothesis
     /// among them answers is found while they are in scope.
     Scope,
+    /// A proposition is answered where it stands, before the tokens of
+    /// its statement: a decider that fails or waits leaves it for the end
+    /// of the statement, which says why, as the part that made it marks.
+    Stands,
     /// A statement ends.
     Statement,
     /// What an unknown waited on is solved.
@@ -1106,6 +1116,7 @@ impl Ending {
     fn when(self) -> When {
         match self {
             Ending::Definition => When::Last,
+            Ending::Stands => When::Quietly,
             Ending::Scope | Ending::Statement | Ending::Woken => When::Statement,
         }
     }
@@ -1128,7 +1139,10 @@ fn takes(ending: Ending, stage: Stage, role: &Purpose) -> bool {
     match stage {
         Stage::Token => ending == Ending::Statement && matches!(role, Purpose::Token { .. }),
         // A token is answered by the search alone (`ValueOpen`).
-        Stage::OneValue => ending != Ending::Scope && !matches!(role, Purpose::Token { .. }),
+        Stage::OneValue => {
+            !matches!(ending, Ending::Scope | Ending::Stands)
+                && !matches!(role, Purpose::Token { .. })
+        }
         Stage::Table | Stage::Hypothesis => {
             left_out && !(ending == Ending::Definition && defaulted)
         }
@@ -2841,6 +2855,19 @@ pub(crate) fn settle_hypotheses(check: &mut Elaborator<'_>, since: Since) -> Ela
     at_an_end(check, |check| {
         drain(check)?;
         stages(check, Over::Unsettled(since.unknowns), Ending::Scope)
+    })
+}
+
+/// Runs the stages that read the scope over one unknown, where the walk
+/// stands (`Ending::Stands`): a proposition a call leaves out whose type
+/// holds no unknown, answered by a hypothesis in scope or a decider
+/// before the tokens of its statement are searched (`language/syntax.md`,
+/// A proposition left out). One that no stage answers stays for the end
+/// of its statement, which says why.
+pub(crate) fn answered_where_it_stands(check: &mut Elaborator<'_>, unknown: Unknown) -> Elab<()> {
+    at_an_end(check, |check| {
+        drain(check)?;
+        stages(check, Over::One(unknown.index()), Ending::Stands)
     })
 }
 

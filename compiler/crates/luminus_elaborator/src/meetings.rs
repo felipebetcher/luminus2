@@ -59,20 +59,17 @@
 //! written for a proof, `casts.rs`, `transport`; a proof or a class
 //! of a quotient taken apart; a motive refined for a scrutinee; a join
 //! point of shared rows; a statement that takes a value apart) decides the
-//! meeting first, with nothing crossing (`decided_before`).
+//! meeting first, with nothing crossing (`decided_before`). A call of a
+//! loop that comes back decides the meeting of the loop's exits over the
+//! ends walked before it (`decided_where_read`); each end after it answers
+//! what crosses and gives its tuple at once, at the result decided.
 //!
-//! **Not written yet: logs** (`language/syntax.md`, Where paths meet).
-//! Where a result, an invariant of a loop or an exit asks a log with its
-//! entries left out, the entries are found by taking the index where the
-//! paths began off the other end of the index in scope, one step of the
-//! declared operation at a time: an application of the operation whose own
-//! entries are stuck, what a callee did, is one layer, and a `match` stuck
-//! on its scrutinee is a `match` among the entries. The proof that the
-//! index is the operation of the entries and the start is made of the unit
-//! and associativity lemmas `#[log]` names, `symmetry` and `transitivity`,
-//! and the token is cast along it. The search never reduces the operation
-//! over an index the program holds (rule 6 of `language/theory.md`,
-//! Rules).
+//! **Logs** (`language/syntax.md`, Where paths meet, Logs). Where a type
+//! asks a log's entries left out, the search finds them by taking the
+//! index it asks them added to off the token's (`log_entries.rs`). Not
+//! written yet: an index at a log that differs between the ends, which is
+//! opened whole here, where it is to be `join(t, E)` with `t` the index
+//! where the paths began and `E` a part over the entries of each end.
 //!
 //! Time: at each end, O(the tokens of the scope) to read what is live,
 //! and for each token that crosses one request of the search and one
@@ -129,8 +126,8 @@ pub(crate) struct Meeting<'s> {
 /// The result of a loop's join point, read under its binders.
 struct Inner {
     unknown: Unknown,
-    rebinding: crate::loops::Rebinding,
-    level: crate::loops::WriterLevel,
+    rebinding: crate::writes::Rebinding,
+    level: crate::writes::WriterLevel,
     open: usize,
 }
 
@@ -223,17 +220,14 @@ pub(crate) fn end<'s>(
     let meeting = check
         .elaboration
         .context
-        .get::<crate::loops::Ends>(ends)
+        .get::<crate::writes::Ends>(ends)
         .meeting()
         .ok_or(luminus_kernel::Wrong::Malformed)?;
-    // A meeting decided before its ends were walked gives each end's
-    // value, or its tuple, as any part does, at the type its branch is
-    // checked at (`decided_asked`).
-    if let Some(tuple) = check.elaboration.meetings[meeting]
-        .decided
-        .as_ref()
-        .map(|decided| decided.tuple)
-    {
+    // A meeting decided before its ends were walked, with nothing
+    // crossing, gives each end's value, or its tuple, as any part does,
+    // at the type its branch is checked at (`decided_asked`). One where
+    // tokens cross answers them at each end first (`met`).
+    if let Some(tuple) = decided_with_nothing_crossing(check, meeting) {
         let asked = decided_asked(check, (ends, meeting), tuple, expected)?;
         let named = Some(named_value(check, node, value, asked)?);
         crate::cells::ended_at(check, node, depth, false)?;
@@ -244,7 +238,7 @@ pub(crate) fn end<'s>(
                     Some(_) => return Err(luminus_kernel::Wrong::Malformed.into()),
                     None => None,
                 };
-                crate::loops::exit(check, node, ends, named, expected)
+                crate::writes::exit(check, node, ends, named, expected)
             }
             (false, Some(Value::Local(local))) => {
                 let typed = check.variable(Fresh::NEW, local)?;
@@ -280,6 +274,16 @@ pub(crate) fn end<'s>(
     met(check, node, meeting, value, expected)
 }
 
+/// Where a meeting is decided and no token crosses it, whether its
+/// result is a tuple; none otherwise.
+fn decided_with_nothing_crossing(check: &Elaborator<'_>, meeting: usize) -> Option<bool> {
+    check.elaboration.meetings[meeting]
+        .decided
+        .as_ref()
+        .filter(|decided| decided.crosses.is_empty())
+        .map(|decided| decided.tuple)
+}
+
 /// The type an end's value is asked at: the value of the meeting, as the
 /// part in work reads it where the end stands, under the binders of a
 /// loop's body where the loop's exits meet.
@@ -288,7 +292,7 @@ fn value_asked(check: &mut Elaborator<'_>, ends: usize, meeting: usize) -> Elab<
     let here = check
         .elaboration
         .context
-        .get::<crate::loops::Ends>(ends)
+        .get::<crate::writes::Ends>(ends)
         .value();
     if here == outside.type_() {
         return Ok(outside);
@@ -307,7 +311,7 @@ fn value_asked(check: &mut Elaborator<'_>, ends: usize, meeting: usize) -> Elab<
 /// stands (`value_asked`); over an abstracted scrutinee it is the field
 /// `value` of the tuple type expected, after the names written at their
 /// values there, where they fit it: where one does not, the rule of the
-/// tuple says so (`loops.rs`, `exit`). O(the names written).
+/// tuple says so (`writes.rs`, `exit`). O(the names written).
 fn decided_asked(
     check: &mut Elaborator<'_>,
     (ends, meeting): (usize, usize),
@@ -326,7 +330,7 @@ fn decided_asked(
         let weak = check.weak_head(expected.type_())?;
         let mut telescope = check.open(weak)?;
         for name in written {
-            let local = crate::loops::current_local(check, name)?;
+            let local = crate::writes::current_local(check, name)?;
             if crate::unify::give_fitted(check, &mut telescope, Value::Local(local)).is_err() {
                 return Ok(Tried::GivenUp(()));
             }
@@ -367,8 +371,8 @@ pub(crate) fn broken<'s>(
     expected: Expected,
 ) -> Elab<Typed> {
     let asked = value_asked(check, ends, meeting)?;
-    if check.elaboration.meetings[meeting].decided.is_some() {
-        return crate::loops::exit(check, node, ends, named, expected);
+    if decided_with_nothing_crossing(check, meeting).is_some() {
+        return crate::writes::exit(check, node, ends, named, expected);
     }
     let value = match named {
         Some(local) => EndValue::Named(local),
@@ -426,28 +430,34 @@ fn met<'s>(
     if let Some((_, ends)) = run.meetings[meeting].over.as_mut() {
         ends.push(on);
     }
-    let Some(on) = check.waits_on(expected.type_())? else {
-        return Err(luminus_kernel::Wrong::Malformed.into());
-    };
     // A written record whose fields were written is bound whole here,
     // where a statement can stand in front.
     let written = check.elaboration.meetings[meeting].written.clone();
     for name in written {
-        if let Some((Value::Local(local), _)) = crate::loops::local_of(check, name) {
+        if let Some((Value::Local(local), _)) = crate::writes::local_of(check, name) {
             crate::records::whole(check, node, name, local)?;
         }
     }
-    let holds = match &value {
+    let given = Given {
+        meeting,
+        end,
+        value,
+    };
+    // A meeting decided before this end, where tokens cross, gives the
+    // end's tuple at once, at the result decided.
+    if check.elaboration.meetings[meeting].decided.is_some() {
+        return give(check, node, given, expected);
+    }
+    let Some(on) = check.waits_on(expected.type_())? else {
+        return Err(luminus_kernel::Wrong::Malformed.into());
+    };
+    let holds = match &given.value {
         EndValue::Part(part) => Some(part.holds_what()),
         EndValue::Named(_) => None,
     };
     let step = crate::walk::Step::Meet {
         node,
-        given: Given {
-            meeting,
-            end,
-            value,
-        },
+        given,
         expected,
     };
     let placeholder = crate::walk::postpone(check, step, Some(expected), on, at_node(node))?;
@@ -1159,8 +1169,8 @@ fn result_type(check: &mut Elaborator<'_>, meeting: usize) -> Elab<Typed> {
     for name in &written {
         fields.push((
             Some(*name),
-            crate::loops::type_of(check, name)?,
-            crate::loops::mark_of(check, name),
+            crate::writes::type_of(check, name)?,
+            crate::writes::mark_of(check, name),
         ));
     }
     fields.push((Some("value"), value, None));
@@ -1184,13 +1194,13 @@ fn result_type(check: &mut Elaborator<'_>, meeting: usize) -> Elab<Typed> {
     let first = fields.len();
     let depth = check.elaboration.scope.len();
     // The fields are named by their levels in the writer
-    // (`loops::WriterLevel`).
-    let level = crate::loops::WriterLevel::now(check);
-    let rebinding = crate::loops::Rebinding::of(check, &written, true, &handed)?;
+    // (`writes::WriterLevel`).
+    let level = crate::writes::WriterLevel::now(check);
+    let rebinding = crate::writes::Rebinding::of(check, &written, true, &handed)?;
     // The opened parts are binders of the tuple type, entered in the scope
     // after the written names, the value and what is handed.
     let opened_from = depth + written.len() + 1 + handed.len();
-    let typed = crate::signatures::tuple_type_driven(
+    crate::signatures::tuple_type_driven(
         check,
         first + crosses.len(),
         |check, position, _| {
@@ -1245,9 +1255,7 @@ fn result_type(check: &mut Elaborator<'_>, meeting: usize) -> Elab<Typed> {
         },
         |_, _, _, _| Ok(DefaultPart::Written),
         |check, _, local| check.elaboration.enter(None, local),
-    );
-    check.elaboration.leave(depth);
-    typed
+    )
 }
 
 /// What an end gives once its meeting is decided, where it stood: its
@@ -1319,7 +1327,7 @@ pub(crate) fn give<'s>(
         let position = parameter.position;
         let after = position.saturating_sub(written.len() + 1);
         let part = if position < written.len() {
-            crate::loops::current(check, written[position])?
+            crate::writes::current(check, written[position])?
         } else if position == written.len() {
             check.variable(Fresh::NEW, value)?
         } else if let Some(&one) = handed.get(after) {
@@ -1398,7 +1406,7 @@ pub(crate) fn decided_before(
     let Some(meeting) = check
         .elaboration
         .context
-        .get::<crate::loops::Ends>(ends)
+        .get::<crate::writes::Ends>(ends)
         .meeting()
     else {
         return Ok(());
@@ -1421,6 +1429,24 @@ pub(crate) fn decided_unless_carried(
         return Ok(());
     }
     decided_first(check, node, meeting)
+}
+
+/// A meeting read where a call that comes back stands, before every end
+/// is walked (`loops.rs`, `comes_back`): what the call gives is read
+/// where it stands, so the meeting is decided over the ends walked so
+/// far, as for a step that cannot wait, and each end walked after gives
+/// its value or its tuple at the result decided (`decided_asked`). Where
+/// no end fell through yet, nothing crosses. The answer is whether the
+/// result is a tuple.
+pub(crate) fn decided_where_read(
+    check: &mut Elaborator<'_>,
+    node: Node,
+    meeting: usize,
+) -> Elab<bool> {
+    if check.elaboration.meetings[meeting].crossing.is_none() {
+        decided_first(check, node, meeting)?;
+    }
+    decide(check, node, meeting)
 }
 
 /// A meeting decided before its ends, with nothing crossing, where no end
@@ -1451,13 +1477,13 @@ pub(crate) fn decided_if_read(
     node: Node,
     scrutinee: Value,
 ) -> Elab<()> {
-    let Some(ends) = crate::loops::ends_at(check, node) else {
+    let Some(ends) = crate::writes::ends_at(check, node) else {
         return Ok(());
     };
     let Some(meeting) = check
         .elaboration
         .context
-        .get::<crate::loops::Ends>(ends)
+        .get::<crate::writes::Ends>(ends)
         .meeting()
     else {
         return Ok(());
@@ -1476,13 +1502,13 @@ pub(crate) fn decided_if_read(
 /// variable, by which a part its ends leave different is read back
 /// (`read_back`). A `match` that ends another part's ends tells nothing.
 pub(crate) fn over(check: &mut Elaborator<'_>, node: Node, variable: luminus_kernel::Local) {
-    let Some(ends) = crate::loops::ends_at(check, node) else {
+    let Some(ends) = crate::writes::ends_at(check, node) else {
         return;
     };
     let Some(meeting) = check
         .elaboration
         .context
-        .get::<crate::loops::Ends>(ends)
+        .get::<crate::writes::Ends>(ends)
         .meeting()
     else {
         return;
@@ -1654,12 +1680,12 @@ pub(crate) fn is_decided(check: &Elaborator<'_>, meeting: usize) -> bool {
 /// The result of a loop's join point whose result is the meeting's: an
 /// unknown under its binders, solved once the meeting is decided to what
 /// it decides, written over the binders in place of the locals they
-/// stand for (`loops.rs`, `Rebinding`).
+/// stand for (`writes.rs`, `Rebinding`).
 pub(crate) fn read_under(
     check: &mut Elaborator<'_>,
     meeting: usize,
-    (unknown, rebinding): (Unknown, crate::loops::Rebinding),
-    (level, open): (crate::loops::WriterLevel, usize),
+    (unknown, rebinding): (Unknown, crate::writes::Rebinding),
+    (level, open): (crate::writes::WriterLevel, usize),
 ) {
     check.elaboration.meetings[meeting].inner.push(Inner {
         unknown,

@@ -369,7 +369,9 @@ impl<'a> SourceBinders<'a> {
 /// told each binder bound before the next part is walked, and `result`
 /// walks the result under them all. The answer is the type typed, and
 /// its kind. `signature` is given where it is the declared type of the
-/// member in work (`luminus_kernel`, `AwaitedSignature`).
+/// member in work (`luminus_kernel`, `AwaitedSignature`). The binders
+/// `bound` enters are in scope for the walk and left when the rule ends,
+/// on every path: the scope is a bracket the caller cannot leave open.
 #[expect(clippy::too_many_arguments, reason = "the parts of a function type")]
 pub(crate) fn function_type_driven<'s>(
     check: &mut Elaborator<'s>,
@@ -381,18 +383,23 @@ pub(crate) fn function_type_driven<'s>(
     mut bound: impl FnMut(&mut Elaborator<'s>, usize, Value),
     result: impl FnOnce(&mut Elaborator<'s>, Environment) -> Elab<Typed>,
 ) -> Elab<(Typed, Kinded<Unknown>)> {
-    let step = check.function_type(Fresh::NEW, count, stated, builds, signature)?;
-    let asking = binders_driven(check, step, &mut binder, &mut default, &mut bound)?;
-    if let Some((position, local)) = asking.bound() {
-        bound(check, position, local);
-    }
-    let walked = result(check, asking.inside())?;
-    let (typed, kind, _) = asking.answer(check, walked)?;
-    Ok((typed, kind))
+    let depth = check.elaboration.scope.len();
+    let typed = (|| -> Elab<(Typed, Kinded<Unknown>)> {
+        let step = check.function_type(Fresh::NEW, count, stated, builds, signature)?;
+        let asking = binders_driven(check, step, &mut binder, &mut default, &mut bound)?;
+        if let Some((position, local)) = asking.bound() {
+            bound(check, position, local);
+        }
+        let walked = result(check, asking.inside())?;
+        let (typed, kind, _) = asking.answer(check, walked)?;
+        Ok((typed, kind))
+    })();
+    check.elaboration.leave(depth);
+    typed
 }
 
 /// The rule of a tuple type, driven as `function_type_driven` drives the
-/// binders of a function type.
+/// binders of a function type, and the scope left as it was found.
 pub(crate) fn tuple_type_driven<'s>(
     check: &mut Elaborator<'s>,
     count: usize,
@@ -400,8 +407,13 @@ pub(crate) fn tuple_type_driven<'s>(
     mut default: impl FnMut(&mut Elaborator<'s>, usize, Environment, Expected) -> Elab<DefaultPart>,
     mut bound: impl FnMut(&mut Elaborator<'s>, usize, Value),
 ) -> Elab<Typed> {
-    let step = check.tuple_type(Fresh::NEW, count)?;
-    binders_driven(check, step, &mut binder, &mut default, &mut bound)
+    let depth = check.elaboration.scope.len();
+    let typed = check
+        .tuple_type(Fresh::NEW, count)
+        .map_err(Stop::from)
+        .and_then(|step| binders_driven(check, step, &mut binder, &mut default, &mut bound));
+    check.elaboration.leave(depth);
+    typed
 }
 
 /// The steps of a telescope of binders, each answered until every binder
@@ -468,8 +480,10 @@ pub(crate) fn binders_to<'s>(
             Ok::<_, Stop>(result)
         },
     );
-    let run = &mut check.elaboration;
-    run.leave(depth);
-    run.of_statement.signature_holes.truncate(holes);
+    check
+        .elaboration
+        .of_statement
+        .signature_holes
+        .truncate(holes);
     typed
 }
