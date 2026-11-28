@@ -692,7 +692,7 @@ impl<'s> Check<'s> {
             if self.names_any(type_, &[named])? {
                 return Ok(None);
             }
-            let position = u32::try_from(telescope.given()).map_err(|_| Wrong::Malformed)?;
+            let position = telescope.given();
             let field = self
                 .state
                 .eliminated(call, Elimination::Project(position))?;
