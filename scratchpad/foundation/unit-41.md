@@ -26,8 +26,14 @@ function, and `loops.rs` split into writes, labels and loops (`s3 f9`; unit
 - [x] **Unit 12's item**: a binding that hides a written variable is
   passed over at a call (`loops.rs`, `hiding`, `current_local`;
   `tests/loops/hidden.lus`).
-- [ ] **C**: unit 62 and 24g items, the call that comes back in a
-  `tracked` function, the split of `loops.rs`. Not begun.
+- [x] **Unit 62's item**: settled, no change. The take-up in
+  `expression.rs`, `checked` (`unify::part_ends`), is the general rule
+  that a part ends where it meets its type. Without it 13 programs fail in
+  seven folders (actions, constants, termination, memory, meetings and
+  five of loops), so it is not a patch for loops.
+- [ ] **C**: the 24g items (half of the first holds:
+  `tests/loops/label_entry.lus`), the call that comes back in a `tracked`
+  function, the split of `loops.rs`.
 - [ ] **The address, the part and the type arguments** of a carried token
   as parts (below).
 
@@ -82,20 +88,44 @@ function, and `loops.rs` split into writes, labels and loops (`s3 f9`; unit
    (the search, which waits at the end of its statement) would wait
    instead. Read each of the 141 for which of the two it is before
    changing the type.
-3. **Unit 62.** `expression.rs`, `checked`, takes up what a part waits on
-   before the part meets its type (`unify::part_ends`); without it 12
-   programs fail under the plain order of wakes. Try it without, now that
-   a call of a loop waits on its head (`Step::Turn`), and see which fail.
-4. **24g** (`scratchpad/foundation/audit/owed.md`, 24g): a token given back
-   in the entry of a label does not reach the label's body (`label`,
-   `handed_to_label`); a token in a field of a carried local, spent by a
-   use of the field, is passed whole (`carried_operand`). A program for
-   each first.
-5. **A call that comes back in a `tracked` function** (`values.md`, `loop`,
+3. **24g** (`scratchpad/foundation/audit/owed.md`, 24g).
+   - A token the entry of a label gives back reaches the label's body
+     where the loop carries it (`tests/loops/label_entry.lus`). A token
+     the entry makes, which nothing before it held, does not: below,
+     `finish()` is LUS2002, since no `Mark(5)` is in scope. The cause:
+     the label's signature is fixed before its entry is walked
+     (`loops.rs`, `label`, `label_signature`: written names, the value,
+     `handed_to_label`), and its ends have no meeting (`Ends { meeting:
+     None }`). What to build: the entry's ends meet as a `match`'s do.
+     `meetings::begin` makes the result, whose type is an unknown, and
+     the label takes that result in place of its bare value (plus what is
+     carried). Each end that does not jump waits on it (`Step::Meet`) and
+     calls the label with its tuple once `meetings::decide` has solved it.
+     The label's body opens the tuple as the loop's statement does
+     (`loops.rs`, `opened`, `meetings::opened_fields`). This changes how
+     rules meet: the meetings with every pair before landing.
+     ```
+     Mark = tracked type (n: Natural) { Made };
+     external finish: function (n: Natural = _, mark: Mark(n) = _) -> u64;
+     external make: function () -> (mark: Mark(5));
+     made_in_entry = function (start: u64) -> u64 {
+         n = start;
+         loop walk {
+             match 0 < n {
+                 .No { walk.break(0) }
+                 .Yes { make(); }
+             };
+             finish()
+         }
+     };
+     ```
+   - A token in a field of a carried local, spent by a use of the field,
+     is passed whole (`carried_operand`). No program yet.
+4. **A call that comes back in a `tracked` function** (`values.md`, `loop`,
    Where nothing runs): `comes_back` asks `Standing::Erased`, which a
    tracked function's body is not. What says the kind of the function in
    work is to be found; a program in `tests/loops/comes_back.lus`.
-6. **The split of `loops.rs`** into writes, labels and loops (`s3 f9`).
+5. **The split of `loops.rs`** into writes, labels and loops (`s3 f9`).
 Each item lands by `./land.sh` when it passes, alone or with one other
 small one: `net=programs`, the structure test, and `net=meetings
 pairs=all` where it changes how rules meet. The last landing deletes
@@ -246,3 +276,15 @@ last before it decides (`request.rs`, `compared_same`,
 `tokens::names_given_last`): no proof of it can stand in front. That is
 LUS2002 at the call ("found only by a move the checker cannot write
 here"), not a wrong answer read later.
+
+**Round 3, questions 2 to 4.** Question 2, the door for a reader by
+shape: not built. The design is in item 2 above: readers get a shape
+whose head holds no unknown, and the kernel's present `shape` becomes
+`pub(crate)` beside one reader listed in `DECIDERS`. Question 3, where
+the address and the part part from `syntax.md`: not reached. The two
+cases are in item 2, and the design follows the text. Question 4: every
+landing of this round merged `origin/main` first; a03f53f2d, where
+`is_open` and `given_last_in` became one walk, met `names_given_last`.
+The two answer different questions (whether unification can fix an
+argument, and whether an argument names such a variable at all), so both
+stay.
