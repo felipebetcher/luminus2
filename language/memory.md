@@ -169,11 +169,14 @@ of a place by `.pointer`.
 A binder has a cell in the frame where, in its
 scope, `.pointer` of it or of a field of it is taken, or it is indexed. This
 holds of every kind of binder: a local of a statement, a parameter, a field a
-pattern binds, and a written variable of a loop. Nothing else gives a binder a
-cell.
+pattern binds, and a written variable of a loop. A local of a statement whose
+type is written and whose value starts a constructor
+(`m: Message = .Page(bytes = .Uninitialized);`, [A variant in a
+cell](#a-variant-in-a-cell)) has one too, since a value with an empty field is
+no value. Nothing else gives a binder a cell.
 
 - Where it is bound, the cell is made and written, and its whole access comes
-  into scope with no name.
+  into scope with no name. The cell of a start is made empty and started.
 - A read by name reads through the access, and `mutable x = e;` writes
   through it, by the rules of a cell.
 - `x.pointer` is a `Pointer` of its type with the positional value parameters

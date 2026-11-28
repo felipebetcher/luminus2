@@ -12,9 +12,13 @@
 //! beside a full one. A record is started the same way, by its one
 //! constructor, `.(...)` where it has no name.
 //!
+//! A binding whose value is a start, `m: T = .D(f = .Uninitialized);`,
+//! gives its binder a cell, made empty and started the same way
+//! (`binding`).
+//!
 //! Not written yet: a field given `.Uninitialized` at a depth below the
 //! fields of `.D`, an erased or `tracked` field given a value in the
-//! write, a local with no cell and a cell of an array started so.
+//! write, and a cell of an array started so.
 //!
 //! Time: O(the entries of the write), each field one write.
 
@@ -78,6 +82,53 @@ pub(crate) fn started(
                 ));
             }
         }
+    }
+    Ok(true)
+}
+
+/// Whether a value written is a start: a constructor called with an entry
+/// written `.Uninitialized`.
+pub(crate) fn is_start(check: &Elaborator<'_>, value: Node) -> bool {
+    let statement = check.elaboration.statement;
+    constructor_entries(check, value).is_some_and(|(_, entries)| {
+        entries
+            .into_iter()
+            .any(|entry| is_uninitialized(check, statement.entry(entry).value))
+    })
+}
+
+/// The binding of a start, `m: T = .D(f = .Uninitialized, ...);`: the
+/// binder has a cell (`language/memory.md`, A local with an address),
+/// made empty, and the start writes it as a write of the whole cell does.
+/// False, with nothing done, where the binder can have no cell: its type
+/// marked, or of a class nothing runs, or where nothing runs; the binding
+/// is then checked as any, which refuses the `.Uninitialized` entry.
+pub(crate) fn binding(
+    check: &mut Elaborator<'_>,
+    item: Node,
+    name: Token,
+    declared_type: Node,
+    value: Node,
+) -> Elab<bool> {
+    if matches!(check.standing(), luminus_kernel::Standing::Erased) {
+        return Ok(false);
+    }
+    let (mark, constant, type_node) = crate::constructors::marked_type(check, declared_type);
+    if mark.is_some() || constant {
+        return Ok(false);
+    }
+    let typed = check.walked_apart(|check| crate::expression::written_type(check, type_node))?;
+    let held = check.value(&typed)?;
+    check.given_up(typed);
+    if check.class_of(held)?.in_program != luminus_kernel::Answer::Yes {
+        return Ok(false);
+    }
+    let at = crate::cells::bind_empty(check, item, name, held)?;
+    let address = check.variable(luminus_kernel::Fresh::NEW, at)?;
+    let started = started(check, item, &address, value)?;
+    check.given_up(address);
+    if !started {
+        return Err(luminus_kernel::Wrong::Malformed.into());
     }
     Ok(true)
 }

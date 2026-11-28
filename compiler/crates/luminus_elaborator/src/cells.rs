@@ -67,10 +67,23 @@ pub(crate) fn bind<'s>(
         check,
         item,
         Some(written),
-        (Value::Local(initial), held),
+        (Some(Value::Local(initial)), held),
         false,
     )
     .map(|_| ())
+}
+
+/// Binds the local `name` to a cell in the frame of type `held`, made and
+/// left empty: the binding of a start (`starts.rs`, `binding`). The
+/// address.
+pub(crate) fn bind_empty<'s>(
+    check: &mut Elaborator<'s>,
+    item: Node,
+    name: Token,
+    held: Value,
+) -> Elab<Local> {
+    let written = check.elaboration.statement.token_text(name);
+    made(check, item, Some(written), (None, held), false)
 }
 
 /// A value in no place that an index is taken of, in a cell of its own
@@ -82,18 +95,19 @@ pub(crate) fn bind_for_statement(
 ) -> Elab<luminus_kernel::Typed> {
     let held = value.type_();
     let value = check.value(&value)?;
-    let at = made(check, node, None, (value, held), true)?;
+    let at = made(check, node, None, (Some(value), held), true)?;
     Ok(check.variable(Fresh::NEW, at)?)
 }
 
 /// A cell made and written with `initial`, its address named `name`: as
 /// statements of the block in work after the binding of a binder, and
-/// in front of the statement in work for a value in no place.
+/// in front of the statement in work for a value in no place. With no
+/// `initial` it is left empty.
 fn made<'s>(
     check: &mut Elaborator<'s>,
     node: Node,
     name: Option<&'s str>,
-    (initial, held): (Value, Value),
+    (initial, held): (Option<Value>, Value),
     of_statement: bool,
 ) -> Elab<Local> {
     // A `type` applied is held at the some-type that leaves out its
@@ -114,7 +128,7 @@ fn made<'s>(
             vec![(Some("T"), Operand::Walked { node, part: typed })],
         )
     };
-    let write_call = move |check: &mut Elaborator<'s>, at: Local| {
+    let write_call = move |check: &mut Elaborator<'s>, at: Local, initial: Value| {
         let write = write.clone_walked(check)?;
         let address = check.walked_apart(|check| Ok::<_, Stop>(check.variable(Fresh::NEW, at)?))?;
         let given = check.walked_apart(|check| {
@@ -167,13 +181,16 @@ fn made<'s>(
             of_statement,
         },
     );
-    match of_statement {
-        true => {
+    match (initial, of_statement) {
+        (None, _) => {}
+        (Some(initial), true) => {
             let began = check.began();
-            let call = write_call(check, at)?;
+            let call = write_call(check, at, initial)?;
             in_front(check, node, &began, call, 1)?;
         }
-        false => written_statement(check, node, move |check| write_call(check, at))?,
+        (Some(initial), false) => {
+            written_statement(check, node, move |check| write_call(check, at, initial))?;
+        }
     }
     Ok(at)
 }
