@@ -25,9 +25,7 @@ and its number may be the number of a cell made since.
 There is no `+` on a `Pointer`. With `a` the number of a `Pointer(T)`,
 `0 < a` and `a + size(T) < 2^64`, of every `Pointer` that runs, with or
 without an access, and nothing tests it at run time; this is the niche of a
-`Pointer` ([Layout](compilation.md#layout)). The checker knows it of a
-`Pointer` in hand wherever [Decided arithmetic](proofs.md#decided-arithmetic)
-reads its number: `held_bounded` of `bytes.lus` states it. A `Pointer` is made by these forms and no
+`Pointer` ([Layout](compilation.md#layout)). A `Pointer` is made by these forms and no
 other, and each keeps the bound:
 
 - an allocation: of the heap, of static memory, of the frame, or a constant

@@ -183,21 +183,34 @@ by the arithmetic.
      tokens were held together: an address outlives its cell, and two
      allocations are never one address (`memory.md`, Addresses).
 
-## Where it stands
+## Where it stands: not finished
 
-- **Part 1** is on the branch and lands first: `held_bounded` is stated
-  where the arithmetic reads the number of an address in hand
-  (`decided.rs`, `in_hand_bounds`).
-  - a4.1: the row's program was written as an erased function, whose
-    binder is held at `ghost`, and nothing is in hand there. The test
-    (`tests/memory/address_bound.lus`) writes it as a function that
-    runs. `memory.md`, Addresses, now says "of every `Pointer` that
-    runs", since `at_offset` names addresses at any number.
-  - #965: `allocations_apart` was already accepted and needs no law.
-    The access to the local is at another type than the string, each
-    literal takes its own `Frozen`, and a frame local beside a constant
-    of one type is told apart too. The test holds all three
-    (`tests/memory/allocations_apart.lus`).
+Landed with this file: `tests/memory/allocations_apart.lus` (#965,
+which `main` accepted already), and `memory.md`, Addresses, saying
+"of every `Pointer` that runs", since `at_offset` names addresses at
+any number.
+
+Left, in order, for the next session of this unit:
+
+1. **a4.1, on the branch `unit/35-held-bounded`** (`89f733fd`):
+   `held_bounded` is stated where the arithmetic reads the number of an
+   address in hand (`decided.rs`, `in_hand_bounds`), with
+   `tests/memory/address_bound.lus`. The row's own program was wrong: an
+   erased function, whose binder is held at `ghost`, so nothing is in
+   hand; the test writes a function that runs. That branch passes every
+   program of `arithmetic/` and `computation/`, and all of `memory/`
+   but `bytes.lus`: `frozen_piece` gains a LUS2057 at line 101, at the
+   tuple entry `low`. The proof of `value_piece`'s `below` now names
+   `held_bounded(of)`, and the decided term written for it holds a
+   binder of a type used once with no mark (`binders.rs`, `answer`,
+   `Obligation::NotCounted`). Find which local `read_locals`
+   (`decided.rs`) closes over there, and fix that at its cause. The
+   warning's site and its fix (`ghost low` in an expression) are wrong
+   too.
+2. **Part 2, the look**, below.
+3. **Part 3, the laws of apartness**, as planned above. The proof of
+   `offsets_apart` has `natural_positive_factor_cancels_from_equality`
+   in the prelude for its last step.
 
 ## Two defects met, owed by this unit
 
