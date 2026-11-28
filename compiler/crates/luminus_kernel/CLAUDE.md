@@ -922,6 +922,14 @@ arm of the work (`luminus_cli/tests/structure.rs`).
   stack, each through every layer of it, so `.Successor` over a number
   is the number, and `operate` gives the answer from the routines of
   `luminus_structures::natural`, or says that the definition goes on.
+  Each operand has a second slot, what it is more than as the call or
+  a constructor held it (`Operands`), and an answer that is the call
+  again, an order or a difference with their shared closed part
+  dropped, is built on that slot, never on the value opening gave
+  (`operate`): the definition calls itself on the fields its `match`
+  binds and then waits on them, so the two wait on one value, and a
+  rule on a call there is read whether the machine computed in binary
+  or not.
   `stated_computed` (`known.rs`) checks the equations that define the
   function with `State::computing` off, so no equation is answered by
   the step it justifies; the top of the module says what is trusted and
