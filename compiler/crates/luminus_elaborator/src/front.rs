@@ -62,7 +62,7 @@ pub(crate) enum Front<'s> {
     Writing(Writing<'s>),
     /// The body of a function or of a branch, which has bound no name
     /// yet, the type expected of it, where it began, the part in work
-    /// whose end it is (`loops.rs`, `hand_on`), and whether it is lent to
+    /// whose end it is (`writes.rs`, `hand_on`), and whether it is lent to
     /// a block with no statement of its own (`Writing::lent`).
     Body(Expected, StatementDepth, Option<usize>, bool),
     /// Nothing is bound here: the sequence is in the hands of the

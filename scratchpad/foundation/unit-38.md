@@ -162,6 +162,14 @@ On `main` (`8143d464c`) and on the branch `unit/38-a-variant-in-a-cell-2`:
   token is taken (`tokens/address.rs`); a refutation is a `match` with no
   branch written by the rule, so the count reads that the path ends
   (`statements.rs`, `refuted_body`).
+- A cell of an array started (a4.35): the write of a start to
+  `p.dereference[i]` starts the cell at the element's address
+  (`places::element_written`); what is at an address is read through the
+  class of its root and the relation of two addresses
+  (`tokens::at_address`, the one reader; `request::of_class`), so a path
+  through another name `index` binds finds the shell; the array is mended
+  from the cell mended from its shell (`sliced.rs`, `windows_mended`).
+  Program: `tests/memory/variant_starts.lus`, `started_cell`.
 - `fractional_of_shell` splits a shell of an access whatever its content
   holds (`Or` of the family of `Access` and `Splits` of the family's
   token). Program: `tests/tokens/shell_fractional.lus`.
@@ -199,31 +207,6 @@ On `main` (`8143d464c`) and on the branch `unit/38-a-variant-in-a-cell-2`:
 
 - `.Uninitialized` in a `tracked` field given in a start: its token would
   be a piece the mend takes, which the mend does not ask yet.
-- A cell of an array started (a4.35): unit 34's cut by cell is on `main`
-  (`tokens/sliced.rs`, `Sliceable` with `as_cell` and `as_array`). Tried
-  and set aside, three steps, the first two working:
-  `mutable p.dereference[0] = .Taken(guest = 1, since = .Uninitialized)`
-  goes from `places::element_written` to `write_cell` at the address
-  `element_address` gives where `starts::is_start` holds; `whole_empty`
-  then needs the part of the access above the cell, and
-  `tokens::access_part_at` reads only the root of the address, which for
-  the name `index` binds in front is a projection with no local root:
-  read the root through its equation too (`addresses::read`), as the
-  search does. The start then passes. The third is open: a later path
-  `p.dereference[0].since` is written through another name `index`
-  binds, and `stated_constructor` finds no shell, since the shell is
-  kept under the root of the first name. The index of tokens by root
-  (`unify::tokens_at`) has to read such an address on through its
-  equation, or `stated_constructor` compare by `addresses::relation`
-  over the tokens of the read root. Program:
-  ```lus
-  Seat = type { Free, Taken(guest: u64, since: u64) };
-  started = function (p: Pointer(Array(Seat, 2)), held: Access(p, [Content(Seat).Uninitialized; 2])) -> (held: Access(p, _)) {
-      mutable p.dereference[0] = .Taken(guest = 1, since = .Uninitialized);
-      mutable p.dereference[0].since = 2;
-      (held = _)
-  };
-  ```
 - a5.17, a scrutinee that is no variable: the rule binds it with no name
   first, which is not built; `side: Side` given by a call, the `match`
   waiting on a projection of the result, is still LUS4008. It needs the

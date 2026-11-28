@@ -583,6 +583,28 @@ const DECIDERS: &[Decider] = &[
             ),
         ],
     ),
+    // The tokens kept by the root of their address are read through the
+    // class of that root, so a name bound in front to an address, as
+    // `index` binds one, is read through its equation: four readers that
+    // each took the root as written found no token kept under another
+    // name for the same cell (unit 38).
+    (
+        "unify::tokens_at(",
+        "luminus_elaborator/",
+        &[(
+            "luminus_elaborator/src/tokens/request.rs free of_class",
+            "the one reader of the tokens kept by root: those of every root of the class",
+        )],
+    ),
+    (
+        "addresses::root(",
+        "luminus_elaborator/",
+        &[(
+            "luminus_elaborator/src/tokens/address.rs free at_address",
+            "the key of the class of the tokens at an address, each then compared by the \
+             relation of two addresses",
+        )],
+    ),
     (
         "Declaration::Constructor",
         "luminus_kernel/",
@@ -767,7 +789,7 @@ const DECIDERS: &[Decider] = &[
                 "`constant e` where code runs, bound in front of its statement",
             ),
             (
-                "luminus_elaborator/src/loops.rs free writing_part",
+                "luminus_elaborator/src/writes.rs free writing_part",
                 "a constant a write names, bound in front of its statement",
             ),
             (
@@ -856,7 +878,7 @@ const DECIDERS: &[Decider] = &[
                 "the join point of a body several leaves take, which hands in no part",
             ),
             (
-                "luminus_elaborator/src/loops.rs free opened",
+                "luminus_elaborator/src/writes.rs free opened",
                 "the statement that opens a part's tuple, which hands in no part",
             ),
             (
@@ -864,7 +886,7 @@ const DECIDERS: &[Decider] = &[
                 "a function's join point, which hands in no part",
             ),
             (
-                "luminus_elaborator/src/loops.rs free label",
+                "luminus_elaborator/src/labels.rs free label",
                 "a label, whose entry is walked inside, which hands in no part",
             ),
         ],

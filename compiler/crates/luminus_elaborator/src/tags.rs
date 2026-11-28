@@ -12,7 +12,8 @@
 //! at the cell holding `v` and, for a shell, that no field covers the
 //! tag (`luminus_kernel`, `tags.rs`).
 //!
-//! Time: O(the tokens at the root of the address), each compared once.
+//! Time: O(the tokens of the class of the address), each compared once
+//! (`tokens::at_address`).
 
 use luminus_diagnostics::{Code, Message};
 use luminus_diagnostics::{Diagnostic, Value as Named};
@@ -39,7 +40,7 @@ pub(crate) fn in_cell(
         return Ok(None);
     }
     let address = check.value(typed)?;
-    let Some((held, content)) = token_at(check, address)? else {
+    let Some((held, content)) = token_at(check, node, address)? else {
         return Err(check.elaboration.error_found_by(
             Code::NoAccessHere,
             "memory.md",
@@ -106,34 +107,21 @@ pub(crate) fn in_cell(
 /// The token a tag at `address` is read through, with its content: the
 /// access there, or else the shell of a cut there; none where neither is
 /// in scope unspent.
-fn token_at(check: &mut Elaborator<'_>, address: Value) -> Elab<Option<(Held, Value)>> {
-    let Value::Local(root) = crate::addresses::root(check, address)? else {
-        return Ok(None);
-    };
+fn token_at(check: &mut Elaborator<'_>, node: Node, address: Value) -> Elab<Option<(Held, Value)>> {
+    let (live, _) = crate::tokens::at_address(check, node, address, false)?;
     let mut shell = None;
-    for token in crate::unify::tokens_at(check, crate::addresses::Root::Local(root))? {
-        if crate::unify::spent_whole(check, token.local, &token.path, token.type_)?.is_some() {
-            continue;
-        }
-        let (at, content, is_access) = match (
-            check.access_parts(token.type_)?,
-            check.shell_parts(token.type_)?,
+    for held in live {
+        let (content, is_access) = match (
+            check.access_parts(held.type_)?,
+            check.shell_parts(held.type_)?,
         ) {
-            (Some([_, at, content, _]), _) => (at, content, true),
+            (Some([_, _, content, _]), _) => (content, true),
             // A shell of another family than the access's keeps no tag
             // the model knows of (`model/README.md`).
-            (None, Some([_, at, content, .., family])) if check.shell_of_access(family)? => {
-                (at, content, false)
+            (None, Some([_, _, content, .., family])) if check.shell_of_access(family)? => {
+                (content, false)
             }
             (None, _) => continue,
-        };
-        if !check.converts_as_it_stands(at, address)? {
-            continue;
-        }
-        let held = Held {
-            local: token.local,
-            path: token.path,
-            type_: token.type_,
         };
         if is_access {
             return Ok(Some((held, content)));

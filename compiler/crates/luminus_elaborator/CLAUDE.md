@@ -133,14 +133,17 @@ it is for, the rule it runs, its cost and what it does not read yet.
   keeps, of a cut and of a cut by `Divisible` where a step stands are its
   (`content_value`, `content_constructor`, `kept_constructor`,
   `cut_pieces`, `divided_pieces`).
-- `kept`: what an answer kept across steps of the walk read, the
-  deepest refinement its reading read (`Stamp`), and where it still
-  holds; nothing kept is read again where the run takes no shortcut.
 - `judgment`: the decider of the judgments read off a type, `Objective`,
   `Splits`, `Capturable`, `NoSize`, `Plain`, `NoMask` and `OneValue`: the kernel's
   walk with the facts of the scope as data, and each premise of an
   instance that is no judgment it hands back searched, in its order, as a
   part of the goal (`Goal::named_part`).
+- `kept`: what an answer kept across steps of the walk read, the
+  deepest refinement its reading read (`Stamp`), and where it still
+  holds; nothing kept is read again where the run takes no shortcut.
+- `labels`: the code after a part that jumps out of itself, a label
+  bound in front of its statement whose entry is the part, with the
+  drivers of a label (`label_bound`, `label_ended`).
 - `literals`: numbers, floats, lists, a value repeated, vectors, strings
   and the address of a constant.
 - `local`: a member a block binds by name, written over the locals it
@@ -154,10 +157,9 @@ it is for, the rule it runs, its cost and what it does not read yet.
   where a type asks entries to be found (`answers`).
 - `logs`: what the elaboration of a block appends, held in one value so
   that an attempt given up drops all of it.
-- `loops`: a write to a local, a `loop`, a function in a body that calls
-  itself, and the ends and labels of parts that write or jump, with the
-  drivers of the end of a join point and of a label (`join_ended`,
-  `label_bound`, `label_ended`).
+- `loops`: a `loop`, a function in a body that calls itself, the
+  jumps to them and what a join point is handed, with the driver of the
+  end of a join point (`join_ended`).
 - `marks`: what the prefixes at the head of a node say, read in one
   place.
 - `measure`: the measure the checker finds where a part calls itself
@@ -236,7 +238,8 @@ it is for, the rule it runs, its cost and what it does not read yet.
   the order they are answered in (`mod.rs`), what a request is and which
   candidates answer it (`request.rs`), what the path used, read from
   an index of the kernel's log of its own (`index.rs`), the answer by an address
-  (`address.rs`), a request whose address waits on a `match` answered
+  and the one reader of the tokens at an address, through the class of
+  its root (`address.rs`, `at_address`), a request whose address waits on a `match` answered
   under each constructor of its scrutinee, the tokens each case finds
   taken apart in front by a `match` the search writes (`cases.rs`), the
   mend (`mend.rs`), the cut and the mend of a token
@@ -272,6 +275,9 @@ it is for, the rule it runs, its cost and what it does not read yet.
   unknown it waits on, and what one chooses for itself where its
   statement or its definition ends (`Chosen`), walked by the rule of its
   form, which cannot wait again.
+- `writes`: a write to a local, a part that writes, the ends of a part
+  (`Ends`, `exit`, `hand_on`) and the rebinding of the scope over the
+  binders of a loop (`Rebinding`).
 
 ## Across modules
 

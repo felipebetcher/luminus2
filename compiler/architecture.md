@@ -428,7 +428,7 @@ end waits on as a step of the walk, solved when the part is walked, and
 each end then gives its value or its tuple where it stood
 (`luminus_elaborator`, `meetings.rs`): no branch is walked twice. Which
 part a block ends is read from the walk by the block's node, never from
-the type it is checked against (`loops.rs`, `hand_on`). A rule that
+the type it is checked against (`writes.rs`, `hand_on`). A rule that
 reads the result before its ends are walked, a `cast` or a join point
 that takes no value used once, decides the meeting first, with nothing
 crossing.

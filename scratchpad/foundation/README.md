@@ -293,7 +293,7 @@ built yet, and what is open.
   body is the rest of the block. The hypothesis that a row's path is none of the
   earlier rows made only of constructors is phase 19's.
 - What is read after a part that writes is found off the syntax, on
-  the way out of the part (`luminus_elaborator`, `loops.rs`,
+  the way out of the part (`luminus_elaborator`, `writes.rs`,
   `read_after`): a name written later on that way, or handed on by a
   part or a loop around it. A name the program reads only through a
   path the syntax does not show, as a jump of a loop around it whose

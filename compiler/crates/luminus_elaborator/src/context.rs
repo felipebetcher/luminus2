@@ -18,9 +18,10 @@
 use crate::environment::EnvironmentInWork;
 use crate::front::Front;
 use crate::local::TypeLabel;
-use crate::loops::{Ends, FunctionBody, InWork, Recursive};
+use crate::loops::{FunctionBody, InWork, Recursive};
 use crate::measure::Fuel;
 use crate::tokens::CallInWork;
+use crate::writes::Ends;
 
 /// A statement of a block whose value is walked, by a number of its own
 /// (`expression.rs`, `statements_made`).
@@ -30,7 +31,7 @@ pub(crate) enum Frame<'s> {
     /// Where a part that gives a new value is bound (`front.rs`).
     Front(Front<'s>),
     Statement(OpenStatement),
-    /// A part whose ends give what it writes (`loops.rs`).
+    /// A part whose ends give what it writes (`writes.rs`).
     Ends(Ends<'s>),
     Loop(InWork<'s>),
     /// A function written in a body that calls itself (`loops.rs`).
