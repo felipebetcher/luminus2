@@ -1152,11 +1152,28 @@ arm of the work (`luminus_cli/tests/structure.rs`).
   value, which nothing opens (`Head::Unopened`). `Known::Former` states which
   former of `memory.lus` is `Pointer`, `Access` and `Shell` (`Memory`).
   `Check::address_step` is the one reader of a step of an address: the
-  address of a field, a range of an array (`at_offset`), `retype` of
-  a range of one cell to its element, that cell, and a view; the search reads an
+  address of a field of the record of a constructor (`FieldAt`), a range
+  of an array (`at_offset`), `retype` of
+  a range of one cell to its element, that cell, a view, and any other
+  `retype`, the first bytes of the cell seen at another type
+  (`AddressStep::Retype`); the search reads an
   address through it (`luminus_elaborator`, `addresses.rs`), and a step
-  added (the bytes of a cell, a cell at a constructor) is a variant of
-  `AddressStep` there.
+  added is a variant of `AddressStep` there. A
+  variant in a cell is the record of the constructor its content states:
+  the frame of a cell type is read at a constructor
+  (`frame_of_constructor`), the cut of a content at its value's, and the
+  mend at its shell's (`content_constructor`), so a mend to another
+  constructor is refused.
+- `tags.rs` is the value in a cell read for its tag
+  (`Primitive::Tag`), the scrutinee of a `match` on an address: the
+  token at the cell, an access or a shell whose layout keeps the tag
+  where no field is (`tag_outside_fields`), held looked at and not taken
+  (`Given::looked`, which the count refuses where a use on the path took
+  the token), and the value, erased, which is its value. The `match`
+  binds its fields at `ghost` and looks at the tag in the cell
+  (`SubjectKind::Taken`, `in_cell`). It trusts that the load of the tag
+  gives the constructor of the content, which the model proves at the
+  tag shape (`model/README.md`).
 - `cell_views.rs` is a view of a cell of a some-type (`language/memory.md`,
   Views): its address (`Primitive::View`), the address and values of the
   binders the some-type leaves out, of the type it states, `Pointer` of

@@ -105,6 +105,29 @@ public external retype_retype: function (
     retype(U = V, at, fits = both),
 );
 
+// The two laws are rules of computation: conversion reads a cell at its own
+// type as the cell, and decided equality reads two retypes in a row as one,
+// once it decides that the last is no larger than the first (lang.md 2.10).
+public retype_same_computes = function (T: Type = _, at: Pointer(T) = _, fits: size(T) <= size(T))
+    -> Computes(retype(U = T, at, fits = fits), at) {
+    retype_same(at = at, fits = fits)
+};
+
+public retype_retype_computes = function (
+    T: Type = _,
+    U: Type,
+    V: Type,
+    at: Pointer(T),
+    first: size(U) <= size(T),
+    second: size(V) <= size(U),
+    both: size(V) <= size(T),
+) -> Computes(
+    retype(U = V, at = retype(U, at, fits = first), fits = second),
+    retype(U = V, at, fits = both),
+) {
+    retype_retype(U, V, at, first, second, both)
+};
+
 // ---- Parts -----------------------------------------------------------------
 // A part is a positive rational: how much of a right a token is. Where a Part
 // is expected, `1` and `m/n` are its literals. Any part of an access reads, and
@@ -1148,6 +1171,18 @@ public external offset_zero_is_retype: function (
     within: k <= n = _,
 ) -> Equal(at_offset(at, 0, count = k), retype(U = Array(T, k), at));
 
+// Read by decided equality once it decides `within`: so a narrower cell read
+// through the first bytes of a cell is that cell at the narrower type.
+public offset_zero_is_retype_computes = function (
+    T: linear Type = _,
+    n: Natural = _,
+    at: Pointer(Array(T, n)),
+    k: Natural,
+    within: k <= n,
+) -> Computes(at_offset(at, 0, count = k), retype(U = Array(T, k), at)) {
+    offset_zero_is_retype(at, k, within = within)
+};
+
 // ---- The number of an address ----------------------------------------------
 // An address is an allocation and a number. Four functions go between an
 // address and its number (lang.md 2.10).
@@ -1160,6 +1195,11 @@ public external address: function (T: Type = _, at: Pointer(T)) -> u64;
 // The same address at another type has the same number.
 public external address_retype: function (T: Type = _, U: Type, at: Pointer(T), fits: size(U) <= size(T))
     -> address(at = retype(U, at)) == address(at);
+
+public address_retype_computes = function (T: Type = _, U: Type, at: Pointer(T), fits: size(U) <= size(T))
+    -> Computes(address(at = retype(U, at, fits = fits)), address(at)) {
+    address_retype(U, at, fits)
+};
 
 // A range of an array starts `i` cells after the array: its number is the
 // array's and `i` times the size of a cell, whatever its count. It is the

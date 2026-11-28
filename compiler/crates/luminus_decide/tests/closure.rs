@@ -53,6 +53,7 @@ fn replay(closure: &Closure, steps: &[Step]) {
                 assert_eq!(second.right, step.right);
             }
             By::Congruence(proofs) => {
+                assert!(!proofs.is_empty(), "a congruence names a step");
                 let (head, left) = closure.applied(step.left).expect("a call");
                 let (other, right) = closure.applied(step.right).expect("a call");
                 assert_eq!(head, other);
@@ -67,6 +68,16 @@ fn replay(closure: &Closure, steps: &[Step]) {
                         (Position::Skipped, None) => {}
                         (_, None) => assert_eq!(left[position], right[position]),
                         (_, Some(_)) => panic!("a proof at a position not compared"),
+                    }
+                }
+            }
+            By::Converts => {
+                let (head, left) = closure.applied(step.left).expect("a call");
+                let (other, right) = closure.applied(step.right).expect("a call");
+                assert_eq!(head, other);
+                for (position, kind) in closure.head_form(head).positions.iter().enumerate() {
+                    if *kind != Position::Skipped {
+                        assert_eq!(left[position], right[position]);
                     }
                 }
             }

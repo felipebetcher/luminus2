@@ -95,7 +95,7 @@ pub(super) fn cut_by(
     let (from, count) = match step {
         Step::Range { from, count } => (from, count),
         Step::Cell(index) => (index, crate::arrays::natural_value(check, node, &[1])?),
-        Step::Field(_) | Step::View(_) => return Ok(None),
+        Step::Field(_) | Step::View(_) | Step::Retype(_) => return Ok(None),
     };
     let mut held = held;
     if array(check, &held)?.is_some_and(|array| array.cells.is_none()) {
@@ -270,6 +270,7 @@ pub(super) fn mended(
     let shared = crate::addresses::Address {
         root: target.root,
         steps: shared,
+        retyped_twice: target.retyped_twice,
     };
     let mut pieces = Vec::with_capacity(below.len());
     let mut part = None;
@@ -282,6 +283,7 @@ pub(super) fn mended(
         let theirs = crate::addresses::Address {
             root: read.root,
             steps: steps.to_vec(),
+            retyped_twice: read.retyped_twice,
         };
         if !matches!(
             crate::addresses::relation(check, node, &shared, &theirs)?,
@@ -292,7 +294,7 @@ pub(super) fn mended(
         let (start, cells, cell) = match last {
             Step::Range { from, count } => (from, count, false),
             Step::Cell(index) => (index, one, true),
-            Step::Field(_) | Step::View(_) => continue,
+            Step::Field(_) | Step::View(_) | Step::Retype(_) => continue,
         };
         // The pieces of one mend are at one part.
         let their_part = argument_of(check, held.type_, part_position)?;
@@ -766,10 +768,12 @@ pub(super) fn inside(
         crate::addresses::Address {
             root: target.root,
             steps: shared,
+            retyped_twice: target.retyped_twice,
         },
         crate::addresses::Address {
             root: read.root,
             steps: steps.to_vec(),
+            retyped_twice: read.retyped_twice,
         },
     );
     if !matches!(

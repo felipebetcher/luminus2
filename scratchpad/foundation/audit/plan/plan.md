@@ -200,6 +200,9 @@ Stage 1, the defects and the structures their fixes need, is done.
 
 #### 38. A variant in a cell
 
+Open, in part landed: `scratchpad/foundation/unit-38.md` says what stands
+and what is left.
+
 - **Subject.** Phases 24e:
   - where an access states `.C`, the cell is the record of `.C`, cut
     and mended with a shell that keeps the tag;
@@ -248,6 +251,9 @@ Stage 1, the defects and the structures their fixes need, is done.
   step at the same place; a cell of a some-type whose value is a variant
   is cut at `.C` at its view, where its access is moved
   (`tokens/viewed.rs`).
+  `Viewed` takes an `Access` only, so a token of another former held at
+  a cell of a some-type (a piece of a cut through `Divisible`) cannot be
+  taken at the full type; no program asks for it yet.
 - **Library and model.** None.
 - **Needs.** Units 32, 33 and 37.
 - **Size.** L, about 3,500 lines (phases 24e).

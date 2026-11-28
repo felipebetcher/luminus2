@@ -138,7 +138,12 @@ pub(crate) fn steps(
             }
         }
         let matches = check.conditional_matches(value)?;
-        if matches.is_empty() || asked_under(check, value)? {
+        // A call whose rules are being decided further out is read there,
+        // its arguments with it.
+        if !matches.is_empty() && asked_under(check, value)? {
+            continue;
+        }
+        if matches.is_empty() {
             push_arguments(check, value, &mut work)?;
             continue;
         }

@@ -1536,7 +1536,11 @@ impl Quote {
                     node.environment,
                 )?;
                 let type_ = check.nested(|check| self.value(check, type_))?;
-                Ok(Self::builder(check).primitive(Primitive::FieldAddress(field), type_, &[inner]))
+                let primitive = Primitive::FieldAddress {
+                    constructor: field.constructor,
+                    field: field.field,
+                };
+                Ok(Self::builder(check).primitive(primitive, type_, &[inner]))
             }
             Some(EliminationShape::View(type_, values)) => {
                 let node = check.state.region.closures[type_.0];

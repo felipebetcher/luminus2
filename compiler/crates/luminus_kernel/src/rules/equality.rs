@@ -1152,6 +1152,7 @@ impl<'s> Check<'s> {
                 type_,
                 constructors: 1,
                 environment: None,
+                in_cell: false,
             },
         );
     }

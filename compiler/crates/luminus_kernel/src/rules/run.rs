@@ -227,6 +227,10 @@ pub enum Wrong {
     /// token not the one the shell names, or a content changed below the
     /// whole (`cells.rs`).
     Mend,
+    /// A tag read through a token that is no access or shell at a cell
+    /// holding the value read, or through a shell whose tag a field may
+    /// cover (`tags.rs`).
+    Tag,
     NotARecord,
     /// A `match` on a value whose type has eta: it is taken apart by its
     /// fields.

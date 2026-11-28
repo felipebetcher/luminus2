@@ -24,8 +24,9 @@ it is for, the rule it runs, its cost and what it does not read yet.
 
 - `actions`: which definitions of a block are actions, found once for the
   block from the reasons the rules logged.
-- `addresses`: an address as a root and its steps (a field, a cell, a
-  range, as the kernel reads them), the one place where the search tells
+- `addresses`: an address as a root and its steps (a field of a
+  constructor, a cell, a range, a view, a cell at another type, as the
+  kernel reads them), the one place where the search tells
   two addresses apart: two steps by number or by decided arithmetic, the
   same, inside, covering, apart, overlapping or in doubt; and where each
   kind of step is cut and mended.
@@ -190,6 +191,9 @@ it is for, the rule it runs, its cost and what it does not read yet.
   gone through and viewed (`viewed`), and the some-type a local's cell is
   at (`of_cell`).
 - `statements`: a block and its statements, written as one sequence.
+- `tags`: a `match` on an address: the scrutinee is the value in the
+  cell read for its tag through the access or the shell at the cell, and
+  a catch-all name names the address.
 - `termination`: which cycles of calls of a block are whole, and the list
   each definition goes down by.
 - `tokens`: the search for tokens, a folder: the requests of a call and
@@ -200,7 +204,9 @@ it is for, the rule it runs, its cost and what it does not read yet.
   of another former than `Access` through its instance of `Divisible`
   (`divided.rs`), the cut of an array by range and by cell through its
   instance of `Sliceable`, the mend of its pieces in order of address
-  and a cell forgotten at an index (`sliced.rs`), the moves of a view
+  and a cell forgotten at an index (`sliced.rs`), a cell seen as its
+  bytes and back, and a narrower cell, through its instance of
+  `Reinterpretable` (`reinterpreted.rs`), the moves of a view
   (`viewed.rs`), a fact thawed (`frozen.rs`),
   the moves written, each a call through the instance of a trait of
   `memory.lus` at the token's former (`moves.rs`: `split`, `joined`,

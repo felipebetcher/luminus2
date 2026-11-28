@@ -1477,18 +1477,18 @@ pub(crate) fn role_mention(check: &mut Elaborator<'_>, role: Role) -> Elab<Optio
     }
 }
 
-/// The member that plays a role, as a value: its mention walked aside,
-/// since no rule takes the part. A mention walked where the walk stands
-/// and left to no rule is read there, and a member that is erased, as
-/// `Equal`, would be one used where code runs.
+/// The member that plays a role, as a value: its mention a part walked
+/// for its value alone and given up (`Elaborator::computed_value`). A
+/// mention left to no rule is read where the walk stood, and a member
+/// that is erased, as `Equal`, would be one used where code runs.
 pub(crate) fn role_value(check: &mut Elaborator<'_>, role: Role) -> Elab<Option<Value>> {
-    let mentioned = check.aside(|check| -> Elab<Option<Value>> {
-        match role_mention(check, role)? {
-            Some(typed) => Ok(Some(check.value(&typed)?)),
-            None => Ok(None),
-        }
+    if !role_in_scope(check, role) {
+        return Ok(None);
+    }
+    let value = check.computed_value(|check| {
+        role_mention(check, role)?.ok_or_else(|| Stop::from(luminus_kernel::Wrong::Malformed))
     })?;
-    Ok(mentioned)
+    Ok(Some(value))
 }
 
 /// A primary and what follows it: calls, and a constructor after the type
@@ -1918,6 +1918,17 @@ pub(crate) fn constructor_field_signs(
     value: Option<Value>,
 ) -> Elab<Option<(luminus_kernel::Fields, Vec<Sign>)>> {
     let fields = check.fields_by_constructor(type_, value)?;
+    signs_of(check, type_, fields)
+}
+
+/// The fields of the constructor of that number of a type, with the
+/// signs of their binders; none where it has no such constructor.
+pub(crate) fn constructor_field_signs_at(
+    check: &mut Elaborator<'_>,
+    type_: Value,
+    constructor: u32,
+) -> Elab<Option<(luminus_kernel::Fields, Vec<Sign>)>> {
+    let fields = check.fields_at_constructor(type_, constructor)?;
     signs_of(check, type_, fields)
 }
 
@@ -2612,6 +2623,17 @@ pub(crate) fn match_on<'s>(
         };
         return postpone(check, step, Some(expected), on, at_node(node));
     }
+    // A `match` on an address takes apart the value in the cell, read for
+    // its tag (`tags.rs`).
+    let (typed, scrutinee_value, address) = match crate::tags::in_cell(check, scrutinee, &typed)? {
+        Some((tag, value)) => {
+            let address = (check.value(&typed)?, typed.type_());
+            check.given_up(typed);
+            (tag, value, Some(address))
+        }
+        None => (typed, scrutinee_value, None),
+    };
+    let scrutinee_type = typed.type_();
     let statement = check.elaboration.statement;
     let rows: Vec<(Node, Node)> = branches
         .filter_map(|branch| statement.branch(branch))
@@ -2630,5 +2652,5 @@ pub(crate) fn match_on<'s>(
         return Ok(cast);
     }
     let value = (typed, scrutinee_value);
-    crate::rows::match_rows(check, node, scrutinee, &rows, value, expected)
+    crate::rows::match_rows(check, node, scrutinee, &rows, value, address, expected)
 }

@@ -67,6 +67,46 @@ pub(crate) fn array_type(check: &mut Elaborator<'_>, type_: Value) -> Elab<Optio
     }))
 }
 
+/// The count of an `Array(Byte, n)`, raw memory (`language/memory.md`,
+/// Bytes); none for any other type. `Array` and `Byte` are read by the
+/// former each is to the backend's table, which their roles state.
+pub(crate) fn bytes_count(check: &mut Elaborator<'_>, type_: Value) -> Elab<Option<Value>> {
+    let Some(array) = array_type(check, type_)? else {
+        return Ok(None);
+    };
+    Ok(match check.known_applied(array.held)? {
+        Some((
+            Known::Former {
+                table: Some(Table::Byte),
+                ..
+            },
+            _,
+        )) => Some(array.length),
+        _ => None,
+    })
+}
+
+/// `Array(Byte, count)`.
+pub(crate) fn bytes_type(check: &mut Elaborator<'_>, count: Value) -> Elab<Value> {
+    let byte = crate::contents::library_value(check, Role::Byte, &[])?
+        .ok_or(luminus_kernel::Wrong::Malformed)?;
+    crate::contents::library_value(check, Role::Array, &[byte, count])?
+        .ok_or_else(|| luminus_kernel::Wrong::Malformed.into())
+}
+
+/// `[.Uninitialized; count]`, the cells of an empty array of `element`.
+pub(crate) fn empty_cells(check: &mut Elaborator<'_>, element: Value, count: Value) -> Elab<Value> {
+    let content = crate::contents::library_value(check, Role::Content, &[element])?
+        .ok_or(luminus_kernel::Wrong::Malformed)?;
+    let Some(empty) =
+        crate::unify::constructor_fields(check, content, 0, &[])?.and_then(|at| at.value)
+    else {
+        return Err(luminus_kernel::Wrong::Malformed.into());
+    };
+    crate::contents::library_value(check, Role::Replicate, &[content, count, empty])?
+        .ok_or_else(|| luminus_kernel::Wrong::Malformed.into())
+}
+
 /// Whether nothing runs where the part in work stands.
 fn erased_here(check: &Elaborator<'_>) -> bool {
     matches!(

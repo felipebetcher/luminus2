@@ -85,17 +85,16 @@ pub(crate) fn content(check: &mut Elaborator<'_>, of: Value, value: Option<Value
 pub(crate) fn field_address(
     check: &mut Elaborator<'_>,
     at: Value,
-    field: u32,
+    field: luminus_kernel::FieldAt,
     cell: Value,
 ) -> Elab<Value> {
     let pointer =
         memory_value(check, Role::Pointer, &[cell])?.ok_or(luminus_kernel::Wrong::Malformed)?;
-    let typed = check.computed(|check| {
+    check.computed_value(|check| {
         let at = check.written_typed(at)?;
         let step = check.field_address(Fresh::NEW, at, field)?;
         crate::parts::driven(check, step, |check, _, _| Ok(check.written_typed(pointer)?))
-    })?;
-    Ok(check.value(&typed)?)
+    })
 }
 
 /// The address of the cell of a some-type `some` at `at` viewed at
@@ -110,7 +109,7 @@ pub(crate) fn view_address(
     let value_type = check.view_binder(some, values)?;
     let pointer = memory_value(check, Role::Pointer, &[value_type])?
         .ok_or(luminus_kernel::Wrong::Malformed)?;
-    let typed = check.computed(|check| {
+    check.computed_value(|check| {
         let at = check.written_typed(at)?;
         let step = check.view(Fresh::NEW, at, values.len())?;
         crate::parts::driven(check, step, |check, part, _| match part {
@@ -120,10 +119,7 @@ pub(crate) fn view_address(
             }
             luminus_kernel::ViewPart::Type => Ok(check.written_typed(pointer)?),
         })
-    })?;
-    let value = check.value(&typed)?;
-    check.given_up(typed);
-    Ok(value)
+    })
 }
 
 /// The type of a piece of a cut of the access at `at` of the part
@@ -176,11 +172,13 @@ pub(crate) fn token_type(
 
 /// The shell of a cut of an access of cell type, address, content and
 /// part `access`, naming each token of `named`, its type and the token,
-/// and keeping no constructor.
+/// and keeping the constructor `kept` where it starts one.
 fn shell_type(
     check: &mut Elaborator<'_>,
+    node: Node,
     access: [Value; 4],
     named: &[(Value, Value)],
+    kept: Option<u32>,
 ) -> Elab<Value> {
     let piece = library_at(check, Role::NamedPiece, &[])?;
     let mut taken = constructor_at(check, Role::List, 0, &[piece])?;
@@ -190,7 +188,14 @@ fn shell_type(
     }
     let natural = crate::contents::library_value(check, Role::Natural, &[])?
         .ok_or(luminus_kernel::Wrong::Malformed)?;
-    let kept = constructor_at(check, Role::Option, 0, &[natural])?;
+    let kept = match kept {
+        None => constructor_at(check, Role::Option, 0, &[natural])?,
+        Some(number) => {
+            let words: &[u32] = if number == 0 { &[] } else { &[number] };
+            let number = crate::arrays::natural_value(check, node, words)?;
+            constructor_at(check, Role::Option, 1, &[natural, number])?
+        }
+    };
     let [of, at, held, part] = access;
     library_at(check, Role::Shell, &[of, at, held, part, taken, kept])
 }
@@ -199,7 +204,13 @@ fn shell_type(
 /// tuple type: each piece, then the shell, which names each token that
 /// is not single by the variable of its binder, at the type of its piece,
 /// which a cut below the whole scales.
-fn pieces_type(check: &mut Elaborator<'_>, access: [Value; 4], pieces: &[Piece]) -> Elab<Typed> {
+fn pieces_type(
+    check: &mut Elaborator<'_>,
+    node: Node,
+    access: [Value; 4],
+    pieces: &[Piece],
+    kept: Option<u32>,
+) -> Elab<Typed> {
     let [of, at, _, part] = access;
     let bound = std::cell::RefCell::new(Vec::with_capacity(pieces.len()));
     let types = std::cell::RefCell::new(Vec::with_capacity(pieces.len()));
@@ -226,7 +237,7 @@ fn pieces_type(check: &mut Elaborator<'_>, access: [Value; 4], pieces: &[Piece])
                         })
                         .collect();
                     drop((variables, written));
-                    shell_type(check, access, &named)?
+                    shell_type(check, node, access, &named, kept)?
                 }
             };
             Ok::<_, Stop>(BinderPart {
@@ -251,6 +262,19 @@ fn pieces_type(check: &mut Elaborator<'_>, access: [Value; 4], pieces: &[Piece])
 /// pieces the kernel says it gives, each with the token it is opened
 /// into; the shell comes into scope with no name.
 pub(crate) fn cut(check: &mut Elaborator<'_>, node: Node, held: &Held) -> Elab<Vec<(Piece, Held)>> {
+    cut_at(check, node, held, None)
+}
+
+/// A cut of a token, its shell keeping the constructor `kept` where it
+/// is the start of one: of the whole access to an empty cell, into an
+/// empty access to each field of that constructor (`language/memory.md`,
+/// A variant in a cell).
+pub(crate) fn cut_at(
+    check: &mut Elaborator<'_>,
+    node: Node,
+    held: &Held,
+    kept: Option<u32>,
+) -> Elab<Vec<(Piece, Held)>> {
     let Some(access) = check.access_parts(held.type_)? else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
@@ -270,7 +294,7 @@ pub(crate) fn cut(check: &mut Elaborator<'_>, node: Node, held: &Held) -> Elab<V
         ));
     }
     let whole = check.is_whole(held.type_, part)?;
-    let pieces = match check.cut_pieces(of, held_content, whole) {
+    let pieces = match check.cut_pieces(of, held_content, kept, whole) {
         Ok(pieces) => pieces,
         // Below the whole a content that holds a token with no part is
         // not cut (`language/memory.md`, The cut).
@@ -296,7 +320,7 @@ pub(crate) fn cut(check: &mut Elaborator<'_>, node: Node, held: &Held) -> Elab<V
         let mut token = Some(token);
         let step = check.cut(Fresh::NEW, false);
         let cut = crate::parts::driven(check, step, |check, part, _| match part {
-            CutPart::Pieces => pieces_type(check, access, &pieces),
+            CutPart::Pieces => pieces_type(check, node, access, &pieces, kept),
             CutPart::Access => Ok(token.take().ok_or(Wrong::Malformed)?),
             CutPart::Instance => Err(Wrong::Malformed.into()),
         })?;
@@ -412,13 +436,13 @@ pub(crate) fn record_of(
     check: &mut Elaborator<'_>,
     node: Node,
     of: Value,
-    before: Option<Value>,
+    (before, kept): (Option<Value>, Option<u32>),
     fields: &[(u32, Value)],
 ) -> Elab<Option<Value>> {
     // A packed record is the record read through `unpack`, its fields
     // too, and the record built is packed again.
     let Some(inner) = check.unaligned_of(of)? else {
-        return record_of_cell(check, node, of, before, fields);
+        return record_of_cell(check, node, of, (before, kept), fields);
     };
     let unpack = |check: &mut Elaborator<'_>, type_, item| -> Elab<Value> {
         check
@@ -447,7 +471,7 @@ pub(crate) fn record_of(
         };
         unpacked.push((field, unpack(check, type_, value)?));
     }
-    match record_of_cell(check, node, inner, before, &unpacked)? {
+    match record_of_cell(check, node, inner, (before, kept), &unpacked)? {
         Some(built) => Ok(check.packed_value(of, true, inner, built)?),
         None => Ok(None),
     }
@@ -459,7 +483,7 @@ fn record_of_cell(
     check: &mut Elaborator<'_>,
     node: Node,
     of: Value,
-    before: Option<Value>,
+    (before, kept): (Option<Value>, Option<u32>),
     fields: &[(u32, Value)],
 ) -> Elab<Option<Value>> {
     // The record within the cell type: the type itself, or the value of
@@ -495,9 +519,13 @@ fn record_of_cell(
             crate::unify::give_fitted(check, &mut telescope, given)?;
         }
     }
-    let Some((record_fields, signs)) =
-        crate::expression::constructor_field_signs(check, record, None)?
-    else {
+    // The constructor the shell was cut at: a variant is mended to that
+    // one and no other (`language/memory.md`, A variant in a cell).
+    let found = match (inner_before, kept) {
+        (None, Some(kept)) => crate::expression::constructor_field_signs_at(check, record, kept)?,
+        _ => crate::expression::constructor_field_signs(check, record, inner_before)?,
+    };
+    let Some((record_fields, signs)) = found else {
         return Ok(None);
     };
     let Some(mut telescope) = record_fields.telescope else {

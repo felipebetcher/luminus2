@@ -555,6 +555,9 @@ pub(crate) enum SubjectKind {
         type_: Value,
         constructors: u32,
         environment: Option<crate::rules::value::Environment>,
+        /// Whether the subject is the value in a cell read for its tag
+        /// (`tags.rs`): erased, and its tag is in the cell.
+        in_cell: bool,
     },
     /// A record a pattern opens.
     Opened { type_: Value },
@@ -667,6 +670,7 @@ enum GivenTo {
     Built,
     Field,
     Name,
+    Looked,
 }
 
 impl Given {
@@ -703,6 +707,19 @@ impl Given {
     /// on a value in the program does (`language/theory.md`, Counting).
     pub(crate) const fn name() -> Self {
         Self(GivenTo::Name)
+    }
+
+    /// A token looked at and not taken, as the token a `match` on an
+    /// address reads the tag through (`language/syntax.md`, A `match` on
+    /// an address): it must be one no use on its path took, and it is
+    /// not taken.
+    pub(crate) const fn looked() -> Self {
+        Self(GivenTo::Looked)
+    }
+
+    /// Whether the part is a token looked at and not taken.
+    pub(crate) fn is_looked(self) -> bool {
+        self.0 == GivenTo::Looked
     }
 
     /// Whether the part is one a value is built of: a binder of a

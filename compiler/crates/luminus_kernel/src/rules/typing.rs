@@ -648,6 +648,17 @@ pub struct Fields {
     pub constructor: u32,
 }
 
+/// What tells the constructor a record is read at
+/// (`Check::record_told`).
+#[derive(Clone, Copy)]
+enum Told {
+    /// A value, whose constructor at its weak head tells it, or else the
+    /// one its type leaves alone; none, the one its type leaves.
+    Value(Option<Value>),
+    /// The constructor of that number.
+    Constructor(u32),
+}
+
 /// The fields of a record type: a tuple type, or a `type` of one
 /// constructor at its parameters.
 #[derive(Debug)]
@@ -927,8 +938,37 @@ impl<'s> Check<'s> {
         type_: Value,
         value: Option<Value>,
     ) -> Rule<Option<(Record, u32)>> {
+        self.record_told(type_, Told::Value(value))
+    }
+
+    /// The fields of the constructor of that number of a type: a field of
+    /// a variant in a cell is a field of the constructor its address
+    /// names (`language/memory.md`, A variant in a cell). A record has
+    /// its one, 0. None where the type has no constructor of that number.
+    /// O(1) beside `record`.
+    ///
+    /// # Errors
+    ///
+    /// The unknown the type waits on, and the bound.
+    pub(crate) fn record_at_constructor(
+        &mut self,
+        type_: Value,
+        constructor: u32,
+    ) -> Rule<Option<Record>> {
+        Ok(self
+            .record_told(type_, Told::Constructor(constructor))?
+            .map(|(record, _)| record))
+    }
+
+    /// The fields of a value of a type by the constructor told: of the
+    /// record, of the one a value is at or else the one its type leaves
+    /// alone, or of the one named.
+    fn record_told(&mut self, type_: Value, told: Told) -> Rule<Option<(Record, u32)>> {
         if let Some(record) = self.record(type_)? {
-            return Ok(Some((record, 0)));
+            return Ok(match told {
+                Told::Constructor(number) if number != 0 => None,
+                _ => Some((record, 0)),
+            });
         }
         let Value::Rigid(rigid) = self.weak_head(type_)? else {
             return Ok(None);
@@ -946,14 +986,16 @@ impl<'s> Check<'s> {
         else {
             return Ok(None);
         };
-        let told = match value {
-            Some(value) => {
+        let named = matches!(told, Told::Constructor(_));
+        let told = match told {
+            Told::Value(Some(value)) => {
                 let weak = self.weak_head(value)?;
                 self.state
                     .constructor_of(&self.work, weak)?
                     .map(|(_, number)| number)
             }
-            None => None,
+            Told::Value(None) => None,
+            Told::Constructor(number) => Some(number),
         };
         let number = match told {
             Some(number) => number,
@@ -967,7 +1009,11 @@ impl<'s> Check<'s> {
             .constructor_mentions(&self.work, former.mention)
             .get(number as usize)
         else {
-            return Err(Wrong::Malformed.into());
+            // A number named past the constructors is no field.
+            return match named {
+                true => Ok(None),
+                false => Err(Wrong::Malformed.into()),
+            };
         };
         let (telescope, _) = self.fields_of(former, mention)?;
         // The constructor at the parameters of the type, its indices left.
@@ -2109,6 +2155,29 @@ impl<'s> Check<'s> {
             }))
     }
 
+    /// The fields of the constructor of that number of a type, as
+    /// `fields_by_constructor` gives them: a variant in a cell started at
+    /// a constructor its shell keeps (`language/memory.md`, A variant in
+    /// a cell). None where the type has no such constructor.
+    ///
+    /// # Errors
+    ///
+    /// The unknown the type waits on, and the bound.
+    pub fn fields_at_constructor(
+        &mut self,
+        type_: Value,
+        constructor: u32,
+    ) -> Result<Option<Fields>, Refusal> {
+        Ok(self
+            .record_at_constructor(type_, constructor)?
+            .map(|record| Fields {
+                count: record.fields() as usize,
+                telescope: record.telescope,
+                of_tuple: record.constructor.is_none(),
+                constructor,
+            }))
+    }
+
     /// The type of a term of the block in work, in an environment whose
     /// values are variables. The part carries the record of its walk,
     /// which the rule that takes it places (`Check::part_begins`).
@@ -2257,13 +2326,14 @@ impl<'s> Check<'s> {
                 primitive, parts, ..
             } if !primitive.takes(parts.len()) => Err(Wrong::Malformed.into()),
             Form::Primitive { primitive, .. } => match primitive {
-                Primitive::FieldAddress(_) => self.infer_field(term, environment),
+                Primitive::FieldAddress { .. } => self.infer_field(term, environment),
                 Primitive::Cut { .. } => self.infer_cut(term, environment),
                 Primitive::Mend { .. } => self.infer_mend(term, environment),
                 Primitive::Array { .. } => self.infer_array(term, environment),
                 Primitive::Sized => self.infer_sized(term, environment),
                 Primitive::View => self.infer_view(term, environment),
                 Primitive::Viewed { into } => self.infer_viewed(term, environment, into),
+                Primitive::Tag => self.infer_tag(term, environment),
             },
             Form::Cast { .. } => self.infer_cast(term, environment),
             Form::Ap { .. } => self.infer_ap(term, environment),
@@ -2532,7 +2602,7 @@ impl<'s> Check<'s> {
     #[inline(never)]
     fn infer_field(&mut self, term: Term, environment: Environment) -> Rule<Typed> {
         let Form::Primitive {
-            primitive: Primitive::FieldAddress(field),
+            primitive: Primitive::FieldAddress { constructor, field },
             type_,
             parts,
         } = self.work.form(term)
@@ -2540,6 +2610,7 @@ impl<'s> Check<'s> {
             return Err(Wrong::Malformed.into());
         };
         let at = self.infer(parts.get(0), environment)?;
+        let field = crate::rules::cells::FieldAt { constructor, field };
         let step = self.field_address(Self::read_node(term, environment), at, field)?;
         self.parts_driven(step, |check, _, _| check.infer(type_, environment))
     }
@@ -2580,6 +2651,25 @@ impl<'s> Check<'s> {
             let term = match part {
                 ViewedPart::Type => type_,
                 ViewedPart::Token => token,
+            };
+            check.infer(term, environment)
+        })
+    }
+
+    /// The type of the value in a cell read for its tag, of a finished
+    /// term.
+    #[inline(never)]
+    fn infer_tag(&mut self, term: Term, environment: Environment) -> Rule<Typed> {
+        let Form::Primitive { type_, parts, .. } = self.work.form(term) else {
+            return Err(Wrong::Malformed.into());
+        };
+        let (token, value) = (parts.get(0), parts.get(1));
+        let step = self.tag(Self::read_node(term, environment));
+        self.parts_driven(step, |check, part, _| {
+            let term = match part {
+                crate::rules::tags::TagPart::Type => type_,
+                crate::rules::tags::TagPart::Token => token,
+                crate::rules::tags::TagPart::Value => value,
             };
             check.infer(term, environment)
         })

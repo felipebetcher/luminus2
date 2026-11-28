@@ -892,6 +892,16 @@ fn search(
     opened: &Opened,
     hypotheses: &[(Value, Value)],
 ) -> Elab<Searched> {
+    // Two sides that convert are one: `.Reflexivity`, as a proof written
+    // by hand is, whatever the closure reads of them.
+    if let Goal::Equal { left, right, .. } = opened.goal
+        && check.converts_as_it_stands(left, right)?
+    {
+        return Ok(Searched::Found(
+            Vec::new(),
+            Part::Value(reflexivity(check, lemmas, opened)?),
+        ));
+    }
     let mut reader = new_reader(check);
     let goal = match opened.goal {
         Goal::Equal { of, left, right } => {
@@ -1680,10 +1690,15 @@ pub(crate) fn computed(check: &mut Elaborator<'_>, value: Value) -> Elab<Value> 
                 }
                 at = weak;
             }
-            Value::Rigid(_) => match check.rule_read(at)? {
-                Some(next) => at = check.read_through(next)?,
-                None => break,
-            },
+            // A call of a declared member is read by a rule of
+            // computation on its head, as conversion reads it.
+            Value::Rigid(_) => {
+                let weak = check.weak_head(at)?;
+                if weak == at {
+                    break;
+                }
+                at = weak;
+            }
             _ => break,
         }
     }
@@ -2469,6 +2484,21 @@ fn written_step(
             congruence(
                 check, reader, lemmas, writing, step.left, step.right, &proofs,
             )?
+        }
+        By::Converts => {
+            // `.Reflexivity` at the left side, of the type of the step:
+            // the two sides convert.
+            let type_ = equation_of(check, reader, lemmas, step.left, step.right)?;
+            let reflexive = crate::unify::applied(
+                check,
+                luminus_kernel::Callee::Member(lemmas.equal),
+                &[of, value_of(step.left), value_of(step.left)],
+            )?
+            .0;
+            let reflexivity = crate::unify::constructor_fields(check, reflexive, 0, &[])?
+                .and_then(|at| at.value)
+                .ok_or(luminus_kernel::Wrong::Malformed)?;
+            writing.push(type_, Part::Value(reflexivity))
         }
         By::Field {
             step: before,

@@ -350,6 +350,29 @@ impl<'s> Check<'s> {
             .map(|laid| laid.value))
     }
 
+    /// Whether the layout of a type keeps its tag where no field is: a
+    /// tag at offset 0, or no tag. Not at the niche shape, nor where the
+    /// layout is not known. O(the layout).
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check.
+    /// (`tags.rs`, a shell a tag is read through.)
+    pub fn tag_outside_fields(&mut self, of: Value) -> Result<bool, Wrong> {
+        let Some(member) = self.layout_member()? else {
+            return Ok(false);
+        };
+        let Some(words) = self.layout_words(member)? else {
+            return Ok(false);
+        };
+        let Some(laid) = self.laid(words, of, &mut Vec::new())? else {
+            return Ok(false);
+        };
+        Ok(!matches!(
+            self.layout_node(laid.value)?,
+            Some(LayoutNode::Niche { .. }) | None
+        ))
+    }
     /// Whether a type is known to be of class `ghost` or `tracked`.
     fn erased(&mut self, type_: Value) -> Result<bool, Wrong> {
         Ok(self.in_program(type_)? == Some(Answer::No))

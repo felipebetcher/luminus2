@@ -722,10 +722,10 @@ pub(crate) enum Elimination {
     Take(Closure, u32),
     /// The field of that number of the neutral.
     Project(u32),
-    /// The address of the field of that number of the record in the cell
+    /// The address of a field of the record of a constructor in the cell
     /// at the neutral, an address (`Primitive::FieldAddress`): the
     /// closure is its type, a `Pointer` of the cell of the field.
-    Address(Closure, u32),
+    Address(Closure, crate::rules::cells::FieldAt),
     /// The address of the cell of a some-type at the neutral viewed at
     /// the values of the binders it leaves out (`Primitive::View`): the
     /// closure is its type, a `Pointer` of the value's type at them.

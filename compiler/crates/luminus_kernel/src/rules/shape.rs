@@ -239,7 +239,7 @@ pub enum EliminationShape {
     Project(u32),
     /// The address of the field of that number, of the type the closure
     /// is, read through `address_type`.
-    Address(Closure, u32),
+    Address(Closure, crate::rules::cells::FieldAt),
     /// The view of the address at the values, of the type the closure
     /// is.
     View(Closure, Arguments),

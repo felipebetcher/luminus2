@@ -225,7 +225,11 @@ and calls `moved_through` with a `Held`; the search names no token former
 but the kernel's cut of an access (`luminus_cli/tests/structure.rs`,
 `TOKEN_ROLES`). An address is a root and its steps, each read by the
 kernel's one reader (`luminus_kernel`, `cells.rs`, `address_step`):
-a field, a range, a cell, a view of a cell of a some-type. Each kind of step gives its relation to
+a field of the record of a constructor (`FieldAt`: a record is the case
+of its one constructor, a variant in a cell that of the one its token
+states), a range, a cell, a view of a cell of a some-type, and a cell
+seen at another type, `retype` (its bytes, a cell over bytes, a narrower
+cell). Each kind of step gives its relation to
 another (`luminus_elaborator`, `addresses.rs`), its cut and its mend. A
 field step is cut and mended by a rule of the kernel, since its pieces
 are the record's fields, a tuple no declaration states for every record:
@@ -236,7 +240,11 @@ through an instance of `Sliceable` (`moved_through`), whose types a
 declaration states: the pieces that tile an address are mended in order
 of address, each cast to its cut of the content along decided equality
 (`tokens/sliced.rs`). Ranges under a range are read as one step, so a
-piece has one window below its array (`addresses.rs`, `read`).
+piece has one window below its array (`addresses.rs`, `read`). So is a
+cell seen at another type, through `Reinterpretable` of `bytes.lus`
+(`tokens/reinterpreted.rs`): to the bytes, a range of them cut, and
+from them to the cell asked, the value `Valid` reads off the bytes
+proved where the move is written.
 A view is cut and mended by the two moves of a view, one rule of the
 kernel (`cell_views.rs`), since no declaration states them for every
 some-type: a request at a view takes the access to the cell there, and
@@ -422,6 +430,13 @@ the type it is checked against (`loops.rs`, `hand_on`). A rule that
 reads the result before its ends are walked, a `cast` or a join point
 that takes no value used once, decides the meeting first, with nothing
 crossing.
+
+A `match` on an address takes apart the value in the cell where it
+lies: its scrutinee is that value read for its tag through the access or
+the shell at the cell, which it looks at and does not take
+(`luminus_kernel`, `tags.rs`, `Primitive::Tag`; `luminus_elaborator`,
+`tags.rs`), so each branch refines the value and the access with it, and
+the count reads the `match` as one that looks at a tag in the cell.
 
 A binding by a pattern is a statement of its sequence that takes the
 value apart, the other constructors going to branches of their own, so a

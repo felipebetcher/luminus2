@@ -384,6 +384,10 @@ const DECIDERS: &[Decider] = &[
                 "the value of an instance opened to its record: no goal",
             ),
             (
+                "luminus_elaborator/src/valid.rs free to_bytes_item",
+                "bytes opened a call at a time until `to_bytes` is met: no goal",
+            ),
+            (
                 "luminus_elaborator/src/operators.rs free head_member",
                 "the member a value calls: no goal",
             ),
@@ -716,6 +720,32 @@ const DECIDERS: &[Decider] = &[
             "the one mark, which the index reads the log at",
         )],
     ),
+    // A part the checker computes is walked apart: whoever walks it for
+    // its value alone gives it up there (`computed_value`); any other
+    // caller hands it to the statement that binds it.
+    (
+        ".computed(",
+        "luminus_elaborator/",
+        &[
+            (
+                "luminus_elaborator/src/elaboration.rs method computed_value",
+                "the value of a part the checker computes, the part given up once read",
+            ),
+            (
+                "luminus_elaborator/src/expression.rs free computed",
+                "`constant e` where code runs, bound in front of its statement",
+            ),
+            (
+                "luminus_elaborator/src/loops.rs free writing_part",
+                "a constant a write names, bound in front of its statement",
+            ),
+            (
+                "luminus_elaborator/src/places.rs free element_address",
+                "the address of a cell of an array where code runs, bound in front as a \
+                 constant",
+            ),
+        ],
+    ),
     (
         "write_in_front(",
         "luminus_elaborator/",
@@ -746,7 +776,7 @@ const DECIDERS: &[Decider] = &[
                  search written in front as any move is",
             ),
             (
-                "luminus_elaborator/src/pieces.rs free cut",
+                "luminus_elaborator/src/pieces.rs free cut_at",
                 "the cut of an access, a move of the search written in front as any move is",
             ),
             (
@@ -1690,6 +1720,18 @@ const TOKEN_ROLES: &[(&str, &str)] = &[
         "the count of what is left of an array past a piece",
     ),
     (
+        "Reinterpretable",
+        "the trait a token of a cell is seen as its bytes and back through",
+    ),
+    (
+        "Retype",
+        "the address of the first bytes of a cell, where a narrower cell is cut",
+    ),
+    (
+        "NaturalLessOrEqual",
+        "that a narrower cell is no larger than the bytes it is seen over",
+    ),
+    (
         "Freezable",
         "the trait a token is frozen and thawed through",
     ),
@@ -1714,12 +1756,12 @@ const TOKEN_ROLES: &[(&str, &str)] = &[
 /// (`expression.rs`, `role_mention`), each with the rule that takes the
 /// part. A part no rule takes is read where the walk stood, so a mention
 /// of an erased member, as `Equal`, made for its value alone is one used
-/// where code runs: the value alone is `role_value`, which walks the
-/// mention aside.
+/// where code runs: the value alone is `role_value`, which gives the part
+/// up once its value is read (`computed_value`).
 const ROLE_MENTIONS: &[(&str, &str)] = &[
     (
         "luminus_elaborator/src/expression.rs",
-        "`role_value` walks it aside and keeps its value",
+        "`role_value` gives it up once its value is read (`computed_value`)",
     ),
     (
         "luminus_elaborator/src/literals.rs",
