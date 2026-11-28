@@ -50,11 +50,18 @@
 //! last equation, so it is among them where the scrutinee is no variable
 //! the branch could define. An equation whose two sides have two types is
 //! no hypothesis. A branch for a constructor that does not fit binds the
-//! equations its unification began with, which contradict. The term
+//! equations its unification began with, which contradict, or none where
+//! it states none: a term typed where its scrutinee is a variable stays
+//! typed under a refinement of the variable, which makes a branch that
+//! stated none one that does not fit, as the solution of an unknown made
+//! outside a `match` is read inside one of its branches. Fewer hypotheses
+//! in a branch no value reaches prove less. The term
 //! states the type of each hypothesis, since the rules reach `Equal` only
 //! through a mention; the rule checks that what is stated is the known
 //! `Equal` at the type and the sides of its own equation, so a term binds
-//! no hypothesis the unification does not give.
+//! no hypothesis the unification does not give. Which equations those
+//! are is one function (`bound_equations`), which the probe gives whoever
+//! writes a branch (`writer/search.rs`).
 //!
 //! **Taking apart in a sequence.** `pattern = e else { ... };` is a
 //! `match` whose branch for the pattern is the rest of the block. Its
@@ -536,6 +543,13 @@ fn refusal<E: From<Refusal>>(wrong: Wrong) -> E {
     Refusal::Wrong(wrong).into()
 }
 
+impl Fitted {
+    /// The equations its unification left, in order.
+    pub(crate) fn left(&self) -> &[Equation] {
+        &self.left
+    }
+}
+
 impl<'s> Check<'s> {
     /// Opens, in a writer, a binder for each field and each hypothesis of
     /// a branch, the type of each hypothesis written back first.
@@ -930,9 +944,15 @@ impl<'s> Check<'s> {
             .collect()
     }
 
-    /// The equations that are hypotheses: those whose two sides have one
-    /// type, as the types stand.
-    fn one_typed(&mut self, equations: &[Equation]) -> Result<Vec<Equation>, Wrong> {
+    /// The equations a branch binds a hypothesis for, of those its
+    /// unification left: those whose two sides have one type, as the
+    /// types stand. The one answer to what a branch binds after its
+    /// fields, which the rule asks where it checks the branch and the
+    /// probe gives whoever writes one (`writer/search.rs`).
+    pub(crate) fn bound_equations(
+        &mut self,
+        equations: &[Equation],
+    ) -> Result<Vec<Equation>, Wrong> {
         let mut kept = Vec::with_capacity(equations.len());
         for equation in equations {
             let (left, right) = (equation.left_type, equation.right_type);
@@ -2035,7 +2055,7 @@ impl<'s, K: SplitKind> Split<K> {
         says: Says,
     ) -> Rule<SplitStep<K>> {
         let says = match says {
-            Says::Equations(equations) => Says::Equations(check.one_typed(&equations)?),
+            Says::Equations(equations) => Says::Equations(check.bound_equations(&equations)?),
             exclusions @ Says::Exclusions(_) => exclusions,
         };
         if says.len() == 0 {
@@ -2142,7 +2162,8 @@ impl<'s, K: SplitKind> AskingHypothesis<K> {
     /// The type the branch states for the hypothesis, none where it
     /// states none: the known `Equal` of its equation, or that the
     /// scrutinee is no value of the constructor it excludes. A default
-    /// branch states all of them or none.
+    /// branch, and a branch for a constructor that does not fit, states
+    /// all of them or none.
     ///
     /// # Errors
     ///
@@ -2153,6 +2174,15 @@ impl<'s, K: SplitKind> AskingHypothesis<K> {
         check.leave();
         let position = binding.entering.hypotheses.len();
         let stated = match (&binding.says, stated) {
+            // A branch for a constructor that does not fit, which states
+            // none of the equations it began with, binds none: a branch
+            // checked where its scrutinee was a variable stated none, and
+            // it is typed so under any refinement of the variable.
+            (Says::Equations(_), None) if binding.entering.dead && position == 0 => {
+                let mut entering = binding.entering;
+                entering.inside = split.environment;
+                return split.offers(check, entering);
+            }
             (Says::Equations(equations), stated) => {
                 let stated = stated.ok_or(Wrong::FieldCount)?;
                 let equation = equations.get(position).ok_or(Wrong::Malformed)?;
@@ -2563,7 +2593,7 @@ impl<'s> Rest {
         }
         // How many names the statement binds is known here and not
         // before: its fields, and one for each equation left.
-        let equations = check.one_typed(&left)?;
+        let equations = check.bound_equations(&left)?;
         let fields = constructed.fields.len();
         check.room(sequence, fields + equations.len());
         let mut bound = Vec::with_capacity(fields + equations.len());

@@ -1256,11 +1256,14 @@ entry of a loop, each call of its name and each exit are one
   of the unit and of associativity, as an `ArrayList`'s items grow by
   `with_last`. A log that grows at its front, as the `Effects` grows by
   `append` of what is done before what was, gives the opposite monoid,
-  whose `join(a, b)` is `append(b, a)`. At a meeting such an index is
-  carried as `F(join(t, entry))`, with `t` the index where the paths began
-  and `entry` an opened part: on each path, what the path added to `t`,
-  found by taking `t` off the index the path reaches, after reading the
-  laws. A path whose index does not hold `t` so is LUS2001.
+  whose `join(a, b)` is `append(b, a)`. At a meeting where such an index
+  differs between the paths it is carried as `F(join(t, entry))`, with `t`
+  the index where the paths began, of the token of its former there that
+  the token stands for, and `entry` a part as any other: on each path,
+  what the path added to `t`, found by taking `t` off the index the path
+  reaches, after reading the laws. A path whose index does not hold `t` so
+  is LUS2001. A token that no token of its former live where the paths
+  began stands for has no `t`, and its index is a part as any other.
 - **The trace.** The `did` a result asks with `Effects(append(did, done))`
   ([The trace](library.md#the-trace)) is found by the same taking off. Nothing
   is inferred across functions.

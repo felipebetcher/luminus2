@@ -473,7 +473,7 @@ fn element_type(check: &mut Elaborator<'_>, node: Node, array: &Typed) -> Elab<V
 fn read_where_it_stands(check: &mut Elaborator<'_>, node: Node, address: &Typed) -> Elab<()> {
     let address = check.value(address)?;
     if let Some(content) = crate::tokens::held_at(check, node, address)? {
-        crate::heads::content_value(check, content)?;
+        crate::heads::content_value(check, crate::shapes::Stands::WhereTheStepStands, content)?;
     }
     Ok(())
 }

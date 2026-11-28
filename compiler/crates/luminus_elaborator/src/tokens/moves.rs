@@ -500,25 +500,45 @@ pub(super) fn content_taken(
 ) -> Elab<Held> {
     let wanted = asked.arguments[position];
     let has = argument_of(check, held.type_, position)?;
-    if is_open(check, wanted)? || check.converts_as_it_stands(wanted, has)? {
+    if is_open(check, wanted)? {
         return Ok(held);
     }
-    if is_empty(check, has)? {
-        return Ok(held);
-    }
-    if !is_empty(check, wanted)? {
-        // A value the call leaves open inside the content is fixed by
-        // the token found, which nothing compares.
-        let open = match crate::heads::content_value(check, wanted)? {
-            Some(Some(value)) => is_open(check, value)?,
-            _ => false,
+    // A cell of class `free` asked empty is forgotten whatever it holds, so
+    // nothing reads what it holds: a part of a loop's head there is not
+    // kept (`language/values.md`, The carried type: a step that takes a
+    // value apart keeps what it reads, and a forget takes nothing apart).
+    // A cell of another class is empty only where it holds nothing, which
+    // is read where the step stands.
+    let free = match check.access_parts(held.type_)? {
+        Some([of, ..]) => forgettable(check, of)?,
+        None => false,
+    };
+    if free && empty_as_it_stands(check, wanted)? {
+        return match empty_as_it_stands(check, has)? {
+            true => Ok(held),
+            false => forgotten(check, node, held, moves),
         };
-        if meeting || open {
-            return Ok(held);
-        }
-        return content_proved(check, node, asked, held, position, has, moves);
     }
-    forgotten(check, node, held, moves)
+    if check.converts_as_it_stands(wanted, has)? || is_empty(check, has)? {
+        return Ok(held);
+    }
+    if is_empty(check, wanted)? {
+        return forgotten(check, node, held, moves);
+    }
+    // A value the call leaves open inside the content is fixed by the
+    // token found, which nothing compares.
+    let open = match crate::heads::content_value(
+        check,
+        crate::shapes::Stands::WhereTheStepStands,
+        wanted,
+    )? {
+        Some(Some(value)) => is_open(check, value)?,
+        _ => false,
+    };
+    if meeting || open {
+        return Ok(held);
+    }
+    content_proved(check, node, asked, held, position, has, moves)
 }
 
 /// A token whose cell holds a value, forgotten to `.Uninitialized`
@@ -529,6 +549,14 @@ pub(super) fn content_taken(
 /// a request that asks a cell empty and the mend of a record asked empty
 /// both ask. A token whose former has no instance is not forgotten:
 /// LUS4006 too.
+/// Whether a content of the cell type `of` may be forgotten: its class is
+/// `free`, in the program and not used once.
+fn forgettable(check: &mut Elaborator<'_>, of: Value) -> Elab<bool> {
+    let class = check.class_of(of)?;
+    Ok(class.in_program == luminus_kernel::Answer::Yes
+        && class.used_once == luminus_kernel::Answer::No)
+}
+
 pub(super) fn forgotten(
     check: &mut Elaborator<'_>,
     node: Node,
@@ -538,10 +566,7 @@ pub(super) fn forgotten(
     let Some([of, at, content, _]) = check.access_parts(held.type_)? else {
         return Err(cannot_die(check, node));
     };
-    let class = check.class_of(of)?;
-    if class.in_program != luminus_kernel::Answer::Yes
-        || class.used_once != luminus_kernel::Answer::No
-    {
+    if !forgettable(check, of)? {
         return Err(cannot_die(check, node));
     }
     if !moves {
@@ -612,9 +637,18 @@ fn content_proved(
 
 /// Whether a content is `.Uninitialized`, as the kernel reads a content
 /// (`Check::content_value`).
+/// Whether a content is `.Uninitialized` as it stands, a part of a
+/// loop's head not read (`Check::content_value`).
+fn empty_as_it_stands(check: &mut Elaborator<'_>, content: Value) -> Elab<bool> {
+    Ok(matches!(
+        crate::heads::content_value(check, crate::shapes::Stands::AsItStands, content)?,
+        Some(None)
+    ))
+}
+
 pub(super) fn is_empty(check: &mut Elaborator<'_>, content: Value) -> Elab<bool> {
     Ok(matches!(
-        crate::heads::content_value(check, content)?,
+        crate::heads::content_value(check, crate::shapes::Stands::WhereTheStepStands, content)?,
         Some(None)
     ))
 }

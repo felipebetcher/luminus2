@@ -71,3 +71,20 @@ same_all_along = function (start: u64, held: Same(start, start)) -> u64 {
         }
     }
 };
+
+// A token carried whose part the head decides, through two exits: the
+// later exit asks for the token with that part held open, and the
+// carried token answers it with the head's part, not decided yet.
+external Tape: function (done: List(u64)) -> tracked Type;
+external pick: function (n: u64) -> Choice;
+taped = function (limit: u64, done: ghost List(u64), tape: Tape(done)) -> (tape: Tape(done) = _) {
+    counted: u64 = 0;
+    loop again {
+        .Yes = counted < limit else { .No { } };
+        match pick(n = counted) {
+            .Yes { again.break() }
+            .No { mutable counted = counted + 1; again() }
+        }
+    };
+    (tape = _)
+};

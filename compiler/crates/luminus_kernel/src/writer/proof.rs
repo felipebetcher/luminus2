@@ -16,6 +16,7 @@ use crate::rules::check::Check;
 use crate::rules::run::{Refusal, Wrong};
 use crate::rules::value::{Environment, Local, Value};
 use crate::writer::quote::{Escape, Target, quote, quote_abstracting, quote_within};
+use crate::writer::search::Probe;
 
 /// A part of a step of a proof.
 #[derive(Clone, Debug)]
@@ -69,9 +70,10 @@ pub enum ProofPart {
     },
     /// A proof by cases: the `match` on a variable, at the type `motive`,
     /// which reads no value of it, with a branch for each constructor, in
-    /// which the variable is that constructor at the fields. Where the
-    /// variable stands for a value that is no variable (`TakenOver`), the
-    /// `match` is on that value.
+    /// which the variable is that constructor at the fields, and each
+    /// hypothesis the rule binds there holds. Where the variable stands
+    /// for a value that is no variable (`TakenOver`), the `match` is on
+    /// that value.
     Cases {
         scrutinee: Local,
         motive: Box<ProofPart>,
@@ -83,13 +85,15 @@ pub enum ProofPart {
 /// What a proof by cases on a value that is no variable was searched
 /// under (`luminus_elaborator`, `cases.rs`, `generalized`): the value the
 /// variable of the cases stands for, the variable that stands for the
-/// equation of the two, and the hypotheses read over the variable, each a
-/// binder with its proof. It is written as the `match` on the value, its
-/// motive the function type of those binders to the motive of the cases,
-/// applied to their proofs; each branch binds the equation of the value
-/// and its constructor, which the rule of a `match` states there, as the
-/// equation's variable, and is the function of the binders at its
-/// constructor. A `match` on a value that waits is stuck, so the value
+/// equation of the two, the hypotheses read over the variable, each a
+/// binder with its proof, and `.Reflexivity` of the value. It is written
+/// as the `match` on the value, its motive the function type of those
+/// binders to the motive of the cases, applied to their proofs; each
+/// branch is the function of the binders at its constructor, and binds
+/// the equation of the value and its constructor as the equation's
+/// variable where the rule of a `match` binds it there. Where the rule
+/// solves it, the value is that constructor in the branch by conversion,
+/// and the equation's variable is `.Reflexivity`. A `match` on a value that waits is stuck, so the value
 /// of the proof is written back as this term: the function of the
 /// variable called on the value would reduce, and its binders would hold
 /// the hypotheses at their own types and not at the constructor of each
@@ -102,6 +106,7 @@ pub struct TakenOver {
     pub equation: Local,
     pub binders: Vec<PartBinder>,
     pub arguments: Vec<ProofPart>,
+    pub reflexivity: Value,
 }
 
 /// A binder a part writes: its variable (`proof_binder`), its type and
@@ -122,12 +127,15 @@ pub struct DecidedPart {
 }
 
 /// A branch of a proof by cases: the number of its constructor, a new
-/// variable for each field, which its parts may mention, and the steps of
-/// its proof and its value, whose places are its own.
+/// variable for each field and for each hypothesis the rule binds after
+/// them, as the probe of its constructor gives them (`Check::probe`),
+/// which its parts may mention, and the steps of its proof and its value,
+/// whose places are its own.
 #[derive(Clone, Debug)]
 pub struct ProofCase {
     pub number: u32,
     pub fields: Vec<Local>,
+    pub hypotheses: Vec<Local>,
     pub steps: Vec<ProofStep>,
     pub result: ProofPart,
 }
@@ -536,24 +544,20 @@ impl<'s> Check<'s> {
                     else {
                         return Err(Wrong::Malformed.into());
                     };
-                    let mut naming = naming.to_vec();
-                    let mut fields = Vec::with_capacity(case.fields.len());
-                    for (position, local) in case.fields.iter().enumerate() {
-                        let variable = self.work.writer_mut().builder.bind();
-                        let level = self.work.writer_mut().builder.depth() - 1;
-                        naming.push((*local, level));
-                        if let Some(Value::Local(again)) = probe.fields.get(position) {
-                            naming.push((*again, level));
-                        }
-                        fields.push((variable, None));
-                    }
-                    // The steps of a branch are its own.
-                    let body = self.nested(|check| {
-                        check.proof_body(unknown, &case.steps, &case.result, &naming)
+                    let branch = self.nested(|check| -> Result<_, Escape> {
+                        let mut naming = naming.to_vec();
+                        let (names, stated) =
+                            check.case_binders(unknown, case, &[&probe], &mut naming, steps)?;
+                        // The steps of a branch are its own.
+                        let body = check.proof_body(unknown, &case.steps, &case.result, &naming)?;
+                        Ok(check
+                            .work
+                            .writer_mut()
+                            .builder
+                            .branch_with(&names, &stated, body))
                     });
                     self.unprobe(probe);
-                    let branch = self.work.writer_mut().builder.branch(&fields, body?);
-                    written.push((case.number, branch));
+                    written.push((case.number, branch?));
                 }
                 Ok(self
                     .work
@@ -622,34 +626,69 @@ impl<'s> Check<'s> {
             else {
                 return Err(Wrong::Malformed.into());
             };
-            let branch = self.nested(|check| -> Result<_, Escape> {
-                let mut naming = naming.to_vec();
-                let mut names = Vec::with_capacity(case.fields.len() + 1);
-                for (position, local) in case.fields.iter().enumerate() {
-                    let variable = check.work.writer_mut().builder.bind();
-                    let level = check.work.writer_mut().builder.depth() - 1;
-                    naming.push((*local, level));
-                    if let Some(Value::Local(again)) = probe.fields.get(position) {
-                        naming.push((*again, level));
-                    }
-                    names.push((variable, None));
+            // What the rule binds where the `match` on the value is
+            // checked: the hypotheses of the variable's branch, and the
+            // equation of the value and the constructor last, unless it
+            // solved it. A constructor that does not fit the value needs
+            // no branch.
+            let on_value = match self.probe(type_, over.value, case.number, environment) {
+                Ok(Some(on_value)) => on_value,
+                Ok(None) => {
+                    self.unprobe(probe);
+                    continue;
                 }
-                // The equation the rule states for the branch, under its
+                Err(refusal) => {
+                    self.unprobe(probe);
+                    return Err(refusal.bare().into());
+                }
+            };
+            let stated = match on_value.hypotheses.len().checked_sub(case.hypotheses.len()) {
+                Some(1) => Some(true),
+                Some(0) => Some(false),
+                _ => None,
+            };
+            let branch = self.nested(|check| -> Result<_, Escape> {
+                let stated = stated.ok_or(Wrong::Malformed)?;
+                let mut naming = naming.to_vec();
+                let (mut names, mut types) =
+                    check.case_binders(unknown, case, &[&probe, &on_value], &mut naming, steps)?;
+                // The equation of the value and its constructor, under the
                 // fields: the variable's, at the constructor.
                 let equation_type = check.local_type(over.equation);
-                let stated =
+                let equation_type =
                     check.part(unknown, &ProofPart::Value(equation_type), &naming, steps)?;
-                let equation = check.work.writer_mut().builder.bind();
-                let level = check.work.writer_mut().builder.depth() - 1;
-                naming.push((over.equation, level));
-                names.push((equation, None));
+                let solved = if stated {
+                    let equation = check.work.writer_mut().builder.bind();
+                    let level = check.work.writer_mut().builder.depth() - 1;
+                    naming.push((over.equation, level));
+                    names.push((equation, None));
+                    types.push(equation_type);
+                    None
+                } else {
+                    let reflexivity =
+                        check.part(unknown, &ProofPart::Value(over.reflexivity), &naming, steps)?;
+                    let equation = check.work.writer_mut().builder.bind();
+                    let level = check.work.writer_mut().builder.depth() - 1;
+                    naming.push((over.equation, level));
+                    Some((equation, equation_type, reflexivity))
+                };
                 let (binders, naming) =
                     check.part_binders(unknown, &over.binders, &naming, steps)?;
                 let body = check.proof_body(unknown, &case.steps, &case.result, &naming)?;
                 let builder = &mut check.work.writer_mut().builder;
-                let function = builder.function(Kind::Erased, &binders, body);
-                Ok(builder.branch_with(&names, &[stated], function))
+                let mut function = builder.function(Kind::Erased, &binders, body);
+                if let Some((equation, type_, value)) = solved {
+                    let statement = Bound::Bind {
+                        type_,
+                        mark: None,
+                        constant: false,
+                        value,
+                    };
+                    function = builder.sequence(&[statement], &[(equation, None)], function);
+                }
+                Ok(builder.branch_with(&names, &types, function))
             });
+            self.unprobe(on_value);
             self.unprobe(probe);
             written.push((case.number, branch?));
         }
@@ -660,6 +699,52 @@ impl<'s> Check<'s> {
         let builder = &mut self.work.writer_mut().builder;
         let matched = builder.match_(scrutinee, motive, &written, None);
         Ok(builder.application(matched, &arguments))
+    }
+
+    /// What a branch of a proof by cases binds, bound where the builder
+    /// stands: a binder for each field, which names the case's field and
+    /// the field of each probe of its constructor at that place, then one
+    /// for each hypothesis the probe gives, of the type the case states
+    /// for it, written under the fields. The names and the types of the
+    /// hypotheses; `Malformed` where the case states other hypotheses
+    /// than the rule binds (`Probe::hypotheses`).
+    #[allow(clippy::type_complexity)]
+    fn case_binders(
+        &mut self,
+        unknown: Unknown,
+        case: &ProofCase,
+        probes: &[&Probe],
+        naming: &mut Vec<(Local, u32)>,
+        steps: &[Variable],
+    ) -> Result<(Vec<(Variable, Option<luminus_terms::Name>)>, Vec<Term>), Escape> {
+        let Some(rule) = probes.first() else {
+            return Err(Wrong::Malformed.into());
+        };
+        if rule.hypotheses.len() != case.hypotheses.len() {
+            return Err(Wrong::Malformed.into());
+        }
+        let mut names = Vec::with_capacity(case.fields.len() + case.hypotheses.len());
+        for (position, local) in case.fields.iter().enumerate() {
+            let variable = self.work.writer_mut().builder.bind();
+            let level = self.work.writer_mut().builder.depth() - 1;
+            naming.push((*local, level));
+            for probe in probes {
+                if let Some(Value::Local(again)) = probe.fields.get(position) {
+                    naming.push((*again, level));
+                }
+            }
+            names.push((variable, None));
+        }
+        let mut types = Vec::with_capacity(case.hypotheses.len());
+        for &hypothesis in &case.hypotheses {
+            let type_ = self.local_type(hypothesis);
+            types.push(self.part(unknown, &ProofPart::Value(type_), naming, steps)?);
+            let variable = self.work.writer_mut().builder.bind();
+            let level = self.work.writer_mut().builder.depth() - 1;
+            naming.push((hypothesis, level));
+            names.push((variable, None));
+        }
+        Ok((names, types))
     }
 
     /// The binders of a function or a function type a part writes, each

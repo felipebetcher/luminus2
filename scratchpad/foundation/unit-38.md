@@ -227,77 +227,54 @@ On `main` (`8143d464c`) and on the branch `unit/38-a-variant-in-a-cell-2`:
 Two landings, in this order: item 2, then item 3, which closes the unit
 (this file and the plan's entry 38 go in its commit).
 
-**2. A proof by cases states hypotheses the rule does not offer
-(LUS2008, and LUS7001 `FieldCount`).** Program of the hand-over:
+**2. A proof by cases states the hypotheses the rule gives** (on the
+branch `unit/38-a-variant-in-a-cell-10`, landing). What a branch of a
+`match` binds after its fields is one answer, the rule's
+(`matching.rs`, `bound_equations`), which the probe gives every writer
+(`Probe::hypotheses`): the five makers of a case read it through
+`cases::case_bound`, `proof.rs` binds it (`case_binders`), `cases_over`
+binds the equation of the value where the probe of the value says the
+rule binds it and `.Reflexivity` where it solves it, and quote keeps of
+a `match` written over the variable of a motive as many hypotheses as
+the probe of a variable gives (`bound_on_a_variable`). `DECIDERS` lists
+each writer of `branch_with` and each asker of `bound_equations`.
+Programs: `tests/equality/cases_taken_over.lus`,
+`tests/matching/motive_under_refinement.lus`.
 
-```lus
-Color = type { Red, Green, Blue };
-external pick: function (n: Natural) -> Color;
-external chosen: function (n: Natural)
-    -> (color: Color, same: Equal(color, match pick(n) { .Red { .Green } .Green { .Blue } .Blue { .Red } }));
-hole_in_branch = function (n: Natural) {
-    (color) = chosen(n = n);
-    match pick(n) {
-        .Red { proved: Equal(color, .Green) = _; }
-        .Green { }
-        .Blue { }
-    };
-};
-```
+The causes, read with the kernel's own trace, differ from the first
+reading:
 
-and one the kernel refuses after the elaborator accepted it (LUS7001,
-`FieldCount`, `typing.rs`, `stated_hypothesis`):
-
-```lus
-Choice = free type { Left, Right };
-Nothing = free type { };
-external nothing_here: function (start: u64) -> Nothing;
-external Token: function (n: u64) -> tracked Type;
-refuted_left = function (option: Choice, h: Token(1)) -> Token(match option { .Left { 1 } .Right { 5 } }) {
-    match option {
-        .Right {
-            n = nothing_here(start = 0);
-            match n { }
-        }
-        .Left { h }
-    }
-};
-```
-
-The cause, found: the two writers of a proof by cases
-(`luminus_kernel`, `writer/proof.rs`: `ProofPart::Cases` writes no
-hypothesis on a variable, `cases_over` always one, the equation of the
-value) count the hypotheses of a branch themselves. The rule of a
-`match` decides them by its unification where the term is checked
-(`matching.rs`, `fit`, `one_typed`): no equation where the scrutinee
-converts with the constructor or is a variable it defines, one where it
-is neither. In the first program the scrutinee the writer writes,
-`pick(n)`, is in the kernel's check a local the outer `match` refined to
-`.Red` (`Local` with a value, `Rigid` of the constructor): the equation
-is dropped and the rule offers no hypothesis where `cases_over` states
-one (`branch`, `FieldCount`). The search did not know `pick(n)` is
-`.Red` because the `pick(n)` of `same`'s type is another neutral than
-the term the outer `match` refined; so the search split on it where
-nothing was to split. In the second the scrutinee is `option`, refined
-by the outer branch, so the rule leaves an equation where `Cases` states
-none.
-
-The fix: the writer takes each branch's hypotheses from the rule. A
-probe already runs the rule's `fit` (`writer/search.rs`, `probe`); it
-should carry the equations left after `one_typed`, and both writers
-probe the scrutinee as written (the value of the written term in the
-scope, not the variable that stood for it), write a branch only for a
-constructor that fits, and state exactly those equations. Where the
-rule drops the equation `cases_over` names (`over.equation`), the case
-body gets it as `.Reflexivity`, by applying the function of the
-equation to it; the elaborator builds that value already
-(`cases.rs`, `generalized`, `reflexivity`). What refuses it again: the
-count of hypotheses has then one source, the probe, so no writer can
-state another; the structure test can list `branch_with` of a proof as
-written only from a probe (`DECIDERS`). The deeper question, why the
-refinement of a scrutinee that is no variable reaches the term and not
-the same neutral elsewhere, is worth reading before the fix: if the
-search read `pick(n)` as `.Red`, it would prove the hole by `same`.
+- LUS2008 at `match pick(n)`: quote guessed by the head of the scrutinee
+  whether it wrote the scrutinee as the variable of a motive, and missed
+  a member with no body at its arguments (a rigid). Read over the case
+  variable, the `match` in the type of `same` kept the equation the rule
+  no longer gives on a variable. Nothing refines `pick(n)`: the program's
+  branch binds `Equal(pick(n), .Red)`, which the search reads; it splits
+  `n` first because its walk takes the variable arguments of a member
+  with no body as scrutinees (`waited`), then takes `pick(n)` over. A
+  direct proof needs decided equality to reduce a `match` whose
+  scrutinee's class holds a constructor, which is not built.
+- Under it, the kernel's count stood the callee of a call at `Callee`
+  whatever its type, so the `match` a taken-over proof applies to its
+  hypotheses counted as one that runs on a value out of the program
+  (`NothingToLookAt`). The callee of a type held `ghost` stands where a
+  value nothing keeps does now (`SubjectKind::Callee`, rule 5): what
+  makes it runs where something in it runs.
+- LUS7001 `FieldCount` in `refuted_left`: no writer of a proof. The
+  meeting's result `Token(match option { .. })` is written where the
+  meeting is decided and read, as the motive of `match n { }`, inside
+  `.Right`, where `.Left` no longer fits and the rule asked the
+  equations it began with. The rule was not stable under a refinement of
+  the scrutinee. A branch for a constructor that does not fit now binds
+  the equations it began with, or none where it states none.
+- The oracle read a variable as having no value where a branch around
+  refines it: `DropBranch` dropped a branch of a constructor that no
+  longer fits, and `Capture` captured a variable refined to a
+  constructor of no field, which the count reads as no value. Both were
+  refused for `FieldCount` until now. Both skip a variable a branch
+  around may refine (`Seen::refining`, `may_refine`); and the reading of
+  a branch that runs counts a value in the program used once, as rule 5
+  says (`scrutinees`).
 
 **3. A token above the address in one case, or several pieces at it**
 (LUS4008, LUS4020). `tokens.md` says a case is answered as in a branch,
@@ -322,6 +299,24 @@ that a front opens in it and the search's answer by an address
 (`address.rs`, `by_address`) runs there. It is no new mechanism: the
 checker's branch becomes one more caller of the one writer of a
 branch's body.
+
+What the front does not settle, found in this session: after a move in
+one case the cases hold different tokens, and the tuple the checker's
+`match` gives must carry each case's out of the branch. With
+`at = match side { .First { p.left.pointer } .Second { b } }` and `hp`
+at `p`, `hb` at `b`, the case `.First` cuts `hp` and answers by the piece,
+leaving the shell and the piece at `right`; the case `.Second` answers by
+`hb` and leaves `hp` whole. Today a field's type differs between cases
+only at its arguments (`one_value`). A program's `match` avoids this
+because the read stands inside the branch and its meeting mends there
+(`/tmp/u38/i2/by_hand.lus`, `by_hand` passes, `cased` is LUS4008). The
+design taken: what a case leaves of a token the search took in some case
+is a field whose type is the `match` of the scrutinee over each case's
+(the token whole, or the tuple of what the moves left, `Unit` where
+nothing), and a token whose type is such a `match` is read by a later
+request under each case, where the mend stands in that branch. This is a
+conditional resource, as Viper's `b ==> acc(x.f)` and Iris's
+`if b then P else Q`; `tokens.md` says it in a sentence.
 
 - The model, the niche read through an access: `le_num_bytes_of`
   (`wide.v`) fixes the bytes of the number a load reads at every width;

@@ -281,6 +281,13 @@ pub struct Entry {
     pub lambdas: usize,
 }
 
+impl Entry {
+    /// Whether two entries are of one binder.
+    pub fn same_binder(&self, other: &Entry) -> bool {
+        self.variable == other.variable
+    }
+}
+
 /// A variable the walk sees.
 #[derive(Clone, Debug)]
 pub struct VariableSeen {
@@ -324,6 +331,11 @@ pub struct Seen<'b> {
     pub argument_of: Option<(Term, usize)>,
     /// For a `match` on a variable, what is known of its binder.
     pub scrutinee: Option<Entry>,
+    /// The scrutinee of each `match` and each statement that takes a
+    /// value apart around it whose branch it stands in, the outermost
+    /// first: what a variable may be refined by there. None for one that
+    /// is no variable.
+    pub refining: Vec<Option<Entry>>,
     /// Whether it stands in the body of a function that runs, and in no
     /// type.
     pub runs: bool,
@@ -395,6 +407,8 @@ pub struct Copy<'b> {
     /// How many arguments of a call where nothing runs stand around the
     /// term: of an erased callee.
     in_erased_call: u32,
+    /// The scrutinee of each branch around the term (`Seen::refining`).
+    refining: Vec<Option<Entry>>,
     /// Where the next occurrence is the whole type of a binder, its place
     /// and its mark.
     binder_next: Option<(usize, Option<Class>)>,
@@ -502,6 +516,7 @@ impl<'b> Copy<'b> {
             in_binder: 0,
             in_unused: 0,
             in_erased_call: 0,
+            refining: Vec::new(),
             binder_next: None,
             root_next: false,
             argument_next: None,
@@ -920,6 +935,15 @@ impl<'b> Copy<'b> {
         variable
     }
 
+    /// What a scrutinee refines in its branches: the binder of a variable,
+    /// none for any other term.
+    fn refines(&self, scrutinee: Term) -> Option<Entry> {
+        match self.from.form(scrutinee) {
+            Form::Variable(index) => Some(self.scope[self.scope.len() - 1 - index as usize]),
+            _ => None,
+        }
+    }
+
     fn variable_seen(&self, index: u32) -> VariableSeen {
         let length = self.scope.len();
         let entry = self.scope[length - 1 - index as usize];
@@ -1027,6 +1051,7 @@ impl<'b> Copy<'b> {
                 in_constructor: self.in_constructor,
                 argument_of,
                 scrutinee,
+                refining: self.refining.clone(),
                 at,
                 form,
                 member: self.member,
@@ -1293,8 +1318,10 @@ impl<'b> Copy<'b> {
                 default,
                 respects,
             } => {
+                let refines = self.refines(scrutinee);
                 let scrutinee = self.term(scrutinee);
                 let motive = self.typed(|copy| copy.branch(motive, None));
+                self.refining.push(refines);
                 let mut written = Vec::new();
                 for (number, branch) in branches.iter() {
                     let copied = self.branch(branch, edit.clone().map(|edit| (number, edit)));
@@ -1308,6 +1335,7 @@ impl<'b> Copy<'b> {
                 }
                 let default = default.map(|branch| self.branch(branch, None));
                 let respects = respects.map(|branch| self.branch(branch, None));
+                self.refining.pop();
                 let respects = respects.filter(|_| edit != Some(Edit::DropRespects));
                 let respects = match (respects, &edit) {
                     (None, Some(Edit::SurplusRespects)) => {
@@ -1326,6 +1354,9 @@ impl<'b> Copy<'b> {
                 // The statements an edit writes, which no term of the
                 // block reads: they hold no binder of the copy.
                 let mut written = 0;
+                // The statements that take a value apart, whose rest is
+                // their branch.
+                let mut taking = 0;
                 for (position, statement) in statements.iter().enumerate() {
                     if edit
                         == Some(Edit::StepBefore {
@@ -1486,7 +1517,11 @@ impl<'b> Copy<'b> {
                             others,
                             default,
                         } => {
+                            let refines = self.refines(value);
                             let value = self.term(value);
+                            // The rest of the sequence is its branch.
+                            self.refining.push(refines);
+                            taking += 1;
                             let type_ = self.typed(|copy| copy.term(type_));
                             let type_ = if edit
                                 == Some(Edit::TakeType {
@@ -1533,6 +1568,7 @@ impl<'b> Copy<'b> {
                     }
                 }
                 let result = self.term(result);
+                self.refining.truncate(self.refining.len() - taking);
                 self.close(names.len() - written);
                 self.builder.sequence(&bound, &names, result)
             }

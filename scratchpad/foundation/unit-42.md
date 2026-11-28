@@ -1,6 +1,7 @@
 # Unit 42: logs and the trace
 
-Branch `unit/42-logs-and-the-trace`. Rows: a1.20, a1.26, a2.18, a2.19,
+Branch `unit/42-logs-and-the-trace` (parts 1 and 2, landed), then
+`unit/42-logs-where-paths-meet` (part 3). Rows: a1.20, a1.26, a2.18, a2.19,
 a3.28, a5.44 (decision 1.10, Logs and The trace). `language/` already
 spells the attribute `log(binder = monoid)` with a `Monoid` of the
 prelude; the programs of the rows still spell the older
@@ -213,7 +214,7 @@ of the size of the entries the path wrote (step 3) or a law applied
   before its index (`log_entries.rs`, `declared`); the block states it
   (`Stated::logs`, `TermBuilder::state_log`, bytes at format 6). The kernel
   reads no log and knows no `Monoid`: nothing it accepts rests on one.
-- [x] Part 2, the trace (on the branch, to land): a5.44
+- [x] Part 2, the trace (landed): a5.44
   (`tests/meetings/trace.lus`), a1.26 (`tests/meetings/written_log.lus`).
   What exists: `log_entries.rs`, `logs_of` (the one reader of a former's
   logs, a line of `DECIDERS`), `taken_off` (the walk of the top of the
@@ -229,64 +230,89 @@ of the size of the entries the path wrote (step 3) or a law applied
   with fields more than the call's, every one of the call's among them,
   is found in the scope where the call is bound (`expression.rs`,
   `given_back`, `tuple_written`). Changes of `language/`: none in part 2.
-- [ ] Part 3, the meetings: a2.18, a3.28. Not begun; what is left is below.
+- [x] Part 3a, a `match` and the exits of a loop: a2.18
+  (`tests/meetings/log.lus`), to land. `meetings.rs`: the tokens live
+  where a meeting begins whose former declares a log are noted
+  (`Meeting::starts`, `log_entries::declares_log`); a crossing takes its
+  start (`logged`): the token itself, the outside token a loop's binder
+  stands for, or the one of its former that keeps the most of its other
+  arguments, where those have one index; none, and the index is a part as
+  any other. Each end a value reaches takes the start off where it stands,
+  after the press (`entries_left`). In `decide` a decided part is an
+  `Opening`, an argument path or `Entries(log)`; an index under a log with
+  a start opens as the entries, LUS2001 at an end that does not hold the
+  start (`opened_at`), and `give` casts each end's token along the steps
+  (`entries_cast`). `language/syntax.md`, Logs, says the entries are a part
+  as any other and that a token no live token stood for has no `t`.
+- [ ] Part 3b, the head of a loop: a3.28. Next.
 
-## What is left: part 3
+## Part 3b: the head of a loop
 
-Rows a2.18 (`scratchpad/foundation/audit/a2/p2/meet_log.lus`, to rewrite to
-`log(done = list_monoid())` or `opposite(...)` and move to
-`tests/meetings/log.lus`) and a3.28 (a loop over the `Effects`, a program
-to write: a `loop` whose turns each `puts`, its result
-`Effects(append(_, done))`). Today an index at a log that differs between
-the ends of a `match` is opened whole (`meetings.rs`, `differ`), and so is
-one at a loop's head, which loses `done` under it: `library/system.lus`,
-`read_into` (about line 470), a `match` whose two ends leave different
-traces, says LUS9003 there, and is the program to start from.
+A loop whose turn writes the log (`library/system.lus` shapes, and
+`tests/loops/trace.lus` to write: a `loop` that `puts` each turn, its
+result `Effects(append(_, done))`) is refused today, on `main` alike:
+the search at `puts` reads the carried trace's index `?part(binders)`
+through the door and keeps the part, so a call after `puts` does not fit
+(LUS2001 at the call, "expected `Effects(done)`"). The plan: where the
+unknown for an argument of a carried token is made at a log
+(`loops.rs`, `signature`, `part_unknowns`), make the argument
+`join(t0, E)`, `t0` the index at the entry and `E` the part, so a step
+that reads the index reads `join(t0, E(binders))` and a request whose
+binder is given last takes it whole; the entry's value of `E` is the
+unit, each call's its index taken `t0` off (`heads.rs`, `path`), and the
+entry's and each call's token is cast along the steps
+(`loops.rs`, `handed_operands`). `E` is then decided as any part.
 
-**The structure to change first.** An opened part is a path of argument
-places (`Vec<u32>`), read by `opened_at`, `part_at`, `replaced`, the
-sharing in `decide` and `read_back`, and `heads.rs` keeps its own
-(`Part { carried, argument }`). A log's entries are no argument of the
-index: they are what is left of it once the start is taken off. So the
-part needs a second kind, the entries of the index at a path under a
-start, as a type (an enum of the two, not a sentinel step): its value at
-an end is `taken_off(start, index there).entry`, and where it is written
-back the index is `join(start, part)` (`log_entries::joined`). Every
-reader of a path then matches the two kinds, and the compiler says where
-one is missing.
+## Answers to the coordinator, part 3
 
-**A `match`, the ends of a block, the exits of a loop** (`meetings.rs`).
-At `begin`, note each token live of a former that declares a log
-(`log_entries::logs_of`), with its index: the start where the paths
-began. In `decide`, for each crossing whose type has a log at a place in
-`opened`, and a start noted of that former (the one that keeps the most of
-the crossing's other arguments, as `kept_most` chooses; two that keep as
-much are LUS4023): where every end's index takes the start off, the part
-is the entries under that start, else LUS2001 at the end that does not
-(`log_entries::not_held`). Entries that are one at every end are kept,
-as any part (`language/syntax.md` to say so, below). At `give`, an end
-whose steps are not empty casts its token along them
-(`casts::cast_along`) before it is given.
-
-**The head of a loop** (`heads.rs`, `loops.rs`, `signature`). Where the
-unknown for an argument of a carried token is made, at a log, make it
-`join(t0, E)` with `E` the unknown part and `t0` the index at the entry,
-so each call's index is over the head's own; the entry's value of `E` is
-the unit, each call's its index taken `t0` off (the call's token cast
-along the steps where `Step::Turn` is made at the call). `E` is then
-decided as any part: kept, following, opened.
-
-**`language/` to change with it**, `syntax.md`, Where paths meet, Logs:
-that the entries are a part as any other, kept where every path added the
-same (Parts that differ already says so of every part; "an opened part"
-alone loses what every path agrees on), and that a token no path began
-with has no `t`, so its index is a part as any other.
-
-**Then** the meetings with every pair on the programs of `meetings/` and
-`loops/` (a change in how rules meet), and the closing run's program
-`library/system.lus` read for what moved.
+1. **One more choice of a part, still.** After units 38 and 26c the log
+   at a meeting has no line of its own in any of the three:
+   - A meeting no value reaches: an end that is `Ended` or `Refuted`
+     holds no `Reached`, so nothing is taken off there and `opened_at`
+     is never asked of it, as no part of it is; the `Empty` of a meeting
+     none of whose ends is reached comes after the opened parts as before.
+   - A request that waits: `met` presses first (`tokens::pressed`), then
+     answers what crosses, then takes the start off, so the index read is
+     the one the press left.
+   - A label's entry: a label is no meeting (`labels.rs`, `meeting:
+     None`); its ends call the label as a function, so what a token's
+     index is there is the label's parameter type, checked by the call.
+     What a label does with a token it is handed is a gap of its own
+     (`labels.rs`: "Not read yet: a token given back in the entry of a
+     label"), not of logs.
+   The one structure a log adds is the kind of the part (`Opening`), so
+   each reader of an opened part (its value at an end, its type, where
+   it is written back, the read back) matches the two kinds, and the
+   compiler says where one is missing.
+2. **What refuses a log that resets or shortens.** The elaborator:
+   `log_entries::not_held`, LUS2001, "a log only grows: the index `x`
+   does not hold `t` under what this path added to it". It is said where
+   the start is taken off and fails: at an end of a meeting whose index
+   there differs from another end's (`meetings.rs`, `opened_at`), and
+   where a type asks a log's entries to be found (`tokens/request.rs`
+   through `log_entries::answers`, as `tests/meetings/trace.lus`, `lost`).
+   The sentence is `language/syntax.md`, Where paths meet, Logs: "it
+   grows only by the operation `join` of a monoid", with "A path whose
+   index does not hold `t` so is LUS2001". The kernel holds none of it
+   and need not: a function that resets a log (`reset` of the tests) is a
+   valid declaration, and a token cast along the laws is checked by the
+   kernel as any cast. What the kernel guarantees is that no cast the
+   taking off writes is wrong; that a meeting does not lose the start is
+   the elaborator's rule, and a program that loses it is refused where
+   its type asks the entries, or at the meeting.
 
 ## Defects met
+
+- A later end of a meeting asked the search for a token with each opened
+  argument an unknown (`meetings.rs`, `open_arguments`). Where the answer
+  was a loop's carried token, whose argument is a part of the head not
+  decided yet, the comparison left the pair waiting, and nothing else
+  fixed the unknown: LUS2002 at the end of the definition, on `main`, for
+  any loop that carries a token with parts and has two exits, the second
+  a `break` (a binding with `else` and a `match` that breaks). Fixed in
+  `request`: each argument held open is solved to the answer's there.
+  What refuses it again: `open_arguments` hands back the unknowns it made,
+  which its one caller takes, and `tests/loops/meetings.lus`, `taped`.
 
 - The rewrite `called-function` of the test of meetings moved a value of
   a function type into a function it then calls at the top. A value that

@@ -246,18 +246,18 @@ fn chain(
         else {
             continue;
         };
-        let fields: Vec<Local> = probe
-            .fields
-            .iter()
-            .filter_map(|field| match field {
-                Value::Local(local) => Some(*local),
-                _ => None,
-            })
-            .collect();
-        let [field] = fields[..] else {
-            check.unprobe(probe);
-            return Ok(Err(Answer::NotMine));
+        let bound = match crate::cases::case_bound(check, &probe) {
+            Ok(Some(bound)) if bound.fields.len() == 1 && bound.hypotheses.is_empty() => bound,
+            Ok(_) => {
+                check.unprobe(probe);
+                return Ok(Err(Answer::NotMine));
+            }
+            Err(stop) => {
+                check.unprobe(probe);
+                return Err(stop);
+            }
         };
+        let field = bound.fields[0];
         let branch = match number {
             // `.Yes(p)`: the case at `p`.
             0 => {
@@ -285,7 +285,8 @@ fn chain(
         match branch? {
             Ok(proof) => branches.push(ProofCase {
                 number,
-                fields,
+                fields: bound.fields,
+                hypotheses: bound.hypotheses,
                 steps: proof.steps,
                 result: proof.result,
             }),

@@ -508,7 +508,10 @@ fn cell_asked_empty(check: &mut Elaborator<'_>, type_: Value) -> Elab<Option<(Va
         return Ok(None);
     };
     for (read, empty) in [(left, right), (right, left)] {
-        if !matches!(crate::heads::content_value(check, empty)?, Some(None)) {
+        if !matches!(
+            crate::heads::content_value(check, crate::shapes::Stands::WhereTheStepStands, empty)?,
+            Some(None)
+        ) {
             continue;
         }
         if let Some(call) = crate::roles::library_call(
@@ -691,8 +694,11 @@ fn emptied_first(
                 continue;
             };
             // The request whose content is the cells the equation reads.
-            let Some(Some(theirs)) =
-                crate::heads::content_value(check, request.arguments[position])?
+            let Some(Some(theirs)) = crate::heads::content_value(
+                check,
+                crate::shapes::Stands::WhereTheStepStands,
+                request.arguments[position],
+            )?
             else {
                 continue;
             };
@@ -1354,7 +1360,14 @@ pub(super) fn opened_content(check: &mut Elaborator<'_>, node: Node, head: &Head
         // Only a cell whose record has a field that reaches the token is
         // cut, so only its content is read, here (`heads::content_value`).
         if !reaches(check, of, head, &mut Vec::new())?
-            || !matches!(crate::heads::content_value(check, content)?, Some(Some(_)))
+            || !matches!(
+                crate::heads::content_value(
+                    check,
+                    crate::shapes::Stands::WhereTheStepStands,
+                    content
+                )?,
+                Some(Some(_))
+            )
         {
             continue;
         }
