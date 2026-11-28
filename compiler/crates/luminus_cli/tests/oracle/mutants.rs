@@ -133,6 +133,7 @@ impl Part {
             | Edit::DropArgument(_)
             | Edit::Collapse(_)
             | Edit::Unheld
+            | Edit::FreshFuel { .. }
             | Edit::OtherWay
             | Edit::Negative
             | Edit::Lambda
@@ -396,6 +397,14 @@ pub enum Operator {
     /// alone (`luminus_kernel`, `Passed::Waited`), so such a call goes down
     /// at no place.
     JoinWaits,
+    /// A call of a member of the cycle from inside a join point, whose
+    /// fuel is a piece of the caller's, `fuel.below(m, proof)`, passes
+    /// the maker of the fuel at `m` in its place, as the entry of the
+    /// member passes it (`luminus_elaborator`, `measure.rs`): the step of
+    /// the counterexample of the model (`waits/counterexample.v`). A
+    /// fuel made fresh is no piece of the caller's, so the call goes
+    /// down at no place, whatever a turn of the loop did to the measure.
+    FreshFuel,
     /// A binder of a join point that goes down by a list, or is
     /// `unbounded`, is made a key in its type and in its function alike:
     /// the binder is what each call of the join point gives it, a value
@@ -780,6 +789,23 @@ pub fn mutants(block: &Block, others: &Others) -> Vec<Mutant> {
         let mut seen = |seen: Seen<'_>| occurrence(block, &seen, &mut found, &mut members);
         walk(block, others, &mut seen);
     }
+    // A fuel made fresh at the measure where a piece of the caller's
+    // stood, with the maker the member's entry passes.
+    for (kind, at, callee, measure) in std::mem::take(&mut members.fuels) {
+        let Some(&(maker, site)) = members.makers.get(&callee) else {
+            continue;
+        };
+        let edit = Edit::FreshFuel {
+            maker,
+            site,
+            measure,
+        };
+        found.push(Mutant {
+            operator: Operator::FreshFuel,
+            kind: Some(kind),
+            change: Change::Term { at, edit },
+        });
+    }
     members.ghost.extend(scrutinees(block, others).refused);
     for member in block.members() {
         stated(block, member, &mut found);
@@ -939,6 +965,14 @@ struct Members {
     /// The occurrence of the declared type of the constructor in work,
     /// whose binders are the parameters of its former and its fields.
     constructor_type: Option<usize>,
+    /// For each member of the block, the maker a call passes it as its
+    /// last argument, a member of another block called on one value:
+    /// the mention and whether it has a site.
+    makers: BTreeMap<Member, (Target, bool)>,
+    /// The calls of a member from inside a join point whose last argument
+    /// is a piece of a fuel, `fuel.below(m, proof)`: the kind of the
+    /// mutant there, its occurrence, the member and `m`.
+    fuels: Vec<(MutantKind, usize, Member, Term)>,
 }
 
 /// The first binder of a join point's telescope, after a binder held
@@ -997,6 +1031,48 @@ fn term(found: &mut Vec<Mutant>, block: &Block, operator: Operator, seen: &Seen<
         kind: Some(MutantKind::at(operator, block, seen, &edit)),
         change: Change::Term { at: seen.at, edit },
     });
+}
+
+/// What a call says of a fuel (`Operator::FreshFuel`): the maker its
+/// last argument is, a member of another block called on one value, kept
+/// for the callee, a member of the block; and from inside a join point, a
+/// last argument that is a piece of a fuel, `fuel.below(m, proof)`, a
+/// field of a variable called on two values, kept with its measure `m`.
+fn fuel(block: &Block, seen: &Seen<'_>, function: Term, arguments: &[Term], members: &mut Members) {
+    let (Form::Mention(Target::Own(callee), _), Some(&last)) =
+        (block.form(function), arguments.last())
+    else {
+        return;
+    };
+    let Form::Application {
+        function: made_by,
+        arguments: given,
+    } = block.form(last)
+    else {
+        return;
+    };
+    match block.form(made_by) {
+        Form::Mention(maker @ Target::Imported(_), site) if given.len() == 1 => {
+            members
+                .makers
+                .entry(callee)
+                .or_insert((maker, site.is_some()));
+        }
+        Form::Projection { value, .. }
+            if seen.in_join
+                && given.len() == 2
+                && matches!(block.form(value), Form::Variable(_)) =>
+        {
+            let edit = Edit::FreshFuel {
+                maker: Target::Own(callee),
+                site: false,
+                measure: given.get(0),
+            };
+            let kind = MutantKind::at(Operator::FreshFuel, block, seen, &edit);
+            members.fuels.push((kind, seen.at, callee, given.get(0)));
+        }
+        _ => {}
+    }
 }
 
 /// The mutants at one occurrence.
@@ -1159,6 +1235,13 @@ fn occurrence(block: &Block, seen: &Seen<'_>, found: &mut Vec<Mutant>, members: 
             {
                 term(found, block, Operator::Unheld, seen, Edit::Unheld);
             }
+            fuel(
+                block,
+                seen,
+                function,
+                &arguments.iter().collect::<Vec<_>>(),
+                members,
+            );
             if !arguments.is_empty() {
                 term(
                     found,

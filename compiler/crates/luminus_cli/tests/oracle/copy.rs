@@ -101,6 +101,14 @@ pub enum Edit {
     Collapse(usize),
     /// The last argument of a call is `arbitrary` of its first.
     Unheld,
+    /// The last argument of a call, a piece of a fuel, is the maker of
+    /// the fuel at the measure the piece is below (`measure`), as the
+    /// entry of the callee passes it: a fresh fuel.
+    FreshFuel {
+        maker: Target,
+        site: bool,
+        measure: Term,
+    },
     /// A move of a view made the other way.
     OtherWay,
     /// A mention, in a field of a constructor, of the former of the
@@ -323,6 +331,8 @@ pub struct Seen<'b> {
     pub lambdas: usize,
     /// Whether it is the function of a join point.
     pub join: bool,
+    /// Whether it stands in the body of a join point.
+    pub in_join: bool,
     /// The places in the scope of the binders a list of variables reads,
     /// in its order.
     pub lists: Option<Vec<usize>>,
@@ -1027,6 +1037,7 @@ impl<'b> Copy<'b> {
                 runs,
                 lambdas: self.kinds.len() - self.join_bodies,
                 join: self.join_next,
+                in_join: self.join_bodies > 0,
                 lists: self.lists(term),
                 held,
                 variable,
@@ -1253,6 +1264,20 @@ impl<'b> Copy<'b> {
                     Some(Edit::Unheld) => {
                         let arbitrary = self.other(Other::Arbitrary);
                         let made = self.builder.application(arbitrary, &[written[0]]);
+                        if let Some(last) = written.last_mut() {
+                            *last = made;
+                        }
+                    }
+                    Some(Edit::FreshFuel {
+                        maker,
+                        site,
+                        measure,
+                    }) => {
+                        let target = self.target(maker);
+                        let site = site.then(|| self.builder.site());
+                        let maker = self.builder.mention(target, site);
+                        let measure = self.term(measure);
+                        let made = self.builder.application(maker, &[measure]);
                         if let Some(last) = written.last_mut() {
                             *last = made;
                         }
