@@ -373,7 +373,7 @@ pub(crate) fn pack_kind(kind: Kind) -> u32 {
     }
 }
 
-fn unpack_kind(word: u32) -> Kind {
+pub(crate) fn unpack_kind(word: u32) -> Kind {
     match word {
         0 => Kind::Runs,
         1 => Kind::Erased,

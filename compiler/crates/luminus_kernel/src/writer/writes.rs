@@ -339,40 +339,6 @@ impl<'s> Check<'s> {
         })
     }
 
-    /// Writes the solution of an unknown given one again, as the value it
-    /// reads in its own scope now. Where it was solved to an unknown
-    /// applied to binders out of its scope, and that one is solved since,
-    /// the application is written computed, as Lean's `instantiateMVars`
-    /// writes an assigned metavariable at the head of an application
-    /// beta-reduced: the value is the same, so no rule that read it reads
-    /// another, and the term holds no function the solution of the other
-    /// was written as. Where the value is not written in the scope, the
-    /// solution stays as it was. O(the value as a term).
-    ///
-    /// # Errors
-    ///
-    /// What evaluating the solution refuses.
-    pub fn solution_written_again(&mut self, unknown: Unknown) -> Result<(), Wrong> {
-        let (Some(solution), Some(home)) = (
-            luminus_terms::Read::solution(&self.work.writer_mut().builder, unknown),
-            self.entry_environment(unknown),
-        ) else {
-            return Ok(());
-        };
-        let value = self.evaluate(solution, home)?;
-        let value = self.force(value)?;
-        let trial = self.tentative();
-        match quote(self, value, Target::ScopeOf(unknown)) {
-            Ok(term) => {
-                self.keep_tentative(trial);
-                let term = self.with_its_type(unknown, term);
-                self.work.writer_mut().fill(unknown, term);
-            }
-            Err(_) => self.give_up_tentative(trial),
-        }
-        Ok(())
-    }
-
     /// The value of an unknown made in the scope now, read here: what a
     /// comparison that would solve it compares. O(1).
     ///

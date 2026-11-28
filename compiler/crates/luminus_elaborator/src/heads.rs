@@ -88,9 +88,6 @@ pub(crate) struct Head<'s> {
     /// calls wait on, an unknown type the decision solves.
     opened: Option<(luminus_kernel::Local, Unknown)>,
     parts: Vec<Part<'s>>,
-    /// The unknowns the walk solved to a part applied, written again once
-    /// the parts are (`decide`).
-    applied: Vec<Unknown>,
     paths: Vec<Path>,
     /// For each part, where the decision left it; none before it.
     decided: Option<Vec<Choice>>,
@@ -163,7 +160,6 @@ impl<'s> Head<'s> {
             carried,
             opened,
             parts,
-            applied: Vec::new(),
             paths: Vec::new(),
             decided: None,
             body: None,
@@ -332,9 +328,6 @@ pub(crate) fn decide(check: &mut Elaborator<'_>, head: usize) -> Elab<()> {
     if !unsolved.is_empty() {
         return Err(luminus_kernel::Wrong::Malformed.into());
     }
-    for found in std::mem::take(&mut check.elaboration.heads[head].applied) {
-        check.solution_written_again(found)?;
-    }
     opens(check, head)?;
     check.elaboration.heads[head].decided = Some(choices);
     crate::unify::part_ends(check, woken)?;
@@ -436,23 +429,6 @@ fn rested_parts(check: &mut Elaborator<'_>, met: &[Unknown]) -> Elab<(Vec<Unknow
         .filter(|part| reached.contains(part))
         .collect();
     Ok((rested, reached))
-}
-
-/// `found` was solved to the part `part` applied to the binders of the
-/// body: once the part is decided, the solution of `found` is written as
-/// the value it reads then (`decide`), which holds no function the part
-/// was solved as. A part applied that stood in the program where code is
-/// erased would be a function there that captures what its value names
-/// (`language/syntax.md`, What no lambda captures), which the program
-/// never wrote and the walk never saw.
-pub(crate) fn solved_to_part(check: &mut Elaborator<'_>, part: Unknown, found: Unknown) {
-    if let Some(head) = check.elaboration.heads.iter_mut().find(|head| {
-        head.opened.is_some()
-            && head.decided.is_none()
-            && head.parts.iter().any(|at| at.unknown == part)
-    }) {
-        head.applied.push(found);
-    }
 }
 
 /// Whether `local` is the binder of the opened parts of a head, as its

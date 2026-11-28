@@ -595,7 +595,6 @@ fn solved_with(
                 && check.scope_within(unknown, found)
                 && check.solve_to(found, flexible, None)?.is_ok()
             {
-                crate::heads::solved_to_part(check, unknown, found);
                 return Ok(Solving::Solved);
             }
             // A part of a loop's head that waits is solved to what holds

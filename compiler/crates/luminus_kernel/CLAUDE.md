@@ -232,7 +232,9 @@ arm of the work (`luminus_cli/tests/structure.rs`).
   and the openings one inside another stop at `Limits::unfoldings`
   with `Bound`. The solution of an unknown applied to distinct variables out of its
   scope is the function of them (`solve_to_spine`, `quote_over_spine`),
-  each variable written as the binder at its place. A function type
+  each variable written as the binder at its place; where it stands
+  applied, the freeze writes the body under the arguments
+  (`luminus_terms`, `block.rs`, `redex`). A function type
   read where a function is written is written as the declared type of a
   member of its own over the locals it closes over, a binder before its
   own for each, each local written as its binder (`written_over_locals`,
