@@ -727,6 +727,20 @@ pub enum Piece {
     },
 }
 
+impl Piece {
+    /// The number of the field the piece is of, among the fields of its
+    /// constructor: what names a piece, so that two lists of pieces, as a
+    /// cut's and a mend's of another content, are read against each other
+    /// by it and never by their places.
+    #[must_use]
+    pub fn field(&self) -> u32 {
+        match *self {
+            Self::Cell { field, .. } => field.field,
+            Self::Token { field, .. } => field,
+        }
+    }
+}
+
 impl<'s> Check<'s> {
     /// The cell type, the address, the content and the part of an
     /// access; none for any other type.

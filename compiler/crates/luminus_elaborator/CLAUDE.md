@@ -200,7 +200,8 @@ it is for, the rule it runs, its cost and what it does not read yet.
 - `pieces`: the cut and the mend of an access to a record by field, and
   of a token of another former through its instance of `Shelled`, each
   of a family: the access's, read off the default of `Shell`, or the
-  instance's.
+  instance's; the mend derives its pieces in the kernel's order and asks
+  for each by the piece, which names its field (`Piece::field`).
 - `printer`: a core term written as the source writes it, resolved where
   the error stands, for messages and `luminus dump core`; and LUS2001,
   both sides of a mismatch. A value of a message is written as it
@@ -230,7 +231,7 @@ it is for, the rule it runs, its cost and what it does not read yet.
 - `starts`: a write or a binding that starts a constructor, a value with
   an entry `.Uninitialized` at any depth: the cell cut at the constructor
   with its shell keeping it, each field given written in its cell, an
-  erased one bound with no name for the mend of the shell
+  erased or `tracked` one bound with no name for the mend of the shell
   (`Logs::started`), and a local bound so given a cell made empty.
 - `statements`: a block and its statements, written as one sequence.
 - `tags`: a `match` on an address: the scrutinee is the value in the
@@ -289,7 +290,10 @@ it is for, the rule it runs, its cost and what it does not read yet.
 and what waits on them, `unify.rs` solves them and fills what a statement
 left open, one stage after another: the value of a type of one value
 (never a token, which only the search builds, where no candidate answers
-and its constructor is visible), the search (`tokens`), the table of instances (`operators`), a
+and its constructor is visible: what a value stage may fill is read from
+the class of the unknown's type, `ValueOpen`, never from the role it was
+made with), the search (`tokens`), which a request whose type waited is
+offered once its type is known, as where its statement ended, the table of instances (`operators`), a
 hypothesis, and the deciders of goals, which `deciders.rs` asks through
 one driver, each decider in the module of what it decides (`decided`,
 `equality`, `judgment`, `contents`, `valid`, `disjunction`), with a

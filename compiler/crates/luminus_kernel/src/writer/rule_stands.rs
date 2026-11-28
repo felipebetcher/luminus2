@@ -652,7 +652,7 @@ fn unify(
                 Some(next) => at = *next,
                 None => return at,
             },
-            Key::Applied { .. } | Key::Number => return at,
+            Key::Applied { .. } | Key::Number | Key::Any => return at,
         }
     };
     let occurs = |defined: &Map<(usize, u32), Position>, parameter: (usize, u32), at: Position| {
@@ -668,7 +668,7 @@ fn unify(
                             work.push(*next);
                         }
                     }
-                    Key::Applied { .. } | Key::Number => {}
+                    Key::Applied { .. } | Key::Number | Key::Any => {}
                 }
             }
         }
@@ -679,6 +679,9 @@ fn unify(
         let (one, other) = (resolve(&defined, one), resolve(&defined, other));
         match (rules[one.0].keys[one.1], rules[other.0].keys[other.1]) {
             (Key::Parameter(left), Key::Parameter(right)) if (one.0, left) == (other.0, right) => {}
+            // A position any value takes binds nothing: the pair is
+            // compared, as every reading of the rule is, by conversion.
+            (Key::Any, _) | (_, Key::Any) => {}
             (Key::Parameter(parameter), _) => {
                 if occurs(&defined, (one.0, parameter), other) {
                     return None;

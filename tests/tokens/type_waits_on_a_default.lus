@@ -1,0 +1,19 @@
+// A binder left out whose type waits on a default is a request once its
+// type is known (`language/tokens.md`, Where the search runs): `make`'s
+// `state` is `A.State(instance)` until the default of `A` comes in, and is
+// then the `Heap` of `open_heap`, the one in scope. `instance` turns out
+// to hold no token, and its default fills it.
+
+(Effects, open_heap, close_heap) = std.effects;
+(Allocator, malloc) = std.memory;
+Box = type (A: Allocator = malloc, instance: A.Instance = A.home(.())) { (count: u64) };
+external make: function (A: constant Allocator = malloc, instance: A.Instance = A.home(.()), state: A.State(instance))
+    -> (state, made: Box(A = A, instance = instance));
+external drop: function (A: constant Allocator = _, instance: A.Instance = _, state: A.State(instance), box: Box(A = A, instance = instance))
+    -> (state);
+main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) {
+    open_heap();
+    b = make().made;
+    drop(box = b);
+    close_heap();
+};

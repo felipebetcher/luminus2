@@ -122,7 +122,11 @@ with the hypotheses in scope there, so its goals of
 that mentions an unknown that is no open argument of its call waits for the end
 of its statement. There it is answered where exactly one token, as it stands,
 answers it, and that answer fixes the unknown; where none or several do, it is
-LUS2002. A call bound in front of its statement is a statement of its own
+LUS2002. A binder left out whose type is not known where the search runs,
+as `state: A.State(instance)` while the default of `A` has not come in, is a
+request only once its type is a token's: it is answered then, where it stood,
+as above, and where its type holds no token it is a binder left out as any
+other, which its default fills. A call bound in front of its statement is a statement of its own
 ([Blocks](syntax.md#blocks)). In one call a request that exactly one candidate
 answers is taken first, and this repeats until no request is left that one
 candidate answers; the rest are then answered as above. Among the requests
@@ -133,15 +137,20 @@ at a field or a cell of the same token cuts it.
 ([Decided holes](proofs.md#decided-holes), Contradiction), no value reaches
 the statement, and the search does nothing there: decided equality would prove
 any two addresses one. A request there is answered by the contradiction, a
-value of every type, and takes no token; the end of a branch whose own
-hypotheses contradict, where the scope around its `match` does not, is reached
-by no value, leaves no token and is asked none, as one of a constructor that
-does not fit ([A branch that contradicts](syntax.md#match)). This is asked
-only where it would change what is done: where no token answers, where one is
-in doubt, where an address is proved the same by no more than decided
-equality, and at an end of a `match` where a token is in scope. Nothing is
-said of it, as nothing is said of a branch for a constructor that does not
-fit.
+value of every type, and so is each argument it leaves open that the token
+would have fixed; it takes no token. The end of a path whose hypotheses
+contradict, by its branch's own or by the scope's around it, is reached by no
+value: it leaves no token and is asked none, as one of a constructor that does
+not fit ([A branch that contradicts](syntax.md#match)), and the path ends there
+with what it holds. A meeting no path of which a value reaches is reached by
+no value itself: nothing leaves it and nothing is asked at it, and beside its
+value it gives a value of `Empty`, which each path gives by its own
+contradiction, so what follows it in its block stands where the hypotheses
+contradict. This is asked only where it would change what is done: where no
+token answers, where one is in doubt, where an address is proved the same by
+no more than decided equality, at an end of a meeting where a token is in
+scope, and at the end of a body where a token would be left. Nothing is said
+of it, as nothing is said of a branch for a constructor that does not fit.
 
 **What a request takes.** A token whose type has a part is taken by part; one
 with no part is taken whole.

@@ -824,6 +824,11 @@ const DECIDERS: &[Decider] = &[
                  case found, bound in front and opened as a call's are",
             ),
             (
+                "luminus_elaborator/src/tokens/mod.rs free refuted_in_front",
+                "the contradiction that answered a request, a statement of `Empty` bound in front \
+                 so that what follows reads it in one lookup",
+            ),
+            (
                 "luminus_elaborator/src/tokens/divided.rs free cut_through",
                 "the cut of a token through its former's instance of `Divisible`, a move of the \
                  search written in front as any move is",
@@ -1233,6 +1238,32 @@ const DECIDERS: &[Decider] = &[
             "luminus_elaborator/src/elaboration.rs the module",
             "the one list of what leaves an attempt given up",
         )],
+    ),
+    // Whether a request left to the search is the search's is read from
+    // the class of its type under its mark, never from the role it was
+    // made with: the role is fixed before the type is known, and a value
+    // stage handed a token builds it from nothing (unit 26c).
+    (
+        "answered_by_search(",
+        "luminus_elaborator/",
+        &[
+            (
+                "luminus_elaborator/src/unify.rs free solved_with",
+                "no comparison solves a request the search answers",
+            ),
+            (
+                "luminus_elaborator/src/unify.rs method of",
+                "a value stage is handed only what the search does not answer",
+            ),
+            (
+                "luminus_elaborator/src/unify.rs free staged",
+                "the stage of the search takes only what it answers",
+            ),
+            (
+                "luminus_elaborator/src/unify.rs the module",
+                "the one reader, declared",
+            ),
+        ],
     ),
     // The stages that fill what a statement left open are run by one
     // driver (`unify.rs`, `stages`): the table of instances, a
@@ -2098,6 +2129,11 @@ const ROLE_MENTIONS: &[(&str, &str)] = &[
     (
         "luminus_elaborator/src/rows.rs",
         "`Empty` as the type of a branch, taken by the rule of the branch",
+    ),
+    (
+        "luminus_elaborator/src/tokens/mod.rs",
+        "`Empty` as the type of the statement that leaves the contradiction in scope, taken by \
+         `as_expected`",
     ),
 ];
 
