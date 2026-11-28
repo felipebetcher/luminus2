@@ -253,7 +253,7 @@ pub fn elaborate<'s>(
     let acts = check.elaboration.logs.diagnostics.len() == errors;
     whole &= judged(&mut check, acts);
 
-    crate::roles::rows_told(&mut check);
+    let rows_asked = crate::roles::rows_told(&mut check);
     // A block that said an error does not stand, whichever stage said it:
     // what mentions it rests on that error.
     whole &= !check
@@ -338,7 +338,10 @@ pub fn elaborate<'s>(
             // block states of its levels, with the ranks found
             // here, and admits it or says why not.
             let (block, admitted) = if whole {
-                let shown = run.kernel.admit_elaborated(block, levels.take(), &sites);
+                let rows = names.rows_in_force(program);
+                let shown =
+                    run.kernel
+                        .admit_elaborated(block, (rows, &rows_asked), levels.take(), &sites);
                 match shown.admitted {
                     Ok(admitted) => (shown.block, Some(admitted)),
                     Err(refused) => {

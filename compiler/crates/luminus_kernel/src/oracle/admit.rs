@@ -894,17 +894,35 @@ impl Kernel {
         rows: RowsInForce<'_>,
         ranks: impl Ranks + 'static,
     ) -> Shown {
-        self.admit_reading(block, rows, ranks, &[]).0
+        self.admit_reading(block, rows, ranks, &[], true).0
+    }
+
+    /// Admits a block read back from its record, in one walk of its
+    /// terms, as `admit` does, but for what it states it read in a role,
+    /// which stays as the record holds it: its elaboration stated what
+    /// its rules asked while it was written, which holds what the walk
+    /// of its terms asks. A block read back is trusted for nothing: the
+    /// walk types it and states its levels again.
+    pub fn admit_recorded(
+        &mut self,
+        block: Block,
+        rows: RowsInForce<'_>,
+        ranks: impl Ranks + 'static,
+    ) -> Shown {
+        self.admit_reading(block, rows, ranks, &[], false).0
     }
 
     /// Admits a block its elaboration checked: every block it imports is
-    /// admitted, it states what the check kept of its levels, `sites`
+    /// admitted; each member it states it read in a role is the one the
+    /// rows of its scope (`rows`) answer, for every row its rules asked
+    /// (`asked`); it states what the check kept of its levels, `sites`
     /// giving for each site it was written with the site it has, and the
     /// ranks stand with every fact. It is admitted from here on. Nothing
     /// is walked again.
     pub fn admit_elaborated(
         &mut self,
         mut block: Block,
+        (rows, asked): (RowsInForce<'_>, &[StatedRow]),
         levels: Option<crate::rules::facts::LevelsKept>,
         sites: &[Option<luminus_terms::Site>],
     ) -> Shown {
@@ -925,6 +943,19 @@ impl Kernel {
             return Shown {
                 block: Arc::new(block),
                 admitted: Err(refused(Wrong::NotAdmitted)),
+                blamed: None,
+            };
+        }
+        // What the block states it read in a role is as the rows
+        // answered.
+        let read = match Stated::of(&block) {
+            Ok(stated) => stated.as_read(rows, asked),
+            Err(reason) => Err(refused(reason)),
+        };
+        if let Err(refused) = read {
+            return Shown {
+                block: Arc::new(block),
+                admitted: Err(refused),
                 blamed: None,
             };
         }
@@ -979,7 +1010,7 @@ impl Kernel {
         ranks: impl Ranks + 'static,
         tries: &[(Term, Term)],
     ) -> (Shown, Vec<Tried>) {
-        let (shown, answers) = self.admit_reading(block, rows, ranks, tries);
+        let (shown, answers) = self.admit_reading(block, rows, ranks, tries, true);
         (
             shown,
             answers.unwrap_or_else(|| vec![Tried::NotWalked; tries.len()]),
@@ -994,6 +1025,7 @@ impl Kernel {
         rows: RowsInForce<'_>,
         ranks: impl Ranks + 'static,
         tries: &[(Term, Term)],
+        states_what_it_read: bool,
     ) -> (Shown, Option<Vec<Tried>>) {
         let refused = |reason| Refused {
             member: None,
@@ -1066,7 +1098,9 @@ impl Kernel {
             })
             .collect();
         let mut read = read.into_iter();
-        block.keep_rules(|_| read.next().unwrap_or(true));
+        if states_what_it_read {
+            block.keep_rules(|_| read.next().unwrap_or(true));
+        }
         let (stated, blamed) = match recorded {
             Ok(recorded) => {
                 recorded.state(&mut block);

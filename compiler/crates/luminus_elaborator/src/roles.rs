@@ -1044,10 +1044,11 @@ impl Role {
 /// none answers may be one whose declaration failed, which what asked
 /// then rests on, as at the stage of the table. O(the rows asked), each
 /// a lookup in the modules of roles.
-pub(crate) fn rows_told(check: &mut Elaborator<'_>) {
+pub(crate) fn rows_told(check: &mut Elaborator<'_>) -> Vec<luminus_kernel::StatedRow> {
     use luminus_kernel::StatedRow;
     use luminus_terms::Stating;
-    for row in check.take_rows_asked() {
+    let asked = check.take_rows_asked();
+    for &row in &asked {
         let run = &mut check.elaboration;
         // The row is what the block read: the record of the block holds
         // it, the role and the slot below only say what it rests on.
@@ -1100,6 +1101,7 @@ pub(crate) fn rows_told(check: &mut Elaborator<'_>) {
         };
         run.role_rested_on(role);
     }
+    asked
 }
 
 /// The arguments of a value that is a call of the member that plays one

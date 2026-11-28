@@ -461,7 +461,7 @@ pub(crate) fn take(
     })
     .map_err(|_| Miss::Unreadable)?;
     let admitted = kernel
-        .admit(
+        .admit_recorded(
             proposed,
             scope.names.rows_in_force(scope.program),
             LeastRanks::new(limits),
