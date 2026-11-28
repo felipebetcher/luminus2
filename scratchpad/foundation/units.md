@@ -202,6 +202,13 @@ purpose, since every session waits behind it: land from the worktree
 you built in, never from a new one, whose build from nothing would be
 done inside the turn.
 
+A unit of several parts lands each part when it passes, not all of them
+at the end. A branch that holds a part for days pays for it: `main`
+moves under it, each merge brings readers that must follow the part's
+new rule, and what waits for the part waits for the whole unit. So the
+plan of a unit orders its parts so that each can land alone, and no
+branch holds more than one part unlanded.
+
 So `check.sh` whole is the script's, and you do not run it before.
 Before it you run what is cheap, above: the tests your changes concern,
 the structure test, the net over every program for what every program

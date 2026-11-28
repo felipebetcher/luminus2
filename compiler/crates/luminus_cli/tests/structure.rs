@@ -776,7 +776,7 @@ const DECIDERS: &[Decider] = &[
                  search written in front as any move is",
             ),
             (
-                "luminus_elaborator/src/pieces.rs free cut",
+                "luminus_elaborator/src/pieces.rs free cut_at",
                 "the cut of an access, a move of the search written in front as any move is",
             ),
             (

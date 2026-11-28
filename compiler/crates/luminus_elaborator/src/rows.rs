@@ -194,6 +194,9 @@ pub(crate) struct Rows {
     /// gives the block's value, so the cells the block bound end first on
     /// that path, and it ends what the block ends.
     block: Option<(usize, Option<usize>)>,
+    /// Of a `match` on an address, the address as written, its value and
+    /// its type: a name of the scrutinee names it (`tags.rs`).
+    address: Option<(Value, Value)>,
 }
 
 /// The join point of a body that several leaves take: its name, the
@@ -253,6 +256,7 @@ pub(crate) fn match_rows<'s>(
     scrutinee: Node,
     branches: &[(Node, Node)],
     (root, value): (Typed, Value),
+    address: Option<(Value, Value)>,
     expected: Expected,
 ) -> Elab<Typed> {
     // A part the ends leave different is read back over a scrutinee that
@@ -280,6 +284,7 @@ pub(crate) fn match_rows<'s>(
         rest: None,
         dead: 0,
         block: None,
+        address,
     };
     let written: Vec<Row> = branches
         .iter()
@@ -341,6 +346,7 @@ pub(crate) fn bind_rows<'s>(
         rest: None,
         dead: 0,
         block: Some((writing.depth, writing.ends)),
+        address: None,
     };
     let sides = has_sides(check, pattern);
     if sides && others.is_empty() {
@@ -455,6 +461,9 @@ impl Rows {
     fn placed(&mut self, check: &mut Elaborator<'_>, place: usize) -> Elab<Typed> {
         let Place { at, value, .. } = self.places[place];
         match (at, value) {
+            (Stands::Root, _) if let Some((address, _)) = self.address => {
+                Ok(check.written_typed(address)?)
+            }
             (Stands::Root, _) => self.root(check),
             (Stands::Level(_), Value::Local(local)) => Ok(check.variable(Fresh::NEW, local)?),
             (Stands::Level(_), _) => Err(Wrong::Malformed.into()),
@@ -471,7 +480,11 @@ impl Rows {
         place: usize,
         name: Option<Token>,
     ) -> Elab<()> {
-        let Place { type_, value, .. } = self.places[place];
+        let Place { at, type_, value } = self.places[place];
+        let type_ = match (at, self.address) {
+            (Stands::Root, Some((_, pointer))) => pointer,
+            _ => type_,
+        };
         // A name of a value held `tracked` holds it so, where its class
         // alone would not: a `ghost type` is read by its fields there
         // (`language/theory.md`, The class).
@@ -1153,6 +1166,17 @@ impl Rows {
                 },
                 Some(_),
             ) if check.elaboration.locals.contains_key(&local) => Some(self.root.take()),
+            // A name of a `match` on an address names the address: the
+            // value in the cell is no use of anything.
+            (
+                Place {
+                    at: Stands::Root, ..
+                },
+                Some(given_back),
+            ) if self.address.is_some() => {
+                check.given_up(given_back);
+                None
+            }
             (
                 Place {
                     at: Stands::Root, ..

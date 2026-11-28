@@ -158,7 +158,9 @@ use report::*;
 use request::*;
 use viewed::*;
 
-pub(crate) use address::{access_address, access_holding, held_at, token_of_field};
+pub(crate) use address::{
+    access_address, access_holding, access_part_at, held_at, stated_constructor, token_of_field,
+};
 pub(crate) use facts::{fact, is_fact};
 pub(crate) use frozen::{refrozen, refrozen_in_front};
 pub(crate) use moves::{held_local, memory_value, token_walked, value_operand, written};
@@ -859,6 +861,16 @@ pub(crate) fn answer(
     })
 }
 
+/// The token that answers a request of the type `type_` now, with the
+/// moves it takes written in front of the statement in work; none where
+/// none answers.
+pub(crate) fn found(check: &mut Elaborator<'_>, node: Node, type_: Value) -> Elab<Option<Held>> {
+    Ok(match find(check, node, type_, true)? {
+        Found::Token(held) => Some(held),
+        Found::Fact(_) | Found::Waits | Found::Built | Found::Missing(_) | Found::Refuted => None,
+    })
+}
+
 /// The search: the token that answers a request, with the moves it takes
 /// written in front where `moves` allows them.
 pub(super) fn find(
@@ -976,7 +988,7 @@ pub(super) fn opened_content(check: &mut Elaborator<'_>, node: Node, head: &Head
             continue;
         }
         let whole = check.is_whole(held.type_, part)?;
-        let Ok(pieces) = check.cut_pieces(of, content, whole) else {
+        let Ok(pieces) = check.cut_pieces(of, content, None, whole) else {
             continue;
         };
         let mut holds = false;

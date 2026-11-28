@@ -29,7 +29,7 @@
 //! Time: O(the fields of the record) a cut or a mend, each piece a
 //! conversion of the family at its arguments.
 
-use crate::rules::cells::{AddressStep, FieldCell};
+use crate::rules::cells::{AddressStep, FieldAt, FieldCell};
 use crate::rules::check::Check;
 use crate::rules::run::{Refusal, Wrong};
 use crate::rules::value::Value;
@@ -133,7 +133,7 @@ impl Check<'_> {
     /// The fields of the record a token of the family is at, in the
     /// program, each its number and its cell; `Cut` where none is. O(the
     /// frame).
-    pub(crate) fn divided_fields(&mut self, of: Value) -> Rule<Vec<(u32, FieldCell)>> {
+    pub(crate) fn divided_fields(&mut self, of: Value) -> Rule<Vec<(FieldAt, FieldCell)>> {
         let Some(frame) = self.frame(of)? else {
             let weak = self.weak_head(of)?;
             return Err(self.refuse(weak, Wrong::NotARecord));
@@ -144,7 +144,10 @@ impl Check<'_> {
             if !self.has_cell(binder)? {
                 continue;
             }
-            let field = (position - frame.parameters) as u32;
+            let field = FieldAt {
+                constructor: frame.constructor,
+                field: (position - frame.parameters) as u32,
+            };
             match self.field_cell(of, field)? {
                 cell @ (FieldCell::Type(_) | FieldCell::Mentions) => fields.push((field, cell)),
                 FieldCell::None => return Err(Wrong::CellType.into()),
@@ -166,7 +169,7 @@ impl Check<'_> {
         &mut self,
         divided: Divided,
         whole: Whole,
-        (field, cell): (u32, FieldCell),
+        (field, cell): (FieldAt, FieldCell),
         piece: Value,
     ) -> Rule<()> {
         let [type_, address, part] = self.divided_whole(divided, piece)?;
@@ -195,7 +198,7 @@ impl Check<'_> {
 pub struct DividedPieces {
     pub whole: Whole,
     pub places: [u32; 3],
-    pub fields: Vec<(u32, FieldCell)>,
+    pub fields: Vec<(FieldAt, FieldCell)>,
 }
 
 impl Check<'_> {

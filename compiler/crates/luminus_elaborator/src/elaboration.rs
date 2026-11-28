@@ -1585,6 +1585,7 @@ pub(crate) fn blame(check: &mut Elaborator<'_>, stop: Stop, at: At) -> Stop {
             | Wrong::Cut
             | Wrong::View
             | Wrong::Mend
+            | Wrong::Tag
             | Wrong::ConstructorResult => {
                 // What refused is the data of the message: no test reads
                 // it, and whoever meets the fault starts from it.

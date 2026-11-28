@@ -20,7 +20,7 @@ pub use rules::call::{
     Asking, AskingAgain, CallStep, CallWaits, GivenLast, OthersWalked, Parameter,
 };
 pub use rules::cell_views::{ViewPart, ViewedPart};
-pub use rules::cells::{AddressStep, CutPart, FieldCell, MendPart, Piece, SizedPart};
+pub use rules::cells::{AddressStep, CutPart, FieldAt, FieldCell, MendPart, Piece, SizedPart};
 pub use rules::certificate::{Reach, Read, Unrefuted, reach, refutes};
 pub use rules::check::{Check, Checkpoint};
 pub use rules::class::{Answer, Answered, Answering, Held, TypeClass};
@@ -70,6 +70,7 @@ pub use rules::shape::{
     NeutralShape, Opens, SequenceReader, Shape, Shaped, Sign, StatementShape, Step, Stops,
 };
 pub use rules::stated::{RowsByBlock, RowsInForce, StatedRow, StatedRows};
+pub use rules::tags::{Tag, TagPart};
 pub use rules::termination::{
     AwaitedBody, AwaitedSignature, CycleMention, Handed, Passed, goes_down,
 };

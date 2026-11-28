@@ -27,7 +27,7 @@
 //! | list | free range | start | type, count, items |
 //! | offset | free range | start | type, the value it is more than, count, the words of how much |
 //! | decided | free range | start | goal, the count of its locals, count, the words of the certificate |
-//! | primitive | free range | start | type, the primitive, count, parts |
+//! | primitive | free range | start | type, the primitive, its second number, count, parts |
 //!
 //! A statement of a sequence starts with a word whose low two bits say
 //! what it is. One that binds a name is five words: zero, its type, its
@@ -57,9 +57,10 @@
 //! has a site below it (`share.rs`): a term is a node and a start.
 //!
 //! The word of a primitive holds what it is in its low four bits, room
-//! for sixteen, and above them its number: the field of a
+//! for sixteen, and above them its number: the constructor of a
 //! `FieldAddress`, one for an `Array` that is `repeated` and for a
-//! `Viewed` move `into` the view, else zero
+//! `Viewed` move `into` the view, else zero; the word after it is its
+//! second number, the field of a `FieldAddress`, else zero
 //! (`pack_primitive`).
 //!
 //! A number and a list are one node whatever their size: a numeral of n
@@ -311,33 +312,38 @@ pub(crate) fn unpack_class(word: u32) -> Option<Class> {
 /// stands above them.
 const PRIMITIVE_BITS: u32 = 4;
 
-/// The word of a primitive: what it is, and its number above.
+/// The two words of a primitive: what it is with its number above, and
+/// its second number.
 ///
 /// # Panics
 ///
-/// Where the field of a `FieldAddress` is past what the word holds above
-/// its four bits.
-pub(crate) fn pack_primitive(primitive: Primitive) -> u32 {
-    let (kind, number) = match primitive {
-        Primitive::FieldAddress(field) => (0, field),
-        Primitive::Cut { through } => (1, u32::from(through)),
-        Primitive::Mend { through } => (2, u32::from(through)),
-        Primitive::Array { repeated } => (3, u32::from(repeated)),
-        Primitive::Sized => (4, 0),
-        Primitive::View => (5, 0),
-        Primitive::Viewed { into } => (6, u32::from(into)),
+/// Where the constructor of a `FieldAddress` is past what the word holds
+/// above its four bits.
+pub(crate) fn pack_primitive(primitive: Primitive) -> [u32; 2] {
+    let (kind, number, second) = match primitive {
+        Primitive::FieldAddress { constructor, field } => (0, constructor, field),
+        Primitive::Cut { through } => (1, u32::from(through), 0),
+        Primitive::Mend { through } => (2, u32::from(through), 0),
+        Primitive::Array { repeated } => (3, u32::from(repeated), 0),
+        Primitive::Sized => (4, 0, 0),
+        Primitive::View => (5, 0, 0),
+        Primitive::Viewed { into } => (6, u32::from(into), 0),
+        Primitive::Tag => (7, 0, 0),
     };
     assert!(
         number < 1 << (32 - PRIMITIVE_BITS),
-        "a field of a record is counted in 28 bits"
+        "a constructor of a type is counted in 28 bits"
     );
-    number << PRIMITIVE_BITS | kind
+    [number << PRIMITIVE_BITS | kind, second]
 }
 
-pub(crate) fn unpack_primitive(word: u32) -> Primitive {
+pub(crate) fn unpack_primitive(word: u32, second: u32) -> Primitive {
     let number = word >> PRIMITIVE_BITS;
     match word & ((1 << PRIMITIVE_BITS) - 1) {
-        0 => Primitive::FieldAddress(number),
+        0 => Primitive::FieldAddress {
+            constructor: number,
+            field: second,
+        },
         1 => Primitive::Cut {
             through: number != 0,
         },
@@ -349,7 +355,8 @@ pub(crate) fn unpack_primitive(word: u32) -> Primitive {
         },
         4 => Primitive::Sized,
         5 => Primitive::View,
-        _ => Primitive::Viewed { into: number != 0 },
+        6 => Primitive::Viewed { into: number != 0 },
+        _ => Primitive::Tag,
     }
 }
 
@@ -614,12 +621,12 @@ impl Store {
                 }
             }
             Tag::Primitive => {
-                let count = self.extra[start + 2] as usize;
+                let count = self.extra[start + 3] as usize;
                 Form::Primitive {
-                    primitive: unpack_primitive(self.extra[start + 1]),
+                    primitive: unpack_primitive(self.extra[start + 1], self.extra[start + 2]),
                     type_: term_at(0, 0),
                     parts: Terms {
-                        words: &self.extra[start + 3..start + 3 + count],
+                        words: &self.extra[start + 4..start + 4 + count],
                         offsets: offsets.from(1),
                     },
                 }

@@ -1396,11 +1396,19 @@ impl<'b> Copy<'b> {
                 let (type_, written) = match primitive {
                     // The type each states is a type, read where nothing
                     // runs, as an array's is.
-                    Primitive::FieldAddress(_)
+                    Primitive::FieldAddress { .. }
                     | Primitive::Cut { .. }
                     | Primitive::Viewed { .. } => {
                         let written = parts.iter().map(|part| self.term(*part)).collect();
                         (self.typed(|copy| copy.term(type_)), written)
+                    }
+                    // The value read for its tag is read where nothing
+                    // runs, as its type is.
+                    Primitive::Tag => {
+                        let token = self.term(parts[0]);
+                        let (type_, value) =
+                            self.typed(|copy| (copy.term(type_), copy.term(parts[1])));
+                        (type_, vec![token, value])
                     }
                     // The values a view is at are read where nothing
                     // runs, as its type is.
@@ -1713,13 +1721,14 @@ pub fn shape(form: &Form<'_, Never>) -> &'static str {
         Form::Tuple { .. } => "Tuple",
         Form::Projection { .. } => "Projection",
         Form::Primitive { primitive, .. } => match primitive {
-            Primitive::FieldAddress(_) => "FieldAddress",
+            Primitive::FieldAddress { .. } => "FieldAddress",
             Primitive::Cut { .. } => "Cut",
             Primitive::Mend { .. } => "Mend",
             Primitive::Array { .. } => "Array",
             Primitive::Sized => "Sized",
             Primitive::View => "View",
             Primitive::Viewed { .. } => "Viewed",
+            Primitive::Tag => "Tag",
         },
         Form::Cast { .. } => "Cast",
         Form::Decided { .. } => "Decided",

@@ -132,6 +132,7 @@ reasons! {
     ),
     Wrong::View => Mutant,
     Wrong::Mend => Mutant,
+    Wrong::Tag => Mutant,
     Wrong::NotAFieldAddress => Owed(
         "a call of `outer` whose `field` is the address `at` it is given in place of \
         the address of a field: no operator writes another address of the same type",
