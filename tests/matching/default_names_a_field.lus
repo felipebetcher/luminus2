@@ -1,0 +1,37 @@
+// A default branch names a scrutinee that is a field of a call, bound with
+// no name (language/syntax.md, Refinement): the branch makes the use the
+// `match` made of the field, through the name, on every path of its own.
+Token = linear type { Of(bits: u64) };
+Result = linear type { Ok(token: Token), Error(token: Token) };
+external make: function () -> (count: u64, made: Result);
+external spend: function (token: Token) -> u64;
+external spend_result: function (result: Result) -> u64;
+
+// The name used whole.
+whole = function () -> u64 {
+    match make().made {
+        .Ok(token) { spend(token = token) }
+        other { spend_result(result = other) }
+    }
+};
+
+// The name taken apart by a `match` of its own.
+apart = function () -> u64 {
+    match make().made {
+        .Ok(token) { spend(token = token) }
+        other {
+            match other {
+                .Ok(token) { spend(token = token) }
+                .Error(token) { spend(token = token) }
+            }
+        }
+    }
+};
+
+// The name not used: a path that ends without using the field.
+dropped = function () -> u64 {
+    match make().made {
+        .Ok(token) { spend(token = token) }
+        other { 0 } //~ ERROR LUS4001
+    }
+};

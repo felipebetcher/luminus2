@@ -1070,14 +1070,6 @@ pub struct Logged {
 }
 
 impl Logged {
-    /// The events of a part that logged none: placed anywhere, they are
-    /// nothing.
-    pub(crate) const NOTHING: Self = Self {
-        record: 0,
-        start: 0,
-        end: 0,
-    };
-
     /// Whether the walk logged nothing: one walked where nothing is
     /// counted.
     pub(crate) fn is_empty(self) -> bool {

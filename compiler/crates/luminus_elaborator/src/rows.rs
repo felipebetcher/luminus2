@@ -1147,35 +1147,23 @@ impl Rows {
             check.elaboration.enter(None, *hypothesis);
         }
         // The default branch makes the use the `match` made of the
-        // scrutinee: a row there that names it takes it from the rule,
-        // and a scrutinee that is a local is mentioned where the name
-        // stands, as the term will be walked there.
+        // scrutinee: a row there that names it takes the part the rule
+        // gives back, the scrutinee walked again where the name will
+        // stand, as the term will be walked there. A name of a `match` on
+        // an address names the address: the value in the cell is no use
+        // of anything, and the part is given up.
         let root = match (self.places[place], offer.given_back) {
             (
                 Place {
-                    value: Value::Local(local),
-                    ..
-                },
-                Some(_),
-            ) if check.elaboration.locals.contains_key(&local) => Some(self.root.take()),
-            // A name of a `match` on an address names the address: the
-            // value in the cell is no use of anything.
-            (
-                Place {
                     at: Stands::Root, ..
                 },
                 Some(given_back),
-            ) if self.address.is_some() => {
+            ) if self.address.is_none() => Some(self.root.replace(given_back)),
+            (_, Some(given_back)) => {
                 check.given_up(given_back);
                 None
             }
-            (
-                Place {
-                    at: Stands::Root, ..
-                },
-                Some(given_back),
-            ) => Some(self.root.replace(given_back)),
-            _ => None,
+            (_, None) => None,
         };
         let expected = offer.expected;
         let dead = u32::from(offer.dead);
@@ -1187,8 +1175,11 @@ impl Rows {
         });
         check.elaboration.unreached -= dead;
         self.dead -= dead;
-        if let Some(root) = root {
-            self.root = root;
+        // What the branch did not take of the part given back is given up.
+        if let Some(root) = root
+            && let Some(left) = std::mem::replace(&mut self.root, root)
+        {
+            check.given_up(left);
         }
         Ok(BranchPart { names, body: body? })
     }

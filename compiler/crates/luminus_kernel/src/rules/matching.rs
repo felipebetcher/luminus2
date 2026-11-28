@@ -2082,8 +2082,10 @@ impl<'s, K: SplitKind> Split<K> {
             .branch_type(check, self.environment, entering.at)?;
         let expected = check.expected(expected);
         let default = entering.arm == Arm::Default;
-        let given_back = (default && check.writes())
-            .then(|| check.given_back(self.scrutinee_term, self.scrutinee_type, self.environment));
+        let given_back = match default && check.writes() {
+            true => Some(check.given_back(self.scrutinee_term, self.environment)?),
+            false => None,
+        };
         let node = match self.node {
             Some(node) => Some(node),
             None if default => Some(<Check<'s>>::read_node(

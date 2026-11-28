@@ -1079,20 +1079,26 @@ impl<'s> Check<'s> {
 
     /// A part a rule took, handed back to a part of the rule that makes
     /// the use the rule made of it: the scrutinee, to the default branch
-    /// of a `match`. Its term is the one the rule wrote, under the binders
-    /// open now. What it held stood where the rule took it. It logs no
-    /// event of its own, so it is a walk apart of none, taken where the
-    /// branch puts it: as the value of the binding of a name, a row there
-    /// that names the scrutinee.
+    /// of a `match`. Its term is the one the rule wrote, walked again by
+    /// the kernel's driver in the environment the rule took it in, apart:
+    /// its events stand where the branch puts it, as the value of the
+    /// binding of a name, a row there that names the scrutinee, and are
+    /// the events the kernel's walk of the finished term logs there. So
+    /// the use of a path of a local the `match` gave back is made again
+    /// where the name takes it (`count.rs`, `GivenBack`). A branch that
+    /// does not take it gives it up. O(the term).
+    ///
+    /// # Errors
+    ///
+    /// What the rules refuse of the term walked again.
     pub(crate) fn given_back(
         &mut self,
         term: Term,
-        type_: Value,
         environment: Environment,
-    ) -> Typed {
-        let mut part = self.part_now(term, type_, environment);
-        part.made.logged = Some(Logged::NOTHING);
-        part
+    ) -> Result<Typed, Refusal> {
+        let part = self.part_apart_begins();
+        let walked = self.infer(term, environment);
+        self.part_ends(part, walked)
     }
 
     /// A part of a term a rule wrote under the binders open now, read in

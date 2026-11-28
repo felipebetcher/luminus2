@@ -814,7 +814,10 @@ arm of the work (`luminus_cli/tests/structure.rs`).
   number of their constructor, with a default branch for the
   constructors that have none. The default branch does not take the
   value apart: the use the `match` made of a scrutinee used once is the
-  branch's to make (`count.rs`, `GivenBack`). Where rule 5 asks how
+  branch's to make (`count.rs`, `GivenBack`): a run that writes hands
+  the branch the scrutinee's term walked again by the kernel's driver,
+  apart (`Check::given_back`), so a name there logs the events the
+  kernel's walk of the finished term logs. Where rule 5 asks how
   many constructors fit, of a `match` that runs on a value out of the
   program or of a `type` with no tag, the replay asks each whether it
   fits and can be built (`fitting`, `built.rs`): LUS4003 where two do. A branch binds its fields, then one
