@@ -87,6 +87,8 @@ pub enum Edit {
     ExtraField { number: u32 },
     /// The type a branch states for its first hypothesis is `unit`.
     Hypothesis { number: u32 },
+    /// The branch of a constructor states no hypothesis and binds none.
+    DropHypotheses { number: u32 },
     /// A `match` without the branch of a constructor.
     DropBranch { number: u32 },
     /// A `match` without its proof that related values give one value.
@@ -1820,7 +1822,14 @@ impl<'b> Copy<'b> {
             names.push((self.builder.bind(), None));
         }
         let unit = matches!(edit, Some((number, Edit::Hypothesis { number: changed })) if number == changed);
+        let dropped = matches!(edit, Some((number, Edit::DropHypotheses { number: changed })) if number == changed);
         let mut hypotheses = Vec::new();
+        if dropped {
+            // The body reads no binder: no name of it is missed.
+            let body = self.term(form.body);
+            self.scope.truncate(self.scope.len() - fields);
+            return self.builder.branch_with(&names, &[], body);
+        }
         for (position, type_) in form.hypotheses.iter().enumerate() {
             let written = self.typed(|copy| copy.term(type_));
             let written = match (&self.others.unit, unit && position == 0) {

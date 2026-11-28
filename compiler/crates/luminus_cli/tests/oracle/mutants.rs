@@ -117,6 +117,7 @@ impl Part {
             Edit::BranchNumber { from: number, .. }
             | Edit::ExtraField { number }
             | Edit::Hypothesis { number }
+            | Edit::DropHypotheses { number }
             | Edit::DropBranch { number } => branch(number),
             Edit::Poison
             | Edit::Other(_)
@@ -206,6 +207,13 @@ pub enum Operator {
     ExtraField,
     /// A branch states `Unit` for a hypothesis, which is no `Equal`.
     Hypothesis,
+    /// A branch of a `match` on a call of a declared function, of a type
+    /// of no index, whose body reads no binder, states none of its
+    /// hypotheses: such a call is a constructor under no refinement, so
+    /// each constructor fits and its branch binds the equation of the
+    /// call and the constructor, which the rule asks of every branch
+    /// that fits.
+    DropHypotheses,
     /// A `match` with no default, on a variable of a closed type of no
     /// index and of no value, which no branch around it may refine, loses
     /// the branch of a constructor: each constructor of such a type fits.
@@ -1068,8 +1076,12 @@ fn occurrence(block: &Block, seen: &Seen<'_>, found: &mut Vec<Mutant>, members: 
             term(found, block, Operator::ExtraBinder, seen, Edit::ExtraBinder);
         }
         Form::Match {
-            branches, default, ..
+            scrutinee,
+            branches,
+            default,
+            ..
         } => {
+            let declared_call = called_declared(block, scrutinee);
             for (number, branch) in branches.iter() {
                 let to = 1 << 20;
                 term(
@@ -1086,13 +1098,24 @@ fn occurrence(block: &Block, seen: &Seen<'_>, found: &mut Vec<Mutant>, members: 
                     seen,
                     Edit::ExtraField { number },
                 );
-                if !block.branch_form(branch).hypotheses.is_empty() {
+                let read = block.branch_form(branch);
+                if !read.hypotheses.is_empty() {
                     term(
                         found,
                         block,
                         Operator::Hypothesis,
                         seen,
                         Edit::Hypothesis { number },
+                    );
+                }
+                if declared_call && !read.hypotheses.is_empty() && block.free_range(read.body) == 0
+                {
+                    term(
+                        found,
+                        block,
+                        Operator::DropHypotheses,
+                        seen,
+                        Edit::DropHypotheses { number },
                     );
                 }
             }
@@ -1992,6 +2015,27 @@ fn other_holding(block: &Block, mark: Option<Class>, type_: Term) -> Option<Clas
 
 /// The former a closed type is of, with its block, its parameters and
 /// its binders.
+/// Whether a term is a call of a declared function, a member with no
+/// body, whose result is of a type of no index.
+fn called_declared(block: &Block, term: Term) -> bool {
+    let Form::Application { function, .. } = block.form(term) else {
+        return false;
+    };
+    let Form::Mention(target, _) = block.form(function) else {
+        return false;
+    };
+    let Some((other, member)) = resolve(block, target) else {
+        return false;
+    };
+    let Some(Declaration::External { type_, .. }) = other.declaration(member) else {
+        return false;
+    };
+    let Form::FunctionType { result, .. } = other.form(type_) else {
+        return false;
+    };
+    former_of(other, result).is_some_and(|(_, _, parameters, binders)| parameters == binders)
+}
+
 /// Whether a branch around may refine the binder of a variable: one on
 /// that variable, or on what is no variable, a variable with a value or a
 /// variable of a type with an index, whose unification may define
