@@ -483,3 +483,58 @@ fn a_difference_of_rationals_splits_strictly() {
     };
     refuted(&problem);
 }
+
+/// `2^bits`.
+fn power_of_two(bits: u32) -> Integer {
+    (0..bits).fold(Integer::ONE, |power, _| power.times(&Integer::from(2)))
+}
+
+/// The operations a refutation made, with its certificate checked.
+fn refuted_in_operations(problem: &Problem) -> u64 {
+    let mut left = BUDGET;
+    match decide(problem, &mut left) {
+        Answer::Refuted(certificate) => {
+            let refuted = refutes(problem, &certificate);
+            assert!(refuted.is_ok(), "{refuted:?}\n{problem:?}\n{certificate:?}");
+        }
+        other => panic!("expected a refutation of {problem:?}, found {other:?}"),
+    }
+    BUDGET - left
+}
+
+/// An aligned address `n = 8q` whose successor is `n + 1 = 8q' + r'`,
+/// `r' <= 7`, `r' != 1`, with `n < bound`. Unknowns: `n`, `q`, `q'`,
+/// `r'`.
+fn successor_of_aligned(bound: &Integer) -> Problem {
+    Problem {
+        unknowns: 4,
+        facts: vec![
+            form(0, &[(0, 1), (1, -8)]),
+            form(0, &[(0, -1), (1, 8)]),
+            form(1, &[(0, 1), (2, -8), (3, -1)]),
+            form(-1, &[(0, -1), (2, 8), (3, 1)]),
+            form(7, &[(3, -1)]),
+            Form::of(bound.minus(&Integer::ONE), vec![(0, Integer::from(-1))]),
+        ],
+        differences: vec![form(-1, &[(3, 1)])],
+        ..Problem::default()
+    }
+}
+
+#[test]
+fn a_remainder_of_an_aligned_number_is_refuted_whatever_its_bound() {
+    // On the branch `r' >= 2`, `r' = 8(q - q') + 1` has no whole value in
+    // `[2, 7]`: the bound `r' >= 2` is `q - q' >= 1` on the whole points of
+    // the equations, and `r' <= 7` is `q - q' <= 0`. Branch and bound on
+    // `n` or `q` splits one value at a time over the bound, so the count
+    // is the same at 2^64 and at 2^128, and small.
+    let at_64 = refuted_in_operations(&successor_of_aligned(&power_of_two(64)));
+    let at_128 = refuted_in_operations(&successor_of_aligned(&power_of_two(128)));
+    let unbounded = refuted_in_operations(&Problem {
+        facts: successor_of_aligned(&Integer::ONE).facts[..5].to_vec(),
+        ..successor_of_aligned(&Integer::ONE)
+    });
+    println!("operations: {at_64} at 2^64, {at_128} at 2^128, {unbounded} with no bound");
+    assert!(at_64 <= 2_000, "{at_64} operations at 2^64");
+    assert!(at_128 <= 2_000, "{at_128} operations at 2^128");
+}

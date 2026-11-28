@@ -648,11 +648,11 @@ fn proved_here(
     if let Some(fact) = contents::fact(check, own.goal, goal)? {
         return Ok(Some(fact));
     }
-    if contents::library_call(check, goal, &[Role::Filled, Role::FilledCells])?.is_some() {
+    if crate::roles::library_call(check, goal, &[Role::Filled, Role::FilledCells])?.is_some() {
         return own.named(check, goal, hints);
     }
     // A value in hand has every address bounded.
-    if let Some(call) = bytes_call(check, goal, Role::Bounded)?
+    if let Some(call) = crate::roles::library_call(check, goal, &[Role::Bounded])?
         && let [held, value] = call[..]
         && let Value::Local(local) = check.force(value)?
         && matches!(check.in_hand(local), Ok(true))
@@ -820,16 +820,18 @@ enum Cells {
 
 /// `values` where the bytes are `contents(numbers(values))`.
 fn numbers_of(check: &mut Elaborator<'_>, bytes: Value) -> Elab<Option<Value>> {
-    let Some(call) = contents::library_call(check, bytes, &[Role::Contents])? else {
+    let Some(call) = crate::roles::library_call(check, bytes, &[Role::Contents])? else {
         return Ok(None);
     };
-    let [_, list] = call.arguments[..] else {
+    let [_, list] = call[..] else {
         return Ok(None);
     };
-    Ok(match bytes_call(check, list, Role::Numbers)?.as_deref() {
-        Some([values]) => Some(*values),
-        _ => None,
-    })
+    Ok(
+        match crate::roles::library_call(check, list, &[Role::Numbers])?.as_deref() {
+            Some([values]) => Some(*values),
+            _ => None,
+        },
+    )
 }
 
 /// The first `count` contents of a list, each at its weak head; none
@@ -1062,40 +1064,13 @@ fn closed_bytes(check: &mut Elaborator<'_>, contents: &[Value]) -> Elab<Option<V
 
 /// The closed `n` of a byte `number(n)`.
 fn number_of_byte(check: &mut Elaborator<'_>, byte: Value) -> Elab<Option<u8>> {
-    let Some(call) = bytes_call(check, byte, Role::Number)? else {
+    let Some(call) = crate::roles::library_call(check, byte, &[Role::Number])? else {
         return Ok(None);
     };
     let [n] = call[..] else {
         return Ok(None);
     };
     Ok(closed_number(check, n)?.and_then(|n| u8::try_from(n).ok()))
-}
-
-/// The arguments of a call of a member of `bytes.lus`, as it stands.
-fn bytes_call(check: &mut Elaborator<'_>, value: Value, name: Role) -> Elab<Option<Vec<Value>>> {
-    let Some((block, member)) = check.elaboration.role(name) else {
-        return Ok(None);
-    };
-    // A declared member called is rigid, a definition waits.
-    let forced = check.force(value)?;
-    let (called, named, arguments) = match (forced, check.shape(forced)?) {
-        (_, (Shape::Rigid(mentioned, Some(arguments)), _)) => {
-            (mentioned.block, mentioned.member, arguments)
-        }
-        (Value::Neutral(neutral), _) => match crate::equality::called(check, neutral) {
-            Some(call) => call,
-            None => return Ok(None),
-        },
-        _ => return Ok(None),
-    };
-    if named != member || !called.is_some_and(|called| std::sync::Arc::ptr_eq(called, block)) {
-        return Ok(None);
-    }
-    let mut values = Vec::with_capacity(arguments.count());
-    for position in 0..arguments.count() {
-        values.push(check.argument_at(arguments, position)?);
-    }
-    Ok(Some(values))
 }
 
 /// An integer of the type `held` from bytes `number(n)`, the lowest
@@ -1111,7 +1086,7 @@ fn integer(
         let Some(byte) = contents::initialized_value(check, *content)? else {
             return Ok(None);
         };
-        let Some(call) = bytes_call(check, byte, Role::Number)? else {
+        let Some(call) = crate::roles::library_call(check, byte, &[Role::Number])? else {
             return Ok(None);
         };
         let [n] = call[..] else {
@@ -1269,7 +1244,7 @@ fn address(
         let Some(byte) = contents::initialized_value(check, *content)? else {
             return Ok(None);
         };
-        let Some(call) = bytes_call(check, byte, Role::Piece)? else {
+        let Some(call) = crate::roles::library_call(check, byte, &[Role::Piece])? else {
             return Ok(None);
         };
         let [pointed, address, k] = call[..] else {

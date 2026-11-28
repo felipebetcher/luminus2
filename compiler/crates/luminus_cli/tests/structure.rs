@@ -552,6 +552,37 @@ const DECIDERS: &[Decider] = &[
              names, which the elaboration asks and whoever verifies a record of it",
         )],
     ),
+    // A call of the member that plays a role is found by one finder,
+    // which reads through bindings and reads a rigid call and one that
+    // waits: three copies each read a part of that (unit 35). The others
+    // that read the call of a neutral ask another question of it.
+    (
+        "equality::called(",
+        "luminus_elaborator/",
+        &[
+            (
+                "luminus_elaborator/src/roles.rs free library_call",
+                "the one finder of a call of the member that plays a role",
+            ),
+            (
+                "luminus_elaborator/src/unify.rs free side_of",
+                "the head a side of an equation is kept under, whatever member it is",
+            ),
+            (
+                "luminus_elaborator/src/root_module.rs free head_arguments",
+                "the former of a type at its weak head, a former alone among them",
+            ),
+            (
+                "luminus_elaborator/src/conditional.rs free push_arguments",
+                "the arguments of any call, to visit",
+            ),
+            (
+                "luminus_elaborator/src/valid.rs free to_bytes_item",
+                "a call met while a definition is opened a step at a time, whose \
+                 arguments are applied again",
+            ),
+        ],
+    ),
     (
         "Declaration::Constructor",
         "luminus_kernel/",

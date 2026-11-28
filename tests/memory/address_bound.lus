@@ -1,0 +1,21 @@
+// memory.md, Addresses: `0 < a` and `a + size(T) < 2^64` of the number `a`
+// of a `Pointer` that runs, with or without an access. The checker knows it
+// of a `Pointer` in hand, by `held_bounded`, where the arithmetic reads
+// its number.
+(Pointer, address) = std.memory;
+(Bounded) = std.bytes;
+in_hand = function (p: Pointer(u64)) -> (p: Pointer(u64), bound: Bounded(p)) {
+    (p = p, bound = _)
+};
+read_as_numbers = function (p: Pointer(u64)) -> u64 {
+    above_zero: 0 < natural(address(at = p)) = _;
+    fits: address(at = p) + 8 < power_of_two(64) = _;
+    address(at = p)
+};
+// Where nothing runs, a `Pointer` may be one `at_offset` named at any
+// number, so its bound is not known of it: a proof that needs it takes it.
+erased = function (p: Pointer(u64)) -> Bounded(p) { _ }; //~ ERROR LUS3001
+above_zero = function (p: Pointer(u64), bound: Bounded(p)) -> 0 < natural(address(at = p)) { _ };
+given = function (p: Pointer(u64)) -> (p: Pointer(u64), fact: 0 < natural(address(at = p))) {
+    (p = p, fact = above_zero(p = p))
+};
