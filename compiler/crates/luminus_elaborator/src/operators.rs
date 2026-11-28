@@ -363,8 +363,9 @@ pub(crate) fn at_number<'s>(
         luminus_terms::Member,
     )>,
 > {
-    let weak = check.weak_head(operand)?;
-    let (Shape::Rigid(former, _), _) = check.shape(weak)? else {
+    let Some((former, _)) =
+        crate::shapes::called(check, crate::shapes::Stands::AsItStands, operand)?
+    else {
         return Ok(None);
     };
     if !is_former(check, &former) {
@@ -504,7 +505,8 @@ fn field_member<'s>(
     let value = crate::unify::applied(check, luminus_kernel::Callee::Member(target), &arguments)?.0;
     // The instance is opened to its record, and its field read as it is.
     let mut value = check.weak_head(value)?;
-    while let (Shape::Neutral(neutral), _) = check.shape(value)? {
+    while let Some(neutral) = crate::shapes::stuck(check, crate::shapes::Stands::AsItStands, value)?
+    {
         match check.unfold(neutral)? {
             Some(next) => value = check.weak_head(next)?,
             None => break,
@@ -515,11 +517,14 @@ fn field_member<'s>(
     };
     // The record is its constructor at the parameters of the trait, then
     // its fields.
-    let weak = check.weak_head(type_)?;
-    let (Shape::Rigid(_, Some(parameters)), _) = check.shape(weak)? else {
+    let Some((_, Some(parameters))) =
+        crate::shapes::called(check, crate::shapes::Stands::AsItStands, type_)?
+    else {
         return Ok(None);
     };
-    let (Shape::Rigid(_, Some(fields)), _) = check.shape(value)? else {
+    let Some((_, Some(fields))) =
+        crate::shapes::called(check, crate::shapes::Stands::AsItStands, value)?
+    else {
         return Ok(None);
     };
     let held = check.argument_at(fields, parameters.count() + index)?;
@@ -775,8 +780,10 @@ fn gives_tuple<'s>(
         }
         type_ = check.result(&telescope)?;
     }
-    let weak = check.weak_head(type_)?;
-    Ok(matches!(check.shape(weak)?.0, Shape::TupleType))
+    Ok(
+        crate::shapes::kind(check, crate::shapes::Stands::AsItStands, type_)?
+            == crate::shapes::Kind::TupleType,
+    )
 }
 
 /// What a member is the field of, where it is one: the field and the
@@ -795,8 +802,8 @@ pub(crate) fn held_by<'s>(
         let mut telescope = check.telescope(type_)?;
         while telescope.given() < telescope.count() {
             let parameter = check.parameter(&telescope)?;
-            let weak = check.weak_head(parameter)?;
-            if let (Shape::Rigid(former, _), _) = check.shape(weak)?
+            if let Some((former, _)) =
+                crate::shapes::called(check, crate::shapes::Stands::AsItStands, parameter)?
                 && is_former(check, &former)
             {
                 last = Some(key_of(&former));
@@ -867,8 +874,8 @@ pub(crate) fn slot_of(
     {
         ((std::sync::Arc::as_ptr(block) as usize, member), argument)
     } else {
-        let weak = check.weak_head(type_)?;
-        let (Shape::Rigid(trait_, Some(arguments)), _) = check.shape(weak)? else {
+        let Some((trait_, Some(arguments))) = crate::shapes::called_as_it_stands(check, type_)?
+        else {
             return Ok(None);
         };
         if arguments.count() == 0 || !is_former(check, &trait_) {
@@ -882,10 +889,8 @@ pub(crate) fn slot_of(
     if let Some(unknown) = check.waits_on(weak)? {
         return Err(luminus_kernel::Refusal::Stuck(unknown));
     }
-    match check.shape(weak)? {
-        (Shape::Rigid(former, _), _) if is_former(check, &former) => {
-            Ok(Some((trait_, key_of(&former))))
-        }
+    match crate::shapes::called_as_it_stands(check, weak)? {
+        Some((former, _)) if is_former(check, &former) => Ok(Some((trait_, key_of(&former)))),
         _ => Ok(None),
     }
 }
@@ -1002,10 +1007,10 @@ impl<'s> crate::elaboration::Elaboration<'s> {
 /// of it that writes `= _` is found there, at a call whose former has an
 /// instance.
 pub(crate) fn of_the_table(check: &mut Elaborator<'_>, type_: Value) -> bool {
-    let Ok(weak) = check.weak_head(type_) else {
-        return false;
-    };
-    matches!(check.shape(weak), Ok((Shape::Rigid(_, Some(arguments)), _)) if arguments.count() > 0)
+    matches!(
+        crate::shapes::called_as_it_stands(check, type_),
+        Ok(Some((_, Some(arguments)))) if arguments.count() > 0
+    )
 }
 
 /// The stage of the table of instances (`language/tokens.md`, The table
@@ -1264,10 +1269,7 @@ fn beyond_numbers(
 fn instance_written(check: &mut Elaborator<'_>, trait_: Role, type_: Value) -> Option<String> {
     let (block, member) = check.elaboration.role(trait_)?;
     let trait_ = (std::sync::Arc::as_ptr(block) as usize, member);
-    let weak = check.weak_head(type_).ok()?;
-    let (Shape::Rigid(former, _), _) = check.shape(weak).ok()? else {
-        return None;
-    };
+    let (former, _) = crate::shapes::called_as_it_stands(check, type_).ok()??;
     let run = &check.elaboration;
     match run.instance((trait_, key_of(&former))) {
         InTable::Declared(Some(block), member) => run
@@ -1332,8 +1334,9 @@ pub(crate) fn decision_by_head<'s>(
         && plays(check, block, member, Role::Equal)
     {
         let type_ = check.argument_at(arguments, 0)?;
-        let weak = check.weak_head(type_)?;
-        let (Shape::Rigid(former, _), _) = check.shape(weak)? else {
+        let Some((former, _)) =
+            crate::shapes::called(check, crate::shapes::Stands::AsItStands, type_)?
+        else {
             return Ok(None);
         };
         if !is_former(check, &former) {
@@ -1366,8 +1369,9 @@ pub(crate) fn negated_equality<'s>(
     check: &mut Elaborator<'s>,
     equal: Value,
 ) -> Elab<Option<Decides<'s>>> {
-    let weak = check.weak_head(equal)?;
-    let (Shape::Rigid(mentioned, Some(arguments)), _) = check.shape(weak)? else {
+    let Some((mentioned, Some(arguments))) =
+        crate::shapes::called(check, crate::shapes::Stands::AsItStands, equal)?
+    else {
         return Ok(None);
     };
     let Some(block) = mentioned.block else {
@@ -1377,8 +1381,8 @@ pub(crate) fn negated_equality<'s>(
         return Ok(None);
     }
     let type_ = check.argument_at(arguments, 0)?;
-    let weak = check.weak_head(type_)?;
-    let (Shape::Rigid(former, _), _) = check.shape(weak)? else {
+    let Some((former, _)) = crate::shapes::called(check, crate::shapes::Stands::AsItStands, type_)?
+    else {
         return Ok(None);
     };
     if !is_former(check, &former) {
@@ -1687,8 +1691,8 @@ pub(crate) fn operation<'s>(
                 let proposition = read == Read::Type
                     || match expected {
                         Some(expected) => {
-                            let weak = check.weak_head(expected)?;
-                            matches!(check.shape(weak)?.0, Shape::Sort(..))
+                            crate::shapes::kind(check, crate::shapes::Stands::AsItStands, expected)?
+                                == crate::shapes::Kind::Sort
                         }
                         None => false,
                     };
@@ -1740,8 +1744,8 @@ fn arithmetic<'s>(
     if let Some(expected) = expected
         && check.waits_on(expected)?.is_none()
     {
-        let weak = check.weak_head(expected)?;
-        tuple_expected = matches!(check.shape(weak)?.0, Shape::TupleType);
+        tuple_expected = crate::shapes::kind(check, crate::shapes::Stands::AsItStands, expected)?
+            == crate::shapes::Kind::TupleType;
         let numeric = check.numeric(expected)?;
         domain = Domain::of(numeric);
     }
@@ -2322,35 +2326,17 @@ pub(crate) fn compared<'s>(
     call_written(check, node, function, vec![(Some("P"), equal)])
 }
 
-/// Whether an operand is an address (`is_pointer`).
+/// Whether an operand is an address (`addresses::is_address_type`).
 fn an_address(check: &mut Elaborator<'_>, operands: &[Operand; 2]) -> Elab<bool> {
     for operand in operands {
         let Operand::Walked { part, .. } = operand else {
             continue;
         };
-        if is_pointer(check, part.type_())? {
+        if crate::addresses::is_address_type(check, part.type_())? {
             return Ok(true);
         }
     }
     Ok(false)
-}
-
-/// Whether a type is an address: `Pointer(T)` of the role `Pointer`. False
-/// for any other type, and for one that waits.
-pub(crate) fn is_pointer(check: &mut Elaborator<'_>, type_: Value) -> Elab<bool> {
-    if check.waits_on(type_)?.is_some() {
-        return Ok(false);
-    }
-    let weak = check.weak_head(type_)?;
-    let (Shape::Rigid(of, Some(_)), _) = check.shape(weak)? else {
-        return Ok(false);
-    };
-    Ok(check
-        .elaboration
-        .role(Role::Pointer)
-        .is_some_and(|(block, member)| {
-            member == of.member && of.block.is_some_and(|of| std::sync::Arc::ptr_eq(of, block))
-        }))
 }
 
 /// `==` and `!=` on two addresses (`language/values.md`, Operators,

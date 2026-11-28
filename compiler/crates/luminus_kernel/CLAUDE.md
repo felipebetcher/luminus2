@@ -284,7 +284,14 @@ arm of the work (`luminus_cli/tests/structure.rs`).
   `cast` (`ProofPart::Cast`), and a sequence of steps of its own, the
   body of a function a proof writes whose steps read its binders
   (`ProofPart::Sequence`): it is the one writer of the proof of a
-  hole. A binder a part writes carries its mark (`PartBinder`). `over_variable` reads a type with a value in it
+  hole. A binder a part writes carries its mark (`PartBinder`). A proof
+  by cases on a value that is no variable, searched as cases on a
+  variable that stands for it, is written as the `match` on the value
+  itself, its motive the function type of the hypotheses read over the
+  variable, applied to them (`TakenOver`): a `match` on a value that
+  waits is stuck, so its value is written back as it was checked, where
+  the function of the variable called on the value would reduce and hold
+  the hypotheses at their own types. `over_variable` reads a type with a value in it
   taken over by a variable, for a proof by cases on a value that is no
   variable, and `occurs_in` whether the value occurs in the type as the
   motive of a `match` abstracts it (`quote_abstracting`, which says
@@ -451,6 +458,18 @@ arm of the work (`luminus_cli/tests/structure.rs`).
   innermost lambda began (`Check::captured`), and `settle` judges each by
   `Capturable` with the facts of its environment (`replay/captured.rs`,
   LUS4028), but where an erased lambda's result is objective.
+- `looks.rs` is a look (`language/tokens.md`, A look): a call of a
+  tracked function that gives back each token it takes at its type, and
+  nothing else counted, is a term where nothing runs (`Check::looks`,
+  read at the call's arguments, which the rule of a call asks once they
+  are given, and `callee_verdict`), and the load of a tag is one where
+  code runs (`tags.rs`). Either logs one `Event::Look` with its tokens as
+  given, wherever it stands; the replay reads it even in a part where
+  nothing runs (`owed_only`), resolves each token to a place
+  (`looked_place`) and the count asks that each is held in the program,
+  each once, and that none was used before the point the look needs
+  them together: where it runs, or the last of their bindings
+  (`replay/uses.rs`, `looked`, by a clock of bindings and uses).
 - `action.rs` is rule 6 of Rules. A block states on each definition
   whether it is an action, with a rank; the rule of a mention and the rule
   of a call log the reasons a body gives, the replay of the count keeps
@@ -1191,9 +1210,9 @@ arm of the work (`luminus_cli/tests/structure.rs`).
 - `tags.rs` is the value in a cell read for its tag
   (`Primitive::Tag`), the scrutinee of a `match` on an address: the
   token at the cell, an access or a shell of the family of `Access`
-  whose layout keeps the tag where no field is (`tag_bytes`), held looked at and not taken
-  (`Given::looked`, which the count refuses where a use on the path took
-  the token), and the value, erased, which is its value. The `match`
+  whose layout keeps the tag where no field is (`tag_bytes`), looked at
+  and not taken where code runs (`looks.rs`), and the value, erased,
+  which is its value. The `match`
   binds its fields at `ghost` and looks at the tag in the cell
   (`SubjectKind::Taken`, `in_cell`). It trusts that the load of the tag
   gives the constructor of the content, which the model proves at the

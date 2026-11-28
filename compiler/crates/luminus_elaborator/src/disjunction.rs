@@ -31,7 +31,7 @@
 //! for each field of the last case. Space: the proof.
 
 use luminus_diagnostics::{Code, Message};
-use luminus_kernel::{Local, ProofCase, ProofPart, ProofStep, Shape, Value};
+use luminus_kernel::{Local, ProofCase, ProofPart, ProofStep, Value};
 
 use crate::deciders::{Answer, Failure, Goal, Proof};
 use crate::elaboration::{Elab, Elaborator};
@@ -116,8 +116,9 @@ fn cases(check: &mut Elaborator<'_>, type_: Value) -> Elab<Option<Vec<Case>>> {
     if check.class_of(type_)?.in_program != luminus_kernel::Answer::No {
         return Ok(None);
     }
-    let weak = check.weak_head(type_)?;
-    let (Shape::Rigid(mentioned, _), _) = check.shape(weak)? else {
+    let Some((mentioned, _)) =
+        crate::shapes::called(check, crate::shapes::Stands::AsItStands, type_)?
+    else {
         return Ok(None);
     };
     let Some(block) = mentioned.block else {
@@ -295,6 +296,7 @@ fn chain(
         scrutinee: variable,
         motive: Box::new(ProofPart::Value(goal.type_())),
         branches,
+        over: None,
     };
     let binders = vec![(variable, ProofPart::Value(*decision_type), None)];
     Ok(Ok(Proof {

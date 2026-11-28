@@ -77,7 +77,7 @@
 //! answer, at most eight decided goals of order over two numbers; a class
 //! is O(the links of its locals), each a lookup.
 
-use luminus_kernel::{AddressStep, Local, Shape, Value};
+use luminus_kernel::{AddressStep, Local, Value};
 use luminus_syntax::Node;
 
 use crate::elaboration::{Elab, Elaborator};
@@ -689,8 +689,9 @@ fn defined_below(
         ) {
             continue;
         }
-        let weak = check.weak_head(type_)?;
-        let (Shape::Rigid(_, Some(arguments)), _) = check.shape(weak)? else {
+        let Some((_, Some(arguments))) =
+            crate::shapes::called(check, crate::shapes::Stands::WhereTheStepStands, type_)?
+        else {
             continue;
         };
         if arguments.count() != 3 || !is_address_type(check, check.argument_at(arguments, 0)?)? {
@@ -795,14 +796,15 @@ pub(crate) fn class(check: &mut Elaborator<'_>, root: Local) -> Elab<Vec<Local>>
     Ok(class)
 }
 
-/// Whether a type is `Pointer(T)` of the module of memory.
+/// Whether a type is `Pointer(T)` of the module of memory, at its weak
+/// head: the one reader of whether a type is an address.
 pub(crate) fn is_address_type(check: &mut Elaborator<'_>, type_: Value) -> Elab<bool> {
-    let weak = check.weak_head(type_)?;
-    let (Shape::Rigid(of, _), _) = check.shape(weak)? else {
+    let Some((of, _)) =
+        crate::shapes::called(check, crate::shapes::Stands::WhereTheStepStands, type_)?
+    else {
         return Ok(false);
     };
-    let Some((block, member)) = check.elaboration.role(crate::roles::Role::Pointer) else {
-        return Ok(false);
-    };
-    Ok(of.member == member && of.block.is_some_and(|of| std::sync::Arc::ptr_eq(of, block)))
+    Ok(of.block.is_some_and(|block| {
+        crate::operators::plays(check, block, of.member, crate::roles::Role::Pointer)
+    }))
 }

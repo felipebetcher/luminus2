@@ -39,7 +39,7 @@
 //! and of the content; a list written out, O(its cells) parts in a loop;
 //! a step of a length, O(1) beside the reading of `array_length`.
 
-use luminus_kernel::{ProofPart, ProofStep, Reading, Shape, StandsFor, Value};
+use luminus_kernel::{ProofPart, ProofStep, Reading, StandsFor, Value};
 
 use luminus_diagnostics::{Code, Message};
 
@@ -54,8 +54,9 @@ pub(crate) fn full(check: &mut Elaborator<'_>, goal: &Goal<'_>) -> Elab<Answer> 
     let Some((full_block, full)) = check.elaboration.role(Role::Full) else {
         return Ok(Answer::NotMine);
     };
-    let weak = check.weak_head(goal.type_())?;
-    let (Shape::Rigid(asked, Some(arguments)), _) = check.shape(weak)? else {
+    let Some((asked, Some(arguments))) =
+        crate::shapes::called(check, crate::shapes::Stands::AsItStands, goal.type_())?
+    else {
         return Ok(Answer::NotMine);
     };
     if asked.member != full
@@ -105,7 +106,13 @@ pub(crate) fn full(check: &mut Elaborator<'_>, goal: &Goal<'_>) -> Elab<Answer> 
 /// type, a type that holds no array, the cells of an array, a value in
 /// hand.
 pub(crate) fn filled_goal(check: &mut Elaborator<'_>, goal: &Goal<'_>) -> Elab<Answer> {
-    let Some(read) = crate::roles::library_call(check, goal.type_(), &[Role::Filled])? else {
+    let Some(read) = crate::roles::library_call(
+        check,
+        crate::shapes::Stands::AsItStands,
+        goal.type_(),
+        &[Role::Filled],
+    )?
+    else {
         return Ok(Answer::NotMine);
     };
     let [held, value] = read[..] else {
@@ -162,7 +169,13 @@ pub(crate) fn filled_goal(check: &mut Elaborator<'_>, goal: &Goal<'_>) -> Elab<A
 /// The decider of `FilledCells(cells)` (`deciders.rs`): a fact, the cells
 /// of an array in hand, a list written out.
 pub(crate) fn filled_cells(check: &mut Elaborator<'_>, goal: &Goal<'_>) -> Elab<Answer> {
-    let Some(read) = crate::roles::library_call(check, goal.type_(), &[Role::FilledCells])? else {
+    let Some(read) = crate::roles::library_call(
+        check,
+        crate::shapes::Stands::AsItStands,
+        goal.type_(),
+        &[Role::FilledCells],
+    )?
+    else {
         return Ok(Answer::NotMine);
     };
     let [held, cells] = read[..] else {
@@ -193,7 +206,9 @@ pub(crate) fn filled_cells(check: &mut Elaborator<'_>, goal: &Goal<'_>) -> Elab<
     let mut nil = false;
     loop {
         let weak = check.constructor_written(rest)?;
-        let (Shape::Rigid(_, Some(fields)), _) = check.shape(weak)? else {
+        let Some((_, Some(fields))) =
+            crate::shapes::called(check, crate::shapes::Stands::AsItStands, weak)?
+        else {
             break;
         };
         match fields.count() {
@@ -352,19 +367,20 @@ pub(crate) fn initialized_value(check: &mut Elaborator<'_>, content: Value) -> E
         .constructors(Some(content_block), content_member)
         .and_then(|constructors| constructors.get(1))
         .map(|constructor| constructor.member);
-    let weak = check.weak_head(content)?;
-    Ok(match check.shape(weak)? {
-        (Shape::Rigid(written, Some(fields)), _)
-            if Some(written.member) == initialized
-                && written
-                    .block
-                    .is_some_and(|block| std::sync::Arc::ptr_eq(block, content_block))
-                && fields.count() == 2 =>
-        {
-            Some(check.argument_at(fields, 1)?)
-        }
-        _ => None,
-    })
+    Ok(
+        match crate::shapes::called(check, crate::shapes::Stands::AsItStands, content)? {
+            Some((written, Some(fields)))
+                if Some(written.member) == initialized
+                    && written
+                        .block
+                        .is_some_and(|block| std::sync::Arc::ptr_eq(block, content_block))
+                    && fields.count() == 2 =>
+            {
+                Some(check.argument_at(fields, 1)?)
+            }
+            _ => None,
+        },
+    )
 }
 
 /// The type of the cells of an `Array(T, n)`; none for any other type.
@@ -372,19 +388,20 @@ fn array_element(check: &mut Elaborator<'_>, type_: Value) -> Elab<Option<Value>
     let Some((block, array)) = check.elaboration.role(Role::Array) else {
         return Ok(None);
     };
-    let weak = check.weak_head(type_)?;
-    Ok(match check.shape(weak)? {
-        (Shape::Rigid(mentioned, Some(arguments)), _)
-            if mentioned.member == array
-                && mentioned
-                    .block
-                    .is_some_and(|of| std::sync::Arc::ptr_eq(of, block))
-                && arguments.count() == 2 =>
-        {
-            Some(check.argument_at(arguments, 0)?)
-        }
-        _ => None,
-    })
+    Ok(
+        match crate::shapes::called(check, crate::shapes::Stands::AsItStands, type_)? {
+            Some((mentioned, Some(arguments)))
+                if mentioned.member == array
+                    && mentioned
+                        .block
+                        .is_some_and(|of| std::sync::Arc::ptr_eq(of, block))
+                    && arguments.count() == 2 =>
+            {
+                Some(check.argument_at(arguments, 0)?)
+            }
+            _ => None,
+        },
+    )
 }
 
 /// `FilledCells(cells)` of a `held`.
@@ -457,7 +474,13 @@ pub(crate) fn length_steps(
 /// The equation that steps `length(list)` of a list that is an array,
 /// `array_length`.
 fn length_step(check: &mut Elaborator<'_>, atom: Value) -> Elab<Option<(Value, Value)>> {
-    let Some(length) = crate::roles::library_call(check, atom, &[Role::Length])? else {
+    let Some(length) = crate::roles::library_call(
+        check,
+        crate::shapes::Stands::AsItStands,
+        atom,
+        &[Role::Length],
+    )?
+    else {
         return Ok(None);
     };
     let [_, list] = length[..] else {
@@ -505,7 +528,9 @@ pub(crate) fn reflexive(
         &[of, one, other],
     )?
     .0;
-    let (Shape::Rigid(mentioned, _), _) = check.shape(former)? else {
+    let Some((mentioned, _)) =
+        crate::shapes::called(check, crate::shapes::Stands::AsItStands, former)?
+    else {
         return Ok(None);
     };
     let Some(constructor) = check

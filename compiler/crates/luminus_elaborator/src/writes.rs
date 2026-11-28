@@ -304,7 +304,7 @@ pub(crate) fn written_locals<'s>(check: &mut Elaborator<'s>, node: Node) -> Elab
                 crate::cells::cell_of(check, local).is_none()
                     && (written.whole || {
                         let type_ = check.local_type(local);
-                        !crate::operators::is_pointer(check, type_)?
+                        !crate::addresses::is_address_type(check, type_)?
                     })
             }
             Some(_) => true,

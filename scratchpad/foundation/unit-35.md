@@ -1,17 +1,14 @@
 # Unit 35: the facts of tokens and apartness
 
-Branch `unit/35-arithmetic`, from `origin/main` at `9b984114`.
-
-## Rows and where each stands at the start
+## Rows and where each stands
 
 | Row | Program | Today |
 |---|---|---|
-| a5.18 | `a5/m2/checker_facts.lus` | LUS3001 at both holes: no fact is stated |
-| a4.1 | `a4/m2/address_bound.lus` | LUS3001: `Bounded(p)` of a `Pointer` binder |
-| a6.21 | two cells of one array apart, below | LUS3001: no law reads `at_cell` apart |
-| #965 | `library/programs/allocations_apart.lus` | accepted already, by the type and by the `Frozen` each literal takes; it goes into `tests/` |
+| a4.1 | `a4/m2/address_bound.lus` | closed (part 1) |
+| a5.18 | `a5/m2/checker_facts.lus` | LUS3001 at both holes: no fact is stated (part 3) |
+| a6.21 | two cells of one array apart, below | LUS3001: no law reads `at_cell` apart (part 4) |
 
-The program of a6.21, which I write:
+The program of a6.21:
 
 ```
 (Pointer, at_cell) = std.memory;
@@ -20,226 +17,92 @@ cells = function (n: Natural, at: Pointer(Array(u64, n)), i: Natural, j: Natural
     -> Not(Equal(at_cell(at, i), at_cell(at, j))) { _ };
 ```
 
-## The mechanism
-
-**A fact is a look at tokens, made where a hole reads what it speaks
-of.** Three pieces:
-
-1. **The look (kernel).** A `tracked function` whose counted results
-   give back each counted binder at its type, and give nothing else
-   that is counted, changes no token. A call of it is a *look*, and a
-   look is a term. Where nothing runs it counts nothing. It is
-   admitted only where each token it takes is a variable held
-   `tracked`, a different one at each binder, still in hand where the
-   statement holding the look begins. The kernel checks this in the
-   replay of the count, by a lookup on the slot of each local: the
-   statement where its slot was filled, if any. So a hole can hold
-   `bounded(.., access = h).fact` as a hypothesis, and the token `h`
-   stays where it is. Nothing is written in front, nothing is renamed,
-   and the same statement may still give `h` away (`(h = _, fact = _)`).
-   Today such a call is LUS4021 (no term where nothing runs). The rule
-   is read off the type, so any lemma of that shape a program writes is
-   a look too. This extends what `held` does for a value in hand
-   (`Known::Held`, `call.rs`, `held_in_hand`): a statement the kernel
-   checks by lookup, not a move.
-2. **The five roles.** `bounded`, `apart`, `agree`, `below_frozen` and
-   `placed` of `memory.lus` become roles, each checked against its
-   expected type (`roles.rs`). Their declarations do not change: each
-   already takes its tokens and gives them back with the fact.
-3. **Triggers (elaborator).** No fact is bound into the scope. A decider
-   asks for the facts of the terms its reading meets. They come from
-   the index of tokens that the scope already keeps (`unify.rs`,
-   `Hypotheses`: `by_root`, `by_token_head`). This is the shape that
-   `ranges` of views already has (`decided.rs`):
-   - the arithmetic: an atom that is the part of a token in hand gives
-     `bounded`, and `below_frozen` where a `Frozen` is at its address;
-     an atom `address(at)` gives `placed` for each token at `at`, and
-     `held_bounded` where `at` is a `Pointer` in hand (a4.1, which
-     needs no look). Each is read again with the rest until a reading
-     brings nothing new, as `ranges` is;
-   - the closure: two address nodes it reads, each the address of a
-     token of one type whose parts sum above 1, give `apart`; two
-     contents of tokens at one address give `agree`; and the
-     contradiction the driver asks of any goal looks at the tokens of
-     one root (`by_root`), so that two whole accesses at one address
-     contradict.
-   A fact is stated of a token in the index of the scope where the
-   statement begins. It is never stated of a token reached through a
-   path, of an access `thaw` gave (`frozen.rs` marks it), or of a
-   binder held at `ghost`, as `tokens.md` says. The premises `sized`
-   and `above` are decided quietly (`tokens::prove`), and a fact whose
-   premise fails is not stated.
-
-**Apartness by the laws.** `addresses::relation` stays the one place
-that tells two addresses apart. Today each kind of step gives three
-things there (its relation, its cut, its mend). It gains a fourth: the
-law that proves two such steps apart. The decider of `Equal` at a
-`Pointer` type, where the driver opened `Not(Equal(p, q))`, reads the
-two addresses (`addresses::read`) and asks `relation`. Where it answers
-`Apart` at a step under a common prefix, the proof is that step's law.
-A field is apart by the closure as today. A cell and a range are apart
-by `offsets_apart` (below), whose premises are what `relation` decided
-by the arithmetic.
-
-## Library and model
-
-- `memory.lus`: the five fact functions get `#[role(..)]`, and
-  `offsets_apart` is added: two ranges of one array, at one count, at
-  two starts, are two addresses. Its premises are `sized`, the bounds
-  `i + k <= n` and `j + k <= n`, and `i != j`. It is a definition
-  proved in the language from `address_offset` and `address_retype`
-  (both externals, both with their row): equal addresses have equal
-  numbers, by congruence through `address`. Two cells follow from it
-  through `at_cell`. So no new external.
-- `model/README.md`: the counts of `sh model/rows.sh --count` are 380
-  externals and 49 rows owed at the start. The plan leaves both the
-  same, since the five facts already have their rows. If the proof of
-  `offsets_apart` needs the cancellation of a product by a positive
-  size that the arithmetic does not decide, that is a lemma proved
-  over `Natural`, not an external.
-
 ## Parts, each landing alone
 
-1. **`Bounded` of a `Pointer` in hand (a4.1).** `held_bounded` as a
-   hypothesis where the arithmetic reads `address(p)` of a local in
-   hand. Also `allocations_apart` into `tests/memory/`, once I know what
-   accepts it.
-2. **The look and the facts (a5.18).** The kernel's rule, the five
-   roles, the triggers. It is a change in how rules meet (a fact read
-   where paths meet), so the meetings with every pair run before it
-   lands.
-3. **The laws of apartness (a6.21).** `offsets_apart`, and the fourth
-   thing of each step kind in `relation`.
+1. `Bounded` of a `Pointer` in hand (a4.1): landed.
+2. The look in the kernel (`luminus_kernel`, `looks.rs`; `language/tokens.md`,
+   A look): landed with no caller in the elaborator. It replaced
+   `Given::looked`; the oracle gained `DoubleLook` and `UnheldToken`.
+3. The facts of tokens (a5.18), below.
+4. The laws of apartness (a6.21), below.
 
-## Research: what I took and what differs
+## Part 3, the facts of tokens: the design
 
-- Lean's `omega` adds facts of the atoms it meets: for each `↑(n : Nat)`
-  it adds `0 ≤ ↑n`, and for `x / k` and `x % k` their bounds. It reads
-  the hypotheses of the local context, but only those of its types.
-  `simp` finds its lemmas through a discrimination tree keyed by the
-  head of a term, so a lemma whose head never appears is never tried.
-  SMT solvers instantiate a quantified axiom only when a term matching
-  its trigger is in the e-graph (E-matching). **Taken:** the facts are
-  keyed by the terms that set them off (a part, an address, a pair of
-  addresses), and a hole pays for the terms it reads. This is already
-  how views give their ranges here.
-- Viper's Silicon assumes, when it inhales a chunk, that its permission
-  is at most 1, and that it is apart from every chunk of the same field
-  whose permission would sum above 1. VeriFast's auto-lemmas fire when
-  a chunk is produced (`points_to` gives `p != 0`). Both do it eagerly,
-  as path conditions that an SMT solver takes on trust. The separation
-  facts are quadratic in the chunks, and nothing checks them. **Taken:**
-  a fact comes from a token held, never from a name. **Differs:** here
-  each fact is a term that the kernel checks, so a fact cannot be an
-  assumption. Stated eagerly, `apart` costs every pair in scope, which
-  is why it is made on demand.
-- Iris states the same facts as lemmas that consume and give back
-  (`pointsto_valid`, `pointsto_ne`) inside a proof that threads its
-  resources. **Differs:** a hole here is a term in an erased position,
-  so the look is what lets the lemma be read there without threading:
-  the kernel checks by lookup that the tokens were in hand together.
+The branch `unit/35-whole` holds the first attempt (triggers that scan the
+accesses in scope; `token_facts.rs`, `of_atoms` and `of_addresses`). It
+does not pass: `memory/bytes.lus` and `memory/index_record.lus` do not end,
+since every question the closure asks pays the accesses in scope squared,
+and `memory/locals.lus` fails, since a pair was formed of one token seen
+twice. Its `fact_of`, `held`, `together`, the five roles in `roles.rs` and
+`definition.rs`, the `#[role(..)]` of `memory.lus`, `index::spent_before`,
+`Check::looked_in_hand` and `tests/tokens/what_the_checker_knows.lus` are
+kept. The scans are replaced by this:
 
-## The coordinator's questions
+**A fact is an instance at a node.** Each fact speaks of a token through
+a term its type holds: `placed` and `apart` through its address,
+`bounded` and `below_frozen` through its part, `agree` through its
+content. The two decided procedures read values into the nodes of a
+reader (`equality.rs`, `Reader`): the closure the sides of its equations,
+the arithmetic its atoms. The facts are instances matched at those nodes
+in the rounds the rules with a condition already run (`conditional.rs`,
+`instances`), each tried once by its role and the places of its tokens,
+given to the closure by `equality::given` and to the arithmetic as a
+hypothesis (`Steps::made`). The kernel's tree does not hold them: the
+pattern is a token held, not a term shape, so the index is the scope's.
 
-1. **Where do the facts live?** Nowhere ahead of time. They are derived
-   from the index of tokens that the scope already keeps for the
-   search, keyed by the root of the address and by the former. A
-   decider asks for them by the terms its reading meets. A hole that
-   reads no part, no address and no pair of addresses pays nothing,
-   whatever the number of tokens in scope. The cost is one lookup for
-   each term read, and a fact made for each lookup that answers. What I
-   took and what differs is under Research, above.
-2. **What makes each fact true?**
-   - `bounded`, `apart`, `agree`, `below_frozen` and `placed`: externals
-     of `memory.lus` with their rows in `model/` (`access.v` proves
-     `apart` and `apart_ranges`). Whether the tokens were held together
-     is the kernel's own rule, the look.
-   - The bound of a `Pointer` in hand: `held_bounded`, an external with
-     its row; the kernel checks that the value is in hand
-     (`Known::Held`).
-   - Cells and ranges of one array apart: `offsets_apart`, a definition
-     proved in the language.
-   - Two allocations apart (the frame, a constant, a string): I will
-     say which rule accepts `allocations_apart` today when part 1
-     lands. If it is a law with no row, it gets its row there.
+**The index.** `Hypotheses` (`unify.rs`) keeps each token by the root of
+its address (`by_root`, as today) and each access by the head of its part
+and of its content (`by_term`, keyed as `by_side` keys a side of an
+equation, `side_of`). A node looks up its own key: O(1) and the accesses
+under it.
 
-   Counts: 380 and 49 at the start; I expect 380 and 49 after.
-3. **One reader or two?** One. `relation` is the only place that tells
-   two addresses apart. Each kind of step gains its law, and the
-   equality decider asks `relation`, writing the law where it answers
-   `Apart`. Where the roots do not convert, the closure decides, and
-   the token facts (`apart`) are what it reads there.
-4. **What refuses each new mistake?**
-   - A fact of a token not held, held at `ghost`, or reached through a
-     path: the look's rule in the kernel. Each token is a variable held
-     `tracked` and in hand.
-   - The same token twice in one look (`apart(h, h)`): the look's rule,
-     a different variable at each binder.
-   - A fact read after its token moved: the look's rule, since the token
-     must be in hand where the statement begins. The kernel reads the
-     statement where the token's slot was filled.
-   - A fact that outlives its token is no mistake. A fact is of values
-     (a part, two addresses, two contents) and stays true once its
-     tokens were held together: an address outlives its cell, and two
-     allocations are never one address (`memory.md`, Addresses).
+- a node at a `Pointer` type: the accesses at it give `placed`; two whose
+  addresses are nodes of one class give `apart`, a difference of two
+  sides of one class, so the contradiction where their parts sum above 1;
+  two at one address give `agree`.
+- a node that is the part of an access: `bounded`, and `below_frozen`
+  with each `Frozen` at its address.
+- a node that is the content of an access: `agree` with each other access
+  at its address.
 
-## Where it stands: open, part 1 landed
+Cost: per node read, one lookup and the accesses under its key; pairs only
+within one class. A hole that reads no term a token holds pays one lookup
+per node, whatever the tokens in scope. A test in counts holds it: a
+scope of `n` accesses and a hole that reads none of their terms costs the
+same steps at `n` and at `2n`.
 
-Branch `unit/35-arithmetic`. Landed:
+**Two tokens are two** where neither place holds the other, the relation
+the kernel's look asks (`replay/uses.rs`, `within`, LookedTwice), and each
+is the local that stands for its origin. The kernel refuses one token at
+two binders and a token with a field of it (`tests/tokens/looks.lus`,
+`twice` and `inside`); the oracle's `DoubleLook` writes the first.
 
-- **a4.1.** `held_bounded` is stated where the arithmetic reads the
-  number of an address in hand (`decided.rs`, `in_hand_bounds`), with
-  `tests/memory/address_bound.lus`. `memory.md`, Addresses, says "of
-  every `Pointer` that runs", since `at_offset` names an address at any
-  number where nothing runs: an erased proof knows nothing of the bound
-  of a `Pointer` it is given (LUS3001), takes `Bounded(p)` as a
-  hypothesis, which the arithmetic reads as numbers, and a caller with
-  `p` in hand gives it by `held_bounded`. All three are in the test.
-  The LUS2057 on `bytes.lus`, `frozen_piece`, went with unit 47's fix.
-- **The arithmetic.** The search split on a bounded unknown that was not
-  whole before it read the equalities (`search.rs`, `whole_values`), so
-  `aligned.lus`, `tagged`, split one value at a time over 2^61 once the
-  bound of the address was a hypothesis. The equalities in force are now
-  read as a lattice first (`bounded.rs`, `on_the_equalities`): their
-  whole points, then each bound made whole on those points (the omega
-  test's exact steps). `luminus_decide/tests/search.rs` holds the
-  problem in counts: 263 operations at 2^64, at 2^128 and unbounded.
-- **`type_of_waiting` forces its argument**, with
-  `tests/computation/solved_read_through.lus`, checked with collections
-  at every turn.
-- **One finder of a call of a role's member**, `roles::library_call`,
-  in place of three; `DECIDERS` lists the pattern `equality::called(`.
+The new `token_facts.rs` is on the branch `unit/35-facts`.
 
-Left, in order:
+## Part 4, the laws of apartness (a6.21): not started
 
-1. **Part 2, the look (a5.18)**, below.
-2. **Part 3, the laws of apartness (a6.21)**, as planned above. The proof
-   of `offsets_apart` has `natural_positive_factor_cancels_from_equality`
-   in the prelude for its last step.
+`offsets_apart` in `memory.lus`, proved in the language from
+`address_offset` and `address_retype`, with
+`natural_positive_factor_cancels_from_equality` for its last step; and in
+`addresses::relation` (elaborator), the law that proves two steps apart,
+which the decider of `Equal` at a `Pointer` writes where `relation`
+answers `Apart` under a common prefix: one more reading of `relation`,
+no second decider. No new `external`.
 
-## What part 2 needs in the kernel (read, not built)
+## Model
 
-- A `tracked` callee is no term: `action.rs`, `callee_verdict`, arm
-  `Kind::Tracked`. A look (every counted result gives back a counted
-  binder at its type, nothing else counted) is a term there.
-- A call that is no term where nothing runs is LUS4021 in `count.rs`,
-  `called`, and in `replay/runs.rs`.
-- The kernel already has a look: `Given::looked` (`count.rs`), used by
-  the tag of a `match` on an address (`tags.rs`). The replay
-  (`replay.rs`, `held_position`) answers `At::Erased` before it reads
-  `is_looked`, so a look where nothing runs is not checked today. In
-  `replay/uses.rs`, `At::Looked` refuses where any use on the path took
-  the token (`first_use`). A fact needs "in hand where its statement
-  began", so that `(h = _, fact = _)` stands: a second kind of look,
-  which compares the event of the use with the `Event::Begins` of the
-  innermost statement around it.
-- Distinct tokens (`apart(h, h)` proves `Empty`): check this in the rule
-  of the call, beside `held_in_hand` (`call.rs`). Each argument at a
-  counted binder of a look is a `Value::Local` held `tracked`, all
-  different. `held_in_hand` is the shape to follow (`Known::Held`).
-- The oracle: a new reason in `FaultKind` does not compile in
-  `refusals.rs` until its mutant is said.
+`model/README.md` gains, with the look, a row of "The forms the checker
+has built in" that owes `look_earlier`: for a move `R ⊢ |={E}=> R ∗ P`
+with `P` persistent, `R ∗ (□ P -∗ R -∗ WP e @ E {{ Φ }}) ⊢ WP e @ E {{ Φ }}`.
+It is short given `fupd_wp`, the frame rule and that the reading of a
+value of class `ghost` or `free` is persistent. The row is of the forms
+the checker has built in, which `sh model/rows.sh --count` does not count:
+379 externals and 49 owed before the look and after.
 
-## Open
+## Oracle
 
-- How a look inside a lambda's body is read (part 2).
+Over every program, on the look: 713464 mutants, 0 failed;
+meetings with every pair, 57127 checks, 0 failed; `DoubleLook`
+36 of 36 refused, `UnheldToken` 13 of 13; refused for `LookedNotHeld` 3,
+`LookedTwice` 2, `UsedTwice` 11, `NoTermWhereNothingRuns` 44,
+`ErasedUsed` 193.

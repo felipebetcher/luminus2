@@ -460,6 +460,44 @@ the same move at the first `size(U)` bytes. A program needs no import for any
 of these moves: the modules of the roles are in every run
 ([Roles](library.md#roles)).
 
+## A look
+
+A tracked function whose type gives back each token it takes, at the type it
+took it, and gives nothing else that is counted, changes no token: a call of
+it **looks** at its tokens. Where code runs it is a call as any other, which
+takes its tokens and gives them back. Where nothing runs it is a term, which
+takes none of them, under three conditions:
+
+- each token it is given is a variable held in the program, at `tracked` or
+  `linear`, or a field of one at any depth: not a binder held at `ghost`, and
+  not a value made where the look stands, which is bound first by a statement
+  of its own (LUS4021);
+- each is another token: one token given at two binders is one token, not two
+  (LUS4001);
+- they were in hand together at some point of the path before the look: no
+  use of one of them came before the last of them came into scope (LUS4001,
+  which names that use).
+
+What else a look gives is held `ghost` or `free`, a fact of values: an
+address, a part, a content. It stays true once its tokens were held together,
+whatever happens to them after, so a look stands after a statement that gave a
+token away, and in the same statement as one that gives it away:
+
+```
+(Pointer, Access, Part, bounded, split_part) = std.memory;
+halves = function (a: Pointer(u64), x: ghost u64, h: Access(a, x, part = 1/2 + 1/2))
+    -> (left: Access(a, x, part = 1/2), right: Access(a, x, part = 1/2), fact: 1/2 + 1/2 <= 1) {
+    (left = one, right = other) = split_part(at = a, p = 1/2, q = 1/2, access = h);
+    // `h` was in hand: its part is at most 1.
+    (left = one, right = other, fact = bounded(T = u64, at = a, content = _, part = 1/2 + 1/2, sized = _, access = h).fact)
+};
+```
+
+A look at `h` and `one` there is refused: `h` was taken before `one` came in,
+and a whole access and its half are never held together. The load of the tag
+of a `match` on an address ([`match`](syntax.md#match)) is a look where
+code runs: its token is in hand where the load runs.
+
 ## Traits and instances
 
 A trait is a `type` with one constructor, over the type it constrains, which

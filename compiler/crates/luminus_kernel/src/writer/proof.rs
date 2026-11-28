@@ -69,12 +69,39 @@ pub enum ProofPart {
     },
     /// A proof by cases: the `match` on a variable, at the type `motive`,
     /// which reads no value of it, with a branch for each constructor, in
-    /// which the variable is that constructor at the fields.
+    /// which the variable is that constructor at the fields. Where the
+    /// variable stands for a value that is no variable (`TakenOver`), the
+    /// `match` is on that value.
     Cases {
         scrutinee: Local,
         motive: Box<ProofPart>,
         branches: Vec<ProofCase>,
+        over: Option<Box<TakenOver>>,
     },
+}
+
+/// What a proof by cases on a value that is no variable was searched
+/// under (`luminus_elaborator`, `cases.rs`, `generalized`): the value the
+/// variable of the cases stands for, the variable that stands for the
+/// equation of the two, and the hypotheses read over the variable, each a
+/// binder with its proof. It is written as the `match` on the value, its
+/// motive the function type of those binders to the motive of the cases,
+/// applied to their proofs; each branch binds the equation of the value
+/// and its constructor, which the rule of a `match` states there, as the
+/// equation's variable, and is the function of the binders at its
+/// constructor. A `match` on a value that waits is stuck, so the value
+/// of the proof is written back as this term: the function of the
+/// variable called on the value would reduce, and its binders would hold
+/// the hypotheses at their own types and not at the constructor of each
+/// branch. Lean's matchers and Agda's with-functions are auxiliary
+/// definitions for the same reason, that a call of one that waits stays
+/// as written.
+#[derive(Clone, Debug)]
+pub struct TakenOver {
+    pub value: Value,
+    pub equation: Local,
+    pub binders: Vec<PartBinder>,
+    pub arguments: Vec<ProofPart>,
 }
 
 /// A binder a part writes: its variable (`proof_binder`), its type and
@@ -464,6 +491,13 @@ impl<'s> Check<'s> {
                 scrutinee,
                 motive,
                 branches,
+                over: Some(over),
+            } => self.cases_over(unknown, (*scrutinee, motive, branches), over, naming, steps),
+            ProofPart::Cases {
+                scrutinee,
+                motive,
+                branches,
+                over: None,
             } => {
                 let taken = *scrutinee;
                 let scrutinee = self.part(
@@ -543,6 +577,79 @@ impl<'s> Check<'s> {
                 Ok(builder.match_(scrutinee, motive, &[], None))
             }
         }
+    }
+
+    /// A proof by cases on a value that is no variable, as `TakenOver`
+    /// says: the `match` on the value, applied to the proofs of the
+    /// hypotheses. Each branch is written under the probe of the variable
+    /// that stood for the value, as it was searched, so the types of the
+    /// equation and of the binders read the constructor at the fields.
+    fn cases_over(
+        &mut self,
+        unknown: Unknown,
+        (taken, motive, branches): (Local, &ProofPart, &[ProofCase]),
+        over: &TakenOver,
+        naming: &[(Local, u32)],
+        steps: &[Variable],
+    ) -> Result<Term, Escape> {
+        let scrutinee = self.part(unknown, &ProofPart::Value(over.value), naming, steps)?;
+        // The motive: at the variable of the rule, the function type of the
+        // binders to the motive of the cases.
+        let variable = self.work.writer_mut().builder.bind();
+        let level = self.work.writer_mut().builder.depth() - 1;
+        let mut inside = naming.to_vec();
+        inside.push((taken, level));
+        let (binders, inside) = self.part_binders(unknown, &over.binders, &inside, steps)?;
+        let result = self.part(unknown, motive, &inside, steps)?;
+        let builder = &mut self.work.writer_mut().builder;
+        let function_type = builder.function_type(Kind::Erased, &binders, result);
+        let motive = builder.branch(&[(variable, None)], function_type);
+        let type_ = self.local_type(taken);
+        let mut written = Vec::with_capacity(branches.len());
+        for case in branches {
+            let environment = self.work.environment_now();
+            let Some(probe) = self.probe(type_, Value::Local(taken), case.number, environment)?
+            else {
+                return Err(Wrong::Malformed.into());
+            };
+            let branch = self.nested(|check| -> Result<_, Escape> {
+                let mut naming = naming.to_vec();
+                let mut names = Vec::with_capacity(case.fields.len() + 1);
+                for (position, local) in case.fields.iter().enumerate() {
+                    let variable = check.work.writer_mut().builder.bind();
+                    let level = check.work.writer_mut().builder.depth() - 1;
+                    naming.push((*local, level));
+                    if let Some(Value::Local(again)) = probe.fields.get(position) {
+                        naming.push((*again, level));
+                    }
+                    names.push((variable, None));
+                }
+                // The equation the rule states for the branch, under its
+                // fields: the variable's, at the constructor.
+                let equation_type = check.local_type(over.equation);
+                let stated =
+                    check.part(unknown, &ProofPart::Value(equation_type), &naming, steps)?;
+                let equation = check.work.writer_mut().builder.bind();
+                let level = check.work.writer_mut().builder.depth() - 1;
+                naming.push((over.equation, level));
+                names.push((equation, None));
+                let (binders, naming) =
+                    check.part_binders(unknown, &over.binders, &naming, steps)?;
+                let body = check.proof_body(unknown, &case.steps, &case.result, &naming)?;
+                let builder = &mut check.work.writer_mut().builder;
+                let function = builder.function(Kind::Erased, &binders, body);
+                Ok(builder.branch_with(&names, &[stated], function))
+            });
+            self.unprobe(probe);
+            written.push((case.number, branch?));
+        }
+        let mut arguments = Vec::with_capacity(over.arguments.len());
+        for argument in &over.arguments {
+            arguments.push(self.part(unknown, argument, naming, steps)?);
+        }
+        let builder = &mut self.work.writer_mut().builder;
+        let matched = builder.match_(scrutinee, motive, &written, None);
+        Ok(builder.application(matched, &arguments))
     }
 
     /// The binders of a function or a function type a part writes, each

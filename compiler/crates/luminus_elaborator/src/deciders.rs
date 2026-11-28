@@ -198,7 +198,13 @@ fn moved(part: &mut ProofPart, offset: usize) {
                 proof,
                 value,
             } => work.extend([&mut **from, &mut **to, &mut **proof, &mut **value]),
-            ProofPart::Cases { motive, .. } => work.push(motive),
+            ProofPart::Cases { motive, over, .. } => {
+                work.push(motive);
+                if let Some(over) = over {
+                    work.extend(over.binders.iter_mut().map(|(_, type_, _)| type_));
+                    work.extend(over.arguments.iter_mut());
+                }
+            }
             // Its steps are its own, and its value names them.
             ProofPart::Sequence { .. } => {}
         }
@@ -650,9 +656,11 @@ impl Goal<'_> {
         check.nested(|check| {
             // A part of function type is decided under its binders, each
             // a hypothesis there (`language/proofs.md`, Under parameters).
-            let weak = check.weak_head(type_)?;
-            if let (Shape::FunctionType, forced) = check.shape(weak)? {
-                return self.under_binders(check, forced, within);
+            if crate::shapes::kind(check, crate::shapes::Stands::AsItStands, type_)?
+                == crate::shapes::Kind::FunctionType
+            {
+                let weak = check.weak_head(type_)?;
+                return self.under_binders(check, weak, within);
             }
             let (at_head, decider) = at_head(check, type_)?;
             let part = self.branch(at_head, within);
@@ -1504,11 +1512,13 @@ fn asked(
 /// What deciding a field did is given up where a field is not proved.
 fn one_constructor(check: &mut Elaborator<'_>, goal: &Goal<'_>) -> Elab<Answer> {
     let type_ = goal.type_();
-    let weak = check.weak_head(type_)?;
-    let (shape, _) = check.shape(weak)?;
-    let former = match shape {
-        Shape::TupleType => None,
-        Shape::Rigid(mentioned, arguments) => {
+    let former = match crate::shapes::called(check, crate::shapes::Stands::AsItStands, type_)? {
+        None if crate::shapes::kind(check, crate::shapes::Stands::AsItStands, type_)?
+            == crate::shapes::Kind::TupleType =>
+        {
+            None
+        }
+        Some((mentioned, arguments)) => {
             let Some(block) = mentioned.block else {
                 return Ok(Answer::NotMine);
             };
@@ -1814,9 +1824,17 @@ fn mentioned(part: &ProofPart, values: &mut Vec<Value>) {
                 work.push(result);
             }
             ProofPart::Cases {
-                motive, branches, ..
+                motive,
+                branches,
+                over,
+                ..
             } => {
                 work.push(motive);
+                if let Some(over) = over {
+                    values.push(over.value);
+                    work.extend(over.binders.iter().map(|(_, type_, _)| type_));
+                    work.extend(&over.arguments);
+                }
                 for case in branches {
                     for step in &case.steps {
                         work.push(&step.type_);

@@ -33,7 +33,7 @@
 //! Time: O(the entries of the write), each field one write.
 
 use luminus_diagnostics::{Code, Message};
-use luminus_kernel::{Shape, Typed, Value};
+use luminus_kernel::{Typed, Value};
 use luminus_syntax::{Expression, Node, Postfix, Statement, Token};
 
 use crate::elaboration::{Elab, Elaborator, node as at_node};
@@ -206,8 +206,9 @@ fn constructor_number(
     of: Value,
     name: Option<Token>,
 ) -> Elab<Option<u32>> {
-    let weak = check.weak_head(of)?;
-    let (Shape::Rigid(mentioned, _), _) = check.shape(weak)? else {
+    let Some((mentioned, _)) =
+        crate::shapes::called(check, crate::shapes::Stands::WhereTheStepStands, of)?
+    else {
         return Ok(None);
     };
     let Some(constructors) = check

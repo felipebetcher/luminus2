@@ -29,13 +29,14 @@ pub(crate) fn former_applied<'s>(
     typed: Typed,
 ) -> Elab<Expected> {
     let value = check.value(&typed)?;
-    let weak = check.weak_head(value)?;
-    let (Shape::Rigid(_, None), _) = check.shape(weak)? else {
+    let Some((_, None)) = crate::shapes::called(check, crate::shapes::Stands::AsItStands, value)?
+    else {
         return Ok(check.as_expected(&typed)?);
     };
     let type_ = typed.type_();
-    let weak_type = check.weak_head(type_)?;
-    let (Shape::FunctionType, _) = check.shape(weak_type)? else {
+    if crate::shapes::kind(check, crate::shapes::Stands::AsItStands, type_)?
+        != crate::shapes::Kind::FunctionType
+    {
         return Ok(check.as_expected(&typed)?);
     };
     let telescope = check.telescope(type_)?;
@@ -71,10 +72,11 @@ pub(crate) fn construct<'s>(
         parameters,
     } = constructing(check, node, expected.type_(), name)?;
     let declared = head.type_();
-    let weak = check.weak_head(declared)?;
     let callee = builds(check, expected.type_())?;
     let entries = entries.into_iter().flatten();
-    let (Shape::FunctionType, _) = check.shape(weak)? else {
+    if crate::shapes::kind(check, crate::shapes::Stands::AsItStands, declared)?
+        != crate::shapes::Kind::FunctionType
+    {
         read_entries(
             check,
             node,
@@ -144,8 +146,9 @@ pub(crate) fn construct_numbered(
         parameters,
     } = constructing(check, node, expected.type_(), Which::Numbered(number))?;
     // A constructor of no binder is its mention.
-    let weak = check.weak_head(head.type_())?;
-    let (Shape::FunctionType, _) = check.shape(weak)? else {
+    if crate::shapes::kind(check, crate::shapes::Stands::AsItStands, head.type_())?
+        != crate::shapes::Kind::FunctionType
+    {
         return checked(check, node, head, expected);
     };
     let telescope = check.telescope(head.type_())?;

@@ -281,7 +281,9 @@ pub(crate) fn depth_bounds(
 /// The type `P` of a value `depth(P)`; none for any other value.
 fn depth_of(check: &mut Elaborator<'_>, value: Value) -> Elab<Option<Value>> {
     let weak = check.weak_head(value)?;
-    let (luminus_kernel::Shape::Rigid(_, Some(arguments)), _) = check.shape(weak)? else {
+    let Some((_, Some(arguments))) =
+        crate::shapes::called(check, crate::shapes::Stands::AsItStands, weak)?
+    else {
         return Ok(None);
     };
     if !matches!(

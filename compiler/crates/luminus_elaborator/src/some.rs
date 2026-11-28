@@ -93,13 +93,18 @@ pub(crate) fn formed<'s>(
     let head_type = head.type_();
     let value = check.value(&head)?;
     let weak = check.weak_head(value)?;
-    if !matches!(check.shape(weak)?, (Shape::Rigid(_, None), _)) || !check.has_constructors(weak)? {
+    if !matches!(
+        crate::shapes::called(check, crate::shapes::Stands::AsItStands, weak)?,
+        Some((_, None))
+    ) || !check.has_constructors(weak)?
+    {
         return Ok(given_up(check, head));
     }
-    let weak_type = check.weak_head(head_type)?;
-    let (Shape::FunctionType, _) = check.shape(weak_type)? else {
+    if crate::shapes::kind(check, crate::shapes::Stands::AsItStands, head_type)?
+        != crate::shapes::Kind::FunctionType
+    {
         return Ok(given_up(check, head));
-    };
+    }
     let telescope = check.telescope(head_type)?;
     let signs = check.signature(&telescope)?;
     let filled = match entries {
@@ -120,8 +125,8 @@ pub(crate) fn formed<'s>(
     let mut left = Vec::new();
     for (position, sign) in signs.iter().enumerate() {
         let binder = check.parameter(&probe)?;
-        let weak = check.weak_head(binder)?;
-        let of_a_sort = matches!(check.shape(weak)?, (Shape::Sort(..), _));
+        let of_a_sort = crate::shapes::kind(check, crate::shapes::Stands::AsItStands, binder)?
+            == crate::shapes::Kind::Sort;
         match filled[position] {
             Some(_) => {}
             None if sign.asked == Asked::Written && !of_a_sort => left.push(position),
@@ -258,8 +263,7 @@ pub(crate) fn packs(check: &mut Elaborator<'_>, found: Value, expected: Value) -
     if fields(check, expected)?.is_none() {
         return Ok(false);
     }
-    let weak = check.weak_head(found)?;
-    Ok(matches!(check.shape(weak)?, (Shape::Rigid(..), _)))
+    Ok(crate::shapes::called(check, crate::shapes::Stands::WhereTheStepStands, found)?.is_some())
 }
 
 /// A value of the full type, packed where a some-type is expected: the
@@ -393,19 +397,15 @@ pub(crate) fn view_at(
 
 /// Whether two types are of one former at their weak heads.
 fn same_former(check: &mut Elaborator<'_>, one: Value, other: Value) -> Elab<bool> {
-    let one = check.weak_head(one)?;
-    let other = check.weak_head(other)?;
-    Ok(match (check.shape(one)?.0, check.shape(other)?.0) {
-        (Shape::Rigid(one, _), Shape::Rigid(other, _)) => {
-            one.member == other.member
-                && match (one.block, other.block) {
-                    (Some(one), Some(other)) => std::sync::Arc::ptr_eq(one, other),
-                    (None, None) => true,
-                    _ => false,
-                }
-        }
-        _ => false,
-    })
+    Ok(
+        match (
+            crate::shapes::called(check, crate::shapes::Stands::WhereTheStepStands, one)?,
+            crate::shapes::called(check, crate::shapes::Stands::WhereTheStepStands, other)?,
+        ) {
+            (Some((one, _)), Some((other, _))) => crate::shapes::same_member(&one, &other),
+            _ => false,
+        },
+    )
 }
 
 /// The some-type the cell of a local of type `held` is at
@@ -419,8 +419,10 @@ pub(crate) fn of_cell(
     held: Value,
 ) -> Elab<Option<(Value, Vec<Value>)>> {
     let weak = check.weak_head(held)?;
-    if !matches!(check.shape(weak)?, (Shape::Rigid(_, Some(_)), _))
-        || !check.has_constructors(weak)?
+    if !matches!(
+        crate::shapes::called(check, crate::shapes::Stands::WhereTheStepStands, weak)?,
+        Some((_, Some(_)))
+    ) || !check.has_constructors(weak)?
     {
         return Ok(None);
     }
@@ -439,8 +441,9 @@ pub(crate) fn of_cell(
     let mut candidates = Vec::new();
     for (position, sign) in signs.iter().enumerate() {
         let binder = check.parameter(&probe)?;
-        let weak = check.weak_head(binder)?;
-        let of_a_sort = matches!(check.shape(weak)?, (Shape::Sort(..), _));
+        let of_a_sort =
+            crate::shapes::kind(check, crate::shapes::Stands::WhereTheStepStands, binder)?
+                == crate::shapes::Kind::Sort;
         if sign.asked == Asked::Written && !of_a_sort {
             candidates.push(position);
         }

@@ -41,7 +41,8 @@ it is for, the rule it runs, its cost and what it does not read yet.
   the rule of a call and of a tuple (`driven`), which answers each step.
 - `cases`: proof by cases, the stage of the driver where no decider
   proved a goal that waits on a `match`: what it waits on split, each
-  case asked of the driver again; the splits a decider names
+  case asked of the driver again, a value that is no variable taken over
+  by one and the proof the `match` on the value itself; the splits a decider names
   (`deciders::Split`), whether a call is inverted (`inverse`), and the
   walk for what a value waits on by a `match` (`waited`), which the
   search for tokens reads too.
@@ -218,8 +219,17 @@ it is for, the rule it runs, its cost and what it does not read yet.
 - `root_module`: `main` of the root module of a build, its type and
   where it may be named.
 - `rows`: the rows of a `match` and of a binding by a pattern, written as
-  the one level of constructors the core sees, and the driver of the
-  kernel's rule of each split they write (`split_driven`).
+  the one level of constructors the core sees, the driver of the
+  kernel's rule of each split they write (`split_driven`), and the one
+  reading of the motive of a `match` off the type expected, its
+  scrutinee abstracted where it is no variable (`motive_read_off`), which
+  the search for tokens writes its `match` with too.
+- `shapes`: the readers that take a value apart by its shape, one for
+  each question (the member at its head, the member it is a call of, the
+  kind of a type, the neutral it is, a literal), each told where it
+  reads: as it stands, or where the step stands, which keeps a part of a
+  loop's head the reading rests on (`heads::where_it_stands`); the
+  structure test lists who else reads the kernel's `shape` (`DECIDERS`).
 - `signatures`: the binders of a function type as the source writes
   them, the holes in the place of their arguments, and the one driver
   of a telescope of binders, of a function type and of a tuple type
@@ -247,9 +257,10 @@ it is for, the rule it runs, its cost and what it does not read yet.
   an index of the kernel's log of its own (`index.rs`), the answer by an address
   and the one reader of the tokens at an address, through the class of
   its root (`address.rs`, `at_address`), a request whose address waits on a `match` answered
-  under each constructor of its scrutinee, a field of a binder opened in
-  front first, the tokens each case finds
-  taken apart in front by a `match` the search writes (`cases.rs`), the
+  under each constructor of its scrutinee, one that is no variable read
+  over a variable that stands for it, the tokens each case finds
+  taken apart in front by the `match` the program would write on the
+  scrutinee (`cases.rs`), the
   mend (`mend.rs`), the cut and the mend of a token
   of another former than `Access` through its instance of `Divisible`,
   and its cut with a shell through its instance of `Shelled`
