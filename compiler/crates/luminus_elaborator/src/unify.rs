@@ -2835,7 +2835,11 @@ fn patterns_asked(check: &mut Elaborator<'_>, type_: Value) -> Elab<()> {
 /// inferred.
 pub(crate) fn finish(check: &mut Elaborator<'_>, first: usize) -> Elab<()> {
     check.elaboration.finishing = true;
-    at_an_end(check, |check| finished(check, first))
+    let finished = at_an_end(check, |check| finished(check, first));
+    // A declared type finishes before its body is walked: the body is
+    // not at its end.
+    check.elaboration.finishing = false;
+    finished
 }
 
 /// `finish`, where held wakes are taken up.
