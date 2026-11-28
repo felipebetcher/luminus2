@@ -1879,7 +1879,6 @@ public cell_as_array_of_one = tracked function (
     cell: Access(at_cell(at, 0), content_at(cells, 0), part = part),
 ) -> (access: Access(at, cells, part = part) = _) {
     first_content: ghost Content(T) = content_at(cells, 0);
-    same_first: Equal(first_content, content_at(cells, 0)) = .Reflexivity;
     one: ghost Equal(T = Array(T, 1), [content_at(cells, 0)], cells) = equal_contents_give_equal_arrays(a = [content_at(cells, 0)], b = cells, same = symmetry(one_item_is_its_first_content(items = cells)));
     as_array(at = at, content = first_content, part = part, access = cell);
 };

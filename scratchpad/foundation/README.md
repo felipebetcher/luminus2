@@ -89,6 +89,23 @@ built yet, and what is open.
   (`tests/traits/fractional_defined.lus`, `tests/tokens/erased_content.lus`);
   a type of its own for a part read erased would, across the eighty
   callers of `written_typed`.
+- The same kind, three more times in unit 34: a part made for its value
+  alone and left to no rule (`equal_of_role`), a value solved for a binder
+  left out at a position held `tracked` (`apart` of `memory.lus`), a lambda
+  that captures `x: T` of a `T` not known capturable. The kernel judges
+  what the term holds; the checker judges what it walked and logged, so
+  what is in the term and in no walked part is judged by the kernel alone
+  (LUS7001, a defect said where a rule of the language is broken). The
+  checker reporting the faults of the kernel's replay of the frozen block,
+  each at its place, in place of its own log, would refuse the kind. Two
+  programs still show it, each LUS7001 where LUS4028 or LUS4002 is owed:
+  `f = function (T: Type, x: T, a: List(T), b: List(T), same: a == b) ->
+  List.Prepend(x, a) == List.Prepend(x, b) { congruence(function (rest) {
+  List.Prepend(x, rest) }, same) };` and, with `external look: tracked
+  function (T: linear Type = _, at: Pointer(T), x: Content(T) = _, access:
+  Access(at, x)) -> (access: Access(at, x));`, a tracked function over an
+  `Array(T, 2)` of a linear `T` that cuts it at 1 and calls `look(at =
+  at_offset(at, 0), access = one)`.
 - The number of the format of a block's bytes (`FORMAT`, `luminus_terms`
   `bytes.rs`) is raised by hand, and two units that each raise it to the
   same number merge with no conflict (units 33 and 26b both wrote 3).
