@@ -123,7 +123,7 @@ pub(super) fn cut_by(
 
 fn is_zero(check: &mut Elaborator<'_>, node: Node, number: Value) -> Elab<bool> {
     let zero = crate::arrays::natural_value(check, node, &[])?;
-    Ok(check.converts_as_it_stands(number, zero)?)
+    check.converts_as_it_stands(number, zero)
 }
 
 /// The operands every move of an array takes: the element, the count,
