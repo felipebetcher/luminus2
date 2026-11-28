@@ -717,6 +717,26 @@ impl<'s> Check<'s> {
         }
     }
 
+    /// What a rule with no condition gives of the call a value is, where
+    /// the call is stuck: the step conversion and `Check::weak_head` take
+    /// there, for a reader that opens a call by the machine alone, as
+    /// decided equality does. None where no rule reads it. O(1) where its
+    /// head has no rule.
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check.
+    pub fn rule_read(&mut self, value: Value) -> Result<Option<Value>, Wrong> {
+        match self.state.force(&self.work, value)? {
+            Value::Neutral(neutral) => self.rule_step_where_stuck(neutral),
+            rigid @ Value::Rigid(_) => Ok(match self.rule_step(rigid)? {
+                Reading::Read(read) => Some(read),
+                _ => None,
+            }),
+            _ => Ok(None),
+        }
+    }
+
     /// A neutral read by a rule on the call at its head, where the
     /// neutral is stuck. O(1) where the head has no rule.
     pub(crate) fn rule_step_where_stuck(

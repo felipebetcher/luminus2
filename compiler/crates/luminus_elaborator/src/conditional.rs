@@ -5,7 +5,9 @@
 //! **The steps.** One worklist over the values a procedure reads: the
 //! atoms of the arithmetic's reading, and the sides of the closure's
 //! equations. Each value is read through bindings, visited once, and its
-//! arguments are visited after it. At a call whose head has rules with a
+//! arguments are visited after it, and so is the call it computes to as
+//! the closure reads it (`equality.rs`, `computed`), so that a rule with
+//! a condition is matched at what a rule with none stepped it to. At a call whose head has rules with a
 //! condition, the kernel's tree proposes each rule whose left side the
 //! call may be, with the values of the binders the left side names
 //! (`Check::conditional_matches`). The lemma's telescope is then walked.
@@ -22,6 +24,16 @@
 //! applied, of the type `Computes(lhs, rhs)`. Where the call as the goal
 //! reads it is another value, a `.Reflexivity` between the two bridges
 //! them for the closure. The right side is visited in turn.
+//!
+//! **Matched in place.** An instance's right side is read in the place
+//! of its call inside each call that holds it, which is then visited:
+//! `drop(1, drop(i, update(c, i, v)))`, whose inner call a rule steps to
+//! `update(drop(i, c), 0, v)`, is read as `drop(1, update(drop(i, c), 0,
+//! v))`, where a rule on `drop` of an `update` is matched. The closure
+//! makes the two one by congruence. This is matching up to the instances
+//! found, the part of E-matching that rewriting under a context needs
+//! (Lean's `simp` rewrites at every position; de Moura and Bjørner's
+//! E-matching matches modulo the classes).
 //!
 //! **Why no order is asked.** An instance is an equation added to a
 //! congruence closure or to a set of facts, not an orientation of a
@@ -69,7 +81,7 @@ use luminus_kernel::{Budget, ProofPart, ProofStep, Shape, Value};
 use crate::deciders::{Answer, Goal, Proof};
 use crate::elaboration::{Elab, Elaborator};
 use crate::roles::Role;
-use luminus_structures::Set;
+use luminus_structures::{Map, Set};
 
 /// What the rules with a condition gave of some values.
 #[derive(Default)]
@@ -100,13 +112,34 @@ pub(crate) fn steps(
 ) -> Elab<Steps> {
     let mut steps = Steps::default();
     let mut work: Vec<Value> = roots.iter().rev().copied().collect();
+    // The calls each value visited is an argument of, at its place: an
+    // instance's right side is read in the place of its call there too.
+    let mut holders: Map<Value, Vec<(Value, u32)>> = Map::default();
     while let Some(value) = work.pop() {
         let value = check.read_through(value)?;
         if !visited.insert(value) {
             continue;
         }
+        // The call it computes to, as the closure reads it, where a rule
+        // with no condition steps it to another: `content_at(drop(k, c),
+        // i)` is `content_at(c, k + i)`, where a rule on `c` is matched.
+        let read = crate::equality::computed(check, value)?;
+        if read != value {
+            work.push(read);
+            read_in_place(check, &mut holders, &mut work, value, read)?;
+        }
+        if let Some((_, arguments)) = check.application(value)? {
+            for (position, argument) in arguments.into_iter().enumerate() {
+                let argument = check.read_through(argument)?;
+                holders
+                    .entry(argument)
+                    .or_default()
+                    .push((value, position as u32));
+            }
+        }
         let matches = check.conditional_matches(value)?;
         if matches.is_empty() || asked_under(check, value)? {
+            push_arguments(check, value, &mut work)?;
             continue;
         }
         for matched in matches {
@@ -125,25 +158,61 @@ pub(crate) fn steps(
                 Instance::Made { made, right } => {
                     steps.made.extend(made);
                     work.push(right);
+                    let right = check.read_through(right)?;
+                    read_in_place(check, &mut holders, &mut work, value, right)?;
                 }
                 Instance::Undecided(goal) => steps.undecided.push(goal),
                 Instance::None => {}
             }
         }
-        let arguments = match check.shape(value)?.0 {
-            Shape::Rigid(_, Some(arguments)) => Some(arguments),
-            Shape::Neutral(neutral) => {
-                crate::equality::called(check, neutral).map(|(_, _, arguments)| arguments)
-            }
-            _ => None,
-        };
-        if let Some(arguments) = arguments {
-            for position in (0..arguments.count()).rev() {
-                work.push(check.argument_at(arguments, position)?);
-            }
-        }
+        push_arguments(check, value, &mut work)?;
     }
     Ok(steps)
+}
+
+/// A value read as another, `right`, by a rule: each call that holds the
+/// value holds `right` there too, by congruence, and is read so, visited
+/// in turn and held where the call is. O(the calls that hold the value).
+fn read_in_place(
+    check: &mut Elaborator<'_>,
+    holders: &mut Map<Value, Vec<(Value, u32)>>,
+    work: &mut Vec<Value>,
+    value: Value,
+    right: Value,
+) -> Elab<()> {
+    let Some(held) = holders.get(&value).cloned() else {
+        return Ok(());
+    };
+    holders
+        .entry(right)
+        .or_default()
+        .extend(held.iter().copied());
+    for (holder, position) in held {
+        let path = [luminus_kernel::Step::Argument(position)];
+        let rewritten = check.replaced(holder, &path, right)?;
+        if let Some(held) = holders.get(&holder).cloned() {
+            holders.entry(rewritten).or_default().extend(held);
+        }
+        work.push(rewritten);
+    }
+    Ok(())
+}
+
+/// The arguments of a call, to visit after it.
+fn push_arguments(check: &mut Elaborator<'_>, value: Value, work: &mut Vec<Value>) -> Elab<()> {
+    let arguments = match check.shape(value)?.0 {
+        Shape::Rigid(_, Some(arguments)) => Some(arguments),
+        Shape::Neutral(neutral) => {
+            crate::equality::called(check, neutral).map(|(_, _, arguments)| arguments)
+        }
+        _ => None,
+    };
+    if let Some(arguments) = arguments {
+        for position in (0..arguments.count()).rev() {
+            work.push(check.argument_at(arguments, position)?);
+        }
+    }
+    Ok(())
 }
 
 /// What one rule gave at one call.

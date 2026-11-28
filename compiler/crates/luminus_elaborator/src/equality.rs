@@ -1529,12 +1529,16 @@ fn without_body<'s>(
     Ok(Some((mentioned.block, mentioned.member, arguments)))
 }
 
-/// A value computed as far as it goes, a call opened one step at a time:
-/// where what a call opens to is stuck, the last call met, as it stands,
+/// A value computed as far as it goes, a call opened one step at a time,
+/// and a call that is stuck by a rule of computation on it, as conversion
+/// steps it (`Check::rule_read`): where what a call opens to is stuck, the
+/// last call met, as it stands,
 /// whose arguments are then read (`language/proofs.md`, Decided
 /// arithmetic, Terms: a stuck call is an atom), read as written
-/// (`Check::read_through`).
-fn computed(check: &mut Elaborator<'_>, value: Value) -> Elab<Value> {
+/// (`Check::read_through`). The rules with a condition are matched at
+/// this value too (`conditional.rs`, `steps`): it is the one the closure
+/// interns.
+pub(crate) fn computed(check: &mut Elaborator<'_>, value: Value) -> Elab<Value> {
     let mut at = check.read_through(value)?;
     let mut last_call = None;
     let mut operation = None;
@@ -1544,6 +1548,12 @@ fn computed(check: &mut Elaborator<'_>, value: Value) -> Elab<Value> {
                 last_call = Some(at);
                 if operation.is_none() && check.is_number_operation(at)? {
                     operation = Some(at);
+                }
+                // A call that is stuck is read by a rule of computation on
+                // it before it is opened, as conversion reads it.
+                if let Some(next) = check.rule_read(at)? {
+                    at = check.read_through(next)?;
+                    continue;
                 }
                 match check.unfold(neutral)? {
                     Some(next) if check.force(next)? != at => at = check.force(next)?,
@@ -1578,6 +1588,10 @@ fn computed(check: &mut Elaborator<'_>, value: Value) -> Elab<Value> {
                 }
                 at = weak;
             }
+            Value::Rigid(_) => match check.rule_read(at)? {
+                Some(next) => at = check.read_through(next)?,
+                None => break,
+            },
             _ => break,
         }
     }

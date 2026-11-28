@@ -23,3 +23,24 @@ external level_high_proved: function (n: Natural, high: 5 <= n) -> Equal(level(n
 level_low = function (n: Natural, low: n < 5) -> Computes(level(n), 0) { level_low_proved(n, low) };
 level_high = function (n: Natural, high: 5 <= n) -> Computes(level(n), 1) { level_high_proved(n, high) };
 at_most_one = function (n: Natural) -> level(n) <= 1 { _ };
+// A rule with a condition is matched at the call a rule with none steps a
+// call to, as the closure reads it: `wrap(shift(x))` is `wrap(x + 1)`,
+// where the rule on `wrap` of a number above 10 holds.
+external shift: function (n: Natural) -> Natural;
+external shift_proved: function (n: Natural) -> Equal(shift(n), n + 1);
+shift_is_next = function (n: Natural) -> Computes(shift(n), n + 1) { shift_proved(n) };
+external wrap: function (n: Natural) -> Natural;
+external wrap_big_proved: function (n: Natural, big: 10 <= n) -> Equal(wrap(n), 0);
+wrap_big = function (n: Natural, big: 10 <= n) -> Computes(wrap(n), 0) { wrap_big_proved(n, big) };
+stepped_first = function (n: Natural, big: 10 <= n) -> Equal(wrap(shift(n)), 0) { _ };
+// And in place: where a rule steps an argument, the call that holds it is
+// read with the right side there, `first(pack(n))` as `first(.Make(n))`,
+// where a rule on `first` of a constructor holds.
+Box = type { Make(n: Natural) };
+external pack: function (n: Natural) -> Box;
+external pack_small_proved: function (n: Natural, small: n < 5) -> Equal(pack(n), Box.Make(n));
+pack_small = function (n: Natural, small: n < 5) -> Computes(pack(n), Box.Make(n)) { pack_small_proved(n, small) };
+external first: function (b: Box) -> Natural;
+external first_made_proved: function (n: Natural, small: n < 5) -> Equal(first(Box.Make(n)), n);
+first_made = function (n: Natural, small: n < 5) -> Computes(first(Box.Make(n)), n) { first_made_proved(n, small) };
+in_place = function (n: Natural, small: n < 5) -> Equal(first(pack(n)), n) { _ };
