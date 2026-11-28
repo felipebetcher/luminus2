@@ -1,0 +1,395 @@
+//! A request the deciders cannot answer yet waits (`language/tokens.md`,
+//! A request that waits).
+//!
+//! **Where it waits.** A request whose token is chosen, but whose part
+//! the deciders cannot compare with the part asked, the same or below,
+//! because a hypothesis they read waits on an unknown (`moves.rs`,
+//! `part_compared`), is deferred: nothing is written, since which move
+//! answers it, the cast or the split, is what the comparison decides.
+//!
+//! **What it reserves.** The search of the call gives it a statement
+//! reserved in front of the call's statement (`front::reserved`,
+//! `Check::reserve`), of the tuple type of two unknown types, the token
+//! asked and the tokens the moves leave, and the binder of the call is
+//! the first field of that name: the call is written whole now, and
+//! nothing after it waits on its token. The part of the statement is
+//! kept as a step of the walk on the unknown the comparison waited on
+//! (`walk.rs`, `Step::Moves`), taken up at its mark when that unknown is
+//! solved: a block of its own (`front::body`), whose statements are the
+//! moves, written from where the search stopped, and whose value is the
+//! token and the tokens the moves left. So the moves stand in the term
+//! where the request stood, and the replay counts them there, before
+//! every statement that came after it, whenever they were written.
+//!
+//! **What a later request sees.** The deferred request claims its token
+//! (`unknowns.rs`, `Claim`): no candidate list holds a claimed token
+//! (`request.rs`, `sorted`), and a later request at an address not apart
+//! from the claimed token's waits on the claim, reserving its own moves
+//! the same way and claiming the same token after it. So requests at one
+//! token are answered in the order of the source whatever order their
+//! waits are woken in. A claim counts where the mark of its moves stands
+//! on the path to where the search stands, as a use does
+//! (`index.rs`, `on_the_path`), so one in another branch of a `match`
+//! binds nothing; it ends when the moves are written, since they use the
+//! token and the log says so. A request that still waits where its moves
+//! are taken up reserves them again inside the block, whose value hands
+//! out that reservation's fields.
+//!
+//! **Where it comes from.** Lean 4 keeps an instance problem that fails
+//! as a synthetic metavariable and retries it only once a metavariable
+//! its goal read is assigned (`Elab/SyntheticMVars.lean`,
+//! `isStuckTCUnchanged`), and Agda keeps `FindInstance` as a constraint
+//! with a blocker woken by the assignment (`Constraints.hs`,
+//! `wakeupConstraints`): here the step hangs on the list of the unknown
+//! (`unknowns.rs`). Their pending problem writes nothing until it is
+//! solved; a request's moves are statements that must stand before the
+//! later ones, so it reserves them. VeriFast takes a chunk whole where the
+//! fraction asked is equal, splits it where `0 < t < coef`, and fails
+//! otherwise, asked of the prover at once (`assertions.ml`, `match_coef`),
+//! as Viper's Silicon asserts the shortfall of `PermMinus` at once
+//! (`ChunkSupporter.scala`): their prover holds every fact when it is
+//! asked, where a fact here may read an unknown of elaboration not solved
+//! yet. A part is positive, so the rest of a split is no zero part, and
+//! the choice of the move waits with the comparison.
+//!
+//! **A request never answered.** The unknown it waited on is never
+//! solved, and the end of the definition says "cannot infer" (LUS2002)
+//! for the oldest unknown left, where it was made: what to write. Where
+//! the unknown is solved and the part asked is then short, LUS4019 stands
+//! at the call, where the step is taken up.
+//!
+//! Time: a deferral is the tuple type of two unknowns, one statement
+//! reserved and one claim; a request asks the claims open, O(the
+//! requests waiting), each a comparison of two addresses; the moves
+//! taken up cost what they would have cost at once, and the tuple of the
+//! tokens left, O(the tokens of the scope). Space: a claim and a step for
+//! each request waiting.
+
+use super::*;
+use crate::unknowns::Claim;
+use luminus_kernel::Expected;
+use luminus_terms::Read as _;
+
+/// A request whose moves wait, as `Step::Moves` keeps it: its call, its
+/// type, the tuple type of the statement reserved for its moves, and the
+/// token it takes of where the search chose one.
+pub(crate) struct Moves {
+    node: Node,
+    type_: Value,
+    expected: Expected,
+    from: Option<Held>,
+}
+
+impl Moves {
+    /// The tuple type of the statement reserved for the moves.
+    pub(crate) fn expected(&self) -> Expected {
+        self.expected
+    }
+
+    /// The call whose request they answer.
+    pub(crate) fn node(&self) -> Node {
+        self.node
+    }
+}
+
+/// A request deferred, or blocked by a claim, at a call: the statement
+/// reserved in front for its moves, its step kept on `on`, and its token
+/// claimed. LUS2002 where no statement stands to reserve moves in.
+pub(super) fn deferred(
+    check: &mut Elaborator<'_>,
+    node: Node,
+    type_: Value,
+    from: Option<Held>,
+    on: Unknown,
+) -> Elab<Answer> {
+    let at = at_node(node);
+    let token = match &from {
+        Some(held) => held.clone(),
+        None => match read(check, type_)? {
+            Some(asked) => match blocking(check, node, &asked)? {
+                Some((_, held)) => held,
+                None => return Err(luminus_kernel::Wrong::Malformed.into()),
+            },
+            None => return Err(luminus_kernel::Wrong::Malformed.into()),
+        },
+    };
+    if !crate::walk::may_reserve(check) {
+        return Err(crate::unify::waits_not_yet(check, on, at));
+    }
+    let expected = moved_type(check, at)?;
+    let moves = Moves {
+        node,
+        type_,
+        expected,
+        from,
+    };
+    let Some(([token_name, rest], until, mark)) = crate::walk::keep_moves(check, moves, on, at)?
+    else {
+        return Err(crate::unify::waits_not_yet(check, on, at));
+    };
+    crate::elaboration::unknowns(check).claim(Claim {
+        token,
+        at: mark,
+        until,
+        on,
+    });
+    Ok(Answer::Moved(token_name, rest))
+}
+
+/// The tuple type of a statement reserved for moves: two unknown types,
+/// the token asked and the tuple of the tokens the moves leave, each of
+/// the scope outside the tuple type, so the second does not read the
+/// first field, which the token may fill with a field of a name, no
+/// variable to solve over.
+fn moved_type(check: &mut Elaborator<'_>, at: crate::names::At) -> Elab<Expected> {
+    let mut types = Vec::with_capacity(2);
+    for _ in 0..2 {
+        let typed = crate::expression::unknown_type(check, at)?;
+        types.push(check.value(&typed)?);
+        check.given_up(typed);
+    }
+    tuple_type_of(check, &types)
+}
+
+/// The token for the binder of a request whose moves wait: the name of
+/// the first field of the statement reserved for them, at the type of
+/// the binder.
+pub(super) fn moved_token(
+    check: &mut Elaborator<'_>,
+    node: Node,
+    token: Local,
+    expected: Expected,
+) -> Elab<Typed> {
+    let token = check.variable(Fresh::NEW, token)?;
+    crate::expression::checked(check, node, token, expected)
+}
+
+/// The moves of a request taken up where they stand, once what it waited
+/// on is solved: a block whose statements are the moves and whose value
+/// is the token asked and the tuple of the tokens the moves left, against
+/// the tuple type of the statement reserved for them.
+pub(crate) fn moves_written(check: &mut Elaborator<'_>, moves: Moves) -> Elab<Typed> {
+    let Moves {
+        node,
+        type_,
+        expected,
+        from,
+    } = moves;
+    // The request at the type of its binder, as the call asked it again
+    // after the search: what the binders given last left open is open in
+    // it. Where the call has not asked it yet, its type at the search,
+    // whose binders given last still stand for themselves.
+    let type_ = match asked_at_binder(check, expected)? {
+        Some(asked) => asked,
+        None => type_,
+    };
+    crate::front::body(check, (expected, None), |check| {
+        let depth = check.elaboration.scope.len();
+        let answer = match from {
+            Some(held) => from_token(check, node, type_, held)?,
+            None => answered(check, node, type_, &[])?,
+        };
+        // The token, and where the moves wait again, the tokens they
+        // will leave: the names of the statement reserved inside.
+        let (token, further) = match answer {
+            Answer::Held(held) => (held, None),
+            Answer::Moved(token, rest) => {
+                (held_local(check, token)?, Some(held_local(check, rest)?))
+            }
+            Answer::Fact(_) | Answer::Waits | Answer::Built | Answer::Refuted(_) => {
+                return Err(luminus_kernel::Wrong::Malformed.into());
+            }
+        };
+        let mut left: Vec<Held> = crate::unify::live_held(check)?
+            .into_iter()
+            .filter(|(position, held)| *position >= depth && !same_token(held, &token))
+            .map(|(_, held)| held)
+            .collect();
+        left.extend(further);
+        let mut types = Vec::with_capacity(left.len());
+        for held in &left {
+            types.push(held.type_);
+        }
+        let rest = tuple_type_of(check, &types)?;
+        let mut fields = vec![Some(token), None];
+        crate::call::tupled(check, expected, 2, |check, parameter| {
+            match fields[parameter.position].take() {
+                Some(token) => {
+                    let part = token_walked(check, &token)?;
+                    crate::expression::checked(check, node, part, parameter.expected)
+                }
+                None => {
+                    let mut tokens = left.iter();
+                    let tuple = crate::call::tupled(check, rest, left.len(), |check, field| {
+                        let held = tokens.next().ok_or(luminus_kernel::Wrong::Malformed)?;
+                        let part = token_walked(check, held)?;
+                        crate::expression::checked(check, node, part, field.expected)
+                    })?;
+                    crate::expression::checked(check, node, tuple, parameter.expected)
+                }
+            }
+        })
+    })
+}
+
+/// The first field of the tuple type of the statement reserved for
+/// moves, where it is known: the type of the binder of the request.
+fn asked_at_binder(check: &mut Elaborator<'_>, expected: Expected) -> Elab<Option<Value>> {
+    let weak = check.weak_head(expected.type_())?;
+    let telescope = check.open(weak)?;
+    let first = check.parameter(&telescope)?;
+    Ok(check.waits_on(first)?.is_none().then_some(first))
+}
+
+/// What a deferred request takes of its token once its part compares:
+/// the moves `part_taken` writes, then what it takes of the content; or,
+/// where the comparison waits again, its moves reserved again here.
+fn from_token(check: &mut Elaborator<'_>, node: Node, type_: Value, held: Held) -> Elab<Answer> {
+    let asked = read(check, type_)?.ok_or(luminus_kernel::Wrong::Malformed)?;
+    let position = asked.roles.part.ok_or(luminus_kernel::Wrong::Malformed)?;
+    let address = asked.roles.address.map(|at| asked.arguments[at]);
+    let held = match part_taken(check, node, &asked, address, held, position, true)? {
+        Taken::Held(held) => held,
+        Taken::Waits { held, on } => return deferred(check, node, type_, Some(held), on),
+    };
+    Ok(Answer::Held(
+        match (asked.roles.address, asked.roles.content) {
+            (Some(_), Some(content)) => {
+                content_taken(check, node, &asked, held, content, (true, false))?
+            }
+            _ => held,
+        },
+    ))
+}
+
+/// The tuple type of these types, its binders unnamed.
+fn tuple_type_of(check: &mut Elaborator<'_>, types: &[Value]) -> Elab<Expected> {
+    let depth = check.elaboration.scope.len();
+    let tuple = crate::signatures::tuple_type_driven(
+        check,
+        types.len(),
+        |check, position, _| {
+            Ok(luminus_kernel::BinderPart {
+                name: None,
+                mark: None,
+                constant: false,
+                type_: check.written_typed(types[position])?,
+            })
+        },
+        |_, _, _, _| Ok(luminus_kernel::DefaultPart::Written),
+        |check, _, local| check.elaboration.enter(None, local),
+    );
+    check.elaboration.leave(depth);
+    Ok(check.as_expected(&tuple?)?)
+}
+
+/// The claims that hold where the search stands: open, their mark on the
+/// path.
+fn holding(check: &mut Elaborator<'_>) -> Vec<Claim> {
+    let claims = crate::elaboration::unknowns(check).claims().to_vec();
+    claims
+        .into_iter()
+        .filter(|claim| {
+            !check.entry_given_up(claim.until)
+                && check.writer().solution(claim.until).is_none()
+                && claim
+                    .at
+                    .is_none_or(|at| crate::tokens::index::on_the_path(check, at))
+        })
+        .collect()
+}
+
+/// The unknown whose solution ends the claim on a token in hand, where a
+/// claim holds it here.
+pub(super) fn claimed(check: &mut Elaborator<'_>, local: Local, path: &[u32]) -> Option<Unknown> {
+    holding(check)
+        .into_iter()
+        .rev()
+        .find(|claim| claim.token.local == local && claim.token.path == path)
+        .map(|claim| claim.until)
+}
+
+/// The claim a request waits on: the latest that holds here on a token of
+/// its former, at an address not proved apart from the one asked; with
+/// the token claimed.
+pub(super) fn blocking(
+    check: &mut Elaborator<'_>,
+    node: Node,
+    asked: &Asked,
+) -> Elab<Option<(Unknown, Held)>> {
+    for claim in holding(check).into_iter().rev() {
+        let Some(theirs) = read(check, claim.token.type_)? else {
+            continue;
+        };
+        if theirs.head != asked.head {
+            continue;
+        }
+        if let Some(function) = asked.function
+            && !theirs.function.is_some_and(|other| {
+                check
+                    .converts_as_it_stands(other, function)
+                    .unwrap_or(false)
+            })
+        {
+            continue;
+        }
+        if let (Some(at), Some(their_at)) = (asked.roles.address, theirs.roles.address) {
+            let (address, their_address) = (asked.arguments[at], theirs.arguments[their_at]);
+            if !is_open(check, address)? {
+                let asked_address = crate::addresses::read(check, address)?;
+                let held_address = crate::addresses::read(check, their_address)?;
+                match crate::addresses::relation(check, node, &asked_address, &held_address)? {
+                    crate::addresses::Relation::Apart => continue,
+                    crate::addresses::Relation::Other => {
+                        if let Same::Apart = same_argument(
+                            check,
+                            node,
+                            asked.types[at],
+                            their_address,
+                            address,
+                            true,
+                        )? {
+                            continue;
+                        }
+                    }
+                    crate::addresses::Relation::Stopped(spent) => {
+                        return Err(budget(check, node, spent));
+                    }
+                    _ => {}
+                }
+            }
+        }
+        return Ok(Some((claim.until, claim.token)));
+    }
+    Ok(None)
+}
+
+/// The requests that wait on the path to here, answered before what the
+/// path leaves is read where it meets another (`meetings.rs`, `met`;
+/// `heads.rs`, `path`): such a reading takes apart where it stands, and
+/// the rest of its block is read under it, so it presses them by the
+/// last step of unification, as a binding by a pattern presses what its
+/// value's type waits on (`unify.rs`, `asked_for`). A request that still
+/// waits is LUS2002 for what it waits on, where that was left out: no
+/// later statement fixes it for this path. Time: a round for each
+/// request that waits again once taken up, each the comparisons that
+/// wait on what it waits on.
+pub(crate) fn pressed(check: &mut Elaborator<'_>) -> Elab<()> {
+    let mut asked: Vec<Unknown> = Vec::new();
+    loop {
+        let on: Vec<Unknown> = holding(check)
+            .into_iter()
+            .map(|claim| claim.on)
+            .filter(|on| !asked.contains(on))
+            .collect();
+        if on.is_empty() {
+            break;
+        }
+        crate::unify::asked_for(check, &on)?;
+        asked.extend(on);
+    }
+    match holding(check).first() {
+        Some(claim) => Err(crate::unify::cannot_infer(check, claim.on)),
+        None => Ok(()),
+    }
+}

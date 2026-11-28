@@ -306,8 +306,10 @@ pub(super) fn joined(
 /// `split_part`, the rest `part_rest(p, q, below)` staying in scope,
 /// which conversion reads as `p` less `q`, so the split takes the token
 /// as it is; LUS4019 otherwise. VeriFast leaves the term `g - t` the same
-/// way, guarded by `0 < t < g` (`assertions.ml`, `match_coef`). Two
-/// decided goals at most.
+/// way, guarded by `0 < t < g` (`assertions.ml`, `match_coef`). Where
+/// neither is proved and one decision waits on an unknown not solved
+/// yet, the request waits with the token, and nothing is written
+/// (`waiting.rs`). Two decided goals at most.
 pub(super) fn part_taken(
     check: &mut Elaborator<'_>,
     node: Node,
@@ -316,43 +318,17 @@ pub(super) fn part_taken(
     held: Held,
     position: usize,
     moves: bool,
-) -> Elab<Held> {
+) -> Elab<Taken> {
     let wanted = asked.arguments[position];
     let has = argument_of(check, held.type_, position)?;
-    if is_open(check, wanted)? || check.converts_as_it_stands(wanted, has)? {
-        return Ok(held);
-    }
-    // Equal first: a branch that contradicts proves both, and leaves
-    // nothing, as the paths around it do.
-    match same_argument(check, node, asked.types[position], has, wanted, false)? {
-        Same::Converts => return Ok(held),
-        Same::Proved(_) if moves => return cast_to(check, node, held, asked, &[position]),
-        Same::Proved(_) => return Err(no_room(check, node)),
-        Same::Stopped(spent) => return Err(budget(check, node, spent)),
-        Same::Apart | Same::Doubt(_) => {}
-    }
-    let below = check.aside(|check| {
-        let Some(goal) = memory_value(check, Role::PartLess, &[wanted, has])? else {
-            return Ok::<_, Stop>(None);
-        };
-        Ok(match prove(check, node, goal)? {
-            Proved::Yes(proof) => Some(proof),
-            Proved::Stopped(spent) => return Err(budget(check, node, spent)),
-            // The part held may be more than the part asked once what
-            // it read is solved: no part is short, and the search,
-            // which cannot wait, stops with what it waited on.
-            Proved::Waits(on) => {
-                return Err(crate::unify::waits_not_yet(check, on, at_node(node)));
-            }
-            Proved::No(_) => None,
-        })
-    })?;
-    let Some(below) = below else {
-        return Err(part_short(check, node, asked, address, &held, position));
+    let below = match part_compared(check, node, asked, &held, position)? {
+        Parts::Holds => return Ok(Taken::Held(held)),
+        Parts::Waits(on) => return Ok(Taken::Waits { held, on }),
+        Parts::Short => return Err(part_short(check, node, asked, address, &held, position)),
+        _ if !moves => return Err(no_room(check, node)),
+        Parts::Same => return Ok(Taken::Held(cast_to(check, node, held, asked, &[position])?)),
+        Parts::Below(below) => below,
     };
-    if !moves {
-        return Err(no_room(check, node));
-    }
     let Some(rest) = memory_value(check, Role::PartRest, &[has, wanted, below])? else {
         return Err(part_short(check, node, asked, address, &held, position));
     };
@@ -363,7 +339,70 @@ pub(super) fn part_taken(
         None => rest,
     };
     let (taken, _) = split(check, node, &held, (wanted, rest))?;
-    Ok(taken)
+    Ok(Taken::Held(taken))
+}
+
+/// What a request takes of a token by part: the token, or the token and
+/// the unknown the comparison of its part waits on.
+pub(super) enum Taken {
+    Held(Held),
+    Waits { held: Held, on: Unknown },
+}
+
+/// The part a request asks compared with the part a token holds, by the
+/// two decided goals of `part_taken`, which writes nothing.
+pub(super) enum Parts {
+    /// The token holds the part asked as it stands, or the part asked is
+    /// open.
+    Holds,
+    /// Decided equality proves the two the same.
+    Same,
+    /// Decided arithmetic proves the part asked below: the proof.
+    Below(Value),
+    /// Neither is proved, and one decision waits on that unknown.
+    Waits(Unknown),
+    /// Neither is proved, and nothing waits.
+    Short,
+}
+
+/// The two decided goals of `part_taken`, the part asked the same as the
+/// part held, then below it, asked aside: equal first, since a branch
+/// that contradicts proves both, and leaves nothing, as the paths around
+/// it do. A budget passed is LUS9002.
+pub(super) fn part_compared(
+    check: &mut Elaborator<'_>,
+    node: Node,
+    asked: &Asked,
+    held: &Held,
+    position: usize,
+) -> Elab<Parts> {
+    let wanted = asked.arguments[position];
+    let has = argument_of(check, held.type_, position)?;
+    if is_open(check, wanted)? || check.converts_as_it_stands(wanted, has)? {
+        return Ok(Parts::Holds);
+    }
+    let same_waits = match same_argument(check, node, asked.types[position], has, wanted, false)? {
+        Same::Converts => return Ok(Parts::Holds),
+        Same::Proved(_) => return Ok(Parts::Same),
+        Same::Stopped(spent) => return Err(budget(check, node, spent)),
+        Same::Waits(on) => Some(on),
+        Same::Apart | Same::Doubt(_) => None,
+    };
+    let below = check.aside(|check| {
+        let Some(goal) = memory_value(check, Role::PartLess, &[wanted, has])? else {
+            return Ok::<_, Stop>(Parts::Short);
+        };
+        Ok(match prove(check, node, goal)? {
+            Proved::Yes(proof) => Parts::Below(proof),
+            Proved::Stopped(spent) => return Err(budget(check, node, spent)),
+            Proved::Waits(on) => Parts::Waits(on),
+            Proved::No(_) => Parts::Short,
+        })
+    })?;
+    Ok(match (below, same_waits) {
+        (Parts::Short, Some(on)) => Parts::Waits(on),
+        (below, _) => below,
+    })
 }
 
 /// `a / b` less `c / d`, where both are closed: `(a d - c b) / (b d)`.
@@ -562,7 +601,9 @@ fn content_proved(
         Same::Proved(_) if moves => cast_to(check, node, held, asked, &[position]),
         Same::Proved(_) => Err(no_room(check, node)),
         Same::Stopped(spent) => Err(budget(check, node, spent)),
-        Same::Apart | Same::Doubt(_) => Err(content_differs(check, node, wanted, has, &held)),
+        Same::Apart | Same::Doubt(_) | Same::Waits(_) => {
+            Err(content_differs(check, node, wanted, has, &held))
+        }
     }
 }
 
