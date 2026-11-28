@@ -19,7 +19,7 @@ again = function ( //~ ERROR LUS5005
     below: Below(signal.level, owed) = _,
 ) -> (obligations: Obligations(thread, owed) = _) {
     budget: u64 = n;
-    loop turn (budget_ok: budget <= 1000, waits: Waits([signal]) = _, obligations: Obligations(thread, owed) = _) {
+    loop turn (budget_ok: budget <= 1000, waits: Waits([signal]) = _) {
         (found, unset, observed) = threads.observe_signal(signal = signal);
         match unset {
             .Yes {

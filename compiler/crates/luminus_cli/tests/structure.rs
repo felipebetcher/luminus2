@@ -1282,16 +1282,16 @@ const DECIDERS: &[Decider] = &[
         "luminus_elaborator/",
         &[
             (
-                "luminus_elaborator/src/unify.rs free solved_with",
-                "no comparison solves a request the search answers",
-            ),
-            (
                 "luminus_elaborator/src/unify.rs method of",
                 "a value stage is handed only what the search does not answer",
             ),
             (
                 "luminus_elaborator/src/unify.rs free staged",
                 "the stage of the search takes only what it answers",
+            ),
+            (
+                "luminus_elaborator/src/unify.rs free searched",
+                "no comparison solves a request the search answers",
             ),
             (
                 "luminus_elaborator/src/unify.rs the module",

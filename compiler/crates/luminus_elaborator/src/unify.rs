@@ -21,7 +21,12 @@
 //! unification", 2011). An unknown of a deeper scope met on the way is
 //! solved to a new one of the shallower scope, which is their pruning for
 //! unknowns of scopes. Solving costs the size of the solution and nothing
-//! in the scope. Anything else waits on the unknown.
+//! in the scope. Anything else waits on the unknown. An unknown made
+//! before a branch is not solved to what the branch learned; where the
+//! other side is an unknown alone made in the branch, that one is the
+//! deeper and is solved to the first, which reads nothing the branch
+//! learned, as a binder of a call in a turn met with a part of the
+//! loop's head.
 //!
 //! An unknown read in another environment than that of its scope, as the
 //! result type of a function type whose binder was since given a variable,
@@ -531,6 +536,25 @@ fn under_number(
     Ok(None)
 }
 
+/// Whether an unknown is solved by a stage of its own and no comparison:
+/// a token by the search alone, and the value of a binding decided late
+/// by the end of the block.
+fn searched(check: &mut Elaborator<'_>, unknown: Unknown) -> Result<bool, Wrong> {
+    Ok(
+        match &crate::elaboration::unknowns(check).entry(unknown).role {
+            Purpose::Late => true,
+            Purpose::Token { mark, .. } => {
+                let (mark, type_) = (*mark, check.entry_type(unknown).ok_or(Wrong::Malformed)?);
+                answered_by_search(check, mark, type_).map_err(|stop| match stop {
+                    Stop::Refusal(Refusal::Wrong(wrong)) => wrong,
+                    _ => Wrong::Malformed,
+                })?
+            }
+            _ => false,
+        },
+    )
+}
+
 /// Solves `unknown` with `other`, or says why it waits.
 fn solved_with(
     check: &mut Elaborator<'_>,
@@ -561,32 +585,41 @@ fn solved_with(
             Solving::Waits(unknown)
         });
     }
-    let entry = crate::elaboration::unknowns(check).entry(unknown).clone();
-    // A token is found by the search alone, and the value of a binding
-    // decided late by the end of the block.
-    let searched = match &entry.role {
-        Purpose::Late => true,
-        Purpose::Token { mark, .. } => {
-            let (mark, type_) = (*mark, check.entry_type(unknown).ok_or(Wrong::Malformed)?);
-            answered_by_search(check, mark, type_).map_err(|stop| match stop {
-                Stop::Refusal(Refusal::Wrong(wrong)) => wrong,
-                _ => Wrong::Malformed,
-            })?
-        }
-        _ => false,
-    };
-    if searched {
+    if searched(check, unknown)? {
         return Ok(Solving::Waits(unknown));
     }
-    let made_under = entry.refined;
+    let made_under = crate::elaboration::unknowns(check).entry(unknown).refined;
     let home = check.entry_environment(unknown).ok_or(Wrong::Malformed)?;
     // A branch entered since the unknown was made does not solve it with
-    // a variable the branch learned the value of.
+    // a variable the branch learned the value of. Where the other side is
+    // an unknown alone made under the refinement in force, as a binder of
+    // a call in the branch met with a part of a loop's head made before
+    // it, that one is the deeper of the two and is solved to this one,
+    // which reads nothing the branch learned: waiting on it would wait on
+    // what nothing else solves.
     if made_under != check.refinement() {
         match check.holds_refined(other, made_under) {
             Ok(false) => {}
             Ok(true) => return Ok(Solving::Waits(unknown)),
-            Err(Refusal::Stuck(on)) => return Ok(Solving::Waits(on)),
+            Err(Refusal::Stuck(on)) => {
+                let here = check.refinement();
+                if let (
+                    Shape::Unknown {
+                        unknown: found,
+                        environment: read_in,
+                    },
+                    _,
+                ) = check.shape(other)?
+                    && found == on
+                    && Some(read_in) == check.entry_environment(found)
+                    && crate::elaboration::unknowns(check).entry(found).refined == here
+                    && !searched(check, found)?
+                    && check.solve_to(found, flexible, None)?.is_ok()
+                {
+                    return Ok(Solving::Solved);
+                }
+                return Ok(Solving::Waits(on));
+            }
             Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => return Err(wrong),
         }
     }

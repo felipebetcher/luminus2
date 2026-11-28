@@ -14,7 +14,7 @@ spin = function (
     obligations: Obligations(thread, owed) = _,
     below: Below(signal.level, owed) = _,
 ) -> (obligations: Obligations(thread, owed) = _) {
-    loop spin (waits: Waits([signal]) = _, obligations: Obligations(thread, owed) = _) {
+    loop spin (waits: Waits([signal]) = _) {
         (found, unset, observed) = threads.observe_signal(signal = signal);
         match unset {
             .Yes {
@@ -39,7 +39,7 @@ tries = function (
     limit: u64,
 ) -> (obligations: Obligations(thread, owed) = _) {
     tried: u64 = 0;
-    loop spin (waits: Waits([signal]) = _, obligations: Obligations(thread, owed) = _) {
+    loop spin (waits: Waits([signal]) = _) {
         .Yes = tried < limit else { .No { spin.break() } };
         (found, unset, observed) = threads.observe_signal(signal = signal);
         match unset {
@@ -67,7 +67,7 @@ neither = function (
     obligations: Obligations(thread, owed) = _,
     below: Below(signal.level, owed) = _,
 ) -> (obligations: Obligations(thread, owed) = _) {
-    loop spin (waits: Waits([signal]) = _, obligations: Obligations(thread, owed) = _) { //~ ERROR LUS5005
+    loop spin (waits: Waits([signal]) = _) { //~ ERROR LUS5005
         (found, unset, observed) = threads.observe_signal(signal = signal);
         match unset {
             .Yes {
@@ -93,7 +93,7 @@ unnamed = function (
     obligations: Obligations(thread, owed) = _,
     below: Below(signal.level, owed) = _,
 ) -> (obligations: Obligations(thread, owed) = _) {
-    loop spin (waits: Waits([other]) = _, obligations: Obligations(thread, owed) = _) {
+    loop spin (waits: Waits([other]) = _) {
         (found, unset, observed) = threads.observe_signal(signal = signal);
         match unset {
             .Yes {
