@@ -34,9 +34,18 @@
 //! the goal read under each case, and nothing new in the kernel: the
 //! `match` is checked by its rule as any other.
 //!
-//! Not read yet: a scrutinee that is no variable, as a `ghost` field of
-//! a result left a projection, which the rule binds in front with no name
-//! first (it is left to the search as it was, LUS4008); a token above the
+//! A scrutinee that is no variable is first bound with no name: where it
+//! is a path of fields of a local with no value, the local is opened in
+//! front a record at a time (`front::opened_local`), as for a `match` the
+//! program writes on such a path (`expression.rs`, `refined_path`), and
+//! the path then reads as the name of its last field, a variable. The
+//! kernel's probe refines a variable only, and decided equality reads
+//! the equations in scope through the definition the opening gives, so
+//! the cases read every hypothesis that names the path under each case.
+//!
+//! Not read yet: a scrutinee that is no path of a local, as a call of a
+//! member with no body, which is left to the search as it was (LUS4008);
+//! a token above the
 //! address asked in a case, which would be cut inside the branch; and
 //! pieces at the address in one case, which would be joined there and
 //! are LUS4020.
@@ -63,6 +72,15 @@ pub(super) enum Cased {
     Token(Held),
     /// Some case answers and one has no token.
     Missing,
+}
+
+/// What the cases split, as the values read show it.
+enum Found {
+    /// A variable with no value.
+    Variable(Scrutinee),
+    /// A path of fields of a local with no value and no cell, by the
+    /// numbers of its fields from the local: opened first.
+    Path(Local, Vec<u32>),
 }
 
 /// A variable the cases split: it, its type, and the constructors that
@@ -97,15 +115,28 @@ pub(super) fn under_each_case(
     // through the door of a loop's head, which keeps a part it rests on.
     // A probe that meets a part not decided refuses as stuck; inside the
     // door that is an answer, so the door keeps the part and reads again.
-    let found =
-        crate::heads::where_it_stands(check, |check| match scrutinee(check, address, &live, at) {
-            Err(Stop::Refusal(luminus_kernel::Refusal::Stuck(on))) => Ok(Err(on)),
-            found => found.map(Ok),
+    // A scrutinee that is a path of fields of a local with no value is
+    // first bound with no name: the local is opened in front, a record at
+    // a time, after which the path reads as the name of its field, a
+    // variable, which is read again. Each path is opened once.
+    let mut opened: Vec<Local> = Vec::new();
+    let scrutinee = loop {
+        let found = crate::heads::where_it_stands(check, |check| {
+            match scrutinee(check, address, &live, at) {
+                Err(Stop::Refusal(luminus_kernel::Refusal::Stuck(on))) => Ok(Err(on)),
+                found => found.map(Ok),
+            }
         })?;
-    let scrutinee = match found {
-        Ok(Some(scrutinee)) => scrutinee,
-        Ok(None) => return Ok(Cased::Not),
-        Err(on) => return Err(Stop::Refusal(luminus_kernel::Refusal::Stuck(on))),
+        match found {
+            Ok(Some(Found::Variable(scrutinee))) => break scrutinee,
+            Ok(Some(Found::Path(root, steps)))
+                if !opened.contains(&root) && opened_path(check, root, &steps)? =>
+            {
+                opened.push(root);
+            }
+            Ok(Some(Found::Path(..)) | None) => return Ok(Cased::Not),
+            Err(on) => return Err(Stop::Refusal(luminus_kernel::Refusal::Stuck(on))),
+        }
     };
     // The token each case chooses.
     let mut chosen = Vec::with_capacity(scrutinee.numbers.len());
@@ -207,16 +238,17 @@ pub(super) fn under_each_case(
     Ok(Cased::Token(held))
 }
 
-/// The first variable a `match` among the values read waits on, whose
-/// type has constructors: the address asked, the address of each token
-/// and the other side of each equation in scope with one of those as a
-/// side. None where there is none.
+/// The first scrutinee of a `match` among the values read that the cases
+/// can split, a variable with no value whose type has constructors or a
+/// path of fields of a local with no value: the address asked, the
+/// address of each token and the other side of each equation in scope
+/// with one of those as a side. None where there is none.
 fn scrutinee(
     check: &mut Elaborator<'_>,
     address: Value,
     live: &[Held],
     at: usize,
-) -> Elab<Option<Scrutinee>> {
+) -> Elab<Option<Found>> {
     let mut addresses = vec![address];
     for held in live {
         addresses.push(argument_of(check, held.type_, at)?);
@@ -235,8 +267,12 @@ fn scrutinee(
         }
     }
     for waits in crate::cases::waited(check, &read)? {
-        let crate::cases::Waited::Variable(variable) = waits else {
-            continue;
+        let variable = match waits {
+            crate::cases::Waited::Variable(variable) => variable,
+            crate::cases::Waited::Value(value) => match path_of(check, value)? {
+                Some((root, steps)) => return Ok(Some(Found::Path(root, steps))),
+                None => continue,
+            },
         };
         let type_ = check.local_type(variable);
         let Some(count) = check.constructors_split(type_)? else {
@@ -253,12 +289,66 @@ fn scrutinee(
                 numbers.push(number);
             }
         }
-        return Ok(Some(Scrutinee {
+        return Ok(Some(Found::Variable(Scrutinee {
             numbers,
             ..scrutinee
-        }));
+        })));
     }
     Ok(None)
+}
+
+/// A value that is fields of a local with no value and no cell, as the
+/// local and the numbers of the fields from it; none for any other
+/// value. O(the fields on the path).
+fn path_of(check: &mut Elaborator<'_>, value: Value) -> Elab<Option<(Local, Vec<u32>)>> {
+    use luminus_kernel::{EliminationShape, HeadShape};
+    let mut steps = Vec::new();
+    let mut at = value;
+    loop {
+        let (Shape::Neutral(neutral), _) = check.shape(at)? else {
+            return Ok(None);
+        };
+        let shape = check.neutral(neutral);
+        let Some(EliminationShape::Project(field)) = shape.elimination else {
+            return Ok(None);
+        };
+        steps.push(field);
+        match (shape.of, shape.head) {
+            (Some(of), _) => at = Value::Neutral(of),
+            (None, HeadShape::Local(root))
+                if check.local_value(root).is_none()
+                    && crate::cells::cell_of(check, root).is_none() =>
+            {
+                steps.reverse();
+                return Ok(Some((root, steps)));
+            }
+            _ => return Ok(None),
+        }
+    }
+}
+
+/// A path of fields of `root` opened in front of the statement in work,
+/// a record or a tuple at a time (`front::opened_local`), as a `match`
+/// the program writes on such a path opens it (`expression.rs`,
+/// `refined_path`): each is then defined as its constructor over the
+/// names of its fields, so the path reads as the name of its last field.
+/// Whether it was. O(the fields of the records on the path).
+fn opened_path(check: &mut Elaborator<'_>, root: Local, steps: &[u32]) -> Elab<bool> {
+    let mut at = root;
+    for &step in steps {
+        let type_ = check.local_type(at);
+        let Some((fields, _)) = crate::expression::field_signs(check, type_)? else {
+            return Ok(false);
+        };
+        let Some(bindings) = crate::front::opened_local(check, at, fields.count)? else {
+            return Ok(false);
+        };
+        let Some(Value::Local(field)) = bindings.get(step as usize).copied() else {
+            return Ok(false);
+        };
+        at = field;
+    }
+    Ok(true)
 }
 
 /// What `ask` answers with the variable refined to the constructor of

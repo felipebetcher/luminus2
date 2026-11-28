@@ -119,7 +119,8 @@ it is for, the rule it runs, its cost and what it does not read yet.
   where a type is asked (`by_rule`); the forms of a module of their own
   are walked there.
 - `front`: a part that gives a new value, bound in front of its
-  statement.
+  statement, and a local opened in front into names for its fields
+  (`opened_local`).
 - `functions`: a function and a lambda, the one reading of a signature
   (`Signature`), which serves a function in a body and a member of its
   own alike, and the one driver of the rule of a function (`driven`).
@@ -245,7 +246,8 @@ it is for, the rule it runs, its cost and what it does not read yet.
   an index of the kernel's log of its own (`index.rs`), the answer by an address
   and the one reader of the tokens at an address, through the class of
   its root (`address.rs`, `at_address`), a request whose address waits on a `match` answered
-  under each constructor of its scrutinee, the tokens each case finds
+  under each constructor of its scrutinee, a field of a binder opened in
+  front first, the tokens each case finds
   taken apart in front by a `match` the search writes (`cases.rs`), the
   mend (`mend.rs`), the cut and the mend of a token
   of another former than `Access` through its instance of `Divisible`,

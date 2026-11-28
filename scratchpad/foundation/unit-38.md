@@ -184,6 +184,12 @@ On `main` (`8143d464c`) and on the branch `unit/38-a-variant-in-a-cell-2`:
   pieces of the new content in the kernel's order and asks its caller for
   each by the piece (`tokens/mend.rs`, `mended_at`). Program:
   `tests/memory/variant_starts.lus`, `key_given`.
+- a5.17, a scrutinee that is a field of a local with no value, which no
+  `match` of the program opened: the local is opened in front a record at
+  a time, so the field reads as a variable the cases split
+  (`tokens/cases.rs`, `path_of`, `opened_path`; `front::opened_local`,
+  the one opening of a local in front). Program:
+  `tests/tokens/match_address.lus`, `field_of_binder`.
 - A cell of an array started (a4.35): the write of a start to
   `p.dereference[i]` starts the cell at the element's address
   (`places::element_written`); what is at an address is read through the
@@ -200,11 +206,38 @@ On `main` (`8143d464c`) and on the branch `unit/38-a-variant-in-a-cell-2`:
 
 - a5.17, a scrutinee that is no variable: `language/tokens.md`, An
   address that is a `match`, says "A scrutinee that is no local with no
-  definition is first bound with no name", so LUS4008 there is a case not
-  built, not a refusal the language states. `side: Side` given by a call,
-  the `match` waiting on a projection of the result, is still LUS4008. It
-  needs the value bound in front as a variable with its equation, as
-  `cases.rs`, `generalized`, does, and the tokens cast along it.
+  definition is first bound with no name". Built: a field of a local with
+  no value, the local opened in front (`tokens/cases.rs`, `path_of`,
+  `opened_path`; `front::opened_local`). Left: a field of what a call of
+  a member with no body gives. The program, LUS4008 today:
+  ```lus
+  Choice = free type { (side: Side, count: u64) };
+  external pick: function (first: Pointer(u64), second: Pointer(u64))
+      -> (choice: Choice, larger: Pointer(u64),
+          same: Equal(larger, match choice.side { .First { first } .Second { second } }));
+  called = function (a: Pointer(u64), b: Pointer(u64), x: ghost u64, y: ghost u64,
+                     ha: Access(a, x), hb: Access(b, y)) -> (value: u64, ha: Access(a, x), hb: Access(b, y)) {
+      (larger) = pick(first = a, second = b);
+      value = larger.dereference;
+      (value = value, ha = _, hb = _)
+  };
+  ```
+  What I found: the names `(larger) = pick(...)` opens are fields of the
+  call, which has a value (`Head::Member`), so `choice.side` is
+  `pick(a, b).0.0`, no path of a local with no value, and the kernel's
+  probe refines a variable only. What I would do next, as Agda's `with
+  ... in eq` and Coq's `destruct e eqn:` after `revert` do: a variable
+  `x` stands for `e` (`Check::proof_binder`), and the probes split `x`;
+  the address asked, each token's and the side of each equation in scope
+  that names `e` are read over `x` (`Check::over_variable`), and a token
+  answers a case where its address is the case's value of the address or
+  of such a side. The `match` written is on `e`, its motive the type
+  asked abstracted over `e` (`quote_abstracting`, `rows.rs`,
+  `family_motive`) and taking each hypothesis that names `e` as a binder,
+  a function type, so each branch has it at its constructor and casts its
+  token along it; the `match` is then applied to those hypotheses.
+  `cases.rs`, `generalized`, does the same for a proof by cases, with
+  `ProofPart::Function`.
 - a5.17, a token above the address in one case (a cut inside the branch)
   and several pieces at it (a join inside the branch): left to the
   search as before, and LUS4020.
@@ -217,6 +250,16 @@ On `main` (`8143d464c`) and on the branch `unit/38-a-variant-in-a-cell-2`:
   (`model/README.md`).
 
 ## Learned
+
+- A declared function whose result names a field by an equation read the
+  sides of each later equation at their weak heads, and a side that is a
+  field left to the call computed the call again (LUS9002, the stack):
+  fixed in the kernel (`equation.rs`, `named_value`, given the call), with
+  `tests/constants/field_left_to_call.lus`.
+- A `match` of the program on a field path inside a type, as the result
+  of a function type a block binds, opened the record in front of the
+  statement where the type's binder is not in scope (LUS9003): fixed in
+  `front::opened_local`, which asks `erased_statement_here`.
 
 - A tuple whose type no binding states, in a branch, is walked late
   under a closed front, so a read in it that needs a cut fails: the cause
