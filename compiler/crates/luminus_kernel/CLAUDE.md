@@ -944,7 +944,9 @@ arm of the work (`luminus_cli/tests/structure.rs`).
   (`Region::suspended`), so a shared term costs its one reading.
   `Check::is_number_operation` says whether a value is a call of an
   operation it reads by its role, which decided equality takes as one
-  number and does not open. A value that waits is opened a step at a
+  number and does not open, and `Check::read_as_more_than_an_atom`
+  whether the reading of a value alone is more than an atom of its own,
+  which decided equality shares with the arithmetic. A value that waits is opened a step at a
   time, by evaluation and, where evaluation does not open it, by the
   step a rule that compares takes (`compared_step`), so a closed number
   a declared function computes is read as its value. A proposition is

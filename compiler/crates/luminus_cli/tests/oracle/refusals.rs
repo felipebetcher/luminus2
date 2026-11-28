@@ -236,9 +236,7 @@ reasons! {
         binder in the program: no operator writes `constant` on a binder",
     ),
     Wrong::Fault(FaultKind::NoLayout) => Mutant,
-    Wrong::Fault(FaultKind::NotInHand) => Owed(
-        "`held` or `held_bounded` of a value not in hand: no operator writes a call of either",
-    ),
+    Wrong::Fault(FaultKind::NotInHand) => Mutant,
     Wrong::Fault(FaultKind::LookedNotHeld) => Mutant,
     Wrong::Fault(FaultKind::LookedTwice) => Mutant,
     Wrong::Fault(FaultKind::FrameMarkOutOfPlace) => Owed(

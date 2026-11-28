@@ -141,14 +141,21 @@ impl Proof {
     /// value.
     pub(crate) fn placed(self, steps: &mut Vec<ProofStep>) -> ProofPart {
         let offset = steps.len();
-        for mut step in self.steps {
-            moved(&mut step.type_, offset);
-            moved(&mut step.value, offset);
-            steps.push(step);
-        }
+        steps_placed(self.steps, steps);
         let mut result = self.result;
         moved(&mut result, offset);
         result
+    }
+}
+
+/// Steps written apart placed after those of a proof: each mention of
+/// one of them moved by where they now begin. O(the steps).
+pub(crate) fn steps_placed(written: Vec<ProofStep>, steps: &mut Vec<ProofStep>) {
+    let offset = steps.len();
+    for mut step in written {
+        moved(&mut step.type_, offset);
+        moved(&mut step.value, offset);
+        steps.push(step);
     }
 }
 
@@ -523,6 +530,7 @@ const TABLE: &[(Role, Decider)] = &[
     (Role::FilledCells, crate::contents::filled_cells),
     (Role::Valid, crate::valid::valid),
     (Role::Kept, crate::valid::kept),
+    (Role::Bounded, crate::valid::bounded),
 ];
 
 /// Which hypotheses a goal sets aside: none, those whose proof holds the
@@ -572,6 +580,10 @@ pub(crate) struct Within {
     /// The propositions split on by their decision, on this path
     /// (`Split::Equality`, `Split::Condition`).
     pub(crate) decided: Vec<Value>,
+    /// Whether the goal stands in a case of a split on this path: the
+    /// terms of the problem are read where it was asked (`equality.rs`,
+    /// `written_calls`).
+    pub(crate) in_case: bool,
 }
 
 impl Goal<'_> {
@@ -624,13 +636,14 @@ impl Goal<'_> {
     ) -> Elab<Answer> {
         let mut hypotheses = self.hypotheses(check)?;
         hypotheses.extend_from_slice(more);
-        let (made, taken, decided) = match self.within() {
+        let (made, taken, decided, in_case) = match self.within() {
             Some(within) => (
                 within.made.clone(),
                 within.taken.clone(),
                 within.decided.clone(),
+                within.in_case,
             ),
-            None => (Vec::new(), Vec::new(), Vec::new()),
+            None => (Vec::new(), Vec::new(), Vec::new(), false),
         };
         let within = Within {
             hypotheses,
@@ -638,6 +651,7 @@ impl Goal<'_> {
             taken,
             bounded,
             decided,
+            in_case,
         };
         check.nested(|check| {
             // A part of function type is decided under its binders, each

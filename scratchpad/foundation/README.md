@@ -82,15 +82,17 @@ built yet, and what is open.
 
 ## Open
 
-- The arithmetic reads every instance of a rule with a condition as a
-  hypothesis (`decided.rs`, `conditional::steps`). A chain of `n` distinct
-  calls with a rule at every pair, `f(j, f(k, x))` to `f(j, x)` for `j <=
-  k`, saturates at C(n + 1, 3) instances: 680 at `n = 16`, about two
-  seconds of the arithmetic, where the goal needs 15; at `n = 32` it
-  passes the budget `operations`. Sharing with the arithmetic only what
-  the closure proves of its atoms (Nelson and Oppen: the equations of the
-  shared terms, each written from the closure's explanation, as
-  `equality.rs`, `shared`, does) would read O(the atoms) instead.
+- A pair of numbers the closure asks the arithmetic of (`equality.rs`,
+  `numbers_equal`) is a quiet goal of its own, whose arithmetic matches
+  the rules with a condition again over a closure of its own; the
+  closure in work could answer it from the problem it already shares.
+- The proofs of the conditions of every instance, and of every equation
+  the closure states from one, stand in the proof whether its
+  certificate reads them or not (`conditional.rs`, `Steps::proof_placed`).
+- Where the closure of a goal of arithmetic stops at the budget
+  `merges`, the driver goes on to the closure's own decider and to cases,
+  which spend the budget `steps` before the goal is refused: a chain of 16
+  calls with a match for each instance took 95 seconds to say so.
 - A message of a constant stuck where the checker's memory is names the
   stuck value `_`: the printer cannot write a value that names a variable
   of the checker's run (`printer.rs`, `printed`, which gives up whole).

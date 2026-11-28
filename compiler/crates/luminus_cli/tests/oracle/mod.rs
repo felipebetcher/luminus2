@@ -361,10 +361,11 @@ fn plain() -> Limits {
 /// The block that declares `Poison`, a `free Type`, `poison`, its one
 /// value, `Once`, a `linear Type`, `Grow`, a declared former of one
 /// type, `OfItsThread`, a `tracked Type` with no instance, `Unshared`, a
-/// `ghost Type` with no instance, and `step`, a function of no binder that
-/// runs and gives a `Poison`, admitted: the members the edits write. Each
-/// member is by its place: `Poison`, `poison`, `Once`, `Grow`,
-/// `OfItsThread`, `Unshared`, `step`.
+/// `ghost Type` with no instance, `step`, a function of no binder that
+/// runs and gives a `Poison`, and `arbitrary`, an erased function from a
+/// type to a value of it with no body, admitted: the members the edits
+/// write. Each member is by its place: `Poison`, `poison`, `Once`,
+/// `Grow`, `OfItsThread`, `Unshared`, `step`, `arbitrary`.
 pub fn poison(kernel: &mut Kernel) -> Arc<Block> {
     let mut builder = TermBuilder::new();
     let (type_, value, once) = (builder.reserve(), builder.reserve(), builder.reserve());
@@ -415,6 +416,23 @@ pub fn poison(kernel: &mut Kernel) -> Arc<Block> {
     let gives = builder.mention(Target::Own(type_), None);
     let steps = builder.function_type(luminus_terms::Kind::Runs, &[], gives);
     builder.external(step, steps);
+    // `arbitrary: ghost function (T: Type) -> T`, a member with no body:
+    // what it gives names no value the program holds.
+    let arbitrary = builder.reserve();
+    let site = builder.site();
+    let of = builder.sort(None, Some(site));
+    let variable = builder.bind();
+    let gives = builder.variable(variable);
+    let binder = luminus_terms::Binder {
+        type_: of,
+        name: None,
+        mark: None,
+        constant: false,
+        default: luminus_terms::Default::Written,
+    };
+    let arbitrary_type =
+        builder.function_type(luminus_terms::Kind::Erased, &[(variable, binder)], gives);
+    builder.external(arbitrary, arbitrary_type);
     let shown = kernel.admit(
         builder.freeze().expect("poison freezes"),
         RowsInForce::default(),
@@ -471,7 +489,7 @@ fn others(kernel: &Kernel, poison: &Arc<Block>) -> Others {
         poison
             .members()
             .nth(index)
-            .expect("poison has seven members")
+            .expect("poison has eight members")
     };
     let unit = unit_of(&kernel.admitted()).or_else(|| unit_of(&kernel.beneath().blocks()));
     Others {
@@ -482,6 +500,7 @@ fn others(kernel: &Kernel, poison: &Arc<Block>) -> Others {
         of_its_thread: (Arc::clone(poison), member(4)),
         unshared: (Arc::clone(poison), member(5)),
         step: (Arc::clone(poison), member(6)),
+        arbitrary: (Arc::clone(poison), member(7)),
         unit: unit.clone(),
         unit_value: unit.and_then(|(block, former)| {
             let value = *block.constructors(former).first()?;

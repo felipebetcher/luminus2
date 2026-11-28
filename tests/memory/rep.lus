@@ -17,3 +17,9 @@ cells = function (a: Array(Array(u8, 2), 3), all: Filled(a)) -> FilledCells(a) {
 
 // A value of several constructors that is none of them is not read.
 open = function (c: Choice) -> Equal(rep(c), .Ok(value = .())) { .Reflexivity }; //~ ERROR LUS2001
+
+(pack, Unaligned) = std.bytes;
+// `layout(Unaligned(T))` is `.Unaligned(layout(T))` at every `T`, an open one
+// too, so `rep` of `pack(x)` is `rep(x)` (memory.md, Layout).
+same_layout = function (T: free Type) -> layout(Unaligned(T)) == .Unaligned(layout(T)) { .Reflexivity };
+same_rep = function (T: free Type, item: T) -> rep(pack(item)) == rep(item) { .Reflexivity };

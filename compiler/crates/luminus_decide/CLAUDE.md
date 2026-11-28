@@ -54,7 +54,9 @@ into the problem and checks the certificate (`luminus_terms`,
   make two calls one, which the elaborator asks the arithmetic of and
   gives back as equations, and the pairs of calls that are one but at a
   position whose argument's type reads another, whose argument the
-  elaborator casts and gives back as a node. A budget of merges only refuses.
+  elaborator casts and gives back as a node. A call congruent to a
+  head at nodes is found in its table of signatures without making a
+  node (`congruent_call`). A budget of merges only refuses.
 
 The two sorts share no unknown, so one tableau holds both: branch and
 bound and the reduction read the integer sort alone, and a difference of
