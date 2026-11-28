@@ -656,10 +656,16 @@ pub(crate) fn token_walked(check: &mut Elaborator<'_>, held: &Held) -> Elab<Type
     check.walked_apart(|check| written(check, &held))
 }
 
-/// A value as the operand of a move, counted where the rule that takes
-/// it places it (`Check::written_operand`).
+/// A value as the operand of a move, written back and counted where the
+/// rule that takes it places it (`Check::written_operand`). A function or a
+/// tuple has no type of its own, so it is written back where the binder
+/// that takes it stands, at the binder's type (`Operand::Value`).
 pub(crate) fn value_operand(check: &mut Elaborator<'_>, node: Node, value: Value) -> Elab<Operand> {
-    let part = check.walked_apart(|check| Ok::<_, Stop>(check.written_operand(value)?))?;
+    if matches!(check.force(value)?, Value::Function(_) | Value::Tuple(_)) {
+        return Ok(Operand::Value { node, value });
+    }
+    let part = check
+        .walked_apart(|check| Ok::<_, Stop>(check.written_operand(value, Value::sort(None))?))?;
     Ok(Operand::Walked { node, part })
 }
 

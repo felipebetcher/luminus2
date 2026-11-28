@@ -628,21 +628,28 @@ impl<'s> Check<'s> {
         self.written_typed_naming(value, &[])
     }
 
-    /// A value written back as an operand a rule then takes: the term
-    /// written by quote, typed by the rules where the part will stand,
-    /// so what it uses is counted at the binder that takes it, as the
-    /// kernel's walk of the finished term counts it. A part walked apart
-    /// (`Check::part_apart_begins`) holds the events. O(the term written).
+    /// A value written back as an operand of the binder of type
+    /// `expected` that takes it: the term written by quote, typed by the
+    /// rules where the part stands, so what it uses is counted at that
+    /// binder, as the kernel's walk of the finished term counts it. A term
+    /// the kernel's driver only checks, a function or a tuple, is checked
+    /// against `expected`, as it stands in the finished term; any other is
+    /// inferred, and the rule that takes it compares the type. A part
+    /// walked apart (`Check::part_apart_begins`) holds the events.
+    /// O(the term written).
     ///
     /// # Errors
     ///
     /// What writing the value back refuses, and what the rules refuse of
     /// the term written.
-    pub fn written_operand(&mut self, value: Value) -> Result<Typed, Refusal> {
+    pub fn written_operand(&mut self, value: Value, expected: Value) -> Result<Typed, Refusal> {
         let term = self.stated_value(value, Value::sort(None), &[])?;
         let environment = self.work.environment_now();
         let reading = std::mem::replace(&mut self.reading_back, true);
-        let typed = self.infer(term, environment);
+        let typed = match self.inferable_term(term) {
+            true => self.infer(term, environment),
+            false => self.check(term, environment, expected),
+        };
         self.reading_back = reading;
         let typed = typed?;
         self.stands_inside(&typed);
