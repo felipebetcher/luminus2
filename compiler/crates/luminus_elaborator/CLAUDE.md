@@ -227,8 +227,9 @@ it is for, the rule it runs, its cost and what it does not read yet.
 
 **Unknowns and the end of a statement.** `unknowns.rs` holds the unknowns
 and what waits on them, `unify.rs` solves them and fills what a statement
-left open, one stage after another: the value of a type of one value,
-the search (`tokens`), the table of instances (`operators`), a
+left open, one stage after another: the value of a type of one value
+(never a token, which only the search builds, where no candidate answers
+and its constructor is visible), the search (`tokens`), the table of instances (`operators`), a
 hypothesis, and the deciders of goals, which `deciders.rs` asks through
 one driver, each decider in the module of what it decides (`decided`,
 `equality`, `judgment`, `contents`, `valid`, `disjunction`), with a
