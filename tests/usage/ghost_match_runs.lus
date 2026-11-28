@@ -1,0 +1,58 @@
+// A `match` on a value not in the program whose own value is not in the
+// program either runs where one of its branches runs (`language/theory.md`,
+// rule 5). A branch runs where it uses a value in the program used once,
+// makes a new value or may not end; one that only moves tokens runs nothing.
+(Pointer, Access) = std.memory;
+(Effects, Event, puts) = std.effects;
+Choice = free type { Left, Right };
+external Token: tracked Type;
+external turn: tracked function (token: Token) -> Token;
+
+// A branch that loads from memory and drops what it read: the load runs.
+loads = function (option: ghost Choice, at: Pointer(u64), value: ghost u64, held: Access(at, value))
+    -> Access(at, value) {
+    match option { //~ ERROR LUS4003
+        .Left {
+            read = at.dereference;
+            _
+        }
+        .Right { held }
+    }
+};
+
+// A branch that calls an external with an effect: the call runs, though
+// each path does the same.
+prints = function (option: ghost Choice, done: List(Event) = _, effects: Effects(done) = _, x: u64)
+    -> (effects: Effects(append(_, done)) = _, x: u64) {
+    match option { //~ ERROR LUS4003
+        .Left { puts(text = "left"); }
+        .Right { puts(text = "left"); }
+    };
+    (x = x)
+};
+
+// A branch that only moves tokens runs nothing, and so does the `match`.
+moves = function (option: ghost Choice, token: Token) -> Token {
+    match option {
+        .Left { turn(token = token) }
+        .Right { token }
+    }
+};
+
+// A branch that may not end runs: with the `match` erased, the code would
+// go on where the branch does not.
+Nothing = free type { };
+never = function (start: u64) -> Nothing {
+    loop spin unbounded {
+        spin()
+    }
+};
+ends_not = function (option: ghost Choice, token: Token) -> Token {
+    match option { //~ ERROR LUS4003
+        .Left { token }
+        .Right {
+            nothing = never(start = 0);
+            match nothing { }
+        }
+    }
+};

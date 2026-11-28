@@ -253,9 +253,12 @@ an address: used as a value where code runs, either is LUS4002.
    `match` whose value is not in the program, a value nothing keeps (a statement
    whose value is dropped, the end of a function that gives `Unit`) or a value
    held `tracked`, runs where one of its branches runs: uses a value in the
-   program used once, or makes a new value. One whose branches run nothing
-   runs nothing, and on a value not in the program it is allowed whatever its
-   constructors; one whose branches run is LUS4003 there. A `match` on an
+   program used once, calls an action that runs (rule 6), or holds what may
+   not end ([Termination](syntax.md#termination)): erased, the code would go
+   on where the branch does not. A move, the call of a `tracked function`,
+   runs nothing. One whose branches run nothing runs nothing, and on a value
+   not in the program it is allowed whatever its constructors; one whose
+   branches run is LUS4003 there. A `match` on an
    address is that of [A `match` on an address](syntax.md#match).
 6. **An action is not a term.** A function type **takes or gives a value used
    once** when the function runs or is tracked and a binder or the result is
