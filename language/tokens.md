@@ -122,7 +122,11 @@ with the hypotheses in scope there, so its goals of
 that mentions an unknown that is no open argument of its call waits for the end
 of its statement. There it is answered where exactly one token, as it stands,
 answers it, and that answer fixes the unknown; where none or several do, it is
-LUS2002. A call bound in front of its statement is a statement of its own
+LUS2002. A binder left out whose type is not known where the search runs,
+as `state: A.State(instance)` while the default of `A` has not come in, is a
+request only once its type is a token's: it is answered then, where it stood,
+as above, and where its type holds no token it is a binder left out as any
+other, which its default fills. A call bound in front of its statement is a statement of its own
 ([Blocks](syntax.md#blocks)). In one call a request that exactly one candidate
 answers is taken first, and this repeats until no request is left that one
 candidate answers; the rest are then answered as above. Among the requests

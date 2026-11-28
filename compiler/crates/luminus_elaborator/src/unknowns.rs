@@ -72,12 +72,19 @@ pub(crate) enum Purpose {
         default: Option<Value>,
         owed: Option<(Option<Class>, Value)>,
     },
-    /// A token a call leaves out, or a `_` given to one: no comparison
-    /// solves it, and the search fills it. `later` is where it stands,
-    /// where the token found is used.
+    /// A token a call leaves out, or a `_` given to one, or a binder
+    /// given last whose type was not known where the search ran: no
+    /// comparison solves it, and the search fills it where its type is a
+    /// token's or a fact. `later` is where it stands, where the token
+    /// found is used. `default` is the binder's, as a value at that call:
+    /// where its type turns out to hold no token, it is a binder left out
+    /// as any other, and its default is given (`unify.rs`, `ValueOpen`).
+    /// `mark` is the binder's, which its type is held under.
     Token {
         name: Option<String>,
         later: luminus_kernel::Later,
+        default: Option<Value>,
+        mark: Option<Class>,
     },
     /// One the checker made on the way: the type of a `_`, an unknown of
     /// a shallower scope that another was solved to, a type that is
@@ -146,8 +153,9 @@ pub(crate) enum Waits<'s> {
     Kind(KindQuestion),
     /// An unknown a stage of the end of a statement waited for, offered
     /// the stages again once what it waits on is solved (`unify.rs`,
-    /// `stages`).
-    Stages(Unknown),
+    /// `stages`), and whether they waited where its statement had ended,
+    /// so that they are taken up as at that end.
+    Stages { unknown: Unknown, ended: bool },
     /// Nothing: it was answered, or taken up.
     Done,
 }
@@ -463,7 +471,10 @@ impl<'s> Unknowns<'s> {
                     expected: *expected,
                 }),
                 Waits::Kind(question) => Some(Waits::Kind(question.clone())),
-                Waits::Stages(unknown) => Some(Waits::Stages(*unknown)),
+                Waits::Stages { unknown, ended } => Some(Waits::Stages {
+                    unknown: *unknown,
+                    ended: *ended,
+                }),
                 Waits::Walk(_) | Waits::Done => None,
             };
             if let Some(again) = again {

@@ -139,7 +139,7 @@ use luminus_kernel::{
 };
 use luminus_syntax::Expression;
 use luminus_terms::Read as _;
-use luminus_terms::{Known, Unknown};
+use luminus_terms::{Class, Known, Unknown};
 
 use crate::deciders::{Decision, When};
 use crate::elaboration::{Elab, Elaborator, Stop, blame, stand_under};
@@ -562,9 +562,20 @@ fn solved_with(
         });
     }
     let entry = crate::elaboration::unknowns(check).entry(unknown).clone();
-    if let Purpose::Token { .. } | Purpose::Late = entry.role {
-        // A token is found by the search alone, and the value of a
-        // binding decided late by the end of the block.
+    // A token is found by the search alone, and the value of a binding
+    // decided late by the end of the block.
+    let searched = match &entry.role {
+        Purpose::Late => true,
+        Purpose::Token { mark, .. } => {
+            let (mark, type_) = (*mark, check.entry_type(unknown).ok_or(Wrong::Malformed)?);
+            answered_by_search(check, mark, type_).map_err(|stop| match stop {
+                Stop::Refusal(Refusal::Wrong(wrong)) => wrong,
+                _ => Wrong::Malformed,
+            })?
+        }
+        _ => false,
+    };
+    if searched {
         return Ok(Solving::Waits(unknown));
     }
     let made_under = entry.refined;
@@ -965,9 +976,13 @@ fn drain_since(check: &mut Elaborator<'_>, mark: usize) -> Elab<()> {
                 check.nested(|check| crate::walk::take_up_woken(check, kept))?;
                 mark = 0;
             }
-            Waits::Stages(unknown) => {
+            Waits::Stages { unknown, ended } => {
                 crate::elaboration::unknowns(check).settle(kept);
-                check.nested(|check| stages(check, Over::One(unknown.index()), Ending::Woken))?;
+                let ending = match ended {
+                    true => Ending::Taken,
+                    false => Ending::Woken,
+                };
+                check.nested(|check| stages(check, Over::One(unknown.index()), ending))?;
             }
         }
     }
@@ -1106,8 +1121,13 @@ enum Ending {
     Stands,
     /// A statement ends.
     Statement,
-    /// What an unknown waited on is solved.
+    /// What an unknown waited on is solved, inside the statement that
+    /// made it.
     Woken,
+    /// What an unknown waited on where its statement had ended is solved:
+    /// its stages are taken up as at that end, but one that answers
+    /// nothing is left for a later statement, as at any wake.
+    Taken,
     /// The definition ends: nothing more will be solved.
     Definition,
 }
@@ -1117,8 +1137,14 @@ impl Ending {
         match self {
             Ending::Definition => When::Last,
             Ending::Stands => When::Quietly,
-            Ending::Scope | Ending::Statement | Ending::Woken => When::Statement,
+            Ending::Scope | Ending::Statement | Ending::Woken | Ending::Taken => When::Statement,
         }
+    }
+
+    /// Whether the statement that made the unknowns had ended: a stage
+    /// that waits from here is taken up as at that end.
+    fn ended(self) -> bool {
+        matches!(self, Ending::Statement | Ending::Taken | Ending::Definition)
     }
 }
 
@@ -1133,21 +1159,24 @@ fn takes(ending: Ending, stage: Stage, role: &Purpose) -> bool {
         Purpose::Binder {
             default: Some(_),
             ..
+        } | Purpose::Token {
+            default: Some(_),
+            ..
         }
     );
     let left_out = matches!(role, Purpose::Binder { .. } | Purpose::Hole { .. });
     match stage {
-        Stage::Token => ending == Ending::Statement && matches!(role, Purpose::Token { .. }),
-        // A token is answered by the search alone (`ValueOpen`).
-        Stage::OneValue => {
-            !matches!(ending, Ending::Scope | Ending::Stands)
-                && !matches!(role, Purpose::Token { .. })
+        Stage::Token => {
+            matches!(ending, Ending::Statement | Ending::Taken)
+                && matches!(role, Purpose::Token { .. })
         }
+        // A token is answered by the search alone (`ValueOpen`).
+        Stage::OneValue => !matches!(ending, Ending::Scope | Ending::Stands),
         Stage::Table | Stage::Hypothesis => {
             left_out && !(ending == Ending::Definition && defaulted)
         }
         Stage::Deciders => decides(role),
-        Stage::Default => ending == Ending::Statement && defaulted,
+        Stage::Default => matches!(ending, Ending::Statement | Ending::Taken) && defaulted,
     }
 }
 
@@ -1180,24 +1209,36 @@ struct Open {
     refined: Option<luminus_kernel::Refinement>,
 }
 
-/// An open unknown that is no token request: what a stage that builds a
-/// value or picks one may be handed (the value of a type of one value, the
-/// table, a default). A token is found, and built only by the search,
+/// An open unknown whose type is no token's: what a stage that builds a
+/// value or picks one may be handed (the value of a type of one value,
+/// the table, a default). A token is found, and built only by the search,
 /// where no candidate answers and its constructor is visible
 /// (`language/tokens.md`, Building): a stage that built one would make it
 /// from nothing beside one in scope, or past a private constructor, and
 /// the kernel, which knows no visibility, would admit it. So such a stage
-/// takes this type, which only `ValueOpen::of` makes.
+/// takes this type, which only `ValueOpen::of` makes, and it reads the
+/// class of the unknown's type, not the role it was made with: the role
+/// is fixed where the unknown is made, before its type may be known.
 mod value_open {
-    use super::{Open, Purpose};
+    use super::{Elab, Elaborator, Held, Open, Purpose};
 
     #[derive(Clone, Copy)]
     pub(super) struct ValueOpen<'a>(&'a Open);
 
     impl<'a> ValueOpen<'a> {
-        /// The unknown, where it is no token request.
-        pub(super) fn of(open: &'a Open) -> Option<Self> {
-            (!matches!(open.role, Purpose::Token { .. })).then_some(Self(open))
+        /// The unknown, where its type is no token's: none where the
+        /// class of its type is `tracked`, nor where a request of the
+        /// search waits on that class or asks a fact, which the search
+        /// answers.
+        pub(super) fn of(check: &mut Elaborator<'_>, open: &'a Open) -> Elab<Option<Self>> {
+            let searched = match open.role {
+                Purpose::Token { mark, .. } => super::answered_by_search(check, mark, open.type_)?,
+                _ => matches!(
+                    check.held(None, open.type_, Held::Linear),
+                    Ok(Held::Tracked)
+                ),
+            };
+            Ok((!searched).then_some(Self(open)))
         }
     }
 
@@ -1210,6 +1251,18 @@ mod value_open {
     }
 }
 use value_open::ValueOpen;
+
+/// Whether a request left to the search is the search's to answer, read
+/// from its type: a token's, a fact, or one whose class is not known yet.
+/// One whose type turned out to hold no token, as `instance: A.Instance`
+/// once `A` is fixed, is a binder left out as any other: a comparison
+/// solves it and a value stage fills it. O(the class of the type).
+fn answered_by_search(check: &mut Elaborator<'_>, mark: Option<Class>, type_: Value) -> Elab<bool> {
+    Ok(match check.held(mark, type_, Held::Linear) {
+        Ok(Held::Tracked) | Err(Refusal::Stuck(_)) => true,
+        _ => crate::tokens::is_fact(check, type_)?,
+    })
+}
 
 impl Open {
     /// The unknown at `index`, where it is open: none where it is solved,
@@ -1319,7 +1372,14 @@ fn stages(check: &mut Elaborator<'_>, over: Over, ending: Ending) -> Elab<()> {
                             let place = check.elaboration.place(open.at);
                             crate::elaboration::unknowns(check).wait_new(
                                 on,
-                                Waiting::new(Waits::Stages(open.unknown), place, open.refined),
+                                Waiting::new(
+                                    Waits::Stages {
+                                        unknown: open.unknown,
+                                        ended: ending.ended(),
+                                    },
+                                    place,
+                                    open.refined,
+                                ),
                             );
                         }
                     }
@@ -1352,10 +1412,13 @@ fn staged(check: &mut Elaborator<'_>, stage: Stage, open: &Open, ending: Ending)
         // A token of a type not known yet waits for it, and so does one
         // no token answers whose type holds an unknown: the environment
         // the statement's lambda closes may fix it (`environment.rs`).
+        Stage::Token if matches!(open.role, Purpose::Token { mark, .. } if !answered_by_search(check, mark, open.type_)?) => {
+            Staged::NotMine
+        }
         Stage::Token if matches!(open.role, Purpose::Token { .. }) => {
             match check.waits_on(open.type_)? {
                 Some(on) => Staged::Waits(on),
-                None => match token(check, open)? {
+                None => match token(check, open, ending)? {
                     true => Staged::Solved,
                     false => match check.unknown_held(open.type_)? {
                         Some(on) if on != open.unknown => Staged::Waits(on),
@@ -1364,12 +1427,12 @@ fn staged(check: &mut Elaborator<'_>, stage: Stage, open: &Open, ending: Ending)
                 },
             }
         }
-        Stage::Token => token(check, open)?.into(),
-        Stage::OneValue => match ValueOpen::of(open) {
+        Stage::Token => token(check, open, ending)?.into(),
+        Stage::OneValue => match ValueOpen::of(check, open)? {
             Some(open) => one_value(check, open)?.into(),
             None => Staged::NotMine,
         },
-        Stage::Table => match ValueOpen::of(open) {
+        Stage::Table => match ValueOpen::of(check, open)? {
             Some(open) => from_table(check, &by, open)?.into(),
             None => Staged::NotMine,
         },
@@ -1388,7 +1451,7 @@ fn staged(check: &mut Elaborator<'_>, stage: Stage, open: &Open, ending: Ending)
                 Decision::Open => Staged::NotMine,
             }
         }
-        Stage::Default => match ValueOpen::of(open) {
+        Stage::Default => match ValueOpen::of(check, open)? {
             Some(open) => {
                 default(check, open)?;
                 Staged::Solved
@@ -1459,7 +1522,7 @@ fn unanswered(check: &mut Elaborator<'_>, index: usize) -> Elab<()> {
 
 /// The stage of the search: a token that waited where its call ended,
 /// found where it stands, with no move (`tokens/`).
-fn token(check: &mut Elaborator<'_>, open: &Open) -> Elab<bool> {
+fn token(check: &mut Elaborator<'_>, open: &Open, ending: Ending) -> Elab<bool> {
     let Purpose::Token { later, .. } = &open.role else {
         return Ok(false);
     };
@@ -1473,13 +1536,30 @@ fn token(check: &mut Elaborator<'_>, open: &Open) -> Elab<bool> {
         };
         // The search reads the path to where the request stood.
         let stood = crate::tokens::index::stand_at(check, Some(later));
-        let settled = crate::tokens::settled(check, node, type_);
+        // Taken up once what it waited on is solved, the search says
+        // nothing where nothing answers: a part that waited on its type,
+        // as a lambda's environment, answers it (`environment.rs`), and
+        // what is left is said where the definition ends.
+        let settled = match ending {
+            Ending::Statement => crate::tokens::settled(check, node, type_),
+            _ => crate::elaboration::attempt(check, |check| {
+                Ok(match crate::tokens::settled(check, node, type_) {
+                    Ok(Some(settled)) => crate::elaboration::Tried::Kept(settled),
+                    Ok(None) | Err(_) => crate::elaboration::Tried::GivenUp(()),
+                })
+            })
+            .map(|tried| match tried {
+                crate::elaboration::Tried::Kept(settled) => Some(settled),
+                crate::elaboration::Tried::GivenUp(()) => None,
+            }),
+        };
         crate::tokens::index::stand_back(check, stood);
         let Some(settled) = settled? else {
             // A tuple of tokens, as the type of an environment, is built
             // where the request stood, each field found as a binder left
-            // out is, as the search of a call builds it.
-            if !crate::tokens::buildable(check, type_)? {
+            // out is, as the search of a call builds it, where its
+            // statement ends.
+            if ending != Ending::Statement || !crate::tokens::buildable(check, type_)? {
                 return Ok(false);
             }
             let expected = check.as_type(type_)?;
@@ -1582,10 +1662,14 @@ fn from_table(check: &mut Elaborator<'_>, by: &ByStages, open: ValueOpen<'_>) ->
 /// cannot write yet, it waits on that unknown and is taken up once it is
 /// solved (`language/syntax.md`, Defaults).
 fn default(check: &mut Elaborator<'_>, open: ValueOpen<'_>) -> Elab<()> {
-    let Purpose::Binder {
+    let (Purpose::Binder {
         default: Some(default),
         ..
-    } = open.role
+    }
+    | Purpose::Token {
+        default: Some(default),
+        ..
+    }) = open.role
     else {
         return Err(Wrong::Malformed.into());
     };

@@ -532,6 +532,8 @@ fn left_out(
         Ok(Held::Tracked) => Purpose::Token {
             name,
             later: crate::tokens::index::later(check),
+            default,
+            mark: parameter.mark,
         },
         Ok(Held::Free | Held::Linear) if sign.asked == Asked::Written => {
             return Err(check.elaboration.error(
@@ -621,6 +623,15 @@ pub(crate) fn hole(
         Ok(Held::Tracked) => Purpose::Token {
             name: None,
             later: crate::tokens::index::later(check),
+            default: None,
+            mark: match check.standing() {
+                Standing::Held {
+                    inside: Held::Tracked,
+                    ..
+                } => Some(Class::Tracked),
+                Standing::Held { mark, .. } => mark,
+                _ => None,
+            },
         },
         // A value of the program: the hole is LUS2021 at the end of its
         // statement, with the value unification gave it (`unify.rs`).
