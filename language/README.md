@@ -136,7 +136,22 @@ So every thread ends, calls `exit`, runs `unbounded` code while it owes
 nothing, waits on the outside world while it owes nothing, or does
 observable events without end in a server loop. `model/` proves the rule
 over a system of threads, signals and ranks (`no_fair_infinite_run` of
-`waits/termination.v`): no fair run of it is infinite. Two steps are not
-proved: that a program of the machine is a run of that system, and that every
-loop the checker accepts has such ranks, its cycle's place, then its
-measure, then its place in the body.
+`waits/termination.v`): no fair run of it is infinite. It proves it again
+over the machine with the ghost operations of the waits as its steps
+(`machine_no_fair_infinite_run` of `waits/bridge.v`), with no assumption of
+visibility, and of a program proved in the logic of the waits
+(`waits_end` of `waits/adequacy.v`). Three steps are not proved:
+
+- that a run of the machine is a run of that machine with its ghost
+  operations taken out;
+- one logic for both invariants by level and waits: the lemmas of
+  `make_signal`, `set_signal`, `observe_signal` and `wait` are rules of the
+  logic of the waits, and a program that holds an invariant and waits has
+  its safety in the one and its waits in the other;
+- that every loop the checker accepts has such ranks: each call goes down
+  in the list of the body it stands in, a turn that waits goes down by the
+  wait, and a call a loop makes of anything outside it is read against the
+  binders of the body that entered the loop, which it does not write.
+
+Safety stands on none of these: each operation of the waits emits no code,
+or the one load or store whose lemma is that of its instruction.

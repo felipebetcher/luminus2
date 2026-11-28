@@ -83,6 +83,11 @@ thread ([Masks](#invariants)).
   `Obligations(child, [end])`, with `end` the signal its end sets.
 - `make_signal(level)` adds a signal to `owed`. `set_signal` removes one.
 
+A signal is named by the address of its flag, a cell the program allocated
+and gives to `make_signal`: the flag holds 0 until `set_signal` writes 1 in
+it. A read of the flag that finds 0 gives the thread one wait on the signal,
+`Observed`, which a wait spends.
+
 **Levels.** A signal has a level. A level is a pair of naturals, in
 lexicographic order: well founded, and with no largest.
 
@@ -98,6 +103,10 @@ it **waits**:
 - in the same atomic step as the read that decides to turn again, it
   observed that a signal is unset;
 - that signal is one of a finite set the loop names at its entry.
+
+The turn spends that observation through `wait`, which asks that the loop
+names the signal and that its level is below every level the thread owes
+([How it ends](values.md#loop), 3).
 
 A turn that waits may give the next turn any measure below the measure of
 the call that entered the loop, compared in the one order of the cycle that

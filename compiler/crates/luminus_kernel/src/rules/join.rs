@@ -40,7 +40,9 @@
 //!
 //! **How it ends.** The statement states the positions of the binders
 //! that each call of it inside its function goes down by, in
-//! lexicographic order, or that it is `unbounded`. A call is read where it
+//! lexicographic order, before them the binder of the signals its turns
+//! wait on where they do (`termination.rs`, `Descent`), or that it is
+//! `unbounded`. A call is read where it
 //! stands against the binders in scope (`termination.rs`), so a call of an
 //! outer join point from an inner one is checked against the outer one's
 //! binders: nested loops go down lexicographically by construction, and

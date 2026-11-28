@@ -1109,7 +1109,7 @@ pub(crate) fn type_plays(check: &mut Elaborator<'_>, type_: Value, role: Role) -
     Ok(match check.shape(weak)?.0 {
         luminus_kernel::Shape::Rigid(mentioned, _) => mentioned
             .block
-            .is_some_and(|block| crate::operators::plays(check, &block, mentioned.member, role)),
+            .is_some_and(|block| crate::operators::plays(check, block, mentioned.member, role)),
         _ => false,
     })
 }

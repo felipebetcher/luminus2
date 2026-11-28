@@ -176,15 +176,21 @@ fn waits_of(
 fn waiting(
     calls: &[Box<[luminus_kernel::Passed]>],
 ) -> (Option<u32>, Vec<Box<[luminus_kernel::Passed]>>) {
-    let waits = calls.iter().flat_map(|passed| passed.iter()).find_map(|passed| match passed {
-        luminus_kernel::Passed::Waited(position) => Some(*position),
-        _ => None,
-    });
+    let waits = calls
+        .iter()
+        .flat_map(|passed| passed.iter())
+        .find_map(|passed| match passed {
+            luminus_kernel::Passed::Waited(position) => Some(*position),
+            _ => None,
+        });
     let rest = calls
         .iter()
         .filter(|passed| {
             !waits.is_some_and(|waits| {
-                matches!(passed.get(waits as usize), Some(luminus_kernel::Passed::Waited(_)))
+                matches!(
+                    passed.get(waits as usize),
+                    Some(luminus_kernel::Passed::Waited(_))
+                )
             })
         })
         .cloned()
@@ -953,7 +959,13 @@ fn join_in<'s>(
         Err(stop) => {
             // The statement is written as one that may not end, so the
             // sequence stays whole; the error refuses it.
-            join_ended(check, &mut writing.sequence, binding, function, Descent::Unbounded)?;
+            join_ended(
+                check,
+                &mut writing.sequence,
+                binding,
+                function,
+                Descent::Unbounded,
+            )?;
             return Err(stop);
         }
     };

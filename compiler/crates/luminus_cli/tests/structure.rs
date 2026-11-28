@@ -1787,7 +1787,7 @@ const CONSTANTS: &[(&str, &[&str], &str)] = &[
     ),
     (
         "luminus_terms/src/store.rs",
-        &["ORDERED", "UNBOUNDED", "LABEL"],
+        &["ORDERED", "UNBOUNDED", "LABEL", "JOIN_WAITS"],
         "how a join point ends, in its fourth word",
     ),
     (

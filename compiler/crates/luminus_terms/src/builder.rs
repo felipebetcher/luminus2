@@ -990,7 +990,9 @@ impl<'s> TermBuilder<'s> {
                         JoinEnds::Order(order) => (crate::store::ORDERED, order.clone()),
                         JoinEnds::Waits { waits, order } => (
                             crate::store::JOIN_WAITS,
-                            std::iter::once(*waits).chain(order.iter().copied()).collect(),
+                            std::iter::once(*waits)
+                                .chain(order.iter().copied())
+                                .collect(),
                         ),
                         JoinEnds::Unbounded => (crate::store::UNBOUNDED, Vec::new()),
                         // The names of its parameters, which follow its

@@ -55,6 +55,28 @@
 //! list, so what unfolds in an item was whole before the item, and
 //! mentions nothing that reaches it.
 //!
+//! **A turn that waits** (`language/concurrency.md`, Waits). A join point
+//! whose turns wait states the binder of the signals it waits on before its
+//! list (`Descent::Waits`): a call goes down there where its argument is a
+//! call of the member stated `Known::Wait` on that binder itself, or a
+//! field of one, or a name bound to one, which keeps what it waited on
+//! since a wait is no term (`Passed::Waited`, `bound_to_a_wait`); it is
+//! equal there where it passes the binder, and then goes down by the list.
+//! A wait leaves the places after it free. The bound the model asks of the
+//! turn after a wait, below the rank of the frame that entered the loop
+//! (`model/theories/waits/system.v`, the ceiling), is the reading of every
+//! other call: one the loop makes of anything outside itself is read
+//! against the binders of the body that entered it, which the loop reads
+//! as they were and does not write. A wait counts only at its own loop: a
+//! call of an outer join point from inside an inner one that calls itself
+//! does not wait. The model's measure is the ceiling, then the waits left
+//! to an activation, then the rank (`waits/termination.v`); the waits left
+//! are finite by fairness alone, so the recursion is none of the logic and
+//! such a join point never opens (`evaluate.rs`). This is Reinhard and
+//! Jacobs's ghost signals ("Ghost signals: verifying termination of busy
+//! waiting", CAV 2021) with the bound of a wait taken from the activation,
+//! as `waits/system.v` states it, in place of a degree the thread spends.
+//!
 //! Time: for a mention O(1); for a call O(its arguments, and for each
 //! the depth of the piece it is); to check a call O(the shorter list).
 //! Space: one entry for each mention logged and one word for each
@@ -862,8 +884,11 @@ impl<'s> Check<'s> {
                             (false, false) => Passed::Same(position),
                         });
                     }
-                    if let Some(&(_, waits)) =
-                        self.recursion.waited.iter().rfind(|(name, _)| *name == local)
+                    if let Some(&(_, waits)) = self
+                        .recursion
+                        .waited
+                        .iter()
+                        .rfind(|(name, _)| *name == local)
                     {
                         let passed = self.nested(|check| check.passed(waits, parameters))?;
                         return Ok(match (passed, applied) {
@@ -941,7 +966,10 @@ impl<'s> Check<'s> {
                 Value::Rigid(_) => {
                     return Ok(match self.waited_on(value) {
                         Some(waits) => {
-                            match (self.nested(|check| check.passed(waits, parameters))?, applied) {
+                            match (
+                                self.nested(|check| check.passed(waits, parameters))?,
+                                applied,
+                            ) {
                                 (Passed::Same(position), false) => Passed::Waited(position),
                                 _ => Passed::Other,
                             }
