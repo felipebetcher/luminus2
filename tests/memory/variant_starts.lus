@@ -76,6 +76,20 @@ ghost_given = function (p: Pointer(Noted), n: ghost Natural, held: Access(p, .Un
     (held = _)
 };
 
+// A `tracked` field given in a start comes into scope with no name, and
+// the mend takes it as the piece of its field, which the cut of the empty
+// cell did not give: here before the field in the program, and the record
+// holds that token.
+external Key: tracked Type;
+#[instance]
+external no_mask_of_key: NoMask(Key);
+Slot = type { Held(key: tracked Key, value: u64), Free };
+key_given = function (p: Pointer(Slot), k: Key, held: Access(p, .Uninitialized)) -> (held: Access(p, Slot.Held(key = k, value = 1))) {
+    mutable p.dereference = .Held(key = k, value = .Uninitialized);
+    mutable p.value = 1;
+    (held = _)
+};
+
 // A cell of an array is started as a cell of its own, and a later path to
 // it, through another name its index binds, reads the shell the start
 // left.

@@ -56,7 +56,8 @@ pub(super) fn mended_at(
     let kept = crate::heads::kept_constructor(check, kept)?;
     let old = crate::heads::cut_pieces(check, of, held_content, kept, whole)??;
     let named = named_tokens(check, taken)?;
-    let mut found = Vec::with_capacity(old.len());
+    // Each piece found, by the field it is of (`Piece::field`).
+    let mut found: Vec<(u32, Held)> = Vec::with_capacity(old.len());
     let mut named = named.into_iter();
     let mut changed = Vec::new();
     let mut same_content = true;
@@ -102,9 +103,10 @@ pub(super) fn mended_at(
                     }
                     _ => same_content = false,
                 }
-                found.push(held);
+                found.push((field.field, held));
             }
             luminus_kernel::Piece::Token {
+                field,
                 type_,
                 single,
                 scaled,
@@ -120,10 +122,26 @@ pub(super) fn mended_at(
                 let Some(token) = token else {
                     return Err(missing(check, node, None, None));
                 };
-                found.push(token);
+                found.push((field, token));
             }
         }
     }
+    // The fields the start of the shell gave a value with no name, each
+    // where that value still stands (`starts.rs`, `Logs::started`).
+    let given: Vec<(u32, Local)> = check
+        .elaboration
+        .logs
+        .started
+        .get(&shell.local)
+        .cloned()
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|&(_, local)| {
+            let run = &check.elaboration;
+            run.standing_for(run.origin_of(local))
+                .is_some_and(|(_, standing)| standing == local)
+        })
+        .collect();
     // The content: the one asked, or the shell's where nothing changed,
     // or the record of what the pieces hold.
     let content = match asked {
@@ -132,21 +150,10 @@ pub(super) fn mended_at(
         None if all_empty && whole => crate::pieces::content(check, of, None)?,
         _ => {
             let before = crate::heads::content_value(check, held_content)?.flatten();
-            // The erased fields the start of the shell gave, where their
-            // values are still in scope (`starts.rs`).
-            let given = check
-                .elaboration
-                .logs
-                .started
-                .get(&shell.local)
-                .cloned()
-                .unwrap_or_default();
-            for (field, local) in given {
-                let run = &check.elaboration;
-                let here = run
-                    .standing_for(run.origin_of(local))
-                    .is_some_and(|(_, standing)| standing == local);
-                if here && !changed.iter().any(|(at, _)| *at == field) {
+            // The erased and `tracked` fields the start of the shell
+            // gave, where their values are still in scope (`starts.rs`).
+            for &(field, local) in &given {
+                if !changed.iter().any(|(at, _)| *at == field) {
                     changed.push((field, Value::Local(local)));
                 }
             }
@@ -195,20 +202,27 @@ pub(super) fn mended_at(
     {
         return Err(content_differs(check, node, content, held_content, &shell));
     }
-    // A piece asked empty that holds a value of class `free` is
-    // forgotten first.
-    let new = crate::heads::cut_pieces(check, of, content, constructor, whole)??;
-    let mut pieces = Vec::with_capacity(found.len());
-    for (piece, held) in new.into_iter().zip(found) {
-        let held = match piece {
-            luminus_kernel::Piece::Cell { value: None, .. } => emptied(check, node, held, family)?,
-            _ => held,
-        };
-        pieces.push(held);
-    }
-    Ok(Some(crate::pieces::mend(
-        check, node, &shell, content, pieces,
-    )?))
+    // Each piece of the new content is answered by its field: the piece
+    // found there, a cell asked empty that holds a value of class `free`
+    // forgotten first, or, for a `tracked` field the cut gave no piece
+    // for, as at a start, the token the start gave it (`starts.rs`).
+    let mended = crate::pieces::mend(check, node, &shell, content, |check, piece| {
+        let field = piece.field();
+        if let Some(at) = found.iter().position(|&(of, _)| of == field) {
+            let (_, held) = found.swap_remove(at);
+            return match piece {
+                luminus_kernel::Piece::Cell { value: None, .. } => {
+                    emptied(check, node, held, family)
+                }
+                _ => Ok(held),
+            };
+        }
+        match (piece, given.iter().find(|&&(of, _)| of == field)) {
+            (luminus_kernel::Piece::Token { .. }, Some(&(_, local))) => held_local(check, local),
+            _ => Err(missing(check, node, None, None)),
+        }
+    })?;
+    Ok(Some(mended))
 }
 
 /// A token of `family` emptied where it holds a value: forgotten

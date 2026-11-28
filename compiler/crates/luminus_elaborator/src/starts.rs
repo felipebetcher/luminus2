@@ -19,24 +19,22 @@
 //! A field written a start, `.D(f = .E(g = .Uninitialized))`, is started
 //! in its own cell, as a write of that cell would start it.
 //!
-//! An erased field given a value in the write has no cell: its value is
-//! bound with no name, and the mend of the shell of the start takes it
-//! where it is in scope (`tokens/mend.rs`, `Logs::started`).
+//! An erased or `tracked` field given a value in the write has no cell:
+//! its value is bound with no name, and the mend of the shell of the start
+//! takes it where it is in scope (`tokens/mend.rs`, `Logs::started`), a
+//! token as the piece of its field, which the cut of the empty cell did
+//! not give.
 //!
 //! A cell of an array is started the same way, at the address of the
 //! element (`places::element_written`): the whole access to the cell is
 //! cut down from the access to the array, and the array is mended from
 //! the cell mended from its shell (`tokens/sliced.rs`).
 //!
-//! Not written yet: a `tracked` field given a value in the write, whose
-//! token the mend would take as a piece.
-//!
 //! Time: O(the entries of the write), each field one write.
 
 use luminus_diagnostics::{Code, Message};
 use luminus_kernel::{Shape, Typed, Value};
 use luminus_syntax::{Expression, Node, Postfix, Statement, Token};
-use luminus_terms::Class;
 
 use crate::elaboration::{Elab, Elaborator, node as at_node};
 
@@ -78,7 +76,7 @@ pub(crate) fn started(
     let address = check.value(at)?;
     let held = whole_empty(check, item, of, address)?;
     let (_, shell) = crate::pieces::cut_at(check, item, &held, Some(constructor))?;
-    let mut erased = Vec::new();
+    let mut given_in_scope = Vec::new();
     for (field, value, uninitialized) in given {
         if uninitialized {
             continue;
@@ -90,47 +88,22 @@ pub(crate) fn started(
             }
             crate::cells::Field::Content(number, at) => {
                 check.given_up(at);
-                if field_mark(check, of, constructor, number)? == Some(Class::Tracked) {
-                    return Err(crate::expression::not_built(
-                        check,
-                        value,
-                        "a `tracked` field given in a write that starts a constructor",
-                        "memory.md#a-variant-in-a-cell",
-                    ));
-                }
-                // An erased field has no cell: its value comes into scope
-                // with no name, and the mend takes it for that field where
-                // it is in scope, checked against the fields as they are
-                // then.
+                // An erased or `tracked` field has no cell: its value comes
+                // into scope with no name, and the mend takes it for that
+                // field where it is in scope, checked against the fields as
+                // they are then, a token as the piece of its field too.
                 let Value::Local(local) = crate::statements::bind_unnamed(check, value, None)?
                 else {
                     return Err(luminus_kernel::Wrong::Malformed.into());
                 };
-                erased.push((number, local));
+                given_in_scope.push((number, local));
             }
         }
     }
-    if !erased.is_empty() {
-        check.elaboration.logs.started.insert(shell, erased);
+    if !given_in_scope.is_empty() {
+        check.elaboration.logs.started.insert(shell, given_in_scope);
     }
     Ok(true)
-}
-
-/// The mark of a field of the constructor `constructor` of the cell type
-/// `of`, by its number.
-fn field_mark(
-    check: &mut Elaborator<'_>,
-    of: Value,
-    constructor: u32,
-    field: u32,
-) -> Elab<Option<Class>> {
-    let Some(record) = check.cell_record(of)? else {
-        return Ok(None);
-    };
-    Ok(
-        crate::expression::constructor_field_signs_at(check, record, constructor)?
-            .and_then(|(_, signs)| signs.get(field as usize).and_then(|sign| sign.mark)),
-    )
 }
 
 /// Whether a value written is a start: a constructor called with an entry
