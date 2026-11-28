@@ -207,15 +207,29 @@ of the size of the entries the path wrote (step 3) or a law applied
 
 ## State
 
-- [ ] Part 1
+- [x] Part 1, the declaration: a1.20 (`tests/elaboration/attribute_log.lus`),
+  a2.19 (the log on `Effects`, used by part 2). The monoid is a member of
+  its own, written by `expression::lifted_member`, over the former's binders
+  before its index (`log_entries.rs`, `declared`); the block states it
+  (`Stated::logs`, `TermBuilder::state_log`, bytes at format 6). The kernel
+  reads no log and knows no `Monoid`: nothing it accepts rests on one.
 - [ ] Part 2
 - [ ] Part 3
 
 ## Defects met
 
-- The checker accepts `opposite` written without `Capturable(T)`, whose
-  lambdas capture `monoid: Monoid(T)`, and the kernel refuses it
-  (LUS7001). Part 1 finds the cause.
+- The checker accepted `opposite` written without `Capturable(T)`, whose
+  lambdas capture `monoid: Monoid(T)`, and the kernel refused it
+  (LUS7001). Cause: a capture kept the length of the count's log where it
+  was noted, and coming back to a mark dropped those not shorter than the
+  log at the mark; the elaborator empties the log as its statements are
+  counted, so a capture made before an attempt held the same length and
+  was dropped when the attempt was given up. Fixed in `count.rs`: the mark
+  keeps how many captures there were (`CountMark::captures`) and taking it
+  back truncates to that; no capture holds a stamp of the log any more.
+  What refuses it again: the mark names every field of the count, and this
+  one now comes back by its own length; `tests/judgments/capture.lus`
+  holds the program.
 - `meetings.rs`, at its head, cites "rule 6 of `language/theory.md`,
   Rules" for "the search never reduces the operation"; rule 6 is now "an
   action is not a term". The header is rewritten with the rule in part 2.
