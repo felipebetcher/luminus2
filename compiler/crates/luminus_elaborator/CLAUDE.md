@@ -214,8 +214,10 @@ it is for, the rule it runs, its cost and what it does not read yet.
 - `root_module`: `main` of the root module of a build, its type and
   where it may be named.
 - `rows`: the rows of a `match` and of a binding by a pattern, written as
-  the one level of constructors the core sees, and the driver of the
-  kernel's rule of each split they write (`split_driven`).
+  the one level of constructors the core sees, the driver of the
+  kernel's rule of each split they write (`split_driven`), and the one
+  reading of the motive of a `match` off the type expected, its
+  scrutinee abstracted where it is no variable (`motive_read_off`).
 - `signatures`: the binders of a function type as the source writes
   them, the holes in the place of their arguments, and the one driver
   of a telescope of binders, of a function type and of a tuple type
