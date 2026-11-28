@@ -3671,7 +3671,9 @@ public second_update_overwrites_first = function (T: Type = _, c: List(Content(T
 // both have the length of the array (lang.md 2.10). A lemma of this file is
 // about lists, and the content of an array is an erased array: this is how
 // the access to an array is cast along such a lemma. The checker calls it
-// where it cuts and where it mends.
+// where it cuts and where it mends, and decided equality is the congruence
+// of a list seen as an array by it.
+#[role(equal_contents_give_equal_arrays)]
 public equal_contents_give_equal_arrays = function (
     T: linear Type = _,
     n: Natural = _,
