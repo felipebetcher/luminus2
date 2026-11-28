@@ -41,23 +41,35 @@ that does not pass yet (`judgments/plain`, `memory/valid` fail).
 
 1. **`prefixed` and the `Plain` instances fail on part B** of the word:
    `contents(fixed_integer_bytes(from_numbers(s, w, vs))) ==
-   contents(numbers(vs))`. It passes as a program of its own
-   (`b` in `tests/memory/zz_scratch.lus`, a scratch file not to commit),
-   with `vs = [7, ..take(3, values)]` and `long: length(numbers(values)) ==
-   3`; inside the decider it fails. Next: print the failure of that part
-   (its condition `length(numbers(vs)) == 4`, read through
-   `length_of_take_is_count`, is the likely one) and compare the
-   hypotheses the decider passes with the scratch program's.
+   contents(numbers(vs))`, `vs = [7, ..take(3, values)]`. The decider's
+   part answers `Fails`; the same equation passes as a program of its
+   own, with part A among the hypotheses too (`b` and `ba` in
+   `unit-48-scratch.lus` beside this file: copy it to `tests/memory/` to
+   run it, and never commit it there). So what differs is how a part is
+   asked inside the decider (its `Within`, the budget of the one search,
+   or no stage of cases for a part), most likely the condition of
+   `numbers_are_integer_bytes`, `length(numbers(vs)) == 4`, which needs
+   `length_of_take_is_count` under it. Asking that count first as a
+   part of its own (`length(numbers(vs)) == size`) made the closed reads
+   fail too (eight "not read"), so that part was built wrong; it is not
+   on the branch. Next: print the failure of part B's condition inside
+   the decider, and compare its hypotheses with the scratch program's.
+   Expected meanwhile: `whole` in the scratch file fails, since the
+   closure does not compute `contents` over a class that holds a
+   constructor; that is why part B is a part.
 2. **`raw` (`Array(Byte, 2)` over a stretch)**: LUS2002 "cannot infer"
    at its hole, from the `Byte` read by `nth`; not traced.
-3. **LUS9003 in `numbers_read_as_cells`** (`bytes.lus`, `past: ... = _`):
-   `call_node` refits `scalar_word(kind, rep(got.value))` met in a branch
-   where `layout(T)` was split by generalization, where `rep(got.value) :
-   Rep(layout(T))` fits `ScalarRep(kind)` only by the split's equation.
-   The goal over the generalized value is not typed there: `generalized`
-   (`cases.rs`) should not take a value over whose motive does not type,
-   as Lean's `generalize` refuses ("motive is not type correct"). Not
-   fixed yet.
+3. **LUS9003 in `numbers_read_as_cells`** (`bytes.lus`, `past: ... = _`,
+   reached by `judgments/plain`): `call_node` (`equality.rs`) refits
+   `scalar_word(kind, rep(got.value))`, a call met where `kind` is of a
+   branch on `layout(T)`, where `rep(got.value) : Rep(layout(T))` fits
+   `ScalarRep(kind)` only by the branch's refinement. `over_variable`
+   (`writer/proof.rs`) now types every type it reads over a variable
+   again (it did only where the two types differed), which is right
+   (`Reads(s, rep(v), ..)` is not typed) but did not remove this fault,
+   so the call comes from elsewhere. Next: a backtrace at the refusal
+   of `give_fitted` in `call_node`, past the frames of `intern`, to see
+   who interns a value of a branch out of it.
 4. **A defect of conversion older than this unit**:
    `at < length(contents(tail)) + 1`, in a branch where `at` is
    `.Successor(at1)`, does not convert with `at1 < length(contents(tail))`
