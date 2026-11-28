@@ -377,9 +377,9 @@ pub(crate) fn decided_where_read(check: &mut Elaborator<'_>, head: usize) -> Ela
 /// for the step to say.
 /// Time: the cost of `read` once, and again for each round that keeps
 /// a part, at most the parts of the heads that wait.
-pub(crate) fn where_it_stands<T>(
-    check: &mut Elaborator<'_>,
-    mut read: impl FnMut(&mut Elaborator<'_>) -> Elab<T>,
+pub(crate) fn where_it_stands<'s, T>(
+    check: &mut Elaborator<'s>,
+    mut read: impl FnMut(&mut Elaborator<'s>) -> Elab<T>,
 ) -> Elab<T> {
     loop {
         let start = check.reading_starts();

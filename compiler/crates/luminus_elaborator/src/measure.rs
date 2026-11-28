@@ -79,7 +79,7 @@
 
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_kernel::{
-    BinderPart, Budget, DefaultPart, DefaultShape, Local, Parameter, Passed, Shape, Typed, Value,
+    BinderPart, Budget, DefaultPart, DefaultShape, Local, Parameter, Passed, Typed, Value,
 };
 use luminus_terms::Read as _;
 use luminus_terms::{Member, Unknown};
@@ -546,16 +546,13 @@ fn candidate(
             })
         }
         _ => {
-            let list = check.elaboration.role(Role::List);
-            let is_list = match (list, check.shape(type_)?) {
-                (Some((block, member)), (Shape::Rigid(mentioned, Some(_)), _)) => {
-                    mentioned.member == member
-                        && mentioned
-                            .block
-                            .is_some_and(|of| std::sync::Arc::ptr_eq(of, block))
-                }
-                _ => false,
-            };
+            let is_list =
+                match crate::shapes::called(check, crate::shapes::Stands::AsItStands, type_)? {
+                    Some((mentioned, Some(_))) => mentioned.block.is_some_and(|block| {
+                        crate::operators::plays(check, block, mentioned.member, Role::List)
+                    }),
+                    _ => false,
+                };
             if is_list {
                 let Some(item) = type_argument(check, type_, 0)? else {
                     return Ok(None);
@@ -579,7 +576,9 @@ fn candidate(
 
 /// An argument of a type that is a former at its arguments.
 fn type_argument(check: &mut Elaborator<'_>, type_: Value, position: usize) -> Elab<Option<Value>> {
-    let (Shape::Rigid(_, Some(arguments)), _) = check.shape(type_)? else {
+    let Some((_, Some(arguments))) =
+        crate::shapes::called(check, crate::shapes::Stands::AsItStands, type_)?
+    else {
         return Ok(None);
     };
     if position >= arguments.count() {

@@ -1009,11 +1009,10 @@ fn same_head(check: &mut Elaborator<'_>, one: Value, other: Value) -> Elab<bool>
     let (Shape::Rigid(left, _), _) = check.shape(one)? else {
         return Ok(false);
     };
-    let (left_block, left_member) = (left.block.map(std::sync::Arc::as_ptr), left.member);
     let (Shape::Rigid(right, _), _) = check.shape(other)? else {
         return Ok(false);
     };
-    Ok(left_member == right.member && left_block == right.block.map(std::sync::Arc::as_ptr))
+    Ok(crate::shapes::same_member(&left, &right))
 }
 
 /// The types of the binders of the head of a value called on `values`,
@@ -1687,12 +1686,16 @@ fn constructor_here(check: &mut Elaborator<'_>, meeting: usize) -> Elab<Option<u
         return Ok(None);
     };
     let type_ = check.local_type(variable);
-    let type_ = check.weak_head(type_)?;
-    let (Shape::Rigid(former, _), _) = check.shape(type_)? else {
+    let Some((former, _)) = crate::shapes::called(check, crate::shapes::Stands::AsItStands, type_)?
+    else {
         return Ok(None);
     };
-    let value = check.weak_head(Value::Local(variable))?;
-    let (Shape::Rigid(constructor, _), _) = check.shape(value)? else {
+    let Some((constructor, _)) = crate::shapes::called(
+        check,
+        crate::shapes::Stands::AsItStands,
+        Value::Local(variable),
+    )?
+    else {
         return Ok(None);
     };
     let run = &check.elaboration;
@@ -1760,9 +1763,8 @@ fn read_back(
         return Ok(None);
     }
     let of = check.local_type(variable);
-    let of = check.weak_head(of)?;
-    let count = match check.shape(of)? {
-        (Shape::Rigid(former, _), _) => check
+    let count = match crate::shapes::called(check, crate::shapes::Stands::AsItStands, of)? {
+        Some((former, _)) => check
             .elaboration
             .constructors(former.block, former.member)
             .map_or(0, <[_]>::len),

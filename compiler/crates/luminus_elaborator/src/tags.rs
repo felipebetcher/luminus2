@@ -142,10 +142,11 @@ fn token_at(check: &mut Elaborator<'_>, node: Node, address: Value) -> Elab<Opti
 /// statement.
 fn in_niche(check: &mut Elaborator<'_>, node: Node, of: Value) -> Elab<Stop> {
     let weak = check.weak_head(of)?;
-    let (block, member) = match check.shape(weak)?.0 {
-        Shape::Rigid(mentioned, _) => (mentioned.block.cloned(), mentioned.member),
-        _ => return Err(luminus_kernel::Wrong::Malformed.into()),
-    };
+    let (block, member) =
+        match crate::shapes::called(check, crate::shapes::Stands::AsItStands, weak)? {
+            Some((mentioned, _)) => (mentioned.block.cloned(), mentioned.member),
+            None => return Err(luminus_kernel::Wrong::Malformed.into()),
+        };
     let written = crate::printer::printed(check, weak);
     let run = &check.elaboration;
     // The statement of the type in this file, and how many constructors

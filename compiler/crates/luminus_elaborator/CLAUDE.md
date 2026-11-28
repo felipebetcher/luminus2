@@ -220,6 +220,12 @@ it is for, the rule it runs, its cost and what it does not read yet.
 - `rows`: the rows of a `match` and of a binding by a pattern, written as
   the one level of constructors the core sees, and the driver of the
   kernel's rule of each split they write (`split_driven`).
+- `shapes`: the readers that take a value apart by its shape, one for
+  each question (the member at its head, the member it is a call of, the
+  kind of a type, the neutral it is, a literal), each told where it
+  reads: as it stands, or where the step stands, which keeps a part of a
+  loop's head the reading rests on (`heads::where_it_stands`); the
+  structure test lists who else reads the kernel's `shape` (`DECIDERS`).
 - `signatures`: the binders of a function type as the source writes
   them, the holes in the place of their arguments, and the one driver
   of a telescope of binders, of a function type and of a tuple type

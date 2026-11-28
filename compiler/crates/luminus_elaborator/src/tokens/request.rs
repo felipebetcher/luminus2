@@ -308,12 +308,7 @@ fn matched(
     let theirs = check.weak_head(theirs)?;
     match (check.shape(asked)?, check.shape(theirs)?) {
         ((Shape::Rigid(one, ones), _), (Shape::Rigid(other, others), _)) => {
-            let same = one.member == other.member
-                && match (one.block, other.block) {
-                    (Some(one), Some(other)) => std::sync::Arc::ptr_eq(one, other),
-                    (None, None) => true,
-                    _ => false,
-                };
+            let same = crate::shapes::same_member(&one, &other);
             if !same {
                 return Ok(
                     if data_member(check, one.block, one.member)

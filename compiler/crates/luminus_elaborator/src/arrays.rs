@@ -26,7 +26,7 @@
 //! seen as an array.
 
 use luminus_diagnostics::{Code, Message};
-use luminus_kernel::{Expected, Fresh, Shape, SizedPart, Standing, Typed, Value};
+use luminus_kernel::{Expected, Fresh, SizedPart, Standing, Typed, Value};
 use luminus_structures::natural;
 use luminus_syntax::{Children, Node};
 use luminus_terms::{Known, Table};
@@ -152,7 +152,9 @@ fn array_at(
 
 /// The array of the element of `like` at a length that is a value.
 fn array_of_length(check: &mut Elaborator<'_>, like: ArrayType, length: Value) -> Elab<Value> {
-    let (Shape::Rigid(former, _), _) = check.shape(like.type_)? else {
+    let Some((former, _)) =
+        crate::shapes::called(check, crate::shapes::Stands::AsItStands, like.type_)?
+    else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
     let Some(block) = former.block else {

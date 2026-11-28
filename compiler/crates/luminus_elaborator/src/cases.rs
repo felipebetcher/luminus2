@@ -362,21 +362,7 @@ type Bounds = (Option<Value>, Value);
 /// where it is zero. None for any other atom. O(the constructors), a
 /// probe and a weak head each.
 fn bounds(check: &mut Elaborator<'_>, atom: Value) -> Elab<Option<Bounds>> {
-    let weak = check.weak_head(atom)?;
-    let (Shape::Neutral(neutral), _) = check.shape(weak)? else {
-        return Ok(None);
-    };
-    let shape = check.neutral(neutral);
-    let (Some(EliminationShape::Match(_)), None, HeadShape::Local(variable)) =
-        (shape.elimination, shape.of, shape.head)
-    else {
-        return Ok(None);
-    };
-    if check.local_value(variable).is_some() {
-        return Ok(None);
-    }
-    let type_ = check.local_type(variable);
-    let Some(count) = check.constructors_split(type_)? else {
+    let Some((variable, type_, count)) = waited_variable(check, atom)? else {
         return Ok(None);
     };
     let environment = check.writer().environment_now();
@@ -432,16 +418,45 @@ fn spent(check: &mut Elaborator<'_>, goal: &Goal<'_>) -> Elab<bool> {
     Ok(crate::deciders::budget(check, goal)?.split())
 }
 
-/// The former at the weak head of a type.
-fn former_of(check: &mut Elaborator<'_>, type_: Value) -> Elab<Option<Former>> {
-    let weak = check.weak_head(type_)?;
-    Ok(match check.shape(weak)? {
-        (Shape::Rigid(mentioned, _), _) => Some((
-            crate::constructors::address(mentioned.block).unwrap_or(0),
-            mentioned.member.index() as u32,
-        )),
-        _ => None,
-    })
+/// The variable with no value a value waits on by a `match` at its weak
+/// head, its type, and how many constructors that type splits into;
+/// none for any other value. What `bounds` and `inverse` probe.
+fn waited_variable(
+    check: &mut Elaborator<'_>,
+    value: Value,
+) -> Elab<Option<(Local, Value, usize)>> {
+    let weak = check.weak_head(value)?;
+    let Some(neutral) = crate::shapes::stuck(check, crate::shapes::Stands::AsItStands, weak)?
+    else {
+        return Ok(None);
+    };
+    let shape = check.neutral(neutral);
+    let (Some(EliminationShape::Match(_)), None, HeadShape::Local(variable)) =
+        (shape.elimination, shape.of, shape.head)
+    else {
+        return Ok(None);
+    };
+    if check.local_value(variable).is_some() {
+        return Ok(None);
+    }
+    let type_ = check.local_type(variable);
+    Ok(check
+        .constructors_split(type_)?
+        .map(|count| (variable, type_, count)))
+}
+
+/// The former at the weak head of a type, by the address of its block
+/// and its place there.
+pub(crate) fn former_of(check: &mut Elaborator<'_>, type_: Value) -> Elab<Option<Former>> {
+    Ok(
+        match crate::shapes::called(check, crate::shapes::Stands::AsItStands, type_)? {
+            Some((mentioned, _)) => Some((
+                crate::constructors::address(mentioned.block).unwrap_or(0),
+                mentioned.member.index() as u32,
+            )),
+            _ => None,
+        },
+    )
 }
 
 /// The scrutinees of the `match`es the values wait on, in the order the
@@ -798,7 +813,9 @@ pub(crate) fn constructor_head(
     {
         weak = check.constructor_written(weak)?;
     }
-    let (Shape::Rigid(mentioned, _), _) = check.shape(weak)? else {
+    let Some((mentioned, _)) =
+        crate::shapes::called(check, crate::shapes::Stands::AsItStands, weak)?
+    else {
         return Ok(None);
     };
     let declaration = match mentioned.block {
@@ -839,21 +856,7 @@ pub(crate) fn inverse(
     check: &mut Elaborator<'_>,
     call: Value,
 ) -> Elab<Option<(Local, Vec<ConstructorHead>)>> {
-    let weak = check.weak_head(call)?;
-    let (Shape::Neutral(neutral), _) = check.shape(weak)? else {
-        return Ok(None);
-    };
-    let shape = check.neutral(neutral);
-    let (Some(EliminationShape::Match(_)), None, HeadShape::Local(variable)) =
-        (shape.elimination, shape.of, shape.head)
-    else {
-        return Ok(None);
-    };
-    if check.local_value(variable).is_some() {
-        return Ok(None);
-    }
-    let type_ = check.local_type(variable);
-    let Some(count) = check.constructors_split(type_)? else {
+    let Some((variable, type_, count)) = waited_variable(check, call)? else {
         return Ok(None);
     };
     let environment = check.writer().environment_now();

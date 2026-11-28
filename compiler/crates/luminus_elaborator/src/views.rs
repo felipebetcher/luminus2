@@ -17,7 +17,7 @@
 //! Time: three lookups and one application of the instance for the view;
 //! one application and one comparison for an atom.
 
-use luminus_kernel::{Numeric, Shape, Value};
+use luminus_kernel::{Numeric, Value};
 
 use crate::elaboration::{Elab, Elaborator};
 use crate::operators::{is_former, key_of};
@@ -42,8 +42,9 @@ pub(crate) fn view_of(check: &mut Elaborator<'_>, type_: Value) -> Elab<Option<V
     let Some((trait_block, trait_member)) = check.elaboration.role(Role::View) else {
         return Ok(None);
     };
-    let weak = check.weak_head(type_)?;
-    let (Shape::Rigid(former, Some(arguments)), _) = check.shape(weak)? else {
+    let Some((former, Some(arguments))) =
+        crate::shapes::called(check, crate::shapes::Stands::AsItStands, type_)?
+    else {
         return Ok(None);
     };
     if !is_former(check, &former) {
@@ -69,8 +70,9 @@ pub(crate) fn view_of(check: &mut Elaborator<'_>, type_: Value) -> Elab<Option<V
     else {
         return Ok(None);
     };
-    let weak = check.weak_head(view_type)?;
-    let (Shape::Rigid(_, Some(given)), _) = check.shape(weak)? else {
+    let Some((_, Some(given))) =
+        crate::shapes::called(check, crate::shapes::Stands::AsItStands, view_type)?
+    else {
         return Ok(None);
     };
     if given.count() != 2 {

@@ -305,7 +305,9 @@ fn path_of(check: &mut Elaborator<'_>, value: Value) -> Elab<Option<(Local, Vec<
     let mut steps = Vec::new();
     let mut at = value;
     loop {
-        let (Shape::Neutral(neutral), _) = check.shape(at)? else {
+        let Some(neutral) =
+            crate::shapes::stuck(check, crate::shapes::Stands::WhereTheStepStands, at)?
+        else {
             return Ok(None);
         };
         let shape = check.neutral(neutral);

@@ -511,8 +511,12 @@ fn cell_asked_empty(check: &mut Elaborator<'_>, type_: Value) -> Elab<Option<(Va
         if !matches!(crate::heads::content_value(check, empty)?, Some(None)) {
             continue;
         }
-        if let Some(call) = crate::roles::library_call(check, read, &[Role::ContentAt])?
-            && let [_, cells, index] = call[..]
+        if let Some(call) = crate::roles::library_call(
+            check,
+            crate::shapes::Stands::WhereTheStepStands,
+            read,
+            &[Role::ContentAt],
+        )? && let [_, cells, index] = call[..]
         {
             return Ok(Some((cells, index)));
         }
@@ -1430,11 +1434,15 @@ fn reaches(
 /// type, or a `type` that its indices leave one constructor of that can
 /// be built (`Check::alone`), which the module may write.
 pub(crate) fn buildable(check: &mut Elaborator<'_>, type_: Value) -> Elab<bool> {
-    let weak = check.weak_head(type_)?;
-    match check.shape(weak)? {
-        (Shape::TupleType, _) => Ok(true),
-        (Shape::Rigid(..), _) => Ok(crate::statements::alone(check, weak)?.is_some()
-            && !crate::unify::private_constructor(check, weak)?),
-        _ => Ok(false),
+    if crate::shapes::kind(check, crate::shapes::Stands::WhereTheStepStands, type_)?
+        == crate::shapes::Kind::TupleType
+    {
+        return Ok(true);
     }
+    if crate::shapes::called(check, crate::shapes::Stands::WhereTheStepStands, type_)?.is_none() {
+        return Ok(false);
+    }
+    let weak = check.weak_head(type_)?;
+    Ok(crate::statements::alone(check, weak)?.is_some()
+        && !crate::unify::private_constructor(check, weak)?)
 }
