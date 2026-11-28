@@ -429,7 +429,7 @@ pub(crate) fn names_given_last(check: &mut Elaborator<'_>, value: Value) -> Elab
         .elaboration
         .context
         .iter::<CallInWork>()
-        .flat_map(|(_, call)| call.standing.iter().copied())
+        .flat_map(|(_, call)| call.standing.iter().map(|&(_, variable)| variable))
         .collect();
     for variable in standing {
         if let Value::Local(local) = variable
