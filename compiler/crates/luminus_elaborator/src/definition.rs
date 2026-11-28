@@ -338,19 +338,7 @@ pub fn elaborate<'s>(
             // block states of its levels, with the ranks found
             // here, and admits it or says why not.
             let (block, admitted) = if whole {
-                let shown = if std::env::var("LVCMP").is_ok() {
-                    let rows = names.rows_in_force(program);
-                    run.kernel.admit_compared(
-                        block,
-                        levels.take(),
-                        &sites,
-                        rows,
-                        luminus_kernel::LeastRanks::new(limits),
-                        &format!("{} {:?}", names.header.name, source.statements.first()),
-                    )
-                } else {
-                    run.kernel.admit_elaborated(block, levels.take(), &sites)
-                };
+                let shown = run.kernel.admit_elaborated(block, levels.take(), &sites);
                 match shown.admitted {
                     Ok(admitted) => (shown.block, Some(admitted)),
                     Err(refused) => {
@@ -366,26 +354,8 @@ pub fn elaborate<'s>(
                     }
                 }
             } else {
-                let block = Arc::new(block);
-                if std::env::var("LVDBG").is_ok() {
-                    eprintln!(
-                        "LVBLOCK not whole {:?} {} {:?}",
-                        Arc::as_ptr(&block),
-                        names.header.name,
-                        source.statements.first()
-                    );
-                }
-                (block, None)
+                (Arc::new(block), None)
             };
-            if std::env::var("LVDBG").is_ok() {
-                eprintln!(
-                    "LVBLOCK {:?} {} {:?} admitted {}",
-                    Arc::as_ptr(&block),
-                    names.header.name,
-                    source.statements.first(),
-                    admitted.is_some()
-                );
-            }
             // A lemma that states a rule of computation is asked what
             // keeps conversion a decision, with the rules in force
             // where it is declared.

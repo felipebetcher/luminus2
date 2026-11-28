@@ -1536,7 +1536,7 @@ const DECIDERS: &[Decider] = &[
     // yes or no it answered "no" where a part was not decided yet, and
     // four units chose a move by that "no" (34, 36, 47, 38).
     (
-        ".compared_as_it_stands(",
+        ".compared_as_it_stands_asked(",
         "luminus_elaborator/",
         &[
             (
@@ -2619,6 +2619,7 @@ const HANDED_CODE: &[(&str, &str)] = &[
     ("luminus_kernel/src/oracle/admit.rs admit", RANKS),
     ("luminus_kernel/src/oracle/admit.rs admit_trying", RANKS),
     ("luminus_kernel/src/oracle/admit.rs admit_shape", RANKS),
+    ("luminus_kernel/src/rules/check.rs keep_levels", RANKS),
     (
         "luminus_kernel/src/writer/rule_stands.rs rule_stands",
         "the proposer's own search for an order its rule ends under, which `Kernel::admit` never \

@@ -202,29 +202,7 @@ impl Region {
     }
 }
 
-thread_local! {
-    static UNSITED: std::cell::RefCell<std::collections::HashMap<String, String>> = std::cell::RefCell::new(std::collections::HashMap::new());
-}
-
 impl<'s> State<'s> {
-    pub(crate) fn unsited_made(&self, mut instance: Instance) -> String {
-        loop {
-            match self.region.instances[instance.0].under {
-                Some((under, None)) => {
-                    let _ = under;
-                    return UNSITED.with(|map| {
-                        map.borrow()
-                            .get(&format!("{instance:?}"))
-                            .cloned()
-                            .unwrap_or_default()
-                    });
-                }
-                Some((under, Some(_))) => instance = under,
-                None => return String::new(),
-            }
-        }
-    }
-
     /// The instance under a mention: one for each instance and site, and
     /// for a mention with no site one for each block. `Malformed` where
     /// one site names two blocks.
@@ -250,14 +228,6 @@ impl<'s> State<'s> {
             source,
             under: Some((at, site)),
         }));
-        if site.is_none() && std::env::var("LVDBG").is_ok() {
-            UNSITED.with(|map| {
-                map.borrow_mut().insert(
-                    format!("{instance:?}"),
-                    format!("{}", std::backtrace::Backtrace::force_capture()),
-                )
-            });
-        }
         self.region.instance_keys.insert(key, instance);
         Ok(instance)
     }
@@ -435,92 +405,17 @@ impl<'s> Check<'s> {
         if !self.keeps_facts() {
             return Ok(true);
         }
-        let (lower_level, upper_level) = (lower, upper);
         let sites = |level: Option<Level>| match level {
             None => Some(None),
             Some(level) => self.level_sites(level).map(Some),
         };
         let (Some(lower), Some(upper)) = (sites(lower), sites(upper)) else {
-            if self.rests_on_unstated() {
-                return Ok(true);
-            }
-            if std::env::var("LVDBG").is_ok() {
-                for level in [lower_level, upper_level].into_iter().flatten() {
-                    let node = self.state.region.levels[level.0];
-                    eprintln!("LVMADE {}\nLVEND", self.state.unsited_made(node.instance));
-                }
-                for (which, level) in [("lower", lower_level), ("upper", upper_level)] {
-                    if let Some(level) = level {
-                        let node = self.state.region.levels[level.0];
-                        let mut chain = vec![format!("sort {:?}", node.site)];
-                        let mut instance = node.instance;
-                        while let Some((under, site)) =
-                            self.state.region.instances[instance.0].under
-                        {
-                            let block = self.state.block(instance);
-                            chain.push(format!(
-                                "{site:?} has_levels {:?} block {:?}",
-                                block.map(|block| block.has_levels()),
-                                block.map(|block| std::ptr::from_ref::<Block>(block))
-                            ));
-                            instance = under;
-                        }
-                        eprintln!("LVCHAIN {which} {chain:?}");
-                    } else {
-                        eprintln!("LVCHAIN {which} lowest");
-                    }
-                }
-                eprintln!("LV fact with no name -> false (writes {})", self.writes());
-                if std::env::var("LVYES").is_ok() && self.writes() {
-                    return Ok(true);
-                }
-                eprintln!("LVBT {}", std::backtrace::Backtrace::force_capture());
-            }
-            return Ok(false);
+            return Ok(self.rests_on_unstated());
         };
         self.path_named(lower.as_deref().unwrap_or(&[]));
         self.path_named(upper.as_deref().unwrap_or(&[]));
         match self.kept() {
-            Some(kept) => {
-                let answer = kept.fact(lower.as_deref(), steps, upper.as_deref());
-                if std::env::var("LVALL").is_ok() {
-                    let bt = format!("{}", std::backtrace::Backtrace::force_capture());
-                    let frames: Vec<&str> = bt
-                        .lines()
-                        .filter(|line| {
-                            line.contains("luminus_")
-                                && !line.contains(" at ")
-                                && !line.contains("::fact")
-                                && !line.contains("levels_at_most")
-                                && !line.contains("closure")
-                        })
-                        .take(40)
-                        .map(|line| {
-                            let mut parts = line.trim().rsplit("::");
-                            let last = parts.next().unwrap_or(line);
-                            if last.len() == 17 && last.starts_with('h') {
-                                parts.next().unwrap_or(last)
-                            } else {
-                                last
-                            }
-                        })
-                        .collect();
-                    eprintln!(
-                        "LVALL fact {lower:?} +{steps} <= {upper:?} -> {answer:?} | {}",
-                        frames.join(" < ")
-                    );
-                    if std::env::var("LVFULL")
-                        .is_ok_and(|want| format!("{upper:?}").contains(&want))
-                    {
-                        eprintln!("LVFULL {bt}\nLVEND");
-                    }
-                }
-                if std::env::var("LVDBG").is_ok() && !matches!(answer, Ok(true)) {
-                    eprintln!("LV fact {lower:?} +{steps} <= {upper:?} -> {answer:?}");
-                    eprintln!("LVBT {}", std::backtrace::Backtrace::force_capture());
-                }
-                answer
-            }
+            Some(kept) => kept.fact(lower.as_deref(), steps, upper.as_deref()),
             None => Ok(true),
         }
     }
@@ -543,62 +438,14 @@ impl<'s> Check<'s> {
         if !self.keeps_facts() {
             return Ok(true);
         }
-        let (left_instance, right_instance) = (left, right);
         let (Some(left), Some(right)) = (self.instance_sites(left), self.instance_sites(right))
         else {
-            if self.rests_on_unstated() {
-                return Ok(true);
-            }
-            if std::env::var("LVDBG").is_ok() {
-                for instance in [left_instance, right_instance] {
-                    eprintln!("LVMADE {}\nLVEND", self.state.unsited_made(instance));
-                }
-                eprintln!("LV one with no name -> false member {member:?}");
-                eprintln!("LVBT {}", std::backtrace::Backtrace::force_capture());
-            }
-            if std::env::var("LVYES").is_ok() && self.writes() {
-                return Ok(true);
-            }
-            return Ok(false);
+            return Ok(self.rests_on_unstated());
         };
         self.path_named(&left);
         self.path_named(&right);
         match self.kept() {
-            Some(kept) => {
-                let answer = kept.one(&left, &right, kind, member);
-                if std::env::var("LVALL").is_ok() {
-                    let bt = format!("{}", std::backtrace::Backtrace::force_capture());
-                    let frames: Vec<&str> = bt
-                        .lines()
-                        .filter(|line| {
-                            line.contains("luminus_")
-                                && !line.contains(" at ")
-                                && !line.contains("instances_one")
-                                && !line.contains("mentions_one")
-                                && !line.contains("closure")
-                        })
-                        .take(40)
-                        .map(|line| {
-                            let mut parts = line.trim().rsplit("::");
-                            let last = parts.next().unwrap_or(line);
-                            if last.len() == 17 && last.starts_with('h') {
-                                parts.next().unwrap_or(last)
-                            } else {
-                                last
-                            }
-                        })
-                        .collect();
-                    eprintln!(
-                        "LVALL one {left:?} {kind:?} {right:?} -> {answer:?} | {}",
-                        frames.join(" < ")
-                    );
-                }
-                if std::env::var("LVDBG").is_ok() && !matches!(answer, Ok(true)) {
-                    eprintln!("LV one {left:?} {right:?} {kind:?} -> {answer:?}");
-                    eprintln!("LVBT {}", std::backtrace::Backtrace::force_capture());
-                }
-                answer
-            }
+            Some(kept) => kept.one(&left, &right, kind, member),
             None => Ok(true),
         }
     }
@@ -691,41 +538,6 @@ impl<'s> Check<'s> {
         steps: u32,
         expected: Found,
     ) -> Result<bool, Wrong> {
-        if std::env::var("LVDBG").is_ok() && self.keeps_facts() {
-            let chain = |check: &Self, found: Found| -> (bool, String) {
-                let mut unnamed = false;
-                let mut out = Vec::new();
-                for (level, up) in check.state.region.parts(found) {
-                    match level {
-                        None => out.push(format!("lowest+{up}")),
-                        Some(level) => {
-                            unnamed |= check.level_sites(level).is_none();
-                            let node = check.state.region.levels[level.0];
-                            let mut chain = vec![format!("{:?}", node.site)];
-                            let mut instance = node.instance;
-                            while let Some((under, site)) =
-                                check.state.region.instances[instance.0].under
-                            {
-                                chain.push(format!("{site:?}"));
-                                instance = under;
-                            }
-                            out.push(format!("{chain:?}+{up}"));
-                        }
-                    }
-                }
-                (unnamed, out.join(" | "))
-            };
-            let (a, f) = chain(self, found);
-            let (b, e) = chain(self, expected);
-            if a || b {
-                eprintln!(
-                    "LVUNNAMED writes {} same {} aside {} found {f} expected {e}",
-                    self.writes(),
-                    found == expected && steps == 0,
-                    self.state.levels_aside
-                );
-            }
-        }
         if (found == expected && steps == 0) || self.state.levels_aside > 0 {
             return Ok(true);
         }

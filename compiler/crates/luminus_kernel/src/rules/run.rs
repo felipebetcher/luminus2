@@ -340,12 +340,6 @@ impl Refusal {
 
 impl From<Wrong> for Refusal {
     fn from(wrong: Wrong) -> Self {
-        if std::env::var("LVCUT").is_ok() && format!("{wrong:?}") == "Cut" {
-            eprintln!(
-                "LVCUT {}\nLVEND",
-                std::backtrace::Backtrace::force_capture()
-            );
-        }
         Self::Wrong(wrong)
     }
 }

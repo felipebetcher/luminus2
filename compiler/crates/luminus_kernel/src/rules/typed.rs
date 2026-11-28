@@ -803,29 +803,6 @@ impl<'s> Check<'s> {
     /// `Malformed` for a run that writes nothing.
     pub(crate) fn new_site(&mut self) -> Result<Site, Wrong> {
         let site = self.work.site().ok_or(Wrong::Malformed)?;
-        if std::env::var("LVALL").is_ok() {
-            let bt = format!("{}", std::backtrace::Backtrace::force_capture());
-            let frames: Vec<&str> = bt
-                .lines()
-                .filter(|line| {
-                    line.contains("luminus_")
-                        && !line.contains(" at ")
-                        && !line.contains("closure")
-                        && !line.contains("new_site")
-                })
-                .take(12)
-                .map(|line| {
-                    let mut parts = line.trim().rsplit("::");
-                    let last = parts.next().unwrap_or(line);
-                    if last.len() == 17 && last.starts_with('h') {
-                        parts.next().unwrap_or(last)
-                    } else {
-                        last
-                    }
-                })
-                .collect();
-            eprintln!("LVSITE {} {}", site.index(), frames.join(" < "));
-        }
         self.sites_made.push((site, self.standing));
         Ok(site)
     }

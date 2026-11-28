@@ -654,7 +654,7 @@ fn converted(
     left: Value,
     right: Value,
 ) -> Result<Conversion, Wrong> {
-    Ok(match check.conversion(left, right)? {
+    Ok(match check.conversion_asked(left, right)? {
         Conversion::Blocked(blocked) => solved(check, terms, blocked),
         answer => answer,
     })
@@ -699,7 +699,7 @@ fn a_comparison_waits_on_an_unknown_and_one_given_up_leaves_nothing() {
 
     // Conversion alone solves nothing: the unknown against `0` is a pair
     // it gives back.
-    let Ok(Conversion::Blocked(blocked)) = check.conversion(unknown_value, zero) else {
+    let Ok(Conversion::Blocked(blocked)) = check.conversion_asked(unknown_value, zero) else {
         panic!("the unknown against a number does not wait");
     };
     let pairs = check.blocked_pairs(blocked);
@@ -761,7 +761,7 @@ fn a_definition_opened_where_it_unfolds_is_shut_where_it_does_not() {
     let zero = check.evaluate(zero, Environment::EMPTY).unwrap();
     let opened = check.evaluate(mention, Environment::EMPTY).unwrap();
     let weak = check.weak_head(opened).unwrap();
-    assert_eq!(check.conversion(weak, zero), Ok(Conversion::Equal));
+    assert_eq!(check.conversion_asked(weak, zero), Ok(Conversion::Equal));
     check.stand_at(closed, u32::MAX);
     let shut = check.evaluate(mention, Environment::EMPTY).unwrap();
     assert!(matches!(check.weak_head(shut), Ok(Value::Neutral(_))));
@@ -830,7 +830,7 @@ fn a_value_found_to_wait_opens_once_what_it_read_is_solved() {
     check.give_entry(unknown, zero, Showing::nothing()).unwrap();
     let opened = check.weak_head(chosen).unwrap();
     assert!(!matches!(opened, Value::Neutral(_)));
-    assert_eq!(check.conversion(opened, one), Ok(Conversion::Equal));
+    assert_eq!(check.conversion_asked(opened, one), Ok(Conversion::Equal));
 }
 
 /// What the walk of a type found where it read a member of the block in
@@ -882,7 +882,10 @@ fn a_value_forced_where_a_type_was_declared_ahead_is_forced_again_where_it_is_wr
     check.stand_at(u32::MAX, u32::MAX);
     let written = check.evaluate(pair, Environment::EMPTY).unwrap();
     let again = check.evaluate(pair_again, Environment::EMPTY).unwrap();
-    assert_eq!(check.conversion(written, again), Ok(Conversion::Equal));
+    assert_eq!(
+        check.conversion_asked(written, again),
+        Ok(Conversion::Equal)
+    );
 }
 
 /// What an attempt given up forced is not read after it, whether the
@@ -924,14 +927,26 @@ fn a_value_forced_in_an_attempt_given_up_is_forced_again() {
     let checkpoint = check.checkpoint();
     check.give_entry(unknown, one, Showing::nothing()).unwrap();
     let inside = value_of(&mut check, unknown_term);
-    assert_eq!(check.conversion(inside, one_value), Ok(Conversion::Equal));
-    assert_eq!(check.conversion(held, held_one), Ok(Conversion::Equal));
+    assert_eq!(
+        check.conversion_asked(inside, one_value),
+        Ok(Conversion::Equal)
+    );
+    assert_eq!(
+        check.conversion_asked(held, held_one),
+        Ok(Conversion::Equal)
+    );
     check.rollback(checkpoint);
 
     check.give_entry(unknown, zero, Showing::nothing()).unwrap();
     let after = value_of(&mut check, unknown_term);
-    assert_eq!(check.conversion(after, zero_value), Ok(Conversion::Equal));
-    assert_eq!(check.conversion(held, held_zero), Ok(Conversion::Equal));
+    assert_eq!(
+        check.conversion_asked(after, zero_value),
+        Ok(Conversion::Equal)
+    );
+    assert_eq!(
+        check.conversion_asked(held, held_zero),
+        Ok(Conversion::Equal)
+    );
 }
 
 /// An open entry is given its value once, by the kernel, which reads the
