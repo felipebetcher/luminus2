@@ -97,6 +97,8 @@ pub enum Edit {
     DropArgument(usize),
     /// A call is one of its arguments alone.
     Collapse(usize),
+    /// A move of a view made the other way.
+    OtherWay,
     /// A mention, in a field of a constructor, of the former of the
     /// constructor, written as a function from it to it.
     Negative,
@@ -1410,6 +1412,10 @@ impl<'b> Copy<'b> {
                             (copy.term(type_), values)
                         });
                         written.extend(values);
+                        // The view is its address alone.
+                        if let Some(Edit::Collapse(kept)) = edit {
+                            return written[kept];
+                        }
                         (type_, written)
                     }
                     Primitive::Mend { .. } => {
@@ -1436,6 +1442,12 @@ impl<'b> Copy<'b> {
                         let length = self.term(parts[1]);
                         (type_, vec![cells, length, statement])
                     }
+                };
+                let primitive = match (primitive, edit) {
+                    (Primitive::Viewed { into }, Some(Edit::OtherWay)) => {
+                        Primitive::Viewed { into: !into }
+                    }
+                    _ => primitive,
                 };
                 self.builder.primitive(primitive, type_, &written)
             }
