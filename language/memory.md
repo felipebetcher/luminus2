@@ -161,7 +161,9 @@ of a place by `.pointer`.
   ([Decided arithmetic](proofs.md#decided-arithmetic)).
 - In an erased position a path goes through no `Pointer`, and `x[i]` reads
   nothing (LUS2011): a content is named through its access (`held.count`,
-  `content_at`). There an address path stands as a term, and
+  `content_at`). A field with no cell is no load, and is read there too: a
+  projection of the content of the access at its record ([A record in a
+  cell](#a-record-in-a-cell)). There an address path stands as a term, and
   `x[i].pointer` is `at_cell(x.pointer, natural(i))`.
 
 ## A local with an address

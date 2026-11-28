@@ -1094,11 +1094,6 @@ From unit 9: whether an or-pattern that covers every constructor is a
 branch on a value of the program, which `values.md`, Keys, refuses with
 LUS2034 under a checker call (unit 9b).
 
-From unit 14: whether a path to an erased field of a record in a cell
-reads, where nothing runs, as a projection of the access's content
-(`memory.md` says it is one; the rule on erased paths refuses it)
-(unit 38).
-
 From unit 22: whether a code's row names every section that writes it,
 and a diagnostic prints them all, as today (ten for LUS2001), or a
 diagnostic names only the section where its error was found. No unit

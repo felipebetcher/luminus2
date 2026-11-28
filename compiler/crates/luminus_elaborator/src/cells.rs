@@ -573,8 +573,10 @@ pub(crate) fn field_of(
 
 /// A field with no cell of the record in the cell at `address`, read: a
 /// projection of the content the access there holds, never a load. An
-/// erased field is read off the content; a `tracked` one is the token
-/// the cut of the access takes out of it (`tokens::token_of_field`).
+/// erased field is read off the content, where code runs and where
+/// nothing does; a `tracked` one is the token the cut of the access takes
+/// out of it (`tokens::token_of_field`), and where nothing runs it is read
+/// off the content too.
 pub(crate) fn content_field(
     check: &mut Elaborator<'_>,
     node: Node,
@@ -609,8 +611,12 @@ pub(crate) fn content_field(
     };
     let (mark, type_) = check.field_type(record, value, position)?;
     let class = check.class_of(type_)?;
-    let token =
-        mark != Some(luminus_terms::Class::Ghost) && class.used_once == luminus_kernel::Answer::Yes;
+    // Where nothing runs a `tracked` field is read off the content too:
+    // nothing is moved there.
+    let erased = matches!(check.standing(), luminus_kernel::Standing::Erased);
+    let token = !erased
+        && mark != Some(luminus_terms::Class::Ghost)
+        && class.used_once == luminus_kernel::Answer::Yes;
     if !token {
         let field = check.field_of(value, position)?;
         return Ok(check.written_typed(field)?);
