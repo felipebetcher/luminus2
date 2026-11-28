@@ -370,11 +370,13 @@ pub(crate) fn where_it_stands<T>(
         if !kept {
             return Ok(answer);
         }
-        // What waits on an unknown that a kept part reaches may go on.
+        // What waits on an unknown that a kept part reaches goes on before
+        // `read` runs again, held or not: the step cannot wait, so what it
+        // rests on is taken up here, as where a part meets its type.
         for unknown in through {
             crate::elaboration::unknowns(check).wake(unknown);
         }
-        crate::unify::drain_since(check, mark)?;
+        crate::unify::part_ends(check, mark)?;
     }
 }
 

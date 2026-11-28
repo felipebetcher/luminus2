@@ -924,8 +924,11 @@ pub(crate) fn drain(check: &mut Elaborator<'_>) -> Elab<()> {
 /// up drains all that is woken once it is done (the mark goes back to
 /// the first woken), so from the first one on, the loop reads from the
 /// first woken: one loop, and no level of the stack for each walk taken
-/// up. O(the steps taken up) beside what each costs.
-pub(crate) fn drain_since(check: &mut Elaborator<'_>, mark: usize) -> Elab<()> {
+/// up. Where the run holds what is woken to the end of the statement,
+/// nothing is taken up here: a step that cannot wait takes up what it
+/// woke through `part_ends`, held or not, so this is private.
+/// O(the steps taken up) beside what each costs.
+fn drain_since(check: &mut Elaborator<'_>, mark: usize) -> Elab<()> {
     let woken = check.limits().tuning.woken;
     if crate::elaboration::unknowns(check).holds_woken(woken) {
         return Ok(());
