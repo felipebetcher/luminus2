@@ -559,7 +559,7 @@ impl<'s> Check<'s> {
         fields: &[Value],
         hypotheses: &[Value],
     ) -> Result<Option<Opened>, E> {
-        if !self.writes() || Check::<'s>::existing(node).is_some() {
+        if Check::<'s>::existing(node).is_some() {
             return Ok(None);
         }
         let mut opened = Opened::default();
@@ -1682,7 +1682,7 @@ impl<'s> Check<'s> {
         let value_term = self.statement_part(at, 0, &value)?;
         let value = self.value(&value)?;
         // The other branches stand where the statement does.
-        let node = self.fresh().filter(|_| sequence.writes());
+        let node = sequence.writes().then_some(Fresh::NEW);
         let (former, constructors) = self.taken_apart::<Refusal>(value_type)?;
         branches_stand(&own, Some(constructor), constructors.len())?;
         let environment = sequence.inside();
@@ -2090,7 +2090,7 @@ impl<'s, K: SplitKind> Split<K> {
             .branch_type(check, self.environment, entering.at)?;
         let expected = check.expected(expected);
         let default = entering.arm == Arm::Default;
-        let given_back = (default && check.writes())
+        let given_back = default
             .then(|| check.given_back(self.scrutinee_term, self.scrutinee_type, self.environment));
         let node = match self.node {
             Some(node) => Some(node),
@@ -2631,7 +2631,7 @@ impl<'s> BindingRest {
             ..
         } = *self;
         let held_before = split.kind.held_before;
-        if check.writes() && sequence.writes() {
+        if sequence.writes() {
             let mut types = Vec::with_capacity(bound.len() - fields);
             let mut naming = Vec::with_capacity(bound.len());
             for (position, variable) in bound.iter().enumerate() {

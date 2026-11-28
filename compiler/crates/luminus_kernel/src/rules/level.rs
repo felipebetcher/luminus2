@@ -83,8 +83,8 @@ use luminus_terms::{
 use crate::rules::check::Check;
 use crate::rules::evaluate::State;
 use crate::rules::run::{Refusal, Wrong};
-use crate::rules::typed::Work;
 use crate::rules::value::{Global, Instance, InstanceNode, Mention, Region, Source, Value};
+use crate::writer::builder::Writer;
 use luminus_structures::Set;
 
 /// A sort of a block read under an instance.
@@ -230,7 +230,7 @@ impl<'s> State<'s> {
         Ok(instance)
     }
 
-    fn path_of(&self, work: &Work<'s>, instance: Instance, site: Site) -> Option<(Site, Site)> {
+    fn path_of(&self, work: &Writer<'s>, instance: Instance, site: Site) -> Option<(Site, Site)> {
         match self.block(instance) {
             None => work.of_site(site).path,
             Some(block) => block.of_site(site).path,
@@ -241,7 +241,7 @@ impl<'s> State<'s> {
     /// reads, the site being a path or not.
     fn instance_at(
         &mut self,
-        work: &Work<'s>,
+        work: &Writer<'s>,
         at: Instance,
         site: Site,
     ) -> Result<Instance, Wrong> {
@@ -268,7 +268,7 @@ impl<'s> State<'s> {
     /// of.
     pub(crate) fn instance_of(
         &mut self,
-        work: &Work<'s>,
+        work: &Writer<'s>,
         global: Global,
         at: Instance,
         site: Option<Site>,
@@ -289,7 +289,7 @@ impl<'s> State<'s> {
     }
 
     /// The level of the sort a site of the block of an instance writes.
-    fn level(&mut self, work: &Work<'s>, instance: Instance, site: Site) -> Result<Level, Wrong> {
+    fn level(&mut self, work: &Writer<'s>, instance: Instance, site: Site) -> Result<Level, Wrong> {
         let (instance, site) = match self.path_of(work, instance, site) {
             Some((parent, inner)) => (self.instance_at(work, instance, parent)?, inner),
             None => (instance, site),
@@ -307,7 +307,7 @@ impl<'s> State<'s> {
     /// and not before.
     pub(crate) fn sort_level(
         &mut self,
-        work: &Work<'s>,
+        work: &Writer<'s>,
         instance: Instance,
         site: Site,
     ) -> Result<Found, Wrong> {
@@ -320,7 +320,7 @@ impl<'s> State<'s> {
     /// read in.
     pub(crate) fn defined_parts(
         &mut self,
-        work: &Work<'s>,
+        work: &Writer<'s>,
         level: Level,
     ) -> Result<Option<Parts>, Wrong> {
         let LevelNode { instance, site } = self.region.levels[level.0];
@@ -490,9 +490,7 @@ impl<'s> Check<'s> {
     /// nowhere, so every fact about its levels holds. O(the blocks
     /// mentioned), asked where a level has no name.
     fn rests_on_unstated(&self) -> bool {
-        self.work
-            .imports()
-            .is_some_and(|mut imports| imports.any(|block| !block.levels().stated()))
+        self.work.imports().any(|block| !block.levels().stated())
     }
 
     /// Tells the facts kept which block the first site of a path reads,

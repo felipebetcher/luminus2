@@ -25,17 +25,16 @@
 //! position it was made in, so a part made where nothing is counted
 //! cannot stand where its uses count, nor the other way round.
 //!
-//! **Who writes.** The block in work is the check's (`Work`): the writer
-//! of a block with unknowns, the elaborator's, or a finished block, the
-//! kernel's, the two arms of one enum. `Writer` holds the builder of the
-//! block and writes each node a rule makes, and `Frozen` answers the
-//! node the kernel's driver read, with no builder at all, and writes
-//! nothing. So `Kernel::admit` reaches no constructor of a term, and the
-//! constructors of terms are reached from outside this crate only through
-//! the rules. A rule says what a node states that is a value it holds (the
-//! type of a statement, a motive, the type of a hypothesis) through
-//! `Check::stated`, which writes it back in one run and compares it with
-//! what the node states in the other.
+//! **Who writes.** The block in work is the check's: the writer of a
+//! block with unknowns (`Writer`), which holds the builder of the block
+//! and writes each node a rule makes. The constructors of terms are
+//! reached from outside this crate only through the rules. A node a rule
+//! is given may exist already, a term the kernel's driver reads
+//! (`Fresh`); one that does not is written. A rule says what a node
+//! states that is a value it holds (the type of a statement, a motive,
+//! the type of a hypothesis) through `Check::stated`, which writes it
+//! back where the node is new and compares it with what the node states
+//! where it exists.
 //!
 //! **The mark of a cell in the frame.** A local that holds the mark of a
 //! cell of the frame, a `Frame` or a tuple with one in a field
@@ -52,9 +51,7 @@
 //! forty bytes, held on the stack of the walk; taking a part is O(1), and
 //! raising it O(1).
 
-use luminus_terms::{
-    Block, Form, Imports, Name, Never, Read, Site, Term, TermBuilder, Unknown, Variable,
-};
+use luminus_terms::{Form, Read, Site, Term, TermBuilder, Unknown};
 
 use crate::rules::check::Check;
 use crate::rules::count::{Logged, Position};
@@ -63,36 +60,6 @@ use crate::rules::run::Refusal;
 use crate::rules::run::Wrong;
 use crate::rules::undecided::{Compared, GoesOn, Next, Waiting};
 use crate::rules::value::{Environment, Value};
-
-/// The block in work a check holds (`Check::work`): a frozen block the
-/// kernel reads, or the writer of a block with unknowns, which an
-/// elaborator and a proposer hold. Where the terms of the block are read,
-/// and the slots of its imports, each from its one table, and who writes
-/// the node of each rule. This is the one door from the rules to the
-/// writer: a rule reaches it only through a method here, whose arm for a
-/// frozen block writes nothing and holds no open entry, and every term a
-/// frozen block holds reads no unknown, by the type of its forms
-/// (`Read for Block`).
-#[expect(
-    clippy::large_enum_variant,
-    reason = "one a check, held in place: a box would add a reach to every node written"
-)]
-pub enum Work<'s> {
-    Frozen(Frozen<'s>),
-    Writer(crate::writer::builder::Writer<'s>),
-}
-
-impl<'s> From<Frozen<'s>> for Work<'s> {
-    fn from(frozen: Frozen<'s>) -> Self {
-        Self::Frozen(frozen)
-    }
-}
-
-impl<'s> From<crate::writer::builder::Writer<'s>> for Work<'s> {
-    fn from(writer: crate::writer::builder::Writer<'s>) -> Self {
-        Self::Writer(writer)
-    }
-}
 
 /// The node of a rule: one to write where the writer stands now
 /// (`Fresh::NEW`), or the term the kernel's driver read and its
@@ -113,451 +80,6 @@ impl Fresh {
     /// kernel's driver read it; none for a node to write.
     pub(crate) fn existing(self) -> Option<(Term, Environment)> {
         self.0
-    }
-}
-
-impl<'s> Work<'s> {
-    /// The writer of a block written. Only a check of a block written
-    /// reaches what asks it: the functions of `writer/`, which no rule
-    /// and no part of the oracle names (`luminus_cli/tests/structure.rs`),
-    /// and the arms of this door that write.
-    pub(crate) fn writer(&self) -> &crate::writer::builder::Writer<'s> {
-        match self {
-            Self::Writer(writer) => writer,
-            Self::Frozen(_) => unreachable!("a check of a frozen block reaches no writer"),
-        }
-    }
-
-    /// The writer of a block written, to write with (`writer`).
-    pub(crate) fn writer_mut(&mut self) -> &mut crate::writer::builder::Writer<'s> {
-        match self {
-            Self::Writer(writer) => writer,
-            Self::Frozen(_) => unreachable!("a check of a frozen block reaches no writer"),
-        }
-    }
-
-    /// Whether the block is written: what only a writer does.
-    pub(crate) fn writes(&self) -> bool {
-        matches!(self, Self::Writer(_))
-    }
-
-    /// A node to write, for the writer; none for a frozen block.
-    pub(crate) fn fresh(&self) -> Option<Fresh> {
-        self.writes().then_some(Fresh::NEW)
-    }
-
-    /// The mention, in the block in work, of a member of another block
-    /// that the block states it read beside its terms (`Block::rules`),
-    /// where it states one already. None for a frozen block. O(1)
-    /// expected.
-    pub(crate) fn stated_read(
-        &self,
-        block: &'s std::sync::Arc<Block>,
-        member: luminus_terms::Member,
-    ) -> Option<Term> {
-        match self {
-            Self::Frozen(_) => None,
-            Self::Writer(writer) => writer.stated_read(block, member),
-        }
-    }
-
-    /// Imports a member of another block and states the block read it, at
-    /// `site` where its block has levels: the mention, written once a
-    /// member. None for a frozen block.
-    pub(crate) fn state_read(
-        &mut self,
-        block: &'s std::sync::Arc<Block>,
-        member: luminus_terms::Member,
-        site: Option<Site>,
-    ) -> Option<Term> {
-        match self {
-            Self::Frozen(_) => None,
-            Self::Writer(writer) => Some(writer.state_read(block, member, site)),
-        }
-    }
-
-    /// Imports a member of another block for a mention a rule reads at
-    /// `site`, where its block has levels, and notes that site: the
-    /// target. None for a frozen block.
-    pub(crate) fn import_at(
-        &mut self,
-        block: &'s std::sync::Arc<Block>,
-        member: luminus_terms::Member,
-        site: Option<Site>,
-    ) -> Option<luminus_terms::Target> {
-        match self {
-            Self::Frozen(_) => None,
-            Self::Writer(writer) => Some(writer.import_at(block, member, site)),
-        }
-    }
-
-    /// A new unknown to stand for the kind of a function type not found
-    /// yet; none for a frozen block, whose every function type states
-    /// its kind.
-    pub(crate) fn kind_unknown(&mut self) -> Option<Unknown> {
-        match self {
-            Self::Frozen(_) => None,
-            Self::Writer(writer) => Some(writer.kind_unknown()),
-        }
-    }
-
-    /// Takes back the value an open entry was given, for a checkpoint
-    /// given up (`Check::rollback`). A frozen block has no open entry:
-    /// the table of entries holds none, so none is given here.
-    pub(crate) fn take_back(&mut self, unknown: Unknown) {
-        if let Self::Writer(writer) = self {
-            writer.take_back(unknown);
-        }
-    }
-
-    /// Writes the value of an open entry, which `Check::give_entry`
-    /// checked.
-    pub(crate) fn fill(&mut self, unknown: Unknown, value: Term) {
-        if let Self::Writer(writer) = self {
-            writer.fill(unknown, value);
-        }
-    }
-
-    /// Writes the kind an entry that stands for the kind of a function
-    /// type stands for; none takes it back (`Check::kind_stands`).
-    pub(crate) fn find_kind(&mut self, unknown: Unknown, kind: Option<luminus_terms::Kind>) {
-        if let Self::Writer(writer) = self {
-            writer.find_kind(unknown, kind);
-        }
-    }
-
-    /// The kind an entry stands for, once one is found.
-    pub(crate) fn kind_found(&self, unknown: Unknown) -> Option<luminus_terms::Kind> {
-        match self {
-            Self::Frozen(_) => None,
-            Self::Writer(writer) => writer.kind_found(unknown),
-        }
-    }
-
-    /// The environment of the scope the writer stands in; empty for a
-    /// frozen block, which raises nothing.
-    pub(crate) fn environment_now(&self) -> Environment {
-        match self {
-            Self::Frozen(_) => Environment::EMPTY,
-            Self::Writer(writer) => writer.environment_now(),
-        }
-    }
-
-    /// The block of each member the block being written mentions; none
-    /// for a frozen block, whose mentions are of blocks admitted.
-    pub(crate) fn imports(&self) -> Option<impl Iterator<Item = &'s std::sync::Arc<Block>> + '_> {
-        match self {
-            Self::Frozen(_) => None,
-            Self::Writer(writer) => Some(writer.imports()),
-        }
-    }
-
-    /// Stands again under `depth` of the binders open, those opened
-    /// since closed with no term, in `environment`: where a question
-    /// asked aside began (`Check::give_entry`).
-    pub(crate) fn stand_back(&mut self, depth: u32, environment: Environment) {
-        if let Self::Writer(writer) = self {
-            writer.stand_back(depth, environment);
-        }
-    }
-
-    /// How many binders were open when an unknown was made.
-    pub(crate) fn unknown_depth(&self, unknown: Unknown) -> u32 {
-        match self {
-            Self::Frozen(_) => 0,
-            Self::Writer(writer) => writer.unknown_depth(unknown),
-        }
-    }
-
-    /// The node of a rule that is done: the one read, or written.
-    pub(crate) fn write(
-        &mut self,
-        node: Fresh,
-        make: impl FnOnce(&mut TermBuilder<'_>) -> Term,
-    ) -> Term {
-        match (node.existing(), self) {
-            (Some((term, _)), _) => term,
-            (None, Self::Writer(writer)) => writer.write(make),
-            (None, Self::Frozen(_)) => {
-                unreachable!("a frozen block is read, so each node of it exists")
-            }
-        }
-    }
-
-    /// The environment a node stands in.
-    pub(crate) fn environment(&self, node: Fresh) -> Environment {
-        node.existing()
-            .map_or_else(|| self.environment_now(), |(_, environment)| environment)
-    }
-
-    /// A new site of the block in work, for a sort or a mention a rule
-    /// writes; none for a frozen block.
-    pub(crate) fn site(&mut self) -> Option<Site> {
-        match self {
-            Self::Frozen(_) => None,
-            Self::Writer(writer) => Some(writer.site()),
-        }
-    }
-
-    /// How many binders are open in the writer: zero for a frozen block.
-    pub(crate) fn depth(&self) -> u32 {
-        match self {
-            Self::Frozen(_) => 0,
-            Self::Writer(writer) => writer.depth(),
-        }
-    }
-
-    /// Writes a branch, which closes its binders: none is written by a
-    /// frozen block, which opens none.
-    pub(crate) fn write_branch(
-        &mut self,
-        names: &[(Variable, Option<Name>)],
-        hypotheses: &[Term],
-        body: Term,
-    ) -> luminus_terms::Branch {
-        match self {
-            Self::Frozen(_) => {
-                unreachable!("a run that reads opens no binder, so it writes no branch")
-            }
-            Self::Writer(writer) => writer.write_branch(names, hypotheses, body),
-        }
-    }
-
-    /// Opens a binder inside every binder open, for a node to write:
-    /// none for a node that exists.
-    pub(crate) fn bind(&mut self, node: Fresh) -> Option<Variable> {
-        match self {
-            Self::Frozen(_) => None,
-            Self::Writer(writer) => writer.bind(node),
-        }
-    }
-
-    /// Stands in the environment of a scope a rule entered, for a node
-    /// to write.
-    pub(crate) fn stand_in(&mut self, node: Fresh, environment: Environment) {
-        if let Self::Writer(writer) = self {
-            writer.stand_in(node, environment);
-        }
-    }
-
-    /// A term written under `depth` binders as it stands under those
-    /// open now, and the unknown it made for that, which the rule gives
-    /// the term (`Check::give_part`) and the driver is told of
-    /// (`Check::take_made`).
-    pub(crate) fn raise(&mut self, term: Term, depth: u32) -> (Term, Option<Unknown>) {
-        match self {
-            Self::Frozen(_) => (term, None),
-            Self::Writer(writer) => writer.raise(term, depth),
-        }
-    }
-
-    /// A term written under `from` binders as it stands under `to` of
-    /// those open now, `from` at most `to`; none where `from` is more.
-    pub(crate) fn raise_to(
-        &mut self,
-        term: Term,
-        from: u32,
-        to: u32,
-    ) -> Option<(Term, Option<Unknown>)> {
-        match self {
-            Self::Frozen(_) => Some((term, None)),
-            Self::Writer(writer) => writer.raise_to(term, from, to),
-        }
-    }
-}
-
-impl<'s> Imports<'s> for Work<'s> {
-    fn imported(
-        &self,
-        import: luminus_terms::Import,
-    ) -> (&'s std::sync::Arc<Block>, luminus_terms::Member) {
-        match self {
-            Self::Frozen(frozen) => frozen.imported(import),
-            Self::Writer(writer) => writer.imported(import),
-        }
-    }
-}
-
-impl Read for Work<'_> {
-    type Unknown = Unknown;
-
-    fn solution(&self, unknown: Unknown) -> Option<Term> {
-        match self {
-            Self::Frozen(_) => None,
-            Self::Writer(writer) => writer.solution(unknown),
-        }
-    }
-
-    fn form(&self, term: Term) -> Form<'_, Unknown> {
-        match self {
-            Self::Frozen(frozen) => frozen.form(term).with_unknown(|never| match never {}),
-            Self::Writer(writer) => writer.form(term),
-        }
-    }
-
-    fn branch_form(&self, branch: luminus_terms::Branch) -> luminus_terms::BranchForm<'_> {
-        match self {
-            Self::Frozen(frozen) => frozen.branch_form(branch),
-            Self::Writer(writer) => writer.branch_form(branch),
-        }
-    }
-
-    fn text(&self, name: Name) -> &str {
-        match self {
-            Self::Frozen(frozen) => frozen.text(name),
-            Self::Writer(writer) => writer.text(name),
-        }
-    }
-
-    fn free_range(&self, term: Term) -> u32 {
-        match self {
-            Self::Frozen(frozen) => frozen.free_range(term),
-            Self::Writer(writer) => writer.free_range(term),
-        }
-    }
-
-    fn tag(&self, term: Term) -> luminus_terms::Tag {
-        match self {
-            Self::Frozen(frozen) => frozen.tag(term),
-            Self::Writer(writer) => writer.tag(term),
-        }
-    }
-
-    fn declaration(&self, member: luminus_terms::Member) -> Option<luminus_terms::Declaration> {
-        match self {
-            Self::Frozen(frozen) => frozen.declaration(member),
-            Self::Writer(writer) => writer.declaration(member),
-        }
-    }
-
-    fn constructors(&self, former: luminus_terms::Member) -> &[luminus_terms::Member] {
-        match self {
-            Self::Frozen(frozen) => frozen.constructors(former),
-            Self::Writer(writer) => writer.constructors(former),
-        }
-    }
-
-    fn height(&self, member: luminus_terms::Member) -> u32 {
-        match self {
-            Self::Frozen(frozen) => frozen.height(member),
-            Self::Writer(writer) => writer.height(member),
-        }
-    }
-
-    fn stated(&self, member: luminus_terms::Member) -> Option<&luminus_terms::Stated> {
-        match self {
-            Self::Frozen(frozen) => frozen.stated(member),
-            Self::Writer(writer) => writer.stated(member),
-        }
-    }
-
-    fn acts(&self, member: luminus_terms::Member) -> Option<luminus_terms::Acts> {
-        match self {
-            Self::Frozen(frozen) => frozen.acts(member),
-            Self::Writer(writer) => writer.acts(member),
-        }
-    }
-
-    fn written(&self, member: luminus_terms::Member) -> Option<luminus_terms::Written> {
-        match self {
-            Self::Frozen(frozen) => frozen.written(member),
-            Self::Writer(writer) => writer.written(member),
-        }
-    }
-
-    fn of_site(&self, site: Site) -> luminus_terms::OfSite {
-        match self {
-            Self::Frozen(frozen) => frozen.of_site(site),
-            Self::Writer(writer) => writer.of_site(site),
-        }
-    }
-
-    fn defined(&self, site: Site) -> Option<&[luminus_terms::Atom]> {
-        match self {
-            Self::Frozen(frozen) => frozen.defined(site),
-            Self::Writer(writer) => writer.defined(site),
-        }
-    }
-}
-
-/// The kernel's work: a frozen block, read. It writes nothing and has no unknown, so a check of it reaches no
-/// constructor of a term, by type.
-#[derive(Clone, Copy)]
-pub struct Frozen<'s> {
-    block: &'s Block,
-}
-
-impl<'s> Frozen<'s> {
-    /// A frozen block, read.
-    #[must_use]
-    pub(crate) fn new(block: &'s Block) -> Self {
-        Self { block }
-    }
-}
-
-impl<'s> Imports<'s> for Frozen<'s> {
-    fn imported(
-        &self,
-        import: luminus_terms::Import,
-    ) -> (&'s std::sync::Arc<Block>, luminus_terms::Member) {
-        let block: &'s Block = self.block;
-        block.imported(import)
-    }
-}
-
-impl Read for Frozen<'_> {
-    type Unknown = Never;
-
-    fn solution(&self, unknown: Never) -> Option<Term> {
-        match unknown {}
-    }
-
-    fn form(&self, term: Term) -> Form<'_, Never> {
-        self.block.form(term)
-    }
-
-    fn branch_form(&self, branch: luminus_terms::Branch) -> luminus_terms::BranchForm<'_> {
-        self.block.branch_form(branch)
-    }
-
-    fn text(&self, name: Name) -> &str {
-        self.block.text(name)
-    }
-
-    fn free_range(&self, term: Term) -> u32 {
-        self.block.free_range(term)
-    }
-
-    fn tag(&self, term: Term) -> luminus_terms::Tag {
-        self.block.tag(term)
-    }
-
-    fn declaration(&self, member: luminus_terms::Member) -> Option<luminus_terms::Declaration> {
-        self.block.declaration(member)
-    }
-
-    fn constructors(&self, former: luminus_terms::Member) -> &[luminus_terms::Member] {
-        self.block.constructors(former)
-    }
-
-    fn height(&self, member: luminus_terms::Member) -> u32 {
-        self.block.height(member)
-    }
-
-    fn stated(&self, member: luminus_terms::Member) -> Option<&luminus_terms::Stated> {
-        self.block.stated(member)
-    }
-
-    fn written(&self, member: luminus_terms::Member) -> Option<luminus_terms::Written> {
-        self.block.written(member)
-    }
-
-    fn of_site(&self, site: Site) -> luminus_terms::OfSite {
-        self.block.of_site(site)
-    }
-
-    fn defined(&self, site: Site) -> Option<&[luminus_terms::Atom]> {
-        self.block.defined(site)
     }
 }
 
@@ -767,9 +289,9 @@ impl<'s> Check<'s> {
     ///
     /// # Errors
     ///
-    /// `Malformed` for a run that writes nothing.
+    /// None.
     pub(crate) fn new_site(&mut self) -> Result<Site, Wrong> {
-        let site = self.work.site().ok_or(Wrong::Malformed)?;
+        let site = self.work.site();
         self.sites_made.push((site, self.standing));
         Ok(site)
     }
@@ -797,21 +319,10 @@ impl<'s> Check<'s> {
         }
     }
 
-    /// Whether the check writes the block in work: what only a writer
-    /// does.
-    pub(crate) fn writes(&self) -> bool {
-        self.work.writes()
-    }
-
     /// The term and the environment of a node that exists, as the
     /// kernel's driver read it; none for a node to write.
     pub(crate) fn existing(node: Fresh) -> Option<(Term, Environment)> {
         node.existing()
-    }
-
-    /// A node to write, for a check that writes; none for one that reads.
-    pub(crate) fn fresh(&self) -> Option<Fresh> {
-        self.work.fresh()
     }
 
     /// A value a node states, written back as a term of the scope now
@@ -830,9 +341,6 @@ impl<'s> Check<'s> {
         type_: Value,
         naming: &[(crate::rules::value::Local, u32)],
     ) -> Result<Term, Refusal> {
-        if !self.writes() {
-            return Err(Wrong::Malformed.into());
-        }
         let term = self.stated_value(value, type_, naming)?;
         self.levels_of_written(term, naming);
         Ok(term)
@@ -931,8 +439,7 @@ impl<'s> Check<'s> {
         }
         match part.made.logged {
             Some(logged) => self.stands(logged),
-            // A run that reads walks each part where its term stands.
-            None if self.writes() && part.made.position != self.position() => {
+            None if part.made.position != self.position() => {
                 return Err(Wrong::Misplaced);
             }
             None => {}

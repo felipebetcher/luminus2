@@ -523,7 +523,7 @@ impl<'s> AskingResult {
         });
         // The type of a constructor a rule writes: the rule of the
         // constructor reads the levels of its fields where it is declared.
-        if of.builds.is_some() && check.writes() {
+        if of.builds.is_some() {
             check.field_levels.insert(typed.term, levels.clone());
         }
         Ok((typed, kind, levels))

@@ -88,12 +88,12 @@ use luminus_terms::{Declaration, Form, Known, NumberOf, Operation, Read, Target}
 use crate::rules::check::Check;
 use crate::rules::evaluate::State;
 use crate::rules::run::{Refusal, Wrong};
-use crate::rules::typed::Work;
 use crate::rules::typed::{Expected, Fresh, Typed};
 use crate::rules::value::{
     Arguments, Elimination, Global, Head, Literal, LiteralNode, Magnitude, Neutral, Rigid,
     RigidNode, Value,
 };
+use crate::writer::builder::Writer;
 
 /// A value of a `Natural` read one layer deep: a closed part, and what
 /// it is more than, where it is not closed.
@@ -186,7 +186,7 @@ impl Call {
 
 impl<'s> State<'s> {
     /// The known name a member is stated to be. O(1).
-    pub(crate) fn known(&self, work: &Work<'s>, global: Global) -> Option<Known> {
+    pub(crate) fn known(&self, work: &Writer<'s>, global: Global) -> Option<Known> {
         match self.block_of(global) {
             None => work.known(global.member),
             Some(block) => block.known(global.member),
@@ -197,7 +197,7 @@ impl<'s> State<'s> {
     /// in the block of `of`.
     pub(crate) fn companion(
         &mut self,
-        work: &Work<'s>,
+        work: &Writer<'s>,
         of: Global,
         target: Target,
     ) -> Result<Global, Wrong> {
@@ -230,7 +230,7 @@ impl<'s> State<'s> {
     /// over a run of arguments.
     pub(crate) fn constructed(
         &mut self,
-        work: &Work<'s>,
+        work: &Writer<'s>,
         of: Rigid,
         number: usize,
         arguments: Arguments,
@@ -310,7 +310,12 @@ impl<'s> State<'s> {
     /// # Errors
     ///
     /// `Malformed` where the value is no closed number that large.
-    pub(crate) fn less(&mut self, work: &Work<'s>, value: Value, by: u32) -> Result<Value, Wrong> {
+    pub(crate) fn less(
+        &mut self,
+        work: &Writer<'s>,
+        value: Value,
+        by: u32,
+    ) -> Result<Value, Wrong> {
         if by == 0 {
             return Ok(value);
         }
@@ -335,7 +340,7 @@ impl<'s> State<'s> {
 
     /// Which constructor of a `type` stated to be `Natural` a rigid
     /// value is written with, and the type.
-    fn natural_constructor(&mut self, work: &Work<'s>, rigid: RigidNode) -> Option<(u32, Rigid)> {
+    fn natural_constructor(&mut self, work: &Writer<'s>, rigid: RigidNode) -> Option<(u32, Rigid)> {
         let Declaration::Constructor { number, .. } = self.declaration(work, rigid.global())?
         else {
             return None;
@@ -350,7 +355,7 @@ impl<'s> State<'s> {
     /// A value whose head is opened, read as a number one layer deep. A
     /// value that is no number is zero more than itself. O(the words of
     /// its closed part).
-    pub(crate) fn layer(&mut self, work: &Work<'s>, value: Value) -> Layer {
+    pub(crate) fn layer(&mut self, work: &Writer<'s>, value: Value) -> Layer {
         let other = Layer {
             closed: Vec::new(),
             rest: Some(value),
@@ -485,7 +490,7 @@ impl<'s> State<'s> {
     /// for; any other value as it is.
     pub(crate) fn constructor_form(
         &mut self,
-        work: &Work<'s>,
+        work: &Writer<'s>,
         value: Value,
     ) -> Result<Value, Wrong> {
         let Value::Literal(literal) = value else {
@@ -527,7 +532,7 @@ impl<'s> State<'s> {
 
     /// Whether a neutral is a call, with every argument, of a function
     /// the rules compute. O(1).
-    pub(crate) fn computed_call(&mut self, work: &Work<'s>, neutral: Neutral) -> Option<Call> {
+    pub(crate) fn computed_call(&mut self, work: &Writer<'s>, neutral: Neutral) -> Option<Call> {
         if !self.computing {
             return None;
         }
@@ -580,7 +585,7 @@ impl<'s> State<'s> {
     }
 
     /// The member of the number system a call computed in binary is of.
-    pub(crate) fn call_system(&mut self, work: &Work<'s>, call: &Call) -> Result<Global, Wrong> {
+    pub(crate) fn call_system(&mut self, work: &Writer<'s>, call: &Call) -> Result<Global, Wrong> {
         self.companion(work, call.global, call.system)
     }
 
@@ -614,7 +619,7 @@ impl<'s> State<'s> {
     /// field a layer read, never the value opening gave.
     pub(crate) fn operand_opened(
         &mut self,
-        work: &Work<'s>,
+        work: &Writer<'s>,
         slots: Operands,
         written: Value,
         value: Value,
@@ -697,7 +702,7 @@ impl<'s> State<'s> {
     /// check.
     pub(crate) fn operate(
         &mut self,
-        work: &Work<'s>,
+        work: &Writer<'s>,
         call: &Call,
         opened: Arguments,
     ) -> Result<Option<Value>, Wrong> {
@@ -904,7 +909,7 @@ impl<'s> State<'s> {
     /// The constructor of that number of an `Integer`, over a number.
     fn signed(
         &mut self,
-        work: &Work<'s>,
+        work: &Writer<'s>,
         call: &Call,
         integer: Target,
         constructor: usize,
@@ -920,7 +925,7 @@ impl<'s> State<'s> {
     /// `integer` the constructor its sign asks.
     fn number_of_word(
         &mut self,
-        work: &Work<'s>,
+        work: &Writer<'s>,
         call: &Call,
         word: Literal,
     ) -> Result<Option<Value>, Wrong> {

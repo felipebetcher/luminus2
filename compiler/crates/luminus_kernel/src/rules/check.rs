@@ -13,8 +13,8 @@ use crate::rules::evaluate::{State, StateMark};
 use crate::rules::facts::{FactsMark, Keeping};
 use crate::rules::run::{Limits, Wrong};
 use crate::rules::termination::{Recursion, RecursionMark};
-use crate::rules::typed::Work;
 use crate::rules::value::{Environment, Region, RegionMark, Value};
+use crate::writer::builder::Writer;
 
 /// The rules, run over a block in work. The kernel makes one to admit a
 /// frozen block; an elaborator makes one for the block it writes, and
@@ -24,7 +24,7 @@ use crate::rules::value::{Environment, Region, RegionMark, Value};
 pub struct Check<'s> {
     /// The block in work: the frozen block the kernel reads, or the
     /// writer of a block with unknowns (`typed.rs`, `Work`).
-    pub(crate) work: Work<'s>,
+    pub(crate) work: Writer<'s>,
     pub(crate) state: State<'s>,
     /// The open entries of the block in work (`entries.rs`): none for a
     /// run that reads a frozen block.
@@ -66,10 +66,6 @@ pub struct Check<'s> {
     /// Each site of the block in work the rules made, with the spot the
     /// driver stood at, in the order made (`new_site`).
     pub(crate) sites_made: Vec<(luminus_terms::Site, Spot)>,
-    /// What the frozen block states it read beside its terms, by the
-    /// role a rule asks and the member it names, for a run that reads
-    /// it (`Check::stated_mention`).
-    pub(crate) stated_reads: Option<&'s crate::rules::known::StatedReads>,
     /// The members the library answers rows with (`stated.rs`): given by
     /// the driver.
     pub(crate) stated: crate::rules::stated::RowsInForce<'s>,
@@ -93,9 +89,8 @@ pub struct Check<'s> {
     /// rules asks each again (`take_handed_back`), as a rule that waits
     /// hands its comparison to its driver.
     pub(crate) handed_back: Vec<crate::rules::undecided::Comparison>,
-    /// The facts about levels the rules ask, where the check keeps them:
-    /// the kernel's walk keeps each, an elaborator's none (`facts.rs`).
-    /// Given when the check is made, and only there.
+    /// The facts about levels the rules ask, where the check keeps them
+    /// (`keep_levels`, `facts.rs`).
     keeping: Option<Box<Keeping<'s>>>,
 }
 
@@ -123,7 +118,7 @@ impl<'s> Check<'s> {
     /// A check of the block in work `work`, that uses the memory of a
     /// region, emptied first, and keeps no fact about levels: each it is
     /// asked holds.
-    pub fn new(work: Work<'s>, region: Region, limits: Limits) -> Self {
+    pub fn new(work: Writer<'s>, region: Region, limits: Limits) -> Self {
         Self {
             work,
             state: State::new(region, limits),
@@ -141,7 +136,6 @@ impl<'s> Check<'s> {
             leans_at: Vec::new(),
             standing: Spot::default(),
             sites_made: Vec::new(),
-            stated_reads: None,
             stated: crate::rules::stated::RowsInForce::default(),
             rows_asked: luminus_structures::Set::new(),
             field_levels: luminus_structures::Map::default(),
@@ -150,28 +144,6 @@ impl<'s> Check<'s> {
             handed_back: Vec::new(),
             keeping: None,
         }
-    }
-
-    /// Runs `walk` over a check that keeps each fact about levels its
-    /// rules ask and asks who finds the ranks whether it can stand: the
-    /// kernel's. Gives back what `walk` answered, the region,
-    /// and the facts kept, which only this gives.
-    pub(crate) fn keeping<T>(
-        work: Work<'s>,
-        region: Region,
-        limits: Limits,
-        keeping: Keeping<'s>,
-        walk: impl FnOnce(&mut Self) -> T,
-    ) -> (T, Region, Keeping<'s>) {
-        let mut check = Self::new(work, region, limits);
-        check.keeping = Some(Box::new(keeping));
-        let walked = walk(&mut check);
-        let keeping = check
-            .keeping
-            .take()
-            .expect("only `keeping` sets what is kept");
-        let (_, region) = check.finish();
-        (walked, region, *keeping)
     }
 
     /// Keeps, from here on, each fact about levels the rules ask, with
@@ -185,12 +157,38 @@ impl<'s> Check<'s> {
     /// What was kept of the levels since `keep_levels`, once the walk
     /// ended; none where the check kept none.
     pub fn take_levels(&mut self) -> Option<crate::rules::facts::LevelsKept> {
-        let keeping = self.keeping.take()?;
+        let mut keeping = self.keeping.take()?;
         let blamed = keeping.blamed();
         Some(crate::rules::facts::LevelsKept {
-            recorded: keeping.finish(),
+            recorded: keeping.recorded(),
             blamed,
         })
+    }
+
+    /// What the facts kept so far state of the levels, for members of the
+    /// block in work set apart in a block of their own (`Writer::freeze_group`),
+    /// read by the sites of that block (`Kernel::admit_shape`); none
+    /// where the check keeps no facts. The facts stay as they are.
+    /// O(the facts kept, and the ranks found).
+    pub fn levels_set_apart(&mut self) -> Option<crate::rules::facts::LevelsKept> {
+        let keeping = self.keeping.as_deref_mut()?;
+        let blamed = keeping.blamed();
+        Some(crate::rules::facts::LevelsKept {
+            recorded: keeping.recorded(),
+            blamed,
+        })
+    }
+
+    /// Closes the sort of each `type` set apart in a block of their own,
+    /// `sites` giving for each site of the block in work the site of
+    /// that block: the block states what the sort is the `max` of, so
+    /// from here on the facts read the sort as that `max`, and nothing
+    /// the block in work asks of it makes it greater (`facts.rs`,
+    /// `close`). O(the sorts of the block in work).
+    pub fn close_sorts(&mut self, sites: &[Option<luminus_terms::Site>]) {
+        if let Some(keeping) = self.keeping.as_deref_mut() {
+            keeping.close(|site| sites.get(site.index()).copied().flatten().is_some());
+        }
     }
 
     /// The site of the block in work that the last fact about levels
@@ -213,7 +211,7 @@ impl<'s> Check<'s> {
     /// Ends the check and gives back the block in work and the region,
     /// for the next check. The kernel's own: the writer leaves a check
     /// only frozen (`Check::freeze`).
-    pub(crate) fn finish(self) -> (Work<'s>, Region) {
+    pub(crate) fn finish(self) -> (Writer<'s>, Region) {
         (self.work, self.state.region)
     }
 
@@ -256,8 +254,6 @@ impl<'s> Check<'s> {
             // the builder, given up or not.
             standing: _,
             sites_made: _,
-            // The block states them, and the check is given them once.
-            stated_reads: _,
             // The driver gives them, between its attempts.
             stated: _,
             // Told whatever came of the attempt, as what was read.
@@ -454,13 +450,6 @@ impl<'s> Check<'s> {
     /// again: whoever drives it calls this as each definition begins.
     pub fn within(&mut self, limits: Limits) {
         self.state.within(limits);
-    }
-
-    /// The steps the check took since it was made, whatever budget each
-    /// was spent within.
-    #[must_use]
-    pub fn steps_taken(&self) -> u64 {
-        self.state.taken
     }
 
     /// Runs `aside` with a budget of steps of its own, whole, and gives

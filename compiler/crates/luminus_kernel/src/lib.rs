@@ -75,9 +75,7 @@ pub use rules::tags::{Tag, TagPart};
 pub use rules::termination::{
     AwaitedBody, AwaitedSignature, CycleMention, Handed, Passed, goes_down,
 };
-pub use rules::typed::{
-    Checked, CheckedWaits, Expected, Fresh, Frozen, HoldsWhat, Mismatched, Typed, Work,
-};
+pub use rules::typed::{Checked, CheckedWaits, Expected, Fresh, HoldsWhat, Mismatched, Typed};
 pub use rules::typing::Statements;
 pub use rules::typing::{
     BinderPart, Binding, DeclaringBinding, DefaultPart, Fields, ReadingType, Sequence,

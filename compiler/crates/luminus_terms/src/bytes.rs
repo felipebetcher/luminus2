@@ -103,25 +103,6 @@ impl Block {
         out.bytes
     }
 
-    /// What a member is beside its terms, as bytes: its entry as
-    /// `to_bytes` writes it with no term, and each import a target of it
-    /// names written as the number `import` gives it. None for a number
-    /// past the members. O(the words of the entry).
-    #[must_use]
-    pub fn entry_bytes(
-        &self,
-        member: Member,
-        import: &mut dyn FnMut(Import) -> u32,
-    ) -> Option<Vec<u8>> {
-        let entry = self.store.entry(member)?;
-        let mut out = Out {
-            bytes: Vec::new(),
-            beside: Some(import),
-        };
-        out.entry(entry);
-        Some(out.bytes)
-    }
-
     /// The block the bytes are, each import the block and the member
     /// `import` gives for its number. O(the words of the block).
     ///

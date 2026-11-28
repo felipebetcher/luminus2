@@ -104,7 +104,7 @@
 //! noted since: so readings nest with nothing saved, and an answer is
 //! kept with what its reading read (`reads_since`, `answers.rs`).
 
-use crate::rules::typed::Work;
+use crate::writer::builder::Writer;
 use luminus_structures::{Id, Memo, Table};
 use luminus_terms::Unknown;
 
@@ -317,7 +317,7 @@ impl<'s> crate::rules::evaluate::State<'s> {
     /// `Malformed` where the site names another block.
     pub(crate) fn mention_of(
         &mut self,
-        work: &Work<'s>,
+        work: &Writer<'s>,
         at: Instance,
         target: luminus_terms::Target,
         site: Option<Site>,
@@ -361,7 +361,7 @@ impl<'s> crate::rules::evaluate::State<'s> {
 
     /// The constructors of the former a mention names, each read where
     /// the former is. O(the constructors).
-    pub(crate) fn constructor_mentions(&self, work: &Work<'s>, former: Mention) -> Vec<Mention> {
+    pub(crate) fn constructor_mentions(&self, work: &Writer<'s>, former: Mention) -> Vec<Mention> {
         let sibling = |member: &Member| Mention {
             global: Global {
                 source: former.global.source,
@@ -387,7 +387,7 @@ impl<'s> crate::rules::evaluate::State<'s> {
     /// read where the former is. O(1).
     pub(crate) fn constructor_mention(
         &self,
-        work: &Work<'s>,
+        work: &Writer<'s>,
         former: Mention,
         number: usize,
     ) -> Option<Mention> {
@@ -411,7 +411,7 @@ impl<'s> crate::rules::evaluate::State<'s> {
     /// constructor is; none for a member that is no constructor. O(1).
     pub(crate) fn former_mention(
         &mut self,
-        work: &Work<'s>,
+        work: &Writer<'s>,
         constructor: Mention,
     ) -> Option<Mention> {
         let Some(luminus_terms::Declaration::Constructor { former, .. }) =

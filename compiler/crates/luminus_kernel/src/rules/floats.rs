@@ -29,14 +29,14 @@ use luminus_terms::{Declaration, Known, NumberOf, Stating};
 use crate::rules::check::Check;
 use crate::rules::evaluate::State;
 use crate::rules::run::Wrong;
-use crate::rules::typed::Work;
 use crate::rules::value::{Elimination, Global, Head, LiteralNode, RigidNode, Value};
+use crate::writer::builder::Writer;
 
 impl<'s> State<'s> {
     /// The bits of a float literal, a value opened as far as evaluation
     /// opens it: `from_bits` at a precision and a closed word, projected
     /// to its float. None for any other value. O(1).
-    pub(crate) fn float_bits(&mut self, work: &Work<'s>, value: Value) -> Option<Vec<u32>> {
+    pub(crate) fn float_bits(&mut self, work: &Writer<'s>, value: Value) -> Option<Vec<u32>> {
         let (rigid, arguments) = self.first_of_call(value)?;
         let global = self.region.rigids[rigid.0].global();
         if !matches!(self.known(work, global), Some(Known::FromBits { .. })) || arguments.count != 2

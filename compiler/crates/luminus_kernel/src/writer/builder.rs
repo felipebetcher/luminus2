@@ -1,6 +1,5 @@
 //! The writer of a block in work: the builder, where only the rules write
-//! a term, and the environment of the scope the next node stands in. A
-//! check of a finished block has `Frozen` in its place (`typed.rs`).
+//! a term, and the environment of the scope the next node stands in.
 //!
 //! Time: each node written is O(1) beside what its rule costs; freezing
 //! is O(the nodes and the unknowns of the block). Space: the nodes of the
@@ -13,7 +12,7 @@ use luminus_terms::{
     Name, Read, Site, Target, Term, TermBuilder, Unknown, Variable, Written,
 };
 
-use crate::rules::typed::{Fresh, Typed, Work};
+use crate::rules::typed::{Fresh, Typed};
 use crate::rules::value::Environment;
 
 /// The builder of the block in work, where only the rules write a term,
@@ -28,7 +27,7 @@ pub struct Writer<'s> {
     stated: luminus_structures::Map<Target, Term>,
 }
 
-/// What the block in work asks of its writer (`typed.rs`, `Work`).
+/// What the rules ask of the writer of the block in work.
 impl<'s> Writer<'s> {
     pub(crate) fn kind_unknown(&mut self) -> Unknown {
         self.builder.kind_unknown()
@@ -55,8 +54,24 @@ impl<'s> Writer<'s> {
         self.builder.site()
     }
 
-    pub(crate) fn write(&mut self, make: impl FnOnce(&mut TermBuilder<'_>) -> Term) -> Term {
-        make(&mut self.builder)
+    /// The node of a rule that is done: the one that exists, or the one
+    /// written now.
+    pub(crate) fn write(
+        &mut self,
+        node: Fresh,
+        make: impl FnOnce(&mut TermBuilder<'_>) -> Term,
+    ) -> Term {
+        match node.existing() {
+            Some((term, _)) => term,
+            None => make(&mut self.builder),
+        }
+    }
+
+    /// The environment a node stands in: the one it was read in, or the
+    /// scope the writer stands in for a node to write.
+    pub(crate) fn environment(&self, node: Fresh) -> Environment {
+        node.existing()
+            .map_or_else(|| self.environment_now(), |(_, environment)| environment)
     }
 
     pub(crate) fn write_branch(
@@ -433,12 +448,12 @@ impl<'s> crate::rules::check::Check<'s> {
     /// The writer of the block in work, for what writes no term: names,
     /// imports, what a block states.
     pub fn writer(&self) -> &Writer<'s> {
-        self.work.writer()
+        &self.work
     }
 
     /// The writer of the block in work, for what writes no term.
     pub fn writer_mut(&mut self) -> &mut Writer<'s> {
-        self.work.writer_mut()
+        &mut self.work
     }
 
     /// Gives up every entry still open, for a block that failed: nothing
@@ -447,7 +462,6 @@ impl<'s> crate::rules::check::Check<'s> {
     pub fn give_up_open(&mut self) {
         let open: Vec<Unknown> = self
             .work
-            .writer()
             .builder
             .unsolved()
             .filter(|&unknown| {
@@ -484,11 +498,11 @@ impl<'s> crate::rules::check::Check<'s> {
         crate::rules::value::Region,
     ) {
         let open = self.entries_open();
-        let (work, region) = self.finish();
+        let (writer, region) = self.finish();
         let groups: Vec<Vec<Member>> = apart.iter().map(|(group, _)| group.clone()).collect();
         let mut set_apart = Vec::new();
-        let frozen = match (open, work) {
-            (0, Work::Writer(writer)) => writer
+        let frozen = match open {
+            0 => writer
                 .builder
                 .freeze_apart(&groups, |group, _, _| {
                     let at = apart
@@ -521,7 +535,7 @@ impl<'s> crate::rules::check::Check<'s> {
     ) -> Result<(), crate::rules::run::Wrong> {
         let made = self.entries.row(unknown);
         if !matches!(made, crate::rules::entries::Entry::GivenUp)
-            || self.work.writer_mut().builder.unknown_depth(unknown) != 0
+            || self.work.builder.unknown_depth(unknown) != 0
             || unknown.index() < self.entries.len()
         {
             return Err(crate::rules::run::Wrong::Malformed);

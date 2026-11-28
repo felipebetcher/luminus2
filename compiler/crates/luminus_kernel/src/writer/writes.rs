@@ -45,7 +45,7 @@ impl<'s> Check<'s> {
         other: Unknown,
         type_: Value,
     ) -> Result<Unknown, Wrong> {
-        let builder = &mut self.work.writer_mut().builder;
+        let builder = &mut self.work.builder;
         let depth = builder.unknown_depth(other);
         let detached = builder.detach(depth);
         let (unknown, _) = builder.unknown();
@@ -201,9 +201,9 @@ impl<'s> Check<'s> {
         for local in locals {
             let type_ = self.state.region.locals[local.0].type_;
             let type_ = quote_closed(self, type_, &naming)?;
-            let at = self.work.writer_mut().builder.bind();
+            let at = self.work.builder.bind();
             binders.push((at, binder(type_)));
-            let level = self.work.writer_mut().builder.depth() - 1;
+            let level = self.work.builder.depth() - 1;
             naming.push((*local, level));
             // A branch of a proof by cases is written under its fields
             // probed again, each the variable of the search's field at
@@ -218,11 +218,11 @@ impl<'s> Check<'s> {
         }
         for type_ in stated {
             let type_ = quote_closed(self, *type_, &naming)?;
-            let at = self.work.writer_mut().builder.bind();
+            let at = self.work.builder.bind();
             binders.push((at, binder(type_)));
         }
         let proved = quote_closed(self, *goal, &naming)?;
-        let builder = &mut self.work.writer_mut().builder;
+        let builder = &mut self.work.builder;
         let closed = builder.function_type(luminus_terms::Kind::Erased, &binders, proved);
         let count = u32::try_from(locals.len()).map_err(|_| Escape::Wrong(Wrong::Malformed))?;
         let callee = builder.decided(closed, count, certificate);
@@ -234,11 +234,7 @@ impl<'s> Check<'s> {
         {
             arguments.push(quote_within(self, value, unknown, outer)?);
         }
-        Ok(self
-            .work
-            .writer_mut()
-            .builder
-            .application(callee, &arguments))
+        Ok(self.work.builder.application(callee, &arguments))
     }
 
     /// A term the kernel's driver only checks (`Check::inferable`) that
@@ -299,7 +295,7 @@ impl<'s> Check<'s> {
         type_: Value,
         environment: Environment,
     ) -> Result<(Unknown, Term), Wrong> {
-        let (unknown, term) = self.work.writer_mut().builder.unknown();
+        let (unknown, term) = self.work.builder.unknown();
         self.entry_made(unknown, type_, environment)?;
         self.made_as(unknown, crate::rules::entries::MadeAs::Here);
         Ok((unknown, term))
@@ -350,7 +346,7 @@ impl<'s> Check<'s> {
     ///
     /// None yet: reading an unknown refuses nothing.
     pub fn unknown_read_here(&mut self, unknown: Unknown) -> Result<Value, Wrong> {
-        let term = self.work.writer_mut().builder.unknown_mention(unknown);
+        let term = self.work.builder.unknown_mention(unknown);
         let environment = self.work.environment_now();
         self.evaluate(term, environment)
     }
@@ -461,7 +457,7 @@ impl<'s> Check<'s> {
             return Ok(None);
         }
         let site = self.new_site()?;
-        self.work.writer_mut().builder.mention_read_at(site, import);
+        self.work.builder.mention_read_at(site, import);
         Ok(Some(site))
     }
 
@@ -575,7 +571,7 @@ impl<'s> Check<'s> {
     /// the unknown is no open entry or has a value; and what the fit
     /// refuses.
     pub fn fill_unknown(&mut self, unknown: Unknown, part: Typed) -> Result<Fitted<()>, Refusal> {
-        if part.depth() != self.work.writer_mut().builder.unknown_depth(unknown) {
+        if part.depth() != self.work.builder.unknown_depth(unknown) {
             return Err(Wrong::Misplaced.into());
         }
         // The walk that gives it placed its events where it stood
@@ -621,7 +617,7 @@ impl<'s> Check<'s> {
         term: Term,
         type_term: Term,
     ) -> Term {
-        let builder = &mut self.work.writer_mut().builder;
+        let builder = &mut self.work.builder;
         let depth = builder.unknown_depth(unknown);
         let detached = builder.detach(depth);
         let variable = builder.bind();
@@ -860,7 +856,7 @@ impl<'s> Check<'s> {
             constant,
             value,
         });
-        let name = name.map(|name| self.work.writer_mut().builder.name(name));
+        let name = name.map(|name| self.work.builder.name(name));
         self.named_in(sequence, name);
         Ok(binding)
     }
@@ -906,7 +902,7 @@ impl<'s> Check<'s> {
             constant: false,
             value,
         });
-        let name = name.map(|name| self.work.writer_mut().builder.name(name));
+        let name = name.map(|name| self.work.builder.name(name));
         self.named_in(sequence, name);
         // The value of the name, until the part decides what it is.
         let (value, term) = self.unknown_here(type_)?;
@@ -943,14 +939,14 @@ impl<'s> Check<'s> {
         members: &[Leaned],
     ) -> Result<(), Refusal> {
         let local = reserved.local;
-        let depth = self.work.writer_mut().builder.unknown_depth(reserved.value);
-        let detached = self.work.writer_mut().builder.detach(depth);
+        let depth = self.work.builder.unknown_depth(reserved.value);
+        let detached = self.work.builder.detach(depth);
         let term = match verdict {
             // A new value: nothing read the value of the name, which had
             // none, and the value of the name is the name itself.
             Verdict::NoTerm => {
                 self.state.region.locals[local.0].value = None;
-                Some(self.work.writer_mut().builder.at(depth - 1))
+                Some(self.work.builder.at(depth - 1))
             }
             Verdict::Term | Verdict::Undecided => {
                 let (term, made) = self.work.raise(reserved.part, depth - 1);
@@ -962,7 +958,7 @@ impl<'s> Check<'s> {
                 Some(term)
             }
         };
-        self.work.writer_mut().builder.attach(detached);
+        self.work.builder.attach(detached);
         let term = term.ok_or(Wrong::Misplaced)?;
         if verdict == Verdict::Undecided {
             let kept = &mut self.state.region.provisional;
@@ -1004,7 +1000,7 @@ impl<'s> Check<'s> {
         // The value as a term, and the name, of the scope inside it, where
         // the unknown stands.
         let term = self.stated_value(value, node.type_, &[])?;
-        let builder = &mut self.work.writer_mut().builder;
+        let builder = &mut self.work.builder;
         let name = builder.at(builder.depth() - 1);
         let (unknown, mention) = self.unknown_here(node.type_)?;
         let environment = self.work.environment_now();

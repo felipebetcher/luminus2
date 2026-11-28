@@ -126,37 +126,6 @@ impl<'s> InForce<'s> {
         self.own.is_some() || self.beyond.is_some()
     }
 
-    /// The lemma of each rule in force on a member, the rules with no
-    /// condition first, each with whether it has one: what a check that
-    /// asks the rules on the member reads (`computation.rs`, `tree_of`).
-    /// None where no rule is in force at all. O(log32 of the blocks with
-    /// rules, and the rules on the member).
-    #[must_use]
-    pub fn lemmas_on(
-        self,
-        block: &Arc<Block>,
-        member: Member,
-    ) -> Option<Vec<(&'s Arc<Block>, Member, bool)>> {
-        if !self.any() {
-            return None;
-        }
-        let symbol = Symbol::of(block, member);
-        let Some(head) = self.on(symbol).and_then(|rules| rules.head(symbol)) else {
-            return Some(Vec::new());
-        };
-        let lemma = |rule: &'s Arc<Rule>, conditional| {
-            let (of, member) = rule.lemma();
-            (of, member, conditional)
-        };
-        Some(
-            head.rules
-                .iter()
-                .map(|rule| lemma(rule, false))
-                .chain(head.conditional_rules.iter().map(|rule| lemma(rule, true)))
-                .collect(),
-        )
-    }
-
     /// The rules that hold those on a head: of the module of its block,
     /// or of the file. O(log32 of the blocks with rules).
     pub(crate) fn on(self, head: Symbol) -> Option<&'s Rules> {

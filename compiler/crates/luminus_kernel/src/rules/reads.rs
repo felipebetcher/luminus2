@@ -24,8 +24,8 @@ use luminus_terms::{Form, Term};
 
 use crate::rules::evaluate::State;
 use crate::rules::run::Wrong;
-use crate::rules::typed::Work;
 use crate::rules::value::{ClosureNode, Instance};
+use crate::writer::builder::Writer;
 
 /// The mark of a variable read whole, in the place of a field.
 pub(crate) const WHOLE: u32 = u32::MAX;
@@ -36,7 +36,7 @@ impl<'s> State<'s> {
     /// have none.
     pub(crate) fn parts(
         &self,
-        work: &Work<'s>,
+        work: &Writer<'s>,
         instance: Instance,
         term: Term,
         part: &mut dyn FnMut(Term, u32),
@@ -53,7 +53,7 @@ impl<'s> State<'s> {
     /// walked: what the `match` waits on is compared apart.
     pub(crate) fn reads(
         &mut self,
-        work: &Work<'s>,
+        work: &Writer<'s>,
         closure: ClosureNode,
         past_scrutinee: bool,
     ) -> Result<Option<(u32, u32)>, Wrong> {

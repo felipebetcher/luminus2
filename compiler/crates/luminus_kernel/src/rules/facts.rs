@@ -127,6 +127,10 @@ struct NodeOf<'s> {
     /// member, and whether this is the left one.
     ones: Vec<(Node, OneKind, Member, bool)>,
     definable: bool,
+    /// Whether the sort, one that is definable, is closed: its `type`
+    /// was set apart in a block of its own, which states what it is the
+    /// `max` of, so nothing more is a part of it (`close`).
+    closed: bool,
 }
 
 enum Undo {
@@ -137,6 +141,7 @@ enum Undo {
     Pair,
     Below(Node),
     Above,
+    Closed(Node),
 }
 
 /// The facts a check keeps, and who finds the ranks that show they
@@ -229,14 +234,21 @@ impl<'s> Keeping<'s> {
         self.facts.blamed
     }
 
-    /// What the block states of its levels once the walk ended.
+    /// What the block states of its levels by the facts kept so far,
+    /// which stay as they are.
     ///
     /// # Errors
     ///
     /// `Level` where a fact above the sort of a `type` cannot stand, with
     /// the site of the sort, and what reading a block refuses.
-    pub(crate) fn finish(mut self) -> Result<Recorded, (Wrong, Option<Site>)> {
-        self.facts.finish(&mut *self.ranks)
+    pub(crate) fn recorded(&mut self) -> Result<Recorded, (Wrong, Option<Site>)> {
+        self.facts.recorded(&mut *self.ranks)
+    }
+
+    /// Closes the sorts of the `type`s set apart whose sites `kept`
+    /// keeps (`Facts::close`).
+    pub(crate) fn close(&mut self, kept: impl Fn(Site) -> bool) {
+        self.facts.close(kept);
     }
 }
 
@@ -312,6 +324,7 @@ impl<'s> Facts<'s> {
                         leaving: Vec::new(),
                         ones: Vec::new(),
                         definable: false,
+                        closed: false,
                     });
                     self.named.insert(key, node);
                     node
@@ -583,6 +596,9 @@ impl<'s> Facts<'s> {
                 Undo::Above => {
                     self.above.pop();
                 }
+                Undo::Closed(sort) => {
+                    self.nodes[sort as usize].closed = false;
+                }
             }
         }
     }
@@ -598,13 +614,36 @@ impl<'s> Facts<'s> {
     ) -> Result<bool, Wrong> {
         let mark = self.mark();
         let lower = lower.map(|sites| self.node(sites));
-        let upper = upper.map(|sites| self.node(sites));
+        let mut upper = upper.map(|sites| self.node(sites));
         // The sort of a `type` is no level of its own: what is at most it
         // is a part of what it is defined as, and what it is at most is
         // kept of each level it comes to, when the table is written.
         let definable = |solver: &Self, node: Option<Node>| {
             node.filter(|node| solver.nodes[*node as usize].definable)
         };
+        // A closed sort is the `max` of its parts, as its block states:
+        // what is at most it is at most a part that names it as high, or
+        // at most its one part; under a `max` of several it is refused,
+        // as a fact under a `max` a block states is (`level.rs`,
+        // `levels_at_most`).
+        while let Some(sort) =
+            definable(self, upper).filter(|sort| self.nodes[*sort as usize].closed)
+        {
+            let parts = self.below.get(&sort).map(Vec::as_slice).unwrap_or(&[]);
+            let within = |&(part, up): &(Option<Node>, u32)| {
+                up >= steps && (part == lower || lower.is_none())
+            };
+            if (lower.is_none() && steps == 0) || parts.iter().any(within) {
+                return Ok(true);
+            }
+            match parts {
+                [(Some(part), 0)] => upper = Some(*part),
+                _ => {
+                    self.blamed = Some(self.nodes[sort as usize].site).or(self.blamed);
+                    return Ok(false);
+                }
+            }
+        }
         if let Some(sort) = definable(self, upper) {
             self.below.entry(sort).or_default().push((lower, steps));
             self.trail.push(Undo::Below(sort));
@@ -695,11 +734,26 @@ impl<'s> Facts<'s> {
         }
     }
 
+    /// Closes each sort of a `type` of the block in work whose site
+    /// `kept` keeps: the `type` is set apart in a block of its own, whose
+    /// table states what the sort is the `max` of, so from here on what
+    /// is at most the sort is read against those parts (`fact`). O(the
+    /// sorts of the block).
+    fn close(&mut self, kept: impl Fn(Site) -> bool) {
+        for node in 0..self.nodes.len() {
+            let of = &self.nodes[node];
+            if of.definable && !of.closed && of.parent.is_none() && kept(of.site) {
+                self.nodes[node].closed = true;
+                self.trail.push(Undo::Closed(node as Node));
+            }
+        }
+    }
+
     /// Keeps the level of a field as a part of what the sort of its
     /// `type` is defined as. No where the sort is not being defined.
     fn field(&mut self, lower: Option<&[Site]>, steps: u32, sort: &[Site]) -> bool {
         let sort = self.node(sort);
-        if !self.nodes[sort as usize].definable {
+        if !self.nodes[sort as usize].definable || self.nodes[sort as usize].closed {
             return false;
         }
         let lower = lower.map(|sites| self.node(sites));
@@ -750,8 +804,17 @@ impl<'s> Facts<'s> {
     /// What the block states: the facts, the levels raised above what
     /// they read, the mentions made one, and the `max` of each sort of a
     /// `type`. A fact above such a sort is kept first of each level the
-    /// sort comes to, which may close a cycle.
-    fn finish(mut self, ranks: &mut dyn Ranks) -> Result<Recorded, (Wrong, Option<Site>)> {
+    /// sort comes to, which may close a cycle. What is kept to say it is
+    /// forgotten after: the facts stay as they were. O(the facts kept,
+    /// the levels each sort comes to, and the ranks found).
+    fn recorded(&mut self, ranks: &mut dyn Ranks) -> Result<Recorded, (Wrong, Option<Site>)> {
+        let mark = self.mark();
+        let recorded = self.stated(ranks);
+        self.undo(ranks, mark);
+        recorded
+    }
+
+    fn stated(&mut self, ranks: &mut dyn Ranks) -> Result<Recorded, (Wrong, Option<Site>)> {
         let sorts: Vec<Node> = (0..self.nodes.len() as Node)
             .filter(|node| self.nodes[*node as usize].definable)
             .collect();
@@ -761,7 +824,7 @@ impl<'s> Facts<'s> {
             let defined = self.defined(*sort, &mut Vec::new());
             maxes.insert(*sort, defined.map_err(|wrong| (wrong, blame))?);
         }
-        for (sort, steps, upper) in std::mem::take(&mut self.above) {
+        for (sort, steps, upper) in self.above.clone() {
             let blame = Some(self.nodes[sort as usize].site);
             for &(part, height) in &maxes[&sort] {
                 // A part that is the sort of a `type` of another block is
@@ -810,13 +873,13 @@ impl<'s> Facts<'s> {
         facts.sort_unstable();
         let edges = facts
             .into_iter()
-            .map(|((lower, upper), steps)| (path(&self, lower), steps, path(&self, upper)))
+            .map(|((lower, upper), steps)| (path(self, lower), steps, path(self, upper)))
             .collect();
         let mut defined = Vec::new();
         for sort in sorts {
             let parts = maxes[&sort]
                 .iter()
-                .map(|(part, steps)| (path(&self, *part), *steps))
+                .map(|(part, steps)| (path(self, *part), *steps))
                 .collect();
             defined.push((self.nodes[sort as usize].site, parts));
         }

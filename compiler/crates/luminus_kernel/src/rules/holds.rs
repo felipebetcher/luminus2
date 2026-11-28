@@ -45,8 +45,9 @@ use crate::rules::check::Check;
 use crate::rules::count::Spot;
 use crate::rules::evaluate::State;
 use crate::rules::run::Wrong;
-use crate::rules::typed::{Typed, Work};
+use crate::rules::typed::Typed;
 use crate::rules::value::{Global, Value};
+use crate::writer::builder::Writer;
 use luminus_structures::{Map, Set};
 
 /// What a value holds below a path.
@@ -131,7 +132,7 @@ impl<'s> State<'s> {
     /// at all is asked; a question met again adds nothing.
     pub(crate) fn below(
         &mut self,
-        work: &Work<'s>,
+        work: &Writer<'s>,
         (global, path): (Global, &[u32]),
         candidates: &Candidates,
     ) -> Below {
@@ -200,7 +201,7 @@ impl<'s> State<'s> {
 
     /// Whether a definition may not end: its whole value holds what may
     /// not end. Such a definition never unfolds.
-    pub(crate) fn not_ending(&mut self, work: &Work<'s>, global: Global) -> bool {
+    pub(crate) fn not_ending(&mut self, work: &Writer<'s>, global: Global) -> bool {
         self.below(work, (global, &[]), &Candidates::default()) == Below::Whole
     }
 }
@@ -210,8 +211,7 @@ impl<'s> Check<'s> {
     /// not stated yet: one of the cycle in work of a run that writes the
     /// block. The kernel's run reads every one as the block states it.
     fn places_unknown(&mut self, global: Global) -> bool {
-        self.writes()
-            && self.state.block_of(global).is_none()
+        self.state.block_of(global).is_none()
             && self.work.termination(global.member).is_none()
             && matches!(
                 self.state.declaration(&self.work, global),

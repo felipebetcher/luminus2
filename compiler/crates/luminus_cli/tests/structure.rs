@@ -654,10 +654,6 @@ const DECIDERS: &[Decider] = &[
                 "a normal form is a value form: a constructor at its head",
             ),
             (
-                "luminus_kernel/src/oracle/admit.rs method declare_typed",
-                "the declaration of a constructor of the block in work",
-            ),
-            (
                 "luminus_kernel/src/rules/level.rs free places",
                 "the site walk: a constructor's type stands where its former's fields do",
             ),
@@ -2554,33 +2550,6 @@ fn the_decider_of_valid_names_its_roles() {
     );
 }
 
-/// The kernel's oracle and the rules every run runs name nothing of the
-/// writer but its type, as the arm of the block in work (`typed.rs`,
-/// `Work::Writer`): the one door from the rules to the writer, whose arm
-/// for a frozen block writes nothing and holds no open entry. So what
-/// only a run that writes a block reaches is reached through that door,
-/// and `Kernel::admit`, whose work is frozen, reaches none of it.
-#[test]
-fn the_oracle_and_the_rules_name_nothing_of_the_writer() {
-    let mut found = Vec::new();
-    for file in sources() {
-        let name = name_of(&file);
-        if !(name.starts_with("luminus_kernel/src/rules/")
-            || name.starts_with("luminus_kernel/src/oracle/"))
-        {
-            continue;
-        }
-        let text = strip(&std::fs::read_to_string(&file).expect("a source is read"));
-        let door = name == "luminus_kernel/src/rules/typed.rs";
-        for line in text.lines().filter(|line| line.contains("crate::writer")) {
-            if !(door && line.contains("crate::writer::builder::Writer<'s>")) {
-                found.push(format!("{name}: {}", line.trim()));
-            }
-        }
-    }
-    assert!(found.is_empty(), "these name the writer: {found:?}");
-}
-
 /// The functions of the kernel a driver may hand code of its own, each
 /// with why it may. Everywhere else the kernel answers and calls nothing
 /// of whoever drives it, which runs its own code between the two ends of
@@ -2589,14 +2558,11 @@ fn the_oracle_and_the_rules_name_nothing_of_the_writer() {
 /// whoever finds the ranks, the one call of the kernel, and a search of
 /// the proposer's own in `writer/`, which the kernel never runs.
 const HANDED_CODE: &[(&str, &str)] = &[
-    ("luminus_kernel/src/oracle/admit.rs admit", RANKS),
-    ("luminus_kernel/src/oracle/admit.rs admit_shape", RANKS),
-    ("luminus_kernel/src/oracle/admit.rs admit_recorded", RANKS),
     ("luminus_kernel/src/rules/check.rs keep_levels", RANKS),
     (
         "luminus_kernel/src/writer/rule_stands.rs rule_stands",
-        "the proposer's own search for an order its rule ends under, which `Kernel::admit` never \
-         runs: it is handed the proposer's two orders, read by a shared reference",
+        "the proposer's own search for an order its rule ends under, which no rule runs: it is \
+         handed the proposer's two orders, read by a shared reference",
     ),
 ];
 
@@ -3128,10 +3094,6 @@ const TABLES: &[(&str, &str)] = &[
     (
         "luminus_elaborator/src/elaboration.rs Elaboration alias_versions",
         "no answer: the names a block binds to a module, a version for each state of the walk",
-    ),
-    (
-        "luminus_elaborator/src/elaboration.rs Elaboration names_seen",
-        "no answer: the names of other modules looked up, each once, which a module never changes",
     ),
     (
         "luminus_elaborator/src/elaboration.rs Elaboration held",

@@ -46,163 +46,22 @@
 use std::sync::{Arc, Mutex};
 
 use luminus_terms::{
-    Block, Class, Declaration, Form, Known, Member, Read, Shape, Site, Stating, Tag, Target, Term,
+    Block, Class, Declaration, Form, Known, Member, Read, Shape, Site, Stating, Target, Term,
 };
 
-use crate::rules::action::Reason;
 use crate::rules::check::Check;
 use crate::rules::class::{Answer, Held};
 use crate::rules::count::{FaultKind, Obligation};
-use crate::rules::facts::{Keeping, Ranks};
+use crate::rules::facts::LevelsKept;
 use crate::rules::level::check_table;
-use crate::rules::rules_in_force::{InForce, Rule, Rules, Symbol};
+use crate::rules::rules_in_force::{Rule, Rules, Symbol};
 use crate::rules::run::{Limits, Refusal, Wrong};
 use crate::rules::stated::{RowsInForce, StatedRow};
-use crate::rules::termination::AwaitedSignature;
-use crate::rules::typed::Typed;
-use crate::rules::typed::{Expected, Frozen};
-use crate::rules::value::{Environment, Global, Region, Value};
+use crate::rules::typed::{Expected, Typed};
+use crate::rules::value::{Environment, Global, Value};
 use luminus_structures::Map;
 
 impl<'s> Check<'s> {
-    /// Checks the declared type of a member of the block in work: it is a
-    /// type; that of a former ends in a sort; that of a constructor ends
-    /// in its former at the constructor's own leading binders, whose types
-    /// are those of the former's.
-    ///
-    /// # Errors
-    ///
-    /// What the rules refuse, and the unknown a rule waits on.
-    pub(crate) fn declare(&mut self, member: Member) -> Result<(), Refusal> {
-        let declaration = self.work.declaration(member).ok_or(Wrong::Undeclared)?;
-        let type_ = declaration.type_();
-        // The declared type of a definition is walked with its member in
-        // work: a mention there of a member of its own cycle is one of its
-        // own, read against the binders of the type (`termination.rs`).
-        let own = matches!(
-            declaration,
-            Declaration::Definition { .. } | Declaration::Declared { .. }
-        );
-        let signature = match own {
-            true => {
-                self.caller_begins(member);
-                match self.work.tag(type_) == Tag::FunctionType {
-                    true => Some(self.signature_first()),
-                    false => None,
-                }
-            }
-            false => None,
-        };
-        let declared = self.declare_typed(member, declaration, type_, signature);
-        if own {
-            self.caller_ends();
-        }
-        declared
-    }
-
-    fn declare_typed(
-        &mut self,
-        member: Member,
-        declaration: Declaration,
-        type_: Term,
-        signature: Option<AwaitedSignature>,
-    ) -> Result<(), Refusal> {
-        self.enter_erased();
-        // The kind of the type of a constructor says nothing: building a
-        // value is no call, and the class of its type is not known until
-        // every constructor is declared.
-        let typed = match (declaration, self.work.tag(type_)) {
-            (Declaration::Constructor { former, .. }, Tag::FunctionType) => {
-                // Its first binders are the parameters of its former.
-                let parameters = match self.work.declaration(former) {
-                    Some(Declaration::Former { parameters, .. }) => parameters as usize,
-                    _ => return Err(Wrong::Malformed.into()),
-                };
-                self.infer_function_type_levels(type_, Environment::EMPTY, Some(parameters), None)
-                    .and_then(|(typed, levels)| self.is_sort(typed.type_()).map(|_| levels))
-            }
-            _ => {
-                self.leave();
-                let declaring = self.declared_type();
-                let walked = match signature {
-                    Some(signature) => {
-                        self.infer_signature(type_, Environment::EMPTY, signature)?
-                    }
-                    None => self.infer(type_, Environment::EMPTY)?,
-                };
-                drop(declaring.answer(self, walked)?);
-                self.enter_erased();
-                Ok(Vec::new())
-            }
-        };
-        self.leave();
-        let levels = typed?;
-        if self.work.gives_proof(member) {
-            let type_ = self.evaluate(type_, Environment::EMPTY)?;
-            if !self.class_of(type_)?.proposition {
-                return Err(Wrong::ProofNotShown.into());
-            }
-        }
-        match declaration {
-            Declaration::Former {
-                type_, parameters, ..
-            } => self.former(type_, parameters),
-            Declaration::Constructor { type_, former, .. } => {
-                self.constructor(type_, former, &levels)
-            }
-            Declaration::External {
-                type_,
-                mark,
-                variadic,
-                polarities,
-                depth,
-            } => {
-                let type_ = self.evaluate(type_, Environment::EMPTY)?;
-                // `...` stands in the binders of a function type that runs.
-                if let Some(before) = variadic {
-                    let Value::FunctionType(closure) = self.weak_head(type_)? else {
-                        return Err(Wrong::Malformed.into());
-                    };
-                    let telescope = self.telescope_of(closure)?;
-                    if telescope.kind() != Some(luminus_terms::Kind::Runs)
-                        || before > telescope.count()
-                    {
-                        return Err(Wrong::Malformed.into());
-                    }
-                }
-                let declared = self.declared_class(type_, true, mark)?;
-                // A polarity is stated only of a binder of a sort, of a
-                // declaration that gives a sort.
-                let binders = match &declared {
-                    Declared::Sort { binders, .. } => binders.as_slice(),
-                    _ => &[],
-                };
-                for position in 0..luminus_terms::Polarities::BINDERS {
-                    let of_a_sort = binders
-                        .get(position as usize)
-                        .is_some_and(|(_, sort)| *sort);
-                    if polarities.of(position) != luminus_terms::Polarity::Mixed && !of_a_sort {
-                        return Err(Wrong::Malformed.into());
-                    }
-                }
-                // The binder of its depth is one, of the `Natural` or of a
-                // bound of a mask (`judgment.rs`, `depth_binder`).
-                if let Some(position) = depth {
-                    if usize::from(position) >= binders.len() {
-                        return Err(Wrong::Malformed.into());
-                    }
-                    self.depth_binder(type_, &[], position)?;
-                }
-                Ok(())
-            }
-            Declaration::Definition { type_, .. } => {
-                let type_ = self.evaluate(type_, Environment::EMPTY)?;
-                self.declared_class(type_, false, None).map(|_| ())
-            }
-            Declaration::Declared { .. } => Ok(()),
-        }
-    }
-
     /// The rule of a type a declaration writes: it stands where nothing
     /// is counted, and it is a type. Its first step: the erased position
     /// is entered, and the driver walks the type there and keeps it
@@ -344,43 +203,6 @@ impl<'s> Check<'s> {
             return Err(Wrong::Fault(FaultKind::MarkDoesNotFit).into());
         }
         Ok(())
-    }
-
-    /// Checks the body of a member of the block in work against its
-    /// declared type, where it has a body.
-    ///
-    /// # Errors
-    ///
-    /// What the rules refuse, and the unknown a rule waits on.
-    pub(crate) fn define(&mut self, member: Member) -> Result<(), Refusal> {
-        let declaration = self.work.declaration(member).ok_or(Wrong::Undeclared)?;
-        let Declaration::Definition { body, .. } = declaration else {
-            return Ok(());
-        };
-        // A body that is a function is the one whose binders are the
-        // parameters its calls are read against.
-        let awaited = match self.work.tag(body) == Tag::Function {
-            true => Some(self.function_caller_begins(member)),
-            false => {
-                self.caller_begins(member);
-                None
-            }
-        };
-        let checked = self.body_of(member).and_then(|defining| {
-            let expected = defining.expected();
-            if self.acts_by_type(expected.type_())? {
-                self.own_reason();
-            }
-            let walked = match awaited {
-                Some(awaited) => {
-                    self.check_body(body, Environment::EMPTY, expected.type_(), awaited)?
-                }
-                None => self.check(body, Environment::EMPTY, expected.type_())?,
-            };
-            defining.answer(self, walked)
-        });
-        self.caller_ends();
-        checked.map(|_| ())
     }
 
     /// The rule of the body of a definition: it is walked at the type the
@@ -745,7 +567,6 @@ pub struct Kernel {
     shapes: Arc<Mutex<Shapes>>,
     /// The blocks admitted before the run, read beneath its own.
     beneath: AdmittedBlocks,
-    region: Region,
     limits: Limits,
 }
 
@@ -764,20 +585,18 @@ impl Kernel {
             admitted: Arc::default(),
             shapes: Arc::default(),
             beneath: beneath.clone(),
-            region: Region::new(),
             limits,
         }
     }
 
     /// A kernel for another thread of the run: it admits into the same
-    /// set of blocks, with a region of its own.
+    /// set of blocks.
     #[must_use]
     pub fn beside(&self) -> Self {
         Self {
             admitted: Arc::clone(&self.admitted),
             shapes: Arc::clone(&self.shapes),
             beneath: self.beneath.clone(),
-            region: Region::new(),
             limits: self.limits,
         }
     }
@@ -817,45 +636,6 @@ impl Kernel {
         self.limits
     }
 
-    /// Checks a block and admits it, in one walk of its terms. The
-    /// block is shown before it is shared, with who finds the ranks of
-    /// its levels (`facts.rs`): the walk keeps each fact about levels
-    /// its rules ask, the block states them, and the ranks given are
-    /// checked against them. Nothing stands between the walk and the
-    /// check: a block is admitted here or not at all.
-    ///
-    /// `rows` are the members of the library the scope of the block
-    /// answers rows with (`stated.rs`): the same its elaboration was
-    /// given. A rule that asks a row reads the member there whatever the
-    /// block states, and the block may state no other member and none
-    /// where no member answers (`NotStatedAsRead`).
-    ///
-    /// Time: the typing of the terms, what the ranks cost, and O(depth)
-    /// lookups for each fact kept.
-    pub fn admit(
-        &mut self,
-        block: Block,
-        rows: RowsInForce<'_>,
-        ranks: impl Ranks + 'static,
-    ) -> Shown {
-        self.admit_reading(block, rows, ranks, true)
-    }
-
-    /// Admits a block read back from its record, in one walk of its
-    /// terms, as `admit` does, but for what it states it read in a role,
-    /// which stays as the record holds it: its elaboration stated what
-    /// its rules asked while it was written, which holds what the walk
-    /// of its terms asks. A block read back is trusted for nothing: the
-    /// walk types it and states its levels again.
-    pub fn admit_recorded(
-        &mut self,
-        block: Block,
-        rows: RowsInForce<'_>,
-        ranks: impl Ranks + 'static,
-    ) -> Shown {
-        self.admit_reading(block, rows, ranks, false)
-    }
-
     /// Admits a block its elaboration checked: every block it imports is
     /// admitted; each member it states it read in a role is the one the
     /// rows of its scope (`rows`) answer, for every row its rules asked
@@ -865,17 +645,102 @@ impl Kernel {
     /// is walked again.
     pub fn admit_elaborated(
         &mut self,
-        mut block: Block,
+        block: Block,
         (rows, asked): (RowsInForce<'_>, &[StatedRow]),
-        levels: Option<crate::rules::facts::LevelsKept>,
-        sites: &[Option<luminus_terms::Site>],
+        levels: Option<LevelsKept>,
+        sites: &[Option<Site>],
+    ) -> Shown {
+        // What the block states it read in a role is as the rows
+        // answered.
+        let read = |block: &Block| match Stated::of(block) {
+            Ok(stated) => stated.as_read(rows, asked),
+            Err(reason) => Err(Refused {
+                member: None,
+                reason,
+            }),
+        };
+        self.admit_checked(block, read, levels, sites)
+    }
+
+    /// The block of a shape (a `type` that nothing binds,
+    /// `language/syntax.md`, A `type` inside another value) admitted in
+    /// the run or beneath it, where one of the same shape, with the same
+    /// `extra`, stands: the block that is the shape's. `extra` is what the
+    /// proposer adds to the key, compared and never read. O(the words of
+    /// the block), to read and compare its shape.
+    #[must_use]
+    pub fn held_shape(&self, block: &Block, extra: &[u8]) -> Option<Shown> {
+        let key = (block.shape(), extra.to_vec());
+        let held = match self.beneath.shapes.get(&key) {
+            Some(held) => Arc::clone(held),
+            None => Arc::clone(self.shapes.lock().expect("no admission panics").get(&key)?),
+        };
+        Some(Shown {
+            block: Arc::clone(&held),
+            admitted: Ok(Admitted { block: held }),
+            blamed: None,
+        })
+    }
+
+    /// Admits a block that is its shape, which the elaboration that wrote
+    /// it checked, as `admit_elaborated` admits a block, stating the
+    /// levels `levels` gives (`Check::levels_set_apart`). One that stands
+    /// is that shape's from here on, where no thread admitted the shape
+    /// meanwhile: the first kept is the shape's, and is the answer. A
+    /// refused block is not kept, so each that is shown again is refused
+    /// again: the same words get the same answer, whoever shows them
+    /// first. O(the words of the block), and the check of the table.
+    pub fn admit_shape(
+        &mut self,
+        block: Block,
+        extra: Vec<u8>,
+        levels: Option<LevelsKept>,
+        sites: &[Option<Site>],
+    ) -> Shown {
+        let key = (block.shape(), extra);
+        // A shape states no role: the rows its rules asked are the block's
+        // that wrote it, held against what that block states.
+        let read = |block: &Block| {
+            Stated::of(block).map(|_| ()).map_err(|reason| Refused {
+                member: None,
+                reason,
+            })
+        };
+        let shown = self.admit_checked(block, read, levels, sites);
+        if shown.admitted.is_err() {
+            return shown;
+        }
+        let mut shapes = self.shapes.lock().expect("no admission panics");
+        let kept = Arc::clone(
+            shapes
+                .entry(key)
+                .or_insert_with(|| Arc::clone(&shown.block)),
+        );
+        Shown {
+            block: Arc::clone(&kept),
+            admitted: Ok(Admitted { block: kept }),
+            blamed: None,
+        }
+    }
+
+    /// Admits a block whose terms a check typed: every block it imports
+    /// is admitted, what it states it read holds (`read`), and it states
+    /// the levels the check kept, by the sites the block keeps, which
+    /// stand with the ranks given. O(the imports), what `read` costs, and
+    /// the check of the table.
+    fn admit_checked(
+        &mut self,
+        mut block: Block,
+        read: impl FnOnce(&Block) -> Result<(), Refused>,
+        levels: Option<LevelsKept>,
+        sites: &[Option<Site>],
     ) -> Shown {
         let known = |block: &Arc<Block>| Arc::as_ptr(block) as usize;
         let refused = |reason| Refused {
             member: None,
             reason,
         };
-        let frozen_site = |site: luminus_terms::Site| sites.get(site.index()).copied().flatten();
+        let frozen_site = |site: Site| sites.get(site.index()).copied().flatten();
         let all = {
             let admitted = self.admitted.lock().expect("no admission panics");
             block.imports().all(|import| {
@@ -883,18 +748,9 @@ impl Kernel {
                 admitted.contains_key(&key) || self.beneath.blocks.contains_key(&key)
             })
         };
-        if !all {
-            return Shown {
-                block: Arc::new(block),
-                admitted: Err(refused(Wrong::NotAdmitted)),
-                blamed: None,
-            };
-        }
-        // What the block states it read in a role is as the rows
-        // answered.
-        let read = match Stated::of(&block) {
-            Ok(stated) => stated.as_read(rows, asked),
-            Err(reason) => Err(refused(reason)),
+        let read = match all {
+            true => read(&block),
+            false => Err(refused(Wrong::NotAdmitted)),
         };
         if let Err(refused) = read {
             return Shown {
@@ -937,353 +793,6 @@ impl Kernel {
             admitted,
             blamed,
         }
-    }
-
-    /// The admission of a block, in one walk of its terms.
-    fn admit_reading(
-        &mut self,
-        mut block: Block,
-        rows: RowsInForce<'_>,
-        ranks: impl Ranks + 'static,
-        states_what_it_read: bool,
-    ) -> Shown {
-        let refused = |reason| Refused {
-            member: None,
-            reason,
-        };
-        let known = |block: &Arc<Block>| Arc::as_ptr(block) as usize;
-        let admitted = self.admitted.lock().expect("no admission panics");
-        let all = block.imports().all(|import| {
-            let key = known(import);
-            admitted.contains_key(&key) || self.beneath.blocks.contains_key(&key)
-        });
-        drop(admitted);
-        if !all {
-            return Shown {
-                block: Arc::new(block),
-                admitted: Err(refused(Wrong::NotAdmitted)),
-                blamed: None,
-            };
-        }
-        // What a block states of its levels is the walk's to write: the
-        // walk reads the `max` of a sort of the block in work from the
-        // block, so a table stated before it would be read unchecked.
-        block.forget_levels();
-        let (walked, asked, recorded, blamed) = {
-            let stated = match Stated::of(&block) {
-                Ok(stated) => stated,
-                Err(reason) => {
-                    return Shown {
-                        block: Arc::new(block),
-                        admitted: Err(refused(reason)),
-                        blamed: None,
-                    };
-                }
-            };
-            let keeping = Keeping::new(self.limits, Box::new(ranks));
-            let (walked, asked, keeping) =
-                self.walk(&block, Frozen::new(&block), &stated, rows, keeping);
-            let blamed = keeping.blamed();
-            let recorded = keeping.finish();
-            (walked, asked, recorded, blamed)
-        };
-        // What the block states it read in a role is the walk's to keep
-        // too: the rows its rules asked, so that the block states what it
-        // read and no more. A lemma of a rule stays as stated.
-        let asked: luminus_structures::Set<StatedRow> = asked.into_iter().collect();
-        let read: Vec<bool> = block
-            .rules()
-            .iter()
-            .map(|&mention| {
-                stated_member(&block, mention)
-                    .and_then(|(lemma, member)| role_of(lemma, member))
-                    .is_none_or(|(stating, named)| {
-                        asked.contains(&StatedRow::Stating(stating, named))
-                    })
-            })
-            .collect();
-        let mut read = read.into_iter();
-        if states_what_it_read {
-            block.keep_rules(|_| read.next().unwrap_or(true));
-        }
-        let (stated, blamed) = match recorded {
-            Ok(recorded) => {
-                recorded.state(&mut block);
-                (Ok(()), blamed)
-            }
-            Err((reason, site)) => (Err(refused(reason)), site.or(blamed)),
-        };
-        // The ranks are evidence, and the only part of what the block
-        // states that the walk did not derive.
-        let checked = walked
-            .and(stated)
-            .and_then(|()| check_table(&block).map_err(refused));
-        let block = Arc::new(block);
-        let admitted = checked.map(|()| {
-            let mut admitted = self.admitted.lock().expect("no admission panics");
-            admitted.insert(known(&block), Arc::clone(&block));
-            Admitted {
-                block: Arc::clone(&block),
-            }
-        });
-        let blamed = match &admitted {
-            Err(refused) if refused.reason == Wrong::Level => blamed,
-            _ => None,
-        };
-        Shown {
-            block,
-            admitted,
-            blamed,
-        }
-    }
-
-    /// The walk of a block, read as `work`: each member typed by a check
-    /// that keeps the facts about levels its rules ask, which it gives
-    /// back.
-    fn walk<'s>(
-        &mut self,
-        block: &'s Block,
-        work: Frozen<'s>,
-        stated: &'s Stated,
-        rows: RowsInForce<'s>,
-        keeping: Keeping<'s>,
-    ) -> (Result<(), Refused>, Vec<StatedRow>, Keeping<'s>) {
-        let region = std::mem::take(&mut self.region);
-        let ((walked, asked), region, keeping) =
-            Check::keeping(work.into(), region, self.limits, keeping, |check| {
-                // The rules the block states, on every head it reads, and
-                // the members of roles it states it read.
-                check.rules_in_force(InForce::new(&stated.rules, None));
-                check.reading_stated(&stated.mentions);
-                check.rows_in_force(rows);
-                // Before the first member, where the block was begun.
-                check.stand_at(0, 0);
-                let walked = Self::check_members(check, block);
-                let asked = check.take_rows_asked();
-                let walked = walked.and_then(|()| stated.as_read(rows, &asked));
-                (walked, asked)
-            });
-        self.region = region;
-        (walked, asked, keeping)
-    }
-
-    /// Admits a block that is its shape (a `type` that nothing binds,
-    /// `language/syntax.md`, A `type` inside another value): where a
-    /// block of the same shape, with the same `extra`, was admitted in
-    /// the run or beneath it, that block is the answer, and this one is
-    /// dropped; otherwise the block is admitted as `admit` does, and one
-    /// that stands is that shape's from here on. `extra` is what the
-    /// proposer adds to the key, compared and never read. A refused block
-    /// is not kept, so each that is shown again is refused again: the
-    /// same words get the same answer, whoever shows them first.
-    ///
-    /// Time: the words of the block, to read and compare its shape, and
-    /// what `admit` costs where no block of the shape stands.
-    pub fn admit_shape(
-        &mut self,
-        block: Block,
-        extra: Vec<u8>,
-        rows: RowsInForce<'_>,
-        ranks: impl Ranks + 'static,
-    ) -> Shown {
-        let key = (block.shape(), extra);
-        let found = |block: &Arc<Block>| Shown {
-            block: Arc::clone(block),
-            admitted: Ok(Admitted {
-                block: Arc::clone(block),
-            }),
-            blamed: None,
-        };
-        if let Some(block) = self.beneath.shapes.get(&key) {
-            return found(block);
-        }
-        if let Some(block) = self.shapes.lock().expect("no admission panics").get(&key) {
-            return found(block);
-        }
-        let shown = self.admit(block, rows, ranks);
-        if shown.admitted.is_err() {
-            return shown;
-        }
-        // Another thread may have admitted the shape meanwhile: the first
-        // kept is the shape's.
-        let mut shapes = self.shapes.lock().expect("no admission panics");
-        let kept = shapes
-            .entry(key)
-            .or_insert_with(|| Arc::clone(&shown.block));
-        found(kept)
-    }
-
-    /// Types every member of a block, by the rules of a declaration.
-    pub(crate) fn check_members<'s>(check: &mut Check<'s>, block: &Block) -> Result<(), Refused> {
-        let refused = |member| {
-            move |refusal| {
-                let reason = match refusal {
-                    Refusal::Wrong(reason) | Refusal::Differs(reason, _) => reason,
-                    // A frozen block holds no unknown: its forms read
-                    // `Never` where one would stand (`Read for Block`),
-                    // and only the writer makes an open entry. So no rule
-                    // of its walk waits, and one that did would leave the
-                    // block not shown typed.
-                    Refusal::Stuck(_) => Wrong::Malformed,
-                };
-                Refused {
-                    member: Some(member),
-                    reason,
-                }
-            }
-        };
-        let settle = |check: &mut Check<'s>, member| {
-            let faults = check.settle().map_err(|reason| Refused {
-                member: Some(member),
-                reason,
-            })?;
-            match faults.iter().find(|fault| !fault.kind.is_warning()) {
-                Some(fault) => Err(Refused {
-                    member: Some(member),
-                    reason: Wrong::Fault(fault.kind),
-                }),
-                None => Ok(()),
-            }
-        };
-        // What a declaration owes of a class is asked once every member
-        // is declared: a `type` has its class with its last constructor.
-        let position = |member| {
-            block.written(member).ok_or(Refused {
-                member: Some(member),
-                reason: Wrong::Position,
-            })
-        };
-        // Each member is checked within the budgets of the run, or `n`
-        // times each where the block states `budget(n)` on it.
-        let run = check.limits();
-        let within = |check: &mut Check<'s>, member| {
-            check.within(run.times(block.budget(member)));
-        };
-        check.declaring(true);
-        // What the declared type of each member mentions of its own
-        // cycle, read against its binders, beside what its body does.
-        let mut mentioned = Vec::new();
-        let (mut declared, mut at) = (0, 0);
-        for member in block.members() {
-            within(check, member);
-            at = position(member)?.declared;
-            check.stand_at(at, declared);
-            check.declare(member).map_err(refused(member))?;
-            mentioned.push(check.take_mentions().map_err(|reason| Refused {
-                member: Some(member),
-                reason,
-            })?);
-            declared += 1;
-        }
-        // Every member is declared where what they owe is asked.
-        check.stand_at(at, declared);
-        check.declaring(false);
-        if let Some(last) = block.members().last() {
-            settle(check, last)?;
-        }
-        // Positivity is asked of the types of the block together, once
-        // each is declared with its constructors.
-        let formers: Vec<Member> = block
-            .members()
-            .filter(|member| matches!(block.declaration(*member), Some(Declaration::Former { .. })))
-            .collect();
-        check.stand_at(u32::MAX, u32::MAX);
-        if let Some(last) = formers.last() {
-            let broken = check.positive(&formers).map_err(refused(*last))?;
-            if let Some((constructor, _)) = broken {
-                return Err(Refused {
-                    member: Some(constructor),
-                    reason: Wrong::Positivity,
-                });
-            }
-            let stored = check
-                .stored_of_its_thread(&formers)
-                .map_err(refused(*last))?;
-            if let Some((constructor, _)) = stored {
-                return Err(Refused {
-                    member: Some(constructor),
-                    reason: Wrong::OfItsThreadStored,
-                });
-            }
-        }
-        // The class a `type` states is read off all its constructors,
-        // and so is the shape of a name the rules know.
-        for member in block.members() {
-            within(check, member);
-            check.stated_class_fits(member).map_err(refused(member))?;
-            check.proposition_holds(member).map_err(refused(member))?;
-            check.stated_known(member).map_err(refused(member))?;
-        }
-        // A declared type runs nothing.
-        check.take_reasons();
-        let mut instances = crate::rules::copies::Cycles::default();
-        for (member, mut mentions) in block.members().zip(mentioned) {
-            within(check, member);
-            check.stand_at(position(member)?.defined, u32::MAX);
-            check.define(member).map_err(refused(member))?;
-            settle(check, member)?;
-            // Each call inside a cycle, in the declared type or the body,
-            // is smaller by the lists stated.
-            mentions.extend(check.take_mentions().map_err(|reason| Refused {
-                member: Some(member),
-                reason,
-            })?);
-            check
-                .stated_termination(member, &mentions)
-                .map_err(|reason| Refused {
-                    member: Some(member),
-                    reason,
-                })?;
-            for mention in &mentions {
-                for handed in &mention.handed {
-                    instances.hands(
-                        (mention.caller, handed.from),
-                        (mention.callee, handed.to),
-                        handed.grows,
-                        mention.caller,
-                    );
-                }
-            }
-            // What its body holds that may not end is stated.
-            let not_ending = check.take_not_ending();
-            check
-                .stated_holds(member, &not_ending)
-                .map_err(|reason| Refused {
-                    member: Some(member),
-                    reason,
-                })?;
-            // What is stated of the member is what its body shows.
-            let reasons: Vec<Reason> = check
-                .take_reasons()
-                .into_iter()
-                .map(|(_, reason)| reason)
-                .collect();
-            check
-                .stated_action(member, &reasons)
-                .map_err(|reason| Refused {
-                    member: Some(member),
-                    reason,
-                })?;
-        }
-        // No instance binder grows around a cycle of the block.
-        if let Some(&member) = instances.growing().first() {
-            return Err(Refused {
-                member: Some(member),
-                reason: Wrong::InstanceGrows,
-            });
-        }
-        // Each copy the block demands gives what it owes.
-        let walked = check.copies_demanded().map_err(|reason| Refused {
-            member: None,
-            reason,
-        })?;
-        if let Some((stopped, member, _)) = walked.stopped.first() {
-            return Err(Refused {
-                member: *member,
-                reason: Wrong::CopyFails(stopped.stopped()),
-            });
-        }
-        Ok(())
     }
 }
 

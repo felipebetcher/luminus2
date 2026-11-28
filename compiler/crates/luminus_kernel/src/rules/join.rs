@@ -199,7 +199,7 @@ impl DeclaringJoin {
         check.state.region.locals[local.0].origin = Origin::Join { function: None };
         // The statement stands before its own name.
         let at = sequence.next_at();
-        let written = match check.writes() && sequence.writes {
+        let written = match sequence.writes {
             true => Some(check.statement_part(at, 0, &written)?),
             false => None,
         };
@@ -421,7 +421,7 @@ impl LabelTyped {
         check.state.region.locals[local.0].origin = Origin::Join { function: None };
         check.label_entry_begins(local);
         let at = sequence.next_at();
-        let written = match check.writes() && sequence.writes {
+        let written = match sequence.writes {
             true => Some(check.statement_part(at, 0, &written)?),
             false => None,
         };

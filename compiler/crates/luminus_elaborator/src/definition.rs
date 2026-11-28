@@ -185,7 +185,7 @@ pub fn elaborate<'s>(
 ) -> (Elaborated, Region) {
     let first = statements[source.statements[0] as usize];
     let mut check = Elaborator {
-        check: Check::new(luminus_kernel::Writer::new().into(), region, limits),
+        check: Check::new(luminus_kernel::Writer::new(), region, limits),
         elaboration: Elaboration::new((statements, first), (names, program), kernel),
     };
     // The levels of the block are what its rules ask of them.

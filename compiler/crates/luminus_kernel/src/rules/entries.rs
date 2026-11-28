@@ -54,8 +54,8 @@ use luminus_terms::{Kind, Read as _, Term};
 use crate::rules::action::{Leaned, Verdict};
 use crate::rules::check::Check;
 use crate::rules::run::{Given, Refusal, Wrong};
-use crate::rules::typed::Work;
 use crate::rules::value::{Environment, Value};
+use crate::writer::builder::Writer;
 
 /// What indexes the table: an unknown of the writer, or the unknown of a
 /// frozen block, of which there is none.
@@ -325,7 +325,7 @@ impl Entries {
     /// made and given since is open no more either way. What the driver
     /// was not told of them it is never told; what it took inside the
     /// attempt it takes back itself.
-    pub(crate) fn back<'s>(&mut self, mark: EntriesMark, work: &mut Work<'s>) {
+    pub(crate) fn back<'s>(&mut self, mark: EntriesMark, work: &mut Writer<'s>) {
         self.told.truncate(mark.told);
         self.kinds_waiting.truncate(mark.kinds_waiting);
         self.stated_waiting.truncate(mark.stated_waiting);
@@ -375,7 +375,7 @@ impl<'s> Check<'s> {
         type_: Value,
         environment: Environment,
     ) -> Result<(), Wrong> {
-        if self.state.region.depth(environment) != Work::unknown_depth(&self.work, unknown) {
+        if self.state.region.depth(environment) != self.work.unknown_depth(unknown) {
             return Err(Wrong::Malformed);
         }
         self.entries.make(unknown, Entry::Of { type_, environment });

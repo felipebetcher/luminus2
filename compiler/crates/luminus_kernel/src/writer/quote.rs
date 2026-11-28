@@ -491,7 +491,7 @@ pub fn quote_abstracting<'s>(
 
 impl Quote {
     fn builder<'a, 's>(check: &'a mut Check<'s>) -> &'a mut TermBuilder<'s> {
-        &mut check.work.writer_mut().builder
+        &mut check.work.builder
     }
 
     /// Writes a value in the scope of the quote, and leaves the builder
@@ -1056,11 +1056,7 @@ impl Quote {
         if statements.is_empty() {
             return Ok(result);
         }
-        Ok(check
-            .work
-            .writer_mut()
-            .builder
-            .sequence(&statements, &names, result))
+        Ok(check.work.builder.sequence(&statements, &names, result))
     }
 
     /// A statement that binds a join point: its type, then its name,
@@ -1174,7 +1170,7 @@ impl Quote {
                 check.recursion.own_written += 1;
                 Mention::Own(mentioned.member)
             }
-            Some(block) => check.work.writer_mut().import(block, mentioned.member),
+            Some(block) => check.work.import(block, mentioned.member),
         };
         Self::builder(check).mention(target, site)
     }
@@ -1671,11 +1667,7 @@ impl Quote {
         let (motive, _) = check.branch_body(closure, Arm::Motive, &[local])?;
         let motive = self.body(check, motive)?;
         self.bound.truncate(bound);
-        let motive = check
-            .work
-            .writer_mut()
-            .builder
-            .branch(&[(bound_variable, None)], motive);
+        let motive = check.work.builder.branch(&[(bound_variable, None)], motive);
         let (written, default) = check.branches(closure)?;
         let mut branches = Vec::with_capacity(written.len());
         for (number, fields) in written {
@@ -1720,7 +1712,6 @@ impl Quote {
         };
         Ok(check
             .work
-            .writer_mut()
             .builder
             .match_respecting(scrutinee, motive, &branches, default, respects))
     }

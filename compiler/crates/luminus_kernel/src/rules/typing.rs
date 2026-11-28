@@ -471,7 +471,7 @@ impl Valued {
             &members,
         )?;
         check.local_holds(named, holding);
-        if check.writes() && sequence.writes {
+        if sequence.writes {
             let at = sequence.next_at();
             let stated = match &binding.written {
                 Some(written) => check.statement_part(at, 0, written)?,
@@ -1749,7 +1749,7 @@ impl<'s> Check<'s> {
             names: self.names(environment, slots),
             expected,
             owes: false,
-            writes: self.writes() && Check::<'s>::existing(node).is_none(),
+            writes: Check::<'s>::existing(node).is_none(),
             written: Statements::default(),
             opened: Vec::new(),
             depth: self.work.depth(),
@@ -1861,9 +1861,7 @@ impl<'s> Check<'s> {
     /// Opens, in the writer, the binder of the next name of a sequence a
     /// rule writes, and stands the writer inside it.
     pub(crate) fn named_in(&mut self, sequence: &mut Sequence, name: Option<Name>) {
-        let Some(node) = self.fresh() else {
-            return;
-        };
+        let node = Fresh::NEW;
         // The name the writer binds is the value at its level inside the
         // sequence, given already.
         let level = self.work.depth();
@@ -1977,7 +1975,7 @@ impl<'s> Check<'s> {
                 None => false,
             };
         self.room(sequence, count);
-        if self.writes() && sequence.writes {
+        if sequence.writes {
             let value = self.statement_part(sequence.next_at(), 0, &value)?;
             sequence.push_written(luminus_terms::Bound::Open {
                 value,

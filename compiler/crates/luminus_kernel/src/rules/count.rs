@@ -3350,9 +3350,7 @@ impl<'s> Check<'s> {
         if let (Ok(kind), false) = (&found, unwhole) {
             return Ok(Kinded::Is(*kind));
         }
-        let Some(unknown) = self.work.kind_unknown() else {
-            return found.map(Kinded::Is);
-        };
+        let unknown = self.work.kind_unknown();
         self.kind_entry_made(unknown);
         let question = KindQuestion {
             unknown,
@@ -3583,12 +3581,6 @@ impl<'s> Check<'s> {
     /// (`member_begins`).
     pub fn take_reasons(&mut self) -> Vec<(Option<Member>, Reason)> {
         std::mem::take(&mut self.count.reasons)
-    }
-
-    /// A reason of the member in work that no part of its body gives:
-    /// its type.
-    pub(crate) fn own_reason(&mut self) {
-        self.count.reasons.push((None, Reason::Own));
     }
 
     /// Says that what is walked until `member_ends` is the function of

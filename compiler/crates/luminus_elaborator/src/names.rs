@@ -692,13 +692,6 @@ impl Names {
         self.shapes.get(&address)
     }
 
-    /// Whether a block is the block of a shape the file wrote. O(1)
-    /// expected.
-    #[must_use]
-    pub fn writes_shape(&self, block: &Arc<Block>) -> bool {
-        self.shapes.contains_key(&(Arc::as_ptr(block) as usize))
-    }
-
     /// The constructors of the former of a block, as the file holds
     /// them: the first member of the block of a shape is its former.
     /// O(1) expected.
@@ -707,12 +700,6 @@ impl Names {
         self.types
             .get(&(Arc::as_ptr(block) as usize, former))
             .map(Vec::as_slice)
-    }
-
-    /// The name of the module the file is.
-    #[must_use]
-    pub fn module_name(&self) -> &str {
-        &self.header.name
     }
 
     /// What the file is in its run.
@@ -973,18 +960,6 @@ impl Program {
     /// The module of a block of another file.
     pub(crate) fn home(&self, block: usize) -> Option<&Arc<Module>> {
         self.homes.get(&block)
-    }
-
-    /// The module of a block of another file. O(log32 of the blocks).
-    #[must_use]
-    pub fn home_of(&self, block: &Arc<Block>) -> Option<&Arc<Module>> {
-        self.home(Arc::as_ptr(block) as usize)
-    }
-
-    /// The module of a name. O(log32 of the modules).
-    #[must_use]
-    pub fn module_named(&self, name: &str) -> Option<&Arc<Module>> {
-        self.named.get(&name.to_owned())
     }
 
     /// The instance a module of the run declares at a slot, and the names

@@ -126,14 +126,6 @@ impl Block {
         &self.store.rules
     }
 
-    /// Keeps of the mentions the block states it read those `read`
-    /// answers yes for, in their order. The kernel does once its walk
-    /// ends, before the block is shared, so that a block states what its
-    /// rules read and no more. O(the mentions).
-    pub fn keep_rules(&mut self, mut read: impl FnMut(Term) -> bool) {
-        self.store.rules.retain(|&rule| read(rule));
-    }
-
     /// What the block states of its levels.
     #[must_use]
     pub fn levels(&self) -> &Levels {
@@ -181,15 +173,6 @@ impl Block {
         self.store.imports.iter().map(|(block, _)| block)
     }
 
-    /// The member each slot of the table of imports names, with its
-    /// block, in the order of the slots.
-    pub fn imported_members(&self) -> impl Iterator<Item = (&Arc<Block>, Member)> {
-        self.store
-            .imports
-            .iter()
-            .map(|(block, member)| (block, *member))
-    }
-
     /// How many sites the mentions and the sorts of the block write.
     #[must_use]
     pub fn sites(&self) -> u32 {
@@ -199,13 +182,6 @@ impl Block {
     #[must_use]
     pub fn name(&self, name: Name) -> &str {
         self.store.names.text(name)
-    }
-
-    /// How many sites the terms of the block lay out beside their
-    /// structures (`share.rs`).
-    #[must_use]
-    pub fn sites_laid_out(&self) -> usize {
-        self.store.site_words.len()
     }
 
     /// How many structures the block holds: a term and every term that

@@ -436,11 +436,19 @@ fn shaped<'s>(check: &mut Elaborator<'s>, former: Member) -> Elab<Typed> {
         return own(check, former);
     };
     let key = crate::definition::shape_key(&run.own_types, former);
-    let limits = run.kernel.limits();
-    let rows = run.rows_in_force();
-    let shown = run
-        .kernel
-        .admit_shape(block, key, rows, luminus_kernel::LeastRanks::new(limits));
+    // A shape new to the run states the levels the check kept of its
+    // members, and from here on the check reads the sort of the `type`
+    // as the block of the shape states it.
+    let shown = match run.kernel.held_shape(&block, &key) {
+        Some(held) => held,
+        None => {
+            let levels = check.check.levels_set_apart();
+            let run = &mut check.elaboration;
+            run.kernel.admit_shape(block, key, levels, &sites)
+        }
+    };
+    check.check.close_sorts(&sites);
+    let run = &mut check.elaboration;
     if let Err(refused) = shown.admitted {
         let places: Vec<crate::names::Place> = group
             .iter()

@@ -22,7 +22,6 @@ use crate::rules::copies::Cycles;
 use crate::rules::holds::HoldsQuestion;
 use crate::rules::run::{Refusal, Wrong};
 use crate::rules::termination::CycleMention;
-use crate::rules::typed::Work;
 use crate::rules::value::Environment;
 
 /// What the statements that ended logged, kept until the block ends.
@@ -94,10 +93,7 @@ impl Check<'_> {
     ///
     /// The first statement that does not stand, with its member.
     pub fn block_stated(&mut self) -> Result<(), Refused> {
-        let members: Vec<Member> = match &self.work {
-            Work::Writer(writer) => writer.members().collect(),
-            Work::Frozen(_) => return Ok(()),
-        };
+        let members: Vec<Member> = self.work.members().collect();
         let ended = std::mem::take(&mut self.ended);
         let refused = |member| {
             move |reason| Refused {

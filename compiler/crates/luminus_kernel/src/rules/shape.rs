@@ -898,7 +898,7 @@ impl<'s> Check<'s> {
     ///
     /// `Undeclared` where the member has no type yet.
     pub fn declared_type_of(&mut self, target: Target) -> Result<Value, Wrong> {
-        if self.writes() && self.keeps_facts() {
+        if self.keeps_facts() {
             let site = self.member_site(target)?;
             self.enter_erased();
             let type_ = self.mention_type(target, site);
