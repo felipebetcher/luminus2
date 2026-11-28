@@ -25,7 +25,9 @@
 //! **A tag that is a number of the scope.** A byte of the tag that is
 //! `number(n = t)` with `t` no closed number takes the digit the facts in
 //! scope fix: of the digits the constructors left by the bytes below have
-//! there, the first `t == d` the driver proves, asked quietly. Where none
+//! there, the first `t == d` the driver proves, a part whose proof is a
+//! hypothesis of the fields, `d` made by the rule of a number at the type
+//! of `t` (`number_of`), as a literal is, whoever wrote the type. Where none
 //! is proved, the hole fails naming the split of the first `t == d` not
 //! decided on the path (`Split::Equality`), so that the stage of cases
 //! asks again under each decision (`cases.rs`); past the last digit no
@@ -101,7 +103,13 @@ pub(crate) fn valid(check: &mut Elaborator<'_>, goal: &Goal<'_>) -> Elab<Answer>
 /// Whether the bytes are `to_bytes(item)` at a type that converts with
 /// `T`, as they stand.
 fn own_bytes(check: &mut Elaborator<'_>, held: Value, bytes: Value) -> Elab<bool> {
-    let Some(call) = crate::roles::library_call(check, bytes, &[Role::ToBytes])? else {
+    let Some(call) = crate::roles::library_call(
+        check,
+        crate::shapes::Stands::AsItStands,
+        bytes,
+        &[Role::ToBytes],
+    )?
+    else {
         return Ok(false);
     };
     let [of, _] = call[..] else {
@@ -184,7 +192,13 @@ type Asked = (Target, Value, Value);
 /// The constructor of `Valid`, `T` and the bytes, where the type is
 /// `Valid(T, bytes)`.
 fn asked(check: &mut Elaborator<'_>, type_: Value) -> Elab<Option<Asked>> {
-    let Some(call) = crate::roles::library_call(check, type_, &[Role::Valid])? else {
+    let Some(call) = crate::roles::library_call(
+        check,
+        crate::shapes::Stands::AsItStands,
+        type_,
+        &[Role::Valid],
+    )?
+    else {
         let weak = check.weak_head(type_)?;
         return asked_rigid(check, weak);
     };
@@ -199,7 +213,9 @@ fn asked_rigid(check: &mut Elaborator<'_>, weak: Value) -> Elab<Option<Asked>> {
     let Some((block, valid)) = check.elaboration.role(Role::Valid) else {
         return Ok(None);
     };
-    let (Shape::Rigid(asked, Some(arguments)), _) = check.shape(weak)? else {
+    let Some((asked, Some(arguments))) =
+        crate::shapes::called(check, crate::shapes::Stands::AsItStands, weak)?
+    else {
         return Ok(None);
     };
     if asked.member != valid
@@ -347,7 +363,13 @@ fn reason(field: usize) -> &'static str {
 /// `.Exact` at `from_bytes` of a proof of `Valid` of the bytes, each
 /// field a part. LUS3005 where none holds.
 pub(crate) fn kept(check: &mut Elaborator<'_>, goal: &Goal<'_>) -> Elab<Answer> {
-    let Some(call) = crate::roles::library_call(check, goal.type_(), &[Role::Kept])? else {
+    let Some(call) = crate::roles::library_call(
+        check,
+        crate::shapes::Stands::AsItStands,
+        goal.type_(),
+        &[Role::Kept],
+    )?
+    else {
         return kept_rigid(check, goal);
     };
     let [held, bytes, part] = call[..] else {
@@ -361,8 +383,9 @@ fn kept_rigid(check: &mut Elaborator<'_>, goal: &Goal<'_>) -> Elab<Answer> {
     let Some((block, kept)) = check.elaboration.role(Role::Kept) else {
         return Ok(Answer::NotMine);
     };
-    let weak = check.weak_head(goal.type_())?;
-    let (Shape::Rigid(asked, Some(arguments)), _) = check.shape(weak)? else {
+    let Some((asked, Some(arguments))) =
+        crate::shapes::called(check, crate::shapes::Stands::AsItStands, goal.type_())?
+    else {
         return Ok(Answer::NotMine);
     };
     if asked.member != kept
@@ -477,7 +500,13 @@ fn alone_proved(
 /// hand by `held_bounded`; otherwise the goal it computes to, with the
 /// bound of each value in hand it reads a hypothesis.
 pub(crate) fn bounded(check: &mut Elaborator<'_>, goal: &Goal<'_>) -> Elab<Answer> {
-    let Some(call) = crate::roles::library_call(check, goal.type_(), &[Role::Bounded])? else {
+    let Some(call) = crate::roles::library_call(
+        check,
+        crate::shapes::Stands::AsItStands,
+        goal.type_(),
+        &[Role::Bounded],
+    )?
+    else {
         return Ok(Answer::NotMine);
     };
     let [held, value] = call[..] else {
@@ -497,7 +526,14 @@ pub(crate) fn bounded(check: &mut Elaborator<'_>, goal: &Goal<'_>) -> Elab<Answe
     }
     // What `Bounded` computes to: a goal of another head, or none.
     let opened = check.weak_head(asked)?;
-    if crate::roles::library_call(check, opened, &[Role::Bounded])?.is_some() {
+    if crate::roles::library_call(
+        check,
+        crate::shapes::Stands::AsItStands,
+        opened,
+        &[Role::Bounded],
+    )?
+    .is_some()
+    {
         return not_bounded(check, Answer::NotMine, (held, value));
     }
     let mut hypotheses = Vec::new();
@@ -588,7 +624,9 @@ fn in_hand_read(
                 }
             }
             _ => {
-                if let (Shape::Rigid(_, Some(arguments)), _) = check.shape(value)? {
+                if let Some((_, Some(arguments))) =
+                    crate::shapes::called(check, crate::shapes::Stands::AsItStands, value)?
+                {
                     for position in 0..arguments.count() {
                         work.push(check.argument_at(arguments, position)?);
                     }
@@ -600,8 +638,9 @@ fn in_hand_read(
 }
 
 /// What reading a value keeps: the goal, the steps of the parts it asked,
-/// the bytes, the list they are read as, and for each integer read the
-/// equation of its bytes with its word, a hypothesis of the fields.
+/// the bytes, the list they are read as, and the facts the fields read:
+/// for each integer read the equation of its bytes with its word, and for
+/// each digit of a tag of the scope its equation with the number.
 struct Reading<'r, 'g> {
     goal: &'r Goal<'g>,
     steps: &'r mut Vec<ProofStep>,
@@ -646,7 +685,9 @@ impl Bytes {
         let mut rest = bytes;
         loop {
             let weak = check.constructor_written(rest)?;
-            let (Shape::Rigid(_, Some(fields)), _) = check.shape(weak)? else {
+            let Some((_, Some(fields))) =
+                crate::shapes::called(check, crate::shapes::Stands::AsItStands, weak)?
+            else {
                 break;
             };
             match fields.count() {
@@ -723,14 +764,27 @@ impl Bytes {
 
 /// `values` where the bytes are `contents(numbers(values))`.
 fn numbers_of(check: &mut Elaborator<'_>, bytes: Value) -> Elab<Option<Value>> {
-    let Some(call) = crate::roles::library_call(check, bytes, &[Role::Contents])? else {
+    let Some(call) = crate::roles::library_call(
+        check,
+        crate::shapes::Stands::AsItStands,
+        bytes,
+        &[Role::Contents],
+    )?
+    else {
         return Ok(None);
     };
     let [_, list] = call[..] else {
         return Ok(None);
     };
     Ok(
-        match crate::roles::library_call(check, list, &[Role::Numbers])?.as_deref() {
+        match crate::roles::library_call(
+            check,
+            crate::shapes::Stands::AsItStands,
+            list,
+            &[Role::Numbers],
+        )?
+        .as_deref()
+        {
             Some([values]) => Some(*values),
             _ => None,
         },
@@ -977,8 +1031,9 @@ fn stretch_scalar(
     let at = natural(check, reading.natural, at)?;
     let (made, lemma, first) = match kind {
         ScalarKind::Number { .. } => {
-            let weak = check.weak_head(held)?;
-            let (Shape::Rigid(_, Some(arguments)), _) = check.shape(weak)? else {
+            let Some((_, Some(arguments))) =
+                crate::shapes::called(check, crate::shapes::Stands::AsItStands, held)?
+            else {
                 return Ok(None);
             };
             if arguments.count() != 2 {
@@ -1089,7 +1144,13 @@ fn tag_number(
         let Some(byte) = contents::initialized_value(check, *content)? else {
             return Ok(Err(Unread::Because(NOT_READ)));
         };
-        let Some(call) = crate::roles::library_call(check, byte, &[Role::Number])? else {
+        let Some(call) = crate::roles::library_call(
+            check,
+            crate::shapes::Stands::AsItStands,
+            byte,
+            &[Role::Number],
+        )?
+        else {
             return Ok(Err(Unread::Because(NOT_READ)));
         };
         let [n] = call[..] else {
@@ -1132,7 +1193,7 @@ fn digit_of_scope(
         .unwrap_or_default();
     let mut undecided = None;
     for digit in digits {
-        let Some(literal) = check.natural_like(n, &words(digit))? else {
+        let Some(literal) = number_of(check, of, digit)? else {
             continue;
         };
         let Some(equation) =
@@ -1140,7 +1201,13 @@ fn digit_of_scope(
         else {
             continue;
         };
-        if let Answer::Proved(_) = reading.goal.part(check, equation, &[])? {
+        // The digit proved is a hypothesis of the fields: `read` compares
+        // the tag's byte with the number of the constructor.
+        if let Ok(proof) = reading
+            .goal
+            .named_part(check, equation, &[], reading.steps)?
+        {
+            reading.words.push((proof, equation));
             return Ok(Ok(digit));
         }
         let mut split_before = false;
@@ -1162,6 +1229,33 @@ fn digit_of_scope(
         Some(split) => Unread::Splits(vec![split]),
         None => Unread::Because(NOT_READ),
     }))
+}
+
+/// The number `number` at the type `of`, by the rule of a number, the one
+/// every literal of the source goes through (`Check::number`): it reads
+/// the type by its role (`Check::numeric`), the `Natural` or an integer
+/// type of a closed sign and width, so a digit is made at the type of the
+/// byte it is compared with, whoever wrote that type. None where the
+/// number is of no such type or does not fit it.
+fn number_of(check: &mut Elaborator<'_>, of: Value, number: u64) -> Elab<Option<Value>> {
+    let written = check.written_typed(of)?;
+    let expected = check.as_expected(&written)?;
+    let magnitude = words(number);
+    let made = check.walked_apart(move |check| {
+        Ok::<_, crate::elaboration::Stop>(check.number(
+            luminus_kernel::Fresh::NEW,
+            expected,
+            false,
+            &magnitude,
+        )?)
+    });
+    match made {
+        Ok(typed) => Ok(Some(check.value(&typed)?)),
+        Err(crate::elaboration::Stop::Refusal(luminus_kernel::Refusal::Wrong(
+            luminus_kernel::Wrong::DoesNotFit | luminus_kernel::Wrong::NoNumber,
+        ))) => Ok(None),
+        Err(other) => Err(other),
+    }
 }
 
 /// The chain of fields of the record of the constructor `chosen` in a
@@ -1193,7 +1287,13 @@ fn closed_bytes(check: &mut Elaborator<'_>, contents: &[Value]) -> Elab<Option<V
         let Some(byte) = contents::initialized_value(check, *content)? else {
             return Ok(None);
         };
-        let Some(call) = crate::roles::library_call(check, byte, &[Role::Number])? else {
+        let Some(call) = crate::roles::library_call(
+            check,
+            crate::shapes::Stands::AsItStands,
+            byte,
+            &[Role::Number],
+        )?
+        else {
             return Ok(None);
         };
         let [n] = call[..] else {
@@ -1211,8 +1311,9 @@ fn closed_bytes(check: &mut Elaborator<'_>, contents: &[Value]) -> Elab<Option<V
 /// numbers written there, then of `take(k, drop(j, values))` of the
 /// stretch.
 fn integer(check: &mut Elaborator<'_>, held: Value, window: &Window) -> Elab<Option<Value>> {
-    let weak = check.weak_head(held)?;
-    let (Shape::Rigid(_, Some(arguments)), _) = check.shape(weak)? else {
+    let Some((_, Some(arguments))) =
+        crate::shapes::called(check, crate::shapes::Stands::AsItStands, held)?
+    else {
         return Ok(None);
     };
     if arguments.count() != 2 {
@@ -1242,7 +1343,13 @@ fn integer(check: &mut Elaborator<'_>, held: Value, window: &Window) -> Elab<Opt
         let Some(byte) = contents::initialized_value(check, *content)? else {
             return Ok(None);
         };
-        let Some(call) = crate::roles::library_call(check, byte, &[Role::Number])? else {
+        let Some(call) = crate::roles::library_call(
+            check,
+            crate::shapes::Stands::AsItStands,
+            byte,
+            &[Role::Number],
+        )?
+        else {
             return Ok(None);
         };
         let [n] = call[..] else {
@@ -1275,8 +1382,9 @@ fn word_read(
     (held, value): (Value, Value),
     (start, size): (u64, u64),
 ) -> Elab<bool> {
-    let weak = check.weak_head(held)?;
-    let (Shape::Rigid(_, Some(arguments)), _) = check.shape(weak)? else {
+    let Some((_, Some(arguments))) =
+        crate::shapes::called(check, crate::shapes::Stands::AsItStands, held)?
+    else {
         return Ok(false);
     };
     if arguments.count() != 2 {
@@ -1349,7 +1457,13 @@ fn address(check: &mut Elaborator<'_>, held: Value, window: &Window) -> Elab<Opt
         let Some(byte) = contents::initialized_value(check, *content)? else {
             return Ok(None);
         };
-        let Some(call) = crate::roles::library_call(check, byte, &[Role::Piece])? else {
+        let Some(call) = crate::roles::library_call(
+            check,
+            crate::shapes::Stands::AsItStands,
+            byte,
+            &[Role::Piece],
+        )?
+        else {
             return Ok(None);
         };
         let [pointed, address, k] = call[..] else {
@@ -1459,8 +1573,9 @@ fn array(
 
 /// `T` of a former of one argument at it, as `Pointer(T)` or `List(T)`.
 fn pointed_type(check: &mut Elaborator<'_>, held: Value) -> Elab<Option<Value>> {
-    let weak = check.weak_head(held)?;
-    let (Shape::Rigid(_, Some(arguments)), _) = check.shape(weak)? else {
+    let Some((_, Some(arguments))) =
+        crate::shapes::called(check, crate::shapes::Stands::AsItStands, held)?
+    else {
         return Ok(None);
     };
     if arguments.count() != 1 {
@@ -1544,43 +1659,49 @@ fn record(
     let not_read = Ok(Err(Unread::Because(NOT_READ)));
     // The types of the fields, from the constructor or the tuple type.
     let weak = check.weak_head(held)?;
-    let (target, mut telescope, parameters) = match check.shape(weak)? {
-        (Shape::TupleType, _) => (
-            None,
-            check.open(weak).map_err(crate::elaboration::Stop::from)?,
-            Vec::new(),
-        ),
-        (Shape::Rigid(former, arguments), _) => {
-            let Some(constructors) = check.elaboration.constructors(former.block, former.member)
-            else {
-                return not_read;
-            };
-            let place = usize::try_from(chosen.unwrap_or(0)).unwrap_or(usize::MAX);
-            let Some(constructor) = constructors.get(place).map(|c| c.member) else {
-                return not_read;
-            };
-            let target = match former.block {
-                Some(block) => check.writer_mut().import(block, constructor),
-                None => Target::Own(constructor),
-            };
-            let mut parameters = Vec::new();
-            if let Some(arguments) = arguments {
-                for position in 0..arguments.count() {
-                    parameters.push(check.argument_at(arguments, position)?);
+    let (target, mut telescope, parameters) =
+        match crate::shapes::called(check, crate::shapes::Stands::AsItStands, weak)? {
+            None if crate::shapes::kind(check, crate::shapes::Stands::AsItStands, weak)?
+                == crate::shapes::Kind::TupleType =>
+            {
+                (
+                    None,
+                    check.open(weak).map_err(crate::elaboration::Stop::from)?,
+                    Vec::new(),
+                )
+            }
+            Some((former, arguments)) => {
+                let Some(constructors) =
+                    check.elaboration.constructors(former.block, former.member)
+                else {
+                    return not_read;
+                };
+                let place = usize::try_from(chosen.unwrap_or(0)).unwrap_or(usize::MAX);
+                let Some(constructor) = constructors.get(place).map(|c| c.member) else {
+                    return not_read;
+                };
+                let target = match former.block {
+                    Some(block) => check.writer_mut().import(block, constructor),
+                    None => Target::Own(constructor),
+                };
+                let mut parameters = Vec::new();
+                if let Some(arguments) = arguments {
+                    for position in 0..arguments.count() {
+                        parameters.push(check.argument_at(arguments, position)?);
+                    }
                 }
+                let (member, declared) =
+                    crate::unify::applied(check, luminus_kernel::Callee::Member(target), &[])?;
+                let mut telescope = check
+                    .telescope(declared)
+                    .map_err(crate::elaboration::Stop::from)?;
+                for parameter in &parameters {
+                    crate::unify::give_fitted(check, &mut telescope, *parameter)?;
+                }
+                (Some(member), telescope, parameters)
             }
-            let (member, declared) =
-                crate::unify::applied(check, luminus_kernel::Callee::Member(target), &[])?;
-            let mut telescope = check
-                .telescope(declared)
-                .map_err(crate::elaboration::Stop::from)?;
-            for parameter in &parameters {
-                crate::unify::give_fitted(check, &mut telescope, *parameter)?;
-            }
-            (Some(member), telescope, parameters)
-        }
-        _ => return not_read,
-    };
+            _ => return not_read,
+        };
     let mut fields = Vec::new();
     let mut chain = chain;
     loop {

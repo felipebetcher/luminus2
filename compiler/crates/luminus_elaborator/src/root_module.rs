@@ -12,7 +12,7 @@
 //! once a build. A mention costs a comparison of its name.
 
 use luminus_diagnostics::{Code, Message};
-use luminus_kernel::{Shape, Value};
+use luminus_kernel::Value;
 use luminus_syntax::{StatementForm, Token};
 use luminus_terms::{Kind, Member, Read};
 
@@ -179,17 +179,13 @@ fn head_arguments<'s>(
     type_: Value,
     (block, member): (&'s std::sync::Arc<luminus_terms::Block>, Member),
 ) -> Elab<Option<Vec<Value>>> {
-    let weak = check.weak_head(type_)?;
     // A former at its arguments, or a call of a declared member.
-    let (of, arguments) = match check.shape(weak)?.0 {
-        Shape::Rigid(of, arguments) => ((of.block, of.member), arguments),
-        Shape::Neutral(neutral) => match crate::equality::called(check, neutral) {
-            Some((of, called, arguments)) => ((of, called), Some(arguments)),
-            None => return Ok(None),
-        },
-        _ => return Ok(None),
+    let Some((of, called, arguments)) =
+        crate::shapes::member_called(check, crate::shapes::Stands::AsItStands, type_)?
+    else {
+        return Ok(None);
     };
-    if of.1 != member || !of.0.is_some_and(|of| std::sync::Arc::ptr_eq(of, block)) {
+    if called != member || !of.is_some_and(|of| std::sync::Arc::ptr_eq(of, block)) {
         return Ok(None);
     }
     let Some(arguments) = arguments else {

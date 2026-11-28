@@ -37,7 +37,7 @@
 //! value written back.
 
 use luminus_kernel::{
-    BinderPart, CutPart, DefaultPart, Fresh, MendPart, Piece, Shape, Typed, Value, Wrong,
+    BinderPart, CutPart, DefaultPart, Fresh, MendPart, Piece, Typed, Value, Wrong,
 };
 use luminus_syntax::Node;
 
@@ -216,8 +216,9 @@ pub(crate) fn token_type(
     let Some(position) = scaled else {
         return Ok(type_);
     };
-    let weak = check.weak_head(type_)?;
-    let (Shape::Rigid(_, Some(arguments)), _) = check.shape(weak)? else {
+    let Some((_, Some(arguments))) =
+        crate::shapes::called(check, crate::shapes::Stands::WhereTheStepStands, type_)?
+    else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
     let inner = check.argument_at(arguments, position as usize)?;
@@ -722,7 +723,9 @@ fn record_of_cell(
     let built = match check.weak_head(record)? {
         Value::TupleType(_) => crate::unify::tuple_at(check, record, &values)?,
         weak => {
-            let (Shape::Rigid(mentioned, arguments), _) = check.shape(weak)? else {
+            let Some((mentioned, arguments)) =
+                crate::shapes::called(check, crate::shapes::Stands::WhereTheStepStands, weak)?
+            else {
                 return Ok(None);
             };
             let Some(constructor) = check

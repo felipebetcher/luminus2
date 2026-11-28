@@ -11,8 +11,10 @@
 //! binder stood, and the binders its request leaves open are made after
 //! the moves, so a move that gives a new value, as `thaw` its part, is in
 //! their scope. A request whose address is not known there waits as an
-//! unknown for the end of its statement (`unify.rs`, `settle_token`),
-//! where only a token as it stands answers it.
+//! unknown for the end of its statement (`unify.rs`, `token`), where only
+//! a token as it stands answers it. A request whose part the deciders
+//! cannot compare yet waits with its token, its moves reserved in front
+//! and written once what it waited on is solved (`waiting.rs`).
 //!
 //! **A request** is the type of the binder: a head and its arguments
 //! (`Head`, `request.rs`, `headed`). The head is what the type reduces to:
@@ -169,6 +171,7 @@ mod report;
 mod request;
 mod sliced;
 mod viewed;
+mod waiting;
 
 use address::*;
 use cases::*;
@@ -179,6 +182,7 @@ use moves::*;
 use report::*;
 use request::*;
 use viewed::*;
+use waiting::*;
 
 pub(crate) use address::{
     access_address, access_holding, access_part_at, at_address, held_at, stated_constructor,
@@ -190,6 +194,7 @@ pub(crate) use moves::{held_local, memory_value, token_walked, value_operand, wr
 pub(crate) use report::no_room;
 pub(crate) use request::{Bound, Matched, is_open, matching};
 pub(crate) use request::{Proved, address_of, prove, same_part, token_head};
+pub(crate) use waiting::{Moves, moves_written, pressed};
 
 /// What a request is answered by, and the tokens of the scope are kept
 /// by: the head their type reduces to (`language/tokens.md`, The search).
@@ -375,6 +380,10 @@ pub(super) enum Answer {
     Fact(Value),
     Waits,
     Built,
+    /// The request waits, its moves reserved in front: the names of the
+    /// two fields of the statement reserved, the token and the tokens the
+    /// moves leave (`waiting.rs`).
+    Moved(Local, Local),
 }
 
 /// Which binders of a call a driver gives last, knowing which it leaves
@@ -511,8 +520,12 @@ fn cell_asked_empty(check: &mut Elaborator<'_>, type_: Value) -> Elab<Option<(Va
         if !matches!(crate::heads::content_value(check, empty)?, Some(None)) {
             continue;
         }
-        if let Some(call) = crate::roles::library_call(check, read, &[Role::ContentAt])?
-            && let [_, cells, index] = call[..]
+        if let Some(call) = crate::roles::library_call(
+            check,
+            crate::shapes::Stands::WhereTheStepStands,
+            read,
+            &[Role::ContentAt],
+        )? && let [_, cells, index] = call[..]
         {
             return Ok(Some((cells, index)));
         }
@@ -820,6 +833,8 @@ fn answered(check: &mut Elaborator<'_>, node: Node, type_: Value, taken: &[Held]
         Found::Waits => Answer::Waits,
         Found::Built => Answer::Built,
         Found::Refuted(at) => Answer::Refuted(at),
+        Found::Deferred { held, on } => deferred(check, node, type_, Some(held), on)?,
+        Found::Blocked(on) => deferred(check, node, type_, None, on)?,
         Found::Missing(_) => return Err(luminus_kernel::Wrong::Malformed.into()),
     })
 }
@@ -987,26 +1002,34 @@ pub(crate) fn answered_last(
         Some((_, Answer::Built)) => {
             crate::statements::block_value(check, node, None, Some(parameter.expected)).map(Some)
         }
+        Some((_, Answer::Moved(token, _))) => {
+            moved_token(check, node, token, parameter.expected).map(Some)
+        }
         Some((_, Answer::Waits)) => {
             let later = index::later(check);
-            Ok(Some(
-                crate::expression::unknown_at(
-                    check,
-                    parameter.expected,
-                    at_node(node),
-                    Purpose::Token {
-                        name,
-                        later,
-                        default: match parameter.default {
-                            luminus_kernel::DefaultShape::Given(default) => Some(default),
-                            luminus_kernel::DefaultShape::Written
-                            | luminus_kernel::DefaultShape::Found => None,
-                        },
-                        mark: parameter.mark,
+            let stands = later;
+            let type_ = parameter.expected.type_();
+            let (request, typed) = crate::expression::unknown_at(
+                check,
+                parameter.expected,
+                at_node(node),
+                Purpose::Token {
+                    name,
+                    later,
+                    default: match parameter.default {
+                        luminus_kernel::DefaultShape::Given(default) => Some(default),
+                        luminus_kernel::DefaultShape::Written
+                        | luminus_kernel::DefaultShape::Found => None,
                     },
-                )?
-                .1,
-            ))
+                    mark: parameter.mark,
+                },
+            )?;
+            // A token whose type is not known yet claims what it may come
+            // to; a fact is copied, and claims nothing.
+            if !is_fact(check, type_)? {
+                claimed_by_type(check, type_, request, &stands)?;
+            }
+            Ok(Some(typed))
         }
     }
 }
@@ -1032,6 +1055,14 @@ pub(super) enum Found {
     /// token's type, which fixes what the request leaves open as a token
     /// found does, and no token is taken.
     Refuted(Option<Value>),
+    /// The token that answers, whose part the deciders cannot compare
+    /// with the part asked until that unknown is solved: nothing is
+    /// written, and the request waits (`waiting.rs`).
+    Deferred { held: Held, on: Unknown },
+    /// A token a request that waits claimed would answer: this request
+    /// waits for that one's moves, filled where that unknown is solved
+    /// (`waiting.rs`).
+    Blocked(Unknown),
 }
 
 /// What answers a request that waited, at the end of its statement.
@@ -1040,6 +1071,8 @@ pub(crate) enum Settled {
     Token(Local, Vec<u32>),
     /// A fact, which no use counts.
     Fact(Value),
+    /// What answers it is not known until that unknown is solved.
+    Waits(Unknown),
     /// The contradiction in scope, a value of every type, with the
     /// arguments the request left open decided by it too.
     Refuted,
@@ -1055,6 +1088,7 @@ pub(crate) fn settled(
     match find(check, node, type_, false)? {
         Found::Token(held) => Ok(Some(Settled::Token(held.local, held.path))),
         Found::Fact(value) => Ok(Some(Settled::Fact(value))),
+        Found::Deferred { on, .. } | Found::Blocked(on) => Ok(Some(Settled::Waits(on))),
         Found::Refuted(_) => {
             refuted_arguments(check, node, type_)?;
             Ok(Some(Settled::Refuted))
@@ -1096,6 +1130,11 @@ pub(crate) fn answer(
     };
     Ok(match found {
         Found::Token(held) => Some(held),
+        // Where paths meet no statement stands to reserve moves in: the
+        // search stops with what it waited on.
+        Found::Deferred { on, .. } | Found::Blocked(on) => {
+            return Err(crate::unify::waits_not_yet(check, on, at_node(node)));
+        }
         Found::Fact(_) | Found::Waits | Found::Built | Found::Missing(_) | Found::Refuted(_) => {
             None
         }
@@ -1108,6 +1147,9 @@ pub(crate) fn answer(
 pub(crate) fn found(check: &mut Elaborator<'_>, node: Node, type_: Value) -> Elab<Option<Held>> {
     Ok(match find(check, node, type_, true)? {
         Found::Token(held) => Some(held),
+        Found::Deferred { on, .. } | Found::Blocked(on) => {
+            return Err(crate::unify::waits_not_yet(check, on, at_node(node)));
+        }
         Found::Fact(_) | Found::Waits | Found::Built | Found::Missing(_) | Found::Refuted(_) => {
             None
         }
@@ -1151,6 +1193,17 @@ pub(super) fn find_among(
     // (`language/tokens.md`, Where the hypotheses contradict).
     if crate::unify::never_built_here(check)?.is_some() {
         return Ok(Found::Refuted(None));
+    }
+    // A token a request that waits claimed answers this one after that
+    // one: this one waits.
+    if blocking(check, node, &asked)?.is_some() {
+        // It reads what the request before it takes, where it stands: the
+        // claim is pressed here, as where paths meet, and only one that
+        // still holds keeps this request waiting.
+        press(check, false)?;
+    }
+    if let Some((on, _)) = blocking(check, node, &asked)? {
+        return Ok(Found::Blocked(on));
     }
     let answer = |check: &mut Elaborator<'_>| match asked.roles.address {
         Some(at) => by_address(
@@ -1430,11 +1483,15 @@ fn reaches(
 /// type, or a `type` that its indices leave one constructor of that can
 /// be built (`Check::alone`), which the module may write.
 pub(crate) fn buildable(check: &mut Elaborator<'_>, type_: Value) -> Elab<bool> {
-    let weak = check.weak_head(type_)?;
-    match check.shape(weak)? {
-        (Shape::TupleType, _) => Ok(true),
-        (Shape::Rigid(..), _) => Ok(crate::statements::alone(check, weak)?.is_some()
-            && !crate::unify::private_constructor(check, weak)?),
-        _ => Ok(false),
+    if crate::shapes::kind(check, crate::shapes::Stands::WhereTheStepStands, type_)?
+        == crate::shapes::Kind::TupleType
+    {
+        return Ok(true);
     }
+    if crate::shapes::called(check, crate::shapes::Stands::WhereTheStepStands, type_)?.is_none() {
+        return Ok(false);
+    }
+    let weak = check.weak_head(type_)?;
+    Ok(crate::statements::alone(check, weak)?.is_some()
+        && !crate::unify::private_constructor(check, weak)?)
 }

@@ -586,10 +586,6 @@ pub(crate) struct Within {
     /// The propositions split on by their decision, on this path
     /// (`Split::Equality`, `Split::Condition`).
     pub(crate) decided: Vec<Value>,
-    /// Whether the goal stands in a case of a split on this path: the
-    /// terms of the problem are read where it was asked (`equality.rs`,
-    /// `written_calls`).
-    pub(crate) in_case: bool,
 }
 
 impl Goal<'_> {
@@ -642,14 +638,13 @@ impl Goal<'_> {
     ) -> Elab<Answer> {
         let mut hypotheses = self.hypotheses(check)?;
         hypotheses.extend_from_slice(more);
-        let (made, taken, decided, in_case) = match self.within() {
+        let (made, taken, decided) = match self.within() {
             Some(within) => (
                 within.made.clone(),
                 within.taken.clone(),
                 within.decided.clone(),
-                within.in_case,
             ),
-            None => (Vec::new(), Vec::new(), Vec::new(), false),
+            None => (Vec::new(), Vec::new(), Vec::new()),
         };
         let within = Within {
             hypotheses,
@@ -657,14 +652,15 @@ impl Goal<'_> {
             taken,
             bounded,
             decided,
-            in_case,
         };
         check.nested(|check| {
             // A part of function type is decided under its binders, each
             // a hypothesis there (`language/proofs.md`, Under parameters).
-            let weak = check.weak_head(type_)?;
-            if let (Shape::FunctionType, forced) = check.shape(weak)? {
-                return self.under_binders(check, forced, within);
+            if crate::shapes::kind(check, crate::shapes::Stands::AsItStands, type_)?
+                == crate::shapes::Kind::FunctionType
+            {
+                let weak = check.weak_head(type_)?;
+                return self.under_binders(check, weak, within);
             }
             let (at_head, decider) = at_head(check, type_)?;
             let part = self.branch(at_head, within);
@@ -1516,11 +1512,13 @@ fn asked(
 /// What deciding a field did is given up where a field is not proved.
 fn one_constructor(check: &mut Elaborator<'_>, goal: &Goal<'_>) -> Elab<Answer> {
     let type_ = goal.type_();
-    let weak = check.weak_head(type_)?;
-    let (shape, _) = check.shape(weak)?;
-    let former = match shape {
-        Shape::TupleType => None,
-        Shape::Rigid(mentioned, arguments) => {
+    let former = match crate::shapes::called(check, crate::shapes::Stands::AsItStands, type_)? {
+        None if crate::shapes::kind(check, crate::shapes::Stands::AsItStands, type_)?
+            == crate::shapes::Kind::TupleType =>
+        {
+            None
+        }
+        Some((mentioned, arguments)) => {
             let Some(block) = mentioned.block else {
                 return Ok(Answer::NotMine);
             };

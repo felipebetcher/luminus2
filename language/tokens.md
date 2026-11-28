@@ -152,6 +152,29 @@ no more than decided equality, at an end of a meeting where a token is in
 scope, and at the end of a body where a token would be left. Nothing is said
 of it, as nothing is said of a branch for a constructor that does not fit.
 
+**A request that waits.** A request whose token is found, but whose part the
+deciders cannot compare yet with the part asked, the same or less, because a
+hypothesis they read holds an unknown not fixed yet, waits for that unknown,
+and is answered once it is fixed, as where it stands: its moves stand in front
+of its statement, whatever was written after it. A later request that the
+token it waits for could answer, at an address not proved apart, reads what
+it takes, so it presses it where it stands: the equations it waits on are
+unified as a last step ([Unification](syntax.md#unification)) and the
+defaults it waits on are given, and only where that fixes nothing does the
+later request wait for it. A request whose type is not known yet holds so
+whatever its type may come to. So the requests at one token are answered in
+the order they are written. Where paths meet, what each path leaves is read
+there, so a request on it that waits is pressed the same way, and where the
+unknown is still not fixed the error is LUS2002 for that unknown, where it
+was left out, as where the definition ends; where it is fixed and the part
+asked is more than is held, LUS4019 at the request.
+
+```
+big = at_most(n = _, sized = sized, p = p);   // `half_of(?n) <= p`: `?n` is fixed where the definition ends
+keep(at = at, p = 1/3);                       // needs `1/3 < p`, which `big` gives then: waits, and splits `h` then
+(left = _, x = 0)                             // reads what `keep` takes: presses it, and takes the rest
+```
+
 **What a request takes.** A token whose type has a part is taken by part; one
 with no part is taken whole.
 
@@ -436,6 +459,44 @@ A request at a narrower cell, a cell of `U` at the address of a cell of `T`, is
 the same move at the first `size(U)` bytes. A program needs no import for any
 of these moves: the modules of the roles are in every run
 ([Roles](library.md#roles)).
+
+## A look
+
+A tracked function whose type gives back each token it takes, at the type it
+took it, and gives nothing else that is counted, changes no token: a call of
+it **looks** at its tokens. Where code runs it is a call as any other, which
+takes its tokens and gives them back. Where nothing runs it is a term, which
+takes none of them, under three conditions:
+
+- each token it is given is a variable held in the program, at `tracked` or
+  `linear`, or a field of one at any depth: not a binder held at `ghost`, and
+  not a value made where the look stands, which is bound first by a statement
+  of its own (LUS4021);
+- each is another token: one token given at two binders is one token, not two
+  (LUS4001);
+- they were in hand together at some point of the path before the look: no
+  use of one of them came before the last of them came into scope (LUS4001,
+  which names that use).
+
+What else a look gives is held `ghost` or `free`, a fact of values: an
+address, a part, a content. It stays true once its tokens were held together,
+whatever happens to them after, so a look stands after a statement that gave a
+token away, and in the same statement as one that gives it away:
+
+```
+(Pointer, Access, Part, bounded, split_part) = std.memory;
+halves = function (a: Pointer(u64), x: ghost u64, h: Access(a, x, part = 1/2 + 1/2))
+    -> (left: Access(a, x, part = 1/2), right: Access(a, x, part = 1/2), fact: 1/2 + 1/2 <= 1) {
+    (left = one, right = other) = split_part(at = a, p = 1/2, q = 1/2, access = h);
+    // `h` was in hand: its part is at most 1.
+    (left = one, right = other, fact = bounded(T = u64, at = a, content = _, part = 1/2 + 1/2, sized = _, access = h).fact)
+};
+```
+
+A look at `h` and `one` there is refused: `h` was taken before `one` came in,
+and a whole access and its half are never held together. The load of the tag
+of a `match` on an address ([`match`](syntax.md#match)) is a look where
+code runs: its token is in hand where the load runs.
 
 ## Traits and instances
 

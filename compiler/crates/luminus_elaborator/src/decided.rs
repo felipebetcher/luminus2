@@ -399,7 +399,13 @@ fn in_hand_bounds(check: &mut Elaborator<'_>, reading: &Reading) -> Elab<Vec<(Va
         let Some(&number_of) = arguments.last() else {
             continue;
         };
-        let Some(call) = crate::roles::library_call(check, number_of, &[Role::AddressOf])? else {
+        let Some(call) = crate::roles::library_call(
+            check,
+            crate::shapes::Stands::AsItStands,
+            number_of,
+            &[Role::AddressOf],
+        )?
+        else {
             continue;
         };
         let [_, at] = call[..] else {

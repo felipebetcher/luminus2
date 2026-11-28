@@ -2564,9 +2564,9 @@ fn opens(check: &mut Elaborator<'_>, type_: Value, pattern: Node, of_tuple: bool
         Pattern::Constructor { name, .. } => Some(statement.token_text(name)),
         _ => None,
     };
-    let weak = check.weak_head(type_)?;
-    let (of, known) = match check.shape(weak)? {
-        (Shape::Rigid(mentioned, _), _) if !of_tuple => (
+    let (of, known) = match crate::shapes::called(check, crate::shapes::Stands::AsItStands, type_)?
+    {
+        Some((mentioned, _)) if !of_tuple => (
             crate::constructors::address(mentioned.block),
             check
                 .elaboration
@@ -2659,8 +2659,9 @@ fn pattern_value(check: &mut Elaborator<'_>, pattern: Node, type_: Value) -> Ela
     let statement = check.elaboration.statement;
     match statement.pattern(pattern) {
         Pattern::Constructor { name, fields } => {
-            let weak = check.weak_head(type_)?;
-            let (Shape::Rigid(mentioned, _), _) = check.shape(weak)? else {
+            let Some((mentioned, _)) =
+                crate::shapes::called(check, crate::shapes::Stands::AsItStands, type_)?
+            else {
                 return Ok(None);
             };
             let written = statement.token_text(name);

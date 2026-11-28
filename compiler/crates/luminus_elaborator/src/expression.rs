@@ -567,8 +567,8 @@ fn check_form<'s>(check: &mut Elaborator<'s>, node: Node, expected: Expected) ->
     }
     // A bare former where a type is expected is the type of some value
     // of it (`language/syntax.md`, Some value of a type).
-    let weak = check.weak_head(expected.type_())?;
-    if matches!(check.shape(weak)?, (Shape::Sort(..), _))
+    if crate::shapes::kind(check, crate::shapes::Stands::AsItStands, expected.type_())?
+        == crate::shapes::Kind::Sort
         && let Some(some) = crate::some::formed(check, node)?
     {
         stand_at(check, at_node(node));
@@ -1046,15 +1046,19 @@ pub(crate) fn read_at(
     let Operand::Walked { part, .. } = &at else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
-    let weak = check.weak_head(part.type_())?;
-    let pointer = match check.shape(weak)? {
-        (Shape::Rigid(of, Some(arguments)), _) if arguments.count() == 1 => check
-            .elaboration
-            .role(Role::Pointer)
-            .filter(|(block, member)| {
-                *member == of.member && of.block.is_some_and(|of| std::sync::Arc::ptr_eq(of, block))
-            })
-            .map(|_| check.argument_at(arguments, 0)),
+    let pointer = match crate::shapes::called(
+        check,
+        crate::shapes::Stands::WhereTheStepStands,
+        part.type_(),
+    )? {
+        Some((of, Some(arguments)))
+            if arguments.count() == 1
+                && of.block.is_some_and(|block| {
+                    crate::operators::plays(check, block, of.member, Role::Pointer)
+                }) =>
+        {
+            Some(check.argument_at(arguments, 0))
+        }
         _ => None,
     };
     let Some(held) = pointer else {
@@ -1090,8 +1094,9 @@ pub(crate) fn read_at(
 /// the part names a constructor of `Content`, and where it is a value of
 /// the `Content` expected.
 fn initialized(check: &mut Elaborator<'_>, node: Node, expected: Expected) -> Elab<Option<Typed>> {
-    let weak = check.weak_head(expected.type_())?;
-    let (Shape::Rigid(asked, Some(arguments)), _) = check.shape(weak)? else {
+    let Some((asked, Some(arguments))) =
+        crate::shapes::called(check, crate::shapes::Stands::AsItStands, expected.type_())?
+    else {
         return Ok(None);
     };
     if arguments.count() != 1 {
@@ -1150,8 +1155,8 @@ fn initialized(check: &mut Elaborator<'_>, node: Node, expected: Expected) -> El
         return Ok(None);
     }
     let part = check.walked_apart(|check| infer(check, node))?;
-    let found = check.weak_head(part.type_())?;
-    if let (Shape::Rigid(of, _), _) = check.shape(found)?
+    if let Some((of, _)) =
+        crate::shapes::called(check, crate::shapes::Stands::AsItStands, part.type_())?
         && is_content(of)
     {
         return checked(check, node, part, expected).map(Some);
@@ -1904,22 +1909,24 @@ fn bound_with_type(
 /// constructor of it: its type is a sort, or it is the former of a `type`.
 /// Anything else is a value, and the dot reads a field of it.
 fn stands_for_a_type(check: &mut Elaborator<'_>, typed: &Typed) -> Elab<bool> {
-    let weak_type = check.weak_head(typed.type_())?;
-    if let (Shape::Sort(..), _) = check.shape(weak_type)? {
+    if crate::shapes::kind(check, crate::shapes::Stands::AsItStands, typed.type_())?
+        == crate::shapes::Kind::Sort
+    {
         return Ok(true);
     }
     let value = check.value(typed)?;
-    let weak = check.weak_head(value)?;
-    Ok(match check.shape(weak)? {
-        (Shape::Rigid(mentioned, _), _) => matches!(
-            match mentioned.block {
-                Some(block) => block.declaration(mentioned.member),
-                None => check.writer().declaration(mentioned.member),
-            },
-            Some(luminus_terms::Declaration::Former { .. })
-        ),
-        _ => false,
-    })
+    Ok(
+        match crate::shapes::called(check, crate::shapes::Stands::AsItStands, value)? {
+            Some((mentioned, _)) => matches!(
+                match mentioned.block {
+                    Some(block) => block.declaration(mentioned.member),
+                    None => check.writer().declaration(mentioned.member),
+                },
+                Some(luminus_terms::Declaration::Former { .. })
+            ),
+            _ => false,
+        },
+    )
 }
 
 /// The fields of a record type, and what each writes beside its type;
@@ -2047,8 +2054,9 @@ pub(crate) fn project<'s>(
 /// parameter, is refused with those used once: the same program is
 /// written with the parameter `free Type`, which the error says.
 fn taken_out(check: &mut Elaborator<'_>, type_: Value, field_type: Value, name: Token) -> Elab<()> {
-    let weak = check.weak_head(type_)?;
-    let (Shape::Rigid(mentioned, _), _) = check.shape(weak)? else {
+    let Some((mentioned, _)) =
+        crate::shapes::called(check, crate::shapes::Stands::AsItStands, type_)?
+    else {
         return Ok(());
     };
     let run = &check.elaboration;
@@ -2581,10 +2589,11 @@ fn given_back(
 ) -> Elab<Typed> {
     let asked = check.weak_head(result.type_())?;
     let has = check.weak_head(called.type_())?;
-    if !matches!(
-        (check.shape(asked)?.0, check.shape(has)?.0),
-        (Shape::TupleType, Shape::TupleType)
-    ) {
+    if crate::shapes::kind(check, crate::shapes::Stands::AsItStands, asked)?
+        != crate::shapes::Kind::TupleType
+        || crate::shapes::kind(check, crate::shapes::Stands::AsItStands, has)?
+            != crate::shapes::Kind::TupleType
+    {
         return checked(check, node, called, result);
     }
     let asked_names: Vec<Option<String>> = {
