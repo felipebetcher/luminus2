@@ -1647,9 +1647,9 @@ struct Parted<'s> {
     parts: Vec<bool>,
 }
 
-/// The values a loop carries whose types have parts (`Parted`): each used
-/// once in a loop that runs, whose type at the entry is a former, a
-/// constructor or a declared member called on arguments. The value of a
+/// The values a loop carries whose types have parts (`Parted`): each token
+/// in a loop that runs whose type at the entry is a former, a constructor
+/// or a declared member called on arguments. The value of a
 /// cell, and the access that holds it, have none: the value is a written
 /// variable of its own (`with_cells`).
 fn parted<'s>(
@@ -1670,10 +1670,13 @@ fn parted<'s>(
         {
             continue;
         }
-        let local = standing(check, handed)?;
-        if !handed.token && !used_once(check, local) {
+        // A value used once that is no token is the binder itself at every
+        // call, since the body takes it only on a path that leaves: its
+        // type never differs there.
+        if !handed.token {
             continue;
         }
+        let local = standing(check, handed)?;
         let type_ = check.local_type(local);
         let Some(arguments) = crate::meetings::arguments(check, type_)? else {
             continue;
