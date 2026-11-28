@@ -33,9 +33,18 @@ d = function (n: Natural, token: Token, word: Word) -> (word: Word, token: Token
         .Successor(m) { (word = word, token = token) }
     }
 };
+// One whose value is a token runs where its branches run: these give
+// the token alone and run nothing (`language/theory.md`, rule 5).
 e = function (option: ghost Choice, token: Token) -> Token {
-    match option { //~ ERROR LUS4003 type="Choice"
+    match option {
         .Left { token }
+        .Right { token }
+    }
+};
+// A branch that calls a function that runs makes a new value: it runs.
+e_runs = function (option: ghost Choice, token: Token) -> Token {
+    match option { //~ ERROR LUS4003
+        .Left { give(token) }
         .Right { token }
     }
 };

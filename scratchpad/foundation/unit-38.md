@@ -199,6 +199,11 @@ On `main` (`8143d464c`) and on the branch `unit/38-a-variant-in-a-cell-2`:
   `cases.rs`, `generalized`): the function of the variable called on the
   value reduced where a cast wrote the proof back, and the kernel refused
   it. Program: `tests/equality/cases_written_back.lus`.
+- The `match` the checker writes on a `ghost` scrutinee runs nothing: a
+  `match` whose value is out of the program, nothing keeps it or it is a
+  token, runs where a branch runs, a value in the program used once or a
+  new value (`replay/runs.rs`, `At::out_of_program`; `language/theory.md`,
+  rule 5). Program: `tests/tokens/match_address.lus`, `ghost_scrutinee`.
 - A cell of an array started (a4.35): the write of a start to
   `p.dereference[i]` starts the cell at the element's address
   (`places::element_written`); what is at an address is read through the
@@ -218,13 +223,6 @@ On `main` (`8143d464c`) and on the branch `unit/38-a-variant-in-a-cell-2`:
   LUS4008 or LUS4020. `tokens.md` says the request is answered under each
   constructor "as in a branch", where the search cuts and mends, so this
   is a case not built, not the language's answer.
-- The `match` the checker writes on a `ghost` scrutinee is LUS4003: rule 5
-  let only a `match` whose value nothing keeps run where its branches
-  run. Built on the branch, not landed: a `match` whose value is out of
-  the program, nothing keeps it or it is a token, runs where a branch
-  runs, a value in the program used once or a new value
-  (`replay/runs.rs`, `At::out_of_program`; `language/theory.md`, rule 5).
-  Program: `match_address.lus`, `ghost_scrutinee`.
 - Met, not mine yet: a hole in a branch of a `match` the program writes
   directly on a call, read by an equation of a `match` on the same call,
   is LUS2008: a proof by cases there writes a `match` whose branch states
