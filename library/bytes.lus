@@ -2236,57 +2236,6 @@ public slice_commutes_with_numbers = function (values: List(u8), at: Natural, co
     }
 };
 
-// Numbers written out, read as an integer.
-public numbers_read_as_integer = function (sign: Sign, width: Width, values: List(u8), long: length(values) == natural_total_quotient(bits(width), 8))
-    -> contents(numbers(values)) == contents(fixed_integer_bytes(from_numbers(sign, width = width, values))) {
-    congruence(function (bytes) { contents(bytes) }, symmetry(bytes_from_numbers(sign, width, values, long)))
-};
-
-// Numbers from `at` on, read as an integer.
-#[role(numbers_at_read_as_integer)]
-public numbers_at_read_as_integer = function (
-    sign: Sign,
-    width: Width,
-    values: List(u8),
-    at: Natural,
-    inside: at + natural_total_quotient(bits(width), 8) <= length(numbers(values)),
-) -> take(natural_total_quotient(bits(width), 8), drop(at, contents(numbers(values)))) == contents(fixed_integer_bytes(from_numbers(sign, width = width, take(natural_total_quotient(bits(width), 8), drop(at, values))))) {
-    count = natural_total_quotient(bits(width), 8);
-    length_field_counts_items = length_of_numbers_is_length(values);
-    left = length_of_drop_is_difference(values, at);
-    long = length_of_take_is_count(drop(at, values), count = count, _);
-    transitivity(slice_commutes_with_numbers(values, at, count), numbers_read_as_integer(sign, width, take(count, drop(at, values)), long))
-};
-
-// The number at `at` of `values`, as a byte; zero past their end.
-#[role(number_at)]
-public number_at = ghost function (values: List(u8), at: Natural) -> Byte {
-    match values {
-        .Nil { number(n = 0) }
-        .Prepend(head, tail) {
-            match at {
-                .Zero { number(n = head) }
-                .Successor(at1) { self(tail, at1) }
-            }
-        }
-    }
-};
-
-// The number at `at` of the numbers of `values`, read as a Byte.
-#[role(number_at_reads_as_byte)]
-public number_at_reads_as_byte = function (values: List(u8), at: Natural, inside: at < length(numbers(values)))
-    -> take(1, drop(at, contents(numbers(values)))) == contents(.Prepend(number_at(values, at), .Nil)) {
-    match values {
-        .Nil { match inside { } }
-        .Prepend(_, tail) {
-            match at {
-                .Zero { .Reflexivity }
-                .Successor(at1) { self(tail, at1, inside) }
-            }
-        }
-    }
-};
-
 // What a load, a `freeze` and a store leave of `cells`: the number of each
 // byte that holds one, `value` of it, which is `n` for number(n) and for a
 // piece the number of its byte (`value_piece`), and `undefined(i)` at a

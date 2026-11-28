@@ -2184,6 +2184,7 @@ public replicate = function (T: Type = _, count: Natural, item: T) -> List(T) {
 };
 
 // `each` of every item, in order.
+#[role(map)]
 public map = function (T: Type = _, U: Type = _, each: function (item: T) -> U, items: List(T)) -> List(U) {
     match items {
         .Nil { .Nil }
@@ -2260,6 +2261,7 @@ public set_nth = function (T: Type = _, items: List(T), i: Natural, value: T) ->
 // successor, the bound of `index` in `items` is that of its predecessor in
 // the tail, by conversion. Two reads of one index with two proofs of the
 // bound are one element: the proofs are one value (lang.md 1.1).
+#[role(nth)]
 public nth = ghost function (
     T: Type = _,
     items: List(T),
@@ -2435,6 +2437,16 @@ public window_of_contents_of_map = function (T: Type = _, U: Type = _, count: Na
                 .Prepend(_, tail) { self(count, at1, each, tail) }
             }
         }
+    }
+};
+
+// One item of a list that has one is the list of its first item: a rule with
+// a condition, so that a window of one is read as the item it holds.
+public taking_one_is_first = function (T: Type = _, items: List(T), inside: 0 < length(items))
+    -> Computes(take(1, items), .Prepend(nth(items, 0, inside), .Nil)) {
+    match items {
+        .Nil { match inside { } }
+        .Prepend(_, _) { .Reflexivity }
     }
 };
 

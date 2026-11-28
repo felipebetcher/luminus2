@@ -2030,8 +2030,22 @@ fn call_node(
                 let mut telescope = check.telescope(callee_type)?;
                 for &argument in &values {
                     let argument_type = check.parameter(&telescope)?;
+                    // A binder whose type is not found yet, as a lambda's
+                    // written as a member of its own before its statement
+                    // ends, reads no argument: the call is a leaf.
+                    if check.waits_on(argument_type)?.is_some() {
+                        return Ok(None);
+                    }
                     nodes.push(intern(check, reader, argument, argument_type)?);
-                    crate::unify::give_fitted(check, &mut telescope, argument)?;
+                    if let Err(e) = crate::unify::give_fitted(check, &mut telescope, argument) {
+                        let a = crate::printer::printed(check, callee_type);
+                        let b = crate::printer::printed(check, argument_type);
+                        let c = crate::printer::printed(check, argument);
+                        let d = check.type_of_value(argument)?.map(|t| crate::printer::printed(check, t));
+                        let previous: Vec<String> = values.iter().map(|v| crate::printer::printed(check, *v)).collect();
+                        eprintln!("ZZCALL callee {a} at {b} arg {c} of {d:?} all {previous:?}");
+                        return Err(e.into());
+                    }
                 }
             }
             let node = reader.closure.apply(head, &nodes);

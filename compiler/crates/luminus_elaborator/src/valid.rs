@@ -724,7 +724,9 @@ impl Bytes {
     }
 }
 
-/// `values` where the bytes are `contents(numbers(values))`.
+/// `values` where the bytes are `contents(numbers(values))`. `numbers`
+/// is a map, so the list is read as `map(each, values)` and is the
+/// numbers of `values` where it converts with them.
 fn numbers_of(check: &mut Elaborator<'_>, bytes: Value) -> Elab<Option<Value>> {
     let Some(call) = crate::roles::library_call(check, bytes, &[Role::Contents])? else {
         return Ok(None);
@@ -732,12 +734,18 @@ fn numbers_of(check: &mut Elaborator<'_>, bytes: Value) -> Elab<Option<Value>> {
     let [_, list] = call[..] else {
         return Ok(None);
     };
-    Ok(
-        match crate::roles::library_call(check, list, &[Role::Numbers])?.as_deref() {
-            Some([values]) => Some(*values),
-            _ => None,
-        },
-    )
+    let values = match crate::roles::library_call(check, list, &[Role::Numbers, Role::Map])?
+        .as_deref()
+    {
+        Some([values]) | Some([_, _, _, values]) => *values,
+        _ => return Ok(None),
+    };
+    let Some(numbers) = contents::library_value(check, Role::Numbers, &[values])? else {
+        return Ok(None);
+    };
+    Ok(check
+        .converts_as_it_stands(numbers, list)?
+        .then_some(values))
 }
 
 /// `layout(T)`, as the kernel computes it; none where it is stuck.
@@ -859,22 +867,17 @@ fn value_here(
             let Some(window) = reading.bytes.window(start, size) else {
                 return Ok(Err(Unread::Because(NOT_LONG)));
             };
-            if let Some(stretch) = window.stretch {
-                if !window.written.is_empty() {
-                    return not_read;
-                }
-                return Ok(stretch_scalar(check, reading, kind, held, stretch)?
-                    .ok_or(Unread::Because(NOT_READ)));
-            }
             let value = match kind {
-                ScalarKind::Number { .. } => match integer(check, held, &window)? {
+                ScalarKind::Number { .. } => match integer(check, reading, held, &window)? {
                     Some(value) if word_read(check, reading, (held, value), (start, size))? => {
                         Some(value)
                     }
                     _ => None,
                 },
-                ScalarKind::Byte {} => byte(check, &window)?,
-                ScalarKind::Address {} => address(check, held, &window)?,
+                ScalarKind::Byte {} => byte(check, reading, &window)?,
+                ScalarKind::Address {} if window.stretch.is_none() => {
+                    address(check, held, &window)?
+                }
                 _ => None,
             };
             Ok(value.ok_or(Unread::Because(NOT_READ)))
@@ -960,101 +963,6 @@ fn value_here(
         }
         _ => not_read,
     }
-}
-
-/// A scalar wholly in the stretch `contents(numbers(values))`, at `at`
-/// of it and `count` numbers long: an integer `from_numbers` of the
-/// numbers there, by `numbers_at_read_as_integer`, and a `Byte`
-/// `number_at`, by `number_at_reads_as_byte`, each lemma's instance a
-/// hypothesis of the fields, its bound a part.
-fn stretch_scalar(
-    check: &mut Elaborator<'_>,
-    reading: &mut Reading<'_, '_>,
-    kind: ScalarKind<Value>,
-    held: Value,
-    (at, count): (u64, u64),
-) -> Elab<Option<Value>> {
-    let Some(values) = reading.bytes.values() else {
-        return Ok(None);
-    };
-    let at = natural(check, reading.natural, at)?;
-    let (made, lemma, first) = match kind {
-        ScalarKind::Number { .. } => {
-            let weak = check.weak_head(held)?;
-            let (Shape::Rigid(_, Some(arguments)), _) = check.shape(weak)? else {
-                return Ok(None);
-            };
-            if arguments.count() != 2 {
-                return Ok(None);
-            }
-            let (sign, width) = (
-                check.argument_at(arguments, 0)?,
-                check.argument_at(arguments, 1)?,
-            );
-            let Some(word) = check
-                .type_of_value(values)?
-                .map(|list| pointed_type(check, list))
-            else {
-                return Ok(None);
-            };
-            let Some(word) = word? else {
-                return Ok(None);
-            };
-            let count = natural(check, reading.natural, count)?;
-            let (Some(dropped), Some(from_numbers)) = (
-                contents::library_value(check, Role::Drop, &[word, at, values])?,
-                bytes_member(check, Role::FromNumbers),
-            ) else {
-                return Ok(None);
-            };
-            let Some(window) = contents::library_value(check, Role::Take, &[word, count, dropped])?
-            else {
-                return Ok(None);
-            };
-            let made = crate::unify::applied(
-                check,
-                luminus_kernel::Callee::Member(from_numbers),
-                &[sign, width, window],
-            )?
-            .0;
-            (
-                made,
-                Role::NumbersAtReadAsInteger,
-                vec![sign, width, values, at],
-            )
-        }
-        ScalarKind::Byte {} => {
-            let Some(number_at) = contents::library_value(check, Role::NumberAt, &[values, at])?
-            else {
-                return Ok(None);
-            };
-            (number_at, Role::NumberAtReadsAsByte, vec![values, at])
-        }
-        _ => return Ok(None),
-    };
-    let Some(lemma) = bytes_member(check, lemma) else {
-        return Ok(None);
-    };
-    let (_, declared) = crate::unify::applied(check, luminus_kernel::Callee::Member(lemma), &[])?;
-    let mut telescope = check
-        .telescope(declared)
-        .map_err(crate::elaboration::Stop::from)?;
-    let mut given = first;
-    for value in &given {
-        crate::unify::give_fitted(check, &mut telescope, *value)?;
-    }
-    while telescope.given() < telescope.count() {
-        let part = check.parameter(&telescope)?;
-        let Ok(proof) = reading.goal.named_part(check, part, &[], reading.steps)? else {
-            return Ok(None);
-        };
-        crate::unify::give_fitted(check, &mut telescope, proof)?;
-        given.push(proof);
-    }
-    let type_ = check.result(&telescope)?;
-    let proof = crate::unify::applied(check, luminus_kernel::Callee::Member(lemma), &given)?.0;
-    reading.words.push((proof, type_));
-    Ok(Some(made))
 }
 
 /// How many constructors a chain of choices holds. O(the chain).
@@ -1245,8 +1153,13 @@ fn closed_bytes(check: &mut Elaborator<'_>, contents: &[Value]) -> Elab<Option<V
 
 /// An integer of the type `held` from its bytes: `from_numbers` of the
 /// numbers written there, then of `take(k, drop(j, values))` of the
-/// stretch.
-fn integer(check: &mut Elaborator<'_>, held: Value, window: &Window) -> Elab<Option<Value>> {
+/// stretch where the bytes reach it.
+fn integer(
+    check: &mut Elaborator<'_>,
+    reading: &Reading<'_, '_>,
+    held: Value,
+    window: &Window,
+) -> Elab<Option<Value>> {
     let weak = check.weak_head(held)?;
     let (Shape::Rigid(_, Some(arguments)), _) = check.shape(weak)? else {
         return Ok(None);
@@ -1286,7 +1199,14 @@ fn integer(check: &mut Elaborator<'_>, held: Value, window: &Window) -> Elab<Opt
         };
         numbers.push(n);
     }
-    let Some(values) = list_value(check, word, &numbers, None)? else {
+    let tail = match window.stretch {
+        Some(stretch) => match stretch_window(check, reading, word, stretch)? {
+            Some(taken) => Some(taken),
+            None => return Ok(None),
+        },
+        None => None,
+    };
+    let Some(values) = list_value(check, word, &numbers, tail)? else {
         return Ok(None);
     };
     Ok(Some(
@@ -1297,6 +1217,25 @@ fn integer(check: &mut Elaborator<'_>, held: Value, window: &Window) -> Elab<Opt
         )?
         .0,
     ))
+}
+
+/// The values of the stretch from `at`, `count` of them:
+/// `take(count, drop(at, values))`, of the type `word` of each.
+fn stretch_window(
+    check: &mut Elaborator<'_>,
+    reading: &Reading<'_, '_>,
+    word: Value,
+    (at, count): (u64, u64),
+) -> Elab<Option<Value>> {
+    let Some(values) = reading.bytes.values() else {
+        return Ok(None);
+    };
+    let at = natural(check, reading.natural, at)?;
+    let count = natural(check, reading.natural, count)?;
+    let Some(dropped) = contents::library_value(check, Role::Drop, &[word, at, values])? else {
+        return Ok(None);
+    };
+    contents::library_value(check, Role::Take, &[word, count, dropped])
 }
 
 /// The equation of the bytes of an integer read with its word,
@@ -1369,12 +1308,62 @@ fn natural(check: &mut Elaborator<'_>, natural: Value, number: u64) -> Elab<Valu
         .ok_or_else(|| luminus_kernel::Wrong::Malformed.into())
 }
 
-/// A `Byte` from its byte, the content written there.
-fn byte(check: &mut Elaborator<'_>, window: &Window) -> Elab<Option<Value>> {
-    match window.written[..] {
-        [content] => contents::initialized_value(check, content),
-        _ => Ok(None),
+/// A `Byte` from its byte: the content written there, or of the stretch
+/// at `j`, `number(n = nth(drop(j, values), 0, inside))`, where `inside`,
+/// that the values from `j` on are not empty, is a part: the rule of the
+/// prelude that a `take` of one is the first item reads it back.
+fn byte(
+    check: &mut Elaborator<'_>,
+    reading: &mut Reading<'_, '_>,
+    window: &Window,
+) -> Elab<Option<Value>> {
+    let at = match (&window.written[..], window.stretch) {
+        ([content], None) => return contents::initialized_value(check, *content),
+        ([], Some((at, 1))) => at,
+        _ => return Ok(None),
+    };
+    let Some(values) = reading.bytes.values() else {
+        return Ok(None);
+    };
+    let Some(word) = check
+        .type_of_value(values)?
+        .map(|list| pointed_type(check, list))
+        .transpose()?
+        .flatten()
+    else {
+        return Ok(None);
+    };
+    let at = natural(check, reading.natural, at)?;
+    let zero = natural(check, reading.natural, 0)?;
+    let (Some(dropped), Some(nth)) = (
+        contents::library_value(check, Role::Drop, &[word, at, values])?,
+        bytes_member(check, Role::Nth),
+    ) else {
+        return Ok(None);
+    };
+    let (_, declared) = crate::unify::applied(check, luminus_kernel::Callee::Member(nth), &[])?;
+    let mut telescope = check
+        .telescope(declared)
+        .map_err(crate::elaboration::Stop::from)?;
+    for value in [word, dropped, zero] {
+        crate::unify::give_fitted(check, &mut telescope, value)?;
     }
+    let inside = check.parameter(&telescope)?;
+    let Ok(inside) = reading.goal.named_part(check, inside, &[], reading.steps)? else {
+        return Ok(None);
+    };
+    let item = crate::unify::applied(
+        check,
+        luminus_kernel::Callee::Member(nth),
+        &[word, dropped, zero, inside],
+    )?
+    .0;
+    let Some(number) = bytes_member(check, Role::Number) else {
+        return Ok(None);
+    };
+    Ok(Some(
+        crate::unify::applied(check, luminus_kernel::Callee::Member(number), &[item])?.0,
+    ))
 }
 
 /// An address of the type `held`, `Pointer(T)`, from the eight pieces of

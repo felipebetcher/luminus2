@@ -1693,8 +1693,10 @@ fn state_role(
         | Role::EveryNaturalIsAccessible
         | Role::Length
         | Role::Append
+        | Role::Map
         | Role::Take
         | Role::Drop
+        | Role::Nth
         | Role::Update
         | Role::Contents
         | Role::ContentAt
@@ -1732,9 +1734,6 @@ fn state_role(
         | Role::FromNumbers
         | Role::Numbers
         | Role::Whole
-        | Role::NumbersAtReadAsInteger
-        | Role::NumberAt
-        | Role::NumberAtReadsAsByte
         | Role::SizeOf
         | Role::NaturalDifference
         | Role::NaturalQuotient
