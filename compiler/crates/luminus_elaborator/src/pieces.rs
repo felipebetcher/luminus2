@@ -440,19 +440,34 @@ fn cut_of<'s>(
 }
 
 /// A mend, written in front of the statement in work: the shell and a
-/// token for each piece the cut of `content` gives, in order, into the
-/// token of the shell's family holding `content`.
+/// token for each piece the cut of `content` gives, into the token of the
+/// shell's family holding `content`. The pieces are those the kernel's
+/// mend derives, at the constructor the shell keeps or its content is at,
+/// in its order, and `piece_of` gives the token of each by the piece,
+/// which names its field (`Piece::field`): so the order the kernel reads
+/// is made here alone, and no caller holds a list that must agree with
+/// it by place.
 pub(crate) fn mend(
     check: &mut Elaborator<'_>,
     node: Node,
     shell: &Held,
     content: Value,
-    pieces: Vec<Held>,
+    mut piece_of: impl FnMut(&mut Elaborator<'_>, luminus_kernel::Piece) -> Elab<Held>,
 ) -> Elab<Held> {
-    let Some([of, at, _, part, _, _, family]) = check.shell_parts(shell.type_)? else {
+    let Some([of, at, held, part, _, kept, family]) = check.shell_parts(shell.type_)? else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
     let access = family_at(check, family, [of, at, content, part])?;
+    let whole = check.is_whole(access, part)?;
+    let constructor = match crate::heads::kept_constructor(check, kept)? {
+        Some(kept) => Some(kept),
+        None => crate::heads::content_constructor(check, of, held)?,
+    };
+    let derived = crate::heads::cut_pieces(check, of, content, constructor, whole)??;
+    let mut pieces = Vec::with_capacity(derived.len());
+    for piece in derived {
+        pieces.push(piece_of(check, piece)?);
+    }
     let Some(statement) = crate::front::statement_began(check) else {
         return Err(no_room(check, node));
     };
