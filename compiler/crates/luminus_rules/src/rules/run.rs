@@ -84,15 +84,33 @@ pub enum Wrong {
     Malformed,
     /// A mention of a member that is not declared where it is read.
     Undeclared,
-    /// A typed part given to a rule in another position of the count
-    /// of uses than the one the rule entered for it, or kept twice
-    /// where it was counted (`typed.rs`). A fault of whoever drives the
-    /// rule: no term is wrong.
+    /// A typed part given to a rule in another place than the one it
+    /// was made for. A fault of whoever drives the rule: no term is
+    /// wrong. A `Typed` is a value the driver holds across its own code,
+    /// and where it is taken is a position of the walk, which no type
+    /// names; so each place is checked where the part is taken:
+    /// - in another position of the count of uses than the one the rule
+    ///   entered for it, a part made with no walk of its own
+    ///   (`typed.rs`, `take_place`), or kept twice where it was counted
+    ///   (`Check::again`);
+    /// - under other binders than those it was written under: an unknown
+    ///   filled (`Check::fill_unknown`), a type given a function
+    ///   (`Check::function_of`), a statement written in front
+    ///   (`typing.rs`, `statement_term`), a statement reserved in front
+    ///   settled (`Check::settle_reserved`);
+    /// - with the events of a walk apart not placed, to fill an unknown
+    ///   (`Check::fill_unknown`);
+    /// - taken elsewhere than where the replay placed it early, or given
+    ///   up after it was (`replay.rs`, `settle`).
     Misplaced,
     /// A part walked that no rule took and none gave up: its events
     /// would be counted nowhere while its term may stand in the block
     /// (`count.rs`, `part_dropped`). A fault of whoever drives the rules:
-    /// no term is wrong.
+    /// no term is wrong. A `Typed` that carries a record is dropped by
+    /// the driver as any value is: Rust has no type a value must be
+    /// consumed of, and the term it holds may stand in the block through
+    /// its value, which a solution writes back, so dropping it does not
+    /// drop what is owed.
     PartDropped,
     /// A member settled while a bracket is open (`count.rs`, `Driver`):
     /// by the driver's code inside it, which is given the check, or after
