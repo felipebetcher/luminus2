@@ -132,6 +132,14 @@ On `main` (`8143d464c`) and on the branch `unit/38-a-variant-in-a-cell-2`:
   address where nothing runs, a projection of the content
   (`places.rs`, `cells::content_field`). Program:
   `tests/memory/erased_field_path.lus`.
+- a5.17: a request whose address waits on a `match` is answered under
+  each case (`tokens/cases.rs`, called from `tokens/address.rs` where no
+  candidate answers): the scrutinee found on the address, a candidate's
+  address or the side of an equation in scope; each constructor probed;
+  the tokens the cases chose taken apart in front by a `match` the
+  checker writes, an argument that differs between cases written as a
+  `match` on the scrutinee. Programs: `tests/tokens/match_address.lus`,
+  `tests/tokens/match_address_missing.lus`.
 - The model: `variant_start` proves the start at the tag shape
   (`model/theories/variant_cells.v`).
 
@@ -156,7 +164,17 @@ On `main` (`8143d464c`) and on the branch `unit/38-a-variant-in-a-cell-2`:
 - `.Uninitialized` in a `tracked` field given in a start: its token would
   be a piece the mend takes, which the mend does not ask yet.
 - A cell of an array started (needs unit 34's cut by cell, not on `main`).
-- a5.17 and part 6: see the branches of this unit, when they are merged.
+- a5.17, a scrutinee that is no variable: the rule binds it with no name
+  first, which is not built; `side: Side` given by a call, the `match`
+  waiting on a projection of the result, is still LUS4008. It needs the
+  value bound in front as a variable with its equation, as `cases.rs`,
+  `generalized`, does, and the tokens cast along it.
+- a5.17, a token above the address in one case (a cut inside the branch)
+  and several pieces at it (a join inside the branch): left to the
+  search as before, and LUS4020.
+- The `match` the checker writes for a5.17 runs, so a scrutinee whose
+  type is not in the program is LUS4003. A `match` that only moves
+  tokens could be erased: a question for the count.
 
 ## Learned
 
