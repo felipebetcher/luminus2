@@ -1,8 +1,9 @@
 //! The rules through its public interface: the rules run by someone who
 //! has unknowns.
+use luminus_levels::LeastRanks;
 use luminus_rules::{
-    Admissions, Blocked, Check, Conversion, Environment, Fault, Fresh, Given, LeastRanks, Limits,
-    Refusal, Region, Showing, Value, Writer, Wrong,
+    Admissions, Blocked, Check, Conversion, Environment, Fault, Fresh, Given, Limits, Refusal,
+    Region, Showing, Value, Writer, Wrong,
 };
 use luminus_structures::Map;
 use luminus_terms::{
@@ -568,7 +569,7 @@ fn checked(writer: Writer<'_>) -> Check<'_> {
         writer,
         Region::new(),
         Limits::default(),
-        LeastRanks::new(Limits::default()),
+        LeastRanks::new(Limits::default().steps),
     )
 }
 

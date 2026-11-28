@@ -18,14 +18,16 @@ thing meet in a check, and each has one place:
   and the rules check it where it is stated: whether a definition is an
   action and how it ends (`ends.rs`), a name the rules know, the rules
   of computation in force where the block was written, and the ranks
-  that show the facts about levels stand together (`level.rs`,
-  `check_table`).
+  that show the facts about levels stand together (`luminus_levels`,
+  `LevelsKept::state`).
 - Nothing is made by the rules and then checked by them: a check that
   passes by construction is no check.
 
 Evaluating a term to compare it is part of checking.
 
-It depends on `luminus_terms` and `luminus_structures`. A block freezes
+It depends on `luminus_terms`, `luminus_structures` and
+`luminus_levels`, which keeps the facts about levels the rules ask and
+knows no value. A block freezes
 only with no open entry (`Check::freeze`), so a block that stood holds
 no unknown, by the type of its forms. `extern` is the only trust
 boundary.
@@ -39,14 +41,13 @@ another, so no rule on mentions could stand here.
 
 ## How it is laid out
 
-The crate is two modules. `rules/` is the rules, with the facts about
-levels the check keeps, the rules of a declaration (`declarations.rs`)
+The crate is two modules. `rules/` is the rules, with the questions
+they ask about levels, the rules of a declaration (`declarations.rs`)
 and the blocks of a run that stood (`admitted.rs`); `writer/` is the
 `Writer` of the block in work, the rules that write a term beside the
 node of a rule (`writes.rs`), quote, and what a proposer searches for,
-the ranks of levels (`ranks.rs`), whether a lemma states a rule
-(`rule_stands.rs`), the log of the count as a reader outside the rules
-read it (`logged.rs`), and what a search asks of a `match` before it is
+whether a lemma states a rule (`rule_stands.rs`), the log of the count
+as a reader outside the rules read it (`logged.rs`), and what a search asks of a `match` before it is
 written (`search.rs`). The block in work is the check's writer
 (`Check::work`).
 
@@ -67,8 +68,8 @@ written (`search.rs`). The block in work is the check's writer
   runs the rules is
   handed no comparison to solve, and what a rule tells is kept on the
   check, where the driver reads it: the leans (`take_leans`), and a fact
-  about levels, which the check keeps once its driver asks it to
-  (`facts.rs`).
+  about levels, which a check that writes a block keeps (`Check::new`,
+  `luminus_levels`).
 - Conversion answers equal, apart, or blocked, and calls no one
   (`convert.rs`, `undecided.rs`). Blocked is the pairs it could not
   decide, each with the unknown it waits on and how it was asked; the
@@ -684,21 +685,21 @@ written (`search.rs`). The block in work is the check's writer
   A rule that makes a call go down in a new way is a new `Measure`
   (`luminus_terms`), compared in `goes_down`, and a new answer of
   `Check::passed` for what an argument is.
-- `level.rs` is universe levels. A level is a sort of a block read under
-  an instance, and one path is one level and one instance. A sort holds
-  the level a rule found for it: one level, one above, or a `max`. A rule
-  that needs `lower + steps <= upper` asks the check (`Check::fact`), and
-  two mentions of one member whose arguments are one are one mention
-  where the check says so (`instances_one`): kept and asked of the ranks
-  where the check keeps facts, yes where it keeps none. `check_table` checks the ranks a block states against its
-  facts, with no graph and no search: a rank for each level raised that
-  satisfies every edge, which shows the edges go up a level around no
-  cycle, and for a path raised each edge that leaves it in the block it
-  reads. A rank and its steps are compared exactly (`at_most`), and every
-  sum of steps goes through `up`, which says `Bound` where it does not
-  fit: nothing a proposer writes saturates or wraps into a yes. A path not raised has the rank the block it reads gave it. The
-  place of each site, which gives its variance, is found by one walk of
-  the terms.
+- `level.rs` is what the rules ask about universe levels. A level is a
+  sort of a block read under an instance, and one path is one level and
+  one instance. A sort holds the level a rule found for it: one level,
+  one above, or a `max`. A rule that needs `lower + steps <= upper` asks
+  the check (`Check::fact`), and two mentions of one member whose
+  arguments are one are one mention where the check says so
+  (`instances_one`): kept and asked of the ranks where the check keeps
+  facts (`luminus_levels`, `Keeping`), yes where it keeps none. Each
+  asks by the path of a level, and says first which block the first
+  site of the path reads (`path_named`), so the facts read the block
+  in work nowhere. Every sum of steps goes through `luminus_levels::up`,
+  which says `Bound` where it does not fit: nothing a proposer writes
+  saturates or wraps into a yes. What a block states of its levels, the
+  check of the ranks it states, and the variance of a level are
+  `luminus_levels`'.
   A sort written `lowest` is at the lowest level and has no site; what
   holds a type stands above it, so one given there closes a cycle, and
   "holds no type at any depth" is this rule and no walk.
@@ -725,37 +726,18 @@ written (`search.rs`). The block in work is the check's writer
   (`written_site`). A `Global` pairs a member with its block only where
   a target is resolved or a declaration of the block names it
   (`luminus_cli/tests/structure.rs`).
-- `facts.rs` is what a check that keeps facts does with one: it keeps
-  it, by the paths of its ends, and what it kept is what the block states
-  once it is admitted (`ends.rs`, `Check::admit`), by the sites the
-  frozen block keeps. A check that writes a block (`Check::new`) keeps
-  each, with who finds the ranks (`Keeping`), and the admission takes
-  them when the check ends, so only that check states the levels of a
-  block; one that asks of blocks that stood (`Check::asking`, for
-  `rule_stands.rs`) keeps none and answers yes. A `type` that nothing
-  binds is set apart in a block of its own when it has its last
-  constructor (`Check::shape_apart`): that block states what the facts
-  kept so far say of its sites (`levels_set_apart`, which leaves the
-  facts as they are), and its sort is closed in the check from then on
-  (`close_sorts`):
-  what is at most the sort is read against the parts the block states
-  it is the `max` of, and is never one more part. The facts are derived; the ranks are evidence, found by who the
-  proposer hands in (`Ranks`), which is asked as each fact comes whether
-  it can stand, since a rule needs the answer where it asks. An answer
-  steers the walk and is trusted for nothing: the ranks given at the
-  end are checked against every fact kept. `Ranks` is handed the facts
-  by a shared reference, each level by its path, and writes none: it
-  reads the edges that leave a path (`Facts::kept`, `linked`, `read`)
-  and names the levels its search reaches in its own state, so a block
-  states the same levels whoever proposed it. Two mentions made one are
-  a link, kept once and read where a level under one is read
-  (`Facts::linked`, `level.rs`, `leaving`), never kept a level at a time.
-- `ranks.rs` is the `Ranks` a proposer uses, `LeastRanks`: the least
-  rank of each level, raised as the facts come along every edge and link
-  that leaves a level raised, with the fact that closes a cycle answered
-  no; two mentions made one ask the link of each level under them whose
-  rank may differ from its twin's. The admission checks the ranks it
-  found and never makes one.
+- A check keeps the facts about levels in one `Keeping` of
+  `luminus_levels`, which it reaches through its interface alone. A
+  check that writes a block (`Check::new`) keeps each, with who finds
+  the ranks (`Ranks`, which the proposer hands in), and the admission
+  takes what was kept when the check ends (`ends.rs`, `Check::admit`),
+  so only that check states the levels of a block; one that asks of
+  blocks that stood (`Check::asking`, for `rule_stands.rs`) keeps none
+  and answers yes. A `type` that nothing binds is set apart in a block
+  of its own when it has its last constructor (`Check::shape_apart`):
+  that block states what the facts kept so far say of its sites
+  (`levels_set_apart`, which leaves the facts as they are), and its
+  sort is closed in the check from then on (`close_sorts`).
 - Fit is a direction of conversion (`convert_fit`): a sort at a level at
   most the other's, a function type by its result, a `type` by its
   covariant levels. `fit_or_waits` and `has_type_or_waits` ask it;
@@ -1468,7 +1450,8 @@ written (`search.rs`). The block in work is the check's writer
   only from a check that ended (`ends.rs`). It walks nothing:
   every block the block imports stood, what it states it read in a role
   is what the rows its rules asked answer, and it states the levels its
-  check kept, which stand with the ranks found (`check_table`). It takes
+  check kept, which stand with the ranks found (`luminus_levels`,
+  `LevelsKept::state`). It takes
   the block before it is shared, since the block states its levels, and
   gives it back shared; the admissions of the threads of a run
   (`Admissions::beside`) admit into one set of blocks.

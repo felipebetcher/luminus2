@@ -1,0 +1,45 @@
+//! Universe levels as data (`language/theory.md`, Universes): the facts
+//! a check keeps while it writes a block, what a frozen block states of
+//! its levels and the check of that, and who finds the ranks. Nothing
+//! here knows a value, an evaluator or a rule (`CLAUDE.md`).
+//!
+//! Time and space are those of each module. `up` is O(1).
+
+mod facts;
+mod ranks;
+mod recorded;
+mod table;
+mod variance;
+
+pub use facts::{Edge, Facts, Keeping, Mark, Ranks};
+pub use ranks::LeastRanks;
+pub use recorded::LevelsKept;
+
+/// Why the levels refuse.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Wrong {
+    /// A site on the way is of no mention, a path stands under itself, a
+    /// level is defined as itself, or a table names what its block does
+    /// not have.
+    Malformed,
+    /// The steps the levels may take ran out, or a sum of steps passed
+    /// what a count holds: no table could rank a level that far up.
+    Steps,
+    /// The walk of a sort defined through another passed the stack it
+    /// may grow to.
+    Stack,
+    /// The facts go up a level around a cycle: a rank fails an edge, or a
+    /// fact above the sort of a `type` cannot stand.
+    Level,
+}
+
+/// A count of steps some more steps up, which every sum of steps the
+/// rules and the ranks of a proposer make goes through.
+///
+/// # Errors
+///
+/// `Steps` where the sum passes what a count holds: no table could rank
+/// a level that far up, so the check stops there and says so.
+pub fn up(steps: u32, more: u32) -> Result<u32, Wrong> {
+    steps.checked_add(more).ok_or(Wrong::Steps)
+}

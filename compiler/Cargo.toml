@@ -14,6 +14,7 @@ unsafe_code = "deny"
 [workspace.dependencies]
 luminus_structures = { path = "crates/luminus_structures" }
 luminus_terms = { path = "crates/luminus_terms" }
+luminus_levels = { path = "crates/luminus_levels" }
 luminus_rules = { path = "crates/luminus_rules" }
 luminus_syntax = { path = "crates/luminus_syntax" }
 luminus_diagnostics = { path = "crates/luminus_diagnostics" }

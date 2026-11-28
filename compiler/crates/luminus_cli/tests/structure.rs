@@ -651,10 +651,6 @@ const DECIDERS: &[Decider] = &[
                 "a normal form is a value form: a constructor at its head",
             ),
             (
-                "luminus_rules/src/rules/level.rs free places",
-                "the site walk: a constructor's type stands where its former's fields do",
-            ),
-            (
                 "luminus_rules/src/rules/mentions.rs method mentions",
                 "what a member mentions, through its declaration",
             ),
@@ -667,6 +663,16 @@ const DECIDERS: &[Decider] = &[
                 "a field of a record read as its constructor declares it, not as a value",
             ),
         ],
+    ),
+    // The variance of a level is found where the levels are: the walk of
+    // the sites of a block reads a constructor as the rules do.
+    (
+        "Declaration::Constructor",
+        "luminus_levels/",
+        &[(
+            "luminus_levels/src/variance.rs free places",
+            "the site walk: a constructor's type stands where its former's fields do",
+        )],
     ),
     (
         ".plain",
@@ -2544,8 +2550,8 @@ fn the_decider_of_valid_names_its_roles() {
     );
 }
 
-/// The functions of the rules a driver may hand code of its own, each
-/// with why it may. Everywhere else the rules answer and calls nothing
+/// The functions of the rules and of the levels they keep a driver may
+/// hand code of its own, each with why it may. Everywhere else the rules answer and calls nothing
 /// of whoever drives it, which runs its own code between the two ends of
 /// a bracket (`count.rs`, `Bracket`), advances a step, or gives data, as
 /// the facts of a judgment are given (`judgment.rs`). What is listed is
@@ -2553,6 +2559,7 @@ fn the_decider_of_valid_names_its_roles() {
 /// the proposer's own in `writer/`, which the rules never run.
 const HANDED_CODE: &[(&str, &str)] = &[
     ("luminus_rules/src/rules/check.rs new", RANKS),
+    ("luminus_levels/src/facts.rs new", RANKS),
     (
         "luminus_rules/src/writer/rule_stands.rs rule_stands",
         "the proposer's own search for an order its rule ends under, which no rule runs: it is \
@@ -2560,7 +2567,7 @@ const HANDED_CODE: &[(&str, &str)] = &[
     ),
 ];
 
-/// Why the rules ask whoever finds the ranks (`facts.rs`, `Ranks`).
+/// Why the rules ask whoever finds the ranks (`luminus_levels`, `Ranks`).
 const RANKS: &str = "whoever finds the ranks, asked as each fact about levels comes: its \
     answer steers the walk where a rule asks whether two mentions are one, so it cannot be data \
     given before the walk; it is handed the facts by a shared reference, holds nothing of whoever \
@@ -2577,7 +2584,7 @@ fn the_rules_run_no_code_of_whoever_drives_them() {
     let mut found = Vec::new();
     for file in sources() {
         let name = name_of(&file);
-        if !name.starts_with("luminus_rules/src/") {
+        if !name.starts_with("luminus_rules/src/") && !name.starts_with("luminus_levels/src/") {
             continue;
         }
         let text = strip(&std::fs::read_to_string(&file).expect("a source is read"));

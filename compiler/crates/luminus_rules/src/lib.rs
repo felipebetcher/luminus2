@@ -38,7 +38,6 @@ pub use rules::entries::{Made, MadeAs, Numbered, Showing};
 pub use rules::enumerations;
 pub use rules::equality::{Ap, ApPart, Cast, CastPart};
 pub use rules::evaluate::Arm;
-pub use rules::facts::{Edge as LevelEdge, Facts, Ranks};
 pub use rules::holds::{Below, Candidates, HeldWhere, HoldsQuestion};
 pub use rules::join::{
     DeclaringJoin, DeclaringLabel, JoinBinding, JoinFunction, LabelBinding, LabelEntry, LabelTyped,
@@ -97,7 +96,6 @@ pub use writer::quote::{
     Abstracted, ClosedBinder, Escape, Renaming, Restricts, Target as QuoteTarget, quote,
     quote_abstracting, quote_naming, quote_settled,
 };
-pub use writer::ranks::LeastRanks;
 pub use writer::rule_stands::{Rank, RuleRefused, Stood, rule_stands};
 pub use writer::search::Probe;
 pub use writer::writes::{ConstructorAt, Late, Reserved};

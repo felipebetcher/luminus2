@@ -1,5 +1,5 @@
 //! The ranks of the levels of a block, found as its facts come: what a
-//! proposer hands the rules to admit a block (`facts.rs`, `Ranks`).
+//! proposer hands the check that writes a block (`facts.rs`, `Ranks`).
 //!
 //! It keeps the least rank of every level it reached: forward reasoning
 //! with loop detection on the fly, the algorithm of Bezem and Coquand
@@ -26,8 +26,8 @@
 //! named, through an edge of a block read or a link, it names in its own
 //! table of paths.
 //!
-//! The rules trust nothing here: it checks the ranks against the
-//! facts it kept and the links (`level.rs`, `check_table`). A wrong
+//! Nothing trusts it: the ranks are checked against the facts kept and
+//! the links (`table.rs`, `check_table`). A wrong
 //! answer refuses a block that stands or lets the walk go on to a table
 //! the check refuses; it admits nothing.
 //!
@@ -43,9 +43,8 @@ use std::collections::VecDeque;
 use luminus_structures::Map;
 use luminus_terms::Site;
 
-use crate::rules::facts::{Facts, Ranks};
-use crate::rules::level::up;
-use crate::rules::run::{Limits, Wrong};
+use crate::facts::{Facts, Ranks};
+use crate::{Wrong, up};
 
 /// A level this search reached, in its own table of paths.
 type Reached = u32;
@@ -73,9 +72,10 @@ pub struct LeastRanks {
 }
 
 impl LeastRanks {
-    /// The least ranks along every edge that leaves a level.
+    /// The least ranks along every edge that leaves a level, raising at
+    /// most `steps` levels in all.
     #[must_use]
-    pub fn new(limits: Limits) -> Self {
+    pub fn new(steps: u64) -> Self {
         Self {
             paths: Vec::new(),
             named: Map::default(),
@@ -84,7 +84,7 @@ impl LeastRanks {
             read: Vec::new(),
             lowest: Vec::new(),
             trail: Vec::new(),
-            budget: limits.steps,
+            budget: steps,
         }
     }
 
@@ -188,10 +188,7 @@ impl LeastRanks {
             if Some(level) == origin || self.lowest[level as usize] {
                 return Ok(false);
             }
-            self.budget = self
-                .budget
-                .checked_sub(1)
-                .ok_or(Wrong::Bound(crate::Budget::Steps))?;
+            self.budget = self.budget.checked_sub(1).ok_or(Wrong::Steps)?;
             let before = self.ranks[level as usize];
             self.ranks[level as usize] = Some(rank);
             self.trail.push(Undo::Raised(level, before));

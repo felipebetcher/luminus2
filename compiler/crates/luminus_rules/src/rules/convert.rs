@@ -264,7 +264,7 @@ pub struct RestsOn {
 /// about levels, the pairs found equal and the unknowns met.
 #[derive(Clone, Copy)]
 struct Trial {
-    facts: Option<crate::rules::facts::FactsMark>,
+    facts: Option<luminus_levels::Mark>,
     pairs: crate::rules::answers::AnswersMark,
     met: usize,
 }

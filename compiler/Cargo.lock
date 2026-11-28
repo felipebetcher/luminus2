@@ -138,6 +138,7 @@ version = "0.0.0"
 dependencies = [
  "luminus_decide",
  "luminus_diagnostics",
+ "luminus_levels",
  "luminus_rules",
  "luminus_structures",
  "luminus_syntax",
@@ -174,9 +175,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "luminus_levels"
+version = "0.0.0"
+dependencies = [
+ "luminus_structures",
+ "luminus_terms",
+]
+
+[[package]]
 name = "luminus_rules"
 version = "0.0.0"
 dependencies = [
+ "luminus_levels",
  "luminus_structures",
  "luminus_terms",
 ]

@@ -6,8 +6,8 @@
 //! against what the check kept, and nothing is walked again: every block
 //! it imports stood; what it states it read in a role is the member the
 //! rows of its scope answer, for every row its rules asked; and the
-//! levels it states, which the check kept as its rules asked them
-//! (`facts.rs`), stand with the ranks found (`level.rs`, `check_table`).
+//! levels it states, which the check kept as its rules asked them,
+//! stand with the ranks found (`luminus_levels`, `LevelsKept::state`).
 //! A block admitted comes back as an `Admitted`, which nothing else
 //! makes: what reads only blocks that stood takes an `Admitted`.
 //!
@@ -21,11 +21,10 @@ use std::sync::{Arc, Mutex};
 use luminus_structures::Map;
 use luminus_terms::{Block, Form, Known, Member, Read, Shape, Site, Stating, Target, Term};
 
-use crate::rules::facts::LevelsKept;
-use crate::rules::level::check_table;
 use crate::rules::rules_in_force::{Rule, Symbol};
 use crate::rules::run::{Limits, Wrong};
 use crate::rules::stated::{RowsInForce, StatedRow};
+use luminus_levels::LevelsKept;
 
 /// What a block states it reads beside what its terms mention: the
 /// mention of each member stated, by the role it is stated in and the
@@ -364,7 +363,6 @@ impl Admissions {
             member: None,
             reason,
         };
-        let frozen_site = |site: Site| sites.get(site.index()).copied().flatten();
         let all = {
             let admitted = self.admitted.lock().expect("no admission panics");
             block.imports().all(|import| {
@@ -383,17 +381,11 @@ impl Admissions {
                 blamed: None,
             };
         }
-        let mut blamed = levels.blamed.and_then(frozen_site);
-        let stated = match levels.recorded {
-            Ok(recorded) => {
-                recorded.renumbered(sites).state(&mut block);
-                check_table(&block).map_err(refused)
-            }
-            Err((reason, site)) => {
-                blamed = site.and_then(frozen_site).or(blamed);
-                Err(refused(reason))
-            }
-        };
+        let mut blamed = None;
+        let stated = levels.state(&mut block, sites).map_err(|(reason, site)| {
+            blamed = site;
+            refused(reason.into())
+        });
         let block = Arc::new(block);
         let admitted = stated.map(|()| {
             let mut admitted = self.admitted.lock().expect("no admission panics");

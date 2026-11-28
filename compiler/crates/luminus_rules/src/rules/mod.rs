@@ -31,7 +31,6 @@ pub mod enumerations;
 pub(crate) mod equality;
 pub(crate) mod equation;
 pub(crate) mod evaluate;
-pub(crate) mod facts;
 pub(crate) mod floats;
 pub(crate) mod holds;
 pub(crate) mod join;

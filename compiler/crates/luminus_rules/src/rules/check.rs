@@ -10,11 +10,11 @@ use luminus_terms::Term;
 
 use crate::rules::count::{Count, CountMark, Spot};
 use crate::rules::evaluate::{State, StateMark};
-use crate::rules::facts::{FactsMark, Keeping};
 use crate::rules::run::{Limits, Wrong};
 use crate::rules::termination::{Recursion, RecursionMark};
 use crate::rules::value::{Environment, Region, RegionMark, Value};
 use crate::writer::builder::Writer;
+use luminus_levels::{Keeping, LevelsKept, Ranks};
 
 /// The rules, run over a block in work. A checker makes one for the
 /// block it writes, and holds its own state beside it: the check calls
@@ -87,7 +87,7 @@ pub struct Check<'s> {
     /// hands its comparison to its driver.
     pub(crate) handed_back: Vec<crate::rules::undecided::Comparison>,
     /// The facts about levels the rules ask, which a check that writes a
-    /// block keeps (`new`, `facts.rs`); none for a check that asks
+    /// block keeps (`new`, `luminus_levels`); none for a check that asks
     /// (`asking`).
     keeping: Option<Box<Keeping<'s>>>,
 }
@@ -109,7 +109,7 @@ pub struct Checkpoint<'s> {
     layout_stuck: Option<crate::rules::layout::Stuck>,
     leans_at: usize,
     handed_back: usize,
-    facts: Option<FactsMark>,
+    facts: Option<luminus_levels::Mark>,
 }
 
 impl<'s> Check<'s> {
@@ -121,10 +121,11 @@ impl<'s> Check<'s> {
         work: Writer<'s>,
         region: Region,
         limits: Limits,
-        ranks: impl crate::rules::facts::Ranks + 'static,
+        ranks: impl Ranks + 'static,
     ) -> Self {
         let mut check = Self::asking(work, region, limits);
-        check.keeping = Some(Box::new(Keeping::new(limits, Box::new(ranks))));
+        let stack = luminus_structures::GrowingStack::new(limits.stack, limits.tuning.stacks);
+        check.keeping = Some(Box::new(Keeping::new(limits.steps, stack, Box::new(ranks))));
         check
     }
 
@@ -161,13 +162,8 @@ impl<'s> Check<'s> {
 
     /// What was kept of the levels, once the walk ended; none where the
     /// check kept none (`asking`).
-    pub(crate) fn take_levels(&mut self) -> Option<crate::rules::facts::LevelsKept> {
-        let mut keeping = self.keeping.take()?;
-        let blamed = keeping.blamed();
-        Some(crate::rules::facts::LevelsKept {
-            recorded: keeping.recorded(),
-            blamed,
-        })
+    pub(crate) fn take_levels(&mut self) -> Option<LevelsKept> {
+        Some(self.keeping.take()?.end())
     }
 
     /// What the facts kept so far state of the levels, for members of the
@@ -175,24 +171,19 @@ impl<'s> Check<'s> {
     /// read by the sites of that block (`Admissions::admit_shape`); none
     /// where the check keeps no facts. The facts stay as they are.
     /// O(the facts kept, and the ranks found).
-    pub(crate) fn levels_set_apart(&mut self) -> Option<crate::rules::facts::LevelsKept> {
-        let keeping = self.keeping.as_deref_mut()?;
-        let blamed = keeping.blamed();
-        Some(crate::rules::facts::LevelsKept {
-            recorded: keeping.recorded(),
-            blamed,
-        })
+    pub(crate) fn levels_set_apart(&mut self) -> Option<LevelsKept> {
+        Some(self.keeping.as_deref_mut()?.so_far())
     }
 
     /// Closes the sort of each `type` set apart in a block of their own,
     /// `sites` giving for each site of the block in work the site of
     /// that block: the block states what the sort is the `max` of, so
     /// from here on the facts read the sort as that `max`, and nothing
-    /// the block in work asks of it makes it greater (`facts.rs`,
-    /// `close`). O(the sorts of the block in work).
+    /// the block in work asks of it makes it greater (`Keeping::close`).
+    /// O(the sorts of the block in work).
     pub(crate) fn close_sorts(&mut self, sites: &[Option<luminus_terms::Site>]) {
         if let Some(keeping) = self.keeping.as_deref_mut() {
-            keeping.close(|site| sites.get(site.index()).copied().flatten().is_some());
+            keeping.close(sites);
         }
     }
 

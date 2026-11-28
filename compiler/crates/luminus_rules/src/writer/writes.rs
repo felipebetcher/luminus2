@@ -432,7 +432,7 @@ impl<'s> Check<'s> {
     /// A sort at a level of its own, which no term writes: the sort of
     /// some type not known yet, which the type found raises. A level no
     /// term writes is eliminated where the block states its levels
-    /// (`facts.rs`, `Recorded::renumbered`). O(1).
+    /// (`luminus_levels`, `recorded.rs`). O(1).
     fn some_sort(&mut self) -> Result<Value, Wrong> {
         let site = self.new_site()?;
         let root = self.state.root;

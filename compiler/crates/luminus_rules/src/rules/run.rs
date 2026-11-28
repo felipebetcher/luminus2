@@ -256,7 +256,8 @@ pub enum Wrong {
     /// no term: what such a call gives has a name, bound by a statement.
     NewValueInsideExpression,
     /// A fact about universe levels that does not hold: it closes a
-    /// cycle, or the block does not state it (`level.rs`).
+    /// cycle, or the block does not state it (`level.rs`,
+    /// `luminus_levels`).
     Level,
     /// An open entry was not given a value (`entries.rs`, `Check::give_entry`).
     Given(Given),
@@ -327,6 +328,18 @@ impl Refusal {
 impl From<Wrong> for Refusal {
     fn from(wrong: Wrong) -> Self {
         Self::Wrong(wrong)
+    }
+}
+
+/// What the levels refuse, as a rule refuses it.
+impl From<luminus_levels::Wrong> for Wrong {
+    fn from(wrong: luminus_levels::Wrong) -> Self {
+        match wrong {
+            luminus_levels::Wrong::Malformed => Self::Malformed,
+            luminus_levels::Wrong::Steps => Self::Bound(Budget::Steps),
+            luminus_levels::Wrong::Stack => Self::Bound(Budget::Stack),
+            luminus_levels::Wrong::Level => Self::Level,
+        }
     }
 }
 

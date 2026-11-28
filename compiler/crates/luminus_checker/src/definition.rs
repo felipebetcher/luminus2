@@ -164,7 +164,7 @@ pub fn elaborate<'s>(
 ) -> (Elaborated, Region) {
     let first = statements[source.statements[0] as usize];
     // The levels of the block are what its rules ask of them.
-    let ranks = luminus_rules::LeastRanks::new(limits);
+    let ranks = luminus_levels::LeastRanks::new(limits.steps);
     let mut check = Elaborator {
         check: Check::new(luminus_rules::Writer::new(), region, limits, ranks),
         elaboration: Elaboration::new((statements, first), (names, program), admissions),

@@ -5,25 +5,24 @@
 //! Nobody writes a level, so what a block says of its levels is no
 //! declaration that could be wrong: it is what the rules ask of the
 //! term, derived where they type it. A rule that needs `lower + steps <=
-//! upper`, or two mentions made one, asks the check (`level.rs`). A
-//! check that writes a block keeps each here (`Keeping`, `Check::new`);
-//! one that keeps none answers yes. When the check
-//! ends, what was kept is what the block states (`luminus_terms`,
-//! `Levels`), by the sites the frozen block keeps (`Recorded::renumbered`):
-//! the edges, the mentions made one, and the sort of each `type` as the
-//! `max` of its fields. A comparison tried and given up takes its facts
-//! back with the rest of the check (`Check::rollback`, and the trial of
-//! conversion).
+//! upper`, or two mentions made one, asks the check, and a check that
+//! keeps facts keeps each here (`Keeping`); one that keeps none answers
+//! yes. A level is a path of sites from the block in work: the sites of
+//! the mentions on the way, then the site of the sort. The check says
+//! which block the first site of each path reads (`Keeping::mentions`),
+//! so the facts read the block in work nowhere, written or being
+//! written. When the check ends, what was kept is what the block states
+//! (`recorded.rs`). A comparison tried and given up takes its facts back
+//! with the rest of the check (`Keeping::mark`, `Keeping::back`).
 //!
 //! **A `type` set apart.** A `type` that nothing binds is set apart in a
-//! block of its own once it has its last constructor
-//! (`Admissions::admit_shape`). That block states what the facts kept so
-//! far say of its sites (`Keeping::recorded`, which leaves them as they
-//! are), and from then on the sort of the `type` is closed in the check
-//! (`Facts::close`): what is at most it is read against the parts its
-//! block states it is the `max` of, as a fact under the sort of a block
-//! read is (`level.rs`, `levels_at_most`), and is never one more part of
-//! it. So the check reads the sort as the block of the shape states it.
+//! block of its own once it has its last constructor. That block states
+//! what the facts kept so far say of its sites (`Keeping::so_far`, which
+//! leaves them as they are), and from then on the sort of the `type` is
+//! closed (`Keeping::close`): what is at most it is read against the
+//! parts its block states it is the `max` of, as a fact under the sort
+//! of a block read is, and is never one more part of it. So the check
+//! reads the sort as the block of the shape states it.
 //!
 //! What can fail is of the whole: the facts together, with those of the
 //! blocks read at their sites, must go up a level around no cycle. The
@@ -37,7 +36,7 @@
 //! walk and is never trusted: a fact answered yes is kept, one answered
 //! no is not, and a walk that goes another way asks other facts. The
 //! ranks given at the end are checked against every fact kept, by
-//! lookups (`level.rs`, `check_table`). Who finds the ranks reads the
+//! lookups (`table.rs`, `check_table`). Who finds the ranks reads the
 //! facts and writes none: it is handed them by a shared reference, each
 //! level by its path, with the edges that leave a path (`Facts::kept`,
 //! `linked`, `read`) and the rank the blocks read give it
@@ -50,7 +49,7 @@
 //! under them that is not irrelevant: the same path under the other, by
 //! variance. It is kept once, as a link between the two mentions, and
 //! read where a level under one is read (`Facts::linked`), as the check
-//! of the table and a block that reads this one read it (`level.rs`,
+//! of the table and a block that reads this one read it (`table.rs`,
 //! `leaving`). No fact of the family is kept a level at a time: it would
 //! be a second copy of the link, and the levels it is kept at would be
 //! those someone happened to name.
@@ -71,16 +70,15 @@
 //! set apart is O(the sorts of the block). Space: the levels the rules
 //! named, the facts and the links kept.
 
-use luminus_terms::{Atom, Block, Edge as StatedEdge, Levels, Member, One, OneKind, Site};
-
-use crate::rules::level::{
-    Relation, block_at, leaving, places, raised_under_first, rank_at, read_whole, relation, up,
-    variance,
-};
-use crate::rules::run::{Limits, Wrong};
-use luminus_structures::Map;
-use luminus_structures::{GrowingStack, deeper};
 use std::sync::Arc;
+
+use luminus_structures::{GrowingStack, Map, deeper};
+use luminus_terms::{Block, Member, OneKind, Site};
+
+use crate::recorded::{LevelsKept, Recorded};
+use crate::table::{block_at, leaving, raised_under_first, rank_at, read_whole};
+use crate::variance::{Relation, relation, variance};
+use crate::{Wrong, up};
 
 /// A level, or a mention on the way to one, named by a rule.
 type Node = u32;
@@ -90,17 +88,18 @@ type Node = u32;
 pub type Edge = (Option<Vec<Site>>, u32);
 
 /// Who finds the ranks that show the facts of a block stand together.
-/// Whoever proposes a block hands one to `Admissions::admit`. It is asked as
-/// the facts come, reads them and writes none, and what it answers is
-/// checked when the walk ends.
+/// Whoever proposes a block hands one to the check that writes it
+/// (`Keeping::new`). It is asked as the facts come, reads them and
+/// writes none, and what it answers is checked when the walk ends
+/// (`LevelsKept::state`). Each method is what the facts need of it:
 pub trait Ranks {
     /// Asked whether `lower + steps <= upper`, which the facts hold
     /// already, can stand with the facts before it; an end that is none
-    /// is the lowest level.
+    /// is the lowest level. The answer is whether the fact is kept.
     ///
     /// # Errors
     ///
-    /// What reading a block refuses, and `Bound`.
+    /// What reading a block refuses, and `Steps`.
     fn holds(
         &mut self,
         facts: &Facts<'_>,
@@ -112,19 +111,22 @@ pub trait Ranks {
     /// Asked whether two mentions made one, which the facts hold already
     /// as a link, can stand with the facts before them: each level under
     /// one at most the same path under the other, by variance
-    /// (`Facts::linked`).
+    /// (`Facts::linked`). The answer is whether the link is kept.
     ///
     /// # Errors
     ///
-    /// What reading a block refuses, and `Bound`.
+    /// What reading a block refuses, and `Steps`.
     fn linked(&mut self, facts: &Facts<'_>, left: &[Site], right: &[Site]) -> Result<bool, Wrong>;
 
-    /// A mark of what was found so far, and the way back to it.
+    /// A mark of what was found so far: a fact refused, or an attempt
+    /// given up, takes back what the ranks found with it.
     fn mark(&self) -> usize;
 
+    /// Forgets what was found since a mark.
     fn undo(&mut self, mark: usize);
 
-    /// The rank of each level that has one, by its path, in any order.
+    /// The rank of each level that has one, by its path, in any order:
+    /// what the block states, and the check of its table reads.
     fn ranks(&self) -> Vec<(Vec<Site>, u32)>;
 }
 
@@ -159,9 +161,8 @@ enum Undo {
 }
 
 /// The facts a check keeps, and who finds the ranks that show they
-/// stand together (`Check::new`). Only it states the levels of a
-/// block (`recorded`).
-pub(crate) struct Keeping<'s> {
+/// stand together. Only it states the levels of a block (`end`).
+pub struct Keeping<'s> {
     facts: Facts<'s>,
     ranks: Box<dyn Ranks>,
 }
@@ -169,34 +170,39 @@ pub(crate) struct Keeping<'s> {
 /// Where the facts kept stood, to come back to: a comparison given up
 /// takes back what it kept, and which site it blamed.
 #[derive(Clone, Copy)]
-pub(crate) struct FactsMark {
+pub struct Mark {
     trail: usize,
     blamed: Option<Site>,
 }
 
 impl<'s> Keeping<'s> {
-    /// No fact kept yet about the levels of the block in work.
-    pub(crate) fn new(limits: Limits, ranks: Box<dyn Ranks>) -> Self {
+    /// No fact kept yet about the levels of the block in work. `steps`
+    /// bounds the levels of other blocks the sort of a `type` may be
+    /// read to, and `stack` the walk of a sort defined through another.
+    #[must_use]
+    pub fn new(steps: u64, stack: GrowingStack, ranks: Box<dyn Ranks>) -> Self {
         Self {
-            facts: Facts::new(limits),
+            facts: Facts::new(steps, stack),
             ranks,
         }
     }
 
     /// Says which block the mention at a site of the block in work
     /// reads: the check says it of the first site of each path it names,
-    /// before the fact (`level.rs`), so the facts read the block in work
-    /// nowhere, written or being written. O(1).
-    pub(crate) fn mentions(&mut self, site: Site, block: &'s Arc<Block>) {
+    /// before it asks about the path, so the facts read the block in
+    /// work nowhere, written or being written. O(1).
+    pub fn mentions(&mut self, site: Site, block: &'s Arc<Block>) {
         self.facts.mentioned.insert(site, block);
     }
 
-    /// Keeps `lower + steps <= upper`: no where it closes a cycle.
+    /// Keeps `lower + steps <= upper`, an end that is none being the
+    /// lowest level: no where it cannot stand with the facts kept, and
+    /// nothing is kept then.
     ///
     /// # Errors
     ///
-    /// What reading a block refuses, and `Bound`.
-    pub(crate) fn fact(
+    /// What reading a block refuses, and `Steps`.
+    pub fn fact(
         &mut self,
         lower: Option<&[Site]>,
         steps: u32,
@@ -205,13 +211,15 @@ impl<'s> Keeping<'s> {
         self.facts.fact(&mut *self.ranks, lower, steps, upper)
     }
 
-    /// Makes two mentions of a member one: no where their levels cannot
-    /// be equal.
+    /// Links two mentions of a member, each a path of mention sites, as
+    /// one: each level under one is then at most the same path under the
+    /// other, by variance and `kind`. No where their levels cannot be so,
+    /// and nothing is kept then.
     ///
     /// # Errors
     ///
-    /// What reading a block refuses, and `Bound`.
-    pub(crate) fn one(
+    /// What reading a block refuses, and `Steps`.
+    pub fn link(
         &mut self,
         left: &[Site],
         right: &[Site],
@@ -221,47 +229,68 @@ impl<'s> Keeping<'s> {
         self.facts.one(&mut *self.ranks, left, right, kind, member)
     }
 
-    pub(crate) fn definable(&mut self, sites: &[Site]) {
+    /// Notes that a level is the sort of a `type`, defined as the `max`
+    /// of the levels of its fields. Only a sort of the block in work, a
+    /// path of one site, is.
+    pub fn definable(&mut self, sites: &[Site]) {
         self.facts.definable(sites);
     }
 
-    pub(crate) fn field(&mut self, lower: Option<&[Site]>, steps: u32, sort: &[Site]) -> bool {
+    /// Keeps `lower + steps` as a part of the `max` the sort at `sort` is
+    /// defined as: the level of a field. No where the sort is not being
+    /// defined, closed or not noted `definable`; the rule then asks a
+    /// `fact`.
+    pub fn field(&mut self, lower: Option<&[Site]>, steps: u32, sort: &[Site]) -> bool {
         self.facts.field(lower, steps, sort)
     }
 
-    pub(crate) fn mark(&self) -> FactsMark {
-        FactsMark {
+    /// Closes the sort of each `type` of the block in work whose site the
+    /// block it was set apart in keeps, `sites` giving for each site of
+    /// the block in work the site of that block: the block states what
+    /// the sort is the `max` of, so from here on a fact under the sort is
+    /// read against those parts and makes it no greater. O(the sorts of
+    /// the block).
+    pub fn close(&mut self, sites: &[Option<Site>]) {
+        self.facts
+            .close(|site| sites.get(site.index()).copied().flatten().is_some());
+    }
+
+    /// Where the facts stand now, to come back to with `back`. O(1).
+    #[must_use]
+    pub fn mark(&self) -> Mark {
+        Mark {
             trail: self.facts.mark(),
             blamed: self.facts.blamed,
         }
     }
 
-    /// Forgets what was kept since a mark, the ranks found with it.
-    pub(crate) fn back(&mut self, mark: FactsMark) {
+    /// Forgets what was kept since a mark, the ranks found with it. O(1)
+    /// for each thing kept since.
+    pub fn back(&mut self, mark: Mark) {
         self.facts.undo(&mut *self.ranks, mark.trail);
         self.facts.blamed = mark.blamed;
     }
 
-    /// The site of the block in work that the last fact refused names.
-    pub(crate) fn blamed(&self) -> Option<Site> {
+    /// The site of the block in work that the last fact refused names,
+    /// where one was: where a cycle of levels is said.
+    #[must_use]
+    pub fn blamed(&self) -> Option<Site> {
         self.facts.blamed
     }
 
-    /// What the block states of its levels by the facts kept so far,
-    /// which stay as they are.
-    ///
-    /// # Errors
-    ///
-    /// `Level` where a fact above the sort of a `type` cannot stand, with
-    /// the site of the sort, and what reading a block refuses.
-    pub(crate) fn recorded(&mut self) -> Result<Recorded, (Wrong, Option<Site>)> {
-        self.facts.recorded(&mut *self.ranks)
+    /// What the facts kept so far state, which stay as they are: for a
+    /// `type` set apart in a block of its own.
+    pub fn so_far(&mut self) -> LevelsKept {
+        LevelsKept {
+            recorded: self.facts.recorded(&mut *self.ranks),
+            blamed: self.facts.blamed,
+        }
     }
 
-    /// Closes the sorts of the `type`s set apart whose sites `kept`
-    /// keeps (`Facts::close`).
-    pub(crate) fn close(&mut self, kept: impl Fn(Site) -> bool) {
-        self.facts.close(kept);
+    /// Ends the keeping: what the block states of its levels.
+    #[must_use]
+    pub fn end(mut self) -> LevelsKept {
+        self.so_far()
     }
 }
 
@@ -293,19 +322,8 @@ pub struct Facts<'s> {
     stack: GrowingStack,
 }
 
-/// The path of a level; none for the lowest level.
-type Path = Option<Vec<Site>>;
-
-/// What a block states of its levels, by paths.
-pub(crate) struct Recorded {
-    edges: Vec<(Path, u32, Path)>,
-    ranks: Vec<(Vec<Site>, u32)>,
-    ones: Vec<(Vec<Site>, Vec<Site>, OneKind, Member)>,
-    defined: Vec<(Site, Vec<(Path, u32)>)>,
-}
-
 impl<'s> Facts<'s> {
-    fn new(limits: Limits) -> Self {
+    fn new(steps: u64, stack: GrowingStack) -> Self {
         Self {
             mentioned: Map::default(),
             nodes: Vec::new(),
@@ -316,8 +334,8 @@ impl<'s> Facts<'s> {
             above: Vec::new(),
             trail: Vec::new(),
             blamed: None,
-            budget: limits.steps,
-            stack: GrowingStack::new(limits.stack, limits.tuning.stacks),
+            budget: steps,
+            stack,
         }
     }
 
@@ -428,13 +446,13 @@ impl<'s> Facts<'s> {
 
     /// The rank the blocks read give a path: zero for a sort of the block
     /// in work, and for a path under a mention the rank of the rest in
-    /// the block the mention reads (`level.rs`, `rank_at`). O(depth)
+    /// the block the mention reads (`table.rs`, `rank_at`). O(depth)
     /// lookups for each block on the way.
     ///
     /// # Errors
     ///
     /// `Malformed` where a site on the way is of no mention.
-    pub(crate) fn read_rank(&self, sites: &[Site]) -> Result<u32, Wrong> {
+    pub fn read_rank(&self, sites: &[Site]) -> Result<u32, Wrong> {
         match sites {
             [] => Err(Wrong::Malformed),
             [_] => Ok(0),
@@ -446,11 +464,10 @@ impl<'s> Facts<'s> {
     /// for the lowest level, and its steps. With the links (`linked`) and
     /// the edges of the blocks read (`read`), these are every edge the
     /// check of the table reads from the path once the block states its
-    /// levels (`level.rs`, `leaving`). O(depth) lookups, and O(1) for each
+    /// levels (`table.rs`, `leaving`). O(depth) lookups, and O(1) for each
     /// edge.
-    ///
     #[must_use]
-    pub(crate) fn kept(&self, sites: &[Site]) -> Vec<Edge> {
+    pub fn kept(&self, sites: &[Site]) -> Vec<Edge> {
         let Some(node) = self.found(sites) else {
             return Vec::new();
         };
@@ -469,7 +486,7 @@ impl<'s> Facts<'s> {
     /// # Errors
     ///
     /// `Malformed` where a site on the way is of no mention.
-    pub(crate) fn linked(&self, sites: &[Site]) -> Result<Vec<Edge>, Wrong> {
+    pub fn linked(&self, sites: &[Site]) -> Result<Vec<Edge>, Wrong> {
         let mut edges = Vec::new();
         for split in 1..sites.len() {
             let Some(mention) = self.found(&sites[..split]) else {
@@ -488,7 +505,7 @@ impl<'s> Facts<'s> {
     /// # Errors
     ///
     /// `Malformed` where a site on the way is of no mention.
-    pub(crate) fn twin(
+    pub fn twin(
         &self,
         sites: &[Site],
         mention: &[Site],
@@ -538,12 +555,12 @@ impl<'s> Facts<'s> {
     }
 
     /// Gives each edge that leaves the rest of a path in the blocks read
-    /// under its first site (`level.rs`, `leaving`).
+    /// under its first site (`table.rs`, `leaving`).
     ///
     /// # Errors
     ///
     /// `Malformed` where a site on the way is of no mention.
-    pub(crate) fn read(&self, sites: &[Site]) -> Result<Vec<Edge>, Wrong> {
+    pub fn read(&self, sites: &[Site]) -> Result<Vec<Edge>, Wrong> {
         let [first, rest @ ..] = sites else {
             return Err(Wrong::Malformed);
         };
@@ -561,14 +578,14 @@ impl<'s> Facts<'s> {
     }
 
     /// The levels under a mention that a block on the way to it raised,
-    /// each by its path (`level.rs`, `raised_under`): where two mentions
+    /// each by its path (`table.rs`, `raised_under`): where two mentions
     /// read through other blocks, the ranks of the same path under each
     /// may differ though no rank of the block in work raised either.
     ///
     /// # Errors
     ///
     /// `Malformed` where a site on the way is of no mention.
-    pub(crate) fn raised_under(&self, mention: &[Site]) -> Result<Vec<Vec<Site>>, Wrong> {
+    pub fn raised_under(&self, mention: &[Site]) -> Result<Vec<Vec<Site>>, Wrong> {
         let [first, ..] = mention else {
             return Err(Wrong::Malformed);
         };
@@ -637,8 +654,7 @@ impl<'s> Facts<'s> {
         // A closed sort is the `max` of its parts, as its block states:
         // what is at most it is at most a part that names it as high, or
         // at most its one part; under a `max` of several it is refused,
-        // as a fact under a `max` a block states is (`level.rs`,
-        // `levels_at_most`).
+        // as the rules refuse a fact under a `max` a block read states.
         while let Some(sort) =
             definable(self, upper).filter(|sort| self.nodes[*sort as usize].closed)
         {
@@ -796,7 +812,7 @@ impl<'s> Facts<'s> {
                         |solver| &mut solver.stack,
                         |solver| solver.defined(lower, inside),
                     )
-                    .unwrap_or(Err(Wrong::Bound(crate::Budget::Stack)))?
+                    .unwrap_or(Err(Wrong::Stack))?
                 }
                 other => vec![(other, 0)],
             };
@@ -915,145 +931,5 @@ impl<'s> Facts<'s> {
             ones,
             defined,
         })
-    }
-}
-
-/// What a check that kept the facts about levels gives when its walk
-/// ends (`Check::take_levels`): what the block states of its levels, by
-/// the sites of the block as it was written, or why they cannot stand.
-pub struct LevelsKept {
-    pub(crate) recorded: Result<Recorded, (Wrong, Option<Site>)>,
-    pub(crate) blamed: Option<Site>,
-}
-
-impl Recorded {
-    /// The same by the sites of the block frozen: `sites` gives, for each
-    /// site of the block as it was written, the site that copies it. The
-    /// first site of a path is the only one of the block in work. What
-    /// names a site the block did not keep is of no term of it, and is
-    /// dropped. O(what is recorded).
-    pub(crate) fn renumbered(self, sites: &[Option<Site>]) -> Self {
-        let site = |site: Site| sites.get(site.index()).copied().flatten();
-        let path = |mut path: Vec<Site>| {
-            let first = path.first_mut()?;
-            *first = site(*first)?;
-            Some(path)
-        };
-        let end = |end: Path| match end {
-            None => Some(None),
-            Some(sites) => path(sites).map(Some),
-        };
-        // A level no term of the block writes, as the level of a type a
-        // hole stood for, is between the levels it was compared with:
-        // each fact into it with each fact out of it is a fact of the
-        // block, which is exact for facts of this form (Fourier and
-        // Motzkin). O(the facts into it times those out of it).
-        let gone = |end: &Path| end.as_ref().is_some_and(|sites| site(sites[0]).is_none());
-        let mut edges = self.edges;
-        while let Some(level) = edges
-            .iter()
-            .find_map(|(lower, _, upper)| [lower, upper].into_iter().find(|end| gone(end)).cloned())
-        {
-            let (mut into, mut out, mut rest) = (Vec::new(), Vec::new(), Vec::new());
-            for (lower, steps, upper) in edges {
-                match (lower == level, upper == level) {
-                    (true, true) => {}
-                    (false, true) => into.push((lower, steps)),
-                    (true, false) => out.push((steps, upper)),
-                    (false, false) => rest.push((lower, steps, upper)),
-                }
-            }
-            for (lower, first) in &into {
-                for (second, upper) in &out {
-                    if lower != upper || first + second > 0 {
-                        rest.push((lower.clone(), first + second, upper.clone()));
-                    }
-                }
-            }
-            rest.sort_unstable();
-            rest.dedup();
-            edges = rest;
-        }
-        Self {
-            edges: edges
-                .into_iter()
-                .filter_map(|(lower, steps, upper)| Some((end(lower)?, steps, end(upper)?)))
-                .collect(),
-            ranks: self
-                .ranks
-                .into_iter()
-                .filter_map(|(sites, rank)| Some((path(sites)?, rank)))
-                .collect(),
-            ones: self
-                .ones
-                .into_iter()
-                .filter_map(|(left, right, kind, member)| {
-                    Some((path(left)?, path(right)?, kind, member))
-                })
-                .collect(),
-            defined: self
-                .defined
-                .into_iter()
-                .filter_map(|(sort, parts)| {
-                    let parts = parts
-                        .into_iter()
-                        .map(|(level, steps)| Some((end(level)?, steps)))
-                        .collect::<Option<Vec<_>>>()?;
-                    Some((site(sort)?, parts))
-                })
-                .collect(),
-        }
-    }
-
-    /// States in a block what its walk kept and the ranks found: the
-    /// edges, the ranks above what the blocks read give, the mentions
-    /// made one, the `max` of each sort of a `type`, and the place of
-    /// each site.
-    pub(crate) fn state(self, block: &mut Block) {
-        let recorded = self;
-        let name = |block: &mut Block, sites: &[Site]| {
-            let (first, rest) = sites.split_first().expect("a path has a site");
-            rest.iter()
-                .fold(*first, |parent, inner| block.name_path(parent, *inner))
-        };
-        let end =
-            |block: &mut Block, sites: Option<Vec<Site>>| sites.map(|sites| name(block, &sites));
-        let mut edges = Vec::with_capacity(recorded.edges.len());
-        for (lower, steps, upper) in recorded.edges {
-            edges.push(StatedEdge {
-                lower: end(block, lower),
-                upper: end(block, upper),
-                steps,
-            });
-        }
-        let ranks = recorded
-            .ranks
-            .into_iter()
-            .map(|(sites, rank)| (name(block, &sites), rank))
-            .collect();
-        let ones: Vec<One> = recorded
-            .ones
-            .into_iter()
-            .map(|(left, right, kind, member)| One {
-                left: name(block, &left),
-                right: name(block, &right),
-                kind,
-                member,
-            })
-            .collect();
-        let mut defined = Vec::with_capacity(recorded.defined.len());
-        for (site, parts) in recorded.defined {
-            let atoms = parts
-                .into_iter()
-                .map(|(level, steps)| Atom {
-                    level: end(block, level),
-                    steps,
-                })
-                .collect();
-            defined.push((site, atoms));
-        }
-        // The places, once every path the table names is a site.
-        let places = places(block);
-        block.set_levels(Levels::new(edges, ranks, &ones, defined, places));
     }
 }
