@@ -9,7 +9,7 @@ Branch `unit/35-facts-of-tokens`, from `origin/main` at `2125c17b`.
 | a5.18 | `a5/m2/checker_facts.lus` | LUS3001 at both holes: no fact is stated |
 | a4.1 | `a4/m2/address_bound.lus` | LUS3001: `Bounded(p)` of a `Pointer` binder |
 | a6.21 | two cells of one array apart, below | LUS3001: no law reads `at_cell` apart |
-| #965 | `library/programs/allocations_apart.lus` | accepted: it goes into `tests/` whole, after I find which rule accepts it |
+| #965 | `library/programs/allocations_apart.lus` | accepted already, by the type and by the `Frozen` each literal takes; it goes into `tests/` |
 
 The program of a6.21, which I write:
 
@@ -183,9 +183,36 @@ by the arithmetic.
      tokens were held together: an address outlives its cell, and two
      allocations are never one address (`memory.md`, Addresses).
 
+## Where it stands
+
+- **Part 1 is committed** (`5e25ee65`), and its folders are under test.
+  - a4.1: the row's program was written as an erased function, whose
+    binder is held at `ghost`, and nothing is in hand there. The test
+    (`tests/memory/address_bound.lus`) writes it as a function that
+    runs, and keeps the erased one as a refusal (LUS3001).
+    `memory.md`, Addresses, now says "of every `Pointer` that runs".
+  - #965: `allocations_apart` was already accepted, and needs no law.
+    A frame local and a constant of one type are told apart already,
+    and the test holds that case too
+    (`tests/memory/allocations_apart.lus`).
+  - A defect met: `type_of_waiting` (kernel) matched an unknown it was
+    not given forced, so the range of a view was stated only where a
+    collection had written the solution in place. Reports differed
+    between tunings on any LUS3001 over a fixed integer. It is fixed at
+    its cause; what refuses it again is
+    `tests/computation/solved_read_through.lus`, which `check.sh`
+    checks with collections at every turn.
+  - A duplicate removed: `valid.rs`'s `bytes_call` was a second
+    `contents::library_call`.
+- **Part 2 (the look)** is next. The rule of a call says a `tracked`
+  callee is no term (`action.rs`, `callee_verdict`), and the count
+  refuses one where nothing runs (`count.rs`, `called`;
+  `replay/runs.rs`). The look changes those two places, and the use
+  slots of `replay/uses.rs` read whether a token was in hand where its
+  statement began.
+
 ## Open
 
-- Which rule accepts `allocations_apart` today (part 1).
 - Whether the replay of the count knows where a statement begins at a
   mention in an erased position (part 2), and how a look inside a
   lambda's body is read.
