@@ -41,8 +41,9 @@
 //! stands for its origin and has no value. Two tokens are two where
 //! neither place holds the other, the relation the kernel's look asks
 //! (`replay/uses.rs`, `within`). A fact of two tokens is stated where
-//! both are in hand together, where the walk stands or where the
-//! statement in work began. A premise, `sized` and `above`, is stated
+//! they were in hand together: no use of either came before the later of
+//! their bindings, the kernel's rule read off the search's index of the
+//! log (`tokens/index.rs`, `bound_at`, `spent_before`). A premise, `sized` and `above`, is stated
 //! only where it computes to a type of one value.
 //!
 //! Time: for each node read, one lookup and the accesses under its key,
@@ -244,12 +245,12 @@ fn two(
     if !facts.tried.insert((role, places.to_vec())) {
         return Ok(None);
     }
-    let (Some((left, left_hand)), Some((right, right_hand))) =
-        (together(check, &left.token)?, together(check, &right.token)?)
+    let (Some(left_access), Some(right_access)) =
+        (held(check, &left.token)?, held(check, &right.token)?)
     else {
         return Ok(None);
     };
-    Ok(left_hand.with(right_hand).then_some([left, right]))
+    Ok(together(check, &left.token, &right.token).then_some([left_access, right_access]))
 }
 
 /// The facts of the atoms a reading of the arithmetic read: of an atom
@@ -464,39 +465,16 @@ fn held(check: &mut Elaborator<'_>, token: &Token) -> Elab<Option<Value>> {
     })
 }
 
-/// Where a token a look takes with others is in hand: where the walk
-/// stands, and where the statement in work began (it came in before it,
-/// and no use before then took it). Two tokens are in hand together where
-/// both are at one of the two.
-#[derive(Clone, Copy)]
-struct InHand {
-    now: bool,
-    began: bool,
+/// Whether two tokens are in hand together, as the kernel's look asks
+/// (`replay/uses.rs`, `looked`): no use of either before the later of
+/// their bindings. O(the uses of each).
+fn together(check: &mut Elaborator<'_>, left: &Token, right: &Token) -> bool {
+    let point = [left.local, right.local]
+        .into_iter()
+        .map(|local| crate::tokens::index::bound_at(check, local).unwrap_or(0))
+        .max()
+        .unwrap_or(0);
+    [left, right].into_iter().all(|token| {
+        crate::tokens::index::spent_before(check, token.local, &token.path, point).is_none()
+    })
 }
-
-impl InHand {
-    fn with(self, other: Self) -> bool {
-        (self.now && other.now) || (self.began && other.began)
-    }
-}
-
-/// A token as a value where a look may take it with others, and where it
-/// is in hand; none where it is in hand at neither point.
-fn together(check: &mut Elaborator<'_>, token: &Token) -> Elab<Option<(Value, InHand)>> {
-    let Some(value) = held(check, token)? else {
-        return Ok(None);
-    };
-    let now = crate::tokens::index::spent(check, token.local, &token.path).is_none();
-    let began = match crate::front::statement_began(check) {
-        Some(depth) => match depth.began_at() {
-            Some(before) if depth.before(token.local) => {
-                crate::tokens::index::spent_before(check, token.local, &token.path, before)
-                    .is_none()
-            }
-            _ => false,
-        },
-        None => false,
-    };
-    Ok((now || began).then_some((value, InHand { now, began })))
-}
-

@@ -82,6 +82,8 @@ pub(crate) struct Index {
     read: u32,
     stamp: u32,
     uses: Map<Local, Vec<(u32, u32)>>,
+    /// The event that bound each local the log binds.
+    bound: Map<Local, u32>,
     fields_out_of: Map<Local, (Local, u32, u32)>,
     open: Vec<Open>,
     /// The `match`es open where each part walked later was marked, by
@@ -97,6 +99,7 @@ pub(crate) struct Index {
 /// What reading an event added to the index.
 enum Undo {
     Use(Local),
+    Bound(Local),
     Field(Local),
     Began,
     Branched,
@@ -137,8 +140,12 @@ impl Index {
                     }
                 }
             }
+            Undo::Bound(local) => {
+                self.bound.remove(&local);
+            }
             Undo::Field(local) => {
                 self.fields_out_of.remove(&local);
+                self.bound.remove(&local);
             }
             Undo::Began => {
                 self.open.pop();
@@ -169,7 +176,12 @@ impl Index {
                 of: Some(of),
             } => {
                 self.fields_out_of.insert(local, (of, field, at));
+                self.bound.insert(local, at);
                 Undo::Field(local)
+            }
+            LoggedEvent::Bound { local, of: None, .. } => {
+                self.bound.insert(local, at);
+                Undo::Bound(local)
             }
             LoggedEvent::Branches => {
                 self.open.push((at, Vec::new()));
@@ -365,9 +377,15 @@ pub(crate) fn spent(check: &mut Elaborator<'_>, local: Local, path: &[u32]) -> O
     })
 }
 
-/// As `spent`, of a use logged before the event `before`: a token a
-/// look takes with others is in hand with them where its statement began
-/// if no use before took it (`token_facts.rs`).
+/// The event that bound a local, where the log binds it; none for one
+/// bound before the log of the definition in work began.
+pub(crate) fn bound_at(check: &mut Elaborator<'_>, local: Local) -> Option<u32> {
+    asked(check, |index, _| index.bound.get(&local).copied())
+}
+
+/// As `spent`, of a use logged before the event `before`: tokens a look
+/// takes together are in hand together where none was used before the
+/// last of them was bound, as the kernel's look asks (`token_facts.rs`).
 pub(crate) fn spent_before(
     check: &mut Elaborator<'_>,
     local: Local,

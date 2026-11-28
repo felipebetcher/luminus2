@@ -1,6 +1,6 @@
 // What the checker knows of the tokens it holds (`language/tokens.md`): each
 // fact is a look the checker writes where a hole reads what it speaks of.
-(Pointer, Access, Part, Frozen, address) = std.memory;
+(Pointer, Access, Part, Frozen, address, split_part) = std.memory;
 
 // 1. The part of an access is at most 1.
 part_at_most_one = function (at: Pointer(u64), v: ghost u64, p: Part, h: Access(at, v, part = p))
@@ -35,4 +35,12 @@ not_null = function (at: Pointer(u64), x: ghost u64, h: Access(at, x))
 // No fact is stated of a binder held `ghost`.
 ghostly = function (at: Pointer(u64), v: ghost u64, p: Part, h: ghost Access(at, v, part = p)) -> p <= 1 {
     _ //~ ERROR LUS3001
+};
+
+// The whole access is taken by the split before its halves come in, so the
+// whole and a half were never in hand together: no fact of the two.
+after_split = function (a: Pointer(u64), x: ghost u64, h: Access(a, x, part = 1/2 + 1/2))
+    -> (left: Access(a, x, part = 1/2), right: Access(a, x, part = 1/2), fact: Not(Equal(a, a))) {
+    (left = one, right = other) = split_part(at = a, p = 1/2, q = 1/2, access = h);
+    (left = one, right = other, fact = _) //~ ERROR LUS3001
 };
