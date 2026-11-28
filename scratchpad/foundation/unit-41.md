@@ -276,3 +276,15 @@ last before it decides (`request.rs`, `compared_same`,
 `tokens::names_given_last`): no proof of it can stand in front. That is
 LUS2002 at the call ("found only by a move the checker cannot write
 here"), not a wrong answer read later.
+
+**Round 3, questions 2 to 4.** Question 2, the door for a reader by
+shape: not built. The design is in item 2 above: readers get a shape
+whose head holds no unknown, and the kernel's present `shape` becomes
+`pub(crate)` beside one reader listed in `DECIDERS`. Question 3, where
+the address and the part part from `syntax.md`: not reached. The two
+cases are in item 2, and the design follows the text. Question 4: every
+landing of this round merged `origin/main` first; a03f53f2d, where
+`is_open` and `given_last_in` became one walk, met `names_given_last`.
+The two answer different questions (whether unification can fix an
+argument, and whether an argument names such a variable at all), so both
+stay.
