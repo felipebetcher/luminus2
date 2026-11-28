@@ -75,6 +75,9 @@ pub(crate) struct Ended {
     /// The member whose body the rules began first in the statement in
     /// work (`termination.rs`, `body_begins`).
     pub(crate) typing: Option<Member>,
+    /// The `type` of the statement in work that has its last constructor
+    /// and whose stated class is not asked yet (`Forming::ends`).
+    pub(crate) judging: Option<Member>,
 }
 
 /// What a statement that stood logged, for whoever searches with it.
@@ -230,6 +233,10 @@ impl<'s> Check<'s> {
     /// (`ends_outside_brackets`); nothing of the statement is ended then.
     pub fn statement_ends(&mut self, bodies: &[(Member, Typed)]) -> Result<StatementEnded, Wrong> {
         self.ends_outside_brackets()?;
+        // A `type` it declared ends whole and judged.
+        if !self.state.former_whole_all() || self.ended.judging.is_some() {
+            return Err(Wrong::Malformed);
+        }
         let typing = self.ended.typing;
         let before = self.ended.members_before;
         let mut rewritten = Vec::new();
@@ -287,6 +294,9 @@ impl<'s> Check<'s> {
     /// nothing of the statement is ended.
     pub fn statement_fails(&mut self) -> Result<(), Wrong> {
         self.ends_outside_brackets()?;
+        // A `type` it left lacking constructors stays so.
+        self.state.forming(None);
+        self.ended.judging = None;
         self.discard_count();
         self.take_reasons();
         self.take_not_ending();
@@ -351,6 +361,7 @@ impl<'s> Check<'s> {
         }
         self.ended.members_before += members.len();
         self.ended.typing = None;
+        self.count.declaring = false;
     }
 
     /// Asks of a `type` that has its last constructor what its stated
@@ -361,7 +372,7 @@ impl<'s> Check<'s> {
     /// # Errors
     ///
     /// `MarkDoesNotFit`, `FieldNotObjective`, and what the classes refuse.
-    pub fn former_ends(&mut self, former: Member) -> Result<(), Refusal> {
+    pub(crate) fn former_ends(&mut self, former: Member) -> Result<(), Refusal> {
         let asked = self.answered(|check| {
             check
                 .stated_class_fits(former)

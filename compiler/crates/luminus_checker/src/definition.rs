@@ -37,7 +37,7 @@
 //!
 //! The kinds of the function types that read a `type` while it lacks
 //! constructors are found when it has its last one, in place, and what
-//! branched on one waited for it (`Check::kinds_owed`).
+//! branched on one waited for it (`Forming::ends`).
 //!
 //! A declaration that plays a role a rule reads
 //! (`#[role(name)]`) is stated so in its block, and a shape the rule does
@@ -47,7 +47,7 @@
 //!
 //! The shape of a `type` and of its constructors is not judged here: the
 //! rules of a declaration answer as each is declared
-//! (`Check::declare_former`, `declare_constructor`).
+//! (`Check::declare_former`, `Forming`).
 //!
 //! Time: the walk of each statement, once, and the freeze of the
 //! block. Space: the builder and the region of the check, which the next
@@ -96,7 +96,6 @@ pub(crate) fn statement_ends(
 ) {
     // What the rows the statement asked rest on is its own.
     crate::roles::rows_told(check);
-    check.declaring(false);
     state_budget(check, declared);
     if outcome.is_ok() {
         crate::root_module::defined(check);
@@ -182,7 +181,6 @@ pub fn elaborate<'s>(
     let mut exports = Vec::new();
     for &index in &source.statements {
         crate::elaboration::start(&mut check, statements[index as usize], index);
-        check.forming(None);
         // No reading is open between two top-level statements.
         check.forget_met();
         // Each statement spends within the budgets of the run, and its
@@ -2176,7 +2174,7 @@ fn type_labelled(
         return Err(Wrong::Malformed.into());
     };
     // The class of the type is known with its last constructor.
-    check.declaring(true);
+    check.declares_types();
     let all: Vec<Node> = parameters.into_iter().flatten().collect();
     let declared: Vec<Node> = declared.collect();
     let sort = |check: &mut Elaborator<'_>| Ok(check.sort(Fresh::NEW, class, false)?);
@@ -2206,7 +2204,7 @@ fn type_labelled(
         }
         None => reserve(check, name),
     };
-    check.declare_former(former, &former_type, stated as u32, tag)?;
+    let forming = check.declare_former(former, &former_type, stated as u32, tag)?;
     let run = &mut check.elaboration;
     run.of_statement.self_type = Some(former);
     if let Some(label) = label {
@@ -2218,7 +2216,6 @@ fn type_labelled(
         run.context.push(label);
     }
     run.own_types.insert(former, Vec::new());
-    check.forming(Some(former));
 
     // The value parameters and the indices, which a some-type leaves out
     // and reaches by name as it reaches a field.
@@ -2309,7 +2306,7 @@ fn type_labelled(
             ));
         }
         let member = reserve(check, at);
-        check.declare_constructor(member, former, &type_)?;
+        forming.declare_constructor(check, member, &type_)?;
         let run = &mut check.elaboration;
         let written = Constructor {
             name: form.name.map(|name| statement.token_text(name).to_owned()),
@@ -2331,11 +2328,10 @@ fn type_labelled(
         );
         constructors.push(written);
     }
-    check.forming(None);
     // The type has its last constructor: the kinds that read it while it
     // lacked some are found, which wakes what waited on them.
-    check
-        .kinds_owed()
+    let formed = forming
+        .ends(&mut check.check)
         .map_err(|refusal| blame(check, refusal.into(), name))?;
     crate::unify::drain(check)?;
     // Where what its class reads is not final, the rules ask it again
@@ -2344,8 +2340,8 @@ fn type_labelled(
     run.logs
         .formers_owed
         .push((former, run.statement_index, name));
-    check
-        .former_ends(former)
+    formed
+        .judged(&mut check.check)
         .map_err(|refusal| blame(check, refusal.into(), name))
 }
 

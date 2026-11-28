@@ -448,16 +448,6 @@ impl<'s> Check<'s> {
         asked
     }
 
-    /// Says which `type` of the block in work has its constructors being
-    /// written, if one has: its class is not final until it has the
-    /// last. Gives the one said before.
-    pub fn forming(
-        &mut self,
-        former: Option<luminus_terms::Member>,
-    ) -> Option<luminus_terms::Member> {
-        self.state.forming(former)
-    }
-
     /// The limits of the definition in work: each budget of the run, or
     /// `n` times each under `budget(n)`.
     #[must_use]

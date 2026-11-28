@@ -59,7 +59,7 @@
 //! - **provisional answers**. An answer that leaned on the assumption of a
 //!   type further out is not kept, since that type may yet add to it, and
 //!   neither is one that read a `type` of the block in work that lacks
-//!   constructors (`Check::forming`). These are the provisional
+//!   constructors (`Check::declare_former`, `Forming`). These are the provisional
 //!   results of rustc's search graph
 //!   (`rustc_next_trait_solver/src/solve/search_graph`), whose structural
 //!   traits read the parts of a type from one table

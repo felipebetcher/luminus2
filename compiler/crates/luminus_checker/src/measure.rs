@@ -1640,7 +1640,6 @@ fn again_part<'s>(
     crate::elaboration::start(check, statements[first as usize], first);
     let limits = check.elaboration.admissions.limits();
     check.within(limits);
-    check.forming(None);
     let run = &mut check.elaboration;
     let diagnostics = run.logs.diagnostics.len();
     let declared = run.places.len();
@@ -1856,7 +1855,6 @@ fn rewritten<'s>(
     crate::elaboration::start(check, statements[index as usize], index);
     let limits = check.elaboration.admissions.limits();
     check.within(limits);
-    check.forming(None);
     let run = &mut check.elaboration;
     let diagnostics = run.logs.diagnostics.len();
     let declared = run.places.len();

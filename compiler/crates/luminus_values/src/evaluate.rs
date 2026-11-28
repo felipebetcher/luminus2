@@ -188,7 +188,7 @@ pub struct State<'s> {
 
 /// Where the rules stand in the block in work: after all it wrote, with
 /// the `type` whose constructors are being written, which whoever drives
-/// the rules says (`Check::forming`).
+/// the rules says (`luminus_rules`, `Check::declare_former`).
 #[derive(Clone, Copy, Debug)]
 pub struct Standing {
     /// The `type` whose constructors are being written, which lacks some
@@ -467,6 +467,14 @@ impl<'s> State<'s> {
     #[inline]
     pub fn whole(&self, root: &impl Read, member: luminus_terms::Member) -> bool {
         root.termination(member).is_some()
+    }
+
+    /// Whether every `type` of the block in work has every constructor
+    /// it will have where the rules stand. O(1).
+    #[inline]
+    #[must_use]
+    pub fn former_whole_all(&self) -> bool {
+        self.standing.forming.is_none()
     }
 
     /// Whether a `type` of the block in work has every constructor it

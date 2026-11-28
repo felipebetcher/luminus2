@@ -394,7 +394,7 @@ written (`search.rs`). The block in work is the check's writer
   takes or gives a value used once. A `type` that mentions itself at
   other arguments adds nothing where the arguments that differ are
   types of one known class (`walk.rs`). A class found from a `type` of the block in
-  work that lacks constructors (`Check::forming`) is not final: it is
+  work that lacks constructors (`Check::declare_former`, `Forming`) is not final: it is
   not kept, what a rule owes of it is asked when the block ends
   (`ends.rs`, `block_ends`), and a kind that reads it stands at the least one
   until the type has its last constructor, when all such kinds are
@@ -753,7 +753,7 @@ written (`search.rs`). The block in work is the check's writer
 - A driver tells a rule three things beyond the types of the parts:
   where the part is in the source (`Check::at`), that a part it walks
   before the rule is a subject (`Check::subject`), and that declarations
-  are not whole yet (`Check::declaring`), since a `type` has its class
+  are not whole yet (`Check::declares_types`, until the statement ends), since a `type` has its class
   with its last constructor.
 - A sequence is one frame of the environment, filled statement by
   statement in a loop, by evaluation and by its rule alike. Its rule gives

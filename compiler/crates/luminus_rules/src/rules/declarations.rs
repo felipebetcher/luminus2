@@ -194,9 +194,21 @@ impl<'s> Check<'s> {
         }
     }
 
-    /// Declares a former of a block being written, of a type a rule
+    /// Says that the statement in work declares a `type`: from here to
+    /// its end, what a rule owes of a class is asked at the replay, since
+    /// a `type` has its class once its last constructor is declared. It
+    /// only defers a question, so whoever drives may say it early; the
+    /// end of the statement says it no more (`ends.rs`).
+    pub fn declares_types(&mut self) {
+        self.count.declaring = true;
+    }
+
+    /// The rule of a former of a block being written, of a type a rule
     /// typed, with `parameters` parameters and the bytes of the tag an
-    /// attribute fixes, by the rule of a former.
+    /// attribute fixes. Its next steps are its constructors
+    /// (`Forming::declare_constructor`), then its end (`Forming::ends`): until
+    /// then its class is not final, which the rules read
+    /// (`state.forming`), and the statement does not end while it is.
     ///
     /// # Errors
     ///
@@ -207,30 +219,12 @@ impl<'s> Check<'s> {
         type_: &Typed,
         parameters: u32,
         tag: Option<luminus_terms::TagWidth>,
-    ) -> Result<(), Refusal> {
+    ) -> Result<Forming, Refusal> {
         self.work.former(member, type_, parameters, tag);
-        self.former(type_.term, parameters)
-    }
-
-    /// Declares a constructor of a former of a block being written, of a
-    /// type a rule typed, by the rule of a constructor.
-    ///
-    /// # Errors
-    ///
-    /// What the rule of a constructor refuses.
-    pub fn declare_constructor(
-        &mut self,
-        member: Member,
-        former: Member,
-        type_: &Typed,
-    ) -> Result<(), Refusal> {
-        self.work.constructor(member, former, type_);
-        let levels = self
-            .field_levels
-            .get(&type_.term)
-            .cloned()
-            .unwrap_or_default();
-        self.constructor(type_.term, former, &levels)
+        self.former(type_.term, parameters)?;
+        self.count.declaring = true;
+        self.state.forming(Some(member));
+        Ok(Forming { former: member })
     }
 
     /// The rule of a former: its type ends in a sort, under binders of
@@ -358,6 +352,82 @@ impl<'s> Check<'s> {
             }
         }
         Ok(true)
+    }
+}
+
+/// A `type` whose constructors are being declared (`Check::declare_former`):
+/// its class is not final.
+#[must_use]
+#[derive(Debug)]
+pub struct Forming {
+    former: Member,
+}
+
+impl Forming {
+    /// The former.
+    #[must_use]
+    pub fn former(&self) -> Member {
+        self.former
+    }
+
+    /// Declares a constructor of the former, of a type a rule typed, by
+    /// the rule of a constructor.
+    ///
+    /// # Errors
+    ///
+    /// What the rule of a constructor refuses.
+    pub fn declare_constructor<'s>(
+        &self,
+        check: &mut Check<'s>,
+        member: Member,
+        type_: &Typed,
+    ) -> Result<(), Refusal> {
+        check.work.constructor(member, self.former, type_);
+        let levels = check
+            .field_levels
+            .get(&type_.term)
+            .cloned()
+            .unwrap_or_default();
+        check.constructor(type_.term, self.former, &levels)
+    }
+
+    /// The former has its last constructor: its class is final, and the
+    /// kinds that read it while it lacked some are found
+    /// (`Check::kinds_owed`). What its stated class and its proposition
+    /// ask is next (`Formed::judged`), once what the kinds woke is taken
+    /// up; the statement does not end before.
+    ///
+    /// # Errors
+    ///
+    /// What finding the kinds refuses.
+    pub fn ends<'s>(self, check: &mut Check<'s>) -> Result<Formed, Refusal> {
+        check.state.forming(None);
+        check.ended.judging = Some(self.former);
+        check.kinds_owed()?;
+        Ok(Formed {
+            former: self.former,
+        })
+    }
+}
+
+/// A `type` that has its last constructor (`Forming::ends`), whose stated
+/// class and proposition are asked next.
+#[must_use]
+#[derive(Debug)]
+pub struct Formed {
+    former: Member,
+}
+
+impl Formed {
+    /// Asks what its stated class and the `proposition` it states ask of
+    /// its fields (`Check::former_ends`).
+    ///
+    /// # Errors
+    ///
+    /// `MarkDoesNotFit`, `FieldNotObjective`, and what the classes refuse.
+    pub fn judged<'s>(self, check: &mut Check<'s>) -> Result<(), Refusal> {
+        check.ended.judging = None;
+        check.former_ends(self.former)
     }
 }
 

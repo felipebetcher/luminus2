@@ -33,7 +33,7 @@ pub use rules::count::{
 };
 pub use rules::crossing::{CType, Crossing, CrossingRefused, Place, Prototype};
 pub use rules::decided::{Decided, Goal};
-pub use rules::declarations::{Declared, DeclaringType, DefiningBody};
+pub use rules::declarations::{Declared, DeclaringType, DefiningBody, Formed, Forming};
 pub use rules::divided::DividedPieces;
 pub use rules::ends::{BlockEnd, Frozen, Judged, Reads, StatementEnded};
 pub use rules::entries::{Made, MadeAs, Numbered, Showing};

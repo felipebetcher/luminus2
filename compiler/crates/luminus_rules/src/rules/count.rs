@@ -1098,7 +1098,7 @@ pub(crate) struct Count {
     /// Whether declarations are in work that are not whole: the class of
     /// a `type` is not known before its last constructor, so what is owed
     /// of a class is asked at the replay.
-    declaring: bool,
+    pub(crate) declaring: bool,
     /// The function types whose kind was found while a `type` they read
     /// lacked constructors, each with the kind it was written with. They
     /// outlive the statement: the block asks them again when it ends.
@@ -3381,14 +3381,6 @@ impl<'s> Check<'s> {
         })
     }
 
-    /// Says that declarations are in work that are not whole, or that
-    /// they are whole: while they are not, what a rule owes of a class is
-    /// asked at the replay, since a `type` has its class once its last
-    /// constructor is declared.
-    pub fn declaring(&mut self, declaring: bool) {
-        self.count.declaring = declaring;
-    }
-
     /// The kind of a function type that states none, of these binders
     /// and this result (`class.rs`, `kind_found`), or the unknown that
     /// stands for it where it is not found yet.
@@ -3579,7 +3571,7 @@ impl<'s> Check<'s> {
     /// # Errors
     ///
     /// What `kind_found` refuses.
-    pub fn kinds_owed(&mut self) -> Rule<()> {
+    pub(crate) fn kinds_owed(&mut self) -> Rule<()> {
         let mut owed = std::mem::take(&mut self.count.owed_kinds);
         // What the turns read of classes tells nothing to what is read
         // around them.
