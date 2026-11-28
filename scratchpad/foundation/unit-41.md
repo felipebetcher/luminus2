@@ -399,9 +399,11 @@ sequence, which is known, and waits on the meeting's result, which is
 not: an end waits on the type it is checked against where that is open,
 else on the meeting's result. The label then has one parameter, the
 meeting's result, and its body opens it as `writing_part` and a loop's
-statement do (`writes.rs`, `opened`). Unit 26c's change (which token
-answers at an end) and unit 38's (every path reached by no value) are
-changes of the meeting, which a label's entry then has as a `match` has;
+statement do (`writes.rs`, `opened`). Unit 26c's press (a request
+that waits, pressed where its path meets another, `tokens::pressed`, in
+`meetings.rs`, `met`, and `heads.rs`, `path`) and unit 38's (every path
+reached by no value) are changes of the meeting, which a label's entry
+then has as a `match` has;
 unit 42's log carried at a meeting is one more field of the result, which
 the label's body opens with the rest.
 

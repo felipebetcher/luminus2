@@ -145,6 +145,10 @@ pub(crate) enum Step<'s> {
         proposition: bool,
         expected: Expected,
     },
+    /// The moves of a request for a token whose part the deciders could
+    /// not compare yet, written in the statement reserved for them
+    /// (`tokens/waiting.rs`).
+    Moves(Box<crate::tokens::Moves>),
 }
 
 /// A step that waits. It is taken up where its placeholder was made.
@@ -209,7 +213,8 @@ pub(crate) fn postpone<'s>(
         | Step::View { .. }
         | Step::Meet { .. }
         | Step::Turn { .. }
-        | Step::Compare { .. } => (typed, None),
+        | Step::Compare { .. }
+        | Step::Moves(_) => (typed, None),
     };
     let run = &mut check.elaboration;
     let walk = Walk {
@@ -228,6 +233,89 @@ pub(crate) fn postpone<'s>(
         Waiting::new(Waits::Walk(Box::new(walk)), place, refined),
     );
     Ok(typed)
+}
+
+/// Whether a statement may be reserved in front of the statement in work
+/// (`front::reserved`): code runs there, and a sequence stands to take
+/// it.
+pub(crate) fn may_reserve(check: &Elaborator<'_>) -> bool {
+    !matches!(check.standing(), luminus_kernel::Standing::Erased)
+        && crate::front::statement_began(check).is_some()
+}
+
+/// The moves of a request kept until what it waits on is solved
+/// (`keep_moves`): the two names the statement reserved for them opens
+/// into, the token and what the moves leave; the unknown their part is;
+/// and the event of the log their part stands at.
+pub(crate) struct MovesKept {
+    pub(crate) names: [luminus_kernel::Local; 2],
+    pub(crate) until: Unknown,
+    pub(crate) mark: Option<u32>,
+}
+
+/// Keeps the moves of a request until `on` is solved, in a statement
+/// reserved in front of the statement in work, of the tuple type `moves`
+/// says (`tokens/waiting.rs`), opened at once into a name for each of its
+/// two fields: those two names, the unknown its part is, and the event of
+/// the log its part stands at. None where no statement may be reserved
+/// (`may_reserve`), and then nothing is made. O(1) beside the type
+/// written.
+pub(crate) fn keep_moves<'s>(
+    check: &mut Elaborator<'s>,
+    moves: crate::tokens::Moves,
+    on: Unknown,
+    at: At,
+) -> Elab<Option<MovesKept>> {
+    let Some(statement) = crate::front::statement_began(check).filter(|_| may_reserve(check))
+    else {
+        return Ok(None);
+    };
+    // The moves stand in front of the statement, as the moves the search
+    // writes at once do: their part is marked there.
+    let (began, later) = crate::front::write_in_front(check, statement, (), |check, ()| {
+        let began = check.began();
+        (began, crate::tokens::index::later(check))
+    });
+    let mark = later.stands_at();
+    let place = check.elaboration.place(at);
+    let expected = moves.expected();
+    let (placeholder, typed) = crate::expression::unknown_at(check, expected, at, Purpose::Part)?;
+    let text = format!(
+        "the moves of {}",
+        crate::front::as_written(check.elaboration.statement, moves.node())
+    );
+    let Some((local, reservation)) =
+        crate::front::reserved_local(check, (text, None), &began, &typed)?
+    else {
+        return Err(luminus_kernel::Wrong::Malformed.into());
+    };
+    let node = moves.node();
+    let Some(&[token, rest]) =
+        crate::front::opened_names(check, node, &began, local, 2)?.as_deref()
+    else {
+        return Err(luminus_kernel::Wrong::Malformed.into());
+    };
+    let run = &mut check.elaboration;
+    let walk = Walk {
+        step: Step::Moves(Box::new(moves)),
+        placeholder,
+        later,
+        statement: run
+            .context
+            .last::<crate::context::OpenStatement>()
+            .map(|open| open.0),
+        reservation: Some(reservation),
+    };
+    let refined = check.refinement();
+    crate::elaboration::unknowns(check).wait_walk(
+        on,
+        Waiting::new(Waits::Walk(Box::new(walk)), place, refined),
+    );
+    Ok(Some(MovesKept {
+        names: [token, rest],
+        until: placeholder,
+        mark,
+    }))
 }
 
 /// What a part that waits does for itself where its statement or its
@@ -299,13 +387,21 @@ fn take_up_alone(check: &mut Elaborator<'_>, kept: u32, chosen: Option<Choice>) 
     // again.
     let (outcome, raised) = crate::elaboration::elsewhere(check, there, |check| {
         let under = crate::elaboration::stand_under(check, refined);
-        let resumed = check.resume(&walk.later, walk.step, |check, step| {
+        let later = &walk.later;
+        let resumed = check.resume(later, walk.step, |check, step| {
             let around = check.raised();
+            // Moves are found where their request stood: the search
+            // reads the path to there.
+            let stood = matches!(step, Step::Moves(_))
+                .then(|| crate::tokens::index::stand_at(check, Some(later)));
             let outcome = crate::front::closed(check, |check| match chosen {
                 None => step.go_on(check),
                 Some(choice) => step.chosen(check, choice),
             })
             .map(|typed| check.taken_up(typed));
+            if let Some(stood) = stood {
+                crate::tokens::index::stand_back(check, stood);
+            }
             let members = check.undecided_since(around).to_vec();
             (outcome, members)
         });
@@ -520,6 +616,7 @@ impl<'s> Step<'s> {
                 )?;
                 checked(check, node, typed, expected)
             }
+            Self::Moves(moves) => crate::tokens::moves_written(check, *moves),
         }
     }
 }

@@ -152,6 +152,29 @@ no more than decided equality, at an end of a meeting where a token is in
 scope, and at the end of a body where a token would be left. Nothing is said
 of it, as nothing is said of a branch for a constructor that does not fit.
 
+**A request that waits.** A request whose token is found, but whose part the
+deciders cannot compare yet with the part asked, the same or less, because a
+hypothesis they read holds an unknown not fixed yet, waits for that unknown,
+and is answered once it is fixed, as where it stands: its moves stand in front
+of its statement, whatever was written after it. A later request that the
+token it waits for could answer, at an address not proved apart, reads what
+it takes, so it presses it where it stands: the equations it waits on are
+unified as a last step ([Unification](syntax.md#unification)) and the
+defaults it waits on are given, and only where that fixes nothing does the
+later request wait for it. A request whose type is not known yet holds so
+whatever its type may come to. So the requests at one token are answered in
+the order they are written. Where paths meet, what each path leaves is read
+there, so a request on it that waits is pressed the same way, and where the
+unknown is still not fixed the error is LUS2002 for that unknown, where it
+was left out, as where the definition ends; where it is fixed and the part
+asked is more than is held, LUS4019 at the request.
+
+```
+big = at_most(n = _, sized = sized, p = p);   // `half_of(?n) <= p`: `?n` is fixed where the definition ends
+keep(at = at, p = 1/3);                       // needs `1/3 < p`, which `big` gives then: waits, and splits `h` then
+(left = _, x = 0)                             // reads what `keep` takes: presses it, and takes the rest
+```
+
 **What a request takes.** A token whose type has a part is taken by part; one
 with no part is taken whole.
 
