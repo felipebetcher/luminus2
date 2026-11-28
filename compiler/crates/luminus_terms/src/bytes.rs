@@ -36,16 +36,16 @@ use luminus_structures::{Id, Table};
 
 use crate::block::Block;
 use crate::form::{
-    Acts, Class, Declaration, FractionLaw, Holds, Import, Instruction, Judgment, Known, Measure,
-    Member, Memory, NumberOf, Operation, Polarities, RepWord, Stated, Table as Laid, TagWidth,
-    Target, Term, Termination, Written,
+    Acts, Class, Declaration, FractionLaw, Holds, Import, Instruction, Judgment, Known, Log,
+    Measure, Member, Memory, NumberOf, Operation, Polarities, RepWord, Stated, Table as Laid,
+    TagWidth, Target, Term, Termination, Written,
 };
 use crate::levels::Levels;
 use crate::store::{Entry, Node, Store, Tag, pack_target, unpack_target};
 
 /// The format of the bytes. It changes whenever what a block holds, or
 /// how it is written, changes.
-pub const FORMAT: u32 = 5;
+pub const FORMAT: u32 = 6;
 
 /// Bytes that are no block of this format.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -387,6 +387,7 @@ impl Out<'_> {
             gives_proof,
             budget,
             only_when_closed,
+            logs,
         } = stated;
         self.word(match acts {
             Acts::No => 0,
@@ -432,6 +433,11 @@ impl Out<'_> {
         self.flag(*gives_proof);
         self.wide(budget.map_or(0, NonZeroU64::get));
         self.flag(*only_when_closed);
+        self.word(logs.len() as u32);
+        for log in logs {
+            self.word(log.binder);
+            self.target(log.monoid);
+        }
     }
 
     fn known(&mut self, known: Known) {
@@ -895,6 +901,15 @@ impl In<'_> {
         let gives_proof = self.flag()?;
         let budget = NonZeroU64::new(self.wide()?);
         let only_when_closed = self.flag()?;
+        let count = self.length()?;
+        let logs = (0..count)
+            .map(|_| {
+                Ok(Log {
+                    binder: self.word()?,
+                    monoid: self.target()?,
+                })
+            })
+            .collect::<Result<Box<[_]>, _>>()?;
         Ok(Stated {
             acts,
             termination,
@@ -902,6 +917,7 @@ impl In<'_> {
             gives_proof,
             budget,
             only_when_closed,
+            logs,
         })
     }
 

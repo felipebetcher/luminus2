@@ -40,9 +40,10 @@
 //! (`luminus_kernel`, `judgment.rs`). `unfolds_only_when_closed` is stated
 //! on the member the statement defines, before its body is walked
 //! (`definition.rs`, `defining`), so every comparison reads it as the
-//! kernel's does. `log` is checked by the form of the statement and its
-//! arguments, and is then not built yet (LUS9004, with the section of its
-//! rule).
+//! kernel's does. `log` names binders of a former, each with the value of
+//! the monoid its index grows by, which `log_entries.rs` writes and the
+//! block states on the former once it is declared (`Stated::logs`); a
+//! name that is no binder of it, or one named twice, is LUS1015.
 //!
 //! Time: O(the attributes and their arguments), and the binders of the
 //! type where `polarity` or `depth` names some.
@@ -89,8 +90,8 @@ enum Reading {
     Instance,
     /// The definition unfolds only on closed arguments.
     OnlyWhenClosed,
-    /// Not built yet (LUS9004), with the section of the rule.
-    NotBuilt(&'static str),
+    /// The indices of a former that are logs, each with its monoid.
+    Log,
 }
 
 /// The arguments an attribute takes.
@@ -105,7 +106,7 @@ enum Shape {
     Name,
     /// `name = value`, one or more, each value a name of these.
     ByName(&'static [&'static str]),
-    /// `name = value`, one or more, each value a name.
+    /// `name = value`, one or more, each value any expression.
     ByNameAny,
 }
 
@@ -200,7 +201,7 @@ const TABLE: &[Entry] = &[
         name: "log",
         arguments: Shape::ByNameAny,
         place: Place::Former,
-        reading: Reading::NotBuilt("syntax.md#where-paths-meet"),
+        reading: Reading::Log,
         says: "`log(binder = monoid, ...)` stands before a former: an `external` that gives a sort, or a `type`",
     },
 ];
@@ -260,6 +261,10 @@ pub(crate) struct Attributes {
     pub(crate) role: Option<(Role, Node)>,
     /// `instance`, where it is written.
     pub(crate) instance: Option<Node>,
+    /// `log(binder = monoid, ...)`, and each binder named with the value
+    /// of its monoid, which `log_entries::declared` reads once the former
+    /// is declared.
+    pub(crate) log: Option<(Node, Vec<(Token, Node)>)>,
 }
 
 /// The attributes of a statement, checked against the table and against
@@ -313,13 +318,15 @@ pub(crate) fn read(
             return Err(misplaced(check, entry, node));
         }
         match entry.reading {
-            Reading::NotBuilt(section) => {
-                return Err(crate::expression::not_built(
-                    check,
-                    node,
-                    "what this attribute says",
-                    section,
-                ));
+            Reading::Log => {
+                let logs = arguments
+                    .iter()
+                    .filter_map(|&argument| {
+                        let entry = statement.entry(argument);
+                        entry.name.map(|name| (name, entry.value))
+                    })
+                    .collect();
+                read.log = Some((node, logs));
             }
             Reading::Code => read.runs = Some(node),
             Reading::Instance => read.instance = Some(node),
@@ -427,6 +434,12 @@ pub(crate) fn placed(
         return Err(misplaced(check, entry_of(check, node), node));
     }
     let statement = check.elaboration.statement;
+    // A log stands before a former: a declaration that gives a sort.
+    if let Some((node, _)) = attributes.log
+        && !matches!(declared, Declared::Sort { .. })
+    {
+        return Err(misplaced(check, entry_of(check, node), node));
+    }
     let binders: &[(Option<String>, bool)] = match declared {
         Declared::Sort { binders, .. } => binders,
         _ => &[],
@@ -527,9 +540,7 @@ fn shaped<'s>(statement: Statement<'s>, shape: Shape, arguments: &[Node]) -> Opt
                 .all(|entry| entry.name.is_some() && one_of(entry.value, values)))
         .then_some(Argument::Other),
         Shape::ByNameAny => (!entries.is_empty()
-            && entries
-                .iter()
-                .all(|entry| entry.name.is_some() && name(entry.value).is_some()))
+            && entries.iter().all(|entry| entry.name.is_some()))
         .then_some(Argument::Other),
     }
 }
@@ -568,8 +579,10 @@ fn misplaced(check: &mut Elaborator<'_>, entry: &Entry, node: Node) -> Stop {
     )
 }
 
-/// LUS1015 at a `tag(W)` whose `type` needs no tag, is `ghost` or
-/// `tracked`, or has a last constructor `W` does not hold.
-pub(crate) fn tag_does_not_fit(check: &mut Elaborator<'_>, node: Node) -> Stop {
+/// LUS1015 at an attribute whose arguments the declaration it stands
+/// before does not fit, once that is read: a `tag(W)` whose `type` needs
+/// no tag, is `ghost` or `tracked`, or has a last constructor `W` does not
+/// hold, and a `log` that names no binder of the former, or one twice.
+pub(crate) fn does_not_fit(check: &mut Elaborator<'_>, node: Node) -> Stop {
     misplaced(check, entry_of(check, node), node)
 }

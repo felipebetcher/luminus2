@@ -123,7 +123,10 @@ it is for, the rule it runs, its cost and what it does not read yet.
   `Step::Turn`), and once the body is walked each part is decided over
   the paths, kept, following a written variable or opened, and the calls
   are made; a step that cannot wait reads through one door
-  (`where_it_stands`), which keeps each part the reading rests on, and
+  (`where_it_stands`), which keeps each part the reading rests on; a
+  comparison as it stands is that door (`Elaborator::converts_as_it_stands`,
+  over the kernel's three answers, `AsItStands`), and one where a part
+  that differs opens is `converts_with_parts_open`; and
   the readers of a content, of the constructor a content holds or a shell
   keeps, of a cut and of a cut by `Divisible` where a step stands are its
   (`content_value`, `content_constructor`, `kept_constructor`,
@@ -141,6 +144,9 @@ it is for, the rule it runs, its cost and what it does not read yet.
 - `local`: a member a block binds by name, written over the locals it
   mentions, a `type` that nothing binds as the block of its shape, and
   the label of a `type`.
+- `log_entries`: logs (`#[log(binder = monoid)]`): the monoid of each
+  written as a member of its own over the former's binders before its
+  index, and stated on the former (`Stated::logs`).
 - `logs`: what the elaboration of a block appends, held in one value so
   that an attempt given up drops all of it.
 - `loops`: a write to a local, a `loop`, a function in a body that calls

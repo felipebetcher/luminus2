@@ -395,7 +395,7 @@ fn valid_proof(check: &mut Elaborator<'_>, node: Node, of: Value, bytes: Value) 
 fn all_empty(check: &mut Elaborator<'_>, cells: Value, of: Value) -> Elab<bool> {
     let array = crate::arrays::array_type(check, of)?.ok_or(luminus_kernel::Wrong::Malformed)?;
     let empty = crate::arrays::empty_cells(check, array.held, array.length)?;
-    Ok(check.converts_as_it_stands(cells, empty)?)
+    check.converts_as_it_stands(cells, empty)
 }
 
 /// The token cast to the same token at `address`, along the proof
@@ -426,7 +426,7 @@ fn is_bytes_of(check: &mut Elaborator<'_>, bytes: Value, of: Value) -> Elab<bool
         return Ok(false);
     };
     let size = crate::valid::size(check, of)?;
-    Ok(check.converts_as_it_stands(count, size)?)
+    check.converts_as_it_stands(count, size)
 }
 
 /// A token below part 1 whose content is not known to be a value has no

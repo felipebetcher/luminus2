@@ -17,7 +17,7 @@ pub use digest::{Digest, Digests};
 pub use form::{
     Acts, AtDeclared, Binder, Binders, Branch, BranchForm, BranchNames, Branches, Class,
     Declaration, Default, Ending, Ends, Form, FractionLaw, Holds, Import, Imports, Instruction,
-    Judgment, Kind, Kinded, Known, LawKind, Measure, Member, Memory, Never, NumberOf, OfSite,
+    Judgment, Kind, Kinded, Known, LawKind, Log, Measure, Member, Memory, Never, NumberOf, OfSite,
     Operation, Polarities, Polarity, Primitive, Read, RepWord, SequenceStatement, Site, Stated,
     StatementCursor, Statements, Stating, Table, TagWidth, Target, Term, Termination, Terms,
     Unknown, Written,
