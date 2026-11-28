@@ -426,7 +426,7 @@ fn cell_asked_empty(check: &mut Elaborator<'_>, type_: Value) -> Elab<Option<(Va
         return Ok(None);
     };
     for (read, empty) in [(left, right), (right, left)] {
-        if !matches!(check.content_value(empty)?, Some(None)) {
+        if !matches!(crate::heads::content_value(check, empty)?, Some(None)) {
             continue;
         }
         if let Some(call) = crate::contents::library_call(check, read, &[Role::ContentAt])?
@@ -599,7 +599,9 @@ fn emptied_first(
                 continue;
             };
             // The request whose content is the cells the equation reads.
-            let Some(Some(theirs)) = check.content_value(request.arguments[position])? else {
+            let Some(Some(theirs)) =
+                crate::heads::content_value(check, request.arguments[position])?
+            else {
                 continue;
             };
             if !check.converts_as_it_stands(theirs, cells)? {

@@ -358,7 +358,7 @@ pub(super) fn mended(
     // The content mended; an access asked `.Uninitialized` is mended to
     // its cells each `.Uninitialized`, then gathered.
     let asked_cells = match content {
-        Some(content) => check.content_value(content)?,
+        Some(content) => crate::heads::content_value(check, content)?,
         None => None,
     };
     let (content, gathered) = match asked_cells {
@@ -497,15 +497,17 @@ fn content_mended(check: &mut Elaborator<'_>, lists: &Lists, order: &[Piece]) ->
     for piece in order {
         let position = content_position(check, &piece.held)?;
         let content = argument_of(check, piece.held.type_, position)?;
-        contents.push(match (piece.cell, check.content_value(content)?) {
-            (true, _) => Some(content),
-            (false, Some(Some(cells))) => Some(cells),
-            (false, Some(None)) => {
-                let empty = crate::pieces::content(check, lists.element, None)?;
-                Some(lists.replicate(check, piece.count, empty)?)
-            }
-            (false, None) => None,
-        });
+        contents.push(
+            match (piece.cell, crate::heads::content_value(check, content)?) {
+                (true, _) => Some(content),
+                (false, Some(Some(cells))) => Some(cells),
+                (false, Some(None)) => {
+                    let empty = crate::pieces::content(check, lists.element, None)?;
+                    Some(lists.replicate(check, piece.count, empty)?)
+                }
+                (false, None) => None,
+            },
+        );
     }
     // The candidates: each piece's content read back through the calls
     // a cut writes.
