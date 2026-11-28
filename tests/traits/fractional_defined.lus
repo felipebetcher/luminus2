@@ -39,3 +39,15 @@ uncapturable = tracked function (T: Type, at: Pointer(T), content: ghost Content
         join = function (p, q, left, right) { join_held(T, at, content, p, q, left, right) }, //~ ERROR LUS4028
     )
 };
+
+// A binder of an instance is held as the instance's kind holds it: a move
+// written through one whose binder takes an erased index at a tracked
+// place is refused at the line that asked the move.
+external Kept: function (T: Type, at: Pointer(T), content: Content(T), part: Part) -> tracked Type;
+#[instance]
+external fractional_of_kept: tracked function (T: Type, at: Pointer(T), content: Content(T))
+    -> Fractional(function (part) { Kept(T, at, content, part = part) });
+kept_joined = function (T: Type, at: Pointer(T), content: ghost Content(T), l: Kept(T, at, content, part = 1/2), r: Kept(T, at, content, part = 1/2))
+    -> (kept: Kept(T, at, content, part = 1)) {
+    (kept = _) //~ ERROR LUS4001
+};
