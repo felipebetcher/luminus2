@@ -7,7 +7,11 @@
 //! the closure's equations, or the atoms of the arithmetic's reading. A
 //! node is read as the closure reads it, a call opened and stepped by the
 //! rules with no condition (`equality.rs`, `computed`), and two calls that
-//! differ only at a proposition are one class. At each call whose head
+//! differ only at a proposition are one class. A call the goal or a
+//! hypothesis writes whose head has such a rule is a node as it stands
+//! too, one class with what it computes to (`equality.rs`,
+//! `written_calls`): `fixed_integer_bytes(from_numbers(s, w, values))`
+//! opens to its bytes, and the rule on it is met all the same. At each call whose head
 //! has rules with a condition, the kernel's tree proposes each rule whose
 //! left side the call may be modulo the classes (`Check::conditional_matches`
 //! with `Classes`): where a left side names a call at a position, each
@@ -297,7 +301,18 @@ pub(crate) fn applied<'s>(
                 }
             }
         };
-        crate::unify::give_fitted(check, &mut telescope, argument)?;
+        // The tree proposes a value for each binder the left side names,
+        // one occurrence of it read: where the binder stands twice, as `T`
+        // in `Valid(T, to_bytes(item))`, the value read at one may not be
+        // of the type the other gives it, and then the rule does not match.
+        match crate::unify::give_fitted(check, &mut telescope, argument) {
+            Ok(()) => {}
+            Err(
+                luminus_kernel::Refusal::Wrong(luminus_kernel::Wrong::Unfitted)
+                | luminus_kernel::Refusal::Differs(luminus_kernel::Wrong::Unfitted, _),
+            ) => return Ok(Applied::None),
+            Err(refusal) => return Err(refusal.into()),
+        }
         arguments.push(argument);
     }
     let stated = check.result(&telescope)?;

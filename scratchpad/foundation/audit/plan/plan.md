@@ -355,6 +355,9 @@ and what is left.
 
 #### 48. The rest of `Valid`
 
+Open, in part landed: `scratchpad/foundation/unit-48.md` says what stands
+and what is left (a6.25, a6.31, the two lemma roles of the stretch).
+
 - **Subject.**
   - A tag byte read from a `u8` of the scope, or one byte at a time.
   - An array in hand is a value.

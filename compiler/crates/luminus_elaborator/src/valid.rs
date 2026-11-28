@@ -1,78 +1,81 @@
 //! `Valid(T, bytes)`: that a list of contents of `Byte` is a value of
-//! `T` (`language/proofs.md`, `Valid`).
+//! `T` (`language/proofs.md`, `Valid`); `Kept`, and `Bounded`.
 //!
-//! A hole of it is decided by its decider (`deciders.rs`), and is the one
-//! constructor of `Valid` at a value and a
-//! proof of each field, a term the kernel checks as any term: no rule of
-//! `Valid` is in the kernel. The value is read off the bytes, and each
-//! proof is found by `proved`, so the fields are read off the type of the
-//! constructor and nothing here names them:
+//! **The walk.** A hole of `Valid` is read by one walk over the layout of
+//! `T` (`LayoutNode`, the one decoder, `layout_node.rs`): each node reads
+//! the value from the bytes at its place. A scalar is read from the bytes
+//! that lie there: an integer is `from_numbers` of their numbers, a
+//! `Byte` the byte, an address `address_as(of, T = T)` of the address
+//! whose eight pieces are there in order; a record is its constructor or
+//! its tuple of the values of its fields; a type with a tag is the record
+//! of the constructor its tag names, the tag read a byte at a time from
+//! the lowest; at the niche shape, the record of the constructor its
+//! niche names, else of the one held; an array is its cells, seen as the
+//! array by `cells_as_array`. A layout nobody has written is a tree of
+//! these nodes, read at any depth.
 //!
-//! - where the bytes are `to_bytes(item)` at the type of `item`, the
-//!   value is `item`, `long` is `length_of_bytes_is_size` and `read` is
-//!   `to_bytes_reads_back`;
-//! - otherwise the bytes are evaluated a cell at a time to their weak
-//!   head, so `append`, `replicate`, `fit`, `serialize` and `to_bytes` at
-//!   another type are read by their definitions, and the value is read by
-//!   the layout of `T`: an integer from closed numbers, a `Byte` the byte,
-//!   an address `address_as(of, T = T)` of the eight pieces of `of` in
-//!   order, a record its constructor or its tuple, a type of several
-//!   constructors the one its tag names in closed numbers, or at the niche
-//!   shape the one its niche names, else the one held, and an array its
-//!   cells, whose proof is `read_cells_make_valid_array`; the proofs of
-//!   `whole` and `read` are by computation with `numbers_read_as_integer`
-//!   for an integer and `pieces_of_retyped_address_are_same` for an
-//!   address;
-//! - bytes that are `contents(numbers(values))`, whose count a fact
-//!   gives, are read at an index: an integer as `from_numbers` of the
-//!   numbers there, by `numbers_at_read_as_integer`, a byte as
-//!   `number_at`, by `number_at_reads_as_byte`.
+//! **The bytes** are read as they are written: the contents written out,
+//! each at its weak head, and after them at most one stretch
+//! `contents(numbers(values))` that ends the list (`language/proofs.md`,
+//! The length). A scalar's bytes lie in the part written, in the stretch,
+//! or across the two: an integer's numbers are those written then
+//! `take(k, drop(j, values))`, a `Byte` of the stretch is
+//! `nth(numbers(values), j)` of a part that `j` is below their length.
 //!
-//! `proved` is proof by computation (proof by reflection, as Rocq's
-//! `decide`): `Reads`, `whole`, `Bounded` and `Filled` are definitions of
-//! the library over `layout(T)` and `rep(value)`, which the kernel
-//! computes (`rep.rs`), so a goal is a fact in scope, a type of one
-//! value, an equation whose sides convert, a tuple of goals, `Filled` and
-//! `FilledCells` as `contents.rs` decides them, or a goal of decided
-//! arithmetic or equality.
+//! **A tag that is a number of the scope.** A byte of the tag that is
+//! `number(n = t)` with `t` no closed number takes the digit the facts in
+//! scope fix: of the digits the constructors left by the bytes below have
+//! there, the first `t == d` the driver proves, asked quietly. Where none
+//! is proved, the hole fails naming the split of the first `t == d` not
+//! decided on the path (`Split::Equality`), so that the stage of cases
+//! asks again under each decision (`cases.rs`); past the last digit no
+//! constructor is named, and the contradiction of the driver refutes the
+//! branch, as `language/proofs.md` states the proof: a `match` on `t == i`
+//! for each constructor `i`.
+//!
+//! **The proof.** The value read is given to the constructor of `Valid`,
+//! and each field after it is a part of the goal (`Goal::named_part`),
+//! asked of the driver: `whole` and `read` compute, `long` is decided
+//! arithmetic, `filled` and `bounded` have their deciders. Where the
+//! bytes are those of a value at its own type, the rule of a goal of
+//! `bytes.lus` proves the hole (`valid_bytes_of_value`), which the driver
+//! asks where this decider does not. The reading of a scalar's bytes is
+//! by the rules of computation of the library, which decided equality
+//! reads: no lemma is named here, and the kernel checks the term as any
+//! term.
+//!
+//! **`Kept`** is `.Alone` where the type is whole and the part is 1, and
+//! otherwise `.Exact` at `from_bytes` of a proof of `Valid` of the bytes,
+//! each a part, `same` decided equality with the rule that the bytes of
+//! a valid value whose free bytes are empty are its bytes.
+//!
+//! **`Bounded`.** A value in hand by `held_bounded`, which the kernel
+//! takes of a value in hand alone (`Known::Held`); otherwise the goal it
+//! computes to, with the bound of each value in hand it reads a
+//! hypothesis, so that an address read at another type is bounded by
+//! decided arithmetic (`language/proofs.md`, The bound of an address).
 //!
 //! LUS3005 where the hole fails, naming what failed.
 //!
-//! A hole of `Kept` is `.Alone` where the type is whole and the part is
-//! 1, each field by computation, and otherwise `.Exact` at the value the
-//! bytes are read as, `Valid` of them giving the value and that it is
-//! filled, and `bytes_of_valid_value` that its bytes are those (`kept`).
-//!
-//! Not read yet: `Plain`, a tag read from a `u8` of the scope, and bytes
-//! written out before a stretch of numbers (phase 24).
-//!
-//! Time: the cost follows the layout of `T` and the bytes as written, not
-//! the count of an array: `to_bytes(item)` at its own type is three
-//! lemmas; bytes written out, or computed, cost each cell one weak head,
-//! read in a loop, and the nodes of the layout; numbers read at an index
-//! cost a lemma for each scalar. Each goal is a comparison of its two
-//! sides, which computes the definitions it reads. The proof of `read` of
-//! an array of many cells over bytes written one by one is a tuple a cell
-//! deep, which the kernel types nesting once a cell: its stack bounds it,
-//! and refuses past that bound.
+//! Time: the walk is O(the nodes of the layout read and the bytes
+//! written), each node a weak head; each field a part, whose cost is
+//! that of its goal; a tag read from the scope asks at most the digits of
+//! the constructors at each of its bytes. The proof of `read` over an
+//! array of many cells is a tuple a cell deep, which the kernel types
+//! nesting once a cell: its stack bounds it, and refuses past that bound.
 
-use std::cell::RefCell;
-
-use luminus_kernel::{LayoutNode, LiteralShape, ProofPart, ProofStep, ScalarKind, Shape, Value};
-use luminus_terms::{Declaration, Read, Target};
+use luminus_kernel::{LayoutNode, LiteralShape, ProofStep, ScalarKind, Shape, Value};
+use luminus_terms::Target;
 
 use luminus_diagnostics::{Code, Message, Value as Named};
 
 use crate::contents;
-use crate::deciders::{Answer, Failure, Goal, Proof};
+use crate::deciders::{Answer, Failure, Goal, Proof, Said, Split};
 use crate::elaboration::{Elab, Elaborator};
-use crate::names::At;
 use crate::roles::Role;
 
 /// The decider of `Valid(T, bytes)` (`deciders.rs`).
 pub(crate) fn valid(check: &mut Elaborator<'_>, goal: &Goal<'_>) -> Elab<Answer> {
-    let parts = Parts::of(goal);
-    let (own, at) = (&parts, goal.at());
     let Some((constructor, held, bytes)) = asked(check, goal.type_())? else {
         return Ok(Answer::NotMine);
     };
@@ -81,54 +84,284 @@ pub(crate) fn valid(check: &mut Elaborator<'_>, goal: &Goal<'_>) -> Elab<Answer>
             return Ok(Answer::Waits(on));
         }
     }
+    // The bytes of a value at its own type are the rule's
+    // (`valid_bytes_of_value`), at that value.
+    if own_bytes(check, held, bytes)? {
+        return Ok(fails("Valid", NOT_READ));
+    }
+    let mut steps = Vec::new();
     Ok(
-        match valid_proof(check, own, at, constructor, (held, bytes))? {
-            Ok(proof) => parts.proof(proof),
-            Err(reason) => fails("Valid", reason),
+        match valid_value(check, goal, constructor, (held, bytes), &mut steps)? {
+            Ok(proof) => proved(steps, proof),
+            Err(unread) => unread.answer("Valid"),
         },
     )
 }
+
+/// Whether the bytes are `to_bytes(item)` at a type that converts with
+/// `T`, as they stand.
+fn own_bytes(check: &mut Elaborator<'_>, held: Value, bytes: Value) -> Elab<bool> {
+    let Some(call) = crate::roles::library_call(check, bytes, &[Role::ToBytes])? else {
+        return Ok(false);
+    };
+    let [of, _] = call[..] else {
+        return Ok(false);
+    };
+    check.converts_as_it_stands(of, held)
+}
+
+/// Why a hole is not proved: a reason, and the splits that may prove it.
+enum Unread {
+    Because(&'static str),
+    /// What a part answered: a wait, or a failure, said as the hole's.
+    Part(Answer, &'static str),
+    /// The splits of a tag of the scope (`Split::Equality`).
+    Splits(Vec<Split>),
+}
+
+impl Unread {
+    fn answer(self, asked: &str) -> Answer {
+        match self {
+            Self::Because(reason) => fails(asked, reason),
+            Self::Splits(splits) => Answer::Fails(Failure::refuted_by(
+                Code::ValidFails,
+                "proofs.md#valid",
+                Said::Made(said(asked, NOT_READ), String::new()),
+                Vec::new(),
+                splits,
+            )),
+            Self::Part(answer, reason) => match answer {
+                Answer::Waits(on) => Answer::Waits(on),
+                Answer::Fails(stopped @ Failure::Stopped(_)) => Answer::Fails(stopped),
+                Answer::Fails(Failure::Refuted(part)) => match fails(asked, reason) {
+                    Answer::Fails(said) => Answer::Fails(part.restated(said)),
+                    other => other,
+                },
+                Answer::Proved(_) | Answer::NotMine => fails(asked, reason),
+            },
+        }
+    }
+}
+
+/// What reading gives: a value or a proof, or why not.
+type Read = Result<Value, Unread>;
 
 /// LUS3005: a hole of `Valid` or `Kept` fails, for this reason.
 fn fails(asked: &str, reason: &str) -> Answer {
     Answer::Fails(Failure::refuted(
         Code::ValidFails,
         "proofs.md#valid",
-        Message::new("`{asked}` fails: {reason}")
-            .with("asked", Named::Text(asked.to_owned()))
-            .with("reason", Named::Text(reason.to_owned())),
+        said(asked, reason),
     ))
 }
 
-/// A proof of `Valid(T, bytes)`, or why there is none.
-fn valid_proof(
+/// What LUS3005 says.
+fn said(asked: &str, reason: &str) -> Message {
+    Message::new("`{asked}` fails: {reason}")
+        .with("asked", Named::Text(asked.to_owned()))
+        .with("reason", Named::Text(reason.to_owned()))
+}
+
+/// A proof of its steps and a value.
+fn proved(steps: Vec<ProofStep>, value: Value) -> Answer {
+    Answer::Proved(Proof {
+        steps,
+        result: luminus_kernel::ProofPart::Value(value),
+    })
+}
+
+const NOT_WHOLE: &str = "no bytes are a value of this type: its layout is not known, or not whole";
+const NO_LIBRARY: &str = "the run reaches no `std.bytes` that holds what the proof names";
+const NOT_FILLED: &str = "the value is not shown filled";
+const NOT_BOUNDED: &str = "an address in the value is not shown bounded";
+const NOT_READ: &str = "the bytes are not read as a value of this type";
+const NOT_LONG: &str = "the length of the bytes is not shown to be the size of the type";
+const KEPT_PADS: &str = "below part 1 the bytes are to be those of the value exactly, and a byte the layout leaves free is not shown empty";
+
+/// The constructor of `Valid`, `T` and the bytes a hole asks.
+type Asked = (Target, Value, Value);
+
+/// The constructor of `Valid`, `T` and the bytes, where the type is
+/// `Valid(T, bytes)`.
+fn asked(check: &mut Elaborator<'_>, type_: Value) -> Elab<Option<Asked>> {
+    let Some(call) = crate::roles::library_call(check, type_, &[Role::Valid])? else {
+        let weak = check.weak_head(type_)?;
+        return asked_rigid(check, weak);
+    };
+    let [held, bytes] = call[..] else {
+        return Ok(None);
+    };
+    Ok(only_constructor(check, Role::Valid)?.map(|constructor| (constructor, held, bytes)))
+}
+
+/// `Valid(T, bytes)` as a former applied, at its weak head.
+fn asked_rigid(check: &mut Elaborator<'_>, weak: Value) -> Elab<Option<Asked>> {
+    let Some((block, valid)) = check.elaboration.role(Role::Valid) else {
+        return Ok(None);
+    };
+    let (Shape::Rigid(asked, Some(arguments)), _) = check.shape(weak)? else {
+        return Ok(None);
+    };
+    if asked.member != valid
+        || !asked
+            .block
+            .is_some_and(|asked| std::sync::Arc::ptr_eq(asked, block))
+        || arguments.count() != 2
+    {
+        return Ok(None);
+    }
+    let held = check.argument_at(arguments, 0)?;
+    let bytes = check.argument_at(arguments, 1)?;
+    Ok(only_constructor(check, Role::Valid)?.map(|constructor| (constructor, held, bytes)))
+}
+
+/// The first constructor of the `type` a role names, as a target.
+fn only_constructor(check: &mut Elaborator<'_>, name: Role) -> Elab<Option<Target>> {
+    Ok(constructor_at(check, name, 0))
+}
+
+/// The constructor at `place` of the `type` a role names, as a target.
+fn constructor_at(check: &mut Elaborator<'_>, name: Role, place: usize) -> Option<Target> {
+    let (block, former) = check.elaboration.role(name)?;
+    let member = check
+        .elaboration
+        .constructors(Some(block), former)?
+        .get(place)?
+        .member;
+    Some(check.writer_mut().import(block, member))
+}
+
+/// A proof of `Valid(T, bytes)`: the value read off the bytes, given to
+/// the constructor, each field after it a part.
+fn valid_value(
     check: &mut Elaborator<'_>,
-    own: &Parts<'_, '_>,
-    at: At,
+    goal: &Goal<'_>,
     constructor: Target,
     (held, bytes): (Value, Value),
-) -> Elab<Found> {
-    match to_bytes_item(check, held, bytes)? {
-        Some(item) => of_value(check, own, at, constructor, (held, bytes), item),
-        None => read(check, own, at, constructor, (held, bytes)),
+    steps: &mut Vec<ProofStep>,
+) -> Elab<Read> {
+    let Some(layout) = layout_of(check, held)? else {
+        return Ok(Err(Unread::Because(NOT_WHOLE)));
+    };
+    if closed_size(check, held)?.is_none() {
+        return Ok(Err(Unread::Because(NOT_WHOLE)));
+    }
+    let laid = Bytes::of(check, bytes)?;
+    // The bytes as they were read, which convert with those asked: each
+    // field reads the contents written out, not a call that opens to them.
+    let list = bytes_type(check, constructor, held)?;
+    let Some(read) = laid.as_read(check, list)? else {
+        return Ok(Err(Unread::Because(NOT_READ)));
+    };
+    let mut reading = Reading {
+        goal,
+        steps,
+        bytes: &laid,
+        read,
+        words: Vec::new(),
+        natural: match contents::library_value(check, Role::Natural, &[])? {
+            Some(natural) => natural,
+            None => return Ok(Err(Unread::Because(NO_LIBRARY))),
+        },
+    };
+    let value = match value_at(check, &mut reading, layout, held, 0)? {
+        Ok(value) => value,
+        Err(unread) => return Ok(Err(unread)),
+    };
+    let words = reading.words;
+    fields_proved(
+        check,
+        goal,
+        steps,
+        constructor,
+        &[held, read, value],
+        &words,
+    )
+}
+
+/// The type of the bytes, `List(Content(Byte))`, as `Valid` declares its
+/// binder: read off its constructor at `T`, not off the value, which a
+/// search may hand over as a call whose type is not on its head.
+fn bytes_type(check: &mut Elaborator<'_>, constructor: Target, held: Value) -> Elab<Value> {
+    let (_, declared) =
+        crate::unify::applied(check, luminus_kernel::Callee::Member(constructor), &[])?;
+    let mut telescope = check
+        .telescope(declared)
+        .map_err(crate::elaboration::Stop::from)?;
+    crate::unify::give_fitted(check, &mut telescope, held)?;
+    Ok(check.parameter(&telescope)?)
+}
+
+/// A member called at the values given first and at a proof of each
+/// binder after them, each a part of the goal.
+fn fields_proved(
+    check: &mut Elaborator<'_>,
+    goal: &Goal<'_>,
+    steps: &mut Vec<ProofStep>,
+    target: Target,
+    first: &[Value],
+    more: &[(Value, Value)],
+) -> Elab<Read> {
+    let (_, declared) = crate::unify::applied(check, luminus_kernel::Callee::Member(target), &[])?;
+    let mut telescope = check
+        .telescope(declared)
+        .map_err(crate::elaboration::Stop::from)?;
+    let mut given = first.to_vec();
+    for value in first {
+        crate::unify::give_fitted(check, &mut telescope, *value)?;
+    }
+    while telescope.given() < telescope.count() {
+        let part = check.parameter(&telescope)?;
+        let field = given.len() - first.len();
+        let proof = match goal.named_part(check, part, more, steps)? {
+            Ok(proof) => proof,
+            Err(answer) => return Ok(Err(Unread::Part(answer, reason(field)))),
+        };
+        crate::unify::give_fitted(check, &mut telescope, proof)?;
+        given.push(proof);
+    }
+    // The member called by its mention: a definition stays its call, as
+    // the source writes it, and is opened where a rule reads it.
+    Ok(Ok(crate::unify::applied(
+        check,
+        luminus_kernel::Callee::Member(target),
+        &given,
+    )?
+    .0))
+}
+
+/// What a field of `Valid` that is not shown says, by its place after
+/// the value.
+fn reason(field: usize) -> &'static str {
+    match field {
+        0 => NOT_WHOLE,
+        1 => NOT_LONG,
+        2 => NOT_FILLED,
+        3 => NOT_BOUNDED,
+        _ => NOT_READ,
     }
 }
 
 /// A hole of `Kept(T, bytes, part)` (`language/proofs.md`, `Kept`):
 /// `.Alone` where the type is whole and the part is 1, and otherwise
-/// `.Exact` at the value the bytes are read as, `Valid` of them giving
-/// the value and that it is filled, and `bytes_of_valid_value` that its
-/// bytes are those. LUS3005 where none holds.
+/// `.Exact` at `from_bytes` of a proof of `Valid` of the bytes, each
+/// field a part. LUS3005 where none holds.
 pub(crate) fn kept(check: &mut Elaborator<'_>, goal: &Goal<'_>) -> Elab<Answer> {
-    let parts = Parts::of(goal);
-    let (own, type_, at) = (&parts, goal.type_(), goal.at());
-    let (Some((block, kept)), Some((valid_block, valid))) = (
-        check.elaboration.role(Role::Kept),
-        check.elaboration.role(Role::Valid),
-    ) else {
+    let Some(call) = crate::roles::library_call(check, goal.type_(), &[Role::Kept])? else {
+        return kept_rigid(check, goal);
+    };
+    let [held, bytes, part] = call[..] else {
         return Ok(Answer::NotMine);
     };
-    let weak = check.weak_head(type_)?;
+    kept_of(check, goal, [held, bytes, part])
+}
+
+/// `Kept(T, bytes, part)` as a former applied, at its weak head.
+fn kept_rigid(check: &mut Elaborator<'_>, goal: &Goal<'_>) -> Elab<Answer> {
+    let Some((block, kept)) = check.elaboration.role(Role::Kept) else {
+        return Ok(Answer::NotMine);
+    };
+    let weak = check.weak_head(goal.type_())?;
     let (Shape::Rigid(asked, Some(arguments)), _) = check.shape(weak)? else {
         return Ok(Answer::NotMine);
     };
@@ -140,133 +373,72 @@ pub(crate) fn kept(check: &mut Elaborator<'_>, goal: &Goal<'_>) -> Elab<Answer> 
     {
         return Ok(Answer::NotMine);
     }
-    let (held, bytes, part) = (
+    let given = [
         check.argument_at(arguments, 0)?,
         check.argument_at(arguments, 1)?,
         check.argument_at(arguments, 2)?,
-    );
+    ];
+    kept_of(check, goal, given)
+}
+
+fn kept_of(
+    check: &mut Elaborator<'_>,
+    goal: &Goal<'_>,
+    [held, bytes, part]: [Value; 3],
+) -> Elab<Answer> {
     for value in [held, bytes, part] {
         if let Some(on) = check.waits_on(value)? {
             return Ok(Answer::Waits(on));
         }
     }
-    let Some(constructors) =
-        check
-            .elaboration
-            .constructors(Some(block), kept)
-            .map(|constructors| {
-                constructors
-                    .iter()
-                    .map(|constructor| constructor.member)
-                    .collect::<Vec<_>>()
-            })
-    else {
-        return Ok(Answer::NotMine);
-    };
-    let [alone, exact] = constructors[..] else {
+    let (Some(alone), Some(exact)) = (
+        constructor_at(check, Role::Kept, 0),
+        constructor_at(check, Role::Kept, 1),
+    ) else {
         return Ok(Answer::NotMine);
     };
     // `.Alone`, where the part converts to 1 and the type is whole.
-    let alone = check.writer_mut().import(block, alone);
-    if let Some(proof) = alone_proved(check, own, at, alone, &[held, bytes, part])? {
-        return Ok(parts.proof(proof));
+    let mut steps = Vec::new();
+    if let Some(proof) = alone_proved(check, goal, &mut steps, alone, &[held, bytes, part])? {
+        return Ok(proved(steps, proof));
     }
-    // `.Exact`, at the value `Valid` of the bytes reads.
-    let Some(valid_constructor) = check
-        .elaboration
-        .constructors(Some(valid_block), valid)
-        .and_then(|constructors| constructors.first())
-        .map(|constructor| constructor.member)
-    else {
-        return Ok(Answer::NotMine);
-    };
-    let valid_constructor = check.writer_mut().import(valid_block, valid_constructor);
-    let valid = match valid_proof(check, own, at, valid_constructor, (held, bytes))? {
-        Ok(valid) => valid,
-        Err(reason) => return Ok(fails("Kept", reason)),
-    };
-    let Some(same_lemma) = bytes_member(check, Role::BytesOfValidValue) else {
+    // `.Exact`, at the value a proof of `Valid` of the bytes reads.
+    let mut steps = Vec::new();
+    let Some(asked) = contents::library_value(check, Role::Valid, &[held, bytes])? else {
         return Ok(fails("Kept", NO_LIBRARY));
     };
-    let value = check.field_of(valid, 0)?;
-    let whole = check.field_of(valid, 1)?;
-    let filled = check.field_of(valid, 3)?;
-    let (lemma, declared) =
-        crate::unify::applied(check, luminus_kernel::Callee::Member(same_lemma), &[])?;
-    // The last binder of the lemma, `pads`, by computation.
-    let mut telescope = check
-        .telescope(declared)
-        .map_err(crate::elaboration::Stop::from)?;
-    for value in [held, bytes, valid] {
-        crate::unify::give_fitted(check, &mut telescope, value)?;
-    }
-    let pads = check.parameter(&telescope)?;
-    let Some(pads) = proved(check, own, &[], pads, at)? else {
-        return Ok(fails("Kept", KEPT_PADS));
+    // The proof as it was built, not a local that names it: its value is
+    // the one read.
+    let valid = match goal.part(check, asked, &[])? {
+        Answer::Proved(proof) => match proof.placed(&mut steps) {
+            luminus_kernel::ProofPart::Value(valid) => valid,
+            _ => return Ok(fails("Kept", NOT_READ)),
+        },
+        other => return Ok(Unread::Part(other, NOT_READ).answer("Kept")),
     };
-    let same = crate::unify::applied(
-        check,
-        luminus_kernel::Callee::Value(lemma),
-        &[held, bytes, valid, pads],
-    )?
-    .0;
-    let exact = check.writer_mut().import(block, exact);
-    let (member, _) = crate::unify::applied(check, luminus_kernel::Callee::Member(exact), &[])?;
-    let proof = crate::unify::applied(
-        check,
-        luminus_kernel::Callee::Value(member),
-        &[held, bytes, part, value, whole, filled, same],
-    )?
-    .0;
-    Ok(parts.proof(proof))
-}
-
-/// The goal a proof of `Valid` or `Kept` is built for, and the steps of
-/// the parts of it asked on the way, each named by a local that the
-/// values built hold (`Goal::named_part`).
-struct Parts<'g, 'a> {
-    goal: &'g Goal<'a>,
-    steps: RefCell<Vec<ProofStep>>,
-}
-
-impl<'g, 'a> Parts<'g, 'a> {
-    fn of(goal: &'g Goal<'a>) -> Self {
-        Self {
+    let value = check.field_of(valid, 0)?;
+    Ok(
+        match fields_proved(
+            check,
             goal,
-            steps: RefCell::new(Vec::new()),
-        }
-    }
-
-    /// The proof: the steps asked, then the value.
-    fn proof(&self, value: Value) -> Answer {
-        Answer::Proved(Proof {
-            steps: self.steps.take(),
-            result: ProofPart::Value(value),
-        })
-    }
-
-    /// A part of the goal under the hints, named by a local.
-    fn named(
-        &self,
-        check: &mut Elaborator<'_>,
-        type_: Value,
-        hints: &[Hint],
-    ) -> Elab<Option<Value>> {
-        let mut steps = self.steps.take();
-        let named = self.goal.named_part(check, type_, hints, &mut steps);
-        self.steps.replace(steps);
-        Ok(named?.ok())
-    }
+            &mut steps,
+            exact,
+            &[held, bytes, part, value],
+            &[],
+        )? {
+            Ok(proof) => proved(steps, proof),
+            Err(Unread::Part(answer, _)) => Unread::Part(answer, KEPT_PADS).answer("Kept"),
+            Err(unread) => unread.answer("Kept"),
+        },
+    )
 }
 
-const KEPT_PADS: &str = "below part 1 the bytes are to be those of the value exactly, and a byte the layout leaves free is not shown empty";
-
-/// `.Alone` at the values given first: `whole` proved, and `alone` where
-/// its sides convert; none otherwise.
+/// `.Alone` at the values given first: `whole` a part, and `alone`
+/// where its sides convert; none otherwise.
 fn alone_proved(
     check: &mut Elaborator<'_>,
-    own: &Parts<'_, '_>,
-    at: At,
+    goal: &Goal<'_>,
+    steps: &mut Vec<ProofStep>,
     constructor: Target,
     first: &[Value],
 ) -> Elab<Option<Value>> {
@@ -278,13 +450,14 @@ fn alone_proved(
     for value in first {
         crate::unify::give_fitted(check, &mut telescope, *value)?;
     }
-    let goal = check.parameter(&telescope)?;
-    let Some(whole) = proved(check, own, &[], goal, at)? else {
+    let whole_goal = check.parameter(&telescope)?;
+    let Ok(whole) = goal.named_part(check, whole_goal, &[], steps)? else {
         return Ok(None);
     };
     crate::unify::give_fitted(check, &mut telescope, whole)?;
-    let goal = check.parameter(&telescope)?;
-    let Some([of, left, right]) = check.equal_sides(goal)? else {
+    // `alone` by conversion alone: a variable part is below 1.
+    let alone_goal = check.parameter(&telescope)?;
+    let Some([of, left, right]) = check.equal_sides(alone_goal)? else {
         return Ok(None);
     };
     if !check.converts_as_it_stands(left, right)? {
@@ -300,395 +473,268 @@ fn alone_proved(
     ))
 }
 
-/// The constructor of `Valid`, `T` and the bytes a hole asks.
-type Asked = (Target, Value, Value);
-
-/// A proof, or why there is none.
-type Found = Result<Value, &'static str>;
-
-/// A proof found while the value was read, with its type: the reading of
-/// a scalar that is no closed form, by its lemma, which `proved` takes
-/// where a goal is its type.
-type Hint = (Value, Value);
-
-/// What reading a value keeps: where the hole stands, and the proofs of
-/// the scalars read.
-struct Reading<'h, 'o> {
-    own: &'o Parts<'o, 'o>,
-    at: At,
-    hints: &'h mut Vec<Hint>,
+/// The decider of `Bounded(value)` (`deciders.rs`): a fact; a value in
+/// hand by `held_bounded`; otherwise the goal it computes to, with the
+/// bound of each value in hand it reads a hypothesis.
+pub(crate) fn bounded(check: &mut Elaborator<'_>, goal: &Goal<'_>) -> Elab<Answer> {
+    let Some(call) = crate::roles::library_call(check, goal.type_(), &[Role::Bounded])? else {
+        return Ok(Answer::NotMine);
+    };
+    let [held, value] = call[..] else {
+        return Ok(Answer::NotMine);
+    };
+    for part in [held, value] {
+        if let Some(on) = check.waits_on(part)? {
+            return Ok(Answer::Waits(on));
+        }
+    }
+    let asked = goal.type_();
+    if let Some(fact) = contents::fact(check, goal, asked)? {
+        return Ok(proved(Vec::new(), fact));
+    }
+    if let Some(proof) = held_bounded(check, held, value, asked)? {
+        return Ok(proved(Vec::new(), proof));
+    }
+    // What `Bounded` computes to: a goal of another head, or none.
+    let opened = check.weak_head(asked)?;
+    if crate::roles::library_call(check, opened, &[Role::Bounded])?.is_some() {
+        return not_bounded(check, Answer::NotMine, (held, value));
+    }
+    let mut hypotheses = Vec::new();
+    for (local, type_) in in_hand_read(check, value)? {
+        if let Some((proof, bound)) =
+            contents::lemma(check, Role::HeldBounded, &[type_, Value::Local(local)])?
+        {
+            hypotheses.push((proof, bound));
+        }
+    }
+    match goal.part(check, opened, &hypotheses)? {
+        Answer::Proved(proof) => Ok(Answer::Proved(proof)),
+        answer => not_bounded(check, answer, (held, value)),
+    }
 }
 
-fn reading<'h, 'o>(own: &'o Parts<'o, 'o>, at: At, hints: &'h mut Vec<Hint>) -> Reading<'h, 'o> {
-    Reading { own, at, hints }
-}
-
-/// A lemma called at the values given first and at a proof of each
-/// binder after them, with its type, kept as a hint; nothing where a
-/// binder is not proved.
-fn hint(
+/// LUS3005 of `Bounded(value)`, naming the value and its type
+/// (`language/proofs.md`, The bound of an address), with what the part
+/// that was asked read; its wait, or a budget it passed, as it is.
+fn not_bounded(
     check: &mut Elaborator<'_>,
-    reading: &mut Reading<'_, '_>,
-    name: Role,
-    first: &[Value],
-) -> Elab<bool> {
-    let Some(lemma) = bytes_member(check, name) else {
-        return Ok(false);
-    };
-    let (member, declared) =
-        crate::unify::applied(check, luminus_kernel::Callee::Member(lemma), &[])?;
-    let mut telescope = check
-        .telescope(declared)
-        .map_err(crate::elaboration::Stop::from)?;
-    let mut given = first.to_vec();
-    for value in first {
-        crate::unify::give_fitted(check, &mut telescope, *value)?;
+    answer: Answer,
+    (type_, value): (Value, Value),
+) -> Elab<Answer> {
+    let said = Message::new(
+        "`Bounded` fails: the addresses of `{value}`, of type `{type}`, are not shown bounded",
+    )
+    .with("value", Named::Text(crate::printer::printed(check, value)))
+    .with("type", Named::Text(crate::printer::printed(check, type_)));
+    let refused = Failure::refuted(Code::ValidFails, "proofs.md#valid", said);
+    Ok(match answer {
+        Answer::Waits(on) => Answer::Waits(on),
+        Answer::Fails(stopped @ Failure::Stopped(_)) => Answer::Fails(stopped),
+        Answer::Fails(Failure::Refuted(part)) => Answer::Fails(part.restated(refused)),
+        Answer::Proved(_) | Answer::NotMine => Answer::Fails(refused),
+    })
+}
+
+/// `held_bounded` of a value the program has in hand, where `Bounded` of
+/// it at `type_` is `asked`.
+fn held_bounded(
+    check: &mut Elaborator<'_>,
+    type_: Value,
+    value: Value,
+    asked: Value,
+) -> Elab<Option<Value>> {
+    if !matches!(check.in_hand_value(value, type_), Ok(true)) {
+        return Ok(None);
     }
-    while telescope.given() < telescope.count() {
-        let goal = check.parameter(&telescope)?;
-        let Some(proof) = proved(check, reading.own, reading.hints, goal, reading.at)? else {
-            return Ok(false);
+    let Some((proof, bounded)) = contents::lemma(check, Role::HeldBounded, &[type_, value])? else {
+        return Ok(None);
+    };
+    Ok(check
+        .converts_as_it_stands(bounded, asked)?
+        .then_some(proof))
+}
+
+/// The locals in hand a value reads through the arguments of its calls,
+/// its constructors and its tuples, each with its type, once each. Each
+/// value is read once, so a value that shares a part is read in O(its
+/// distinct nodes), in a loop.
+fn in_hand_read(
+    check: &mut Elaborator<'_>,
+    value: Value,
+) -> Elab<Vec<(luminus_kernel::Local, Value)>> {
+    let mut found: Vec<(luminus_kernel::Local, Value)> = Vec::new();
+    let mut work = vec![value];
+    let mut seen: luminus_structures::Set<Value> = luminus_structures::Set::default();
+    while let Some(value) = work.pop() {
+        let value = check.force(value)?;
+        if !seen.insert(value) {
+            continue;
+        }
+        match value {
+            Value::Local(local) => {
+                if !found.iter().any(|(other, _)| *other == local)
+                    && matches!(check.in_hand(local), Ok(true))
+                {
+                    let type_ = check.local_type(local);
+                    found.push((local, type_));
+                }
+            }
+            Value::Neutral(neutral) => {
+                if let Some((_, _, arguments)) = crate::equality::called(check, neutral) {
+                    for position in 0..arguments.count() {
+                        work.push(check.argument_at(arguments, position)?);
+                    }
+                }
+            }
+            _ => {
+                if let (Shape::Rigid(_, Some(arguments)), _) = check.shape(value)? {
+                    for position in 0..arguments.count() {
+                        work.push(check.argument_at(arguments, position)?);
+                    }
+                }
+            }
+        }
+    }
+    Ok(found)
+}
+
+/// What reading a value keeps: the goal, the steps of the parts it asked,
+/// the bytes, the list they are read as, and for each integer read the
+/// equation of its bytes with its word, a hypothesis of the fields.
+struct Reading<'r, 'g> {
+    goal: &'r Goal<'g>,
+    steps: &'r mut Vec<ProofStep>,
+    bytes: &'r Bytes,
+    read: Value,
+    words: Vec<(Value, Value)>,
+    /// The `Natural`, of which the reading makes its numbers.
+    natural: Value,
+}
+
+/// The bytes as they are written: the contents written out, each at its
+/// weak head, then what follows them.
+struct Bytes {
+    written: Vec<Value>,
+    rest: Rest,
+    /// The list after the contents written out, as it stands.
+    after: Value,
+}
+
+/// What follows the contents written out.
+enum Rest {
+    /// Nothing: the list ends.
+    End,
+    /// `contents(numbers(values))`, which ends the list.
+    Numbers(Value),
+    /// A list no rule reads a byte of.
+    Unknown,
+}
+
+/// Where the bytes of a scalar lie.
+struct Window {
+    /// The contents written out among them.
+    written: Vec<Value>,
+    /// The numbers of the stretch among them: from `at`, `count` of them.
+    stretch: Option<(u64, u64)>,
+}
+
+impl Bytes {
+    /// The bytes read in a loop to the first rest that is no constructor.
+    fn of(check: &mut Elaborator<'_>, bytes: Value) -> Elab<Self> {
+        let mut written = Vec::new();
+        let mut rest = bytes;
+        loop {
+            let weak = check.constructor_written(rest)?;
+            let (Shape::Rigid(_, Some(fields)), _) = check.shape(weak)? else {
+                break;
+            };
+            match fields.count() {
+                // `.Nil` at its parameter.
+                1 => {
+                    return Ok(Self {
+                        written,
+                        rest: Rest::End,
+                        after: weak,
+                    });
+                }
+                3 => {
+                    written.push(check.argument_at(fields, 1)?);
+                    rest = check.argument_at(fields, 2)?;
+                }
+                _ => break,
+            }
+        }
+        let after = rest;
+        let rest = match numbers_of(check, rest)? {
+            Some(values) => Rest::Numbers(values),
+            None => Rest::Unknown,
         };
-        crate::unify::give_fitted(check, &mut telescope, proof)?;
-        given.push(proof);
+        Ok(Self {
+            written,
+            rest,
+            after,
+        })
     }
-    let type_ = check.result(&telescope)?;
-    let proof = crate::unify::applied(check, luminus_kernel::Callee::Value(member), &given)?.0;
-    reading.hints.push((proof, type_));
-    Ok(true)
-}
 
-/// The constructor of `Valid`, `T` and the bytes, where the type is
-/// `Valid(T, bytes)`.
-fn asked(check: &mut Elaborator<'_>, type_: Value) -> Elab<Option<Asked>> {
-    let Some((block, valid)) = check.elaboration.role(Role::Valid) else {
-        return Ok(None);
-    };
-    let weak = check.weak_head(type_)?;
-    let (Shape::Rigid(asked, Some(arguments)), _) = check.shape(weak)? else {
-        return Ok(None);
-    };
-    if asked.member != valid
-        || !asked
-            .block
-            .is_some_and(|asked| std::sync::Arc::ptr_eq(asked, block))
-        || arguments.count() != 2
-    {
-        return Ok(None);
-    }
-    let Some(constructor) = check
-        .elaboration
-        .constructors(Some(block), valid)
-        .and_then(|constructors| constructors.first())
-        .map(|constructor| constructor.member)
-    else {
-        return Ok(None);
-    };
-    let constructor = check.writer_mut().import(block, constructor);
-    let held = check.argument_at(arguments, 0)?;
-    let bytes = check.argument_at(arguments, 1)?;
-    Ok(Some((constructor, held, bytes)))
-}
-
-/// A member of `bytes.lus`, of the file itself or of that module.
-fn bytes_member(check: &mut Elaborator<'_>, name: Role) -> Option<Target> {
-    let (run, writer) = (&mut check.elaboration, check.check.writer_mut());
-    let (block, member) = run.role(name)?;
-    Some(writer.import(block, member))
-}
-
-/// The item where the bytes are `to_bytes(item)` at a type that converts
-/// with `T`, or a call of a definition that opens to that, as
-/// `content_bytes(.Initialized(item))` does: each call opened a step at a
-/// time until `to_bytes` is met, which is not opened. O(the steps).
-fn to_bytes_item(check: &mut Elaborator<'_>, held: Value, bytes: Value) -> Elab<Option<Value>> {
-    let Some((block, to_bytes)) = check.elaboration.role(Role::ToBytes) else {
-        return Ok(None);
-    };
-    let mut at = check.read_through(bytes)?;
-    let arguments = loop {
-        let Value::Neutral(neutral) = at else {
+    /// The list read, of the type `list`: the contents written out
+    /// before what follows them.
+    fn as_read(&self, check: &mut Elaborator<'_>, list: Value) -> Elab<Option<Value>> {
+        let Some(content) = pointed_type(check, list)? else {
             return Ok(None);
         };
-        if let Some((Some(called), member, arguments)) = crate::equality::called(check, neutral)
-            && member == to_bytes
-            && std::sync::Arc::ptr_eq(called, block)
-        {
-            break arguments;
-        }
-        match check.unfold(neutral)? {
-            Some(next) if check.read_through(next)? != at => at = check.read_through(next)?,
-            _ => return Ok(None),
-        }
-    };
-    if arguments.count() != 2 {
-        return Ok(None);
+        list_value(check, content, &self.written, Some(self.after))
     }
-    let of = check.argument_at(arguments, 0)?;
-    if !check.converts_as_it_stands(of, held)? {
-        return Ok(None);
+
+    /// The bytes from `start`, `size` of them; none past what is read.
+    fn window(&self, start: u64, size: u64) -> Option<Window> {
+        let length = self.written.len() as u64;
+        let end = start.checked_add(size)?;
+        let written = self
+            .written
+            .get(usize::try_from(start.min(length)).ok()?..usize::try_from(end.min(length)).ok()?)?
+            .to_vec();
+        if end <= length {
+            return Some(Window {
+                written,
+                stretch: None,
+            });
+        }
+        match self.rest {
+            Rest::Numbers(_) => {
+                let from = start.max(length);
+                Some(Window {
+                    written,
+                    stretch: Some((from - length, end - from)),
+                })
+            }
+            Rest::End | Rest::Unknown => None,
+        }
     }
-    Ok(Some(check.argument_at(arguments, 1)?))
+
+    /// The values of the stretch, where there is one.
+    fn values(&self) -> Option<Value> {
+        match self.rest {
+            Rest::Numbers(values) => Some(values),
+            Rest::End | Rest::Unknown => None,
+        }
+    }
 }
 
-/// The proof where the bytes are `to_bytes(item)`.
-fn of_value(
-    check: &mut Elaborator<'_>,
-    own: &Parts<'_, '_>,
-    at: At,
-    constructor: Target,
-    (held, bytes): (Value, Value),
-    item: Value,
-) -> Elab<Found> {
-    let (member, declared) =
-        crate::unify::applied(check, luminus_kernel::Callee::Member(constructor), &[])?;
-    let mut telescope = check
-        .telescope(declared)
-        .map_err(crate::elaboration::Stop::from)?;
-    let mut given = vec![held, bytes, item];
-    for value in &given {
-        crate::unify::give_fitted(check, &mut telescope, *value)?;
-    }
-    // `whole` by computation.
-    let goal = check.parameter(&telescope)?;
-    let Some(whole) = proved(check, own, &[], goal, at)? else {
-        return Ok(Err(NOT_WHOLE));
+/// `values` where the bytes are `contents(numbers(values))`.
+fn numbers_of(check: &mut Elaborator<'_>, bytes: Value) -> Elab<Option<Value>> {
+    let Some(call) = crate::roles::library_call(check, bytes, &[Role::Contents])? else {
+        return Ok(None);
     };
-    crate::unify::give_fitted(check, &mut telescope, whole)?;
-    given.push(whole);
-    // `long` and, last, `read` by the lemmas of `to_bytes`.
-    let lemmas = [Role::LengthOfBytesIsSize, Role::ToBytesReadsBack];
-    let (Some(long_lemma), Some(read_lemma)) = (
-        bytes_member(check, lemmas[0]),
-        bytes_member(check, lemmas[1]),
-    ) else {
-        return Ok(Err(NO_LIBRARY));
+    let [_, list] = call[..] else {
+        return Ok(None);
     };
-    let (long, _) = crate::unify::applied(
-        check,
-        luminus_kernel::Callee::Member(long_lemma),
-        &[held, item],
-    )?;
-    crate::unify::give_fitted(check, &mut telescope, long)?;
-    given.push(long);
-    // `filled` and `bounded` as any goal.
-    for _ in 0..2 {
-        let goal = check.parameter(&telescope)?;
-        let Some(proof) = proved(check, own, &[], goal, at)? else {
-            return Ok(Err(NOT_FILLED_OR_BOUNDED));
-        };
-        crate::unify::give_fitted(check, &mut telescope, proof)?;
-        given.push(proof);
-    }
-    let (read, _) = crate::unify::applied(
-        check,
-        luminus_kernel::Callee::Member(read_lemma),
-        &[held, item, whole],
-    )?;
-    given.push(read);
-    Ok(Ok(crate::unify::applied(
-        check,
-        luminus_kernel::Callee::Value(member),
-        &given,
-    )?
-    .0))
-}
-
-const NOT_WHOLE: &str = "no bytes are a value of this type: its layout is not known, or not whole";
-const NO_LIBRARY: &str = "the run reaches no `std.bytes` that holds what the proof names";
-const NOT_FILLED_OR_BOUNDED: &str =
-    "the value is not shown filled, or an address in it is not shown bounded";
-const NOT_READ: &str = "the bytes are not read as a value of this type";
-const NOT_LONG: &str = "the length of the bytes is not shown to be the size of the type";
-
-/// The proof where the bytes are read as they are written.
-fn read(
-    check: &mut Elaborator<'_>,
-    own: &Parts<'_, '_>,
-    at: At,
-    constructor: Target,
-    (held, bytes): (Value, Value),
-) -> Elab<Found> {
-    let Some(size) = closed_size(check, held)? else {
-        return Ok(Err(NOT_WHOLE));
-    };
-    if !is_whole(check, held)? {
-        return Ok(Err(NOT_WHOLE));
-    }
-    let cells = match written_cells(check, bytes, size)? {
-        Some(written) => Cells::Written(written),
-        None => match numbers_of(check, bytes)? {
-            Some(values) => Cells::Numbers(values),
-            None => return Ok(Err(NOT_LONG)),
+    Ok(
+        match crate::roles::library_call(check, list, &[Role::Numbers])?.as_deref() {
+            Some([values]) => Some(*values),
+            _ => None,
         },
-    };
-    let Some(layout) = layout_of(check, held)? else {
-        return Ok(Err(NOT_WHOLE));
-    };
-    // An array: its cells, and the lemma that reads them.
-    if let Some(LayoutNode::Array { element, count }) = check.layout_node(layout)? {
-        let Some((element_type, length)) = array_parts(check, held)? else {
-            return Ok(Err(NOT_READ));
-        };
-        let element_size = size_of(check, element)?;
-        let Some(element_size) = closed_number(check, element_size)? else {
-            return Ok(Err(NOT_WHOLE));
-        };
-        let Some(count) = closed_number(check, count)? else {
-            return Ok(Err(NOT_WHOLE));
-        };
-        let mut items = Vec::with_capacity(count as usize);
-        let mut hints = Vec::new();
-        for index in 0..count {
-            let start = (index * element_size) as usize;
-            let mut reading = reading(own, at, &mut hints);
-            let Some(value) = value_at(check, &mut reading, element, element_type, &cells, start)?
-            else {
-                return Ok(Err(NOT_READ));
-            };
-            items.push(value);
-        }
-        let Some(cells_value) = initialized_cells(check, element_type, &items)? else {
-            return Ok(Err(NO_LIBRARY));
-        };
-        let Some(lemma) = bytes_member(check, Role::ReadCellsMakeValidArray) else {
-            return Ok(Err(NO_LIBRARY));
-        };
-        let first = [element_type, length, bytes, cells_value];
-        return proved_call(check, own, at, &hints, lemma, &first);
-    }
-    let mut hints = Vec::new();
-    let Some(value) = value_at(
-        check,
-        &mut reading(own, at, &mut hints),
-        layout,
-        held,
-        &cells,
-        0,
-    )?
-    else {
-        return Ok(Err(NOT_READ));
-    };
-    proved_call(check, own, at, &hints, constructor, &[held, bytes, value])
-}
-
-/// A member called at the values given first and at a proof of each
-/// binder after them, each found by `proved`.
-fn proved_call(
-    check: &mut Elaborator<'_>,
-    own: &Parts<'_, '_>,
-    at: At,
-    hints: &[Hint],
-    target: Target,
-    first: &[Value],
-) -> Elab<Found> {
-    let (member, declared) =
-        crate::unify::applied(check, luminus_kernel::Callee::Member(target), &[])?;
-    let mut telescope = check
-        .telescope(declared)
-        .map_err(crate::elaboration::Stop::from)?;
-    let mut given = first.to_vec();
-    for value in first {
-        crate::unify::give_fitted(check, &mut telescope, *value)?;
-    }
-    while telescope.given() < telescope.count() {
-        let goal = check.parameter(&telescope)?;
-        let Some(proof) = proved(check, own, hints, goal, at)? else {
-            return Ok(Err(reason(given.len() - first.len())));
-        };
-        crate::unify::give_fitted(check, &mut telescope, proof)?;
-        given.push(proof);
-    }
-    Ok(Ok(crate::unify::applied(
-        check,
-        luminus_kernel::Callee::Value(member),
-        &given,
-    )?
-    .0))
-}
-
-/// What a field of `Valid` that is not shown says, by its place after
-/// the value.
-fn reason(field: usize) -> &'static str {
-    match field {
-        0 => NOT_WHOLE,
-        1 => NOT_LONG,
-        2 | 3 => NOT_FILLED_OR_BOUNDED,
-        _ => NOT_READ,
-    }
-}
-
-/// A proof of a goal: a fact in scope, `Filled` and `FilledCells` as
-/// `contents.rs` decides them, a type of one value, an equation whose
-/// sides convert, a tuple of goals, or a goal of decided arithmetic or
-/// equality. None where none is found. Nests once for each tuple inside
-/// a tuple, which the layout of a type bounds.
-fn proved(
-    check: &mut Elaborator<'_>,
-    own: &Parts<'_, '_>,
-    hints: &[Hint],
-    goal: Value,
-    at: At,
-) -> Elab<Option<Value>> {
-    check.nested(|check| proved_here(check, own, hints, goal, at))
-}
-
-fn proved_here(
-    check: &mut Elaborator<'_>,
-    own: &Parts<'_, '_>,
-    hints: &[Hint],
-    goal: Value,
-    at: At,
-) -> Elab<Option<Value>> {
-    for &(proof, type_) in hints {
-        if check.converts_as_it_stands(type_, goal)? {
-            return Ok(Some(proof));
-        }
-    }
-    if let Some(fact) = contents::fact(check, own.goal, goal)? {
-        return Ok(Some(fact));
-    }
-    if crate::roles::library_call(check, goal, &[Role::Filled, Role::FilledCells])?.is_some() {
-        return own.named(check, goal, hints);
-    }
-    // A value in hand has every address bounded.
-    if let Some(call) = crate::roles::library_call(check, goal, &[Role::Bounded])?
-        && let [held, value] = call[..]
-        && let Value::Local(local) = check.force(value)?
-        && matches!(check.in_hand(local), Ok(true))
-        && let Some(lemma) = bytes_member(check, Role::HeldBounded)
-    {
-        let (proof, bounded) =
-            crate::unify::applied(check, luminus_kernel::Callee::Member(lemma), &[held, value])?;
-        if check.converts_as_it_stands(bounded, goal)? {
-            return Ok(Some(proof));
-        }
-    }
-    if let Ok(Some(one)) = check.one_value(goal) {
-        return Ok(Some(one));
-    }
-    if let Some([of, left, right]) = check.equal_sides(goal)?
-        && check.converts_as_it_stands(left, right)?
-        && let Some((proof, _)) = contents::reflexive(check, of, left, right)?
-    {
-        return Ok(Some(proof));
-    }
-    let weak = check.weak_head(goal)?;
-    if let (Shape::TupleType, _) = check.shape(weak)? {
-        let mut telescope = check.open(weak).map_err(crate::elaboration::Stop::from)?;
-        let mut fields = Vec::with_capacity(telescope.count() as usize);
-        while telescope.given() < telescope.count() {
-            let field = check.parameter(&telescope)?;
-            let Some(proof) = proved(check, own, hints, field, at)? else {
-                return Ok(None);
-            };
-            crate::unify::give_fitted(check, &mut telescope, proof)?;
-            fields.push(proof);
-        }
-        return Ok(Some(crate::unify::tuple_at(check, weak, &fields)?));
-    }
-    let _ = at;
-    own.named(check, goal, hints)
+    )
 }
 
 /// `layout(T)`, as the kernel computes it; none where it is stuck.
@@ -700,32 +746,32 @@ fn layout_of(check: &mut Elaborator<'_>, held: Value) -> Elab<Option<Value>> {
     Ok(check.layout_node(weak)?.map(|_| weak))
 }
 
-/// The number of the constructor a value is; none where it is no
-/// constructor.
-fn constructor_number(check: &mut Elaborator<'_>, value: Value) -> Elab<Option<u32>> {
-    let weak = check.weak_head(value)?;
-    let (Shape::Rigid(mentioned, _), _) = check.shape(weak)? else {
+/// `size(T)` as a closed number.
+fn closed_size(check: &mut Elaborator<'_>, held: Value) -> Elab<Option<u64>> {
+    let Some(layout) = layout_of(check, held)? else {
         return Ok(None);
     };
-    let declaration = match mentioned.block {
-        Some(block) => {
-            check
-                .elaboration
-                .parts_read
-                .borrow_mut()
-                .push(crate::names::ReadOf {
-                    block: std::sync::Arc::clone(block),
-                    member: mentioned.member,
-                    part: luminus_kernel::Part::Kind,
-                });
-            block.declaration(mentioned.member)
-        }
-        None => check.writer().declaration(mentioned.member),
-    };
-    Ok(match declaration {
-        Some(Declaration::Constructor { number, .. }) => Some(number),
-        _ => None,
-    })
+    let size = size_of(check, layout)?;
+    closed_number(check, size)
+}
+
+/// `size(T)`, `size_of(layout(T))`, as a value, closed or not.
+pub(crate) fn size(check: &mut Elaborator<'_>, of: Value) -> Elab<Value> {
+    let layout = contents::library_value(check, Role::LayoutOf, &[of])?
+        .ok_or(luminus_kernel::Wrong::Malformed)?;
+    size_of(check, layout)
+}
+
+/// `Valid(T, bytes)`, the goal of a move from bytes to a cell.
+pub(crate) fn goal(check: &mut Elaborator<'_>, of: Value, bytes: Value) -> Elab<Value> {
+    contents::library_value(check, Role::Valid, &[of, bytes])?
+        .ok_or_else(|| luminus_kernel::Wrong::Malformed.into())
+}
+
+/// `size_of(layout)`.
+fn size_of(check: &mut Elaborator<'_>, layout: Value) -> Elab<Value> {
+    contents::library_value(check, Role::SizeOf, &[layout])?
+        .ok_or_else(|| luminus_kernel::Wrong::Malformed.into())
 }
 
 /// The number a value is, where it is a closed `Natural`, `.Successor`
@@ -769,108 +815,25 @@ fn closed_number(check: &mut Elaborator<'_>, value: Value) -> Elab<Option<u64>> 
     }
 }
 
-/// Whether `whole(layout(T))` computes to `.Yes`, the first constructor
-/// of `Bool`.
-fn is_whole(check: &mut Elaborator<'_>, held: Value) -> Elab<bool> {
-    let Some(layout) = layout_of(check, held)? else {
-        return Ok(false);
-    };
-    let Some(whole) = bytes_member(check, Role::Whole) else {
-        return Ok(false);
-    };
-    let whole = crate::unify::applied(check, luminus_kernel::Callee::Member(whole), &[layout])?.0;
-    Ok(constructor_number(check, whole)? == Some(luminus_kernel::enumerations::Bool::Yes.number()))
-}
-
-/// `size(T)` as a closed number.
-fn closed_size(check: &mut Elaborator<'_>, held: Value) -> Elab<Option<u64>> {
-    let Some(layout) = layout_of(check, held)? else {
-        return Ok(None);
-    };
-    let size = size_of(check, layout)?;
-    closed_number(check, size)
-}
-
-/// `size(T)`, `size_of(layout(T))`, as a value, closed or not.
-pub(crate) fn size(check: &mut Elaborator<'_>, of: Value) -> Elab<Value> {
-    let layout = contents::library_value(check, Role::LayoutOf, &[of])?
-        .ok_or(luminus_kernel::Wrong::Malformed)?;
-    size_of(check, layout)
-}
-
-/// `Valid(T, bytes)`, the goal of a move from bytes to a cell.
-pub(crate) fn goal(check: &mut Elaborator<'_>, of: Value, bytes: Value) -> Elab<Value> {
-    contents::library_value(check, Role::Valid, &[of, bytes])?
-        .ok_or_else(|| luminus_kernel::Wrong::Malformed.into())
-}
-
-/// `size_of(layout)`.
-fn size_of(check: &mut Elaborator<'_>, layout: Value) -> Elab<Value> {
-    contents::library_value(check, Role::SizeOf, &[layout])?
-        .ok_or_else(|| luminus_kernel::Wrong::Malformed.into())
-}
-
-/// The bytes read: written out, a content each at its weak head, or
-/// `contents(numbers(values))`, read at an index (`language/proofs.md`,
-/// The length).
-enum Cells {
-    Written(Vec<Value>),
-    Numbers(Value),
-}
-
-/// `values` where the bytes are `contents(numbers(values))`.
-fn numbers_of(check: &mut Elaborator<'_>, bytes: Value) -> Elab<Option<Value>> {
-    let Some(call) = crate::roles::library_call(check, bytes, &[Role::Contents])? else {
-        return Ok(None);
-    };
-    let [_, list] = call[..] else {
-        return Ok(None);
-    };
-    Ok(
-        match crate::roles::library_call(check, list, &[Role::Numbers])?.as_deref() {
-            Some([values]) => Some(*values),
-            _ => None,
-        },
-    )
-}
-
-/// The first `count` contents of a list, each at its weak head; none
-/// where the list does not show that many, or shows more.
-fn written_cells(check: &mut Elaborator<'_>, bytes: Value, count: u64) -> Elab<Option<Vec<Value>>> {
-    let mut cells = Vec::with_capacity(count as usize);
-    let mut rest = bytes;
-    loop {
-        let weak = check.constructor_written(rest)?;
-        let (Shape::Rigid(_, Some(fields)), _) = check.shape(weak)? else {
-            return Ok(None);
-        };
-        match fields.count() {
-            // `.Nil` at its parameter.
-            1 => break,
-            3 => {
-                if cells.len() as u64 == count {
-                    return Ok(None);
-                }
-                cells.push(check.argument_at(fields, 1)?);
-                rest = check.argument_at(fields, 2)?;
-            }
-            _ => return Ok(None),
-        }
+/// The words of a number, the lowest first.
+fn words(number: u64) -> Vec<u32> {
+    let mut words = vec![number as u32, (number >> 32) as u32];
+    while words.last() == Some(&0) {
+        words.pop();
     }
-    Ok((cells.len() as u64 == count).then_some(cells))
+    words
 }
 
-/// The value a layout reads from the cells at `start`, of the type
-/// `held`; none where a byte does not give it.
+/// The value a layout reads from the bytes at `start`, of the type
+/// `held`.
 fn value_at(
     check: &mut Elaborator<'_>,
     reading: &mut Reading<'_, '_>,
     layout: Value,
     held: Value,
-    cells: &Cells,
-    start: usize,
-) -> Elab<Option<Value>> {
-    check.nested(|check| value_here(check, reading, layout, held, cells, start))
+    start: u64,
+) -> Elab<Read> {
+    check.nested(|check| value_here(check, reading, layout, held, start))
 }
 
 fn value_here(
@@ -878,50 +841,43 @@ fn value_here(
     reading: &mut Reading<'_, '_>,
     layout: Value,
     held: Value,
-    cells: &Cells,
-    start: usize,
-) -> Elab<Option<Value>> {
+    start: u64,
+) -> Elab<Read> {
+    let not_read = Ok(Err(Unread::Because(NOT_READ)));
     let Some(node) = check.layout_node(layout)? else {
-        return Ok(None);
+        return not_read;
     };
     match node {
         LayoutNode::Scalar { kind, size, .. } => {
-            let size_value = size;
             let (Some(kind), Some(size)) = (check.scalar_kind(kind)?, closed_number(check, size)?)
             else {
-                return Ok(None);
+                return not_read;
             };
-            let written = match cells {
-                Cells::Written(written) => written,
-                Cells::Numbers(values) => {
-                    let Some(at) = check.natural_like(size_value, &words(start as u64))? else {
-                        return Ok(None);
-                    };
-                    return match kind {
-                        ScalarKind::Number { .. } => {
-                            numbered_integer(check, reading, held, *values, at, size_value)
-                        }
-                        ScalarKind::Byte {} => numbered_byte(check, reading, *values, at),
-                        _ => Ok(None),
-                    };
+            let Some(window) = reading.bytes.window(start, size) else {
+                return Ok(Err(Unread::Because(NOT_LONG)));
+            };
+            if let Some(stretch) = window.stretch {
+                if !window.written.is_empty() {
+                    return not_read;
                 }
-            };
-            let Some(bytes) = written.get(start..start + size as usize) else {
-                return Ok(None);
-            };
-            match kind {
-                ScalarKind::Number { .. } => integer(check, reading, held, bytes),
-                ScalarKind::Byte {} => match bytes {
-                    [content] => contents::initialized_value(check, *content),
-                    _ => Ok(None),
-                },
-                ScalarKind::Address {} => address(check, reading, held, bytes),
-                _ => Ok(None),
+                return Ok(stretch_scalar(check, reading, kind, held, stretch)?
+                    .ok_or(Unread::Because(NOT_READ)));
             }
+            let value = match kind {
+                ScalarKind::Number { .. } => match integer(check, held, &window)? {
+                    Some(value) if word_read(check, reading, (held, value), (start, size))? => {
+                        Some(value)
+                    }
+                    _ => None,
+                },
+                ScalarKind::Byte {} => byte(check, &window)?,
+                ScalarKind::Address {} => address(check, held, &window)?,
+                _ => None,
+            };
+            Ok(value.ok_or(Unread::Because(NOT_READ)))
         }
-        LayoutNode::Record { fields, .. } => {
-            record(check, reading, held, fields, cells, start, None)
-        }
+        LayoutNode::Record { fields, .. } => record(check, reading, held, fields, start, None),
+        LayoutNode::Array { element, count } => array(check, reading, held, element, count, start),
         LayoutNode::Tagged {
             constructors,
             tag,
@@ -931,33 +887,23 @@ fn value_here(
             let (Some(tag), Some(begin)) =
                 (closed_number(check, tag)?, closed_number(check, begin)?)
             else {
-                return Ok(None);
+                return not_read;
             };
-            let Cells::Written(written) = cells else {
-                return Ok(None);
+            let Some(window) = reading.bytes.window(start, tag) else {
+                return Ok(Err(Unread::Because(NOT_LONG)));
             };
-            let Some(bytes) = written.get(start..start + tag as usize) else {
-                return Ok(None);
+            if window.stretch.is_some() {
+                return not_read;
+            }
+            let count = choices(check, constructors)?;
+            let chosen = match tag_number(check, reading, &window.written, count)? {
+                Ok(chosen) => chosen,
+                Err(unread) => return Ok(Err(unread)),
             };
-            let Some(digits) = closed_bytes(check, bytes)? else {
-                return Ok(None);
-            };
-            let chosen = digits
-                .iter()
-                .rev()
-                .fold(0u64, |number, digit| (number << 8) | u64::from(*digit));
             let Some(chain) = chosen_record(check, constructors, chosen)? else {
-                return Ok(None);
+                return not_read;
             };
-            record(
-                check,
-                reading,
-                held,
-                chain,
-                cells,
-                start + begin as usize,
-                Some(chosen as usize),
-            )
+            record(check, reading, held, chain, start + begin, Some(chosen))
         }
         LayoutNode::Niche {
             constructors,
@@ -973,32 +919,28 @@ fn value_here(
                 closed_number(check, width)?,
                 closed_number(check, low)?,
             ) else {
-                return Ok(None);
+                return not_read;
             };
             // The number of the niche, where its bytes are closed numbers,
             // names a constructor other than the one held; else the bytes
             // are the record of the one held.
-            let named = match cells {
-                Cells::Written(written) => {
-                    let begin = start + niche as usize;
-                    match written.get(begin..begin + width as usize) {
-                        Some(bytes) => closed_bytes(check, bytes)?,
-                        None => return Ok(None),
-                    }
-                }
-                Cells::Numbers(_) => return Ok(None),
+            let Some(window) = reading.bytes.window(start + niche, width) else {
+                return Ok(Err(Unread::Because(NOT_LONG)));
             };
-            let chosen = match named {
+            if window.stretch.is_some() {
+                return not_read;
+            }
+            let chosen = match closed_bytes(check, &window.written)? {
                 Some(digits) => {
                     let number = digits
                         .iter()
                         .rev()
                         .fold(0u128, |number, digit| (number << 8) | u128::from(*digit));
                     let Some(other) = number.checked_sub(u128::from(low)) else {
-                        return Ok(None);
+                        return not_read;
                     };
                     let Ok(other) = u64::try_from(other) else {
-                        return Ok(None);
+                        return not_read;
                     };
                     if other < held_number {
                         other
@@ -1009,20 +951,217 @@ fn value_here(
                 None => held_number,
             };
             let Some(chain) = chosen_record(check, constructors, chosen)? else {
+                return not_read;
+            };
+            record(check, reading, held, chain, start, Some(chosen))
+        }
+        _ => not_read,
+    }
+}
+
+/// A scalar wholly in the stretch `contents(numbers(values))`, at `at`
+/// of it and `count` numbers long: an integer `from_numbers` of the
+/// numbers there, by `numbers_at_read_as_integer`, and a `Byte`
+/// `number_at`, by `number_at_reads_as_byte`, each lemma's instance a
+/// hypothesis of the fields, its bound a part.
+fn stretch_scalar(
+    check: &mut Elaborator<'_>,
+    reading: &mut Reading<'_, '_>,
+    kind: ScalarKind<Value>,
+    held: Value,
+    (at, count): (u64, u64),
+) -> Elab<Option<Value>> {
+    let Some(values) = reading.bytes.values() else {
+        return Ok(None);
+    };
+    let at = natural(check, reading.natural, at)?;
+    let (made, lemma, first) = match kind {
+        ScalarKind::Number { .. } => {
+            let weak = check.weak_head(held)?;
+            let (Shape::Rigid(_, Some(arguments)), _) = check.shape(weak)? else {
                 return Ok(None);
             };
-            record(
+            if arguments.count() != 2 {
+                return Ok(None);
+            }
+            let (sign, width) = (
+                check.argument_at(arguments, 0)?,
+                check.argument_at(arguments, 1)?,
+            );
+            let Some(word) = check
+                .type_of_value(values)?
+                .map(|list| pointed_type(check, list))
+            else {
+                return Ok(None);
+            };
+            let Some(word) = word? else {
+                return Ok(None);
+            };
+            let count = natural(check, reading.natural, count)?;
+            let (Some(dropped), Some(from_numbers)) = (
+                contents::library_value(check, Role::Drop, &[word, at, values])?,
+                bytes_member(check, Role::FromNumbers),
+            ) else {
+                return Ok(None);
+            };
+            let Some(window) = contents::library_value(check, Role::Take, &[word, count, dropped])?
+            else {
+                return Ok(None);
+            };
+            let made = crate::unify::applied(
                 check,
-                reading,
-                held,
-                chain,
-                cells,
-                start,
-                Some(chosen as usize),
+                luminus_kernel::Callee::Member(from_numbers),
+                &[sign, width, window],
+            )?
+            .0;
+            (
+                made,
+                Role::NumbersAtReadAsInteger,
+                vec![sign, width, values, at],
             )
         }
-        _ => Ok(None),
+        ScalarKind::Byte {} => {
+            let Some(number_at) = contents::library_value(check, Role::NumberAt, &[values, at])?
+            else {
+                return Ok(None);
+            };
+            (number_at, Role::NumberAtReadsAsByte, vec![values, at])
+        }
+        _ => return Ok(None),
+    };
+    let Some(lemma) = bytes_member(check, lemma) else {
+        return Ok(None);
+    };
+    let (_, declared) = crate::unify::applied(check, luminus_kernel::Callee::Member(lemma), &[])?;
+    let mut telescope = check
+        .telescope(declared)
+        .map_err(crate::elaboration::Stop::from)?;
+    let mut given = first;
+    for value in &given {
+        crate::unify::give_fitted(check, &mut telescope, *value)?;
     }
+    while telescope.given() < telescope.count() {
+        let part = check.parameter(&telescope)?;
+        let Ok(proof) = reading.goal.named_part(check, part, &[], reading.steps)? else {
+            return Ok(None);
+        };
+        crate::unify::give_fitted(check, &mut telescope, proof)?;
+        given.push(proof);
+    }
+    let type_ = check.result(&telescope)?;
+    let proof = crate::unify::applied(check, luminus_kernel::Callee::Member(lemma), &given)?.0;
+    reading.words.push((proof, type_));
+    Ok(Some(made))
+}
+
+/// How many constructors a chain of choices holds. O(the chain).
+fn choices(check: &mut Elaborator<'_>, chain: Value) -> Elab<u64> {
+    let mut chain = chain;
+    let mut count = 0u64;
+    loop {
+        match check.layout_node(chain)? {
+            Some(LayoutNode::Choice { rest, .. }) => {
+                chain = rest;
+                count += 1;
+            }
+            Some(LayoutNode::Last { .. }) => return Ok(count + 1),
+            _ => return Ok(count),
+        }
+    }
+}
+
+/// The number of the constructor a tag of bytes names, the lowest byte
+/// first: a closed number, or a number of the scope whose digit the
+/// facts fix (`language/proofs.md`, The hole). Where a digit is neither
+/// proved nor decided on the path, the splits on it; where no
+/// constructor is left, not read.
+fn tag_number(
+    check: &mut Elaborator<'_>,
+    reading: &mut Reading<'_, '_>,
+    bytes: &[Value],
+    count: u64,
+) -> Elab<Result<u64, Unread>> {
+    // The constructors whose number agrees with the digits read so far.
+    let mut left: Vec<u64> = (0..count).collect();
+    for (place, content) in bytes.iter().enumerate() {
+        let shift = 8 * place as u32;
+        let digit_of = |number: u64| number.checked_shr(shift).map_or(0, |high| high & 0xff);
+        let Some(byte) = contents::initialized_value(check, *content)? else {
+            return Ok(Err(Unread::Because(NOT_READ)));
+        };
+        let Some(call) = crate::roles::library_call(check, byte, &[Role::Number])? else {
+            return Ok(Err(Unread::Because(NOT_READ)));
+        };
+        let [n] = call[..] else {
+            return Ok(Err(Unread::Because(NOT_READ)));
+        };
+        let digit = match closed_number(check, n)? {
+            Some(digit) => digit,
+            None => match digit_of_scope(check, reading, n, &left, digit_of)? {
+                Ok(digit) => digit,
+                Err(unread) => return Ok(Err(unread)),
+            },
+        };
+        left.retain(|&number| digit_of(number) == digit);
+    }
+    Ok(match left[..] {
+        [chosen] => Ok(chosen),
+        _ => Err(Unread::Because(NOT_READ)),
+    })
+}
+
+/// The digit a number of the scope is, of those the constructors left
+/// have: the first `n == d` the driver proves; else the split on the
+/// first not decided on the path. None left: no constructor.
+fn digit_of_scope(
+    check: &mut Elaborator<'_>,
+    reading: &mut Reading<'_, '_>,
+    n: Value,
+    left: &[u64],
+    digit_of: impl Fn(u64) -> u64,
+) -> Elab<Result<u64, Unread>> {
+    let Some(of) = check.type_of_waiting(n)? else {
+        return Ok(Err(Unread::Because(NOT_READ)));
+    };
+    let mut digits: Vec<u64> = left.iter().map(|&number| digit_of(number)).collect();
+    digits.dedup();
+    let decided: Vec<Value> = reading
+        .goal
+        .within()
+        .map(|within| within.decided.clone())
+        .unwrap_or_default();
+    let mut undecided = None;
+    for digit in digits {
+        let Some(literal) = check.natural_like(n, &words(digit))? else {
+            continue;
+        };
+        let Some(equation) =
+            crate::casts::equation_goal(check, reading.goal.at(), [of, n, literal])?
+        else {
+            continue;
+        };
+        if let Answer::Proved(_) = reading.goal.part(check, equation, &[])? {
+            return Ok(Ok(digit));
+        }
+        let mut split_before = false;
+        for &before in &decided {
+            if check.converts_as_it_stands(before, equation)? {
+                split_before = true;
+                break;
+            }
+        }
+        if !split_before && undecided.is_none() {
+            undecided = Some(Split::Equality {
+                of,
+                left: n,
+                right: literal,
+            });
+        }
+    }
+    Ok(Err(match undecided {
+        Some(split) => Unread::Splits(vec![split]),
+        None => Unread::Because(NOT_READ),
+    }))
 }
 
 /// The chain of fields of the record of the constructor `chosen` in a
@@ -1054,7 +1193,13 @@ fn closed_bytes(check: &mut Elaborator<'_>, contents: &[Value]) -> Elab<Option<V
         let Some(byte) = contents::initialized_value(check, *content)? else {
             return Ok(None);
         };
-        let Some(digit) = number_of_byte(check, byte)? else {
+        let Some(call) = crate::roles::library_call(check, byte, &[Role::Number])? else {
+            return Ok(None);
+        };
+        let [n] = call[..] else {
+            return Ok(None);
+        };
+        let Some(digit) = closed_number(check, n)?.and_then(|n| u8::try_from(n).ok()) else {
             return Ok(None);
         };
         digits.push(digit);
@@ -1062,38 +1207,10 @@ fn closed_bytes(check: &mut Elaborator<'_>, contents: &[Value]) -> Elab<Option<V
     Ok(Some(digits))
 }
 
-/// The closed `n` of a byte `number(n)`.
-fn number_of_byte(check: &mut Elaborator<'_>, byte: Value) -> Elab<Option<u8>> {
-    let Some(call) = crate::roles::library_call(check, byte, &[Role::Number])? else {
-        return Ok(None);
-    };
-    let [n] = call[..] else {
-        return Ok(None);
-    };
-    Ok(closed_number(check, n)?.and_then(|n| u8::try_from(n).ok()))
-}
-
-/// An integer of the type `held` from bytes `number(n)`, the lowest
-/// first: `from_numbers` of the `n`, read by `numbers_read_as_integer`.
-fn integer(
-    check: &mut Elaborator<'_>,
-    reading: &mut Reading<'_, '_>,
-    held: Value,
-    contents: &[Value],
-) -> Elab<Option<Value>> {
-    let mut numbers = Vec::with_capacity(contents.len());
-    for content in contents {
-        let Some(byte) = contents::initialized_value(check, *content)? else {
-            return Ok(None);
-        };
-        let Some(call) = crate::roles::library_call(check, byte, &[Role::Number])? else {
-            return Ok(None);
-        };
-        let [n] = call[..] else {
-            return Ok(None);
-        };
-        numbers.push(n);
-    }
+/// An integer of the type `held` from its bytes: `from_numbers` of the
+/// numbers written there, then of `take(k, drop(j, values))` of the
+/// stretch.
+fn integer(check: &mut Elaborator<'_>, held: Value, window: &Window) -> Elab<Option<Value>> {
     let weak = check.weak_head(held)?;
     let (Shape::Rigid(_, Some(arguments)), _) = check.shape(weak)? else {
         return Ok(None);
@@ -1109,7 +1226,7 @@ fn integer(
         return Ok(None);
     };
     // The numbers are of the type `from_numbers` reads a list of.
-    let (from_numbers_member, declared) =
+    let (from_numbers, declared) =
         crate::unify::applied(check, luminus_kernel::Callee::Member(from_numbers), &[])?;
     let mut telescope = check
         .telescope(declared)
@@ -1120,127 +1237,115 @@ fn integer(
     let Some(word) = pointed_type(check, list)? else {
         return Ok(None);
     };
-    let Some(values) = list_value(check, word, &numbers)? else {
+    let mut numbers = Vec::with_capacity(window.written.len());
+    for content in &window.written {
+        let Some(byte) = contents::initialized_value(check, *content)? else {
+            return Ok(None);
+        };
+        let Some(call) = crate::roles::library_call(check, byte, &[Role::Number])? else {
+            return Ok(None);
+        };
+        let [n] = call[..] else {
+            return Ok(None);
+        };
+        numbers.push(n);
+    }
+    let Some(values) = list_value(check, word, &numbers, None)? else {
         return Ok(None);
     };
-    let value = crate::unify::applied(
-        check,
-        luminus_kernel::Callee::Value(from_numbers_member),
-        &[sign, width, values],
-    )?
-    .0;
-    if !hint(
-        check,
-        reading,
-        Role::NumbersReadAsInteger,
-        &[sign, width, values],
-    )? {
-        return Ok(None);
-    }
-    Ok(Some(value))
+    Ok(Some(
+        crate::unify::applied(
+            check,
+            luminus_kernel::Callee::Value(from_numbers),
+            &[sign, width, values],
+        )?
+        .0,
+    ))
 }
 
-/// The words of a number, the lowest first.
-fn words(number: u64) -> Vec<u32> {
-    let mut words = vec![number as u32, (number >> 32) as u32];
-    while words.last() == Some(&0) {
-        words.pop();
-    }
-    words
-}
-
-/// An integer of the type `held` from the numbers `values` at `at`:
-/// `from_numbers` of the `size` of them there, read by
-/// `numbers_at_read_as_integer`.
-fn numbered_integer(
+/// The equation of the bytes of an integer read with its word,
+/// `take(size, drop(start, bytes)) == contents(fixed_integer_bytes(x))`,
+/// a part of the goal the rules of the library prove, kept as a
+/// hypothesis of the fields: `rep` gives the word only where a rule that
+/// compares opens it, so the closure meets the word, and the rules on it,
+/// through this equation.
+fn word_read(
     check: &mut Elaborator<'_>,
     reading: &mut Reading<'_, '_>,
-    held: Value,
-    values: Value,
-    at: Value,
-    size: Value,
-) -> Elab<Option<Value>> {
+    (held, value): (Value, Value),
+    (start, size): (u64, u64),
+) -> Elab<bool> {
     let weak = check.weak_head(held)?;
     let (Shape::Rigid(_, Some(arguments)), _) = check.shape(weak)? else {
-        return Ok(None);
+        return Ok(false);
     };
     if arguments.count() != 2 {
-        return Ok(None);
+        return Ok(false);
     }
     let (sign, width) = (
         check.argument_at(arguments, 0)?,
         check.argument_at(arguments, 1)?,
     );
-    let Some(word) = check
-        .type_of_waiting(values)?
-        .map(|list| pointed_type(check, list))
-    else {
-        return Ok(None);
+    let Some(list) = check.type_of_value(reading.read)? else {
+        return Ok(false);
     };
-    let Some(word) = word? else {
-        return Ok(None);
+    let Some(content) = pointed_type(check, list)? else {
+        return Ok(false);
     };
-    let (Some(dropped), Some(from_numbers)) = (
-        contents::library_value(check, Role::Drop, &[word, at, values])?,
-        bytes_member(check, Role::FromNumbers),
+    let Some(byte) = pointed_type(check, content)? else {
+        return Ok(false);
+    };
+    let (start, size) = (
+        natural(check, reading.natural, start)?,
+        natural(check, reading.natural, size)?,
+    );
+    let (Some(dropped), Some(word)) = (
+        contents::library_value(check, Role::Drop, &[content, start, reading.read])?,
+        contents::library_value(check, Role::FixedIntegerBytes, &[sign, width, value])?,
     ) else {
-        return Ok(None);
+        return Ok(false);
     };
-    let Some(window) = contents::library_value(check, Role::Take, &[word, size, dropped])? else {
-        return Ok(None);
+    let (Some(window), Some(word)) = (
+        contents::library_value(check, Role::Take, &[content, size, dropped])?,
+        contents::library_value(check, Role::Contents, &[byte, word])?,
+    ) else {
+        return Ok(false);
     };
-    let (from_numbers, _) =
-        crate::unify::applied(check, luminus_kernel::Callee::Member(from_numbers), &[])?;
-    let value = crate::unify::applied(
-        check,
-        luminus_kernel::Callee::Value(from_numbers),
-        &[sign, width, window],
-    )?
-    .0;
-    if !hint(
-        check,
-        reading,
-        Role::NumbersAtReadAsInteger,
-        &[sign, width, values, at],
-    )? {
-        return Ok(None);
-    }
-    Ok(Some(value))
+    let Some(equation) =
+        crate::casts::equation_goal(check, reading.goal.at(), [list, window, word])?
+    else {
+        return Ok(false);
+    };
+    let Ok(proof) = reading
+        .goal
+        .named_part(check, equation, &[], reading.steps)?
+    else {
+        return Ok(false);
+    };
+    reading.words.push((proof, equation));
+    Ok(true)
 }
 
-/// A byte from the numbers `values` at `at`: `number_at`, read by
-/// `number_at_reads_as_byte`.
-fn numbered_byte(
-    check: &mut Elaborator<'_>,
-    reading: &mut Reading<'_, '_>,
-    values: Value,
-    at: Value,
-) -> Elab<Option<Value>> {
-    let Some(number_at) = bytes_member(check, Role::NumberAt) else {
-        return Ok(None);
-    };
-    let value = crate::unify::applied(
-        check,
-        luminus_kernel::Callee::Member(number_at),
-        &[values, at],
-    )?
-    .0;
-    if !hint(check, reading, Role::NumberAtReadsAsByte, &[values, at])? {
-        return Ok(None);
+/// A closed `Natural`, of `natural`, the former.
+fn natural(check: &mut Elaborator<'_>, natural: Value, number: u64) -> Elab<Value> {
+    check
+        .natural_of(natural, &words(number))?
+        .ok_or_else(|| luminus_kernel::Wrong::Malformed.into())
+}
+
+/// A `Byte` from its byte, the content written there.
+fn byte(check: &mut Elaborator<'_>, window: &Window) -> Elab<Option<Value>> {
+    match window.written[..] {
+        [content] => contents::initialized_value(check, content),
+        _ => Ok(None),
     }
-    Ok(Some(value))
 }
 
 /// An address of the type `held`, `Pointer(T)`, from the eight pieces of
 /// one address `of`, in order: `address_as(of, T = T)`.
-fn address(
-    check: &mut Elaborator<'_>,
-    reading: &mut Reading<'_, '_>,
-    held: Value,
-    contents: &[Value],
-) -> Elab<Option<Value>> {
+fn address(check: &mut Elaborator<'_>, held: Value, window: &Window) -> Elab<Option<Value>> {
     let mut of = None;
-    for (place, content) in contents.iter().enumerate() {
+    for (place, content) in window.written.iter().enumerate() {
         let Some(byte) = contents::initialized_value(check, *content)? else {
             return Ok(None);
         };
@@ -1271,41 +1376,85 @@ fn address(
     let Some(address_as) = bytes_member(check, Role::AddressAs) else {
         return Ok(None);
     };
-    let value = crate::unify::applied(
+    Ok(Some(
+        crate::unify::applied(
+            check,
+            luminus_kernel::Callee::Member(address_as),
+            &[pointed, target, of],
+        )?
+        .0,
+    ))
+}
+
+/// An array of the type `held` from its cells, each read by the layout
+/// of the element at its place: the list of `.Initialized` of each,
+/// seen as the array by `cells_as_array`, whose length is a part.
+fn array(
+    check: &mut Elaborator<'_>,
+    reading: &mut Reading<'_, '_>,
+    held: Value,
+    element: Value,
+    count: Value,
+    start: u64,
+) -> Elab<Read> {
+    let not_read = Ok(Err(Unread::Because(NOT_READ)));
+    let Some(array) = crate::arrays::array_type(check, held)? else {
+        return not_read;
+    };
+    let element_size = size_of(check, element)?;
+    let (Some(element_size), Some(count)) = (
+        closed_number(check, element_size)?,
+        closed_number(check, count)?,
+    ) else {
+        return Ok(Err(Unread::Because(NOT_WHOLE)));
+    };
+    let mut items = Vec::with_capacity(usize::try_from(count).unwrap_or(0));
+    for index in 0..count {
+        match value_at(
+            check,
+            reading,
+            element,
+            array.held,
+            start + index * element_size,
+        )? {
+            Ok(value) => items.push(value),
+            Err(unread) => return Ok(Err(unread)),
+        }
+    }
+    let Some(cells) = initialized_cells(check, array.held, &items)? else {
+        return Ok(Err(Unread::Because(NO_LIBRARY)));
+    };
+    let Some(seen) = bytes_member(check, Role::CellsAsArray) else {
+        return Ok(Err(Unread::Because(NO_LIBRARY)));
+    };
+    // The length of the cells, `.Reflexivity`: the proof is a value of the
+    // array's own, which the array stays when written back.
+    let (_, declared) = crate::unify::applied(check, luminus_kernel::Callee::Member(seen), &[])?;
+    let mut telescope = check
+        .telescope(declared)
+        .map_err(crate::elaboration::Stop::from)?;
+    for value in [array.held, array.length, cells] {
+        crate::unify::give_fitted(check, &mut telescope, value)?;
+    }
+    let long = check.parameter(&telescope)?;
+    let Some([of, left, right]) = check.equal_sides(long)? else {
+        return Ok(Err(Unread::Because(NOT_READ)));
+    };
+    // The count is closed and the cells are written out, so the two sides
+    // convert.
+    if !check.converts_as_it_stands(left, right)? {
+        return Ok(Err(Unread::Because(NOT_READ)));
+    }
+    let Some((long, _)) = contents::reflexive(check, of, left, right)? else {
+        return Ok(Err(Unread::Because(NOT_READ)));
+    };
+    let made = crate::unify::applied(
         check,
-        luminus_kernel::Callee::Member(address_as),
-        &[pointed, target, of],
+        luminus_kernel::Callee::Member(seen),
+        &[array.held, array.length, cells, long],
     )?
     .0;
-    if !hint(
-        check,
-        reading,
-        Role::PiecesOfRetypedAddressAreSame,
-        &[pointed, target, of],
-    )? {
-        return Ok(None);
-    }
-    // An address in hand is bounded (`held_bounded`).
-    if let Value::Local(local) = check.force(of)?
-        && matches!(check.in_hand(local), Ok(true))
-        && let Some(lemma) = bytes_member(check, Role::HeldBounded)
-    {
-        let of_type = check.local_type(local);
-        let held =
-            crate::unify::applied(check, luminus_kernel::Callee::Member(lemma), &[of_type, of])?;
-        reading.hints.push(held);
-    }
-    // Its bound: kept where the address is no larger, asked otherwise.
-    let first = [pointed, target, of];
-    if !hint(
-        check,
-        reading,
-        Role::RetypedSmallerAddressKeepsBound,
-        &first,
-    )? {
-        hint(check, reading, Role::RetypedAddressIsBounded, &first)?;
-    }
-    Ok(Some(value))
+    Ok(Ok(made))
 }
 
 /// `T` of a former of one argument at it, as `Pointer(T)` or `List(T)`.
@@ -1320,37 +1469,31 @@ fn pointed_type(check: &mut Elaborator<'_>, held: Value) -> Elab<Option<Value>> 
     Ok(Some(check.argument_at(arguments, 0)?))
 }
 
-/// `T` and `n` of an `Array(T, n)`.
-fn array_parts(check: &mut Elaborator<'_>, held: Value) -> Elab<Option<(Value, Value)>> {
-    Ok(crate::arrays::array_type(check, held)?.map(|array| (array.held, array.length)))
+/// A member a role names, of the file itself or of its module.
+fn bytes_member(check: &mut Elaborator<'_>, name: Role) -> Option<Target> {
+    let (run, writer) = (&mut check.elaboration, check.check.writer_mut());
+    let (block, member) = run.role(name)?;
+    Some(writer.import(block, member))
 }
 
-/// A list of these values, of the type `held`.
-fn list_value(check: &mut Elaborator<'_>, held: Value, items: &[Value]) -> Elab<Option<Value>> {
-    let Some((list_block, list)) = check.elaboration.role(Role::List) else {
+/// A list of these values of the type `held`, before `tail` where there
+/// is one.
+fn list_value(
+    check: &mut Elaborator<'_>,
+    held: Value,
+    items: &[Value],
+    tail: Option<Value>,
+) -> Elab<Option<Value>> {
+    let (Some(nil), Some(prepend)) = (
+        constructor_at(check, Role::List, 0),
+        constructor_at(check, Role::List, 1),
+    ) else {
         return Ok(None);
     };
-    let constructors = check
-        .elaboration
-        .constructors(Some(list_block), list)
-        .map(|constructors| {
-            constructors
-                .iter()
-                .map(|constructor| constructor.member)
-                .collect::<Vec<_>>()
-        });
-    let Some([nil, prepend]) = constructors
-        .as_deref()
-        .map(|found| [found.first(), found.get(1)])
-    else {
-        return Ok(None);
+    let mut list = match tail {
+        Some(tail) => tail,
+        None => crate::unify::applied(check, luminus_kernel::Callee::Member(nil), &[held])?.0,
     };
-    let (Some(nil), Some(prepend)) = (nil.copied(), prepend.copied()) else {
-        return Ok(None);
-    };
-    let nil = check.writer_mut().import(list_block, nil);
-    let prepend = check.writer_mut().import(list_block, prepend);
-    let mut list = crate::unify::applied(check, luminus_kernel::Callee::Member(nil), &[held])?.0;
     for item in items.iter().rev() {
         list = crate::unify::applied(
             check,
@@ -1368,66 +1511,37 @@ fn initialized_cells(
     held: Value,
     items: &[Value],
 ) -> Elab<Option<Value>> {
-    let (Some((content_block, content)), Some((list_block, list))) = (
-        check.elaboration.role(Role::Content),
-        check.elaboration.role(Role::List),
-    ) else {
+    let Some(initialized) = constructor_at(check, Role::Content, 1) else {
         return Ok(None);
     };
-    let constructor = |check: &mut Elaborator<'_>, block, former, number: usize| {
-        check
-            .elaboration
-            .constructors(Some(block), former)
-            .and_then(|constructors| constructors.get(number))
-            .map(|constructor| constructor.member)
-    };
-    let (Some(initialized), Some(nil), Some(prepend)) = (
-        constructor(check, content_block, content, 1),
-        constructor(check, list_block, list, 0),
-        constructor(check, list_block, list, 1),
-    ) else {
+    let Some(cell_type) = contents::library_value(check, Role::Content, &[held])? else {
         return Ok(None);
     };
-    let initialized = check.writer_mut().import(content_block, initialized);
-    let nil = check.writer_mut().import(list_block, nil);
-    let prepend = check.writer_mut().import(list_block, prepend);
-    let content_former = check.writer_mut().import(content_block, content);
-    let cell_type = crate::unify::applied(
-        check,
-        luminus_kernel::Callee::Member(content_former),
-        &[held],
-    )?
-    .0;
-    let mut list =
-        crate::unify::applied(check, luminus_kernel::Callee::Member(nil), &[cell_type])?.0;
-    for item in items.iter().rev() {
-        let cell = crate::unify::applied(
-            check,
-            luminus_kernel::Callee::Member(initialized),
-            &[held, *item],
-        )?
-        .0;
-        list = crate::unify::applied(
-            check,
-            luminus_kernel::Callee::Member(prepend),
-            &[cell_type, cell, list],
-        )?
-        .0;
+    let mut cells = Vec::with_capacity(items.len());
+    for item in items {
+        cells.push(
+            crate::unify::applied(
+                check,
+                luminus_kernel::Callee::Member(initialized),
+                &[held, *item],
+            )?
+            .0,
+        );
     }
-    Ok(Some(list))
+    list_value(check, cell_type, &cells, None)
 }
 
-/// A record read from the cells, along the links of its layout: the
+/// A record read from the bytes, along the links of its layout: the
 /// constructor `chosen` of the type, or its one constructor or tuple.
 fn record(
     check: &mut Elaborator<'_>,
     reading: &mut Reading<'_, '_>,
     held: Value,
     chain: Value,
-    cells: &Cells,
-    start: usize,
-    chosen: Option<usize>,
-) -> Elab<Option<Value>> {
+    start: u64,
+    chosen: Option<u64>,
+) -> Elab<Read> {
+    let not_read = Ok(Err(Unread::Because(NOT_READ)));
     // The types of the fields, from the constructor or the tuple type.
     let weak = check.weak_head(held)?;
     let (target, mut telescope, parameters) = match check.shape(weak)? {
@@ -1439,10 +1553,11 @@ fn record(
         (Shape::Rigid(former, arguments), _) => {
             let Some(constructors) = check.elaboration.constructors(former.block, former.member)
             else {
-                return Ok(None);
+                return not_read;
             };
-            let Some(constructor) = constructors.get(chosen.unwrap_or(0)).map(|c| c.member) else {
-                return Ok(None);
+            let place = usize::try_from(chosen.unwrap_or(0)).unwrap_or(usize::MAX);
+            let Some(constructor) = constructors.get(place).map(|c| c.member) else {
+                return not_read;
             };
             let target = match former.block {
                 Some(block) => check.writer_mut().import(block, constructor),
@@ -1464,7 +1579,7 @@ fn record(
             }
             (Some(member), telescope, parameters)
         }
-        _ => return Ok(None),
+        _ => return not_read,
     };
     let mut fields = Vec::new();
     let mut chain = chain;
@@ -1477,23 +1592,22 @@ fn record(
                 rest,
             }) => {
                 let Some(offset) = closed_number(check, offset)? else {
-                    return Ok(None);
+                    return not_read;
                 };
                 let field_type = check.parameter(&telescope)?;
-                let start = start + offset as usize;
-                let Some(value) = value_at(check, reading, layout, field_type, cells, start)?
-                else {
-                    return Ok(None);
+                let value = match value_at(check, reading, layout, field_type, start + offset)? {
+                    Ok(value) => value,
+                    Err(unread) => return Ok(Err(unread)),
                 };
                 crate::unify::give_fitted(check, &mut telescope, value)?;
                 fields.push(value);
                 chain = rest;
             }
             // `whole` refuses an erased field.
-            _ => return Ok(None),
+            _ => return Ok(Err(Unread::Because(NOT_WHOLE))),
         }
     }
-    Ok(Some(match target {
+    Ok(Ok(match target {
         Some(member) => {
             let mut given = parameters;
             given.extend(fields);

@@ -409,6 +409,8 @@ has no type. `at_cell` is `retype` of the range of one cell, read as
 | `retype_retype` | fact | `retype_retype` | `std/memory.v` | same | `first`, `second`, `both` |
 | `address` | instruction | `address_spec`, with `addr` | `numbers.v` | same | |
 | `address_retype` | fact | `address_retype` | `std/memory.v` | same | `fits` |
+| `address_as` | name | the identity | | | |
+| `address_as_number` | fact | `address_as_number` | `std/bytes.v` | same | |
 | `address_offset` | fact | `address_offset` | `numbers.v` | same | `within` |
 | `size_word` | instruction | `size_word_spec`, with `ty_size` | `numbers.v` | less: the lemma asks that the size is below `2^64`, which the backend checks at the instance | |
 | `align_word` | instruction | `align_word_spec`, with `ty_align` | `numbers.v` | same | |
@@ -714,7 +716,6 @@ the width.
 |---|---|---|---|---|---|
 | `piece` | name | `Piece`, which names an address and no type | `layout.v` | | |
 | `divisible_of_device` | fact | | | none: owes `device T l p ⊣⊢ ∗ device Tᵢ (l + offᵢ) p` over the fields of a record, `os = record_offsets Ts`, the cut by field with no shell that the checker writes through it. The model has no reading of `Device`, a token of the hardware; in Luminus it holds, as any cut of a token with no field, since `device.lus` makes a `Device` of any address from `.()`, but no statement over the fields of every record can be written there | |
-| `address_as` | name | the identity | | | |
 | `Unaligned` | name | `unaligned` | `types.v` | | |
 | `Effects`, `Blocking` | name | none: each lemma holds whatever they are | | | |
 | `number` | instruction | `number` | `std/bytes.v` | same | |
@@ -723,7 +724,7 @@ the width.
 | `value_piece` | fact | `value_piece`: `value_of` of a piece is the byte at its index of the number of its address | `std/bytes.v` | same | |
 | `low_byte` | fact | `low_byte`, with `nat_low_byte` | `widths.v` | same | |
 | `bytes_from_numbers` | fact | `bytes_from_numbers` | `widths.v` | same | |
-| `address_as_number`, `address_as_pieces` | fact | the same names | `std/bytes.v` | same | |
+| `address_as_pieces` | fact | `address_as_pieces` | `std/bytes.v` | same | |
 | `held_bounded` | fact | `held_bounded` | `std/bytes.v` | same | that the value is filled |
 | `layout_apart` | fact | `layout_apart` | `std/bytes.v` | same | that the value is filled |
 | `pack`, `unpack` | instruction | `pack_spec`, `unpack_spec` | `std/bytes.v` | same | |

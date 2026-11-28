@@ -1705,7 +1705,8 @@ fn state_role(
         | Role::EqualContentsGiveEqualArrays
         | Role::Freezable
         | Role::Kept
-        | Role::BytesOfValidValue
+        | Role::CellsAsArray
+        | Role::ToBytes
         | Role::Text
         | Role::TextOf
         | Role::TextFrozen
@@ -1723,25 +1724,17 @@ fn state_role(
         | Role::Absurd
         | Role::FloatLiteral
         | Role::Valid
-        | Role::ToBytes
-        | Role::LengthOfBytesIsSize
-        | Role::ToBytesReadsBack
         | Role::Bounded
         | Role::BytesOf
         | Role::Number
         | Role::Piece
         | Role::AddressAs
-        | Role::ReadCellsMakeValidArray
         | Role::FromNumbers
         | Role::Numbers
         | Role::Whole
         | Role::NumbersAtReadAsInteger
         | Role::NumberAt
         | Role::NumberAtReadsAsByte
-        | Role::NumbersReadAsInteger
-        | Role::PiecesOfRetypedAddressAreSame
-        | Role::RetypedSmallerAddressKeepsBound
-        | Role::RetypedAddressIsBounded
         | Role::SizeOf
         | Role::NaturalDifference
         | Role::NaturalQuotient

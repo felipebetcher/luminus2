@@ -225,6 +225,9 @@ pub(crate) struct Reader {
     /// two places share, as both operands of `self(w1) + self(w1)`, is
     /// read once, inside the expansion of a record as outside.
     interned: Map<(Value, bool), (Value, Node)>,
+    /// The values as written whose calls were looked at for a rule with a
+    /// condition (`written_calls`).
+    written: Set<Value>,
     /// Each former whose constructors were met, numbered.
     formers: Map<(usize, Member), u32>,
     quotient: Option<(usize, Member)>,
@@ -454,6 +457,7 @@ pub(crate) fn new_reader(check: &mut Elaborator<'_>) -> Reader {
         expanding: Vec::new(),
         cuts: 0,
         interned: Map::default(),
+        written: Set::default(),
         formers: Map::default(),
         quotient,
         equations: Vec::new(),
@@ -957,6 +961,27 @@ fn search(
     };
     for &(proof, type_) in hypotheses {
         given(check, &mut reader, proof, type_)?;
+    }
+    // The calls the goal and the equations write, which the rules with a
+    // condition meet as written, where the goal is asked. In a case of a
+    // split the terms are read as the refinement computes them: a call
+    // there that computes to a value form only under the refinement is
+    // the split's, and read as written it sent the stage of cases down
+    // splits that do not end in a proof (`tests/memory/cells.lus`,
+    // `stepped`).
+    if !rules.0.within().is_some_and(|within| within.in_case) {
+        let mut sides = Vec::new();
+        if let Goal::Equal { left, right, .. } = opened.goal {
+            sides.extend([left, right]);
+        }
+        for &(_, type_) in hypotheses {
+            if let Some([_, left, right]) = check.equal_sides(type_)? {
+                sides.extend([left, right]);
+            }
+        }
+        for side in sides {
+            written_calls(check, &mut reader, side)?;
+        }
     }
     let mut exchange = Exchange::default();
     let (asked, matching) = rules;
@@ -1559,6 +1584,72 @@ fn intern_level<'s>(
     Ok(node)
 }
 
+/// The calls written inside a value whose head has a rule with a
+/// condition and that compute to a value form, each a node of its own as
+/// it stands, given to the closure as equal to what it computes to
+/// (`.Reflexivity`, the two convert). A value is interned as it
+/// computes, so a call it computes past, as
+/// `fixed_integer_bytes(from_numbers(s, w, values))`, which opens to its
+/// bytes, would otherwise be no node, and the rules with a condition,
+/// matched at the nodes that are calls (`conditional.rs`), would never
+/// meet it: the terms of the problem, the sides of the goal and of the
+/// equations in scope, are the triggers, as an SMT solver instantiates at
+/// the terms it was given. A value is looked at once a reader. O(the
+/// calls written, through the arguments of calls and constructors), in a
+/// loop.
+fn written_calls(check: &mut Elaborator<'_>, reader: &mut Reader, value: Value) -> Elab<()> {
+    let mut work = vec![value];
+    while let Some(value) = work.pop() {
+        let value = check.read_through(value)?;
+        if !reader.written.insert(value) {
+            continue;
+        }
+        let arguments = match check.shape(value)?.0 {
+            Shape::Rigid(_, Some(arguments)) => arguments,
+            Shape::Neutral(neutral) => match called(check, neutral) {
+                Some((_, _, arguments)) => arguments,
+                None => continue,
+            },
+            _ => continue,
+        };
+        for position in 0..arguments.count() {
+            work.push(check.argument_at(arguments, position)?);
+        }
+        // A number the arithmetic reads by its operation stays its call
+        // already (`computed`).
+        if !check.has_conditional_rule(value) || check.is_number_operation(value)? {
+            continue;
+        }
+        let Some(type_) = check.type_of_value(value)? else {
+            continue;
+        };
+        let computed = intern(check, reader, value, type_)?;
+        // A call that stays stuck is read as the last call met, as it
+        // stands, which the rules meet already (`computed`).
+        let read = reader.nodes[computed.0 as usize].value;
+        if matches!(check.force(read)?, Value::Neutral(_)) {
+            continue;
+        }
+        let Some(call) = call_node(check, reader, value, type_)? else {
+            continue;
+        };
+        if reader.closure.class_name(call) == reader.closure.class_name(computed) {
+            continue;
+        }
+        let of = reader.nodes[computed.0 as usize].type_;
+        let Some((proof, stated)) = crate::contents::reflexive(check, of, value, read)? else {
+            continue;
+        };
+        let place = reader.closure.equation(call, computed);
+        debug_assert_eq!(place as usize, reader.equations.len());
+        reader.equations.push(Given {
+            proof,
+            type_: stated,
+        });
+    }
+    Ok(())
+}
+
 fn intern_once<'s>(
     check: &mut Elaborator<'s>,
     reader: &mut Reader,
@@ -1611,6 +1702,32 @@ fn intern_once<'s>(
     {
         return Ok(node);
     }
+    if let Some(node) = call_node(check, reader, forced, type_)? {
+        return Ok(node);
+    }
+    if let Shape::Local(local) = shape {
+        let read = reader.locals.get(&local).cloned().unwrap_or_default();
+        for node in read {
+            if check.converts_with_parts_open(reader.nodes[node.0 as usize].type_, type_)? {
+                return Ok(node);
+            }
+        }
+        let node = leaf(reader, forced, type_);
+        reader.locals.entry(local).or_default().push(node);
+        return Ok(node);
+    }
+    other_leaf(check, reader, forced, type_)
+}
+
+/// The node of a call as it stands, its arguments interned: none where
+/// the value is no call the closure reads by its head.
+fn call_node(
+    check: &mut Elaborator<'_>,
+    reader: &mut Reader,
+    forced: Value,
+    type_: Value,
+) -> Elab<Option<Node>> {
+    let shape = check.shape(forced)?.0;
     let applied = match shape {
         Shape::Rigid(mentioned, arguments) => Some((mentioned.block, mentioned.member, arguments)),
         Shape::Neutral(neutral) => called(check, neutral)
@@ -1646,21 +1763,10 @@ fn intern_once<'s>(
                     callee: Some(callee_type),
                 });
             }
-            return Ok(node);
+            return Ok(Some(node));
         }
     }
-    if let Shape::Local(local) = shape {
-        let read = reader.locals.get(&local).cloned().unwrap_or_default();
-        for node in read {
-            if check.converts_with_parts_open(reader.nodes[node.0 as usize].type_, type_)? {
-                return Ok(node);
-            }
-        }
-        let node = leaf(reader, forced, type_);
-        reader.locals.entry(local).or_default().push(node);
-        return Ok(node);
-    }
-    other_leaf(check, reader, forced, type_)
+    Ok(None)
 }
 
 /// The leaf of a value that is no variable: one with a leaf of its type

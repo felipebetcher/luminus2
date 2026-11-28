@@ -52,7 +52,8 @@ it is for, the rule it runs, its cost and what it does not read yet.
   indexed, as a cell in the frame.
 - `conditional`: the rules of computation with a condition, read by the
   two decided procedures: matched by the kernel's tree modulo the
-  classes of a congruence closure, each instance tried once for its rule
+  classes of a congruence closure, at the calls it reads and at those
+  the goal and the equations write (`equality.rs`, `written_calls`), each instance tried once for its rule
   and the classes it binds, each condition a part of the goal, each
   instance an equation given to the closure; and the rules of a goal
   (`Gives`), each proving a goal of its head under its conditions
