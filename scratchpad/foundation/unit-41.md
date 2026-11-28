@@ -42,20 +42,46 @@ function, and `loops.rs` split into writes, labels and loops (`s3 f9`).
 
 ## What is left, in order
 
-1. **The search behind one door.** The comparison is done: a comparison
-   as it stands is the door (`heads.rs`, `compared_where_it_stands`, over
-   the kernel's `AsItStands`), and the yes or no that reads a part not
-   decided as apart is private to the kernel. What is left of the door:
+1. **The readers that take a value apart by its shape** (land before
+   item 2, which makes more of a token's type a part). Two pieces are
+   left of the door:
    - a decision that waits (`tokens::prove`): keeping every part its goal
      holds where it is blocked keeps one a meeting opens
      (`tokens/meetings` through a loop). The decision's answer as the
      comparison's: `Quietly::Blocked(on)` keeps what `on` reaches and
      decides again, in place of the coarse `where_it_stands` around
      `same_argument`;
-   - a reader that matches a value's shape by hand where an unknown may
-     stand (`Shape::Unknown`, `force` then a `match`): no line names it.
-     With item 2 the address is a part, so `addresses::read` and
-     `is_open` are such readers; read them through the door there.
+   - the readers by shape. Round 4 built the door and reverted it,
+     since a conversion of every reader at once is wrong. The door: a
+     module `shapes.rs` with `known(check, value) -> Elab<(KnownShape,
+     Value)>`, `KnownShape` the kernel's `Shape` without `Unknown`;
+     where the head is an unknown, bare or applied (a kernel reader of
+     `State::flexible`, `Check::unknown_at_head`), it keeps a part of a
+     head that waits (`heads.rs`: `any_waits && kept_rested(&[u])`) and
+     reads again, else `Err(Stop::Refusal(Refusal::Stuck(u)))`. With
+     every reader but unification, meetings, the printer and those that
+     name `Shape::Unknown` on purpose moved to it, `net=programs` gave
+     LUS9003 ("did not wait") 1511 times and did not end within five
+     minutes (some program loops; not found). A `Stuck` that leaves a
+     rule's walk is a fault, not a wait (`elaboration.rs`, `blame`): a
+     step waits only before its rule begins (`walk.rs`). Ranked by the
+     reader that met the unknown, over the part of the run that ended:
+     `expression.rs`, `initialized`, 1917; with it read as it stands,
+     `expression.rs`, `check_form` (is the type expected a sort), 1917;
+     then `cases.rs`, `constructor_head`, 8, and `tokens/mod.rs`,
+     `buildable`, 6. The first two ask the type an expression is checked
+     against, for every expression: "is a `Content` expected", "is a sort
+     expected". Where that type is an unknown the rule's own answer is
+     no (`memory.md`, a `T` where a `Content(T)` is expected), so they
+     read as they stand and are listed so. So the work is by question,
+     not by site: for each of the six questions (the survey, round 4
+     question 2), a reader by question that says, by its type, whether
+     it reads as it stands (the type expected, which a later step does
+     not reopen) or where the step stands (a value taken apart, a choice
+     of a move), the second over `known`; then each site asks one, one
+     question at a time, `net=programs` after each, and the kernel's
+     `shape` listed in `DECIDERS` with who may read it as it stands.
+
 2. **The address, the part and the type arguments.** `syntax.md` says only
    the former is never opened; on the branch the address, the part and the
    type arguments of a carried token are no parts (`loops.rs`, `parted`,
@@ -99,14 +125,28 @@ function, and `loops.rs` split into writes, labels and loops (`s3 f9`).
      the label's signature is fixed before its entry is walked
      (`labels.rs`, `label`, `label_signature`: written names, the value,
      `handed_to_label`), and its ends have no meeting (`Ends { meeting:
-     None }`). What to build: the entry's ends meet as a `match`'s do.
-     `meetings::begin` makes the result, whose type is an unknown, and
-     the label takes that result in place of its bare value (plus what is
-     carried). Each end that does not jump waits on it (`Step::Meet`) and
-     calls the label with its tuple once `meetings::decide` has solved it.
-     The label's body opens the tuple as the loop's statement does
-     (`writes.rs`, `opened`, `meetings::opened_fields`). This changes how
-     rules meet: the meetings with every pair before landing.
+     None }`). Round 4 tried the label with one parameter, the meeting's
+     result: the entry's ends meet (`meetings::begin`, the label set on
+     the meeting), an end checked against the type of the sequence waits
+     on the meeting's result where its own type is known, `give` builds
+     the tuple at the result and calls the label with it, walked apart,
+     and the body opens the parameter with `writes::opened`. The program
+     below then finds the token, but the one tuple breaks termination:
+     the measure reads each parameter of a label as what the entry's
+     calls gave it (`luminus_kernel`, `join.rs`), and a tuple hides that
+     (`tests/loops/after_a_jump.lus`, LUS5005 four times, a fault
+     "Recursion", and `in_an_expression.lus`). The next design keeps a
+     parameter for each field: the label's type is an unknown function
+     type when the label is bound, solved at the meeting's decision to
+     the fields of the result (written names, the value, what is used
+     once after, the opened parts erased, the tokens), as the opened
+     binder of a head is solved (`heads.rs`, `opens`); every end waits
+     on the meeting, so no call reads the label's type before. The
+     kernel's label rule must then read its binders only at
+     `LabelBinding::entry`, after the entry; to check first. With a
+     parameter per field the body opens nothing: the parameters are
+     entered as today, the tokens by the names of what they stand for
+     (`meetings::opened_fields`).
      ```
      Mark = tracked type (n: Natural) { Made };
      external finish: function (n: Natural = _, mark: Mark(n) = _) -> u64;
@@ -122,8 +162,14 @@ function, and `loops.rs` split into writes, labels and loops (`s3 f9`).
          }
      };
      ```
+     With the one-tuple label this program also said LUS4001, "`_` is
+     used once, and a path ends without using it", at the `.No` end;
+     not followed further.
    - A token in a field of a carried local, spent by a use of the field,
-     is passed whole (`writes.rs`, `carried_operand`). No program yet.
+     is passed whole (`writes.rs`, `carried_operand`). A program to start
+   from, not run yet: a local `held = make()` of `(mark: Mark(0), count:
+   u64)` the loop carries, `look(mark = held.mark)` in the body, then
+   `walk()`; today the call passes `held` whole (LUS4001).
 4. **An exit of a loop whose head waits, in a branch no value reaches**,
    is LUS2002 ("nothing fixes the type this reads") at the exit's value,
    where code runs too. `rows-behind-name` makes one of

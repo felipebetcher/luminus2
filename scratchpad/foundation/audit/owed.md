@@ -119,7 +119,7 @@ The plan cites these lists as "phases 24d", "phases 31" and so on
     - A branch no value reaches, in a `match` whose tokens cross, gives no
       tuple (LUS9003, `meetings.rs`, `give`).
 
-25. The `Effects`, `main`, the target, invariants and atomics.25. The `Effects`, `main`, the target, invariants and atomics.
+25. The `Effects`, `main`, the target, invariants and atomics.
     `library.md`, `concurrency.md`.
 
     Owes:
