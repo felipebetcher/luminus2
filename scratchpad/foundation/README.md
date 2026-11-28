@@ -422,8 +422,11 @@ built yet, and what is open.
   differ as a loop does, for every token.
 - A part asked as a closed fraction against a part held that is no number,
   `keep(p = 2/3)` with `h: Access(at, v, part = p)`, passes the budget of
-  the arithmetic (LUS9002) where it is short (LUS4019): reading `2/3` as a
-  quotient of parts costs the refutation of `2/3 < p` more than the budget.
+  the arithmetic (LUS9002) where it is short (LUS4019). Not the cause of
+  `memory/aligned.lus` (the equalities now cut before a split, and this
+  passes the budget all the same): its problem holds fourteen guarded
+  facts and ten products of up to three factors, from the reading of
+  `2/3` as a quotient of parts.
 - The search chooses a candidate by its address for a list of formers of the
   library (`tokens.md`). A loop's choice of the token that comes back is
   general; the search's could be the same.
