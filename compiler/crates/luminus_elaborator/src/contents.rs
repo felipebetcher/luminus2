@@ -479,23 +479,18 @@ pub(crate) struct LibraryCall {
 }
 
 /// The member of the library among `names` a value is a call of, with
-/// its arguments; none for any other value. A declared member called is
-/// rigid, a definition waits: both are read.
+/// its arguments; none for any other value.
 pub(crate) fn library_call(
     check: &mut Elaborator<'_>,
     value: Value,
     names: &[Role],
 ) -> Elab<Option<LibraryCall>> {
     let value = check.read_through(value)?;
-    let (block, member, arguments) = match (value, check.shape(value)?) {
-        (_, (luminus_kernel::Shape::Rigid(mentioned, Some(arguments)), _)) => {
-            (mentioned.block, mentioned.member, arguments)
-        }
-        (Value::Neutral(neutral), _) => match crate::equality::called(check, neutral) {
-            Some(call) => call,
-            None => return Ok(None),
-        },
-        _ => return Ok(None),
+    let Value::Neutral(neutral) = value else {
+        return Ok(None);
+    };
+    let Some((block, member, arguments)) = crate::equality::called(check, neutral) else {
+        return Ok(None);
     };
     let Some(block) = block else {
         return Ok(None);
