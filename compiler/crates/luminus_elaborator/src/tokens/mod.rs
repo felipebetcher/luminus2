@@ -68,7 +68,10 @@
 //! proved the same by no more than decided equality, which proves any two
 //! one there (`language/tokens.md`, Where the hypotheses contradict): no
 //! token is taken, and the answer is written at the type of such a token,
-//! which fixes what the request leaves open. A content
+//! which fixes what the request leaves open. The contradiction is then
+//! left in scope, a statement of `Empty` in front of the statement
+//! (`refuted_in_front`), so what follows, in whatever part it stands,
+//! reads it in one lookup. A content
 //! `.Uninitialized` asked of one of class `free` is forgotten first, and
 //! of one used once is LUS4006. Where no access answers a request that
 //! leaves its part open, a fact at the address does, of the former the
@@ -1179,10 +1182,10 @@ pub(super) fn find_among(
     while moves && matches!(found, Found::Missing(_)) && opened_alone(check, node, &asked.head)? {
         found = answer(check)?;
     }
-    match found {
+    let found = match found {
         // None answers: a value the module may build is built.
-        Found::Missing(_) if moves && buildable(check, type_)? => Ok(Found::Built),
-        Found::Missing(_) if contradicts(check, node)? => Ok(Found::Refuted(None)),
+        Found::Missing(_) if moves && buildable(check, type_)? => Found::Built,
+        Found::Missing(_) if contradicts(check, node)? => Found::Refuted(None),
         Found::Missing(went) => {
             let (live, _) = candidates(check, asked.key())?;
             let request = crate::printer::printed(check, type_);
@@ -1197,15 +1200,59 @@ pub(super) fn find_among(
                     }
                 })
                 .collect();
-            Err(missing(
+            return Err(missing(
                 check,
                 node,
                 Some((request, read, asked.head)),
                 went,
-            ))
+            ));
         }
-        found => Ok(found),
+        found => found,
+    };
+    if moves && matches!(found, Found::Refuted(_)) {
+        refuted_in_front(check, node)?;
     }
+    Ok(found)
+}
+
+/// The contradiction that answered a request, left in scope: a statement
+/// of `Empty` it decides, bound in front of the statement in work. So the
+/// statement and all that follows it in its sequence, at any depth (a
+/// block, a branch, a body, the end of each), hold a value of a type no
+/// constructor of which can be built, which every later request and every
+/// end reads in one lookup (`unify::never_built_here`) and the kernel's
+/// count reads as a path that has ended (`language/tokens.md`, Where the
+/// hypotheses contradict). Nothing is bound where no front takes a
+/// statement, or where the contradiction is not decided yet: each later
+/// asker then proves it again. O(one decided goal).
+fn refuted_in_front(check: &mut Elaborator<'_>, node: Node) -> Elab<()> {
+    use crate::elaboration::Tried;
+    let Some(statement) = crate::front::statement_began(check) else {
+        return Ok(());
+    };
+    let Some(empty) = crate::expression::role_mention(check, Role::Empty)? else {
+        return Ok(());
+    };
+    crate::elaboration::attempt(check, |check| {
+        let mut decided = false;
+        let bound = crate::front::write_in_front(check, statement, (), |check, ()| {
+            let began = check.began();
+            let asked = check.as_expected(&empty)?;
+            let (hole, proof) = crate::expression::unknown_at(
+                check,
+                asked,
+                at_node(node),
+                Purpose::Hole { owed: None },
+            )?;
+            decided = crate::deciders::contradicted(check, hole, asked.type_(), at_node(node))?;
+            crate::front::bound_local(check, node, &began, proof)
+        })?;
+        Ok(match decided && bound.is_some() {
+            true => Tried::Kept(()),
+            false => Tried::GivenUp(()),
+        })
+    })?;
+    Ok(())
 }
 
 /// Whether the hypotheses in scope contradict: decided arithmetic or
