@@ -24,11 +24,27 @@ cells = function (n: Natural, at: Pointer(Array(u64, n)), i: Natural, j: Natural
    A look): landed.
 3. The facts of tokens (a5.18): landed. `token_facts.rs` (elaborator),
    whose top says the design: a fact is an instance at a term a decided procedure
-   reads, found by one lookup (`tokens::at_address`; `unify.rs`,
-   `by_term`); the closure's facts in the rounds of the rules with a
+   reads, found by one lookup in the scope's index (`unify.rs`, `by_root`
+   and `by_term`); the closure's facts in the rounds of the rules with a
    condition. Its cost is held by `luminus_cli/tests/depth.rs`,
    `a_fact_of_tokens_costs_the_tokens_its_hole_reads`.
 4. The laws of apartness (a6.21), below.
+
+## Owed by part 3: the facts read an address through its one reader
+
+`token_facts.rs`, `at_address`, reads the accesses at an address by its
+root and compares them by conversion as they stand. The one reader of
+what is at an address is `tokens::at_address` (`tokens/address.rs`), which
+reads the class of the root and compares by `addresses::relation`; the
+structure test lists the facts' reader beside it as owed. Read through
+`tokens::at_address` (the commit `1ce0ac07` on `unit/35-facts`), the facts
+broke three programs: `memory/cells.lus` and `memory/forgetting_at_index.lus`
+say LUS9003, "the checker wrote a term its own rules refuse: Malformed",
+at `write_at(at = at, i = i, value = ..)`, and `tokens/cells.lus` says
+LUS4008 at `read_cell(at = at, i = j)`. The relation asks the arithmetic,
+which states facts, which read addresses through the relation again: the
+cause is to be found there, at the first of those programs, and the
+facts then read through the one reader.
 
 ## Part 4, the laws of apartness (a6.21): not started
 

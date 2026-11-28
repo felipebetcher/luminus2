@@ -591,19 +591,33 @@ const DECIDERS: &[Decider] = &[
     (
         "unify::tokens_at(",
         "luminus_elaborator/",
-        &[(
-            "luminus_elaborator/src/tokens/request.rs free of_class",
-            "the one reader of the tokens kept by root: those of every root of the class",
-        )],
+        &[
+            (
+                "luminus_elaborator/src/token_facts.rs free at_address",
+                "the accesses a fact of tokens is stated of, at an address as it stands: \
+                 owed to read through `tokens::at_address` (scratchpad/foundation/unit-35.md)",
+            ),
+            (
+                "luminus_elaborator/src/tokens/request.rs free of_class",
+                "the one reader of the tokens kept by root: those of every root of the class",
+            ),
+        ],
     ),
     (
         "addresses::root(",
         "luminus_elaborator/",
-        &[(
-            "luminus_elaborator/src/tokens/address.rs free at_address",
-            "the key of the class of the tokens at an address, each then compared by the \
-             relation of two addresses",
-        )],
+        &[
+            (
+                "luminus_elaborator/src/token_facts.rs free at_address",
+                "the key of the accesses a fact of tokens is stated of: owed to read through \
+                 `tokens::at_address` (scratchpad/foundation/unit-35.md)",
+            ),
+            (
+                "luminus_elaborator/src/tokens/address.rs free at_address",
+                "the key of the class of the tokens at an address, each then compared by the \
+                 relation of two addresses",
+            ),
+        ],
     ),
     (
         "Declaration::Constructor",

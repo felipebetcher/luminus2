@@ -8,10 +8,9 @@
 //! token through a term its type holds: `placed` and `apart` through its
 //! address, `bounded` and `below_frozen` through its part, `agree`
 //! through its content. A term a decided procedure reads finds the
-//! accesses that hold it by one lookup: at an address, through the one
-//! reader of what is there (`tokens::at_address`, the class of its root);
-//! at a part or a content, in the index of the scope by the head of the
-//! term (`unify.rs`, `Hypotheses`, `accesses_holding`).
+//! accesses that hold it by one lookup in the index of the scope
+//! (`unify.rs`, `Hypotheses`): at an address by its root (`tokens_at`),
+//! at a part or a content by the head of the term (`accesses_holding`).
 //!
 //! - The arithmetic (`decided.rs`), at the atoms of its reading
 //!   (`of_atoms`), as it states the ranges of views: an atom that is the
@@ -367,20 +366,30 @@ fn of_term(
     Ok(made)
 }
 
-/// The accesses in scope at an address, through the one reader of what
-/// is at an address (`tokens::at_address`), live and spent.
+/// The accesses in scope at an address: those kept under its root whose
+/// address converts with it as it stands (`unify.rs`, `by_root`). It
+/// asks no relation of two addresses (`tokens::at_address`), which reads
+/// the arithmetic: through it, three programs of `tests/` broke
+/// (`scratchpad/foundation/unit-35.md`).
 fn at_address(
     check: &mut Elaborator<'_>,
-    node: Option<luminus_syntax::Node>,
+    _node: Option<luminus_syntax::Node>,
     at: Value,
 ) -> Elab<Vec<Found>> {
-    let Some(node) = node else {
+    let Value::Local(root) = crate::addresses::root(check, at)? else {
         return Ok(Vec::new());
     };
-    let (live, spent) = crate::tokens::at_address(check, node, at, false)?;
     let mut found = Vec::new();
-    for token in live.into_iter().chain(spent) {
-        if let Some(parts) = check.access_parts(token.type_)? {
+    for token in crate::unify::tokens_at(check, crate::addresses::Root::Local(root))? {
+        let Some(parts) = check.access_parts(token.type_)? else {
+            continue;
+        };
+        if check.converts_as_it_stands(parts[1], at)? {
+            let token = Held {
+                local: token.local,
+                path: token.path,
+                type_: token.type_,
+            };
             found.push(Found { token, parts });
         }
     }
