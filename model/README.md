@@ -716,10 +716,11 @@ concurrency.
   guaranteed).
 - The waits (`make_signal`, `set_signal`, `observe_signal`, `wait`) are the
   ghost operations of `waits/machine.v`: a make and a wait emit no code, a
-  set and an observation are the store and the load of the flag. Their
-  lemmas are rules of `waits/logic.v`, not of the logic of the other rows,
+  set and an observation are the store and the load of the flag. Each
+  owes its lemma as a rule of `waits/logic.v` over the flag's cell, which
+  is not proved yet. Those rules are not of the logic of the other rows,
   and no theorem yet holds a program that uses both (below, What the model
-  does not cover).
+  does not cover), so each will be less where it is proved.
 
 ## `bytes.lus`, `device.lus`, `effects.lus`
 

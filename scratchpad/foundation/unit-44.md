@@ -286,13 +286,28 @@ All under `tests/concurrency/`:
 
 ## State
 
-- [ ] Part 0
-- [ ] A: kernel (`Descent::Waits`, `Passed::Waited`, `Known::Wait`, a
-  binding of a wait keeps what it waited on), elaborator
-  (`loops::waits_at_call`, the calls that wait in `measure::ends`),
-  library, `tests/concurrency/spin.lus` pass. Left: the head defect
-  above; programs of a5.32 and a5.33 (make, set, spawn, join, a wait out
-  of order), the counterexample; the text; the mutants; the lemmas.
+- [ ] Part 0: the note of unit 43 does not stand as written (checked);
+  a local function with a key binder is LUS2018 only where it is called,
+  which is still to settle against `values.md`, Keys.
+- [ ] A, built, not landed:
+  - kernel: `Descent::Waits`, `Passed::Waited`, `Known::Wait`, and a name
+    bound to a wait keeps what it waited on (`bound_to_a_wait`);
+  - elaborator: `loops::waits_at_call`, and the calls that wait set apart
+    in `measure::ends`;
+  - library: `threads.lus` (`Ending` names the end signal in the type of
+    a thread's result; `given` of `spawn` is a family over the state);
+  - text: `values.md` How it ends 3, `concurrency.md` Waits,
+    `README.md` What is guaranteed;
+  - oracle: `JoinWaits`;
+  - programs, all passing: `tests/concurrency/spin.lus` (a5.34, a3.33,
+    a3.34, a2.20), `wait_order.lus` (a5.33), `obligations.lus` (a5.32),
+    `raised_measure.lus` (the counterexample).
+
+  Left before it lands:
+  - the head defect below;
+  - the lemmas of the four externals, whose rows say "none" now;
+  - `FreshFuel`, the counterexample's step as a mutant;
+  - the meetings with every pair.
 - [ ] B
 - [ ] C
 
