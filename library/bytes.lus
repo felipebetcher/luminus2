@@ -48,6 +48,12 @@ public external value: function (b: Byte) -> u8;
 
 public external value_number: function (n: u8 = _) -> value(b = number(n)) == n;
 
+// A rule with no condition: the number of a byte that is a number is that
+// number, by conversion, and so where the checker runs (lang.md 3.5).
+public value_number_computes = function (n: u8 = _) -> Computes(value(b = number(n)), n) {
+    value_number(n = n)
+};
+
 // Byte `k` of an address is byte `k` of its number, the lowest first, which
 // is the order of every target the compiler has (lang.md 3.5).
 public external value_piece: function (T: Type = _, of: Pointer(T), k: Natural, below: k < 8)
@@ -1986,7 +1992,7 @@ public external as_value: tracked function (
     part: Part = _,
     valid: Valid(T, bytes) = _,
     kept: Kept(T, bytes, part) = _,
-    aligned: Aligned(T, raw),
+    aligned: Aligned(T, raw) = _,
     access: Access(raw, bytes, part = part),
 ) -> (cell: Access(value_at(T, raw), valid.value, part = part));
 
@@ -2000,6 +2006,53 @@ public external as_uninitialized: tracked function (
     aligned: Aligned(T, raw) = _,
     access: Access(raw, [.Uninitialized; size(T)]) = _,
 ) -> (cell: Access(value_at(T, raw), .Uninitialized));
+
+// A token of a cell seen as its bytes and back, through its former's instance
+// of `Reinterpretable` (lang.md 4.6, Bytes): the token as a function of its
+// cell's type, address, content and part, as `Sliceable` is. Where a request
+// asks a cell at another type than the token's, `retype` of its address, the
+// checker writes these moves: to the bytes, a range of them cut where the cell
+// asked is narrower, and from them to the cell asked.
+#[role(Reinterpretable)]
+public Reinterpretable = free type (Token: function (T: Type, at: Pointer(T), content: Content(T), part: Part) -> tracked Type) {
+    public (
+        as_bytes: tracked function (T: Type = _, at: Pointer(T), content: Content(T) = _, access: Token(T, at, content, 1) = _)
+            -> (bytes: Token(Array(Byte, size(T)), bytes_of(at), content_bytes(content), 1)),
+        as_full_bytes: tracked function (
+            T: Type = _,
+            at: Pointer(T),
+            item: ghost T = _,
+            part: Part,
+            filled: Filled(item) = _,
+            access: Token(T, at, .Initialized(item), part),
+        ) -> (bytes: Token(Array(Byte, size(T)), bytes_of(at), content_bytes(.Initialized(item)), part)),
+        as_value: tracked function (
+            T: Type,
+            raw: Pointer(Array(Byte, size(T))),
+            bytes: ghost Array(Byte, size(T)) = _,
+            part: Part = _,
+            valid: Valid(T, bytes) = _,
+            kept: Kept(T, bytes, part) = _,
+            aligned: Aligned(T, raw) = _,
+            access: Token(Array(Byte, size(T)), raw, bytes, part),
+        ) -> (cell: Token(T, value_at(T, raw), valid.value, part)),
+        as_uninitialized: tracked function (
+            T: Type = _,
+            raw: Pointer(Array(Byte, size(T))),
+            whole: whole(layout(T)) == .Yes = _,
+            aligned: Aligned(T, raw) = _,
+            access: Token(Array(Byte, size(T)), raw, [.Uninitialized; size(T)], 1) = _,
+        ) -> (cell: Token(T, value_at(T, raw), .Uninitialized, 1)),
+    ),
+};
+
+#[instance]
+public reinterpretable_of_access: Reinterpretable(function (T, at, content, part) { Access(at, content, part = part) }) = .(
+    as_bytes = as_bytes,
+    as_full_bytes = as_full_bytes,
+    as_value = as_value,
+    as_uninitialized = as_uninitialized,
+);
 
 // ---- Copying and freezing --------------------------------------------------
 

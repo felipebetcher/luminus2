@@ -791,6 +791,19 @@ fn closed_size(check: &mut Elaborator<'_>, held: Value) -> Elab<Option<u64>> {
     closed_number(check, size)
 }
 
+/// `size(T)`, `size_of(layout(T))`, as a value, closed or not.
+pub(crate) fn size(check: &mut Elaborator<'_>, of: Value) -> Elab<Value> {
+    let layout = contents::library_value(check, Role::LayoutOf, &[of])?
+        .ok_or(luminus_kernel::Wrong::Malformed)?;
+    size_of(check, layout)
+}
+
+/// `Valid(T, bytes)`, the goal of a move from bytes to a cell.
+pub(crate) fn goal(check: &mut Elaborator<'_>, of: Value, bytes: Value) -> Elab<Value> {
+    contents::library_value(check, Role::Valid, &[of, bytes])?
+        .ok_or_else(|| luminus_kernel::Wrong::Malformed.into())
+}
+
 /// `size_of(layout)`.
 fn size_of(check: &mut Elaborator<'_>, layout: Value) -> Elab<Value> {
     contents::library_value(check, Role::SizeOf, &[layout])?

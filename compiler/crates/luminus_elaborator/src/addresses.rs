@@ -3,9 +3,13 @@
 //!
 //! **The steps.** A step is read by the kernel's one reader
 //! (`luminus_kernel`, `cells.rs`, `address_step`): the address of a
-//! field, a range of an array (`at_offset`), a cell of one (`at_cell`).
-//! Each kind of step gives three things, and a kind added (the bytes of
-//! a cell, a cell at a constructor) gives the three:
+//! field, a range of an array (`at_offset`), a cell of one (`at_cell`),
+//! a view, and a cell seen at another type (`retype`: its bytes, a cell
+//! over bytes, a narrower cell). Two retypes in a row are read as one,
+//! the last, by the law `retype_retype`, which decided equality reads and
+//! conversion does not: such an address is the same as another only by
+//! a proof (`Address::retyped_twice`). Each kind of step gives three
+//! things, and a kind added (a cell at a constructor) gives the three:
 //! - its relation to a step of the other address at the same place
 //!   (`step_relation`): a field by its number; a cell or a range by
 //!   decided arithmetic over its start and its count, conversion first,
@@ -13,7 +17,8 @@
 //!   Viper's quantified permissions leave containment to the solver;
 //! - its cut (`tokens/address.rs`, `cut_down`; a range and a cell in
 //!   `tokens/sliced.rs`), and
-//! - its mend (`tokens/mend.rs`; a range and a cell have none yet).
+//! - its mend (`tokens/mend.rs`; a cell at another type in
+//!   `tokens/reinterpreted.rs`; a range and a cell have none yet).
 //!
 //! A field step is cut and mended by a rule of the kernel, since the
 //! pieces are the record's fields, a tuple no declaration states for
@@ -21,7 +26,8 @@
 //! through its former's instance of `Divisible`. A range and a cell are
 //! moves of the library, calls through the instance of a trait at the
 //! token's former (`tokens/moves.rs`, `moved_through`), whose types a
-//! declaration states: the instance of `Sliceable`.
+//! declaration states: the instance of `Sliceable`; and so is a cell at
+//! another type, through the instance of `Reinterpretable`.
 //!
 //! **The root.** An address is read through what it is bound to, then its
 //! steps are taken off one at a time; what is left is its root. A root an
@@ -82,6 +88,9 @@ pub(crate) enum Step {
     /// The cell of a some-type there, viewed at the values of the
     /// binders it leaves out: the same cell.
     View(luminus_kernel::Arguments),
+    /// The first bytes of the cell there seen as a cell of this type,
+    /// no larger: its bytes, a cell over bytes, a narrower cell.
+    Retype(Value),
 }
 
 /// An address read as the value it starts from and its steps, outermost
@@ -90,6 +99,10 @@ pub(crate) enum Step {
 pub(crate) struct Address {
     pub(crate) root: Value,
     pub(crate) steps: Vec<Step>,
+    /// Whether two retypes in a row were read as one, the last
+    /// (`retype_retype`, a law decided equality reads and conversion
+    /// does not): a relation through it is proved, never converts.
+    pub(crate) retyped_twice: bool,
 }
 
 /// Reads an address: through what it is bound to, then each step taken
@@ -100,7 +113,9 @@ pub(crate) fn read(check: &mut Elaborator<'_>, address: Value) -> Elab<Address> 
     let mut seen: Set<Value> = Set::default();
     let mut read = steps_off(check, address)?;
     let mut steps = Vec::new();
+    let mut retyped_twice = false;
     loop {
+        retyped_twice |= read.retyped_twice;
         steps.extend(read.steps.iter().rev());
         // As `index` gives `Equal(cell, at_cell(at, i))`. Each root is
         // read so once.
@@ -116,6 +131,7 @@ pub(crate) fn read(check: &mut Elaborator<'_>, address: Value) -> Elab<Address> 
     Ok(Address {
         root: read.root,
         steps,
+        retyped_twice,
     })
 }
 
@@ -125,6 +141,7 @@ struct SteppedOff {
     written: Value,
     root: Value,
     steps: Vec<Step>,
+    retyped_twice: bool,
 }
 
 /// The steps of an address taken off, through what it is bound to: the
@@ -134,13 +151,21 @@ fn steps_off(check: &mut Elaborator<'_>, address: Value) -> Elab<SteppedOff> {
     let mut steps = Vec::new();
     let mut written = address;
     let mut at = check.read_through(address)?;
+    let mut retyped_twice = false;
     while let Some((of, step)) = check.address_step(at)? {
-        steps.push(match step {
+        let step = match step {
             AddressStep::Field(field) => Step::Field(field),
             AddressStep::Cell { index } => Step::Cell(index),
             AddressStep::Range { from, count } => Step::Range { from, count },
             AddressStep::View { values } => Step::View(values),
-        });
+            AddressStep::Retype { to } => Step::Retype(to),
+        };
+        // A retype of a retype is the outer one alone (`retype_retype`).
+        if matches!(step, Step::Retype(_)) && matches!(steps.last(), Some(Step::Retype(_))) {
+            retyped_twice = true;
+        } else {
+            steps.push(step);
+        }
         (written, at) = (of, check.read_through(of)?);
     }
     steps.reverse();
@@ -148,6 +173,7 @@ fn steps_off(check: &mut Elaborator<'_>, address: Value) -> Elab<SteppedOff> {
         written,
         root: at,
         steps,
+        retyped_twice,
     })
 }
 
@@ -209,8 +235,11 @@ pub(crate) fn relation(
         }
     }
     let rest = asked.steps[common..].to_vec();
+    // An address read through a law conversion does not read is the
+    // same only by decided equality; a piece cut down to it is cast.
+    let twice = asked.retyped_twice || held.retyped_twice;
     Ok(if asked.steps.len() == held.steps.len() {
-        if proved {
+        if proved || twice {
             Relation::Equal
         } else {
             Relation::Same
@@ -240,11 +269,15 @@ fn step_relation(
 ) -> Elab<Relation> {
     let (asked_from, asked_count, asked_cell) = match asked {
         Step::View(asked) => return view_relation(check, asked, held),
+        Step::Retype(asked) => return retype_relation(check, asked, held),
         Step::Field(asked) => {
             return Ok(match held {
                 Step::Field(held) if held == asked => Relation::Same,
                 Step::Field(_) => Relation::Apart,
                 Step::View(_) => Relation::Doubt("a field and a view of one cell".to_string()),
+                Step::Retype(_) => {
+                    Relation::Doubt("a field and the cell seen at another type".to_string())
+                }
                 _ => Relation::Doubt("a field and a cell of one address".to_string()),
             });
         }
@@ -252,6 +285,11 @@ fn step_relation(
         Step::Range { from, count } => (from, Some(count), false),
     };
     let (held_from, held_count, held_cell) = match held {
+        Step::Retype(_) => {
+            return Ok(Relation::Doubt(
+                "a cell seen at another type and a step inside it".to_string(),
+            ));
+        }
         Step::View(_) => {
             return Ok(Relation::Doubt("a cell and a view of one cell".to_string()));
         }
@@ -343,6 +381,22 @@ fn view_relation(
         }
     }
     Ok(Relation::Same)
+}
+
+/// How a cell seen at a type held stands to the same cell seen at a type
+/// asked: the same where the two types convert. One cell seen at two
+/// types is two views of its first bytes, which neither proves apart.
+/// O(one conversion).
+fn retype_relation(check: &mut Elaborator<'_>, asked: Value, held: Step) -> Elab<Relation> {
+    let Step::Retype(held) = held else {
+        return Ok(Relation::Doubt(
+            "a cell seen at another type and a step inside it".to_string(),
+        ));
+    };
+    Ok(match check.converts_as_it_stands(asked, held)? {
+        true => Relation::Same,
+        false => Relation::Doubt("one cell seen at two types".to_string()),
+    })
 }
 
 /// The decided goals over the numbers of two steps, asked where the

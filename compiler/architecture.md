@@ -225,14 +225,20 @@ and calls `moved_through` with a `Held`; the search names no token former
 but the kernel's cut of an access (`luminus_cli/tests/structure.rs`,
 `TOKEN_ROLES`). An address is a root and its steps, each read by the
 kernel's one reader (`luminus_kernel`, `cells.rs`, `address_step`):
-a field, a range, a cell, a view of a cell of a some-type. Each kind of step gives its relation to
+a field, a range, a cell, a view of a cell of a some-type, and a cell
+seen at another type, `retype` (its bytes, a cell over bytes, a narrower
+cell). Each kind of step gives its relation to
 another (`luminus_elaborator`, `addresses.rs`), its cut and its mend. A
 field step is cut and mended by a rule of the kernel, since its pieces
 are the record's fields, a tuple no declaration states for every record:
 an access with its shell, a token of another former through its
 instance of `Divisible`, which takes the shell's place (`divided.rs` of
 each crate). A range and a cell are cut and mended by moves, calls
-through an instance (`moved_through`), whose types a declaration states.
+through an instance (`moved_through`), whose types a declaration states,
+`Sliceable`'s; and so is a cell seen at another type, through
+`Reinterpretable` of `bytes.lus` (`tokens/reinterpreted.rs`): to the
+bytes, a range of them cut, and from them to the cell asked, the value
+`Valid` reads off the bytes proved where the move is written.
 A view is cut and mended by the two moves of a view, one rule of the
 kernel (`cell_views.rs`), since no declaration states them for every
 some-type: a request at a view takes the access to the cell there, and
