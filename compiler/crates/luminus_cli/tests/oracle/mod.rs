@@ -639,6 +639,32 @@ fn block(unit: &Unit, options: &Options, found: &mut Found) {
             }
         }
     }
+    // A binder read only where nothing runs, held `ghost`, is admitted:
+    // the converse of `Ghost` (`mutants.rs`, `ghost_stands`).
+    if options.wants(Operator::Ghost) {
+        for (member, binder) in mutants::ghost_stands(block, others) {
+            let change = Change::MarkMember {
+                member,
+                binder,
+                mark: Some(luminus_terms::Class::Ghost),
+            };
+            if let Err(why) = shown(
+                kernel,
+                block,
+                &change,
+                others,
+                Limits::default(),
+                Proposer::Least,
+            ) {
+                fail(
+                    found,
+                    format!(
+                        "a binder read only where nothing runs, held ghost, is refused ({why:?}): {change:?}"
+                    ),
+                );
+            }
+        }
+    }
     // At a bound of no step, a block that types a body is refused for
     // the bound; shown to a kernel that admitted none of what it
     // imports, a block that imports is refused for that.
