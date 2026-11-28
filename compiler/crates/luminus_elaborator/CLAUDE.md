@@ -120,7 +120,8 @@ it is for, the rule it runs, its cost and what it does not read yet.
   `Step::Turn`), and once the body is walked each part is decided over
   the paths, kept, following a written variable or opened, and the calls
   are made; a part a step that cannot wait reads is kept there
-  (`needed`).
+  (`needed`, `keeps`), and the one reader of a content where a step
+  stands (`content_value`) keeps what it meets.
 - `kept`: what an answer kept across steps of the walk read, the
   deepest refinement its reading read (`Stamp`), and where it still
   holds; nothing kept is read again where the run takes no shortcut.
