@@ -192,6 +192,7 @@ pub(crate) use address::{
     access_address, access_holding, access_part_at, at_address, held_at, stated_constructor,
     token_of_field,
 };
+pub(crate) use cases::{ReadBegan, Rejoin, rejoined, rejoined_in_front};
 pub(crate) use facts::{fact, is_fact};
 pub(crate) use frozen::{refrozen, refrozen_in_front};
 pub(crate) use moves::{held_local, memory_value, token_walked, value_operand, written};

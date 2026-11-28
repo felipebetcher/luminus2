@@ -1082,9 +1082,9 @@ pub(crate) fn read_at(
         ));
     };
     let function = crate::resolve::member(check, block, member)?;
-    let thawed = check.elaboration.logs.thawed.len();
+    let since = crate::tokens::ReadBegan::now(check);
     let read = call_written(check, node, function, vec![(Some("at"), at)])?;
-    crate::places::known_read(check, node, (began, thawed), read)
+    crate::places::known_read(check, node, (began, since), read)
 }
 
 /// A `T` where a `Content(T)` is expected is its `.Initialized`

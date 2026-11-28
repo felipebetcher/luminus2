@@ -517,21 +517,22 @@ fn element_read(check: &mut Elaborator<'_>, node: Node, array: Typed, index: Nod
         Role::MoveOutAt
     };
     let began = check.began();
-    let thawed = check.elaboration.logs.thawed.len();
+    let since = crate::tokens::ReadBegan::now(check);
     let call = element_call(check, node, name, array, Operand::Node(index))?;
-    known_read(check, node, (&began, thawed), call)
+    known_read(check, node, (&began, since), call)
 }
 
 /// What a read gives, `(got, same, access)`, bound in front from `began`
 /// and opened into names with none written: the access it gives back
 /// comes into scope, and the equation `same` is taken apart, so that the
 /// value read is the content, by conversion (`language/memory.md`,
-/// Access). What a `Frozen` gave the read since `thawed` is frozen again
-/// after it. The one end of every read, of a cell and of an element.
+/// Access). What a `Frozen` gave the read since it began is frozen again
+/// after it, and what the cases of its address moved is taken apart
+/// again. The one end of every read, of a cell and of an element.
 pub(crate) fn known_read(
     check: &mut Elaborator<'_>,
     node: Node,
-    (began, thawed): (&luminus_kernel::Began, usize),
+    (began, since): (&luminus_kernel::Began, crate::tokens::ReadBegan),
     read: Typed,
 ) -> Elab<Typed> {
     let names = opened(check, node, began, read, 3)?;
@@ -539,7 +540,8 @@ pub(crate) fn known_read(
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
     crate::front::taken_apart(check, node, same, 0)?;
-    crate::tokens::refrozen_in_front(check, thawed)?;
+    crate::tokens::refrozen_in_front(check, since.thawed)?;
+    crate::tokens::rejoined_in_front(check, since.cased)?;
     Ok(check.variable(Fresh::NEW, value)?)
 }
 

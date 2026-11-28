@@ -1,0 +1,26 @@
+(Pointer, Access, Part) = std.memory;
+Pair = free type { (left: u64, right: u64) };
+Side = free type { First, Second };
+// A token above the address in one case: `hp` holds the record whose
+// field `left` is asked under `.First`.
+above = function (side: Side, p: Pointer(Pair), b: Pointer(u64), r: ghost Pair, y: ghost u64,
+                  hp: Access(p, r), hb: Access(b, y)) -> (value: u64, hp: Access(p, r), hb: Access(b, y)) {
+    at = match side { .First { p.left.pointer } .Second { b } };
+    value = at.dereference;
+    (value = value, hp = _, hb = _)
+};
+// Several pieces at the address in one case: two halves of `b`.
+halves = function (side: Side, a: Pointer(u64), b: Pointer(u64), x: ghost u64, y: ghost u64,
+                   ha: Access(a, x), l: Access(b, y, part = 1/2), r: Access(b, y, part = 1/2))
+    -> (value: u64, ha: Access(a, x), l: Access(b, y, part = 1/2), r: Access(b, y, part = 1/2)) {
+    at = match side { .First { a } .Second { b } };
+    value = at.dereference;
+    (value = value, ha = _, l = _, r = _)
+};
+// A write under each case: what each case wrote is read back after.
+written = function (side: Side, p: Pointer(Pair), b: Pointer(u64), r: ghost Pair, y: ghost u64,
+                    hp: Access(p, r), hb: Access(b, y)) -> (hp: Access(p, _), hb: Access(b, _)) {
+    at = match side { .First { p.left.pointer } .Second { b } };
+    mutable at.dereference = 3;
+    (hp = _, hb = _)
+};

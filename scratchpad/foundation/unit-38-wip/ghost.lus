@@ -1,0 +1,11 @@
+(Pointer, Access, Part) = std.memory;
+Pair = free type { (left: u64, right: u64) };
+Side = free type { First, Second };
+external located: function (side: ghost Side, p: Pointer(Pair), b: Pointer(u64))
+    -> (at: Pointer(u64), same: Equal(at, match side { .First { p.left.pointer } .Second { b } }));
+ghostly = function (side: ghost Side, p: Pointer(Pair), b: Pointer(u64), r: ghost Pair, y: ghost u64,
+                    hp: Access(p, r), hb: Access(b, y)) -> (value: u64, hp: Access(p, r), hb: Access(b, y)) {
+    (at) = located(side = side, p = p, b = b);
+    value = at.dereference;
+    (value = value, hp = _, hb = _)
+};

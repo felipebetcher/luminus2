@@ -262,6 +262,10 @@ logs! {
     /// where and the former of the token, whose instance of `Freezable`
     /// freezes it (`tokens/`, `refrozen`).
     thawed: Appended<(Value, luminus_syntax::Node, crate::names::Key)>,
+    /// The cases of an address whose tokens a case moved, to be taken
+    /// apart again after the read or the statement that used what they
+    /// found (`tokens/cases.rs`, `rejoined`).
+    cased: Appended<crate::tokens::Rejoin>,
     /// What the entry of a join point with a fuel passes, at the measure
     /// of the values it calls with (`measure.rs`).
     fuel_makers: Appended<(Local, Value)>,

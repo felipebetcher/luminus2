@@ -1,0 +1,20 @@
+(Pointer, Access, Part) = std.memory;
+Pair = free type { (left: u64, right: u64) };
+Side = free type { First, Second };
+// The read and the tokens given back in one statement.
+one_statement = function (side: Side, p: Pointer(Pair), b: Pointer(u64), r: ghost Pair, y: ghost u64,
+                          hp: Access(p, r), hb: Access(b, y)) -> (value: u64, hp: Access(p, r), hb: Access(b, y)) {
+    at = match side { .First { p.left.pointer } .Second { b } };
+    (value = at.dereference, hp = _, hb = _)
+};
+Choice = free type { (side: Side, count: u64) };
+external pick_choice: function (first: Pointer(Pair), second: Pointer(u64))
+    -> (choice: Choice, larger: Pointer(u64),
+        same: Equal(larger, match choice.side { .First { first.left.pointer } .Second { second } }));
+// The scrutinee is a field of what a call gives.
+field_of_call = function (p: Pointer(Pair), b: Pointer(u64), r: ghost Pair, y: ghost u64,
+                          hp: Access(p, r), hb: Access(b, y)) -> (value: u64, hp: Access(p, r), hb: Access(b, y)) {
+    (larger) = pick_choice(first = p, second = b);
+    value = larger.dereference;
+    (value = value, hp = _, hb = _)
+};

@@ -377,9 +377,11 @@ fn block_in<'s>(
         }
         let since = Since::begin(check);
         let thawed = check.elaboration.logs.thawed.len();
+        let cased = check.elaboration.logs.cased.len();
         walked = statement(check, item)
             .and_then(|()| settle_statement(check, since))
             .and_then(|()| crate::tokens::refrozen(check, thawed))
+            .and_then(|()| crate::tokens::rejoined(check, cased))
             // A cell of a value in no place ends with its statement.
             .and_then(|()| crate::cells::ended_with_statement(check, item, first))
             .map_err(|stop| blame(check, stop, at_node(item)));

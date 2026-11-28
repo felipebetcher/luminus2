@@ -79,6 +79,7 @@ pub(super) enum Cased {
 /// written is on; the variable the probes refine, the value itself where
 /// it is a variable with no value and a new one that stands for it
 /// otherwise; its type; and the constructors that fit, by number.
+#[derive(Clone)]
 struct Scrutinee {
     value: Value,
     variable: Local,
@@ -151,6 +152,7 @@ pub(super) fn under_each_case(
             let asked_values = in_case(check, &scrutinee, address)?;
             let mut doubt = None;
             let mut answering = Vec::new();
+            let mut above = Vec::new();
             for (index, held) in live.iter().enumerate() {
                 let mut one = false;
                 for value in in_case(check, &scrutinee, addresses[index])? {
@@ -160,36 +162,56 @@ pub(super) fn under_each_case(
                         }
                     }
                 }
-                if !one {
-                    let mut same = Vec::new();
+                // As the search compares two addresses, which reads the
+                // refinement of a variable: at the address asked, and at
+                // each value the case reads it as.
+                for &asked_value in std::iter::once(&address).chain(&asked_values) {
+                    if one {
+                        break;
+                    }
+                    let (mut same, mut below) = (Vec::new(), Vec::new());
                     compare(
                         check,
                         node,
                         asked,
-                        (at, address),
+                        (at, asked_value),
                         held.clone(),
                         true,
-                        (&mut same, &mut Vec::new(), &mut Vec::new(), &mut Vec::new()),
+                        (&mut same, &mut below, &mut Vec::new(), &mut Vec::new()),
                         &mut doubt,
                     )?;
                     one = !same.is_empty();
+                    if let Some((_, steps)) = below.pop() {
+                        above.push((index, steps));
+                        break;
+                    }
                 }
                 if one {
                     answering.push(index);
                 }
             }
-            Ok((answering, doubt))
+            Ok((answering, above, doubt))
         })?;
         match found {
-            (answering, _) if answering.len() == 1 => chosen.push(answering[0]),
-            (answering, _) if answering.len() > 1 => {
+            (answering, _, _) if answering.len() == 1 => chosen.push(Answering::At(answering[0])),
+            // Pieces at the address, which the search joins, as it joins
+            // them where the request fixes its part.
+            (answering, _, _) if answering.len() > 1 && asked.roles.part.is_some() => {
+                chosen.push(Answering::Joined(answering));
+            }
+            (answering, _, _) if answering.len() > 1 => {
                 return Err(several(
                     check,
                     node,
                     answering.iter().map(|&index| &live[index]),
                 ));
             }
-            (_, doubt) => {
+            // A token above the address, which the search cuts down to it.
+            (_, mut above, _) if above.len() == 1 => {
+                let (index, steps) = above.remove(0);
+                chosen.push(Answering::Cut(index, steps));
+            }
+            (_, _, doubt) => {
                 lacking.get_or_insert(doubt);
             }
         }
@@ -203,6 +225,20 @@ pub(super) fn under_each_case(
             None => Ok(Cased::Missing),
         };
     }
+    if chosen
+        .iter()
+        .any(|answering| !matches!(answering, Answering::At(_)))
+    {
+        let held = moved_in_front(check, node, &scrutinee, (type_, asked, at), &live, &chosen)?;
+        return Ok(Cased::Token(held));
+    }
+    let chosen: Vec<usize> = chosen
+        .iter()
+        .filter_map(|answering| match answering {
+            Answering::At(index) => Some(*index),
+            Answering::Joined(_) | Answering::Cut(..) => None,
+        })
+        .collect();
     // Every token some case chose, in the order of the scope; in each
     // case the one it chose first, then the others.
     let mut taken: Vec<usize> = chosen.clone();
@@ -410,7 +446,18 @@ fn one_value(
     if let Some(one) = one {
         return Ok(one);
     }
-    // The `match` stands in a type: its value alone is read.
+    cased_value(check, node, scrutinee, values, of)
+}
+
+/// The `match` on the scrutinee of `values` in the cases, in order, at
+/// `of`: a value that stands in a type, so its value alone is read.
+fn cased_value(
+    check: &mut Elaborator<'_>,
+    node: Node,
+    scrutinee: &Scrutinee,
+    values: &[Value],
+    of: Value,
+) -> Elab<Value> {
     check.aside(|check| {
         let typed = check.walked(|check| {
             let motive = check.written_typed(of)?;
@@ -617,4 +664,516 @@ fn matched(
         };
         step = next?;
     }
+}
+
+/// How a case answers a request, read under its probe as the search
+/// answers one (`address.rs`, `by_address`): by one token at the address,
+/// or by the moves its branch writes: the pieces at the address joined,
+/// or the token above it cut down to it by those steps. Each token by its
+/// place among the candidates.
+enum Answering {
+    At(usize),
+    Joined(Vec<usize>),
+    Cut(usize, Vec<crate::addresses::Step>),
+}
+
+impl Answering {
+    /// The candidates the case takes.
+    fn taken(&self) -> Vec<usize> {
+        match self {
+            Self::At(index) | Self::Cut(index, _) => vec![*index],
+            Self::Joined(indices) => indices.clone(),
+        }
+    }
+}
+
+/// The cases of an address of which one answers by moves: the `match`
+/// the checker writes gives, in each branch, the token that answers and
+/// what the case holds of the tokens some case takes, each as it is
+/// where its case took nothing of it, and what the moves left of it.
+/// Each branch is a front (`front::body`), so the moves its search
+/// writes stand under the case's refinement, as in a branch of the
+/// program. Where a case moves a token, the cases hold different tokens:
+/// the second field is of the `match` of the scrutinee over what each
+/// holds, and the cases take it apart again after the read or the
+/// statement that used the token (`rejoined`), as the branches of a
+/// program's `match` meet at its end. Each argument of the token that
+/// answers that the request leaves open, and what each case holds, is an
+/// unknown its branch fixes. O(the constructors that fit), each a search
+/// by address in its branch.
+fn moved_in_front(
+    check: &mut Elaborator<'_>,
+    node: Node,
+    scrutinee: &Scrutinee,
+    (type_, asked, at): (Value, &Asked, usize),
+    live: &[Held],
+    chosen: &[Answering],
+) -> Elab<Held> {
+    let mut taken: Vec<usize> = chosen.iter().flat_map(Answering::taken).collect();
+    taken.sort_unstable();
+    taken.dedup();
+    let taken: Vec<Held> = taken.into_iter().map(|index| live[index].clone()).collect();
+    let cases = scrutinee.numbers.len();
+    // An argument the request leaves open, or one that names a binder its
+    // call gives last, which no move in front may read, is left to each
+    // case.
+    let mut answer = type_;
+    for position in 0..asked.arguments.len() {
+        let argument = asked.arguments[position];
+        if !is_open(check, argument)? && !names_given_last(check, argument)? {
+            continue;
+        }
+        let Some(read) = read(check, answer)? else {
+            return Err(luminus_kernel::Wrong::Malformed.into());
+        };
+        let of = read.types[position];
+        let values = holes(check, node, of, cases)?;
+        let value = cased_value(check, node, scrutinee, &values, of)?;
+        answer = check.replaced(
+            answer,
+            &[Step::Unfold, Step::Argument(position as u32)],
+            value,
+        )?;
+    }
+    let first = crate::expression::unknown_type(check, at_node(node))?;
+    let sort = first.type_();
+    let mut holding = vec![check.value(&first)?];
+    holding.extend(holes(check, node, sort, cases - 1)?);
+    let rest = cased_value(check, node, scrutinee, &holding, sort)?;
+    let Some(statement) = crate::front::statement_began(check) else {
+        return Err(no_room(check, node));
+    };
+    let fields = [answer, rest];
+    let mut where_answered = Vec::with_capacity(cases);
+    let made = crate::front::write_in_front(check, statement, (), |check, ()| {
+        let began = check.began();
+        let motive = tuple_of_types(check, &fields)?;
+        let motive = check.as_expected(&motive)?;
+        let typed = check.walked_apart(|check| {
+            check
+                .given_to_name(motive.type_(), |check| {
+                    matched(
+                        check,
+                        node,
+                        scrutinee,
+                        motive,
+                        &mut |check, case, expected| {
+                            crate::front::body(check, (expected, None), |check| {
+                                let (typed, answered) = moved_branch(
+                                    check,
+                                    node,
+                                    (&chosen[case], live, at),
+                                    &taken,
+                                    expected,
+                                )?;
+                                where_answered.push(answered);
+                                Ok(typed)
+                            })
+                        },
+                    )
+                })
+                .map_err(Stop::from)
+                .and_then(|typed| typed)
+        })?;
+        crate::front::opened(check, node, &began, typed, 2)
+    })?;
+    let Some([answered, held_rest]) = made.as_deref() else {
+        return Err(no_room(check, node));
+    };
+    check.elaboration.logs.cased.push(Rejoin {
+        node,
+        scrutinee: (
+            scrutinee.value,
+            scrutinee.variable,
+            scrutinee.type_,
+            scrutinee.numbers.clone(),
+        ),
+        rest: *held_rest,
+        taken: taken.iter().map(|held| held.type_).collect(),
+        answered: (type_, at, where_answered),
+    });
+    held_local(check, *answered)
+}
+
+/// The branch of a case whose answer may move tokens: the token that
+/// answers, by the moves the case was read to need, written in front of
+/// the branch, and cast where its address is the one asked by what the
+/// branch proves; and the tuple of what the case holds of the tokens some
+/// case takes: each still whole, then each the moves of the branch made,
+/// in the order of the scope. The address the token that answers is at.
+/// O(the tokens of the scope) beside the moves.
+fn moved_branch(
+    check: &mut Elaborator<'_>,
+    node: Node,
+    (answering, live, at): (&Answering, &[Held], usize),
+    some_case_takes: &[Held],
+    expected: Expected,
+) -> Elab<(Typed, Value)> {
+    let start = check.elaboration.scope.len();
+    let mut answered: Option<Held> = None;
+    let typed = crate::call::tupled(check, expected, 2, |check, parameter| {
+        if parameter.position == 0 {
+            let pieces = match answering {
+                Answering::At(index) => vec![live[*index].clone()],
+                Answering::Cut(index, steps) => {
+                    vec![cut_down(check, node, live[*index].clone(), steps)?]
+                }
+                Answering::Joined(indices) => {
+                    indices.iter().map(|&index| live[index].clone()).collect()
+                }
+            };
+            // What the search does once the pieces at the address are
+            // found (`by_address`): the part taken of them, then the
+            // content.
+            let (asked, at) = asked_at(check, parameter.expected)?;
+            let address = asked.arguments[at];
+            let held = match taken(check, node, &asked, Some(address), pieces, true)? {
+                Taken::Held(held) => held,
+                Taken::Waits { .. } => return Err(no_room(check, node)),
+            };
+            let held = match asked.roles.content {
+                Some(content) => content_taken(check, node, &asked, held, content, (true, false))?,
+                None => held,
+            };
+            let token = written(check, &held)?;
+            answered = Some(held);
+            return crate::expression::checked(check, node, token, parameter.expected);
+        }
+        let mut held = Vec::new();
+        let live = crate::unify::live_held(check)?;
+        for token in some_case_takes {
+            if live.iter().any(|(_, other)| same_token(other, token)) {
+                held.push(token.clone());
+            }
+        }
+        for (position, token) in live {
+            let made_here = position >= start;
+            let the_answer = answered
+                .as_ref()
+                .is_some_and(|answer| same_token(answer, &token));
+            if made_here && !the_answer {
+                held.push(token);
+            }
+        }
+        let types: Vec<Value> = held.iter().map(|token| token.type_).collect();
+        let tuple_type = tuple_of_types(check, &types)?;
+        let tuple_type = check.as_expected(&tuple_type)?;
+        let tuple = crate::call::tupled(check, tuple_type, held.len(), |check, field| {
+            let token = written(check, &held[field.position])?;
+            crate::expression::checked(check, node, token, field.expected)
+        })?;
+        crate::expression::checked(check, node, tuple, parameter.expected)
+    })?;
+    let answered = answered.ok_or(luminus_kernel::Wrong::Malformed)?;
+    let address = argument_of(check, answered.type_, at)?;
+    Ok((typed, address))
+}
+
+/// A request of a type with an address, each argument at its weak head:
+/// one that is the `match` of the scrutinee computes, in a branch, to
+/// what its case gives, an unknown the token found fixes. The request and
+/// the place of its address.
+fn asked_at(check: &mut Elaborator<'_>, expected: Expected) -> Elab<(Asked, usize)> {
+    let Some(mut asked) = read(check, expected.type_())? else {
+        return Err(luminus_kernel::Wrong::Malformed.into());
+    };
+    for argument in &mut asked.arguments {
+        *argument = check.weak_head(*argument)?;
+    }
+    let Some(at) = asked.roles.address else {
+        return Err(luminus_kernel::Wrong::Malformed.into());
+    };
+    Ok((asked, at))
+}
+
+/// The token of a type with an address that the search finds where the
+/// walk stands, with its moves written in front: what an unknown of the
+/// type stands for is fixed by the token found.
+fn answered_at(
+    check: &mut Elaborator<'_>,
+    node: Node,
+    expected: Expected,
+    (given, taken): (Option<Local>, &[Held]),
+) -> Elab<Held> {
+    let type_ = expected.type_();
+    let (asked, at) = asked_at(check, expected)?;
+    let asking = Asking {
+        moves: true,
+        given,
+        taken,
+        meeting: false,
+    };
+    match by_address(check, node, (type_, &asked), at, asking)? {
+        Found::Token(held) => Ok(held),
+        Found::Missing(went) => Err(missing(check, node, None, went)),
+        _ => Err(luminus_kernel::Wrong::Malformed.into()),
+    }
+}
+
+/// `count` unknowns of type `of`, made where the walk stands, each a value
+/// a branch fixes.
+fn holes(check: &mut Elaborator<'_>, node: Node, of: Value, count: usize) -> Elab<Vec<Value>> {
+    let mut values = Vec::with_capacity(count);
+    for _ in 0..count {
+        let typed = check.written_typed(of)?;
+        let expected = check.as_expected(&typed)?;
+        let (_, hole) =
+            crate::expression::unknown_at(check, expected, at_node(node), Purpose::Made)?;
+        values.push(check.value(&hole)?);
+    }
+    Ok(values)
+}
+
+/// The tuple type of these types, each a binder with no name.
+fn tuple_of_types(check: &mut Elaborator<'_>, types: &[Value]) -> Elab<Typed> {
+    crate::signatures::tuple_type_driven(
+        check,
+        types.len(),
+        |check, position, _| {
+            Ok(luminus_kernel::BinderPart {
+                name: None,
+                mark: None,
+                constant: false,
+                type_: check.written_typed(types[position])?,
+            })
+        },
+        |_, _, _, _| Ok(luminus_kernel::DefaultPart::Written),
+        |check, _, local| check.elaboration.enter(None, local),
+    )
+}
+
+/// The token the use of what the cases found gave back, at the address
+/// asked, found where the walk stands: its content and its part are what
+/// the use left. O(one search).
+fn given_back(
+    check: &mut Elaborator<'_>,
+    node: Node,
+    (asked_type, rest): (Value, Local),
+) -> Elab<Held> {
+    let Some(asked) = read(check, asked_type)? else {
+        return Err(luminus_kernel::Wrong::Malformed.into());
+    };
+    let mut left = asked_type;
+    for position in [asked.roles.content, asked.roles.part]
+        .into_iter()
+        .flatten()
+    {
+        let of = asked.types[position];
+        let hole = holes(check, node, of, 1)?[0];
+        left = check.replaced(left, &[Step::Unfold, Step::Argument(position as u32)], hole)?;
+    }
+    let asked_left = check.written_typed(left)?;
+    let asked_left = check.as_expected(&asked_left)?;
+    let held = answered_at(check, node, asked_left, (Some(rest), &[]))?;
+    // What the use left fixes the unknowns asked for it.
+    match crate::unify::converted(check, left, held.type_)? {
+        luminus_kernel::Conversion::Equal => Ok(held),
+        _ => Err(luminus_kernel::Wrong::Malformed.into()),
+    }
+}
+
+/// A local bound in front of the statement in work, at a type: the binder
+/// of a function is read there by the root of the address of each token
+/// it holds. Cast along what the branch proves where its type is not the
+/// local's, as a token at the address its case answered at.
+fn bound_at(check: &mut Elaborator<'_>, node: Node, local: Local, type_: Value) -> Elab<()> {
+    let began = check.began();
+    let type_ = check.written_typed(type_)?;
+    let type_ = check.as_expected(&type_)?;
+    let part = check.variable(Fresh::NEW, local)?;
+    let part = crate::expression::checked(check, node, part, type_)?;
+    match crate::front::bound_local(check, node, &began, part)? {
+        Some(_) => Ok(()),
+        None => Err(no_room(check, node)),
+    }
+}
+
+/// What the cases of an address held, to be taken apart again
+/// (`moved_in_front`): where the `match` was asked, its scrutinee (the
+/// value, the variable that stood for it, its type and the constructors
+/// that fit), the local of what the cases held, the type of each token
+/// some case took, and where the token that answered was.
+pub(crate) struct Rejoin {
+    node: Node,
+    scrutinee: (Value, Local, Value, Vec<u32>),
+    rest: Local,
+    taken: Vec<Value>,
+    /// The type the request asked, the place of its address, and the
+    /// address the token that answered is at in each case.
+    answered: (Value, usize, Vec<Value>),
+}
+
+/// Where a read began, for what it leaves to be done after it: the
+/// accesses a fact thawed and the cases taken apart since.
+#[derive(Clone, Copy)]
+pub(crate) struct ReadBegan {
+    pub(crate) thawed: usize,
+    pub(crate) cased: usize,
+}
+
+impl ReadBegan {
+    pub(crate) fn now(check: &Elaborator<'_>) -> Self {
+        Self {
+            thawed: check.elaboration.logs.thawed.len(),
+            cased: check.elaboration.logs.cased.len(),
+        }
+    }
+}
+
+/// Takes apart again, after the statement that used them, what the cases
+/// of an address held since `since`: each a statement of its own
+/// (`rejoin`).
+pub(crate) fn rejoined<'s>(check: &mut Elaborator<'s>, since: usize) -> Elab<()> {
+    let cased = check.elaboration.logs.cased.split_off(since);
+    for rejoining in cased {
+        let node = rejoining.node;
+        let mut walk = |check: &mut Elaborator<'s>| rejoin(check, &rejoining);
+        let since = crate::unify::Since::begin(check);
+        crate::statements::bind_walked(check, node, &mut walk)?;
+        crate::unify::settle_statement(check, since)?;
+    }
+    Ok(())
+}
+
+/// Takes apart again, in front of the statement in work, what the cases
+/// of an address held since `since`, once a read gave back what they
+/// found.
+pub(crate) fn rejoined_in_front(check: &mut Elaborator<'_>, since: usize) -> Elab<()> {
+    let cased = check.elaboration.logs.cased.split_off(since);
+    for rejoining in cased {
+        let began = check.began();
+        let typed = rejoin(check, &rejoining)?;
+        if crate::front::bound_local(check, rejoining.node, &began, typed)?.is_none() {
+            return Err(luminus_kernel::Wrong::Malformed.into());
+        }
+    }
+    Ok(())
+}
+
+/// The tokens the cases of an address took, found again in each case:
+/// the `match` on the scrutinee whose branch, a front, binds what its case
+/// held and asks the search for each token taken at its address, its
+/// content left to the case. Each is of the type it had, its content the
+/// `match` of the scrutinee over what each case holds, as the tokens the
+/// branches of a program's `match` leave meet (`meetings.rs`). O(the
+/// constructors that fit), each a search for each token taken.
+fn rejoin(check: &mut Elaborator<'_>, rejoining: &Rejoin) -> Elab<Typed> {
+    let node = rejoining.node;
+    let (value, variable, type_, numbers) = rejoining.scrutinee.clone();
+    let scrutinee = Scrutinee {
+        value,
+        variable,
+        type_,
+        numbers,
+    };
+    let cases = scrutinee.numbers.len();
+    let mut types = Vec::with_capacity(rejoining.taken.len());
+    for &taken in &rejoining.taken {
+        let mut whole = taken;
+        if let Some(read) = read(check, taken)?
+            && let Some(content) = read.roles.content
+        {
+            let of = read.types[content];
+            let values = holes(check, node, of, cases)?;
+            let value = cased_value(check, node, &scrutinee, &values, of)?;
+            whole = check.replaced(
+                whole,
+                &[Step::Unfold, Step::Argument(content as u32)],
+                value,
+            )?;
+        }
+        types.push(whole);
+    }
+    // The motive is a function of what the cases held (the convoy of
+    // Chlipala's "Certified Programming with Dependent Types", 8.4): its
+    // type mentions the scrutinee, so each branch binds it at the type its
+    // case gives it, which no refinement need compute where the scrutinee
+    // is no variable.
+    let rest = rejoining.rest;
+    let (asked_type, at, answered) = &rejoining.answered;
+    let back = given_back(check, node, (*asked_type, rest))?;
+    let binders = [check.local_type(rest), back.type_];
+    let (motive, _) = crate::signatures::function_type_driven(
+        check,
+        2,
+        Some(luminus_terms::Kind::Runs),
+        (None, None),
+        |check, position, _| {
+            Ok(luminus_kernel::BinderPart {
+                name: None,
+                mark: None,
+                constant: false,
+                type_: check.written_typed(binders[position])?,
+            })
+        },
+        |_, _, _, _| Ok(luminus_kernel::DefaultPart::Written),
+        |check, _, local| check.elaboration.enter(None, local),
+        |check, _| tuple_of_types(check, &types),
+    )?;
+    let motive = check.as_expected(&motive)?;
+    let function = check.walked(|check| {
+        matched(
+            check,
+            node,
+            &scrutinee,
+            motive,
+            &mut |check, case, expected| {
+                crate::functions::function_driven(
+                    check,
+                    (expected, None),
+                    Some(luminus_terms::Kind::Runs),
+                    2,
+                    |_, _| None,
+                    |check, _, local, _| check.elaboration.enter(None, local),
+                    |check, _, result| {
+                        crate::front::body(check, (result, None), |check| {
+                            // What the case held and the token given back,
+                            // each bound in front, the token at the address
+                            // its case answered at.
+                            let locals: Vec<Local> = check.elaboration.scope
+                                [check.elaboration.scope.len() - 2..]
+                                .iter()
+                                .filter_map(|entry| match entry.local {
+                                    Value::Local(local) => Some(local),
+                                    _ => None,
+                                })
+                                .collect();
+                            let [held, given] = locals[..] else {
+                                return Err(luminus_kernel::Wrong::Malformed.into());
+                            };
+                            let held_type = check.local_type(held);
+                            bound_at(check, node, held, held_type)?;
+                            let given_type = check.local_type(given);
+                            let given_type = check.replaced(
+                                given_type,
+                                &[Step::Unfold, Step::Argument(*at as u32)],
+                                answered[case],
+                            )?;
+                            bound_at(check, node, given, given_type)?;
+                            crate::call::tupled(check, result, types.len(), |check, field| {
+                                let held = answered_at(
+                                    check,
+                                    node,
+                                    field.expected,
+                                    (Some(rest), std::slice::from_ref(&back)),
+                                )?;
+                                let token = written(check, &held)?;
+                                crate::expression::checked(check, node, token, field.expected)
+                            })
+                        })
+                    },
+                )
+            },
+        )
+    })?;
+    let rest_held = held_local(check, rest)?;
+    let held = crate::expression::Operand::Walked {
+        node,
+        part: token_walked(check, &rest_held)?,
+    };
+    let given = crate::expression::Operand::Walked {
+        node,
+        part: token_walked(check, &back)?,
+    };
+    crate::expression::call_written(check, node, function, vec![(None, held), (None, given)])
 }
