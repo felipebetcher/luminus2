@@ -200,6 +200,10 @@ pub struct Sequence {
     /// opened it: what a statement that took a value apart learned, and
     /// the rest of the sequence a label made its body.
     pub(crate) opened: Vec<Opened>,
+    /// What the calls bound in front of its statements hold: the rules
+    /// join each where they bind it (`bind_in_front`, `held_by_sequence`),
+    /// and the sequence gives it where it ends (`sequence_ends`).
+    pub(crate) holds: crate::rules::count::Holds,
 }
 
 /// What a statement of a sequence leaves open to the end of the sequence.
@@ -213,6 +217,21 @@ pub(crate) enum Opened {
 }
 
 impl Sequence {
+    /// Says that the sequence holds what a walk taken up typed in a
+    /// statement reserved in it (`Check::settle_reserved`), settled after
+    /// the statement it stood in ended.
+    pub fn holds_walk(&mut self, gave: &crate::rules::count::WalkGave) {
+        self.holds.join(gave.verdict(), gave.members());
+    }
+
+    /// Says that the sequence leans on what may be a call that is no
+    /// term, not decided yet: it holds more than it may, which only
+    /// refuses more.
+    pub fn leans_on(&mut self, leaned: crate::rules::action::Leaned) {
+        self.holds
+            .join(crate::rules::action::Verdict::Undecided, &[leaned]);
+    }
+
     /// The environment of the names bound so far.
     #[must_use]
     pub(crate) fn inside(&self) -> Environment {
@@ -1755,6 +1774,7 @@ impl<'s> Check<'s> {
             written: Statements::default(),
             opened: Vec::new(),
             depth: self.work.depth(),
+            holds: crate::rules::count::Holds::default(),
         }
     }
 
@@ -2074,6 +2094,10 @@ impl<'s> Check<'s> {
         sequence: Sequence,
         result: Typed,
     ) -> Rule<Next<SequenceEnds>> {
+        // A part bound in front was counted as bound for the statement it
+        // stood in; the sequence, as a part of what holds it, gives what
+        // those parts hold.
+        self.gives(&sequence.holds);
         let ends = SequenceEnds {
             node,
             sequence,

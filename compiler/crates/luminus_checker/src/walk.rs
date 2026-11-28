@@ -291,9 +291,7 @@ pub(crate) fn keep_moves<'s>(
         return Err(luminus_rules::Wrong::Malformed.into());
     };
     let node = moves.node();
-    let Some(&[token, rest]) =
-        crate::front::opened_names(check, node, &began, local, 2)?.as_deref()
-    else {
+    let Some(&[token, rest]) = crate::front::opened_names(check, node, local, 2)?.as_deref() else {
         return Err(luminus_rules::Wrong::Malformed.into());
     };
     let run = &mut check.elaboration;
@@ -390,7 +388,6 @@ fn take_up_alone(check: &mut Elaborator<'_>, kept: u32, chosen: Option<Choice>) 
         let under = crate::elaboration::stand_under(check, refined);
         let later = &walk.later;
         let resumed = Check::resumed(check, later, walk.step, |check, step| {
-            let around = check.raised();
             // Moves are found where their request stood: the search
             // reads the path to there.
             let stood = matches!(step, Step::Moves(_))
@@ -403,13 +400,12 @@ fn take_up_alone(check: &mut Elaborator<'_>, kept: u32, chosen: Option<Choice>) 
             if let Some(stood) = stood {
                 crate::tokens::index::stand_back(check, stood);
             }
-            let members = check.undecided_since(around).to_vec();
-            (outcome, members)
+            outcome
         });
         crate::elaboration::stand_under(check, under);
         resumed
     });
-    let ((outcome, members), raised) = match resumed {
+    let (outcome, gave) = match resumed {
         Ok(resumed) => resumed,
         Err(wrong) => return Err(blame(check, wrong.into(), at)),
     };
@@ -418,9 +414,11 @@ fn take_up_alone(check: &mut Elaborator<'_>, kept: u32, chosen: Option<Choice>) 
     // What a statement reserved in front binds is decided now: its
     // sequence, and the functions around it, leaned on it until then.
     let reserved = walk.reservation.is_some();
-    if let Some(reservation) = walk.reservation {
-        crate::front::settle(check, reservation, (raised, members))?;
-    }
+    let raised = gave.verdict();
+    let gave = match walk.reservation {
+        Some(reservation) => crate::front::settle(check, reservation, &gave).map(|()| None)?,
+        None => Some(gave),
+    };
     if !reserved && !jump && raised != luminus_rules::Verdict::Term {
         // The call gives a new value: the statement that binds it must
         // know before its name is bound.
@@ -432,7 +430,9 @@ fn take_up_alone(check: &mut Elaborator<'_>, kept: u32, chosen: Option<Choice>) 
                 .map(|open| open.0)
                 == walk.statement
         {
-            check.gives_new_value();
+            if let Some(gave) = gave {
+                check.walk_gives(gave);
+            }
         } else if walk.statement.is_some() {
             return Err(check.elaboration.error_found_by(
                 Code::CannotInfer,

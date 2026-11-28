@@ -28,8 +28,8 @@ pub use rules::copies::{
     Copied, Copies, CopiesWalked, Copy, CopyFails, CopyStopped, Crossed, Cycles, Demanded, Stopped,
 };
 pub use rules::count::{
-    Began, Driver, Fault, FaultKind, Faults, Holds, Later, Logged, Raised, Spot, Standing,
-    StatementDepth, StuckAt, Subject,
+    Began, Driver, Fault, FaultKind, Faults, Later, Logged, Raised, Spot, Standing, StatementDepth,
+    StuckAt, Subject, WalkGave,
 };
 pub use rules::crossing::{CType, Crossing, CrossingRefused, Place, Prototype};
 pub use rules::decided::{Decided, Goal};

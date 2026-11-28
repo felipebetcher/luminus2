@@ -792,7 +792,6 @@ pub(crate) fn opened<'s>(
     }
     front::put(check, writing);
     outcome?;
-    check.bound_since(began.raised());
     stand_at(check, at_node(node));
     let Some(Value::Local(value)) = value else {
         return Err(luminus_rules::Wrong::Malformed.into());

@@ -181,17 +181,13 @@ pub(crate) fn named_in_front(
     if verdict == Verdict::Term || matches!(check.standing(), Standing::Erased) {
         return Ok((typed, false));
     }
-    let members = check.undecided_since(mark).to_vec();
     let top_level = !check.elaboration.context.any::<Front>();
     let Some(mut writing) = take(check) else {
         if verdict == Verdict::Undecided {
             // It stands where it is: refused where a member it leans on
             // is an action.
             let spot = check.elaboration.place(at_node(node)).spot();
-            for member in members {
-                check.lean(member, spot);
-            }
-            check.bound_since(mark);
+            check.stands_leaning(mark, spot)?;
             return Ok((typed, false));
         }
         return Err(if top_level {
@@ -214,17 +210,9 @@ pub(crate) fn named_in_front(
             )
         });
     };
-    let bound = bind(
-        check,
-        &mut writing,
-        (node, began, None),
-        typed,
-        (verdict, false),
-        &members,
-    );
+    let bound = bind(check, &mut writing, (node, began, None), typed, false);
     put(check, writing);
     let local = bound?;
-    check.bound_since(mark);
     stand_at(check, at_node(node));
     // The name stands as the part did: apart, where a rule takes it.
     let name = Check::part_apart(check, |check| check.variable(Fresh::NEW, local))?;
@@ -241,26 +229,12 @@ pub(crate) fn bound_local(
     began: &Began,
     typed: Typed,
 ) -> Elab<Option<luminus_rules::Local>> {
-    let mark = began.raised();
-    let verdict = match check.verdict_since(mark) {
-        _ if matches!(check.standing(), Standing::Erased) => Verdict::Term,
-        verdict => verdict,
-    };
-    let members = check.undecided_since(mark).to_vec();
     let Some(mut writing) = take(check) else {
         return Ok(None);
     };
-    let bound = bind(
-        check,
-        &mut writing,
-        (node, began, None),
-        typed,
-        (verdict, false),
-        &members,
-    );
+    let bound = bind(check, &mut writing, (node, began, None), typed, false);
     put(check, writing);
     let local = bound?;
-    check.bound_since(mark);
     stand_at(check, at_node(node));
     Ok(Some(local))
 }
@@ -294,7 +268,7 @@ pub(crate) fn opened(
     if !tuple {
         return Ok(Some(vec![local]));
     }
-    opened_names(check, node, began, local, count)
+    opened_names(check, node, local, count)
 }
 
 /// A local of a tuple type, bound in front of the statement in work,
@@ -304,14 +278,12 @@ pub(crate) fn opened(
 pub(crate) fn opened_names(
     check: &mut Elaborator<'_>,
     node: Node,
-    began: &Began,
     local: luminus_rules::Local,
     count: usize,
 ) -> Elab<Option<Vec<luminus_rules::Local>>> {
     let Some(bindings) = opened_local(check, local, count)? else {
         return Ok(None);
     };
-    check.bound_since(began.raised());
     stand_at(check, at_node(node));
     let mut locals = Vec::with_capacity(bindings.len());
     for binding in bindings {
@@ -451,23 +423,12 @@ pub(crate) fn bound_named<'s>(
     typed: Typed,
     name: &'s str,
 ) -> Elab<Option<luminus_rules::Local>> {
-    let mark = began.raised();
-    let verdict = check.verdict_since(mark);
-    let members = check.undecided_since(mark).to_vec();
     let Some(mut writing) = take(check) else {
         return Ok(None);
     };
-    let bound = bind(
-        check,
-        &mut writing,
-        (node, began, Some(name)),
-        typed,
-        (verdict, false),
-        &members,
-    );
+    let bound = bind(check, &mut writing, (node, began, Some(name)), typed, false);
     put(check, writing);
     let local = bound?;
-    check.bound_since(mark);
     stand_at(check, at_node(node));
     Ok(Some(local))
 }
@@ -486,14 +447,7 @@ pub(crate) fn bound(
     let Some(mut writing) = take(check) else {
         return Ok(Err(typed));
     };
-    let bound = bind(
-        check,
-        &mut writing,
-        (node, began, None),
-        typed,
-        (Verdict::Term, false),
-        &[],
-    );
+    let bound = bind(check, &mut writing, (node, began, None), typed, false);
     put(check, writing);
     let local = bound?;
     stand_at(check, at_node(node));
@@ -513,14 +467,7 @@ pub(crate) fn constant(
     let Some(mut writing) = take(check) else {
         return Ok(Err(typed));
     };
-    let bound = bind(
-        check,
-        &mut writing,
-        (node, began, None),
-        typed,
-        (Verdict::Term, true),
-        &[],
-    );
+    let bound = bind(check, &mut writing, (node, began, None), typed, true);
     put(check, writing);
     let local = bound?;
     stand_at(check, at_node(node));
@@ -539,14 +486,7 @@ pub(crate) fn bound_constant<'s>(
     let Some(mut writing) = take(check) else {
         return Ok(None);
     };
-    let bound = bind(
-        check,
-        &mut writing,
-        (node, began, Some(name)),
-        typed,
-        (Verdict::Term, true),
-        &[],
-    );
+    let bound = bind(check, &mut writing, (node, began, Some(name)), typed, true);
     put(check, writing);
     Ok(Some(bound?))
 }
@@ -558,21 +498,13 @@ fn bind<'s>(
     writing: &mut Writing<'s>,
     (node, began, name): (Node, &Began, Option<&'s str>),
     typed: Typed,
-    (verdict, constant): (Verdict, bool),
-    members: &[Leaned],
+    constant: bool,
 ) -> Elab<luminus_rules::Local> {
     writing.reserve(check, 1);
     let text = as_written(check.elaboration.statement, node);
     let sequence = &mut writing.sequence;
     let binding = write_in_front(check, writing.statement, typed, |check, typed| {
-        check.bind_in_front(
-            sequence,
-            (typed, began),
-            verdict,
-            members,
-            Some(&text),
-            constant,
-        )
+        check.bind_in_front(sequence, (typed, began), Some(&text), constant)
     })?;
     // Entered once, under the name it has from here on.
     check.elaboration.enter(name, binding);
@@ -584,7 +516,6 @@ fn bind<'s>(
         check.elaboration.logs.as_written.insert(local, text);
     }
     decided_late(check, binding)?;
-    writing.holds.join(verdict, members);
     Ok(local)
 }
 
@@ -676,24 +607,20 @@ pub(crate) struct Reservation {
 pub(crate) fn settle(
     check: &mut Elaborator<'_>,
     reservation: Reservation,
-    (verdict, members): (Verdict, Vec<Leaned>),
+    gave: &luminus_rules::WalkGave,
 ) -> Elab<()> {
+    let verdict = gave.verdict();
     let local = reservation.reserved.local();
     let unknown = reservation.reserved.unknown();
-    check.settle_reserved(reservation.reserved, verdict, &members)?;
+    check.settle_reserved(reservation.reserved, gave)?;
     decided_late(check, Value::Local(local))?;
     let run = &mut check.elaboration;
     run.reservations_open.retain(|(_, open)| *open != unknown);
     if !run.sequences_ended[reservation.serial as usize] && verdict != Verdict::Term {
-        run.logs
-            .held_late
-            .push((reservation.serial, verdict, members.clone()));
+        run.logs.held_late.push((reservation.serial, gave.clone()));
     }
     Ok(())
 }
-
-/// What a verdict leaned on, for the call that leaned on it.
-pub(crate) type Leaned = luminus_rules::Leaned;
 
 /// A part of the source as its name is written: its tokens with one space
 /// where the source has any, none after `(` or `[` nor before `)`, `]` or

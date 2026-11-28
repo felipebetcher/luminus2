@@ -815,7 +815,11 @@ impl<'s> Check<'s> {
     /// open in the writer, and the scope stands inside it. A `constant`
     /// is a part the checker computed (`Check::computed`). `began` is
     /// where the walk of the part began: the name is closed where what
-    /// was walked since is, as the rules read the statement.
+    /// was walked since is, as the rules read the statement, and what was
+    /// typed since is what the name binds: a call that is no term makes
+    /// it a new value, one that leans on a member not decided yet makes it
+    /// lean so, and from here on neither is counted unbound but in what
+    /// the sequence holds. The answer is the binding.
     ///
     /// # Errors
     ///
@@ -825,11 +829,13 @@ impl<'s> Check<'s> {
         &mut self,
         sequence: &mut Sequence,
         (mut part, began): (Typed, &crate::rules::count::Began),
-        verdict: Verdict,
-        members: &[Leaned],
         name: Option<&str>,
         constant: bool,
     ) -> Result<Value, Refusal> {
+        let mark = began.raised();
+        let verdict = self.verdict_since(mark);
+        let members = self.undecided_since(mark).to_vec();
+        let members = &members[..];
         // The name stands where the part did, once, in its statement:
         // what the part holds, whole, is the name's.
         let holding = part.holding_taken();
@@ -858,6 +864,8 @@ impl<'s> Check<'s> {
         });
         let name = name.map(|name| self.work.builder.name(name));
         self.named_in(sequence, name);
+        sequence.holds.join(verdict, members);
+        self.bound_since(mark);
         Ok(binding)
     }
 
@@ -925,7 +933,7 @@ impl<'s> Check<'s> {
     }
 
     /// Decides what the name of a statement reserved in front is, once
-    /// its part was walked, by the verdict of what was typed in it: a
+    /// its part was walked, by what the walk typed (`WalkGave`): a
     /// binding of the part, a new value, or a binding that leans on
     /// `members`, not decided yet. O(1).
     ///
@@ -935,9 +943,9 @@ impl<'s> Check<'s> {
     pub fn settle_reserved(
         &mut self,
         reserved: Reserved,
-        verdict: Verdict,
-        members: &[Leaned],
+        gave: &crate::rules::count::WalkGave,
     ) -> Result<(), Refusal> {
+        let (verdict, members) = (gave.verdict(), gave.members());
         let local = reserved.local;
         let depth = self.work.builder.unknown_depth(reserved.value);
         // The binder of the name, the innermost of the scope of the value.

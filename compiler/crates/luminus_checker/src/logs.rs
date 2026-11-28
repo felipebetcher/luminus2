@@ -275,7 +275,7 @@ logs! {
     /// What a statement reserved in front of a statement of a sequence
     /// gave once its part was walked, for the sequence to hold when it
     /// ends (`front::settle`).
-    held_late: Appended<(u32, luminus_rules::Verdict, Vec<crate::front::Leaned>)>,
+    held_late: Appended<(u32, luminus_rules::WalkGave)>,
     /// The fields written of locals with no address (`records.rs`).
     written_fields: Appended<crate::records::Written>,
     /// The part as written that each local bound in front with no name

@@ -1885,14 +1885,7 @@ fn bound_with_type(
 ) -> Elab<Typed> {
     let depth = check.elaboration.scope.len();
     let mut writing = Writing::new(check, 1, None);
-    let binding = check.bind_in_front(
-        &mut writing.sequence,
-        (typed, began),
-        luminus_rules::Verdict::Term,
-        &[],
-        None,
-        false,
-    )?;
+    let binding = check.bind_in_front(&mut writing.sequence, (typed, began), None, false)?;
     writing.entered(check, None, binding);
     let Value::Local(local) = binding else {
         return Err(luminus_rules::Wrong::Malformed.into());

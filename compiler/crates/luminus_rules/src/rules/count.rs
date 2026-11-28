@@ -387,11 +387,36 @@ impl Began {
     }
 }
 
+/// What a walk taken up typed that it did not bind (`Check::resumed`):
+/// whether it holds a call that is no term, and the members not decided
+/// yet it leans on. Only the rules make one, so whoever settles a
+/// statement reserved for the walk (`Check::settle_reserved`) settles it
+/// by what the walk typed.
+#[derive(Clone, Debug)]
+pub struct WalkGave {
+    verdict: Verdict,
+    members: Vec<Leaned>,
+}
+
+impl WalkGave {
+    /// Whether it holds a call that is no term.
+    #[must_use]
+    pub fn verdict(&self) -> Verdict {
+        self.verdict
+    }
+
+    /// The members not decided yet it leans on.
+    #[must_use]
+    pub fn members(&self) -> &[Leaned] {
+        &self.members
+    }
+}
+
 /// What a sequence holds of the calls bound in front of its statements:
 /// one verdict joined over them, and the members not decided yet it
 /// leans on.
 #[derive(Clone, Debug)]
-pub struct Holds {
+pub(crate) struct Holds {
     verdict: Verdict,
     members: Vec<Leaned>,
 }
@@ -407,7 +432,7 @@ impl Default for Holds {
 
 impl Holds {
     /// Joins what one more part bound in front holds.
-    pub fn join(&mut self, verdict: Verdict, members: &[Leaned]) {
+    pub(crate) fn join(&mut self, verdict: Verdict, members: &[Leaned]) {
         self.verdict = self.verdict.max(verdict);
         if verdict == Verdict::Undecided {
             self.members.extend_from_slice(members);
@@ -1707,9 +1732,43 @@ impl<'s> Check<'s> {
     /// Says that the calls typed since a mark are bound: a statement in
     /// front of the one in work names what they give, or a function
     /// holds them in its body. O(1).
-    pub fn bound_since(&mut self, mark: Raised) {
+    pub(crate) fn bound_since(&mut self, mark: Raised) {
         self.count.new_values = mark.new;
         self.count.undecided.truncate(mark.undecided as usize);
+    }
+
+    /// Says that what was typed since `mark` stands in the sequence and no
+    /// longer in the statement in work: the entry of a label, whose calls
+    /// give the value of the sequence from there. The sequence holds it
+    /// (`sequence_ends`). O(the members leaned on since).
+    pub fn held_by_sequence(
+        &mut self,
+        sequence: &mut crate::rules::typing::Sequence,
+        mark: Raised,
+    ) {
+        let verdict = self.verdict_since(mark);
+        sequence.holds.join(verdict, self.undecided_since(mark));
+        self.bound_since(mark);
+    }
+
+    /// Says that what was typed since `mark`, which leans on members not
+    /// decided yet and holds no call that is no term, stands where it is:
+    /// each member it leans on is leaned on at `spot`, refused where the
+    /// end of the block finds it an action. O(those members).
+    ///
+    /// # Errors
+    ///
+    /// `NewValueInsideExpression` where a call that is no term was typed
+    /// since: that one needs a name.
+    pub fn stands_leaning(&mut self, mark: Raised, spot: Spot) -> Result<(), Wrong> {
+        if self.verdict_since(mark) == Verdict::NoTerm {
+            return Err(Wrong::NewValueInsideExpression);
+        }
+        for member in self.undecided_since(mark).to_vec() {
+            self.lean(member, spot);
+        }
+        self.bound_since(mark);
+        Ok(())
     }
 
     /// Refuses a subject that gives a new value: a value a rule looks at
@@ -2363,7 +2422,7 @@ impl<'s> Check<'s> {
         later: &Later,
         kept: K,
         walk: impl FnOnce(&mut D, K) -> T,
-    ) -> Result<(T, Verdict), Wrong> {
+    ) -> Result<(T, WalkGave), Wrong> {
         let resuming = driver.check().resume_begins(later)?;
         let answer = walk(driver, kept);
         Ok(driver.check().resume_ends(resuming, answer))
@@ -2393,7 +2452,7 @@ impl<'s> Check<'s> {
         })
     }
 
-    fn resume_ends<T>(&mut self, resuming: Resuming, answer: T) -> (T, Verdict) {
+    fn resume_ends<T>(&mut self, resuming: Resuming, answer: T) -> (T, WalkGave) {
         let Resuming {
             erased,
             tracked,
@@ -2406,7 +2465,11 @@ impl<'s> Check<'s> {
             opened,
         } = resuming;
         if !self.bracket_closes(opened) {
-            return (answer, Verdict::Term);
+            let gave = WalkGave {
+                verdict: Verdict::Term,
+                members: Vec::new(),
+            };
+            return (answer, gave);
         }
         if let Some((_, record)) = splice {
             self.count.writing.pop();
@@ -2418,9 +2481,12 @@ impl<'s> Check<'s> {
         self.count.checked = checked;
         self.count.flows = flows;
         self.count.place = place;
-        let raised = self.verdict_since(around);
+        let gave = WalkGave {
+            verdict: self.verdict_since(around),
+            members: self.undecided_since(around).to_vec(),
+        };
         self.bound_since(around);
-        (answer, raised)
+        (answer, gave)
     }
 
     /// Opens a record of its own for a part (`Check::part`), which is
@@ -2572,18 +2638,24 @@ impl<'s> Check<'s> {
         self.count.taken_early.push(record);
     }
 
-    /// Says that what was just written holds a call that is no term:
-    /// the value of the statement in work, where a part walked later
-    /// found one.
-    pub fn gives_new_value(&mut self) {
-        self.count.new_values += 1;
+    /// Says that the value of the statement in work holds what a walk
+    /// taken up in it typed (`Check::resumed`), which the rules made: a
+    /// call that is no term, or one that leans on a member not decided
+    /// yet. Whoever drives says it where the walk stood in the statement
+    /// in work and no statement was reserved for it.
+    pub fn walk_gives(&mut self, gave: WalkGave) {
+        let holds = Holds {
+            verdict: gave.verdict,
+            members: gave.members,
+        };
+        self.gives(&holds);
     }
 
     /// Says that what was just written holds what a sequence holds: a
     /// part bound in front of a statement of it was counted as bound
     /// there, and the sequence, as a part of what holds it, gives a new
     /// value, or one where a member not decided yet is an action.
-    pub fn gives(&mut self, holds: &Holds) {
+    pub(crate) fn gives(&mut self, holds: &Holds) {
         match holds.verdict {
             Verdict::NoTerm => self.count.new_values += 1,
             Verdict::Undecided => self.count.undecided.extend_from_slice(&holds.members),

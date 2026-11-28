@@ -1915,10 +1915,7 @@ impl Rows {
                 }
             }
         }
-        let verdict = check.verdict_since(mark);
-        let members = check.undecided_since(mark).to_vec();
-        writing.holds.join(verdict, &members);
-        check.bound_since(mark);
+        check.held_by_sequence(&mut writing.sequence, mark);
         Ok(())
     }
 
