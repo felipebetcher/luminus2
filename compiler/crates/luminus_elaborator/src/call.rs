@@ -453,11 +453,9 @@ pub(crate) fn argument(
     match entry {
         // A `_` given to a token, or to a binder given last, is left out.
         Some(entry)
-            if matches!(
-                check.elaboration.statement.expression(entry),
-                Expression::Hole
-            ) && (crate::tokens::goes_last(check, parameter.position)
-                || one_token(check, &parameter)?) =>
+            if crate::expression::left_out(check, Some(entry))
+                && (crate::tokens::goes_last(check, parameter.position)
+                    || one_token(check, &parameter)?) =>
         {
             left_out(check, entry, parameter, sign)
         }
