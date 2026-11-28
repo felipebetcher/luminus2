@@ -187,6 +187,28 @@ pub(crate) fn difference(
     numbers.difference(high, low)
 }
 
+/// Whether `low <= high` is proved where the search stands, or `low <
+/// high` where `strict`; where it is not, what the arithmetic found
+/// against it.
+pub(crate) fn proved_order(
+    check: &mut Elaborator<'_>,
+    node: Node,
+    (low, high): (Value, Value),
+    strict: bool,
+) -> Elab<Result<(), String>> {
+    let mut numbers = Numbers {
+        check,
+        node,
+        why: String::new(),
+        stopped: None,
+    };
+    let proved = match strict {
+        true => numbers.below(low, high)?,
+        false => numbers.at_most(low, high)?,
+    };
+    Ok(if proved { Ok(()) } else { Err(numbers.why) })
+}
+
 /// Whether a number computes to 0.
 pub(crate) fn is_zero(check: &mut Elaborator<'_>, number: Value) -> Elab<bool> {
     Ok(check

@@ -99,8 +99,10 @@ checker asks whether its address is the same as the one asked or apart from it
   ([Limits](errors.md#limits)), so a larger budget never changes the answer;
 - otherwise one proved the same answers, whatever is known of the others;
 - one proved apart does not;
-- where none is proved the same, one neither proved the same nor apart is
-  LUS4008, with the counterexample of
+- where none is proved the same, one above what is asked is cut down to it,
+  and those below it, or holding some of its cells, are mended into it
+  (Cutting and mending, below); one neither proved the same, apart, nor in
+  one of those places is LUS4008, with the counterexample of
   [Decided arithmetic](proofs.md#decided-arithmetic);
 - where all are proved apart, there is no access (LUS4018).
 
@@ -254,7 +256,13 @@ proves the cover. A request for cells that nothing held covers is LUS4018.
   request falls in. The address and the content of each piece are as
   [At an index](memory.md#at-an-index) says, and their laws are rules of
   computation of `memory.lus`
-  ([Conversion and equality](theory.md#conversion-and-equality)).
+  ([Conversion and equality](theory.md#conversion-and-equality)). The
+  pieces that together cover what is asked are mended in the order of
+  their addresses. A range held that holds some of the cells asked and
+  others is cut at the edges of what is asked, and its piece inside is
+  mended with the others; where Decided arithmetic does not decide on
+  which side of an edge it starts or ends, the request is LUS4008, with the
+  counterexample.
 - **By part.** A token of part `p` is **split** into two at the same address
   and content whose parts sum to `p`, and two parts are **joined**, through
   the instance of `Fractional` of its former.

@@ -47,3 +47,24 @@ read_back = function (at: Pointer(Array(u64, 3)), held: Access(at, [.Uninitializ
     (got, same = read, access) = read_at(at = at, i = 1);
     (got = got, held = access)
 };
+
+// A range held that holds some of the cells asked and others is cut at
+// the edges of what is asked, and its piece inside is mended with the
+// others (`language/tokens.md`, Cutting and mending).
+external touch: function (at: Pointer(Array(u64, 2)), held: Access(at, [.Uninitialized; 2]) = _) -> (held: Access(at, [.Uninitialized; 2]));
+across = function (at: Pointer(Array(u64, 4)), held: Access(at, [.Uninitialized; 4])) -> (held: Access(at, [.Uninitialized; 4])) {
+    (piece = first, same = first_same) = slice(at = at, from = 0, count = 2);
+    touch(at = first);
+    (piece = middle, same = middle_same) = slice(at = at, from = 1, count = 2);
+    touch(at = middle);
+    (held = _)
+};
+// Where the arithmetic does not decide on which side of an edge a range
+// starts, the request is in doubt, with the counterexample.
+undecided = function (at: Pointer(Array(u64, 4)), i: u64, inside: i < 2, held: Access(at, [.Uninitialized; 4])) -> (held: Access(at, [.Uninitialized; 4])) {
+    (piece = first, same = first_same) = slice(at = at, from = 0, count = 2);
+    touch(at = first);
+    (piece = middle, same = middle_same) = slice(at = at, from = i, count = 2);
+    touch(at = middle); //~ ERROR LUS4008
+    (held = _)
+};

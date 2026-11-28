@@ -727,3 +727,80 @@ pub(super) fn forgotten_at(
         None => Err(missing(check, node, None, None)),
     }
 }
+
+/// The piece of a token of an array that holds some of the cells asked
+/// and others, cut at the edges of what is asked: at the first cell asked
+/// where the token starts before it, and at the end asked where the token
+/// ends past it, each side decided by arithmetic. Where a side is not
+/// decided, what the arithmetic found against it. None where the token is
+/// no range below the steps of the address asked. Silicon takes a request
+/// from every chunk that meets it
+/// (`QuantifiedChunkSupport.removePermissions`).
+pub(super) fn inside(
+    check: &mut Elaborator<'_>,
+    node: Node,
+    asked: &Asked,
+    at: usize,
+    held: Held,
+) -> Elab<Option<Result<Held, String>>> {
+    use crate::addresses::proved_order;
+    let Some(pointed) = pointed(check, asked)? else {
+        return Ok(None);
+    };
+    let Some(shape) = crate::arrays::array_type(check, pointed)? else {
+        return Ok(None);
+    };
+    let target = crate::addresses::read(check, asked.arguments[at])?;
+    let zero = crate::arrays::natural_value(check, node, &[])?;
+    let (shared, first) = match target.steps.split_last() {
+        Some((&Step::Range { from, .. }, shared)) => (shared.to_vec(), from),
+        _ => (target.steps.clone(), zero),
+    };
+    let end = crate::addresses::sum(check, first, shape.length)?;
+    let theirs = argument_of(check, held.type_, at)?;
+    let read = crate::addresses::read(check, theirs)?;
+    let Some((&Step::Range { from: start, count }, steps)) = read.steps.split_last() else {
+        return Ok(None);
+    };
+    let (asked_shared, their_shared) = (
+        crate::addresses::Address {
+            root: target.root,
+            steps: shared,
+        },
+        crate::addresses::Address {
+            root: read.root,
+            steps: steps.to_vec(),
+        },
+    );
+    if !matches!(
+        crate::addresses::relation(check, node, &asked_shared, &their_shared)?,
+        crate::addresses::Relation::Same
+    ) {
+        return Ok(None);
+    }
+    let finish = crate::addresses::sum(check, start, count)?;
+    // Where the piece inside starts, and how far into the token.
+    let (from, low) = match proved_order(check, node, (first, start), false)? {
+        Ok(()) => (zero, start),
+        Err(why) => match proved_order(check, node, (start, first), true)? {
+            Ok(()) => (
+                crate::addresses::difference(check, node, first, start)?,
+                first,
+            ),
+            Err(_) => return Ok(Some(Err(why))),
+        },
+    };
+    // Where it ends: the token's own end, the cells left past the start
+    // as the cut writes them, or the end asked.
+    let cells = match proved_order(check, node, (finish, end), false)? {
+        Ok(()) => match crate::addresses::is_zero(check, from)? {
+            true => count,
+            false => library(check, Role::TruncatedDifference, &[count, from])?,
+        },
+        Err(why) => match proved_order(check, node, (end, finish), true)? {
+            Ok(()) => crate::addresses::difference(check, node, end, low)?,
+            Err(_) => return Ok(Some(Err(why))),
+        },
+    };
+    Ok(cut_by(check, node, held, Step::Range { from, count: cells })?.map(Ok))
+}

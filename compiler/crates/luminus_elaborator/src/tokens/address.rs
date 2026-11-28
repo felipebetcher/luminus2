@@ -29,10 +29,34 @@ pub(super) fn by_address(
     let Compared {
         mut same,
         mut below,
-        covered,
-        doubt,
+        mut covered,
+        overlapping,
+        mut doubt,
         spent,
     } = compared(check, node, asked, at, given)?;
+    // A token that holds some of the cells asked and others is cut at the
+    // edges of what is asked, and its piece inside is mended with the
+    // others; one whose edges are not decided is in doubt.
+    if same.is_empty() && below.is_empty() && moves {
+        for held in overlapping {
+            match super::sliced::inside(check, node, asked, at, held)? {
+                Some(Ok(piece)) => covered.push(piece),
+                Some(Err(why)) => {
+                    doubt.get_or_insert(why);
+                }
+                None => {
+                    doubt.get_or_insert_with(|| {
+                        "a token in scope holds some of the cells asked and not all of them"
+                            .to_string()
+                    });
+                }
+            }
+        }
+    } else if !overlapping.is_empty() {
+        doubt.get_or_insert_with(|| {
+            "a token in scope holds some of the cells asked and not all of them".to_string()
+        });
+    }
     // A token above the address asked is cut down to it, one step at a
     // time; pieces below it are mended where their shell is at it, and
     // joined with those at it (`language/tokens.md`, What a request
@@ -158,6 +182,8 @@ struct Compared {
     below: Vec<Above>,
     /// Those below it, pieces of what is asked.
     covered: Vec<Held>,
+    /// Those that hold some of the cells asked and others.
+    overlapping: Vec<Held>,
     /// What was found where one is neither the same nor apart.
     doubt: Option<String>,
     /// Those a use on the path spent, with where.
@@ -181,6 +207,7 @@ fn compared(
     let mut same = Vec::new();
     let mut below = Vec::new();
     let mut covered = Vec::new();
+    let mut overlapping = Vec::new();
     let mut doubt = None;
     let mut seen = Vec::with_capacity(live.len());
     for held in live {
@@ -192,7 +219,7 @@ fn compared(
             (at, address),
             held,
             true,
-            (&mut same, &mut below, &mut covered),
+            (&mut same, &mut below, &mut covered, &mut overlapping),
             &mut doubt,
         )?;
     }
@@ -209,7 +236,7 @@ fn compared(
                 (at, address),
                 held,
                 false,
-                (&mut same, &mut below, &mut covered),
+                (&mut same, &mut below, &mut covered, &mut overlapping),
                 &mut doubt,
             )?;
         }
@@ -219,6 +246,7 @@ fn compared(
         same,
         below,
         covered,
+        overlapping,
         doubt,
         spent,
     })
@@ -233,7 +261,17 @@ pub(super) fn mended_below(
     asked: &Asked,
     at: usize,
 ) -> Elab<Option<Held>> {
-    let Compared { covered, .. } = compared(check, node, asked, at, None)?;
+    let Compared {
+        mut covered,
+        overlapping,
+        ..
+    } = compared(check, node, asked, at, None)?;
+    for held in overlapping {
+        match super::sliced::inside(check, node, asked, at, held)? {
+            Some(Ok(piece)) => covered.push(piece),
+            Some(Err(_)) | None => return Ok(None),
+        }
+    }
     if covered.is_empty() {
         return Ok(None);
     }
@@ -329,7 +367,12 @@ pub(super) fn compare(
     (at, address): (usize, Value),
     held: Held,
     linked: bool,
-    (same, below, covered): (&mut Vec<AtAddress>, &mut Vec<Above>, &mut Vec<Held>),
+    (same, below, covered, overlapping): (
+        &mut Vec<AtAddress>,
+        &mut Vec<Above>,
+        &mut Vec<Held>,
+        &mut Vec<Held>,
+    ),
     doubt: &mut Option<String>,
 ) -> Elab<()> {
     use crate::addresses::Relation;
@@ -351,9 +394,7 @@ pub(super) fn compare(
         }
         Relation::Apart => return Ok(()),
         Relation::Overlap => {
-            doubt.get_or_insert_with(|| {
-                "a token in scope holds some of the cells asked and not all of them".to_string()
-            });
+            overlapping.push(held);
             return Ok(());
         }
         Relation::Doubt(why) => {
