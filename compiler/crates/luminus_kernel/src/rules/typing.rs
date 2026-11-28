@@ -1342,19 +1342,6 @@ impl<'s> Check<'s> {
         Ok(Fitted::new((), waiting, false))
     }
 
-    /// `fits` with the levels aside: whether a type weighed before its
-    /// member is mentioned (`declared_type_of`), which is read at no site
-    /// and so names no level, has the shape of the type expected. The
-    /// mention then written is at a site of its own, and its rule asks
-    /// its levels.
-    ///
-    /// # Errors
-    ///
-    /// As `fits`, but for `Level`.
-    pub fn fits_shape(&mut self, found: Value, expected: Value) -> Rule<Fitted<()>> {
-        self.levels_aside(|check| check.fits(found, expected))
-    }
-
     /// Whether a type found fits the type expected, as `fits`, where the
     /// comparison is not blocked; where it is, the pairs and the two
     /// types, for whoever goes on from them (`fitted_after`).

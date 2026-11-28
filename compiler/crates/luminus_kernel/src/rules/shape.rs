@@ -888,13 +888,23 @@ impl<'s> Check<'s> {
     }
 
     /// The type a member is declared at, read before the member is
-    /// mentioned: at no site, and with nothing counted, for whoever
-    /// weighs how to write a mention.
+    /// mentioned, with nothing counted, for whoever weighs how to write a
+    /// mention. A check that keeps the levels of the block it writes
+    /// reads it at a site of its own (`member_site`), so its levels have
+    /// names and a rule given the type compares them; any other reads it
+    /// at no site.
     ///
     /// # Errors
     ///
     /// `Undeclared` where the member has no type yet.
     pub fn declared_type_of(&mut self, target: Target) -> Result<Value, Wrong> {
+        if self.writes() && self.keeps_facts() {
+            let site = self.member_site(target)?;
+            self.enter_erased();
+            let type_ = self.mention_type(target, site);
+            self.leave();
+            return type_;
+        }
         let root = self.state.root;
         let global = self.state.resolve(&self.work, root, target);
         self.state.type_by_rule(&self.work, global)

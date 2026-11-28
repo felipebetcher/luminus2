@@ -379,6 +379,14 @@ impl<'s> Check<'s> {
                 // read there, so the pair kept compares it with the value
                 // stated over the same locals.
                 let environment = self.environment_naming(naming)?;
+                // A type that waits is of some sort, at a level of its
+                // own: the type the entry is given raises it.
+                let type_ = match type_ {
+                    Value::Sort(None, level) if level == crate::rules::level::Found::LOWEST => {
+                        self.some_sort()?
+                    }
+                    other => other,
+                };
                 let (entry, term) = self.unknown_in(type_, environment)?;
                 let written = self.evaluate(term, environment)?;
                 self.stated_waits_on(entry, written, value, on);
@@ -421,13 +429,20 @@ impl<'s> Check<'s> {
     ///
     /// None yet: making an unknown refuses nothing.
     pub fn type_hole(&mut self) -> Result<(Unknown, Typed), Refusal> {
-        // Some type is a type at some level: a level of its own, which
-        // the type it is given raises, and no term writes.
+        let any = self.some_sort()?;
+        let any = self.expected(any);
+        self.hole(any)
+    }
+
+    /// A sort at a level of its own, which no term writes: the sort of
+    /// some type not known yet, which the type found raises. A level no
+    /// term writes is eliminated where the block states its levels
+    /// (`facts.rs`, `Recorded::renumbered`). O(1).
+    fn some_sort(&mut self) -> Result<Value, Wrong> {
         let site = self.new_site()?;
         let root = self.state.root;
         let level = self.state.sort_level(&self.work, root, site)?;
-        let any = self.expected(Value::Sort(None, level));
-        self.hole(any)
+        Ok(Value::Sort(None, level))
     }
 
     /// The site a mention of a member of another block is read at, where
