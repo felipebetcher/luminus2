@@ -47,10 +47,13 @@ function, and `loops.rs` split into writes, labels and loops (`s3 f9`).
   (`PartStep::Rests`), and its one driver keeps through the door; a
   token whose address starts from a part is kept under no root
   (`Root::Waiting`); `is_whole` answers through the door.
+- [x] **A request whose address is left out** (`tests/tokens/open_address.lus`):
+  an open address chooses nothing; the request is answered as a former
+  with no address is, all its answers at one address
+  (`tokens/address.rs`, `at_open_address`).
 - [ ] **A type argument as a part** (below, 1).
 - [ ] **C**: the 24g items (half of the first holds:
   `tests/loops/label_entry.lus`) (below, 2).
-- [ ] **A request whose address is an unknown** (below, 3).
 
 ## What is left, in order
 
@@ -180,19 +183,6 @@ function, and `loops.rs` split into writes, labels and loops (`s3 f9`).
      on the path: `count` as it was, `mark` the token the search finds
      where `held.mark` was spent (`carried_operand`, as a token spent and
      given back is found for a carried token itself).
-
-3. **A request whose address is an unknown.** `language/tokens.md`,
-   Where the search runs: a request that mentions an unknown that is no
-   open argument of its call waits for the end of its statement, and is
-   answered there where exactly one token answers it. A request at an
-   address left out is LUS2002 instead, outside a loop too:
-   ```
-   (Pointer, Access) = std.memory;
-   plain = function (a: Pointer(u64), access: Access(a, 0))
-       -> (last: ghost Pointer(u64) = _, access: Access(last, 0) = _) { };
-   ```
-   With the address of a carried token a part, this is what lets an exit
-   give a token whose address opened with its address left out.
 
 Each item lands by `./land.sh` when it passes: `net=programs`, the
 structure test, and `net=meetings pairs=all` where it changes how rules

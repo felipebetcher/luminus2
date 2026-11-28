@@ -208,6 +208,17 @@ pub(super) fn read(check: &mut Elaborator<'_>, type_: Value) -> Elab<Option<Aske
 /// given last are those `given_last_in` finds. O(the unknowns held, and
 /// the nodes of the argument down to what stands for a binder).
 pub(crate) fn is_open(check: &mut Elaborator<'_>, value: Value) -> Elab<bool> {
+    if holds_unknown(check, value)? {
+        return Ok(true);
+    }
+    let mut last = Vec::new();
+    super::given_last_in(check, value, &mut last)?;
+    Ok(!last.is_empty())
+}
+
+/// Whether a value holds an unknown that is no proof: an argument open
+/// otherwise than by a binder its call gives last. O(the unknowns held).
+pub(crate) fn holds_unknown(check: &mut Elaborator<'_>, value: Value) -> Elab<bool> {
     for unknown in check.unknowns_held(value)? {
         let proof = match check.entry_type(unknown) {
             Some(type_) => check.is_proposition(type_)?,
@@ -217,9 +228,7 @@ pub(crate) fn is_open(check: &mut Elaborator<'_>, value: Value) -> Elab<bool> {
             return Ok(true);
         }
     }
-    let mut last = Vec::new();
-    super::given_last_in(check, value, &mut last)?;
-    Ok(!last.is_empty())
+    Ok(false)
 }
 
 /// How an argument a request leaves open matches a candidate's.
@@ -569,6 +578,20 @@ pub(super) fn by_arguments(
         && let Some(not_held) = not_held
     {
         return Err(crate::log_entries::not_held(check, at_node(node), not_held));
+    }
+    // Where the address is open, the candidates that answer are the
+    // pieces of one token only where they stand at one address: tokens at
+    // two are two answers (`address.rs`, `at_open_address`).
+    if let Some(at) = asked.roles.address
+        && let [first, rest @ ..] = &fitting[..]
+    {
+        let address = argument_of(check, first.held.type_, at)?;
+        for fit in rest {
+            let theirs = argument_of(check, fit.held.type_, at)?;
+            if !check.converts_as_it_stands(theirs, address)? {
+                return Err(several(check, node, fitting.iter().map(|fit| &fit.held)));
+            }
+        }
     }
     // A token with a part is taken by part: the pieces that answer but
     // for their part are one token (`address.rs`, `taken`).
