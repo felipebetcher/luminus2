@@ -101,7 +101,7 @@ pub struct Young {
 impl Young {
     /// Where the table of the node of a cell stood.
     #[inline]
-    pub fn of(&self, cell: &Cell) -> usize {
+    pub(crate) fn of(&self, cell: &Cell) -> usize {
         match cell {
             Cell::Unfolded(_) => self.neutrals,
             Cell::Forced(_) => self.suspensions,
@@ -144,7 +144,7 @@ fn optional<V: Visitor + ?Sized>(value: &mut Option<Value>, visitor: &mut V) {
 
 impl ClosureNode {
     #[inline]
-    pub fn each<V: Visitor + ?Sized>(&mut self, visitor: &mut V) {
+    pub(crate) fn each<V: Visitor + ?Sized>(&mut self, visitor: &mut V) {
         visitor.environment(&mut self.environment);
     }
 }
@@ -200,7 +200,7 @@ impl LocalNode {
 }
 
 impl Elimination {
-    pub fn each<V: Visitor + ?Sized>(&mut self, visitor: &mut V) {
+    pub(crate) fn each<V: Visitor + ?Sized>(&mut self, visitor: &mut V) {
         match self {
             Self::Apply(arguments) => visitor.arguments(arguments),
             Self::Match(closure) | Self::Take(closure, _) | Self::Address(closure, _) => {
@@ -808,7 +808,7 @@ impl Visitor for Mover<'_> {
 impl Region {
     /// Says that the outermost run of the machine begins: what is made
     /// from here on is young.
-    pub fn run_begins(&mut self) {
+    pub(crate) fn run_begins(&mut self) {
         self.written.clear();
         self.young = Some(Young {
             closures: self.closures.len(),
@@ -835,13 +835,13 @@ impl Region {
 
     /// Says that the run ended: what it left is as old as the rest.
     #[inline]
-    pub fn run_ends(&mut self) {
+    pub(crate) fn run_ends(&mut self) {
         self.young = None;
         self.written.clear();
     }
 
     /// How many nodes and slots the run in work made and still holds.
-    pub fn young_nodes(&self) -> usize {
+    pub(crate) fn young_nodes(&self) -> usize {
         let Some(young) = &self.young else {
             return 0;
         };
@@ -945,7 +945,7 @@ impl Region {
     /// Drops what the run in work made that nothing reaches, and slides
     /// the rest down. `roots` shows a visitor each value the machine
     /// holds, and is asked twice: to keep, then to rename.
-    pub fn collect(&mut self, roots: &mut dyn FnMut(&mut dyn Visitor)) {
+    pub(crate) fn collect(&mut self, roots: &mut dyn FnMut(&mut dyn Visitor)) {
         let Some(young) = self.young else {
             return;
         };

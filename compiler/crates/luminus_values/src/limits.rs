@@ -24,7 +24,7 @@ impl Wrong {
     /// is the rules' to say; here it is malformed.
     #[must_use]
     #[inline]
-    pub fn of_levels(wrong: luminus_levels::Wrong) -> Self {
+    pub(crate) fn of_levels(wrong: luminus_levels::Wrong) -> Self {
         match wrong {
             luminus_levels::Wrong::Malformed | luminus_levels::Wrong::Level => Self::Malformed,
             luminus_levels::Wrong::Steps => Self::Bound(Budget::Steps),
@@ -165,21 +165,21 @@ impl Bounds {
     /// Whether a shortcut is taken.
     #[inline]
     #[must_use]
-    pub fn takes(self, shortcut: Shortcut) -> bool {
+    pub(crate) fn takes(self, shortcut: Shortcut) -> bool {
         self.off & (1 << shortcut as u8) == 0
     }
 
     /// The steps evaluation may take.
     #[inline]
     #[must_use]
-    pub fn steps(self) -> u64 {
+    pub(crate) fn steps(self) -> u64 {
         self.steps
     }
 
     /// The bytes evaluation may hold.
     #[inline]
     #[must_use]
-    pub fn space(self) -> usize {
+    pub(crate) fn space(self) -> usize {
         self.space
     }
 }

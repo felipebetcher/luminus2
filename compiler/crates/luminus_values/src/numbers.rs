@@ -225,7 +225,7 @@ impl Call {
     /// Whether the function called is a definition, which answers in
     /// place of the computation where the shortcut is not taken.
     #[inline]
-    pub fn is_definition(&self) -> bool {
+    pub(crate) fn is_definition(&self) -> bool {
         self.function.is_some()
     }
 }
@@ -462,7 +462,10 @@ impl<'s> State<'s> {
     /// # Errors
     ///
     /// `Bound` where the number one less cannot be held (`magnitude`).
-    pub fn constructor_parts(&mut self, value: Value) -> Result<Option<(u32, Arguments)>, Wrong> {
+    pub(crate) fn constructor_parts(
+        &mut self,
+        value: Value,
+    ) -> Result<Option<(u32, Arguments)>, Wrong> {
         let Value::Literal(literal) = value else {
             return Ok(None);
         };
@@ -669,7 +672,7 @@ impl<'s> State<'s> {
     /// Its second slot (`Operands::held`) keeps what it is more than as
     /// the call or a constructor held it: the operand as written, or the
     /// field a layer read, never the value opening gave.
-    pub fn operand_opened(
+    pub(crate) fn operand_opened(
         &mut self,
         work: &TermBuilder<'s>,
         slots: Operands,
@@ -716,13 +719,13 @@ impl<'s> State<'s> {
     /// opened, and after them what each is more than as it was held. The
     /// collection reads the run whole (`Pending::Operand`).
     #[inline]
-    pub fn operand_slots(&mut self, call: &Call) -> Arguments {
+    pub(crate) fn operand_slots(&mut self, call: &Call) -> Arguments {
         self.region.reserve(2 * call.operands as usize)
     }
 
     /// The two slots of an operand in a run `operand_slots` made.
     #[inline]
-    pub fn operand_at(call: &Call, opened: Arguments, position: u32) -> Operands {
+    pub(crate) fn operand_at(call: &Call, opened: Arguments, position: u32) -> Operands {
         Operands {
             slot: opened.start + position,
             held: opened.start + call.operands + position,
@@ -731,7 +734,7 @@ impl<'s> State<'s> {
 
     /// How many operands a call needs opened before it is computed.
     #[inline]
-    pub fn operands_read(call: &Call) -> u32 {
+    pub(crate) fn operands_read(call: &Call) -> u32 {
         call.operands
     }
 
@@ -755,7 +758,7 @@ impl<'s> State<'s> {
     ///
     /// `Bound` where a power of two would not fit the bytes of the
     /// check.
-    pub fn operate(
+    pub(crate) fn operate(
         &mut self,
         work: &TermBuilder<'s>,
         call: &Call,

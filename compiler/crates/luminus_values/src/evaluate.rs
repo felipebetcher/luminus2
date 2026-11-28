@@ -351,7 +351,7 @@ fn makes_a_node(form: Form<'_, Unknown>) -> bool {
 /// Whether a value is the weak head of whatever opens to it under every
 /// refinement: no neutral, no variable and no unknown, which may go on
 /// once a variable is defined or an unknown solved.
-pub fn is_whole(value: Value) -> bool {
+pub(crate) fn is_whole(value: Value) -> bool {
     !matches!(
         value,
         Value::Neutral(_) | Value::Local(_) | Value::Unknown(_) | Value::Suspended(_)
@@ -612,7 +612,7 @@ impl<'s> State<'s> {
 
     /// Whether evaluation takes a shortcut. O(1).
     #[inline]
-    pub fn takes(&self, shortcut: Shortcut) -> bool {
+    pub(crate) fn takes(&self, shortcut: Shortcut) -> bool {
         self.bounds.takes(shortcut)
     }
 
@@ -644,7 +644,7 @@ impl<'s> State<'s> {
     /// One level of a walk that nests, on a stack that grows: refused
     /// where the stack may grow no more.
     #[inline]
-    pub fn nested<T, E: From<Wrong>>(
+    pub(crate) fn nested<T, E: From<Wrong>>(
         &mut self,
         inside: impl FnOnce(&mut Self) -> Result<T, E>,
     ) -> Result<T, E> {
@@ -653,7 +653,7 @@ impl<'s> State<'s> {
     }
 
     #[inline]
-    pub fn block(&self, instance: Instance) -> Option<&'s Block> {
+    pub(crate) fn block(&self, instance: Instance) -> Option<&'s Block> {
         self.sources[self.region.instances[instance.0].source.0 as usize]
             .block
             .map(|block| &**block)
@@ -672,7 +672,7 @@ impl<'s> State<'s> {
 
     /// Whether a definition is stated or known to be an action: one that
     /// is not decided yet is read as none.
-    pub fn is_action(&self, work: &TermBuilder<'s>, global: Global) -> bool {
+    pub(crate) fn is_action(&self, work: &TermBuilder<'s>, global: Global) -> bool {
         match self.sources[global.source.0 as usize].block {
             None => {
                 self.region.read_position();
@@ -731,7 +731,7 @@ impl<'s> State<'s> {
     ///
     /// Time and space: O(the values reached), each once, on a stack of
     /// its own.
-    pub fn closed_as_they_stand(&mut self, arguments: Arguments) -> Result<bool, Wrong> {
+    pub(crate) fn closed_as_they_stand(&mut self, arguments: Arguments) -> Result<bool, Wrong> {
         use crate::value::Elimination;
         let mut stack = Vec::new();
         let mut seen: Set<Value> = Set::default();
@@ -1115,7 +1115,7 @@ impl<'s> State<'s> {
     /// Gives the values of a frame after its first `before` a new
     /// variable for each hypothesis, of the type stated for it under the
     /// values before it.
-    pub fn hypotheses(
+    pub(crate) fn hypotheses(
         &mut self,
         work: &TermBuilder<'s>,
         instance: Instance,
@@ -1159,7 +1159,7 @@ impl<'s> State<'s> {
 
     /// The free range of the term of a closure.
     #[inline]
-    pub fn free_range(&self, work: &TermBuilder<'s>, closure: ClosureNode) -> Depth {
+    pub(crate) fn free_range(&self, work: &TermBuilder<'s>, closure: ClosureNode) -> Depth {
         match self.block(closure.instance) {
             None => work.free_range(closure.term),
             Some(block) => block.free_range(closure.term),
@@ -1174,7 +1174,7 @@ impl<'s> State<'s> {
     }
 
     #[inline]
-    pub fn same_block(&self, left: Source, right: Source) -> bool {
+    pub(crate) fn same_block(&self, left: Source, right: Source) -> bool {
         match (
             self.sources[left.0 as usize].block,
             self.sources[right.0 as usize].block,
@@ -1211,7 +1211,12 @@ impl<'s> State<'s> {
 
     /// The member a target of a block names, the block read as its
     /// source. O(1) once resolved.
-    pub fn resolve_in(&mut self, work: &TermBuilder<'s>, source: Source, target: Target) -> Global {
+    pub(crate) fn resolve_in(
+        &mut self,
+        work: &TermBuilder<'s>,
+        source: Source,
+        target: Target,
+    ) -> Global {
         let import = match target {
             Target::Own(member) => return Global { source, member },
             Target::Imported(import) => import,

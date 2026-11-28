@@ -124,7 +124,7 @@ impl Reads {
     /// Adds an unknown the answer waits on beside those it met: the head
     /// of a value found to wait, which no read noted (`Region::met`).
     #[inline]
-    pub fn wait_on(&mut self, unknown: Unknown) {
+    pub(crate) fn wait_on(&mut self, unknown: Unknown) {
         if !self.unknowns.contains(&unknown) {
             self.unknowns.push(unknown);
         }
@@ -232,7 +232,7 @@ impl<K: Copy + Eq + Hash, V: Copy, L: Lasting> Answers<K, V, L> {
     /// Whether an answer is kept for a key, whatever it rests on: for a
     /// collection, which is told what a kept answer names.
     #[inline]
-    pub fn holds(&self, key: K) -> Option<V> {
+    pub(crate) fn holds(&self, key: K) -> Option<V> {
         self.entries.get(&key).map(|entry| entry.answer)
     }
 
@@ -362,7 +362,7 @@ impl<K: Copy + Eq + Hash, V: Copy, L: Lasting> Answers<K, V, L> {
 
     /// Drops every answer, with the refinements in force.
     #[inline]
-    pub fn clear(&mut self) {
+    pub(crate) fn clear(&mut self) {
         self.entries.clear();
         self.order.clear();
         self.living.clear();
@@ -374,7 +374,7 @@ impl<K: Copy + Eq + Hash, V: Copy, L: Lasting> Answers<K, V, L> {
     /// The keys kept from place `length` on that still hold their
     /// answer, with the answer.
     #[inline]
-    pub fn since(&self, length: usize) -> impl Iterator<Item = (K, V)> + '_ {
+    pub(crate) fn since(&self, length: usize) -> impl Iterator<Item = (K, V)> + '_ {
         self.order[length.min(self.order.len())..]
             .iter()
             .enumerate()
@@ -388,7 +388,11 @@ impl<K: Copy + Eq + Hash, V: Copy, L: Lasting> Answers<K, V, L> {
     /// their order, as a collection renames or drops what the keys name:
     /// `kept` gives the key and the answer to keep in its place, or none
     /// to drop it. What each read stays as it was. O(those answers).
-    pub fn keep_since(&mut self, length: usize, mut kept: impl FnMut(K, V) -> Option<(K, V)>) {
+    pub(crate) fn keep_since(
+        &mut self,
+        length: usize,
+        mut kept: impl FnMut(K, V) -> Option<(K, V)>,
+    ) {
         let length = length.min(self.order.len());
         let tail: Vec<K> = self.order.drain(length..).collect();
         let mut back = Vec::with_capacity(tail.len());

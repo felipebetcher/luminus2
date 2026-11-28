@@ -157,7 +157,7 @@ impl<'s> State<'s> {
     /// The instance under a mention: one for each instance and site, and
     /// for a mention with no site one for each block. `Malformed` where
     /// one site names two blocks.
-    pub fn instance_under(
+    pub(crate) fn instance_under(
         &mut self,
         at: Instance,
         site: Option<Site>,
@@ -224,7 +224,7 @@ impl<'s> State<'s> {
     /// stands at the block's levels, and the reading under the mention
     /// otherwise. A site that is a path names the reading it is the path
     /// of.
-    pub fn instance_of(
+    pub(crate) fn instance_of(
         &mut self,
         work: &TermBuilder<'s>,
         global: Global,

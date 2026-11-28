@@ -383,7 +383,7 @@ impl Mention {
     /// What tells two mentions apart: the reading, the block and the
     /// member.
     #[inline]
-    pub fn key(self) -> (Instance, u32, Member) {
+    pub(crate) fn key(self) -> (Instance, u32, Member) {
         (self.reading, self.global.source.0, self.global.member)
     }
 }
@@ -491,7 +491,7 @@ impl<'s> crate::evaluate::State<'s> {
 
     /// The former of the constructor a mention names, read where the
     /// constructor is; none for a member that is no constructor. O(1).
-    pub fn former_mention(
+    pub(crate) fn former_mention(
         &mut self,
         work: &TermBuilder<'s>,
         constructor: Mention,
@@ -1187,12 +1187,6 @@ impl SuspensionNode {
     pub fn closure(&self) -> ClosureNode {
         self.closure
     }
-
-    #[inline]
-    #[must_use]
-    pub fn forced(&self) -> Option<Value> {
-        self.forced
-    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -1230,12 +1224,6 @@ impl InstanceNode {
     #[must_use]
     pub fn source(&self) -> Source {
         self.source
-    }
-
-    #[inline]
-    #[must_use]
-    pub fn under(&self) -> Option<(Instance, Option<Site>)> {
-        self.under
     }
 }
 
@@ -1301,7 +1289,7 @@ impl ReadingStart {
     /// Where the opening that begins with the reading began, for a cell
     /// to be kept (`Region::keep_step`).
     #[inline]
-    pub fn since(self) -> Since {
+    pub(crate) fn since(self) -> Since {
         Since {
             dependent: self.dependent,
             positional: self.positional,
@@ -1555,7 +1543,7 @@ impl Region {
     }
 
     /// Drops every value and keeps the memory.
-    pub fn clear(&mut self) {
+    pub(crate) fn clear(&mut self) {
         self.dropped += 1;
         self.release(&[0; 20]);
         self.through.clear();
@@ -1842,7 +1830,7 @@ impl Region {
     /// met that `unsolved` says are still not solved. None where it read
     /// a refinement in force where it began that is no longer (`deepest_read`). The
     /// one maker of `Reads`. O(`read_under`, and the unknowns it met).
-    pub fn reads_since(
+    pub(crate) fn reads_since(
         &self,
         start: ReadingStart,
         unsolved: impl Fn(Unknown) -> bool,
@@ -1880,7 +1868,7 @@ impl Region {
     /// Notes a read that rests on the position: a member of the block in
     /// work. O(1).
     #[inline]
-    pub fn read_position(&self) {
+    pub(crate) fn read_position(&self) {
         self.positional
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     }
@@ -1909,7 +1897,7 @@ impl Region {
     /// Notes an unknown a read found unsolved where a rule needed its
     /// value. O(1).
     #[inline]
-    pub fn met(&mut self, unknown: Unknown) {
+    pub(crate) fn met(&mut self, unknown: Unknown) {
         self.met.push(unknown);
     }
 
@@ -1933,7 +1921,7 @@ impl Region {
     /// variable a refinement defined, a cell a rule that compares filled,
     /// an answer kept under a refinement. No opening that began before
     /// keeps what it finds.
-    pub fn read_refined(&mut self, by: Option<Local>) {
+    pub(crate) fn read_refined(&mut self, by: Option<Local>) {
         // The refinement that defines the variable, or where it is not
         // known which, the innermost in force.
         let refinement = self
@@ -1978,7 +1966,7 @@ impl Region {
     /// nothing read since rests on a refinement. Whether it was kept.
     /// The one way evaluation writes the step of a cell.
     #[inline]
-    pub fn keep_step(&mut self, neutral: Neutral, value: Value, since: Since) -> bool {
+    pub(crate) fn keep_step(&mut self, neutral: Neutral, value: Value, since: Since) -> bool {
         let keeps = self.keeps(since);
         if keeps {
             self.write_cell(neutral, value, false);
@@ -1991,7 +1979,7 @@ impl Region {
     /// since that rests on a refinement. Whether it was kept. The one
     /// way evaluation writes a weak head into a cell.
     #[inline]
-    pub fn keep_weak_head(&mut self, neutral: Neutral, value: Value, since: Since) -> bool {
+    pub(crate) fn keep_weak_head(&mut self, neutral: Neutral, value: Value, since: Since) -> bool {
         let keeps = crate::evaluate::is_whole(value) && self.keeps(since);
         if keeps && self.neutrals[neutral.0].unfolded != Some(value) {
             self.write_cell(neutral, value, true);
@@ -2015,7 +2003,7 @@ impl Region {
     /// or gives back the one it held: nothing is read, so nothing rests
     /// on a refinement that the cell it came from did not.
     #[inline]
-    pub fn give_weak_head(&mut self, neutral: Neutral, value: Value) {
+    pub(crate) fn give_weak_head(&mut self, neutral: Neutral, value: Value) {
         self.write_cell(neutral, value, true);
     }
 
@@ -2032,7 +2020,7 @@ impl Region {
     /// refinement and at another position. Whether it was kept. The one
     /// way evaluation writes a forced cell.
     #[inline]
-    pub fn keep_forced(&mut self, suspended: Suspended, value: Value, since: Since) -> bool {
+    pub(crate) fn keep_forced(&mut self, suspended: Suspended, value: Value, since: Since) -> bool {
         let keeps = self.keeps(since);
         if keeps {
             self.suspensions[suspended.0].forced = Some(value);
@@ -2042,7 +2030,7 @@ impl Region {
     }
 
     #[inline]
-    pub fn solve(&mut self, flexible: Flexible, value: Value) {
+    pub(crate) fn solve(&mut self, flexible: Flexible, value: Value) {
         self.flexibles[flexible.0].solved = Some(value);
         self.wrote(Cell::Solved(flexible), flexible.0.index());
     }
@@ -2412,7 +2400,7 @@ impl Region {
     }
 
     #[inline]
-    pub fn ap(&mut self, node: ApNode) -> Value {
+    pub(crate) fn ap(&mut self, node: ApNode) -> Value {
         let ap = Ap(self.aps.push(node));
         self.neutral(Head::Ap(ap), None, None)
     }
@@ -2432,7 +2420,7 @@ impl Region {
     /// of words cannot hold them, since a magnitude names its words by a
     /// start and a length of 32 bits each, and its end fits too. O(the
     /// words).
-    pub fn magnitude(&mut self, words: &[u32]) -> Option<Magnitude> {
+    pub(crate) fn magnitude(&mut self, words: &[u32]) -> Option<Magnitude> {
         match luminus_structures::natural::to_word(words) {
             Some(small) => Some(Magnitude::Small(small)),
             None => {
@@ -2476,7 +2464,7 @@ impl Region {
     /// cast, an `ap` and what a declared member gives, which rules that
     /// compare open. A cell that read one is not kept as the weak head
     /// of the neutral, by evaluation or by a collection. O(1).
-    pub fn rests(&self, head: Head) -> bool {
+    pub(crate) fn rests(&self, head: Head) -> bool {
         match head {
             Head::Local(local) => self.locals[local.0].refined,
             // A join point opens to its function in its scope, whose

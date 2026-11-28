@@ -117,7 +117,7 @@ impl<'s> State<'s> {
     /// the term holds an unsolved unknown: it may read all it sees. With
     /// `past_scrutinee` the term is a `match` and its scrutinee is not
     /// walked: what the `match` waits on is compared apart.
-    pub fn reads(
+    pub(crate) fn reads(
         &mut self,
         work: &TermBuilder<'s>,
         closure: ClosureNode,
