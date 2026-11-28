@@ -123,7 +123,8 @@ pub(super) fn cut_by(
 /// `address`. None where no token in scope is at such a step below it,
 /// or its former has no instance of `Reinterpretable`. A token at a
 /// narrower cell is taken back by the mend of the range of its bytes
-/// with the rest (`sliced.rs`), not built yet.
+/// with the rest (`sliced.rs`, `mended`), which this module does not ask
+/// yet.
 pub(super) fn mended(
     check: &mut Elaborator<'_>,
     node: Node,
@@ -226,11 +227,16 @@ fn from_bytes<'s>(
     to: Value,
 ) -> Elab<Held> {
     let bytes = cell(check, held)?;
-    let empty = match crate::heads::content_value(check, bytes.content)? {
-        Some(None) => true,
-        Some(Some(cells)) => all_empty(check, cells, bytes.of)?,
-        None => false,
-    };
+    // Which move is chosen reads the content where the step stands, the
+    // comparison with empty cells too: through the door of a loop's head,
+    // which keeps a part either rests on.
+    let empty = crate::heads::where_it_stands(check, |check| {
+        Ok(match crate::heads::content_value(check, bytes.content)? {
+            Some(None) => true,
+            Some(Some(cells)) => all_empty(check, cells, bytes.of)?,
+            None => false,
+        })
+    })?;
     let mut given = vec![
         ("T", value_operand(check, node, to)?),
         ("raw", value_operand(check, node, bytes.at)?),

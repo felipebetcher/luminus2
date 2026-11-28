@@ -1758,6 +1758,38 @@ const TOKEN_ROLES: &[(&str, &str)] = &[
         "the trait a token of an array is cut by range and by cell through",
     ),
     (
+        "AtOffset",
+        "the address of a range, which the mend of an array writes",
+    ),
+    (
+        "Take",
+        "the content of a piece of an array (memory.md, At an index)",
+    ),
+    (
+        "Drop",
+        "the content of a piece of an array (memory.md, At an index)",
+    ),
+    (
+        "ContentAt",
+        "the content of a cell of an array (memory.md, At an index)",
+    ),
+    (
+        "Update",
+        "the content of an array mended with a cell changed (memory.md, At an index)",
+    ),
+    (
+        "Append",
+        "the content of an array mended with a range changed (memory.md, At an index)",
+    ),
+    (
+        "Replicate",
+        "the cells of an array that is .Uninitialized, each .Uninitialized",
+    ),
+    (
+        "TruncatedDifference",
+        "the count of what is left of an array past a piece",
+    ),
+    (
         "Reinterpretable",
         "the trait a token of a cell is seen as its bytes and back through",
     ),
@@ -1789,6 +1821,62 @@ const TOKEN_ROLES: &[(&str, &str)] = &[
     ),
     ("Not", "the negation of a hypothesis the search reads"),
 ];
+
+/// The places that mention a member by its role as a part
+/// (`expression.rs`, `role_mention`), each with the rule that takes the
+/// part. A part no rule takes is read where the walk stood, so a mention
+/// of an erased member, as `Equal`, made for its value alone is one used
+/// where code runs: the value alone is `role_value`, which gives the part
+/// up once its value is read (`computed_value`).
+const ROLE_MENTIONS: &[(&str, &str)] = &[
+    (
+        "luminus_elaborator/src/expression.rs",
+        "`role_value` gives it up once its value is read (`computed_value`)",
+    ),
+    (
+        "luminus_elaborator/src/literals.rs",
+        "`library`, a part its callers give a rule: a callee, a type",
+    ),
+    (
+        "luminus_elaborator/src/roles.rs",
+        "a role read where another's expected type is read, a part the rule of the type takes",
+    ),
+    (
+        "luminus_elaborator/src/statements.rs",
+        "`Unit` and `Empty` as types, each taken by `as_expected` or the rule of a type",
+    ),
+    (
+        "luminus_elaborator/src/rows.rs",
+        "`Empty` as the type of a branch, taken by the rule of the branch",
+    ),
+];
+
+#[test]
+fn a_role_is_mentioned_as_a_part_only_where_listed() {
+    let mut found = Vec::new();
+    for file in sources() {
+        let name = name_of(&file);
+        let text = strip(&std::fs::read_to_string(&file).expect("a source is read"));
+        let calls =
+            text.matches("role_mention(").count() - text.matches("fn role_mention(").count();
+        if calls > 0 && !found.contains(&name) {
+            found.push(name);
+        }
+    }
+    let unlisted: Vec<_> = found
+        .iter()
+        .filter(|name| !ROLE_MENTIONS.iter().any(|(listed, _)| listed == name))
+        .collect();
+    let unused: Vec<_> = ROLE_MENTIONS
+        .iter()
+        .filter(|(listed, _)| !found.iter().any(|name| name == listed))
+        .map(|(listed, _)| listed)
+        .collect();
+    assert!(
+        unlisted.is_empty() && unused.is_empty(),
+        "role_mention is called where not listed: {unlisted:?}; listed and not called: {unused:?}"
+    );
+}
 
 #[test]
 fn the_search_names_no_token_former_but_the_cut() {

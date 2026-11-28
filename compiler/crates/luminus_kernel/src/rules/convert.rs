@@ -920,6 +920,17 @@ impl<'s> Check<'s> {
                 && self.state.flexible(left).is_none()
                 && self.state.flexible(right).is_none()
             {
+                // A number is read before it is opened: its weak head, a
+                // `match` of its definition stuck on a variable, is no
+                // number the reading reads.
+                if !turn.linear_asked && (self.is_arithmetic(left) || self.is_arithmetic(right)) {
+                    turn.linear_asked = true;
+                    let met = self.state.region.met_length();
+                    if self.linear_one(left, right, true)? == Some(true) {
+                        return Ok(Step::Answer(Conversion::Equal));
+                    }
+                    self.state.region.unmet(met);
+                }
                 left = self.weak_head(left)?;
                 right = self.weak_head(right)?;
                 if left == right {

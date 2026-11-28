@@ -656,9 +656,11 @@ fn on_values(
 /// Each call with a compared argument whose class holds a constructor or
 /// a closed number, made equal to what the call computes to there
 /// (`language/proofs.md`, Decided equality, Constructors): `x == [a, b]`
-/// gives `contents(x) == [.Initialized(a), .Initialized(b)]`. Each call
-/// with each choice of values once; whether one was made. O(the calls,
-/// each argument's class, and what a call made computes to).
+/// gives `contents(x) == [.Initialized(a), .Initialized(b)]`; where none
+/// does, a call of the class at which a rule of computation reads the
+/// call on (`stepped_in_class`). Each call with each choice of values
+/// once; whether one was made. O(the calls, each argument's class, and
+/// what a call made computes to).
 fn reduced(
     check: &mut Elaborator<'_>,
     reader: &mut Reader,
@@ -705,7 +707,21 @@ fn reduced(
                 replaced.push((position, argument, value));
             }
         }
+        // Where no argument's class holds a value, a call in it at which
+        // the call is read on by a rule of computation, as
+        // `at_offset(first, 1)` where `first == at_offset(at, 0)`, which
+        // the laws of addresses read as `at_offset(at, 1)`: one argument
+        // at a time, the first call of its class that gives something new.
         if replaced.is_empty() {
+            if let Some(made) = stepped_in_class(
+                check, reader, lemmas, exchange, node, &arguments, &positions,
+            )? {
+                let (given, computed) = made;
+                let place = reader.closure.equation(node, computed);
+                debug_assert_eq!(place as usize, reader.equations.len());
+                reader.equations.push(given);
+                new = true;
+            }
             continue;
         }
         let key: Vec<u32> = std::iter::once(node.0)
@@ -724,6 +740,82 @@ fn reduced(
         }
     }
     Ok(new)
+}
+
+/// A call read at a call of the class of one of its compared arguments,
+/// where what it computes to there is new: the proof and the node, as
+/// `on_values` gives them. Each call with each choice once. O(the
+/// compared arguments, each the calls of its class).
+fn stepped_in_class(
+    check: &mut Elaborator<'_>,
+    reader: &mut Reader,
+    lemmas: &Lemmas,
+    exchange: &mut Exchange,
+    node: Node,
+    arguments: &[Node],
+    positions: &[Position],
+) -> Elab<Option<(Given, Node)>> {
+    for (position, &argument) in arguments.iter().enumerate() {
+        if !matches!(
+            positions[position],
+            Position::Compared { .. } | Position::Cast { .. }
+        ) {
+            continue;
+        }
+        let members: Vec<Node> = reader.closure.class_of(argument).to_vec();
+        for member in members {
+            if member == argument || reader.closure.applied(member).is_none() {
+                continue;
+            }
+            // Kept apart from the keys of the values in place (`reduced`).
+            let key = vec![u32::MAX, node.0, position as u32, member.0];
+            if !exchange.reduced.insert(key) {
+                continue;
+            }
+            // Only where a rule of computation steps the call read there:
+            // any other call of the class gives a congruence the closure
+            // has, and reading each would make the nodes it reads again.
+            if !stepped_there(check, reader, node, position, member)? {
+                continue;
+            }
+            let replaced = [(position, argument, member)];
+            if let Some((given, Some(computed))) =
+                on_values(check, reader, lemmas, node, &replaced, true)?
+            {
+                return Ok(Some((given, computed)));
+            }
+        }
+    }
+    Ok(None)
+}
+
+/// Whether a rule of computation steps the call of `node` with the
+/// argument at `position` read as `member` (`Check::rule_read`). O(the
+/// arguments, and one walk of the tree of the head's rules).
+fn stepped_there(
+    check: &mut Elaborator<'_>,
+    reader: &Reader,
+    node: Node,
+    position: usize,
+    member: Node,
+) -> Elab<bool> {
+    let Some((head, arguments)) = reader.closure.applied(node) else {
+        return Ok(false);
+    };
+    let Calls::Member(import) = reader.callees[head.0 as usize].kind else {
+        return Ok(false);
+    };
+    let mut values: Vec<Value> = arguments
+        .iter()
+        .map(|at| reader.nodes[at.0 as usize].value)
+        .collect();
+    values[position] = reader.nodes[member.0 as usize].value;
+    let Ok((value, _)) =
+        crate::unify::applied(check, luminus_kernel::Callee::Member(import), &values)
+    else {
+        return Ok(false);
+    };
+    Ok(check.rule_read(value)?.is_some())
 }
 
 /// The lemmas of the library a proof is written with; none where the
@@ -1539,11 +1631,15 @@ fn without_body<'s>(
     Ok(Some((mentioned.block, mentioned.member, arguments)))
 }
 
-/// A value computed as far as it goes, a call opened one step at a time:
-/// where what a call opens to is stuck, the last call met, as it stands,
+/// A value computed as far as it goes, a call opened one step at a time,
+/// and a call that is stuck by a rule of computation on it, as conversion
+/// steps it (`Check::rule_read`): where what a call opens to is stuck, the
+/// last call met, as it stands,
 /// whose arguments are then read (`language/proofs.md`, Decided
 /// arithmetic, Terms: a stuck call is an atom), read as written
-/// (`Check::read_through`).
+/// (`Check::read_through`). The rules with a condition are matched at
+/// this value too (`conditional.rs`, `steps`): it is the one the closure
+/// interns.
 pub(crate) fn computed(check: &mut Elaborator<'_>, value: Value) -> Elab<Value> {
     let mut at = check.read_through(value)?;
     let mut last_call = None;
@@ -1554,6 +1650,12 @@ pub(crate) fn computed(check: &mut Elaborator<'_>, value: Value) -> Elab<Value> 
                 last_call = Some(at);
                 if operation.is_none() && check.is_number_operation(at)? {
                     operation = Some(at);
+                }
+                // A call that is stuck is read by a rule of computation on
+                // it before it is opened, as conversion reads it.
+                if let Some(next) = check.rule_read(at)? {
+                    at = check.read_through(next)?;
+                    continue;
                 }
                 match check.unfold(neutral)? {
                     Some(next) if check.force(next)? != at => at = check.force(next)?,

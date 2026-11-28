@@ -93,8 +93,19 @@ pub(super) fn under_each_case(
     if live.is_empty() {
         return Ok(Cased::Not);
     }
-    let Some(scrutinee) = scrutinee(check, address, &live, at)? else {
-        return Ok(Cased::Not);
+    // Which variable is split reads the addresses where the step stands:
+    // through the door of a loop's head, which keeps a part it rests on.
+    // A probe that meets a part not decided refuses as stuck; inside the
+    // door that is an answer, so the door keeps the part and reads again.
+    let found =
+        crate::heads::where_it_stands(check, |check| match scrutinee(check, address, &live, at) {
+            Err(Stop::Refusal(luminus_kernel::Refusal::Stuck(on))) => Ok(Err(on)),
+            found => found.map(Ok),
+        })?;
+    let scrutinee = match found {
+        Ok(Some(scrutinee)) => scrutinee,
+        Ok(None) => return Ok(Cased::Not),
+        Err(on) => return Err(Stop::Refusal(luminus_kernel::Refusal::Stuck(on))),
     };
     // The token each case chooses.
     let mut chosen = Vec::with_capacity(scrutinee.numbers.len());
@@ -113,7 +124,7 @@ pub(super) fn under_each_case(
                     (at, address),
                     held.clone(),
                     true,
-                    (&mut same, &mut Vec::new()),
+                    (&mut same, &mut Vec::new(), &mut Vec::new(), &mut Vec::new()),
                     &mut doubt,
                 )?;
                 if same.len() > before {
@@ -296,33 +307,11 @@ fn one_value(
     values: &[Value],
     of: Value,
 ) -> Elab<Value> {
-    let mut alike = true;
-    for &value in &values[1..] {
-        if !check.converts_as_it_stands(value, values[0])? {
-            alike = false;
-            break;
-        }
-    }
-    if alike {
-        return Ok(values[0]);
-    }
-    for (case, &number) in scrutinee.numbers.iter().enumerate() {
-        let candidate = under(check, scrutinee, number, |check| {
-            Ok(check.weak_head(values[case])?)
-        })?;
-        let mut every = true;
-        for (other, &number) in scrutinee.numbers.iter().enumerate() {
-            let value = values[other];
-            if !under(check, scrutinee, number, |check| {
-                Ok(check.converts_as_it_stands(candidate, value)?)
-            })? {
-                every = false;
-                break;
-            }
-        }
-        if every {
-            return Ok(candidate);
-        }
+    // Whether it is one value reads the values where the step stands,
+    // through the door of a loop's head.
+    let one = crate::heads::where_it_stands(check, |check| alike(check, scrutinee, values))?;
+    if let Some(one) = one {
+        return Ok(one);
     }
     // The `match` stands in a type: its value alone is read.
     check.aside(|check| {
@@ -343,6 +332,45 @@ fn one_value(
         check.given_up(typed);
         Ok(value?)
     })
+}
+
+/// The one value `values` are in every case, where they are one: the
+/// first as it stands where all convert with it, else the value one case
+/// computes it to where every case converts with that. Writes nothing.
+fn alike(
+    check: &mut Elaborator<'_>,
+    scrutinee: &Scrutinee,
+    values: &[Value],
+) -> Elab<Option<Value>> {
+    let mut alike = true;
+    for &value in &values[1..] {
+        if !check.converts_as_it_stands(value, values[0])? {
+            alike = false;
+            break;
+        }
+    }
+    if alike {
+        return Ok(Some(values[0]));
+    }
+    for (case, &number) in scrutinee.numbers.iter().enumerate() {
+        let candidate = under(check, scrutinee, number, |check| {
+            Ok(check.weak_head(values[case])?)
+        })?;
+        let mut every = true;
+        for (other, &number) in scrutinee.numbers.iter().enumerate() {
+            let value = values[other];
+            if !under(check, scrutinee, number, |check| {
+                Ok(check.converts_as_it_stands(candidate, value)?)
+            })? {
+                every = false;
+                break;
+            }
+        }
+        if every {
+            return Ok(Some(candidate));
+        }
+    }
+    Ok(None)
 }
 
 /// The tokens each case chose bound in front of the statement in work by

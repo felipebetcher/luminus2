@@ -77,6 +77,15 @@ unlocked = function (at: Pointer(Locked), value: ghost Locked, held: Access(at, 
     (held = _)
 };
 
+// At any depth of the fields: the access is cut, then the access to the
+// cell of the field that holds the token, one cut at a time, and both are
+// mended back (`language/tokens.md`, Opening).
+Vault = type { (locked: Locked, count: u64) };
+deep_in_cell = function (at: Pointer(Vault), value: ghost Vault, held: Access(at, value)) -> (held: Access(at, value)) {
+    turned();
+    (held = _)
+};
+
 // A path to a `tracked` field is a projection of the content: the token
 // the cut takes out, never a load. A new token goes back at the mend, and
 // since `Key` states one value, the content is as it was.

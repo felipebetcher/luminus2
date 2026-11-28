@@ -237,12 +237,16 @@ an access with its shell, a token of another former that holds its
 content through its instance of `Shelled`, with a shell that names its
 family, and one that holds none through its instance of `Divisible`,
 which takes the shell's place (`divided.rs` of each crate). A range and a
-cell are cut and mended by moves, calls through an instance
-(`moved_through`), whose types a declaration states, `Sliceable`'s; and
-so is a cell seen at another type, through `Reinterpretable` of
-`bytes.lus` (`tokens/reinterpreted.rs`): to the bytes, a range of them
-cut, and from them to the cell asked, the value `Valid` reads off the
-bytes proved where the move is written.
+cell are cut and mended by moves, calls through an instance of
+`Sliceable` (`moved_through`), whose types a declaration states: the
+pieces that tile an address are mended in order of address, each cast
+to its cut of the content along decided equality (`tokens/sliced.rs`).
+Ranges under a range are read as one step, so a piece has one window
+below its array (`addresses.rs`, `read`). So is a cell seen at another
+type, through `Reinterpretable` of `bytes.lus`
+(`tokens/reinterpreted.rs`): to the bytes, a range of them cut, and from
+them to the cell asked, the value `Valid` reads off the bytes proved
+where the move is written.
 A view is cut and mended by the two moves of a view, one rule of the
 kernel (`cell_views.rs`), since no declaration states them for every
 some-type: a request at a view takes the access to the cell there, and
