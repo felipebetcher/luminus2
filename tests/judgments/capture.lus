@@ -23,6 +23,12 @@ data = function (v: ghost View, seen: In(v)) -> u64 {
     use_fact(v, seen, f = function (n) { m: ghost View = v; n })
 };
 
+// A lambda that stands in a type position is in it whole: what it
+// mentions is no capture, as the type of a binder.
+in_a_type = function (v: ghost View, seen: In(v), held: ghost Holds(function (n) { keep(v, seen); n })) -> u64 {
+    1
+};
+
 // A type variable is answered by a fact in scope.
 read = function (T: Type, value: ghost T, f: function (n: u64) -> u64) -> u64 { f(n = 1) };
 generic = function (T: Type, capturable: Capturable(T), value: ghost T) -> u64 {

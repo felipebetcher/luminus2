@@ -1,0 +1,15 @@
+// The carried type opens the parts that differ: the Tally example of values.md.
+Tally = tracked type (count: Natural, items: List(u64)) { Made };
+external note: function (count: Natural = _, items: List(u64) = _, item: u64, tally: Tally(count, items) = _)
+    -> (tally: Tally(count + 1, .Prepend(item, items)));
+external finish: function (count: Natural = _, items: List(u64) = _, tally: Tally(count, items) = _) -> u64;
+counts = function (limit: u64, tally: Tally(0, .Nil)) -> u64 {
+    counted: u64 = 0;
+    loop tally_loop {
+        .Yes = counted < limit else { .No { } };
+        note(item = counted);
+        mutable counted = counted + 1;
+        tally_loop()
+    };
+    finish()
+};

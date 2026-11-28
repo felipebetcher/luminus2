@@ -44,8 +44,8 @@ pub(super) fn mended_at(
     let whole = check.is_whole(access_type, part)?;
     // The pieces of the cut of what the shell holds, each found.
     // A shell that keeps a constructor was started at it.
-    let kept = check.kept_constructor(kept)?;
-    let old = check.cut_pieces(of, held_content, kept, whole)?;
+    let kept = crate::heads::kept_constructor(check, kept)?;
+    let old = crate::heads::cut_pieces(check, of, held_content, kept, whole)??;
     let named = named_tokens(check, taken)?;
     let mut found = Vec::with_capacity(old.len());
     let mut named = named.into_iter();
@@ -68,7 +68,7 @@ pub(super) fn mended_at(
                 let Some([_, _, content, _]) = check.access_parts(held.type_)? else {
                     return Err(luminus_kernel::Wrong::Malformed.into());
                 };
-                let now = check.content_value(content)?;
+                let now = crate::heads::content_value(check, content)?;
                 all_empty &= matches!(now, Some(None));
                 match (now, value) {
                     (Some(None), None) => {}
@@ -122,7 +122,7 @@ pub(super) fn mended_at(
         None if same_content => held_content,
         None if all_empty && whole => crate::pieces::content(check, of, None)?,
         _ => {
-            let before = check.content_value(held_content)?.flatten();
+            let before = crate::heads::content_value(check, held_content)?.flatten();
             let record = match emptied_since {
                 true => None,
                 false => crate::pieces::record_of(check, node, of, (before, kept), &changed)?,
@@ -152,9 +152,9 @@ pub(super) fn mended_at(
     // other (`language/memory.md`, A variant in a cell).
     let constructor = match kept {
         Some(kept) => Some(kept),
-        None => check.content_constructor(of, held_content)?,
+        None => crate::heads::content_constructor(check, of, held_content)?,
     };
-    let asked_constructor = check.content_constructor(of, content)?;
+    let asked_constructor = crate::heads::content_constructor(check, of, content)?;
     if let (Some(cut), Some(asked)) = (constructor, asked_constructor)
         && cut != asked
     {
@@ -162,7 +162,7 @@ pub(super) fn mended_at(
     }
     // A piece asked empty that holds a value of class `free` is
     // forgotten first.
-    let new = check.cut_pieces(of, content, constructor, whole)?;
+    let new = crate::heads::cut_pieces(check, of, content, constructor, whole)??;
     let mut pieces = Vec::with_capacity(found.len());
     for (piece, held) in new.into_iter().zip(found) {
         let held = match piece {
@@ -182,7 +182,7 @@ pub(super) fn emptied(check: &mut Elaborator<'_>, node: Node, held: Held) -> Ela
     let Some([_, _, content, _]) = check.access_parts(held.type_)? else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
-    if matches!(check.content_value(content)?, Some(None)) {
+    if matches!(crate::heads::content_value(check, content)?, Some(None)) {
         return Ok(held);
     }
     forgotten(check, node, held, true)

@@ -1249,6 +1249,63 @@ const DECIDERS: &[Decider] = &[
             "whether that function is a member of its own, asked of the one reading",
         )],
     ),
+    // A content is read where a step stands, which cannot wait for a
+    // loop's head to be decided: the one reader keeps a part of the head
+    // it meets (`heads.rs`, `where_it_stands`). A reader of its own read a
+    // carried access's content as no constructor (unit 41), and two the
+    // search added later did again (`sliced.rs`, `viewed.rs`), and a
+    // `match` on an address (`tags.rs`) a third time.
+    (
+        "check.content_value(",
+        "luminus_elaborator/",
+        &[(
+            "luminus_elaborator/src/heads.rs free content_value",
+            "the one reader of a content where a step stands",
+        )],
+    ),
+    // So is the cut of a content, by field and through `Divisible`, the
+    // constructor a content holds or a shell keeps, and the constructor a
+    // type leaves by its indices.
+    (
+        ".cut_pieces(",
+        "luminus_elaborator/",
+        &[(
+            "luminus_elaborator/src/heads.rs free cut_pieces",
+            "the one reader of a cut where a step stands",
+        )],
+    ),
+    (
+        ".divided_pieces(",
+        "luminus_elaborator/",
+        &[(
+            "luminus_elaborator/src/heads.rs free divided_pieces",
+            "the one reader of a cut by `Divisible` where a step stands",
+        )],
+    ),
+    (
+        ".content_constructor(",
+        "luminus_elaborator/",
+        &[(
+            "luminus_elaborator/src/heads.rs free content_constructor",
+            "the one reader of the constructor a content holds where a step stands",
+        )],
+    ),
+    (
+        ".kept_constructor(",
+        "luminus_elaborator/",
+        &[(
+            "luminus_elaborator/src/heads.rs free kept_constructor",
+            "the one reader of the constructor a shell keeps where a step stands",
+        )],
+    ),
+    (
+        "check.alone(",
+        "luminus_elaborator/",
+        &[(
+            "luminus_elaborator/src/statements.rs free alone",
+            "the one reader of the constructor a type leaves where a step stands",
+        )],
+    ),
 ];
 
 /// The integer constants of the sources, by file, each group with

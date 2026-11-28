@@ -59,7 +59,7 @@ pub(crate) fn in_cell(
             ),
         ));
     }
-    let Some(Some(value)) = check.content_value(content)? else {
+    let Some(Some(value)) = crate::heads::content_value(check, content)? else {
         return Err(check.elaboration.error_found_by(
             Code::ReadOfCellNotFull,
             "memory.md",

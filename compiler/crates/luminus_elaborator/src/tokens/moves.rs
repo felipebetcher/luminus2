@@ -494,7 +494,7 @@ pub(super) fn content_taken(
     if !is_empty(check, wanted)? {
         // A value the call leaves open inside the content is fixed by
         // the token found, which nothing compares.
-        let open = match check.content_value(wanted)? {
+        let open = match crate::heads::content_value(check, wanted)? {
             Some(Some(value)) => is_open(check, value)?,
             _ => false,
         };
@@ -596,7 +596,10 @@ fn content_proved(
 /// Whether a content is `.Uninitialized`, as the kernel reads a content
 /// (`Check::content_value`).
 pub(super) fn is_empty(check: &mut Elaborator<'_>, content: Value) -> Elab<bool> {
-    Ok(matches!(check.content_value(content)?, Some(None)))
+    Ok(matches!(
+        crate::heads::content_value(check, content)?,
+        Some(None)
+    ))
 }
 
 /// What the address of a request points to: `T` of its `Pointer(T)`.

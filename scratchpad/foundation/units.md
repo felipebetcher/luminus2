@@ -171,7 +171,14 @@ check comes first:
   it is built upon, `-- net=meetings pairs=all`, about 4 minutes in the
   background: five such changes each broke a meeting that `check.sh`
   does not hold, and finding them later took a session two hours of
-  halving.
+  halving. Only such a change needs it. For any other, the pairs on the
+  programs it concerns are enough before a landing, and the whole is the
+  closing run's, on `main` after it. Never run the whole on a commit of
+  `main`: the closing run did, and its passes are in
+  `/tmp/luminus-closing.passed`. And one whole run at a time on this
+  machine: three at once took five times as long each. Look before you
+  start one (`pgrep -f 'net=meetings pairs=all'`); if one runs, work on
+  something else until it ends.
 - `check.sh` whole is run by `./land.sh`, once, on the commit that
   lands, and the closing run follows on `main` (below). A whole run on
   a tip without `main` does not carry over, and five sessions paid both
@@ -201,6 +208,11 @@ session tests on a `main` that moves under it. The turn is short on
 purpose, since every session waits behind it: land from the worktree
 you built in, never from a new one, whose build from nothing would be
 done inside the turn.
+
+One machine lands, the one the sessions began on. A session on another
+machine runs the same `./land.sh`: there it hands the branch over, and
+`lander.sh` on the machine that lands takes it in the same turn. It ends
+the same way, by saying where `main` is or why the branch did not land.
 
 A unit of several parts lands each part when it passes, not all of them
 at the end. A branch that holds a part for days pays for it: `main`

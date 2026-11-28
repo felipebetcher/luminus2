@@ -1,0 +1,12 @@
+// A binding hides a name and writes nothing (`language/syntax.md`,
+// Blocks): a call passes the written variable's current value, not the
+// binding that hides it.
+hidden = function (n: u64, small: n < 100) -> u64 {
+    i: u64 = 0;
+    loop step {
+        .Yes = i < n else { .No { i } };
+        mutable i = i + 1;
+        i: u64 = 0;
+        step()
+    }
+};

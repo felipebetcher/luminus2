@@ -130,6 +130,22 @@ pub enum Edit {
     /// A binder of the function of a join point, and of its type, made
     /// a key.
     JoinKey { statement: usize, binder: usize },
+    /// An argument of the type of a binder of the function of a join
+    /// point, and of its type, a call of `former` there, is `.Successor`
+    /// of what it was: the second constructor of the `Natural` the former
+    /// declares that binder of.
+    JoinSuccessor {
+        statement: usize,
+        binder: usize,
+        argument: usize,
+        former: Target,
+    },
+    /// The same, at a binder of a function or a function type.
+    Successor {
+        binder: usize,
+        argument: usize,
+        former: Target,
+    },
     /// A number or a list stated at the type `Poison`.
     NumberType,
     /// A number of 97 bits.
@@ -749,6 +765,69 @@ impl<'b> Copy<'b> {
         self.builder.mention(target, site)
     }
 
+    /// A type that calls `former`, written with its argument `argument`
+    /// `.Successor` of what it was (`successor`).
+    fn successor_at(&mut self, type_: Term, argument: usize, former: Target) -> Term {
+        let Form::Application {
+            function,
+            arguments,
+        } = self.from.form(type_)
+        else {
+            return self.term(type_);
+        };
+        let function = self.term(function);
+        let mut written = Vec::with_capacity(arguments.len());
+        for (at, item) in arguments.iter().enumerate() {
+            let copied = self.term(item);
+            written.push(match at == argument {
+                true => self.successor(copied, argument, former),
+                false => copied,
+            });
+        }
+        self.builder.application(function, &written)
+    }
+
+    /// `.Successor(value)` of the `Natural` that `former` declares its
+    /// binder `argument` of; the value as it is where none is found.
+    fn successor(&mut self, value: Term, argument: usize, former: Target) -> Term {
+        let from = self.from;
+        // The block that declares the former, as an `Arc` where it is
+        // another, and the former in it.
+        let (declaring, of): (Option<&'b Arc<Block>>, Member) = match former {
+            Target::Own(member) => (None, member),
+            Target::Imported(import) => {
+                let (block, member) = from.imported(import);
+                (Some(block), member)
+            }
+        };
+        let block: &Block = declaring.map_or(from, |block| block.as_ref());
+        let type_ = match block.declaration(of) {
+            Some(Declaration::Former { type_, .. } | Declaration::External { type_, .. }) => type_,
+            _ => return value,
+        };
+        let Form::FunctionType { binders, .. } = block.form(type_) else {
+            return value;
+        };
+        if argument >= binders.len() {
+            return value;
+        }
+        let Form::Mention(natural, _) = block.form(binders.get(argument).type_) else {
+            return value;
+        };
+        let (natural_block, natural) = match (natural, declaring) {
+            (Target::Imported(import), _) => block.imported(import),
+            (Target::Own(member), Some(declaring)) => (declaring, member),
+            (Target::Own(_), None) => return value,
+        };
+        let Some(&successor) = natural_block.constructors(natural).get(1) else {
+            return value;
+        };
+        let target = self.builder.import(natural_block, successor);
+        let site = natural_block.has_levels().then(|| self.builder.site());
+        let mention = self.builder.mention(target, site);
+        self.builder.application(mention, &[value])
+    }
+
     fn other(&mut self, other: Other) -> Term {
         let member = match other {
             Other::PoisonType => &self.others.poison_type,
@@ -1070,9 +1149,15 @@ impl<'b> Copy<'b> {
                     written.push((variable, ghostly(type_)));
                     self.captured = Some(variable);
                 }
-                // The first lambda that runs reads the binder first.
+                // The first lambda that runs outside a type position reads
+                // the binder first: one in a type captures nothing.
                 let captures = match self.captured {
-                    Some(captured) if !join && kind == Kind::Runs && !self.kinds.is_empty() => {
+                    Some(captured)
+                        if !join
+                            && kind == Kind::Runs
+                            && !self.kinds.is_empty()
+                            && self.in_type == 0 =>
+                    {
                         self.captured = None;
                         Some(captured)
                     }
@@ -1252,6 +1337,16 @@ impl<'b> Copy<'b> {
                                 {
                                     Some(Edit::Key { binder })
                                 }
+                                Some(Edit::JoinSuccessor {
+                                    statement,
+                                    binder,
+                                    argument,
+                                    former,
+                                }) if statement == position => Some(Edit::Successor {
+                                    binder,
+                                    argument,
+                                    former,
+                                }),
                                 _ => None,
                             };
                             self.forced = key.clone();
@@ -1596,11 +1691,18 @@ impl<'b> Copy<'b> {
         for (index, binder) in binders.enumerate() {
             self.in_binder += 1;
             self.binder_next = Some((index, binder.mark));
-            let type_ = match (self.term(binder.type_), edit) {
-                (_, Some(Edit::BinderType { binder })) if *binder == index => {
-                    self.other(Other::PoisonType)
-                }
-                (type_, _) => type_,
+            let type_ = match edit {
+                Some(Edit::Successor {
+                    binder: changed,
+                    argument,
+                    former,
+                }) if *changed == index => self.successor_at(binder.type_, *argument, *former),
+                _ => match (self.term(binder.type_), edit) {
+                    (_, Some(Edit::BinderType { binder })) if *binder == index => {
+                        self.other(Other::PoisonType)
+                    }
+                    (type_, _) => type_,
+                },
             };
             self.in_binder -= 1;
             let default = match (binder.default, edit) {

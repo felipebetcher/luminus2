@@ -169,7 +169,7 @@ pub(crate) use facts::{fact, is_fact};
 pub(crate) use frozen::{refrozen, refrozen_in_front};
 pub(crate) use moves::{held_local, memory_value, token_walked, value_operand, written};
 pub(crate) use report::no_room;
-pub(crate) use request::{Proved, address_of, prove, token_head};
+pub(crate) use request::{Proved, address_of, prove, same_part, token_head};
 
 /// What a request is answered by, and the tokens of the scope are kept
 /// by: the head their type reduces to (`language/tokens.md`, The search).
@@ -239,6 +239,19 @@ pub(super) struct Roles {
     pub(super) address: Option<usize>,
     pub(super) part: Option<usize>,
     pub(super) content: Option<usize>,
+}
+
+/// The places of the arguments of a token type by which the search
+/// chooses a token, its address and its part, as the declaration of its
+/// former states them: none where the type is not read as a token's.
+pub(crate) fn choosing(check: &mut Elaborator<'_>, type_: Value) -> Elab<Vec<usize>> {
+    Ok(match request::read(check, type_)? {
+        Some(asked) => [asked.roles.address, asked.roles.part]
+            .into_iter()
+            .flatten()
+            .collect(),
+        None => Vec::new(),
+    })
 }
 
 /// How a request is asked: whether moves may be written in front of its
@@ -1068,11 +1081,15 @@ pub(super) fn opened_content(check: &mut Elaborator<'_>, node: Node, head: &Head
         let Some([of, _, content, part]) = check.access_parts(held.type_)? else {
             continue;
         };
-        if !matches!(check.content_value(content)?, Some(Some(_))) {
+        // Only a cell whose record has a field that reaches the token is
+        // cut, so only its content is read, here (`heads::content_value`).
+        if !reaches(check, of, head, &mut Vec::new())?
+            || !matches!(crate::heads::content_value(check, content)?, Some(Some(_)))
+        {
             continue;
         }
         let whole = check.is_whole(held.type_, part)?;
-        let Ok(pieces) = check.cut_pieces(of, content, None, whole) else {
+        let Ok(pieces) = crate::heads::cut_pieces(check, of, content, None, whole)? else {
             continue;
         };
         let mut holds = false;

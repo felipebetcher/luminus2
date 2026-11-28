@@ -322,10 +322,11 @@ impl<'s> Unknowns<'s> {
         }
     }
 
-    /// Moves the list of an unknown given its value to `ready`. The
-    /// kernel's checkpoint takes the value back where an attempt is
-    /// given up, and the trail what it woke.
-    fn wake(&mut self, unknown: Unknown) {
+    /// Moves the list of an unknown given its value to `ready`, or of one
+    /// whose steps may go on since another unknown they hold was given one
+    /// (`heads::where_it_stands`). The kernel's checkpoint takes the value
+    /// back where an attempt is given up, and the trail what it woke.
+    pub(crate) fn wake(&mut self, unknown: Unknown) {
         let mut next = self.entries[unknown.index()].waiting.take();
         if self.attempts > 0 {
             self.trail.push(Undo::Woke(unknown, next));
@@ -334,6 +335,24 @@ impl<'s> Unknowns<'s> {
             self.ready.push(waiting);
             next = self.steps[waiting as usize].next;
         }
+    }
+
+    /// Each comparison that waits on an unknown made from the one of
+    /// number `from` on, with the unknown it waits on. O(those unknowns
+    /// and the steps that wait on them).
+    pub(crate) fn comparisons_waiting(&self, from: usize) -> Vec<(Unknown, Value, Value)> {
+        let mut out = Vec::new();
+        for entry in self.entries.iter().skip(from) {
+            let mut next = entry.waiting;
+            while let Some(step) = next {
+                let waiting = &self.steps[step as usize];
+                if let Waits::Comparison { found, expected } = waiting.what {
+                    out.push((entry.entry.unknown, found, expected));
+                }
+                next = waiting.next;
+            }
+        }
+        out
     }
 
     /// Forgets what waits on an unknown: nothing will wake it.

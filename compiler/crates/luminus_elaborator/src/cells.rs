@@ -34,7 +34,7 @@
 //! walks.
 
 use luminus_diagnostics::{Code, Message};
-use luminus_kernel::{Fresh, Local, Shape, Value};
+use luminus_kernel::{Fresh, Local, Value};
 use luminus_syntax::{Node, Token};
 
 use crate::elaboration::{Elab, Elaborator, Stop, node as at_node};
@@ -237,7 +237,7 @@ pub(crate) fn read(
                 Message::new("no access to the cell of this local is in scope"),
             ));
         };
-        let Some(value) = initialized(check, held)? else {
+        let Some(Some(value)) = crate::heads::content_value(check, held)? else {
             return Err(check.elaboration.error_found_by(
                 Code::ReadOfCellNotFull,
                 "memory.md",
@@ -407,26 +407,6 @@ pub(crate) fn role<'s>(check: &mut Elaborator<'s>, node: Node, name: Role) -> El
     }
 }
 
-/// The value of a content written `.Initialized(v)`; none for any other.
-fn initialized(check: &mut Elaborator<'_>, content: Value) -> Elab<Option<Value>> {
-    let weak = check.weak_head(content)?;
-    let (Shape::Rigid(written, Some(fields)), _) = check.shape(weak)? else {
-        return Ok(None);
-    };
-    let Some((block, member)) = check.elaboration.role(Role::Content) else {
-        return Ok(None);
-    };
-    let initialized = check
-        .elaboration
-        .constructors(Some(block), member)
-        .and_then(|constructors| constructors.get(1))
-        .map(|constructor| constructor.member);
-    if Some(written.member) != initialized || fields.count() != 2 {
-        return Ok(None);
-    }
-    Ok(Some(check.argument_at(fields, 1)?))
-}
-
 /// The address of the field `name` of the record in the cell at `at`
 /// (`language/memory.md`, A record in a cell): of type `Pointer` of the
 /// cell of the field, written by the kernel's rule (`Check::field_address`).
@@ -582,7 +562,7 @@ pub(crate) fn content_field(
     let Some(record) = check.cell_record(of)? else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
-    let Some(Some(value)) = check.content_value(content)? else {
+    let Some(Some(value)) = crate::heads::content_value(check, content)? else {
         return Err(check.elaboration.error_found_by(
             Code::ReadOfCellNotFull,
             "memory.md",

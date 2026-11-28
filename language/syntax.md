@@ -1239,7 +1239,9 @@ entry of a loop, each call of its name and each exit are one
   token `Count(n + 1)` on one path and `Count(n + 2)` on another comes out a
   `Count` of an erased count.
 - **Cycles.** A part that a step waits on, and whose value waits on that
-  step, is opened.
+  step, is opened. A step that cannot wait, one that takes a value apart
+  where it stands, does not wait on a part of a loop's head: it keeps it
+  ([`loop`](values.md#loop), The carried type).
 - **What only a path has.** A token whose type names what only one path has,
   where no part opens it, a type that is no former called on arguments, does
   not leave: "give it in the value" (LUS4023).

@@ -204,7 +204,7 @@ fn to_bytes<'s>(
         given.push(("content", value_operand(check, node, token.content)?));
         "as_bytes"
     } else {
-        let Some(Some(item)) = check.content_value(token.content)? else {
+        let Some(Some(item)) = crate::heads::content_value(check, token.content)? else {
             return Err(below_whole(check, node));
         };
         given.push(("item", value_operand(check, node, item)?));
@@ -227,7 +227,7 @@ fn from_bytes<'s>(
     to: Value,
 ) -> Elab<Held> {
     let bytes = cell(check, held)?;
-    let empty = match check.content_value(bytes.content)? {
+    let empty = match crate::heads::content_value(check, bytes.content)? {
         Some(None) => true,
         Some(Some(cells)) => all_empty(check, cells, bytes.of)?,
         None => false,
@@ -239,7 +239,7 @@ fn from_bytes<'s>(
     let field = if empty {
         "as_uninitialized"
     } else {
-        let Some(Some(cells)) = check.content_value(bytes.content)? else {
+        let Some(Some(cells)) = crate::heads::content_value(check, bytes.content)? else {
             return Err(luminus_kernel::Wrong::Malformed.into());
         };
         given.push(("bytes", value_operand(check, node, cells)?));

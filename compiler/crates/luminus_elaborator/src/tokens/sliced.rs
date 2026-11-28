@@ -66,7 +66,7 @@ fn array(check: &mut Elaborator<'_>, held: &Held) -> Elab<Option<Array>> {
     let Some(shape) = crate::arrays::array_type(check, of)? else {
         return Ok(None);
     };
-    let cells = match check.content_value(content)? {
+    let cells = match crate::heads::content_value(check, content)? {
         Some(cells) => cells,
         None => return Ok(None),
     };
