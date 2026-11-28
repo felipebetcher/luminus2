@@ -285,13 +285,11 @@ Stage 1, the defects and the structures their fixes need, is done.
   (`divided.rs`, `divided_fields`, `CellType`): its piece would be the
   family at the some-type of the field, which the rule has no way to
   read off the piece's type; the cut of an access takes it.
-- **Rows.**
-  - a1.27, a1.28: `a1/p2/some_pointer.lus`.
-  - a4.5, a4.15, a4.21, a4.25: `a4/m2/some_type_cell.lus`.
-  - a4.22, a4.23, a4.24: `a4/m2/views.lus`.
-  - a7.21: `a7/m2/some_type_layout.lus`.
-- **From the library (#965).** `library/programs/some_type_by_name.lus` (array_list, twelve lines),
-  a second program of a1.27, a1.28 and a4.5.
+- **Rows.** Left: the views, a1.28, a4.22, a4.23, a4.24, a4.25
+  (`a1/p2/some_pointer.lus`, `a4/m2/views.lus`), and the cut through
+  `Divisible` below. a1.27, a4.5, a4.15, a4.21, a7.21 and the library's
+  `some_type_by_name.lus` stand in `tests/memory/some_type_cells.lus`
+  and `some_type_layout.lus`; `unit-36.md` holds the rest of the design.
 - **Library and model.** None.
 - **Needs.** Units 13 and 33.
 - **Size.** L, about 3,000 lines.

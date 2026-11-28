@@ -1,7 +1,8 @@
 //! Some value of a type (`language/syntax.md`, Some value of a type;
 //! Tuple types): a `type` written with value parameters left out is the
 //! tuple type of those parameters, as erased fields in order, then the
-//! value in a field named `self`.
+//! value, named `self` where it is written; a some-type is told by its
+//! shape alone (`Check::some_type`), not by that name.
 //!
 //! The kernel has nothing for it: the type is a tuple type, packing a
 //! value is building that tuple, and a path, a pattern or a constructor
@@ -21,19 +22,10 @@ use crate::elaboration::{Elab, Elaborator, Stop, node as at_node};
 use crate::expression::{check_against, checked, infer, unknown_at};
 use crate::unknowns::Purpose;
 
-/// How many fields a type has where it is a some-type: a tuple type
-/// whose last field is `self`.
+/// How many fields a type has where it is a some-type, read by the
+/// kernel's one reader of its shape (`Check::some_type`).
 pub(crate) fn fields(check: &mut Elaborator<'_>, type_: Value) -> Elab<Option<usize>> {
-    let weak = check.weak_head(type_)?;
-    let (Shape::TupleType, weak) = check.shape(weak)? else {
-        return Ok(None);
-    };
-    let telescope = check.open(weak)?;
-    let signs = check.signature(&telescope)?;
-    Ok(signs
-        .last()
-        .is_some_and(|last| last.name.as_deref() == Some("self"))
-        .then_some(signs.len()))
+    Ok(check.some_type(type_)?.map(|count| count as usize))
 }
 
 /// What the walk of a some-type keeps between the steps of its rule.
@@ -102,11 +94,11 @@ pub(crate) fn formed<'s>(
     let value = check.value(&head)?;
     let weak = check.weak_head(value)?;
     if !matches!(check.shape(weak)?, (Shape::Rigid(_, None), _)) || !check.has_constructors(weak)? {
-        return Ok(None);
+        return Ok(given_up(check, head));
     }
     let weak_type = check.weak_head(head_type)?;
     let (Shape::FunctionType, _) = check.shape(weak_type)? else {
-        return Ok(None);
+        return Ok(given_up(check, head));
     };
     let telescope = check.telescope(head_type)?;
     let signs = check.signature(&telescope)?;
@@ -138,7 +130,7 @@ pub(crate) fn formed<'s>(
             None if sign.asked != Asked::Written => {}
             // A type parameter is written: one left out is found as a
             // call finds it.
-            None => return Ok(None),
+            None => return Ok(given_up(check, head)),
         }
         check.bind(&mut probe)?;
     }
@@ -149,7 +141,7 @@ pub(crate) fn formed<'s>(
             return crate::expression::call_with(check, node, head, subject, Vec::new(), None)
                 .map(Some);
         }
-        return Ok(None);
+        return Ok(given_up(check, head));
     }
 
     let depth = check.elaboration.scope.len();
@@ -253,6 +245,13 @@ pub(crate) fn formed<'s>(
     Ok(Some(type_))
 }
 
+/// The head of what is no some-type, walked to tell, given up: it is
+/// read again as it is written. None.
+fn given_up(check: &mut Elaborator<'_>, head: Typed) -> Option<Typed> {
+    check.given_up(head);
+    None
+}
+
 /// Whether a value of a type found is packed where a type is expected:
 /// the type expected is a some-type, and the type found is a former at
 /// its arguments.
@@ -299,4 +298,136 @@ pub(crate) fn through<'s>(
         let typed = value(check, parameter.expected)?;
         checked(check, node, typed, parameter.expected)
     })
+}
+
+/// The some-type the cell of a local of type `held` is at
+/// (`language/memory.md`, A local with an address): a `type` applied, with
+/// its positional value parameters left out, but each its layout reads,
+/// told by whether the some-type that leaves it out alone has a layout.
+/// The some-type, and the arguments it left out, in order; none where it
+/// leaves none out. O(the parameters) layouts of the type.
+pub(crate) fn of_cell(
+    check: &mut Elaborator<'_>,
+    held: Value,
+) -> Elab<Option<(Value, Vec<Value>)>> {
+    let weak = check.weak_head(held)?;
+    if !matches!(check.shape(weak)?, (Shape::Rigid(_, Some(_)), _))
+        || !check.has_constructors(weak)?
+    {
+        return Ok(None);
+    }
+    let Some((former, arguments)) = check.application(weak)? else {
+        return Ok(None);
+    };
+    let Some(former_type) = check.type_of_value(former)? else {
+        return Ok(None);
+    };
+    let telescope = check.telescope(former_type)?;
+    let signs = check.signature(&telescope)?;
+    if signs.len() != arguments.len() {
+        return Ok(None);
+    }
+    let mut probe = check.telescope_anew(&telescope)?;
+    let mut candidates = Vec::new();
+    for (position, sign) in signs.iter().enumerate() {
+        let binder = check.parameter(&probe)?;
+        let weak = check.weak_head(binder)?;
+        let of_a_sort = matches!(check.shape(weak)?, (Shape::Sort(..), _));
+        if sign.asked == Asked::Written && !of_a_sort {
+            candidates.push(position);
+        }
+        crate::unify::give_fitted(check, &mut probe, arguments[position])?;
+    }
+    let mut left = Vec::new();
+    for position in candidates {
+        let alone = left_out(check, former, &telescope, &arguments, &[position])?;
+        let Some(call) =
+            crate::tokens::memory_value(check, crate::roles::Role::LayoutOf, &[alone])?
+        else {
+            return Ok(None);
+        };
+        if check.lays_out(call)? == Some(true) {
+            left.push(position);
+        }
+    }
+    if left.is_empty() {
+        return Ok(None);
+    }
+    let some = left_out(check, former, &telescope, &arguments, &left)?;
+    Ok(Some((
+        some,
+        left.iter().map(|&position| arguments[position]).collect(),
+    )))
+}
+
+/// The some-type of `former` at `arguments` with those at the positions
+/// `left` left out, each an erased field in order, then the value,
+/// written through the rule of a tuple type. O(the parameters).
+fn left_out(
+    check: &mut Elaborator<'_>,
+    former: Value,
+    telescope: &luminus_kernel::Telescope,
+    arguments: &[Value],
+    left: &[usize],
+) -> Elab<Value> {
+    struct Walk {
+        telescope: luminus_kernel::Telescope,
+        values: Vec<Value>,
+    }
+    let depth = check.elaboration.scope.len();
+    let walk = std::cell::RefCell::new(Walk {
+        telescope: check.telescope_anew(telescope)?,
+        values: Vec::with_capacity(arguments.len()),
+    });
+    // The arguments given before `upto`, each at its binder.
+    let given_upto = |check: &mut Elaborator<'_>, upto: usize| -> Elab<()> {
+        let mut walk = walk.borrow_mut();
+        while walk.values.len() < upto {
+            let value = arguments[walk.values.len()];
+            crate::unify::give_fitted(check, &mut walk.telescope, value)?;
+            walk.values.push(value);
+        }
+        Ok(())
+    };
+    let count = left.len() + 1;
+    let typed = crate::signatures::tuple_type_driven(
+        check,
+        count,
+        |check, position, _| {
+            if position < left.len() {
+                given_upto(check, left[position])?;
+                let type_ = check.parameter(&walk.borrow().telescope)?;
+                return Ok::<_, Stop>(BinderPart {
+                    name: None,
+                    mark: Some(Class::Ghost),
+                    constant: false,
+                    type_: check.written_typed(type_)?,
+                });
+            }
+            given_upto(check, arguments.len())?;
+            let values = walk.borrow().values.clone();
+            let (value, _) =
+                crate::unify::applied(check, luminus_kernel::Callee::Value(former), &values)?;
+            let name = Some(check.writer_mut().name("self"));
+            Ok(BinderPart {
+                name,
+                mark: None,
+                constant: false,
+                type_: check.written_typed(value)?,
+            })
+        },
+        |_, _, _, _| Ok(DefaultPart::Written),
+        |check, position, variable| {
+            if position < left.len() {
+                let mut walk = walk.borrow_mut();
+                let _ = crate::unify::give_fitted(check, &mut walk.telescope, variable);
+                walk.values.push(variable);
+                check
+                    .elaboration
+                    .enter_marked(None, variable, Some(Class::Ghost));
+            }
+        },
+    );
+    check.elaboration.leave(depth);
+    Ok(check.value(&typed?)?)
 }
