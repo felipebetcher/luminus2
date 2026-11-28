@@ -393,7 +393,7 @@ written (`search.rs`). The block in work is the check's writer
   types of one known class (`walk.rs`). A class found from a `type` of the block in
   work that lacks constructors (`Check::forming`) is not final: it is
   not kept, what a rule owes of it is asked when the block ends
-  (`settle_owed`), and a kind that reads it stands at the least one
+  (`ends.rs`, `block_ends`), and a kind that reads it stands at the least one
   until the type has its last constructor, when all such kinds are
   found together, in place (`kind_of`, `kinds_owed`). A rule that
   branches on such a kind waits on it meanwhile (`kind_read`).
@@ -727,15 +727,17 @@ written (`search.rs`). The block in work is the check's writer
   (`luminus_cli/tests/structure.rs`).
 - `facts.rs` is what a check that keeps facts does with one: it keeps
   it, by the paths of its ends, and what it kept is what the block states
-  once it is admitted (`Admissions::admit_elaborated`), by the sites the
-  frozen block keeps. `Check::new` keeps none and answers yes;
-  `Check::keep_levels` keeps each from then on, with who finds the ranks
-  (`Keeping`), and `take_levels` gives them when the check ends, so only
-  that check states the levels of a block. A `type` that nothing binds
-  is set apart in a block of its own when it has its last constructor:
-  that block states what the facts kept so far say of its sites
-  (`Check::levels_set_apart`, which leaves the facts as they are), and
-  its sort is closed in the check from then on (`Check::close_sorts`):
+  once it is admitted (`ends.rs`, `Check::admit`), by the sites the
+  frozen block keeps. A check that writes a block (`Check::new`) keeps
+  each, with who finds the ranks (`Keeping`), and the admission takes
+  them when the check ends, so only that check states the levels of a
+  block; one that asks of blocks that stood (`Check::asking`, for
+  `rule_stands.rs`) keeps none and answers yes. A `type` that nothing
+  binds is set apart in a block of its own when it has its last
+  constructor (`Check::shape_apart`): that block states what the facts
+  kept so far say of its sites (`levels_set_apart`, which leaves the
+  facts as they are), and its sort is closed in the check from then on
+  (`close_sorts`):
   what is at most the sort is read against the parts the block states
   it is the `max` of, and is never one more part. The facts are derived; the ranks are evidence, found by who the
   proposer hands in (`Ranks`), which is asked as each fact comes whether
@@ -1434,14 +1436,36 @@ written (`search.rs`). The block in work is the check's writer
 - `shape.rs` reads a value one level deep, and a body that is a sequence
   statement by statement, for whoever writes a value back as a term. No
   rule reads a value that way.
+- `ends.rs` is the end of a statement and of a block. A statement ends
+  in one function, given the body of each definition it wrote
+  (`Check::statement_ends`), or failed (`statement_fails`): the rules
+  write the bodies, settle the count of uses, keep the logs under the
+  member whose body they began first in it, and give back what the
+  logs hold for the searches of the checker; a body written again
+  drops what the first walk logged of its definition. A block ends in
+  `Check::block_ends`, which runs once every judgment it owes there and
+  answers what each refused (`BlockEnd`), and `Check::admit`, which
+  takes that answer and the check by value: it refuses a block where a
+  judgment refused, where something changed since the judgments ran
+  (`Writer::changes`), or where a statement that failed left a member
+  (`Check::failed`), and freezes and admits the rest. One the checker
+  said an error about ends as given up (`end_given_up`). What the
+  checker searches and proposes it states through a function of
+  `Check` whose doc names the judgment that holds it: how a cycle ends
+  (`close_cycle`), whether a definition is an action (`state_acts`), a
+  name the rules know (`state_known`, held at once). These, the rules
+  of a declaration, and a few that state no theory (a name, an import,
+  a member reserved, where the writer stands, a budget) are the only
+  ways the checker writes; it reads the writer through `Check::writer`.
 - `Admissions::admit_shape` admits a block that is its shape, a `type`
   that nothing binds: one block for each shape and what the proposer
   adds to the key (`held_shape` finds it), in a table shared as the
   admitted blocks are and frozen with them, so the first block of a
   shape admitted is the one every module gets. A refused block is not
   kept.
-- `Admissions::admit_elaborated` admits a block its check wrote, and is
-  with `admit_shape` the only maker of an `Admitted`. It walks nothing:
+- `Admissions::admit_block` admits a block its check wrote, and is
+  with `admit_shape` the only maker of an `Admitted`; each is reached
+  only from a check that ended (`ends.rs`). It walks nothing:
   every block the block imports stood, what it states it read in a role
   is what the rows its rules asked answer, and it states the levels its
   check kept, which stand with the ranks found (`check_table`). It takes

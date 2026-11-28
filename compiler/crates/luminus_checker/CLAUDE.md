@@ -1,9 +1,13 @@
 # The checker
 
 The source into terms. It searches and proposes: it runs the rules with unknowns over the block it is writing, and that run is the
-one check of the block. Once every statement stood, the block is frozen
-and admitted by what the check kept (`Admissions::admit_elaborated`):
-nothing walks it again. It holds no rule of the
+one check of the block. Each statement ends in the rules, given the
+bodies it wrote (`Check::statement_ends`), and the block too: the rules
+run every judgment it owes there (`Check::block_ends`), the checker says
+what they refused, and the rules freeze and admit it
+(`Check::admit`), or the checker ends it as given up where it said an
+error (`Check::end_given_up`): nothing walks it again. It reads the
+writer of the block and writes through the rules alone. It holds no rule of the
 language and writes no term: each part it hands a rule is a `Typed` a
 rule answered, at an `Expected` a rule made, and the rule writes the
 node (`compiler/architecture.md`, Who runs the rules). A value it
@@ -24,7 +28,8 @@ it is for, the rule it runs, its cost and what it does not read yet.
 ## Modules
 
 - `actions`: which definitions of a block are actions, found once for the
-  block from the reasons the rules logged.
+  block from the reasons the rules logged, and stated for the rules to
+  hold where the block ends.
 - `addresses`: an address as a root and its steps (a field of a
   constructor, a cell, a range, a view, a cell at another type, as the
   rules read them), the one place where the search tells
@@ -75,8 +80,8 @@ it is for, the rule it runs, its cost and what it does not read yet.
 - `context`: the parts in work around the walk (blocks, ends, loops,
   functions that call themselves, fuels, calls, fronts) as one stack of
   frames, each kind found in O(1).
-- `copies`: the copies a block demands, walked when it ends, and what
-  stops one said at the call that chose its values.
+- `copies`: what stops a copy the block demands, which the rules walk
+  where it ends, said at the call that chose its values.
 - `crossing`: an `external` at the C boundary, what does not cross
   (LUS6010, LUS6013, LUS6015), and its symbol kept for the table of the run.
 - `decide`: `decide(P)`, the decision the table gives for the head of

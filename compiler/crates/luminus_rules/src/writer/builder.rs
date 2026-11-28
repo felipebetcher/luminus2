@@ -31,7 +31,12 @@ pub struct Writer<'s> {
     /// How many times something was stated of a member or an unknown
     /// was given a value (`changes`).
     changes: u64,
+    /// The writer among those of the process (`serial`).
+    serial: u64,
 }
+
+/// The serial the next writer made has.
+static WRITERS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 /// What the rules ask of the writer of the block in work.
 impl<'s> Writer<'s> {
@@ -187,6 +192,7 @@ impl<'s> Writer<'s> {
             stated: luminus_structures::Map::default(),
             failed: Vec::new(),
             changes: 0,
+            serial: WRITERS.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
         }
     }
 
@@ -238,7 +244,7 @@ impl<'s> Writer<'s> {
     /// The members a statement that failed left: none stands, and the
     /// block is not admitted while one is (`Check::failed`).
     #[must_use]
-    pub fn failed(&self) -> &[Member] {
+    pub(crate) fn failed(&self) -> &[Member] {
         &self.failed
     }
 
@@ -247,6 +253,12 @@ impl<'s> Writer<'s> {
     /// is what stood at that count (`Check::admit`).
     pub(crate) fn changes(&self) -> u64 {
         self.changes
+    }
+
+    /// The writer among those of the process: what the judgments where
+    /// a block ends answered is of one writer (`Check::admit`).
+    pub(crate) fn serial(&self) -> u64 {
+        self.serial
     }
 
     pub(crate) fn state_gives_proof(&mut self, member: Member, gives_proof: bool) {
@@ -597,8 +609,8 @@ impl<'s> crate::rules::check::Check<'s> {
     }
 
     /// States that a former declares a log at a binder
-    /// (`TermBuilder::state_log`), which the backend reads: no statement
-    /// a rule reads.
+    /// (`TermBuilder::state_log`), which whoever searches for a proof
+    /// reads: no statement a rule reads.
     pub fn state_log(&mut self, former: Member, log: luminus_terms::Log) {
         self.work.state_log(former, log);
     }

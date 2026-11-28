@@ -292,7 +292,7 @@ impl Admissions {
     /// proposer adds to the key, compared and never read. O(the words of
     /// the block), to read and compare its shape.
     #[must_use]
-    pub fn held_shape(&self, block: &Block, extra: &[u8]) -> Option<Shown> {
+    pub(crate) fn held_shape(&self, block: &Block, extra: &[u8]) -> Option<Shown> {
         let key = (block.shape(), extra.to_vec());
         let held = match self.beneath.shapes.get(&key) {
             Some(held) => Arc::clone(held),

@@ -21,10 +21,10 @@
 //! field holds of its thread, the copies the block demands, and each
 //! statement the block makes of its definitions against the logs. Its
 //! answer holds what each judgment refused, for whoever writes the block
-//! to say, and what the check stood at. `admit` is given that answer
-//! with the check, by value: a block where something stands refused, or
-//! that changed since, or with a member a statement that failed left, is
-//! not admitted; one that stands is frozen and admitted with the levels
+//! to say, and which writer it judged and what that stood at. `admit` is
+//! given that answer with the check, by value: a block where something
+//! stands refused, judged over another writer or changed since, or with
+//! a member a statement that failed left, is not admitted; one that stands is frozen and admitted with the levels
 //! its check kept (`admitted.rs`). A block whoever writes it said an
 //! error about ends as given up (`end_given_up`), and is frozen bare. These
 //! are the one way an `Admitted` is made of a block in work; a `type`
@@ -70,6 +70,9 @@ pub(crate) struct Ended {
     /// The member whose body the rules began first in the statement in
     /// work (`termination.rs`, `body_begins`).
     pub(crate) typing: Option<Member>,
+    /// Whether the judgments where the block ends ran: they run once,
+    /// over the logs of the whole block.
+    judged: bool,
 }
 
 /// What a statement that stood logged, for whoever searches with it.
@@ -135,8 +138,8 @@ pub struct BlockEnd {
     ///
     /// The first statement that does not stand, with its member.
     pub stated: Result<(), Refused>,
-    /// What the writer stood at when the judgments ran.
-    changes: u64,
+    /// The writer the judgments ran over, and what it stood at then.
+    changes: (u64, u64),
 }
 
 impl BlockEnd {
@@ -337,8 +340,23 @@ impl<'s> Check<'s> {
 
     /// Runs, once, every judgment the block in work owes where it ends
     /// (the top of this module), once the driver has stated what it
-    /// searched for. The answer holds what each refused.
+    /// searched for. The answer holds what each refused. Asked again, it
+    /// refuses the block: the logs the judgments read are spent.
     pub fn block_ends(&mut self) -> BlockEnd {
+        if std::mem::replace(&mut self.ended.judged, true) {
+            return BlockEnd {
+                owed: Err(Wrong::Malformed),
+                formers: Vec::new(),
+                positive: Ok(None),
+                of_its_thread: Ok(None),
+                copies: Err(Wrong::Malformed),
+                stated: Err(Refused {
+                    member: None,
+                    reason: Wrong::Malformed,
+                }),
+                changes: (self.work.serial(), self.work.changes()),
+            };
+        }
         let owed = self.settle_owed();
         let mut formers = Vec::new();
         for former in std::mem::take(&mut self.ended.formers) {
@@ -378,6 +396,7 @@ impl<'s> Check<'s> {
         };
         let stated = self.block_stated(&ended, grows);
         self.ended.rows_asked = ended.rows_asked;
+        self.ended.judged = true;
         BlockEnd {
             owed,
             formers,
@@ -385,17 +404,17 @@ impl<'s> Check<'s> {
             of_its_thread,
             copies,
             stated,
-            changes: self.work.changes(),
+            changes: (self.work.serial(), self.work.changes()),
         }
     }
 
     /// Ends the check and admits the block in work, given what its
     /// judgments answered where it ended (`block_ends`): it is frozen,
     /// with the groups of `apart` set apart (`freeze`), and admitted
-    /// with the levels the check kept, where every judgment stood,
-    /// nothing changed since, and the check kept levels; it is frozen
-    /// and refused otherwise.
-    /// Gives back the region, for the next check.
+    /// with the levels the check kept, where every judgment stood, over
+    /// this check, nothing changed since, and the check kept levels; it
+    /// is frozen and refused otherwise. Gives back the region, for the
+    /// next check.
     ///
     /// # Errors
     ///
@@ -407,7 +426,7 @@ impl<'s> Check<'s> {
         apart: &[(Vec<Member>, Arc<Block>)],
     ) -> (Result<Frozen, NotFrozen>, Region) {
         let refused = end.refused().or_else(|| {
-            (end.changes != self.work.changes()).then_some(Refused {
+            (end.changes != (self.work.serial(), self.work.changes())).then_some(Refused {
                 member: None,
                 reason: Wrong::Malformed,
             })

@@ -36,12 +36,17 @@ of imports, which holds that block, so the terms need no table of every
 definition: a block reaches all it mentions, from any thread, with no lock.
 
 Two types say how far a block has come. A `Block` is frozen: anyone
-freezes one. An `Admitted` is a block that stood, and only the admission
-of what its check kept makes one (`luminus_rules`, `admitted.rs`,
-`Admissions::admit_elaborated`): every statement of the block stood, the
-check that wrote it refused nothing at the end of the block, and the
-admission holds what the check kept against what the block states, by
-lookups and with no walk of the terms. Every block the block imports
+freezes one. An `Admitted` is a block that stood, and only the rules
+make one, from a check that ended (`luminus_rules`, `ends.rs`): each
+statement ended in the rules with the bodies it wrote
+(`Check::statement_ends`); where the block ends the rules ran, once,
+every judgment it owes there (`Check::block_ends`); and the check is
+given, by value, with what those answered to `Check::admit`, which
+refuses a block where one refused, where something changed since, or
+where a statement that failed left a member, and otherwise freezes it
+and admits it by what the check kept against what the block states, by
+lookups and with no walk of the terms (`admitted.rs`). A block the
+checker said an error about ends as given up (`Check::end_given_up`). Every block the block imports
 stood; what it states it read in a role is the member the rows of its
 scope answer, for every row its rules asked; and the levels its check
 kept, which the block states from then on, stand with the ranks found
@@ -61,11 +66,12 @@ hash of what it is written of. The checker writes it in the block in
 work and freezes it alone once it has its last constructor
 (`luminus_terms`, `freeze_group`). The run keeps the first block of each
 shape admitted, by its words and the names of its constructors, beside
-the blocks admitted (`Admissions::admit_shape`, `held_shape`). A shape
-new to the run is admitted as a block is, by what the check that wrote
-it kept: its rules were run as each member was declared
-(`Check::declare_former`, `declare_constructor`), and it states the
-levels the facts kept so far give its sites (`Check::levels_set_apart`).
+the blocks admitted (`Check::shape_apart`). A shape new to the run is
+admitted as a block is, by what the check that wrote it kept: its rules
+were run as each member was declared (`Check::declare_former`,
+`declare_constructor`), what its former owes where a block ends is
+judged then, and it states the levels the facts kept so far give its
+sites.
 From then on the check reads the sort of that `type` as the block of the
 shape states it, the `max` of its fields, and nothing asked after makes
 it greater (`Check::close_sorts`, `facts.rs`). The block that wrote the
@@ -1056,7 +1062,7 @@ the comparison that finds two mentions of one member to be one. Nobody
 writes a level, so these facts are no statement that could be wrong:
 they are what the rules ask of the terms, derived where they type. The
 check of a block keeps each fact it asks (`luminus_rules`, `facts.rs`,
-`Check::keep_levels`), a comparison given up takes back what it kept
+`Check::new`), a comparison given up takes back what it kept
 with the rest of the check, and when the block is admitted they are
 what the block states, by the sites the frozen block keeps
 (`luminus_terms`, `Levels`): the facts, the pairs made one, the sort of
