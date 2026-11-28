@@ -69,34 +69,99 @@ through `Divisible` of a field that mentions another.
 The forms the checker has built in are listed in `language/README.md`
 (What is trusted, the memory built into the checker) and in
 `model/README.md` (The forms the checker has built in), each with its
-lemma. The address of a view is `retype` of `memory.lus`, an `external`
-whose row is there already, so it adds nothing to trust. The two moves
-are a rule of the kernel and join both lists in the commit that builds
-them, each with what the model owes, `owed` where no lemma is written:
-`access l S (Init (q, v)) p ⊣⊢ access l (B q) (Init v) p` and
-`access l S Uninit p ⊣⊢ access l (B q) Uninit p`. Both hold since a
-some-type is laid out as its value (erased fields take no bytes). The
-rule checks that the token is an access at `S`, or at its view, that the
-stated access is the other one at the same address and part, that its
-type is `B` at the values the move names, and, for a full cell, that the
-values are those the content packs. It takes on trust that the two
-accesses are one.
+lemma. The view adds two, in the commit that builds them, each in both
+lists:
 
-## What stands
+- the address of a view, `Primitive::View`: the address of a cell of `S`
+  at the values `q`, of type `Pointer(B(q))`. Its rule checks that the
+  type is `B` at the values it names; it trusts nothing more than the
+  address of a field does, the same address at offset zero, and its
+  lemma is of the kind of `field` in `builtin.v`.
+- the two moves, `Primitive::Viewed { into }`. The model owes, written
+  `owed` until a lemma is:
+  `access l S (Init (q, v)) p ⊣⊢ access l (B q) (Init v) p` and
+  `access l S Uninit p ⊣⊢ access l (B q) Uninit p`, which hold since a
+  some-type is laid out as its value (erased fields take no bytes). The
+  rule checks that one token is an access at `S` and the other at its
+  view, at one address and part, that the view's type is `B` at the values
+  the move names, and, for a full cell, that those values are the ones
+  the content packs. It takes on trust only that the two accesses are
+  one.
+
+## Why the address of a view is a form of its own, not `retype`
+
+`retype(T = S, U = B(q), at, fits)` adds nothing to trust, but its
+premise `fits: size(U) <= size(T)` asks a layout of `S` wherever the
+view stands, and a view needs none: an address grants nothing. So it
+refuses a program the text allows, the smallest a ghost address of a
+some-type whose layout reads its parameter, viewed at the full type:
+
+```
+Sized = type (n: Natural) { (items: Array(u8, n)) };
+f = function (p: ghost Pointer(Sized)) -> ghost Pointer(Sized(2)) { p };
+```
+
+`size(Sized)` is stuck, so `fits` cannot be proved. Asking the premise
+only where the view runs does not help, since it is a binder of the
+`external`, asked wherever `retype` stands. Whether the library or the
+examples have that shape is not checked yet: grep for a `Pointer` of a
+`type` whose layout reads a parameter, standing where nothing runs.
+A form of its own costs one row of the built-in forms, proved as the
+address of a field is, and about ten places of the kernel that match a
+primitive (`form.rs`, `store.rs`, `typing.rs`, `evaluate.rs`, `quote.rs`,
+`convert.rs`, `copies.rs`, the printer, the oracle's `copy.rs`), as
+`FieldAddress` does. It refuses no program, and `language/` keeps its
+text. Decided: the form of its own.
+
+## What stands, on `main`
 
 - Items 1, 2 and 3: a1.27, a4.5, a4.15, a4.21, a7.21 and the library
   program pass, in `tests/memory/some_type_cells.lus` and
-  `some_type_layout.lus`.
+  `some_type_layout.lus`. `Check::some_type` is the one reader of a
+  some-type; `some::of_cell` and `Check::lays_out` the cell of a local.
 
 ## What is left
 
-- Item 4, the views: a1.28, a4.22, a4.23, a4.24, a4.25. The address of
-  a view is `retype(T = S, U = B(q), at, fits)`, not a new form: an
-  address grants nothing, and a view is the same address at a type of
-  the same layout. The kernel reads it as a step (`AddressStep::View`,
-  in `address_step`, beside the range of one cell). The moves are
-  `Primitive::Viewed { into }`, its parts the values `q` then the token,
-  its value `Head::Unopened` as the cut's. The search: `Step::View`, its
-  relation by conversion of `U`, its cut (the full move only), and its
-  mend (the move back).
-- Item 5, the cut through `Divisible` of a field that mentions another.
+- Item 4, the views: a1.28, a4.22, a4.23, a4.24, a4.25. In order:
+  1. `Primitive::View`, its parts the address then the values `q`, its
+     type stated; its value an elimination that keeps its type and `q`
+     (`Elimination::View`, beside `Elimination::Address`), so quote
+     writes it back.
+  2. `AddressStep::View { from: S, values }` read off it in
+     `Check::address_step`.
+  3. `Primitive::Viewed { into }`: the draft rule is
+     `unit-36/viewed.rs` beside this file, which still reads the view's
+     address as `retype`; read `from` and the values off the new step
+     instead, and the values of a move can then be read off the address
+     in place of being parts. Every site that matches `Primitive::Cut`
+     treats `Viewed` as a move (`Head::Unopened`).
+  4. The search (`addresses.rs`): `Step::View`, its relation by
+     conversion of the values, its cut (`tokens/address.rs`, `cut_down`:
+     the full move only, so a4.24's LUS4018 holds) and its mend (the move
+     back, in `tokens/mend.rs`, `piece_at` and `by_address`, where no
+     shell is). Unit 34 adds the cut and mend of a range and a cell to
+     `Step` beside it, `Relation::Covers` with a window: whoever lands
+     second merges the other's arm.
+  5. The elaborator views an address where `Pointer(B(q))` is asked and
+     `Pointer(S)` found (`expression.rs`, `check_inferred`): where nothing
+     runs, `q` by unification; where code runs, from the access in
+     scope, the parameters its content packs, or, of an empty cell, by
+     unification with the empty move made there. A field whose type
+     mentions erased fields only is viewed the same way, the view of the
+     address of its cell.
+  6. The rows into `tests/memory/`, the two rows of trust, the lines of
+     `compiler/architecture.md` and the crates' `CLAUDE.md`.
+- Item 5, from unit 33: the cut through `Divisible` of a field that
+  mentions another, its piece the family at the field's cell, the
+  some-type (`divided.rs`, `divided_fields`).
+
+## What the documents do not say
+
+- `some::formed` walks the head to tell whether a former is a some-type;
+  where it is none, the head is given up (`some::given_up`), or the
+  checker reports LUS9003.
+- A new test that makes a pair of features meet changes
+  `tests/meetings/pairs.txt`: run `-- net=meetings write-table` before
+  landing.
+- `/tmp/unit36/rows.sh` was this session's script to check the row
+  programs; `luminus check --root std=library FILE` does the same.
