@@ -1,0 +1,14 @@
+// theory.md, Rules: an argument for a binder of a marked sort has a class
+// the sort holds (LUS2019), whether the call writes it or leaves it out and
+// the search's token fixes it: an unknown of a marked sort owes the class
+// of what it is solved to.
+external Box: function (T: Type, x: T) -> tracked Type;
+external grow: function (T: ghost Type = _, x: ghost T = _, b: Box(T, x) = _)
+    -> (b: Box(List(T), [x]));
+
+left_out = function (T: Type, x: ghost T, b: Box(T, x)) -> (b: Box(List(T), [x])) {
+    grow() //~ ERROR LUS2019
+};
+written = function (T: Type, x: ghost T, b: Box(T, x)) -> (b: Box(List(T), [x])) {
+    grow(T = T) //~ ERROR LUS2019
+};

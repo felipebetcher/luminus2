@@ -3306,7 +3306,13 @@ impl<'s> Check<'s> {
                 .class_of(type_)?
                 .changed_by(mark)
                 .then_some(FaultKind::MarkInsideChangesClass),
+            // An unknown not solved has the class of its sort, which its
+            // solution may not: what belongs is read of the solution.
             Obligation::Belongs { type_, sort } => {
+                let forced = self.state.force(&self.work, type_)?;
+                if let Some(unknown) = self.state.flexible(forced) {
+                    return Err(Refusal::Stuck(unknown));
+                }
                 (!self.class_of(type_)?.belongs(sort)).then_some(FaultKind::ClassDoesNotBelong)
             }
             Obligation::NotCounted { type_ } => self

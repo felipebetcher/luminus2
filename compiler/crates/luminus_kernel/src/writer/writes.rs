@@ -398,7 +398,15 @@ impl<'s> Check<'s> {
     /// None yet: making an unknown refuses nothing.
     pub fn hole(&mut self, expected: Expected) -> Result<(Unknown, Typed), Refusal> {
         let (unknown, term) = self.unknown_here(expected.type_())?;
-        Ok((unknown, self.written_here(term, expected.type_())))
+        let typed = self.written_here(term, expected.type_());
+        // A type of a marked sort belongs to it by its class, which its
+        // value, solved later, has or not: the class is owed of it, judged
+        // once it is solved (`language/theory.md`, LUS2019).
+        if let Value::Sort(Some(sort), _) = self.weak_head(expected.type_())? {
+            let value = self.value(&typed)?;
+            self.oblige(crate::rules::count::Obligation::Belongs { type_: value, sort })?;
+        }
+        Ok((unknown, typed))
     }
 
     /// A new unknown of a value that is a type, in the scope where the
