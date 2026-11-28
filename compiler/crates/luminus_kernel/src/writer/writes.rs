@@ -628,8 +628,8 @@ impl<'s> Check<'s> {
         self.written_typed_naming(value, &[])
     }
 
-    /// A value written back as an operand of the binder of type
-    /// `expected` that takes it: the term written by quote, typed by the
+    /// A value written back as an operand of the binder that takes it, of
+    /// type `expected` where it is known: the term written by quote, typed by the
     /// rules where the part stands, so what it uses is counted at that
     /// binder, as the kernel's walk of the finished term counts it. A term
     /// the kernel's driver only checks, a function or a tuple, is checked
@@ -642,13 +642,17 @@ impl<'s> Check<'s> {
     ///
     /// What writing the value back refuses, and what the rules refuse of
     /// the term written.
-    pub fn written_operand(&mut self, value: Value, expected: Value) -> Result<Typed, Refusal> {
+    pub fn written_operand(
+        &mut self,
+        value: Value,
+        expected: Option<Value>,
+    ) -> Result<Typed, Refusal> {
         let term = self.stated_value(value, Value::sort(None), &[])?;
         let environment = self.work.environment_now();
         let reading = std::mem::replace(&mut self.reading_back, true);
-        let typed = match self.inferable_term(term) {
-            true => self.infer(term, environment),
-            false => self.check(term, environment, expected),
+        let typed = match expected {
+            Some(expected) if !self.inferable_term(term) => self.check(term, environment, expected),
+            _ => self.infer(term, environment),
         };
         self.reading_back = reading;
         let typed = typed?;

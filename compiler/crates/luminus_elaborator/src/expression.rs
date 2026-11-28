@@ -2471,8 +2471,9 @@ fn fill_and_call(
             Some(Operand::Value { node: at, value }) => {
                 stand_at(check, at_node(at));
                 let type_ = parameter.expected.type_();
-                let part = check
-                    .walked_apart(|check| Ok::<_, Stop>(check.written_operand(value, type_)?))?;
+                let part = check.walked_apart(|check| {
+                    Ok::<_, Stop>(check.written_operand(value, Some(type_))?)
+                })?;
                 checked(check, at, part, parameter.expected).map(Answer::from)
             }
             Some(Operand::Values { node: at, values }) => {

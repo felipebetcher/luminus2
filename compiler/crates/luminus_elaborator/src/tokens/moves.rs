@@ -664,8 +664,7 @@ pub(crate) fn value_operand(check: &mut Elaborator<'_>, node: Node, value: Value
     if matches!(check.force(value)?, Value::Function(_) | Value::Tuple(_)) {
         return Ok(Operand::Value { node, value });
     }
-    let part = check
-        .walked_apart(|check| Ok::<_, Stop>(check.written_operand(value, Value::sort(None))?))?;
+    let part = check.walked_apart(|check| Ok::<_, Stop>(check.written_operand(value, None)?))?;
     Ok(Operand::Walked { node, part })
 }
 
