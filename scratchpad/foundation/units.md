@@ -75,12 +75,10 @@ So:
   only where it needs a mechanism that unit builds, said in your plan
   before you build, not found at the end. "It is a design, not a line"
   is the work, not a reason.
-- If you cannot finish (what you hold has worn thin, the unit is larger
-  than one session), the unit stays open. Land what passes, write in
-  `unit-N.md` exactly what is left, what you learned that the documents
-  do not say, and what you would do next, and report "not finished".
-  The coordinator starts a session on the same unit at once, which
-  reads that file. The lane does not move on past a unit left open.
+- Keep `unit-N.md` true as you go, and push it with your commits: what
+  stands, what you are on, what you learned that the documents do not
+  say. It is the memory of the unit: whoever reads it knows where the
+  unit is.
 - A defect you meet that is not yours and is too large to fix in
   passing gets an entry only if the language is not whole without it: a
   row of the maps, a sentence of `language/` the compiler does not
