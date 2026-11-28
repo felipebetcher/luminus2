@@ -32,7 +32,7 @@ pub(super) fn mended_at(
         let Some([of, at, content, part, _, _, family]) = check.shell_parts(held.type_)? else {
             continue;
         };
-        if !crate::addresses::is_at(check, node, at, target)? {
+        if !crate::addresses::is_at(check, at, target)? {
             continue;
         }
         // The shell gives back a token of its family, of the former asked.
@@ -261,7 +261,7 @@ pub(super) fn piece_at(
         let Some([_, at, ..]) = parts else {
             continue;
         };
-        if crate::addresses::is_at(check, node, at, target)? {
+        if crate::addresses::is_at(check, at, target)? {
             return Ok(Some(held));
         }
     }

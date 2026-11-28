@@ -82,6 +82,7 @@ use luminus_syntax::Node;
 
 use crate::elaboration::{Elab, Elaborator};
 use crate::roles::Role;
+use crate::shapes::Stands;
 use luminus_structures::Set;
 
 /// The key the tokens of the scope are kept under: the local an address
@@ -347,7 +348,7 @@ pub(crate) fn relation(
     for place in 0..common {
         // What the decisions log stands nowhere: only the answer is read.
         let (asked_step, held_step) = (asked.steps[place], held.steps[place]);
-        if step_converts(check, asked_step, held_step)? {
+        if step_converts(check, Stands::WhereTheStepStands, asked_step, held_step)? {
             continue;
         }
         match check.aside(|check| step_relation(check, node, asked_step, held_step))? {
@@ -396,31 +397,54 @@ pub(crate) fn relation(
 /// itself decides no goal: the facts of tokens, which the arithmetic
 /// states as it reads a goal, read the tokens at an address through it
 /// (`tokens::at_address`), and a question that would ask itself is not
-/// written. O(the steps), a conversion each.
-pub(crate) fn same(check: &mut Elaborator<'_>, asked: &Address, held: &Address) -> Elab<bool> {
+/// written. Read where `stands` says (`converts`). O(the steps), a
+/// conversion each.
+pub(crate) fn same(
+    check: &mut Elaborator<'_>,
+    stands: Stands,
+    asked: &Address,
+    held: &Address,
+) -> Elab<bool> {
     if asked.retyped_twice || held.retyped_twice || asked.steps.len() != held.steps.len() {
         return Ok(false);
     }
-    if !check.converts_as_it_stands(asked.root, held.root)? {
+    if !converts(check, stands, asked.root, held.root)? {
         return Ok(false);
     }
     for (&asked_step, &held_step) in asked.steps.iter().zip(&held.steps) {
-        if !step_converts(check, asked_step, held_step)? {
+        if !step_converts(check, stands, asked_step, held_step)? {
             return Ok(false);
         }
     }
     Ok(true)
 }
 
+/// Whether two values of an address convert, read where `stands` says
+/// (`shapes.rs`): where the step stands through the door of a loop's
+/// head, which keeps a part the answer rests on; as it stands with a part
+/// not decided yet counted as differing, for a reader whose "no" proves
+/// less and keeps nothing, as a fact of tokens is (`token_facts.rs`).
+fn converts(check: &mut Elaborator<'_>, stands: Stands, one: Value, other: Value) -> Elab<bool> {
+    match stands {
+        Stands::WhereTheStepStands => check.converts_as_it_stands(one, other),
+        Stands::AsItStands => check.converts_with_parts_open(one, other),
+    }
+}
+
 /// Whether two steps at one place are the same step: a field by its
 /// number and constructor, a cell, a range, a view and a cell at another
-/// type by conversion of what each holds. The one reading of two steps
-/// the same; `step_relation` is asked only of two that are not.
-fn step_converts(check: &mut Elaborator<'_>, asked: Step, held: Step) -> Elab<bool> {
+/// type by conversion of what each holds (`converts`). The one reading of
+/// two steps the same; `step_relation` is asked only of two that are not.
+fn step_converts(
+    check: &mut Elaborator<'_>,
+    stands: Stands,
+    asked: Step,
+    held: Step,
+) -> Elab<bool> {
     Ok(match (asked, held) {
         (Step::Field(asked), Step::Field(held)) => asked == held,
         (Step::Cell(asked), Step::Cell(held)) | (Step::Retype(asked), Step::Retype(held)) => {
-            check.converts_as_it_stands(asked, held)?
+            converts(check, stands, asked, held)?
         }
         (
             Step::Range {
@@ -432,8 +456,8 @@ fn step_converts(check: &mut Elaborator<'_>, asked: Step, held: Step) -> Elab<bo
                 count: held_count,
             },
         ) => {
-            check.converts_as_it_stands(asked_from, held_from)?
-                && check.converts_as_it_stands(asked_count, held_count)?
+            converts(check, stands, asked_from, held_from)?
+                && converts(check, stands, asked_count, held_count)?
         }
         (Step::View(asked), Step::View(held)) => {
             if asked.count() != held.count() {
@@ -442,7 +466,7 @@ fn step_converts(check: &mut Elaborator<'_>, asked: Step, held: Step) -> Elab<bo
             for position in 0..asked.count() {
                 let one = check.argument_at(asked, position)?;
                 let other = check.argument_at(held, position)?;
-                if !check.converts_as_it_stands(one, other)? {
+                if !converts(check, stands, one, other)? {
                     return Ok(false);
                 }
             }
@@ -734,15 +758,10 @@ impl Numbers<'_, '_> {
     }
 }
 /// Whether an address is the one `target` reads as, each step by
-/// conversion.
-pub(crate) fn is_at(
-    check: &mut Elaborator<'_>,
-    node: Node,
-    address: Value,
-    target: &Address,
-) -> Elab<bool> {
+/// conversion where the step stands (`same`).
+pub(crate) fn is_at(check: &mut Elaborator<'_>, address: Value, target: &Address) -> Elab<bool> {
     let read = read(check, address)?;
-    same(check, target, &read)
+    same(check, Stands::WhereTheStepStands, target, &read)
 }
 
 /// The address an equation of addresses in scope gives `root`, where
@@ -808,9 +827,9 @@ pub(crate) fn key(
     let root = root(check, address)?;
     Ok(match root {
         Value::Local(local) => Root::Local(local),
-        _ => match check.waits_on(root)? {
-            Some(unknown) if crate::heads::waiting_part(check, unknown) => Root::Waiting,
-            _ => Root::Head(head.clone()),
+        _ => match crate::heads::waiting_on_part(check, root)? {
+            Some(_) => Root::Waiting,
+            None => Root::Head(head.clone()),
         },
     })
 }

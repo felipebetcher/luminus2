@@ -699,55 +699,106 @@ pub(crate) fn token_of_field(
     Ok(None)
 }
 
+/// Which tokens `at_address` reads, and where it reads them
+/// (`shapes::Stands`).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Reach {
+    /// Those at the address, where the step stands: a part of a loop's
+    /// head an address rests on is kept (`addresses::same`).
+    At,
+    /// Those at it or above it, where the step stands, by the relation
+    /// of two addresses, which asks the arithmetic (`addresses::relation`).
+    AtOrAbove,
+    /// Those at it, as it stands: a token whose address waits on a part
+    /// of a loop's head not decided yet is not compared, and that part is
+    /// what the reading rests on (`Placed::rests_on`). A reader whose "no"
+    /// proves less reads so, as a fact of tokens does (`token_facts.rs`).
+    AtAsItStands,
+}
+
+/// The tokens `at_address` found: those no use on the path spent, those
+/// spent, and, as it stands, the part of a loop's head the reading rests
+/// on.
+pub(crate) struct Placed {
+    pub(crate) live: Vec<Held>,
+    pub(crate) spent: Vec<Held>,
+    pub(crate) rests_on: Option<luminus_terms::Unknown>,
+}
+
 /// The tokens in scope at an address, innermost first: those no use on
-/// the path spent, and those spent. The one
-/// reader of what is at an address by its root: the tokens of the roots
-/// of its class (`request.rs`, `of_class`), each address read through
-/// what its root is bound to and compared by the relation of two
-/// addresses (`addresses.rs`), so a token kept under one name an
-/// equation binds to an address is found under another bound to the
-/// same. A token above is found only where `above` asks it. O(the
-/// tokens of the class), each one relation.
+/// the path spent, and those spent. The one reader of what is at an
+/// address by its root: the tokens of the roots of its class
+/// (`request.rs`, `of_class`), each address read through what its root
+/// is bound to and compared with the one asked, so a token kept under one
+/// name an equation binds to an address is found under another bound to
+/// the same. A token at it is one whose address is the same as written
+/// (`addresses::same`), which asks the arithmetic nothing; one above it,
+/// where `reach` asks it, is found by the relation of two addresses
+/// (`addresses.rs`). O(the tokens of the class), each one comparison of
+/// two addresses.
 pub(crate) fn at_address(
     check: &mut Elaborator<'_>,
     node: Node,
     address: Value,
-    above: bool,
-) -> Elab<(Vec<Held>, Vec<Held>)> {
+    reach: Reach,
+) -> Elab<Placed> {
     use crate::addresses::Relation;
+    let mut placed = Placed {
+        live: Vec::new(),
+        spent: Vec::new(),
+        rests_on: None,
+    };
     let Value::Local(root) = crate::addresses::root(check, address)? else {
-        return Ok((Vec::new(), Vec::new()));
+        return Ok(placed);
     };
     let tokens = of_class(check, crate::addresses::Root::Local(root))?;
     let (live, spent) = sorted(check, tokens)?;
     let asked = crate::addresses::read(check, address)?;
-    let placed = |check: &mut Elaborator<'_>, tokens: Vec<Held>| -> Elab<Vec<Held>> {
+    let mut rests_on = None;
+    let mut found = |check: &mut Elaborator<'_>, tokens: Vec<Held>| -> Elab<Vec<Held>> {
         let mut found = Vec::new();
         for held in tokens {
             let Some(theirs) = address_of(check, held.type_)? else {
                 continue;
             };
             let theirs = crate::addresses::read(check, theirs)?;
-            // A token at the address is one whose address is the same as
-            // written, which asks the arithmetic nothing (`addresses::same`);
-            // one above it, only where `above` asks it, by the relation.
-            if !above {
-                if crate::addresses::same(check, &asked, &theirs)? {
-                    found.push(held);
+            let at = match reach {
+                Reach::At => crate::addresses::same(
+                    check,
+                    crate::shapes::Stands::WhereTheStepStands,
+                    &asked,
+                    &theirs,
+                )?,
+                Reach::AtAsItStands => {
+                    if let Some(part) = crate::heads::waiting_on_part(check, theirs.root)? {
+                        rests_on.get_or_insert(part);
+                        continue;
+                    }
+                    crate::addresses::same(
+                        check,
+                        crate::shapes::Stands::AsItStands,
+                        &asked,
+                        &theirs,
+                    )?
                 }
-                continue;
-            }
-            match crate::addresses::relation(check, node, &asked, &theirs)? {
-                Relation::Same | Relation::Inside(_) => found.push(held),
-                Relation::Stopped(spent) => return Err(budget(check, node, spent)),
-                _ => {}
+                Reach::AtOrAbove => {
+                    match crate::addresses::relation(check, node, &asked, &theirs)? {
+                        Relation::Same | Relation::Inside(_) => true,
+                        Relation::Stopped(spent) => return Err(budget(check, node, spent)),
+                        _ => false,
+                    }
+                }
+            };
+            if at {
+                found.push(held);
             }
         }
         Ok(found)
     };
-    let live = placed(check, live)?;
-    let spent = placed(check, spent.into_iter().map(|(held, _)| held).collect())?;
-    Ok((live, spent))
+    placed.live = found(check, live)?;
+    placed.spent = found(check, spent.into_iter().map(|(held, _)| held).collect())?;
+    placed.rests_on = rests_on;
+    Ok(placed)
 }
 
 /// The content the innermost access in scope at an address holds, a
@@ -757,7 +808,7 @@ pub(crate) fn held_at(
     node: Node,
     address: Value,
 ) -> Elab<Option<Value>> {
-    let (live, spent) = at_address(check, node, address, false)?;
+    let Placed { live, spent, .. } = at_address(check, node, address, Reach::At)?;
     for held in live.into_iter().chain(spent) {
         if let Some((_, content)) = access_parts(check, held.type_)? {
             return Ok(Some(content));
@@ -773,7 +824,7 @@ pub(crate) fn access_part_at(
     node: Node,
     address: Value,
 ) -> Elab<Option<Value>> {
-    let (live, _) = at_address(check, node, address, true)?;
+    let live = at_address(check, node, address, Reach::AtOrAbove)?.live;
     for held in live {
         if let Some([_, _, _, part]) = check.access_parts(held.type_)? {
             return Ok(Some(part));
@@ -793,7 +844,7 @@ pub(crate) fn stated_constructor(
     of: Value,
     address: Value,
 ) -> Elab<Option<u32>> {
-    let (live, _) = at_address(check, node, address, false)?;
+    let live = at_address(check, node, address, Reach::At)?.live;
     for held in live {
         if let Some([_, _, content, _]) = check.access_parts(held.type_)? {
             return crate::heads::content_constructor(check, of, content);

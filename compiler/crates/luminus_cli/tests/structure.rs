@@ -593,11 +593,6 @@ const DECIDERS: &[Decider] = &[
         "luminus_elaborator/",
         &[
             (
-                "luminus_elaborator/src/token_facts.rs free at_address",
-                "the accesses a fact of tokens is stated of, at an address as it stands: \
-                 owed to read through `tokens::at_address` (scratchpad/foundation/unit-35.md)",
-            ),
-            (
                 "luminus_elaborator/src/tokens/request.rs free of_class",
                 "the one reader of the tokens kept by root: those of every root of the class",
             ),
@@ -607,11 +602,6 @@ const DECIDERS: &[Decider] = &[
         "addresses::root(",
         "luminus_elaborator/",
         &[
-            (
-                "luminus_elaborator/src/token_facts.rs free at_address",
-                "the key of the accesses a fact of tokens is stated of: owed to read through \
-                 `tokens::at_address` (scratchpad/foundation/unit-35.md)",
-            ),
             (
                 "luminus_elaborator/src/tokens/address.rs free at_address",
                 "the key of the class of the tokens at an address, each then compared by the \
@@ -1738,7 +1728,8 @@ const DECIDERS: &[Decider] = &[
     ),
     // Where a part not decided yet may count as differing: where a part
     // that differs opens, and where the reading of a goal keeps two
-    // leaves apart, which proves less and chooses nothing.
+    // leaves apart or states no fact of tokens, which proves less and
+    // chooses nothing.
     (
         ".converts_with_parts_open(",
         "luminus_elaborator/",
@@ -1790,6 +1781,16 @@ const DECIDERS: &[Decider] = &[
             (
                 "luminus_elaborator/src/equality.rs free field_head",
                 "decided equality reads a goal: one head for each field",
+            ),
+            (
+                "luminus_elaborator/src/addresses.rs free converts",
+                "the tokens at an address as it stands, for the facts of tokens, which wait \
+                 on a part not decided (`tokens::at_address`, `Reach::AtAsItStands`)",
+            ),
+            (
+                "luminus_elaborator/src/token_facts.rs free converts",
+                "a fact of tokens, which proves more: an access whose part waits on the head \
+                 states none, and the goal waits on the part (`settled`)",
             ),
         ],
     ),

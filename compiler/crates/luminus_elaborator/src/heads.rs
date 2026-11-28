@@ -604,6 +604,19 @@ pub(crate) fn is_opened_binder(check: &Elaborator<'_>, local: luminus_kernel::Lo
     })
 }
 
+/// The part of a head that waits which a value waits on at its head,
+/// where it is one: what a reading as it stands rests on, and a step
+/// where it stands keeps (`where_it_stands`). The one reader of whether
+/// a value is a part not decided yet, which the search keeps a token
+/// under (`addresses::key`, `unify.rs`, `Term`) and the facts of tokens
+/// wait on (`token_facts.rs`). O(a weak head and the parts of the heads
+/// that wait).
+pub(crate) fn waiting_on_part(check: &mut Elaborator<'_>, value: Value) -> Elab<Option<Unknown>> {
+    Ok(check
+        .waits_on(value)?
+        .filter(|&unknown| waiting_part(check, unknown)))
+}
+
 /// Whether `unknown` is a part of a head that waits.
 pub(crate) fn waiting_part(check: &Elaborator<'_>, unknown: Unknown) -> bool {
     check.elaboration.heads.iter().any(|head| {

@@ -261,6 +261,12 @@ impl Stepping {
         self.matching.given > 0
     }
 
+    /// The part of a loop's head not decided yet that the facts of
+    /// tokens at the closure's nodes rest on (`token_facts.rs`).
+    pub(crate) fn facts_rest_on(&self) -> Option<luminus_terms::Unknown> {
+        self.matching.facts.rests_on()
+    }
+
     /// What the instances gave since it was last taken.
     pub(crate) fn take_steps(&mut self) -> Steps {
         std::mem::take(&mut self.matching.steps)

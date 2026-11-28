@@ -55,6 +55,7 @@
 use luminus_decide::closure::Node;
 use luminus_kernel::{Callee, Value};
 use luminus_structures::Set;
+use luminus_terms::Unknown;
 
 use crate::elaboration::{Elab, Elaborator};
 use crate::equality::Reader;
@@ -89,6 +90,10 @@ pub(crate) struct Facts {
     at_nodes: Vec<(Node, Found)>,
     /// Each fact tried: its role and the places of its tokens.
     tried: Set<(Role, Vec<Place>)>,
+    /// The first part of a loop's head not decided yet that an access
+    /// found holds: no fact is stated of that access, and a goal not
+    /// proved without it waits on the part (`rests_on`).
+    rests_on: Option<Unknown>,
 }
 
 impl Facts {
@@ -108,6 +113,33 @@ impl Facts {
     pub(crate) fn tried(&self) -> usize {
         self.tried.len()
     }
+
+    /// The part of a loop's head not decided yet that an access found
+    /// holds, where one did: a "no" of the goal is no answer yet, and the
+    /// goal waits on it, so it is asked again once the head is decided.
+    pub(crate) fn rests_on(&self) -> Option<Unknown> {
+        self.rests_on
+    }
+}
+
+/// Whether two values convert as they stand, a part of a loop's head not
+/// decided yet counted as differing: a fact only proves more, so a "no"
+/// keeps no part, and an access whose part waits is found by `settled`.
+fn converts(check: &mut Elaborator<'_>, one: Value, other: Value) -> Elab<bool> {
+    check.converts_with_parts_open(one, other)
+}
+
+/// Whether none of the parts of an access found waits on a part of a
+/// loop's head not decided yet; else the first that does is what the
+/// facts rest on. O(the four parts), a weak head each.
+fn settled(check: &mut Elaborator<'_>, facts: &mut Facts, parts: &[Value]) -> Elab<bool> {
+    for &part in parts {
+        if let Some(unknown) = crate::heads::waiting_on_part(check, part)? {
+            facts.rests_on.get_or_insert(unknown);
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 /// One round of the facts over the nodes the closure read: `agree` at
@@ -132,7 +164,7 @@ pub(crate) fn instances(
         )?
         .is_some()
         {
-            for found in at_address(check, facts.node, value)? {
+            for found in at_address(check, facts, value)? {
                 facts.at_nodes.push((node, found));
             }
             continue;
@@ -148,7 +180,7 @@ pub(crate) fn instances(
                 continue;
             }
             new.extend(apart(check, facts, left, right)?);
-            if check.converts_as_it_stands(left.parts[1], right.parts[1])? {
+            if converts(check, left.parts[1], right.parts[1])? {
                 new.extend(agree(check, facts, left, right)?);
             }
         }
@@ -225,7 +257,7 @@ fn apart(
     right: &Found,
 ) -> Elab<Vec<Fact>> {
     let ([type_, a, x, p], [other_type, b, y, q]) = (left.parts, right.parts);
-    if !check.converts_as_it_stands(type_, other_type)? {
+    if !converts(check, type_, other_type)? {
         return Ok(Vec::new());
     }
     let Some([left_access, right_access]) = two(check, facts, Role::TokensApart, left, right)?
@@ -251,7 +283,7 @@ fn agree(
     right: &Found,
 ) -> Elab<Vec<Fact>> {
     let ([type_, at, x, p], [other_type, _, y, q]) = (left.parts, right.parts);
-    if !check.converts_as_it_stands(type_, other_type)? {
+    if !converts(check, type_, other_type)? {
         return Ok(Vec::new());
     }
     let Some([left_access, right_access]) = two(check, facts, Role::TokensAgree, left, right)?
@@ -317,7 +349,7 @@ pub(crate) fn of_atoms(
                 let Some(at) = numbered(check, atom)? else {
                     continue;
                 };
-                for found in at_address(check, facts.node, at)? {
+                for found in at_address(check, facts, at)? {
                     if one_token(check, facts, Role::Placed, &found)? {
                         made.extend(placed(check, &found)?);
                     }
@@ -346,6 +378,9 @@ fn of_term(
         let Some(parts) = check.access_parts(token.type_)? else {
             continue;
         };
+        if !settled(check, facts, &parts)? {
+            continue;
+        }
         let [_, at, content, part] = parts;
         let term = match spoken {
             Spoken::Part => part,
@@ -353,7 +388,7 @@ fn of_term(
                 .flatten()
                 .unwrap_or(content),
         };
-        if !check.converts_as_it_stands(term, value)? {
+        if !converts(check, term, value)? {
             continue;
         }
         let token = Held {
@@ -369,7 +404,7 @@ fn of_term(
                 }
             }
             Spoken::Content => {
-                for other in at_address(check, facts.node, at)? {
+                for other in at_address(check, facts, at)? {
                     made.extend(agree(check, facts, &found, &other)?);
                 }
             }
@@ -379,20 +414,27 @@ fn of_term(
 }
 
 /// The accesses in scope at an address, live and spent, through the one
-/// reader of what is at an address (`tokens::at_address`); none for a
-/// goal at a token, where no fact at an address is stated.
-fn at_address(
-    check: &mut Elaborator<'_>,
-    node: Option<luminus_syntax::Node>,
-    at: Value,
-) -> Elab<Vec<Found>> {
-    let Some(node) = node else {
+/// reader of what is at an address, as it stands
+/// (`tokens::at_address`, `Reach::AtAsItStands`), which asks the
+/// arithmetic nothing; none for a goal at a token, where no fact at an
+/// address is stated. An address, or the address of an access, that is a
+/// part of a loop's head not decided yet is what the facts rest on.
+fn at_address(check: &mut Elaborator<'_>, facts: &mut Facts, at: Value) -> Elab<Vec<Found>> {
+    let Some(node) = facts.node else {
         return Ok(Vec::new());
     };
-    let (live, spent) = crate::tokens::at_address(check, node, at, false)?;
+    if !settled(check, facts, &[at])? {
+        return Ok(Vec::new());
+    }
+    let placed = crate::tokens::at_address(check, node, at, crate::tokens::Reach::AtAsItStands)?;
+    if let Some(part) = placed.rests_on {
+        facts.rests_on.get_or_insert(part);
+    }
     let mut found = Vec::new();
-    for token in live.into_iter().chain(spent) {
-        if let Some(parts) = check.access_parts(token.type_)? {
+    for token in placed.live.into_iter().chain(placed.spent) {
+        if let Some(parts) = check.access_parts(token.type_)?
+            && settled(check, facts, &parts)?
+        {
             found.push(Found { token, parts });
         }
     }
@@ -500,7 +542,7 @@ fn frozen_at(check: &mut Elaborator<'_>, at: Value) -> Elab<Vec<Fact>> {
         let [_, frozen_at, _] = arguments[..] else {
             continue;
         };
-        if check.converts_as_it_stands(frozen_at, at)? {
+        if converts(check, frozen_at, at)? {
             found.push((fact, type_));
         }
     }

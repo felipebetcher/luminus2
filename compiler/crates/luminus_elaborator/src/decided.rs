@@ -125,11 +125,8 @@ fn from_hypotheses(
     // of the list before it, so the steps end.
     let mut made = ranges(check, &reading)?;
     made.extend(in_hand_bounds(check, &reading)?);
-    made.extend(crate::token_facts::of_atoms(
-        check,
-        &reading,
-        &mut crate::token_facts::Facts::at(goal.at()),
-    )?);
+    let mut facts = crate::token_facts::Facts::at(goal.at());
+    made.extend(crate::token_facts::of_atoms(check, &reading, &mut facts)?);
     made.extend(crate::judgment::depth_bounds(check, goal, &reading)?);
     // The steps of the atoms: the length of a list seen as an array, and
     // the rules with a condition (`conditional.rs`), whose right sides
@@ -258,6 +255,12 @@ fn from_hypotheses(
             let mut steps = conditions;
             let result = Proof::decided(type_, (values, types), words, locals).placed(&mut steps);
             Ok(Answer::Proved(Proof { steps, result }))
+        }
+        // A fact of tokens not stated, of an access that holds a part of a
+        // loop's head not decided yet, may refute it once the head is
+        // decided: the goal waits on the part (`token_facts.rs`).
+        Searched::Holds(_) if let Some(on) = facts.rests_on().or(stepping.facts_rest_on()) => {
+            Ok(Answer::Waits(on))
         }
         Searched::Holds(values) => {
             let broken = products_broken(&reading, &values);

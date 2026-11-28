@@ -185,7 +185,7 @@ use viewed::*;
 use waiting::*;
 
 pub(crate) use address::{
-    access_address, access_holding, access_part_at, at_address, held_at, stated_constructor,
+    Reach, access_address, access_holding, access_part_at, at_address, held_at, stated_constructor,
     token_of_field,
 };
 pub(crate) use facts::{fact, is_fact};

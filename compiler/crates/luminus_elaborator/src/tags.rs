@@ -108,7 +108,7 @@ pub(crate) fn in_cell(
 /// access there, or else the shell of a cut there; none where neither is
 /// in scope unspent.
 fn token_at(check: &mut Elaborator<'_>, node: Node, address: Value) -> Elab<Option<(Held, Value)>> {
-    let (live, _) = crate::tokens::at_address(check, node, address, false)?;
+    let live = crate::tokens::at_address(check, node, address, crate::tokens::Reach::At)?.live;
     let mut shell = None;
     for held in live {
         let (content, is_access) = match (

@@ -320,6 +320,10 @@ pub(crate) fn closure(check: &mut Elaborator<'_>, goal: &deciders::Goal<'_>) -> 
             Answer::Proved(Proof { steps, result })
         }
         Searched::Stopped(budget) => Answer::Fails(Failure::Stopped(budget)),
+        // A fact of tokens not stated, of an access that holds a part of a
+        // loop's head not decided yet, may prove it once the head is
+        // decided: the goal waits on the part (`token_facts.rs`).
+        Searched::Unproved(..) if let Some(on) = matching.facts.rests_on() => Answer::Waits(on),
         Searched::Unproved(place, read, splits) => {
             let said = match opened.goal {
                 Goal::Equal { left, right, .. } => {
