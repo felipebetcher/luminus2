@@ -83,11 +83,33 @@ tested() {
     git diff --name-only origin/main HEAD | grep -q -E -f .githooks/tested
 }
 
-# Before the turn: the merge, and the build of every test, which is most of
-# what a merge costs.
+# The programs this branch adds or changes, each with every rewrite and pair.
+# `check.sh` holds one check of each kind of meeting; a program new to `main`
+# meets, under a rewrite, what landed since its unit last ran it, and three
+# landings in two days broke the closing run on `main` that way. A file that
+# names no program by itself is a file of a program that is a folder: the
+# folders above it are tried, down to the one under its group, and never the
+# group alone, which the test would read as a part of many names.
+pairs_of_its_programs() {
+    for file in $(git diff --name-only --diff-filter=AM origin/main HEAD -- 'tests/*.lus'); do
+        name=${file#tests/}
+        while [ "${name#*/}" != "$name" ]; do
+            said=$(cd compiler && cargo test -q -p luminus_cli --test programs -- net=meetings pairs=all "$name" 2>&1) && break
+            if ! echo "$said" | grep -q 'no program under tests/ matches'; then
+                echo "land: $name fails the meetings with every pair on $(git rev-parse --short HEAD); nothing landed. Run: cargo test -q -p luminus_cli --test programs -- net=meetings pairs=all $name" >&2
+                return 1
+            fi
+            name=$(dirname "$name")
+        done
+    done
+}
+
+# Before the turn: the merge, the build of every test, which is most of
+# what a merge costs, and the pairs of the programs the branch touches.
 merged || exit 1
 if tested; then
     (cd compiler && cargo test -q --no-run >/dev/null 2>&1 && cargo clippy -q --all-targets -- -D warnings >/dev/null 2>&1)
+    pairs_of_its_programs || exit 1
 fi
 
 until mkdir "$turn" 2>/dev/null; do
