@@ -833,9 +833,15 @@ fn fixed_by_another(check: &mut Elaborator<'_>, type_: Value, others: &[Value]) 
     Ok(false)
 }
 
-/// The binders of the call in work given last that stand in a value, as
-/// `is_open` finds them. O(the nodes of the value down to them).
-fn given_last_in(check: &mut Elaborator<'_>, value: Value, found: &mut Vec<Local>) -> Elab<()> {
+/// The binders of the calls in work given last that stand in a value,
+/// through every application: a former, a constructor, and a call that
+/// does not reduce, as `append(d, done)` with `d` given last, which
+/// `is_open` reads too. O(the nodes of the value down to them).
+pub(super) fn given_last_in(
+    check: &mut Elaborator<'_>,
+    value: Value,
+    found: &mut Vec<Local>,
+) -> Elab<()> {
     let forced = check.force(value)?;
     if stands_for_last(check, forced) {
         if let Value::Local(local) = forced {
@@ -843,11 +849,10 @@ fn given_last_in(check: &mut Elaborator<'_>, value: Value, found: &mut Vec<Local
         }
         return Ok(());
     }
-    let (Shape::Rigid(_, Some(arguments)), _) = check.shape(forced)? else {
+    let Some((_, arguments)) = check.application(forced)? else {
         return Ok(());
     };
-    for position in 0..arguments.count() {
-        let argument = check.argument_at(arguments, position)?;
+    for argument in arguments {
         check.nested(|check| given_last_in(check, argument, found))?;
     }
     Ok(())

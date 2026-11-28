@@ -287,6 +287,9 @@ pub(crate) fn joined(check: &mut Elaborator<'_>, log: &Log, a: Value, b: Value) 
     Ok(crate::unify::applied(check, luminus_kernel::Callee::Value(log.join), &[a, b])?.0)
 }
 
+/// An argument of an application, by its position and its value.
+pub(crate) type Placed = (usize, Value);
+
 /// `value` read as `join(a, b)`, as it stands: two of its arguments of
 /// the index's type, in their order, whose `join` converts with it, by
 /// their positions and values.
@@ -294,7 +297,7 @@ pub(crate) fn as_join(
     check: &mut Elaborator<'_>,
     log: &Log,
     value: Value,
-) -> Elab<Option<((usize, Value), (usize, Value))>> {
+) -> Elab<Option<(Placed, Placed)>> {
     let Some((_, arguments)) = check.application(value)? else {
         return Ok(None);
     };
@@ -358,7 +361,7 @@ pub(crate) enum Answers {
     Apart,
     /// The request's index with the entries in the place of `u`, which
     /// the candidate is cast to; `u`; and what was taken off.
-    Answers(Value, Value, Taken),
+    Found(Value, Value, Taken),
 }
 
 /// A request's index at a log, `join(t, u)` with `t` fixed, answered by
@@ -384,7 +387,7 @@ pub(crate) fn answers(
         return Ok(Answers::Apart);
     }
     let index = check.replaced(asked, &[Step::Argument(at as u32)], taken.entry)?;
-    Ok(Answers::Answers(index, rest, taken))
+    Ok(Answers::Found(index, rest, taken))
 }
 
 /// LUS2001 where an index at a log does not hold the start a type asks

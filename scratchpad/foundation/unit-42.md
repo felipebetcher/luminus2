@@ -213,10 +213,44 @@ of the size of the entries the path wrote (step 3) or a law applied
   before its index (`log_entries.rs`, `declared`); the block states it
   (`Stated::logs`, `TermBuilder::state_log`, bytes at format 6). The kernel
   reads no log and knows no `Monoid`: nothing it accepts rests on one.
-- [ ] Part 2
-- [ ] Part 3
+- [x] Part 2, the trace (on the branch, to land): a5.44
+  (`tests/meetings/trace.lus`), a1.26 (`tests/meetings/written_log.lus`).
+  What exists: `log_entries.rs`, `logs_of` (the one reader of a former's
+  logs, a line of `DECIDERS`), `taken_off` (the walk of the top of the
+  module), `answers` (the search's question at a log); the search's `Fit`
+  carries what a log answered (`tokens/request.rs`), the candidate is cast
+  along the steps (`tokens/address.rs`, `cast_fit`; `casts::cast_along`),
+  and the binder given last in the place of the entries is given them
+  where it is asked again (`tokens/mod.rs`, `found_for_last`,
+  `answered_last`): comparing `append(d, done)` with the token's index
+  cannot fix `d`, since `join` computes on what was added. A name standing
+  unapplied passes the lambda's written binders by position and leaves
+  its implicit ones to be found, as `values.md` says, and a result asked
+  with fields more than the call's, every one of the call's among them,
+  is found in the scope where the call is bound (`expression.rs`,
+  `given_back`, `tuple_written`). Changes of `language/`: none in part 2.
+- [ ] Part 3, the meetings: a2.18, a3.28. Where to build it:
+  `meetings.rs`, `differ` and `decide`, at the path of a log's index of a
+  token that crosses: the part is `join(t, E)`, `t` the index of the
+  token of the former live where the meeting began (to note at `begin`),
+  and each end's value of `E` its index taken `t` off, its token cast
+  along the steps; `heads.rs`, where a part is made for an argument
+  (`loops.rs`, `signature`): at a log the argument is made `join(t0, E)`
+  before the walk, `E` the part, its value at the entry the unit, at a
+  call the call's index taken `t0` off. `library/system.lus` has a
+  `match` whose ends leave different traces (line 470) that says LUS9003
+  today, the program to start from.
 
 ## Defects met
+
+- `is_open` (`tokens/request.rs`) read a binder given last inside a former
+  or a constructor only, not inside a call that does not reduce, so
+  `Effects(append(d, done))` with `d` given last was taken as fixed and
+  compared by conversion. It reads through every application now
+  (`Check::application`). `given_last_in`, whose doc said it finds what
+  `is_open` finds, had the same gap: `is_open` now reads the binders given
+  last through it, one walk for both. What refuses it again: that one
+  walk, and `tests/meetings/trace.lus`.
 
 - The checker accepted `opposite` written without `Capturable(T)`, whose
   lambdas capture `monoid: Monoid(T)`, and the kernel refused it

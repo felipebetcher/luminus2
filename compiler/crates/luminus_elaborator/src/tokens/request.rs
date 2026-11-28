@@ -204,9 +204,9 @@ pub(super) fn read(check: &mut Elaborator<'_>, type_: Value) -> Elab<Option<Aske
 /// an unknown that is no proof, or a binder of its call given last stands
 /// in it, as `.Initialized(v)` with `v` given last, which the token found
 /// fixes. A proof left open, as the `fits` of `retype(U = u16, at = a)`,
-/// fixes nothing: two proofs of one proposition are one. O(the nodes of
-/// the argument down to what stands for a binder, through its
-/// applications).
+/// fixes nothing: two proofs of one proposition are one. The binders
+/// given last are those `given_last_in` finds. O(the unknowns held, and
+/// the nodes of the argument down to what stands for a binder).
 pub(crate) fn is_open(check: &mut Elaborator<'_>, value: Value) -> Elab<bool> {
     for unknown in check.unknowns_held(value)? {
         let proof = match check.entry_type(unknown) {
@@ -217,21 +217,9 @@ pub(crate) fn is_open(check: &mut Elaborator<'_>, value: Value) -> Elab<bool> {
             return Ok(true);
         }
     }
-    let forced = check.force(value)?;
-    if super::stands_for_last(check, forced) {
-        return Ok(true);
-    }
-    // Through any application: a former, a constructor, and a call that
-    // does not reduce, as `append(d, done)` with `d` given last.
-    let Some((_, arguments)) = check.application(forced)? else {
-        return Ok(false);
-    };
-    for argument in arguments {
-        if check.nested(|check| is_open(check, argument))? {
-            return Ok(true);
-        }
-    }
-    Ok(false)
+    let mut last = Vec::new();
+    super::given_last_in(check, value, &mut last)?;
+    Ok(!last.is_empty())
 }
 
 /// How an argument a request leaves open matches a candidate's.
@@ -606,6 +594,10 @@ pub(super) struct Fit {
     pub(super) logged: Vec<(usize, Value, Value, crate::log_entries::Taken)>,
 }
 
+/// A candidate's index at a log, and the start the request asks it to
+/// grow from, which it does not hold.
+pub(super) type NotHeld = (Value, Value);
+
 /// The candidates that answer a request, innermost first: those each
 /// argument of whose type the request fixes is proved the same, and each
 /// it leaves open matches (`matching`); and the first that would answer
@@ -616,7 +608,7 @@ pub(super) fn answering(
     node: Node,
     asked: &Asked,
     live: Vec<Held>,
-) -> Elab<(Vec<Fit>, Option<(Value, Value)>)> {
+) -> Elab<(Vec<Fit>, Option<NotHeld>)> {
     let mut not_held = None;
     let mut fixed = Vec::with_capacity(asked.arguments.len());
     for &argument in &asked.arguments {
@@ -649,7 +641,7 @@ pub(super) fn answering(
                             held_not = Some((theirs, start));
                             continue;
                         }
-                        Answers::Answers(index, rest, taken) => {
+                        Answers::Found(index, rest, taken) => {
                             logged.push((position, index, rest, taken));
                             continue;
                         }
