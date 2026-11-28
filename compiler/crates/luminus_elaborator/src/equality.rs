@@ -1578,6 +1578,15 @@ fn computed(check: &mut Elaborator<'_>, value: Value) -> Elab<Value> {
                 }
                 at = weak;
             }
+            // A call of a declared member is read by a rule of
+            // computation on its head, as conversion reads it.
+            Value::Rigid(_) => {
+                let weak = check.weak_head(at)?;
+                if weak == at {
+                    break;
+                }
+                at = weak;
+            }
             _ => break,
         }
     }
