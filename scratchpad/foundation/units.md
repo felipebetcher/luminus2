@@ -209,28 +209,6 @@ new rule, and what waits for the part waits for the whole unit. So the
 plan of a unit orders its parts so that each can land alone, and no
 branch holds more than one part unlanded.
 
-**A unit may build on another unit's branch.** A unit that needs what
-another builds does not wait for it to land: it merges the other's
-branch, at a commit the other names. So the units form a tree of
-branches, each landing on `main` after the one it stands on, as the
-trees of the Linux kernel pull a shared topic branch
-(https://docs.kernel.org/maintainer/rebasing-and-merging.html). The
-coordinator says who builds on whom.
-
-- The unit built on names a commit of its pushed branch where the
-  mechanism the other needs passes its own programs, the structure test
-  and the net over every program, and says in a line what of it may
-  still change. From then on it never rewrites that branch: no rebase,
-  no forced push.
-- The unit that builds on it merges that commit, never rebases onto it,
-  and merges again only for something it needs. It lands after its base
-  has landed; its merge of `origin/main` then brings the same commits.
-- A defect of the base met from above is fixed where it is met, in a
-  commit of its own, and the base's session is told the commit and takes
-  it by cherry-pick. One fix, two branches, no conflict.
-- If the base changes what was built on, the unit above follows it. That
-  is the cost, and it is why the base says what may still change.
-
 So `check.sh` whole is the script's, and you do not run it before.
 Before it you run what is cheap, above: the tests your changes concern,
 the structure test, the net over every program for what every program
