@@ -1,17 +1,18 @@
 # Architecture
 
-The compiler is ten crates. A dependency points down this table, and no
-crate depends on one below it.
+The compiler is eleven crates. A dependency points down this table, and
+no crate depends on one below it.
 
 | Crate | Holds | Depends on |
 |---|---|---|
 | `luminus_structures` | the structures every crate uses | nothing |
 | `luminus_terms` | core terms, their constructors, the frozen block | structures |
-| `luminus_rules` | the rules of the language, once, and the blocks of a run that stood | terms, structures |
+| `luminus_levels` | universe levels as data: the facts a check keeps, what a block states of them and its check, the ranks | terms, structures |
+| `luminus_rules` | the rules of the language, once, and the blocks of a run that stood | levels, terms, structures |
 | `luminus_diagnostics` | errors as data, and how one is written | structures |
 | `luminus_syntax` | tokens and the tree of the source | diagnostics, structures |
 | `luminus_decide` | the search that decides a hole | terms, rules, structures |
-| `luminus_checker` | the source into terms | syntax, terms, rules, decide, diagnostics, structures |
+| `luminus_checker` | the source into terms | syntax, terms, levels, rules, decide, diagnostics, structures |
 | `luminus_cache` | bytes under the hash of a question, which no crate uses yet | nothing |
 | `luminus_backend` | erasure and code | nothing |
 | `luminus_cli` | the program `luminus` | checker, decide, rules, syntax, diagnostics, terms, structures |
@@ -50,9 +51,9 @@ checker said an error about ends as given up (`Check::end_given_up`). Every bloc
 stood; what it states it read in a role is the member the rows of its
 scope answer, for every row its rules asked; and the levels its check
 kept, which the block states from then on, stand with the ranks found
-(`level.rs`, `check_table`). It is admitted before it is shared, and
-given back shared. What must read only blocks that stood, as the
-backend, takes an `Admitted`. What a block gives the file
+(`luminus_levels`, `LevelsKept::state`). It is admitted before it is
+shared, and given back shared. What must read only blocks that stood, as
+the backend, takes an `Admitted`. What a block gives the file
 (`luminus_checker`, `Elaborated`) holds the `Admitted` of a block that
 stood and reads its block from it; one that did not stand holds its
 block bare.
@@ -74,12 +75,13 @@ judged then, and it states the levels the facts kept so far give its
 sites.
 From then on the check reads the sort of that `type` as the block of the
 shape states it, the `max` of its fields, and nothing asked after makes
-it greater (`Check::close_sorts`, `facts.rs`). The block that wrote the
-shape imports its block when it freezes (`freeze_apart`). No module owns
-it: a file reads its constructors through an earlier block of the file
-or a module below it that writes it (`Below`), never through a module
-it does not reach, which may have written the shape first, and no rank
-or message reads which module that is.
+it greater (`Check::close_sorts`, `luminus_levels`, `Keeping::close`).
+The block that wrote the shape imports its block when it freezes
+(`freeze_apart`). No module owns it: a file reads its constructors
+through an earlier block of the file or a module below it that writes it
+(`Below`), never through a module it does not reach, which may have
+written the shape first, and no rank or message reads which module that
+is.
 
 ## Who runs the rules
 
@@ -1060,23 +1062,27 @@ is then one structure and as many sites.
 A rule that needs `lower + steps <= upper` asks the check, and so does
 the comparison that finds two mentions of one member to be one. Nobody
 writes a level, so these facts are no statement that could be wrong:
-they are what the rules ask of the terms, derived where they type. The
-check of a block keeps each fact it asks (`luminus_rules`, `facts.rs`,
-`Check::new`), a comparison given up takes back what it kept
-with the rest of the check, and when the block is admitted they are
-what the block states, by the sites the frozen block keeps
-(`luminus_terms`, `Levels`): the facts, the pairs made one, the sort of
-each `type` as the `max` of the levels of its fields, and where each
-site stands. A block that mentions it reads them by path at a site.
+they are what the rules ask of the terms, derived where they type
+(`luminus_rules`, `level.rs`). The check that writes a block keeps each
+fact it asks in a `Keeping` of `luminus_levels` (`Check::new`), by the
+path of each level and with the block the first site of the path reads,
+which is all the facts know of the check: they know no value, no
+instance and no rule. A comparison given up takes back what it kept with
+the rest of the check (`Keeping::mark`, `back`), and when the block is
+admitted the facts are what the block states, by the sites the frozen
+block keeps (`luminus_terms`, `Levels`): the facts, the pairs made one,
+the sort of each `type` as the `max` of the levels of its fields, and
+where each site stands. A block that mentions it reads them by path at a
+site.
 
 What can fail is of the whole: the facts together, with those of the
 blocks read, must go up a level around no cycle. The evidence is a rank
 for each level the block raised, and a path it did not raise has the
 rank the block it reads gave it. Finding the ranks is a search, and no
 rule makes it: whoever proposes the block hands in who finds them
-(`ranks.rs`), which the check is given with the facts and asks as each
-fact comes whether it can stand, since a rule needs the answer where it
-asks: two calls of one definition whose
+(`luminus_levels`, `Ranks`, `LeastRanks`), which the check is given with
+the facts and asks as each fact comes whether it can stand, since a rule
+needs the answer where it asks: two calls of one definition whose
 arguments are one are one mention only where their levels can be equal,
 and unfold otherwise. The answer steers the walk and is trusted for
 nothing. Who finds the ranks reads the facts and writes none, and names
@@ -1086,24 +1092,26 @@ one link, kept once and read wherever a level under one is read as the
 same path under the other; no fact is kept for it a level at a time.
 When the block is admitted the ranks are checked against every fact the
 check kept, and each path the block raised against each edge and link
-that leaves it; each is a lookup (`level.rs`, `check_table`, whose top
-says why that misses no cycle). So the admission keeps no graph and
-makes no search, and no step of it passes by construction. The check
-writes a site on each sort and on each mention of a block that has a
-level. A fact that closes a cycle is LUS2006 at the place its site was
-written.
+that leaves it; each is a lookup (`luminus_levels`, `table.rs`,
+`check_table`, whose top says why that misses no cycle). A table is
+stated only where it is checked (`LevelsKept::state`). So the admission
+keeps no graph and makes no search, and no step of it passes by
+construction. The check writes a site on each sort and on each mention
+of a block that has a level. A fact that closes a cycle is LUS2006 at
+the place its site was written.
 
 A `type` that nothing binds is set apart in a block of its own (A
 block). Its block states what the facts kept so far give its sites, and
 from then on the check reads its sort as that block states it: what is
 at most the sort is at most a part that names it as high, or its one
 part, and is refused under a `max` of several, as under the sort of any
-block read (`level.rs`, `levels_at_most`), so a use of the shape that
-asks it to be greater than its fields allow is refused. The facts of
-the block that wrote the shape are stated by the sites that block keeps:
-a fact through a level of the shape is stated only as what it implies of
-the levels the block keeps, each level it no longer holds eliminated
-between the facts into it and those out of it (`Recorded::renumbered`).
+block read (`luminus_rules`, `level.rs`, `levels_at_most`), so a use of
+the shape that asks it to be greater than its fields allow is refused.
+The facts of the block that wrote the shape are stated by the sites that
+block keeps: a fact through a level of the shape is stated only as what
+it implies of the levels the block keeps, each level it no longer holds
+eliminated between the facts into it and those out of it
+(`luminus_levels`, `recorded.rs`).
 
 ## Unknowns
 
