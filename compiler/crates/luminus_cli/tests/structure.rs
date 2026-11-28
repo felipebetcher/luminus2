@@ -762,6 +762,11 @@ const DECIDERS: &[Decider] = &[
                  field, each a statement in front walked where the statement in work began",
             ),
             (
+                "luminus_elaborator/src/tokens/cases.rs free written_in_front",
+                "the `match` the search writes where an address waits on one: the tokens each \
+                 case found, bound in front and opened as a call's are",
+            ),
+            (
                 "luminus_elaborator/src/tokens/divided.rs free cut_through",
                 "the cut of a token through its former's instance of `Divisible`, a move of the \
                  search written in front as any move is",

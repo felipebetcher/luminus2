@@ -41,7 +41,9 @@ it is for, the rule it runs, its cost and what it does not read yet.
 - `cases`: proof by cases, the stage of the driver where no decider
   proved a goal that waits on a `match`: what it waits on split, each
   case asked of the driver again; the splits a decider names
-  (`deciders::Split`), and whether a call is inverted (`inverse`).
+  (`deciders::Split`), whether a call is inverted (`inverse`), and the
+  walk for what a value waits on by a `match` (`waited`), which the
+  search for tokens reads too.
 - `casts`: casts and equal types: a value cast along the proofs in
   scope, once the unknowns the two types fix beside where they differ
   are solved, and a `match` on a proof written as a `cast` along an `ap`.
@@ -204,7 +206,10 @@ it is for, the rule it runs, its cost and what it does not read yet.
   the order they are answered in (`mod.rs`), what a request is and which
   candidates answer it (`request.rs`), what the path used, read from
   an index of the kernel's log of its own (`index.rs`), the answer by an address
-  (`address.rs`), the mend (`mend.rs`), the cut and the mend of a token
+  (`address.rs`), a request whose address waits on a `match` answered
+  under each constructor of its scrutinee, the tokens each case finds
+  taken apart in front by a `match` the search writes (`cases.rs`), the
+  mend (`mend.rs`), the cut and the mend of a token
   of another former than `Access` through its instance of `Divisible`
   (`divided.rs`), the cut of an array by range and by cell through its
   instance of `Sliceable` (`sliced.rs`), the moves of a view
