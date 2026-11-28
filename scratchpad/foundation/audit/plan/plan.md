@@ -282,14 +282,9 @@ and what is left.
   needs the head decided from the entry and each call before they are
   checked, which is this unit's walk with the parts as unknowns. The
   mark turns with it.
-- **From unit 62.** A `match` with `break`s and writes cannot wait
-  inside its loop: taken up after the loop around it went on, it no
-  longer stands in that loop, so `expression.rs`, `checked`, takes up
-  what a part waits on before the part meets its type
-  (`tests/loops/in_an_expression.lus`, `mutable c = c + match 0 < m {
-  .No { again.break(c) } .Yes { ...; 1 } }`). Without that, 12 programs
-  fail under the plain order of wakes. A step kept inside a loop that
-  stands in it when taken up is this unit's walk of the body.
+- **From unit 62.** Settled: the take-up of what a part's meeting woke
+  (`expression.rs`, `checked`) is the general rule that a part ends where
+  it meets its type, which 13 programs in seven folders need.
 - **Library and model.** None.
 - **Needs.** Units 15, 16 and 28 (for `fill`).
 - **Size.** L+, about 4,000 lines (`s3 f5`: "large, but it replaces the
