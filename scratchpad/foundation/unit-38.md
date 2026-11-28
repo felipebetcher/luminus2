@@ -267,6 +267,14 @@ reading:
   equations it began with. The rule was not stable under a refinement of
   the scrutinee. A branch for a constructor that does not fit now binds
   the equations it began with, or none where it states none.
+- The oracle read a variable as having no value where a branch around
+  refines it: `DropBranch` dropped a branch of a constructor that no
+  longer fits, and `Capture` captured a variable refined to a
+  constructor of no field, which the count reads as no value. Both were
+  refused for `FieldCount` until now. Both skip a variable a branch
+  around may refine (`Seen::refining`, `may_refine`); and the reading of
+  a branch that runs counts a value in the program used once, as rule 5
+  says (`scrutinees`).
 
 **3. A token above the address in one case, or several pieces at it**
 (LUS4008, LUS4020). `tokens.md` says a case is answered as in a branch,
@@ -291,6 +299,24 @@ that a front opens in it and the search's answer by an address
 (`address.rs`, `by_address`) runs there. It is no new mechanism: the
 checker's branch becomes one more caller of the one writer of a
 branch's body.
+
+What the front does not settle, found in this session: after a move in
+one case the cases hold different tokens, and the tuple the checker's
+`match` gives must carry each case's out of the branch. With
+`at = match side { .First { p.left.pointer } .Second { b } }` and `hp`
+at `p`, `hb` at `b`, the case `.First` cuts `hp` and answers by the piece,
+leaving the shell and the piece at `right`; the case `.Second` answers by
+`hb` and leaves `hp` whole. Today a field's type differs between cases
+only at its arguments (`one_value`). A program's `match` avoids this
+because the read stands inside the branch and its meeting mends there
+(`/tmp/u38/i2/by_hand.lus`, `by_hand` passes, `cased` is LUS4008). The
+design taken: what a case leaves of a token the search took in some case
+is a field whose type is the `match` of the scrutinee over each case's
+(the token whole, or the tuple of what the moves left, `Unit` where
+nothing), and a token whose type is such a `match` is read by a later
+request under each case, where the mend stands in that branch. This is a
+conditional resource, as Viper's `b ==> acc(x.f)` and Iris's
+`if b then P else Q`; `tokens.md` says it in a sentence.
 
 - The model, the niche read through an access: `le_num_bytes_of`
   (`wide.v`) fixes the bytes of the number a load reads at every width;
