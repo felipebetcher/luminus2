@@ -349,9 +349,13 @@ fn of_term(
         let [_, at, content, part] = parts;
         let term = match spoken {
             Spoken::Part => part,
-            Spoken::Content => crate::heads::content_value(check, content)?
-                .flatten()
-                .unwrap_or(content),
+            Spoken::Content => crate::heads::content_value(
+                check,
+                crate::shapes::Stands::WhereTheStepStands,
+                content,
+            )?
+            .flatten()
+            .unwrap_or(content),
         };
         if !check.converts_as_it_stands(term, value)? {
             continue;

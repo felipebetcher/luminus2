@@ -2134,9 +2134,13 @@ fn enter_scope(check: &mut Elaborator<'_>) -> Elab<()> {
                 if let Some([_, _, content, part]) = check.access_parts(type_)? {
                     // A content is kept by the value it holds, which is what
                     // a hole reads.
-                    let content = crate::heads::content_value(check, content)?
-                        .flatten()
-                        .unwrap_or(content);
+                    let content = crate::heads::content_value(
+                        check,
+                        crate::shapes::Stands::WhereTheStepStands,
+                        content,
+                    )?
+                    .flatten()
+                    .unwrap_or(content);
                     for (term, spoken) in [(part, Spoken::Part), (content, Spoken::Content)] {
                         let side = match side_of(check, term)? {
                             Side::Other if waits_on_a_part(check, term)? => Side::Waiting,

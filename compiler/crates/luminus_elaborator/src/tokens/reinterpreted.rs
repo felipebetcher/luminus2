@@ -195,10 +195,17 @@ pub(super) fn mended(
     // A request that asks the cell empty forgets its bytes first, where
     // they hold anything (`language/tokens.md`, Bytes).
     if let Some(content) = super::mend::asked_content(check, asked)?
-        && matches!(crate::heads::content_value(check, content)?, Some(None))
+        && matches!(
+            crate::heads::content_value(check, crate::shapes::Stands::WhereTheStepStands, content)?,
+            Some(None)
+        )
     {
         let bytes = cell(check, &held)?;
-        let holds = match crate::heads::content_value(check, bytes.content)? {
+        let holds = match crate::heads::content_value(
+            check,
+            crate::shapes::Stands::WhereTheStepStands,
+            bytes.content,
+        )? {
             Some(Some(cells)) => !all_empty(check, cells, bytes.of)?,
             Some(None) | None => false,
         };
@@ -283,7 +290,12 @@ fn to_bytes<'s>(
         given.push(("content", value_operand(check, node, token.content)?));
         "as_bytes"
     } else {
-        let Some(Some(item)) = crate::heads::content_value(check, token.content)? else {
+        let Some(Some(item)) = crate::heads::content_value(
+            check,
+            crate::shapes::Stands::WhereTheStepStands,
+            token.content,
+        )?
+        else {
             return Err(below_whole(check, node));
         };
         given.push(("item", value_operand(check, node, item)?));
@@ -312,11 +324,17 @@ fn from_bytes<'s>(
     // are first spread into their cells, the form `as_uninitialized`
     // takes them in.
     let (empty, whole_empty) = crate::heads::where_it_stands(check, |check| {
-        Ok(match crate::heads::content_value(check, bytes.content)? {
-            Some(None) => (true, true),
-            Some(Some(cells)) => (all_empty(check, cells, bytes.of)?, false),
-            None => (false, false),
-        })
+        Ok(
+            match crate::heads::content_value(
+                check,
+                crate::shapes::Stands::WhereTheStepStands,
+                bytes.content,
+            )? {
+                Some(None) => (true, true),
+                Some(Some(cells)) => (all_empty(check, cells, bytes.of)?, false),
+                None => (false, false),
+            },
+        )
     })?;
     let spread = match whole_empty {
         true => super::sliced::spread_whole(check, node, held)?,
@@ -330,7 +348,12 @@ fn from_bytes<'s>(
     let field = if empty {
         "as_uninitialized"
     } else {
-        let Some(Some(cells)) = crate::heads::content_value(check, bytes.content)? else {
+        let Some(Some(cells)) = crate::heads::content_value(
+            check,
+            crate::shapes::Stands::WhereTheStepStands,
+            bytes.content,
+        )?
+        else {
             return Err(luminus_kernel::Wrong::Malformed.into());
         };
         given.push(("bytes", value_operand(check, node, cells)?));
