@@ -174,6 +174,7 @@ pub(crate) use facts::{fact, is_fact};
 pub(crate) use frozen::{refrozen, refrozen_in_front};
 pub(crate) use moves::{held_local, memory_value, token_walked, value_operand, written};
 pub(crate) use report::no_room;
+pub(crate) use request::{Bound, Matched, is_open, matching};
 pub(crate) use request::{Proved, address_of, prove, same_part, token_head};
 
 /// What a request is answered by, and the tokens of the scope are kept
@@ -310,7 +311,13 @@ pub(super) type Spent = (Held, Option<crate::names::Place>);
 /// ran, before any binder given last is asked again.
 pub(crate) struct CallInWork {
     pub(super) last: Vec<bool>,
-    pub(super) standing: Vec<Value>,
+    /// The variable that stands for each binder given last, by its
+    /// position, until the rule asks it again.
+    pub(super) standing: Vec<(usize, Value)>,
+    /// The values the search found for binders given last that it does
+    /// not fix by the token it writes: the entries of a log
+    /// (`log_entries.rs`), by the variable that stands for the binder.
+    pub(super) entries: Vec<(Value, Value)>,
     pub(super) asked: Vec<(usize, Value, Option<luminus_terms::Class>)>,
     /// The cells its binders given last ask empty: the content and the
     /// index of each `content_at(cells, i) == .Uninitialized`.
@@ -324,6 +331,7 @@ impl CallInWork {
         Self {
             last,
             standing: Vec::new(),
+            entries: Vec::new(),
             asked: Vec::new(),
             emptied: Vec::new(),
             found: None,
@@ -367,10 +375,31 @@ pub(crate) fn given_last(
 
 /// The variable that stands for a binder the call in work gives last,
 /// until the rule asks it again.
-pub(crate) fn stands_for(check: &mut Elaborator<'_>, variable: Value) {
+pub(crate) fn stands_for(check: &mut Elaborator<'_>, position: usize, variable: Value) {
     if let Some(call) = check.elaboration.context.last_mut::<CallInWork>() {
-        call.standing.push(variable);
+        call.standing.push((position, variable));
     }
+}
+
+/// Notes the value the search found for what a variable that stands for
+/// a binder given last stands in: the entries of a log, which the binder
+/// is given where it is asked again (`answered_last`). Nothing where the
+/// value stands for no binder given last.
+pub(super) fn found_for_last(
+    check: &mut Elaborator<'_>,
+    variable: Value,
+    value: Value,
+) -> Elab<()> {
+    let variable = check.force(variable)?;
+    if let Some(call) = check.elaboration.context.last_mut::<CallInWork>()
+        && call
+            .standing
+            .iter()
+            .any(|(_, standing)| *standing == variable)
+    {
+        call.entries.push((variable, value));
+    }
+    Ok(())
 }
 
 /// Whether a value is a variable that stands for a binder given last of
@@ -381,7 +410,7 @@ pub(crate) fn stands_for_last(check: &Elaborator<'_>, value: Value) -> bool {
         .elaboration
         .context
         .iter::<CallInWork>()
-        .any(|(_, call)| call.standing.contains(&value))
+        .any(|(_, call)| call.standing.iter().any(|(_, standing)| *standing == value))
 }
 
 /// Whether the call in work gives a binder last.
@@ -765,7 +794,7 @@ fn answered_by_one(
     }
     let (mut live, _) = candidates(check, asked.key())?;
     live.retain(|held| !taken.iter().any(|other| same_token(other, held)));
-    Ok(answering(check, node, &asked, live)?.len() == 1)
+    Ok(answering(check, node, &asked, live)?.0.len() == 1)
 }
 
 /// Whether a token is taken whole by a request: its former has no part.
@@ -843,6 +872,25 @@ pub(crate) fn answered_last(
     parameter: Parameter,
     name: Option<String>,
 ) -> Elab<Option<Typed>> {
+    // A value the search found for it, as the entries of a log.
+    let entry = check
+        .elaboration
+        .context
+        .last::<CallInWork>()
+        .and_then(|call| {
+            let (_, variable) = call
+                .standing
+                .iter()
+                .find(|(position, _)| *position == parameter.position)?;
+            let (_, value) = call
+                .entries
+                .iter()
+                .find(|(standing, _)| standing == variable)?;
+            Some(*value)
+        });
+    if let Some(value) = entry {
+        return Ok(Some(check.written_typed(value)?));
+    }
     let answer = check
         .elaboration
         .context

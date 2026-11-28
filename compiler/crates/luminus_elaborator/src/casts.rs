@@ -641,6 +641,40 @@ pub(crate) fn cast_where_equal(
     Ok(Ok(casts_over(check, node, &casts, typed)?))
 }
 
+/// A step of a cast a search found with its proof: the part at `path`
+/// of the type, of the type `of`, cast to `to` along `proof`, of the
+/// `Equal` of the two in either order.
+#[derive(Clone)]
+pub(crate) struct Along {
+    pub(crate) path: Vec<Step>,
+    pub(crate) of: Value,
+    pub(crate) to: Value,
+    pub(crate) proof: Value,
+}
+
+/// A value cast along steps whose proofs a search found, in turn, each
+/// planned as `cast_where_equal` plans a pair: the family the type as the
+/// steps before leave it, with a variable at the step's place. O(the
+/// steps), each the parts on its path.
+pub(crate) fn cast_along(
+    check: &mut Elaborator<'_>,
+    node: Node,
+    typed: Typed,
+    steps: &[Along],
+) -> Elab<Typed> {
+    let mut current = typed.type_();
+    let mut planned = Vec::with_capacity(steps.len());
+    for step in steps {
+        let from_side = check.at_path(current, &step.path)?;
+        let next = check.replaced(current, &step.path, step.to)?;
+        let place = Value::Local(check.proof_binder(step.of));
+        let family = (check.replaced(current, &step.path, place)?, place);
+        planned.push((step.of, (from_side, step.to), family, step.proof, current));
+        current = next;
+    }
+    casts_over(check, node, &planned, typed)
+}
+
 /// Whether two types that differ are one beside where they differ, once
 /// the unknowns the comparison of the two fixes are solved: the pairs it
 /// leaves blocked beside where they differ, past every pair apart
