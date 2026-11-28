@@ -257,29 +257,10 @@ and what is left.
   - a4.2 and the `whole_coin` half of a4.4: `a4/m2/full_variant.lus`.
 - **From unit 37.** The mend owes the index equation where the fields fix
   an index that does not convert with the cell's, and casts the content
-  along it (`memory.md`, An index). Today that is LUS2001:
-  `type (n: Natural) { Holds(k: Natural): Self(k) }` in a cell of
-  `Self(3)`, after `mutable at.k = m`.
-- **From unit 14, once the text settles it (section 2).** A path to an
-  erased field of a record in a cell can be read nowhere. Where nothing
-  runs, no path goes through an address (LUS2011). Where code runs, the
-  value is ghost. `memory.md` says such a path is a projection of the
-  content. The rule on erased paths lets a projection of an access's
-  content through, since it reads no memory. `cells::content_field`
-  already has that branch, and nothing reaches it today.
-- **From unit 33.** The cut by field with a shell of a former other than
-  `Access` whose token holds the content of its cell (`language/tokens.md`,
-  The moves; decision 1.3). Its program, `a5/m2/shell_other_former.lus`: a
-  program's own `Mine(at, content, part)` lends one field and is mended
-  whole, the erased field kept by the shell. `Divisible` cannot give it:
-  its family has no content, and its mend has nothing to rebuild an erased
-  field from. What it asks: a trait of `memory.lus` over the token as a
-  function of the cell's type, address, content and part, whose instance is
-  an `external`; the cut and the mend of a field step taking that instance
-  in the shell's place as they take `Divisible`'s (`divided.rs` of each
-  crate); and a shell that names the family it was cut from, since
-  `Shell(at, content, part, taken, kept)` gives an access back. It is this
-  unit's, since this unit reworks the shell (`kept`).
+  along it (`memory.md`, An index). Today that is LUS9003:
+  `type (n: u64) { Holds(k: u64): Self(k) }` in a cell of `Self(3)`,
+  after `mutable at.k = m` with `Equal(m, 3)` in scope (`unit-38.md`, What
+  is left).
 - **From unit 36.** A step `View` stands in `AddressStep` (kernel,
   `cells.rs`) and in `addresses::Step`: the cell of a some-type viewed at
   values. The step of a constructor meets it in `view_relation`
@@ -290,7 +271,9 @@ and what is left.
   `Viewed` takes an `Access` only, so a token of another former held at
   a cell of a some-type (a piece of a cut through `Divisible`) cannot be
   taken at the full type; no program asks for it yet.
-- **Library and model.** None.
+- **Library and model.** `Shell` names its family and `Shelled` is the
+  trait of a cut with a shell (`memory.lus`); `variant_start` in
+  `model/theories/variant_cells.v`.
 - **Needs.** Units 32, 33 and 37.
 - **Size.** L, about 3,500 lines (phases 24e).
 
