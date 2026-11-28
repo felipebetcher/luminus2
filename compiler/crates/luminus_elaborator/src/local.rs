@@ -476,12 +476,7 @@ fn held<'s>(
     check: &Elaborator<'s>,
     block: &std::sync::Arc<luminus_terms::Block>,
 ) -> Option<(&'s std::sync::Arc<luminus_terms::Block>, Member)> {
-    let run = &check.elaboration;
-    crate::outside::Asking::ask(
-        &run.asked,
-        crate::outside::Asked::Shape(std::sync::Arc::clone(block)),
-    );
-    let names: &'s crate::names::Names = run.names;
+    let names: &'s crate::names::Names = check.elaboration.names;
     let held = crate::outside::shape(names, block)?.shape(std::sync::Arc::as_ptr(block) as usize)?;
     Some((held, held.members().next()?))
 }

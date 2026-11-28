@@ -41,16 +41,13 @@
 //! Visibility is checked here and nowhere else: a name of another module
 //! is found through `Module::field`, which answers LUS1005 for one that
 //! is not `public` and LUS2011 for one the module has not, and a
-//! constructor through `Elaboration::may_write`. Each lookup of a name in
-//! another module is kept (`Elaborated::names_read`).
+//! constructor through `Elaboration::may_write`.
 
 use std::ops::Range;
 use std::sync::{Arc, OnceLock};
 
 use luminus_diagnostics::Diagnostic;
-use luminus_kernel::{
-    Admitted, Part, RowsByBlock, Rules, RulesByBlock, Spot, StatedRow, StatedRows,
-};
+use luminus_kernel::{Admitted, RowsByBlock, Rules, RulesByBlock, Spot, StatedRow, StatedRows};
 use luminus_structures::PersistentMap;
 use luminus_syntax::{Node, Statement, Token};
 use luminus_terms::{Block, Known, Member, Read as _, Target};
@@ -186,29 +183,12 @@ pub struct NotChecked {
     pub failure: Option<Failure>,
 }
 
-/// A part of a member of another block that the rules read.
-#[derive(Clone, Debug)]
-pub struct ReadOf {
-    pub block: Arc<Block>,
-    pub member: Member,
-    pub part: Part,
-}
-
 /// What a lookup of a name in a module found.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Found {
     Public,
     Private,
     Absent,
-}
-
-/// A name looked up in another module, and what was found: a check of
-/// the file holds for as long as each lookup answers the same.
-#[derive(Clone)]
-pub struct NameRead {
-    pub module: Arc<Module>,
-    pub name: String,
-    pub found: Found,
 }
 
 /// A member as the table of instances keys it: the address of its block,
@@ -223,19 +203,9 @@ pub type Slot = (Key, Key);
 /// instances whose type failed.
 pub(crate) type InModule<'a> = (Option<&'a (Arc<Block>, Member)>, &'a [(String, Failure)]);
 
-/// Whether an elaboration keeps what the rules read of other blocks
-/// (`Elaborated::reads`): whoever writes a record of the block asks it,
-/// and a run that keeps no record notes no read.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Reads {
-    Kept,
-    Unkept,
-}
-
 /// What elaborating a block gives. Its block is read through whether
 /// it stood (`Standing`), which no caller writes: a block that stood is
-/// one the kernel admitted, and only `elaborate` and `admitted_as`,
-/// which takes the kernel's `Admitted`, make one.
+/// one the kernel admitted, and only `elaborate` makes one.
 pub struct Elaborated {
     pub(crate) standing: Standing,
     pub exports: Vec<Export>,
@@ -251,27 +221,13 @@ pub struct Elaborated {
     pub places: Vec<Place>,
     pub diagnostics: Vec<Diagnostic<Place>>,
     pub not_checked: Vec<NotChecked>,
-    /// What the rules read of other blocks, each part once, in the order
-    /// first read; none where the elaboration was not asked to keep them
-    /// (`Reads`), so no record is written of what it read.
-    pub reads: Option<Vec<ReadOf>>,
-    /// The names looked up in other modules, each once, in the order
-    /// first looked up. With `reads`, this is all the block depended on
-    /// outside its file: a name at a module, and a part of a member.
-    pub names_read: Vec<NameRead>,
-    /// What it asked of the file and the run beside those, each once in
-    /// the order first asked (`outside.rs`).
-    pub asked: Vec<crate::outside::Asked>,
-    /// The steps its elaboration took, beside the kernel's walk of it:
-    /// what a record of it saves.
-    pub steps: u64,
     /// The rules of computation its lemmas state, each asked what
     /// LUS2051 asks: they are in force in the blocks after this one.
     pub rules: Vec<luminus_kernel::Stood>,
     /// The roles its members play (`roles.rs`).
     pub roles: Vec<(Role, Member)>,
-    /// The roles it read of other modules, each once: with `reads` and
-    /// `names_read`, what it depended on outside its file.
+    /// The roles it read of other modules, each once: a block that did
+    /// not stand rests on their declarations.
     pub roles_read: Vec<Role>,
     /// The instances its members are, each by its slot (`operators.rs`,
     /// The table of instances), a former of the block itself at the
@@ -290,38 +246,11 @@ pub(crate) enum Standing {
     /// one has a member: the block is the one it admitted.
     Stands(Option<Admitted>),
     /// A statement did not stand. The block frozen, where one was, still
-    /// gives its names, with the types they kept, to what mentions them,
-    /// and no record is made of it.
+    /// gives its names, with the types they kept, to what mentions them.
     Failed(Option<Arc<Block>>),
 }
 
 impl Elaborated {
-    /// A block the kernel admitted, which stood, with nothing beside it:
-    /// whoever takes it from its record fills the rest (`luminus_records`,
-    /// `take`).
-    #[must_use]
-    pub fn admitted_as(admitted: Admitted) -> Self {
-        Self {
-            standing: Standing::Stands(Some(admitted)),
-            exports: Vec::new(),
-            types: Vec::new(),
-            shapes: Vec::new(),
-            places: Vec::new(),
-            diagnostics: Vec::new(),
-            not_checked: Vec::new(),
-            reads: None,
-            names_read: Vec::new(),
-            asked: Vec::new(),
-            steps: 0,
-            rules: Vec::new(),
-            roles: Vec::new(),
-            roles_read: Vec::new(),
-            instances: Vec::new(),
-            instances_failed: Vec::new(),
-            symbols: Vec::new(),
-        }
-    }
-
     /// Whether every statement stood, and the kernel admitted the block
     /// where there is one.
     #[must_use]
@@ -540,16 +469,6 @@ pub struct Names {
     pub(crate) order: Map<usize, u32>,
     /// The blocks added, which keeps each address one block's.
     pub(crate) blocks: Vec<Arc<Block>>,
-    /// The name of each block added, by its address: the first name of
-    /// a member it exports, and how many blocks before it have that
-    /// name. It is how another run finds the block again
-    /// (`luminus_records`), as rustc names an item by its path and a
-    /// disambiguator.
-    block_names: Map<usize, (String, u32)>,
-    /// Each block added, by its name.
-    named_blocks: Map<(String, u32), Arc<Block>>,
-    /// How many blocks added have each first name.
-    first_names: Map<String, u32>,
     /// The blocks of the shapes of the `type`s that nothing binds the file
     /// writes, which belong to no module: their constructors are read
     /// through any module below that writes them (`Below`).
@@ -618,9 +537,6 @@ impl Names {
             instances_failed: Vec::new(),
             order: Map::default(),
             blocks: Vec::new(),
-            block_names: Map::default(),
-            named_blocks: Map::default(),
-            first_names: Map::default(),
             shapes: Map::default(),
             written: OnceLock::new(),
         }
@@ -696,17 +612,6 @@ impl Names {
             let place = self.order.len() as u32;
             self.order.insert(Arc::as_ptr(block) as usize, place);
             self.blocks.push(Arc::clone(block));
-            let name = elaborated
-                .exports
-                .iter()
-                .find(|export| export.member().is_some())
-                .map_or_else(String::new, |export| export.name.clone());
-            let count = self.first_names.entry(name.clone()).or_insert(0);
-            let ordinal = *count;
-            *count += 1;
-            self.block_names
-                .insert(Arc::as_ptr(block) as usize, (name.clone(), ordinal));
-            self.named_blocks.insert((name, ordinal), Arc::clone(block));
         }
         for (block, former, constructors) in &elaborated.types {
             let address = Arc::as_ptr(block) as usize;
@@ -802,20 +707,6 @@ impl Names {
         self.types
             .get(&(Arc::as_ptr(block) as usize, former))
             .map(Vec::as_slice)
-    }
-
-    /// The name of a block added (`block_names`). O(1) expected.
-    #[must_use]
-    pub fn block_name(&self, block: &Arc<Block>) -> Option<(&str, u32)> {
-        self.block_names
-            .get(&(Arc::as_ptr(block) as usize))
-            .map(|(name, ordinal)| (name.as_str(), *ordinal))
-    }
-
-    /// The block added of a name. O(1) expected.
-    #[must_use]
-    pub fn block_named(&self, name: &str, ordinal: u32) -> Option<&Arc<Block>> {
-        self.named_blocks.get(&(name.to_owned(), ordinal))
     }
 
     /// The name of the module the file is.

@@ -29,7 +29,7 @@ use luminus_terms::Unknown;
 use luminus_terms::{Declaration, Form, Term};
 
 use crate::rules::check::Check;
-use crate::rules::run::{Part, Wrong};
+use crate::rules::run::Wrong;
 use crate::rules::value::{
     Arguments, ClosureNode, Elimination, Environment, Global, Head, Instance, LiteralNode, Local,
     Value,
@@ -313,21 +313,18 @@ impl<'s> Check<'s> {
                 };
                 // The fields of a constructor are data; its parameters,
                 // and the arguments of a former, are not.
-                let (from, fields_from) =
-                    match check
-                        .state
-                        .declaration(&check.work, rigid.global(), Part::Kind)
-                    {
-                        Some(Declaration::Constructor { .. }) => {
-                            let former = check
-                                .state
-                                .former_of(&check.work, rigid.global())
-                                .ok_or(Wrong::Malformed)?;
-                            let parameters = check.state.parameters(&check.work, former)?;
-                            (if walk.values_only { parameters } else { 0 }, parameters)
-                        }
-                        _ => (0, arguments.count),
-                    };
+                let (from, fields_from) = match check.state.declaration(&check.work, rigid.global())
+                {
+                    Some(Declaration::Constructor { .. }) => {
+                        let former = check
+                            .state
+                            .former_of(&check.work, rigid.global())
+                            .ok_or(Wrong::Malformed)?;
+                        let parameters = check.state.parameters(&check.work, former)?;
+                        (if walk.values_only { parameters } else { 0 }, parameters)
+                    }
+                    _ => (0, arguments.count),
+                };
                 check.mentions_arguments(walk, arguments, from, fields_from, under_constructors)
             }
             Value::Tuple(tuple) => {

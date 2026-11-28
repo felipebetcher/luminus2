@@ -84,7 +84,7 @@ pub(crate) type StatedReads = luminus_structures::Map<
     (Stating, Option<crate::rules::rules_in_force::Symbol>),
     (Term, crate::rules::rules_in_force::Symbol),
 >;
-use crate::rules::run::{Part, Refusal, Wrong};
+use crate::rules::run::{Refusal, Wrong};
 use crate::rules::value::{
     Arguments, Environment, Global, Head, Instance, NeutralNode, RigidNode, Value,
 };
@@ -989,7 +989,7 @@ impl<'s> Check<'s> {
             Known::Frame => self.is_frame(global)?,
             Known::EndCell => self.is_end_cell(global)?,
             Known::Held => matches!(
-                self.state.declaration(&self.work, global, Part::Kind),
+                self.state.declaration(&self.work, global),
                 Some(Declaration::External { .. })
             ),
             Known::Opened => self.is_opened(global)?,
@@ -1086,7 +1086,7 @@ impl<'s> Check<'s> {
             if !(of
                 && self.is_known(fixed, |known| matches!(known, Known::FixedInteger { .. }))
                 && matches!(
-                    self.state.declaration(&self.work, global, Part::Kind),
+                    self.state.declaration(&self.work, global),
                     Some(Declaration::External { .. })
                 ))
             {
@@ -1149,7 +1149,7 @@ impl<'s> Check<'s> {
     ) -> Rule<bool> {
         let type_ = self.state.type_by_rule(&self.work, global)?;
         if !matches!(
-            self.state.declaration(&self.work, global, Part::Body),
+            self.state.declaration(&self.work, global),
             Some(Declaration::Definition { .. })
         ) {
             return Ok(false);
@@ -1532,7 +1532,7 @@ impl<'s> Check<'s> {
     /// side is the second binder.
     fn is_array_length(&mut self, global: Global) -> Rule<bool> {
         if !matches!(
-            self.state.declaration(&self.work, global, Part::Kind),
+            self.state.declaration(&self.work, global),
             Some(Declaration::External { .. })
         ) {
             return Ok(false);
@@ -1576,7 +1576,7 @@ impl<'s> Check<'s> {
     /// one.
     fn is_replicate(&mut self, global: Global) -> Rule<bool> {
         if !matches!(
-            self.state.declaration(&self.work, global, Part::Body),
+            self.state.declaration(&self.work, global),
             Some(Declaration::Definition { .. })
         ) {
             return Ok(false);
@@ -1627,7 +1627,7 @@ impl<'s> Check<'s> {
     /// `tracked` sort.
     fn is_frame(&mut self, global: Global) -> Rule<bool> {
         if !matches!(
-            self.state.declaration(&self.work, global, Part::Kind),
+            self.state.declaration(&self.work, global),
             Some(Declaration::External { .. })
         ) {
             return Ok(false);
@@ -1653,7 +1653,7 @@ impl<'s> Check<'s> {
     /// `Frame`.
     fn is_end_cell(&mut self, global: Global) -> Rule<bool> {
         if !matches!(
-            self.state.declaration(&self.work, global, Part::Kind),
+            self.state.declaration(&self.work, global),
             Some(Declaration::External { .. })
         ) {
             return Ok(false);
@@ -1765,7 +1765,7 @@ impl<'s> Check<'s> {
     /// `.Sequential(cells)` of an invariant.
     fn is_opened(&mut self, global: Global) -> Rule<bool> {
         if !matches!(
-            self.state.declaration(&self.work, global, Part::Kind),
+            self.state.declaration(&self.work, global),
             Some(Declaration::External { .. })
         ) {
             return Ok(false);
@@ -1821,7 +1821,7 @@ impl<'s> Check<'s> {
     /// address at its binder `at`.
     fn is_instruction(&mut self, global: Global, instruction: Instruction) -> Rule<bool> {
         if !matches!(
-            self.state.declaration(&self.work, global, Part::Kind),
+            self.state.declaration(&self.work, global),
             Some(Declaration::External { .. })
         ) {
             return Ok(false);
@@ -1875,7 +1875,7 @@ impl<'s> Check<'s> {
     /// A declared former of a `sign` and a `width`.
     fn is_fixed_integer(&mut self, global: Global, sign: Global, width: Global) -> Rule<bool> {
         if !matches!(
-            self.state.declaration(&self.work, global, Part::Kind),
+            self.state.declaration(&self.work, global),
             Some(Declaration::External { .. })
         ) {
             return Ok(false);
@@ -1891,7 +1891,7 @@ impl<'s> Check<'s> {
 
     fn former_type(&mut self, global: Global) -> Rule<Option<(Value, u32)>> {
         let Some(Declaration::Former { parameters, .. }) =
-            self.state.declaration(&self.work, global, Part::Kind)
+            self.state.declaration(&self.work, global)
         else {
             return Ok(None);
         };
@@ -1944,8 +1944,7 @@ impl<'s> Check<'s> {
     /// equal, which is what a rule of computation reads
     /// (`computation.rs`).
     fn is_computes(&mut self, global: Global, equal: Global) -> Rule<bool> {
-        let Some(Declaration::Definition { body, .. }) =
-            self.state.declaration(&self.work, global, Part::Body)
+        let Some(Declaration::Definition { body, .. }) = self.state.declaration(&self.work, global)
         else {
             return Ok(false);
         };
@@ -1972,8 +1971,7 @@ impl<'s> Check<'s> {
 
     /// `(P: Type) -> Type`, a definition whose body is its binder.
     fn is_gives(&mut self, global: Global) -> Rule<bool> {
-        let Some(Declaration::Definition { body, .. }) =
-            self.state.declaration(&self.work, global, Part::Body)
+        let Some(Declaration::Definition { body, .. }) = self.state.declaration(&self.work, global)
         else {
             return Ok(false);
         };
@@ -2255,7 +2253,7 @@ impl<'s> Check<'s> {
     /// shape its row of the backend's table reads. O(the binders).
     fn is_table_former(&mut self, global: Global, table: Option<Table>) -> Rule<bool> {
         if !matches!(
-            self.state.declaration(&self.work, global, Part::Kind),
+            self.state.declaration(&self.work, global),
             Some(Declaration::External { .. })
         ) {
             return Ok(false);
@@ -2287,8 +2285,7 @@ impl<'s> Check<'s> {
         };
         let node = self.state.region.rigids[rigid.0];
         if !matches!(
-            self.state
-                .declaration(&self.work, node.global(), Part::Kind),
+            self.state.declaration(&self.work, node.global()),
             Some(Declaration::Former { .. })
         ) {
             return Ok(false);
@@ -2317,7 +2314,7 @@ impl<'s> Check<'s> {
     /// it to `natural`. O(1).
     fn is_nodes(&mut self, global: Global, natural: Global) -> Rule<bool> {
         if !matches!(
-            self.state.declaration(&self.work, global, Part::Kind),
+            self.state.declaration(&self.work, global),
             Some(Declaration::External { .. })
         ) {
             return Ok(false);
@@ -2344,7 +2341,7 @@ impl<'s> Check<'s> {
     /// O(1).
     fn is_depth(&mut self, global: Global, natural: Global) -> Rule<bool> {
         if !matches!(
-            self.state.declaration(&self.work, global, Part::Kind),
+            self.state.declaration(&self.work, global),
             Some(Declaration::External { .. })
         ) {
             return Ok(false);
@@ -2375,7 +2372,7 @@ impl<'s> Check<'s> {
         // names that only the judgment proves.
         let defined = matches!(judgment, Judgment::NoSize | Judgment::Plain);
         let external = matches!(
-            self.state.declaration(&self.work, global, Part::Kind),
+            self.state.declaration(&self.work, global),
             Some(Declaration::External { .. })
         );
         if judgment == Judgment::Depth || external == defined {
@@ -2427,7 +2424,7 @@ impl<'s> Check<'s> {
     /// a count. O(1).
     fn is_lane_count(&mut self, count: Global, lanes: Value) -> Rule<bool> {
         if !matches!(
-            self.state.declaration(&self.work, count, Part::Kind),
+            self.state.declaration(&self.work, count),
             Some(Declaration::Definition { .. })
         ) {
             return Ok(false);
@@ -2443,7 +2440,7 @@ impl<'s> Check<'s> {
     /// a `Natural`, to a `Natural`. O(the binders).
     fn is_lane(&mut self, global: Global) -> Rule<bool> {
         if !matches!(
-            self.state.declaration(&self.work, global, Part::Kind),
+            self.state.declaration(&self.work, global),
             Some(Declaration::External { .. })
         ) {
             return Ok(false);
@@ -2471,7 +2468,7 @@ impl<'s> Check<'s> {
     /// result is a tuple whose first field is a vector. O(the binders).
     fn is_vector_literal(&mut self, global: Global) -> Rule<bool> {
         if !matches!(
-            self.state.declaration(&self.work, global, Part::Kind),
+            self.state.declaration(&self.work, global),
             Some(Declaration::External { .. })
         ) {
             return Ok(false);
@@ -2517,7 +2514,7 @@ impl<'s> Check<'s> {
     /// the type `rep` states (`rep.rs`).
     fn is_rep(&mut self, global: Global) -> Rule<bool> {
         if !matches!(
-            self.state.declaration(&self.work, global, Part::Kind),
+            self.state.declaration(&self.work, global),
             Some(Declaration::External { .. })
         ) {
             return Ok(false);
@@ -2536,7 +2533,7 @@ impl<'s> Check<'s> {
     /// the type `rep` states where it is given (`rep.rs`).
     fn is_rep_word(&mut self, global: Global, word: luminus_terms::RepWord) -> Rule<bool> {
         if !matches!(
-            self.state.declaration(&self.work, global, Part::Body),
+            self.state.declaration(&self.work, global),
             Some(Declaration::Definition { .. })
         ) {
             return Ok(false);
@@ -2555,7 +2552,7 @@ impl<'s> Check<'s> {
     /// four constructors, the first holding a flag of two of no field.
     fn is_layout(&mut self, global: Global) -> Rule<bool> {
         if !matches!(
-            self.state.declaration(&self.work, global, Part::Kind),
+            self.state.declaration(&self.work, global),
             Some(Declaration::External { .. })
         ) {
             return Ok(false);
@@ -2685,7 +2682,7 @@ impl<'s> Check<'s> {
     /// type to a tuple of a float and a proof.
     fn is_from_bits(&mut self, global: Global) -> Rule<bool> {
         if !matches!(
-            self.state.declaration(&self.work, global, Part::Kind),
+            self.state.declaration(&self.work, global),
             Some(Declaration::External { .. })
         ) {
             return Ok(false);
@@ -2712,7 +2709,7 @@ impl<'s> Check<'s> {
     /// `Natural`.
     fn is_bits_of(&mut self, global: Global) -> Rule<bool> {
         if !matches!(
-            self.state.declaration(&self.work, global, Part::Kind),
+            self.state.declaration(&self.work, global),
             Some(Declaration::External { .. })
         ) {
             return Ok(false);
@@ -2733,7 +2730,7 @@ impl<'s> Check<'s> {
     /// O(the binders).
     fn is_static_address(&mut self, global: Global) -> Rule<bool> {
         if !matches!(
-            self.state.declaration(&self.work, global, Part::Kind),
+            self.state.declaration(&self.work, global),
             Some(Declaration::External { .. })
         ) {
             return Ok(false);
@@ -2768,7 +2765,7 @@ impl<'s> Check<'s> {
     /// `address_step`).
     fn is_address_at_offset(&mut self, global: Global, binders: u32) -> Rule<bool> {
         if !matches!(
-            self.state.declaration(&self.work, global, Part::Kind),
+            self.state.declaration(&self.work, global),
             Some(Declaration::External { .. })
         ) {
             return Ok(false);
@@ -2798,7 +2795,7 @@ impl<'s> Check<'s> {
     /// `F`, two `Pointer(F)` and one more binder, to a `Pointer(F)`.
     fn is_outer(&mut self, global: Global) -> Rule<bool> {
         if !matches!(
-            self.state.declaration(&self.work, global, Part::Kind),
+            self.state.declaration(&self.work, global),
             Some(Declaration::External { .. })
         ) {
             return Ok(false);
@@ -2836,7 +2833,7 @@ impl<'s> Check<'s> {
     /// `T` to `Unaligned(T)`, or of `Unaligned(T)` to `T`.
     fn is_packing(&mut self, global: Global, unaligned: Global, packs: bool) -> Rule<bool> {
         if !matches!(
-            self.state.declaration(&self.work, global, Part::Kind),
+            self.state.declaration(&self.work, global),
             Some(Declaration::External { .. })
         ) {
             return Ok(false);
@@ -2869,7 +2866,7 @@ impl<'s> Check<'s> {
 
     fn is_allocator(&mut self, global: Global) -> Rule<bool> {
         if !matches!(
-            self.state.declaration(&self.work, global, Part::Kind),
+            self.state.declaration(&self.work, global),
             Some(Declaration::External { .. })
         ) {
             return Ok(false);

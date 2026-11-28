@@ -73,7 +73,7 @@ use crate::rules::crossing::CType;
 use crate::rules::layout_node::{LayoutField, LayoutNode, ScalarField, ScalarKind, flag};
 use crate::rules::numbers::Numeric;
 use crate::rules::reading::{Relation, StandsFor};
-use crate::rules::run::{Part, Refusal, Wrong};
+use crate::rules::run::{Refusal, Wrong};
 use crate::rules::typing::Telescope;
 use crate::rules::value::{Arguments, Elimination, Global, LiteralNode, Rigid, RigidNode, Value};
 
@@ -940,7 +940,7 @@ impl<'s> Check<'s> {
             _ => {}
         }
         if !matches!(
-            self.state.declaration(&self.work, global, Part::Kind),
+            self.state.declaration(&self.work, global),
             Some(Declaration::Former { .. })
         ) {
             // A declared type the table does not hold.
@@ -1013,7 +1013,7 @@ impl<'s> Check<'s> {
             }
             Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => return Err(wrong),
         };
-        let tag = match self.state.declaration(&self.work, global, Part::Kind) {
+        let tag = match self.state.declaration(&self.work, global) {
             Some(Declaration::Former { tag, .. }) => tag.map(luminus_terms::TagWidth::bytes),
             _ => None,
         };

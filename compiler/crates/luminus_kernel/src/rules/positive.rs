@@ -77,7 +77,7 @@ use luminus_terms::{Declaration, Member, Polarity, Target};
 use crate::rules::check::Check;
 use crate::rules::evaluate::Arm;
 use crate::rules::mentions::{Mentions, Met, Walk};
-use crate::rules::run::{Part, Refusal, Wrong};
+use crate::rules::run::{Refusal, Wrong};
 use crate::rules::value::{
     Arguments, ClosureNode, Elimination, Environment, Global, Head, Local, Mention, Neutral,
     RigidNode, Value,
@@ -227,7 +227,7 @@ impl<'s> Check<'s> {
             Mentions::Somewhere | Mentions::UnderConstructors => return Ok(true),
         }
         for global in globals {
-            let found = match self.state.declaration(&self.work, global, Part::Kind) {
+            let found = match self.state.declaration(&self.work, global) {
                 Some(Declaration::Former { .. }) => reading.block.contains(&global.member),
                 Some(Declaration::Constructor { former, .. }) => {
                     choosing && reading.block.contains(&former)
@@ -307,10 +307,7 @@ impl<'s> Check<'s> {
                 .value(given.start + position)
                 .ok_or(Wrong::Malformed)
         };
-        match self
-            .state
-            .declaration(&self.work, node.global(), Part::Kind)
-        {
+        match self.state.declaration(&self.work, node.global()) {
             Some(Declaration::Former { parameters, .. }) => {
                 let of_block = matches!(reading.sought, Sought::Block)
                     && node.global().source.0 == 0
@@ -554,7 +551,7 @@ impl<'s> Check<'s> {
             Fields(RigidNode),
             Body(Value),
         }
-        let (read, variables) = match self.state.declaration(&self.work, global, Part::Kind) {
+        let (read, variables) = match self.state.declaration(&self.work, global) {
             Some(Declaration::Former { .. }) => {
                 let (node, variables) = self.at_variables(mention)?;
                 (Read::Fields(node), variables)
@@ -634,8 +631,7 @@ impl<'s> Check<'s> {
     /// its parameters. None where it has no body or is no function.
     fn body_at_variables(&mut self, mention: Mention) -> Rule<Option<(Value, Vec<Local>)>> {
         let Some(Declaration::Definition { body, .. }) =
-            self.state
-                .declaration(&self.work, mention.global(), Part::Body)
+            self.state.declaration(&self.work, mention.global())
         else {
             return Ok(None);
         };

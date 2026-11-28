@@ -158,7 +158,7 @@ use crate::rules::count::{
     Computes, Entry, FaultKind, Given, Obligation, Raised, Subject, SubjectKind,
 };
 use crate::rules::holds::Holding;
-use crate::rules::run::{Part, Refusal, Wrong};
+use crate::rules::run::{Refusal, Wrong};
 use crate::rules::shape::DefaultShape;
 use crate::rules::typed::{Expected, Fresh, Typed};
 use crate::rules::typing::{Record, Telescope};
@@ -1224,20 +1224,18 @@ impl<'s> Check<'s> {
             return Ok(None);
         };
         let global = self.state.region.rigids[rigid.0].global();
-        Ok(
-            match self.state.declaration(&self.work, global, Part::Kind) {
-                Some(Declaration::Constructor { .. }) => {
-                    let former = self
-                        .state
-                        .former_of(&self.work, global)
-                        .ok_or(Wrong::Malformed)?;
-                    let parameters = self.state.parameters(&self.work, former)?;
-                    Some(Builds::Constructor { parameters })
-                }
-                Some(Declaration::Former { .. }) => Some(Builds::Former),
-                _ => None,
-            },
-        )
+        Ok(match self.state.declaration(&self.work, global) {
+            Some(Declaration::Constructor { .. }) => {
+                let former = self
+                    .state
+                    .former_of(&self.work, global)
+                    .ok_or(Wrong::Malformed)?;
+                let parameters = self.state.parameters(&self.work, former)?;
+                Some(Builds::Constructor { parameters })
+            }
+            Some(Declaration::Former { .. }) => Some(Builds::Former),
+            _ => None,
+        })
     }
 
     /// Refuses a call of a member stated `Held` (`held`, `held_bounded`)

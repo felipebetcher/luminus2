@@ -64,7 +64,7 @@ use luminus_terms::{Declaration, Measure, Member, Read};
 
 use crate::rules::check::Check;
 use crate::rules::count::Spot;
-use crate::rules::run::{Part, Wrong};
+use crate::rules::run::Wrong;
 use crate::rules::value::{Arguments, Elimination, Global, Head, Local, Neutral, Value};
 
 /// What an argument of a call is of the parameters of the definition
@@ -546,7 +546,7 @@ impl<'s> Check<'s> {
         // A `type` declared ahead, before its statement, is no
         // definition: the block holds it as the former it becomes.
         if !matches!(
-            self.state.declaration(&self.work, global, Part::Kind),
+            self.state.declaration(&self.work, global),
             Some(Declaration::Definition { .. } | Declaration::Declared { .. })
         ) || matches!(
             self.work.declaration(global.member),

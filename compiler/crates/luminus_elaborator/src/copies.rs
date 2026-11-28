@@ -42,14 +42,8 @@ pub(crate) fn settle(check: &mut Elaborator<'_>) -> bool {
                 .find(|symbol| symbol.member == member)
                 .map(|symbol| symbol.symbol.clone()),
             None => None,
-            Some(block) => {
-                crate::outside::Asking::ask(
-                    &run.asked,
-                    crate::outside::Asked::Symbol(std::sync::Arc::clone(block), crossed.member),
-                );
-                crate::outside::symbol(run.names, run.program, block, crossed.member)
-                    .map(<[u8]>::to_vec)
-            }
+            Some(block) => crate::outside::symbol(run.names, run.program, block, crossed.member)
+                .map(<[u8]>::to_vec),
         };
         let (Some(symbol), Some(place)) = (symbol, crate::names::Place::of_spot(place)) else {
             continue;

@@ -394,25 +394,6 @@ impl<'s> Check<'s> {
         std::mem::take(&mut self.sites_made)
     }
 
-    /// Keeps what the rules read of other blocks from now on, for
-    /// `take_reads`.
-    pub fn keep_reads(&mut self) {
-        self.state.reads.get_or_insert_default();
-    }
-
-    /// What the rules read of the members of other blocks since this was
-    /// last asked, each part once, in the order it was first read: the
-    /// one list of what the block in work rests on outside itself.
-    pub fn take_reads(
-        &mut self,
-    ) -> Vec<(
-        &'s std::sync::Arc<luminus_terms::Block>,
-        luminus_terms::Member,
-        crate::rules::run::Part,
-    )> {
-        self.state.take_reads()
-    }
-
     /// Gives the rules of computation in force for the block in work,
     /// which a check reads from then on. A check has none until given.
     pub fn rules_in_force(&mut self, in_force: crate::rules::rules_in_force::InForce<'s>) {

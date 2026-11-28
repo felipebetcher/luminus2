@@ -5,8 +5,6 @@
 //! for (`check.rs`).
 
 use std::io::Write;
-use std::sync::Arc;
-
 use std::path::PathBuf;
 
 use luminus_diagnostics::{
@@ -14,7 +12,7 @@ use luminus_diagnostics::{
 };
 
 use crate::arguments::{self, Check, Command, Format, USAGE};
-use crate::{Base, Checked, Ended, ReadError, Records, Sources, available_threads, fix};
+use crate::{Base, Checked, Ended, ReadError, Sources, available_threads, fix};
 use luminus_structures::Map;
 
 /// The run has no error.
@@ -57,8 +55,7 @@ pub fn run(arguments: &[String], output: &mut dyn Write, errors: &mut dyn Write)
                     return WRONG_USE;
                 }
             };
-            let records = records(&arguments, errors);
-            let (report, dumped) = crate::check::dump_core(&sources, arguments.limits, records);
+            let (report, dumped) = crate::check::dump_core(&sources, arguments.limits);
             written.push_str(&dumped);
             for diagnostic in report.diagnostics() {
                 let mut text = String::new();
@@ -75,14 +72,13 @@ pub fn run(arguments: &[String], output: &mut dyn Write, errors: &mut dyn Write)
                     return WRONG_USE;
                 }
             };
-            let records = records(&arguments, errors);
             let (sources, report) = if arguments.fix {
-                match fixed(&arguments, sources, records, errors) {
+                match fixed(&arguments, sources, errors) {
                     Ok(Checked { sources, report }) => (sources, report),
                     Err(status) => return status,
                 }
             } else {
-                let report = Base::none(arguments.limits, records).check(&sources);
+                let report = Base::none(arguments.limits).check(&sources);
                 (sources, report)
             };
             for (index, diagnostic) in report.diagnostics().iter().enumerate() {
@@ -145,13 +141,8 @@ fn load(arguments: &Check, texts: &Map<PathBuf, String>) -> Result<Sources, Read
 /// what was written, or the exit status where it could not be done.
 /// Where the rounds stopped for a cause other than having no fix left,
 /// the run says it.
-fn fixed(
-    arguments: &Check,
-    sources: Sources,
-    records: Option<Arc<Records>>,
-    errors: &mut dyn Write,
-) -> Result<Checked, u8> {
-    let (base, report) = Base::new(&sources, arguments.limits, records);
+fn fixed(arguments: &Check, sources: Sources, errors: &mut dyn Write) -> Result<Checked, u8> {
+    let (base, report) = Base::new(&sources, arguments.limits);
     let first = Checked { sources, report };
     let rounds = fix(first, arguments.rounds, |texts| {
         let sources = load(arguments, texts)?;
@@ -211,21 +202,4 @@ fn fixed(
         }
     }
     Ok(fixed.last)
-}
-
-/// The records the arguments name, where they can be opened: a store
-/// that cannot be is said, and the run keeps no record.
-fn records(arguments: &Check, errors: &mut dyn Write) -> Option<Arc<Records>> {
-    let folder = arguments.records.as_ref()?;
-    match Records::open(folder) {
-        Ok(records) => Some(Arc::new(records)),
-        Err(unopened) => {
-            let _ = writeln!(
-                errors,
-                "luminus: the records at {} cannot be kept ({unopened:?}); the run keeps none",
-                folder.display()
-            );
-            None
-        }
-    }
 }

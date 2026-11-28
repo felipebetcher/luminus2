@@ -1113,8 +1113,7 @@ impl<'s> Check<'s> {
         };
         let former = self.state.region.rigids[former.0];
         if !matches!(
-            self.state
-                .declaration(&self.work, former.global(), crate::rules::run::Part::Kind),
+            self.state.declaration(&self.work, former.global()),
             Some(Declaration::Former { .. })
         ) {
             return Ok(false);

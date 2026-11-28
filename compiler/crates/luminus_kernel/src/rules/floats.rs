@@ -28,7 +28,7 @@ use luminus_terms::{Declaration, Known, NumberOf, Stating};
 
 use crate::rules::check::Check;
 use crate::rules::evaluate::State;
-use crate::rules::run::{Part, Wrong};
+use crate::rules::run::Wrong;
 use crate::rules::typed::Work;
 use crate::rules::value::{Elimination, Global, Head, LiteralNode, RigidNode, Value};
 
@@ -178,7 +178,7 @@ impl<'s> Check<'s> {
         bits: &[u32],
     ) -> Result<Option<Value>, Wrong> {
         if !matches!(
-            self.state.declaration(&self.work, from_bits, Part::Kind),
+            self.state.declaration(&self.work, from_bits),
             Some(Declaration::External { .. })
         ) {
             return Ok(None);

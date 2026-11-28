@@ -16,10 +16,10 @@ const ROUNDS: u32 = 100;
 /// more line here and one more variant of `Command`.
 pub const USAGE: &str = "\
 usage: luminus check [--root NAME=DIRECTORY]... [--target TARGET]
-                     [--budget NAME=N]... [--records DIRECTORY]
-                     [--format text|json] [--deny-warnings] [--fix] PATH...
+                     [--budget NAME=N]... [--format text|json]
+                     [--deny-warnings] [--fix] PATH...
        luminus dump core [--root NAME=DIRECTORY]... [--target TARGET]
-                         [--budget NAME=N]... [--records DIRECTORY] PATH...
+                         [--budget NAME=N]... PATH...
        luminus codes
 
 check   reports the errors and the warnings of the files; a PATH that is a
@@ -29,10 +29,7 @@ check   reports the errors and the warnings of the files; a PATH that is a
         is given, and the root std holds the module std.target for it; a
         budget of the run is set to N, NAME one of steps, stack, space,
         unfoldings, operations, merges and splits, and passing one is
-        LUS9002, or rounds; with records, the run keeps a record of each
-        block it checks in that directory, and takes a block from its
-        record where what the block read is the same: what the run reports
-        is the same; with --fix, the fixes are applied in rounds to the
+        LUS9002, or rounds; with --fix, the fixes are applied in rounds to the
         files the paths name, each round checked again, at most rounds
         rounds, 100 where no budget sets it
 dump core
@@ -66,8 +63,6 @@ pub struct Check {
     /// Whether the fixes are applied, and in how many rounds at most.
     pub fix: bool,
     pub rounds: u32,
-    /// Where the run keeps its records, if anywhere.
-    pub records: Option<PathBuf>,
     pub paths: Vec<PathBuf>,
 }
 
@@ -118,7 +113,6 @@ fn checked(rest: &[String]) -> Result<Check, WrongUse> {
         limits: Limits::default(),
         fix: false,
         rounds: ROUNDS,
-        records: None,
         paths: Vec::new(),
     };
     let mut rest = rest.iter();
@@ -168,10 +162,6 @@ fn checked(rest: &[String]) -> Result<Check, WrongUse> {
                     }
                 }
             }
-            "--records" => match rest.next() {
-                Some(directory) => check.records = Some(PathBuf::from(directory)),
-                None => return wrong("`--records` takes `DIRECTORY`".to_owned()),
-            },
             "--format" => {
                 check.format = match rest.next().map(String::as_str) {
                     Some("text") => Format::Text,

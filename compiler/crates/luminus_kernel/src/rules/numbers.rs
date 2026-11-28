@@ -87,7 +87,7 @@ use luminus_terms::{Declaration, Form, Known, NumberOf, Operation, Read, Target}
 
 use crate::rules::check::Check;
 use crate::rules::evaluate::State;
-use crate::rules::run::{Part, Refusal, Wrong};
+use crate::rules::run::{Refusal, Wrong};
 use crate::rules::typed::Work;
 use crate::rules::typed::{Expected, Fresh, Typed};
 use crate::rules::value::{
@@ -189,10 +189,7 @@ impl<'s> State<'s> {
     pub(crate) fn known(&self, work: &Work<'s>, global: Global) -> Option<Known> {
         match self.block_of(global) {
             None => work.known(global.member),
-            Some(block) => {
-                self.read_of(block, global, crate::rules::run::Part::Kind);
-                block.known(global.member)
-            }
+            Some(block) => block.known(global.member),
         }
     }
 
@@ -339,8 +336,7 @@ impl<'s> State<'s> {
     /// Which constructor of a `type` stated to be `Natural` a rigid
     /// value is written with, and the type.
     fn natural_constructor(&mut self, work: &Work<'s>, rigid: RigidNode) -> Option<(u32, Rigid)> {
-        let Declaration::Constructor { number, .. } =
-            self.declaration(work, rigid.global(), Part::Kind)?
+        let Declaration::Constructor { number, .. } = self.declaration(work, rigid.global())?
         else {
             return None;
         };
@@ -1046,9 +1042,8 @@ impl<'s> Check<'s> {
                     let argument = self.weak_head(argument)?;
                     if let Value::Rigid(written) = argument {
                         let written = self.state.region.rigids[written.0];
-                        if let Some(Declaration::Constructor { number, .. }) = self
-                            .state
-                            .declaration(&self.work, written.global(), Part::Kind)
+                        if let Some(Declaration::Constructor { number, .. }) =
+                            self.state.declaration(&self.work, written.global())
                             && let Some(former) = self.state.former_of(&self.work, written.global())
                             && self.state.same_global(former, of)
                         {

@@ -937,14 +937,6 @@ pub(crate) enum InTable<'s> {
 }
 
 impl<'s> crate::elaboration::Elaboration<'s> {
-    /// The instance at a slot (`language/tokens.md`, The table of
-    /// instances). Only the module of the trait or of the former may
-    /// declare it (`definition.rs`, `state_instance`), and the one of the
-    /// two that reaches the other is the only one that can name both, so
-    /// the slot is read in the block in work, the file, and the modules of
-    /// the two: no other module may hold it. A failed instance with a type
-    /// keeps its slot, its member assumed at its declared type, so no
-    /// other instance takes its place. O(1) expected: three lookups.
     /// The block a key names by its address, of the file or of another
     /// module; none for zero, the block in work. O(1) expected.
     pub(crate) fn block_at(
@@ -961,24 +953,15 @@ impl<'s> crate::elaboration::Elaboration<'s> {
         names.blocks.get(place as usize)
     }
 
-    pub(in crate::operators) fn instance(&self, slot: Slot) -> InTable<'s> {
-        let keyed = |(address, member): crate::names::Key| match address {
-            0 => Some((None, member)),
-            address => Some((Some(std::sync::Arc::clone(self.block_at(address)?)), member)),
-        };
-        if let (Some(trait_), Some(former)) = (keyed(slot.0), keyed(slot.1)) {
-            crate::outside::Asking::ask(
-                &self.asked,
-                crate::outside::Asked::Instance(trait_, former),
-            );
-        }
-        self.instance_unasked(slot)
-    }
-
-    /// The instance at a slot as `instance` finds it, with no question
-    /// noted: for a row a rule asked, which is the read (`roles.rs`,
-    /// `rows_told`).
-    pub(crate) fn instance_unasked(&self, slot: Slot) -> InTable<'s> {
+    /// The instance at a slot (`language/tokens.md`, The table of
+    /// instances). Only the module of the trait or of the former may
+    /// declare it (`definition.rs`, `state_instance`), and the one of the
+    /// two that reaches the other is the only one that can name both, so
+    /// the slot is read in the block in work, the file, and the modules of
+    /// the two: no other module may hold it. A failed instance with a type
+    /// keeps its slot, its member assumed at its declared type, so no
+    /// other instance takes its place. O(1) expected: three lookups.
+    pub(crate) fn instance(&self, slot: Slot) -> InTable<'s> {
         if let Some((_, member)) = self.instances_in_work.iter().find(|(at, _)| *at == slot) {
             return InTable::Declared(None, *member);
         }

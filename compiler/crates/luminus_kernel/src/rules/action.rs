@@ -55,7 +55,7 @@ use luminus_terms::{Acts, Declaration, Form, Kind, Member, Read, Term};
 use crate::rules::check::Check;
 use crate::rules::class::Held;
 use crate::rules::count::Raised;
-use crate::rules::run::{Part, Refusal, Wrong};
+use crate::rules::run::{Refusal, Wrong};
 use crate::rules::value::{
     Closure, Elimination, Global, Head, Holding, LiteralNode, Local, Neutral, Origin, Value,
 };
@@ -127,14 +127,11 @@ impl<'s> Check<'s> {
     /// A declared function is one by its type alone. O(1), and O(the
     /// binders) the first time for a declared function.
     pub(crate) fn acts_of(&mut self, global: Global) -> Rule<Option<bool>> {
-        match self.state.declaration(&self.work, global, Part::Kind) {
+        match self.state.declaration(&self.work, global) {
             Some(Declaration::Definition { .. } | Declaration::Declared { .. }) => {
                 Ok(match self.state.block_of(global) {
                     None => self.work.acts(global.member).map(Acts::is_action),
-                    Some(block) => {
-                        self.state.read_of(block, global, Part::Acts);
-                        block.acts(global.member).map(Acts::is_action)
-                    }
+                    Some(block) => block.acts(global.member).map(Acts::is_action),
                 })
             }
             Some(Declaration::External { .. }) => {
@@ -165,7 +162,7 @@ impl<'s> Check<'s> {
         }
         let acts = self.acts_of(global)?;
         let defined = matches!(
-            self.state.declaration(&self.work, global, Part::Kind),
+            self.state.declaration(&self.work, global),
             Some(Declaration::Definition { .. } | Declaration::Declared { .. })
         );
         if defined && self.state.block_of(global).is_none() {

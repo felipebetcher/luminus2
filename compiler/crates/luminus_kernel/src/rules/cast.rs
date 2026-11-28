@@ -49,7 +49,7 @@
 use luminus_terms::Declaration;
 
 use crate::rules::check::Check;
-use crate::rules::run::{Part, Wrong};
+use crate::rules::run::Wrong;
 use crate::rules::spine::{Spine, Stepped};
 use crate::rules::value::{
     Arguments, Cast, CastNode, Closure, Elimination, Head, Neutral, RigidNode, Value,
@@ -219,8 +219,7 @@ impl<'s> Check<'s> {
             return Ok(None);
         }
         let Some(Declaration::Former { parameters, .. }) =
-            self.state
-                .declaration(&self.work, from.global(), Part::Kind)
+            self.state.declaration(&self.work, from.global())
         else {
             return Ok(None);
         };

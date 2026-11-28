@@ -2061,8 +2061,7 @@ impl<'s> Check<'s> {
                     let Some((node, _)) = self.state.constructor_of(&self.work, value)? else {
                         let global = self.state.region.rigids[rigid.0].global();
                         if matches!(
-                            self.state
-                                .declaration(&self.work, global, crate::Part::Kind),
+                            self.state.declaration(&self.work, global),
                             Some(luminus_terms::Declaration::Former { .. })
                         ) {
                             continue;

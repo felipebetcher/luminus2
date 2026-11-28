@@ -375,14 +375,11 @@ impl<'s> crate::rules::evaluate::State<'s> {
                 .iter()
                 .map(sibling)
                 .collect(),
-            Some(block) => {
-                self.read_of(block, former.global, crate::rules::run::Part::Constructors);
-                block
-                    .constructors(former.global.member)
-                    .iter()
-                    .map(sibling)
-                    .collect()
-            }
+            Some(block) => block
+                .constructors(former.global.member)
+                .iter()
+                .map(sibling)
+                .collect(),
         }
     }
 
@@ -396,13 +393,10 @@ impl<'s> crate::rules::evaluate::State<'s> {
     ) -> Option<Mention> {
         let member = match self.block_of(former.global) {
             None => work.constructors(former.global.member).get(number).copied(),
-            Some(block) => {
-                self.read_of(block, former.global, crate::rules::run::Part::Constructors);
-                block
-                    .constructors(former.global.member)
-                    .get(number)
-                    .copied()
-            }
+            Some(block) => block
+                .constructors(former.global.member)
+                .get(number)
+                .copied(),
         }?;
         Some(Mention {
             global: Global {
@@ -421,7 +415,7 @@ impl<'s> crate::rules::evaluate::State<'s> {
         constructor: Mention,
     ) -> Option<Mention> {
         let Some(luminus_terms::Declaration::Constructor { former, .. }) =
-            self.declaration(work, constructor.global, crate::rules::run::Part::Kind)
+            self.declaration(work, constructor.global)
         else {
             return None;
         };

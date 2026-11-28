@@ -79,7 +79,7 @@ use crate::rules::check::Check;
 use crate::rules::class::TypeClass;
 use crate::rules::evaluate::Arm;
 use crate::rules::mentions::{Met, Walk as MentionsWalk};
-use crate::rules::run::{Part as Read, Refusal, Wrong};
+use crate::rules::run::{Refusal, Wrong};
 use crate::rules::value::{
     Arguments, Closure, ClosureNode, Elimination, Global, Local, Neutral, RigidNode, Value,
 };
@@ -369,10 +369,7 @@ impl<'s> Check<'s> {
             Value::TupleType(closure) => Shape::Tuple(closure),
             Value::Rigid(rigid) => {
                 let node = self.state.region.rigids[rigid.0];
-                match self
-                    .state
-                    .declaration(&self.work, node.global(), Read::Kind)
-                {
+                match self.state.declaration(&self.work, node.global()) {
                     Some(Declaration::Former { .. }) => Shape::Former(node),
                     Some(Declaration::External { polarities, .. }) => {
                         Shape::Declared(node, polarities)

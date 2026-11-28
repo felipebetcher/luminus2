@@ -961,7 +961,7 @@ fn module_bound<'s>(check: &mut Elaborator<'s>, item: Node) -> Elab<bool> {
                     ));
                 };
                 let field = entry.name.unwrap_or(bound);
-                match run.field(module, source.token_text(field)) {
+                match module.field(source.token_text(field)) {
                     (crate::names::Found::Public, Some(stands)) => {
                         run.bind_alias(source.token_text(bound), stands);
                     }

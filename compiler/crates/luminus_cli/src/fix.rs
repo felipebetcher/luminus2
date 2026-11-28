@@ -27,10 +27,8 @@
 //! The check of a round is the caller's, so `luminus check --fix` and the
 //! net of the tests that holds each fix run one loop. The command checks
 //! each round over a base of its first check (`Base`), which takes every
-//! module whose text and whose paths are the same, and over the records
-//! of the run where it keeps any, which take each block of a changed
-//! module whose reads are the same: a round costs what it changed and
-//! what reads it.
+//! module whose text and whose paths are the same: a round costs the
+//! modules it changed and those above them.
 //!
 //! Time: for each round, the check, the choice of the fixes (`FixRound`)
 //! and O(d) expected to hold `d` diagnostics against those before. Space:

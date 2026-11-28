@@ -75,7 +75,7 @@ use luminus_terms::{Declaration, Known};
 use crate::rules::check::Check;
 use crate::rules::class::Held;
 use crate::rules::count::StuckAt;
-use crate::rules::run::{Part, Refusal, Wrong};
+use crate::rules::run::{Refusal, Wrong};
 use crate::rules::spine::{DefinitionCalled, Spine, Stepped};
 use crate::rules::value::{Elimination, Head, LiteralNode, Origin, Value};
 
@@ -144,21 +144,17 @@ impl<'s> Check<'s> {
                         continue;
                     };
                     let (telescope, parameters) =
-                        match self
-                            .state
-                            .declaration(&self.work, node.global(), Part::Kind)
-                        {
+                        match self.state.declaration(&self.work, node.global()) {
                             Some(Declaration::Constructor { .. }) => {
                                 let type_ = self.state.declared_type(&self.work, node.mention)?;
                                 let former = self
                                     .state
                                     .former_of(&self.work, node.global())
                                     .ok_or(Wrong::Malformed)?;
-                                let parameters =
-                                    match self.state.declaration(&self.work, former, Part::Kind) {
-                                        Some(Declaration::Former { parameters, .. }) => parameters,
-                                        _ => return Err(Wrong::Malformed.into()),
-                                    };
+                                let parameters = match self.state.declaration(&self.work, former) {
+                                    Some(Declaration::Former { parameters, .. }) => parameters,
+                                    _ => return Err(Wrong::Malformed.into()),
+                                };
                                 (Some(self.telescope(type_)?), parameters)
                             }
                             // A static address is the symbol of the value
@@ -267,8 +263,7 @@ impl<'s> Check<'s> {
             return Ok(None);
         }
         let Some(Declaration::Definition { body, .. }) =
-            self.state
-                .declaration(&self.work, mention.global(), crate::rules::run::Part::Body)
+            self.state.declaration(&self.work, mention.global())
         else {
             return Ok(None);
         };

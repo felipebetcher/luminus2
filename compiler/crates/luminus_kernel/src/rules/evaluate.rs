@@ -122,7 +122,7 @@ use std::sync::Arc;
 use luminus_structures::{GrowingStack, deeper};
 
 use crate::rules::collect::Visitor;
-use crate::rules::run::{Collection, Limits, Part, Shortcuts, Wrong};
+use crate::rules::run::{Collection, Limits, Shortcuts, Wrong};
 use crate::rules::typed::Work;
 use crate::rules::value::{
     Arguments, Closure, ClosureNode, Elimination, Environment, Flexible, FlexibleNode, Frame,
@@ -217,29 +217,6 @@ pub(crate) struct State<'s> {
     pub(crate) matches_in_work: Vec<[(Instance, Term); 2]>,
     /// Where the rules stand on the clock of the block in work.
     pub(crate) standing: Standing,
-    /// What the rules read of other blocks, where the driver asked for
-    /// it (`Check::keep_reads`).
-    pub(crate) reads: Option<std::cell::RefCell<Reads<'s>>>,
-}
-
-/// What the rules read of the members of other blocks, each part once, in
-/// the order it was first read. Every such read goes through
-/// `State::read_of`, so whoever keeps a record of the block by what it read
-/// keeps it from here (`Check::take_reads`). Only a driver that asks for
-/// them keeps them: the kernel's own walk reads what the walk that wrote
-/// the block read, or less. A read stays read when an
-/// attempt is given up: what an answer kept rests on it. A part read
-/// again, most of the reads, is noted again in O(1) by a bit of its
-/// member under the source it was read through, which a source keeps for
-/// the check since no source is taken back; a part first read under a
-/// source is O(1) expected. Space: a byte for each member of a source up
-/// to the last one read, and an entry for each part read.
-#[derive(Default)]
-pub(crate) struct Reads<'s> {
-    /// For each source, by member, the parts noted, a bit each.
-    noted: Vec<Vec<u8>>,
-    seen: Set<(usize, luminus_terms::Member, Part)>,
-    order: Vec<(&'s Arc<Block>, luminus_terms::Member, Part)>,
 }
 
 /// Where the rules stand on the clock of the block in work
@@ -525,7 +502,6 @@ impl<'s> State<'s> {
             matches_in_work: Vec::new(),
             levels_aside: 0,
             standing: Standing::AFTER_ALL,
-            reads: None,
         }
     }
 
@@ -615,7 +591,6 @@ impl<'s> State<'s> {
             // The driver says where it stands, between its attempts.
             standing: _,
             // What was read stays read.
-            reads: _,
         } = self;
         StateMark {
             limits: *limits,
@@ -726,12 +701,9 @@ impl<'s> State<'s> {
                 work.acts(global.member)
                     .is_some_and(luminus_terms::Acts::is_action)
             }
-            Some(block) => {
-                self.read_of(block, global, Part::Acts);
-                block
-                    .acts(global.member)
-                    .is_some_and(luminus_terms::Acts::is_action)
-            }
+            Some(block) => block
+                .acts(global.member)
+                .is_some_and(luminus_terms::Acts::is_action),
         }
     }
 
@@ -743,8 +715,7 @@ impl<'s> State<'s> {
         work: &Work<'s>,
         mention: crate::rules::value::Mention,
     ) -> bool {
-        let Some(Declaration::Definition { body, .. }) =
-            self.declaration(work, mention.global(), Part::Body)
+        let Some(Declaration::Definition { body, .. }) = self.declaration(work, mention.global())
         else {
             return false;
         };
@@ -761,10 +732,7 @@ impl<'s> State<'s> {
     pub(crate) fn gives_proof(&self, work: &Work<'s>, global: Global) -> bool {
         match self.sources[global.source.0 as usize].block {
             None => work.gives_proof(global.member),
-            Some(block) => {
-                self.read_of(block, global, Part::Kind);
-                block.gives_proof(global.member)
-            }
+            Some(block) => block.gives_proof(global.member),
         }
     }
 
@@ -773,10 +741,7 @@ impl<'s> State<'s> {
     pub(crate) fn only_when_closed(&self, work: &Work<'s>, global: Global) -> bool {
         match self.sources[global.source.0 as usize].block {
             None => work.only_when_closed(global.member),
-            Some(block) => {
-                self.read_of(block, global, Part::Kind);
-                block.only_when_closed(global.member)
-            }
+            Some(block) => block.only_when_closed(global.member),
         }
     }
 
@@ -1292,62 +1257,16 @@ impl<'s> State<'s> {
         global
     }
 
-    /// What a member is, read for one part of it. Every read of a member
-    /// of another block goes through here and `constructors`, and is told
-    /// to whoever runs the rules.
-    pub(crate) fn declaration(
-        &self,
-        work: &Work<'s>,
-        global: Global,
-        part: Part,
-    ) -> Option<Declaration> {
+    /// What a member is. Every read of a member of another block goes
+    /// through here and `constructors`.
+    pub(crate) fn declaration(&self, work: &Work<'s>, global: Global) -> Option<Declaration> {
         match self.sources[global.source.0 as usize].block {
             None => {
                 self.region.read_position();
                 self.declared_here(work, global.member)
             }
-            Some(block) => {
-                self.read_of(block, global, part);
-                block.declaration(global.member)
-            }
+            Some(block) => block.declaration(global.member),
         }
-    }
-
-    /// Notes that a rule read a part of a member of another block, the
-    /// block of the source of `global`.
-    pub(crate) fn read_of(&self, block: &'s Arc<Block>, global: Global, part: Part) {
-        let Some(reads) = &self.reads else {
-            return;
-        };
-        let mut reads = reads.borrow_mut();
-        let (source, member) = (global.source.0 as usize, global.member);
-        if reads.noted.len() <= source {
-            reads.noted.resize_with(source + 1, Vec::new);
-        }
-        let noted = &mut reads.noted[source];
-        if noted.len() <= member.index() {
-            noted.resize(member.index() + 1, 0);
-        }
-        let bit = 1 << part as u8;
-        if noted[member.index()] & bit != 0 {
-            return;
-        }
-        noted[member.index()] |= bit;
-        if reads
-            .seen
-            .insert((Arc::as_ptr(block) as usize, member, part))
-        {
-            reads.order.push((block, member, part));
-        }
-    }
-
-    /// What the rules read of other blocks since the last time it was
-    /// taken, in the order it was first read.
-    pub(crate) fn take_reads(&mut self) -> Vec<(&'s Arc<Block>, luminus_terms::Member, Part)> {
-        self.reads
-            .as_mut()
-            .map(|reads| std::mem::take(reads.get_mut()).order)
-            .unwrap_or_default()
     }
 
     pub(crate) fn constructors(
@@ -1357,10 +1276,7 @@ impl<'s> State<'s> {
     ) -> Vec<luminus_terms::Member> {
         match self.sources[former.source.0 as usize].block {
             None => work.constructors(former.member).to_vec(),
-            Some(block) => {
-                self.read_of(block, former, Part::Constructors);
-                block.constructors(former.member).to_vec()
-            }
+            Some(block) => block.constructors(former.member).to_vec(),
         }
     }
 
@@ -1379,7 +1295,7 @@ impl<'s> State<'s> {
     /// The former of a constructor, a member of its block; none for a
     /// member that is no constructor. O(1).
     pub(crate) fn former_of(&mut self, work: &Work<'s>, constructor: Global) -> Option<Global> {
-        match self.declaration(work, constructor, Part::Kind)? {
+        match self.declaration(work, constructor)? {
             Declaration::Constructor { former, .. } => Some(Global {
                 source: constructor.source,
                 member: former,
@@ -1391,10 +1307,7 @@ impl<'s> State<'s> {
     pub(crate) fn height(&self, work: &Work<'s>, global: Global) -> u32 {
         match self.sources[global.source.0 as usize].block {
             None => work.height(global.member),
-            Some(block) => {
-                self.read_of(block, global, Part::Kind);
-                block.height(global.member)
-            }
+            Some(block) => block.height(global.member),
         }
     }
 
@@ -1405,7 +1318,7 @@ impl<'s> State<'s> {
         mention: Mention,
     ) -> Result<Value, Wrong> {
         let declaration = self
-            .declaration(work, mention.global(), Part::Type)
+            .declaration(work, mention.global())
             .ok_or(Wrong::Undeclared)?;
         self.evaluate(
             work,
@@ -2728,7 +2641,7 @@ impl<'s> State<'s> {
         // block in work declared ahead is a definition, or no member
         // that unfolds, only from where it is written.
         let unfolds = matches!(
-            self.declaration(work, mention.global(), Part::Kind)
+            self.declaration(work, mention.global())
                 .ok_or(Wrong::Undeclared)?,
             Declaration::Definition { .. } | Declaration::Declared { .. }
         );
@@ -2854,7 +2767,7 @@ impl<'s> State<'s> {
 
     /// How many parameters a former has, as it states. O(1).
     pub(crate) fn parameters(&self, work: &Work<'s>, former: Global) -> Result<u32, Wrong> {
-        match self.declaration(work, former, Part::Kind) {
+        match self.declaration(work, former) {
             Some(Declaration::Former { parameters, .. }) => Ok(parameters),
             _ => Err(Wrong::Malformed),
         }
@@ -2904,7 +2817,7 @@ impl<'s> State<'s> {
     /// value, which nothing opens, and no constructor and no former.
     pub(crate) fn has_no_body(&mut self, work: &Work<'s>, global: Global) -> bool {
         matches!(
-            self.declaration(work, global, Part::Kind),
+            self.declaration(work, global),
             Some(Declaration::External { .. } | Declaration::Declared { .. })
         )
     }
@@ -2928,7 +2841,7 @@ impl<'s> State<'s> {
             return self.constructor_parts(value);
         };
         let rigid = self.region.rigids[handle.0];
-        match self.declaration(work, rigid.global(), Part::Kind) {
+        match self.declaration(work, rigid.global()) {
             Some(Declaration::Constructor { number, .. }) => {
                 Ok(Some((number, rigid.arguments.unwrap_or(Arguments::NONE))))
             }
@@ -2951,7 +2864,7 @@ impl<'s> State<'s> {
             return Ok(None);
         };
         let rigid = self.region.rigids[handle.0];
-        Ok(match self.declaration(work, rigid.global(), Part::Kind) {
+        Ok(match self.declaration(work, rigid.global()) {
             Some(Declaration::Constructor { number, .. }) => Some((rigid, number)),
             _ => None,
         })
@@ -3233,20 +3146,18 @@ impl<'s> State<'s> {
             {
                 Control::Kept(neutral)
             }
-            (None, Head::Definition(mention)) => {
-                match self.declaration(work, mention.global(), Part::Body) {
-                    Some(Declaration::Definition { body, .. }) => {
-                        self.pending.push(Pending::Opened { neutral, since });
-                        Control::Enter(ClosureNode {
-                            instance: mention.reading(),
-                            term: body,
-                            environment: Environment::EMPTY,
-                        })
-                    }
-                    Some(Declaration::Declared { .. }) => Control::Kept(neutral),
-                    _ => return Err(Wrong::Malformed),
+            (None, Head::Definition(mention)) => match self.declaration(work, mention.global()) {
+                Some(Declaration::Definition { body, .. }) => {
+                    self.pending.push(Pending::Opened { neutral, since });
+                    Control::Enter(ClosureNode {
+                        instance: mention.reading(),
+                        term: body,
+                        environment: Environment::EMPTY,
+                    })
                 }
-            }
+                Some(Declaration::Declared { .. }) => Control::Kept(neutral),
+                _ => return Err(Wrong::Malformed),
+            },
         })
     }
 

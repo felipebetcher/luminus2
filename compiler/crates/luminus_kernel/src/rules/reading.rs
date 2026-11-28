@@ -2616,8 +2616,7 @@ impl<'s> Check<'s> {
         };
         let node = self.state.region.rigids[rigid.0];
         if !matches!(
-            self.state
-                .declaration(&self.work, node.global(), crate::rules::run::Part::Kind),
+            self.state.declaration(&self.work, node.global()),
             Some(luminus_terms::Declaration::Former { .. })
         ) || matches!(self.known_name(node.global()), Some(Known::Quotient { .. }))
         {

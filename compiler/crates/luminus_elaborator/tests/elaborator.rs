@@ -1,6 +1,5 @@
 //! The elaborator through its public interface: the grouping of a file,
-//! what a block read of the blocks before it, and the site a value keeps
-//! when it is written back.
+//! and the site a value keeps when it is written back.
 
 use std::fmt::Write;
 
@@ -8,7 +7,7 @@ use luminus_elaborator::{
     Below, BlockSource, Elaborated, Header, Names, Program, Roles, blocks, elaborate,
     roles_declared,
 };
-use luminus_kernel::{Collection, Kernel, Limits, Part, Region, Tuning};
+use luminus_kernel::{Collection, Kernel, Limits, Region, Tuning};
 use luminus_structures::Set;
 use luminus_syntax::parse;
 use luminus_terms::{Declaration, Form, Kind, Kinded, Read, SequenceStatement};
@@ -116,7 +115,6 @@ fn checked(text: &str, limits: Limits) -> (Vec<Elaborated>, Kernel, Region) {
             region,
             limits,
             &mut kernel,
-            luminus_elaborator::Reads::Kept,
         );
         region = used;
         names.add(&found);
@@ -250,29 +248,6 @@ finish = function (n) { match n { .Zero { .Zero } .Successor(p) { start(p) } } }
             .members()
             .all(|member| { cycle.written(member).unwrap().defined < closed[0] })
     );
-}
-
-#[test]
-fn what_a_block_read_of_another_is_told_by_its_part() {
-    // The first compares two types by unfolding `add` and `two`; the
-    // second only reads the type of `add`.
-    let unfolds = format!("{NATURALS}sum: Sized(add(two, two)) = four;");
-    let mentions = format!("{NATURALS}alias: function (a: Natural, b: Natural) -> Natural = add;");
-    let body_read = |text: &str| {
-        let all = elaborated(text);
-        let add = all[1].block().cloned().unwrap();
-        let last = all.last().unwrap();
-        let read = |part| {
-            last.reads
-                .iter()
-                .flatten()
-                .any(|read| std::sync::Arc::ptr_eq(&read.block, &add) && read.part == part)
-        };
-        assert!(read(Part::Type));
-        read(Part::Body)
-    };
-    assert!(body_read(&unfolds));
-    assert!(!body_read(&mentions));
 }
 
 #[test]

@@ -94,7 +94,7 @@ use crate::rules::check::Check;
 use crate::rules::count::{Subject, SubjectKind};
 use crate::rules::evaluate::Arm;
 use crate::rules::mentions::{Mentions, Met, Walk};
-use crate::rules::run::{Conversion, Part, Refusal, Wrong};
+use crate::rules::run::{Conversion, Refusal, Wrong};
 use crate::rules::typed::{Expected, Fresh, Typed};
 use crate::rules::typing::{StatementAt, Telescope};
 use crate::rules::undecided::{Compared, GoesOn, Next, Waiting};
@@ -999,8 +999,7 @@ impl<'s> Check<'s> {
             other => return Err(self.refuse(other, Wrong::NotAnInductive).into()),
         };
         let Some(Declaration::Former { parameters, .. }) =
-            self.state
-                .declaration(&self.work, former.global(), Part::Kind)
+            self.state.declaration(&self.work, former.global())
         else {
             return Err(refusal(Wrong::NotAnInductive));
         };
@@ -1063,8 +1062,7 @@ impl<'s> Check<'s> {
         };
         let former = self.state.region.rigids[rigid.0];
         if !matches!(
-            self.state
-                .declaration(&self.work, former.global(), Part::Kind),
+            self.state.declaration(&self.work, former.global()),
             Some(Declaration::Former { .. })
         ) {
             return Ok(None);
@@ -1328,8 +1326,7 @@ impl<'s> Check<'s> {
         };
         let former = self.state.region.rigids[former.0];
         Ok(matches!(
-            self.state
-                .declaration(&self.work, former.global(), Part::Kind),
+            self.state.declaration(&self.work, former.global()),
             Some(Declaration::Former { .. })
         ))
     }
@@ -1349,8 +1346,7 @@ impl<'s> Check<'s> {
         };
         let former = self.state.region.rigids[former.0];
         let Some(Declaration::Former { parameters, .. }) =
-            self.state
-                .declaration(&self.work, former.global(), Part::Kind)
+            self.state.declaration(&self.work, former.global())
         else {
             return Ok(None);
         };
@@ -1378,9 +1374,7 @@ impl<'s> Check<'s> {
             return Ok(None);
         };
         let former = self.state.region.rigids[former.0];
-        let Some(Declaration::Former { .. }) =
-            self.state
-                .declaration(&self.work, former.global(), Part::Kind)
+        let Some(Declaration::Former { .. }) = self.state.declaration(&self.work, former.global())
         else {
             return Ok(None);
         };

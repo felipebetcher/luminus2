@@ -185,7 +185,7 @@ fn a_run_over_a_base_takes_each_module_that_is_the_same() {
         4,
     )
     .expect("the files are read");
-    let (base, _) = Base::new(&library, Limits::default(), None);
+    let (base, _) = Base::new(&library, Limits::default());
     let last = LENGTH - 1;
     write(
         &folder.join("main.lus"),

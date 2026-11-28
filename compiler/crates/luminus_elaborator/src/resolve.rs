@@ -36,7 +36,6 @@ use luminus_terms::{Block, Member};
 
 use crate::elaboration::{Elab, Elaboration, Elaborator, Stop, node as at_node, token as at_token};
 use crate::names::{Failure, Found, Module, Names, Program, Reached, Stands};
-use crate::outside::{Asked, Asking};
 
 /// What a name stands for where it is written.
 pub(crate) enum Resolved<'s> {
@@ -66,21 +65,11 @@ pub(crate) fn resolve<'s>(run: &Elaboration<'s>, written: &'s str, head: bool) -
         return Resolved::Own(own.member);
     }
     let names: &'s Names = run.names;
-    Asking::ask(
-        &run.asked,
-        Asked::Name {
-            name: written.to_owned(),
-            before: now,
-        },
-    );
     if let Some(stands) = crate::outside::name(names, written, now) {
         return Resolved::Stands(stands);
     }
-    if head {
-        Asking::ask(&run.asked, Asked::Root(written.to_owned()));
-        if crate::outside::root(run.program, written) {
-            return Resolved::Root;
-        }
+    if head && crate::outside::root(run.program, written) {
+        return Resolved::Root;
     }
     Resolved::Outside
 }
@@ -90,7 +79,7 @@ pub(crate) fn resolve<'s>(run: &Elaboration<'s>, written: &'s str, head: bool) -
 pub(crate) fn bare<'s>(run: &mut Elaboration<'s>, written: &'s str) -> Option<&'s Stands> {
     let names: &'s Names = run.names;
     for module in &names.header.bare {
-        if let (Found::Public, Some(stands)) = run.field(module, written) {
+        if let (Found::Public, Some(stands)) = module.field(written) {
             return Some(stands);
         }
     }
@@ -190,7 +179,6 @@ fn through<'s>(
                 path.push('.');
                 path.push_str(statement.token_text(step));
                 let program: &'s Program = run.program;
-                Asking::ask(&run.asked, Asked::Path(path.clone()));
                 standing = match crate::outside::path(program, &path) {
                     Some(Reached::Folder) => Standing::Root(path),
                     Some(Reached::File(file)) => match program.module(file) {
@@ -214,7 +202,7 @@ fn through<'s>(
                 };
                 taken += 1;
                 let written = statement.token_text(step);
-                match run.field(module, written) {
+                match module.field(written) {
                     (Found::Public, Some(stands @ Stands::Module(inner))) => {
                         reached = Some(stands);
                         standing = Standing::Module(inner);

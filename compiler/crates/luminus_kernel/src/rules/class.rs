@@ -85,7 +85,7 @@ use luminus_terms::{Class, Declaration, Kind, Known};
 
 use crate::rules::check::Check;
 use crate::rules::count::{Bracket, Opened};
-use crate::rules::run::{Part, Refusal, Wrong};
+use crate::rules::run::{Refusal, Wrong};
 use crate::rules::value::{Arguments, Global, Head, Holding, Local, Origin, RigidNode, Value};
 use crate::rules::walk::{Asked, Kept, Part as WalkPart, Property, Shape};
 
@@ -572,8 +572,7 @@ impl<'s> Check<'s> {
             let node = self.state.region.rigids[rigid.0];
             if self.stated_class(node)? == Some(Class::Ghost)
                 && let Some(Declaration::Former { .. }) =
-                    self.state
-                        .declaration(&self.work, node.global(), Part::Kind)
+                    self.state.declaration(&self.work, node.global())
             {
                 return self.nested(|check| check.class_by_fields(node));
             }

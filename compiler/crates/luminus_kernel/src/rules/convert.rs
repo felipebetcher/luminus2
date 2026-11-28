@@ -219,7 +219,7 @@ use luminus_terms::{Declaration, Kinded, Known, OneKind, Term};
 use crate::rules::arithmetic::Cancelled;
 use crate::rules::check::Check;
 use crate::rules::evaluate::Arm;
-use crate::rules::run::{Conversion, Part, Refusal, Wrong};
+use crate::rules::run::{Conversion, Refusal, Wrong};
 use crate::rules::spine::{DefinitionCalled, Spine, Stepped};
 use crate::rules::undecided::{Beside, Blocked, Difference, Side, Undecided};
 use crate::rules::walk::Shape;
@@ -3572,8 +3572,7 @@ impl<'s> Check<'s> {
         fit: bool,
     ) -> Answer<bool> {
         let former = matches!(
-            self.state
-                .declaration(&self.work, left.global(), Part::Kind),
+            self.state.declaration(&self.work, left.global()),
             Some(Declaration::Former { .. })
         );
         let kind = if fit && former {

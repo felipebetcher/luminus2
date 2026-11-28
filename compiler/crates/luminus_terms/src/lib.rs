@@ -4,7 +4,6 @@ pub mod arithmetic;
 mod block;
 mod builder;
 mod bytes;
-mod digest;
 mod form;
 mod levels;
 mod share;
@@ -13,7 +12,6 @@ mod store;
 pub use block::{Apart, Block, FreezeError, Shape};
 pub use builder::{Bound, Detached, JoinEnds, TermBuilder, Variable};
 pub use bytes::{FORMAT, Unreadable};
-pub use digest::{Digest, Digests};
 pub use form::{
     Acts, AtDeclared, Binder, Binders, Branch, BranchForm, BranchNames, Branches, Class,
     Declaration, Default, Ending, Ends, Form, FractionLaw, Holds, Import, Imports, Instruction,

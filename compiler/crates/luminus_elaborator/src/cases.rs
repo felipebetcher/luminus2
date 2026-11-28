@@ -864,18 +864,7 @@ pub(crate) fn constructor_head(
         return Ok(None);
     };
     let declaration = match mentioned.block {
-        Some(block) => {
-            check
-                .elaboration
-                .parts_read
-                .borrow_mut()
-                .push(crate::names::ReadOf {
-                    block: std::sync::Arc::clone(block),
-                    member: mentioned.member,
-                    part: luminus_kernel::Part::Kind,
-                });
-            block.declaration(mentioned.member)
-        }
+        Some(block) => block.declaration(mentioned.member),
         None => check.writer().declaration(mentioned.member),
     };
     let Some(luminus_terms::Declaration::Constructor { former, number, .. }) = declaration else {

@@ -57,7 +57,7 @@ use luminus_terms::Declaration;
 use crate::rules::arithmetic::Cancelled;
 use crate::rules::check::Check;
 use crate::rules::mentions::{Mentions, Met, Walk};
-use crate::rules::run::{Conversion, Part, Refusal, Wrong};
+use crate::rules::run::{Conversion, Refusal, Wrong};
 use crate::rules::typing::Telescope;
 
 use crate::rules::value::{Arguments, Local, Value};
@@ -221,16 +221,13 @@ impl<'s> Check<'s> {
                     self.state.region.rigids[one.0],
                     self.state.region.rigids[other.0],
                 );
-                let constructor = |check: &mut Self, global| match check.state.declaration(
-                    &check.work,
-                    global,
-                    Part::Kind,
-                ) {
-                    Some(Declaration::Constructor { .. }) => {
-                        check.state.former_of(&check.work, global)
-                    }
-                    _ => None,
-                };
+                let constructor =
+                    |check: &mut Self, global| match check.state.declaration(&check.work, global) {
+                        Some(Declaration::Constructor { .. }) => {
+                            check.state.former_of(&check.work, global)
+                        }
+                        _ => None,
+                    };
                 let (Some(former), Some(_)) = (
                     constructor(self, one.global()),
                     constructor(self, other.global()),

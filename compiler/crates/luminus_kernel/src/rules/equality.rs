@@ -85,7 +85,7 @@ use luminus_terms::{
 
 use crate::rules::check::Check;
 use crate::rules::parts::{PartAt, PartStep, Parts};
-use crate::rules::run::{Conversion, Part, Refusal, Wrong};
+use crate::rules::run::{Conversion, Refusal, Wrong};
 use crate::rules::typed::{Fresh, Typed};
 use crate::rules::typing::Telescope;
 use crate::rules::value::{
@@ -422,8 +422,7 @@ impl<'s> Check<'s> {
             (Value::Rigid(rigid), Value::Rigid(_)) => {
                 let node = self.state.region.rigids[rigid.0];
                 if !matches!(
-                    self.state
-                        .declaration(&self.work, node.global(), Part::Kind),
+                    self.state.declaration(&self.work, node.global()),
                     Some(Declaration::Former { .. })
                 ) {
                     return Ok(None);
@@ -488,8 +487,7 @@ impl<'s> Check<'s> {
         empty: luminus_terms::Target,
     ) -> Answer<Option<Row>> {
         let Some(Declaration::Former { parameters, .. }) =
-            self.state
-                .declaration(&self.work, type_.global(), Part::Kind)
+            self.state.declaration(&self.work, type_.global())
         else {
             return Ok(None);
         };
@@ -756,8 +754,7 @@ impl<'s> Check<'s> {
         };
         let node = self.state.region.rigids[rigid.0];
         if !matches!(
-            self.state
-                .declaration(&self.work, node.global(), Part::Kind),
+            self.state.declaration(&self.work, node.global()),
             Some(Declaration::External { .. })
         ) {
             return Ok(None);
@@ -857,7 +854,7 @@ impl<'s> Check<'s> {
                 self.mentioned_globals(declared, &mut met)?;
                 for global in met {
                     if !matches!(
-                        self.state.declaration(&self.work, global, Part::Kind),
+                        self.state.declaration(&self.work, global),
                         Some(Declaration::Former { .. })
                     ) {
                         continue;
@@ -933,8 +930,7 @@ impl<'s> Check<'s> {
         };
         let former = self.state.region.rigids[rigid.0];
         if !matches!(
-            self.state
-                .declaration(&self.work, former.global(), Part::Kind),
+            self.state.declaration(&self.work, former.global()),
             Some(Declaration::External { .. })
         ) {
             return Ok(false);
@@ -982,10 +978,7 @@ impl<'s> Check<'s> {
         match type_ {
             Value::Rigid(rigid) => {
                 let former = self.state.region.rigids[rigid.0];
-                match self
-                    .state
-                    .declaration(&self.work, former.global(), Part::Kind)
-                {
+                match self.state.declaration(&self.work, former.global()) {
                     Some(Declaration::External { .. }) => Ok(true),
                     Some(Declaration::Former { .. }) => Ok(self.stated_of_values(former)?),
                     _ => Ok(false),

@@ -75,7 +75,7 @@ use luminus_terms::{Declaration, Known, NumberOf, Operation};
 
 use crate::rules::check::Check;
 use crate::rules::numbers::Numeric;
-use crate::rules::run::{Part, Wrong};
+use crate::rules::run::Wrong;
 use crate::rules::spine::{Spine, Stepped};
 use crate::rules::value::{Elimination, Head, LiteralNode, Value};
 
@@ -200,8 +200,7 @@ impl<'s> Check<'s> {
         call: Option<Value>,
     ) -> Result<Option<Value>, Wrong> {
         if !matches!(
-            self.state
-                .declaration(&self.work, member.global(), Part::Kind),
+            self.state.declaration(&self.work, member.global()),
             Some(Declaration::External { .. })
         ) {
             return Ok(None);
@@ -327,8 +326,7 @@ impl<'s> Check<'s> {
         };
         let callee = self.state.region.rigids[call.member.0];
         if !matches!(
-            self.state
-                .declaration(&self.work, callee.global(), Part::Kind),
+            self.state.declaration(&self.work, callee.global()),
             Some(Declaration::External { .. })
         ) {
             return Ok(None);

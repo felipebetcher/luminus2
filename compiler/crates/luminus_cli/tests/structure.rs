@@ -59,16 +59,6 @@ use std::path::{Path, PathBuf};
 /// and the file, and what bounds the depth of the recursion.
 const RECURSIONS: &[(&str, &str)] = &[
     (
-        "luminus_records/src/naming.rs name",
-        "two levels: a shape names each block it imports once each shape among them is \
-         named, so `name` finds those it asks of `shape` named already",
-    ),
-    (
-        "luminus_records/src/naming.rs shape",
-        "two levels: a shape names each block it imports once each shape among them is \
-         named, so `name` finds those it asks of `shape` named already",
-    ),
-    (
         "luminus_elaborator/src/tokens/divided.rs mended_through",
         "one level for each field of a record held in place in a cell, mended through an \
          instance of `Divisible` from the token at each field: the nesting of the cell type \
@@ -1884,17 +1874,6 @@ const CONSTANTS: &[(&str, &[&str], &str)] = &[
         "a mark: the format of a block as bytes",
     ),
     (
-        "luminus_records/src/record.rs",
-        &["FORMAT"],
-        "a mark: the format of a record",
-    ),
-    (
-        "luminus_records/src/lib.rs",
-        &["ANSWER"],
-        "the bytes kept of the hash of an answer: a width, 128 bits, as rustc's \
-         fingerprints",
-    ),
-    (
         "luminus_cli/src/arguments.rs",
         &["ROUNDS"],
         "a bound of the run, which only stops: the rounds of `--fix` where the command \
@@ -1905,12 +1884,6 @@ const CONSTANTS: &[(&str, &[&str], &str)] = &[
         "luminus_cli/src/command.rs",
         &["PASSED", "FAILED", "WRONG_USE"],
         "the exit statuses of the program",
-    ),
-    (
-        "luminus_cli/src/records.rs",
-        &["LIMIT"],
-        "a limit of the store of a run, which only drops: a value let go is a miss later, \
-         and the block is elaborated",
     ),
     (
         "luminus_cache/src/store.rs",

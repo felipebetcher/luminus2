@@ -15,7 +15,7 @@ use luminus_terms::{Declaration, Known};
 
 use crate::rules::check::Check;
 use crate::rules::numbers::Layer;
-use crate::rules::run::{Part, Wrong};
+use crate::rules::run::Wrong;
 use crate::rules::value::{LiteralNode, Value};
 
 /// Two numbers read as natural forms (`natural_form`) once the lesser
@@ -152,8 +152,7 @@ impl<'s> Check<'s> {
         };
         let node = self.state.region.rigids[rigid.0];
         let Declaration::Constructor { number, .. } =
-            self.state
-                .declaration(&self.work, node.global(), Part::Kind)?
+            self.state.declaration(&self.work, node.global())?
         else {
             return None;
         };

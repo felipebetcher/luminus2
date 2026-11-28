@@ -70,11 +70,9 @@ use luminus_terms::{Block, Class, Member, Unknown};
 
 use crate::context::Context;
 use crate::logs::Logs;
-use crate::names::{
-    At, Constructor, Failure, Found, Module, NameRead, Names, Place, Program, Stands,
-};
+use crate::names::{At, Constructor, Failure, Module, Names, Place, Program, Stands};
 use crate::unknowns::{Purpose, UnknownEntry, Unknowns};
-use luminus_structures::{Map, Set};
+use luminus_structures::Map;
 
 /// The elaborator at work over one block: the kernel's check of the
 /// block in work and the elaborator's own state, side by side, which
@@ -578,17 +576,8 @@ pub(crate) struct Elaboration<'s> {
     alias_versions: Vec<PersistentMap<&'s str, (&'s Stands, u32)>>,
     /// The version in force.
     pub(crate) aliases: u32,
-    /// The names looked up in other modules, each once.
-    names_read: Vec<NameRead>,
-    names_seen: Set<(usize, &'s str)>,
     /// The roles read of other modules, each once.
     pub(crate) roles_read: Vec<crate::roles::Role>,
-    /// What the block asked of what is outside it beside the reads of
-    /// the rules and the names of other modules (`outside.rs`).
-    pub(crate) asked: std::cell::RefCell<crate::outside::Asking>,
-    /// The parts of members of other blocks the elaborator read itself,
-    /// beside those the rules read.
-    pub(crate) parts_read: std::cell::RefCell<Vec<crate::names::ReadOf>>,
     /// The roles the block in work plays, each once a statement declared
     /// it and it stood (`definition.rs`, `state_role`).
     pub(crate) roles_in_work: Vec<(crate::roles::Role, Member)>,
@@ -753,11 +742,7 @@ impl<'s> Elaboration<'s> {
             statements,
             alias_versions: vec![PersistentMap::new()],
             aliases: 0,
-            names_read: Vec::new(),
-            names_seen: Set::default(),
             roles_read: Vec::new(),
-            asked: std::cell::RefCell::default(),
-            parts_read: std::cell::RefCell::default(),
             roles_in_work: Vec::new(),
             instances_in_work: Vec::new(),
             instances_failed: Vec::new(),
@@ -1107,13 +1092,7 @@ impl<'s> Elaboration<'s> {
     ) -> Option<&[Constructor]> {
         match block {
             None => self.own_types.get(&member).map(Vec::as_slice),
-            Some(block) => {
-                crate::outside::Asking::ask(
-                    &self.asked,
-                    crate::outside::Asked::Constructors(Arc::clone(block), member),
-                );
-                crate::outside::constructors(self.names, self.program, block, member)
-            }
+            Some(block) => crate::outside::constructors(self.names, self.program, block, member),
         }
     }
 
@@ -1154,28 +1133,6 @@ impl<'s> Elaboration<'s> {
                 luminus_diagnostics::Value::Text(module.name().to_owned()),
             ),
         ))
-    }
-
-    /// What a name stands for in another module, kept as a lookup the
-    /// check of the block depended on.
-    pub(crate) fn field(
-        &mut self,
-        module: &'s Arc<Module>,
-        name: &'s str,
-    ) -> (Found, Option<&'s Stands>) {
-        let (found, stands) = module.field(name);
-        if self.names_seen.insert((Arc::as_ptr(module) as usize, name)) {
-            self.names_read.push(NameRead {
-                module: Arc::clone(module),
-                name: name.to_owned(),
-                found,
-            });
-        }
-        (found, stands)
-    }
-
-    pub(crate) fn names_read(&mut self) -> Vec<NameRead> {
-        std::mem::take(&mut self.names_read)
     }
 
     /// What a name bound to a module, or to a field of one, in a block

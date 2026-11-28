@@ -70,7 +70,7 @@ use luminus_terms::Stating;
 use crate::rules::check::Check;
 
 use crate::rules::rules_in_force::{Node, Rule, Symbol};
-use crate::rules::run::{Conversion, Part, Wrong};
+use crate::rules::run::{Conversion, Wrong};
 use crate::rules::value::{
     Arguments, Elimination, Environment, Global, Head, Instance, Mention, Neutral, Value,
 };
@@ -174,16 +174,9 @@ impl<'s> Check<'s> {
 
     /// The tree of the left sides on a member, of the rules with no
     /// condition or of those with one.
-    /// Whether rules are in force is read off the scope of the block in
-    /// work; past that, the rules on a member of another block are noted
-    /// read whether or not it has one, so a rule given it later is a
-    /// read that changed.
     fn tree_of(&self, global: Global, conditional: bool) -> Option<&'s Node> {
         if !self.in_force.any() {
             return None;
-        }
-        if let Some(block) = self.state.block_of(global) {
-            self.state.read_of(block, global, Part::Rules);
         }
         let symbol = self.symbol(global);
         let head = self.in_force.on(symbol)?.head(symbol)?;

@@ -99,7 +99,7 @@ use crate::rules::matching::{
 };
 use crate::rules::numbers::Numeric;
 use crate::rules::parts::{PartStep, Parts};
-use crate::rules::run::{Conversion, Differ, Part, Refusal, Wrong};
+use crate::rules::run::{Conversion, Differ, Refusal, Wrong};
 use crate::rules::termination::{AwaitedBody, AwaitedSignature};
 use crate::rules::typed::{Expected, Fresh, Typed};
 use crate::rules::undecided::{Compared, Comparison, Fitted, GoesOn, Next, Waiting};
@@ -895,8 +895,7 @@ impl<'s> Check<'s> {
             };
         }
         let Some(Declaration::Former { parameters, .. }) =
-            self.state
-                .declaration(&self.work, former.global(), Part::Kind)
+            self.state.declaration(&self.work, former.global())
         else {
             return Ok(None);
         };
@@ -981,8 +980,7 @@ impl<'s> Check<'s> {
             return Ok(None);
         }
         let Some(Declaration::Former { parameters, .. }) =
-            self.state
-                .declaration(&self.work, former.global(), Part::Kind)
+            self.state.declaration(&self.work, former.global())
         else {
             return Ok(None);
         };
@@ -1522,7 +1520,7 @@ impl<'s> Check<'s> {
         if self.count.erased == 0
             && let Some(Declaration::External {
                 mark: Some(mark), ..
-            }) = self.state.declaration(&self.work, global, Part::Kind)
+            }) = self.state.declaration(&self.work, global)
             && matches!(
                 self.held(Some(mark), type_, Held::Linear),
                 Ok(Held::Ghost) | Err(Refusal::Stuck(_))

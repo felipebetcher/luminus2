@@ -70,7 +70,7 @@ use crate::functions::function;
 use crate::marks::{Marking, marking};
 use crate::names::{
     At, Constructor, Elaborated, Export, Failure, Found, Gives, Names, NotChecked, Place, Program,
-    ReadOf, Reads, Standing, Stands,
+    Standing, Stands,
 };
 use crate::resolve::{no_field, stands_for};
 use crate::roles::Role;
@@ -172,13 +172,8 @@ pub(crate) fn statement_ends(
 /// hold every module the file reaches. A block that stands is shown to
 /// the kernel before it is shared, and states what the kernel's walk
 /// kept of its levels. It answers with the region of its check, for the
-/// next block. Where `reads` asks, it keeps what the rules read of other
-/// blocks, which a record of the block holds by.
+/// next block.
 #[must_use]
-#[expect(
-    clippy::too_many_arguments,
-    reason = "what a block is elaborated in, and whether its reads are kept"
-)]
 pub fn elaborate<'s>(
     statements: &'s [Statement<'s>],
     source: &BlockSource,
@@ -187,17 +182,12 @@ pub fn elaborate<'s>(
     region: Region,
     limits: Limits,
     kernel: &'s mut Kernel,
-    reads: Reads,
 ) -> (Elaborated, Region) {
     let first = statements[source.statements[0] as usize];
     let mut check = Elaborator {
         check: Check::new(luminus_kernel::Writer::new().into(), region, limits),
         elaboration: Elaboration::new((statements, first), (names, program), kernel),
     };
-    // Each read is noted where a run keeps records, and nowhere else.
-    if reads == Reads::Kept {
-        check.keep_reads();
-    }
     // The levels of the block are what its rules ask of them.
     check.keep_levels(luminus_kernel::LeastRanks::new(limits));
     // The rules of the lemmas of the blocks of the file before this one,
@@ -267,8 +257,6 @@ pub fn elaborate<'s>(
     if !whole {
         check.give_up_open();
     }
-    let check_reads = check.take_reads();
-    let steps = check.steps_taken();
     let sites_made = check.take_sites();
     let mut levels = check.take_levels();
     // Each `type` that nothing binds, with its constructors, is set apart
@@ -291,7 +279,6 @@ pub fn elaborate<'s>(
     let mut run = elaboration;
     // A block of no member is none.
     let frozen = (!run.places.is_empty()).then_some(frozen);
-    let names_read = run.names_read();
     let roles_read = std::mem::take(&mut run.roles_read);
     let roles = std::mem::take(&mut run.roles_in_work);
     let instances = std::mem::take(&mut run.instances_in_work);
@@ -299,16 +286,6 @@ pub fn elaborate<'s>(
         .into_iter()
         .map(|(name, statement)| (name.to_owned(), statement))
         .collect();
-    let mut read: Vec<ReadOf> = check_reads
-        .into_iter()
-        .map(|(block, member, part)| ReadOf {
-            block: Arc::clone(block),
-            member,
-            part,
-        })
-        .collect();
-    read.extend(run.parts_read.take());
-    let asked = crate::outside::Asking::take(&run.asked);
     // A row of a `match` reached on several paths is walked on each, and
     // says there what it says once.
     let mut diagnostics = run.logs.diagnostics.into_vec();
@@ -512,10 +489,6 @@ pub fn elaborate<'s>(
                 ..symbol
             })
             .collect(),
-        reads: (reads == Reads::Kept).then_some(read),
-        names_read,
-        asked,
-        steps,
         roles,
         roles_read,
         instances,
@@ -1114,7 +1087,7 @@ fn module_pattern<'s>(
             }
         };
         let run = &mut check.elaboration;
-        let stands = match run.field(module, statement.token_text(field)) {
+        let stands = match module.field(statement.token_text(field)) {
             (Found::Public, Some(stands)) => stands.clone(),
             (found, _) => {
                 outcome = Err(no_field(run, module, field, found));
@@ -1357,15 +1330,7 @@ fn trait_known(
     use luminus_terms::Read as _;
     match address {
         0 => check.writer().known(member),
-        address => {
-            let block = std::sync::Arc::clone(check.elaboration.block_at(address)?);
-            check.elaboration.parts_read.borrow_mut().push(ReadOf {
-                block: std::sync::Arc::clone(&block),
-                member,
-                part: luminus_kernel::Part::Kind,
-            });
-            block.known(member)
-        }
+        address => check.elaboration.block_at(address)?.known(member),
     }
 }
 

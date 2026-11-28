@@ -29,7 +29,6 @@ use crate::rules::check::Check;
 use crate::rules::count::FaultKind;
 use crate::rules::evaluate::Arm;
 use crate::rules::mentions::{Mentions, Met, Walk};
-use crate::rules::run::Part;
 use crate::rules::run::{Refusal, Wrong};
 use crate::rules::spine::{Spine, Stepped};
 use crate::rules::value::{Arguments, Elimination, Global, RigidNode, Value};
@@ -297,8 +296,7 @@ impl<'s> Check<'s> {
         };
         let former = self.state.region.rigids[former.0];
         if !matches!(
-            self.state
-                .declaration(&self.work, former.global(), Part::Kind),
+            self.state.declaration(&self.work, former.global()),
             Some(Declaration::Former { .. })
         ) {
             return Ok(None);

@@ -59,7 +59,7 @@ use crate::rules::class::Held;
 use crate::rules::count::Spot;
 use crate::rules::count::StuckAt;
 use crate::rules::crossing::Prototype;
-use crate::rules::run::{Conversion, Part, Refusal, Wrong};
+use crate::rules::run::{Conversion, Refusal, Wrong};
 use crate::rules::value::{ClosureNode, Environment, Head, Instance, Mention, RigidNode, Value};
 use luminus_structures::Map;
 
@@ -220,8 +220,7 @@ impl<'s> Check<'s> {
                         && matches!(
                             self.state.declaration(
                                 &self.work,
-                                self.state.region.rigids[rigid.0].global(),
-                                Part::Kind
+                                self.state.region.rigids[rigid.0].global()
                             ),
                             Some(Declaration::External { .. })
                         ) =>
@@ -232,8 +231,7 @@ impl<'s> Check<'s> {
             },
         };
         let external = matches!(
-            self.state
-                .declaration(&self.work, mention.global(), Part::Kind),
+            self.state.declaration(&self.work, mention.global()),
             Some(Declaration::External { .. })
         );
         if !external && self.runs(mention)?.is_none() {
@@ -419,8 +417,7 @@ impl<'s> Check<'s> {
     /// The body of a definition whose value is a function that runs.
     fn runs(&mut self, mention: Mention) -> Result<Option<Term>, Wrong> {
         let Some(Declaration::Definition { body, .. }) =
-            self.state
-                .declaration(&self.work, mention.global(), Part::Body)
+            self.state.declaration(&self.work, mention.global())
         else {
             return Ok(None);
         };
@@ -532,8 +529,7 @@ impl<'s> Check<'s> {
         let instance = copy.mention.reading();
         // A copy of a declared function is how it crosses there.
         if let Some(Declaration::External { variadic, .. }) =
-            self.state
-                .declaration(&self.work, copy.mention.global(), Part::Kind)
+            self.state.declaration(&self.work, copy.mention.global())
         {
             return self.crossed_at(layout, copy.mention, &copy.values, variadic, crossed);
         }
@@ -923,10 +919,7 @@ impl<'s> Check<'s> {
         let Some(mention) = mention else {
             return Ok(None);
         };
-        match self
-            .state
-            .declaration(&self.work, mention.global(), Part::Kind)
-        {
+        match self.state.declaration(&self.work, mention.global()) {
             Some(Declaration::Definition { .. }) => {
                 if let Some(copy) = self.demanded(head, &values)? {
                     work.push(copy);

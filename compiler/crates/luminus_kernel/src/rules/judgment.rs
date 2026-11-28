@@ -1124,9 +1124,7 @@ impl<'s> Judging<'_, '_> {
         let Some(Declaration::External {
             depth: Some(position),
             ..
-        }) = check
-            .state
-            .declaration(&check.work, node.global(), crate::rules::run::Part::Kind)
+        }) = check.state.declaration(&check.work, node.global())
         else {
             return Ok(enters);
         };

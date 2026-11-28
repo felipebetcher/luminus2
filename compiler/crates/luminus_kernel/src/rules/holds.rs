@@ -44,7 +44,7 @@ use luminus_terms::{Declaration, Holds, Member, Read, Target};
 use crate::rules::check::Check;
 use crate::rules::count::Spot;
 use crate::rules::evaluate::State;
-use crate::rules::run::{Part, Wrong};
+use crate::rules::run::Wrong;
 use crate::rules::typed::{Typed, Work};
 use crate::rules::value::{Global, Value};
 use luminus_structures::{Map, Set};
@@ -150,13 +150,10 @@ impl<'s> State<'s> {
                         None,
                     ),
                 },
-                Some(block) => {
-                    self.read_of(block, global, crate::rules::run::Part::Kind);
-                    match block.termination(global.member) {
-                        Some(termination) => (termination.holds.to_vec(), Some(termination.closed)),
-                        None => (Vec::new(), None),
-                    }
-                }
+                Some(block) => match block.termination(global.member) {
+                    Some(termination) => (termination.holds.to_vec(), Some(termination.closed)),
+                    None => (Vec::new(), None),
+                },
             };
             for place in places {
                 let shared = place.at.len().min(path.len());
@@ -175,10 +172,7 @@ impl<'s> State<'s> {
                         if !from.is_empty() && covers && next.source == global.source {
                             let earlier = match self.block_of(next) {
                                 None => work.termination(next.member),
-                                Some(block) => {
-                                    self.read_of(block, next, crate::rules::run::Part::Kind);
-                                    block.termination(next.member)
-                                }
+                                Some(block) => block.termination(next.member),
                             }
                             .map(|termination| termination.closed);
                             if earlier.is_none() || closed.is_none() || earlier >= closed {
@@ -220,7 +214,7 @@ impl<'s> Check<'s> {
             && self.state.block_of(global).is_none()
             && self.work.termination(global.member).is_none()
             && matches!(
-                self.state.declaration(&self.work, global, Part::Kind),
+                self.state.declaration(&self.work, global),
                 Some(Declaration::Definition { .. } | Declaration::Declared { .. })
             )
     }
@@ -470,8 +464,8 @@ impl<'s> Check<'s> {
             // The walk reads the constructor's type as well as which it is.
             Some(constructor) => match self
                 .state
-                .declaration(&self.work, constructor, Part::Kind)
-                .and(self.state.declaration(&self.work, constructor, Part::Type))
+                .declaration(&self.work, constructor)
+                .and(self.state.declaration(&self.work, constructor))
             {
                 Some(Declaration::Constructor { type_, .. }) => Some((constructor, type_)),
                 _ => return Ok(None),
