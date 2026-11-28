@@ -20,6 +20,9 @@
 //!   links, at a length and at twice it;
 //! - a chain of calls with a rule at every pair, proved with as many
 //!   instances as the pairs and one equation told the arithmetic;
+//! - a fact of two tokens among many, and a fact of one, each stated
+//!   of the tokens whose terms the hole reads, at a number of tokens and
+//!   at twice it, under one budget;
 //! - two definitions of one cycle, one under a larger budget that grows
 //!   the stack and one refused for the stack, the same in either order.
 //!
@@ -399,5 +402,53 @@ fn a_stack_one_definition_grew_is_not_spent_by_the_next() {
             })
             .collect();
         assert_eq!(refused, [(9002, "shallow")], "{name}");
+    }
+}
+
+/// A function over `count` accesses, each at its own address, whole or
+/// at a part of its own, that gives them back with `fact`, a hole.
+fn accesses_and(count: usize, whole: bool, fact: &str) -> String {
+    let mut binders = String::new();
+    let mut back = String::new();
+    let mut given = String::new();
+    for at in 0..count {
+        let part = if whole {
+            String::new()
+        } else {
+            write!(binders, "p{at}: Part, ").expect("a string is written");
+            format!(", part = p{at}")
+        };
+        write!(binders, "a{at}: Pointer(u64), h{at}: Access(a{at}, 0{part}), ")
+            .expect("a string is written");
+        write!(back, "h{at}: Access(a{at}, 0{part}), ").expect("a string is written");
+        write!(given, "h{at} = h{at}, ").expect("a string is written");
+    }
+    format!(
+        "(Pointer, Access, Part) = std.memory;\n\
+         facts = function ({binders}) -> ({back}fact: {fact}) {{ ({given}fact = _) }};\n"
+    )
+}
+
+#[test]
+fn a_fact_of_tokens_costs_the_tokens_its_hole_reads() {
+    // The facts are found by the terms a hole reads, one lookup each in
+    // the index of the scope (`luminus_elaborator`, `token_facts.rs`):
+    // `apart` of the two whole accesses whose addresses the closure holds
+    // equal, `bounded` of the one whose part the arithmetic reads. Each
+    // fact tried counts as a merge of the closure, so a budget of merges
+    // that does not grow with the tokens refuses a fact tried for every
+    // pair in scope, and a budget of operations that does not grow
+    // refuses a fact stated for every access.
+    for count in [16, 32] {
+        let limits = Limits {
+            merges: 16,
+            operations: 256,
+            splits: 0,
+            ..Limits::default()
+        };
+        let apart = accesses_and(count, true, "Not(Equal(a0, a1))");
+        assert_eq!(diagnostics_within("apart", &apart, limits), 0, "{count}");
+        let bounded = accesses_and(count, false, "p0 <= 1");
+        assert_eq!(diagnostics_within("bounded", &bounded, limits), 0, "{count}");
     }
 }

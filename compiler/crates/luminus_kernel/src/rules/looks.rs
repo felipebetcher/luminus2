@@ -45,7 +45,7 @@ use luminus_terms::{Class, Kind};
 use crate::rules::check::Check;
 use crate::rules::class::Held;
 use crate::rules::run::Refusal;
-use crate::rules::value::{Elimination, Head, Local, Value};
+use crate::rules::value::{Elimination, Head, Holding, Local, Origin, Value};
 
 type Rule<T> = Result<T, Refusal>;
 
@@ -130,6 +130,41 @@ impl Check<'_> {
             Err(Refusal::Stuck(_)) => Ok(false),
             Err(other) => Err(other),
         }
+    }
+
+    /// Whether a token is one a look may take: a variable bound where
+    /// uses are counted and held so, or a field of one held so, that holds
+    /// no mark of a cell in the frame. The replay
+    /// of the count judges it again where the look stands
+    /// (`replay/uses.rs`, `looked`); a proposer asks it before it writes
+    /// a look. O(the fields).
+    ///
+    /// # Errors
+    ///
+    /// What reading the class of a type refuses.
+    pub fn looked_in_hand(&mut self, token: Value) -> Rule<bool> {
+        let Some((local, parts)) = self.looked_place(token)? else {
+            return Ok(false);
+        };
+        let node = self.state.region.locals[local.0];
+        let (Origin::Bound(Holding::Held { mark, tracked })
+        | Origin::Field {
+            holding: Holding::Held { mark, tracked },
+            ..
+        }) = node.origin
+        else {
+            return Ok(false);
+        };
+        let inside = if tracked { Held::Tracked } else { Held::Linear };
+        let mut held = self.held(mark, node.type_, inside)?;
+        let mut type_ = node.type_;
+        for (_, part, mark) in parts {
+            held = self.held(mark, part, held)?;
+            type_ = part;
+        }
+        // A value that holds the mark of a cell in the frame is taken only
+        // where the cell ends (LUS4031), so no look is given it.
+        Ok(held.once() && !self.holds_frame(type_)?)
     }
 
     /// The place of a token a look takes: a variable, or a field at any

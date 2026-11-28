@@ -1805,6 +1805,10 @@ pub(crate) struct Hypotheses {
     /// The same tokens, by the root of their address as written
     /// (`addresses.rs`).
     by_root: Map<crate::addresses::Root, Vec<Token>>,
+    /// The accesses, by the head of their part and of their content, as a
+    /// side of an equation is kept (`side_of`): what the facts of tokens
+    /// find at a term a decided procedure reads (`token_facts.rs`).
+    by_term: Map<Side, Vec<(Token, Spoken)>>,
     /// The links the equations of addresses in scope make, by the local
     /// each defines and by the root it defines it under (`addresses.rs`).
     defined_by: Map<luminus_kernel::Local, Vec<Linked>>,
@@ -2107,7 +2111,24 @@ fn enter_scope(check: &mut Elaborator<'_>) -> Elab<()> {
                     path: path.clone(),
                     type_,
                 };
+                // An access under the heads of its part and its content.
+                let mut terms = Vec::new();
+                if let Some([_, _, content, part]) = check.access_parts(type_)? {
+                    for (term, spoken) in [(part, Spoken::Part), (content, Spoken::Content)] {
+                        let side = side_of(check, term)?;
+                        if side != Side::Other {
+                            terms.push((side, spoken));
+                        }
+                    }
+                }
                 let hypotheses = &mut check.elaboration.logs.hypotheses;
+                for (side, spoken) in terms {
+                    hypotheses
+                        .by_term
+                        .entry(side)
+                        .or_default()
+                        .push((found.clone(), spoken));
+                }
                 hypotheses
                     .by_root
                     .entry(root)
@@ -2332,6 +2353,45 @@ pub(crate) fn tokens_at(
         })
         .unwrap_or_default();
     found.sort_by_key(|token| std::cmp::Reverse(token.position));
+    Ok(found)
+}
+
+/// Which term of an access a key of `by_term` is the head of.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Spoken {
+    Part,
+    Content,
+}
+
+/// The accesses in scope where the walk stands whose part or content may
+/// be `term`: those kept under its head, innermost first, each with which
+/// of the two. None for a term with no head. O(the accesses of that
+/// head).
+pub(crate) fn accesses_holding(
+    check: &mut Elaborator<'_>,
+    term: Value,
+) -> Elab<Vec<(Token, Spoken)>> {
+    let side = side_of(check, term)?;
+    if side == Side::Other {
+        return Ok(Vec::new());
+    }
+    enter_scope(check)?;
+    let run = &mut check.elaboration;
+    let indexed = &run.logs.hypotheses.indexed;
+    let mut found: Vec<(Token, Spoken)> = run
+        .logs
+        .hypotheses
+        .by_term
+        .get(&side)
+        .map(|tokens| {
+            tokens
+                .iter()
+                .filter(|(token, _)| standing(indexed, token.position, token.entered))
+                .cloned()
+                .collect()
+        })
+        .unwrap_or_default();
+    found.sort_by_key(|(token, _)| std::cmp::Reverse(token.position));
     Ok(found)
 }
 

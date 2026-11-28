@@ -219,6 +219,13 @@ roles! {
     AddressOf = "address": "function (T: Type = _, at: Pointer(T)) -> FixedInteger(.Unsigned, .Bits64)",
     DecideAddressEqual = "decide_address_equal": "function (T: Type, a: Pointer(T), b: Pointer(T)) -> Decision(address(at = a) == address(at = b))",
     DecideAddressNotEqual = "decide_address_not_equal": "function (T: Type, a: Pointer(T), b: Pointer(T)) -> Decision(address(at = a) != address(at = b))",
+    // What the checker knows of the tokens it holds (`token_facts.rs`),
+    // each a look at the tokens it takes (`luminus_kernel`, `looks.rs`).
+    TokenBounded = "bounded": "tracked function (T: Type, at: Pointer(T), content: ghost Content(T), part: Part, sized: _, access: Access(at, content, part = part)) -> (access, fact: _)",
+    TokensApart = "apart": "tracked function (T: Type = _, a: Pointer(T), b: Pointer(T), x: ghost Content(T) = _, y: ghost Content(T) = _, p: Part = _, q: Part = _, above: _ = _, sized: _ = _, left: Access(a, x, part = p), right: Access(b, y, part = q)) -> (left, right, fact: Not(Equal(a, b)))",
+    TokensAgree = "agree": "tracked function (T: Type = _, at: Pointer(T), x: ghost Content(T) = _, y: ghost Content(T) = _, p: Part = _, q: Part = _, sized: _ = _, left: Access(at, x, part = p), right: Access(at, y, part = q)) -> (left, right, fact: Equal(x, y))",
+    BelowFrozen = "below_frozen": "tracked function (T: Type, at: Pointer(T), x: Content(T), y: Content(T), part: Part, sized: _, access: Access(at, x, part = part), frozen: Frozen(at, y)) -> (access, fact: _, same: Equal(x, y))",
+    Placed = "placed": "tracked function (T: Type = _, at: Pointer(T), content: ghost Content(T) = _, part: Part = _, access: Access(at, content, part = part) = _) -> (access, aligned: _, not_null: _, inside: _)",
     // A view of a type into a number system, and the facts the checker
     // makes through one (`views.rs`).
     View = "View": "ghost function (T: Type, N: Type) -> ghost Type",

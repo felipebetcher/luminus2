@@ -369,10 +369,17 @@ Where paths meet, a token is asked at the end of each path as
 tokens in scope, and are hypotheses of every hole. The library states each as
 a `tracked function` that assumes it, which takes the tokens and gives them
 back with the fact, and declares it by its role ([Roles](library.md#roles)).
-The checker calls it right after the binding that brings the token into scope.
-A fact is stated once for what it speaks of, in the scope its token comes into,
-and not of a token reached only through a path, an access that `thaw` gave, or
-a binder held at `ghost`.
+The checker calls it as a look ([A look](#a-look)) where a hole reads what the
+fact speaks of: [Decided arithmetic](proofs.md#decided-arithmetic) states the
+first and the fourth where it reads the part of an access, and the fifth where
+it reads the number of its address; [Decided equality](proofs.md#decided-equality)
+states the second of two accesses whose addresses it holds equal, and the third
+where it reads the content of one of two accesses at one address, or where
+their addresses are one. A fact of one token is stated of any token held in
+the program, a fact of two of two tokens no statement before the hole's took,
+and none of a binder held at `ghost`. A premise, `sized` or `above`, is one
+the checker computes: where it does not compute to a type of one value, the
+fact is not stated, and a program that holds it calls the function itself.
 
 | Of | The fact |
 |---|---|

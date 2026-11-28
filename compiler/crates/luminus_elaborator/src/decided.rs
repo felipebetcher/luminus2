@@ -24,7 +24,9 @@
 //! type with a view, that their numbers differ or are equal
 //! (`through_views`); of each atom read that is the number of a view, its
 //! range (`ranges`); of each that is the number of an address in hand,
-//! its bound by `held_bounded` (`in_hand_bounds`); the bounds of a `depth`
+//! its bound by `held_bounded` (`in_hand_bounds`); the facts of the
+//! tokens whose parts and addresses are read (`token_facts.rs`,
+//! `of_atoms`); the bounds of a `depth`
 //! (`judgment.rs`, `depth_bounds`); the step of each `length` of a
 //! content that the problem reads as an atom, in the order found
 //! (`contents.rs`, `length_steps`); and what the rules with a condition
@@ -123,6 +125,11 @@ fn from_hypotheses(
     // of the list before it, so the steps end.
     let mut made = ranges(check, &reading)?;
     made.extend(in_hand_bounds(check, &reading)?);
+    made.extend(crate::token_facts::of_atoms(
+        check,
+        &reading,
+        &mut crate::token_facts::Facts::default(),
+    )?);
     made.extend(crate::judgment::depth_bounds(check, goal, &reading)?);
     // The steps of the atoms: the length of a list seen as an array, and
     // the rules with a condition (`conditional.rs`), whose right sides
