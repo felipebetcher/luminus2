@@ -2,7 +2,7 @@
 // Threads, and the waits between them. prelude.lus and fixed_integers.lus are
 // in scope.
 //
-// A thread is made by `spawn` and ended by `join`. Its handle, a Thread(R, end),
+// A thread is made by `spawn` and ended by `join`. Its handle, a Thread(R),
 // is a resource: it is joined, once, or held in a field that carries the
 // obligation, and never dropped. There is no detached thread (lang.md 4.2).
 //
@@ -171,9 +171,13 @@ public external wait: tracked function (
 
 // ---- Threads ---------------------------------------------------------------
 
-// The handle of a thread that gives an R when it ends, and sets `end`.
+// The handle of a thread that gives an R when it ends.
 #[role(Thread)]
-public external Thread: function (R: Type, end: Signal) -> linear Type;
+public external Thread: function (R: Type) -> linear Type;
+
+// What a thread gives at its end: its result, of a type that names the
+// signal its end sets.
+public Ending = type (R: Type, end: Signal) { public (result: R) };
 
 // Makes a thread that runs `run` on `state`. It gives the handle, .Ok, or the
 // state back, .Error, when no thread could be made. The state comes back with
@@ -185,8 +189,10 @@ public external Thread: function (R: Type, end: Signal) -> linear Type;
 // (effects.lus): it runs from nothing done, and `join` gives it to
 // `join_effects`.
 //
-// The signals at the front of what the caller owes, `given`, go to the
-// thread, which owes them and `end`, the signal its end sets, at `level`.
+// The signals at the front of what the caller owes, `given` of the state, go
+// to the thread, which owes them and `end`, the signal its end sets, at
+// `level`. They are a family over the state, as the result is: `run` is a
+// plain function, which names nothing of the caller.
 // It gives back what it owes at its end: `end` alone. Where no thread is
 // made, the caller owes them still.
 //
@@ -217,10 +223,10 @@ public external spawn: function (
     plain: NoMask(S) = _,
     done: List(Event) = _,
     effects: Effects(done) = _,
+    given: ghost function (state: S) -> List(Signal) = _,
     parent: ThreadId = _,
-    given: List(Signal) = _,
     owed: List(Signal) = _,
-    obligations: Obligations(parent, append(given, owed)) = _,
+    obligations: Obligations(parent, append(given(state), owed)) = _,
     level: Level,
     run: function (
         state: S,
@@ -229,13 +235,13 @@ public external spawn: function (
         effects: Effects(done),
         root: Mask(thread, .Top),
         end: Signal,
-        owes: Obligations(thread, .Prepend(end, given)),
+        owes: Obligations(thread, .Prepend(end, given(state))),
     ) -> (effects: Effects(append(_, done)), root, owes: Obligations(thread, [end]), result: R(state)),
 ) -> (
     effects: Effects(.Prepend(.Spawned, done)),
     made: Result(
-        (end: Signal, made: Made(end), thread: Thread(R(state), end), obligations: Obligations(parent, owed)),
-        (back: S, same: back == state, obligations: Obligations(parent, append(given, owed))),
+        (end: Signal, made: Made(end), thread: Thread(Ending(R(state), end)), obligations: Obligations(parent, owed)),
+        (back: S, same: back == state, obligations: Obligations(parent, append(given(state), owed))),
     ),
 );
 
@@ -248,7 +254,7 @@ public external spawn: function (
 public external join: function (
     R: Type = _,
     end: ghost Signal = _,
-    thread: Thread(R, end),
+    thread: Thread(Ending(R, end)),
     done: List(Event) = _,
     effects: Effects(done) = _,
     joining: ThreadId = _,

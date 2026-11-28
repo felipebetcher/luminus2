@@ -1,0 +1,40 @@
+// The counterexample of `model/theories/waits/counterexample.v`: a turn that
+// waits raises the loop's count above the call that entered the loop, and a
+// turn calls the definition around with it. A fair run of it never ends, so
+// the call is refused: it is read against the parameter the definition was
+// entered with, which a wait does not raise (language/concurrency.md, A turn
+// that waits).
+(ThreadId) = std.invariant;
+threads = std.threads;
+(Obligations, Signal, Made, Waits, Below) = std.threads;
+
+again = function ( //~ ERROR LUS5005
+    n: u64,
+    small: n < 1000,
+    thread: ThreadId = _,
+    signal: Signal,
+    made: Made(signal) = _,
+    owed: List(Signal) = _,
+    obligations: Obligations(thread, owed) = _,
+    below: Below(signal.level, owed) = _,
+) -> (obligations: Obligations(thread, owed) = _) {
+    budget: u64 = n;
+    loop turn (budget_ok: budget <= 1000, waits: Waits([signal]) = _, obligations: Obligations(thread, owed) = _) {
+        (found, unset, observed) = threads.observe_signal(signal = signal);
+        match unset {
+            .Yes {
+                (waited = next) = threads.wait(waits = waits, observed = observed);
+                mutable budget = n + 1;
+                turn()
+            }
+            .No {
+                .() = observed;
+                .Yes = 0 < budget else { .No { turn.break() } };
+                self(n = budget - 1, small = _, signal = signal);
+                mutable budget = budget - 1;
+                turn()
+            }
+        }
+    };
+    (obligations = _)
+};

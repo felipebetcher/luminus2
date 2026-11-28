@@ -1,0 +1,66 @@
+// Obligations (language/concurrency.md, Waits): `make_signal` adds a signal to
+// what a thread owes, `set_signal` takes one off, and `spawn` alone splits
+// them: the child owes the signals given and the one its end sets, and gives
+// back what it owes at its end, that one alone.
+(ThreadId, Mask) = std.invariant;
+(Pointer, Access) = std.memory;
+(Event, Effects) = std.effects;
+threads = std.threads;
+(Obligations, Signal, Made, Unset) = std.threads;
+
+Given = function (state: (signal: Signal, made: Made(signal), unset: Unset(signal))) -> Type { Unit };
+
+given = ghost function (state: ghost (signal: Signal, made: Made(signal), unset: Unset(signal))) -> List(Signal) { [state.signal] };
+
+// Sets the signal it is given; it owes then only its end.
+sets = function (
+    state: (signal: Signal, made: Made(signal), unset: Unset(signal)),
+    thread: ThreadId,
+    done: List(Event),
+    effects: Effects(done),
+    root: Mask(thread, .Top),
+    end: Signal,
+    owes: Obligations(thread, .Prepend(end, given(state))),
+) -> (effects: Effects(append(_, done)) = _, root = _, owes: Obligations(thread, [end]) = _, result: Unit) {
+    (signal = mine, made = made, unset = unset) = state;
+    threads.set_signal(at = 1, signal = mine);
+    (result = .())
+};
+
+// Ends owing the signal it was given.
+keeps = function (
+    state: (signal: Signal, made: Made(signal), unset: Unset(signal)),
+    thread: ThreadId,
+    done: List(Event),
+    effects: Effects(done),
+    root: Mask(thread, .Top),
+    end: Signal,
+    owes: Obligations(thread, .Prepend(end, given(state))),
+) -> (effects: Effects(append(_, done)) = _, root = _, owes: Obligations(thread, [end]) = _, result: Unit) {
+    (result = .()) //~ ERROR LUS4018
+};
+
+// Makes a signal and gives it to a thread, which sets it; joins the thread,
+// whose end is below what it owes then, nothing.
+parent = function (
+    thread: ThreadId = _,
+    done: List(Event) = _,
+    effects: Effects(done) = _,
+    obligations: Obligations(thread, .Nil) = _,
+    flag: Pointer(u64),
+    access: Access(flag, .Initialized(0)) = _,
+) -> (effects: Effects(append(_, done)) = _, obligations: Obligations(thread, .Nil) = _) {
+    (made = made, unset = unset) = threads.make_signal(flag = flag, level = .(first = 2, second = 0));
+    signal: Signal = .(flag = flag, level = .(first = 2, second = 0));
+    match threads.spawn(R = Given, state = (signal = signal, made = made, unset = unset), given = given, level = .(first = 1, second = 0), run = sets).made {
+        .Ok(value = (end, made = ended, thread = child)) {
+            threads.join(thread = child);
+            (obligations = _)
+        }
+        .Error(reason = (back, same)) {
+            (signal = mine, made = made_back, unset = unset_back) = back;
+            threads.set_signal(at = 0, signal = mine);
+            (obligations = _)
+        }
+    }
+};

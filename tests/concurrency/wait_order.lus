@@ -1,0 +1,59 @@
+// A wait (language/concurrency.md, Waits): a thread waits only on a signal
+// whose level is below every level it owes, `Below(level, owed)`, decided by
+// the arithmetic.
+(ThreadId) = std.invariant;
+(Pointer, Access) = std.memory;
+threads = std.threads;
+(Obligations, Signal, Made, Waits, Observed) = std.threads;
+
+// It owes a signal at (1, 0), made here, and waits on one at (0, 5): below.
+in_order = function (
+    thread: ThreadId = _,
+    obligations: Obligations(thread, .Nil) = _,
+    flag: Pointer(u64),
+    access: Access(flag, .Initialized(0)) = _,
+    other: Signal,
+    low: other.level == .(first = 0, second = 5),
+    observed: Observed(thread, other) = _,
+    waits: Waits([other]),
+) -> (obligations: Obligations(thread, .Nil) = _) {
+    (made = made, unset = unset) = threads.make_signal(flag = flag, level = .(first = 1, second = 0));
+    (waited = next) = threads.wait(waits = waits);
+    threads.set_signal(at = 0, signal = .(flag = flag, level = .(first = 1, second = 0)));
+    (obligations = _)
+};
+
+// It owes a signal at (1, 0) and waits on one at (2, 0): a thread that owes
+// the lower one could wait on it in turn.
+out_of_order = function (
+    thread: ThreadId = _,
+    obligations: Obligations(thread, .Nil) = _,
+    flag: Pointer(u64),
+    access: Access(flag, .Initialized(0)) = _,
+    other: Signal,
+    high: other.level == .(first = 2, second = 0),
+    observed: Observed(thread, other) = _,
+    waits: Waits([other]),
+) -> (obligations: Obligations(thread, .Nil) = _) {
+    (made = made, unset = unset) = threads.make_signal(flag = flag, level = .(first = 1, second = 0));
+    (waited = next) = threads.wait(waits = waits); //~ ERROR LUS3001
+    threads.set_signal(at = 0, signal = .(flag = flag, level = .(first = 1, second = 0)));
+    (obligations = _)
+};
+
+// A signal of the same level is not below it.
+same_level = function (
+    thread: ThreadId = _,
+    obligations: Obligations(thread, .Nil) = _,
+    flag: Pointer(u64),
+    access: Access(flag, .Initialized(0)) = _,
+    other: Signal,
+    same: other.level == .(first = 1, second = 0),
+    observed: Observed(thread, other) = _,
+    waits: Waits([other]),
+) -> (obligations: Obligations(thread, .Nil) = _) {
+    (made = made, unset = unset) = threads.make_signal(flag = flag, level = .(first = 1, second = 0));
+    (waited = next) = threads.wait(waits = waits); //~ ERROR LUS3001
+    threads.set_signal(at = 0, signal = .(flag = flag, level = .(first = 1, second = 0)));
+    (obligations = _)
+};
