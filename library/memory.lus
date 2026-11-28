@@ -2157,11 +2157,11 @@ external constant_frozen: function (T: Type = _, value: constant T)
     -> Frozen(constant_address(value), value);
 
 // ---- What the checker knows of the tokens it holds --------------------------
-// The checker states each fact itself, where a token comes into scope beside
-// the others: it writes a call of the tracked function that assumes the fact.
-// The call takes the tokens and gives them back with the fact, so it is counted
-// as any call is, and a token that was used gives no fact. A fact is never
-// stated from a binder held at `ghost` (lang.md 4.6).
+// The checker states each fact itself, where a hole reads what it speaks of:
+// it writes a call of the tracked function that assumes the fact, where
+// nothing runs. The call gives back the tokens it takes, so it is a look
+// (tokens.md, A look): it takes none of them, and asks that they were held
+// together. A fact is never stated from a binder held at `ghost`.
 //
 // Each of the first four facts is of a cell that is not empty, `sized`. A cell
 // of no size is at any address, so an access to it holds at any part and with
@@ -2169,6 +2169,7 @@ external constant_frozen: function (T: Type = _, value: constant T)
 // `align` are declared with the number of an address, above.
 
 // The part of an access is at most 1.
+#[role(bounded)]
 public external bounded: tracked function (
     T: Type,
     at: Pointer(T),
@@ -2179,6 +2180,7 @@ public external bounded: tracked function (
 ) -> (access, fact: part <= 1);
 
 // Two accesses whose parts sum above 1 are at two addresses.
+#[role(apart)]
 public external apart: tracked function (
     T: Type = _,
     a: Pointer(T),
@@ -2382,6 +2384,7 @@ public held_ranges_do_not_overlap = tracked function (
 };
 
 // Two accesses at one address hold the same content.
+#[role(agree)]
 public external agree: tracked function (
     T: Type = _,
     at: Pointer(T),
@@ -2396,6 +2399,7 @@ public external agree: tracked function (
 
 // Where a cell is frozen, every access to it is below 1 and holds what the
 // Frozen says.
+#[role(below_frozen)]
 public external below_frozen: tracked function (
     T: Type,
     at: Pointer(T),
@@ -2421,6 +2425,7 @@ public Aligned = function (T: Type, U: Type = _, at: Pointer(U)) -> ghost Type {
 // last number of an address. It is what the type of the address says
 // (lang.md 2.10), given as facts the arithmetic reads. It asks no `sized`: a
 // cell of no size is at such an address too.
+#[role(placed)]
 public external placed: tracked function (
     T: Type = _,
     at: Pointer(T),

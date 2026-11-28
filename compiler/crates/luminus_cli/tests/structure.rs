@@ -334,6 +334,10 @@ const DECIDERS: &[Decider] = &[
                 "the type of an atom of the closure",
             ),
             (
+                "luminus_elaborator/src/token_facts.rs free fact_of",
+                "the type of a fact a look gives, a field of the call it writes",
+            ),
+            (
                 "luminus_elaborator/src/tokens/frozen.rs free thawed",
                 "the type of a fact found",
             ),
@@ -587,19 +591,33 @@ const DECIDERS: &[Decider] = &[
     (
         "unify::tokens_at(",
         "luminus_elaborator/",
-        &[(
-            "luminus_elaborator/src/tokens/request.rs free of_class",
-            "the one reader of the tokens kept by root: those of every root of the class",
-        )],
+        &[
+            (
+                "luminus_elaborator/src/token_facts.rs free at_address",
+                "the accesses a fact of tokens is stated of, at an address as it stands: \
+                 owed to read through `tokens::at_address` (scratchpad/foundation/unit-35.md)",
+            ),
+            (
+                "luminus_elaborator/src/tokens/request.rs free of_class",
+                "the one reader of the tokens kept by root: those of every root of the class",
+            ),
+        ],
     ),
     (
         "addresses::root(",
         "luminus_elaborator/",
-        &[(
-            "luminus_elaborator/src/tokens/address.rs free at_address",
-            "the key of the class of the tokens at an address, each then compared by the \
-             relation of two addresses",
-        )],
+        &[
+            (
+                "luminus_elaborator/src/token_facts.rs free at_address",
+                "the key of the accesses a fact of tokens is stated of: owed to read through \
+                 `tokens::at_address` (scratchpad/foundation/unit-35.md)",
+            ),
+            (
+                "luminus_elaborator/src/tokens/address.rs free at_address",
+                "the key of the class of the tokens at an address, each then compared by the \
+                 relation of two addresses",
+            ),
+        ],
     ),
     (
         "Declaration::Constructor",
@@ -3148,6 +3166,10 @@ const TABLES: &[(&str, &str)] = &[
     ),
     (
         "luminus_elaborator/src/unify.rs Hypotheses by_root",
+        "an answer read again, as `by_head`",
+    ),
+    (
+        "luminus_elaborator/src/unify.rs Hypotheses by_term",
         "an answer read again, as `by_head`",
     ),
     (

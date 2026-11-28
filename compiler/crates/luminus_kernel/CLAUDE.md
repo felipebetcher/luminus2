@@ -477,6 +477,8 @@ arm of the work (`luminus_cli/tests/structure.rs`).
   each once, and that none was used before the point the look needs
   them together: where it runs, or the last of their bindings
   (`replay/uses.rs`, `looked`, by a clock of bindings and uses).
+  `Check::looked_in_hand` is the question a proposer asks before it
+  writes one.
 - `action.rs` is rule 6 of Rules. A block states on each definition
   whether it is an action, with a rank; the rule of a mention and the rule
   of a call log the reasons a body gives, the replay of the count keeps

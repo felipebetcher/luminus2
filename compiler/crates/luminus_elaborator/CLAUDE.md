@@ -257,6 +257,12 @@ it is for, the rule it runs, its cost and what it does not read yet.
   a catch-all name names the address.
 - `termination`: which cycles of calls of a block are whole, and the list
   each definition goes down by.
+- `token_facts`: what the checker knows of the tokens it holds, the five
+  facts of `memory.lus`, each a look the checker writes where a decided
+  procedure reads a term an access holds, found by one lookup in the
+  index of the scope (`unify.rs`, `by_root` and `by_term`): the
+  arithmetic at its atoms (`of_atoms`), the closure at its nodes in the
+  rounds of the rules with a condition (`instances`).
 - `tokens`: the search for tokens, a folder: the requests of a call and
   the order they are answered in (`mod.rs`), what a request is and which
   candidates answer it (`request.rs`), what the path used, read from
