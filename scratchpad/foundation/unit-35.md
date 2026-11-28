@@ -25,23 +25,7 @@ cells = function (n: Natural, at: Pointer(Array(u64, n)), i: Natural, j: Natural
 **A fact is a look at tokens, made where a hole reads what it speaks
 of.** Three pieces:
 
-1. **The look (kernel).** A `tracked function` whose counted results
-   give back each counted binder at its type, and give nothing else
-   that is counted, changes no token. A call of it is a *look*, and a
-   look is a term. Where nothing runs it counts nothing. It is
-   admitted only where each token it takes is a variable held
-   `tracked`, a different one at each binder, still in hand where the
-   statement holding the look begins. The kernel checks this in the
-   replay of the count, by a lookup on the slot of each local: the
-   statement where its slot was filled, if any. So a hole can hold
-   `bounded(.., access = h).fact` as a hypothesis, and the token `h`
-   stays where it is. Nothing is written in front, nothing is renamed,
-   and the same statement may still give `h` away (`(h = _, fact = _)`).
-   Today such a call is LUS4021 (no term where nothing runs). The rule
-   is read off the type, so any lemma of that shape a program writes is
-   a look too. This extends what `held` does for a value in hand
-   (`Known::Held`, `call.rs`, `held_in_hand`): a statement the kernel
-   checks by lookup, not a move.
+1. **The look (kernel).** As built, below (Part 2, as built).
 2. **The five roles.** `bounded`, `apart`, `agree`, `below_frozen` and
    `placed` of `memory.lus` become roles, each checked against its
    expected type (`roles.rs`). Their declarations do not change: each
@@ -183,63 +167,82 @@ by the arithmetic.
      tokens were held together: an address outlives its cell, and two
      allocations are never one address (`memory.md`, Addresses).
 
-## Where it stands: open, part 1 landed
+## Where it stands: open, parts 1 and 2 landed
 
-Branch `unit/35-arithmetic`. Landed:
+Landed: a4.1 and the arithmetic (part 1); a5.18 (part 2), on the branch
+`unit/35-the-look`. Left: a6.21 (part 3), below.
 
-- **a4.1.** `held_bounded` is stated where the arithmetic reads the
-  number of an address in hand (`decided.rs`, `in_hand_bounds`), with
-  `tests/memory/address_bound.lus`. `memory.md`, Addresses, says "of
-  every `Pointer` that runs", since `at_offset` names an address at any
-  number where nothing runs: an erased proof knows nothing of the bound
-  of a `Pointer` it is given (LUS3001), takes `Bounded(p)` as a
-  hypothesis, which the arithmetic reads as numbers, and a caller with
-  `p` in hand gives it by `held_bounded`. All three are in the test.
-  The LUS2057 on `bytes.lus`, `frozen_piece`, went with unit 47's fix.
-- **The arithmetic.** The search split on a bounded unknown that was not
-  whole before it read the equalities (`search.rs`, `whole_values`), so
-  `aligned.lus`, `tagged`, split one value at a time over 2^61 once the
-  bound of the address was a hypothesis. The equalities in force are now
-  read as a lattice first (`bounded.rs`, `on_the_equalities`): their
-  whole points, then each bound made whole on those points (the omega
-  test's exact steps). `luminus_decide/tests/search.rs` holds the
-  problem in counts: 263 operations at 2^64, at 2^128 and unbounded.
-- **`type_of_waiting` forces its argument**, with
-  `tests/computation/solved_read_through.lus`, checked with collections
-  at every turn.
-- **One finder of a call of a role's member**, `roles::library_call`,
-  in place of three; `DECIDERS` lists the pattern `equality::called(`.
+### Part 2, as built
 
-Left, in order:
+- **One look in the kernel** (`luminus_kernel`, `looks.rs`). A tracked
+  function whose type gives back each token it takes at its type, and
+  nothing else counted, is a term where nothing runs (`Check::looks`, read
+  at the call's arguments). The load of a tag is the same look where code
+  runs (`tags.rs`). Both log one `Event::Look`; `Given::looked` and its
+  arm in the replay are gone. The replay reads a look even inside a part
+  where nothing runs (`owed_only`) and judges it in `replay/uses.rs`,
+  `looked`: each token a place held in the program (`LookedNotHeld`,
+  LUS4021), each once (`LookedTwice`, LUS4001), none used before the
+  point the look needs them together (`UsedTwice`): where it runs, or the
+  last of their bindings, by a clock of bindings and uses on the slots.
+- **The rule** (`language/tokens.md`, A look): a look where nothing runs
+  needs its tokens in hand together at some point of its path before it,
+  not where its statement began. The last binding among them is that
+  point whenever there is one, so this is the most a check can accept.
+- **The facts** (`luminus_elaborator`, `token_facts.rs`): the five roles,
+  stated as looks where a decider reads what they speak of (the
+  arithmetic at a part or the number of an address, the closure at two
+  addresses or a content). A fact of two tokens is stated where neither
+  was used before the statement in work began (`index::spent_before`).
+  A premise is stated only where it computes to a type of one value
+  (`Check::one_value`): with `T` generic, or symbolic parts for `above`,
+  the fact is not stated and the program calls the function itself.
+- **A defect fixed**: the tag of a `match` on an address was read through
+  a token held `ghost` where code runs, and the kernel took it (the
+  arm `At::Looked` asked nothing of a binder not used once). The look's
+  rule refuses it, `LookedNotHeld`; the oracle's `UnheldToken` writes it.
+- **Oracle**: `DoubleLook` (a tracked call given one token variable at two
+  binders) and `UnheldToken` (a token binder a tracked call reads made
+  `ghost`). No refusal was narrowed. Counts over every program are in
+  the landing report.
+- **Model**: a row of "The forms the checker has built in" owes
+  `look_earlier`. Counts unchanged, 379 externals and 49 owed.
 
-1. **Part 2, the look (a5.18)**, below.
-2. **Part 3, the laws of apartness (a6.21)**, as planned above. The proof
-   of `offsets_apart` has `natural_positive_factor_cancels_from_equality`
-   in the prelude for its last step.
+### The coordinator's questions on part 2
 
-## What part 2 needs in the kernel (read, not built)
+1. One look. The tag read is a look where code runs. It gains the check
+   that its token is held in the program (the defect above) and loses
+   nothing: where nothing runs it reads the value its token's type names,
+   and logs no look.
+2. The rule is the section A look of `tokens.md`. Soundness: a move is
+   `R ⊢ |={E}=> R ∗ P`; with `P` persistent (held `ghost` or `free`), the
+   move may be taken at the last point `R` was held together and `□P`
+   framed to the look (Iris `fupd_wp`, frame). Iris keeps the points-to in
+   `pointsto_valid`; RustBelt's `&` reborrow gives the owner back;
+   Viper's heap-dependent functions and VeriFast's lemmas read a
+   permission and leave it. Here a hole threads nothing, so the kernel
+   takes the step by a lookup in the count.
+3. Accepted: a token given away earlier in the same statement or in an
+   earlier one, a field of a record at any depth, two looks at one
+   token. Refused, each with a way to write it: a token made in the same
+   statement (bind it first: where nothing runs no token is made), a
+   token inside a content (it is the access's, not held), a part of a
+   token (cut it first; the cut is a move that costs nothing), one token
+   at two binders (one token is not two). None is refused for ease.
+4. Mutants: `UnheldToken` (a token from nothing), `DoubleLook` (one token
+   twice), and the existing `UsedTwice` mutants with `after_split` of
+   `tests/tokens/looks.lus` (a token kept after it was taken).
+5. Facts live nowhere: derived from the index of tokens of the scope at
+   the terms a reading meets. Apartness by the laws is part 3, below, a
+   fourth thing of each step kind in `addresses::relation`, no second
+   decider.
 
-- A `tracked` callee is no term: `action.rs`, `callee_verdict`, arm
-  `Kind::Tracked`. A look (every counted result gives back a counted
-  binder at its type, nothing else counted) is a term there.
-- A call that is no term where nothing runs is LUS4021 in `count.rs`,
-  `called`, and in `replay/runs.rs`.
-- The kernel already has a look: `Given::looked` (`count.rs`), used by
-  the tag of a `match` on an address (`tags.rs`). The replay
-  (`replay.rs`, `held_position`) answers `At::Erased` before it reads
-  `is_looked`, so a look where nothing runs is not checked today. In
-  `replay/uses.rs`, `At::Looked` refuses where any use on the path took
-  the token (`first_use`). A fact needs "in hand where its statement
-  began", so that `(h = _, fact = _)` stands: a second kind of look,
-  which compares the event of the use with the `Event::Begins` of the
-  innermost statement around it.
-- Distinct tokens (`apart(h, h)` proves `Empty`): check this in the rule
-  of the call, beside `held_in_hand` (`call.rs`). Each argument at a
-  counted binder of a look is a `Value::Local` held `tracked`, all
-  different. `held_in_hand` is the shape to follow (`Known::Held`).
-- The oracle: a new reason in `FaultKind` does not compile in
-  `refusals.rs` until its mutant is said.
+## Part 3, the laws of apartness (a6.21): not started
 
-## Open
-
-- How a look inside a lambda's body is read (part 2).
+As planned above: `offsets_apart` in `memory.lus`, proved in the
+language from `address_offset` and `address_retype`, with
+`natural_positive_factor_cancels_from_equality` for its last step; and in
+`addresses::relation` (elaborator), the law that proves two steps apart,
+which the decider of `Equal` at a `Pointer` writes where `relation`
+answers `Apart` under a common prefix. Its program is the one of a6.21 at
+the top of this file. A session is changing `equality.rs`: merge first.

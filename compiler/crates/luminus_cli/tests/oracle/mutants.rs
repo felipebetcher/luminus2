@@ -989,7 +989,13 @@ fn occurrence(block: &Block, seen: &Seen<'_>, found: &mut Vec<Mutant>, members: 
                     Edit::DropArgument(arguments.len() - 1),
                 );
             }
-            double_look(block, seen, function, arguments, found);
+            double_look(
+                block,
+                seen,
+                function,
+                &arguments.iter().collect::<Vec<_>>(),
+                found,
+            );
             let counted_here = seen.runs && is_counted_place(block, seen);
             if counted_here {
                 doubled(block, seen, function, arguments.len(), found);
