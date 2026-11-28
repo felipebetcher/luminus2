@@ -27,12 +27,26 @@
 //! - Neither: the condition is undecided, and the failure names it, so
 //!   that cases splits on its decision (`cases.rs`).
 //!
-//! The instance is a hypothesis: the lemma applied, of the type
-//! `Computes(lhs, rhs)`, given to the closure as an equation, whose left
-//! side meets the call by congruence. Its right side is interned in turn,
-//! and its calls matched in the next round. Each instance is tried once,
-//! for its rule and the classes of the values it binds: rounds go on
-//! until a round gives none (a fixed point), or the goal is proved.
+//! The instance is the lemma applied, of the type `Computes(lhs, rhs)`,
+//! given to the closure as an equation, whose left side meets the call by
+//! congruence. Its right side is interned in turn, and its calls matched
+//! in the next round. Each match is tried once, for its rule and the
+//! classes of the values it binds: rounds go on until a round gives none
+//! (a fixed point), or the goal is proved. A match whose right side the
+//! closure holds equal to the call already, read from the lemma's type
+//! with each condition a variable (`right_side`), asks no condition and
+//! makes no instance: cvc5 makes no instance the e-graph entails
+//! (`--inst-no-entail`, Reynolds et al.). The closure is closed after
+//! each instance, so a match later in the round reads it. So the
+//! instances follow the calls the rules make, not the matches.
+//!
+//! **What the arithmetic is told.** No instance: the closure the rules
+//! are matched in for a goal of arithmetic (`steps`) states to it only
+//! what it proves of the terms the two share, the atoms the arithmetic
+//! read and what it interprets, each equal to the first of its class
+//! (`equality.rs`, `Exchange`), as Nelson and Oppen share the equalities
+//! of shared variables. An equation whose explanation reads an instance
+//! is a step after the conditions, as they are.
 //!
 //! This is E-matching (de Moura and Bjørner, "Efficient E-matching for
 //! SMT Solvers", CADE 2007), the discrimination tree of the kernel being
@@ -70,26 +84,29 @@
 //! conditions of a rule on it are asked is not read again. The steps of
 //! the two procedures skip such a rule: it reads no value.
 //!
-//! **The bound.** Each instance tried counts as a merge of the closure
-//! it is given to, within the budget `merges` of its search; the
-//! conditions it asks spend the operations of the question in work, as
-//! any goal asked under it does. A set of rules whose instances do not
+//! **The bound.** Each match whose conditions are asked counts as a
+//! merge of the closure it is given to, within the budget `merges` of its
+//! search; the conditions it asks spend the operations of the question in
+//! work, as any goal asked under it does. A set of rules whose instances do not
 //! end reaches it, and the goal is LUS9002: nothing is accepted because
 //! the budget ran out. A rule of a goal spends one question of the
 //! budget of cases (`elaboration.rs`, `Searching`), as a split does.
 //!
 //! Time: a round is one walk of the head's tree for each call read whose
 //! head has a rule with a condition (O(1) for any other), each position a
-//! pattern names read once for each member of its class, then one quiet
-//! question for each condition of each instance new; the classes it
-//! reads are rebuilt once a round, O(the nodes). The instances are one
-//! for each rule and classes of what it binds, so they follow the classes
-//! and not the ways a term can be rewritten: a chain of `n` calls of
-//! `retype` over a few types is `n - 1` instances, and a chain of `n`
-//! distinct calls with a rule at every pair, `f(j, f(k, x))` to `f(j, x)`,
-//! is the C(n + 1, 3) triples of the saturated classes. The arithmetic
-//! reads each instance as a hypothesis. Space: the nodes, and the
-//! instances tried.
+//! pattern names read once for each member of its class; for each match
+//! new, its right side read from the lemma's type and looked up in the
+//! table of signatures, O(the binders of the lemma), and one quiet
+//! question for each condition of a match the closure does not hold; the
+//! classes it reads are rebuilt once a round, O(the nodes). The matches
+//! are one for each rule and classes of what it binds, so they follow the
+//! classes and not the ways a term can be rewritten, and the instances
+//! the calls the rules make: a chain of `n` calls of `retype` over a few
+//! types is `n - 1` instances, and a chain of `n` distinct calls with a
+//! rule at every pair, `f(j, f(k, x))` to `f(j, x)`, is the
+//! `n (n - 1) / 2` calls `f(j, ...)` of the saturated classes, one
+//! instance each, among C(n + 1, 3) matches; the arithmetic is told that
+//! its two atoms are one. Space: the nodes, and the matches tried.
 
 use luminus_decide::closure::{Closed, Node};
 use luminus_kernel::{Budget, ProofPart, ProofStep, Value};
@@ -102,16 +119,33 @@ use luminus_structures::Set;
 /// What the rules with a condition gave of some values.
 #[derive(Default)]
 pub(crate) struct Steps {
-    /// The hypotheses: each a proof and its type.
-    pub(crate) made: Vec<(Value, Value)>,
+    /// The equations of the terms the closure shares with the arithmetic
+    /// that it proves with the instances, each a proof and its type: the
+    /// hypotheses the arithmetic reads, in place of the instances.
+    pub(crate) shared: Vec<(Value, Value)>,
     /// The conditions neither proved nor refuted, each a goal.
     pub(crate) undecided: Vec<Value>,
     /// The proofs of the conditions, each a step that names it, which
-    /// the proofs among `made` mention: they stand before the proof of
-    /// the goal (`Proof::placed`).
-    pub(crate) proof: Vec<ProofStep>,
+    /// the proofs among `shared` mention: they stand before the proof of
+    /// the goal. Each step names the others by its place here, so they
+    /// leave only placed (`proof_placed`).
+    proof: Vec<ProofStep>,
     /// The budget the instances spent, where they did.
     pub(crate) stopped: Option<Budget>,
+}
+
+impl Steps {
+    /// The proofs of the conditions and of what was stated, placed after
+    /// the steps of a proof: each mention of one moved by where they now
+    /// begin (`deciders::steps_placed`).
+    pub(crate) fn proof_placed(&mut self, steps: &mut Vec<ProofStep>) {
+        crate::deciders::steps_placed(std::mem::take(&mut self.proof), steps);
+    }
+
+    /// Steps written apart, placed after those of the proof.
+    pub(crate) fn place(&mut self, written: Vec<ProofStep>) {
+        crate::deciders::steps_placed(written, &mut self.proof);
+    }
 }
 
 /// What the instances of one search tried and gave, kept across its
@@ -122,6 +156,10 @@ pub(crate) struct Matching {
     /// read as its class, or the value where no node reads it; none for a
     /// condition.
     tried: Vec<(usize, Vec<Option<Bound>>)>,
+    /// How many instances were given to the closure.
+    given: u64,
+    /// How many had their conditions asked, given or not.
+    asked: u64,
     /// What the instances gave.
     pub(crate) steps: Steps,
 }
@@ -135,43 +173,95 @@ enum Bound {
 
 /// The rules with a condition matched at the atoms of a reading of the
 /// arithmetic, over a reader of their own: the atoms, each with its type,
-/// interned, and the rounds made until none gives an instance. What was
-/// made since the last call. The reader is kept across the readings of
-/// one goal, so that each instance is made once.
+/// interned, and the rounds made until none gives an instance. What is
+/// handed back is no instance but what the closure proves of the terms
+/// it shares with the arithmetic (`equality.rs`, `Exchange`): the atoms
+/// read and what the arithmetic interprets, each stated equal to the
+/// first of its class, as Nelson and Oppen share the equalities of
+/// their shared variables and nothing else. What was made since the last
+/// call. The reader is kept across the readings of one goal, so that each
+/// instance is made once, and the closure of the equations in scope is
+/// asked over it (`equality.rs`, `of_atoms`).
 pub(crate) fn steps(
     check: &mut Elaborator<'_>,
     goal: &Goal<'_>,
     roots: &[(Value, Value)],
     stepping: &mut Stepping,
 ) -> Elab<Steps> {
-    let reader = stepping
-        .reader
-        .get_or_insert_with(|| crate::equality::new_reader(check));
+    let (reader, matching, exchange) = stepping.parts(check);
     for &(value, type_) in roots {
-        crate::equality::intern(check, reader, value, type_)?;
+        let node = crate::equality::intern(check, reader, value, type_)?;
+        exchange.atom_read(node);
     }
+    let mut consistent = true;
     loop {
         match reader.closure.close(check.limits().merges) {
             Closed::Consistent => {}
-            Closed::Contradiction(_) => break,
+            Closed::Contradiction(_) => {
+                consistent = false;
+                break;
+            }
             Closed::Stopped => {
-                stepping.matching.steps.stopped = Some(Budget::Merges);
+                matching.steps.stopped = Some(Budget::Merges);
                 break;
             }
         }
-        if !instances(check, goal, reader, &mut stepping.matching)? {
+        if !instances(check, goal, reader, matching)? {
             break;
         }
     }
-    Ok(std::mem::take(&mut stepping.matching.steps))
+    if consistent && matching.steps.stopped.is_none() {
+        let (shared, proof) = crate::equality::shared_of_atoms(check, reader, exchange)?;
+        matching.steps.shared = shared;
+        matching.steps.place(proof);
+    }
+    Ok(std::mem::take(&mut matching.steps))
 }
 
 /// The reader of the arithmetic's steps, kept across the readings of
-/// one goal, and what its instances tried.
-#[derive(Default)]
+/// one goal, what its instances tried, and what it told the arithmetic.
 pub(crate) struct Stepping {
     reader: Option<crate::equality::Reader>,
     matching: Matching,
+    exchange: crate::equality::Exchange,
+}
+
+impl Default for Stepping {
+    fn default() -> Self {
+        Self {
+            reader: None,
+            matching: Matching::default(),
+            exchange: crate::equality::Exchange::of_a_reading(),
+        }
+    }
+}
+
+impl Stepping {
+    /// The reader, made where none is yet, what its instances tried and
+    /// what it told the arithmetic.
+    pub(crate) fn parts(
+        &mut self,
+        check: &mut Elaborator<'_>,
+    ) -> (
+        &mut crate::equality::Reader,
+        &mut Matching,
+        &mut crate::equality::Exchange,
+    ) {
+        let reader = self
+            .reader
+            .get_or_insert_with(|| crate::equality::new_reader(check));
+        (reader, &mut self.matching, &mut self.exchange)
+    }
+
+    /// Whether an instance was given to the closure.
+    pub(crate) fn instances_given(&self) -> bool {
+        self.matching.given > 0
+    }
+
+    /// What the instances gave since it was last taken.
+    pub(crate) fn take_steps(&mut self) -> Steps {
+        std::mem::take(&mut self.matching.steps)
+    }
 }
 
 /// One round of the rules with a condition over the calls a reader read,
@@ -240,20 +330,38 @@ pub(crate) fn instances(
             if !tried.insert(key_of(reader, rule, &bound)) {
                 continue;
             }
+            // An instance the closure holds already, its right side equal
+            // to the call, adds nothing: no condition is asked of it.
+            if let Some(right) = right_side(check, &matched)?
+                && crate::equality::holds_equal(check, reader, call, right, &nodes)?
+            {
+                matching.tried.push((rule, bound));
+                continue;
+            }
             matching.tried.push((rule, bound));
             // An instance is a step of the closure: it counts as a merge.
-            if matching.tried.len() as u64 > check.limits().merges {
+            if matching.asked >= check.limits().merges {
                 matching.steps.stopped = Some(Budget::Merges);
                 return Ok(given);
             }
+            matching.asked += 1;
             check.elaboration.conditions_asked.push(value);
             let made = applied(check, goal, &matched, &mut matching.steps.proof);
             check.elaboration.conditions_asked.pop();
             match made? {
                 Applied::Lemma(lemma, stated) => {
-                    crate::equality::given(check, reader, lemma, stated)?;
-                    matching.steps.made.push((lemma, stated));
+                    crate::equality::instance_given(check, reader, lemma, stated)?;
+                    matching.given += 1;
                     given = true;
+                    // Closed at once, so that a later match of the round
+                    // reads it (`holds_equal`); a contradiction or the
+                    // budget is the caller's to read.
+                    if !matches!(
+                        reader.closure.close(check.limits().merges),
+                        Closed::Consistent
+                    ) {
+                        return Ok(given);
+                    }
                 }
                 Applied::Undecided(condition) => matching.steps.undecided.push(condition),
                 Applied::None => {}
@@ -318,6 +426,55 @@ pub(crate) fn applied<'s>(
     let stated = check.result(&telescope)?;
     let lemma = crate::unify::applied(check, luminus_kernel::Callee::Value(lemma), &arguments)?.0;
     Ok(Applied::Lemma(lemma, stated))
+}
+
+/// The right side of the lemma of a rule at the values matched, where it
+/// reads no condition: what an instance would make the call equal to,
+/// known before its conditions are asked, so that the closure is not
+/// asked them where it holds that equation already (cvc5 makes no
+/// instance the e-graph entails, `--inst-no-entail`). Each condition is
+/// a variable of its type there. O(the binders of the lemma, and the
+/// walk of the right side for each condition).
+fn right_side<'s>(
+    check: &mut Elaborator<'s>,
+    matched: &luminus_kernel::Matched<'s>,
+) -> Elab<Option<Value>> {
+    let (block, member) = matched.rule.lemma();
+    let target = check.writer_mut().import(block, member);
+    let (_, type_) = crate::unify::applied(check, luminus_kernel::Callee::Member(target), &[])?;
+    let mut telescope = check.telescope(type_)?;
+    let mut conditions = Vec::new();
+    for value in &matched.values {
+        let argument = match value {
+            Some(value) => *value,
+            None => {
+                let condition = check.parameter(&telescope)?;
+                let variable = check.proof_binder(condition);
+                conditions.push(variable);
+                Value::Local(variable)
+            }
+        };
+        // A value of another type than its binder's: the rule does not
+        // match (`applied`), and no right side is known.
+        match crate::unify::give_fitted(check, &mut telescope, argument) {
+            Ok(()) => {}
+            Err(
+                luminus_kernel::Refusal::Wrong(luminus_kernel::Wrong::Unfitted)
+                | luminus_kernel::Refusal::Differs(luminus_kernel::Wrong::Unfitted, _),
+            ) => return Ok(None),
+            Err(refusal) => return Err(refusal.into()),
+        }
+    }
+    let stated = check.result(&telescope)?;
+    let Some([_, _, right]) = check.equal_sides(stated)? else {
+        return Ok(None);
+    };
+    for condition in conditions {
+        if check.names_local(right, condition)? {
+            return Ok(None);
+        }
+    }
+    Ok(Some(right))
 }
 
 /// A goal proved by a rule the library states of its head

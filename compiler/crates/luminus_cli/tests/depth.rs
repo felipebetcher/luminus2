@@ -18,6 +18,8 @@
 //! - a chain of `retype`s, each pair one by a rule with a condition,
 //!   proved by decided equality in as many instances as the chain has
 //!   links, at a length and at twice it;
+//! - a chain of calls with a rule at every pair, proved with as many
+//!   instances as the pairs and one equation told the arithmetic;
 //! - two definitions of one cycle, one under a larger budget that grows
 //!   the stack and one refused for the stack, the same in either order.
 //!
@@ -291,11 +293,50 @@ fn a_chain_of_retypes_takes_an_instance_a_link() {
             "(Pointer) = std.memory;\n(value_at, bytes_of) = std.bytes;\n\
              chain = function (where: Pointer(u64)) -> Equal({chain}, where) {{ _ }};\n"
         );
+        // No split is asked: an instance charged as a split of cases,
+        // as before the closure read them, is refused at any length.
         let limits = Limits {
             merges: 2 * length,
+            splits: 0,
             ..Limits::default()
         };
         assert_eq!(diagnostics_within("retypes", &text, limits), 0, "{length}");
+    }
+}
+
+#[test]
+fn a_chain_with_a_rule_at_every_pair_shares_one_equation_with_the_arithmetic() {
+    // `f(j, f(k, x))` is `f(j, x)` for `j <= k`, a rule with a condition,
+    // so every pair of the chain is one. The closure the arithmetic's
+    // rules are matched in saturates at a call `f(j, ...)` for each pair:
+    // `n (n - 1) / 2` instances, each one merge, its condition one
+    // question with no operation. The C(n, 3) matches whose right side
+    // the closure holds already ask nothing, and the arithmetic is told
+    // only that its two atoms are one: no operation grows with the
+    // chain. So a budget of merges that grows as the pairs do, and one
+    // of operations that does not grow, refuse an instance made for
+    // each match, one made twice in a round, and the instances handed to
+    // the arithmetic as hypotheses (36847 operations at a length of 16).
+    for length in [16_u64, 32] {
+        let mut chain = String::from("x");
+        for link in (1..=length).rev() {
+            chain = format!("f({link}, {chain})");
+        }
+        let text = format!(
+            "external f: function (j: Natural, x: Natural) -> Natural;\n\
+             external f_f_proved: function (j: Natural, k: Natural, x: Natural, le: j <= k) \
+             -> Equal(f(j, f(k, x)), f(j, x));\n\
+             f_f = function (j: Natural, k: Natural, x: Natural, le: j <= k) \
+             -> Computes(f(j, f(k, x)), f(j, x)) {{ f_f_proved(j, k, x, le) }};\n\
+             chain = function (x: Natural) -> Equal({chain}, f(1, x)) {{ _ }};\n"
+        );
+        let limits = Limits {
+            merges: length * length,
+            operations: 256,
+            splits: 0,
+            ..Limits::default()
+        };
+        assert_eq!(diagnostics_within("pairs", &text, limits), 0, "{length}");
     }
 }
 
