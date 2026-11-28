@@ -2090,10 +2090,31 @@ public length_of_numbers_is_length = function (values: List(u8)) -> length(numbe
     }
 };
 
+// The number that `values` are, the lowest first, modulo 2^64: what a load
+// of up to eight bytes reads. Each step is a wrapping form, whose equation
+// names its value, so on closed numbers it computes (values.md, What the
+// checker evaluates).
+public little_endian = ghost function (values: List(u8)) -> u64 {
+    match values {
+        .Nil { 0 }
+        .Prepend(head, tail) {
+            wrapping_sum(
+                a = wrapping_convert(sign = .Unsigned, width = .Bits64, x = head).to,
+                b = wrapping_product(a = self(tail), b = 256).product,
+            ).sum
+        }
+    }
+};
+
 // The integer of a sign and a width whose bytes are `values`, the lowest
-// first (lang.md 3.5). It is erased: it names the value bytes are read as.
+// first (lang.md 3.5): the number they are, cut to the width. No width is
+// wider than 64 bits, so the cut to 64 first changes nothing. It is erased:
+// it names the value bytes are read as, and on closed numbers it is the
+// literal.
 #[role(from_numbers)]
-public external from_numbers: ghost function (sign: Sign, width: Width = _, values: List(u8)) -> FixedInteger(sign, width);
+public from_numbers = ghost function (sign: Sign, width: Width = _, values: List(u8)) -> FixedInteger(sign, width) {
+    wrapping_convert(sign = sign, width = width, x = little_endian(values)).to
+};
 
 public external bytes_from_numbers: function (
     sign: Sign,

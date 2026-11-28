@@ -1,0 +1,30 @@
+// The checker's memory read through views (`language/values.md`, The
+// checker's memory).
+
+(Pointer, Access, move_out, write, placed, allocate, deallocate, checker_heap, close_checker_heap) = std.memory;
+(bytes_of, value_at, number) = std.bytes;
+
+// Two numbers written as the bytes of a cell of u16, and the cell read: an
+// integer is read from numbers, lowest first.
+from_two = function (low: constant u8, high: constant u8) -> constant u16 {
+    heap = checker_heap();
+    (state, made) = allocate(T = u16, state = heap);
+    match made {
+        .None {
+            close_checker_heap(heap = state);
+            0
+        }
+        .Some(value = cell) {
+            (at, access, allocation) = cell;
+            (access, aligned, not_null, inside) = placed(at = at);
+            (access) = write(at = bytes_of(at = at), value = [number(n = low), number(n = high)]);
+            (got, same, access) = move_out(at = at);
+            (state) = deallocate(state = state, at = at, access = access, allocation = allocation);
+            close_checker_heap(heap = state);
+            got
+        }
+    }
+};
+word = from_two(low = 4, high = 1);
+word_is: Equal(word, 260) = .Reflexivity;
+
