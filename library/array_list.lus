@@ -54,8 +54,10 @@ orders = std.orders;
 //
 // The two facts stand before `buffer_access`: its content is given for an array
 // of natural(cap) cells, so it owes that length, and the two facts are what decide
-// it (lang.md 2.10).
+// it (lang.md 2.10). Its items are a log: they grow at the back, by `append`
+// (lang.md, Where paths meet).
 
+#[log(items = list_monoid())]
 public ArrayList = type (T: linear Type = _, items: List(T), A: Allocator = memory.malloc, instance: A.Instance = A.home(.())) {
     (
         count: u64,

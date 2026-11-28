@@ -400,6 +400,9 @@ roles! {
     DecidableOrder = "DecidableOrder": "ghost function (T: free Type) -> free Type",
     DecidableEquality = "DecidableEquality": "ghost function (T: free Type) -> free Type",
     Addition = "Addition": "ghost function (T: Type) -> Type",
+    // The monoid a log grows by (`language/syntax.md`, Where paths meet),
+    // read by the places of the fields of its record.
+    Monoid = "Monoid": "ghost function (T: Type) -> ghost Type" { 0: "function (T: Type, unit: T, join: ghost function (left: T, right: T) -> T, unit_left: function (item: T) -> Equal(join(left = unit, right = item), item), unit_right: function (item: T) -> Equal(join(left = item, right = unit), item), associative: function (a: T, b: T, c: T) -> Equal(join(left = join(left = a, right = b), right = c), join(left = a, right = join(left = b, right = c)))) -> Monoid(T)" },
     Subtraction = "Subtraction": "ghost function (T: Type) -> Type",
     Multiplication = "Multiplication": "ghost function (T: Type) -> Type",
     Division = "Division": "ghost function (T: Type) -> Type",

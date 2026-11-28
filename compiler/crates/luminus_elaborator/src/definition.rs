@@ -896,7 +896,13 @@ fn statement<'s>(check: &mut Elaborator<'s>, exports: &mut Vec<Export>) -> Elab<
                 )?;
             }
             let member = member.map(|(member, _)| member);
-            let declared = declared.and_then(|_| state_role(check, attributes.role, member));
+            let declared = declared.and_then(|(_, type_, _)| match (&attributes.log, member) {
+                (Some((node, logs)), Some(member)) => {
+                    crate::log_entries::declared(check, (*node, logs), (member, type_), first)
+                }
+                _ => Ok(()),
+            });
+            let declared = declared.and_then(|()| state_role(check, attributes.role, member));
             let declared = state_instance(check, attributes.instance, name, member, declared);
             exports.push(export(written, public, member));
             untyped(check, written, declared)
@@ -1009,6 +1015,13 @@ fn statement<'s>(check: &mut Elaborator<'s>, exports: &mut Vec<Export>) -> Elab<
                     None,
                 );
                 let member = check.elaboration.of_statement.self_type;
+                let outcome = outcome.and_then(|()| match (&attributes.log, member) {
+                    (Some((node, logs)), Some(member)) => {
+                        let type_ = crate::log_entries::former_type(check, member)?;
+                        crate::log_entries::declared(check, (*node, logs), (member, type_), first)
+                    }
+                    _ => Ok(()),
+                });
                 let outcome = outcome.and_then(|()| state_role(check, attributes.role, member));
                 check.elaboration.own.insert(
                     written,
@@ -1764,6 +1777,7 @@ fn state_role(
         | Role::DecidableOrder
         | Role::DecidableEquality
         | Role::Addition
+        | Role::Monoid
         | Role::Subtraction
         | Role::Multiplication
         | Role::Division
@@ -2205,7 +2219,7 @@ fn type_definition(
         );
         let needs = check.own_needs_tag(former)?;
         if !held || erased || !needs {
-            return Err(crate::attributes::tag_does_not_fit(check, at));
+            return Err(crate::attributes::does_not_fit(check, at));
         }
     }
     Ok(())

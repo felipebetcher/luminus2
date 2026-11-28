@@ -367,6 +367,13 @@ impl Termination {
 /// `renamed`, which takes each table apart whole: a table added here,
 /// or a member named in one, does not compile until the copy renames
 /// it.
+///
+/// A former states the indices it declares logs (`#[log(binder =
+/// monoid)]`, `language/syntax.md`, Where paths meet), each with the
+/// member its monoid is, which no rule of the kernel reads: only whoever
+/// writes a block reads a log, to find the entries of one, and the
+/// proof it writes of them from the monoid's laws is a term the kernel
+/// types, so a log that is wrong is refused there and accepts nothing.
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Default)]
 pub struct Stated {
     pub acts: Acts,
@@ -375,6 +382,16 @@ pub struct Stated {
     pub gives_proof: bool,
     pub budget: Option<std::num::NonZeroU64>,
     pub only_when_closed: bool,
+    pub logs: Box<[Log]>,
+}
+
+/// An index a former declares a log: the position of its binder among
+/// the former's, and the member that is its monoid, a function of the
+/// binders before it to the `Monoid` of the prelude at the binder's type.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Log {
+    pub binder: u32,
+    pub monoid: Target,
 }
 
 impl Stated {
@@ -388,6 +405,7 @@ impl Stated {
             gives_proof,
             budget,
             only_when_closed,
+            logs,
         } = self;
         Self {
             acts: *acts,
@@ -398,6 +416,13 @@ impl Stated {
             gives_proof: *gives_proof,
             budget: *budget,
             only_when_closed: *only_when_closed,
+            logs: logs
+                .iter()
+                .map(|log| Log {
+                    binder: log.binder,
+                    monoid: target(log.monoid),
+                })
+                .collect(),
         }
     }
 }
