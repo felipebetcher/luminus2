@@ -1577,6 +1577,7 @@ impl<'s> Check<'s> {
         self.take(&scrutinee)?;
         let scrutinee_type = scrutinee.type_();
         let scrutinee_term = self.here(&scrutinee);
+        let in_cell = self.reads_tag(scrutinee_term);
         let scrutinee = self.value(&scrutinee)?;
         let (former, constructors) = self.taken_apart::<Refusal>(scrutinee_type)?;
         branches_stand(&own, None, constructors.len())?;
@@ -1592,6 +1593,7 @@ impl<'s> Check<'s> {
                 type_: scrutinee_type,
                 constructors: constructors.len() as u32,
                 environment: Some(environment),
+                in_cell,
             },
         );
         // The motive, under one binder of the type of the scrutinee.
@@ -1877,6 +1879,7 @@ impl<'s> Split<Stating> {
                 type_: self.scrutinee_type,
                 constructors: self.constructors.len() as u32,
                 environment: Some(self.environment),
+                in_cell: false,
             },
         );
         check.branches_begin();

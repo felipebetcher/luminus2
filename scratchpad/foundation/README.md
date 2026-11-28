@@ -82,6 +82,13 @@ built yet, and what is open.
 
 ## Open
 
+- A tuple whose type no binding states, in a branch of a `match`, is
+  walked when its type is known (`walk.rs`, `take_up_alone`) under a
+  closed front, so a read in it whose token needs a cut is LUS2002 ("a
+  move the checker cannot write here"): `got = match b { .No { (first =
+  0, second = 0) } .Yes { (first = p.left, second = p.right) } };` with
+  `p` a `Pointer` of a record and its access in scope. With the type
+  stated on `got` it passes. Met by unit 38.
 - A part read where nothing is counted and a part read where it stands
   are one type (`Typed`), so nothing refuses an operand of a move
   written by the erased reading, which the checker then does not count

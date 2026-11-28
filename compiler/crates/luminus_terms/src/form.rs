@@ -1094,10 +1094,11 @@ pub enum FractionLaw {
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Primitive {
     /// The address of the field of that number, counted from zero among
-    /// the fields of the record, in the cell at the address of its one
-    /// part; its type is `Pointer` of the cell of the field
-    /// (`language/memory.md`, A record in a cell).
-    FieldAddress(u32),
+    /// the fields of the constructor of that number, in the cell at the
+    /// address of its one part; its type is `Pointer` of the cell of the
+    /// field (`language/memory.md`, A record in a cell, A variant in a
+    /// cell). A record is the case of its one constructor.
+    FieldAddress { constructor: u32, field: u32 },
     /// The cut of a token of a record by field, a tuple of its type: of an
     /// access, its one part, into the access to the cell of each field in
     /// the program, the `tracked` fields of its content and the shell
@@ -1133,6 +1134,12 @@ pub enum Primitive {
     /// view, `into` it, or back. Its one part is the token, its type the
     /// access it gives (`language/memory.md`, Views).
     Viewed { into: bool },
+    /// The value in a cell, read for its tag by a `match` on its address
+    /// (`language/syntax.md`, A `match` on an address): its parts are a
+    /// token at the cell, an access or a shell whose content is
+    /// `.Initialized(v)`, which it looks at and does not take, and `v`,
+    /// erased, which is its value. Its type is the cell's.
+    Tag,
 }
 
 impl Primitive {
@@ -1140,13 +1147,14 @@ impl Primitive {
     #[must_use]
     pub fn takes(self, parts: usize) -> bool {
         match self {
-            Self::FieldAddress(_) | Self::Cut { through: false } => parts == 1,
+            Self::FieldAddress { .. } | Self::Cut { through: false } => parts == 1,
             Self::Array { repeated: true } | Self::Cut { through: true } => parts == 2,
             Self::Mend { through: false } | Self::Array { repeated: false } => parts >= 1,
             Self::Mend { through: true } => parts >= 2,
             Self::Sized => parts == 3,
             Self::View => parts >= 2,
             Self::Viewed { .. } => parts == 1,
+            Self::Tag => parts == 2,
         }
     }
 }

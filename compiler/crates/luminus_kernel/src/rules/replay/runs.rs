@@ -222,10 +222,14 @@ impl Runs {
             return Err(Wrong::Malformed.into());
         };
         let (type_, mut constructors, environment) = match kind {
+            // The tag of a value in a cell is in the cell: a `match` on it
+            // looks at it there.
+            SubjectKind::Taken { in_cell: true, .. } => return Ok(()),
             SubjectKind::Taken {
                 type_,
                 constructors,
                 environment,
+                ..
             } => (type_, constructors, environment),
             SubjectKind::Opened { type_ } => (type_, 1, None),
             _ => return Err(Wrong::Malformed.into()),

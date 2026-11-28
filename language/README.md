@@ -73,10 +73,14 @@ trusted parts are:
   ([Declared functions](compilation.md#declared-functions),
   [Layout](compilation.md#layout));
 - the memory built into the checker: the cell of a local with its access and
-  its frame mark `Frame(at)`, the address of a field, the cut of the
-  access of a record by field and its mending with the shell, and the
-  address of a view of a cell of a some-type with its two moves, which the
-  model owes ([What is built in](memory.md#what-is-built-in),
+  its frame mark `Frame(at)`, the address of a field, of a record or of a
+  constructor of a variant, the cut of the access of a record or a variant
+  by field and its mending with the shell, the tag of a variant read
+  through an access or a shell, and the address of a view of a cell of a
+  some-type with its two moves, which the model owes or proves
+  (`model/README.md`, The forms the checker has built in;
+  [What is built in](memory.md#what-is-built-in),
+  [A variant in a cell](memory.md#a-variant-in-a-cell),
   [Views](memory.md#views));
 - `array_length`, which gives an erased array its length
   ([Arrays](memory.md#arrays));

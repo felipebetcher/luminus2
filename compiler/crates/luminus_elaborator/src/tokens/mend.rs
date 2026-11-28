@@ -43,7 +43,7 @@ pub(super) fn mended_at(
         .ok_or(luminus_kernel::Wrong::Malformed)?;
     let whole = check.is_whole(access_type, part)?;
     // The pieces of the cut of what the shell holds, each found.
-    let old = check.cut_pieces(of, held_content, whole)?;
+    let old = check.cut_pieces(of, held_content, None, whole)?;
     let named = named_tokens(check, taken)?;
     let mut found = Vec::with_capacity(old.len());
     let mut named = named.into_iter();
@@ -79,7 +79,7 @@ pub(super) fn mended_at(
                             }
                             _ => now,
                         };
-                        changed.push((field, now));
+                        changed.push((field.field, now));
                     }
                     (Some(None), Some(_)) => {
                         same_content = false;
@@ -140,9 +140,18 @@ pub(super) fn mended_at(
             Message::new("a record held below part 1 is not changed: its mend asks part 1"),
         ));
     }
+    // A variant is mended to the constructor its shell was cut at and no
+    // other (`language/memory.md`, A variant in a cell).
+    let constructor = check.content_constructor(of, held_content)?;
+    let asked_constructor = check.content_constructor(of, content)?;
+    if let (Some(cut), Some(asked)) = (constructor, asked_constructor)
+        && cut != asked
+    {
+        return Err(content_differs(check, node, content, held_content, &shell));
+    }
     // A piece asked empty that holds a value of class `free` is
     // forgotten first.
-    let new = check.cut_pieces(of, content, whole)?;
+    let new = check.cut_pieces(of, content, constructor, whole)?;
     let mut pieces = Vec::with_capacity(found.len());
     for (piece, held) in new.into_iter().zip(found) {
         let held = match piece {

@@ -991,6 +991,7 @@ The checker trusts these forms of memory
 | the mend of a variant, to the content of its shell | `variant_cut_mend`, right to left | `variant_cells.v` | |
 | the mend of a variant at part 1 | `variant_mend_whole`, `variant_uninit_mend_whole` | `variant_cells.v` | |
 | a `match` on the address of a variant, through the shell of its cut | `shell_reads_tag`, with `variant_shell_tag` | `variant_cells.v` | |
+| a `match` on the address of a variant, through its access | at the tag shape, `variant_cut_mend`, then `shell_reads_tag`, then `variant_cut_mend` back; at the niche shape, none: owes the load of the niche from `access l T (Init v) q`, given back | `variant_cells.v` | |
 | the cut, the mend and the mend at part 1 of a variant with no tag | `untagged_cut_mend`, `untagged_mend_whole`, `untagged_uninit_mend_whole` | `variant_cells.v` | |
 | the cut, the mend and the mend at part 1 of a variant of the niche shape | `niche_cut_mend`, `niche_mend_whole`, `niche_uninit_mend_whole` | `variant_cells.v` | |
 | a token inside a content | `token_out`, `access_token_out`, `alloc_token_out`, `whole_token_out` | `builtin.v` | |

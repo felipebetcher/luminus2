@@ -825,11 +825,10 @@ impl<'s> TermBuilder<'s> {
         assert!(primitive.takes(parts.len()), "a primitive has its parts");
         let start = self.store.extra.len();
         let mut range = self.store.free_range(type_.0);
-        self.store.extra.extend([
-            type_.0.word(),
-            crate::store::pack_primitive(primitive),
-            count(parts.len()),
-        ]);
+        let [word, second] = crate::store::pack_primitive(primitive);
+        self.store
+            .extra
+            .extend([type_.0.word(), word, second, count(parts.len())]);
         for part in parts {
             range = range.max(self.store.free_range(part.0));
             self.store.extra.push(part.0.word());

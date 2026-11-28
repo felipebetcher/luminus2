@@ -2599,6 +2599,17 @@ pub(crate) fn match_on<'s>(
         };
         return postpone(check, step, Some(expected), on, at_node(node));
     }
+    // A `match` on an address takes apart the value in the cell, read for
+    // its tag (`tags.rs`).
+    let (typed, scrutinee_value, address) = match crate::tags::in_cell(check, scrutinee, &typed)? {
+        Some((tag, value)) => {
+            let address = (check.value(&typed)?, typed.type_());
+            check.given_up(typed);
+            (tag, value, Some(address))
+        }
+        None => (typed, scrutinee_value, None),
+    };
+    let scrutinee_type = typed.type_();
     let statement = check.elaboration.statement;
     let rows: Vec<(Node, Node)> = branches
         .filter_map(|branch| statement.branch(branch))
@@ -2617,5 +2628,5 @@ pub(crate) fn match_on<'s>(
         return Ok(cast);
     }
     let value = (typed, scrutinee_value);
-    crate::rows::match_rows(check, node, scrutinee, &rows, value, expected)
+    crate::rows::match_rows(check, node, scrutinee, &rows, value, address, expected)
 }

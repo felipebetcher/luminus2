@@ -140,6 +140,9 @@ enum At {
     /// local bound before the outermost constant standing is used only
     /// where it is closed.
     Checked,
+    /// A token looked at and not taken (`Given::looked`): no use on its
+    /// path took it, and this one does not.
+    Looked,
 }
 
 /// A position the replay stands in: where a use stands, and the event
@@ -1045,9 +1048,19 @@ impl<'s> Check<'s> {
         else {
             return Err(Wrong::Malformed.into());
         };
-        let own = match paths.subjects.get(&event) {
-            Some(&(own, _)) => own,
-            None => self.held(None, type_, Held::Linear)?,
+        let own = match (paths.subjects.get(&event), events[event as usize]) {
+            // The value in a cell read for its tag is erased: its fields
+            // are held at `ghost` (`language/syntax.md`, A `match` on an
+            // address).
+            (
+                _,
+                Event::EnterSubject {
+                    kind: SubjectKind::Taken { in_cell: true, .. },
+                    ..
+                },
+            ) => Held::Ghost,
+            (Some(&(own, _)), _) => own,
+            (None, _) => self.held(None, type_, Held::Linear)?,
         };
         let held = if paths.runs_nothing_taking(own) {
             Held::Ghost
@@ -1084,6 +1097,7 @@ impl<'s> Check<'s> {
             // A value built where it is not held has parts that are not
             // held either: what it is built of flows nowhere it runs.
             At::Unheld if to.builds() => return Ok(At::Unheld),
+            _ if to.is_looked() => return Ok(At::Looked),
             _ => {}
         }
         let inside = to.held_inside(paths.tracked(), matches!(flow, At::Once { tracked: true }));

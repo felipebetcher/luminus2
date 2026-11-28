@@ -52,6 +52,7 @@ mod rows;
 mod signatures;
 mod some;
 mod statements;
+mod tags;
 mod termination;
 mod tokens;
 mod tuples;

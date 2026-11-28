@@ -85,7 +85,7 @@ pub(crate) fn content(check: &mut Elaborator<'_>, of: Value, value: Option<Value
 pub(crate) fn field_address(
     check: &mut Elaborator<'_>,
     at: Value,
-    field: u32,
+    field: luminus_kernel::FieldAt,
     cell: Value,
 ) -> Elab<Value> {
     let pointer =
@@ -270,7 +270,7 @@ pub(crate) fn cut(check: &mut Elaborator<'_>, node: Node, held: &Held) -> Elab<V
         ));
     }
     let whole = check.is_whole(held.type_, part)?;
-    let pieces = match check.cut_pieces(of, held_content, whole) {
+    let pieces = match check.cut_pieces(of, held_content, None, whole) {
         Ok(pieces) => pieces,
         // Below the whole a content that holds a token with no part is
         // not cut (`language/memory.md`, The cut).
@@ -495,8 +495,10 @@ fn record_of_cell(
             crate::unify::give_fitted(check, &mut telescope, given)?;
         }
     }
+    // The constructor the shell was cut at: a variant is mended to that
+    // one and no other (`language/memory.md`, A variant in a cell).
     let Some((record_fields, signs)) =
-        crate::expression::constructor_field_signs(check, record, None)?
+        crate::expression::constructor_field_signs(check, record, inner_before)?
     else {
         return Ok(None);
     };

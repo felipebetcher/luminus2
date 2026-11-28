@@ -478,27 +478,56 @@ pub(crate) fn field(
                 .with("name", luminus_diagnostics::Value::Text(written.to_owned())),
         )
     };
-    let Some(record) = check.cell_record(of)? else {
-        return Err(no_such_field(check));
+    // A record, or the record of the constructor the token at the
+    // address states: in the branch `.C` of a `match` on the address, or
+    // after a write of `.C(...)` (`language/memory.md`, A variant in a
+    // cell).
+    let (record, value) = match check.cell_record(of)? {
+        Some(record) => (record, None),
+        None => {
+            let address = check.value(&at)?;
+            let stated = match crate::tokens::stated_at(check, address)? {
+                Some(content) => check.content_value(content)?.flatten(),
+                None => None,
+            };
+            (of, stated)
+        }
     };
-    let position =
-        crate::expression::constructor_field_signs(check, record, None)?.and_then(|(_, signs)| {
-            signs
-                .iter()
-                .position(|field| field.name.as_deref() == Some(written))
+    let Some((fields, signs)) = crate::expression::constructor_field_signs(check, record, value)?
+    else {
+        return Err(match value.is_none() && check.has_constructors(of)? {
+            true => check.elaboration.error_found_by(
+                Code::NoSuchField,
+                "memory.md",
+                crate::elaboration::token(name),
+                Message::new(
+                    "no token at the cell states which constructor it holds: a field \
+                     `{name}` is read in the branch of a `match` on the address",
+                )
+                .with("name", luminus_diagnostics::Value::Text(written.to_owned())),
+            ),
+            false => no_such_field(check),
         });
-    let Some(position) = position else {
+    };
+    let Some(position) = signs
+        .iter()
+        .position(|field| field.name.as_deref() == Some(written))
+    else {
         return Err(no_such_field(check));
     };
-    let cell = match check.field_cell(of, position as u32)? {
+    let field = luminus_kernel::FieldAt {
+        constructor: fields.constructor,
+        field: position as u32,
+    };
+    let cell = match check.field_cell(of, field)? {
         luminus_kernel::FieldCell::None => return Ok(Field::Content(position as u32, at)),
-        cell => cell_type(check, of, position as u32, cell)?,
+        cell => cell_type(check, of, field, cell)?,
     };
     let _ = node;
     let Some(pointer) = crate::tokens::memory_value(check, Role::Pointer, &[cell])? else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
-    let step = check.field_address(Fresh::NEW, at, position as u32)?;
+    let step = check.field_address(Fresh::NEW, at, field)?;
     let address =
         crate::parts::driven(check, step, |check, _, _| Ok(check.written_typed(pointer)?))?;
     Ok(Field::Cell(address))
@@ -561,7 +590,7 @@ pub(crate) fn content_field(
 pub(crate) fn cell_type(
     check: &mut Elaborator<'_>,
     of: Value,
-    field: u32,
+    field: luminus_kernel::FieldAt,
     cell: luminus_kernel::FieldCell,
 ) -> Elab<Value> {
     let luminus_kernel::FieldCell::Mentions = cell else {

@@ -1,0 +1,15 @@
+// A `match` on an address takes apart the value in the cell where it lies
+// (syntax.md, `match`, A match on an address).
+(Pointer, Access) = std.memory;
+Box = free type { Empty0, Full(value: u64) };
+read_tag = function (at: Pointer(Box), v: ghost Box, held: Access(at, .Initialized(v)))
+    -> (n: u64, held: Access(at, .Initialized(v))) {
+    match at {
+        .Full(value) { (n = 1, held = _) }
+        .Empty0 { (n = 0, held = _) }
+    }
+};
+not_a_type = function (at: Pointer(u64), v: ghost u64, held: Access(at, .Initialized(v)))
+    -> (n: u64, held: Access(at, .Initialized(v))) {
+    match at { .Some { (n = 0, held = _) } } //~ ERROR LUS2013
+};

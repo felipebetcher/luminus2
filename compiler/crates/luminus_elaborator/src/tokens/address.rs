@@ -340,7 +340,7 @@ pub(super) fn cut_down(
         };
         // An access is cut with its shell; a token of another former
         // through its instance of `Divisible`, with none.
-        let pieces: Vec<(u32, Held)> = if is_access(check, &held)? {
+        let pieces: Vec<(luminus_kernel::FieldAt, Held)> = if is_access(check, &held)? {
             crate::pieces::cut(check, node, &held)?
                 .into_iter()
                 .filter_map(|(piece, piece_held)| match piece {
@@ -483,6 +483,27 @@ pub(crate) fn held_at(check: &mut Elaborator<'_>, address: Value) -> Elab<Option
     };
     for token in crate::unify::tokens_at(check, crate::addresses::Root::Local(root))? {
         if let Some((at, content)) = access_parts(check, token.type_)?
+            && check.converts_as_it_stands(at, address)?
+        {
+            return Ok(Some(content));
+        }
+    }
+    Ok(None)
+}
+
+/// The content stated of the cell at `address`: by the access there, or
+/// else by the shell of a cut there, which keeps the content it was cut
+/// from; none where no token at it states one (`language/memory.md`, A
+/// variant in a cell).
+pub(crate) fn stated_at(check: &mut Elaborator<'_>, address: Value) -> Elab<Option<Value>> {
+    if let Some(content) = held_at(check, address)? {
+        return Ok(Some(content));
+    }
+    let Value::Local(root) = crate::addresses::root(check, address)? else {
+        return Ok(None);
+    };
+    for token in crate::unify::tokens_at(check, crate::addresses::Root::Local(root))? {
+        if let Some([_, at, content, ..]) = check.shell_parts(token.type_)?
             && check.converts_as_it_stands(at, address)?
         {
             return Ok(Some(content));

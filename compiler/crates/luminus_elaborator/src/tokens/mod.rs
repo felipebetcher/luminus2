@@ -156,7 +156,7 @@ use report::*;
 use request::*;
 use viewed::*;
 
-pub(crate) use address::{access_address, access_holding, held_at, token_of_field};
+pub(crate) use address::{access_address, access_holding, held_at, stated_at, token_of_field};
 pub(crate) use facts::{fact, is_fact};
 pub(crate) use frozen::{refrozen, refrozen_in_front};
 pub(crate) use moves::{held_local, memory_value, token_walked, value_operand, written};
@@ -974,7 +974,7 @@ pub(super) fn opened_content(check: &mut Elaborator<'_>, node: Node, head: &Head
             continue;
         }
         let whole = check.is_whole(held.type_, part)?;
-        let Ok(pieces) = check.cut_pieces(of, content, whole) else {
+        let Ok(pieces) = check.cut_pieces(of, content, None, whole) else {
             continue;
         };
         let mut holds = false;

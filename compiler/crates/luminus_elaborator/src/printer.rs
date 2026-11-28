@@ -399,7 +399,7 @@ impl<R: Read> Printer<'_, R> {
             Form::Primitive {
                 primitive, parts, ..
             } => match primitive {
-                Primitive::FieldAddress(field) => {
+                Primitive::FieldAddress { field, .. } => {
                     let name = self.pointed_field_name(parts.get(0), field);
                     then.push(Work::Term(parts.get(0), Around::Given));
                     then.push(Work::Owned(format!(".{name}.pointer")));
@@ -429,6 +429,8 @@ impl<R: Read> Printer<'_, R> {
                     then.push(Work::Term(parts.get(0), Around::Given));
                     then.push(Work::Text(")"));
                 }
+                // The value in a cell a `match` on its address reads.
+                Primitive::Tag => then.push(Work::Term(parts.get(1), around)),
             },
             Form::Cast { value, .. } => then.push(Work::Term(value, around)),
             Form::Decided { .. } | Form::Ap { .. } => then.push(Work::Text("_")),
@@ -538,7 +540,7 @@ impl<R: Read> Printer<'_, R> {
                     .and_then(|level| self.naming.fields(FieldsOf::Pointed(level)))
             }
             Form::Primitive {
-                primitive: Primitive::FieldAddress(_) | Primitive::View,
+                primitive: Primitive::FieldAddress { .. } | Primitive::View,
                 type_,
                 ..
             } => match self.terms.form(type_) {
@@ -1207,7 +1209,7 @@ fn local_names(check: &mut Elaborator<'_>, term: Term) -> Vec<(u32, LocalNames)>
             Form::Projection { value, .. } => Some(value),
             Form::Match { scrutinee, .. } => Some(scrutinee),
             Form::Primitive {
-                primitive: Primitive::FieldAddress(_) | Primitive::View,
+                primitive: Primitive::FieldAddress { .. } | Primitive::View,
                 parts,
                 ..
             } => Some(parts.get(0)),

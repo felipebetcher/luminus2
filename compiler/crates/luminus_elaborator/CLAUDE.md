@@ -24,8 +24,8 @@ it is for, the rule it runs, its cost and what it does not read yet.
 
 - `actions`: which definitions of a block are actions, found once for the
   block from the reasons the rules logged.
-- `addresses`: an address as a root and its steps (a field, a cell, a
-  range, as the kernel reads them), the one place where the search tells
+- `addresses`: an address as a root and its steps (a field of a
+  constructor, a cell, a range, a view, as the kernel reads them), the one place where the search tells
   two addresses apart: two steps by number or by decided arithmetic, the
   same, inside, covering, apart, overlapping or in doubt; and where each
   kind of step is cut and mended.
@@ -190,6 +190,9 @@ it is for, the rule it runs, its cost and what it does not read yet.
   gone through and viewed (`viewed`), and the some-type a local's cell is
   at (`of_cell`).
 - `statements`: a block and its statements, written as one sequence.
+- `tags`: a `match` on an address: the scrutinee is the value in the
+  cell read for its tag through the access or the shell at the cell, and
+  a catch-all name names the address.
 - `termination`: which cycles of calls of a block are whole, and the list
   each definition goes down by.
 - `tokens`: the search for tokens, a folder: the requests of a call and

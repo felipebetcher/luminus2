@@ -27,7 +27,7 @@ pub(super) fn cut_through(
     check: &mut Elaborator<'_>,
     node: Node,
     held: &Held,
-) -> Elab<Option<Vec<(u32, Held)>>> {
+) -> Elab<Option<Vec<(luminus_kernel::FieldAt, Held)>>> {
     let Some(asked) = read(check, held.type_)? else {
         return Ok(None);
     };

@@ -442,10 +442,10 @@ pub(crate) fn children(node: Node, extra: &[u32]) -> (Vec<Child>, u32) {
             1 + count
         }
         Tag::Primitive => {
-            let count = extra[2] as usize;
+            let count = extra[3] as usize;
             child(0, 0, false);
             for part in 0..count {
-                child(3 + part, 1 + part, false);
+                child(4 + part, 1 + part, false);
             }
             1 + count
         }
@@ -480,7 +480,7 @@ pub(crate) fn record_length(node: Node, extra: &[u32]) -> usize {
         Tag::Projection => 2,
         Tag::Number | Tag::Offset => 3 + extra[2] as usize,
         Tag::List => 2 + extra[1] as usize,
-        Tag::Primitive => 3 + extra[2] as usize,
+        Tag::Primitive => 4 + extra[3] as usize,
         Tag::Cast | Tag::Ap => 4,
         Tag::Decided => 3 + extra[2] as usize,
         // A leaf is its head and its payload.
