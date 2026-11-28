@@ -100,7 +100,7 @@
 use luminus_diagnostics::{Code, Message};
 use luminus_kernel::{BinderPart, DefaultPart, Expected, Fresh, Shape, Typed, Value};
 use luminus_syntax::Node;
-use luminus_terms::Unknown;
+use luminus_terms::{Read as _, Unknown};
 
 use crate::elaboration::{Elab, Elaborator, Stop, Tried, node as at_node};
 use crate::tokens::Held;
@@ -749,11 +749,24 @@ fn request(
 ) -> Elab<Option<Held>> {
     use crate::elaboration::Tried;
     let tried = crate::elaboration::attempt(check, |check| {
-        let asked = open_arguments(check, node, type_, opened)?;
-        Ok(match crate::tokens::answer(check, node, asked, given)? {
-            Some(held) => Tried::Kept(held),
-            None => Tried::GivenUp(()),
-        })
+        let (asked, holes) = open_arguments(check, node, type_, opened)?;
+        let Some(held) = crate::tokens::answer(check, node, asked, given)? else {
+            return Ok(Tried::GivenUp(()));
+        };
+        // An argument held open stands for what the answer has there,
+        // which the search's comparison may leave waiting, as on a part
+        // of a loop's head not decided yet: nothing else fixes it.
+        if !holes.is_empty() {
+            let theirs = arguments(check, held.type_)?.unwrap_or_default();
+            for (unknown, at) in holes {
+                if check.writer().solution(unknown).is_none()
+                    && let Some(&value) = theirs.get(at)
+                {
+                    let _ = check.solve_to(unknown, value, None)?;
+                }
+            }
+        }
+        Ok(Tried::Kept(held))
     })?;
     Ok(match tried {
         Tried::Kept(held) => Some(held),
@@ -762,18 +775,18 @@ fn request(
 }
 
 /// A token type with each argument that holds an opened part an unknown
-/// of the type of its binder.
+/// of the type of its binder, with those unknowns and their places.
 fn open_arguments(
     check: &mut Elaborator<'_>,
     node: Node,
     type_: Value,
     opened: &[Vec<u32>],
-) -> Elab<Value> {
+) -> Elab<(Value, Vec<(Unknown, usize)>)> {
     let Some(mut values) = arguments(check, type_)? else {
-        return Ok(type_);
+        return Ok((type_, Vec::new()));
     };
+    let mut holes = Vec::new();
     let types = argument_types(check, type_, &values)?;
-    let mut changed = false;
     for (at, value) in values.iter_mut().enumerate() {
         if opened.iter().any(|path| path.first() == Some(&(at as u32))) {
             let Some(&binder) = types.get(at) else {
@@ -781,20 +794,23 @@ fn open_arguments(
             };
             let typed = check.written_typed(binder)?;
             let expected = check.as_expected(&typed)?;
-            let (_, hole) = crate::expression::unknown_at(
+            let (unknown, hole) = crate::expression::unknown_at(
                 check,
                 expected,
                 at_node(node),
                 crate::unknowns::Purpose::Made,
             )?;
             *value = check.value(&hole)?;
-            changed = true;
+            holes.push((unknown, at));
         }
     }
-    if !changed {
-        return Ok(type_);
+    if holes.is_empty() {
+        return Ok((type_, holes));
     }
-    Ok(check.with_arguments(type_, &values)?.unwrap_or(type_))
+    Ok((
+        check.with_arguments(type_, &values)?.unwrap_or(type_),
+        holes,
+    ))
 }
 
 /// Where no token answers a request, the token of its former that keeps
