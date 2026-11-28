@@ -90,12 +90,11 @@ pub(crate) fn field_address(
 ) -> Elab<Value> {
     let pointer =
         memory_value(check, Role::Pointer, &[cell])?.ok_or(luminus_kernel::Wrong::Malformed)?;
-    let typed = check.computed(|check| {
+    check.computed_value(|check| {
         let at = check.written_typed(at)?;
         let step = check.field_address(Fresh::NEW, at, field)?;
         crate::parts::driven(check, step, |check, _, _| Ok(check.written_typed(pointer)?))
-    })?;
-    Ok(check.value(&typed)?)
+    })
 }
 
 /// The address of the cell of a some-type `some` at `at` viewed at
@@ -110,7 +109,7 @@ pub(crate) fn view_address(
     let value_type = check.view_binder(some, values)?;
     let pointer = memory_value(check, Role::Pointer, &[value_type])?
         .ok_or(luminus_kernel::Wrong::Malformed)?;
-    let typed = check.computed(|check| {
+    check.computed_value(|check| {
         let at = check.written_typed(at)?;
         let step = check.view(Fresh::NEW, at, values.len())?;
         crate::parts::driven(check, step, |check, part, _| match part {
@@ -120,10 +119,7 @@ pub(crate) fn view_address(
             }
             luminus_kernel::ViewPart::Type => Ok(check.written_typed(pointer)?),
         })
-    })?;
-    let value = check.value(&typed)?;
-    check.given_up(typed);
-    Ok(value)
+    })
 }
 
 /// The type of a piece of a cut of the access at `at` of the part

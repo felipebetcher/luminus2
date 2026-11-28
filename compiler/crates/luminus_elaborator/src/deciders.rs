@@ -1741,8 +1741,8 @@ fn written(
         Ok(Err(Escape::Occurs)) => Ok(Written::Occurs),
         Ok(Err(Escape::Waits(on))) if on != hole => Ok(Written::Waits(on)),
         Ok(Err(_)) | Err(Refusal::Stuck(_)) => Ok(Written::Refused),
-        Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => {
-            Err(blame(check, wrong.into(), goal.at))
+        Err(refusal @ (Refusal::Wrong(_) | Refusal::Differs(..))) => {
+            Err(blame(check, refusal.into(), goal.at))
         }
     }
 }

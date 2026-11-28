@@ -1686,6 +1686,8 @@ fn state_role(
         | Role::ContentAt
         | Role::FrameCell
         | Role::Forgettable
+        | Role::Sliceable
+        | Role::EqualContentsGiveEqualArrays
         | Role::Freezable
         | Role::Kept
         | Role::BytesOfValidValue

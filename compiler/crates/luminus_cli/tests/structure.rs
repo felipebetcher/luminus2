@@ -716,6 +716,32 @@ const DECIDERS: &[Decider] = &[
             "the one mark, which the index reads the log at",
         )],
     ),
+    // A part the checker computes is walked apart: whoever walks it for
+    // its value alone gives it up there (`computed_value`); any other
+    // caller hands it to the statement that binds it.
+    (
+        ".computed(",
+        "luminus_elaborator/",
+        &[
+            (
+                "luminus_elaborator/src/elaboration.rs method computed_value",
+                "the value of a part the checker computes, the part given up once read",
+            ),
+            (
+                "luminus_elaborator/src/expression.rs free computed",
+                "`constant e` where code runs, bound in front of its statement",
+            ),
+            (
+                "luminus_elaborator/src/loops.rs free writing_part",
+                "a constant a write names, bound in front of its statement",
+            ),
+            (
+                "luminus_elaborator/src/places.rs free element_address",
+                "the address of a cell of an array where code runs, bound in front as a \
+                 constant",
+            ),
+        ],
+    ),
     (
         "write_in_front(",
         "luminus_elaborator/",
@@ -1653,6 +1679,10 @@ const TOKEN_ROLES: &[(&str, &str)] = &[
         "the trait a token is cut by field and mended through, with no shell",
     ),
     ("Forgettable", "the trait a token is forgotten through"),
+    (
+        "Sliceable",
+        "the trait a token of an array is cut by range and by cell through",
+    ),
     (
         "Freezable",
         "the trait a token is frozen and thawed through",

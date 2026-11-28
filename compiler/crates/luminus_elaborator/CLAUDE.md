@@ -201,8 +201,9 @@ it is for, the rule it runs, its cost and what it does not read yet.
   an index of the kernel's log of its own (`index.rs`), the answer by an address
   (`address.rs`), the mend (`mend.rs`), the cut and the mend of a token
   of another former than `Access` through its instance of `Divisible`
-  (`divided.rs`), the moves of a view (`viewed.rs`), a fact thawed
-  (`frozen.rs`),
+  (`divided.rs`), the cut of an array by range and by cell through its
+  instance of `Sliceable` (`sliced.rs`), the moves of a view
+  (`viewed.rs`), a fact thawed (`frozen.rs`),
   the moves written, each a call through the instance of a trait of
   `memory.lus` at the token's former (`moves.rs`: `split`, `joined`,
   `forgotten`, `moved_through`), and the errors (`report.rs`).

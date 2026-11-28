@@ -540,6 +540,22 @@ impl<'s> Check<'s> {
         Ok((shape, value))
     }
 
+    /// The list of a list of cells seen as an array (`Primitive::Sized`
+    /// or `Primitive::Array`), where the value is one; none otherwise.
+    /// Decided equality reads it as the list under a head of its own,
+    /// whose congruence is `equal_contents_give_equal_arrays`. O(1).
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check.
+    pub fn list_seen_as_array(
+        &mut self,
+        value: Value,
+    ) -> Result<Option<Value>, crate::rules::run::Wrong> {
+        let value = self.force(value)?;
+        Ok(self.state.sized_cells(value))
+    }
+
     /// A value as a reader that steps what is written reads it: forced, a
     /// binding opened to what it is bound to, and a list of cells seen as
     /// an array (`Primitive::Sized`) as that list. Each reader that steps a

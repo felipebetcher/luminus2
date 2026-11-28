@@ -3432,10 +3432,8 @@ impl<'s> Check<'s> {
             }
             next => self.went_on(next)?,
         };
-        match checked {
-            Ok(typed) => Ok(typed),
-            Err(_) => Err(Wrong::Mismatch.into()),
-        }
+        // A part of another type says both, as every refusal of a fit.
+        checked.map_err(Refusal::from)
     }
 
     /// A function of a finished term against the type expected of it,

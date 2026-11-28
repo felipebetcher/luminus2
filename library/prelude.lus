@@ -2915,6 +2915,23 @@ public update_writes_its_index = function (
     }
 };
 
+// The first item of a list of at least one is the list of its first content.
+public first_is_first_content = function (T: Type = _, items: List(Content(T)), inside: 0 < length(items))
+    -> take(1, items) == [content_at(items, 0)] {
+    match items {
+        .Nil { match inside { } }
+        .Prepend(head, tail) { .Reflexivity }
+    }
+};
+
+public first_and_rest_rebuild_list = function (T: Type = _, items: List(Content(T)), inside: 0 < length(items))
+    -> append([content_at(items, 0)], drop(1, items)) == items {
+    match items {
+        .Nil { match inside { } }
+        .Prepend(head, tail) { .Reflexivity }
+    }
+};
+
 // The same as a rule of computation: the index read is the one written
 // where the two are equal, which the condition says (theory.md, Rules of
 // computation).
@@ -3673,7 +3690,9 @@ public second_update_overwrites_first = function (T: Type = _, c: List(Content(T
 // both have the length of the array (lang.md 2.10). A lemma of this file is
 // about lists, and the content of an array is an erased array: this is how
 // the access to an array is cast along such a lemma. The checker calls it
-// where it cuts and where it mends.
+// where it cuts and where it mends, and decided equality is the congruence
+// of a list seen as an array by it.
+#[role(equal_contents_give_equal_arrays)]
 public equal_contents_give_equal_arrays = function (
     T: linear Type = _,
     n: Natural = _,

@@ -1,0 +1,28 @@
+// An equation of two lists is one of the arrays they are
+// (`language/memory.md`, Arrays; `equal_contents_give_equal_arrays`):
+// decided equality reads a list seen as an array as the list, and casts
+// an access along the equation of its contents.
+
+(Pointer, Access) = std.memory;
+
+external made: tracked function (T: linear Type = _, n: Natural = _, at: Pointer(Array(T, n)), k: Natural, cells: ghost Array(T, n))
+    -> (access: Access(at, append(take(k, cells), drop(k, cells))));
+
+// The hypothesis at the arrays, from the lemma at the lists.
+rebuilt = tracked function (T: linear Type, n: Natural, at: Pointer(Array(T, n)), k: Natural, cells: ghost Array(T, n))
+    -> (access: Access(at, cells) = _) {
+    same: Equal(T = Array(T, n), append(take(k, cells), drop(k, cells)), cells) = equal_contents_give_equal_arrays(
+        a = append(take(k, cells), drop(k, cells)),
+        b = cells,
+        same = take_then_drop_rebuild_list(k, items = cells),
+    );
+    made(at = at, k = k, cells = cells);
+};
+
+// The length of the list, decided where it is seen as an array, is a
+// proof: the function the writer makes of what it reads captures freely.
+given = tracked function (T: linear Type, n: Natural, at: Pointer(Array(T, n)), k: Natural, cells: ghost Array(T, n),
+                          other: ghost Array(T, n), same: Equal(T = Array(T, n), append(take(k, cells), drop(k, cells)), other))
+    -> (access: Access(at, other) = _) {
+    made(at = at, k = k, cells = cells);
+};
