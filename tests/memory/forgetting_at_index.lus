@@ -1,0 +1,37 @@
+// A cell asked empty by `content_at(cells, i) == .Uninitialized`, holding
+// a `free` content, is forgotten first: the array is cut at the cell, the
+// cell forgotten and the pieces mended to `update(cells, i,
+// .Uninitialized)` (`language/memory.md`, Forgetting).
+
+(Pointer, Access, write_at, at_offset, slice) = std.memory;
+
+// Cells written out: the cell written over was full.
+over = function (at: Pointer(Array(u64, 3)), held: Access(at, [1, 2, 3])) -> (held: Access(at, update([1, 2, 3], 1, 9))) {
+    (access) = write_at(at = at, i = 1, value = 9);
+    (held = access)
+};
+
+// Cells known only as filled, at an index the caller gives.
+open_cells = function (n: Natural, at: Pointer(Array(u64, n)), cells: ghost Array(u64, n), all: FilledCells(cells),
+                       i: u64, inside: i < n, held: Access(at, cells))
+    -> (held: Access(at, update(cells, natural(i), 9))) {
+    (access) = write_at(at = at, i = i, value = 9);
+    (held = access)
+};
+
+// A cell already empty is not forgotten.
+empty = function (at: Pointer(Array(u64, 2)), held: Access(at, [.Uninitialized; 2])) -> (held: Access(at, update([.Uninitialized; 2], 0, 4))) {
+    (access) = write_at(at = at, i = 0, value = 4);
+    (held = access)
+};
+
+// Where the scope contradicts, a token neither the same as the address
+// asked nor apart from it answers nothing, and the contradiction answers
+// (`language/tokens.md`, The search for tokens).
+external look: function (at: Pointer(Array(u64, 2)), held: Access(at, [.Uninitialized; 2]) = _) -> (n: Natural);
+contradiction = function (at: Pointer(Array(u64, 4)), never: 0 == 1, held: Access(at_offset(at, 0, count = 3), [.Uninitialized; 3]))
+    -> (held: Access(at_offset(at, 0, count = 3), [.Uninitialized; 3])) {
+    (piece, same) = slice(at = at, from = 1, count = 2);
+    (n) = look(at = piece);
+    (held = held)
+};

@@ -73,7 +73,11 @@
 //! define a root; where none of those answers, every other does. A token
 //! above the address asked is cut down to it a step at a time, and pieces
 //! below it are mended where their shell is at it, each piece found at its
-//! own address (`pieces.rs`; `cut_down`, `mended_at`). A token in the
+//! own address (`pieces.rs`; `cut_down`, `mended_at`), or, of an array,
+//! where they tile it in order of address (`sliced.rs`, `mended`). A cell
+//! a binder of the call asks empty, `content_at(cells, i) ==
+//! .Uninitialized`, of a token found, is forgotten first
+//! (`emptied_first`). A token in the
 //! content of an access in scope is reached by cutting the access
 //! (`opened_content`), and one in a field of a `tracked` value whose type
 //! leaves one constructor by its indices by taking the value apart in
@@ -287,6 +291,9 @@ pub(crate) struct CallInWork {
     pub(super) last: Vec<bool>,
     pub(super) standing: Vec<Value>,
     pub(super) asked: Vec<(usize, Value, Option<luminus_terms::Class>)>,
+    /// The cells its binders given last ask empty: the content and the
+    /// index of each `content_at(cells, i) == .Uninitialized`.
+    pub(super) emptied: Vec<(Value, Value)>,
     pub(super) found: Option<Vec<(usize, Answer)>>,
 }
 
@@ -297,6 +304,7 @@ impl CallInWork {
             last,
             standing: Vec::new(),
             asked: Vec::new(),
+            emptied: Vec::new(),
             found: None,
         }
     }
@@ -379,6 +387,39 @@ pub(crate) fn asked_last(
     if let Some(call) = check.elaboration.context.last_mut::<CallInWork>() {
         call.asked.push((position, type_, mark));
     }
+}
+
+/// Notes a binder the call in work gives last whose type asks a cell
+/// empty, `content_at(cells, i) == .Uninitialized` in either order
+/// (`language/memory.md`, Forgetting): the search forgets that cell of the
+/// token it finds for `cells` (`search_call`). Any other type notes
+/// nothing. O(1) beside reading the type.
+pub(crate) fn asked_empty(check: &mut Elaborator<'_>, type_: Value) -> Elab<()> {
+    let Some(cell) = cell_asked_empty(check, type_)? else {
+        return Ok(());
+    };
+    if let Some(call) = check.elaboration.context.last_mut::<CallInWork>() {
+        call.emptied.push(cell);
+    }
+    Ok(())
+}
+
+/// The content and the index of the cell an equation asks empty.
+fn cell_asked_empty(check: &mut Elaborator<'_>, type_: Value) -> Elab<Option<(Value, Value)>> {
+    let Some([_, left, right]) = check.equal_sides(type_)? else {
+        return Ok(None);
+    };
+    for (read, empty) in [(left, right), (right, left)] {
+        if !matches!(check.content_value(empty)?, Some(None)) {
+            continue;
+        }
+        if let Some(call) = crate::contents::library_call(check, read, &[Role::ContentAt])?
+            && let [_, cells, index] = call.arguments[..]
+        {
+            return Ok(Some((cells, index)));
+        }
+    }
+    Ok(None)
 }
 
 /// The requests of the call in work, where the search runs: those noted
@@ -507,8 +548,51 @@ pub(crate) fn search_call(check: &mut Elaborator<'_>, node: Node) -> Elab<()> {
             rest = other;
         }
     }
+    emptied_first(check, node, &asked, &mut found)?;
     if let Some(call) = check.elaboration.context.last_mut::<CallInWork>() {
         call.found = Some(found);
+    }
+    Ok(())
+}
+
+/// A cell a binder of the call asks empty, of a content a token found
+/// holds, is forgotten first where it is not proved empty
+/// (`language/memory.md`, Forgetting): the token is cut at the cell, the
+/// cell forgotten (`moves.rs`, `forgotten`) and the pieces mended to the
+/// content with `.Uninitialized` there, as `forget_at` of `memory.lus`
+/// does. O(the cells asked empty times the requests), beside the moves.
+fn emptied_first(
+    check: &mut Elaborator<'_>,
+    node: Node,
+    asked: &[(usize, Value)],
+    found: &mut [(usize, Answer)],
+) -> Elab<()> {
+    let emptied = match check.elaboration.context.last::<CallInWork>() {
+        Some(call) => call.emptied.clone(),
+        None => return Ok(()),
+    };
+    for (cells, index) in emptied {
+        for (at, &(_, type_)) in asked.iter().enumerate() {
+            let Answer::Held(held) = found[at].1.clone() else {
+                continue;
+            };
+            let Some(request) = read(check, type_)? else {
+                continue;
+            };
+            let Some(position) = request.roles.content else {
+                continue;
+            };
+            // The request whose content is the cells the equation reads.
+            let Some(Some(theirs)) = check.content_value(request.arguments[position])? else {
+                continue;
+            };
+            if !check.converts_as_it_stands(theirs, cells)? {
+                continue;
+            }
+            if let Some(emptied) = sliced::forgotten_at(check, node, held, index)? {
+                found[at].1 = Answer::Held(emptied);
+            }
+        }
     }
     Ok(())
 }
@@ -950,7 +1034,7 @@ pub(super) fn find_among(
 /// Whether the hypotheses in scope contradict: decided arithmetic or
 /// decided equality proves `Empty` where the search stands. Asked only
 /// where no token answers, so it costs nothing where one does.
-fn contradicts(check: &mut Elaborator<'_>, node: Node) -> Elab<bool> {
+pub(super) fn contradicts(check: &mut Elaborator<'_>, node: Node) -> Elab<bool> {
     let decided = check.aside(|check| {
         let Some(empty) = crate::contents::library_value(check, Role::Empty, &[])? else {
             return Ok::<_, Stop>(false);

@@ -199,7 +199,8 @@ it is for, the rule it runs, its cost and what it does not read yet.
   (`address.rs`), the mend (`mend.rs`), the cut and the mend of a token
   of another former than `Access` through its instance of `Divisible`
   (`divided.rs`), the cut of an array by range and by cell through its
-  instance of `Sliceable` (`sliced.rs`), the moves of a view
+  instance of `Sliceable`, the mend of its pieces in order of address
+  and a cell forgotten at an index (`sliced.rs`), the moves of a view
   (`viewed.rs`), a fact thawed (`frozen.rs`),
   the moves written, each a call through the instance of a trait of
   `memory.lus` at the token's former (`moves.rs`: `split`, `joined`,

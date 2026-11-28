@@ -1658,6 +1658,38 @@ const TOKEN_ROLES: &[(&str, &str)] = &[
         "the trait a token of an array is cut by range and by cell through",
     ),
     (
+        "AtOffset",
+        "the address of a range, which the mend of an array writes",
+    ),
+    (
+        "Take",
+        "the content of a piece of an array (memory.md, At an index)",
+    ),
+    (
+        "Drop",
+        "the content of a piece of an array (memory.md, At an index)",
+    ),
+    (
+        "ContentAt",
+        "the content of a cell of an array (memory.md, At an index)",
+    ),
+    (
+        "Update",
+        "the content of an array mended with a cell changed (memory.md, At an index)",
+    ),
+    (
+        "Append",
+        "the content of an array mended with a range changed (memory.md, At an index)",
+    ),
+    (
+        "Replicate",
+        "the cells of an array that is .Uninitialized, each .Uninitialized",
+    ),
+    (
+        "TruncatedDifference",
+        "the count of what is left of an array past a piece",
+    ),
+    (
         "Freezable",
         "the trait a token is frozen and thawed through",
     ),

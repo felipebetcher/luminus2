@@ -232,7 +232,11 @@ are the record's fields, a tuple no declaration states for every record:
 an access with its shell, a token of another former through its
 instance of `Divisible`, which takes the shell's place (`divided.rs` of
 each crate). A range and a cell are cut and mended by moves, calls
-through an instance (`moved_through`), whose types a declaration states.
+through an instance of `Sliceable` (`moved_through`), whose types a
+declaration states: the pieces that tile an address are mended in order
+of address, each cast to its cut of the content along decided equality
+(`tokens/sliced.rs`). Ranges under a range are read as one step, so a
+piece has one window below its array (`addresses.rs`, `read`).
 A view is cut and mended by the two moves of a view, one rule of the
 kernel (`cell_views.rs`), since no declaration states them for every
 some-type: a request at a view takes the access to the cell there, and

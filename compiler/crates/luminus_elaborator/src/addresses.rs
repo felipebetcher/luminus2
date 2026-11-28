@@ -13,7 +13,14 @@
 //!   Viper's quantified permissions leave containment to the solver;
 //! - its cut (`tokens/address.rs`, `cut_down`; a range and a cell in
 //!   `tokens/sliced.rs`), and
-//! - its mend (`tokens/mend.rs`; a range and a cell have none yet).
+//! - its mend (`tokens/mend.rs`; a range and a cell in `tokens/sliced.rs`,
+//!   in order of address).
+//!
+//! A range under a range is read as one range, and a cell under a range
+//! as one cell, by the laws of addresses (`memory.md`, At an index):
+//! `at_offset(at_offset(a, i), j)` is `at_offset(a, i + j)`. So a piece
+//! has one window below the array it came from, however many cuts made
+//! it (`merged`).
 //!
 //! A field step is cut and mended by a rule of the kernel, since the
 //! pieces are the record's fields, a tuple no declaration states for
@@ -115,8 +122,93 @@ pub(crate) fn read(check: &mut Elaborator<'_>, address: Value) -> Elab<Address> 
     steps.reverse();
     Ok(Address {
         root: read.root,
-        steps,
+        steps: merged(check, steps)?,
     })
+}
+
+/// The steps of an address with each range under a range, and each cell
+/// under a range, made one step by the laws of addresses
+/// (`language/memory.md`, At an index): an offset of an offset is one
+/// offset, `at_offset(at_offset(a, i), j)` is `at_offset(a, i + j)`,
+/// and the cell of an offset range is the shifted cell. So a piece has
+/// one window below the array it was cut from, however many cuts made
+/// it. O(the steps).
+fn merged(check: &mut Elaborator<'_>, steps: Vec<Step>) -> Elab<Vec<Step>> {
+    let mut out: Vec<Step> = Vec::with_capacity(steps.len());
+    for step in steps {
+        let below = match (out.last(), step) {
+            (Some(&Step::Range { from: outer, .. }), Step::Range { from, count }) => {
+                Some(Step::Range {
+                    from: sum(check, outer, from)?,
+                    count,
+                })
+            }
+            (Some(&Step::Range { from: outer, .. }), Step::Cell(index)) => {
+                Some(Step::Cell(sum(check, outer, index)?))
+            }
+            _ => None,
+        };
+        match below {
+            Some(below) => {
+                out.pop();
+                out.push(below);
+            }
+            None => out.push(step),
+        }
+    }
+    Ok(out)
+}
+
+/// The sum of two numbers, either alone where the other computes to 0.
+pub(crate) fn sum(check: &mut Elaborator<'_>, one: Value, other: Value) -> Elab<Value> {
+    if is_zero(check, other)? {
+        return Ok(one);
+    }
+    if is_zero(check, one)? {
+        return Ok(other);
+    }
+    crate::contents::library_value(check, Role::NaturalSum, &[one, other])?
+        .ok_or_else(|| luminus_kernel::Wrong::Malformed.into())
+}
+
+/// `high` less `low`, 0 where the two convert.
+pub(crate) fn difference(
+    check: &mut Elaborator<'_>,
+    node: Node,
+    high: Value,
+    low: Value,
+) -> Elab<Value> {
+    let mut numbers = Numbers {
+        check,
+        node,
+        why: String::new(),
+        stopped: None,
+    };
+    numbers.difference(high, low)
+}
+
+/// Whether a number computes to 0.
+pub(crate) fn is_zero(check: &mut Elaborator<'_>, number: Value) -> Elab<bool> {
+    Ok(check
+        .closed_natural(number)?
+        .is_some_and(|words| words.iter().all(|&word| word == 0)))
+}
+
+/// Whether two numbers are the same, by conversion or by decided
+/// arithmetic where the search stands.
+pub(crate) fn same_number(
+    check: &mut Elaborator<'_>,
+    node: Node,
+    one: Value,
+    other: Value,
+) -> Elab<bool> {
+    let mut numbers = Numbers {
+        check,
+        node,
+        why: String::new(),
+        stopped: None,
+    };
+    Ok(numbers.same(one, other)?.is_some())
 }
 
 /// An address with its steps taken off: what is left, as written and as
@@ -421,11 +513,15 @@ impl Numbers<'_, '_> {
     }
 
     fn sum(&mut self, one: Value, other: Value) -> Elab<Value> {
-        crate::contents::library_value(self.check, Role::NaturalSum, &[one, other])?
-            .ok_or_else(|| luminus_kernel::Wrong::Malformed.into())
+        sum(self.check, one, other)
     }
 
+    /// `high` less `low`: 0 where the two convert, so that a token cut
+    /// down to its own start is cut at no offset.
     fn difference(&mut self, high: Value, low: Value) -> Elab<Value> {
+        if self.check.converts_as_it_stands(high, low)? {
+            return crate::arrays::natural_value(self.check, self.node, &[]);
+        }
         crate::contents::library_value(self.check, Role::TruncatedDifference, &[high, low])?
             .ok_or_else(|| luminus_kernel::Wrong::Malformed.into())
     }
