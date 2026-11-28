@@ -14,14 +14,10 @@ function, and `loops.rs` split into writes, labels and loops (`s3 f9`; unit
 ## State
 
 - [x] **A, the entry finds the invariants** (`main` 323c2049b): a3.18.
-- [ ] **B, the head as a meeting**: on the branch, not landed. `tally`,
-  `exit_opens`, `net=programs` (452), the structure test and the nine
-  programs that failed under `through-loop` with every pair pass (below,
-  first item); the whole `net=meetings pairs=all` is the check left
-  before `./land.sh`. What
-  exists is in `compiler/architecture.md` (Where paths meet, the head of a
-  loop), the elaborator's `CLAUDE.md` (`heads`), and the tops of
-  `heads.rs` and `loops.rs`.
+- [x] **B, the head as a meeting**: landed with its meetings with every
+  pair. What exists is in `compiler/architecture.md` (Where paths meet,
+  the head of a loop), the elaborator's `CLAUDE.md` (`heads`), and the
+  tops of `heads.rs` and `loops.rs`.
 - [x] **Unit 22's item**: a call of a loop that does not fit is blamed at
   the call (`loops.rs`, `Jump::call`; `tests/loops/telescope.lus`).
 - [ ] **fill** (a3.29): one cause fixed and set aside, one open (below).
@@ -35,55 +31,6 @@ function, and `loops.rs` split into writes, labels and loops (`s3 f9`; unit
 
 ## What is left, in order
 
-0. **B's meetings under `through-loop`.** Every program is put inside a
-   loop by that rewrite, so every token it uses is carried with parts.
-   A step that reads a part where it stands reads through one door,
-   `heads::where_it_stands`: it runs any reading, takes from the kernel's
-   one record of what a reading met (`Check::rested_on`, `Region::met`)
-   the unknowns its answer rests on, keeps each part of a head that waits
-   they reach through the comparisons that wait (`rested_parts`), wakes
-   what waits on the way, and reads again. The readers that take a value
-   apart go through it and are each listed in `DECIDERS`: a content
-   (`heads::content_value`), a cut (`heads::cut_pieces`,
-   `heads::divided_pieces`), the constructor indices leave
-   (`statements::alone`); and the search compares and matches through it
-   (`request.rs`, `same_argument`, `matching`), as a cast does
-   (`casts.rs`, `cast_where_equal`). A part is solved by no solution that
-   makes an unknown beside it (`Restricts::Nothing`): that pair waits.
-   A binder the walk solves to a part applied is written again from its
-   value once the part is decided (`heads::solved_to_part`,
-   `Check::solution_written_again`), as Lean's `instantiateMVars`
-   beta-reduces an assigned metavariable at a head: the frozen term held
-   the function the part was solved as, which the kernel judged a lambda
-   that captures (`concurrency/orders`). The opened binder is no
-   hypothesis (`unify.rs`, `enter_scope`): the stage of hypotheses found
-   a binder left out among its fields (`concurrency/sequential_region`).
-   The nine pass with every pair. The whole `net=meetings pairs=all`
-   then failed on one program and the table:
-   - `tokens/fractional` (`generic_halves`, `generic_joined`, LUS7001
-     `CaptureOfFactNotObjective`, under `through-loop` and each pair
-     with it). The same class as `orders`, which `solved_to_part` does not
-     reach: a part applied, `?p(o)`, is written straight into terms
-     during the walk (the arguments of an instance's call, the family
-     of `Fractional` the checker writes), not through a binder solved to
-     it, so the frozen term holds `(ghost function (o) { content })(o)`,
-     and `Capturable(Content(T))` fails for a type variable `T`. The fix
-     to build, in place of `solved_to_part`: quote writes a part applied
-     through a stand-in, a new unknown of the scope it writes in, solved
-     to the application, for an unknown the elaborator marks so (an
-     entry's flag, set for each part when its head is made), and records
-     each; once the head is decided, each stand-in's solution is written
-     again from its value (`Check::solution_written_again`), which holds
-     no function. Where the application's term reads a binder the quote
-     opened itself, as inside a part's own solution, no stand-in is made:
-     that solution stands only in the binders' types, which capture
-     nothing (`count.rs`, a lambda in a type). The general form, a beta
-     step in the freeze (`luminus_terms`, `block.rs`, `children` at an
-     application whose head is an unknown solved to a function), needs a
-     substitution the freezer does not have: it only raises.
-   - The table of meetings: two pairs gained a statement (`another-module`
-     and `loop` each with one feature, `r` to `p`). Run the test with
-     `write-table` once the rest passes.
 1. **fill.** Two changes are written and set aside, not committed: in
    `call.rs`, `left_out`, a token found last is checked as a `_` written
    there is (`expression::checked`, which casts along a fact), so
@@ -127,7 +74,7 @@ function, and `loops.rs` split into writes, labels and loops (`s3 f9`; unit
        full: append(replicate(k, Content.Initialized(value)), replicate(truncated_difference(n, k), .Uninitialized)) == replicate(n, .Initialized(value)))
        -> (access: Access(buffer, [value; n])) { (access) };
    ```
-3. **The address, the part and the type arguments.** `syntax.md` says only
+2. **The address, the part and the type arguments.** `syntax.md` says only
    the former is never opened; on the branch the address, the part and the
    type arguments of a carried token are no parts (`loops.rs`, `parted`,
    `tokens::choosing`). The text is right, and the design is to follow it:
@@ -144,24 +91,25 @@ function, and `loops.rs` split into writes, labels and loops (`s3 f9`; unit
    rest, and read through `heads::where_it_stands` what the search reads of a candidate
    before it indexes it by the root of its address (`tokens/index.rs`,
    `addresses.rs`, which unit 34 is changing; merge with it first).
-4. **Unit 62.** `expression.rs`, `checked`, takes up what a part waits on
+3. **Unit 62.** `expression.rs`, `checked`, takes up what a part waits on
    before the part meets its type (`unify::part_ends`); without it 12
    programs fail under the plain order of wakes. Try it without, now that
    a call of a loop waits on its head (`Step::Turn`), and see which fail.
-5. **24g** (`scratchpad/foundation/audit/owed.md`, 24g): a token given back
+4. **24g** (`scratchpad/foundation/audit/owed.md`, 24g): a token given back
    in the entry of a label does not reach the label's body (`label`,
    `handed_to_label`); a token in a field of a carried local, spent by a
    use of the field, is passed whole (`carried_operand`). A program for
    each first.
-6. **A call that comes back in a `tracked` function** (`values.md`, `loop`,
+5. **A call that comes back in a `tracked` function** (`values.md`, `loop`,
    Where nothing runs): `comes_back` asks `Standing::Erased`, which a
    tracked function's body is not. What says the kind of the function in
    work is to be found; a program in `tests/loops/comes_back.lus`.
-7. **The split of `loops.rs`** into writes, labels and loops (`s3 f9`).
-8. Then `net=programs`, `net=meetings pairs=all` (about 20 minutes under
-   load, with `nice -n 10`), the structure test, and `./land.sh`; this file
-   and the entry of `plan.md` go in that commit, what stays true placed
-   next to the code.
+6. **The split of `loops.rs`** into writes, labels and loops (`s3 f9`).
+Each item lands by `./land.sh` when it passes, alone or with one other
+small one: `net=programs`, the structure test, and `net=meetings
+pairs=all` where it changes how rules meet. The last landing deletes
+this file and the entry of `plan.md`, what stays true placed next to the
+code.
 
 ## Learned
 
@@ -189,6 +137,15 @@ function, and `loops.rs` split into writes, labels and loops (`s3 f9`; unit
 - A defect a test of the branch showed only under a meeting's rewrite
   (`tokens/candidates_indexed` through a loop): run `net=meetings` on
   `tokens/` after a change to the head.
+- A rewrite runs under no tuning: a decision of the head that followed
+  the order of wakes showed only once the rewritten program stood in
+  `tests/` (`loops/opened_parts`, held wakes). A program of the head goes
+  in `tests/`, not only through `through-loop`.
+- A part applied stands in terms by every writer (the signature, quote,
+  the rules that copy a part's term), so what the decision leaves of it
+  is settled where every term passes: the freeze writes an unknown
+  solved to an erased function and applied as the body under the
+  arguments (`luminus_terms`, `block.rs`, `redex`).
 
 ## Answers to the coordinator
 
@@ -209,11 +166,13 @@ carried (part A).
 carried binder's type one past what it was, in the join point's type and
 its function alike; the kernel refuses it at the entry call.
 
-**Unit 26c's door.** At a loop's head it is there: a call is a path that
-waits (`Step::Turn`) on the head's gate (`heads::waited_on`), decided once
-the body is walked (`heads::decide`), and the call is then made where it
-stood with the tokens its path recorded (`heads::path`, `answers`). At a
-`match` half of it is: what opens is now read at the decision over every
-end (`meetings.rs`, `decide`), but which token answers at an end is still
-read when that end is walked (`answered`), before any wake; a meeting
-that waits for its paths' claims is not built.
+**Unit 26c's door.** Half of it is on `main`, at both meetings alike.
+What a meeting decides is read once every end is walked: at a loop's
+head a call is a path that waits (`Step::Turn`) on the head's gate
+(`heads::waited_on`), decided once the body is walked (`heads::decide`),
+and made where it stood; at a `match` what opens is read at the decision
+over every end (`meetings.rs`, `decide`). Which token answers at an end
+is still read when that end is walked, before any wake, at both: a call's
+(`heads::path`, `answering`) and an end of a `match`'s (`answered`). A
+meeting that waits for the claims of its paths is the one comparison to
+build there, for both.
