@@ -601,23 +601,6 @@ impl<'s> Check<'s> {
         self.state.constructor_form(&self.work, weak)
     }
 
-    /// A closed number of the `Natural` that `like`, a closed number, is
-    /// of, `words` its magnitude, the lowest first; none where `like` is no
-    /// closed number.
-    ///
-    /// # Errors
-    ///
-    /// `Bound` where the number cannot be held.
-    pub fn natural_like(&mut self, like: Value, words: &[u32]) -> Result<Option<Value>, Wrong> {
-        let Ok(Value::Literal(literal)) = self.state.force(&self.work, like) else {
-            return Ok(None);
-        };
-        let LiteralNode::Natural { of, .. } = self.state.region.literals[literal.0] else {
-            return Ok(None);
-        };
-        self.state.number(of, words).map(Some)
-    }
-
     /// A closed number of the `Natural` `of`, the former, `words` its
     /// magnitude, the lowest first; none where `of` is no former.
     ///
