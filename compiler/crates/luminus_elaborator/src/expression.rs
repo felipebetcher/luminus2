@@ -805,7 +805,7 @@ pub(crate) fn unapplied<'s>(
     // Whether it fits is read, and what fitting did is taken back.
     let fits = match crate::elaboration::attempt(check, |check| {
         Ok(crate::elaboration::Tried::<(), _>::GivenUp(
-            crate::unify::fit(check, declared, wanted),
+            crate::unify::fit_shape(check, declared, wanted),
         ))
     })? {
         crate::elaboration::Tried::GivenUp(fits) => fits,

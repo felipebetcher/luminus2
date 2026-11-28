@@ -308,6 +308,21 @@ pub(crate) fn fit(
     answered_question(check, fitted, false)
 }
 
+/// `fit` of a type weighed before its member is mentioned, by its shape
+/// (`Check::fits_shape`).
+///
+/// # Errors
+///
+/// `Mismatch`, and the unknown a comparison still waits on.
+pub(crate) fn fit_shape(
+    check: &mut Elaborator<'_>,
+    found: Value,
+    expected: Value,
+) -> Result<(), Refusal> {
+    let fitted = check.fits_shape(found, expected)?;
+    answered_question(check, fitted, false)
+}
+
 /// Whether two values convert, by conversion alone and what it leaves
 /// blocked solved from: an answer still blocked waits on its pairs.
 ///
