@@ -1,6 +1,6 @@
 # Unit 35: the facts of tokens and apartness
 
-Branch `unit/35-facts-of-tokens`, from `origin/main` at `2125c17b`.
+Branch `unit/35-arithmetic`, from `origin/main` at `9b984114`.
 
 ## Rows and where each stands at the start
 
@@ -183,68 +183,39 @@ by the arithmetic.
      tokens were held together: an address outlives its cell, and two
      allocations are never one address (`memory.md`, Addresses).
 
-## Where it stands: not finished
+## Where it stands: open, part 1 landed
 
-Landed with this file: `tests/memory/allocations_apart.lus` (#965,
-which `main` accepted already), and `memory.md`, Addresses, saying
-"of every `Pointer` that runs", since `at_offset` names addresses at
-any number.
+Branch `unit/35-arithmetic`. Landed:
 
-Left, in order, for the next session of this unit:
+- **a4.1.** `held_bounded` is stated where the arithmetic reads the
+  number of an address in hand (`decided.rs`, `in_hand_bounds`), with
+  `tests/memory/address_bound.lus`. `memory.md`, Addresses, says "of
+  every `Pointer` that runs", since `at_offset` names an address at any
+  number where nothing runs: an erased proof knows nothing of the bound
+  of a `Pointer` it is given (LUS3001), takes `Bounded(p)` as a
+  hypothesis, which the arithmetic reads as numbers, and a caller with
+  `p` in hand gives it by `held_bounded`. All three are in the test.
+  The LUS2057 on `bytes.lus`, `frozen_piece`, went with unit 47's fix.
+- **The arithmetic.** The search split on a bounded unknown that was not
+  whole before it read the equalities (`search.rs`, `whole_values`), so
+  `aligned.lus`, `tagged`, split one value at a time over 2^61 once the
+  bound of the address was a hypothesis. The equalities in force are now
+  read as a lattice first (`bounded.rs`, `on_the_equalities`): their
+  whole points, then each bound made whole on those points (the omega
+  test's exact steps). `luminus_decide/tests/search.rs` holds the
+  problem in counts: 263 operations at 2^64, at 2^128 and unbounded.
+- **`type_of_waiting` forces its argument**, with
+  `tests/computation/solved_read_through.lus`, checked with collections
+  at every turn.
+- **One finder of a call of a role's member**, `roles::library_call`,
+  in place of three; `DECIDERS` lists the pattern `equality::called(`.
 
-1. **a4.1, on the branch `unit/35-held-bounded`** (`89f733fd`):
-   `held_bounded` is stated where the arithmetic reads the number of an
-   address in hand (`decided.rs`, `in_hand_bounds`), with
-   `tests/memory/address_bound.lus`. The row's own program was wrong: an
-   erased function, whose binder is held at `ghost`, so nothing is in
-   hand; the test writes a function that runs. That branch passes every
-   program of `arithmetic/` and `computation/`, and all of `memory/`
-   but `bytes.lus`: `frozen_piece` gains a LUS2057 at line 101, at the
-   tuple entry `low`. The proof of `value_piece`'s `below` now names
-   `held_bounded(of)`, and the decided term written for it holds a
-   binder of a type used once with no mark (`binders.rs`, `answer`,
-   `Obligation::NotCounted`). Find which local `read_locals`
-   (`decided.rs`) closes over there, and fix that at its cause. The
-   warning's site and its fix (`ghost low` in an expression) are wrong
-   too.
-2. **Part 2, the look**, below.
-3. **Part 3, the laws of apartness**, as planned above. The proof of
-   `offsets_apart` has `natural_positive_factor_cancels_from_equality`
+Left, in order:
+
+1. **Part 2, the look (a5.18)**, below.
+2. **Part 3, the laws of apartness (a6.21)**, as planned above. The proof
+   of `offsets_apart` has `natural_positive_factor_cancels_from_equality`
    in the prelude for its last step.
-
-## Two defects met, owed by this unit
-
-1. **`type_of_waiting` (kernel, `convert.rs`) matches a value it was
-   not given forced.** An argument the elaborator left out is a solved
-   unknown, and where a collection has written the solution in place
-   the match succeeds; elsewhere it does not. So the range of the
-   number of a fixed integer (`views.rs`, `range_of`) is stated under
-   one tuning and not under the others, and the message of LUS3001
-   names it or not. Program, which fails under
-   `cargo test -p luminus_cli --test programs -- net=programs NAME`,
-   which checks every tuning when a program is named:
-
-   ```
-   (Pointer, address) = std.memory;
-   above_zero = function (p: Pointer(u64)) -> 0 < natural(address(at = p)) { _ }; //~ ERROR LUS3001
-   ```
-
-   The fix is one line, `let waiting = self.state.force(&self.work,
-   waiting)?;` at its top (commit `4820802d`, reverted by `b8cb060d`),
-   with that program in `tests/computation/`, which `check.sh` checks
-   with collections at every turn. It waits on defect 2.
-2. **The search of decided arithmetic does not end** on
-   `tests/memory/aligned.lus`, `tagged`, once the range
-   `natural(address(at)) < 2^64` is among its hypotheses, as the fix of
-   defect 1 makes it. Even `--budget operations=10000000` is LUS9002.
-   The problem is `n = 8q + r`, `r = 0`, `n + 1 = 8q' + r'`,
-   `0 <= r' < 8`, `r' != 1` and `n < 2^64`. On the branch `r' >= 2` the
-   one split that refutes is on `q - q'`. With every unknown bounded,
-   branch and bound (`luminus_decide`, `bounded.rs`) may split `n` or
-   `q` instead, one value at a time over 2^61. Where to look: the order
-   of the bounded directions in `bounded.rs`, and whether the equality
-   `n - 8q = 0` is used to eliminate `n` before any split, as the omega
-   test does. Fix this, then land defect 1's fix.
 
 ## What part 2 needs in the kernel (read, not built)
 
