@@ -92,15 +92,10 @@ pub struct Check<'s> {
     keeping: Option<Box<Keeping<'s>>>,
 }
 
-/// What a check did from a point on, with where the writer stood there
-/// (`Check::tentative`).
-pub(crate) struct Tentative<'s> {
-    checkpoint: Checkpoint<'s>,
-    stood: (u32, Environment),
-}
-
-/// The state of a check to come back to (`Check::checkpoint`).
+/// The state of a check to come back to (`Check::checkpoint`), with
+/// where the writer stood there.
 pub struct Checkpoint<'s> {
+    stood: (u32, Environment),
     region: RegionMark,
     state: StateMark<'s>,
     count: CountMark,
@@ -211,9 +206,9 @@ impl<'s> Check<'s> {
     pub fn checkpoint(&mut self) -> Checkpoint<'s> {
         let Self {
             // The block in work: what a checkpoint gives up of it is the
-            // entries' (`Entries::back`), and where the writer stands the
-            // trial's (`tentative`).
-            work: _,
+            // entries' (`Entries::back`) and the binders the writer opened
+            // since (`Work::stand_back`).
+            work,
             state,
             entries,
             count,
@@ -245,6 +240,7 @@ impl<'s> Check<'s> {
         } = self;
         *attempts += 1;
         Checkpoint {
+            stood: (work.depth(), work.environment_now()),
             region: state.region.checkpoint(),
             state: state.mark(),
             count: count.mark(),
@@ -267,10 +263,12 @@ impl<'s> Check<'s> {
     /// emptied, in O(1) each, every value made since is released and must
     /// not be used again, the facts about levels kept since are
     /// forgotten, the open entries made since are given up and those
-    /// given a value since are open again, and the rest of the check is
-    /// as it was. The steps spent stay spent.
+    /// given a value since are open again, the binders the writer opened
+    /// since are closed with no term and it stands where it stood, and
+    /// the rest of the check is as it was. The steps spent stay spent.
     pub fn rollback(&mut self, checkpoint: Checkpoint<'s>) {
         let Checkpoint {
+            stood,
             region,
             state,
             count,
@@ -302,35 +300,11 @@ impl<'s> Check<'s> {
         if let (Some(keeping), Some(facts)) = (self.keeping.as_deref_mut(), facts) {
             keeping.back(facts);
         }
+        self.work.stand_back(stood.0, stood.1);
         self.attempts -= 1;
         if self.attempts == 0 {
             self.entries.settled();
         }
-    }
-
-    /// Marks what the check did from here on and where the writer
-    /// stands, to keep or to give up as one (`keep_tentative`,
-    /// `give_up_tentative`): writing a value back may solve entries on the
-    /// way and then find it cannot be written, and a question asked aside
-    /// leaves nothing. O(1).
-    pub(crate) fn tentative(&mut self) -> Tentative<'s> {
-        let stood = (self.work.depth(), self.work.environment_now());
-        Tentative {
-            checkpoint: self.checkpoint(),
-            stood,
-        }
-    }
-
-    /// Keeps what was done since `tentative`.
-    pub(crate) fn keep_tentative(&mut self, tentative: Tentative<'s>) {
-        self.commit(tentative.checkpoint);
-    }
-
-    /// Gives up what was done since `tentative`, and stands the writer
-    /// back where it stood, which the checkpoint does not name.
-    pub(crate) fn give_up_tentative(&mut self, tentative: Tentative<'s>) {
-        self.rollback(tentative.checkpoint);
-        self.work.stand_back(tentative.stood.0, tentative.stood.1);
     }
 
     /// Keeps what was done since a checkpoint.

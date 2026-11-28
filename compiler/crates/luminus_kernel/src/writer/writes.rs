@@ -113,20 +113,20 @@ impl<'s> Check<'s> {
         unknown: Unknown,
         write: impl FnOnce(&mut Self) -> Result<Term, Escape>,
     ) -> Result<Result<(), Escape>, Wrong> {
-        let trial = self.tentative();
+        let trial = self.checkpoint();
         let mentions = self.recursion.own_written;
         let given = write(self).and_then(|term| self.give_written(unknown, term, mentions));
         match given {
             Ok(()) => {
-                self.keep_tentative(trial);
+                self.commit(trial);
                 Ok(Ok(()))
             }
             Err(Escape::Wrong(wrong)) => {
-                self.give_up_tentative(trial);
+                self.rollback(trial);
                 Err(wrong)
             }
             Err(escape) => {
-                self.give_up_tentative(trial);
+                self.rollback(trial);
                 Ok(Err(escape))
             }
         }
@@ -252,14 +252,14 @@ impl<'s> Check<'s> {
         let Some(type_) = self.entries.type_of(unknown) else {
             return term;
         };
-        let trial = self.tentative();
+        let trial = self.checkpoint();
         match quote(self, type_, Target::ScopeOf(unknown)) {
             Ok(type_term) => {
-                self.keep_tentative(trial);
+                self.commit(trial);
                 self.bound_with_type(unknown, term, type_term)
             }
             Err(_) => {
-                self.give_up_tentative(trial);
+                self.rollback(trial);
                 term
             }
         }

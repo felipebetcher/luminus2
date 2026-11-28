@@ -232,7 +232,7 @@ impl<'s> Check<'s> {
         if same {
             return Ok(Some(over));
         }
-        let trial = self.tentative();
+        let trial = self.checkpoint();
         let typed = self
             .read_at(
                 abstracted,
@@ -242,11 +242,11 @@ impl<'s> Check<'s> {
             .and_then(|typed| self.is_sort(typed.type_()));
         match typed {
             Ok(_) => {
-                self.keep_tentative(trial);
+                self.commit(trial);
                 Ok(Some(over))
             }
             Err(_) => {
-                self.give_up_tentative(trial);
+                self.rollback(trial);
                 Ok(None)
             }
         }
@@ -305,12 +305,12 @@ impl<'s> Check<'s> {
         result: &ProofPart,
     ) -> Result<Result<(), Escape>, Refusal> {
         let goal = self.entries.type_of(unknown).ok_or(Wrong::Malformed)?;
-        let trial = self.tentative();
+        let trial = self.checkpoint();
         let written = self.written_proof(unknown, goal, parameters, steps, result);
         let term = match written {
             Ok(term) => term,
             Err(escape) => {
-                self.give_up_tentative(trial);
+                self.rollback(trial);
                 return match escape {
                     Escape::Wrong(wrong) => Err(wrong.into()),
                     other => Ok(Err(other)),
@@ -330,7 +330,7 @@ impl<'s> Check<'s> {
         self.leave();
         match read {
             Ok(read) => {
-                self.keep_tentative(trial);
+                self.commit(trial);
                 self.give_entry(
                     unknown,
                     read.term,
@@ -339,7 +339,7 @@ impl<'s> Check<'s> {
                 Ok(Ok(()))
             }
             Err(refusal) => {
-                self.give_up_tentative(trial);
+                self.rollback(trial);
                 Err(refusal.bare())
             }
         }

@@ -730,13 +730,13 @@ impl<'s> Check<'s> {
         environment: Environment,
         type_: Value,
     ) -> Result<(), Refusal> {
-        let trial = self.tentative();
+        let trial = self.checkpoint();
         // A value given is checked here, and a comparison that waits says
         // what it waits on: none is handed back.
         let reading = std::mem::replace(&mut self.reading_back, false);
         let read = self.read_at(value, environment, ReadAs::Checked(type_));
         self.reading_back = reading;
-        self.give_up_tentative(trial);
+        self.rollback(trial);
         match read.map_err(Refusal::bare) {
             Ok(_) => Ok(()),
             Err(refusal) if refusal.is_mismatch() => Err(Wrong::Given(Given::Type).into()),

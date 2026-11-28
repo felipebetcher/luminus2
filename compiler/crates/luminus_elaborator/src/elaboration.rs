@@ -534,9 +534,6 @@ pub(crate) struct Attempt<'s> {
     kernel: Checkpoint<'s>,
     unknowns: crate::unknowns::Mark,
     logs: crate::logs::Mark,
-    /// Where the writer stood: the binders open and the environment of
-    /// the next node.
-    writer: (u32, Environment),
 }
 
 /// A name of the block in work.
@@ -1339,21 +1336,20 @@ pub(crate) fn attempt<'s, T, L: Leaves>(
     }
 }
 
-/// Marks the state of the check, of the unknowns, of the logs and of
-/// where the writer stands, to come back to.
+/// Marks the state of the check, which holds where the writer stands
+/// (`Check::checkpoint`), of the unknowns and of the logs, to come back
+/// to.
 pub(crate) fn begin_attempt<'s>(check: &mut Elaborator<'s>) -> Attempt<'s> {
     // What was given before the attempt wakes outside it.
     crate::unknowns::told(check);
     let kernel = check.checkpoint();
-    let (run, writer) = (&mut check.elaboration, check.check.writer_mut());
+    let run = &mut check.elaboration;
     let unknowns = run.unknowns.mark();
     let logs = run.logs.mark();
-    let writer = (writer.depth(), writer.environment_now());
     Attempt {
         kernel,
         unknowns,
         logs,
-        writer,
     }
 }
 
@@ -1376,10 +1372,7 @@ pub(crate) fn keep<'s>(check: &mut Elaborator<'s>, attempt: Attempt<'s>) {
 pub(crate) fn give_up<'s>(check: &mut Elaborator<'s>, attempt: Attempt<'s>) {
     // What the attempt made is an entry made inside it, given up with it.
     unknowns(check);
-    let (run, writer) = (&mut check.elaboration, check.check.writer_mut());
-    let (depth, environment) = attempt.writer;
-    writer.abandon(depth);
-    writer.stand_in(luminus_kernel::Fresh::NEW, environment);
+    let run = &mut check.elaboration;
     run.unknowns.give_up(attempt.unknowns);
     run.logs.truncate(attempt.logs);
     check.rollback(attempt.kernel);
