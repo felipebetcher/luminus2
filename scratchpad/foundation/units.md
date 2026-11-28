@@ -169,9 +169,8 @@ check comes first:
   pairs of the programs you touch, and the closing run follows every
   landing on `main` within minutes and names the landing that broke it.
   Measured over the sessions of two days: from half to four fifths of a
-  session went to waiting for whole runs, one session ran ten in an hour,
-  and a session ends when what it holds is full, not when its work is
-  done. A change in how rules meet (the count, the search, a `match`, a
+  session went to waiting for whole runs, and one session ran ten in an
+  hour. A change in how rules meet (the count, the search, a `match`, a
   meeting of paths) is run, while you work, on the folder it concerns
   (`-- net=meetings pairs=all loops`, a minute or two) and on the
   programs it concerns.
