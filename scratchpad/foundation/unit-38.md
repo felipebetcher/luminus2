@@ -110,69 +110,62 @@ a new trait of `memory.lus`, `Shelled(Token)`, an `external` instance as
 
 ## What stands
 
-On the branch (commit `9ae3ba320` and after):
+On `main` (`8143d464c`) and on the branch `unit/38-a-variant-in-a-cell-2`:
 
 - Parts 1 and 2: the field step names its constructor (`FieldAt`); the
   cut and the mend at `.C`; LUS3002 for a mend to another constructor;
   `Primitive::Tag` and `Given::looked`; a `match` on an address
-  (`luminus_elaborator`, `tags.rs`), through the access or a shell, LUS4018
-  at the niche shape. A catch-all of a `match` on an address names the
-  address (`language/syntax.md`, a sentence added). Programs:
-  `tests/memory/variant_cells.lus`, `tests/memory/full_variant.lus`,
-  `tests/matching/match_address.lus`.
-- Part 3 for a cell: the start (`starts.rs`, the kernel's cut reading
-  `kept` off the shell it states, the mend reading the constructor from
-  `kept`), `.Uninitialized` at part 1 where every piece is empty.
-  Program: `tests/memory/variant_starts.lus`.
+  (`luminus_elaborator`, `tags.rs`), through the access or a shell.
+  LUS4018 at the niche shape writes `#[tag(W)]` in front of the statement
+  of the type where it is a type of the file of the error; where it is
+  of another module the message names it and there is no edit (the
+  kernel's `TagBytes` says where a layout keeps its tag). Programs:
+  `tests/memory/variant_cells.lus`, `tests/memory/niche_elsewhere/`,
+  `tests/memory/full_variant.lus`, `tests/matching/match_address.lus`.
+- Part 3: the start of a constructor in a cell (`starts.rs`); a start at
+  any depth, each field written a start started in its own cell; a local
+  bound to a start has a cell made empty and started (`memory.md`, A
+  local with an address); an erased field given in a start is bound with
+  no name and taken by the mend of the shell (`Logs::started`). Program:
+  `tests/memory/variant_starts.lus`.
+- Part 7, the erased path: a field with no cell is read through its
+  address where nothing runs, a projection of the content
+  (`places.rs`, `cells::content_field`). Program:
+  `tests/memory/erased_field_path.lus`.
+- The model: `variant_start` proves the start at the tag shape
+  (`model/theories/variant_cells.v`).
 
 ## What is left
 
-- The fix of LUS4018 at the niche shape: an edit that adds `#[tag(u8)]`
-  before the statement of the type. The place of another statement is
-  not at hand where the error is found (`Place` is a statement and a
-  token in it); the type may be in another file, where no fix is.
-- A local started by a binding with `.Uninitialized` entries
-  (`m: Message = .Page(bytes = .Uninitialized);`): the binder needs a
-  cell, which `places.rs`, `has_cell`, does not give it (a change to
-  `memory.md`, A local with an address, which lists what gives a cell).
-- A cell of an array started (needs unit 34's cut by cell).
-- `.Uninitialized` below the fields of `.D`, and an erased or `tracked`
-  field given in a start.
-- a5.17 (part 5), the shell of another former (part 6), unit 37's index
-  equation and unit 14's erased path (part 7).
+- The index equation the mend owes (part 7, from unit 37). Program:
+  `type (n: u64) { Holds(k: u64): Self(k) }` in a cell of `Self(3)`,
+  `mutable at.k = m` with `same: Equal(m, 3)` in scope, then the whole
+  asked: today LUS9003 (`pieces::content` builds `.Initialized` of a
+  record of `Counted(m)` at `Content(Counted(3))`). Tried: in
+  `tokens/mend.rs`, cast the record `record_of` builds to the cell's
+  type by `casts::cast_where_equal` before `pieces::content`. A written
+  `4` then gives LUS3001, as it should; with the proof in scope the
+  kernel refuses with `FunctionUnexpected` where the mend's type is
+  written back: the cast's types are written back as the family lambda
+  applied to the side, a lambda where a call's function stands. The fix
+  is where a cast value is written back (`writer/quote.rs`): its types
+  as the family applied and reduced, or the cast kept as the part it
+  was. The cast of a constructor to an index it is not at waits
+  (`cast.rs`), and a field of it is the field cast along it, so the
+  mend's pieces then match with no new premise of the kernel's mend.
+- `.Uninitialized` in a `tracked` field given in a start: its token would
+  be a piece the mend takes, which the mend does not ask yet.
+- A cell of an array started (needs unit 34's cut by cell, not on `main`).
+- a5.17 and part 6: see the branches of this unit, when they are merged.
 
 ## Learned
 
-- A tuple whose type no binding states, in a branch, is walked late under
-  a closed front, so a read in it that needs a cut fails (README, Open).
+- A tuple whose type no binding states, in a branch, is walked late
+  under a closed front, so a read in it that needs a cut fails: the cause
+  and what its fix needs are in `README.md`, Open.
+- A `match` on a local with a cell whose value is known left the part of
+  the end no value reaches placed nowhere (fixed, `meetings::give`).
 - The audit program `a4/m2/variants.lus` writes positional patterns
   `.Taken(_, _)`, refused by LUS2059 where the callee runs, a `match` on
   an address with no token, and `.Empty { p.guest.pointer }`, a field
   `.Empty` has not; the programs in `tests/` are written right.
-
-## Next
-
-Part 6, as designed and not built:
-
-- `memory.lus`: `Shell` gains a last binder `family: function (T: Type,
-  at: Pointer(T), content: Content(T), part: Part) -> tracked Type =
-  function (T, at, content, part) { Access(at, content, part = part) }`
-  (`Access` is declared before `Shell`); `no_mask_of_shell` and
-  `fractional_of_shell` take it. A trait `Shelled(Token)` of that family's
-  type, a `ghost type` of no field as `Divisible`, `#[role(Shelled)]`,
-  `Known::Shelled` (`known.rs`, as `is_divisible`), and its row in
-  `model/README.md`: an instance assumes its former is cut so, owed.
-- Kernel: `shell_parts` reads seven (`known.rs` checks the arity, 6 today);
-  the cut through an instance reads the instance's former, `Divisible` or
-  `Shelled`; through `Shelled` it is `cut_stands` with the token's
-  `[of, at, content, part]` read at the family's places (as
-  `divided_whole` reads them) and each piece the family at its field in
-  place of `Access`, the shell naming the family. The mend takes the shell
-  alone, as an access's: its family says which token it gives, and a
-  shell exists only from a cut that took the instance.
-- Elaborator: `pieces.rs`, `shell_type` writes the family; the search
-  cuts a token whose former has a `Shelled` instance as it cuts an access
-  (`tokens/address.rs`, `cut_down`, where `is_access` chooses today).
-- Program: `a5/m2/shell_other_former.lus`, its instance written
-  `#[instance] external shelled_of_mine: Shelled(function (T, at,
-  content, part) { Mine(at, content, part = part) });`.
