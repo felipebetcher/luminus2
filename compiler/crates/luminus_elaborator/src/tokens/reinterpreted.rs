@@ -21,8 +21,9 @@
 //! `retype_retype`) and mended with the rest of them, which the cut left
 //! in scope, as any range of an array is (`sliced.rs`, `mended`); then
 //! the cell over the bytes, by the move the content of the bytes calls
-//! for. Bytes `.Uninitialized` whole are spread into their cells, the
-//! form `as_uninitialized` takes.
+//! for. A request that asks the cell empty forgets the bytes first where
+//! they hold anything (`moves.rs`, `forgotten`), and bytes `.Uninitialized`
+//! whole are spread into their cells, the form `as_uninitialized` takes.
 //!
 //! A move from bytes to a cell owes `Aligned` of the cell, which no fact
 //! of a token states yet: a program states it. Each premise the moved
@@ -189,6 +190,20 @@ pub(super) fn mended(
         }
         if !check.converts_as_it_stands(size, whole)? {
             held = narrower_mended(check, node, held, (asked, at), (of, size, whole))?;
+        }
+    }
+    // A request that asks the cell empty forgets its bytes first, where
+    // they hold anything (`language/tokens.md`, Bytes).
+    if let Some(content) = super::mend::asked_content(check, asked)?
+        && matches!(crate::heads::content_value(check, content)?, Some(None))
+    {
+        let bytes = cell(check, &held)?;
+        let holds = match crate::heads::content_value(check, bytes.content)? {
+            Some(Some(cells)) => !all_empty(check, cells, bytes.of)?,
+            Some(None) | None => false,
+        };
+        if holds {
+            held = super::moves::forgotten(check, node, held, true)?;
         }
     }
     let back = from_bytes(check, node, &instance, &held, of)?;

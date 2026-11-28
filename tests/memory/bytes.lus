@@ -117,3 +117,15 @@ frozen_piece = function (of: Pointer(u64), at: Pointer(Pointer(u64)), access: Ac
     low = value_piece(of = of, k = 0, below = _);
     (values, long, access, left, low)
 };
+
+// A request that asks a cell empty over bytes that hold something forgets
+// the bytes first: the numbers `freeze_bytes` left are no address, and the
+// cell is given back empty (`language/tokens.md`, Bytes).
+(Allocation, deallocate, Heap) = std.memory;
+(Name) = std.logical;
+emptied_frozen = function (instance: Name, state: Heap(instance = instance), at: Pointer(Pointer(u16)), of: Pointer(u16), aligned: Aligned(Pointer(u16), at), access: Access(at, of), allocation: Allocation(at))
+    -> (state: Heap(instance = instance)) {
+    (values, undefined, same, long, access) = freeze_bytes(count = 8, at = bytes_of(at = at));
+    (state) = deallocate(state = state, at = at, allocation = allocation);
+    (state)
+};
