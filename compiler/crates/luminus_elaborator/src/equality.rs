@@ -2364,6 +2364,21 @@ fn written_step(
                 check, reader, lemmas, writing, step.left, step.right, &proofs,
             )?
         }
+        By::Converts => {
+            // `.Reflexivity` at the left side, of the type of the step:
+            // the two sides convert.
+            let type_ = equation_of(check, reader, lemmas, step.left, step.right)?;
+            let reflexive = crate::unify::applied(
+                check,
+                luminus_kernel::Callee::Member(lemmas.equal),
+                &[of, value_of(step.left), value_of(step.left)],
+            )?
+            .0;
+            let reflexivity = crate::unify::constructor_fields(check, reflexive, 0, &[])?
+                .and_then(|at| at.value)
+                .ok_or(luminus_kernel::Wrong::Malformed)?;
+            writing.push(type_, Part::Value(reflexivity))
+        }
         By::Field {
             step: before,
             position,

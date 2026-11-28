@@ -190,7 +190,13 @@ pub enum By {
     /// arguments are two nodes, the step that proves them equal, in order.
     /// At a cast position, the step proves the argument of the left side
     /// cast to the type of the right equal to the right's.
+    /// It names at least one such step: two calls that are one head at the
+    /// same node at each other position are `Converts`.
     Congruence(Vec<(u32, u32)>),
+    /// The two sides are one head applied to the same node at every
+    /// position but those skipped, where a proposition stands: the two
+    /// convert, since two proofs of one proposition are one.
+    Converts,
     /// The two sides are the arguments at `position` of the two sides of
     /// the step, two calls of one constructor.
     Field { step: u32, position: u32 },
@@ -1135,6 +1141,9 @@ impl<'c> Explainer<'c> {
                     })
                     .map(|(position, _)| (position as u32, one[position], other[position]))
                     .collect();
+                if pairs.is_empty() {
+                    return self.push(from, to, By::Converts);
+                }
                 let mut proofs = Vec::with_capacity(pairs.len());
                 for (position, left, right) in pairs {
                     let step = self.known(left, right).expect("an argument proved first");

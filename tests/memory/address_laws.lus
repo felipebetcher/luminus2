@@ -13,3 +13,5 @@ cell = function (a: Pointer(Array(u64, 10)), i: Natural, j: Natural) -> Equal(at
 own_type = function (a: Pointer(u32)) -> Equal(retype(U = u32, at = a), a) { .Reflexivity };
 same_number = function (a: Pointer(u32)) -> address(at = bytes_of(at = a)) == address(at = a) { .Reflexivity };
 aligned_bytes = function (a: Pointer(u32), aligned: Aligned(u32, a)) -> Aligned(u32, bytes_of(at = a)) { aligned };
+twice = function (a: Pointer(u32)) -> Equal(retype(U = u16, at = retype(U = Array(Byte, 4), at = a)), retype(U = u16, at = a)) { _ };
+first_bytes = function (a: Pointer(u32)) -> Equal(at_offset(bytes_of(at = a), 0, count = size(u16)), retype(U = Array(Byte, size(u16)), at = a)) { _ };
