@@ -50,6 +50,20 @@ impl<'s> Instance<'s> {
         let target = check.writer_mut().import(block, member);
         Ok(Some(check.declared_type_of(target)?))
     }
+
+    /// The type of the instance where it is a member of the table, as a
+    /// mention of it at a site of its own types it: what is read of it
+    /// goes into a term, as the family of a shell does, at the levels of
+    /// the block. None of a field of a record.
+    pub(super) fn trait_mentioned(&self, check: &mut Elaborator<'s>) -> Elab<Option<Value>> {
+        let InstanceOf::Member(block, member) = self.of else {
+            return Ok(None);
+        };
+        let target = check.writer_mut().import(block, member);
+        Ok(Some(
+            crate::unify::applied(check, luminus_kernel::Callee::Member(target), &[])?.1,
+        ))
+    }
 }
 
 /// Where an instance is: a member the table holds, or a field of the

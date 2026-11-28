@@ -120,8 +120,12 @@ fn token_at(check: &mut Elaborator<'_>, address: Value) -> Elab<Option<(Held, Va
             check.shell_parts(token.type_)?,
         ) {
             (Some([_, at, content, _]), _) => (at, content, true),
-            (None, Some([_, at, content, ..])) => (at, content, false),
-            (None, None) => continue,
+            // A shell of another family than the access's keeps no tag
+            // the model knows of (`model/README.md`).
+            (None, Some([_, at, content, .., family])) if check.shell_of_access(family)? => {
+                (at, content, false)
+            }
+            (None, _) => continue,
         };
         if !check.converts_as_it_stands(at, address)? {
             continue;

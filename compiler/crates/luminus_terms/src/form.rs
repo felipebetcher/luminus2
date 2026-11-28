@@ -486,6 +486,13 @@ pub enum Known {
     /// at each field of the record in the program, at the same part, and
     /// the mend takes them all back (`luminus_kernel`, `cells.rs`).
     Divisible,
+    /// `Shelled(Token)` of `memory.lus`, the trait of what is cut by field
+    /// with a shell (`language/tokens.md`, Cutting and mending): a `type`
+    /// of one parameter, a family of tokens over a cell's type, its
+    /// address, its content and a part. The cut through an instance is
+    /// that of an access, its pieces and its shell of the family
+    /// (`luminus_kernel`, `cells.rs`).
+    Shelled,
     /// The instance of a judgment at a former, the slot of the table of
     /// instances it is declared at (`language/tokens.md`, The table of
     /// instances): its type, past the binders of a function type, is the
@@ -840,6 +847,7 @@ impl Known {
             | Self::Judged(_)
             | Self::Fractional
             | Self::Divisible
+            | Self::Shelled
             | Self::Gives
             | Self::Layout
             | Self::Lane

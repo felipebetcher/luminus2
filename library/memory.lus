@@ -916,8 +916,12 @@ public Piece = ghost type {
 // leaves fields of a constructor `.Uninitialized` gives a shell whose
 // content is `.Uninitialized`, and `kept` is then the number of that
 // constructor in its declaration, from 0; `.None` where the content states
-// the constructor (lang.md 2.10). The cut, the start and the mend are built
-// into the checker, and nothing declared here makes a shell or takes one.
+// the constructor (lang.md 2.10). `family` is the token the shell was cut
+// from, as a function of its cell's type, address, content and part: an
+// `Access`, or the token of a former with an instance of `Shelled`, whose
+// pieces and whose mend are of that family. The cut, the start and the mend
+// are built into the checker, and nothing declared here makes a shell or
+// takes one.
 #[role(Shell)]
 public external Shell: function (
     T: Type = _,
@@ -926,16 +930,27 @@ public external Shell: function (
     part: Part = 1,
     taken: List(Piece) = .Nil,
     kept: Option(Natural) = .None,
+    family: function (T: Type, at: Pointer(T), content: Content(T), part: Part) -> tracked Type =
+        function (T, at, content, part) { Access(at, content, part = part) },
 ) -> tracked Type;
 
-// What it holds is of no thread (lang.md 4.8).
+// What it holds is of no thread where the token it was cut from holds none
+// (lang.md 4.8): a shell is what is left of that token.
 #[instance]
-public external no_mask_of_shell: function (T: Type, at: Pointer(T), content: Content(T), part: Part, taken: List(Piece), kept: Option(Natural))
-    -> NoMask(Shell(at, content, part = part, taken = taken, kept = kept));
+public external no_mask_of_shell: function (
+    T: Type,
+    at: Pointer(T),
+    content: Content(T),
+    part: Part,
+    taken: List(Piece),
+    kept: Option(Natural),
+    family: function (T: Type, at: Pointer(T), content: Content(T), part: Part) -> tracked Type,
+    whole: NoMask(family(T, at, content, part)),
+) -> NoMask(Shell(at, content, part = part, taken = taken, kept = kept, family = family));
 
-// By part, as an access is: a shell is what is left of an access, so it
-// splits where the access did, and the halves are mended with the halves of
-// the pieces.
+// By part, where the token it was cut from splits: a shell is what is left
+// of that token, so it splits where the token did, and the halves are mended
+// with the halves of the pieces.
 #[instance]
 public external fractional_of_shell: tracked function (
     T: Type,
@@ -943,7 +958,9 @@ public external fractional_of_shell: tracked function (
     content: ghost Content(T),
     taken: List(Piece),
     kept: Option(Natural),
-) -> Fractional(function (part) { Shell(at, content, part = part, taken = taken, kept = kept) });
+    family: function (T: Type, at: Pointer(T), content: Content(T), part: Part) -> tracked Type,
+    whole: Splits(family(T, at, content, 1)),
+) -> Fractional(function (part) { Shell(at, content, part = part, taken = taken, kept = kept, family = family) });
 
 // ---- Reads and writes ------------------------------------------------------
 // `p.dereference` and `p.f` where a value is expected are calls of `read` or of
@@ -2047,6 +2064,21 @@ public Freezable = free type (
 // Its constructor is this file's: an instance elsewhere is an `external`.
 #[role(Divisible)]
 public Divisible = ghost type (Token: function (T: Type, at: Pointer(T), part: Part) -> tracked Type) { () };
+
+// A token cut by field with a shell, and mended, through its former's
+// instance of `Shelled` (lang.md 4.6, Cutting and mending): the token as a
+// function of its cell's type, address, content and part, a token that holds
+// the content of its cell as an access does. The checker cuts it as it cuts
+// an access, into the token of the family at each field in the program, the
+// `tracked` fields of the content and the shell, which names the family and
+// keeps the rest, erased fields included; the mend takes the shell and the
+// pieces back. The pieces are a tuple the fields of each record decide, as
+// `Divisible`'s, so an instance is the assumption that its former is so cut,
+// an `external` wherever it is written; an access is cut so with no instance.
+#[role(Shelled)]
+public Shelled = ghost type (
+    Token: function (T: Type, at: Pointer(T), content: Content(T), part: Part) -> tracked Type,
+) { () };
 
 #[instance]
 public freezable_of_access: Freezable(

@@ -1,5 +1,8 @@
 //! An access mended from the pieces of its cut where its shell is at the
-//! address asked (`language/memory.md`, The mend).
+//! address asked (`language/memory.md`, The mend), and so a token of
+//! another former cut with a shell through its instance of `Shelled`:
+//! the shell's family is the token it gives, and each piece of a cell is
+//! a token of that family at its field.
 //!
 //! Time: O(the pieces of the cut) at each level of shells mended, each
 //! piece found at its own address as a request is; the levels are the
@@ -7,16 +10,17 @@
 
 use super::*;
 
-/// The access at an address mended from the pieces of its cut, where its
-/// shell is in scope: each piece is found at its own address, itself
-/// mended where its own shell is there, and the content is the one asked,
-/// the shell's where each piece holds what the shell's content has, or
-/// the record of what the pieces hold (`language/memory.md`, The mend).
-/// None where no shell is at the address.
+/// The token of the former `former` at an address mended from the
+/// pieces of its cut, where its shell is in scope, of a family of that
+/// former: each piece is found at its own address, itself mended where
+/// its own shell is there, and the content is the one asked, the shell's
+/// where each piece holds what the shell's content has, or the record of
+/// what the pieces hold (`language/memory.md`, The mend). None where no
+/// such shell is at the address.
 pub(super) fn mended_at(
     check: &mut Elaborator<'_>,
     node: Node,
-    asked: Option<Value>,
+    (asked, former): (Option<Value>, &Head),
     target: &crate::addresses::Address,
 ) -> Elab<Option<Held>> {
     let Some(head) = role_head(check, Role::Shell) else {
@@ -25,10 +29,15 @@ pub(super) fn mended_at(
     let (live, _) = at_class(check, (&head, None), target.root)?;
     let mut shell = None;
     for held in live {
-        let Some([_, at, ..]) = check.shell_parts(held.type_)? else {
+        let Some([of, at, content, part, _, _, family]) = check.shell_parts(held.type_)? else {
             continue;
         };
-        if crate::addresses::is_at(check, node, at, target)? {
+        if !crate::addresses::is_at(check, node, at, target)? {
+            continue;
+        }
+        // The shell gives back a token of its family, of the former asked.
+        let token = crate::pieces::family_at(check, family, [of, at, content, part])?;
+        if token_head(check, token)?.as_ref() == Some(former) {
             shell = Some(held);
             break;
         }
@@ -36,12 +45,12 @@ pub(super) fn mended_at(
     let Some(shell) = shell else {
         return Ok(None);
     };
-    let Some([of, at, held_content, part, taken, kept]) = check.shell_parts(shell.type_)? else {
+    let Some([of, at, held_content, part, taken, kept, family]) = check.shell_parts(shell.type_)?
+    else {
         return Ok(None);
     };
-    let access_type = memory_value(check, Role::Access, &[of, at, held_content, part])?
-        .ok_or(luminus_kernel::Wrong::Malformed)?;
-    let whole = check.is_whole(access_type, part)?;
+    let token_type = crate::pieces::family_at(check, family, [of, at, held_content, part])?;
+    let whole = check.is_whole(token_type, part)?;
     // The pieces of the cut of what the shell holds, each found.
     // A shell that keeps a constructor was started at it.
     let kept = check.kept_constructor(kept)?;
@@ -62,10 +71,10 @@ pub(super) fn mended_at(
             luminus_kernel::Piece::Cell { field, value, cell } => {
                 let mut below = target.clone();
                 below.steps.push(crate::addresses::Step::Field(field));
-                let Some(held) = piece_at(check, node, &below)? else {
+                let Some(held) = piece_at(check, node, &below, (Some(family), former))? else {
                     return Err(missing(check, node, None, None));
                 };
-                let Some([_, _, content, _]) = check.access_parts(held.type_)? else {
+                let Some([_, _, content, _]) = check.family_parts(family, held.type_)? else {
                     return Err(luminus_kernel::Wrong::Malformed.into());
                 };
                 let now = check.content_value(content)?;
@@ -184,7 +193,7 @@ pub(super) fn mended_at(
     let mut pieces = Vec::with_capacity(found.len());
     for (piece, held) in new.into_iter().zip(found) {
         let held = match piece {
-            luminus_kernel::Piece::Cell { value: None, .. } => emptied(check, node, held)?,
+            luminus_kernel::Piece::Cell { value: None, .. } => emptied(check, node, held, family)?,
             _ => held,
         };
         pieces.push(held);
@@ -194,10 +203,15 @@ pub(super) fn mended_at(
     )?))
 }
 
-/// An access emptied where it holds a value: forgotten (`moves.rs`,
-/// `forgotten`).
-pub(super) fn emptied(check: &mut Elaborator<'_>, node: Node, held: Held) -> Elab<Held> {
-    let Some([_, _, content, _]) = check.access_parts(held.type_)? else {
+/// A token of `family` emptied where it holds a value: forgotten
+/// (`moves.rs`, `forgotten`).
+pub(super) fn emptied(
+    check: &mut Elaborator<'_>,
+    node: Node,
+    held: Held,
+    family: Value,
+) -> Elab<Held> {
+    let Some([_, _, content, _]) = check.family_parts(family, held.type_)? else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
     if matches!(check.content_value(content)?, Some(None)) {
@@ -206,19 +220,23 @@ pub(super) fn emptied(check: &mut Elaborator<'_>, node: Node, held: Held) -> Ela
     forgotten(check, node, held, true)
 }
 
-/// The token at an address, as it stands: an access there, or one mended
-/// from its pieces where its shell is there.
+/// The token of `family`, of the former `former`, at an address, as it
+/// stands: one there, or one mended from its pieces where its shell is
+/// there; for an access, one taken back from a view too. The family is
+/// none where the token is an access whose family is not at hand.
 pub(super) fn piece_at(
     check: &mut Elaborator<'_>,
     node: Node,
     target: &crate::addresses::Address,
+    (family, former): (Option<Value>, &Head),
 ) -> Elab<Option<Held>> {
-    let Some(head) = role_head(check, Role::Access) else {
-        return Ok(None);
-    };
-    let (live, _) = at_class(check, (&head, None), target.root)?;
+    let (live, _) = at_class(check, (former, None), target.root)?;
     for held in live {
-        let Some([_, at, ..]) = check.access_parts(held.type_)? else {
+        let parts = match family {
+            Some(family) => check.family_parts(family, held.type_)?,
+            None => check.access_parts(held.type_)?,
+        };
+        let Some([_, at, ..]) = parts else {
             continue;
         };
         if crate::addresses::is_at(check, node, at, target)? {
@@ -228,7 +246,7 @@ pub(super) fn piece_at(
     if let Some(back) = viewed_back(check, node, target)? {
         return Ok(Some(back));
     }
-    mended_at(check, node, None, target)
+    mended_at(check, node, (None, former), target)
 }
 
 /// The content a request fixes, where it fixes one.

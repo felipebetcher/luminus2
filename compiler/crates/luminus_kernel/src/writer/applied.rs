@@ -41,12 +41,15 @@ use crate::rules::undecided::{Blocked, Compared, Comparison, Fitted};
 use crate::rules::value::{Elimination, Head, LiteralNode, Value};
 
 /// What a value is applied to: a member of a block, mentioned where the
-/// rule is asked; a value, its type read off it; or a field of a value,
-/// typed through the value's type, as a function a record holds is.
+/// rule is asked; a value, its type read off it; a function whose type is
+/// not on its head, at the type it is checked against as a value given
+/// to a binder of that type is (`fitted`); or a field of a value, typed
+/// through the value's type, as a function a record holds is.
 #[derive(Clone, Copy, Debug)]
 pub enum Callee {
     Member(Import),
     Value(Value),
+    Typed(Value, Value),
     Field(Value, u32),
 }
 
@@ -90,6 +93,10 @@ impl<'s> Check<'s> {
             Callee::Member(target) => self.member_typed(target)?,
             Callee::Value(function) => {
                 let type_ = self.type_of_value(function)?.ok_or(Wrong::Malformed)?;
+                (function, type_)
+            }
+            Callee::Typed(function, type_) => {
+                self.fitted_waiting(function, type_, waits)?;
                 (function, type_)
             }
             Callee::Field(record, field) => {

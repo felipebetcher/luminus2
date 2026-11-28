@@ -122,6 +122,14 @@ On `main` (`8143d464c`) and on the branch `unit/38-a-variant-in-a-cell-2`:
   kernel's `TagBytes` says where a layout keeps its tag). Programs:
   `tests/memory/variant_cells.lus`, `tests/memory/niche_elsewhere/`,
   `tests/memory/full_variant.lus`, `tests/matching/match_address.lus`.
+- Part 6: `Shell` names the family it was cut from, the access's by
+  default; `Shelled(Token)` of `memory.lus` is the trait of a cut with a
+  shell, whose instance the kernel's cut takes (`divided.rs`, `Family`;
+  `cells.rs`, `cut_stands`, `mend_stands`) and the search finds
+  (`tokens/divided.rs`, `cut_shelled`; `tokens/mend.rs`, `mended_at` by
+  the former asked). `no_mask_of_shell` and `fractional_of_shell` take the
+  judgment of the family's token as a premise. Program:
+  `tests/tokens/shell_other_former.lus`.
 - Part 3: the start of a constructor in a cell (`starts.rs`); a start at
   any depth, each field written a start started in its own cell; a local
   bound to a start has a cell made empty and started (`memory.md`, A

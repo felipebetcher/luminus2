@@ -101,10 +101,10 @@ pub(super) fn by_address(
         };
         same.push((piece, None, true));
     } else if moves
-        && asks_access(check, asked)
+        && asked.roles.content.is_some()
         && let content = asked_content(check, asked)?
         && let target = crate::addresses::read(check, address)?
-        && let Some(mended) = mended_at(check, node, content, &target)?
+        && let Some(mended) = mended_at(check, node, (content, &asked.head), &target)?
     {
         same.push((mended, None, true));
     } else if moves
@@ -373,21 +373,25 @@ pub(super) fn cut_down(
                 continue;
             }
         };
-        // An access is cut with its shell; a token of another former
-        // through its instance of `Divisible`, with none.
-        let pieces: Vec<(luminus_kernel::FieldAt, Held)> = if is_access(check, &held)? {
-            crate::pieces::cut(check, node, &held)?
+        // An access is cut with its shell; a token of another former with
+        // its shell through its instance of `Shelled`, or with none
+        // through its instance of `Divisible`.
+        let shelled = match is_access(check, &held)? {
+            true => Some(crate::pieces::cut(check, node, &held)?),
+            false => super::divided::cut_shelled(check, node, &held)?,
+        };
+        let pieces: Vec<(luminus_kernel::FieldAt, Held)> = match shelled {
+            Some(pieces) => pieces
                 .into_iter()
                 .filter_map(|(piece, piece_held)| match piece {
                     luminus_kernel::Piece::Cell { field, .. } => Some((field, piece_held)),
                     luminus_kernel::Piece::Token { .. } => None,
                 })
-                .collect()
-        } else {
-            match super::divided::cut_through(check, node, &held)? {
+                .collect(),
+            None => match super::divided::cut_through(check, node, &held)? {
                 Some(pieces) => pieces,
                 None => return Err(missing(check, node, None, None)),
-            }
+            },
         };
         let Some(piece) = pieces
             .into_iter()
@@ -567,7 +571,7 @@ pub(crate) fn stated_constructor(
         {
             return Ok(check.content_constructor(of, content)?);
         }
-        if let Some([_, at, content, _, _, kept]) = check.shell_parts(token.type_)?
+        if let Some([_, at, content, _, _, kept, _]) = check.shell_parts(token.type_)?
             && check.converts_as_it_stands(at, address)?
         {
             return Ok(match check.kept_constructor(kept)? {
