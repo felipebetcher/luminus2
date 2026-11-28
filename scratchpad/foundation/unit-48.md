@@ -1,100 +1,107 @@
 # Unit 48: the rest of `Valid`
 
-Branch `unit/48-rest-of-valid-2`. Open: the rewrite of the decider, the
-oracle's `Unheld` and rows a6.25, a6.26, a6.27 and `rep_of_pack` are on
-`main`; row a6.31 is left, and so are the two lemma roles of the
-stretch.
+Branch `unit/48-rest-of-valid-3`. Open: rows a6.25, a6.26, a6.27 and
+`rep_of_pack` are on `main`; row a6.31, the two lemma roles of the stretch
+and the things found below are left. The branch holds work toward a6.31
+that does not pass yet (`judgments/plain`, `memory/valid` fail).
 
-## What stands (this part)
+## What the branch holds
 
-- **The decider of `Valid`** (`valid.rs`): one walk over the layout reads
-  the value, and each field of `Valid` is a part asked of the driver
-  (`Goal::named_part`); its own prover and the hints are gone. Arrays are
-  read anywhere in the layout, the value `cells_as_array` of the cells.
-  `Valid(T, to_bytes(item))` at its own type is the rule of a goal
-  `valid_bytes_of_value` of `bytes.lus`. The type of the bytes is read
-  from the binder of `Valid` at `T` (`bytes_type`), not off the value, so
-  the search for tokens and a body ask one hole one way.
-- **`Bounded`** has a decider (`valid.rs`, `bounded`): a fact, a value in
-  hand by `held_bounded`, else the goal it computes to with the bound of
-  each local in hand it reads as hypotheses. A failure names the value
-  and its type (`proofs.md`, The bound of an address).
-- **Decided equality** meets a rule with a condition at a call the goal
-  or an equation writes that computes past to a value form with no
-  refinement read (`equality.rs`, `written_calls`; `Check::rests_on`).
-- **A tag of the scope** (a6.25): the digit is made by the rule of a
-  number at the type of the byte's number (`number_of`, `Check::number`),
-  and the proof of `t == d` is a hypothesis of the fields.
-- **The oracle**: `Unheld` gives the value a call of `held` or
-  `held_bounded` stands on as `arbitrary(T)`, a member with no body;
-  `NotInHand` is reached.
-- **The structure test** lists the roles `valid.rs` names
-  (`VALID_ROLES`).
-- Rows a6.25 (`tag_of_scope`, `tag_of_bytes`), a6.26 (`own_array`),
-  a6.27 (`retyped`) and `rep_of_pack` stand, each with its programs in
-  `tests/memory/`.
+- **`map` in the prelude** with its rules, each proved in the language:
+  `length_of_map_is_length`, `take_of_map_is_map_of_take`,
+  `window_of_map_is_map_of_window` (`take(k, drop(j, map(f, xs)))`), and
+  the same two through `contents`, `take_of_contents_of_map`,
+  `window_of_contents_of_map`. `Content` and `contents` are written
+  before `take` and `drop`, as `map` is, so that the rules end. A role
+  `map` and a role `nth`.
+- **`numbers` is `map(function (value) { number(n = value) }, values)`**
+  (`bytes.lus`).
+- **A rule with a condition**, `taking_one_is_first`: `take(1, items)` is
+  `[nth(items, 0, inside)]` where `0 < length(items)`.
+- **`valid.rs`**: the stretch is read by those rules, with no lemma. An
+  integer across the bytes written and the stretch is `from_numbers` of
+  the numbers written, then `take(k, drop(j, values))`; its word is proved
+  through two parts, the window is `contents(numbers(vs))` and
+  `contents(fixed_integer_bytes(x))` is `contents(numbers(vs))`, each
+  given to the word's equation. A `Byte` of the stretch is
+  `number(n = nth(drop(j, values), 0, inside))`. `numbers_of` reads the
+  stretch as `contents(map(each, values))` converting with
+  `numbers(values)`; `Bytes::of` reads through an `append` whose left part
+  is spent. `stretch_scalar` and the roles `numbers_at_read_as_integer`,
+  `number_at`, `number_at_reads_as_byte` are gone, with their lemmas.
+- **`equality.rs`, `written_calls`**: a call written around a call whose
+  head has a rule with a condition is a node too (post-order), so an
+  instance on the inner call is carried up by congruence (`contents(..)`
+  of `fixed_integer_bytes(..)`). **`call_node`**: a binder whose type is
+  not found yet (a lambda written as a member of its own before its
+  statement ends) makes the call a leaf; it gave LUS9003 before.
+- Row a6.31's program, `prefixed`, in `tests/memory/valid.lus`.
 
-Counts (`sh model/rows.sh --count`): 379 externals and 49 rows owed,
-before and after.
+## What is left, and what I know of each
 
-Mutants (`net=oracle`, every program): 764,161 before `Unheld`, 764,179
-after; `Unheld` 18 of 18 refused, for `NotInHand`; every other operator
-the same count.
+1. **`prefixed` and the `Plain` instances fail on part B** of the word:
+   `contents(fixed_integer_bytes(from_numbers(s, w, vs))) ==
+   contents(numbers(vs))`. It passes as a program of its own
+   (`b` in `tests/memory/zz_scratch.lus`, a scratch file not to commit),
+   with `vs = [7, ..take(3, values)]` and `long: length(numbers(values)) ==
+   3`; inside the decider it fails. Next: print the failure of that part
+   (its condition `length(numbers(vs)) == 4`, read through
+   `length_of_take_is_count`, is the likely one) and compare the
+   hypotheses the decider passes with the scratch program's.
+2. **`raw` (`Array(Byte, 2)` over a stretch)**: LUS2002 "cannot infer"
+   at its hole, from the `Byte` read by `nth`; not traced.
+3. **LUS9003 in `numbers_read_as_cells`** (`bytes.lus`, `past: ... = _`):
+   `call_node` refits `scalar_word(kind, rep(got.value))` met in a branch
+   where `layout(T)` was split by generalization, where `rep(got.value) :
+   Rep(layout(T))` fits `ScalarRep(kind)` only by the split's equation.
+   The goal over the generalized value is not typed there: `generalized`
+   (`cases.rs`) should not take a value over whose motive does not type,
+   as Lean's `generalize` refuses ("motive is not type correct"). Not
+   fixed yet.
+4. **A defect of conversion older than this unit**:
+   `at < length(contents(tail)) + 1`, in a branch where `at` is
+   `.Successor(at1)`, does not convert with `at1 < length(contents(tail))`
+   (same atom), and the tunings net says the report differs where a
+   function computed in binary answers by its definition: an answer that
+   depends on the tuning. Program:
+   ```
+   ruled_same = function (values: List(u8), at: Natural, inside: at < length(contents(values))) -> Unit {
+       match values { .Nil { .() } .Prepend(_, tail) {
+           match at { .Zero { .() } .Successor(at1) { again: at1 < length(contents(tail)) = inside; .() } } } }
+   };
+   ```
+   With no rule on the atom (`length(values)`) it passes. Run it with
+   `tunings=all` to see the difference.
+5. The coordinator's items 2 to 5 (the `.Reflexivity` in `array`, nested
+   splits, the measure of the cases with written calls, `Bounded` of a
+   ghost array and `Kept` of numbers no closed value gives): not started.
 
-## What is left
+## Answers so far
 
-1. **a6.31, bytes written before the stretch.** An integer across the
-   written bytes and the stretch is `from_numbers` of the numbers written
-   then `take(k, drop(j, values))`, its word proved by the rule
-   `numbers_are_integer_bytes`, as for the bytes written (tried: one
-   change in `integer` and `value_here`). It fails for want of rules the
-   library cannot state where they live: `take(k, contents(numbers(v)))`
-   is `contents(numbers(take(k, v)))`, and `length(numbers(v))` is
-   `length(v)`; `take`, `drop` and `length` are of the prelude, and a rule
-   is stated in the file of its head, while `numbers` is of `bytes.lus`.
-   What I would do: a `map` in the prelude with the rules of `take`,
-   `drop` and `length` through it, `numbers` defined as a `map`, the rules
-   matched where the definition is opened (`rules_in_force.rs`,
-   `Key::Any`); then the integer of the stretch needs no lemma either, and
-   `numbers_at_read_as_integer` goes.
-2. **The two lemma roles** (`numbers_at_read_as_integer`,
-   `number_at_reads_as_byte`): the stretch read at an index, by
-   `map` as above, or by cases (question 3). Reading it by
-   cases needs splits one inside another; the last session saw the
-   writer escape (`Escape::OutOfScope`, `writer/proof.rs`) there. Nested
-   inversions in a goal of equality write and stand (a `match` on a list,
-   then on its tail), so the escape is in what the stretch reading puts
-   in the cases: likely a hypothesis passed as `more` to a part (the word
-   of an integer, a step's local) that a split generalizes over. Not
-   reproduced yet: reproduce it with the stretch read by cases, fix it in
-   the writer with a test of its own, then take the lemmas out.
-3. **`Bounded` of a value whose layout holds no address**, at a variable
-   of an array type (`Bounded(cells)`, `cells: ghost Array(u8, 4)`): it
-   computes to `OnCells` over cells not known, which no computation
-   closes. `proofs.md` asks the bound of each address the value holds, so
-   it holds of none: a lemma of `bytes.lus` by induction, a rule of the
-   goal under the condition that the layout holds no address.
-4. **`Kept` below part 1 over numbers no closed value gives**: `same`
-   needs the word hypotheses of the `Valid` read, which `kept_of` does not
-   pass on.
-5. **The bare list** (question of the coordinator): a step's local given
-   as `long` to `cells_as_array` was written back as the bare list
-   (LUS2001); `array` gives `.Reflexivity`. It is the route unit 41
-   closed in quote (a648e758): a list seen as an array whose proof of
-   length quote cannot write in its scope escapes now (LUS3002), where it
-   was written as its list. So it is a refusal still; what is left is why
-   the step's local is out of the scope a value of the proof is written
-   in. Give `long` as the part again to trace it.
+- **Is `numbers` a map by what it is?** Yes: one byte for each number, in
+  order, is the definition of a map, and so every program that reasons
+  about `numbers` gains the rules of `map`, a window and a length at a
+  time. `contents` is a map by what it is too, but stays its own
+  definition: as a map its rule of `replicate` would be a rule on `map`
+  whose right side applies `each`, which the order of ending does not
+  show to end, and `take` moved inside a map and `replicate` moved
+  through one meet at `take(k, map(f, replicate(n, x)))`, which joins
+  only by truncated arithmetic, which conversion does not do. So the
+  rules through `contents` are stated of `contents(map(..))`.
+- **A `drop` alone is not moved inside a map**: `content_at(drop(n, c), i)`
+  is read as `content_at(c, n + i)` with no condition, and `content_at`
+  of a map has no reading, so the two do not join. A window
+  (`take(k, drop(j, ..))`) overlaps no rule and ends; it is the form
+  `Reads` asks.
+- **"A rule is stated in the file of its head"** protects conversion: two
+  modules that know nothing of each other cannot state rules whose left
+  sides meet, so every critical pair is checked where one of the two can
+  change. For a rule with a condition, which is asked neither to end nor
+  to join, it protects only that the rules on a head are in one file. It
+  did not stand in the way once `numbers` is a map: every rule needed is
+  on a head of the prelude, stated there.
 
-## What was learned
+## Counts
 
-- The rewrite of the matching of rules with a condition on `main`
-  (`da1e4b2c`) reads only the calls that are nodes, and a value is a node
-  as it computes: a call that computes to a value form was never met.
-  A call that computes so only under a refinement (a case of a split),
-  read as written, gave the closure calls whose numbers it split on, and
-  the cases of `tests/memory/cells.lus`, `stepped`, did not end.
-- The LUS9004 the last session saw on `tests/memory/bytes.lus` is gone
-  since unit 26c's part A (a request whose type waited is answered once
-  it is known): the decider waits on nothing there now. The search and a
-  body differed only by the type of the bytes.
+`sh model/rows.sh --count`: not changed by the branch (no `external`
+added); to be run again before the landing.
