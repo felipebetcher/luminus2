@@ -3,8 +3,9 @@
 //! scrutinee of a `match` on an address, `Primitive::Tag`.
 //!
 //! **The rule.** Its parts are the type it states, the cell's `T`; a
-//! token at the cell, looked at and not taken (`Given::looked`): an
-//! access at any part, or a shell where no field covers the tag; and the
+//! token at the cell, looked at and not taken where code runs
+//! (`looks.rs`): an access at any part, or a shell where no field covers
+//! the tag; and the
 //! value `v`, erased, which the token's content is `.Initialized` of. Its
 //! value is `v`, so a `match` on it refines `v` in each branch, and with
 //! it every type that names `v`, the token's among them. The `match` is
@@ -135,17 +136,22 @@ impl Parts for Tag {
                 check.leave();
                 let stated = check.value(&part)?;
                 self.stated = Some((part, stated));
-                // The token is held as a token is, and looked at.
-                check.enter_held(
-                    stated,
-                    Some(luminus_terms::Class::Tracked),
-                    crate::rules::count::Given::looked(),
-                )?;
+                // The token is looked at, and nothing is counted of it
+                // where it is written: the look is one event, below.
+                check.enter_erased();
                 Ok(PartStep::asks(self, PartAt::Any))
             }
             TagPart::Token => {
                 check.take(&part)?;
                 check.leave();
+                // Where code runs the load reads the cell, so its token is
+                // in hand there (`looks.rs`); where nothing runs the tag
+                // is the value the token's type names, and nothing of the
+                // token is read.
+                if check.count.erased == 0 {
+                    let token = check.value(&part)?;
+                    check.look(vec![token], true);
+                }
                 let stated = self.stated.as_ref().ok_or(Wrong::Malformed)?.1;
                 let content = check.tag_content(part.type_(), stated)?;
                 self.token = Some((part, content));
