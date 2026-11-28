@@ -21,7 +21,7 @@
 //!   with a condition run (`instances`, beside `conditional.rs`), each
 //!   fact tried once by its role and the places of its tokens and given
 //!   as an equation or a difference: a node that is the content of an
-//!   access gives `agree` with each other access at its address; two
+//!   access, or the value it holds, gives `agree` with each other access at its address; two
 //!   accesses whose addresses are nodes of one class give `apart`, a
 //!   difference of two sides of one class, so the contradiction where
 //!   their parts sum above 1, and `agree` where the two addresses are one.
@@ -303,7 +303,9 @@ fn of_term(
         let [_, at, content, part] = parts;
         let term = match spoken {
             Spoken::Part => part,
-            Spoken::Content => content,
+            Spoken::Content => crate::heads::content_value(check, content)?
+                .flatten()
+                .unwrap_or(content),
         };
         if !check.converts_as_it_stands(term, value)? {
             continue;

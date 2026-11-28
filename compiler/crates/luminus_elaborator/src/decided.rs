@@ -229,8 +229,16 @@ fn from_hypotheses(
                 let Some(alone) = check.read_hole(&types, type_)? else {
                     return Err(fault(check, goal.at()));
                 };
-                let Searched::Refuted(certificate) = searched(check, goal, &alone.problem)? else {
-                    return Err(fault(check, goal.at()));
+                // Searched again within what the question has left: where
+                // that runs out, the goal stopped, and nothing is a fault.
+                let certificate = match searched(check, goal, &alone.problem)? {
+                    Searched::Refuted(certificate) => certificate,
+                    Searched::Stopped => {
+                        return Ok(Answer::Fails(Failure::Stopped(
+                            luminus_kernel::Budget::Operations,
+                        )));
+                    }
+                    Searched::Holds(_) => return Err(fault(check, goal.at())),
                 };
                 let Ok(read) = luminus_kernel::refutes(&alone.problem, &certificate) else {
                     return Err(fault(check, goal.at()));

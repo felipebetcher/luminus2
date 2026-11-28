@@ -2114,6 +2114,11 @@ fn enter_scope(check: &mut Elaborator<'_>) -> Elab<()> {
                 // An access under the heads of its part and its content.
                 let mut terms = Vec::new();
                 if let Some([_, _, content, part]) = check.access_parts(type_)? {
+                    // A content is kept by the value it holds, which is what
+                    // a hole reads.
+                    let content = crate::heads::content_value(check, content)?
+                        .flatten()
+                        .unwrap_or(content);
                     for (term, spoken) in [(part, Spoken::Part), (content, Spoken::Content)] {
                         let side = side_of(check, term)?;
                         if side != Side::Other {

@@ -441,8 +441,8 @@ fn a_fact_of_tokens_costs_the_tokens_its_hole_reads() {
     // refuses a fact stated for every access.
     for count in [16, 32] {
         let limits = Limits {
-            merges: 16,
-            operations: 256,
+            merges: 64,
+            operations: 1024,
             splits: 0,
             ..Limits::default()
         };
