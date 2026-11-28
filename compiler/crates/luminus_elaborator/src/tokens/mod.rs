@@ -10,9 +10,10 @@
 //! back is in scope, the token found is a variable written where its
 //! binder stood, and the binders its request leaves open are made after
 //! the moves, so a move that gives a new value, as `thaw` its part, is in
-//! their scope. A request whose address is not known there waits as an
-//! unknown for the end of its statement (`unify.rs`, `token`), where only
-//! a token as it stands answers it. A request whose part the deciders
+//! their scope. A request whose address holds an unknown that no binder
+//! of the call stands for waits as an unknown for the end of its
+//! statement (`unify.rs`, `token`), where only a token as it stands
+//! answers it. A request whose part the deciders
 //! cannot compare yet waits with its token, its moves reserved in front
 //! and written once what it waited on is solved (`waiting.rs`).
 //!
@@ -38,7 +39,10 @@
 //! path to here spent
 //! (`Check::spent`). A local bound to a value is read through its value.
 //!
-//! **The answer.** Where the former has an address, the address chooses:
+//! **The answer.** Where the former has an address, the address chooses,
+//! unless it is open, as a binder the call leaves out: then it is an open
+//! argument as any other, and the candidates that answer must stand at
+//! one address (`address.rs`, `at_open_address`). Otherwise
 //! each candidate's is the same as the one asked, by conversion then by
 //! decided equality, apart, or neither. A budget passed on any candidate
 //! keeps the request from being answered (LUS9002); otherwise the pieces
