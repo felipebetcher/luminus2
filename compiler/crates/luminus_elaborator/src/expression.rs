@@ -2270,16 +2270,19 @@ fn met_in_one_binder(
     Ok(met)
 }
 
-/// Which binders the entries of a call leave out: those with no entry
-/// and those given `_`.
+/// Which binders the entries of a call leave out (`left_out`).
 pub(crate) fn left_out_of(check: &Elaborator<'_>, filled: &[Option<Node>]) -> Vec<bool> {
+    filled.iter().map(|&entry| left_out(check, entry)).collect()
+}
+
+/// Whether an entry leaves its binder out: none is written, or `_`,
+/// which asks the checker for the binder at this call as `= _` would
+/// (`language/syntax.md`, `_` at a call). The one answer, for a call over
+/// entries and over operands alike (`fill_and_call`): a token given `_`
+/// is then searched for where a token left out is.
+pub(crate) fn left_out(check: &Elaborator<'_>, entry: Option<Node>) -> bool {
     let statement = check.elaboration.statement;
-    filled
-        .iter()
-        .map(|entry| {
-            entry.is_none_or(|entry| matches!(statement.expression(entry), Expression::Hole))
-        })
-        .collect()
+    entry.is_none_or(|entry| matches!(statement.expression(entry), Expression::Hole))
 }
 
 /// An operand of a call the checker writes for a form of the language,
@@ -2454,7 +2457,11 @@ fn fill_and_call(
     let telescope = check.telescope(function.type_())?;
     let left_out: Vec<bool> = filled
         .iter()
-        .map(|operand| matches!(operand, None | Some(Operand::LeftOut(_))))
+        .map(|operand| match operand {
+            None | Some(Operand::LeftOut(_)) => true,
+            Some(Operand::Node(entry)) => left_out(check, Some(*entry)),
+            Some(Operand::Walked { .. } | Operand::Values { .. }) => false,
+        })
         .collect();
     let last = crate::tokens::given_last(check, &telescope, &left_out)?;
     let step = check.call(Fresh::NEW, function, &subject, count)?;
