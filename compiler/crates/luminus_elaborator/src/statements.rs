@@ -691,14 +691,17 @@ fn member_or_function(
     }
 }
 
-/// A local just bound that has a cell (`places.rs`, `has_cell`), which
-/// its name stands for from here on.
+/// A binding of the source just made: one that hides a variable a loop
+/// in work writes is marked so (`loops.rs`, `hiding`), and one that has a
+/// cell (`places.rs`, `has_cell`) has its name stand for the cell from
+/// here on.
 pub(crate) fn addressed<'s>(
     check: &mut Elaborator<'s>,
     item: Node,
     name: Token,
     binding: Value,
 ) -> Elab<()> {
+    crate::loops::hiding(check, check.elaboration.statement.token_text(name), binding);
     let Value::Local(local) = binding else {
         return Ok(());
     };
@@ -972,14 +975,14 @@ pub(crate) fn bind_written(
     name: Token,
     (type_, constant): (Value, bool),
     value: Node,
-) -> Elab<()> {
+) -> Elab<Value> {
     bind(
         check,
         Some(name),
         Some(Declared::Of(type_, constant)),
         value,
     )
-    .map(|_| ())
+    .map(|(_, local)| local)
 }
 
 /// What gives the value of a statement the checker writes, in place of

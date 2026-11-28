@@ -516,6 +516,9 @@ pub(crate) struct BinderRecord<'s> {
     pub(crate) local: Value,
     /// The local it stands for (`Elaboration::origin_of`).
     origin: Option<Local>,
+    /// Whether it is a binding of the source that hides a variable a
+    /// loop in work writes (`loops.rs`, `hiding`).
+    hides: bool,
 }
 
 /// A comparison kept to the end of the block: it waited on the value of
@@ -882,6 +885,7 @@ impl<'s> Elaboration<'s> {
             parent: self.scope.last().map(|entry| entry.binder),
             local,
             origin,
+            hides: false,
         });
         if let Value::Local(local) = local {
             self.locals.insert(local, binder);
@@ -949,6 +953,61 @@ impl<'s> Elaboration<'s> {
             kept -= 1;
         }
         kept
+    }
+
+    /// The innermost local in scope of a name that `skip` does not pass
+    /// over, by the chain of the entries that hide one another. O(the
+    /// entries of the name passed over).
+    pub(crate) fn innermost_named_unless(
+        &self,
+        name: &str,
+        skip: impl Fn(&Self, Local) -> bool,
+    ) -> Option<Local> {
+        let mut at = *self.innermost.get(name)?;
+        loop {
+            if let Value::Local(local) = self.scope[at].local
+                && !skip(self, local)
+            {
+                return Some(local);
+            }
+            at = self.scope[at].hidden?;
+        }
+    }
+
+    /// Marks the binder of `local` as a binding of the source that hides a
+    /// variable a loop in work writes. O(1).
+    pub(crate) fn mark_hiding(&mut self, local: Local) {
+        if let Some(&binder) = self.locals.get(&local) {
+            self.binders[binder as usize].hides = true;
+        }
+    }
+
+    /// Whether the binder of `local` is a binding that hides a variable a
+    /// loop in work writes (`mark_hiding`). O(1).
+    pub(crate) fn hides(&self, local: Local) -> bool {
+        self.locals
+            .get(&local)
+            .is_some_and(|&binder| self.binders[binder as usize].hides)
+    }
+
+    /// The local entered last stands for `origin` from here on: a write
+    /// of a written variable stands for what the variable stands for, so
+    /// its current value is found by its origin, whatever binding hides
+    /// its name since. O(1).
+    pub(crate) fn stands_for(&mut self, local: Local, origin: Local) {
+        let Some(&binder) = self.locals.get(&local) else {
+            return;
+        };
+        let at = self.binders[binder as usize].level as usize;
+        if self.scope.get(at).map(|entry| entry.local) != Some(Value::Local(local)) {
+            return;
+        }
+        match self.scope[at].hidden_origin {
+            Some(hidden) => self.innermost_of.insert(local, hidden),
+            None => self.innermost_of.remove(&local),
+        };
+        self.binders[binder as usize].origin = Some(origin);
+        self.scope[at].hidden_origin = self.innermost_of.insert(origin, at);
     }
 
     /// The innermost local in scope that stands for an origin, with its

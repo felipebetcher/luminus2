@@ -572,17 +572,43 @@ pub(crate) fn current<'s>(check: &mut Elaborator<'s>, name: &'s str) -> Elab<Typ
     Ok(check.walked_apart(|check| check.variable(Fresh::NEW, local))?)
 }
 
-/// The local that holds the value a name has where the walk stands.
+/// The local that holds the value a name has where the walk stands: the
+/// innermost local of the name that is no binding hiding a variable a
+/// loop in work writes, nor a write of one, which write nothing of the
+/// variable (`language/syntax.md`, Blocks; `hiding`).
 pub(crate) fn current_local<'s>(
     check: &mut Elaborator<'s>,
     name: &'s str,
 ) -> Elab<luminus_kernel::Local> {
-    let Some((Value::Local(local), _)) = local_of(check, name) else {
+    let run = &check.elaboration;
+    let Some(local) =
+        run.innermost_named_unless(name, |run, local| run.hides(run.origin_of(local)))
+    else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
     // A record whose fields were written is the record of them now.
     let node = check.elaboration.statement.root();
     Ok(crate::records::whole(check, node, name, local)?.unwrap_or(local))
+}
+
+/// A binding of the source of `name` to `binding`: where a loop in work
+/// writes a variable of the name and the binding stands in its body, it
+/// hides the variable and writes nothing of it, so the variable's current
+/// value passes over it, and over what writes it (`current_local`). A
+/// write stands for what it writes (`write`), so a write of the binding
+/// is passed over with it.
+pub(crate) fn hiding(check: &mut Elaborator<'_>, name: &str, binding: Value) {
+    let Value::Local(local) = binding else {
+        return;
+    };
+    let run = &check.elaboration;
+    let hides = run
+        .context
+        .iter::<InWork>()
+        .any(|(_, in_work)| in_work.written.contains(&name) && in_work.depth < run.scope.len());
+    if hides {
+        check.elaboration.mark_hiding(local);
+    }
 }
 
 /// The mark of the binder a name is bound to where the walk stands: a
@@ -3160,7 +3186,13 @@ pub(crate) fn write<'s>(
     let type_ = check.local_type(local);
     let type_ = telescoped(check, type_)?;
     let constant = check.is_constant(local);
-    crate::statements::bind_written(check, name, (type_, constant), value)?;
+    let origin = check.elaboration.origin_of(local);
+    let written = crate::statements::bind_written(check, name, (type_, constant), value)?;
+    // The new local stands for what the local it writes stood for, so a
+    // binding that hides the name after it hides no write (`current`).
+    if let Value::Local(written) = written {
+        check.elaboration.stands_for(written, origin);
+    }
     Ok(())
 }
 

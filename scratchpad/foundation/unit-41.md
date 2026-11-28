@@ -25,7 +25,10 @@ function, and `loops.rs` split into writes, labels and loops (`s3 f9`; unit
 - [x] **Unit 22's item**: a call of a loop that does not fit is blamed at
   the call (`loops.rs`, `Jump::call`; `tests/loops/telescope.lus`).
 - [ ] **fill** (a3.29): one cause fixed and set aside, one open (below).
-- [ ] **C**: unit 12, 62 and 24g items, the call that comes back in a
+- [x] **Unit 12's item**: a binding that hides a written variable is
+  passed over at a call (`loops.rs`, `hiding`, `current_local`;
+  `tests/loops/hidden.lus`).
+- [ ] **C**: unit 62 and 24g items, the call that comes back in a
   `tracked` function, the split of `loops.rs`. Not begun.
 - [ ] **The address, the part and the type arguments** of a carried token
   as parts (below).
@@ -55,7 +58,32 @@ function, and `loops.rs` split into writes, labels and loops (`s3 f9`; unit
    that captures (`concurrency/orders`). The opened binder is no
    hypothesis (`unify.rs`, `enter_scope`): the stage of hypotheses found
    a binder left out among its fields (`concurrency/sequential_region`).
-   The nine pass with every pair.
+   The nine pass with every pair. The whole `net=meetings pairs=all`
+   then failed on one program and the table:
+   - `tokens/fractional` (`generic_halves`, `generic_joined`, LUS7001
+     `CaptureOfFactNotObjective`, under `through-loop` and each pair
+     with it). The same class as `orders`, which `solved_to_part` does not
+     reach: a part applied, `?p(o)`, is written straight into terms
+     during the walk (the arguments of an instance's call, the family
+     of `Fractional` the checker writes), not through a binder solved to
+     it, so the frozen term holds `(ghost function (o) { content })(o)`,
+     and `Capturable(Content(T))` fails for a type variable `T`. The fix
+     to build, in place of `solved_to_part`: quote writes a part applied
+     through a stand-in, a new unknown of the scope it writes in, solved
+     to the application, for an unknown the elaborator marks so (an
+     entry's flag, set for each part when its head is made), and records
+     each; once the head is decided, each stand-in's solution is written
+     again from its value (`Check::solution_written_again`), which holds
+     no function. Where the application's term reads a binder the quote
+     opened itself, as inside a part's own solution, no stand-in is made:
+     that solution stands only in the binders' types, which capture
+     nothing (`count.rs`, a lambda in a type). The general form, a beta
+     step in the freeze (`luminus_terms`, `block.rs`, `children` at an
+     application whose head is an unknown solved to a function), needs a
+     substitution the freezer does not have: it only raises.
+   - The table of meetings: two pairs gained a statement (`another-module`
+     and `loop` each with one feature, `r` to `p`). Run the test with
+     `write-table` once the rest passes.
 1. **fill.** Two changes are written and set aside, not committed: in
    `call.rs`, `left_out`, a token found last is checked as a `_` written
    there is (`expression::checked`, which casts along a fact), so
@@ -98,23 +126,6 @@ function, and `loops.rs` split into writes, labels and loops (`s3 f9`; unit
        access: Access(buffer, append(replicate(k, Content.Initialized(value)), replicate(truncated_difference(n, k), .Uninitialized))),
        full: append(replicate(k, Content.Initialized(value)), replicate(truncated_difference(n, k), .Uninitialized)) == replicate(n, .Initialized(value)))
        -> (access: Access(buffer, [value; n])) { (access) };
-   ```
-2. **Unit 12: a binding that hides a written variable.** The defect is
-   real: in the program below the call passes the `i = 0` that hides the
-   written `i` (LUS5005, "`natural(i✝)` = 0"). `loops.rs`, `current`, reads
-   the innermost local of the name (`local_of`); it should read the
-   written variable's current local. The program goes to
-   `tests/loops/hidden.lus` with the fix.
-   ```lus
-   hidden = function (n: u64, small: n < 100) -> u64 {
-       i: u64 = 0;
-       loop step {
-           .Yes = i < n else { .No { i } };
-           mutable i = i + 1;
-           i = 0;
-           step()
-       }
-   };
    ```
 3. **The address, the part and the type arguments.** `syntax.md` says only
    the former is never opened; on the branch the address, the part and the
