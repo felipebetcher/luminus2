@@ -425,7 +425,7 @@ impl<'s> Check<'s> {
     /// block in work is forgotten, since its declaration and whether it
     /// unfolds may not be the same (`answers.rs`).
     pub(crate) fn position_moved(&mut self) {
-        self.state.region.position_moved();
+        self.state.region.position_moved(&mut self.memos);
     }
 
     /// The mentions logged since they were last taken, in the order

@@ -808,7 +808,8 @@ impl<'s> Check<'s> {
             return Ok(None);
         }
         let value = Value::Neutral(neutral);
-        let weak = self.nested(|check| check.state.weak_head(&check.work, value))?;
+        let weak =
+            self.nested(|check| Ok::<_, Wrong>(check.state.weak_head(&check.work, value)?))?;
         if !self.is_stuck(weak) {
             return Ok(None);
         }

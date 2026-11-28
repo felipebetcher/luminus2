@@ -355,6 +355,17 @@ impl<'s> Writer<'s> {
     }
 }
 
+/// A writer is read as its builder: evaluation reads the block in work
+/// through it (`luminus_values`), and only the rules write through the
+/// writer.
+impl<'s> std::ops::Deref for Writer<'s> {
+    type Target = TermBuilder<'s>;
+
+    fn deref(&self) -> &TermBuilder<'s> {
+        &self.builder
+    }
+}
+
 impl<'s> luminus_terms::Imports<'s> for Writer<'s> {
     fn imported(&self, import: Import) -> (&'s Arc<Block>, Member) {
         self.builder.imported(import)

@@ -22,20 +22,20 @@ use luminus_terms::Read as _;
 
 use luminus_terms::{Depth, Form, Index, Inside, Term};
 
-use crate::rules::evaluate::State;
-use crate::rules::run::Wrong;
-use crate::rules::value::{ClosureNode, Environment, Instance, Value};
-use crate::writer::builder::Writer;
+use crate::evaluate::State;
+use crate::limits::Wrong;
+use crate::value::{ClosureNode, Environment, Instance, Value};
+use luminus_terms::TermBuilder;
 
 /// The mark of a variable read whole, in the place of a field.
-pub(crate) const WHOLE: u32 = u32::MAX;
+pub const WHOLE: u32 = u32::MAX;
 
 /// What two closures of one term are compared at (`convert.rs`): the
 /// `inner` values innermost of their environments, each whole, then what
 /// the term reads of the values outside those (`State::reads`), or each
 /// of them whole where the term may read all it sees.
 #[derive(Clone, Copy)]
-pub(crate) struct TermReads {
+pub struct TermReads {
     inner: u32,
     /// How many values are compared whole before the reads.
     whole: u32,
@@ -45,7 +45,7 @@ pub(crate) struct TermReads {
 
 impl TermReads {
     /// How many values are compared.
-    pub(crate) fn count(self) -> u32 {
+    pub fn count(self) -> u32 {
         self.whole + self.entries.1
     }
 }
@@ -54,9 +54,9 @@ impl<'s> State<'s> {
     /// Each part of a term, one level deep, with how many binders of the
     /// term stand around it. A variable, a mention, a sort and an unknown
     /// have none.
-    pub(crate) fn parts(
+    pub fn parts(
         &self,
-        work: &Writer<'s>,
+        work: &TermBuilder<'s>,
         instance: Instance,
         term: Term,
         part: &mut dyn FnMut(Term, u32),
@@ -68,9 +68,9 @@ impl<'s> State<'s> {
     /// What a closure of a term is compared at with another closure of
     /// it, `inner` values of its environment innermost compared whole
     /// (`TermReads`). O(1) once the term's reads are kept.
-    pub(crate) fn term_reads(
+    pub fn term_reads(
         &mut self,
-        work: &Writer<'s>,
+        work: &TermBuilder<'s>,
         closure: ClosureNode,
         inner: u32,
         past_scrutinee: bool,
@@ -93,7 +93,7 @@ impl<'s> State<'s> {
     /// The value at `at` of what a closure of a term is compared at, in
     /// the environment of the closure, and the field it is read by or
     /// `WHOLE`. O(the frames walked).
-    pub(crate) fn read_at(
+    pub fn read_at(
         &self,
         reads: TermReads,
         environment: Environment,
@@ -115,9 +115,9 @@ impl<'s> State<'s> {
     /// the term holds an unsolved unknown: it may read all it sees. With
     /// `past_scrutinee` the term is a `match` and its scrutinee is not
     /// walked: what the `match` waits on is compared apart.
-    pub(crate) fn reads(
+    pub fn reads(
         &mut self,
-        work: &Writer<'s>,
+        work: &TermBuilder<'s>,
         closure: ClosureNode,
         past_scrutinee: bool,
     ) -> Result<Option<(u32, u32)>, Wrong> {

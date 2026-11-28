@@ -255,7 +255,7 @@ const DECIDERS: &[Decider] = &[
     // value that waits for another question, said beside it.
     (
         "type_of_waiting(",
-        "luminus_rules/",
+        "luminus_rules/|luminus_values/",
         &[
             (
                 "luminus_rules/src/rules/convert.rs the module",
@@ -430,7 +430,7 @@ const DECIDERS: &[Decider] = &[
     // back (`FactRead::Owed`).
     (
         "FactAsked::",
-        "luminus_rules/",
+        "luminus_rules/|luminus_values/",
         &[
             (
                 "luminus_rules/src/rules/judgment.rs method fact_answering",
@@ -453,7 +453,7 @@ const DECIDERS: &[Decider] = &[
     // rules name the judgment.
     (
         "Judgment::OneValue",
-        "luminus_rules/",
+        "luminus_rules/|luminus_values/",
         &[
             (
                 "luminus_rules/src/rules/judgment.rs method one_value_walk",
@@ -494,42 +494,42 @@ const DECIDERS: &[Decider] = &[
     // beside the block of another.
     (
         "Global {",
-        "luminus_rules/",
+        "luminus_rules/|luminus_values/",
         &[
             (
-                "luminus_rules/src/rules/evaluate.rs method resolve_in",
+                "luminus_values/src/evaluate.rs method resolve_in",
                 "the member a target of a block names",
             ),
             (
-                "luminus_rules/src/rules/numbers.rs method companion",
+                "luminus_values/src/numbers.rs method companion",
                 "the member a known name names in its own block",
             ),
             (
-                "luminus_rules/src/rules/evaluate.rs method constructor_globals",
+                "luminus_values/src/evaluate.rs method constructor_globals",
                 "the constructors a former's declaration names",
             ),
             (
-                "luminus_rules/src/rules/evaluate.rs method former_of",
+                "luminus_values/src/evaluate.rs method former_of",
                 "the former a constructor's declaration names",
             ),
             (
-                "luminus_rules/src/rules/value.rs method constructor_mentions",
+                "luminus_values/src/value.rs method constructor_mentions",
                 "the constructors a former's declaration names, at its reading",
             ),
             (
-                "luminus_rules/src/rules/value.rs method constructor_mention",
+                "luminus_values/src/value.rs method constructor_mention",
                 "the constructor a former's declaration names, at its reading",
             ),
             (
-                "luminus_rules/src/rules/value.rs method former_mention",
+                "luminus_values/src/value.rs method former_mention",
                 "the former a constructor's declaration names, at its reading",
             ),
             (
-                "luminus_rules/src/rules/evaluate.rs the module",
+                "luminus_values/src/evaluate.rs the module",
                 "the result type of a function, no member paired",
             ),
             (
-                "luminus_rules/src/rules/value.rs the module",
+                "luminus_values/src/value.rs the module",
                 "the type itself and the result type of a function",
             ),
         ],
@@ -608,18 +608,18 @@ const DECIDERS: &[Decider] = &[
     ),
     (
         "Declaration::Constructor",
-        "luminus_rules/",
+        "luminus_rules/|luminus_values/",
         &[
             (
-                "luminus_rules/src/rules/evaluate.rs method taken",
+                "luminus_values/src/evaluate.rs method taken",
                 "the one answer: which constructor a value a match, a statement or a reader of one takes apart is of",
             ),
             (
-                "luminus_rules/src/rules/evaluate.rs method constructor_of",
+                "luminus_values/src/evaluate.rs method constructor_of",
                 "the one answer: whether a value is written with a constructor, for a cast and a row of Equal",
             ),
             (
-                "luminus_rules/src/rules/evaluate.rs method former_of",
+                "luminus_values/src/evaluate.rs method former_of",
                 "the one answer: the former of a constructor, a member of its block",
             ),
             (
@@ -631,11 +631,11 @@ const DECIDERS: &[Decider] = &[
                 "a value of the Integer the rules know, by its former",
             ),
             (
-                "luminus_rules/src/rules/numbers.rs method natural_constructor",
+                "luminus_values/src/numbers.rs method natural_constructor",
                 "a value of the Natural the rules know, by its former",
             ),
             (
-                "luminus_rules/src/rules/value.rs method former_mention",
+                "luminus_values/src/value.rs method former_mention",
                 "the former of a constructor as a mention, read where the constructor is",
             ),
             (
@@ -676,14 +676,14 @@ const DECIDERS: &[Decider] = &[
     ),
     (
         ".plain",
-        "luminus_rules/",
+        "luminus_rules/|luminus_values/",
         &[
             (
-                "luminus_rules/src/rules/value.rs method neutral",
+                "luminus_values/src/value.rs method neutral",
                 "where the bit is made",
             ),
             (
-                "luminus_rules/src/rules/value.rs method piece_of",
+                "luminus_values/src/value.rs method piece_of",
                 "the one answer: a projection or an application of a variable",
             ),
             (
@@ -695,7 +695,7 @@ const DECIDERS: &[Decider] = &[
                 "a neutral that holds no match has no match to take by its indices",
             ),
             (
-                "luminus_rules/src/rules/evaluate.rs method waits_on_its_head",
+                "luminus_values/src/evaluate.rs method waits_on_its_head",
                 "a spine of calls and projections on a variable opens by no rule",
             ),
             (
@@ -907,7 +907,7 @@ const DECIDERS: &[Decider] = &[
     // alone took a `match` on such a name for one that runs.
     (
         "Origin::Constant",
-        "luminus_rules/",
+        "luminus_rules/|luminus_values/",
         &[
             (
                 "luminus_rules/src/rules/constant.rs method is_constant",
@@ -1090,7 +1090,7 @@ const DECIDERS: &[Decider] = &[
     // met an unknown not solved yet (`convert.rs`, `No`).
     (
         "No { made",
-        "luminus_rules/",
+        "luminus_rules/|luminus_values/",
         &[(
             "luminus_rules/src/rules/convert.rs method different_after",
             "the one maker of a difference, from the reading that found it",
@@ -1800,7 +1800,7 @@ const DECIDERS: &[Decider] = &[
     // checked states.
     (
         ".branch_with(",
-        "luminus_rules/",
+        "luminus_rules/|luminus_values/",
         &[
             (
                 "luminus_rules/src/writer/builder.rs method write_branch",
@@ -1826,7 +1826,7 @@ const DECIDERS: &[Decider] = &[
     ),
     (
         "bound_equations(",
-        "luminus_rules/",
+        "luminus_rules/|luminus_values/",
         &[
             (
                 "luminus_rules/src/rules/matching.rs the module",
@@ -1948,12 +1948,12 @@ const CONSTANTS: &[(&str, &[&str], &str)] = &[
          (language/compilation.md, Layout)",
     ),
     (
-        "luminus_rules/src/rules/reads.rs",
+        "luminus_values/src/reads.rs",
         &["WHOLE"],
         "a mark: a variable read whole, not a field of it",
     ),
     (
-        "luminus_rules/src/rules/evaluate.rs",
+        "luminus_values/src/evaluate.rs",
         &["EVERY"],
         "tuning: how often the bound of space is asked, which refuses the same at \
          any spacing since it is asked again after each collection",
@@ -2135,7 +2135,7 @@ fn each_table_read_by_place_is_checked_at_a_role() {
     let read = |path: &str| std::fs::read_to_string(crates.join(path)).expect("a source is read");
     let mut tables = Vec::new();
     // The enums of `enumeration!`, a name alone on its line before `{`.
-    let enumerations = strip(&read("luminus_rules/src/rules/enumerations.rs"));
+    let enumerations = strip(&read("luminus_values/src/enumerations.rs"));
     let mut rest = enumerations.as_str();
     while let Some(at) = rest.find("enumeration! {") {
         rest = &rest[at + "enumeration! {".len()..];
@@ -2174,12 +2174,13 @@ fn each_table_read_by_place_is_checked_at_a_role() {
 
 /// Each place where a pattern that decides a question is matched, by its
 /// file and the innermost function around it, that is no place the
-/// table lists. And each listed place where it is not.
+/// table lists. And each listed place where it is not. `within` is the
+/// prefixes of the files read, split by `|`.
 fn decided(pattern: &str, within: &str, places: &[(&str, &str)]) -> (Vec<String>, Vec<String>) {
     let mut found = BTreeSet::new();
     for file in sources() {
         let name = name_of(&file);
-        if !name.starts_with(within) {
+        if !within.split('|').any(|prefix| name.starts_with(prefix)) {
             continue;
         }
         let text = strip(&std::fs::read_to_string(&file).expect("a source is read"));
@@ -2696,6 +2697,14 @@ const COSTLESS: &[(&str, &str)] = &[
         "the modules of the crate and what it exports",
     ),
     ("luminus_rules/src/rules/mod.rs", "the modules of the rules"),
+    (
+        "luminus_values/src/lib.rs",
+        "the modules of the crate and what it exports",
+    ),
+    (
+        "luminus_values/src/limits.rs",
+        "types: the limits of a check and what evaluation refuses",
+    ),
     (
         "luminus_rules/src/rules/run.rs",
         "types: what a rule answers and the limits of a check",

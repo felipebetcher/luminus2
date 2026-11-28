@@ -121,15 +121,15 @@ use std::sync::Arc;
 
 use luminus_structures::{GrowingStack, deeper};
 
-use crate::rules::collect::Visitor;
-use crate::rules::run::{Collection, Limits, Shortcuts, Wrong};
-use crate::rules::value::{
+use crate::collect::Visitor;
+use crate::limits::{Collection, Limits, Shortcuts, Wrong};
+use crate::value::{
     Arguments, Closure, ClosureNode, Elimination, Environment, Flexible, FlexibleNode, Frame,
     Global, Head, Instance, InstanceNode, LiteralNode, Mention, Neutral, ReadingStart, Region,
     Rigid, RigidNode, Since, Source, Suspended, SuspensionNode, Value,
 };
-use crate::writer::builder::Writer;
 use luminus_structures::Set;
+use luminus_terms::TermBuilder;
 
 struct SourceNode<'s> {
     /// None for the block in work.
@@ -139,7 +139,7 @@ struct SourceNode<'s> {
 }
 
 /// What `State::mark` keeps, to come back to.
-pub(crate) struct StateMark<'s> {
+pub struct StateMark<'s> {
     limits: Limits,
     pending: usize,
     computing: bool,
@@ -158,18 +158,18 @@ pub(crate) struct StateMark<'s> {
 }
 
 /// The state of one check, apart from who runs it.
-pub(crate) struct State<'s> {
-    pub(crate) region: Region,
+pub struct State<'s> {
+    pub region: Region,
     sources: Vec<SourceNode<'s>>,
     /// The reading of the block in work.
-    pub(crate) root: Instance,
+    pub root: Instance,
     /// The limits of the definition in work (`within`): its budgets,
     /// which only refuse, and the tuning.
-    pub(crate) limits: Limits,
+    pub limits: Limits,
     /// The steps left of `limits.steps`.
-    pub(crate) steps: u64,
+    pub steps: u64,
     /// The stack the walks of the check nest on (`nested`).
-    pub(crate) stack: GrowingStack,
+    pub stack: GrowingStack,
     /// The stack of the machine of evaluation: empty between two runs
     /// of it.
     pending: Vec<Pending>,
@@ -177,12 +177,12 @@ pub(crate) struct State<'s> {
     /// binary, and a head of the arithmetic of conversion. The check of
     /// the equations that define such a function turns it off, so that
     /// the definition alone answers (`known.rs`, `stated_computed`).
-    pub(crate) computing: bool,
+    pub computing: bool,
     /// Whether the rules run what the checker computes, with its memory:
     /// there an allocation never fails (`equation.rs`, `allocated_call`).
-    pub(crate) checker: bool,
+    pub checker: bool,
     /// The shortcuts the rules take.
-    pub(crate) shortcuts: Shortcuts,
+    pub shortcuts: Shortcuts,
     collection: Collection,
     /// How many young nodes the last collection of the run in work
     /// left.
@@ -195,31 +195,31 @@ pub(crate) struct State<'s> {
     running: bool,
     /// Whether two calls of one definition that wait are compared by their
     /// arguments (`Check::at_last`).
-    pub(crate) at_last: bool,
+    pub at_last: bool,
     /// The source of each block of types the rules write themselves, once
     /// it is read, by the address of the block.
     own_blocks: Vec<(*const Block, Source)>,
     /// How many comparisons that set levels aside are in work
     /// (`Check::levels_aside`).
-    pub(crate) levels_aside: u32,
+    pub levels_aside: u32,
     /// The pairs of equalities of types whose rows a comparison is
     /// inside of, the outermost first (`convert.rs`, `compare_equalities`).
-    pub(crate) rows_in_work: Vec<[Value; 2]>,
+    pub rows_in_work: Vec<[Value; 2]>,
     /// How many rows of equalities a comparison is inside of.
-    pub(crate) rows_depth: u32,
+    pub rows_depth: u32,
     /// The pairs of the terms of two `match`es, or of two sequences
     /// stopped at a statement that takes a value apart, whose branches a
     /// comparison is inside of (`convert.rs`, `arms_begin`).
-    pub(crate) matches_in_work: Vec<[(Instance, Term); 2]>,
+    pub matches_in_work: Vec<[(Instance, Term); 2]>,
     /// Where the rules stand on the clock of the block in work.
-    pub(crate) standing: Standing,
+    pub standing: Standing,
 }
 
 /// Where the rules stand in the block in work: after all it wrote, with
 /// the `type` whose constructors are being written, which whoever drives
 /// the rules says (`Check::forming`).
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Standing {
+pub struct Standing {
     /// The `type` whose constructors are being written, which lacks some
     /// of them: its class is not final.
     forming: Option<luminus_terms::Member>,
@@ -231,7 +231,7 @@ impl Standing {
 
 /// What is known of the kind of a function type.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum Kinding {
+pub enum Kinding {
     Is(Kind),
     /// The least kind so far, of a function type that reads a `type` of
     /// the block that lacks constructors, and the unknown that stands
@@ -353,7 +353,7 @@ const _: () = assert!(size_of::<Pending>() <= 40);
 
 /// How many copies of its item an array that repeats one holds, as
 /// whoever asks for its value knows it (`State::array_at`).
-pub(crate) enum Copies {
+pub enum Copies {
     /// The count as it stands, which the machine does not force.
     AsItStands,
     /// A closed number a rule that compares computed.
@@ -380,7 +380,7 @@ fn makes_a_node(form: Form<'_, Unknown>) -> bool {
 /// Whether a value is the weak head of whatever opens to it under every
 /// refinement: no neutral, no variable and no unknown, which may go on
 /// once a variable is defined or an unknown solved.
-pub(crate) fn is_whole(value: Value) -> bool {
+pub fn is_whole(value: Value) -> bool {
     !matches!(
         value,
         Value::Neutral(_) | Value::Local(_) | Value::Unknown(_) | Value::Suspended(_)
@@ -453,7 +453,7 @@ impl Pending {
 }
 
 impl<'s> State<'s> {
-    pub(crate) fn new(mut region: Region, limits: Limits) -> Self {
+    pub fn new(mut region: Region, limits: Limits) -> Self {
         region.clear();
         let root = Instance(region.instances.push(InstanceNode {
             source: Source(0),
@@ -489,7 +489,7 @@ impl<'s> State<'s> {
 
     /// Says which `type` of the block in work has its constructors being
     /// written, if one has.
-    pub(crate) fn forming(
+    pub fn forming(
         &mut self,
         former: Option<luminus_terms::Member>,
     ) -> Option<luminus_terms::Member> {
@@ -500,13 +500,13 @@ impl<'s> State<'s> {
     /// is whole: the block states how it ends (`termination.rs`). The
     /// rules stand after all the block wrote. Only then does it unfold
     /// inside its block. O(1).
-    pub(crate) fn whole(&self, root: &impl Read, member: luminus_terms::Member) -> bool {
+    pub fn whole(&self, root: &impl Read, member: luminus_terms::Member) -> bool {
         root.termination(member).is_some()
     }
 
     /// Whether a `type` of the block in work has every constructor it
     /// will have where the rules stand. O(1).
-    pub(crate) fn former_whole(&self, member: luminus_terms::Member) -> bool {
+    pub fn former_whole(&self, member: luminus_terms::Member) -> bool {
         self.standing.forming != Some(member)
     }
 
@@ -529,7 +529,7 @@ impl<'s> State<'s> {
     /// is a source the answers kept by block are keyed by, which outlive
     /// a rollback, so a source is never numbered again for another. The stack the walks nest on is as deep again once the walk
     /// that took the mark returns to it, whatever ended what it called.
-    pub(crate) fn mark(&self) -> StateMark<'s> {
+    pub fn mark(&self) -> StateMark<'s> {
         let Self {
             region: _,
             sources: _,
@@ -574,7 +574,7 @@ impl<'s> State<'s> {
         }
     }
 
-    pub(crate) fn back(&mut self, mark: StateMark<'s>) {
+    pub fn back(&mut self, mark: StateMark<'s>) {
         let StateMark {
             limits,
             pending,
@@ -611,7 +611,7 @@ impl<'s> State<'s> {
     /// From here on, the check spends within `limits`: each budget
     /// whole again, as a definition begins (`language/errors.md`,
     /// Limits). The tuning stays that of the check.
-    pub(crate) fn within(&mut self, limits: Limits) {
+    pub fn within(&mut self, limits: Limits) {
         self.limits = Limits {
             tuning: self.limits.tuning,
             ..limits
@@ -620,25 +620,25 @@ impl<'s> State<'s> {
         self.stack.limit(limits.stack);
     }
 
-    pub(crate) fn step(&mut self) -> Result<(), Wrong> {
+    pub fn step(&mut self) -> Result<(), Wrong> {
         self.steps = self
             .steps
             .checked_sub(1)
-            .ok_or(Wrong::Bound(crate::Budget::Steps))?;
+            .ok_or(Wrong::Bound(crate::limits::Budget::Steps))?;
         Ok(())
     }
 
     /// One level of a walk that nests, on a stack that grows: refused
     /// where the stack may grow no more.
-    pub(crate) fn nested<T, E: From<Wrong>>(
+    pub fn nested<T, E: From<Wrong>>(
         &mut self,
         inside: impl FnOnce(&mut Self) -> Result<T, E>,
     ) -> Result<T, E> {
         deeper(self, |state| &mut state.stack, inside)
-            .unwrap_or_else(|| Err(Wrong::Bound(crate::Budget::Stack).into()))
+            .unwrap_or_else(|| Err(Wrong::Bound(crate::limits::Budget::Stack).into()))
     }
 
-    pub(crate) fn block(&self, instance: Instance) -> Option<&'s Block> {
+    pub fn block(&self, instance: Instance) -> Option<&'s Block> {
         self.sources[self.region.instances[instance.0].source.0 as usize]
             .block
             .map(|block| &**block)
@@ -646,7 +646,7 @@ impl<'s> State<'s> {
 
     /// The value of a binding, for a rule that reads it. None for a
     /// variable.
-    pub(crate) fn opened_local(&mut self, local: crate::rules::value::Local) -> Option<Value> {
+    pub fn opened_local(&mut self, local: crate::value::Local) -> Option<Value> {
         let node = &mut self.region.locals[local.0];
         if node.refined {
             self.region.read_refined(Some(local));
@@ -656,7 +656,7 @@ impl<'s> State<'s> {
 
     /// Whether a definition is stated or known to be an action: one that
     /// is not decided yet is read as none.
-    pub(crate) fn is_action(&self, work: &Writer<'s>, global: Global) -> bool {
+    pub fn is_action(&self, work: &TermBuilder<'s>, global: Global) -> bool {
         match self.sources[global.source.0 as usize].block {
             None => {
                 self.region.read_position();
@@ -672,11 +672,7 @@ impl<'s> State<'s> {
     /// Whether a definition is a function the checker runs: its body is
     /// a function of that kind, which the function states whatever way
     /// its declared type is written. O(1), and nothing is evaluated.
-    pub(crate) fn runs_in_checker(
-        &self,
-        work: &Writer<'s>,
-        mention: crate::rules::value::Mention,
-    ) -> bool {
+    pub fn runs_in_checker(&self, work: &TermBuilder<'s>, mention: crate::value::Mention) -> bool {
         let Some(Declaration::Definition { body, .. }) = self.declaration(work, mention.global())
         else {
             return false;
@@ -691,7 +687,7 @@ impl<'s> State<'s> {
     }
 
     /// Whether a member is stated to give a proof at any arguments. O(1).
-    pub(crate) fn gives_proof(&self, work: &Writer<'s>, global: Global) -> bool {
+    pub fn gives_proof(&self, work: &TermBuilder<'s>, global: Global) -> bool {
         match self.sources[global.source.0 as usize].block {
             None => work.gives_proof(global.member),
             Some(block) => block.gives_proof(global.member),
@@ -700,7 +696,7 @@ impl<'s> State<'s> {
 
     /// Whether a definition is stated to unfold only on closed arguments
     /// (`language/theory.md`, Conversion and equality). O(1).
-    pub(crate) fn only_when_closed(&self, work: &Writer<'s>, global: Global) -> bool {
+    pub fn only_when_closed(&self, work: &TermBuilder<'s>, global: Global) -> bool {
         match self.sources[global.source.0 as usize].block {
             None => work.only_when_closed(global.member),
             Some(block) => block.only_when_closed(global.member),
@@ -717,11 +713,11 @@ impl<'s> State<'s> {
     ///
     /// Time and space: O(the values reached), each once, on a stack of
     /// its own.
-    pub(crate) fn closed_as_they_stand(&mut self, arguments: Arguments) -> Result<bool, Wrong> {
-        use crate::rules::value::Elimination;
+    pub fn closed_as_they_stand(&mut self, arguments: Arguments) -> Result<bool, Wrong> {
+        use crate::value::Elimination;
         let mut stack = Vec::new();
         let mut seen: Set<Value> = Set::default();
-        let environment = |region: &crate::rules::value::Region,
+        let environment = |region: &crate::value::Region,
                            stack: &mut Vec<Value>,
                            mut at: Environment|
          -> Result<(), Wrong> {
@@ -738,7 +734,7 @@ impl<'s> State<'s> {
             }
             Ok(())
         };
-        let push = |region: &crate::rules::value::Region,
+        let push = |region: &crate::value::Region,
                     stack: &mut Vec<Value>,
                     given: Arguments|
          -> Result<(), Wrong> {
@@ -821,7 +817,7 @@ impl<'s> State<'s> {
     /// types the rules write themselves (`equality.rs`). The block is one
     /// source of the check, however often it is asked. O(those blocks),
     /// which are a handful.
-    pub(crate) fn reading_of(&mut self, block: &'s Arc<Block>) -> Result<Instance, Wrong> {
+    pub fn reading_of(&mut self, block: &'s Arc<Block>) -> Result<Instance, Wrong> {
         let address = Arc::as_ptr(block);
         let known = self.own_blocks.iter().find(|own| own.0 == address);
         let source = match known {
@@ -841,23 +837,23 @@ impl<'s> State<'s> {
     }
 
     /// The block of a source; none for the block in work.
-    pub(crate) fn block_at(&self, source: Source) -> Option<&'s Arc<Block>> {
+    pub fn block_at(&self, source: Source) -> Option<&'s Arc<Block>> {
         self.sources[source.0 as usize].block
     }
 
     /// The block of a member; none for the block in work.
-    pub(crate) fn block_of(&self, global: Global) -> Option<&'s Arc<Block>> {
+    pub fn block_of(&self, global: Global) -> Option<&'s Arc<Block>> {
         self.sources[global.source.0 as usize].block
     }
 
     /// The mention an instance is read under; none for the block in work.
-    pub(crate) fn under(&self, instance: Instance) -> Option<(Instance, Option<Site>)> {
+    pub fn under(&self, instance: Instance) -> Option<(Instance, Option<Site>)> {
         self.region.instances[instance.0].under
     }
 
-    pub(crate) fn form<'a>(
+    pub fn form<'a>(
         &self,
-        work: &'a Writer<'s>,
+        work: &'a TermBuilder<'s>,
         instance: Instance,
         term: Term,
     ) -> Form<'a, Unknown>
@@ -872,9 +868,9 @@ impl<'s> State<'s> {
 
     /// The branch a `match` takes for the constructor of a number: its
     /// own, or the default one.
-    pub(crate) fn branch<'a>(
+    pub fn branch<'a>(
         &self,
-        work: &'a Writer<'s>,
+        work: &'a TermBuilder<'s>,
         closure: ClosureNode,
         arm: Arm,
     ) -> Result<BranchForm<'a>, Wrong>
@@ -903,9 +899,9 @@ impl<'s> State<'s> {
     /// The kind of a function or of a function type, how many binders it
     /// has, and its body or its result. A tuple type has its fields for
     /// binders and nothing under them.
-    pub(crate) fn shape(
+    pub fn shape(
         &self,
-        work: &Writer<'s>,
+        work: &TermBuilder<'s>,
         closure: ClosureNode,
     ) -> Result<(Kinded<Unknown>, usize, Option<Term>), Wrong> {
         match self.form(work, closure.instance, closure.term) {
@@ -924,9 +920,9 @@ impl<'s> State<'s> {
         }
     }
 
-    pub(crate) fn binder(
+    pub fn binder(
         &self,
-        work: &Writer<'s>,
+        work: &TermBuilder<'s>,
         closure: ClosureNode,
         position: usize,
     ) -> Result<Binder, Wrong> {
@@ -943,9 +939,9 @@ impl<'s> State<'s> {
     }
 
     /// The text of a name of the block a closure reads.
-    pub(crate) fn text<'a>(
+    pub fn text<'a>(
         &self,
-        work: &'a Writer<'s>,
+        work: &'a TermBuilder<'s>,
         closure: ClosureNode,
         name: luminus_terms::Name,
     ) -> &'a str
@@ -963,9 +959,9 @@ impl<'s> State<'s> {
     /// aside, in the order of the numbers, and whether there is a default
     /// one. The proof a `match` on a quotient holds is no branch of
     /// these: no value reads it.
-    pub(crate) fn match_branches(
+    pub fn match_branches(
         &self,
-        work: &Writer<'s>,
+        work: &TermBuilder<'s>,
         closure: ClosureNode,
     ) -> Result<(Vec<(u32, usize)>, bool), Wrong> {
         let Form::Match {
@@ -988,9 +984,9 @@ impl<'s> State<'s> {
     /// the sequence of a closure: the constructor it is for, those its
     /// other branches are for, and whether it has a default branch.
     /// O(the branches).
-    pub(crate) fn take_arms(
+    pub fn take_arms(
         &self,
-        work: &Writer<'s>,
+        work: &TermBuilder<'s>,
         closure: ClosureNode,
         cursor: u32,
     ) -> Result<(u32, Vec<u32>, bool), Wrong> {
@@ -1018,9 +1014,9 @@ impl<'s> State<'s> {
 
     /// The body of an arm of the `match` of a closure at values for the
     /// names it binds.
-    pub(crate) fn enter_branch(
+    pub fn enter_branch(
         &mut self,
-        work: &Writer<'s>,
+        work: &TermBuilder<'s>,
         closure: ClosureNode,
         arm: Arm,
         values: &[Value],
@@ -1032,9 +1028,9 @@ impl<'s> State<'s> {
     /// The body of an arm of the `match` of a closure, with the
     /// environment of values for the fields it binds and of new
     /// variables for its hypotheses, not evaluated.
-    pub(crate) fn branch_body(
+    pub fn branch_body(
         &mut self,
-        work: &Writer<'s>,
+        work: &TermBuilder<'s>,
         closure: ClosureNode,
         arm: Arm,
         values: &[Value],
@@ -1070,9 +1066,9 @@ impl<'s> State<'s> {
     /// which variable stands for it changes no comparison.
     ///
     /// Time and space: O(1) with no hypothesis, else O(the names).
-    pub(crate) fn under_names(
+    pub fn under_names(
         &mut self,
-        work: &Writer<'s>,
+        work: &TermBuilder<'s>,
         instance: Instance,
         outside: Environment,
         fields: u32,
@@ -1097,12 +1093,12 @@ impl<'s> State<'s> {
     /// Gives the values of a frame after its first `before` a new
     /// variable for each hypothesis, of the type stated for it under the
     /// values before it.
-    pub(crate) fn hypotheses(
+    pub fn hypotheses(
         &mut self,
-        work: &Writer<'s>,
+        work: &TermBuilder<'s>,
         instance: Instance,
         outside: Environment,
-        frame: crate::rules::value::Frame,
+        frame: crate::value::Frame,
         before: u32,
         types: luminus_terms::Terms<'_>,
     ) -> Result<(), Wrong> {
@@ -1119,9 +1115,9 @@ impl<'s> State<'s> {
 
     /// The value of a branch of the block in work at values for its
     /// fields, with new variables for its hypotheses.
-    pub(crate) fn branch_at(
+    pub fn branch_at(
         &mut self,
-        work: &Writer<'s>,
+        work: &TermBuilder<'s>,
         branch: luminus_terms::Branch,
         environment: Environment,
         fields: &[Value],
@@ -1140,7 +1136,7 @@ impl<'s> State<'s> {
     }
 
     /// The free range of the term of a closure.
-    pub(crate) fn free_range(&self, work: &Writer<'s>, closure: ClosureNode) -> Depth {
+    pub fn free_range(&self, work: &TermBuilder<'s>, closure: ClosureNode) -> Depth {
         match self.block(closure.instance) {
             None => work.free_range(closure.term),
             Some(block) => block.free_range(closure.term),
@@ -1148,12 +1144,12 @@ impl<'s> State<'s> {
     }
 
     /// Whether two closures read one term of one block.
-    pub(crate) fn same_term(&self, left: ClosureNode, right: ClosureNode) -> bool {
+    pub fn same_term(&self, left: ClosureNode, right: ClosureNode) -> bool {
         let source = |closure: ClosureNode| self.region.instances[closure.instance.0].source;
         left.term == right.term && self.same_block(source(left), source(right))
     }
 
-    pub(crate) fn same_block(&self, left: Source, right: Source) -> bool {
+    pub fn same_block(&self, left: Source, right: Source) -> bool {
         match (
             self.sources[left.0 as usize].block,
             self.sources[right.0 as usize].block,
@@ -1165,19 +1161,19 @@ impl<'s> State<'s> {
     }
 
     /// Whether a member is of the block in work.
-    pub(crate) fn own(&self, global: Global) -> bool {
+    pub fn own(&self, global: Global) -> bool {
         self.sources[global.source.0 as usize].block.is_none()
     }
 
-    pub(crate) fn same_global(&self, left: Global, right: Global) -> bool {
+    pub fn same_global(&self, left: Global, right: Global) -> bool {
         left.member == right.member && self.same_block(left.source, right.source)
     }
 
     /// The member a mention names. O(1); the first reading of a slot of a
     /// block's imports adds the block it names to those of the check.
-    pub(crate) fn resolve(
+    pub fn resolve(
         &mut self,
-        work: &Writer<'s>,
+        work: &TermBuilder<'s>,
         instance: Instance,
         target: Target,
     ) -> Global {
@@ -1187,12 +1183,7 @@ impl<'s> State<'s> {
 
     /// The member a target of a block names, the block read as its
     /// source. O(1) once resolved.
-    pub(crate) fn resolve_in(
-        &mut self,
-        work: &Writer<'s>,
-        source: Source,
-        target: Target,
-    ) -> Global {
+    pub fn resolve_in(&mut self, work: &TermBuilder<'s>, source: Source, target: Target) -> Global {
         let import = match target {
             Target::Own(member) => return Global { source, member },
             Target::Imported(import) => import,
@@ -1226,7 +1217,7 @@ impl<'s> State<'s> {
 
     /// What a member is. Every read of a member of another block goes
     /// through here and `constructors`.
-    pub(crate) fn declaration(&self, work: &Writer<'s>, global: Global) -> Option<Declaration> {
+    pub fn declaration(&self, work: &TermBuilder<'s>, global: Global) -> Option<Declaration> {
         match self.sources[global.source.0 as usize].block {
             None => {
                 self.region.read_position();
@@ -1236,9 +1227,9 @@ impl<'s> State<'s> {
         }
     }
 
-    pub(crate) fn constructors(
+    pub fn constructors(
         &self,
-        work: &Writer<'s>,
+        work: &TermBuilder<'s>,
         former: Global,
     ) -> Vec<luminus_terms::Member> {
         match self.sources[former.source.0 as usize].block {
@@ -1249,7 +1240,7 @@ impl<'s> State<'s> {
 
     /// The constructors of a former, each a member of its block.
     /// O(the constructors).
-    pub(crate) fn constructor_globals(&self, work: &Writer<'s>, former: Global) -> Vec<Global> {
+    pub fn constructor_globals(&self, work: &TermBuilder<'s>, former: Global) -> Vec<Global> {
         self.constructors(work, former)
             .into_iter()
             .map(|member| Global {
@@ -1261,7 +1252,7 @@ impl<'s> State<'s> {
 
     /// The former of a constructor, a member of its block; none for a
     /// member that is no constructor. O(1).
-    pub(crate) fn former_of(&mut self, work: &Writer<'s>, constructor: Global) -> Option<Global> {
+    pub fn former_of(&mut self, work: &TermBuilder<'s>, constructor: Global) -> Option<Global> {
         match self.declaration(work, constructor)? {
             Declaration::Constructor { former, .. } => Some(Global {
                 source: constructor.source,
@@ -1271,7 +1262,7 @@ impl<'s> State<'s> {
         }
     }
 
-    pub(crate) fn height(&self, work: &Writer<'s>, global: Global) -> u32 {
+    pub fn height(&self, work: &TermBuilder<'s>, global: Global) -> u32 {
         match self.sources[global.source.0 as usize].block {
             None => work.height(global.member),
             Some(block) => block.height(global.member),
@@ -1279,9 +1270,9 @@ impl<'s> State<'s> {
     }
 
     /// The declared type of a member as a mention reads it.
-    pub(crate) fn declared_type(
+    pub fn declared_type(
         &mut self,
-        work: &Writer<'s>,
+        work: &TermBuilder<'s>,
         mention: Mention,
     ) -> Result<Value, Wrong> {
         let declaration = self
@@ -1297,16 +1288,12 @@ impl<'s> State<'s> {
 
     /// The declared type of a member a rule mentions at no site
     /// (`by_rule`).
-    pub(crate) fn type_by_rule(
-        &mut self,
-        work: &Writer<'s>,
-        global: Global,
-    ) -> Result<Value, Wrong> {
+    pub fn type_by_rule(&mut self, work: &TermBuilder<'s>, global: Global) -> Result<Value, Wrong> {
         let mention = self.by_rule(global)?;
         self.declared_type(work, mention)
     }
 
-    pub(crate) fn lookup(
+    pub fn lookup(
         &self,
         mut environment: Environment,
         mut variable: Index,
@@ -1329,7 +1316,7 @@ impl<'s> State<'s> {
     /// An environment with the value at `index` replaced: the frames from
     /// the innermost to the one that holds it are copied, and the frames
     /// outside it are shared. O(the values of the frames copied).
-    pub(crate) fn replaced(
+    pub fn replaced(
         &mut self,
         environment: Environment,
         variable: Index,
@@ -1372,7 +1359,7 @@ impl<'s> State<'s> {
     /// frame it leaves. Where it takes every visible value of a frame the
     /// answer is the environment outside that frame, which is the same
     /// scope (`Environment::of`).
-    pub(crate) fn outside(
+    pub fn outside(
         &self,
         mut environment: Environment,
         mut under: u32,
@@ -1385,9 +1372,9 @@ impl<'s> State<'s> {
         Ok(environment)
     }
 
-    pub(crate) fn evaluate(
+    pub fn evaluate(
         &mut self,
-        work: &Writer<'s>,
+        work: &TermBuilder<'s>,
         instance: Instance,
         term: Term,
         environment: Environment,
@@ -1443,7 +1430,7 @@ impl<'s> State<'s> {
     /// enter. A chain `s.f(1).f(1)...` whose every level a rule typed is
     /// so evaluated once, not once a level. Nothing is made here, so a
     /// run costs one lookup for such a term and holds nothing more.
-    fn held_or_entered(&mut self, work: &Writer<'s>, closure: ClosureNode) -> Control {
+    fn held_or_entered(&mut self, work: &TermBuilder<'s>, closure: ClosureNode) -> Control {
         if self.shortcuts.values
             && makes_a_node(self.form(work, closure.instance, closure.term))
             && let Some(suspended) =
@@ -1461,7 +1448,7 @@ impl<'s> State<'s> {
     /// stack as it found it.
     fn machine(
         &mut self,
-        work: &Writer<'s>,
+        work: &TermBuilder<'s>,
         first: Option<Pending>,
         control: Control,
     ) -> Result<Value, Wrong> {
@@ -1536,7 +1523,7 @@ impl<'s> State<'s> {
             self.collect(control);
         }
         if over && self.held() > self.limits.space {
-            return Err(Wrong::Bound(crate::Budget::Space));
+            return Err(Wrong::Bound(crate::limits::Budget::Space));
         }
         Ok(())
     }
@@ -1545,7 +1532,7 @@ impl<'s> State<'s> {
     /// its own answer.
     fn turns(
         &mut self,
-        work: &Writer<'s>,
+        work: &TermBuilder<'s>,
         base: usize,
         outermost: bool,
         mut control: Control,
@@ -1590,7 +1577,7 @@ impl<'s> State<'s> {
 
     /// One step of a term: its value, or what it waits for pushed and
     /// the term to go on with.
-    fn enter(&mut self, work: &Writer<'s>, closure: ClosureNode) -> Result<Control, Wrong> {
+    fn enter(&mut self, work: &TermBuilder<'s>, closure: ClosureNode) -> Result<Control, Wrong> {
         self.step()?;
         let ClosureNode {
             instance,
@@ -1609,7 +1596,7 @@ impl<'s> State<'s> {
                 class,
                 match site {
                     Some(site) => self.sort_level(work, instance, site)?,
-                    None => crate::rules::level::Found::LOWEST,
+                    None => crate::levels::Found::LOWEST,
                 },
             ),
             Form::FunctionType { .. } => Value::FunctionType(self.region.closure(closure)),
@@ -1635,7 +1622,7 @@ impl<'s> State<'s> {
             } => match primitive {
                 Primitive::FieldAddress { constructor, field } => {
                     let type_ = self.region.closure(inside(type_));
-                    let at = crate::rules::cells::FieldAt { constructor, field };
+                    let at = crate::value::FieldAt { constructor, field };
                     self.pending
                         .push(Pending::Eliminate(Elimination::Address(type_, at)));
                     return Ok(Control::Enter(inside(parts.get(0))));
@@ -1661,12 +1648,12 @@ impl<'s> State<'s> {
                 // to itself, which keeps how it was written.
                 Primitive::Sized => {
                     let type_ = self.argument(work, instance, type_, environment)?;
-                    let node = crate::rules::value::CastNode {
+                    let node = crate::value::CastNode {
                         from: type_,
                         to: type_,
                         value: self.argument(work, instance, parts.get(0), environment)?,
                         proof: Some(self.argument(work, instance, parts.get(1), environment)?),
-                        seen: Some(crate::rules::value::Seen::Sized(self.argument(
+                        seen: Some(crate::value::Seen::Sized(self.argument(
                             work,
                             instance,
                             parts.get(2),
@@ -1754,7 +1741,7 @@ impl<'s> State<'s> {
                 proof,
                 value,
             } => {
-                let node = crate::rules::value::CastNode {
+                let node = crate::value::CastNode {
                     from: self.argument(work, instance, from, environment)?,
                     to: self.argument(work, instance, to, environment)?,
                     value: self.argument(work, instance, value, environment)?,
@@ -1774,7 +1761,7 @@ impl<'s> State<'s> {
                 right,
                 proof,
             } => {
-                let node = crate::rules::value::ApNode {
+                let node = crate::value::ApNode {
                     family: self.argument(work, instance, family, environment)?,
                     left: self.argument(work, instance, left, environment)?,
                     right: self.argument(work, instance, right, environment)?,
@@ -1825,7 +1812,7 @@ impl<'s> State<'s> {
 
     /// The list of a list of cells seen as an array, alone, with nothing
     /// that eliminates it; none for any other value.
-    pub(crate) fn sized_cells(&self, value: Value) -> Option<Value> {
+    pub fn sized_cells(&self, value: Value) -> Option<Value> {
         let Value::Neutral(neutral) = value else {
             return None;
         };
@@ -1839,7 +1826,7 @@ impl<'s> State<'s> {
 
     /// One step of forcing a value that what waits on top reads: the
     /// value where nothing of it is suspended, or what computes it.
-    fn forced(&mut self, work: &Writer<'s>, value: Value) -> Result<Control, Wrong> {
+    fn forced(&mut self, work: &TermBuilder<'s>, value: Value) -> Result<Control, Wrong> {
         Ok(match value {
             Value::Suspended(suspended) => {
                 let node = self.region.suspensions[suspended.0];
@@ -1869,7 +1856,7 @@ impl<'s> State<'s> {
 
     /// The value of the solution of an unknown in its environment, kept
     /// once computed; none while it is not solved.
-    fn solving(&mut self, work: &Writer<'s>, flexible: Flexible) -> Option<Control> {
+    fn solving(&mut self, work: &TermBuilder<'s>, flexible: Flexible) -> Option<Control> {
         let node = self.region.flexibles[flexible.0];
         if let Some(solved) = node.solved {
             return Some(Control::Return(solved));
@@ -1886,7 +1873,7 @@ impl<'s> State<'s> {
     /// Gives a value to what waited for it.
     fn resume(
         &mut self,
-        work: &Writer<'s>,
+        work: &TermBuilder<'s>,
         waiting: Pending,
         value: Value,
     ) -> Result<Control, Wrong> {
@@ -2050,7 +2037,7 @@ impl<'s> State<'s> {
     /// stops the sequence there, as a neutral.
     fn sequence_from(
         &mut self,
-        work: &Writer<'s>,
+        work: &TermBuilder<'s>,
         closure: ClosureNode,
         frame: Frame,
         mut given: u32,
@@ -2194,7 +2181,7 @@ impl<'s> State<'s> {
     /// names) beside the statements that follow.
     fn sequence_taken_up(
         &mut self,
-        work: &Writer<'s>,
+        work: &TermBuilder<'s>,
         stopped: ClosureNode,
         cursor: u32,
         value: Value,
@@ -2235,10 +2222,10 @@ impl<'s> State<'s> {
     /// that follow.
     fn label_called(
         &mut self,
-        work: &Writer<'s>,
-        sequence: crate::rules::value::Closure,
+        work: &TermBuilder<'s>,
+        sequence: crate::value::Closure,
         cursor: u32,
-        label: crate::rules::value::Neutral,
+        label: crate::value::Neutral,
         arguments: Arguments,
     ) -> Result<Control, Wrong> {
         let stopped = self.region.closures[sequence.0];
@@ -2290,9 +2277,9 @@ impl<'s> State<'s> {
 
     /// How many names the statements of a sequence bind before the
     /// statement at a cursor. O(those statements).
-    pub(crate) fn names_before(
+    pub fn names_before(
         &self,
-        work: &Writer<'s>,
+        work: &TermBuilder<'s>,
         sequence: ClosureNode,
         cursor: u32,
     ) -> Result<u32, Wrong> {
@@ -2312,9 +2299,9 @@ impl<'s> State<'s> {
     }
 
     /// A branch of a block read at an instance.
-    pub(crate) fn branch_form<'a>(
+    pub fn branch_form<'a>(
         &self,
-        work: &'a Writer<'s>,
+        work: &'a TermBuilder<'s>,
         instance: Instance,
         branch: luminus_terms::Branch,
     ) -> BranchForm<'a>
@@ -2332,7 +2319,7 @@ impl<'s> State<'s> {
     /// before them.
     fn under_fields(
         &mut self,
-        work: &Writer<'s>,
+        work: &TermBuilder<'s>,
         instance: Instance,
         form: luminus_terms::BranchForm<'_>,
         environment: Environment,
@@ -2361,12 +2348,12 @@ impl<'s> State<'s> {
     /// terms of the arguments. `Malformed` for any other term.
     fn written_known(
         &mut self,
-        work: &Writer<'s>,
+        work: &TermBuilder<'s>,
         instance: Instance,
         type_: Term,
         environment: Environment,
         known: Known,
-    ) -> Result<(crate::rules::value::Rigid, Vec<Term>), Wrong> {
+    ) -> Result<(crate::value::Rigid, Vec<Term>), Wrong> {
         let Form::Application {
             function,
             arguments,
@@ -2410,9 +2397,9 @@ impl<'s> State<'s> {
     /// computes to a number, and to the call of `replicate` the block
     /// states it read where it stays open (`Copies::Open`), which is the
     /// list an array that repeats its item where nothing runs is.
-    pub(crate) fn array_at(
+    pub fn array_at(
         &mut self,
-        work: &Writer<'s>,
+        work: &TermBuilder<'s>,
         closure: ClosureNode,
         copies: Copies,
     ) -> Result<Value, Wrong> {
@@ -2508,21 +2495,21 @@ impl<'s> State<'s> {
             }),
         };
         let type_ = self.argument(work, instance, type_, environment)?;
-        Ok(self.region.cast(crate::rules::value::CastNode {
+        Ok(self.region.cast(crate::value::CastNode {
             from: type_,
             to: type_,
             value: list,
             proof: None,
-            seen: Some(crate::rules::value::Seen::Array),
+            seen: Some(crate::value::Seen::Array),
         }))
     }
 
     /// The count of an array that repeats one item, the second argument of
     /// its type, as it stands: a binding is read through, and nothing is
     /// forced. None for an array of items each written.
-    pub(crate) fn repeated_count(
+    pub fn repeated_count(
         &mut self,
-        work: &Writer<'s>,
+        work: &TermBuilder<'s>,
         closure: ClosureNode,
     ) -> Result<Option<Value>, Wrong> {
         let ClosureNode {
@@ -2554,9 +2541,9 @@ impl<'s> State<'s> {
     }
 
     /// The value of a term that stands as an argument.
-    pub(crate) fn argument(
+    pub fn argument(
         &mut self,
-        work: &Writer<'s>,
+        work: &TermBuilder<'s>,
         instance: Instance,
         term: Term,
         environment: Environment,
@@ -2597,9 +2584,9 @@ impl<'s> State<'s> {
         }
     }
 
-    pub(crate) fn mention(
+    pub fn mention(
         &mut self,
-        work: &Writer<'s>,
+        work: &TermBuilder<'s>,
         at: Instance,
         target: Target,
         site: Option<Site>,
@@ -2613,7 +2600,7 @@ impl<'s> State<'s> {
     /// definition, whose body is then opened once and held once, and a
     /// rigid for any other member, which every answer kept of it serves.
     /// O(1) expected.
-    pub(crate) fn member(&mut self, work: &Writer<'s>, mention: Mention) -> Result<Value, Wrong> {
+    pub fn member(&mut self, work: &TermBuilder<'s>, mention: Mention) -> Result<Value, Wrong> {
         // Whether it unfolds is read at each mention: a member of the
         // block in work declared ahead is a definition, or no member
         // that unfolds, only from where it is written.
@@ -2641,7 +2628,7 @@ impl<'s> State<'s> {
     /// The one value of a member that never unfolds as a mention reads
     /// it, a former, a constructor or a member with no body, for a rule
     /// that knows the member is one (`member`). O(1) expected.
-    pub(crate) fn rigid_member(&mut self, mention: Mention) -> Rigid {
+    pub fn rigid_member(&mut self, mention: Mention) -> Rigid {
         let key = mention.key();
         let shared = self.shortcuts.mentions;
         if shared && let Some(Value::Rigid(rigid)) = self.region.mentions.get(key) {
@@ -2661,11 +2648,7 @@ impl<'s> State<'s> {
     }
 
     /// The neutral that eliminates a value whose head does not reduce.
-    pub(crate) fn eliminated(
-        &mut self,
-        value: Value,
-        elimination: Elimination,
-    ) -> Result<Value, Wrong> {
+    pub fn eliminated(&mut self, value: Value, elimination: Elimination) -> Result<Value, Wrong> {
         let (head, of) = match value {
             Value::Local(local) => (Head::Local(local), None),
             Value::Unknown(flexible) => (Head::Unknown(flexible), None),
@@ -2681,7 +2664,7 @@ impl<'s> State<'s> {
     /// A function, forced, at its arguments.
     fn apply(
         &mut self,
-        work: &Writer<'s>,
+        work: &TermBuilder<'s>,
         function: Value,
         arguments: Arguments,
     ) -> Result<Control, Wrong> {
@@ -2733,9 +2716,9 @@ impl<'s> State<'s> {
     }
 
     /// What a function comes to at its arguments.
-    pub(crate) fn applied(
+    pub fn applied(
         &mut self,
-        work: &Writer<'s>,
+        work: &TermBuilder<'s>,
         function: Value,
         arguments: Arguments,
     ) -> Result<Value, Wrong> {
@@ -2743,7 +2726,7 @@ impl<'s> State<'s> {
     }
 
     /// How many parameters a former has, as it states. O(1).
-    pub(crate) fn parameters(&self, work: &Writer<'s>, former: Global) -> Result<u32, Wrong> {
+    pub fn parameters(&self, work: &TermBuilder<'s>, former: Global) -> Result<u32, Wrong> {
         match self.declaration(work, former) {
             Some(Declaration::Former { parameters, .. }) => Ok(parameters),
             _ => Err(Wrong::Malformed),
@@ -2753,9 +2736,9 @@ impl<'s> State<'s> {
     /// The field of that number of a value: the field itself where the
     /// value is a tuple or a constructor with its arguments, in O(1), and
     /// otherwise the neutral that waits on the value.
-    pub(crate) fn project(
+    pub fn project(
         &mut self,
-        work: &Writer<'s>,
+        work: &TermBuilder<'s>,
         value: Value,
         field: u32,
     ) -> Result<Value, Wrong> {
@@ -2764,7 +2747,7 @@ impl<'s> State<'s> {
     }
 
     /// The field of that number of a value that is forced.
-    fn field(&mut self, work: &Writer<'s>, value: Value, field: u32) -> Result<Value, Wrong> {
+    fn field(&mut self, work: &TermBuilder<'s>, value: Value, field: u32) -> Result<Value, Wrong> {
         let (fields, skipped) = match value {
             Value::Tuple(tuple) => (self.region.tuples[tuple.0].fields, 0),
             Value::Rigid(handle) => {
@@ -2792,7 +2775,7 @@ impl<'s> State<'s> {
 
     /// Whether a member is declared with no body: a declared function or
     /// value, which nothing opens, and no constructor and no former.
-    pub(crate) fn has_no_body(&mut self, work: &Writer<'s>, global: Global) -> bool {
+    pub fn has_no_body(&mut self, work: &TermBuilder<'s>, global: Global) -> bool {
         matches!(
             self.declaration(work, global),
             Some(Declaration::External { .. } | Declaration::Declared { .. })
@@ -2809,9 +2792,9 @@ impl<'s> State<'s> {
     /// # Errors
     ///
     /// `Malformed` for a member that is neither, as a former.
-    pub(crate) fn taken(
+    pub fn taken(
         &mut self,
-        work: &Writer<'s>,
+        work: &TermBuilder<'s>,
         value: Value,
     ) -> Result<Option<(u32, Arguments)>, Wrong> {
         let Value::Rigid(handle) = value else {
@@ -2832,9 +2815,9 @@ impl<'s> State<'s> {
     /// constructor it stands for (`constructor_form`). None for any
     /// other value, a type among them. The value is given at the head
     /// its reader needs. O(1), and one value for a literal.
-    pub(crate) fn constructor_of(
+    pub fn constructor_of(
         &mut self,
-        work: &Writer<'s>,
+        work: &TermBuilder<'s>,
         value: Value,
     ) -> Result<Option<(RigidNode, u32)>, Wrong> {
         let Value::Rigid(handle) = self.constructor_form(work, value)? else {
@@ -2851,7 +2834,7 @@ impl<'s> State<'s> {
     /// `made` is the closure in the region, where it is there already.
     fn scrutinize(
         &mut self,
-        work: &Writer<'s>,
+        work: &TermBuilder<'s>,
         scrutinee: Value,
         closure: ClosureNode,
         made: Option<Closure>,
@@ -2876,7 +2859,7 @@ impl<'s> State<'s> {
     /// The value with what is suspended computed and a solved unknown at
     /// its head replaced. No definition is opened. O(1) where each cell
     /// on the way is filled.
-    pub(crate) fn force(&mut self, work: &Writer<'s>, mut value: Value) -> Result<Value, Wrong> {
+    pub fn force(&mut self, work: &TermBuilder<'s>, mut value: Value) -> Result<Value, Wrong> {
         loop {
             let kept = match value {
                 Value::Suspended(suspended) => self.region.suspensions[suspended.0].forced,
@@ -2911,9 +2894,9 @@ impl<'s> State<'s> {
     /// None where the head is a variable, an unsolved unknown or a
     /// definition whose body is not written yet. Computed once for each
     /// neutral.
-    pub(crate) fn unfolded(
+    pub fn unfolded(
         &mut self,
-        work: &Writer<'s>,
+        work: &TermBuilder<'s>,
         neutral: Neutral,
     ) -> Result<Option<Value>, Wrong> {
         let kept = self.region.neutrals[neutral.0].unfolded;
@@ -2934,9 +2917,9 @@ impl<'s> State<'s> {
     /// step after it costs a step too.
     ///
     /// Time: one step of the head, each time it is asked.
-    pub(crate) fn stepped(
+    pub fn stepped(
         &mut self,
-        work: &Writer<'s>,
+        work: &TermBuilder<'s>,
         neutral: Neutral,
     ) -> Result<Option<Value>, Wrong> {
         let node = self.region.neutrals[neutral.0];
@@ -2968,7 +2951,7 @@ impl<'s> State<'s> {
     /// nothing.
     fn unfold(
         &mut self,
-        work: &Writer<'s>,
+        work: &TermBuilder<'s>,
         neutral: Neutral,
         measure: u32,
         computed: bool,
@@ -3008,7 +2991,7 @@ impl<'s> State<'s> {
         // that compares, which computes them, opens it (`convert.rs`,
         // `held_step`).
         if let (Some(of), Some(Elimination::Apply(arguments))) = (node.of, node.elimination)
-            && let crate::rules::value::NeutralNode {
+            && let crate::value::NeutralNode {
                 head: Head::Definition(mention),
                 of: None,
                 elimination: None,
@@ -3020,7 +3003,7 @@ impl<'s> State<'s> {
             return Ok(Control::Kept(neutral));
         }
         if let (Some(of), Some(Elimination::Apply(arguments))) = (node.of, node.elimination)
-            && let crate::rules::value::NeutralNode {
+            && let crate::value::NeutralNode {
                 head: Head::Join(sequence, cursor),
                 of: None,
                 elimination: None,
@@ -3035,7 +3018,7 @@ impl<'s> State<'s> {
             return self.label_called(work, sequence, cursor, of, arguments);
         }
         if let (Some(of), Some(Elimination::Apply(arguments))) = (node.of, node.elimination)
-            && let crate::rules::value::NeutralNode {
+            && let crate::value::NeutralNode {
                 head: head @ (Head::Definition { .. } | Head::Join(..)),
                 of: None,
                 elimination: None,
@@ -3140,11 +3123,11 @@ impl<'s> State<'s> {
 
     /// What a reading that began at `start` read that may change, the
     /// unknowns asked of `run` (`Region::reads_since`).
-    pub(crate) fn reads_since(
+    pub fn reads_since(
         &self,
-        work: &Writer<'s>,
+        work: &TermBuilder<'s>,
         start: ReadingStart,
-    ) -> Option<crate::rules::answers::Reads> {
+    ) -> Option<crate::answers::Reads> {
         self.region
             .reads_since(start, |unknown| work.solution(unknown).is_none())
     }
@@ -3157,7 +3140,7 @@ impl<'s> State<'s> {
     /// move at the head, or a `match` on the way (`spine.rs`). Every
     /// level holds the head, so what the spine waits on is read in O(1),
     /// and nothing is kept for it.
-    pub(crate) fn waits_on_its_head(&self, work: &Writer<'s>, neutral: Neutral) -> bool {
+    pub fn waits_on_its_head(&self, work: &TermBuilder<'s>, neutral: Neutral) -> bool {
         let node = &self.region.neutrals[neutral.0];
         node.plain
             && match node.head {
@@ -3173,7 +3156,7 @@ impl<'s> State<'s> {
     /// was found to still holds: by evaluation, or, where `compared`, by
     /// every rule that compares too (`Region::stuck`). What it rested on
     /// is read again. A neutral whose head is an unknown hangs on it.
-    pub(crate) fn waits(&mut self, work: &Writer<'s>, neutral: Neutral, compared: bool) -> bool {
+    pub fn waits(&mut self, work: &TermBuilder<'s>, neutral: Neutral, compared: bool) -> bool {
         if !self.shortcuts.stuck {
             return false;
         }
@@ -3194,9 +3177,9 @@ impl<'s> State<'s> {
     /// the unknown at its head where one is: by evaluation, or, where
     /// `compared`, by every rule that compares too. One kept as waiting by
     /// every rule stays so.
-    pub(crate) fn keep_waiting(
+    pub fn keep_waiting(
         &mut self,
-        work: &Writer<'s>,
+        work: &TermBuilder<'s>,
         neutral: Neutral,
         start: ReadingStart,
         compared: bool,
@@ -3233,7 +3216,7 @@ impl<'s> State<'s> {
     /// way is found through it (`computation.rs`). What is found here
     /// may read a variable a branch defined, so it is kept as an answer
     /// (`Region::through`).
-    fn towards_weak_head(&mut self, work: &Writer<'s>, neutral: Neutral) -> Control {
+    fn towards_weak_head(&mut self, work: &TermBuilder<'s>, neutral: Neutral) -> Control {
         let node = self.region.neutrals[neutral.0];
         let spine = node
             .of
@@ -3290,7 +3273,7 @@ impl<'s> State<'s> {
     /// the one after, with no end. O(the measures passed over).
     fn measured(
         &self,
-        work: &Writer<'s>,
+        work: &TermBuilder<'s>,
         head: Head,
         arguments: Arguments,
         measure: u32,
@@ -3335,9 +3318,9 @@ impl<'s> State<'s> {
 
     /// The type, the function and how it ends of the join point a
     /// sequence binds at a cursor. O(1).
-    pub(crate) fn join_statement<'a>(
+    pub fn join_statement<'a>(
         &'a self,
-        work: &'a Writer<'s>,
+        work: &'a TermBuilder<'s>,
         sequence: ClosureNode,
         cursor: u32,
     ) -> Result<(Term, Term, Ends<'a>), Wrong>
@@ -3360,9 +3343,9 @@ impl<'s> State<'s> {
     }
 
     /// What an elimination comes to on a value.
-    pub(crate) fn eliminate_value(
+    pub fn eliminate_value(
         &mut self,
-        work: &Writer<'s>,
+        work: &TermBuilder<'s>,
         value: Value,
         elimination: Elimination,
     ) -> Result<Value, Wrong> {
@@ -3373,7 +3356,7 @@ impl<'s> State<'s> {
 
     /// The value with definitions and bindings opened until its head is
     /// none.
-    pub(crate) fn weak_head(&mut self, work: &Writer<'s>, value: Value) -> Result<Value, Wrong> {
+    pub fn weak_head(&mut self, work: &TermBuilder<'s>, value: Value) -> Result<Value, Wrong> {
         let opening = self.opening();
         let value = self.machine(work, Some(opening), Control::Return(value))?;
         Ok(self.read(value))
@@ -3400,7 +3383,7 @@ impl<'s> State<'s> {
     }
 
     /// The unknown at the head of a forced value, if one is.
-    pub(crate) fn flexible(&self, value: Value) -> Option<Unknown> {
+    pub fn flexible(&self, value: Value) -> Option<Unknown> {
         match value {
             Value::Unknown(flexible) => Some(self.region.flexibles[flexible.0].unknown),
             Value::Neutral(neutral) => match self.region.neutrals[neutral.0].head {
@@ -3416,7 +3399,7 @@ impl<'s> State<'s> {
 /// constructor than its own: that constructor's, which `own` finds
 /// among those it holds, or the default one, with its arm. O(the
 /// lookup).
-pub(crate) fn other_arm(
+pub fn other_arm(
     own: impl FnOnce(u32) -> Option<luminus_terms::Branch>,
     default: Option<luminus_terms::Branch>,
     number: u32,

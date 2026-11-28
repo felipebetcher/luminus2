@@ -4,6 +4,8 @@ mod rules;
 mod writer;
 
 pub use luminus_structures::Stacks;
+pub use luminus_values::levels::{Found, Level};
+pub use luminus_values::numbers::integer_spelling;
 pub use rules::action::{Leaned, Ran, Reason, Verdict};
 pub use rules::admitted::{Admissions, Admitted, AdmittedBlocks, Refused, Shown};
 pub use rules::binders::{
@@ -47,14 +49,12 @@ pub use rules::judgment::{
 };
 pub use rules::layout::TagBytes;
 pub use rules::layout_node::{LayoutNode, ScalarKind};
-pub use rules::level::{Found, Level};
 pub use rules::matching::{
     AskingBranch, AskingBranchAt, AskingHypothesis, AskingMotive, AskingRespects, AskingRest,
     AskingStated, BranchPart, BranchWaits, Exclusion, Hypothesis, MatchEnds, Motive, OfMatch,
     OfTake, Offer, Rest, RestStep, SplitKind, SplitStep, Stated, StatedWaits, Taking,
 };
 pub use rules::numbers::Numeric;
-pub use rules::numbers::integer_spelling;
 pub use rules::parts::{PartAsking, PartAt, PartRests, PartStep, PartWaits, Parts};
 pub use rules::reading::{Reading, Related, Relation, Source, StandsFor};
 pub use rules::rules_in_force::{Assignment, InForce, Rule, Rules, RulesByBlock, Status, Symbol};

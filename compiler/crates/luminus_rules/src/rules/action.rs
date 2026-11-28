@@ -137,7 +137,7 @@ impl<'s> Check<'s> {
             Some(Declaration::External { .. }) => {
                 let key = (global.source.0, global.member);
                 if self.state.shortcuts.kept
-                    && let Some(known) = self.state.region.by_type.get(&key)
+                    && let Some(known) = self.memos.by_type.get(&key)
                 {
                     return Ok(Some(*known));
                 }
@@ -146,7 +146,7 @@ impl<'s> Check<'s> {
                     Value::FunctionType(_) => self.takes_or_gives_used_once(type_)?,
                     _ => false,
                 };
-                self.state.region.by_type.insert(key, acts);
+                self.memos.by_type.insert(key, acts);
                 Ok(Some(acts))
             }
             _ => Ok(Some(false)),
@@ -178,7 +178,7 @@ impl<'s> Check<'s> {
     /// written, with what its rule answered.
     pub(crate) fn function_ran(&mut self, function: Term, ran: Ran) {
         if ran != Ran::Nothing {
-            self.state.region.keep_ran(function, ran);
+            self.memos.keep_ran(function, ran);
         }
     }
 
@@ -332,7 +332,7 @@ impl<'s> Check<'s> {
 
     /// What a call through a function of the block in work runs.
     fn ran_of(&mut self, term: Term, members: &mut Vec<Leaned>) -> Verdict {
-        match self.state.region.ran.get(&term) {
+        match self.memos.ran.get(&term) {
             None | Some(Ran::Nothing) => Verdict::Term,
             Some(Ran::Action) => Verdict::NoTerm,
             Some(&Ran::Leans { start, end }) => {
@@ -468,9 +468,9 @@ impl<'s> Check<'s> {
         let source = self.state.region.instances[node.instance.0].source;
         let key = (source.0, node.term);
         if self.state.shortcuts.kept
-            && let Some(&(start, end)) = self.state.region.called.get(&key)
+            && let Some(&(start, end)) = self.memos.called.get(&key)
         {
-            return Ok(self.state.region.called_positions[start as usize..end as usize].to_vec());
+            return Ok(self.memos.called_positions[start as usize..end as usize].to_vec());
         }
         let mut called = Vec::new();
         match self.state.block_at(source) {
@@ -479,11 +479,11 @@ impl<'s> Check<'s> {
         }
         called.sort_unstable();
         called.dedup();
-        let positions = &mut self.state.region.called_positions;
+        let positions = &mut self.memos.called_positions;
         let start = positions.len() as u32;
         positions.extend_from_slice(&called);
         let end = positions.len() as u32;
-        self.state.region.called.insert(key, (start, end));
+        self.memos.called.insert(key, (start, end));
         Ok(called)
     }
 

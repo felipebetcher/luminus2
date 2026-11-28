@@ -357,8 +357,9 @@ impl<'s> Check<'s> {
             return Err(Wrong::Malformed);
         };
         let arguments = self.state.run_of(&[types[0], types[1], value]);
-        self.state
-            .constructed(&self.work, sides, side.number() as usize, arguments)
+        Ok(self
+            .state
+            .constructed(&self.work, sides, side.number() as usize, arguments)?)
     }
 
     /// The record of the constructor a value is, laid out as `record`

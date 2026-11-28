@@ -470,7 +470,7 @@ impl<'s> Check<'s> {
     }
 
     fn node(&mut self, node: BlockedNode) -> Blocked {
-        let blocked = &mut self.state.region.blocked;
+        let blocked = &mut self.memos.blocked;
         blocked.push(node);
         Blocked {
             node: blocked.len() - 1,
@@ -488,7 +488,7 @@ impl<'s> Check<'s> {
     pub fn first_waits_on(&self, blocked: Blocked) -> Option<Unknown> {
         let mut at = blocked.node;
         loop {
-            match self.state.region.blocked.get(at)? {
+            match self.memos.blocked.get(at)? {
                 BlockedNode::Pair(pair) => return Some(pair.on),
                 BlockedNode::Both(first, _) => at = *first,
             }
@@ -538,7 +538,7 @@ impl<'s> Check<'s> {
     /// The pairs of a blocked answer, in the order conversion met them.
     /// O(its nodes).
     pub fn blocked_pairs(&self, blocked: Blocked) -> Vec<Undecided> {
-        let nodes = &self.state.region.blocked;
+        let nodes = &self.memos.blocked;
         if let Some(BlockedNode::Pair(pair)) = nodes.get(blocked.node) {
             return vec![*pair];
         }

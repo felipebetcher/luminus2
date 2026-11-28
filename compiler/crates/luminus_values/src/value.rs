@@ -104,17 +104,15 @@
 //! noted since: so readings nest with nothing saved, and an answer is
 //! kept with what its reading read (`reads_since`, `answers.rs`).
 
-use crate::writer::builder::Writer;
 use luminus_structures::{Id, Memo, Table};
+use luminus_terms::TermBuilder;
 use luminus_terms::Unknown;
 
-use crate::rules::answers::{Answers, AnswersMark, Kept, Reads, Stable, Waiting};
+use crate::answers::{Answers, AnswersMark, Kept, Reads, Stable, Waiting};
 use luminus_terms::{Class, Member, Read as _, Site, Term};
 
-use crate::rules::action::Ran;
-
-use crate::rules::collect::{Collecting, Written, Young};
-use crate::rules::level::{Found, Level, LevelNode};
+use crate::collect::{Collecting, Written, Young};
+use crate::levels::{Found, Level, LevelNode};
 use luminus_structures::Map;
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
@@ -141,7 +139,7 @@ const _: () = assert!(size_of::<Value>() == 8);
 impl Value {
     /// Whether an answer about the value is worth keeping: it has a node,
     /// so comparing it may cost more than looking the answer up.
-    pub(crate) fn has_node(&self) -> bool {
+    pub fn has_node(&self) -> bool {
         matches!(
             self,
             Self::FunctionType(_)
@@ -160,7 +158,7 @@ macro_rules! handle {
     ($(#[$doc:meta])* $name:ident, $node:ident) => {
         $(#[$doc])*
         #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
-        pub struct $name(pub(crate) Id<$node>);
+        pub struct $name(pub Id<$node>);
     };
 }
 
@@ -234,8 +232,8 @@ handle!(
 /// The values a term is read in.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Environment {
-    pub(crate) frame: Option<Frame>,
-    pub(crate) visible: u32,
+    pub frame: Option<Frame>,
+    pub visible: u32,
 }
 
 impl Environment {
@@ -250,7 +248,7 @@ impl Environment {
     /// so that one scope is one environment: no environment shows a frame
     /// with nothing of it, and two environments of the same values in the
     /// same frames are equal.
-    pub(crate) fn of(outside: Self, frame: Frame, visible: u32) -> Self {
+    pub fn of(outside: Self, frame: Frame, visible: u32) -> Self {
         if visible == 0 {
             outside
         } else {
@@ -264,13 +262,13 @@ impl Environment {
 
 /// A block read in a check: the block in work, or one it reaches.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) struct Source(pub(crate) u32);
+pub struct Source(pub u32);
 
 /// A member of a block read in a check.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Global {
-    pub(crate) source: Source,
-    pub(crate) member: Member,
+pub struct Global {
+    pub source: Source,
+    pub member: Member,
 }
 
 /// A member as a mention reads it: the member, and the reading of its
@@ -282,32 +280,32 @@ pub(crate) struct Global {
 /// member of one block beside the reading of another, so none can pair
 /// them. O(1) to read, 12 bytes.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Mention {
+pub struct Mention {
     global: Global,
     reading: Instance,
 }
 
 impl Mention {
     /// The member mentioned.
-    pub(crate) fn global(self) -> Global {
+    pub fn global(self) -> Global {
         self.global
     }
 
     /// The reading of the member's block: the block in work, a block
     /// read under a mention, or the reading itself for a member of the
     /// block it reads.
-    pub(crate) fn reading(self) -> Instance {
+    pub fn reading(self) -> Instance {
         self.reading
     }
 
     /// What tells two mentions apart: the reading, the block and the
     /// member.
-    pub(crate) fn key(self) -> (Instance, u32, Member) {
+    pub fn key(self) -> (Instance, u32, Member) {
         (self.reading, self.global.source.0, self.global.member)
     }
 }
 
-impl<'s> crate::rules::evaluate::State<'s> {
+impl<'s> crate::evaluate::State<'s> {
     /// The mention a term writes: the member its target names in the
     /// block of `at`, read under the mention at `site`. O(1) amortized,
     /// and for a site that is a path one lookup for each level of it.
@@ -315,13 +313,13 @@ impl<'s> crate::rules::evaluate::State<'s> {
     /// # Errors
     ///
     /// `Malformed` where the site names another block.
-    pub(crate) fn mention_of(
+    pub fn mention_of(
         &mut self,
-        work: &Writer<'s>,
+        work: &TermBuilder<'s>,
         at: Instance,
         target: luminus_terms::Target,
         site: Option<Site>,
-    ) -> Result<Mention, crate::rules::run::Wrong> {
+    ) -> Result<Mention, crate::limits::Wrong> {
         let global = self.resolve(work, at, target);
         let reading = self.instance_of(work, global, at, site)?;
         Ok(Mention { global, reading })
@@ -333,7 +331,7 @@ impl<'s> crate::rules::evaluate::State<'s> {
     /// # Errors
     ///
     /// `Malformed` where the reading found is of another block.
-    pub(crate) fn by_rule(&mut self, global: Global) -> Result<Mention, crate::rules::run::Wrong> {
+    pub fn by_rule(&mut self, global: Global) -> Result<Mention, crate::limits::Wrong> {
         let root = self.root;
         self.unsited(global, root)
     }
@@ -346,11 +344,11 @@ impl<'s> crate::rules::evaluate::State<'s> {
     /// # Errors
     ///
     /// `Malformed` where the reading found is of another block.
-    pub(crate) fn unsited(
+    pub fn unsited(
         &mut self,
         global: Global,
         at: Instance,
-    ) -> Result<Mention, crate::rules::run::Wrong> {
+    ) -> Result<Mention, crate::limits::Wrong> {
         let reading = if self.same_block(global.source, self.region.instances[at.0].source) {
             at
         } else {
@@ -361,7 +359,7 @@ impl<'s> crate::rules::evaluate::State<'s> {
 
     /// The constructors of the former a mention names, each read where
     /// the former is. O(the constructors).
-    pub(crate) fn constructor_mentions(&self, work: &Writer<'s>, former: Mention) -> Vec<Mention> {
+    pub fn constructor_mentions(&self, work: &TermBuilder<'s>, former: Mention) -> Vec<Mention> {
         let sibling = |member: &Member| Mention {
             global: Global {
                 source: former.global.source,
@@ -385,9 +383,9 @@ impl<'s> crate::rules::evaluate::State<'s> {
 
     /// The constructor of that number of the former a mention names,
     /// read where the former is. O(1).
-    pub(crate) fn constructor_mention(
+    pub fn constructor_mention(
         &self,
-        work: &Writer<'s>,
+        work: &TermBuilder<'s>,
         former: Mention,
         number: usize,
     ) -> Option<Mention> {
@@ -409,9 +407,9 @@ impl<'s> crate::rules::evaluate::State<'s> {
 
     /// The former of the constructor a mention names, read where the
     /// constructor is; none for a member that is no constructor. O(1).
-    pub(crate) fn former_mention(
+    pub fn former_mention(
         &mut self,
-        work: &Writer<'s>,
+        work: &TermBuilder<'s>,
         constructor: Mention,
     ) -> Option<Mention> {
         let Some(luminus_terms::Declaration::Constructor { former, .. }) =
@@ -432,12 +430,12 @@ impl<'s> crate::rules::evaluate::State<'s> {
 /// A run of values of the region: the arguments of a call.
 #[derive(Clone, Copy, Debug)]
 pub struct Arguments {
-    pub(crate) start: u32,
-    pub(crate) count: u32,
+    pub start: u32,
+    pub count: u32,
 }
 
 impl Arguments {
-    pub(crate) const NONE: Self = Self { start: 0, count: 0 };
+    pub const NONE: Self = Self { start: 0, count: 0 };
 
     /// How many values the run has.
     #[must_use]
@@ -447,42 +445,42 @@ impl Arguments {
 }
 
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct ClosureNode {
-    pub(crate) instance: Instance,
-    pub(crate) term: Term,
-    pub(crate) environment: Environment,
+pub struct ClosureNode {
+    pub instance: Instance,
+    pub term: Term,
+    pub environment: Environment,
 }
 
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct RigidNode {
-    pub(crate) mention: Mention,
+pub struct RigidNode {
+    pub mention: Mention,
     /// None for the member alone, as a function not called yet is.
-    pub(crate) arguments: Option<Arguments>,
+    pub arguments: Option<Arguments>,
 }
 
 impl RigidNode {
     /// The member mentioned.
-    pub(crate) fn global(&self) -> Global {
+    pub fn global(&self) -> Global {
         self.mention.global()
     }
 }
 
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct TupleNode {
-    pub(crate) fields: Arguments,
+pub struct TupleNode {
+    pub fields: Arguments,
 }
 
 /// A natural number: in place where a word of 64 bits holds it, or a
 /// run of the words of the region, the lowest first, that no other
 /// node names.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum Magnitude {
+pub enum Magnitude {
     Small(u64),
     Large { start: u32, length: u32 },
 }
 
 /// A magnitude as the words `luminus_structures::natural` reads.
-pub(crate) enum Words<'r> {
+pub enum Words<'r> {
     Small([u32; 2], usize),
     Large(&'r [u32]),
 }
@@ -499,7 +497,7 @@ impl std::ops::Deref for Words<'_> {
 }
 
 #[derive(Clone, Copy, Debug)]
-pub(crate) enum LiteralNode {
+pub enum LiteralNode {
     /// A closed number of a `type` stated to be `Natural`: `of` is that
     /// type as a value.
     Natural { of: Rigid, magnitude: Magnitude },
@@ -529,35 +527,35 @@ pub(crate) enum LiteralNode {
 }
 
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct LocalNode {
-    pub(crate) type_: Value,
+pub struct LocalNode {
+    pub type_: Value,
     /// What a binding is bound to; none for a variable.
-    pub(crate) value: Option<Value>,
+    pub value: Option<Value>,
     /// Where it comes from, which says how it is held.
-    pub(crate) origin: Origin,
+    pub origin: Origin,
     /// Whether it is a binder that the type of its function calls
     /// through (`action.rs`).
-    pub(crate) called_through: bool,
+    pub called_through: bool,
     /// For a binding whose value is a call that is a term only where
     /// some members not decided yet are no actions: where those members
     /// are kept, until whoever writes the block sets its value aside to
     /// the end of the block (`Check::decide_late`).
-    pub(crate) provisional: Option<(u32, u32)>,
+    pub provisional: Option<(u32, u32)>,
     /// Whether its value is one a refinement in force gave it: it has
     /// none again when the refinement ends.
-    pub(crate) refined: bool,
+    pub refined: bool,
     /// What may not end its value holds, in the table of the region:
     /// it stands where the local is taken (`holds.rs`).
-    pub(crate) holding: Option<u32>,
+    pub holding: Option<u32>,
     /// The level of the binder the writer opened for it: how many
     /// binders stood outside it. None for a local no writer bound.
-    pub(crate) level: Option<luminus_terms::BinderLevel>,
+    pub level: Option<luminus_terms::BinderLevel>,
 }
 
 /// Where a local comes from, which says how it is held, for the verdict
 /// of a call through it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum Origin {
+pub enum Origin {
     /// A variable a rule made on the way: the binder of a function type,
     /// which only its own type mentions.
     Made,
@@ -586,7 +584,7 @@ pub(crate) enum Origin {
 
 /// How a binder holds its local.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum Holding {
+pub enum Holding {
     /// Bound where nothing is counted: it is held `ghost`.
     Erased,
     /// Bound where code runs or is tracked, under a mark; `tracked` says
@@ -596,7 +594,7 @@ pub(crate) enum Holding {
 
 impl Origin {
     /// The value it is a field of, where it is one.
-    pub(crate) fn taken_from(self) -> Option<Value> {
+    pub fn taken_from(self) -> Option<Value> {
         match self {
             Self::Field { from, .. } => Some(from),
             Self::Made | Self::Bound(_) | Self::Constant | Self::Allocated | Self::Join { .. } => {
@@ -607,7 +605,7 @@ impl Origin {
 }
 
 #[derive(Clone, Copy, Debug)]
-pub(crate) enum Head {
+pub enum Head {
     Local(Local),
     Unknown(Flexible),
     /// A definition mentioned.
@@ -641,14 +639,14 @@ pub(crate) enum Head {
 /// two are equal is kept for whoever writes the cast back as a term, and
 /// no rule reads it: a cast that a rule made on the way has none.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct CastNode {
-    pub(crate) from: Value,
-    pub(crate) to: Value,
-    pub(crate) value: Value,
-    pub(crate) proof: Option<Value>,
+pub struct CastNode {
+    pub from: Value,
+    pub to: Value,
+    pub value: Value,
+    pub proof: Option<Value>,
     /// Of a list of cells seen as an array, a cast from the array type to
     /// itself, and how it was written, so that it is written back so.
-    pub(crate) seen: Option<Seen>,
+    pub seen: Option<Seen>,
 }
 
 /// How a list of cells seen as an array was written: its value is the
@@ -665,7 +663,7 @@ pub enum Seen {
 /// What a telescope that shows the row of an `Equal` adds to the
 /// binders it is over (`equality.rs`).
 #[derive(Clone, Copy, Debug)]
-pub(crate) enum RowNode {
+pub enum RowNode {
     /// Over the binders of a function type: the result is the `Equal` of
     /// the two sides called on the binders.
     Pointwise {
@@ -698,15 +696,24 @@ pub(crate) enum RowNode {
 }
 
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct ApNode {
-    pub(crate) family: Value,
-    pub(crate) left: Value,
-    pub(crate) right: Value,
-    pub(crate) proof: Value,
+pub struct ApNode {
+    pub family: Value,
+    pub left: Value,
+    pub right: Value,
+    pub proof: Value,
+}
+
+/// A field of a record in a cell, by the number of its constructor and
+/// its own among the constructor's fields (`language/memory.md`, A
+/// variant in a cell): a record is the case of its one constructor.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct FieldAt {
+    pub constructor: u32,
+    pub field: u32,
 }
 
 #[derive(Clone, Copy, Debug)]
-pub(crate) enum Elimination {
+pub enum Elimination {
     Apply(Arguments),
     /// The `match` whose scrutinee is the neutral.
     Match(Closure),
@@ -719,7 +726,7 @@ pub(crate) enum Elimination {
     /// The address of a field of the record of a constructor in the cell
     /// at the neutral, an address (`Primitive::FieldAddress`): the
     /// closure is its type, a `Pointer` of the cell of the field.
-    Address(Closure, crate::rules::cells::FieldAt),
+    Address(Closure, crate::value::FieldAt),
     /// The address of the cell of a some-type at the neutral viewed at
     /// the values of the binders it leaves out (`Primitive::View`): the
     /// closure is its type, a `Pointer` of the value's type at them.
@@ -727,27 +734,27 @@ pub(crate) enum Elimination {
 }
 
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct NeutralNode {
-    pub(crate) head: Head,
+pub struct NeutralNode {
+    pub head: Head,
     /// The neutral this one eliminates; none where it eliminates a local
     /// or an unknown itself, or is a definition alone.
-    pub(crate) of: Option<Neutral>,
+    pub of: Option<Neutral>,
     /// None for a definition alone.
-    pub(crate) elimination: Option<Elimination>,
+    pub elimination: Option<Elimination>,
     /// The same value opened, once it is asked: with its head opened
     /// one step, or, where `whole`, its weak head.
-    pub(crate) unfolded: Option<Value>,
+    pub unfolded: Option<Value>,
     /// Whether the cell holds the weak head of the neutral, which is no
     /// neutral and read no variable a refinement defined, in place of
     /// one step: the steps between are kept nowhere (Space).
-    pub(crate) whole: bool,
+    pub whole: bool,
     /// Whether a rule that compares filled the cell, a cast or a `match`
     /// on a proof: what it found may rest on a refinement, so no weak
     /// head is kept for a neutral that opened through it.
-    pub(crate) compared: bool,
+    pub compared: bool,
     /// Whether each elimination from the head on is a call or a
     /// projection: such a neutral over a proof is a proof (`convert.rs`).
-    pub(crate) plain: bool,
+    pub plain: bool,
 }
 
 impl NeutralNode {
@@ -755,7 +762,7 @@ impl NeutralNode {
     /// it is the first elimination, a variable, an unknown or what a
     /// declared member gives. None for a head that is no value alone,
     /// which no neutral eliminates first. O(1).
-    pub(crate) fn eliminated(&self) -> Option<Value> {
+    pub fn eliminated(&self) -> Option<Value> {
         match (self.of, self.head) {
             (Some(of), _) => Some(Value::Neutral(of)),
             (None, Head::Local(local)) => Some(Value::Local(local)),
@@ -775,38 +782,38 @@ impl NeutralNode {
 }
 
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct FlexibleNode {
-    pub(crate) unknown: Unknown,
+pub struct FlexibleNode {
+    pub unknown: Unknown,
     /// The values of the binders the unknown was made under.
-    pub(crate) environment: Environment,
+    pub environment: Environment,
     /// The value of its solution here, once it is solved and asked.
-    pub(crate) solved: Option<Value>,
+    pub solved: Option<Value>,
 }
 
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct SuspensionNode {
-    pub(crate) closure: ClosureNode,
-    pub(crate) forced: Option<Value>,
+pub struct SuspensionNode {
+    pub closure: ClosureNode,
+    pub forced: Option<Value>,
 }
 
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct FrameNode {
-    pub(crate) parent: Environment,
-    pub(crate) start: u32,
+pub struct FrameNode {
+    pub parent: Environment,
+    pub start: u32,
     /// The binders whose values stand outside it: those of `parent`.
     /// The first value of the frame is the binder opened there.
-    pub(crate) outside: luminus_terms::Depth,
+    pub outside: luminus_terms::Depth,
 }
 
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct InstanceNode {
-    pub(crate) source: Source,
+pub struct InstanceNode {
+    pub source: Source,
     /// The mention this reading is under; none for the block in work.
-    pub(crate) under: Option<(Instance, Option<Site>)>,
+    pub under: Option<(Instance, Option<Site>)>,
 }
 
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct RefinementNode {
+pub struct RefinementNode {
     /// The refinement this one was made under.
     parent: Option<Refinement>,
     local: Local,
@@ -824,11 +831,11 @@ struct InForce {
 /// where `fit`, and to be it otherwise. The key is directed, and a fit is
 /// another key than a conversion, so no answer follows which side was
 /// written first.
-pub(crate) type Pair = (Value, Value, bool);
+pub type Pair = (Value, Value, bool);
 
 /// A cell of the region that was written after a checkpoint.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) enum Cell {
+pub enum Cell {
     Unfolded(Neutral),
     Forced(Suspended),
     Solved(Flexible),
@@ -836,14 +843,14 @@ pub(crate) enum Cell {
 
 /// A term whose reads are kept: its block, the term, and whether the
 /// scrutinee of a `match` is passed over.
-pub(crate) type ReadsOf = (u32, Term, bool);
+pub type ReadsOf = (u32, Term, bool);
 
 /// Where an opening began, among the reads that may rest on a
 /// refinement (`Region::since`). Only the region makes one, and a cell
 /// is written by evaluation only with one (`Region::keep_step`,
 /// `keep_weak_head`), so no step is kept without asking what it read.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) struct Since {
+pub struct Since {
     dependent: u64,
     positional: u64,
 }
@@ -866,7 +873,7 @@ pub struct ReadingStart {
 impl ReadingStart {
     /// Where the opening that begins with the reading began, for a cell
     /// to be kept (`Region::keep_step`).
-    pub(crate) fn since(self) -> Since {
+    pub fn since(self) -> Since {
         Since {
             dependent: self.dependent,
             positional: self.positional,
@@ -890,48 +897,39 @@ pub enum ReadUnder {
 /// The storage of the values of one check. It is handed from one check to
 /// the next, cleared, so that its memory is asked for once.
 pub struct Region {
-    pub(crate) closures: Table<ClosureNode>,
-    pub(crate) rigids: Table<RigidNode>,
-    pub(crate) tuples: Table<TupleNode>,
-    pub(crate) literals: Table<LiteralNode>,
+    pub closures: Table<ClosureNode>,
+    pub rigids: Table<RigidNode>,
+    pub tuples: Table<TupleNode>,
+    pub literals: Table<LiteralNode>,
     /// The words of the magnitudes too long for their node.
-    pub(crate) words: Vec<u32>,
-    pub(crate) locals: Table<LocalNode>,
-    /// What the values of bindings hold that may not end, by
-    /// `LocalNode::holding`.
-    pub(crate) holdings: Vec<crate::rules::holds::Holding>,
-    pub(crate) neutrals: Table<NeutralNode>,
-    pub(crate) suspensions: Table<SuspensionNode>,
-    pub(crate) flexibles: Table<FlexibleNode>,
-    pub(crate) casts: Table<CastNode>,
-    pub(crate) aps: Table<ApNode>,
-    pub(crate) rows: Table<RowNode>,
-    pub(crate) frames: Table<FrameNode>,
-    pub(crate) instances: Table<InstanceNode>,
+    pub words: Vec<u32>,
+    pub locals: Table<LocalNode>,
+    pub neutrals: Table<NeutralNode>,
+    pub suspensions: Table<SuspensionNode>,
+    pub flexibles: Table<FlexibleNode>,
+    pub casts: Table<CastNode>,
+    pub aps: Table<ApNode>,
+    pub rows: Table<RowNode>,
+    pub frames: Table<FrameNode>,
+    pub instances: Table<InstanceNode>,
     /// The instance of each path: the instance it stands under, the word
     /// of the site of the mention, and, for a mention with no site, one
     /// more than its block.
-    pub(crate) instance_keys: Memo<(Instance, u32, u32), Instance>,
-    pub(crate) levels: Table<LevelNode>,
-    pub(crate) level_keys: Memo<(Instance, Site), Level>,
+    pub instance_keys: Memo<(Instance, u32, u32), Instance>,
+    pub levels: Table<LevelNode>,
+    pub level_keys: Memo<(Instance, Site), Level>,
     /// The levels that are a `max`: a range of `atoms` each.
-    pub(crate) maxes: Vec<(u32, u32)>,
+    pub maxes: Vec<(u32, u32)>,
     /// The parts of the levels that are a `max`: a level, or the lowest
     /// one, and how far above it.
-    pub(crate) atoms: Vec<(Option<Level>, u32)>,
+    pub atoms: Vec<(Option<Level>, u32)>,
     /// The arguments of calls and the values of frames; none where a
     /// telescope has not given the value yet.
-    pub(crate) values: Vec<Option<Value>>,
-    /// The pairs of values a comparison found one (`convert.rs`).
-    pub(crate) pairs: Answers<Pair, (), Stable>,
-    /// The type found for a term in an environment (`typing.rs`).
-    pub(crate) types: Answers<(Term, Environment), Value, Stable>,
-    /// The type found for a neutral (`convert.rs`, `type_of_waiting`).
-    pub(crate) neutral_types: Answers<Neutral, Value, Stable>,
+    pub values: Vec<Option<Value>>,
     /// For a neutral that eliminates an elimination, its elimination on
     /// the weak head of what it eliminates (`evaluate.rs`, `Weak`), where
     /// no cell keeps it: it read what a refinement gave, or is a neutral.
-    pub(crate) through: Answers<Neutral, Value, Stable>,
+    pub through: Answers<Neutral, Value, Stable>,
     /// The value of each member mentioned, by its mention: a member
     /// mentioned twice under one reading, at two sites or by a rule, is
     /// one value, a neutral for a definition, whose body is then opened
@@ -939,7 +937,7 @@ pub struct Region {
     /// answer kept of it serves (`evaluate.rs`, `member`). No answer: a
     /// cell is taken back by the trail, and whether the member unfolds is
     /// read at each mention.
-    pub(crate) mentions: Memo<(Instance, u32, Member), Value>,
+    pub mentions: Memo<(Instance, u32, Member), Value>,
     /// The one value of a term in an environment, by the instance, the
     /// term and the environment: a suspension, forced once. A term
     /// written twice in one environment, as `self(w1) + self(w1)`, is one
@@ -947,69 +945,37 @@ pub struct Region {
     /// asks twice (`State::evaluate`). What a run made is forgotten at
     /// each collection, which moves it; no answer, so forgetting changes
     /// nothing but the work.
-    pub(crate) suspended: Memo<(Instance, Term, Environment), Suspended>,
-    /// What conversion left blocked (`undecided.rs`): each a pair or two
-    /// lists joined, which a `Blocked` names.
-    pub(crate) blocked: Vec<crate::rules::undecided::BlockedNode>,
+    pub suspended: Memo<(Instance, Term, Environment), Suspended>,
     /// The neutrals found to open no further, so that a spine that waits
     /// is told to wait in O(1) while nothing it read changed. The answer
     /// says that no rule that compares opens it either, a cast, a `match`
     /// on a proof or a rule of computation (`convert.rs`, `opened`); a
     /// neutral kept with no says only that evaluation does not open it
     /// (`evaluate.rs`, `towards_weak_head`).
-    pub(crate) stuck: Answers<Neutral, bool, Waiting>,
+    pub stuck: Answers<Neutral, bool, Waiting>,
     /// How many times values were dropped, by a rollback or a clear: a
     /// value kept outside the region since an earlier count may name a
     /// node that is gone (`typed.rs`, `Typed`).
-    pub(crate) dropped: u64,
-    /// What the walk of a type found of a property, where the property
-    /// is kept (`walk.rs`).
-    pub(crate) walked:
-        Answers<(crate::rules::walk::Asked, Value), crate::rules::walk::Kept, Waiting>,
-    /// What the body of each function of the block in work ran, where it
-    /// ran an action or leans on a member not decided yet (`action.rs`).
-    pub(crate) ran: Map<Term, Ran>,
-    /// What `ran` held for each key kept while a checkpoint is open,
-    /// for its rollback.
-    ran_before: Vec<(Term, Option<Ran>)>,
-    /// Whether a declared function is an action by its type, by its block
-    /// and its member.
-    pub(crate) by_type: Map<(u32, Member), bool>,
-    /// Whether a `type` needs a tag, by its block and its member
-    /// (`matching.rs`).
-    pub(crate) tags: Map<(u32, Member), bool>,
-    /// The binders the type of a function calls through, for each
-    /// function type read: a range of `called_positions`.
-    pub(crate) called: Map<(u32, Term), (u32, u32)>,
-    pub(crate) called_positions: Vec<u32>,
-    /// For each member read, where its skipped positions start among
-    /// `skipped_positions`, how many binders it has, and whether one is
-    /// skipped (`convert.rs`).
-    pub(crate) skipped: Map<(u32, Member), (u32, u32, bool)>,
-    /// Whether each binder of those members is declared of a proposition
-    /// or of a token type.
-    pub(crate) skipped_positions: Vec<bool>,
+    pub dropped: u64,
     /// What each term asked reads of its environment: a range of
     /// `read_entries`, or none where it may read all it sees
     /// (`reads.rs`). By the block of the term, the term, and whether the
     /// scrutinee of a `match` is passed over.
-    pub(crate) reads: Map<ReadsOf, Option<(u32, u32)>>,
+    pub reads: Map<ReadsOf, Option<(u32, u32)>>,
     /// The variables those terms read, each with a field or `WHOLE`.
-    pub(crate) read_entries: Vec<(luminus_terms::Index, u32)>,
-    /// The members the provisional bindings lean on.
-    pub(crate) provisional: Vec<crate::rules::action::Leaned>,
-    pub(crate) trail: Vec<Cell>,
+    pub read_entries: Vec<(luminus_terms::Index, u32)>,
+    pub trail: Vec<Cell>,
     checkpoints: u32,
     /// Where the region stood when the run of the machine in work
     /// began; none between two runs (`collect.rs`).
-    pub(crate) young: Option<Young>,
+    pub young: Option<Young>,
     /// The cells and the slots of values older than the run in work
     /// that the run wrote: what is older reaches what the run made only
     /// through these.
-    pub(crate) written: Vec<Written>,
+    pub written: Vec<Written>,
     /// The memory of the last collection, for the next; none while one
     /// is in work, or before the first.
-    pub(crate) collecting: Option<Collecting>,
+    pub collecting: Option<Collecting>,
     /// How many times a read rested on the position: a member of the
     /// block in work was read, whose declaration and whether it unfolds
     /// follow where the rules stand (`State::declaration`). Read only by
@@ -1052,19 +1018,33 @@ pub struct Region {
     in_force: Vec<InForce>,
 }
 
+/// What whoever reads values keeps beside the region that follows its
+/// refinements and the position, as the answers of the region do
+/// (`answers.rs`): an answer lives in the refinement innermost in force
+/// it read, and goes when it ends. The region tells each change, so no
+/// caller has to remember to.
+pub trait Follows {
+    /// A refinement came into force (`Region::refine`, `restore`).
+    fn entered(&mut self);
+    /// The innermost refinement in force ended (`Region::restore`,
+    /// `rollback`).
+    fn lifted(&mut self);
+    /// The rules stand at another position of the block
+    /// (`Region::position_moved`).
+    fn position_moved(&mut self);
+}
+
 /// The state of a region to come back to (`Check::checkpoint`).
-pub(crate) struct RegionMark {
-    lengths: [usize; 21],
-    answers: [AnswersMark; 6],
+pub struct RegionMark {
+    lengths: [usize; 20],
+    answers: [AnswersMark; 2],
     refined_reads: usize,
     trail: usize,
-    ran: usize,
     dependent: u64,
     refined: Option<Refinement>,
     refinements: usize,
-    provisional: Vec<crate::rules::action::Leaned>,
     written: usize,
-    young: Option<crate::rules::collect::Young>,
+    young: Option<crate::collect::Young>,
 }
 
 impl Region {
@@ -1077,7 +1057,6 @@ impl Region {
             literals: Table::new(),
             words: Vec::new(),
             locals: Table::new(),
-            holdings: Vec::new(),
             neutrals: Table::new(),
             suspensions: Table::new(),
             flexibles: Table::new(),
@@ -1092,27 +1071,13 @@ impl Region {
             maxes: Vec::new(),
             atoms: Vec::new(),
             values: Vec::new(),
-            pairs: Answers::new(),
-            types: Answers::new(),
-            neutral_types: Answers::new(),
             through: Answers::new(),
             stuck: Answers::new(),
             mentions: Memo::new(),
             suspended: Memo::new(),
-            blocked: Vec::new(),
             dropped: 0,
-            walked: Answers::new(),
-            ran: Map::default(),
-            ran_before: Vec::new(),
-            by_type: Map::default(),
-            tags: Map::default(),
-            called: Map::default(),
-            called_positions: Vec::new(),
-            skipped: Map::default(),
-            skipped_positions: Vec::new(),
             reads: Map::default(),
             read_entries: Vec::new(),
-            provisional: Vec::new(),
             trail: Vec::new(),
             checkpoints: 0,
             young: None,
@@ -1129,29 +1094,15 @@ impl Region {
     }
 
     /// Drops every value and keeps the memory.
-    pub(crate) fn clear(&mut self) {
+    pub fn clear(&mut self) {
         self.dropped += 1;
-        self.holdings.clear();
-        self.release(&[0; 21]);
-        self.pairs.clear();
-        self.types.clear();
-        self.neutral_types.clear();
+        self.release(&[0; 20]);
         self.through.clear();
         self.stuck.clear();
-        self.walked.clear();
         self.maxes.clear();
         self.atoms.clear();
-        self.ran.clear();
-        self.ran_before.clear();
-        self.by_type.clear();
-        self.tags.clear();
-        self.called.clear();
-        self.called_positions.clear();
-        self.skipped.clear();
-        self.skipped_positions.clear();
         self.reads.clear();
         self.read_entries.clear();
-        self.provisional.clear();
         self.trail.clear();
         self.checkpoints = 0;
         self.young = None;
@@ -1166,7 +1117,7 @@ impl Region {
         self.in_force.clear();
     }
 
-    fn lengths(&self) -> [usize; 21] {
+    fn lengths(&self) -> [usize; 20] {
         [
             self.closures.len(),
             self.rigids.len(),
@@ -1188,11 +1139,10 @@ impl Region {
             self.literals.len(),
             self.words.len(),
             self.suspended.len(),
-            self.blocked.len(),
         ]
     }
 
-    fn release(&mut self, lengths: &[usize; 21]) {
+    fn release(&mut self, lengths: &[usize; 20]) {
         self.closures.truncate(lengths[0]);
         self.rigids.truncate(lengths[1]);
         self.locals.truncate(lengths[2]);
@@ -1213,27 +1163,15 @@ impl Region {
         self.literals.truncate(lengths[17]);
         self.words.truncate(lengths[18]);
         self.suspended.truncate(lengths[19]);
-        self.blocked.truncate(lengths[20]);
     }
 
-    fn answers_marks(&self) -> [AnswersMark; 6] {
-        [
-            self.pairs.mark(),
-            self.types.mark(),
-            self.neutral_types.mark(),
-            self.through.mark(),
-            self.stuck.mark(),
-            self.walked.mark(),
-        ]
+    fn answers_marks(&self) -> [AnswersMark; 2] {
+        [self.through.mark(), self.stuck.mark()]
     }
 
-    fn answers_back(&mut self, marks: &[AnswersMark; 6]) {
-        self.pairs.truncate(marks[0]);
-        self.types.truncate(marks[1]);
-        self.neutral_types.truncate(marks[2]);
-        self.through.truncate(marks[3]);
-        self.stuck.truncate(marks[4]);
-        self.walked.truncate(marks[5]);
+    fn answers_back(&mut self, marks: &[AnswersMark; 2]) {
+        self.through.truncate(marks[0]);
+        self.stuck.truncate(marks[1]);
     }
 
     /// From here to the matching `rollback` or `commit`, each cell
@@ -1244,7 +1182,7 @@ impl Region {
     /// caches that answer for what their key alone says (`by_type`,
     /// `tags`, `called`, `skipped`, `reads`, and the vectors their
     /// answers point into) are left to grow.
-    pub(crate) fn checkpoint(&mut self) -> RegionMark {
+    pub fn checkpoint(&mut self) -> RegionMark {
         self.checkpoints += 1;
         let lengths = self.lengths();
         let answers = self.answers_marks();
@@ -1255,7 +1193,6 @@ impl Region {
             literals: _,
             words: _,
             locals: _,
-            holdings: _,
             neutrals: _,
             suspensions: _,
             flexibles: _,
@@ -1270,27 +1207,13 @@ impl Region {
             maxes: _,
             atoms: _,
             values: _,
-            pairs: _,
-            types: _,
-            neutral_types: _,
             through: _,
             mentions: _,
             suspended: _,
-            blocked: _,
             stuck: _,
             dropped: _,
-            walked: _,
-            ran: _,
-            ran_before,
-            by_type: _,
-            tags: _,
-            called: _,
-            called_positions: _,
-            skipped: _,
-            skipped_positions: _,
             reads: _,
             read_entries: _,
-            provisional,
             trail,
             checkpoints: _,
             young,
@@ -1309,21 +1232,11 @@ impl Region {
             answers,
             refined_reads: refined_reads.len(),
             trail: trail.len(),
-            ran: ran_before.len(),
             dependent: *dependent,
             refined: self.in_force.last().map(|in_force| in_force.refinement),
             refinements: refinements.len(),
-            provisional: provisional.clone(),
             written: written.len(),
             young: *young,
-        }
-    }
-
-    /// Keeps what the body of a function ran, noted for a rollback.
-    pub(crate) fn keep_ran(&mut self, function: Term, ran: Ran) {
-        let before = self.ran.insert(function, ran);
-        if self.checkpoints > 0 {
-            self.ran_before.push((function, before));
         }
     }
 
@@ -1331,9 +1244,9 @@ impl Region {
     /// and each answer kept since, and the values made since are released.
     /// The refinements in force are those of the checkpoint again, first,
     /// since ending one forgets what was found under it.
-    pub(crate) fn rollback(&mut self, mark: RegionMark) {
+    pub fn rollback(&mut self, mark: RegionMark, beside: &mut dyn Follows) {
         self.dropped += 1;
-        self.restore(mark.refined);
+        self.restore(mark.refined, beside);
         for cell in self.trail.drain(mark.trail..) {
             match cell {
                 Cell::Unfolded(neutral) => {
@@ -1354,12 +1267,6 @@ impl Region {
                 }
             }
         }
-        for (function, before) in self.ran_before.drain(mark.ran..).rev() {
-            match before {
-                Some(ran) => self.ran.insert(function, ran),
-                None => self.ran.remove(&function),
-            };
-        }
         self.release(&mark.lengths);
         self.answers_back(&mark.answers);
         self.dependent = mark.dependent;
@@ -1372,14 +1279,13 @@ impl Region {
             }
         }
         self.refinements.truncate(mark.refinements);
-        self.provisional = mark.provisional;
         self.written.truncate(mark.written);
         self.young = mark.young;
         self.close();
     }
 
     /// Keeps what was done since a checkpoint.
-    pub(crate) fn commit(&mut self) {
+    pub fn commit(&mut self) {
         self.close();
     }
 
@@ -1387,9 +1293,6 @@ impl Region {
         self.checkpoints -= 1;
         if !self.noting() {
             self.trail.clear();
-        }
-        if self.checkpoints == 0 {
-            self.ran_before.clear();
         }
     }
 
@@ -1401,7 +1304,7 @@ impl Region {
 
     /// Where an opening begins: what it reads from here on says whether
     /// what it finds is kept in a cell (`keep_step`, `keep_weak_head`).
-    pub(crate) fn since(&self) -> Since {
+    pub fn since(&self) -> Since {
         Since {
             dependent: self.dependent,
             positional: self.positional.load(std::sync::atomic::Ordering::Relaxed),
@@ -1409,7 +1312,7 @@ impl Region {
     }
 
     /// Where a reading begins (`ReadingStart`). O(1).
-    pub(crate) fn reading_starts(&mut self) -> ReadingStart {
+    pub fn reading_starts(&mut self) -> ReadingStart {
         self.latest_reading = self.refined_reads.len() as u32;
         ReadingStart {
             dependent: self.dependent,
@@ -1422,14 +1325,14 @@ impl Region {
 
     /// Whether a reading that began at `start` read what may rest on a
     /// refinement. O(1).
-    pub(crate) fn read_refined_since(&self, start: ReadingStart) -> bool {
+    pub fn read_refined_since(&self, start: ReadingStart) -> bool {
         self.dependent != start.dependent
     }
 
     /// The deepest refinement in force a reading that began at `start`
     /// read. O(the refinements it read, each noted once in a row, times
     /// those in force).
-    pub(crate) fn read_under(&self, start: ReadingStart) -> ReadUnder {
+    pub fn read_under(&self, start: ReadingStart) -> ReadUnder {
         match self.deepest_read(start) {
             Some(Some(depth)) => ReadUnder::Refinement(self.in_force[depth].refinement),
             Some(None) => ReadUnder::Nothing,
@@ -1473,7 +1376,7 @@ impl Region {
     /// met that `unsolved` says are still not solved. None where it read
     /// a refinement in force where it began that is no longer (`deepest_read`). The
     /// one maker of `Reads`. O(`read_under`, and the unknowns it met).
-    pub(crate) fn reads_since(
+    pub fn reads_since(
         &self,
         start: ReadingStart,
         unsolved: impl Fn(Unknown) -> bool,
@@ -1496,7 +1399,7 @@ impl Region {
     /// An answer kept, once the reading in work is told what it rested
     /// on: the refinement it lives in, the position, and the unknowns a
     /// waiting answer hangs on. The one way a kept answer is read.
-    pub(crate) fn answer<V>(&mut self, kept: Kept<V>) -> V {
+    pub fn answer<V>(&mut self, kept: Kept<V>) -> V {
         if let Some(refinement) = kept.under {
             self.read_refinement(refinement);
         }
@@ -1509,38 +1412,38 @@ impl Region {
 
     /// Notes a read that rests on the position: a member of the block in
     /// work. O(1).
-    pub(crate) fn read_position(&self) {
+    pub fn read_position(&self) {
         self.positional
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     }
 
     /// The unknowns met unsolved since a reading began, solved since or
     /// not. Empty where none was, which costs one comparison.
-    pub(crate) fn met_since(&self, start: ReadingStart) -> &[Unknown] {
+    pub fn met_since(&self, start: ReadingStart) -> &[Unknown] {
         self.met.get(start.met as usize..).unwrap_or(&[])
     }
 
     /// How many unknowns were noted, for a trial of conversion to take
     /// back what it read (`unmet`).
-    pub(crate) fn met_length(&self) -> usize {
+    pub fn met_length(&self) -> usize {
         self.met.len()
     }
 
     /// Takes back the unknowns noted since `length`: a trial of
     /// conversion given up, whose reads no answer rests on.
-    pub(crate) fn unmet(&mut self, length: usize) {
+    pub fn unmet(&mut self, length: usize) {
         self.met.truncate(length);
     }
 
     /// Notes an unknown a read found unsolved where a rule needed its
     /// value. O(1).
-    pub(crate) fn met(&mut self, unknown: Unknown) {
+    pub fn met(&mut self, unknown: Unknown) {
         self.met.push(unknown);
     }
 
     /// Forgets what was met: no reading is open, as at the head of a
     /// statement of whoever drives the rules.
-    pub(crate) fn forget_met(&mut self) {
+    pub fn forget_met(&mut self) {
         self.met.clear();
         self.refined_reads.clear();
         self.latest_reading = 0;
@@ -1548,7 +1451,7 @@ impl Region {
 
     /// Keeps of what was met the unknowns `keep` answers for: those that
     /// outlive an attempt given up. O(what was met).
-    pub(crate) fn keep_met(&mut self, keep: impl Fn(Unknown) -> bool) {
+    pub fn keep_met(&mut self, keep: impl Fn(Unknown) -> bool) {
         self.met.retain(|&unknown| keep(unknown));
     }
 
@@ -1556,7 +1459,7 @@ impl Region {
     /// variable a refinement defined, a cell a rule that compares filled,
     /// an answer kept under a refinement. No opening that began before
     /// keeps what it finds.
-    pub(crate) fn read_refined(&mut self, by: Option<Local>) {
+    pub fn read_refined(&mut self, by: Option<Local>) {
         // The refinement that defines the variable, or where it is not
         // known which, the innermost in force.
         let refinement = self
@@ -1600,7 +1503,7 @@ impl Region {
     /// Keeps a neutral opened one step, found since `since`, where
     /// nothing read since rests on a refinement. Whether it was kept.
     /// The one way evaluation writes the step of a cell.
-    pub(crate) fn keep_step(&mut self, neutral: Neutral, value: Value, since: Since) -> bool {
+    pub fn keep_step(&mut self, neutral: Neutral, value: Value, since: Since) -> bool {
         let keeps = self.keeps(since);
         if keeps {
             self.write_cell(neutral, value, false);
@@ -1612,8 +1515,8 @@ impl Region {
     /// since `since`: a value that is no neutral, with nothing read
     /// since that rests on a refinement. Whether it was kept. The one
     /// way evaluation writes a weak head into a cell.
-    pub(crate) fn keep_weak_head(&mut self, neutral: Neutral, value: Value, since: Since) -> bool {
-        let keeps = crate::rules::evaluate::is_whole(value) && self.keeps(since);
+    pub fn keep_weak_head(&mut self, neutral: Neutral, value: Value, since: Since) -> bool {
+        let keeps = crate::evaluate::is_whole(value) && self.keeps(since);
         if keeps && self.neutrals[neutral.0].unfolded != Some(value) {
             self.write_cell(neutral, value, true);
         }
@@ -1624,7 +1527,7 @@ impl Region {
     /// `since`: a cell that rests on the refinements in force wherever it
     /// is read, where nothing read since rests on the position, which a
     /// cell outlives (`keeps`).
-    pub(crate) fn unfold_compared(&mut self, neutral: Neutral, value: Value, since: Since) {
+    pub fn unfold_compared(&mut self, neutral: Neutral, value: Value, since: Since) {
         if self.positional.load(std::sync::atomic::Ordering::Relaxed) == since.positional {
             self.write_cell(neutral, value, false);
             self.neutrals[neutral.0].compared = true;
@@ -1634,7 +1537,7 @@ impl Region {
     /// Gives a cell the weak head another cell on its way already holds,
     /// or gives back the one it held: nothing is read, so nothing rests
     /// on a refinement that the cell it came from did not.
-    pub(crate) fn give_weak_head(&mut self, neutral: Neutral, value: Value) {
+    pub fn give_weak_head(&mut self, neutral: Neutral, value: Value) {
         self.write_cell(neutral, value, true);
     }
 
@@ -1650,7 +1553,7 @@ impl Region {
     /// wherever it is read (`suspended`), which may be under no
     /// refinement and at another position. Whether it was kept. The one
     /// way evaluation writes a forced cell.
-    pub(crate) fn keep_forced(&mut self, suspended: Suspended, value: Value, since: Since) -> bool {
+    pub fn keep_forced(&mut self, suspended: Suspended, value: Value, since: Since) -> bool {
         let keeps = self.keeps(since);
         if keeps {
             self.suspensions[suspended.0].forced = Some(value);
@@ -1659,7 +1562,7 @@ impl Region {
         keeps
     }
 
-    pub(crate) fn solve(&mut self, flexible: Flexible, value: Value) {
+    pub fn solve(&mut self, flexible: Flexible, value: Value) {
         self.flexibles[flexible.0].solved = Some(value);
         self.wrote(Cell::Solved(flexible), flexible.0.index());
     }
@@ -1680,13 +1583,13 @@ impl Region {
     }
 
     /// The refinement in force, the innermost.
-    pub(crate) fn refined(&self) -> Option<Refinement> {
+    pub fn refined(&self) -> Option<Refinement> {
         self.in_force.last().map(|in_force| in_force.refinement)
     }
 
     /// Whether a refinement is in force: none is always. O(the refinements
     /// in force).
-    pub(crate) fn in_force(&self, refinement: Option<Refinement>) -> bool {
+    pub fn in_force(&self, refinement: Option<Refinement>) -> bool {
         refinement.is_none_or(|refinement| {
             self.in_force
                 .iter()
@@ -1696,7 +1599,7 @@ impl Region {
 
     /// The variables defined by the refinements in force that were made
     /// under `since` and after it, the innermost first.
-    pub(crate) fn refined_under(&self, since: Option<Refinement>) -> Vec<Local> {
+    pub fn refined_under(&self, since: Option<Refinement>) -> Vec<Local> {
         self.in_force
             .iter()
             .rev()
@@ -1707,17 +1610,17 @@ impl Region {
 
     /// Defines a variable for what is checked from here to the `restore`
     /// that ends it. O(1).
-    pub(crate) fn refine(&mut self, local: Local, value: Value) -> Refinement {
+    pub fn refine(&mut self, local: Local, value: Value, beside: &mut dyn Follows) -> Refinement {
         let refinement = Refinement(self.refinements.push(RefinementNode {
             parent: self.refined(),
             local,
             value,
         }));
-        self.enforce(refinement);
+        self.enforce(refinement, beside);
         refinement
     }
 
-    fn enforce(&mut self, refinement: Refinement) {
+    fn enforce(&mut self, refinement: Refinement, beside: &mut dyn Follows) {
         let node = self.refinements[refinement.0];
         self.locals[node.local.0].value = Some(node.value);
         self.locals[node.local.0].refined = true;
@@ -1725,18 +1628,15 @@ impl Region {
             refinement,
             trail: self.trail.len(),
         });
-        self.pairs.enter();
-        self.types.enter();
-        self.neutral_types.enter();
         self.through.enter();
         self.stuck.enter();
-        self.walked.enter();
+        beside.entered();
     }
 
     /// Ends the innermost refinement in force: its variable has no value,
     /// and what read it is forgotten: the cells through the variable, and
     /// the answers that live in it (`answers.rs`).
-    fn lift(&mut self) {
+    fn lift(&mut self, beside: &mut dyn Follows) {
         let Some(in_force) = self.in_force.pop() else {
             return;
         };
@@ -1757,19 +1657,16 @@ impl Region {
         if self.checkpoints == 0 {
             self.trail.truncate(in_force.trail);
         }
-        self.pairs.lift();
-        self.types.lift();
-        self.neutral_types.lift();
         self.through.lift();
         self.stuck.lift();
-        self.walked.lift();
+        beside.lifted();
     }
 
     /// Makes the refinements in force those on the way to `to`: the ones
     /// down to the first the two ways share are ended, and those of the
     /// other come into force again. O(the refinements between the two),
     /// beside what ending one forgets.
-    pub(crate) fn restore(&mut self, to: Option<Refinement>) {
+    pub fn restore(&mut self, to: Option<Refinement>, beside: &mut dyn Follows) {
         let mut entered = Vec::new();
         let mut at = to;
         // A refinement is made after the one it stands under, so the two
@@ -1788,11 +1685,11 @@ impl Region {
                     entered.push(target);
                     at = self.refinements[target.0].parent;
                 }
-                _ => self.lift(),
+                _ => self.lift(beside),
             }
         }
         for refinement in entered.into_iter().rev() {
-            self.enforce(refinement);
+            self.enforce(refinement, beside);
         }
     }
 
@@ -1801,21 +1698,16 @@ impl Region {
     /// declaration and whether it unfolds may not be the same
     /// (`termination.rs`), and so do the positions conversion skips,
     /// which are read off members by their key alone. O(those answers).
-    pub(crate) fn position_moved(&mut self) {
-        self.pairs.forget_positional();
-        self.types.forget_positional();
-        self.neutral_types.forget_positional();
+    pub fn position_moved(&mut self, beside: &mut dyn Follows) {
         self.through.forget_positional();
         self.stuck.forget_positional();
-        self.walked.forget_positional();
-        self.skipped.clear();
-        self.skipped_positions.clear();
+        beside.position_moved();
     }
 
     /// A run of `count` values, each to be given once. The values are a
     /// table indexed by 32 bits, as every table of the region is
     /// (`luminus_structures::Id`), and stop as they do past it.
-    pub(crate) fn reserve(&mut self, count: usize) -> Arguments {
+    pub fn reserve(&mut self, count: usize) -> Arguments {
         let start = self.values.len();
         let end = start + count;
         let fits =
@@ -1828,7 +1720,7 @@ impl Region {
         }
     }
 
-    pub(crate) fn give(&mut self, index: u32, value: Value) {
+    pub fn give(&mut self, index: u32, value: Value) {
         self.values[index as usize] = Some(value);
         if let Some(young) = &self.young
             && (index as usize) < young.values
@@ -1838,18 +1730,18 @@ impl Region {
     }
 
     /// The value at an index of a run, if it was given.
-    pub(crate) fn value(&self, index: u32) -> Option<Value> {
+    pub fn value(&self, index: u32) -> Option<Value> {
         self.values.get(index as usize).copied().flatten()
     }
 
     /// A frame of `count` values to give, inside an environment.
-    pub(crate) fn frame(&mut self, parent: Environment, count: usize) -> Frame {
+    pub fn frame(&mut self, parent: Environment, count: usize) -> Frame {
         let start = self.reserve(count).start;
         self.frame_over(parent, start)
     }
 
     /// A frame over values that are in the region already.
-    pub(crate) fn frame_over(&mut self, parent: Environment, start: u32) -> Frame {
+    pub fn frame_over(&mut self, parent: Environment, start: u32) -> Frame {
         let outside = self.depth(parent);
         Frame(self.frames.push(FrameNode {
             parent,
@@ -1859,7 +1751,7 @@ impl Region {
     }
 
     /// The binders whose values an environment holds. O(1).
-    pub(crate) fn depth(&self, environment: Environment) -> luminus_terms::Depth {
+    pub fn depth(&self, environment: Environment) -> luminus_terms::Depth {
         environment
             .frame
             .map_or(luminus_terms::Depth::OUTERMOST, |frame| {
@@ -1869,7 +1761,7 @@ impl Region {
 
     /// The value of an environment at a binder; none past its values.
     /// O(the frames inside the one that holds the binder).
-    pub(crate) fn at_level(
+    pub fn at_level(
         &self,
         mut environment: Environment,
         level: luminus_terms::BinderLevel,
@@ -1886,7 +1778,7 @@ impl Region {
     }
 
     /// A new variable of a type.
-    pub(crate) fn local(&mut self, type_: Value) -> Value {
+    pub fn local(&mut self, type_: Value) -> Value {
         self.new_local(type_, None)
     }
 
@@ -1904,7 +1796,7 @@ impl Region {
     }
 
     /// An address or a token of the checker's memory, of a type.
-    pub(crate) fn allocated(&mut self, type_: Value) -> Value {
+    pub fn allocated(&mut self, type_: Value) -> Value {
         Value::Local(Local(self.locals.push(LocalNode {
             type_,
             value: None,
@@ -1918,13 +1810,13 @@ impl Region {
     }
 
     /// A new binding: a local of a type that has a value.
-    pub(crate) fn binding(&mut self, type_: Value, value: Value) -> Value {
+    pub fn binding(&mut self, type_: Value, value: Value) -> Value {
         self.new_local(type_, Some(value))
     }
 
     /// A value of the type `from` seen at the type `to`: the value itself
     /// where the two types are one value of the region.
-    pub(crate) fn cast(&mut self, node: CastNode) -> Value {
+    pub fn cast(&mut self, node: CastNode) -> Value {
         // A list seen as an array keeps its node, of another type than
         // its value, until a rule that compares opens it.
         if node.from == node.to && node.seen.is_none() {
@@ -1934,17 +1826,17 @@ impl Region {
         self.neutral(Head::Cast(cast), None, None)
     }
 
-    pub(crate) fn ap(&mut self, node: ApNode) -> Value {
+    pub fn ap(&mut self, node: ApNode) -> Value {
         let ap = Ap(self.aps.push(node));
         self.neutral(Head::Ap(ap), None, None)
     }
 
     /// A tuple over a run of values.
-    pub(crate) fn tuple(&mut self, fields: Arguments) -> Value {
+    pub fn tuple(&mut self, fields: Arguments) -> Value {
         Value::Tuple(Tuple(self.tuples.push(TupleNode { fields })))
     }
 
-    pub(crate) fn literal(&mut self, literal: LiteralNode) -> Value {
+    pub fn literal(&mut self, literal: LiteralNode) -> Value {
         Value::Literal(Literal(self.literals.push(literal)))
     }
 
@@ -1952,7 +1844,7 @@ impl Region {
     /// of words cannot hold them, since a magnitude names its words by a
     /// start and a length of 32 bits each, and its end fits too. O(the
     /// words).
-    pub(crate) fn magnitude(&mut self, words: &[u32]) -> Option<Magnitude> {
+    pub fn magnitude(&mut self, words: &[u32]) -> Option<Magnitude> {
         match luminus_structures::natural::to_word(words) {
             Some(small) => Some(Magnitude::Small(small)),
             None => {
@@ -1966,7 +1858,7 @@ impl Region {
     }
 
     /// The words of a magnitude. O(1).
-    pub(crate) fn words(&self, magnitude: Magnitude) -> Words<'_> {
+    pub fn words(&self, magnitude: Magnitude) -> Words<'_> {
         match magnitude {
             Magnitude::Small(value) => {
                 #[allow(clippy::cast_possible_truncation)]
@@ -1985,7 +1877,7 @@ impl Region {
         }
     }
 
-    pub(crate) fn closure(&mut self, closure: ClosureNode) -> Closure {
+    pub fn closure(&mut self, closure: ClosureNode) -> Closure {
         Closure(self.closures.push(closure))
     }
 
@@ -1995,7 +1887,7 @@ impl Region {
     /// cast, an `ap` and what a declared member gives, which rules that
     /// compare open. A cell that read one is not kept as the weak head
     /// of the neutral, by evaluation or by a collection. O(1).
-    pub(crate) fn rests(&self, head: Head) -> bool {
+    pub fn rests(&self, head: Head) -> bool {
         match head {
             Head::Local(local) => self.locals[local.0].refined,
             // A join point opens to its function in its scope, whose
@@ -2017,7 +1909,7 @@ impl Region {
     /// parameter does not unfold at one, and termination reads one as
     /// that parameter or a piece of it. O(1), by the bit each neutral
     /// keeps (`NeutralNode::plain`).
-    pub(crate) fn piece_of(&self, value: Value) -> Option<Local> {
+    pub fn piece_of(&self, value: Value) -> Option<Local> {
         let Value::Neutral(neutral) = value else {
             return None;
         };
@@ -2028,11 +1920,11 @@ impl Region {
         }
     }
 
-    pub(crate) fn rigid(&mut self, rigid: RigidNode) -> Value {
+    pub fn rigid(&mut self, rigid: RigidNode) -> Value {
         Value::Rigid(Rigid(self.rigids.push(rigid)))
     }
 
-    pub(crate) fn neutral(
+    pub fn neutral(
         &mut self,
         head: Head,
         of: Option<Neutral>,

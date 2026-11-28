@@ -1,9 +1,11 @@
 //! The rules of the language, run over the block a check writes, and the
 //! blocks of a run that stood.
 
+pub use luminus_values::enumerations;
+pub(crate) use luminus_values::{answers, evaluate, reads, value};
+
 pub(crate) mod action;
 pub(crate) mod admitted;
-pub(crate) mod answers;
 pub(crate) mod arithmetic;
 pub(crate) mod asked;
 pub(crate) mod binders;
@@ -15,7 +17,6 @@ pub(crate) mod cells;
 pub(crate) mod certificate;
 pub(crate) mod check;
 pub(crate) mod class;
-pub(crate) mod collect;
 pub(crate) mod computation;
 pub(crate) mod constant;
 pub(crate) mod convert;
@@ -27,10 +28,8 @@ pub(crate) mod declarations;
 pub(crate) mod divided;
 pub(crate) mod ends;
 pub(crate) mod entries;
-pub mod enumerations;
 pub(crate) mod equality;
 pub(crate) mod equation;
-pub(crate) mod evaluate;
 pub(crate) mod floats;
 pub(crate) mod holds;
 pub(crate) mod join;
@@ -41,13 +40,13 @@ pub(crate) mod layout_node;
 pub(crate) mod level;
 pub(crate) mod looks;
 pub(crate) mod matching;
+pub(crate) mod memos;
 pub(crate) mod mentions;
 pub(crate) mod numbers;
 pub(crate) mod parts;
 pub(crate) mod positive;
 pub(crate) mod proposition;
 pub(crate) mod reading;
-pub(crate) mod reads;
 pub(crate) mod rep;
 pub(crate) mod replay;
 pub(crate) mod rules_in_force;
@@ -61,5 +60,4 @@ pub(crate) mod typed;
 pub(crate) mod typing;
 pub(crate) mod undecided;
 pub(crate) mod unify;
-pub(crate) mod value;
 pub(crate) mod walk;

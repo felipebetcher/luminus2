@@ -962,7 +962,7 @@ impl<'s> Check<'s> {
         self.work.builder.attach(detached);
         let term = term.ok_or(Wrong::Misplaced)?;
         if verdict == Verdict::Undecided {
-            let kept = &mut self.state.region.provisional;
+            let kept = &mut self.memos.provisional;
             let start = kept.len() as u32;
             kept.extend_from_slice(members);
             let end = kept.len() as u32;
@@ -997,7 +997,7 @@ impl<'s> Check<'s> {
         let (Some(value), Some((start, end))) = (node.value, node.provisional) else {
             return Ok(None);
         };
-        let members = self.state.region.provisional[start as usize..end as usize].to_vec();
+        let members = self.memos.provisional[start as usize..end as usize].to_vec();
         // The value as a term, and the name, of the scope inside it, where
         // the unknown stands.
         let term = self.stated_value(value, node.type_, &[])?;

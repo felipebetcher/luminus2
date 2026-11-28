@@ -189,6 +189,7 @@ dependencies = [
  "luminus_levels",
  "luminus_structures",
  "luminus_terms",
+ "luminus_values",
 ]
 
 [[package]]
@@ -208,6 +209,15 @@ name = "luminus_terms"
 version = "0.0.0"
 dependencies = [
  "luminus_structures",
+]
+
+[[package]]
+name = "luminus_values"
+version = "0.0.0"
+dependencies = [
+ "luminus_levels",
+ "luminus_structures",
+ "luminus_terms",
 ]
 
 [[package]]

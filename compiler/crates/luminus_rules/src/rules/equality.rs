@@ -625,7 +625,9 @@ impl<'s> Check<'s> {
                 .region
                 .value(arguments.start + skipped + field)
                 .ok_or(Wrong::Malformed),
-            Side::Fields(value, skipped) => self.state.project(&self.work, value, skipped + field),
+            Side::Fields(value, skipped) => {
+                Ok(self.state.project(&self.work, value, skipped + field)?)
+            }
         }
     }
 
@@ -838,7 +840,7 @@ impl<'s> Check<'s> {
             .state
             .evaluate(&self.work, instance, *function, Environment::EMPTY)?;
         let given = self.values(&[left, right]);
-        self.state.applied(&self.work, function, given)
+        Ok(self.state.applied(&self.work, function, given)?)
     }
 
     /// Whether a `type` reaches itself through the types of its fields.

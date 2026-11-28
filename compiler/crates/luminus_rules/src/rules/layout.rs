@@ -404,8 +404,9 @@ impl<'s> Check<'s> {
     fn layout_at(&mut self, words: Words, type_: Value) -> Result<Value, Wrong> {
         let function = Value::Rigid(self.state.rigid_member(words.call.mention));
         let arguments = self.state.run_of(&[type_]);
-        self.state
-            .eliminate_value(&self.work, function, Elimination::Apply(arguments))
+        Ok(self
+            .state
+            .eliminate_value(&self.work, function, Elimination::Apply(arguments))?)
     }
 
     /// `Layout`, the kind of a scalar, its flag and the `Natural`, read
@@ -489,7 +490,7 @@ impl<'s> Check<'s> {
                 &natural::shifted_left(&natural::from_word(high), 64),
             );
         }
-        self.state.number(words.natural, &digits)
+        Ok(self.state.number(words.natural, &digits)?)
     }
 
     /// `.Scalar(kind, size, size)`, the kind with whether a number is
@@ -706,7 +707,7 @@ impl<'s> Check<'s> {
     ) -> Result<Value, Wrong> {
         let count = self.companion(node.global(), count)?;
         let mention = self.state.unsited(count, node.mention.reading())?;
-        self.state.member(&self.work, mention)
+        Ok(self.state.member(&self.work, mention)?)
     }
 
     /// The type of the member `count` is, a function of the lanes.
@@ -719,7 +720,7 @@ impl<'s> Check<'s> {
         else {
             return Err(Wrong::Malformed);
         };
-        self.state.declared_type(&self.work, mention)
+        Ok(self.state.declared_type(&self.work, mention)?)
     }
 
     /// The count `count` computes of lanes, where it is a closed number.

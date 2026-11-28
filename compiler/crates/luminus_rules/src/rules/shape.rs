@@ -425,7 +425,7 @@ impl<'s> Check<'s> {
     ///
     /// At the bound of the check, and for a value no typed term has.
     pub fn force(&mut self, value: Value) -> Result<Value, Wrong> {
-        self.state.force(&self.work, value)
+        Ok(self.state.force(&self.work, value)?)
     }
 
     /// The reading of the head of a goal, a step at a time
@@ -599,7 +599,7 @@ impl<'s> Check<'s> {
         {
             weak = self.weak_head(step)?;
         }
-        self.state.constructor_form(&self.work, weak)
+        Ok(self.state.constructor_form(&self.work, weak)?)
     }
 
     /// A closed number of the `Natural` `of`, the former, `words` its
@@ -612,7 +612,7 @@ impl<'s> Check<'s> {
         let Ok(Value::Rigid(rigid)) = self.state.force(&self.work, of) else {
             return Ok(None);
         };
-        self.state.number(rigid, words).map(Some)
+        Ok(self.state.number(rigid, words).map(Some)?)
     }
 
     /// A number or a list, one level deep. O(the words of a number).
@@ -707,7 +707,7 @@ impl<'s> Check<'s> {
     ///
     /// At the bound of the check, and for a value no typed term has.
     pub fn unfold(&mut self, neutral: Neutral) -> Result<Option<Value>, Wrong> {
-        self.state.unfolded(&self.work, neutral)
+        Ok(self.state.unfolded(&self.work, neutral)?)
     }
 
     /// A former, a constructor or a declared member called on other
@@ -908,7 +908,7 @@ impl<'s> Check<'s> {
         }
         let root = self.state.root;
         let global = self.state.resolve(&self.work, root, target);
-        self.state.type_by_rule(&self.work, global)
+        Ok(self.state.type_by_rule(&self.work, global)?)
     }
 
     /// What each binder of a telescope, given or not, writes beside its
@@ -993,8 +993,9 @@ impl<'s> Check<'s> {
     ///
     /// `Malformed` where the closure is of no `match`.
     pub(crate) fn branches(&self, closure: Closure) -> Result<(Vec<(u32, usize)>, bool), Wrong> {
-        self.state
-            .match_branches(&self.work, self.match_of(closure))
+        Ok(self
+            .state
+            .match_branches(&self.work, self.match_of(closure))?)
     }
 
     /// Whether the `match` of an elimination holds the proof a `match`
@@ -1132,7 +1133,7 @@ impl<'s> Check<'s> {
         };
         *at = self.nested(|check| check.replaced(*at, rest, new))?;
         let arguments = self.values(&arguments);
-        self.state.applied(&self.work, function, arguments)
+        Ok(self.state.applied(&self.work, function, arguments)?)
     }
 
     /// The value of a branch of the block in work at values for its
@@ -1149,8 +1150,9 @@ impl<'s> Check<'s> {
         environment: Environment,
         fields: &[Value],
     ) -> Result<Value, Wrong> {
-        self.state
-            .branch_at(&self.work, branch, environment, fields)
+        Ok(self
+            .state
+            .branch_at(&self.work, branch, environment, fields)?)
     }
 
     /// Where the `match` of an elimination takes apart a variable of its
@@ -1250,7 +1252,7 @@ impl<'s> Check<'s> {
         reader: &SequenceReader,
         index: Index,
     ) -> Result<Value, Wrong> {
-        self.state.lookup(reader.sequence.inside(), index)
+        Ok(self.state.lookup(reader.sequence.inside(), index)?)
     }
 
     /// A reader with the variable at `index` standing for `value`, at the
@@ -1312,12 +1314,12 @@ impl<'s> Check<'s> {
         else {
             return Err(Wrong::Malformed);
         };
-        self.state.evaluate(
+        Ok(self.state.evaluate(
             &self.work,
             closure.instance,
             type_,
             reader.sequence.inside(),
-        )
+        )?)
     }
 
     /// The index of a term that is a variable, where the environment

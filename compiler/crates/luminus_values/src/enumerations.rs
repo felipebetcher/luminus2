@@ -72,7 +72,7 @@ enumeration! {
 impl Width {
     /// The bits of an integer of the width.
     #[must_use]
-    pub(crate) fn bits(self) -> u32 {
+    pub fn bits(self) -> u32 {
         8 << self.number()
     }
 }
@@ -88,7 +88,7 @@ enumeration! {
 impl Precision {
     /// The bytes of a float of the precision.
     #[must_use]
-    pub(crate) fn bytes(self) -> u64 {
+    pub fn bytes(self) -> u64 {
         match self {
             Self::Single => 4,
             Self::Double => 8,
@@ -108,7 +108,7 @@ enumeration! {
 impl Bool {
     /// The constructor of a truth.
     #[must_use]
-    pub(crate) fn of(holds: bool) -> Self {
+    pub fn of(holds: bool) -> Self {
         match holds {
             true => Self::Yes,
             false => Self::No,

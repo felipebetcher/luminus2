@@ -763,7 +763,7 @@ impl<'s> Check<'s> {
     /// What applying the fact refuses.
     pub fn instance(&mut self, fact: Value, values: &[Value]) -> Result<Value, Wrong> {
         let arguments = self.values(values);
-        self.state.applied(&self.work, fact, arguments)
+        Ok(self.state.applied(&self.work, fact, arguments)?)
     }
 }
 

@@ -668,7 +668,7 @@ impl<'s> Check<'s> {
             return Ok(Entry::Branch(entering, equations));
         };
         if !has_branch {
-            self.state.region.restore(before);
+            self.state.region.restore(before, &mut self.memos);
             return Ok(Entry::Missing);
         }
         // No value reaches the branch of a constructor that is never
@@ -1046,7 +1046,7 @@ impl<'s> Check<'s> {
             let before = self.state.region.refined();
             let scrutinee = self.state.region.local(type_);
             let fits = self.fit::<Refusal>(former, constructor, type_, scrutinee, environment);
-            self.state.region.restore(before);
+            self.state.region.restore(before, &mut self.memos);
             fitting += u32::from(fits?.is_some());
         }
         Ok(fitting)
@@ -1090,7 +1090,7 @@ impl<'s> Check<'s> {
             let scrutinee = self.state.region.local(type_);
             let fits =
                 self.fit::<Refusal>(former, constructor, type_, scrutinee, Environment::EMPTY);
-            self.state.region.restore(before);
+            self.state.region.restore(before, &mut self.memos);
             if fits?.is_some() {
                 if alone.is_some() {
                     return Ok(None);
@@ -1169,11 +1169,11 @@ impl<'s> Check<'s> {
             match self.unify_indices(whole, |_, local, value| defined.push((local, value))) {
                 Ok(Fit::Fits { left: of_value }) => left = of_value,
                 Ok(Fit::Never) => {
-                    self.state.region.restore(before);
+                    self.state.region.restore(before, &mut self.memos);
                     return Ok(None);
                 }
                 Err(refusal) => {
-                    self.state.region.restore(before);
+                    self.state.region.restore(before, &mut self.memos);
                     return Err(refusal.into());
                 }
             }
@@ -1266,7 +1266,7 @@ impl<'s> Check<'s> {
         }
         let key = (former.source.0, former.member);
         if self.state.shortcuts.kept
-            && let Some(known) = self.state.region.tags.get(&key)
+            && let Some(known) = self.memos.tags.get(&key)
         {
             return Ok(*known);
         }
@@ -1285,7 +1285,7 @@ impl<'s> Check<'s> {
             _ => None,
         };
         let Some(arguments) = indexed else {
-            self.state.region.tags.insert(key, true);
+            self.memos.tags.insert(key, true);
             return Ok(true);
         };
         let node = RigidNode {
@@ -1309,14 +1309,14 @@ impl<'s> Check<'s> {
                 };
                 let equations = self.index_equations(left, other.type_)?;
                 let fit = self.unify_indices(equations, |_, _, _| {})?;
-                self.state.region.restore(before);
+                self.state.region.restore(before, &mut self.memos);
                 if let Fit::Fits { .. } = fit {
                     meet = true;
                     break 'pairs;
                 }
             }
         }
-        self.state.region.tags.insert(key, meet);
+        self.memos.tags.insert(key, meet);
         Ok(meet)
     }
 
@@ -1493,7 +1493,7 @@ impl<'s> Check<'s> {
 
     /// Makes the refinements in force those a `refinement` named.
     pub fn refine_to(&mut self, to: Option<Refinement>) {
-        self.state.region.restore(to);
+        self.state.region.restore(to, &mut self.memos);
     }
 
     /// Whether a value mentions a variable that a refinement in force,
@@ -1531,7 +1531,7 @@ impl<'s> Check<'s> {
         &mut self,
         taking: Taking,
     ) -> Option<Box<crate::rules::holds::Holding>> {
-        self.state.region.restore(taking.before);
+        self.state.region.restore(taking.before, &mut self.memos);
         self.branch_ends();
         self.branches_end();
         let held = self.recursion.branch_held.split_off(taking.held_before);

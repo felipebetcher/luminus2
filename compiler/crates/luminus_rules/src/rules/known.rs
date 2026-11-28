@@ -610,7 +610,7 @@ impl<'s> Check<'s> {
     /// The member a known name names beside itself: `target` is written
     /// in the block of `of`.
     pub(crate) fn companion(&mut self, of: Global, target: Target) -> Result<Global, Wrong> {
-        self.state.companion(&self.work, of, target)
+        Ok(self.state.companion(&self.work, of, target)?)
     }
 
     /// The member the block in work states it read beside its terms in

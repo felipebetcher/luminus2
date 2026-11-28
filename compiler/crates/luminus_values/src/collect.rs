@@ -66,7 +66,7 @@
 
 use luminus_structures::{Id, Marks};
 
-use crate::rules::value::{
+use crate::value::{
     Ap, ApNode, Arguments, Cast, CastNode, Cell, Closure, ClosureNode, Elimination, Environment,
     Flexible, FlexibleNode, Frame, FrameNode, Head, Literal, LiteralNode, Local, LocalNode,
     Magnitude, Neutral, NeutralNode, Origin, Region, Rigid, RigidNode, Suspended, SuspensionNode,
@@ -76,7 +76,7 @@ use luminus_structures::Set;
 
 /// Where the region stood when the run of the machine in work began.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Young {
+pub struct Young {
     closures: usize,
     rigids: usize,
     tuples: usize,
@@ -89,7 +89,7 @@ pub(crate) struct Young {
     casts: usize,
     aps: usize,
     frames: usize,
-    pub(crate) values: usize,
+    pub values: usize,
     rows: usize,
     through: usize,
     stuck: usize,
@@ -100,7 +100,7 @@ pub(crate) struct Young {
 
 impl Young {
     /// Where the table of the node of a cell stood.
-    pub(crate) fn of(&self, cell: &Cell) -> usize {
+    pub fn of(&self, cell: &Cell) -> usize {
         match cell {
             Cell::Unfolded(_) => self.neutrals,
             Cell::Forced(_) => self.suspensions,
@@ -111,7 +111,7 @@ impl Young {
 
 /// What a run wrote into a value older than itself.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) enum Written {
+pub enum Written {
     Cell(Cell),
     /// A slot of the values of the region.
     Slot(u32),
@@ -119,7 +119,7 @@ pub(crate) enum Written {
 
 /// Who is shown each name of a value that a node or a root holds, and
 /// may write another in its place.
-pub(crate) trait Visitor {
+pub trait Visitor {
     fn value(&mut self, value: &mut Value);
     fn closure(&mut self, closure: &mut Closure);
     fn rigid(&mut self, rigid: &mut Rigid);
@@ -142,7 +142,7 @@ fn optional<V: Visitor + ?Sized>(value: &mut Option<Value>, visitor: &mut V) {
 }
 
 impl ClosureNode {
-    pub(crate) fn each<V: Visitor + ?Sized>(&mut self, visitor: &mut V) {
+    pub fn each<V: Visitor + ?Sized>(&mut self, visitor: &mut V) {
         visitor.environment(&mut self.environment);
     }
 }
@@ -198,7 +198,7 @@ impl LocalNode {
 }
 
 impl Elimination {
-    pub(crate) fn each<V: Visitor + ?Sized>(&mut self, visitor: &mut V) {
+    pub fn each<V: Visitor + ?Sized>(&mut self, visitor: &mut V) {
         match self {
             Self::Apply(arguments) => visitor.arguments(arguments),
             Self::Match(closure) | Self::Take(closure, _) | Self::Address(closure, _) => {
@@ -256,7 +256,7 @@ impl CastNode {
         visitor.value(&mut self.to);
         visitor.value(&mut self.value);
         optional(&mut self.proof, visitor);
-        if let Some(crate::rules::value::Seen::Sized(statement)) = &mut self.seen {
+        if let Some(crate::value::Seen::Sized(statement)) = &mut self.seen {
             visitor.value(statement);
         }
     }
@@ -311,7 +311,7 @@ impl Default for Marked {
 /// collection to the next: a collection allocates nothing once the
 /// tables stop growing. Allocated afresh, it was about a fifth of the
 /// time of a check with a collection at every turn.
-pub(crate) struct Collecting {
+pub struct Collecting {
     marked: Marked,
     work: Vec<Work>,
     seen: Vec<u32>,
@@ -364,7 +364,7 @@ impl Marked {
 enum Work {
     Closure(Closure),
     Rigid(Rigid),
-    Tuple(crate::rules::value::Tuple),
+    Tuple(crate::value::Tuple),
     Literal(Literal),
     Local(Local),
     Neutral(Neutral),
@@ -464,7 +464,7 @@ impl Marker<'_> {
                     self.way.push(at);
                     at = next;
                 }
-                weak if crate::rules::evaluate::is_whole(weak) => break Some(weak),
+                weak if crate::evaluate::is_whole(weak) => break Some(weak),
                 _ => break None,
             }
         };
@@ -806,7 +806,7 @@ impl Visitor for Mover<'_> {
 impl Region {
     /// Says that the outermost run of the machine begins: what is made
     /// from here on is young.
-    pub(crate) fn run_begins(&mut self) {
+    pub fn run_begins(&mut self) {
         self.written.clear();
         self.young = Some(Young {
             closures: self.closures.len(),
@@ -832,13 +832,13 @@ impl Region {
     }
 
     /// Says that the run ended: what it left is as old as the rest.
-    pub(crate) fn run_ends(&mut self) {
+    pub fn run_ends(&mut self) {
         self.young = None;
         self.written.clear();
     }
 
     /// How many nodes and slots the run in work made and still holds.
-    pub(crate) fn young_nodes(&self) -> usize {
+    pub fn young_nodes(&self) -> usize {
         let Some(young) = &self.young else {
             return 0;
         };
@@ -872,7 +872,7 @@ impl Region {
             + self.aps.len() * size_of::<ApNode>()
             + self.frames.len() * size_of::<FrameNode>()
             + self.values.len() * size_of::<Option<Value>>()
-            + self.instances.len() * size_of::<crate::rules::value::InstanceNode>()
+            + self.instances.len() * size_of::<crate::value::InstanceNode>()
             + (self.through.len() + self.stuck.len()) * 32
     }
 
@@ -942,7 +942,7 @@ impl Region {
     /// Drops what the run in work made that nothing reaches, and slides
     /// the rest down. `roots` shows a visitor each value the machine
     /// holds, and is asked twice: to keep, then to rename.
-    pub(crate) fn collect(&mut self, roots: &mut dyn FnMut(&mut dyn Visitor)) {
+    pub fn collect(&mut self, roots: &mut dyn FnMut(&mut dyn Visitor)) {
         let Some(young) = self.young else {
             return;
         };

@@ -104,6 +104,12 @@ impl From<Wrong> for Escape {
     }
 }
 
+impl From<luminus_values::limits::Wrong> for Escape {
+    fn from(wrong: luminus_values::limits::Wrong) -> Self {
+        Self::Wrong(wrong.into())
+    }
+}
+
 impl From<Refusal> for Escape {
     fn from(refusal: Refusal) -> Self {
         match refusal {

@@ -85,24 +85,24 @@ use std::marker::PhantomData;
 
 use luminus_structures::Map;
 
-use crate::rules::value::Refinement;
+use crate::value::Refinement;
 
 /// What may change matters to an answer by its kind (the top of the
 /// module).
-pub(crate) trait Lasting {
+pub trait Lasting {
     /// Whether more knowledge may change the answer.
     const WAITING: bool;
 }
 
 /// An answer that stays true when more is known.
-pub(crate) struct Stable;
+pub struct Stable;
 
 impl Lasting for Stable {
     const WAITING: bool = false;
 }
 
 /// An answer that more knowledge may change.
-pub(crate) struct Waiting;
+pub struct Waiting;
 
 impl Lasting for Waiting {
     const WAITING: bool = true;
@@ -110,20 +110,20 @@ impl Lasting for Waiting {
 
 /// What a reading read that may change, from where it began to where the
 /// answer is kept. Only the region makes one (`Region::reads_since`).
-pub(crate) struct Reads {
+pub struct Reads {
     /// The innermost refinement in force it read, with its depth among
     /// those in force.
-    pub(super) under: Option<(usize, Refinement)>,
+    pub(crate) under: Option<(usize, Refinement)>,
     /// It read a member of the block in work.
-    pub(super) positional: bool,
+    pub(crate) positional: bool,
     /// The unknowns it met that are not solved.
-    pub(super) unknowns: Vec<Unknown>,
+    pub(crate) unknowns: Vec<Unknown>,
 }
 
 impl Reads {
     /// Adds an unknown the answer waits on beside those it met: the head
     /// of a value found to wait, which no read noted (`Region::met`).
-    pub(crate) fn wait_on(&mut self, unknown: Unknown) {
+    pub fn wait_on(&mut self, unknown: Unknown) {
         if !self.unknowns.contains(&unknown) {
             self.unknowns.push(unknown);
         }
@@ -133,16 +133,24 @@ impl Reads {
 /// An answer found kept, and what it rested on, which the reading in
 /// work is told before it has the answer (`Region::answer`).
 #[must_use]
-pub(crate) struct Kept<V> {
-    pub(super) answer: V,
-    pub(super) under: Option<Refinement>,
-    pub(super) positional: bool,
-    pub(super) unknowns: Vec<Unknown>,
+pub struct Kept<V> {
+    pub(crate) answer: V,
+    pub(crate) under: Option<Refinement>,
+    pub(crate) positional: bool,
+    pub(crate) unknowns: Vec<Unknown>,
+}
+
+impl<V: Copy> Kept<V> {
+    /// The answer kept.
+    #[inline]
+    pub fn answer(&self) -> V {
+        self.answer
+    }
 }
 
 /// Where a memo stood, to come back to (`Region::checkpoint`).
 #[derive(Clone, Copy)]
-pub(crate) struct AnswersMark {
+pub struct AnswersMark {
     order: u32,
     unknowns: u32,
 }
@@ -159,7 +167,7 @@ struct Entry<V> {
 }
 
 /// The answers of one kind of question (the top of the module).
-pub(crate) struct Answers<K, V, L> {
+pub struct Answers<K, V, L> {
     entries: Map<K, Entry<V>>,
     /// Each key in the order kept; a key kept again stands at its later
     /// place, and its earlier place is left.
@@ -178,8 +186,14 @@ pub(crate) struct Answers<K, V, L> {
     lasting: PhantomData<L>,
 }
 
+impl<K: Copy + Eq + Hash, V: Copy, L: Lasting> Default for Answers<K, V, L> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl<K: Copy + Eq + Hash, V: Copy, L: Lasting> Answers<K, V, L> {
-    pub(crate) fn new() -> Self {
+    pub fn new() -> Self {
         Self {
             entries: Map::default(),
             order: Vec::new(),
@@ -195,7 +209,7 @@ impl<K: Copy + Eq + Hash, V: Copy, L: Lasting> Answers<K, V, L> {
     /// `unsolved` says whether an unknown is still not solved. An answer
     /// that hangs on one solved since is dropped. O(1), besides the
     /// unknowns it hangs on.
-    pub(crate) fn get(&mut self, key: K, unsolved: impl Fn(Unknown) -> bool) -> Option<Kept<V>> {
+    pub fn get(&mut self, key: K, unsolved: impl Fn(Unknown) -> bool) -> Option<Kept<V>> {
         let entry = self.entries.get(&key)?;
         if L::WAITING && self.floors.last().is_some_and(|&floor| entry.at < floor) {
             return None;
@@ -216,14 +230,14 @@ impl<K: Copy + Eq + Hash, V: Copy, L: Lasting> Answers<K, V, L> {
 
     /// Whether an answer is kept for a key, whatever it rests on: for a
     /// collection, which is told what a kept answer names.
-    pub(crate) fn holds(&self, key: K) -> Option<V> {
+    pub fn holds(&self, key: K) -> Option<V> {
         self.entries.get(&key).map(|entry| entry.answer)
     }
 
     /// Keeps an answer with what it read, over any kept for its key: the
     /// one way an answer is kept. One that read a refinement no longer in
     /// force is not, since it holds nowhere from here on.
-    pub(crate) fn keep(&mut self, key: K, answer: V, reads: Option<Reads>) {
+    pub fn keep(&mut self, key: K, answer: V, reads: Option<Reads>) {
         let Some(reads) = reads else {
             return;
         };
@@ -275,14 +289,14 @@ impl<K: Copy + Eq + Hash, V: Copy, L: Lasting> Answers<K, V, L> {
     }
 
     /// A refinement comes into force. O(1).
-    pub(crate) fn enter(&mut self) {
+    pub fn enter(&mut self) {
         self.living.push(Vec::new());
         self.floors.push(self.order.len() as u32);
     }
 
     /// The innermost refinement in force ends: the answers that live in
     /// it go. O(those answers).
-    pub(crate) fn lift(&mut self) {
+    pub fn lift(&mut self) {
         let living = self.living.pop().unwrap_or_default();
         self.floors.pop();
         // The places stay in the order, so that a mark taken before keeps
@@ -293,7 +307,7 @@ impl<K: Copy + Eq + Hash, V: Copy, L: Lasting> Answers<K, V, L> {
     }
 
     /// The position moves: the answers that read it go. O(those answers).
-    pub(crate) fn forget_positional(&mut self) {
+    pub fn forget_positional(&mut self) {
         for at in std::mem::take(&mut self.positional) {
             self.drop_at(at);
         }
@@ -305,7 +319,7 @@ impl<K: Copy + Eq + Hash, V: Copy, L: Lasting> Answers<K, V, L> {
         self.order.len()
     }
 
-    pub(crate) fn mark(&self) -> AnswersMark {
+    pub fn mark(&self) -> AnswersMark {
         AnswersMark {
             order: self.order.len() as u32,
             unknowns: self.unknowns.len() as u32,
@@ -313,7 +327,7 @@ impl<K: Copy + Eq + Hash, V: Copy, L: Lasting> Answers<K, V, L> {
     }
 
     /// Drops every answer kept since a mark. O(those answers).
-    pub(crate) fn truncate(&mut self, mark: AnswersMark) {
+    pub fn truncate(&mut self, mark: AnswersMark) {
         let length = mark.order.min(self.order.len() as u32);
         for at in length..self.order.len() as u32 {
             self.drop_at(at);
@@ -340,7 +354,7 @@ impl<K: Copy + Eq + Hash, V: Copy, L: Lasting> Answers<K, V, L> {
     }
 
     /// Drops every answer, with the refinements in force.
-    pub(crate) fn clear(&mut self) {
+    pub fn clear(&mut self) {
         self.entries.clear();
         self.order.clear();
         self.living.clear();
@@ -351,7 +365,7 @@ impl<K: Copy + Eq + Hash, V: Copy, L: Lasting> Answers<K, V, L> {
 
     /// The keys kept from place `length` on that still hold their
     /// answer, with the answer.
-    pub(crate) fn since(&self, length: usize) -> impl Iterator<Item = (K, V)> + '_ {
+    pub fn since(&self, length: usize) -> impl Iterator<Item = (K, V)> + '_ {
         self.order[length.min(self.order.len())..]
             .iter()
             .enumerate()
@@ -365,11 +379,7 @@ impl<K: Copy + Eq + Hash, V: Copy, L: Lasting> Answers<K, V, L> {
     /// their order, as a collection renames or drops what the keys name:
     /// `kept` gives the key and the answer to keep in its place, or none
     /// to drop it. What each read stays as it was. O(those answers).
-    pub(crate) fn keep_since(
-        &mut self,
-        length: usize,
-        mut kept: impl FnMut(K, V) -> Option<(K, V)>,
-    ) {
+    pub fn keep_since(&mut self, length: usize, mut kept: impl FnMut(K, V) -> Option<(K, V)>) {
         let length = length.min(self.order.len());
         let tail: Vec<K> = self.order.drain(length..).collect();
         let mut back = Vec::with_capacity(tail.len());

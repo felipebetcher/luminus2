@@ -155,8 +155,9 @@ impl<'s> Check<'s> {
     ) -> Result<Value, Wrong> {
         let (number, fields) = node.parts();
         let arguments = self.state.run_of(&fields);
-        self.state
-            .constructed(&self.work, layout, number, arguments)
+        Ok(self
+            .state
+            .constructed(&self.work, layout, number, arguments)?)
     }
 
     /// The kind of a scalar, a value of its former `kind`.
@@ -167,7 +168,9 @@ impl<'s> Check<'s> {
     ) -> Result<Value, Wrong> {
         let (number, fields) = node.parts();
         let arguments = self.state.run_of(&fields);
-        self.state.constructed(&self.work, kind, number, arguments)
+        Ok(self
+            .state
+            .constructed(&self.work, kind, number, arguments)?)
     }
 
     /// The number of the constructor a value of a `type` of no parameter

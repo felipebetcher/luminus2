@@ -600,7 +600,7 @@ impl<'s> SequenceEnds {
         for opened in sequence.opened.drain(..).rev() {
             match opened {
                 Opened::Taking(taking) => held.extend(check.take_ends(taking).map(|held| *held)),
-                Opened::Refined(before) => check.state.region.restore(before),
+                Opened::Refined(before) => check.state.region.restore(before, &mut check.memos),
                 Opened::Label(frame) => {
                     let ended = check.label_frame_ends(frame);
                     closed = closed.and(ended);
@@ -1253,8 +1253,9 @@ impl<'s> Check<'s> {
         }
         let binder = self.next_binder(telescope)?;
         let instance = self.state.region.closures[telescope.closure.0].instance;
-        self.state
-            .evaluate(&self.work, instance, binder.type_, Self::inside(telescope))
+        Ok(self
+            .state
+            .evaluate(&self.work, instance, binder.type_, Self::inside(telescope))?)
     }
 
     /// Gives the next binder its value, which a rule found of its type: a
@@ -1907,7 +1908,7 @@ impl<'s> Check<'s> {
             Verdict::Term | Verdict::Undecided => self.give_name(sequence, type_, value)?,
         };
         if let (Verdict::Undecided, Value::Local(local)) = (verdict, name) {
-            let kept = &mut self.state.region.provisional;
+            let kept = &mut self.memos.provisional;
             let start = kept.len() as u32;
             kept.extend_from_slice(members);
             let end = kept.len() as u32;
@@ -2041,7 +2042,7 @@ impl<'s> Check<'s> {
                 None => self.state.region.tuple(given),
             };
             let before = self.state.region.refined();
-            self.state.region.refine(local, built);
+            self.state.region.refine(local, built, &mut self.memos);
             sequence.opened.push(Opened::Refined(before));
         }
         Ok(bindings)
@@ -2114,7 +2115,7 @@ impl<'s> Check<'s> {
     ///
     /// At the bound of the check, and for a value no typed term has.
     pub fn field_of(&mut self, value: Value, field: u32) -> Result<Value, Wrong> {
-        self.state.project(&self.work, value, field)
+        Ok(self.state.project(&self.work, value, field)?)
     }
 
     /// The fields of a type, where it is a record.
@@ -2234,8 +2235,7 @@ impl<'s> Check<'s> {
             && self.count.erased > 0
             && self.state.shortcuts.types
             && let Some(kept) = self
-                .state
-                .region
+                .memos
                 .types
                 .get(key, |unknown| self.work.solution(unknown).is_none())
         {
@@ -2256,7 +2256,7 @@ impl<'s> Check<'s> {
         // which a type found elsewhere would not.
         if typed.holding().is_none() {
             let reads = self.reads_since(start);
-            self.state.region.types.keep(key, typed.type_(), reads);
+            self.memos.types.keep(key, typed.type_(), reads);
         }
         Ok(typed)
     }
@@ -3536,7 +3536,9 @@ impl<'s> Check<'s> {
                         Opened::Taking(taking) => {
                             let _ = self.take_ends(taking);
                         }
-                        Opened::Refined(before) => self.state.region.restore(before),
+                        Opened::Refined(before) => {
+                            self.state.region.restore(before, &mut self.memos)
+                        }
                         // The member is refused whole: the label's body
                         // ends as it is.
                         Opened::Label(frame) => {

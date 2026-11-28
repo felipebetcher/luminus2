@@ -69,14 +69,7 @@ pub(crate) struct Frame {
     pub(crate) constructor: u32,
 }
 
-/// A field of a record in a cell, by the number of its constructor and
-/// its own among the constructor's fields (`language/memory.md`, A
-/// variant in a cell): a record is the case of its one constructor.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct FieldAt {
-    pub constructor: u32,
-    pub field: u32,
-}
+pub use luminus_values::value::FieldAt;
 
 /// The cell of a field, as a driver that writes its address reads it.
 #[derive(Clone, Copy, Debug)]

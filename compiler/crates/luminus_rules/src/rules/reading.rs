@@ -1101,7 +1101,7 @@ impl<'s> Check<'s> {
             goal,
             &mut |check, function| {
                 if opened.is_some() {
-                    return Ok(None);
+                    return Ok::<_, Wrong>(None);
                 }
                 let Value::FunctionType(closure) = function else {
                     return Ok(None);
@@ -1837,7 +1837,7 @@ impl<'s> Check<'s> {
     fn member_called(&mut self, member: Global, values: &[Value]) -> Result<Value, Wrong> {
         let function = self.state.defined(member)?;
         let arguments = self.state.run_of(values);
-        self.state.applied(&self.work, function, arguments)
+        Ok(self.state.applied(&self.work, function, arguments)?)
     }
 
     /// Whether a member computes what a function read by its rule is: at

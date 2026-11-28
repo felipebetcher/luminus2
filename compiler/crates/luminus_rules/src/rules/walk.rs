@@ -602,10 +602,10 @@ impl<'s> Check<'s> {
         let keeps = property.kept(property.assumed()).is_some();
         if keeps
             && self.state.shortcuts.walked
-            && let Some(kept) = self.state.region.walked.get((asked, type_), |unknown| {
+            && let Some(kept) = self.memos.walked.get((asked, type_), |unknown| {
                 self.work.solution(unknown).is_none()
             })
-            && let Some(answer) = property.unkept(kept.answer, type_)
+            && let Some(answer) = property.unkept(kept.answer(), type_)
         {
             self.state.region.answer(kept);
             return Ok(answer);
@@ -620,7 +620,7 @@ impl<'s> Check<'s> {
             self.walking.leaned = usize::MAX;
             if !unwhole && let Some(kept) = property.kept(answer) {
                 let reads = self.reads_since(start);
-                self.state.region.walked.keep((asked, type_), kept, reads);
+                self.memos.walked.keep((asked, type_), kept, reads);
             }
         }
         Ok(answer)
@@ -813,7 +813,7 @@ impl<'s> Check<'s> {
         for (arm, bound, value) in arms {
             let before = self.state.region.refined();
             if let (Some(local), Some(value)) = (variable, value) {
-                self.state.region.refine(local, value);
+                self.state.region.refine(local, value, &mut self.memos);
             }
             // The pieces of a value chosen are chosen.
             let pieces = self.walking.chosen.len();
@@ -822,7 +822,7 @@ impl<'s> Check<'s> {
             }
             let branch = self.branch_answer(property, closure, arm, &bound);
             self.walking.chosen.truncate(pieces);
-            self.state.region.restore(before);
+            self.state.region.restore(before, &mut self.memos);
             // A branch that is the same `match` again is, over a value
             // whoever builds the type chooses, a value further on, not the
             // same: it is what the walk assumes until it knows.
@@ -1023,7 +1023,7 @@ impl<'s> Check<'s> {
         }
         let outer = self.state.region.refined();
         for &(local, earlier) in &renamed {
-            self.state.region.refine(local, earlier);
+            self.state.region.refine(local, earlier, &mut self.memos);
         }
         let alike = (|| {
             for &(local, earlier) in &renamed {
@@ -1038,7 +1038,7 @@ impl<'s> Check<'s> {
             }
             self.same_arguments(before, node.arguments, parameters)
         })();
-        self.state.region.restore(outer);
+        self.state.region.restore(outer, &mut self.memos);
         Ok(alike?)
     }
 

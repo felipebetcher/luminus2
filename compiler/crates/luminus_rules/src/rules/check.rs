@@ -24,6 +24,8 @@ pub struct Check<'s> {
     /// The block in work: the writer of a block with unknowns.
     pub(crate) work: Writer<'s>,
     pub(crate) state: State<'s>,
+    /// What the rules keep beside the values (`memos.rs`).
+    pub(crate) memos: crate::rules::memos::Memos,
     /// The open entries of the block in work (`entries.rs`).
     pub(crate) entries: crate::rules::entries::Entries,
     /// The log of the count of uses of the member in work.
@@ -97,6 +99,7 @@ pub struct Check<'s> {
 pub struct Checkpoint<'s> {
     stood: (luminus_terms::Depth, Environment),
     region: RegionMark,
+    memos: crate::rules::memos::MemosMark,
     state: StateMark<'s>,
     count: CountMark,
     entries: crate::rules::entries::EntriesMark,
@@ -136,6 +139,7 @@ impl<'s> Check<'s> {
         Self {
             work,
             state: State::new(region, limits),
+            memos: crate::rules::memos::Memos::new(),
             entries: crate::rules::entries::Entries::new(),
             count: Count::new(),
             frame_taken: false,
@@ -218,7 +222,7 @@ impl<'s> Check<'s> {
     /// At the bound of the check, and for a term no typed term reduces to.
     pub fn evaluate(&mut self, term: Term, environment: Environment) -> Result<Value, Wrong> {
         let root = self.state.root;
-        self.state.evaluate(&self.work, root, term, environment)
+        Ok(self.state.evaluate(&self.work, root, term, environment)?)
     }
 
     /// Marks the state of the check, to come back to with `rollback`.
@@ -233,6 +237,7 @@ impl<'s> Check<'s> {
             // since (`Work::stand_back`).
             work,
             state,
+            memos,
             entries,
             count,
             class_least,
@@ -268,6 +273,7 @@ impl<'s> Check<'s> {
         Checkpoint {
             stood: (work.depth(), work.environment_now()),
             region: state.region.checkpoint(),
+            memos: memos.mark(),
             state: state.mark(),
             count: count.mark(),
             entries: entries.mark(),
@@ -296,6 +302,7 @@ impl<'s> Check<'s> {
         let Checkpoint {
             stood,
             region,
+            memos,
             state,
             count,
             entries,
@@ -310,7 +317,8 @@ impl<'s> Check<'s> {
             handed_back,
             facts,
         } = checkpoint;
-        self.state.region.rollback(region);
+        self.state.region.rollback(region, &mut self.memos);
+        self.memos.back(memos);
         self.state.back(state);
         self.count.back(count);
         self.entries.back(entries, &mut self.work);
@@ -349,6 +357,7 @@ impl<'s> Check<'s> {
             self.entries.settled();
         }
         self.state.region.commit();
+        self.memos.commit();
     }
 
     /// Notes that what stands at a spot is refused where what it leaned

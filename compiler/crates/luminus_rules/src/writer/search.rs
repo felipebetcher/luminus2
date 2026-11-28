@@ -75,15 +75,15 @@ impl<'s> Check<'s> {
                 before,
             })),
             (Ok(Some(_)), Err(wrong)) => {
-                self.state.region.restore(before);
+                self.state.region.restore(before, &mut self.memos);
                 Err(wrong.into())
             }
             (Ok(None), _) => {
-                self.state.region.restore(before);
+                self.state.region.restore(before, &mut self.memos);
                 Ok(None)
             }
             (Err(refusal), _) => {
-                self.state.region.restore(before);
+                self.state.region.restore(before, &mut self.memos);
                 Err(refusal)
             }
         }
@@ -91,7 +91,7 @@ impl<'s> Check<'s> {
 
     /// Ends what a probe defined.
     pub fn unprobe(&mut self, probe: Probe) {
-        self.state.region.restore(probe.before);
+        self.state.region.restore(probe.before, &mut self.memos);
     }
 
     /// How many hypotheses the branch of a constructor binds where a

@@ -641,7 +641,7 @@ impl<'s> Check<'s> {
         let events = std::mem::take(&mut self.count.events);
         let place = self.count.place;
         let refined = self.state.region.refined();
-        self.state.region.restore(engine.refined);
+        self.state.region.restore(engine.refined, &mut self.memos);
         // The records are read from the member's, each where its `Part`
         // stands: `returns` holds where to go on after each, and whether
         // what is read there is read for what it owes alone.
@@ -723,7 +723,7 @@ impl<'s> Check<'s> {
         }
         debug_assert!(self.count.events.is_empty(), "the replay logs no event");
         engine.refined = self.state.region.refined();
-        self.state.region.restore(refined);
+        self.state.region.restore(refined, &mut self.memos);
         self.count.place = place;
         self.count.events = events;
     }
@@ -1041,7 +1041,7 @@ impl<'s> Check<'s> {
                 }
             }
             Event::Refine { local, value } => {
-                self.state.region.refine(local, value);
+                self.state.region.refine(local, value, &mut self.memos);
             }
             Event::EndBranch { place } => {
                 let paths = &mut replay.paths;
@@ -1052,7 +1052,7 @@ impl<'s> Check<'s> {
                 }
                 let refined = branches.refined;
                 let ended = each_checked!(replay, self, branch_ends(place));
-                self.state.region.restore(refined);
+                self.state.region.restore(refined, &mut self.memos);
                 ended?;
             }
             Event::EndBranches => {

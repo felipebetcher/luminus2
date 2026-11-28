@@ -40,25 +40,13 @@
 //! O(1). Space: the places walked.
 
 use luminus_terms::{Declaration, Holds, Member, Read, Target};
+pub use luminus_values::holds::{Below, Candidates};
 
 use crate::rules::check::Check;
 use crate::rules::count::Spot;
-use crate::rules::evaluate::State;
 use crate::rules::run::Wrong;
 use crate::rules::typed::Typed;
 use crate::rules::value::{Global, Value};
-use crate::writer::builder::Writer;
-use luminus_structures::{Map, Set};
-
-/// What a value holds below a path.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
-pub enum Below {
-    Nothing,
-    /// Something strictly below it, and not all of it.
-    Under,
-    /// All of it: a prefix of the path holds what may not end.
-    Whole,
-}
 
 /// What a value holds that may not end: places of its fields, each
 /// what a definition holds below a path of its own, of its value, or,
@@ -119,91 +107,6 @@ pub enum HeldWhere {
     /// whole result holds what may not end. `ends` says code has to end
     /// where the call stands.
     Called { ends: bool },
-}
-
-/// The places of the definitions of the block in work not stated yet,
-/// that a question reads in place of none.
-pub type Candidates = Map<Member, Vec<Holds>>;
-
-impl<'s> State<'s> {
-    /// What a definition holds below `path`, reading the places of the
-    /// block in work not stated yet from `candidates`. One stack of
-    /// questions, each a definition, a path and whether only something
-    /// at all is asked; a question met again adds nothing.
-    pub(crate) fn below(
-        &mut self,
-        work: &Writer<'s>,
-        (global, path): (Global, &[u32]),
-        candidates: &Candidates,
-    ) -> Below {
-        let mut found = Below::Nothing;
-        let mut seen: Set<(u32, Member, Vec<u32>, bool)> = Set::default();
-        let mut questions = vec![(global, path.to_vec(), false)];
-        while let Some((global, path, any)) = questions.pop() {
-            if !seen.insert((global.source.0, global.member, path.clone(), any)) {
-                continue;
-            }
-            let (places, closed) = match self.block_of(global) {
-                None => match work.termination(global.member) {
-                    Some(termination) => (termination.holds.to_vec(), Some(termination.closed)),
-                    None => (
-                        candidates.get(&global.member).cloned().unwrap_or_default(),
-                        None,
-                    ),
-                },
-                Some(block) => match block.termination(global.member) {
-                    Some(termination) => (termination.holds.to_vec(), Some(termination.closed)),
-                    None => (Vec::new(), None),
-                },
-            };
-            for place in places {
-                let shared = place.at.len().min(path.len());
-                if place.at[..shared] != path[..shared] {
-                    continue;
-                }
-                let covers = place.at.len() <= path.len();
-                match place.through {
-                    None if covers && !any => return Below::Whole,
-                    None => found = found.max(Below::Under),
-                    Some((target, from)) => {
-                        let next = self.resolve_in(work, global.source, target);
-                        // A path that grows names a definition whose
-                        // cycle was whole before; one that does not is
-                        // read as holding all, which only refuses.
-                        if !from.is_empty() && covers && next.source == global.source {
-                            let earlier = match self.block_of(next) {
-                                None => work.termination(next.member),
-                                Some(block) => block.termination(next.member),
-                            }
-                            .map(|termination| termination.closed);
-                            if earlier.is_none() || closed.is_none() || earlier >= closed {
-                                if any {
-                                    found = found.max(Below::Under);
-                                    continue;
-                                }
-                                return Below::Whole;
-                            }
-                        }
-                        match covers {
-                            true => {
-                                let mut asked = from.to_vec();
-                                asked.extend_from_slice(&path[place.at.len()..]);
-                                questions.push((next, asked, any));
-                            }
-                            false => questions.push((next, from.to_vec(), true)),
-                        }
-                    }
-                }
-            }
-        }
-        found
-    }
-
-    /// Whether a definition may not end: its whole value holds what may
-    /// not end. Such a definition never unfolds.
-    pub(crate) fn not_ending(&mut self, work: &Writer<'s>, global: Global) -> bool {
-        self.below(work, (global, &[]), &Candidates::default()) == Below::Whole
-    }
 }
 
 impl<'s> Check<'s> {
@@ -623,16 +526,14 @@ impl<'s> Check<'s> {
     /// Gives a binding what its value held.
     pub(crate) fn local_holds(&mut self, local: Value, holding: Option<Box<Holding>>) {
         if let (Value::Local(local), Some(holding)) = (local, holding) {
-            let region = &mut self.state.region;
-            region.locals[local.0].holding = Some(region.holdings.len() as u32);
-            region.holdings.push(*holding);
+            self.state.region.locals[local.0].holding = Some(self.memos.holdings.len() as u32);
+            self.memos.holdings.push(*holding);
         }
     }
 
     /// What a mention of a local holds: what its value held.
     pub(crate) fn local_holding(&self, local: crate::rules::value::Local) -> Option<Box<Holding>> {
-        let region = &self.state.region;
-        let index = region.locals[local.0].holding?;
-        Some(Box::new(region.holdings[index as usize].clone()))
+        let index = self.state.region.locals[local.0].holding?;
+        Some(Box::new(self.memos.holdings[index as usize].clone()))
     }
 }
