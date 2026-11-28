@@ -112,7 +112,7 @@ pub(crate) fn transport<'s>(
     }
     // The cast reads its result where it is written: only a `match` that
     // is a cast decides its meeting before its ends.
-    let ends = crate::loops::ends_at(check, node);
+    let ends = crate::writes::ends_at(check, node);
     crate::meetings::decided_before(check, node, ends)?;
     if check.waits_on(expected)?.is_some()
         || !matches!(check.class_of(expected), Ok(class) if !class.proposition)

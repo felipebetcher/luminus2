@@ -7,8 +7,7 @@ a3.29 (`tests/loops/fill.lus`). With them: the blame of a call that does not fit
 variable passed at a call (unit 12), a `match` with `break`s inside an
 expression (unit 62), the 24g items (a token given back in a label's entry, a
 token in a field of a carried local), a call that comes back in a `tracked`
-function, and `loops.rs` split into writes, labels and loops (`s3 f9`; unit
-65 has landed, so it may go now).
+function, and `loops.rs` split into writes, labels and loops (`s3 f9`).
 
 ## State
 
@@ -24,16 +23,18 @@ function, and `loops.rs` split into writes, labels and loops (`s3 f9`; unit
   and one left out whose type holds no unknown is answered where it stands
   (`call.rs`, `left_out`; `unify.rs`, `answered_where_it_stands`).
 - [x] **Unit 12's item**: a binding that hides a written variable is
-  passed over at a call (`loops.rs`, `hiding`, `current_local`;
+  passed over at a call (`writes.rs`, `hiding`, `current_local`;
   `tests/loops/hidden.lus`).
 - [x] **Unit 62's item**: settled, no change. The take-up in
   `expression.rs`, `checked` (`unify::part_ends`), is the general rule
   that a part ends where it meets its type. Without it 13 programs fail in
   seven folders (actions, constants, termination, memory, meetings and
   five of loops), so it is not a patch for loops.
+- [x] **The split of `loops.rs`**: `writes.rs` (a write, a part that
+  writes, the ends of a part), `labels.rs` and `loops.rs`.
 - [ ] **C**: the 24g items (half of the first holds:
   `tests/loops/label_entry.lus`), the call that comes back in a `tracked`
-  function, the split of `loops.rs`.
+  function.
 - [ ] **The address, the part and the type arguments** of a carried token
   as parts (below).
 
@@ -94,7 +95,7 @@ function, and `loops.rs` split into writes, labels and loops (`s3 f9`; unit
      the entry makes, which nothing before it held, does not: below,
      `finish()` is LUS2002, since no `Mark(5)` is in scope. The cause:
      the label's signature is fixed before its entry is walked
-     (`loops.rs`, `label`, `label_signature`: written names, the value,
+     (`labels.rs`, `label`, `label_signature`: written names, the value,
      `handed_to_label`), and its ends have no meeting (`Ends { meeting:
      None }`). What to build: the entry's ends meet as a `match`'s do.
      `meetings::begin` makes the result, whose type is an unknown, and
@@ -102,7 +103,7 @@ function, and `loops.rs` split into writes, labels and loops (`s3 f9`; unit
      carried). Each end that does not jump waits on it (`Step::Meet`) and
      calls the label with its tuple once `meetings::decide` has solved it.
      The label's body opens the tuple as the loop's statement does
-     (`loops.rs`, `opened`, `meetings::opened_fields`). This changes how
+     (`writes.rs`, `opened`, `meetings::opened_fields`). This changes how
      rules meet: the meetings with every pair before landing.
      ```
      Mark = tracked type (n: Natural) { Made };
@@ -120,12 +121,11 @@ function, and `loops.rs` split into writes, labels and loops (`s3 f9`; unit
      };
      ```
    - A token in a field of a carried local, spent by a use of the field,
-     is passed whole (`carried_operand`). No program yet.
+     is passed whole (`writes.rs`, `carried_operand`). No program yet.
 4. **A call that comes back in a `tracked` function** (`values.md`, `loop`,
    Where nothing runs): `comes_back` asks `Standing::Erased`, which a
    tracked function's body is not. What says the kind of the function in
    work is to be found; a program in `tests/loops/comes_back.lus`.
-5. **The split of `loops.rs`** into writes, labels and loops (`s3 f9`).
 Each item lands by `./land.sh` when it passes, alone or with one other
 small one: `net=programs`, the structure test, and `net=meetings
 pairs=all` where it changes how rules meet. The last landing deletes

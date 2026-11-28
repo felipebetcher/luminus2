@@ -105,7 +105,7 @@ The plan cites these lists as "phases 24d", "phases 31" and so on
     - A token given back in the entry of a label (a `match` that jumps
       out of itself, with code after it) does not reach the label's body:
       the label's parameters are fixed before the entry is walked
-      (`loops.rs`, `label`, `handed_to_label`). Its non-jumping ends meet
+      (`labels.rs`, `label`, `handed_to_label`). Its non-jumping ends meet
       as a `match`'s do.
     - A part a `match` on a variable leaves different is an erased field
       of each branch's value (`meetings.rs`); `syntax.md` asks the
@@ -114,7 +114,7 @@ The plan cites these lists as "phases 24d", "phases 31" and so on
     - A token in a field of a local a loop carries (a tuple a call gave
       back, not opened), spent by a use of that field and given back as
       another, is carried as the whole local: the record of its fields,
-      that one asked of the search (`loops.rs`, `carried_operand`). Today
+      that one asked of the search (`writes.rs`, `carried_operand`). Today
       the call passes the local whole (LUS4001).
     - A branch no value reaches, in a `match` whose tokens cross, gives no
       tuple (LUS9003, `meetings.rs`, `give`).
@@ -321,7 +321,7 @@ Owes:
   is read as repeated; where unification would find another value, a valid
   program is refused (README Open).
 - What is read after a part that writes is found off the syntax
-  (`loops.rs`, `read_after`): a name read only through a path the syntax
+  (`writes.rs`, `read_after`): a name read only through a path the syntax
   does not show is not handed out. While its sequence is typed a join
   point's name is a variable, so a value a loop gives does not compute in
   a type written after it in the same block (README Open).

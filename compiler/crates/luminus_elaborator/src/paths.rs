@@ -57,10 +57,10 @@ impl Way<'_> {
         match self {
             Way::Jump(jump) if jump.breaks => run
                 .context
-                .get::<crate::loops::Ends>(run.context.get::<crate::loops::InWork>(jump.of).ends())
+                .get::<crate::writes::Ends>(run.context.get::<crate::loops::InWork>(jump.of).ends())
                 .depth(),
             Way::Jump(jump) => run.context.get::<crate::loops::InWork>(jump.of).depth(),
-            Way::End(ends) => run.context.get::<crate::loops::Ends>(*ends).depth(),
+            Way::End(ends) => run.context.get::<crate::writes::Ends>(*ends).depth(),
             Way::Value(Leaves::Block(depth) | Leaves::Around((depth, _))) => *depth,
         }
     }
@@ -79,7 +79,7 @@ pub(crate) fn leave<'s>(
 ) -> Elab<Typed> {
     // A branch after `else` ends what the block around it ends.
     let ends = match leaves {
-        Leaves::Block(_) => crate::loops::ends_at(check, node),
+        Leaves::Block(_) => crate::writes::ends_at(check, node),
         Leaves::Around((_, ends)) => ends,
     };
     let way = match value.and_then(|value| crate::loops::jump(check, value)) {
@@ -100,7 +100,7 @@ pub(crate) fn leave<'s>(
                     let run = &check.elaboration;
                     let asked = run
                         .context
-                        .get::<crate::loops::Ends>(
+                        .get::<crate::writes::Ends>(
                             run.context.get::<crate::loops::InWork>(jump.of).ends(),
                         )
                         .value();
@@ -124,13 +124,13 @@ pub(crate) fn leave<'s>(
             if let Some(value) = value
                 && hands_on(check, value)
             {
-                crate::loops::hand_on(check, value, ends);
+                crate::writes::hand_on(check, value, ends);
                 return crate::expression::check_against(check, value, expected);
             }
             if check
                 .elaboration
                 .context
-                .get::<crate::loops::Ends>(ends)
+                .get::<crate::writes::Ends>(ends)
                 .meeting()
                 .is_some()
             {
@@ -139,11 +139,11 @@ pub(crate) fn leave<'s>(
             let asked = check
                 .elaboration
                 .context
-                .get::<crate::loops::Ends>(ends)
+                .get::<crate::writes::Ends>(ends)
                 .value();
             let named = name(check, value, Some(asked))?;
             crate::cells::ended_at(check, node, depth, false)?;
-            crate::loops::exit(check, node, ends, named, expected)
+            crate::writes::exit(check, node, ends, named, expected)
         }
         Way::Value(leaves) => {
             if !crate::cells::ending(check, depth, value) {

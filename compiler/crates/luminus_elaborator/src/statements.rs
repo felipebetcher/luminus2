@@ -63,7 +63,7 @@ pub(crate) struct Writing<'s> {
     /// How deep the scope was where it began.
     pub(crate) depth: usize,
     /// The part in work the block of the sequence ends, where it ends
-    /// one (`loops.rs`, `hand_on`).
+    /// one (`writes.rs`, `hand_on`).
     pub(crate) ends: Option<usize>,
     /// Whether a block with no statement of its own stands in the
     /// statement in work: its value is a part of that statement, and a
@@ -349,7 +349,7 @@ fn block_in<'s>(
     // The block is a front: a part of a statement, or of its value, that
     // gives a new value is bound in it.
     let mut writing = Writing::new(check, items.len(), expected);
-    writing.ends = crate::loops::ends_at(check, node);
+    writing.ends = crate::writes::ends_at(check, node);
     check.elaboration.context.push(Front::Writing(writing));
     let mut walked = Ok(());
     if !owed.is_empty() {
@@ -699,7 +699,7 @@ fn member_or_function(
 }
 
 /// A binding of the source just made: one that hides a variable a loop
-/// in work writes is marked so (`loops.rs`, `hiding`), and one that has a
+/// in work writes is marked so (`writes.rs`, `hiding`), and one that has a
 /// cell (`places.rs`, `has_cell`) has its name stand for the cell from
 /// here on.
 pub(crate) fn addressed<'s>(
@@ -708,7 +708,7 @@ pub(crate) fn addressed<'s>(
     name: Token,
     binding: Value,
 ) -> Elab<()> {
-    crate::loops::hiding(check, check.elaboration.statement.token_text(name), binding);
+    crate::writes::hiding(check, check.elaboration.statement.token_text(name), binding);
     let Value::Local(local) = binding else {
         return Ok(());
     };
@@ -877,7 +877,7 @@ pub(crate) fn statement<'s>(check: &mut Elaborator<'s>, item: Node) -> Elab<()> 
             }
         }
         StatementForm::Write { name, steps, value } => {
-            crate::loops::write(check, item, name, steps, value)
+            crate::writes::write(check, item, name, steps, value)
         }
         _ => Err(not_built(
             check,
@@ -965,7 +965,7 @@ pub(crate) enum Declared {
 
 /// A statement of the block in work that binds a value the source writes
 /// to no name, of a type: the value of an exit of a loop, which runs as a
-/// statement does whatever its type (`loops.rs`, `exit`). The answer is
+/// statement does whatever its type (`writes.rs`, `exit`). The answer is
 /// the name.
 /// In a sequence lent to a block with no statement of its own, the value
 /// is a part of the statement in work, and is bound in front of it.
@@ -986,7 +986,7 @@ pub(crate) fn bind_unnamed(
 }
 
 /// The statement of a write, `mutable name = value;`: a new local of the
-/// name, of the type of the local it hides (`loops.rs`, `write`).
+/// name, of the type of the local it hides (`writes.rs`, `write`).
 pub(crate) fn bind_written(
     check: &mut Elaborator<'_>,
     name: Token,
@@ -1017,7 +1017,7 @@ pub(crate) fn bind<'s>(
 
 /// A statement that binds a value with no name, which `walk` gives: a
 /// part the checker writes where the source writes another form, as a
-/// write of a cell (`loops.rs`, `write`). `node` is where it is blamed.
+/// write of a cell (`writes.rs`, `write`). `node` is where it is blamed.
 pub(crate) fn bind_walked<'s>(
     check: &mut Elaborator<'s>,
     node: Node,
@@ -1118,8 +1118,8 @@ fn bind_with<'s>(
     // after it, is the entry of a label in front of the statement.
     let typed = match binding.expected() {
         _ if let Some(walk) = walk => walk(check),
-        _ if crate::loops::jumps_out(check, value) => {
-            crate::loops::label(check, value, binding.expected())
+        _ if crate::labels::jumps_out(check, value) => {
+            crate::labels::label(check, value, binding.expected())
         }
         Some(expected) => check_against(check, value, expected),
         None => infer(check, value),

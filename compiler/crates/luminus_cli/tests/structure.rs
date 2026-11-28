@@ -767,7 +767,7 @@ const DECIDERS: &[Decider] = &[
                 "`constant e` where code runs, bound in front of its statement",
             ),
             (
-                "luminus_elaborator/src/loops.rs free writing_part",
+                "luminus_elaborator/src/writes.rs free writing_part",
                 "a constant a write names, bound in front of its statement",
             ),
             (
@@ -856,7 +856,7 @@ const DECIDERS: &[Decider] = &[
                 "the join point of a body several leaves take, which hands in no part",
             ),
             (
-                "luminus_elaborator/src/loops.rs free opened",
+                "luminus_elaborator/src/writes.rs free opened",
                 "the statement that opens a part's tuple, which hands in no part",
             ),
             (
@@ -864,7 +864,7 @@ const DECIDERS: &[Decider] = &[
                 "a function's join point, which hands in no part",
             ),
             (
-                "luminus_elaborator/src/loops.rs free label",
+                "luminus_elaborator/src/labels.rs free label",
                 "a label, whose entry is walked inside, which hands in no part",
             ),
         ],
