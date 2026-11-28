@@ -2138,7 +2138,10 @@ fn enter_scope(check: &mut Elaborator<'_>) -> Elab<()> {
                         .flatten()
                         .unwrap_or(content);
                     for (term, spoken) in [(part, Spoken::Part), (content, Spoken::Content)] {
-                        let side = side_of(check, term)?;
+                        let side = match side_of(check, term)? {
+                            Side::Other if waits_on_a_part(check, term)? => Side::Waiting,
+                            side => side,
+                        };
                         if side != Side::Other {
                             terms.push((side, spoken));
                         }
@@ -2354,28 +2357,28 @@ fn live_links(hypotheses: &Hypotheses, links: Option<&Vec<Linked>>) -> Vec<crate
     found.into_iter().map(|linked| linked.link).collect()
 }
 
-/// The tokens in scope where the walk stands kept under a root,
-/// innermost first. O(the tokens of that root).
+/// The tokens in scope where the walk stands kept under any of `roots`,
+/// and those kept under no root, whose address starts from a part of a
+/// loop's head and so may be at any address (`addresses::Root::Waiting`):
+/// whoever reads them compares each address. Innermost first. O(the
+/// tokens of those roots).
 pub(crate) fn tokens_at(
     check: &mut Elaborator<'_>,
-    root: crate::addresses::Root,
+    roots: &[crate::addresses::Root],
 ) -> Elab<Vec<Token>> {
     enter_scope(check)?;
     let run = &mut check.elaboration;
     let indexed = &run.logs.hypotheses.indexed;
-    let mut found: Vec<Token> = run
-        .logs
-        .hypotheses
-        .by_root
-        .get(&root)
-        .map(|tokens| {
-            tokens
-                .iter()
-                .filter(|token| standing(indexed, token.position, token.entered))
-                .cloned()
-                .collect()
-        })
-        .unwrap_or_default();
+    let waiting = crate::addresses::Root::Waiting;
+    let mut found: Vec<Token> = roots
+        .iter()
+        .filter(|&root| *root != waiting)
+        .chain(std::iter::once(&waiting))
+        .filter_map(|root| run.logs.hypotheses.by_root.get(root))
+        .flatten()
+        .filter(|token| standing(indexed, token.position, token.entered))
+        .cloned()
+        .collect();
     found.sort_by_key(|token| std::cmp::Reverse(token.position));
     Ok(found)
 }
@@ -2388,9 +2391,10 @@ pub(crate) enum Spoken {
 }
 
 /// The accesses in scope where the walk stands whose part or content may
-/// be `term`: those kept under its head, innermost first, each with which
-/// of the two. None for a term with no head. O(the accesses of that
-/// head).
+/// be `term`: those kept under its head, and those whose part or content
+/// is a part of a loop's head not decided, innermost first, each with
+/// which of the two; the caller compares. None for a term with no head.
+/// O(the accesses of that head and of the parts not decided).
 pub(crate) fn accesses_holding(
     check: &mut Elaborator<'_>,
     term: Value,
@@ -2402,21 +2406,23 @@ pub(crate) fn accesses_holding(
     enter_scope(check)?;
     let run = &mut check.elaboration;
     let indexed = &run.logs.hypotheses.indexed;
-    let mut found: Vec<(Token, Spoken)> = run
-        .logs
-        .hypotheses
-        .by_term
-        .get(&side)
-        .map(|tokens| {
-            tokens
-                .iter()
-                .filter(|(token, _)| standing(indexed, token.position, token.entered))
-                .cloned()
-                .collect()
-        })
-        .unwrap_or_default();
+    let mut found: Vec<(Token, Spoken)> = [side, Side::Waiting]
+        .iter()
+        .filter_map(|key| run.logs.hypotheses.by_term.get(key))
+        .flatten()
+        .filter(|(token, _)| standing(indexed, token.position, token.entered))
+        .cloned()
+        .collect();
     found.sort_by_key(|(token, _)| std::cmp::Reverse(token.position));
     Ok(found)
+}
+
+/// Whether a term is a part of a loop's head not decided, as it stands:
+/// an access whose part or content it is is kept under `Side::Waiting`.
+fn waits_on_a_part(check: &mut Elaborator<'_>, term: Value) -> Elab<bool> {
+    Ok(check
+        .waits_on(term)?
+        .is_some_and(|unknown| crate::heads::waiting_part(check, unknown)))
 }
 
 /// The tokens in scope where the walk stands whose type has the head
@@ -2710,6 +2716,9 @@ fn hypothesis(
 enum Side {
     Variable(luminus_kernel::Local),
     Member(usize, u32),
+    /// A part of a loop's head not decided: it may become any term, so
+    /// every lookup reads it and compares (`accesses_holding`).
+    Waiting,
     Other,
 }
 
