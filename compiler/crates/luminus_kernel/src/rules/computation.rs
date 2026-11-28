@@ -486,6 +486,14 @@ impl<'s> Check<'s> {
         })
     }
 
+    /// Whether the call at the head of a value has a rule with a
+    /// condition on its head: where a reader of the decided procedures
+    /// keeps the call as it stands (`luminus_elaborator`, `equality.rs`,
+    /// `written_calls`). O(1).
+    pub fn has_conditional_rule(&mut self, value: Value) -> bool {
+        self.head_call(value, true).is_some()
+    }
+
     /// The rules with a condition whose left side the call at the head of
     /// a value may be, each with the values of the binders its left side
     /// names, for the decided procedures (`language/theory.md`, Rules of

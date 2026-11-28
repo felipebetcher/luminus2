@@ -700,10 +700,12 @@ fn numbers_of(check: &mut Elaborator<'_>, bytes: Value) -> Elab<Option<Value>> {
     let [_, list] = call[..] else {
         return Ok(None);
     };
-    Ok(match crate::roles::library_call(check, list, &[Role::Numbers])?.as_deref() {
-        Some([values]) => Some(*values),
-        _ => None,
-    })
+    Ok(
+        match crate::roles::library_call(check, list, &[Role::Numbers])?.as_deref() {
+            Some([values]) => Some(*values),
+            _ => None,
+        },
+    )
 }
 
 /// `layout(T)`, as the kernel computes it; none where it is stuck.
@@ -1175,7 +1177,6 @@ fn closed_bytes(check: &mut Elaborator<'_>, contents: &[Value]) -> Elab<Option<V
     }
     Ok(Some(digits))
 }
-
 
 /// An integer of the type `held` from its bytes: `from_numbers` of the
 /// numbers written there, then of `take(k, drop(j, values))` of the
