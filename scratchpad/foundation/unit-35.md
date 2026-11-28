@@ -185,34 +185,77 @@ by the arithmetic.
 
 ## Where it stands
 
-- **Part 1 is committed** (`5e25ee65`), and its folders are under test.
+- **Part 1** is on the branch and lands first: `held_bounded` is stated
+  where the arithmetic reads the number of an address in hand
+  (`decided.rs`, `in_hand_bounds`).
   - a4.1: the row's program was written as an erased function, whose
     binder is held at `ghost`, and nothing is in hand there. The test
     (`tests/memory/address_bound.lus`) writes it as a function that
-    runs, and keeps the erased one as a refusal (LUS3001).
-    `memory.md`, Addresses, now says "of every `Pointer` that runs".
-  - #965: `allocations_apart` was already accepted, and needs no law.
-    A frame local and a constant of one type are told apart already,
-    and the test holds that case too
+    runs. `memory.md`, Addresses, now says "of every `Pointer` that
+    runs", since `at_offset` names addresses at any number.
+  - #965: `allocations_apart` was already accepted and needs no law.
+    The access to the local is at another type than the string, each
+    literal takes its own `Frozen`, and a frame local beside a constant
+    of one type is told apart too. The test holds all three
     (`tests/memory/allocations_apart.lus`).
-  - A defect met: `type_of_waiting` (kernel) matched an unknown it was
-    not given forced, so the range of a view was stated only where a
-    collection had written the solution in place. Reports differed
-    between tunings on any LUS3001 over a fixed integer. It is fixed at
-    its cause; what refuses it again is
-    `tests/computation/solved_read_through.lus`, which `check.sh`
-    checks with collections at every turn.
-  - A duplicate removed: `valid.rs`'s `bytes_call` was a second
-    `contents::library_call`.
-- **Part 2 (the look)** is next. The rule of a call says a `tracked`
-  callee is no term (`action.rs`, `callee_verdict`), and the count
-  refuses one where nothing runs (`count.rs`, `called`;
-  `replay/runs.rs`). The look changes those two places, and the use
-  slots of `replay/uses.rs` read whether a token was in hand where its
-  statement began.
+
+## Two defects met, owed by this unit
+
+1. **`type_of_waiting` (kernel, `convert.rs`) matches a value it was
+   not given forced.** An argument the elaborator left out is a solved
+   unknown, and where a collection has written the solution in place
+   the match succeeds; elsewhere it does not. So the range of the
+   number of a fixed integer (`views.rs`, `range_of`) is stated under
+   one tuning and not under the others, and the message of LUS3001
+   names it or not. Program, which fails under
+   `cargo test -p luminus_cli --test programs -- net=programs NAME`,
+   which checks every tuning when a program is named:
+
+   ```
+   (Pointer, address) = std.memory;
+   above_zero = function (p: Pointer(u64)) -> 0 < natural(address(at = p)) { _ }; //~ ERROR LUS3001
+   ```
+
+   The fix is one line, `let waiting = self.state.force(&self.work,
+   waiting)?;` at its top (commit `4820802d`, reverted by `b8cb060d`),
+   with that program in `tests/computation/`, which `check.sh` checks
+   with collections at every turn. It waits on defect 2.
+2. **The search of decided arithmetic does not end** on
+   `tests/memory/aligned.lus`, `tagged`, once the range
+   `natural(address(at)) < 2^64` is among its hypotheses, as the fix of
+   defect 1 makes it. Even `--budget operations=10000000` is LUS9002.
+   The problem is `n = 8q + r`, `r = 0`, `n + 1 = 8q' + r'`,
+   `0 <= r' < 8`, `r' != 1` and `n < 2^64`. On the branch `r' >= 2` the
+   one split that refutes is on `q - q'`. With every unknown bounded,
+   branch and bound (`luminus_decide`, `bounded.rs`) may split `n` or
+   `q` instead, one value at a time over 2^61. Where to look: the order
+   of the bounded directions in `bounded.rs`, and whether the equality
+   `n - 8q = 0` is used to eliminate `n` before any split, as the omega
+   test does. Fix this, then land defect 1's fix.
+
+## What part 2 needs in the kernel (read, not built)
+
+- A `tracked` callee is no term: `action.rs`, `callee_verdict`, arm
+  `Kind::Tracked`. A look (every counted result gives back a counted
+  binder at its type, nothing else counted) is a term there.
+- A call that is no term where nothing runs is LUS4021 in `count.rs`,
+  `called`, and in `replay/runs.rs`.
+- The kernel already has a look: `Given::looked` (`count.rs`), used by
+  the tag of a `match` on an address (`tags.rs`). The replay
+  (`replay.rs`, `held_position`) answers `At::Erased` before it reads
+  `is_looked`, so a look where nothing runs is not checked today. In
+  `replay/uses.rs`, `At::Looked` refuses where any use on the path took
+  the token (`first_use`). A fact needs "in hand where its statement
+  began", so that `(h = _, fact = _)` stands: a second kind of look,
+  which compares the event of the use with the `Event::Begins` of the
+  innermost statement around it.
+- Distinct tokens (`apart(h, h)` proves `Empty`): check this in the rule
+  of the call, beside `held_in_hand` (`call.rs`). Each argument at a
+  counted binder of a look is a `Value::Local` held `tracked`, all
+  different. `held_in_hand` is the shape to follow (`Known::Held`).
+- The oracle: a new reason in `FaultKind` does not compile in
+  `refusals.rs` until its mutant is said.
 
 ## Open
 
-- Whether the replay of the count knows where a statement begins at a
-  mention in an erased position (part 2), and how a look inside a
-  lambda's body is read.
+- How a look inside a lambda's body is read (part 2).
