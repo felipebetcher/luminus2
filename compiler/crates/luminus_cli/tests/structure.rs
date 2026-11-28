@@ -1248,6 +1248,24 @@ const DECIDERS: &[Decider] = &[
             "luminus_elaborator/src/local.rs free read",
             "whether that function is a member of its own, asked of the one reading",
         )],
+    ), // A refusal taken whatever it holds is no answer, and a bound passed
+    // in it is then read as one: a hole of `Valid` said its bytes were no
+    // value where the check had run out of steps (unit 47). Each place
+    // that takes every refusal alike takes out the bound first, or
+    // hands the stop on.
+    (
+        "Stop::Refusal(_)",
+        "luminus_elaborator/",
+        &[
+            (
+                "luminus_elaborator/src/deciders.rs free quietly",
+                "a goal asked quietly: the bound is handed on first, and any other refusal is no answer",
+            ),
+            (
+                "luminus_elaborator/src/elaboration.rs free stopped",
+                "an attempt a refusal ended is given up, and the stop handed on",
+            ),
+        ],
     ),
 ];
 
