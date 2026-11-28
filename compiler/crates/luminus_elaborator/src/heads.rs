@@ -220,6 +220,9 @@ pub(crate) fn waited_on(check: &Elaborator<'_>, head: usize) -> Option<Unknown> 
 /// answer is the path's place; where the call stands is told once it
 /// waits (`stands`).
 pub(crate) fn path(check: &mut Elaborator<'_>, head: usize) -> Elab<usize> {
+    // What the path leaves is read here, so a request on it that waits
+    // is answered first (`tokens/waiting.rs`, `pressed`).
+    crate::tokens::pressed(check)?;
     let carried: Vec<(usize, Handed<'_>)> = {
         let head = &check.elaboration.heads[head];
         let mut seen: Vec<usize> = head.parts.iter().map(|part| part.carried).collect();

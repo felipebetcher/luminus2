@@ -418,8 +418,11 @@ fn accesses_and(count: usize, whole: bool, fact: &str) -> String {
             write!(binders, "p{at}: Part, ").expect("a string is written");
             format!(", part = p{at}")
         };
-        write!(binders, "a{at}: Pointer(u64), h{at}: Access(a{at}, 0{part}), ")
-            .expect("a string is written");
+        write!(
+            binders,
+            "a{at}: Pointer(u64), h{at}: Access(a{at}, 0{part}), "
+        )
+        .expect("a string is written");
         write!(back, "h{at}: Access(a{at}, 0{part}), ").expect("a string is written");
         write!(given, "h{at} = h{at}, ").expect("a string is written");
     }
@@ -449,6 +452,10 @@ fn a_fact_of_tokens_costs_the_tokens_its_hole_reads() {
         let apart = accesses_and(count, true, "Not(Equal(a0, a1))");
         assert_eq!(diagnostics_within("apart", &apart, limits), 0, "{count}");
         let bounded = accesses_and(count, false, "p0 <= 1");
-        assert_eq!(diagnostics_within("bounded", &bounded, limits), 0, "{count}");
+        assert_eq!(
+            diagnostics_within("bounded", &bounded, limits),
+            0,
+            "{count}"
+        );
     }
 }

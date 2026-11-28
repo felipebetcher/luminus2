@@ -93,3 +93,16 @@ retyped_erased = function (at: Pointer(u64)) -> Valid(Pointer(u32), to_bytes(add
 retyped_bounds = function (at: Pointer(u64), low: 0 < natural(address(at = at)), high: address(at = at) + 8 < power_of_two(64))
     -> Valid(Pointer(u32), to_bytes(address_as(T = u32, of = at))) { _ };
 retyped_bounded = function (at: Pointer(u64), bound: Bounded(at)) -> Valid(Pointer(u32), to_bytes(address_as(T = u32, of = at))) { _ };
+
+// A tag byte that is a number of the scope: the facts in scope fix its
+// digit, a proof by cases on `t == i` for each constructor `i`, and past the
+// last decided arithmetic refutes the case (proofs.md, The hole). A tag of
+// several bytes is read one byte at a time from the lowest. With nothing
+// that keeps the number below the count of constructors, the bytes are no
+// value.
+tag_of_scope = function (t: u8, small: t < 2, x: u8) -> Valid(Choice, [.Initialized(number(n = t)), .Initialized(number(n = x))]) { _ };
+tag_unbounded = function (t: u8, x: u8) -> Valid(Choice, [.Initialized(number(n = t)), .Initialized(number(n = x))]) { _ }; //~ ERROR LUS3005
+#[tag(u16)]
+Wide = type { A(x: u8), B(y: u8) };
+tag_of_bytes = function (low: u8, high: u8, top: high == 0, below: low < 2, x: u8)
+    -> Valid(Wide, [.Initialized(number(n = low)), .Initialized(number(n = high)), .Initialized(number(n = x)), .Uninitialized]) { _ };

@@ -523,6 +523,9 @@ fn met<'s>(
     value: EndValue,
     expected: Expected,
 ) -> Elab<Typed> {
+    // What the end leaves is read here, so a request on its path that
+    // waits is answered first (`tokens/waiting.rs`, `pressed`).
+    crate::tokens::pressed(check)?;
     let reach = ended_since(check, reach)?;
     // An end in a branch no value reaches fixes nothing and is asked
     // nothing: it need not leave what the others leave.
