@@ -5,20 +5,20 @@ entry landed long ago. Rows 1 and 3 are this branch's. Row 1 was built
 before on `unit/26c-moves`, weeks behind `main`, and failed the meetings.
 What still holds of it is taken by reading it, not by a merge.
 
-## Where it stands on `main`
+## Where it stands
 
-- Row 1, `tests/tokens/a_request_waits.lus` (the program of
-  `audit/s4/review.md` §1, from `unit/26c-moves`): LUS9004 at `n = _` in
-  each function. `part_taken` stops with `waits_not_yet` where the
-  decision `1/3 < p` waits on `?n`.
-- Row 3, `tests/tokens/a_default_token.lus` (the program of the entry):
-  LUS4020 at `drop`. The same program with `A = malloc` written at
-  `make` is accepted. So the cause is the request for `make`'s `state`,
-  whose type `?A.State(?instance)` waits on a default. On `main` no value
-  stage takes a token any more (`ValueOpen`, from 26b). Nothing takes the
-  request once it is woken either: the token stage runs only where a
-  statement ends (`unify.rs`, `takes`). The `state` stays open, the
-  `Heap` of `open_heap` stays in scope, and `drop` finds two.
+- Part A (row 3) is landed by this branch: `tests/tokens/type_waits_on_a_default.lus`
+  passes, and so do `net=programs` and `net=meetings pairs=all`.
+- `examples/heap.lus` still fails, and that is part B's to fix. Inside one
+  statement, the `else` branch's `close_heap` takes the `Heap` before
+  the request for `new`'s `state` is taken up, which waits on the default
+  of `A`. The kernel's count refuses the double use (LUS4001). So a
+  request whose type waits must claim what it may take, as a request
+  whose part waits claims its token: every token whose head its type may
+  come to. A later request such a claim could answer waits on it.
+- Part B (row 1) is on `unit/26c-waits-b`, ported and with the press
+  where paths meet. `tests/tokens/a_request_waits.lus` gives exactly its
+  marks. The meetings are not yet run on it.
 
 ## The design
 
@@ -100,12 +100,12 @@ New, for the two failures of the meetings:
 
 ### Order and landings
 
-1. Part A alone: row 3, `examples/heap.lus`, `net=programs`, the
-   structure test, `net=meetings pairs=all` (it changes the stages),
-   then land.
+1. Part A alone: row 3, `net=programs`, the structure test,
+   `net=meetings pairs=all` (it changes the stages), then land.
 2. Part B: port, the program, `net=programs`; then `net=meetings
    pairs=all` on `tokens/a_request_waits`; then pressing where paths
-   meet, then everything again, then land.
+   meet; then the claim of a request whose type waits, with
+   `examples/heap.lus`; then everything again, then land.
 3. The last landing deletes this file and the entry of `plan.md`, and
    places what holds next to the code.
 

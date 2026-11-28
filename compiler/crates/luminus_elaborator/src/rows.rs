@@ -1451,10 +1451,7 @@ impl Rows {
         (names, texts, carried, facts): JoinBinders<'_, 's>,
         (expected, meeting): (Expected, Option<usize>),
     ) -> Elab<Value> {
-        let kind = match check.standing() {
-            luminus_kernel::Standing::Erased => luminus_terms::Kind::Erased,
-            _ => luminus_terms::Kind::Runs,
-        };
+        let kind = check.kind_here();
         let all: Vec<Option<&'s str>> = texts
             .iter()
             .map(|text| Some(*text))
@@ -1880,10 +1877,7 @@ impl Rows {
             .map(|text| Some(*text))
             .chain(carried.iter().map(|handed| handed.name))
             .collect();
-        let kind = match check.standing() {
-            luminus_kernel::Standing::Erased => luminus_terms::Kind::Erased,
-            _ => luminus_terms::Kind::Runs,
-        };
+        let kind = check.kind_here();
         let expected = check.sequence_type(&mut writing.sequence)?;
         let node = self.node;
         let mark = check.began().raised();
