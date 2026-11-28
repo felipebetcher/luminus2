@@ -577,10 +577,6 @@ const DECIDERS: &[Decider] = &[
                 "the former of a type at its weak head, a former alone among them",
             ),
             (
-                "luminus_elaborator/src/conditional.rs free push_arguments",
-                "the arguments of any call, to visit",
-            ),
-            (
                 "luminus_elaborator/src/valid.rs free to_bytes_item",
                 "a call met while a definition is opened a step at a time, whose \
                  arguments are applied again",

@@ -310,18 +310,10 @@ fn typed_atoms(check: &mut Elaborator<'_>, reading: &Reading) -> Elab<Vec<(Value
             StandsFor::Fraction(atom) => (*atom, None),
             _ => continue,
         };
-        let type_ = match check.type_of_waiting(atom)? {
-            Some(type_) => Some(type_),
-            None => match role.and_then(|role| check.elaboration.role(role)) {
-                Some((block, member)) => {
-                    let import = check.writer_mut().import(block, member);
-                    Some(
-                        crate::unify::applied(check, luminus_kernel::Callee::Member(import), &[])?
-                            .0,
-                    )
-                }
-                None => None,
-            },
+        let type_ = match (check.type_of_waiting(atom)?, role) {
+            (Some(type_), _) => Some(type_),
+            (None, Some(role)) => crate::contents::library_value(check, role, &[])?,
+            (None, None) => None,
         };
         if let Some(type_) = type_ {
             typed.push((atom, type_));
