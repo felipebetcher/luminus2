@@ -1760,6 +1760,10 @@ const DECIDERS: &[Decider] = &[
                 "the starts of a log that keep as much, one where their indices are one",
             ),
             (
+                "luminus_elaborator/src/heads.rs free holds",
+                "a head's decision: whether a part's place at a call is of its candidate's type",
+            ),
+            (
                 "luminus_elaborator/src/loops.rs free followed",
                 "the written variables a part of a head may follow, its candidates",
             ),

@@ -1,0 +1,18 @@
+// values.md, loop, The carried type: a type argument is no part of the
+// loop's head, so a call that gives the token another type does not fit,
+// LUS2001 at the call. The head compares a part only at the type of its
+// place: `[x]` of a `List(Natural)` is never compared with `0`.
+external Box: function (T: Type, x: T) -> tracked Type;
+external grow: function (T: ghost Type = _, x: ghost T = _, b: Box(T, x) = _)
+    -> (b: Box(List(T), [x]));
+
+grows = function (limit: u64, b: Box(Natural, 0))
+    -> (U: ghost Type = _, y: ghost U = _, b: Box(U, y) = _) {
+    i: u64 = 0;
+    loop again {
+        .Yes = i < limit else { .No { } };
+        grow();
+        mutable i = i + 1;
+        again() //~ ERROR LUS2001
+    }
+};
