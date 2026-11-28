@@ -143,6 +143,9 @@ struct Crossing {
     /// The outside local it is or stands for, by which it is named after.
     origin: Option<luminus_kernel::Local>,
     type_: Value,
+    /// While the ends are walked, the parts opened so far, which the
+    /// requests of the next end hold open; from the decision on, what
+    /// opens, read again over every end.
     opened: Vec<Vec<u32>>,
 }
 
@@ -998,9 +1001,12 @@ pub(crate) fn decide(check: &mut Elaborator<'_>, node: Node, meeting: usize) -> 
             meeting.ends.len(),
         )
     };
-    // A part that names a local of the meeting is opened, read now that
-    // every end is walked: a part of a loop's head an end held is decided
-    // only once the body is (`heads.rs`).
+    // What opens is read again now that every end is walked, the ends in
+    // the order walked: a part that names a local of the meeting, then
+    // each part an end's answer differs at. What the walk opened so far
+    // served its requests only: a part of a loop's head that an end held
+    // named the body's binders then, and is decided only once the body
+    // is (`heads.rs`).
     let depth = check.elaboration.meetings[meeting].depth;
     for at in 0..count {
         let type_ = check.elaboration.meetings[meeting]
@@ -1014,12 +1020,18 @@ pub(crate) fn decide(check: &mut Elaborator<'_>, node: Node, meeting: usize) -> 
                 inside(check, argument, depth, vec![position as u32], &mut opened)?;
             }
         }
+        for end in 0..ends {
+            let Some(answer) = check.elaboration.meetings[meeting].ends[end]
+                .as_ref()
+                .map(|answers| answers[at].type_)
+            else {
+                continue;
+            };
+            let differ = differing(check, type_, &opened, answer)?;
+            opened.extend(differ);
+        }
         if let Some(crossing) = check.elaboration.meetings[meeting].crossing.as_mut() {
-            for path in opened {
-                if !crossing[at].opened.contains(&path) {
-                    crossing[at].opened.push(path);
-                }
-            }
+            crossing[at].opened = opened;
         }
     }
     // An outside token every end left as it was does not cross.
