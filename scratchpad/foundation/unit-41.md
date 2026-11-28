@@ -54,9 +54,15 @@ function, and `loops.rs` split into writes, labels and loops (`s3 f9`).
 
 ## What is left, in order
 
-1. **A type argument as a part.** With every argument a part, the exit
-   of a loop that carries an `Access` is LUS9003 ("the checker wrote a
-   term its own rules refuse: Malformed") at the exit `.No { }`:
+1. **A type argument as a part.** `loops.rs`, `parted`: a part is every
+   argument but a type (`parts.push(!matches!(..., Value::Sort(..)))`).
+   With every argument a part (`parts.push(true)`), measured on `main`
+   c7c063660: `total` below passes (the conversion of one unknown at one
+   spine with itself, landed with the address, kept `T` where it opened),
+   but `loops/kept_where_read` (`stored`) and `memory/locals` are LUS9003
+   `Malformed` at the exit `.No { }`, and `loops/address_and_part`
+   (`halved`) answers otherwise under the tuning with no shortcut, no
+   collection and the smallest stacks.
    ```
    (Pointer, Access) = std.memory;
    total = function (at: Pointer(u64), v: ghost u64, h: Access(at, v), n: u64)
@@ -70,13 +76,40 @@ function, and `loops.rs` split into writes, labels and loops (`s3 f9`).
        (h = _, last = i)
    };
    ```
-   Measured by which arguments of `Access(T, at, content, part)` are
-   parts: `T` alone passes, `T` with `at` passes, `T` with `content` or
-   with `part` faults, and without `T` every set passes. Its cause is not
-   found. Look first at the opened binder, whose fields are typed as the
-   entry wrote them (`loops.rs`, `signature`, `opened_tuple`), while
-   `content: Content(T)` names `T`: a part whose type names an opened
-   part is opened with it (`syntax.md`).
+   The cause, as far as read: the opened binder holds a field for every
+   part at its type at the entry (`loops.rs`, `signature`,
+   `opened_tuple`: `Content(u64)`), while a part's unknown is of the type
+   of its place in the former read over the unknowns before it
+   (`part_unknowns`: `Content(T)`). Where `T` opens, the content opens
+   with it (`syntax.md`: a part whose type names an opened part is
+   opened with it) and is solved to its field, of `Content(u64)`, where
+   its unknown asks `Content(opened.T)`: `solve` fails and
+   `heads::decide` answers `Malformed`. So the order is the former's
+   telescope: the field of a part is typed over the fields before it,
+   a kept part read as its value and an opened one as its field, which
+   is known only at the decision. What to build: the opened binder's
+   type an unknown solved at the decision to that telescope (as the top
+   of `heads.rs` says it is), not the tuple at the entry; and why `T`
+   opens in `stored` at all (no call changes it) is the first thing to
+   read, with the round's comparison printed (`heads::holds`).
+   A type argument that changes each turn passes the budget of steps,
+   on `main` too, whether `T` is a part or not; with the result of
+   `grow` `Box(T, x)` it passes:
+   ```
+   external Box: function (T: Type, x: T) -> tracked Type;
+   external grow: function (T: ghost Type = _, x: ghost T = _, b: Box(T, x) = _)
+       -> (b: Box(List(T), [x]));
+   grows = function (limit: u64, b: Box(Natural, 0))
+       -> (U: ghost Type = _, y: ghost U = _, b: Box(U, y) = _) {
+       i: u64 = 0;
+       loop again {
+           .Yes = i < limit else { .No { } };
+           grow();
+           mutable i = i + 1;
+           again()
+       }
+   };
+   ```
 2. **24g** (`scratchpad/foundation/audit/owed.md`, 24g).
    - A token the entry of a label makes, which nothing before it held,
      does not reach the label's body: below, `finish()` is LUS2002. The
@@ -384,3 +417,12 @@ possible: an address a call changes that no step searches for opens
 over a local the loop does not write, `p = start`, a search at `p`
 keeps it at `start`, as `language/values.md` says of a step that reads
 a part where it stands (`started`, LUS4008).
+
+**Round 6, question 3: the type argument.** Not settled; item 1 above
+says what was measured. One part's solution does hold the other: the
+content's unknown is of `Content(T)` over `T`'s unknown, and the
+opened binder's field for it is of `Content` at the entry, so `T`
+opened leaves the content a field whose type names a `T` that is no
+longer what the field says. The order that decides the parts of one
+token is the former's telescope, and nothing says it yet: the opened
+binder's type is fixed before the body.
