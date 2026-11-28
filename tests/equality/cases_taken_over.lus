@@ -1,0 +1,28 @@
+// A proof by cases on a value that is no variable takes it over by a
+// variable (`language/proofs.md`, Decided holes, Cases), and each branch
+// of the `match` on the value binds what the rule of a `match` binds
+// there: the equation of the value and the constructor where the
+// scrutinee is a call of a member with no body, read over the variable as
+// a `match` on it, which binds none. The value here is out of the
+// program, in a function that runs: the `match` on it runs nothing, since
+// what it gives is a `ghost function` the proof calls.
+
+Color = type { Red, Green, Blue };
+external pick: function (n: Natural) -> Color;
+external chosen: function (n: Natural)
+    -> (color: Color, same: Equal(color, match pick(n) { .Red { .Green } .Green { .Blue } .Blue { .Red } }));
+
+hole_in_branch = function (n: Natural) {
+    (color) = chosen(n = n);
+    match pick(n) {
+        .Red { proved: Equal(color, .Green) = _; }
+        .Green { }
+        .Blue { }
+    };
+};
+
+by_cases = function (n: Natural, c: Color,
+                     h: Equal(c, match pick(n) { .Red { Color.Green } .Green { Color.Blue } .Blue { Color.Red } }),
+                     k: Equal(pick(n), Color.Red)) {
+    proved: Equal(c, Color.Green) = _;
+};

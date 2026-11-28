@@ -1450,15 +1450,6 @@ impl Quote {
                 .then_some(level),
             _ => None,
         };
-        // A local whose value is the scrutinee of the motive reads as its
-        // variable too: a `match` on it is on that variable.
-        let solved = abstracted.is_some()
-            || match (shape.of, &shape.head, self.abstracted) {
-                (None, HeadShape::Local(local), Some((scrutinee, _))) => {
-                    check.occurs_as(Value::Local(*local), scrutinee)?
-                }
-                _ => false,
-            };
         let inner = match shape.of {
             Some(_) if let Some(level) = abstracted => {
                 self.occurred = true;
@@ -1609,7 +1600,16 @@ impl Quote {
                 Ok(Self::builder(check).projection(inner, field))
             }
             Some(EliminationShape::Match(closure)) => {
-                self.match_written(check, (inner, solved), closure)
+                // Where the scrutinee was written as the variable of the
+                // motive abstracted, whatever its head, the `match` is on
+                // that variable now.
+                let over = match self.abstracted {
+                    Some((_, level)) if inner == Self::builder(check).at(level) => {
+                        check.state.region.neutrals[neutral.0].eliminated()
+                    }
+                    _ => None,
+                };
+                self.match_written(check, (inner, over), closure)
             }
             Some(EliminationShape::Address(type_, field)) => {
                 let node = check.state.region.closures[type_.0];
@@ -1649,15 +1649,17 @@ impl Quote {
     }
 
     /// A `match` written back on a scrutinee already written, its motive
-    /// and its branches read from its closure. Where the scrutinee was
-    /// written as the variable of a motive (`solved`), unification solves
-    /// the equation of the scrutinee against each constructor, which a
-    /// branch stated last: it is no hypothesis of the branch there, and a
-    /// branch that reads it is not written (`Escape`).
+    /// and its branches read from its closure. Where the scrutinee, the
+    /// value `over`, was written as the variable of a motive, each branch
+    /// states what the rule binds on a variable of its type (`probe`):
+    /// the equations of the indices it stated, and not the equation of
+    /// the scrutinee against its constructor, which a branch stated last
+    /// and unification solves there. A branch that reads that equation
+    /// is not written (`Escape`).
     fn match_written<'s>(
         &mut self,
         check: &mut Check<'s>,
-        (scrutinee, solved): (Term, bool),
+        (scrutinee, over): (Term, Option<Value>),
         closure: Closure,
     ) -> Result<Term, Escape> {
         let bound = self.bound.len();
@@ -1677,9 +1679,10 @@ impl Quote {
                 (0..fields).map(|_| self.variable(check)).unzip();
             let (body, mut stated) =
                 check.branch_body(closure, Arm::Constructor(number), &locals)?;
-            if solved {
+            if let Some(over) = over {
                 self.occurred = true;
-                stated.pop();
+                let bound = check.bound_on_a_variable(over, number, closure)?;
+                stated.truncate(bound.unwrap_or(stated.len()));
             }
             let mut names: Vec<_> = variables.into_iter().map(|bound| (bound, None)).collect();
             let types = self.hypotheses(check, &stated, &mut names)?;
@@ -1760,7 +1763,7 @@ impl Quote {
         // The function: the `match` on the variable.
         let variable = self.bind_local(check, local);
         let scrutinee = Self::builder(check).variable(variable);
-        let body = check.nested(|check| self.match_written(check, (scrutinee, false), closure))?;
+        let body = check.nested(|check| self.match_written(check, (scrutinee, None), closure))?;
         self.bound.truncate(bound);
         let function = Self::builder(check).function(kind, &[(variable, binder)], body);
         // The value is written under the name of the function, where the

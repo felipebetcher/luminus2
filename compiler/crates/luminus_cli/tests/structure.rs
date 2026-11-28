@@ -1793,6 +1793,61 @@ const DECIDERS: &[Decider] = &[
             ),
         ],
     ),
+    // What a branch of a `match` binds after its fields is one answer,
+    // the rule's (`luminus_kernel`, `matching.rs`, `bound_equations`),
+    // which the probe gives whoever writes a branch: two writers that
+    // counted the hypotheses themselves wrote a proof the rule refused
+    // (unit 38). A branch is written with its hypotheses by the rule, by
+    // a writer that reads the probe, or by quote from what a branch
+    // checked states.
+    (
+        ".branch_with(",
+        "luminus_kernel/",
+        &[
+            (
+                "luminus_kernel/src/writer/builder.rs method write_branch",
+                "the node of a branch a rule writes, the hypotheses it asked",
+            ),
+            (
+                "luminus_kernel/src/writer/proof.rs method part_level",
+                "a proof by cases on a variable, its hypotheses those of the probe (`case_binders`)",
+            ),
+            (
+                "luminus_kernel/src/writer/proof.rs method cases_over",
+                "a proof by cases on a value, its hypotheses those of the probe of the value",
+            ),
+            (
+                "luminus_kernel/src/writer/quote.rs method match_written",
+                "a `match` written back, what it states, as many as the probe of a variable gives where its scrutinee is the variable of a motive",
+            ),
+            (
+                "luminus_kernel/src/writer/quote.rs method sequence",
+                "a statement that takes a value apart written back, what it states",
+            ),
+        ],
+    ),
+    (
+        "bound_equations(",
+        "luminus_kernel/",
+        &[
+            (
+                "luminus_kernel/src/rules/matching.rs the module",
+                "the answer, where it is defined",
+            ),
+            (
+                "luminus_kernel/src/rules/matching.rs method hypotheses",
+                "the rule, at a branch of a `match`",
+            ),
+            (
+                "luminus_kernel/src/rules/matching.rs method bind",
+                "the rule, at a statement that takes a value apart",
+            ),
+            (
+                "luminus_kernel/src/writer/search.rs method probe",
+                "the probe, for whoever writes a branch",
+            ),
+        ],
+    ),
     // The logs a former declares are read by one reader, at a token's
     // arguments, and every meeting and the search take a log from it: a
     // second reader would read a log by the name of a former, or its

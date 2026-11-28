@@ -42,7 +42,9 @@ it is for, the rule it runs, its cost and what it does not read yet.
 - `cases`: proof by cases, the stage of the driver where no decider
   proved a goal that waits on a `match`: what it waits on split, each
   case asked of the driver again, a value that is no variable taken over
-  by one and the proof the `match` on the value itself; the splits a decider names
+  by one and the proof the `match` on the value itself; what a branch of
+  a proof by cases binds, read off the probe (`case_bound`), which every
+  maker of a case asks; the splits a decider names
   (`deciders::Split`), whether a call is inverted (`inverse`), and the
   walk for what a value waits on by a `match` (`waited`), which the
   search for tokens reads too.

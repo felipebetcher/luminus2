@@ -803,7 +803,17 @@ impl<'s> Check<'s> {
                             At::Checked
                         }
                     }
-                    SubjectKind::Callee => At::Callee,
+                    // A function held `ghost` is a value out of the
+                    // program that nothing keeps: what makes it runs
+                    // where something in it runs, as a `match` whose value
+                    // it is (rule 5 of Rules).
+                    SubjectKind::Callee { type_ } => {
+                        if self.held(None, type_, Held::Linear)? == Held::Ghost {
+                            At::Unheld
+                        } else {
+                            At::Callee
+                        }
+                    }
                     SubjectKind::Project {
                         whole,
                         field,

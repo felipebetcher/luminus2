@@ -207,8 +207,8 @@ pub enum Operator {
     /// A branch states `Unit` for a hypothesis, which is no `Equal`.
     Hypothesis,
     /// A `match` with no default, on a variable of a closed type of no
-    /// index and of no value, loses the branch of a constructor: each
-    /// constructor of such a type fits.
+    /// index and of no value, which no branch around it may refine, loses
+    /// the branch of a constructor: each constructor of such a type fits.
     DropBranch,
     /// Two arguments of a call, each a constructor of another `type`,
     /// trade places. The first of them was taken by its binder at a type
@@ -510,9 +510,9 @@ struct Scrutinees {
 }
 
 /// Splits the scrutinees of a block (`Scrutinees`). A branch runs where,
-/// where code runs, it calls an action (`calls_an_action`) or mentions a
-/// value in the program, which held `ghost` a field of the scrutinee is
-/// not: the oracle's reading of what runs,
+/// where code runs, it calls an action (`calls_an_action`), mentions a
+/// value in the program used once, or gives a name it binds to a binder
+/// in the program, which held `ghost` a field of the scrutinee is not: the oracle's reading of what runs,
 /// which each side holds to the kernel's, a branch read as running where
 /// the kernel reads none by a `Ghost` mutant admitted, the other way by
 /// the converse (`ghost_stands`). O(the occurrences times the depth of a
@@ -560,7 +560,13 @@ fn scrutinees(block: &Block, others: &Others) -> Scrutinees {
         }
         if let Some(variable) = &seen.variable {
             let in_program = match variable.entry.held {
-                Some((type_, mark)) => mark != Some(Class::Ghost) && holds_at_run(block, type_),
+                // A value in the program used once: one that is copied
+                // runs nothing where it is used (rule 5).
+                Some((type_, mark)) => {
+                    mark != Some(Class::Ghost)
+                        && holds_at_run(block, type_)
+                        && stated_once(block, type_)
+                }
                 // A name a branch binds: given to a binder in the program
                 // of a function that runs, it is a value in the program.
                 None => seen.argument_of.is_some_and(|(callee, position)| {
@@ -1090,16 +1096,20 @@ fn occurrence(block: &Block, seen: &Seen<'_>, found: &mut Vec<Mutant>, members: 
                 }
             }
             // A variable with no value: one bound to a constructor needs
-            // no branch for the others, which do not fit it.
+            // no branch for the others, which do not fit it, and so does
+            // one a branch around refines to a constructor.
             if default.is_none()
-                && let Some(Entry {
-                    held: Some((type_, _)),
-                    value: None,
-                    ..
-                }) = seen.scrutinee
+                && let Some(
+                    scrutinee @ Entry {
+                        held: Some((type_, _)),
+                        value: None,
+                        ..
+                    },
+                ) = seen.scrutinee
                 && let Some((other, former, parameters, binders)) = former_of(block, type_)
                 && parameters == binders
                 && other.constructors(former).len() == branches.len()
+                && !may_refine(block, &seen.refining, &scrutinee)
             {
                 for (number, _) in branches.iter() {
                     term(
@@ -1978,6 +1988,24 @@ fn other_holding(block: &Block, mark: Option<Class>, type_: Term) -> Option<Clas
 
 /// The former a closed type is of, with its block, its parameters and
 /// its binders.
+/// Whether a branch around may refine the binder of a variable: one on
+/// that variable, or on what is no variable, a variable with a value or a
+/// variable of a type with an index, whose unification may define
+/// another.
+fn may_refine(block: &Block, refining: &[Option<Entry>], variable: &Entry) -> bool {
+    refining.iter().any(|refines| match refines {
+        None => true,
+        Some(other) if other.same_binder(variable) || other.value.is_some() => true,
+        Some(Entry {
+            held: Some((type_, _)),
+            ..
+        }) => {
+            former_of(block, *type_).is_none_or(|(_, _, parameters, binders)| parameters != binders)
+        }
+        Some(_) => true,
+    })
+}
+
 fn former_of(block: &Block, type_: Term) -> Option<(&Block, Member, u32, u32)> {
     let (other, member) = head(block, type_)?;
     let Some(Declaration::Former {
