@@ -167,7 +167,7 @@ impl<'s> Check<'s> {
         &mut self,
         unknown: Unknown,
         decided: &crate::writer::proof::DecidedPart,
-        outer: &[(crate::rules::value::Local, u32)],
+        outer: &[(crate::rules::value::Local, luminus_terms::BinderLevel)],
     ) -> Result<Term, Escape> {
         let crate::writer::proof::DecidedPart {
             goal,
@@ -202,7 +202,7 @@ impl<'s> Check<'s> {
             let type_ = quote_closed(self, type_, &naming)?;
             let at = self.work.builder.bind();
             binders.push((at, binder(type_)));
-            let level = self.work.builder.depth() - 1;
+            let level = at.level();
             naming.push((*local, level));
             // A branch of a proof by cases is written under its fields
             // probed again, each the variable of the search's field at
@@ -313,23 +313,23 @@ impl<'s> Check<'s> {
     /// `Malformed` where `naming` gives no local for such a level.
     pub(crate) fn environment_naming(
         &mut self,
-        naming: &[(crate::rules::value::Local, u32)],
+        naming: &[(crate::rules::value::Local, luminus_terms::BinderLevel)],
     ) -> Result<Environment, Wrong> {
         let now = self.work.environment_now();
         let (outside, depth) = (self.state.region.depth(now), self.work.depth());
-        if depth <= outside {
+        let Some(count) = depth.binders_since(outside).filter(|count| *count > 0) else {
             return Ok(now);
-        }
-        let count = depth - outside;
+        };
         let start = self.state.region.reserve(count as usize).start;
-        for level in outside..depth {
+        let opened = depth.binders().filter(|level| !outside.sees(*level));
+        for (position, level) in opened.enumerate() {
             let &(local, _) = naming
                 .iter()
                 .find(|&&(_, at)| at == level)
                 .ok_or(Wrong::Malformed)?;
             self.state
                 .region
-                .give(start + level - outside, Value::Local(local));
+                .give(start + position as u32, Value::Local(local));
         }
         let frame = self.state.region.frame_over(now, start);
         Ok(Environment {
@@ -364,7 +364,7 @@ impl<'s> Check<'s> {
         &mut self,
         value: Value,
         type_: Value,
-        naming: &[(crate::rules::value::Local, u32)],
+        naming: &[(crate::rules::value::Local, luminus_terms::BinderLevel)],
     ) -> Result<Term, Refusal> {
         match quote_naming(self, value, Target::Here, naming, &mut Vec::new()) {
             Ok(term) => Ok(term),
@@ -620,7 +620,7 @@ impl<'s> Check<'s> {
         let depth = builder.unknown_depth(unknown);
         let detached = builder.detach(depth);
         let variable = builder.bind();
-        let name = builder.at(depth);
+        let name = builder.variable(variable);
         let statement = Bound::Bind {
             type_: type_term,
             mark: None,
@@ -717,7 +717,7 @@ impl<'s> Check<'s> {
     pub fn written_typed_naming(
         &mut self,
         value: Value,
-        naming: &[(crate::rules::value::Local, u32)],
+        naming: &[(crate::rules::value::Local, luminus_terms::BinderLevel)],
     ) -> Result<Typed, Refusal> {
         let term = self.stated_value(value, Value::sort(None), naming)?;
         self.written_read_back(term, ReadAs::Inferred)
@@ -939,16 +939,18 @@ impl<'s> Check<'s> {
     ) -> Result<(), Refusal> {
         let local = reserved.local;
         let depth = self.work.builder.unknown_depth(reserved.value);
+        // The binder of the name, the innermost of the scope of the value.
+        let name = depth.innermost().ok_or(Wrong::Misplaced)?;
         let detached = self.work.builder.detach(depth);
         let term = match verdict {
             // A new value: nothing read the value of the name, which had
             // none, and the value of the name is the name itself.
             Verdict::NoTerm => {
                 self.state.region.locals[local.0].value = None;
-                Some(self.work.builder.at(depth - 1))
+                Some(self.work.builder.at(name))
             }
             Verdict::Term | Verdict::Undecided => {
-                let (term, made) = self.work.raise(reserved.part, depth - 1);
+                let (term, made) = self.work.raise(reserved.part, name.outside());
                 if let Some(made) = made {
                     let type_ = self.state.region.locals[local.0].type_;
                     self.give_part(made, reserved.part, type_, reserved.environment);
@@ -1000,7 +1002,7 @@ impl<'s> Check<'s> {
         // the unknown stands.
         let term = self.stated_value(value, node.type_, &[])?;
         let builder = &mut self.work.builder;
-        let name = builder.at(builder.depth() - 1);
+        let name = builder.at(builder.depth().innermost().expect("a binder is open"));
         let (unknown, mention) = self.unknown_here(node.type_)?;
         let environment = self.work.environment_now();
         let read = self.evaluate(mention, environment)?;

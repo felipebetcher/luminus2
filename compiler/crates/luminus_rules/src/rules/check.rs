@@ -95,7 +95,7 @@ pub struct Check<'s> {
 /// The state of a check to come back to (`Check::checkpoint`), with
 /// where the writer stood there.
 pub struct Checkpoint<'s> {
-    stood: (u32, Environment),
+    stood: (luminus_terms::Depth, Environment),
     region: RegionMark,
     state: StateMark<'s>,
     count: CountMark,

@@ -15,7 +15,8 @@ use luminus_terms::Unknown;
 use std::sync::Arc;
 
 use luminus_terms::{
-    Block, Class, Default, Form, Member, SequenceStatement, Site, StatementCursor, Target,
+    Among, Block, Class, Default, Form, Index, Inside, Member, SequenceStatement, Site,
+    StatementCursor, Target,
 };
 
 use crate::rules::check::Check;
@@ -332,8 +333,8 @@ pub struct Arms {
 /// A binder at which two environments of one scope differ.
 #[derive(Clone, Copy, Debug)]
 pub struct Differs {
-    /// How many binders stand outside it.
-    pub level: u32,
+    /// The binder.
+    pub level: luminus_terms::BinderLevel,
     pub home: Value,
     pub read: Value,
 }
@@ -766,12 +767,12 @@ impl<'s> Check<'s> {
         &self,
         mut home: Environment,
         mut read: Environment,
-        depth: u32,
+        depth: luminus_terms::Depth,
     ) -> Option<Vec<Differs>> {
         let mut differ = Vec::new();
-        let mut level = depth;
+        let mut binders = depth.binders();
         while home != read {
-            level = level.checked_sub(1)?;
+            let level = binders.next_back()?;
             let (at_home, in_read) = (self.innermost(&mut home)?, self.innermost(&mut read)?);
             if at_home != in_read {
                 differ.push(Differs {
@@ -1162,7 +1163,7 @@ impl<'s> Check<'s> {
     /// # Errors
     ///
     /// `Malformed` where the closure is of no `match`.
-    pub(crate) fn taken_variable(&mut self, closure: Closure) -> Result<Option<u32>, Wrong> {
+    pub(crate) fn taken_variable(&mut self, closure: Closure) -> Result<Option<Index>, Wrong> {
         let node = self.match_of(closure);
         let Form::Match { scrutinee, .. } = self.state.form(&self.work, node.instance, node.term)
         else {
@@ -1184,31 +1185,31 @@ impl<'s> Check<'s> {
     /// so it is written over the value, where the rule asks that equation
     /// again; over a new variable it would ask none. A walk of the types
     /// of the hypotheses as written, O(their nodes).
-    fn states_equation_of(&mut self, node: ClosureNode, index: u32) -> Result<bool, Wrong> {
+    fn states_equation_of(&mut self, node: ClosureNode, index: Index) -> Result<bool, Wrong> {
         let Form::Match { branches, .. } = self.state.form(&self.work, node.instance, node.term)
         else {
             return Err(Wrong::Malformed);
         };
-        // A term, and how many binders of the `match` stand around it.
-        let mut work: Vec<(luminus_terms::Term, u32)> = Vec::new();
+        // A term, and where it stands in the `match`.
+        let mut work: Vec<(luminus_terms::Term, Inside)> = Vec::new();
         for branch in branches.iter().map(|(_, branch)| branch) {
             let form = self.state.branch_form(&self.work, node.instance, branch);
             let fields = form.fields() as u32;
             for (position, type_) in form.hypotheses.iter().enumerate() {
-                work.push((type_, fields + position as u32));
+                work.push((type_, Inside::ROOT.under(fields + position as u32)));
             }
         }
-        while let Some((term, depth)) = work.pop() {
+        while let Some((term, inside)) = work.pop() {
             self.state.step()?;
             if let Form::Variable(read) = self.state.form(&self.work, node.instance, term) {
-                if read.checked_sub(depth) == Some(index) {
+                if inside.outside(read) == Some(index) {
                     return Ok(true);
                 }
                 continue;
             }
             self.state
                 .parts(&self.work, node.instance, term, &mut |part, binders| {
-                    work.push((part, depth + binders));
+                    work.push((part, inside.under(binders)));
                 });
         }
         Ok(false)
@@ -1224,7 +1225,7 @@ impl<'s> Check<'s> {
     pub(crate) fn taken_variable_at(
         &mut self,
         reader: &SequenceReader,
-    ) -> Result<Option<u32>, Wrong> {
+    ) -> Result<Option<Index>, Wrong> {
         let closure = reader.closure;
         let Form::Sequence { statements, .. } =
             self.state.form(&self.work, closure.instance, closure.term)
@@ -1247,7 +1248,7 @@ impl<'s> Check<'s> {
     pub(crate) fn read_variable(
         &mut self,
         reader: &SequenceReader,
-        index: u32,
+        index: Index,
     ) -> Result<Value, Wrong> {
         self.state.lookup(reader.sequence.inside(), index)
     }
@@ -1263,18 +1264,18 @@ impl<'s> Check<'s> {
     pub(crate) fn reader_replacing(
         &mut self,
         reader: &SequenceReader,
-        index: u32,
+        index: Index,
         value: Value,
     ) -> Result<SequenceReader, Wrong> {
         let names = &reader.sequence;
         let (given, start, slots) = (names.given, names.start, names.slots);
-        let outside = match index.checked_sub(given) {
-            Some(outer) => self.state.replaced(names.outside, outer, value)?,
-            None => names.outside,
+        let (outside, replaced) = match index.among(given) {
+            Among::Outside(outer) => (self.state.replaced(names.outside, outer, value)?, None),
+            Among::Binder(position) => (names.outside, Some(position)),
         };
         let mut sequence = self.names(outside, slots as usize);
         for position in 0..given {
-            let kept = match index < given && position == given - 1 - index {
+            let kept = match replaced == Some(position) {
                 true => value,
                 false => self
                     .state
@@ -1332,7 +1333,7 @@ impl<'s> Check<'s> {
         instance: Instance,
         term: luminus_terms::Term,
         environment: Environment,
-    ) -> Result<Option<u32>, Wrong> {
+    ) -> Result<Option<Index>, Wrong> {
         let Form::Variable(index) = self.state.form(&self.work, instance, term) else {
             return Ok(None);
         };
@@ -1364,7 +1365,7 @@ impl<'s> Check<'s> {
     pub(crate) fn match_replacing(
         &mut self,
         closure: Closure,
-        index: u32,
+        index: Index,
         value: Value,
     ) -> Result<Closure, Wrong> {
         let node = self.match_of(closure);
@@ -1507,7 +1508,9 @@ impl<'s> Check<'s> {
         let outside = self.state.outside(stopped.environment, before)?;
         let mut sequence = self.names(outside, slots);
         for name in (0..before).rev() {
-            let bound = self.state.lookup(stopped.environment, name)?;
+            let bound = self
+                .state
+                .lookup(stopped.environment, Index::INNERMOST.under(name))?;
             self.give_value(&mut sequence, bound)?;
         }
         Ok(SequenceReader {

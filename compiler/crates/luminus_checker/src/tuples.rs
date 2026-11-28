@@ -191,7 +191,7 @@ pub(crate) fn tuple_of<'s>(
     // fields after, by the first that holds it: a program that wants the
     // others equal to it declares the type (`language/syntax.md`, Tuple
     // types).
-    let depth = check.elaboration.scope.len();
+    let depth = luminus_terms::Depth::OUTERMOST.deeper(check.elaboration.scope.len() as u32);
     let mut named = Vec::new();
     // The type of each field of the type written so far; its variable is
     // the entry of the scope its binder made.
@@ -203,12 +203,12 @@ pub(crate) fn tuple_of<'s>(
             let (name, type_) = (fields[position].name, fields[position].type_);
             // Each local a field before holds names the binder of the
             // first field that holds it.
-            let mut naming: Vec<(luminus_rules::Local, u32)> = Vec::new();
+            let mut naming: Vec<(luminus_rules::Local, luminus_terms::BinderLevel)> = Vec::new();
             for (before, field) in fields[..position].iter().enumerate() {
                 if let Some(held) = field.held
                     && !naming.iter().any(|(named, _)| *named == held)
                 {
-                    naming.push((held, (depth + before) as u32));
+                    naming.push((held, depth.deeper(before as u32).next_binder()));
                 }
             }
             let term = quote_naming(check, type_, QuoteTarget::Here, &naming, &mut named)

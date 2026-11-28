@@ -20,15 +20,35 @@
 
 use luminus_terms::Read as _;
 
-use luminus_terms::{Form, Term};
+use luminus_terms::{Depth, Form, Index, Inside, Term};
 
 use crate::rules::evaluate::State;
 use crate::rules::run::Wrong;
-use crate::rules::value::{ClosureNode, Instance};
+use crate::rules::value::{ClosureNode, Environment, Instance, Value};
 use crate::writer::builder::Writer;
 
 /// The mark of a variable read whole, in the place of a field.
 pub(crate) const WHOLE: u32 = u32::MAX;
+
+/// What two closures of one term are compared at (`convert.rs`): the
+/// `inner` values innermost of their environments, each whole, then what
+/// the term reads of the values outside those (`State::reads`), or each
+/// of them whole where the term may read all it sees.
+#[derive(Clone, Copy)]
+pub(crate) struct TermReads {
+    inner: u32,
+    /// How many values are compared whole before the reads.
+    whole: u32,
+    /// The entries of the reads.
+    entries: (u32, u32),
+}
+
+impl TermReads {
+    /// How many values are compared.
+    pub(crate) fn count(self) -> u32 {
+        self.whole + self.entries.1
+    }
+}
 
 impl<'s> State<'s> {
     /// Each part of a term, one level deep, with how many binders of the
@@ -43,6 +63,50 @@ impl<'s> State<'s> {
     ) {
         let branch_form = |branch| self.branch_form(work, instance, branch);
         self.form(work, instance, term).parts(branch_form, part);
+    }
+
+    /// What a closure of a term is compared at with another closure of
+    /// it, `inner` values of its environment innermost compared whole
+    /// (`TermReads`). O(1) once the term's reads are kept.
+    pub(crate) fn term_reads(
+        &mut self,
+        work: &Writer<'s>,
+        closure: ClosureNode,
+        inner: u32,
+        past_scrutinee: bool,
+    ) -> Result<TermReads, Wrong> {
+        let reads = self.reads(work, closure, past_scrutinee)?;
+        let whole = match reads {
+            Some(_) => inner,
+            None => {
+                let seen = self.free_range(work, closure);
+                inner + seen.binders_since(Depth::OUTERMOST).unwrap_or(0)
+            }
+        };
+        Ok(TermReads {
+            inner,
+            whole,
+            entries: reads.unwrap_or((0, 0)),
+        })
+    }
+
+    /// The value at `at` of what a closure of a term is compared at, in
+    /// the environment of the closure, and the field it is read by or
+    /// `WHOLE`. O(the frames walked).
+    pub(crate) fn read_at(
+        &self,
+        reads: TermReads,
+        environment: Environment,
+        at: u32,
+    ) -> Result<(Value, u32), Wrong> {
+        if at < reads.whole {
+            let value = self.lookup(environment, Index::INNERMOST.under(at))?;
+            return Ok((value, WHOLE));
+        }
+        let entry = reads.entries.0 + (at - reads.whole);
+        let (variable, field) = self.region.read_entries[entry as usize];
+        let value = self.lookup(environment, variable.under(reads.inner))?;
+        Ok((value, field))
     }
 
     /// What the term of a closure reads of its environment: each variable
@@ -65,57 +129,54 @@ impl<'s> State<'s> {
             return Ok(*kept);
         }
         let instance = closure.instance;
-        let mut found: Vec<(u32, u32)> = Vec::new();
+        let mut found: Vec<(Index, u32)> = Vec::new();
         let mut keeps = true;
-        // A term, the binders of the walk around it, and by how much its
-        // variables are raised, as the solution of an unknown is.
-        let mut pending: Vec<(Term, u32, u32)> = Vec::new();
-        let push_parts =
-            |state: &Self, pending: &mut Vec<(Term, u32, u32)>, term, depth, raised| {
-                state.parts(work, instance, term, &mut |part, binders| {
-                    pending.push((part, depth + binders, raised));
-                });
-            };
+        // A term, and where it stands in the term walked.
+        let mut pending: Vec<(Term, Inside)> = Vec::new();
+        let push_parts = |state: &Self, pending: &mut Vec<(Term, Inside)>, term, inside: Inside| {
+            state.parts(work, instance, term, &mut |part, binders| {
+                pending.push((part, inside.under(binders)));
+            });
+        };
         match (past_scrutinee, self.form(work, instance, closure.term)) {
             (true, Form::Match { .. }) => {
-                push_parts(self, &mut pending, closure.term, 0, 0);
+                push_parts(self, &mut pending, closure.term, Inside::ROOT);
                 // The scrutinee is the first part of a `match`.
                 pending.remove(0);
             }
-            _ => pending.push((closure.term, 0, 0)),
+            _ => pending.push((closure.term, Inside::ROOT)),
         }
-        while let Some((term, depth, raised)) = pending.pop() {
+        while let Some((term, inside)) = pending.pop() {
             self.step()?;
-            let outside = |index: u32| (index + raised).checked_sub(depth);
             match self.form(work, instance, term) {
                 Form::Variable(index) => {
-                    if let Some(index) = outside(index) {
+                    if let Some(index) = inside.outside(index) {
                         found.push((index, WHOLE));
                     }
                 }
                 Form::Projection { value, field } => match self.form(work, instance, value) {
                     Form::Variable(index) => {
-                        if let Some(index) = outside(index) {
+                        if let Some(index) = inside.outside(index) {
                             found.push((index, field));
                         }
                     }
-                    _ => pending.push((value, depth, raised)),
+                    _ => pending.push((value, inside)),
                 },
                 Form::Unknown { unknown, under } => {
                     keeps = false;
                     match work.solution(unknown) {
-                        Some(solution) => pending.push((solution, depth, raised + under)),
+                        Some(solution) => pending.push((solution, inside.solution(under))),
                         None => return Ok(None),
                     }
                 }
-                _ => push_parts(self, &mut pending, term, depth, raised),
+                _ => push_parts(self, &mut pending, term, inside),
             }
         }
         found.sort_unstable();
         found.dedup();
         // A variable read whole is compared whole, whatever fields it
         // is read by beside.
-        let whole: Vec<u32> = found
+        let whole: Vec<Index> = found
             .iter()
             .filter(|(_, field)| *field == WHOLE)
             .map(|(index, _)| *index)

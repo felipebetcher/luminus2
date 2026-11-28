@@ -691,9 +691,9 @@ pub trait Reads<'s> {
     /// The sites made, each with its spot (`Check::sites_made`).
     fn sites_made(&self) -> &[(Site, Spot)];
     /// The depth of the scope of an unknown (`Check::scope_depth`).
-    fn scope_depth(&self, unknown: Unknown) -> Option<u32>;
+    fn scope_depth(&self, unknown: Unknown) -> Option<luminus_terms::Depth>;
     /// A local of the scope of an unknown (`Check::scope_local`).
-    fn scope_local(&self, unknown: Unknown, level: u32) -> Option<Local>;
+    fn scope_local(&self, unknown: Unknown, level: luminus_terms::BinderLevel) -> Option<Local>;
     /// The entries made since last asked (`Check::take_made`).
     fn take_made(&mut self) -> Vec<Made>;
     /// A value written as a term for a message (`quote_settled`).
@@ -756,11 +756,15 @@ macro_rules! reads_of {
             let $check = self;
             Check::sites_made($shared)
         }
-        fn scope_depth(&self, unknown: Unknown) -> Option<u32> {
+        fn scope_depth(&self, unknown: Unknown) -> Option<luminus_terms::Depth> {
             let $check = self;
             Check::scope_depth($shared, unknown)
         }
-        fn scope_local(&self, unknown: Unknown, level: u32) -> Option<Local> {
+        fn scope_local(
+            &self,
+            unknown: Unknown,
+            level: luminus_terms::BinderLevel,
+        ) -> Option<Local> {
             let $check = self;
             Check::scope_local($shared, unknown, level)
         }

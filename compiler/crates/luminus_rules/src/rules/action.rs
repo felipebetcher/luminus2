@@ -50,7 +50,7 @@
 //! member, so a mention of another block reaches none of this.
 
 use luminus_terms::Unknown;
-use luminus_terms::{Acts, Declaration, Form, Kind, Member, Read, Term};
+use luminus_terms::{Acts, Among, Declaration, Form, Inside, Kind, Member, Read, Term};
 
 use crate::rules::check::Check;
 use crate::rules::class::Held;
@@ -537,28 +537,29 @@ fn calls_through<T: Read>(reader: &T, type_: Term, called: &mut Vec<u32>) {
     else {
         return;
     };
-    // A term, how many binders of the type stand before it, and how many
-    // binders of its own were opened inside it.
-    let mut work: Vec<(Term, u32, u32)> = Vec::new();
+    // A term, how many binders of the type stand before it, and where it
+    // stands inside it.
+    let mut work: Vec<(Term, u32, Inside)> = Vec::new();
     for position in 1..binders.len() {
-        work.push((binders.get(position).type_, position as u32, 0));
+        work.push((binders.get(position).type_, position as u32, Inside::ROOT));
     }
-    work.push((result, binders.len() as u32, 0));
+    work.push((result, binders.len() as u32, Inside::ROOT));
     let mut seen = Set::default();
     while let Some((term, before, inside)) = work.pop() {
         // A term that sees no binder of the type calls through none.
-        if reader.free_range(term) <= inside || !seen.insert((term, before, inside)) {
+        if !inside.reaches_outside(reader.free_range(term)) || !seen.insert((term, before, inside))
+        {
             continue;
         }
         let form = reader.form(term);
         if let Form::Application { function, .. } = form
             && let Form::Variable(index) = reader.form(function)
-            && let Some(out) = index.checked_sub(inside)
-            && out < before
+            && let Some(out) = inside.outside(index)
+            && let Among::Binder(position) = out.among(before)
         {
-            called.push(before - 1 - out);
+            called.push(position);
         }
-        let mut part = |term: Term, more: u32| work.push((term, before, inside + more));
+        let mut part = |term: Term, more: u32| work.push((term, before, inside.under(more)));
         form.parts(|branch| reader.branch_form(branch), &mut part);
     }
 }

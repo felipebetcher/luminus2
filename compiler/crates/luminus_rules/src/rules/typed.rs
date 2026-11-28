@@ -122,8 +122,8 @@ impl std::fmt::Debug for Typed {
 pub(crate) struct Made {
     /// The environment its term is read in.
     pub(crate) environment: Environment,
-    /// How many binders were open in the writer.
-    pub(crate) depth: u32,
+    /// The binders open in the writer.
+    pub(crate) depth: luminus_terms::Depth,
     /// The position of the count of uses it was made in.
     pub(crate) position: Position,
     /// The events of its walk, where a driver walked it as a part
@@ -148,8 +148,8 @@ impl Typed {
         self.type_
     }
 
-    /// How many binders were open in the writer where it was made.
-    pub(crate) fn depth(&self) -> u32 {
+    /// The binders open in the writer where it was made.
+    pub(crate) fn depth(&self) -> luminus_terms::Depth {
         self.made.depth
     }
 
@@ -339,7 +339,7 @@ impl<'s> Check<'s> {
         &mut self,
         value: Value,
         type_: Value,
-        naming: &[(crate::rules::value::Local, u32)],
+        naming: &[(crate::rules::value::Local, luminus_terms::BinderLevel)],
     ) -> Result<Term, Refusal> {
         let term = self.stated_value(value, type_, naming)?;
         self.levels_of_written(term, naming);
@@ -353,7 +353,11 @@ impl<'s> Check<'s> {
     /// asks of them. Read aside: what the reading made and logged is
     /// taken back, and the facts stay. A term whose reading waits or is
     /// refused keeps none. O(the term).
-    fn levels_of_written(&mut self, term: Term, naming: &[(crate::rules::value::Local, u32)]) {
+    fn levels_of_written(
+        &mut self,
+        term: Term,
+        naming: &[(crate::rules::value::Local, luminus_terms::BinderLevel)],
+    ) {
         if !self.keeps_facts() {
             return;
         }

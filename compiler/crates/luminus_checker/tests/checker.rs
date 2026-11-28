@@ -384,7 +384,10 @@ held = Holds(function (n) { m = Natural.Successor(n); .(low, high) = pair(m); hi
         .map(|statement| matches!(statement, SequenceStatement::Bind { .. }))
         .collect();
     assert_eq!(kinds, [true, false]);
-    assert!(matches!(block.form(result), Form::Variable(0)));
+    assert!(matches!(
+        block.form(result),
+        Form::Variable(luminus_terms::Index::INNERMOST)
+    ));
 }
 
 /// The count of uses costs what is written: a token carried through

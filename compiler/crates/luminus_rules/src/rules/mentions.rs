@@ -26,7 +26,7 @@
 
 use luminus_terms::Read as _;
 use luminus_terms::Unknown;
-use luminus_terms::{Declaration, Form, Term};
+use luminus_terms::{Declaration, Form, Inside, Term};
 
 use crate::rules::check::Check;
 use crate::rules::run::Wrong;
@@ -88,7 +88,7 @@ pub(crate) struct Walk<'a> {
     /// what its value names is not named.
     opaque: &'a [Local],
     values: Set<(Value, bool)>,
-    terms: Set<(Instance, Term, Environment, u32, u32)>,
+    terms: Set<(Instance, Term, Environment, Inside)>,
 }
 
 impl<'a> Walk<'a> {
@@ -525,16 +525,13 @@ impl<'s> Check<'s> {
             ..
         } = closure;
         let mut mentions = Mentions::No;
-        // A term, how many binders of its own stand around it, and by how
-        // much its variables are raised: the solution of an unknown is
-        // written outside the binders opened since the unknown was made.
-        let mut work = vec![(closure.term, 0u32, 0u32)];
-        while let Some((term, depth, raised)) = work.pop() {
+        // A term, and where it stands in the term walked: the solution of
+        // an unknown is written outside the binders opened since the
+        // unknown was made.
+        let mut work = vec![(closure.term, Inside::ROOT)];
+        while let Some((term, inside)) = work.pop() {
             self.state.step()?;
-            if !walk
-                .terms
-                .insert((instance, term, environment, depth, raised))
-            {
+            if !walk.terms.insert((instance, term, environment, inside)) {
                 continue;
             }
             // What is read of the environment, or of another block, is
@@ -546,7 +543,7 @@ impl<'s> Check<'s> {
             };
             match leaf {
                 Some(Ok(index)) => {
-                    let Some(outside) = (index + raised).checked_sub(depth) else {
+                    let Some(outside) = inside.outside(index) else {
                         continue;
                     };
                     if let Ok(value) = self.state.lookup(environment, outside) {
@@ -568,13 +565,13 @@ impl<'s> Check<'s> {
             }
             match self.state.form(&self.work, instance, term) {
                 Form::Unknown { unknown, under } => match self.work.solution(unknown) {
-                    Some(solution) => work.push((solution, depth, raised + under)),
+                    Some(solution) => work.push((solution, inside.solution(under))),
                     None => mentions = mentions.and(Mentions::Waits(unknown)),
                 },
                 _ => self
                     .state
                     .parts(&self.work, instance, term, &mut |part, binders| {
-                        work.push((part, depth + binders, raised));
+                        work.push((part, inside.under(binders)));
                     }),
             }
         }

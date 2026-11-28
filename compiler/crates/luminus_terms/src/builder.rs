@@ -26,6 +26,7 @@ use crate::form::{
     Kinded, Known, Member, Polarities, Primitive, Read, Site, Stated, Target, Term, Termination,
     Unknown, Written,
 };
+use crate::scope::{BinderLevel, Depth};
 use crate::store::{
     Entry, Node, OPEN, Store, TAKE, Tag, WAITS, pack_class, pack_kind, pack_mark,
     pack_mark_and_default, pack_target, read_store,
@@ -40,6 +41,14 @@ pub struct Variable {
     /// Which `bind` made it, so that a closed binder is not taken for the
     /// one opened later at its level.
     serial: u32,
+}
+
+impl Variable {
+    /// The binder, by the binders outside it.
+    #[must_use]
+    pub fn level(self) -> BinderLevel {
+        BinderLevel(self.level)
+    }
 }
 
 /// A statement of a sequence being written. Its names are given beside
@@ -530,19 +539,19 @@ impl<'s> TermBuilder<'s> {
         self.acts_stated[member.index()] = true;
     }
 
-    /// How many binders stand around a term made now.
+    /// The binders that stand around a term made now.
     #[must_use]
-    pub fn depth(&self) -> u32 {
-        self.base + u32::try_from(self.scope.len()).expect("too many binders")
+    pub fn depth(&self) -> Depth {
+        Depth(self.base + u32::try_from(self.scope.len()).expect("too many binders"))
     }
 
     /// Sets the open binders aside and stands under `depth` binders that
     /// no `Variable` names, which `at` mentions. O(1). Dropping what it
     /// gives abandons the binders set aside.
-    pub fn detach(&mut self, depth: u32) -> Detached {
+    pub fn detach(&mut self, depth: Depth) -> Detached {
         Detached {
             scope: std::mem::take(&mut self.scope),
-            base: std::mem::replace(&mut self.base, depth),
+            base: std::mem::replace(&mut self.base, depth.0),
         }
     }
 
@@ -560,8 +569,9 @@ impl<'s> TermBuilder<'s> {
     /// # Panics
     ///
     /// When `depth` is inside the binders set aside.
-    pub fn abandon(&mut self, depth: u32) {
+    pub fn abandon(&mut self, depth: Depth) {
         let kept = depth
+            .0
             .checked_sub(self.base)
             .expect("the binders set aside are not closed");
         self.scope.truncate(kept as usize);
@@ -572,7 +582,7 @@ impl<'s> TermBuilder<'s> {
         self.serials += 1;
         self.scope.push(self.serials);
         Variable {
-            level: self.depth() - 1,
+            level: self.depth().0 - 1,
             serial: self.serials,
         }
     }
@@ -584,10 +594,12 @@ impl<'s> TermBuilder<'s> {
     /// # Panics
     ///
     /// When fewer binders stand around.
-    pub fn at(&mut self, level: u32) -> Term {
-        let depth = self.depth();
-        assert!(level < depth, "a variable is mentioned under its binder");
-        let index = depth - 1 - level;
+    pub fn at(&mut self, level: BinderLevel) -> Term {
+        let index = self
+            .depth()
+            .variable_of(level)
+            .expect("a variable is mentioned under its binder")
+            .0;
         let node = self.node(Tag::Variable, index + 1, index);
         self.small(node)
     }
@@ -606,7 +618,7 @@ impl<'s> TermBuilder<'s> {
                 == Some(&variable.serial),
             "a variable is mentioned while its binder is open"
         );
-        self.at(variable.level)
+        self.at(BinderLevel(variable.level))
     }
 
     /// States that a site of the block mentions a member of another
@@ -637,11 +649,45 @@ impl<'s> TermBuilder<'s> {
         self.small(node)
     }
 
+    /// A term written at `written`, as it stands at the depth now: itself
+    /// where it names no binder or no binder was opened since, and
+    /// otherwise the mention here of a new unknown of `written`'s
+    /// binders, which whoever writes the term solves to it. Freezing
+    /// writes the solution raised by the binders opened between
+    /// (`block.rs`). O(1).
+    pub fn standing_here(&mut self, term: Term, written: Depth) -> (Term, Option<Unknown>) {
+        if self.depth() == written || self.store.free_range(term.0) == 0 {
+            return (term, None);
+        }
+        let detached = self.detach(written);
+        let (unknown, _) = self.unknown();
+        self.attach(detached);
+        (self.unknown_mention(unknown), Some(unknown))
+    }
+
+    /// A term written at `written`, as it stands at `at`, which stands
+    /// between `written` and the depth now (`standing_here`); none where
+    /// it does not. O(1).
+    pub fn standing_at(
+        &mut self,
+        term: Term,
+        written: Depth,
+        at: Depth,
+    ) -> Option<(Term, Option<Unknown>)> {
+        if !at.encloses(written) || !self.depth().encloses(at) {
+            return None;
+        }
+        let outer = self.detach(at);
+        let standing = self.standing_here(term, written);
+        self.attach(outer);
+        Some(standing)
+    }
+
     /// A new unknown of the binders open now, and the term that mentions
     /// it here.
     pub fn unknown(&mut self) -> (Unknown, Term) {
         let unknown = Unknown(u32::try_from(self.solutions.len()).expect("too many unknowns"));
-        self.store.unknowns.push(self.depth());
+        self.store.unknowns.push(self.depth().0);
         self.solutions.push(None);
         (unknown, self.unknown_mention(unknown))
     }
@@ -664,17 +710,18 @@ impl<'s> TermBuilder<'s> {
     pub fn unknown_mention(&mut self, unknown: Unknown) -> Term {
         let depth = self.depth();
         assert!(
-            self.unknown_depth(unknown) <= depth,
+            depth.encloses(self.unknown_depth(unknown)),
             "an unknown is mentioned under the binders it was made under"
         );
-        let node = self.node(Tag::Unknown, depth, unknown.0);
+        let node = self.node(Tag::Unknown, depth.0, unknown.0);
         self.small(node)
     }
 
-    /// How many binders were open when an unknown was made.
+    /// The binders that were open when an unknown was made: those it
+    /// may see.
     #[must_use]
-    pub fn unknown_depth(&self, unknown: Unknown) -> u32 {
-        self.store.unknowns[unknown.index()]
+    pub fn unknown_depth(&self, unknown: Unknown) -> Depth {
+        Depth(self.store.unknowns[unknown.index()])
     }
 
     /// Solves an unknown to a term under the binders it was made under.
@@ -684,7 +731,7 @@ impl<'s> TermBuilder<'s> {
     /// When the term mentions a binder opened after the unknown was made.
     pub fn solve(&mut self, unknown: Unknown, solution: Term) {
         assert!(
-            self.store.free_range(solution.0) <= self.unknown_depth(unknown),
+            self.store.free_range(solution.0) <= self.unknown_depth(unknown).0,
             "a solution stands under the binders of its unknown"
         );
         self.solutions[unknown.index()] = Some(solution);

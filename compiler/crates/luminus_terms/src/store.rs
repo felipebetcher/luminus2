@@ -488,7 +488,7 @@ impl Store {
         let term_at =
             |offset: usize, ordinal: usize| offsets.term(self.extra[start + offset], ordinal);
         match node.tag() {
-            Tag::Variable => Form::Variable(node.payload),
+            Tag::Variable => Form::Variable(crate::Index(node.payload)),
             Tag::Mention => Form::Mention(
                 unpack_target(node.field()),
                 Id::from_word(self.site_word(node, term.1)).map(Site),
@@ -720,8 +720,8 @@ macro_rules! read_store {
             self.store.names.text(name)
         }
 
-        fn free_range(&self, term: Term) -> u32 {
-            self.store.free_range(term.0)
+        fn free_range(&self, term: Term) -> crate::Depth {
+            crate::Depth(self.store.free_range(term.0))
         }
 
         fn tag(&self, term: Term) -> crate::store::Tag {

@@ -236,7 +236,7 @@ pub(crate) fn start<'s>(check: &mut Elaborator<'s>, statement: Statement<'s>, in
     unknowns(check);
     // The binders a failed statement left open are given up.
     let writer = &mut check.check;
-    drop(writer.detach(0));
+    drop(writer.detach(luminus_terms::Depth::OUTERMOST));
     writer.stand_in(luminus_rules::Fresh::NEW, Environment::EMPTY);
     check.elaboration.start(statement, index);
 }
@@ -259,8 +259,10 @@ pub(crate) fn standing_of(check: &mut Elaborator<'_>, unknown: Unknown) -> Stand
     let environment = check
         .entry_environment(unknown)
         .unwrap_or(Environment::EMPTY);
-    let depth = check.scope_depth(unknown).unwrap_or(0);
-    let scope = (0..depth).rev().find_map(|level| {
+    let depth = check
+        .scope_depth(unknown)
+        .unwrap_or(luminus_terms::Depth::OUTERMOST);
+    let scope = depth.binders().rev().find_map(|level| {
         let local = check.scope_local(unknown, level)?;
         check.elaboration.locals.get(&local).copied()
     });
@@ -309,6 +311,26 @@ pub(crate) struct InStatement {
     pub(crate) aliases: u32,
 }
 
+/// The binder at a position of the scope of the walk, whose positions
+/// are the binders the writer opened, the outermost first.
+pub(crate) fn level_at(position: usize) -> luminus_terms::BinderLevel {
+    luminus_terms::Depth::OUTERMOST
+        .deeper(position as u32)
+        .next_binder()
+}
+
+/// The binder the next entry of the scope of the walk stands for.
+pub(crate) fn next_level<T>(scope: &[T]) -> luminus_terms::BinderLevel {
+    level_at(scope.len())
+}
+
+/// The position of a binder in the scope of the walk; none past it.
+pub(crate) fn position_of<T>(scope: &[T], level: luminus_terms::BinderLevel) -> Option<usize> {
+    level
+        .position_in(luminus_terms::Depth::OUTERMOST, scope.len() as u32)
+        .map(|position| position as usize)
+}
+
 /// Where a walk stands, besides the binders of its scope: where it
 /// stood, how many binders the writer stands under, and whether the
 /// parts in work around it (the frames of the context, `context.rs`)
@@ -317,7 +339,7 @@ pub(crate) struct InStatement {
 /// alone, which brings all of it back on every path.
 pub(crate) struct Surroundings {
     pub(crate) standing: Standing,
-    pub(crate) depth: u32,
+    pub(crate) depth: luminus_terms::Depth,
     pub(crate) parts: Parts,
 }
 

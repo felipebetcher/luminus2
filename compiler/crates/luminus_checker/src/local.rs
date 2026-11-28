@@ -82,7 +82,7 @@ pub(crate) struct Closed<'s> {
     pub(crate) local: Local,
     pub(crate) type_: Value,
     pub(crate) constant: bool,
-    pub(crate) level: Option<u32>,
+    pub(crate) level: Option<luminus_terms::BinderLevel>,
     /// Whether the member is a `type`, whose parameters are only that:
     /// a function makes a key a key and any other erased.
     pub(crate) of_former: bool,
@@ -262,7 +262,9 @@ fn standing_for<'s>(
             return Err(luminus_rules::Wrong::Malformed.into());
         };
         let closed = &run.closed[index as usize];
-        let level = closed.level.ok_or(luminus_rules::Wrong::Malformed)? as usize;
+        let level = closed.level.ok_or(luminus_rules::Wrong::Malformed)?;
+        let level = crate::elaboration::position_of(&run.scope, level)
+            .ok_or(luminus_rules::Wrong::Malformed)?;
         let Some(Value::Local(local)) = run.scope.get(level).map(|entry| entry.local) else {
             return Err(luminus_rules::Wrong::Malformed.into());
         };
@@ -532,7 +534,7 @@ fn over_locals<'s>(
             self_type: run.of_statement.self_type,
             aliases: run.aliases,
         },
-        depth: 0,
+        depth: luminus_terms::Depth::OUTERMOST,
         parts: Parts::Apart,
     };
     // The labels of the `type`s around name them inside it too, though
@@ -723,12 +725,13 @@ pub(crate) fn member_at<'s>(
         };
         let level = run.closed[index as usize]
             .level
+            .and_then(|level| crate::elaboration::position_of(&run.scope, level))
             .ok_or(luminus_rules::Wrong::Malformed)?;
         levels.push(level);
     }
     let mut operands: Vec<Operand> = Vec::new();
     for level in levels {
-        let Value::Local(local) = check.elaboration.scope[level as usize].local else {
+        let Value::Local(local) = check.elaboration.scope[level].local else {
             return Err(luminus_rules::Wrong::Malformed.into());
         };
         let part = Check::part_apart(check, |check| check.variable(Fresh::NEW, local))?;

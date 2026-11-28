@@ -49,8 +49,8 @@
 //! escaped.
 
 use luminus_terms::{
-    Binder, Bound, Default, JoinEnds, Kind, Primitive, Site, Target as Mention, Term, TermBuilder,
-    Unknown,
+    Binder, BinderLevel, Bound, Default, JoinEnds, Kind, Primitive, Site, Target as Mention, Term,
+    TermBuilder, Unknown,
 };
 
 use crate::rules::check::Check;
@@ -128,7 +128,7 @@ enum Binders {
 pub struct Renaming {
     /// Each variable of the environment read, with the level of the
     /// binder it stands for.
-    pub naming: Vec<(Local, u32)>,
+    pub naming: Vec<(Local, BinderLevel)>,
     /// The variables of the scope that those binders hold at home: the
     /// solution does not mention them, since it would read them as the
     /// others.
@@ -143,7 +143,7 @@ struct Quote {
     read: Option<Environment>,
     /// The locals the quote was given names for, then the variables of the
     /// binders the quote opened, with their levels.
-    bound: Vec<(Local, u32)>,
+    bound: Vec<(Local, BinderLevel)>,
     /// How many of `bound` the quote was given.
     naming: usize,
     /// Those of them the term mentions.
@@ -151,7 +151,7 @@ struct Quote {
     /// A value that waits, and the level of the binder each value that
     /// converts with it is written as: the scrutinee of a `match`, in
     /// its motive.
-    abstracted: Option<(Value, u32)>,
+    abstracted: Option<(Value, BinderLevel)>,
     /// Whether a value was written as that binder.
     occurred: bool,
     /// Whether a local with a value that is not bound is written as its
@@ -230,7 +230,7 @@ pub fn quote_naming<'s>(
     check: &mut Check<'s>,
     value: Value,
     target: Target,
-    naming: &[(Local, u32)],
+    naming: &[(Local, BinderLevel)],
     named: &mut Vec<Local>,
 ) -> Result<Term, Escape> {
     let mut state = Quote {
@@ -263,7 +263,7 @@ pub(crate) fn quote_within<'s>(
     check: &mut Check<'s>,
     value: Value,
     unknown: Unknown,
-    naming: &[(Local, u32)],
+    naming: &[(Local, BinderLevel)],
 ) -> Result<Term, Escape> {
     Quote {
         target: Target::ScopeOf(unknown),
@@ -293,7 +293,7 @@ pub(crate) fn quote_within<'s>(
 pub(crate) fn quote_closed<'s>(
     check: &mut Check<'s>,
     value: Value,
-    naming: &[(Local, u32)],
+    naming: &[(Local, BinderLevel)],
 ) -> Result<Term, Escape> {
     Quote {
         target: Target::Here,
@@ -464,7 +464,7 @@ pub fn quote_abstracting<'s>(
     check: &mut Check<'s>,
     type_: Value,
     scrutinee: Value,
-    level: u32,
+    level: BinderLevel,
 ) -> Result<Abstracted, Escape> {
     let mut state = Quote {
         target: Target::Here,
@@ -699,7 +699,7 @@ impl Quote {
             let type_ = self.value(check, type_)?;
             let builder = Self::builder(check);
             let variable = builder.bind();
-            self.bound.push((closed.local, builder.depth() - 1));
+            self.bound.push((closed.local, variable.level()));
             binders.push((
                 variable,
                 Binder {
@@ -724,7 +724,7 @@ impl Quote {
             let builder = Self::builder(check);
             let variable = builder.bind();
             if let Value::Local(local) = local {
-                self.bound.push((local, builder.depth() - 1));
+                self.bound.push((local, variable.level()));
             }
             let name = shape.name.map(|name| builder.name(&name));
             binders.push((
@@ -786,7 +786,7 @@ impl Quote {
             check.give(&mut telescope, Value::Local(local))?;
             let builder = Self::builder(check);
             let variable = builder.bind();
-            self.bound.push((local, builder.depth() - 1));
+            self.bound.push((local, variable.level()));
             let name = shape.name.map(|name| builder.name(&name));
             binders.push((
                 variable,
@@ -861,7 +861,7 @@ impl Quote {
         let builder = Self::builder(check);
         let variable = builder.bind();
         if let Value::Local(local) = local {
-            self.bound.push((local, builder.depth() - 1));
+            self.bound.push((local, variable.level()));
         }
         (local, variable)
     }
@@ -883,7 +883,10 @@ impl Quote {
             types.push(self.value(check, type_)?);
             let builder = Self::builder(check);
             names.push((builder.bind(), None));
-            self.bound.push((local, builder.depth() - 1));
+            self.bound.push((
+                local,
+                builder.depth().innermost().expect("a binder is open"),
+            ));
         }
         Ok(types)
     }
@@ -989,7 +992,7 @@ impl Quote {
                     for (name, binding) in taken_names.iter().zip(&bindings).take(fields) {
                         let variable = builder.bind();
                         if let Value::Local(local) = *binding {
-                            self.bound.push((local, builder.depth() - 1));
+                            self.bound.push((local, variable.level()));
                         }
                         names.push((variable, name.as_ref().map(|name| builder.name(name))));
                     }
@@ -1022,7 +1025,7 @@ impl Quote {
                     for (name, parameter) in parameters {
                         let variable = builder.bind();
                         if let Value::Local(local) = parameter {
-                            self.bound.push((local, builder.depth() - 1));
+                            self.bound.push((local, variable.level()));
                         }
                         names.push((variable, name.map(|name| builder.name(&name))));
                     }
@@ -1039,7 +1042,7 @@ impl Quote {
             for (name, binding) in bindings {
                 let variable = builder.bind();
                 if let Value::Local(local) = binding {
-                    self.bound.push((local, builder.depth() - 1));
+                    self.bound.push((local, variable.level()));
                 }
                 names.push((variable, name.map(|name| builder.name(&name))));
             }
@@ -1073,7 +1076,7 @@ impl Quote {
         let builder = Self::builder(check);
         let variable = builder.bind();
         if let Value::Local(local) = binding {
-            self.bound.push((local, builder.depth() - 1));
+            self.bound.push((local, variable.level()));
         }
         let value = check.nested(|check| self.value(check, value))?;
         Ok((Bound::Join { type_, value, ends }, variable))
@@ -1200,7 +1203,7 @@ impl Quote {
                 // Written in place in the scope of an unknown, a local of a
                 // deeper scope is out of it.
                 if let (true, Target::ScopeOf(unknown)) = (self.in_place, self.target)
-                    && level >= Self::builder(check).unknown_depth(unknown)
+                    && !Self::builder(check).unknown_depth(unknown).sees(level)
                 {
                     return Err(Escape::OutOfScope);
                 }
@@ -1250,9 +1253,8 @@ impl Quote {
     /// its type (`Writer::bound_with_type`). O(1).
     fn bound_with_type(check: &mut Check<'_>, term: Term, type_term: Term) -> Term {
         let builder = Self::builder(check);
-        let level = builder.depth();
         let variable = builder.bind();
-        let name = builder.at(level);
+        let name = builder.variable(variable);
         let statement = Bound::Bind {
             type_: type_term,
             mark: None,
@@ -1730,7 +1732,7 @@ impl Quote {
     fn match_over_variable<'s>(
         &mut self,
         check: &mut Check<'s>,
-        (index, taken): (u32, Value),
+        (index, taken): (luminus_terms::Index, Value),
         closure: Closure,
     ) -> Result<Term, Escape> {
         let of = check.matched_type(taken)?.ok_or(Escape::OutOfScope)?;
@@ -1786,7 +1788,7 @@ impl Quote {
         &mut self,
         check: &mut Check<'s>,
         reader: &SequenceReader,
-        index: u32,
+        index: luminus_terms::Index,
     ) -> Result<Term, Escape> {
         // The slot may hold the value suspended: its type is that of the
         // value it computes to.
@@ -1845,7 +1847,7 @@ impl Quote {
         let builder = Self::builder(check);
         let variable = builder.bind();
         if let Value::Local(local) = local {
-            self.bound.push((local, builder.depth() - 1));
+            self.bound.push((local, variable.level()));
         }
         variable
     }

@@ -346,7 +346,7 @@ pub(crate) struct Rebinding {
 /// the writer gives one (`now`), so the one cannot be passed where the
 /// other is asked.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct WriterLevel(u32);
+pub(crate) struct WriterLevel(luminus_terms::Depth);
 
 impl WriterLevel {
     /// The level of the binder the writer opens next.
@@ -356,12 +356,12 @@ impl WriterLevel {
 
     /// The level `binders` binders further in.
     pub(crate) fn after(self, binders: usize) -> Self {
-        Self(self.0 + binders as u32)
+        Self(self.0.deeper(binders as u32))
     }
 
-    /// The level as the writer reads it.
-    pub(crate) fn get(self) -> u32 {
-        self.0
+    /// The binder the writer opens at this level.
+    pub(crate) fn get(self) -> luminus_terms::BinderLevel {
+        self.0.next_binder()
     }
 }
 
@@ -409,7 +409,8 @@ impl Rebinding {
         level: WriterLevel,
         open: usize,
     ) -> Elab<Typed> {
-        let naming: Vec<(luminus_rules::Local, u32)> = self.locals[..open.min(self.locals.len())]
+        let naming: Vec<(luminus_rules::Local, luminus_terms::BinderLevel)> = self.locals
+            [..open.min(self.locals.len())]
             .iter()
             .enumerate()
             .filter_map(|(position, local)| local.map(|local| (local, level.after(position).get())))
@@ -989,7 +990,7 @@ pub(crate) fn telescoped(check: &mut Elaborator<'_>, type_: Value) -> Elab<Value
             && now != local
             && depth > level
         {
-            naming.push((local, depth as u32));
+            naming.push((local, crate::elaboration::level_at(depth)));
         }
     }
     if naming.is_empty() {

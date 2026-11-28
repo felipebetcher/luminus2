@@ -8,8 +8,8 @@
 use std::sync::Arc;
 
 use luminus_terms::{
-    Acts, Block, Branch, BranchForm, Class, Declaration, Form, FreezeError, Import, Known, Member,
-    Name, Read, Site, Target, Term, TermBuilder, Unknown, Variable, Written,
+    Acts, Block, Branch, BranchForm, Class, Declaration, Depth, Form, FreezeError, Import, Known,
+    Member, Name, Read, Site, Target, Term, TermBuilder, Unknown, Variable, Written,
 };
 
 use crate::rules::run::Wrong;
@@ -48,7 +48,7 @@ impl<'s> Writer<'s> {
         self.builder.find_kind(unknown, kind);
     }
 
-    pub(crate) fn stand_back(&mut self, depth: u32, environment: Environment) {
+    pub(crate) fn stand_back(&mut self, depth: Depth, environment: Environment) {
         self.builder.abandon(depth);
         self.environment = environment;
     }
@@ -96,32 +96,22 @@ impl<'s> Writer<'s> {
         }
     }
 
-    pub(crate) fn raise(&mut self, term: Term, depth: u32) -> (Term, Option<Unknown>) {
-        if self.builder.depth() == depth || self.builder.free_range(term) == 0 {
-            return (term, None);
-        }
-        // An unknown of that depth, which the rule gives the term
-        // (`Check::give_part`): freezing raises it by the binders opened
-        // between (`luminus_terms`, `block.rs`).
-        let detached = self.builder.detach(depth);
-        let (unknown, _) = self.builder.unknown();
-        self.builder.attach(detached);
-        (self.builder.unknown_mention(unknown), Some(unknown))
+    /// A term written at `written`, as it stands where the writer stands:
+    /// where it is the mention of a new unknown, the rule gives the
+    /// unknown the term (`Check::give_part`).
+    pub(crate) fn raise(&mut self, term: Term, written: Depth) -> (Term, Option<Unknown>) {
+        self.builder.standing_here(term, written)
     }
 
+    /// A term written at `written`, as it stands at `at` (`raise`); none
+    /// where `at` does not stand between `written` and the writer.
     pub(crate) fn raise_to(
         &mut self,
         term: Term,
-        from: u32,
-        to: u32,
+        written: Depth,
+        at: Depth,
     ) -> Option<(Term, Option<Unknown>)> {
-        if from > to || to > self.builder.depth() {
-            return None;
-        }
-        let outer = self.builder.detach(to);
-        let raised = self.raise(term, from);
-        self.builder.attach(outer);
-        Some(raised)
+        self.builder.standing_at(term, written, at)
     }
 
     pub(crate) fn stated_read(&self, block: &'s Arc<Block>, member: Member) -> Option<Term> {
@@ -186,7 +176,7 @@ impl<'s> Writer<'s> {
 
     /// Sets the binders open aside, and stands under `depth` binders no
     /// variable names: a walk taken up stands where it stood. O(1).
-    pub(crate) fn detach(&mut self, depth: u32) -> luminus_terms::Detached {
+    pub(crate) fn detach(&mut self, depth: Depth) -> luminus_terms::Detached {
         self.builder.detach(depth)
     }
 
@@ -333,15 +323,15 @@ impl<'s> Writer<'s> {
         self.builder.set_acts(member, acts);
     }
 
-    /// How many binders are open.
+    /// The binders open.
     #[must_use]
-    pub fn depth(&self) -> u32 {
+    pub fn depth(&self) -> Depth {
         self.builder.depth()
     }
 
-    /// How many binders were open when an unknown was made.
+    /// The binders that were open when an unknown was made.
     #[must_use]
-    pub fn unknown_depth(&self, unknown: Unknown) -> u32 {
+    pub fn unknown_depth(&self, unknown: Unknown) -> Depth {
         self.builder.unknown_depth(unknown)
     }
 
@@ -390,7 +380,7 @@ impl Read for Writer<'_> {
         self.builder.text(name)
     }
 
-    fn free_range(&self, term: Term) -> u32 {
+    fn free_range(&self, term: Term) -> Depth {
         self.builder.free_range(term)
     }
 
@@ -471,7 +461,7 @@ impl<'s> crate::rules::check::Check<'s> {
     /// Sets aside the binders the writer has open, and stands under
     /// `depth` binders no variable names: a walk of the driver taken up
     /// stands where it stood. O(1).
-    pub fn detach(&mut self, depth: u32) -> luminus_terms::Detached {
+    pub fn detach(&mut self, depth: Depth) -> luminus_terms::Detached {
         self.work.detach(depth)
     }
 
@@ -678,7 +668,7 @@ impl<'s> crate::rules::check::Check<'s> {
     ) -> Result<(), crate::rules::run::Wrong> {
         let made = self.entries.row(unknown);
         if !matches!(made, crate::rules::entries::Entry::GivenUp)
-            || self.work.builder.unknown_depth(unknown) != 0
+            || self.work.builder.unknown_depth(unknown) != Depth::OUTERMOST
             || unknown.index() < self.entries.len()
         {
             return Err(crate::rules::run::Wrong::Malformed);

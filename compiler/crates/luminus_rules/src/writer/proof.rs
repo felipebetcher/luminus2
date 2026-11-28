@@ -10,7 +10,7 @@
 //!
 //! Time: O(the parts written), each value by its quote. Space: the term.
 
-use luminus_terms::{Binder, Bound, Class, Default, Kind, Term, Unknown, Variable};
+use luminus_terms::{Binder, BinderLevel, Bound, Class, Default, Kind, Term, Unknown, Variable};
 
 use crate::rules::check::Check;
 use crate::rules::run::{Refusal, Wrong};
@@ -176,8 +176,8 @@ impl<'s> Check<'s> {
     /// What quote escapes for.
     pub fn occurs_in(&mut self, type_: Value, scrutinee: Value) -> Result<bool, Escape> {
         let depth = self.work.builder.depth();
-        let _ = self.work.builder.bind();
-        let abstracted = quote_abstracting(self, type_, scrutinee, depth);
+        let variable = self.work.builder.bind();
+        let abstracted = quote_abstracting(self, type_, scrutinee, variable.level());
         self.work.builder.abandon(depth);
         Ok(abstracted?.occurs)
     }
@@ -208,8 +208,8 @@ impl<'s> Check<'s> {
     ) -> Result<Option<Value>, Escape> {
         let environment = self.work.environment_now();
         let depth = self.work.builder.depth();
-        let _ = self.work.builder.bind();
-        let abstracted = quote_abstracting(self, type_, scrutinee, depth);
+        let bound = self.work.builder.bind();
+        let abstracted = quote_abstracting(self, type_, scrutinee, bound.level());
         self.work.builder.abandon(depth);
         let abstracted = abstracted?;
         if !abstracted.occurs {
@@ -358,14 +358,14 @@ impl<'s> Check<'s> {
         let depth = self.work.builder.unknown_depth(unknown);
         let detached = self.work.builder.detach(depth);
         let written = (|| -> Result<Term, Escape> {
-            let mut naming: Vec<(Local, u32)> = Vec::new();
+            let mut naming: Vec<(Local, BinderLevel)> = Vec::new();
             let mut functions = Vec::with_capacity(parameters.len());
             for group in parameters {
                 let mut binders = Vec::with_capacity(group.len());
                 for &(local, type_, mark) in group {
                     let type_ = self.proof_part(unknown, &ProofPart::Value(type_), &naming, &[])?;
                     let variable = self.work.builder.bind();
-                    let level = self.work.builder.depth() - 1;
+                    let level = variable.level();
                     naming.push((local, level));
                     binders.push((
                         variable,
@@ -400,7 +400,7 @@ impl<'s> Check<'s> {
         unknown: Unknown,
         steps: &[ProofStep],
         result: &ProofPart,
-        naming: &[(Local, u32)],
+        naming: &[(Local, BinderLevel)],
     ) -> Result<Term, Escape> {
         let mut statements = Vec::with_capacity(steps.len());
         let mut names: Vec<(Variable, Option<luminus_terms::Name>)> =
@@ -412,7 +412,7 @@ impl<'s> Check<'s> {
             let value = self.proof_part(unknown, &step.value, &naming, &variables)?;
             let variable = self.work.builder.bind();
             if let Some(local) = step.names {
-                let level = self.work.builder.depth() - 1;
+                let level = variable.level();
                 naming.push((local, level));
             }
             variables.push(variable);
@@ -439,7 +439,7 @@ impl<'s> Check<'s> {
         &mut self,
         unknown: Unknown,
         part: &ProofPart,
-        naming: &[(Local, u32)],
+        naming: &[(Local, BinderLevel)],
         steps: &[Variable],
     ) -> Result<Term, Escape> {
         // A part nests as the proof the proposer wrote nests: a level of
@@ -451,7 +451,7 @@ impl<'s> Check<'s> {
         &mut self,
         unknown: Unknown,
         part: &ProofPart,
-        naming: &[(Local, u32)],
+        naming: &[(Local, BinderLevel)],
         steps: &[Variable],
     ) -> Result<Term, Escape> {
         match part {
@@ -582,14 +582,14 @@ impl<'s> Check<'s> {
         unknown: Unknown,
         (taken, motive, branches): (Local, &ProofPart, &[ProofCase]),
         over: &TakenOver,
-        naming: &[(Local, u32)],
+        naming: &[(Local, BinderLevel)],
         steps: &[Variable],
     ) -> Result<Term, Escape> {
         let scrutinee = self.proof_part(unknown, &ProofPart::Value(over.value), naming, steps)?;
         // The motive: at the variable of the rule, the function type of the
         // binders to the motive of the cases.
         let variable = self.work.builder.bind();
-        let level = self.work.builder.depth() - 1;
+        let level = variable.level();
         let mut inside = naming.to_vec();
         inside.push((taken, level));
         let (binders, inside) = self.part_binders(unknown, &over.binders, &inside, steps)?;
@@ -638,7 +638,7 @@ impl<'s> Check<'s> {
                     check.proof_part(unknown, &ProofPart::Value(equation_type), &naming, steps)?;
                 let solved = if stated {
                     let equation = check.work.builder.bind();
-                    let level = check.work.builder.depth() - 1;
+                    let level = equation.level();
                     naming.push((over.equation, level));
                     names.push((equation, None));
                     types.push(equation_type);
@@ -651,7 +651,7 @@ impl<'s> Check<'s> {
                         steps,
                     )?;
                     let equation = check.work.builder.bind();
-                    let level = check.work.builder.depth() - 1;
+                    let level = equation.level();
                     naming.push((over.equation, level));
                     Some((equation, equation_type, reflexivity))
                 };
@@ -697,7 +697,7 @@ impl<'s> Check<'s> {
         unknown: Unknown,
         case: &ProofCase,
         probes: &[&Probe],
-        naming: &mut Vec<(Local, u32)>,
+        naming: &mut Vec<(Local, BinderLevel)>,
         steps: &[Variable],
     ) -> Result<(Vec<(Variable, Option<luminus_terms::Name>)>, Vec<Term>), Escape> {
         let Some(rule) = probes.first() else {
@@ -709,7 +709,7 @@ impl<'s> Check<'s> {
         let mut names = Vec::with_capacity(case.fields.len() + case.hypotheses.len());
         for (position, local) in case.fields.iter().enumerate() {
             let variable = self.work.builder.bind();
-            let level = self.work.builder.depth() - 1;
+            let level = variable.level();
             naming.push((*local, level));
             for probe in probes {
                 if let Some(Value::Local(again)) = probe.fields.get(position) {
@@ -723,7 +723,7 @@ impl<'s> Check<'s> {
             let type_ = self.local_type(hypothesis);
             types.push(self.proof_part(unknown, &ProofPart::Value(type_), naming, steps)?);
             let variable = self.work.builder.bind();
-            let level = self.work.builder.depth() - 1;
+            let level = variable.level();
             naming.push((hypothesis, level));
             names.push((variable, None));
         }
@@ -737,15 +737,15 @@ impl<'s> Check<'s> {
         &mut self,
         unknown: Unknown,
         binders: &[PartBinder],
-        naming: &[(Local, u32)],
+        naming: &[(Local, BinderLevel)],
         steps: &[Variable],
-    ) -> Result<(Vec<(Variable, Binder)>, Vec<(Local, u32)>), Escape> {
+    ) -> Result<(Vec<(Variable, Binder)>, Vec<(Local, BinderLevel)>), Escape> {
         let mut naming = naming.to_vec();
         let mut written = Vec::with_capacity(binders.len());
         for (local, type_, mark) in binders {
             let type_ = self.proof_part(unknown, type_, &naming, steps)?;
             let variable = self.work.builder.bind();
-            let level = self.work.builder.depth() - 1;
+            let level = variable.level();
             naming.push((*local, level));
             written.push((
                 variable,

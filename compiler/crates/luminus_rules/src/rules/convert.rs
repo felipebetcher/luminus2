@@ -544,12 +544,7 @@ struct SpineRest<A> {
 struct ReadsRest<A> {
     left: crate::rules::value::ClosureNode,
     right: crate::rules::value::ClosureNode,
-    /// How many values stand in front of what is read.
-    inner: u32,
-    /// How many values are compared whole before the reads.
-    whole: u32,
-    /// The entries of the reads.
-    reads: (u32, u32),
+    reads: crate::rules::reads::TermReads,
     cursor: Cursor,
     mode: Mode,
     answer: Conversion<A>,
@@ -2603,19 +2598,14 @@ impl<'s> Check<'s> {
                 None => Ok(Step::Answer(self.different())),
             };
         }
-        let reads = self.state.reads(&self.work, left, waited.is_some())?;
-        let whole = match reads {
-            Some(_) => inner,
-            None => inner + self.state.free_range(&self.work, left),
-        };
-        let reads = reads.unwrap_or((0, 0));
+        let reads = self
+            .state
+            .term_reads(&self.work, left, inner, waited.is_some())?;
         let rest = ReadsRest {
             left,
             right,
-            inner,
-            whole,
             reads,
-            cursor: Cursor::new(whole + reads.1),
+            cursor: Cursor::new(reads.count()),
             mode,
             answer: Conversion::Equal,
         };
@@ -2630,26 +2620,12 @@ impl<'s> Check<'s> {
         let Some(at) = rest.cursor.next() else {
             return Ok(Step::Answer(rest.answer));
         };
-        let (one, other) = if at < rest.whole {
-            (
-                self.state.lookup(rest.left.environment, at)?,
-                self.state.lookup(rest.right.environment, at)?,
-            )
-        } else {
-            let entry = rest.reads.0 + (at - rest.whole);
-            let (index, field) = self.state.region.read_entries[entry as usize];
-            let mut one = self
-                .state
-                .lookup(rest.left.environment, rest.inner + index)?;
-            let mut other = self
-                .state
-                .lookup(rest.right.environment, rest.inner + index)?;
-            if field != crate::rules::reads::WHOLE && one != other {
-                one = self.state.project(&self.work, one, field)?;
-                other = self.state.project(&self.work, other, field)?;
-            }
-            (one, other)
-        };
+        let (mut one, field) = self.state.read_at(rest.reads, rest.left.environment, at)?;
+        let (mut other, _) = self.state.read_at(rest.reads, rest.right.environment, at)?;
+        if field != crate::rules::reads::WHOLE && one != other {
+            one = self.state.project(&self.work, one, field)?;
+            other = self.state.project(&self.work, other, field)?;
+        }
         let mode = rest.mode;
         rests.push(Rest::Reads(rest));
         Ok(Step::Ask {

@@ -6,6 +6,7 @@ mod builder;
 mod bytes;
 mod form;
 mod levels;
+mod scope;
 mod share;
 mod store;
 
@@ -22,4 +23,5 @@ pub use form::{
 };
 pub use levels::{Atom, Edge, Levels, Link, One, OneKind, Place, Variance};
 pub use luminus_structures::Name;
+pub use scope::{Among, BinderLevel, Depth, Index, Inside, Named, Opened};
 pub use store::Tag;

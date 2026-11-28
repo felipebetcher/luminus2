@@ -2,9 +2,25 @@
 
 use luminus_structures::Set;
 use luminus_terms::{
-    Atom, Binder, Declaration, Default, Edge, Form, FreezeError, Kind, Levels, One, OneKind, Place,
-    Read, Target, TermBuilder, Variance,
+    Among, Atom, Binder, BinderLevel, Declaration, Default, Depth, Edge, Form, FreezeError, Kind,
+    Levels, One, OneKind, Place, Read, Target, TermBuilder, Variance,
 };
+
+/// Whether a form is the variable that names the binder `count` binders
+/// out from the innermost.
+fn is_variable<U>(form: Form<'_, U>, count: u32) -> bool {
+    matches!(form, Form::Variable(index) if index.among(count + 1) == Among::Binder(0))
+}
+
+/// The depth under `count` binders.
+fn depth(count: u32) -> Depth {
+    Depth::OUTERMOST.deeper(count)
+}
+
+/// The binder opened under `count` others.
+fn level(count: u32) -> BinderLevel {
+    depth(count + 1).innermost().unwrap()
+}
 
 fn binder(type_: luminus_terms::Term) -> Binder {
     Binder {
@@ -49,7 +65,7 @@ fn one_structure_is_one_term() {
     };
     let (first, second) = (build(&mut builder), build(&mut builder));
     assert_eq!(first, second);
-    assert_eq!(builder.free_range(first), 0);
+    assert_eq!(builder.free_range(first), depth(0));
 
     // Another site is another term.
     let other_site = builder.site();
@@ -62,9 +78,9 @@ fn a_variable_is_counted_from_the_innermost_binder() {
     let (outer, inner) = (builder.bind(), builder.bind());
     let outer_term = builder.variable(outer);
     let inner_term = builder.variable(inner);
-    assert!(matches!(builder.form(outer_term), Form::Variable(1)));
-    assert!(matches!(builder.form(inner_term), Form::Variable(0)));
-    assert_eq!(builder.free_range(outer_term), 2);
+    assert!(is_variable(builder.form(outer_term), 1));
+    assert!(is_variable(builder.form(inner_term), 0));
+    assert_eq!(builder.free_range(outer_term), depth(2));
 }
 
 #[test]
@@ -103,11 +119,8 @@ fn two_builders_that_write_one_block_freeze_to_the_same_reading() {
         panic!("the type is a function type");
     };
     assert_eq!(binders.len(), 2);
-    assert!(matches!(plain.form(result), Form::Variable(1)));
-    assert!(matches!(
-        plain.form(binders.get(1).type_),
-        Form::Variable(0)
-    ));
+    assert!(is_variable(plain.form(result), 1));
+    assert!(is_variable(plain.form(binders.get(1).type_), 0));
 }
 
 #[test]
@@ -176,7 +189,7 @@ fn an_unknown_freezes_as_its_solution_raised_by_the_binders_between() {
     // The solution is written under the binders of the unknown, after
     // they closed.
     let detached = builder.detach(builder.unknown_depth(unknown));
-    let solution = builder.at(0);
+    let solution = builder.at(level(0));
     builder.attach(detached);
     builder.solve(unknown, solution);
 
@@ -195,12 +208,9 @@ fn an_unknown_freezes_as_its_solution_raised_by_the_binders_between() {
     };
     // `T` is the innermost binder where `value` is declared, and one
     // further out under `value`.
-    assert!(matches!(
-        block.form(binders.get(0).type_),
-        Form::Variable(0)
-    ));
-    assert!(matches!(block.form(result), Form::Variable(1)));
-    assert_eq!(block.free_range(type_), 0);
+    assert!(is_variable(block.form(binders.get(0).type_), 0));
+    assert!(is_variable(block.form(result), 1));
+    assert_eq!(block.free_range(type_), depth(0));
 }
 
 #[test]
@@ -218,8 +228,8 @@ fn a_mention_of_an_unknown_under_more_binders_is_raised_by_them() {
     let inner = builder.function_type(Kind::Runs, &[(value, binder(type_))], deeper);
     let outer = builder.function_type(Kind::Runs, &[(t, binder(type_))], inner);
     builder.external(member, outer);
-    let detached = builder.detach(1);
-    let solution = builder.at(0);
+    let detached = builder.detach(depth(1));
+    let solution = builder.at(level(0));
     builder.attach(detached);
     builder.solve(unknown, solution);
 
@@ -233,7 +243,7 @@ fn a_mention_of_an_unknown_under_more_binders_is_raised_by_them() {
     let Form::FunctionType { result, .. } = block.form(result) else {
         panic!("its result is a function type");
     };
-    assert!(matches!(block.form(result), Form::Variable(1)));
+    assert!(is_variable(block.form(result), 1));
 }
 
 /// A term written under binders that is mentioned deeper, as a rule
@@ -254,11 +264,11 @@ fn a_solution_inside_a_raised_term_keeps_its_own_binders() {
     let (v, v_here) = builder.unknown();
     let raised = builder.function_type(Kind::Runs, &[(x, binder(type_))], v_here);
     let detached = builder.detach(builder.unknown_depth(v));
-    let solution = builder.at(1);
+    let solution = builder.at(level(1));
     builder.attach(detached);
     builder.solve(v, solution);
     let y = builder.bind();
-    let detached = builder.detach(1);
+    let detached = builder.detach(depth(1));
     let (u, _) = builder.unknown();
     builder.attach(detached);
     builder.solve(u, raised);
@@ -280,7 +290,7 @@ fn a_solution_inside_a_raised_term_keeps_its_own_binders() {
     let Form::FunctionType { result, .. } = block.form(result) else {
         panic!("what is raised is a function type");
     };
-    assert!(matches!(block.form(result), Form::Variable(0)));
+    assert!(is_variable(block.form(result), 0));
 }
 
 /// The result of `function (T: Type, a: Type, b: Type) -> ?(b, a)`, with
@@ -288,7 +298,7 @@ fn a_solution_inside_a_raised_term_keeps_its_own_binders() {
 /// `(x, y)` whose body `body` writes, given the level of `T`, `x` and `y`.
 fn frozen_applied(
     kind: Kind,
-    body: impl FnOnce(&mut TermBuilder, [u32; 3]) -> luminus_terms::Term,
+    body: impl FnOnce(&mut TermBuilder, [BinderLevel; 3]) -> luminus_terms::Term,
 ) -> (luminus_terms::Block, luminus_terms::Term) {
     let mut builder = TermBuilder::new();
     let member = builder.reserve();
@@ -310,7 +320,7 @@ fn frozen_applied(
     let detached = builder.detach(builder.unknown_depth(unknown));
     let x = builder.bind();
     let y = builder.bind();
-    let written = body(&mut builder, [0, 1, 2]);
+    let written = body(&mut builder, [level(0), level(1), level(2)]);
     let solution = builder.function(kind, &[(x, binder(type_)), (y, binder(type_))], written);
     builder.attach(detached);
     builder.solve(unknown, solution);
@@ -331,7 +341,7 @@ fn frozen_applied(
 fn an_unknown_solved_to_a_function_and_applied_freezes_computed() {
     // `?(b, a)` with `? = function (x, y) { y }` is `a`.
     let (block, result) = frozen_applied(Kind::Erased, |builder, [_, _, y]| builder.at(y));
-    assert!(matches!(block.form(result), Form::Variable(1)));
+    assert!(is_variable(block.form(result), 1));
     // With `? = function (x, y) { (T, x) }`, `(T, b)`: `T` is raised by
     // the binders between and `x` is the argument.
     let (block, result) = frozen_applied(Kind::Erased, |builder, [t, x, _]| {
@@ -341,8 +351,8 @@ fn an_unknown_solved_to_a_function_and_applied_freezes_computed() {
     let Form::Tuple { fields } = block.form(result) else {
         panic!("the body is a tuple");
     };
-    assert!(matches!(block.form(fields.get(0)), Form::Variable(2)));
-    assert!(matches!(block.form(fields.get(1)), Form::Variable(0)));
+    assert!(is_variable(block.form(fields.get(0)), 2));
+    assert!(is_variable(block.form(fields.get(1)), 0));
     // With `? = function (x, y) { function (z: Type) { x } }`, the
     // argument `b` is raised by the binder `z` it stands under.
     let (block, result) = frozen_applied(Kind::Erased, |builder, [_, x, _]| {
@@ -355,7 +365,7 @@ fn an_unknown_solved_to_a_function_and_applied_freezes_computed() {
     let Form::Function { body, .. } = block.form(result) else {
         panic!("the body is a function");
     };
-    assert!(matches!(block.form(body), Form::Variable(1)));
+    assert!(is_variable(block.form(body), 1));
     // A function that runs is written as it was, applied.
     let (block, result) = frozen_applied(Kind::Runs, |builder, [_, _, y]| builder.at(y));
     assert!(matches!(block.form(result), Form::Application { .. }));
@@ -405,7 +415,7 @@ fn a_sequence_is_one_term_and_freezes_with_its_statements() {
         result,
     );
     // The sequence sees the binder outside it and none of its own names.
-    assert_eq!(builder.free_range(sequence), 1);
+    assert_eq!(builder.free_range(sequence), depth(1));
     let function = builder.function(Kind::Runs, &[(outer, binder(sort))], sequence);
     let member = builder.reserve();
     builder.define(member, sort, function);
@@ -421,7 +431,7 @@ fn a_sequence_is_one_term_and_freezes_with_its_statements() {
         panic!("the body of the function is a sequence");
     };
     assert_eq!((statements.len(), statements.slots()), (2, 3));
-    assert!(matches!(block.form(result), Form::Variable(0)));
+    assert!(is_variable(block.form(result), 0));
     let read: Vec<_> = statements.iter().collect();
     let SequenceStatement::Bind {
         type_, name, value, ..
@@ -434,12 +444,12 @@ fn a_sequence_is_one_term_and_freezes_with_its_statements() {
     let Form::Tuple { fields } = block.form(value) else {
         panic!("the value is a tuple");
     };
-    assert!(matches!(block.form(fields.get(1)), Form::Variable(0)));
+    assert!(is_variable(block.form(fields.get(1)), 0));
     let SequenceStatement::Open { value, names } = read[1] else {
         panic!("the second statement opens");
     };
     assert_eq!(names.len(), 2);
-    assert!(matches!(block.form(value), Form::Variable(0)));
+    assert!(is_variable(block.form(value), 0));
 }
 
 #[test]
@@ -635,7 +645,7 @@ fn a_term_under_more_binders_than_a_block_holds_is_refused_at_freeze() {
         builder.bind();
     }
     let deep = builder.variable(outer);
-    builder.abandon(0);
+    builder.abandon(depth(0));
     let _ = deep;
     builder.external(member, sort);
     assert!(matches!(builder.freeze(), Err(FreezeError::TooLarge)));

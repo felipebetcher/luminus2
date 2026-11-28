@@ -80,7 +80,7 @@
 
 use std::sync::Arc;
 
-use luminus_terms::{Block, Declaration, Form, Member, Read, Term};
+use luminus_terms::{Among, Block, Declaration, Form, Inside, Member, Read, Term};
 
 use luminus_structures::{GrowingStack, deeper, natural};
 
@@ -305,9 +305,9 @@ impl Shapes<'_> {
         precedence: &dyn Fn(&Arc<Block>, Member) -> Rank,
     ) -> Deep<Option<u32>> {
         let (target, arguments) = match block.form(term) {
-            Form::Variable(index) if index < binders => {
+            Form::Variable(index) if let Among::Binder(parameter) = index.among(binders) => {
                 self.nodes
-                    .push((Symbolic::Parameter(binders - 1 - index), Vec::new()));
+                    .push((Symbolic::Parameter(parameter), Vec::new()));
                 return Ok(Some(self.nodes.len() as u32 - 1));
             }
             Form::Sort(..) => {
@@ -603,19 +603,19 @@ fn argument_order(block: &Arc<Block>, member: Member, count: usize) -> Vec<usize
     for later in 1..count {
         let type_ = binders.get(later).type_;
         // The binders before it, as the variables of its type.
-        let mut work = vec![(type_, 0u32)];
+        let mut work = vec![(type_, Inside::ROOT)];
         while let Some((term, inside)) = work.pop() {
-            if block.free_range(term) <= inside {
+            if !inside.reaches_outside(block.free_range(term)) {
                 continue;
             }
             let form = block.form(term);
             if let Form::Variable(index) = form
-                && let Some(out) = index.checked_sub(inside)
-                && (out as usize) < later
+                && let Some(out) = inside.outside(index)
+                && let Among::Binder(position) = out.among(later as u32)
             {
-                read[later - 1 - out as usize] = true;
+                read[position as usize] = true;
             }
-            let mut part = |term: Term, more: u32| work.push((term, inside + more));
+            let mut part = |term: Term, more: u32| work.push((term, inside.under(more)));
             form.parts(|branch| block.branch_form(branch), &mut part);
         }
     }

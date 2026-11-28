@@ -53,7 +53,7 @@
 use std::sync::Arc;
 
 use luminus_structures::PersistentMap;
-use luminus_terms::{Block, Declaration, Form, Known, Member, Read, Target, Term};
+use luminus_terms::{Among, Block, Declaration, Form, Known, Member, Read, Target, Term};
 
 /// A member, as every check names it: the address of its block, which
 /// the rule that names it keeps alive, and its number there.
@@ -142,7 +142,9 @@ fn names_parameter(block: &Arc<Block>, term: Term, binders: u32) -> bool {
     let mut work = vec![term];
     while let Some(term) = work.pop() {
         match block.form(term) {
-            Form::Variable(index) if index < binders => return true,
+            Form::Variable(index) if matches!(index.among(binders), Among::Binder(_)) => {
+                return true;
+            }
             Form::Mention(..) | Form::Number { .. } => {}
             Form::Application {
                 function,
@@ -362,8 +364,7 @@ impl Rule {
                 }
             };
             let (target, arguments) = match block.form(term) {
-                Form::Variable(index) if index < binders => {
-                    let parameter = binders - 1 - index;
+                Form::Variable(index) if let Among::Binder(parameter) = index.among(binders) => {
                     named_parameters[parameter as usize] = true;
                     keys.push(Key::Parameter(parameter));
                     continue;

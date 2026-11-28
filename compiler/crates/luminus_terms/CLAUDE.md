@@ -7,6 +7,16 @@ only way to make one, and the block a finished one is frozen into.
   constructor interns, so equal structure with equal names and sites is
   one `Term`. A variable is made from the `Variable` that `bind` gave and
   never from a number.
+- A variable is held by the binders between it and its binder, and only
+  this crate reads that count (`scope.rs`). Whoever reads a term asks
+  what a variable names: among some binders innermost (`Index::among`),
+  from a place of some depth (`Depth::binder_of`), or outside the term a
+  walk began at (`Inside`, which follows the binders of the term and
+  the solutions of unknowns read on the way). A place stands under a
+  `Depth`, and a binder is a `BinderLevel`, the binders outside it. A
+  reader that opens binders as it reads keeps them in an `Opened`. A
+  term written at one depth is moved to stand at another
+  (`TermBuilder::standing_here`, `standing_at`).
 - An unknown belongs to the binders open when it was made. A mention of it
   says how many were opened since, its solution is a term under its own
   binders, held by the builder, and `freeze` writes the solution where the

@@ -253,7 +253,7 @@ fn family_of(check: &mut Elaborator<'_>, of: Value, whole: Value, leaf: Value) -
         |_, _| None,
         |check, _, local, mark| check.elaboration.enter_marked(None, local, mark),
         |check, inside, result| {
-            let level = check.writer().depth() - 1;
+            let level = check.writer().depth().innermost().ok_or(Wrong::Malformed)?;
             let over = luminus_rules::quote_abstracting(check, whole, leaf, level)
                 .map_err(escaped)?
                 .family;

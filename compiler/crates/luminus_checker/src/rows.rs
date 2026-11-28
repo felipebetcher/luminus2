@@ -1558,7 +1558,7 @@ impl Rows {
             given.push((handed.name, check.local_type(local), mark));
         }
         let level = crate::writes::WriterLevel::now(check);
-        let naming = |open: usize| -> Vec<(luminus_rules::Local, u32)> {
+        let naming = |open: usize| -> Vec<(luminus_rules::Local, luminus_terms::BinderLevel)> {
             stands_for[..open]
                 .iter()
                 .enumerate()
@@ -2251,7 +2251,7 @@ pub(crate) fn motive_read_off(
     if !abstracted {
         return Ok(constant);
     }
-    let level = check.writer().depth() - 1;
+    let level = check.writer().depth().innermost().ok_or(Wrong::Malformed)?;
     Ok(
         match luminus_rules::quote_abstracting(check, expected.type_(), value, level) {
             Ok(read) if read.occurs => {

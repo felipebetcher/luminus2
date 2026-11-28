@@ -205,7 +205,8 @@ impl<'a> SourceBinders<'a> {
             Item::Closed(index, _) => {
                 let run = &check.elaboration;
                 let closed = run.closed[index as usize];
-                let naming: Vec<(luminus_rules::Local, u32)> = run.closed[..index as usize]
+                let naming: Vec<(luminus_rules::Local, luminus_terms::BinderLevel)> = run.closed
+                    [..index as usize]
                     .iter()
                     .filter_map(|before| before.level.map(|level| (before.local, level)))
                     .collect();
@@ -330,7 +331,7 @@ impl<'a> SourceBinders<'a> {
         let run = &mut check.elaboration;
         // A local a member closes over is found at its level from here.
         if let Item::Closed(index, _) = self.binders[position] {
-            run.closed[index as usize].level = Some(run.scope.len() as u32);
+            run.closed[index as usize].level = Some(crate::elaboration::next_level(&run.scope));
         }
         if let (Item::Hole(hole), Value::Local(local)) = (self.binders[position], local) {
             run.of_statement

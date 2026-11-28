@@ -41,8 +41,8 @@ use std::sync::Arc;
 use luminus_diagnostics::{Message, Value as DataValue};
 use luminus_rules::Value;
 use luminus_terms::{
-    Binder, Block, Class, Declaration, Default, Ends, Form, Kind, Kinded, Member, Primitive, Read,
-    SequenceStatement, Target, Term, Unknown,
+    Binder, BinderLevel, Block, Class, Declaration, Default, Depth, Ends, Form, Index, Inside,
+    Kind, Kinded, Member, Named, Opened, Primitive, Read, SequenceStatement, Target, Term, Unknown,
 };
 
 use crate::elaboration::Elaborator;
@@ -54,7 +54,7 @@ use luminus_structures::Set;
 pub(crate) trait Says<'s>: Reads<'s> + Sized {
     /// The names of the fields and the constructors of each binder of
     /// the scope a term reads a field of or takes apart (`local_names`).
-    fn local_names(check: &mut Elaborator<'s, Self>, term: Term) -> Vec<(u32, LocalNames)>;
+    fn local_names(check: &mut Elaborator<'s, Self>, term: Term) -> Vec<(BinderLevel, LocalNames)>;
 
     /// Reads the operations of numbers, which a message writes as their
     /// operators (`operators.rs`, `read_number_operations`).
@@ -62,7 +62,7 @@ pub(crate) trait Says<'s>: Reads<'s> + Sized {
 }
 
 impl<'s> Says<'s> for Check<'s> {
-    fn local_names(check: &mut Elaborator<'s, Self>, term: Term) -> Vec<(u32, LocalNames)> {
+    fn local_names(check: &mut Elaborator<'s, Self>, term: Term) -> Vec<(BinderLevel, LocalNames)> {
         local_names(check, term)
     }
 
@@ -74,7 +74,7 @@ impl<'s> Says<'s> for Check<'s> {
 /// Where a block ended no binder is open, and the operations of numbers
 /// were read as its check ended (`definition.rs`, `elaborate`).
 impl<'s> Says<'s> for Judged<'s> {
-    fn local_names(_: &mut Elaborator<'s, Self>, _: Term) -> Vec<(u32, LocalNames)> {
+    fn local_names(_: &mut Elaborator<'s, Self>, _: Term) -> Vec<(BinderLevel, LocalNames)> {
         Vec::new()
     }
 
@@ -104,7 +104,7 @@ pub(crate) struct Mentioned {
 pub(crate) trait Naming {
     fn mention(&self, target: Target) -> Mentioned;
     /// The name of the binder at a level of the scope the term is read in.
-    fn local(&self, level: u32) -> Option<String>;
+    fn local(&self, level: BinderLevel) -> Option<String>;
     /// The names of the fields of a record, by where its type is read.
     fn fields(&self, of: FieldsOf) -> Option<Vec<Option<String>>>;
     /// The names of the constructors of a `type`, by their numbers, by
@@ -123,11 +123,11 @@ enum TypeAtHand {
 /// Where the type of a record whose field is read is found.
 #[derive(Clone, Copy)]
 pub(crate) enum FieldsOf {
-    /// The binder at a level of the scope around the term.
-    Local(u32),
-    /// The record the `Pointer` a binder at a level of the scope holds
-    /// points to, whose field an address of a field names.
-    Pointed(u32),
+    /// A binder of the scope around the term.
+    Local(BinderLevel),
+    /// The record the `Pointer` a binder of the scope holds points to,
+    /// whose field an address of a field names.
+    Pointed(BinderLevel),
     /// The result of the function a member is declared to be.
     Result(Target),
     /// A `type` of one constructor, at any arguments.
@@ -175,12 +175,12 @@ enum Around {
     Operand { level: u8, right: bool },
 }
 
-/// The term written as text. `outside` is how many binders of the scope
+/// The term written as text. `outside` is the binders of the scope that
 /// stand around it; `solution` gives the solution of an unknown.
 pub(crate) fn print<R: Read>(
     terms: &R,
     naming: &dyn Naming,
-    outside: u32,
+    outside: Depth,
     solution: &dyn Fn(R::Unknown) -> Option<Term>,
     term: Term,
     mode: Mode,
@@ -189,10 +189,7 @@ pub(crate) fn print<R: Read>(
         terms,
         naming,
         mode,
-        names: Vec::new(),
-        types: Vec::new(),
-        hidden: Vec::new(),
-        outside,
+        opened: Opened::new(outside),
         out: String::new(),
     };
     let mut work = vec![Work::Term(term, Around::Alone)];
@@ -202,27 +199,13 @@ pub(crate) fn print<R: Read>(
     printer.out
 }
 
-/// The names a solution of an unknown does not see while it is written,
-/// and how many binders of the scope around it.
-struct Hidden {
-    names: Vec<Option<String>>,
-    types: Vec<Option<Term>>,
-    outside: u32,
-}
-
 struct Printer<'a, R: Read> {
     terms: &'a R,
     naming: &'a dyn Naming,
     mode: Mode,
-    /// The names of the binders of the term in scope, innermost last,
-    /// each with its type where the term states it.
-    names: Vec<Option<String>>,
-    types: Vec<Option<Term>>,
-    /// The names hidden, and how many binders of the scope around, for
-    /// each solution being written.
-    hidden: Vec<Hidden>,
-    /// The binders of the scope around the term still in sight.
-    outside: u32,
+    /// The names of the binders of the term in scope, each with its type
+    /// where the term states it, under the binders of the scope around.
+    opened: Opened<(Option<String>, Option<Term>)>,
     out: String,
 }
 
@@ -238,38 +221,11 @@ impl<R: Read> Printer<'_, R> {
         match next {
             Work::Text(text) => self.out.push_str(text),
             Work::Owned(text) => self.out.push_str(&text),
-            Work::Bind(name) => {
-                self.names.push(name);
-                self.types.push(None);
-            }
-            Work::BindTyped(name, type_) => {
-                self.names.push(name);
-                self.types.push(Some(type_));
-            }
-            Work::Unbind(count) => {
-                let keep = self.names.len().saturating_sub(count as usize);
-                self.names.truncate(keep);
-                self.types.truncate(keep);
-            }
-            Work::Hide(count) => {
-                let from_names = (count as usize).min(self.names.len());
-                let names = self.names.split_off(self.names.len() - from_names);
-                let types = self.types.split_off(self.types.len() - from_names);
-                let from_outside = (count - from_names as u32).min(self.outside);
-                self.outside -= from_outside;
-                self.hidden.push(Hidden {
-                    names,
-                    types,
-                    outside: from_outside,
-                });
-            }
-            Work::Restore => {
-                if let Some(hidden) = self.hidden.pop() {
-                    self.names.extend(hidden.names);
-                    self.types.extend(hidden.types);
-                    self.outside += hidden.outside;
-                }
-            }
+            Work::Bind(name) => self.opened.open((name, None)),
+            Work::BindTyped(name, type_) => self.opened.open((name, Some(type_))),
+            Work::Unbind(count) => self.opened.close(count as usize),
+            Work::Hide(under) => self.opened.hide(under),
+            Work::Restore => self.opened.show(),
             Work::Term(term, around) => {
                 let mut then = Vec::new();
                 self.term(term, around, solution, &mut then);
@@ -278,19 +234,14 @@ impl<R: Read> Printer<'_, R> {
         }
     }
 
-    /// The name of the variable that many binders out.
-    fn variable(&self, index: u32) -> String {
-        let index = index as usize;
-        if index < self.names.len() {
-            return self.names[self.names.len() - 1 - index]
-                .clone()
-                .unwrap_or_else(|| "_".to_owned());
-        }
-        let out = (index - self.names.len()) as u32;
-        self.outside
-            .checked_sub(out + 1)
-            .and_then(|level| self.naming.local(level))
-            .unwrap_or_else(|| "_".to_owned())
+    /// The name of a variable.
+    fn variable(&self, index: Index) -> String {
+        let name = match self.opened.named(index) {
+            Named::Opened((name, _)) => name.clone(),
+            Named::Outside(level) => self.naming.local(level),
+            Named::Unbound => None,
+        };
+        name.unwrap_or_else(|| "_".to_owned())
     }
 
     /// The work that writes one term, in order.
@@ -566,12 +517,10 @@ impl<R: Read> Printer<'_, R> {
     /// or of a field address, whose type is written.
     fn pointed_field_name(&self, at: Term, field: u32) -> String {
         let fields = match self.terms.form(at) {
-            Form::Variable(index) if (index as usize) >= self.names.len() => {
-                let out = index - self.names.len() as u32;
-                self.outside
-                    .checked_sub(out + 1)
-                    .and_then(|level| self.naming.fields(FieldsOf::Pointed(level)))
-            }
+            Form::Variable(index) => match self.opened.named(index) {
+                Named::Outside(level) => self.naming.fields(FieldsOf::Pointed(level)),
+                Named::Opened(_) | Named::Unbound => None,
+            },
             Form::Primitive {
                 primitive: Primitive::FieldAddress { .. } | Primitive::View,
                 type_,
@@ -604,14 +553,11 @@ impl<R: Read> Printer<'_, R> {
     /// Where the type of a value is at hand (the top of the module).
     fn type_at_hand(&self, value: Term) -> Option<TypeAtHand> {
         match self.terms.form(value) {
-            Form::Variable(index) if (index as usize) < self.names.len() => {
-                self.types[self.names.len() - 1 - index as usize].map(TypeAtHand::Written)
-            }
-            Form::Variable(index) => {
-                let out = index - self.names.len() as u32;
-                let level = self.outside.checked_sub(out + 1)?;
-                Some(TypeAtHand::Read(FieldsOf::Local(level)))
-            }
+            Form::Variable(index) => match self.opened.named(index) {
+                Named::Opened((_, type_)) => type_.map(TypeAtHand::Written),
+                Named::Outside(level) => Some(TypeAtHand::Read(FieldsOf::Local(level))),
+                Named::Unbound => None,
+            },
             Form::Application { function, .. } => match self.terms.form(function) {
                 Form::Mention(target, _) => Some(TypeAtHand::Read(FieldsOf::Result(target))),
                 _ => None,
@@ -877,10 +823,11 @@ pub(crate) struct Spelling<'r, 's> {
     run: &'r crate::elaboration::Elaboration<'s>,
     writer: &'r luminus_rules::Writer<'s>,
     /// The name of each binder open, by its level.
+    /// The name of each binder of the scope, the outermost first.
     levels: Vec<Option<String>>,
     /// The names of the fields and of the constructors of the types of
     /// the binders the term reads them of, by level (`local_names`).
-    locals: Vec<(u32, LocalNames)>,
+    locals: Vec<(BinderLevel, LocalNames)>,
 }
 
 /// The names the type of a binder of the scope gives a term that reads a
@@ -1043,8 +990,8 @@ impl<'r, 's> Spelling<'r, 's> {
     /// O(the scope).
     fn of_unknown<C: Reads<'s>>(check: &'r Elaborator<'s, C>, unknown: Unknown) -> Self {
         let run = &check.elaboration;
-        let depth = check.scope_depth(unknown).unwrap_or(0);
-        let names = (0..depth).map(|level| {
+        let depth = check.scope_depth(unknown).unwrap_or(Depth::OUTERMOST);
+        let names = depth.binders().map(|level| {
             let binder = *run.locals.get(&check.scope_local(unknown, level)?)?;
             run.binders[binder as usize].name.map(str::to_owned)
         });
@@ -1164,8 +1111,9 @@ impl Naming for Spelling<'_, '_> {
         }
     }
 
-    fn local(&self, level: u32) -> Option<String> {
-        self.levels.get(level as usize).cloned().flatten()
+    fn local(&self, level: BinderLevel) -> Option<String> {
+        let position = crate::elaboration::position_of(&self.levels, level)?;
+        self.levels[position].clone()
     }
 
     fn fields(&self, of: FieldsOf) -> Option<Vec<Option<String>>> {
@@ -1231,10 +1179,10 @@ fn named_by_number(members: &[Member], known: &[crate::names::Constructor]) -> V
 /// binder of the scope a term reads a field of or takes apart, by its
 /// level, from the type of its local. O(the term as a tree, and the type
 /// of each such binder).
-fn local_names(check: &mut Elaborator<'_>, term: Term) -> Vec<(u32, LocalNames)> {
+fn local_names(check: &mut Elaborator<'_>, term: Term) -> Vec<(BinderLevel, LocalNames)> {
     let depth = check.writer().depth();
     let mut levels = Vec::new();
-    let mut work = vec![(term, 0u32)];
+    let mut work = vec![(term, Inside::ROOT)];
     while let Some((term, around)) = work.pop() {
         let writer = &check.writer();
         let form = writer.form(term);
@@ -1250,23 +1198,20 @@ fn local_names(check: &mut Elaborator<'_>, term: Term) -> Vec<(u32, LocalNames)>
         };
         if let Some(read) = read
             && let Form::Variable(index) = writer.form(read)
-            && index >= around
-            && let Some(level) = depth.checked_sub(index - around + 1)
+            && let Some(outside) = around.outside(index)
+            && let Some(level) = depth.binder_of(outside)
             && !levels.contains(&level)
         {
             levels.push(level);
         }
         form.parts(|branch| writer.branch_form(branch), &mut |part, under| {
-            work.push((part, around + under));
+            work.push((part, around.under(under)));
         });
     }
     let mut found = Vec::new();
     for level in levels {
-        let local = check
-            .elaboration
-            .scope
-            .get(level as usize)
-            .map(|entry| entry.local);
+        let scope = &check.elaboration.scope;
+        let local = crate::elaboration::position_of(scope, level).map(|at| scope[at].local);
         let Some(Value::Local(local)) = local else {
             continue;
         };
@@ -1530,7 +1475,7 @@ pub fn dump_core(module: &crate::names::Module, program: &crate::names::Program)
                 print(
                     &**block,
                     &naming,
-                    0,
+                    Depth::OUTERMOST,
                     &|never| match never {},
                     term,
                     Mode::Core,
@@ -1659,7 +1604,7 @@ impl Naming for Dumped<'_> {
         }
     }
 
-    fn local(&self, _level: u32) -> Option<String> {
+    fn local(&self, _level: BinderLevel) -> Option<String> {
         None
     }
 

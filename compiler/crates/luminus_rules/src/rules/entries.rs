@@ -49,7 +49,7 @@
 //! Space: two words and a tag a row.
 
 use luminus_terms::Unknown;
-use luminus_terms::{Kind, Read as _, Term};
+use luminus_terms::{BinderLevel, Depth, Kind, Read as _, Term};
 
 use crate::rules::action::{Leaned, Verdict};
 use crate::rules::check::Check;
@@ -588,7 +588,7 @@ impl<'s> Check<'s> {
         &self,
         local: crate::rules::value::Local,
         environment: Environment,
-    ) -> Option<u32> {
+    ) -> Option<BinderLevel> {
         let level = self.state.region.locals[local.0].level?;
         (self.state.region.at_level(environment, level) == Some(Value::Local(local)))
             .then_some(level)
@@ -600,7 +600,7 @@ impl<'s> Check<'s> {
         &mut self,
         local: crate::rules::value::Local,
         seen_from: Option<Unknown>,
-    ) -> Option<u32> {
+    ) -> Option<BinderLevel> {
         let environment = match seen_from {
             None => self.work.environment_now(),
             Some(unknown) => self.entry_environment(unknown)?,
@@ -610,13 +610,17 @@ impl<'s> Check<'s> {
 
     /// How many values the scope of an entry of a type holds; none for
     /// an entry of no type. O(1).
-    pub fn scope_depth(&self, unknown: Unknown) -> Option<u32> {
+    pub fn scope_depth(&self, unknown: Unknown) -> Option<Depth> {
         Some(self.state.region.depth(self.entry_environment(unknown)?))
     }
 
     /// The local at a level of the scope of an entry of a type, where the
     /// value there is one. O(the frames walked).
-    pub fn scope_local(&self, unknown: Unknown, level: u32) -> Option<crate::rules::value::Local> {
+    pub fn scope_local(
+        &self,
+        unknown: Unknown,
+        level: BinderLevel,
+    ) -> Option<crate::rules::value::Local> {
         let environment = self.entry_environment(unknown)?;
         match self.state.region.at_level(environment, level)? {
             Value::Local(local) => Some(local),
@@ -650,7 +654,7 @@ impl<'s> Check<'s> {
     /// it holds the innermost at its level. O(the frames walked).
     pub(crate) fn environment_within(&self, outer: Environment, inner: Environment) -> bool {
         let region = &self.state.region;
-        let Some(innermost) = region.depth(outer).checked_sub(1) else {
+        let Some(innermost) = region.depth(outer).innermost() else {
             return true;
         };
         let value = region.at_level(outer, innermost);
@@ -759,7 +763,7 @@ impl<'s> Check<'s> {
             return Err(Wrong::Given(Given::Twice));
         }
         let depth = self.work.unknown_depth(unknown);
-        if self.work.free_range(value) > depth {
+        if !depth.encloses(self.work.free_range(value)) {
             return Err(Wrong::Given(Given::OutOfScope));
         }
         Ok((type_, environment))

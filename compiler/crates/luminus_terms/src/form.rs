@@ -1385,8 +1385,8 @@ impl Declaration {
 /// A term, one level deep. `U` is what an unknown is to the reader.
 #[derive(Clone, Copy, Debug)]
 pub enum Form<'t, U> {
-    /// The binder that many binders out, counted from the innermost.
-    Variable(u32),
+    /// A variable: the binder it names (`Index`, `scope.rs`).
+    Variable(crate::Index),
     Mention(Target, Option<Site>),
     /// A sort of a class, at the level its site names; with none, at the
     /// lowest level, below every level (`lowest`).
@@ -2216,9 +2216,14 @@ pub trait Read {
     /// The text of a name of a binder or of a branch.
     fn text(&self, name: Name) -> &str;
 
-    /// The number of enclosing binders a term can see: one more than its
-    /// highest free variable, and zero for a closed term. O(1).
-    fn free_range(&self, term: Term) -> u32;
+    /// The binders around a term it can see: up to the binder its
+    /// outermost free variable names, and none for a closed term. O(1).
+    fn free_range(&self, term: Term) -> crate::Depth;
+
+    /// Whether a term names no binder around it. O(1).
+    fn is_closed(&self, term: Term) -> bool {
+        self.free_range(term) == crate::Depth::OUTERMOST
+    }
 
     /// The form of a term without its parts: a read that tells no two
     /// terms of one form apart. O(1).
@@ -2318,7 +2323,7 @@ impl<R: Read + ?Sized> Read for &R {
         (**self).text(name)
     }
 
-    fn free_range(&self, term: Term) -> u32 {
+    fn free_range(&self, term: Term) -> crate::Depth {
         (**self).free_range(term)
     }
 

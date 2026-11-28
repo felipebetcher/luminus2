@@ -113,8 +113,8 @@ use luminus_terms::Unknown;
 use std::fmt::Debug;
 
 use luminus_terms::{
-    Binder, Block, BranchForm, Declaration, Ends, Form, Kind, Kinded, Known, Primitive, Read,
-    SequenceStatement, Site, Target, Term,
+    Among, Binder, Block, BranchForm, Declaration, Depth, Ends, Form, Index, Kind, Kinded, Known,
+    Primitive, Read, SequenceStatement, Site, Target, Term,
 };
 
 use std::sync::Arc;
@@ -1140,7 +1140,7 @@ impl<'s> State<'s> {
     }
 
     /// The free range of the term of a closure.
-    pub(crate) fn free_range(&self, work: &Writer<'s>, closure: ClosureNode) -> u32 {
+    pub(crate) fn free_range(&self, work: &Writer<'s>, closure: ClosureNode) -> Depth {
         match self.block(closure.instance) {
             None => work.free_range(closure.term),
             Some(block) => block.free_range(closure.term),
@@ -1309,15 +1309,19 @@ impl<'s> State<'s> {
     pub(crate) fn lookup(
         &self,
         mut environment: Environment,
-        mut index: u32,
+        mut variable: Index,
     ) -> Result<Value, Wrong> {
         loop {
             let frame = self.region.frames[environment.frame.ok_or(Wrong::Malformed)?.0];
-            if index < environment.visible {
-                let position = frame.start + environment.visible - 1 - index;
-                return self.region.value(position).ok_or(Wrong::Malformed);
+            match variable.among(environment.visible) {
+                Among::Binder(position) => {
+                    return self
+                        .region
+                        .value(frame.start + position)
+                        .ok_or(Wrong::Malformed);
+                }
+                Among::Outside(outside) => variable = outside,
             }
-            index -= environment.visible;
             environment = frame.parent;
         }
     }
@@ -1328,21 +1332,23 @@ impl<'s> State<'s> {
     pub(crate) fn replaced(
         &mut self,
         environment: Environment,
-        index: u32,
+        variable: Index,
         value: Value,
     ) -> Result<Environment, Wrong> {
-        // The environments down to the one whose frame holds the index,
-        // each with the position it replaces, if it is that one.
+        // The environments down to the one whose frame holds the
+        // variable, each with the position it replaces, if it is that one.
         let mut copied = Vec::new();
-        let (mut at, mut index) = (environment, index);
+        let (mut at, mut variable) = (environment, variable);
         loop {
             let frame = self.region.frames[at.frame.ok_or(Wrong::Malformed)?.0];
-            if index < at.visible {
-                copied.push((at, Some(at.visible - 1 - index)));
-                break;
+            match variable.among(at.visible) {
+                Among::Binder(position) => {
+                    copied.push((at, Some(position)));
+                    break;
+                }
+                Among::Outside(outside) => variable = outside,
             }
             copied.push((at, None));
-            index -= at.visible;
             at = frame.parent;
         }
         let mut parent = self.region.frames[at.frame.ok_or(Wrong::Malformed)?.0].parent;

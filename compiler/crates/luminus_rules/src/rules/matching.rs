@@ -569,7 +569,10 @@ impl<'s> Check<'s> {
         for field in fields {
             opened.variables.extend(self.bind_local(node, Some(*field)));
             if let Value::Local(local) = *field {
-                naming.push((local, self.work.depth() - 1));
+                naming.push((
+                    local,
+                    self.work.depth().innermost().expect("a binder is open"),
+                ));
             }
         }
         for hypothesis in hypotheses {
@@ -582,7 +585,10 @@ impl<'s> Check<'s> {
             opened
                 .variables
                 .extend(self.bind_local(node, Some(*hypothesis)));
-            naming.push((local, self.work.depth() - 1));
+            naming.push((
+                local,
+                self.work.depth().innermost().expect("a binder is open"),
+            ));
         }
         Ok(Some(opened))
     }
@@ -2644,7 +2650,10 @@ impl<'s> BindingRest {
                 }
                 check.named_in(sequence, names.get(position).copied().flatten());
                 if let Value::Local(local) = *variable {
-                    naming.push((local, check.work.depth() - 1));
+                    naming.push((
+                        local,
+                        check.work.depth().innermost().expect("a binder is open"),
+                    ));
                 }
             }
             let Split {

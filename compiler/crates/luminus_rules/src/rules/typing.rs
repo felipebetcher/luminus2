@@ -193,8 +193,8 @@ pub struct Sequence {
     owes: bool,
     /// Whether its rules write its statements: its node is to write.
     pub(crate) writes: bool,
-    /// How many binders were open in the writer where it was opened.
-    depth: u32,
+    /// The binders open in the writer where it was opened.
+    depth: luminus_terms::Depth,
     pub(crate) written: Statements,
     /// What its statements left open to its end, in the order they
     /// opened it: what a statement that took a value apart learned, and
@@ -242,7 +242,7 @@ impl Sequence {
     /// Where its next statement stands: the binders open before it are
     /// those open where the sequence was opened and its names so far.
     pub(crate) fn next_at(&self) -> StatementAt {
-        StatementAt(self.depth + self.written.names.len() as u32)
+        StatementAt(self.depth.deeper(self.written.names.len() as u32))
     }
 
     /// A statement a rule wrote, in the order of the sequence. The one
@@ -259,7 +259,7 @@ impl Sequence {
 /// binders are open in the writer before it, which the sequence derives
 /// (`Sequence::next_at`) and no rule reads off where the writer stands.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct StatementAt(u32);
+pub(crate) struct StatementAt(luminus_terms::Depth);
 
 /// A statement that binds one name, between its type and its value
 /// (`DeclaringBinding::answer`, `Binding::answer`).
@@ -1844,11 +1844,11 @@ impl<'s> Check<'s> {
         at: StatementAt,
         under: u32,
         written: luminus_terms::Term,
-        made: (u32, Environment),
+        made: (luminus_terms::Depth, Environment),
         type_: Value,
     ) -> Result<luminus_terms::Term, Wrong> {
         let (depth, environment) = made;
-        let Some((term, unknown)) = self.work.raise_to(written, depth, at.0 + under) else {
+        let Some((term, unknown)) = self.work.raise_to(written, depth, at.0.deeper(under)) else {
             return Err(Wrong::Misplaced);
         };
         if let Some(unknown) = unknown {
@@ -1864,7 +1864,7 @@ impl<'s> Check<'s> {
         let node = Fresh::NEW;
         // The name the writer binds is the value at its level inside the
         // sequence, given already.
-        let level = self.work.depth();
+        let level = self.work.depth().next_binder();
         let named = self.state.region.at_level(sequence.inside(), level);
         if let Some(variable) = self.bind_local(node, named) {
             sequence.written.names.push((variable, name));
@@ -1881,7 +1881,7 @@ impl<'s> Check<'s> {
     ) -> Option<luminus_terms::Variable> {
         let variable = self.work.bind(node)?;
         if let Some(Value::Local(local)) = local {
-            let level = self.work.depth() - 1;
+            let level = variable.level();
             self.state.region.locals[local.0].level = Some(level);
         }
         Some(variable)
@@ -2218,7 +2218,7 @@ impl<'s> Check<'s> {
         environment: Environment,
         signature: Option<AwaitedSignature>,
     ) -> Rule<Typed> {
-        let closed = self.work.free_range(term) == 0;
+        let closed = self.work.is_closed(term);
         let key = (
             term,
             if closed {
@@ -2549,7 +2549,12 @@ impl<'s> Check<'s> {
 
     /// The type of a variable of a finished term.
     #[inline(never)]
-    fn infer_variable(&mut self, term: Term, index: u32, environment: Environment) -> Rule<Typed> {
+    fn infer_variable(
+        &mut self,
+        term: Term,
+        index: luminus_terms::Index,
+        environment: Environment,
+    ) -> Rule<Typed> {
         match self.state.lookup(environment, index)? {
             Value::Local(local) => self.variable(Self::read_node(term, environment), local),
             _ => Err(Wrong::Malformed.into()),
@@ -2566,14 +2571,16 @@ impl<'s> Check<'s> {
     /// `Malformed` where a run that writes has the local out of scope.
     pub fn variable(&mut self, node: Fresh, local: crate::rules::value::Local) -> Rule<Typed> {
         let level = match Check::<'s>::existing(node) {
-            Some(_) => 0,
-            None => self.local_level(local, None).ok_or(Wrong::Malformed)?,
+            Some(_) => None,
+            None => Some(self.local_level(local, None).ok_or(Wrong::Malformed)?),
         };
         let type_ = self.mention_local(local);
         let environment = self.work.environment(node);
         self.captured(local, environment);
         let holding = self.local_holding(local);
-        let mut typed = self.typed(node, type_, holding, |builder| builder.at(level));
+        let mut typed = self.typed(node, type_, holding, |builder| {
+            builder.at(level.expect("a node to write has the level of its local"))
+        });
         typed.made.frame = self.holds_frame(type_)?;
         Ok(typed)
     }

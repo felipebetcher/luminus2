@@ -551,7 +551,7 @@ pub(crate) struct LocalNode {
     pub(crate) holding: Option<u32>,
     /// The level of the binder the writer opened for it: how many
     /// binders stood outside it. None for a local no writer bound.
-    pub(crate) level: Option<u32>,
+    pub(crate) level: Option<luminus_terms::BinderLevel>,
 }
 
 /// Where a local comes from, which says how it is held, for the verdict
@@ -793,9 +793,9 @@ pub(crate) struct SuspensionNode {
 pub(crate) struct FrameNode {
     pub(crate) parent: Environment,
     pub(crate) start: u32,
-    /// How many values stand outside it: the values of `parent`. The
-    /// first value of the frame is at that level.
-    pub(crate) outside: u32,
+    /// The binders whose values stand outside it: those of `parent`.
+    /// The first value of the frame is the binder opened there.
+    pub(crate) outside: luminus_terms::Depth,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -995,7 +995,7 @@ pub struct Region {
     /// scrutinee of a `match` is passed over.
     pub(crate) reads: Map<ReadsOf, Option<(u32, u32)>>,
     /// The variables those terms read, each with a field or `WHOLE`.
-    pub(crate) read_entries: Vec<(u32, u32)>,
+    pub(crate) read_entries: Vec<(luminus_terms::Index, u32)>,
     /// The members the provisional bindings lean on.
     pub(crate) provisional: Vec<crate::rules::action::Leaned>,
     pub(crate) trail: Vec<Cell>,
@@ -1858,23 +1858,28 @@ impl Region {
         }))
     }
 
-    /// How many values an environment holds. O(1).
-    pub(crate) fn depth(&self, environment: Environment) -> u32 {
-        environment.frame.map_or(0, |frame| {
-            self.frames[frame.0].outside + environment.visible
-        })
+    /// The binders whose values an environment holds. O(1).
+    pub(crate) fn depth(&self, environment: Environment) -> luminus_terms::Depth {
+        environment
+            .frame
+            .map_or(luminus_terms::Depth::OUTERMOST, |frame| {
+                self.frames[frame.0].outside.deeper(environment.visible)
+            })
     }
 
-    /// The value of an environment at a level, counted from the
-    /// outermost; none past its values. O(the frames inside the one that
-    /// holds the level).
-    pub(crate) fn at_level(&self, mut environment: Environment, level: u32) -> Option<Value> {
+    /// The value of an environment at a binder; none past its values.
+    /// O(the frames inside the one that holds the binder).
+    pub(crate) fn at_level(
+        &self,
+        mut environment: Environment,
+        level: luminus_terms::BinderLevel,
+    ) -> Option<Value> {
         loop {
             let frame = self.frames[environment.frame?.0];
-            if frame.outside <= level {
-                return (level < frame.outside + environment.visible)
-                    .then(|| self.value(frame.start + level - frame.outside))
-                    .flatten();
+            if !frame.outside.sees(level) {
+                return level
+                    .position_in(frame.outside, environment.visible)
+                    .and_then(|position| self.value(frame.start + position));
             }
             environment = frame.parent;
         }

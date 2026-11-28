@@ -389,7 +389,8 @@ pub(crate) fn function_read<'s>(
                 // by its level inside the member (`local.rs`).
                 let run = &mut check.elaboration;
                 if let Item::Closed(index, _) = binders[position] {
-                    run.closed[index as usize].level = Some(run.scope.len() as u32);
+                    run.closed[index as usize].level =
+                        Some(crate::elaboration::next_level(&run.scope));
                 }
                 run.enter_marked(names[position], local, mark);
                 stand_at(check, at_node(binders[position].node()));
