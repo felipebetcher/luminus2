@@ -803,7 +803,8 @@ const DECIDERS: &[Decider] = &[
                 "luminus_elaborator/src/front.rs free opened_local",
                 "a local opened in front into names for its fields: a call bound in front, the \
                  tokens it gives back into scope, and a record on the path a `match` reads, of \
-                 the program or of the search, so that the path is refined as it stands",
+                 the program or of the search, so that the path is refined as it stands; and the \
+                 statement reserved for the moves of a request that waits",
             ),
             (
                 "luminus_elaborator/src/tokens/moves.rs free moved_through",
@@ -859,8 +860,13 @@ const DECIDERS: &[Decider] = &[
                 "a part walked for the statement in work, bound in front of it from where it began",
             ),
             (
-                "luminus_elaborator/src/front.rs free reserved",
+                "luminus_elaborator/src/front.rs free reserved_local",
                 "a statement reserved for a part whose walk waits, which hands in the unknown that stands for the part",
+            ),
+            (
+                "luminus_elaborator/src/walk.rs free keep_moves",
+                "the mark of the moves of a request that waits, taken in front of its statement, \
+                 where they are written once it is answered",
             ),
             (
                 "luminus_elaborator/src/loops.rs free join_point",
@@ -1230,6 +1236,24 @@ const DECIDERS: &[Decider] = &[
             "luminus_elaborator/src/elaboration.rs the module",
             "the one list of what leaves an attempt given up",
         )],
+    ),
+    // What a path leaves is read where it meets another, and the rest of
+    // the block is read under it; the names of moves reserved on the path
+    // have no type until the moves are written, so each such reading
+    // presses the claims on its path first (unit 26c).
+    (
+        "crate::tokens::pressed(",
+        "luminus_elaborator/",
+        &[
+            (
+                "luminus_elaborator/src/meetings.rs free met",
+                "an end of a `match` or a block, before what crosses is read",
+            ),
+            (
+                "luminus_elaborator/src/heads.rs free path",
+                "a call of a loop, before the tokens that answer its parts are read",
+            ),
+        ],
     ),
     // Whether a request left to the search is the search's is read from
     // the class of its type under its mark, never from the role it was

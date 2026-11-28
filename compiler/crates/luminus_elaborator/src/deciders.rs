@@ -580,10 +580,6 @@ pub(crate) struct Within {
     /// The propositions split on by their decision, on this path
     /// (`Split::Equality`, `Split::Condition`).
     pub(crate) decided: Vec<Value>,
-    /// Whether the goal stands in a case of a split on this path: the
-    /// terms of the problem are read where it was asked (`equality.rs`,
-    /// `written_calls`).
-    pub(crate) in_case: bool,
 }
 
 impl Goal<'_> {
@@ -636,14 +632,13 @@ impl Goal<'_> {
     ) -> Elab<Answer> {
         let mut hypotheses = self.hypotheses(check)?;
         hypotheses.extend_from_slice(more);
-        let (made, taken, decided, in_case) = match self.within() {
+        let (made, taken, decided) = match self.within() {
             Some(within) => (
                 within.made.clone(),
                 within.taken.clone(),
                 within.decided.clone(),
-                within.in_case,
             ),
-            None => (Vec::new(), Vec::new(), Vec::new(), false),
+            None => (Vec::new(), Vec::new(), Vec::new()),
         };
         let within = Within {
             hypotheses,
@@ -651,7 +646,6 @@ impl Goal<'_> {
             taken,
             bounded,
             decided,
-            in_case,
         };
         check.nested(|check| {
             // A part of function type is decided under its binders, each

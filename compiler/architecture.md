@@ -220,7 +220,21 @@ instance is the one the table holds at the former, or, at a spine head
 `r.f`, the field of `r` whose type is the trait at a family headed by
 `r.f` (`instance_of`); its binders are the token's arguments but those
 its family abstracts, and its premises are decided where the move's
-statement ends. A unit that adds a move adds a trait and its instances,
+statement ends. A request whose part the deciders cannot compare yet,
+because a hypothesis they read waits on an unknown, waits: a statement is
+reserved in front for its moves, its binder is the token that statement
+will hold, and its moves are written there once the unknown is solved, a
+step of the walk taken up at its mark (`tokens/waiting.rs`). It claims its
+token, a row of the unknowns taken back with them; a request left to the
+end of its statement whose type is not known yet claims what that type
+may come to. A later request on the path that a claim could answer
+presses it where it stands, the comparisons it waits on asked at last and
+then the defaults, and waits on it only if it still holds; so requests at
+one token are answered in the order of the source. A reading of what a
+path leaves where it meets another (an end of a `match`, a call of a
+loop) presses the claims of moves reserved on it the same way, since
+their names have no type until the moves are written, and one that still
+holds there is LUS2002 for what it waits on. A unit that adds a move adds a trait and its instances,
 and calls `moved_through` with a `Held`; the search names no token former
 but the kernel's cut of an access (`luminus_cli/tests/structure.rs`,
 `TOKEN_ROLES`). An address is a root and its steps, each read by the
