@@ -124,7 +124,14 @@ pub(crate) fn instances(
         let node = Node(facts.read as u32);
         facts.read += 1;
         let (value, type_) = reader.read_at(node);
-        if crate::roles::library_call(check, type_, &[Role::Pointer])?.is_some() {
+        if crate::roles::library_call(
+            check,
+            crate::shapes::Stands::AsItStands,
+            type_,
+            &[Role::Pointer],
+        )?
+        .is_some()
+        {
             for found in at_address(check, facts.node, value)? {
                 facts.at_nodes.push((node, found));
             }
@@ -185,7 +192,12 @@ fn bounded(check: &mut Elaborator<'_>, found: &Found) -> Elab<Vec<Fact>> {
     let [type_, at, content, part] = found.parts;
     let mut made = fact_of(check, Role::TokenBounded, &found.parts, 1, &[access], &[1])?;
     for (frozen, frozen_type) in frozen_at(check, at)? {
-        let Some(arguments) = crate::roles::library_call(check, frozen_type, &[Role::Frozen])?
+        let Some(arguments) = crate::roles::library_call(
+            check,
+            crate::shapes::Stands::AsItStands,
+            frozen_type,
+            &[Role::Frozen],
+        )?
         else {
             continue;
         };
@@ -459,7 +471,13 @@ fn numbered(check: &mut Elaborator<'_>, atom: Value) -> Elab<Option<Value>> {
     let Some(&number_of) = arguments.last() else {
         return Ok(None);
     };
-    let Some(call) = crate::roles::library_call(check, number_of, &[Role::AddressOf])? else {
+    let Some(call) = crate::roles::library_call(
+        check,
+        crate::shapes::Stands::AsItStands,
+        number_of,
+        &[Role::AddressOf],
+    )?
+    else {
         return Ok(None);
     };
     Ok(match call[..] {
@@ -479,7 +497,13 @@ fn frozen_at(check: &mut Elaborator<'_>, at: Value) -> Elab<Vec<Fact>> {
     );
     let mut found = Vec::new();
     for (fact, type_) in crate::unify::facts_here(check, head)? {
-        let Some(arguments) = crate::roles::library_call(check, type_, &[Role::Frozen])? else {
+        let Some(arguments) = crate::roles::library_call(
+            check,
+            crate::shapes::Stands::AsItStands,
+            type_,
+            &[Role::Frozen],
+        )?
+        else {
             continue;
         };
         let [_, frozen_at, _] = arguments[..] else {
