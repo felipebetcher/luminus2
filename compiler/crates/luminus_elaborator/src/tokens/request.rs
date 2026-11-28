@@ -585,6 +585,12 @@ pub(super) fn answering(
                 continue;
             }
             let theirs = argument_of(check, held.type_, position)?;
+            // A fixed argument is compared where the search stands, which
+            // cannot wait for a loop's head: a part of it is kept
+            // (`heads::needed`).
+            if fixed[position] {
+                crate::heads::needed(check, theirs)?;
+            }
             if !fixed[position] {
                 if matching(check, argument, theirs, &mut bound)? == Matched::No {
                     continue 'candidates;
