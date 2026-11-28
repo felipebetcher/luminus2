@@ -13,17 +13,17 @@
 //! a value over (`cases.rs`, `generalized`).
 //!
 //! **The cases.** Under each constructor that fits, asked of the kernel's
-//! probe as proof by cases asks it (`Check::probe`), each token is
-//! compared with the address asked as the search compares one
-//! (`address.rs`, `compare`), each read over the variable, at the value
-//! itself and at the other side of each equation in scope it is a side
-//! of: the refinement makes a `match` on the variable its branch, so the
-//! address the case computes is compared, by conversion first. Decided
-//! equality reads the equations in scope under it too, where the
-//! scrutinee is the variable itself. Exactly one token answers in each
-//! case; none is LUS4008 where one is in doubt and LUS4018 otherwise,
-//! several LUS4020. Where no case answers, the request is left to the
-//! search as it was.
+//! probe as proof by cases asks it (`Check::probe`), a token answers where
+//! its address is the address asked as the case reads both (`in_case`):
+//! each value, what it computes to under the refinement, and the other
+//! side of each equation in scope it is a side of, read over the
+//! variable, until nothing new comes; two are one by conversion. Else it
+//! is compared as the search compares one (`address.rs`, `compare`),
+//! where decided equality reads the equations in scope under the
+//! refinement of a variable. Exactly one token answers in each case; none
+//! is LUS4008 where one is in doubt and LUS4018 otherwise, several
+//! LUS4020. Where no case answers, the request is left to the search as
+//! it was.
 //!
 //! **What is written.** A `match` on the scrutinee, bound in front of the
 //! statement and opened: each branch gives the tuple of every token some
@@ -137,54 +137,45 @@ pub(super) fn under_each_case(
         Ok(None) => return Ok(Cased::Not),
         Err(on) => return Err(Stop::Refusal(luminus_kernel::Refusal::Stuck(on))),
     };
-    // What a case compares, read over the variable that stands for the
-    // scrutinee: the address asked and each token, each at its address
-    // and at the other side of each equation in scope its address is a
-    // side of.
-    let at_values: Vec<Value> = sides(check, address)?
-        .into_iter()
-        .map(|value| scrutinee.read(check, value))
-        .collect();
-    let mut read_live: Vec<Vec<Held>> = Vec::with_capacity(live.len());
-    for held in &live {
-        let theirs = argument_of(check, held.type_, at)?;
-        let mut read = Vec::new();
-        for side in sides(check, theirs)? {
-            let type_ =
-                check.replaced(held.type_, &[Step::Unfold, Step::Argument(at as u32)], side)?;
-            read.push(Held {
-                type_: scrutinee.read(check, type_),
-                ..held.clone()
-            });
-        }
-        read_live.push(read);
-    }
-    // The token each case chooses.
+    let addresses: Vec<Value> = live
+        .iter()
+        .map(|held| argument_of(check, held.type_, at))
+        .collect::<Elab<_>>()?;
+    // The token each case chooses: one whose address is the address asked
+    // as the case reads both (`in_case`), else as the search compares two
+    // addresses, which reads the refinement of a variable.
     let mut chosen = Vec::with_capacity(scrutinee.numbers.len());
     let mut lacking = None;
     for &number in &scrutinee.numbers {
         let found = under(check, &scrutinee, number, |check| {
+            let asked_values = in_case(check, &scrutinee, address)?;
             let mut doubt = None;
             let mut answering = Vec::new();
-            for (index, read) in read_live.iter().enumerate() {
-                let mut same = Vec::new();
-                'compared: for held in read {
-                    for &value in &at_values {
-                        compare(
-                            check,
-                            node,
-                            asked,
-                            (at, value),
-                            held.clone(),
-                            true,
-                            (&mut same, &mut Vec::new(), &mut Vec::new(), &mut Vec::new()),
-                            &mut doubt,
-                        )?;
-                        if !same.is_empty() {
-                            answering.push(index);
-                            break 'compared;
+            for (index, held) in live.iter().enumerate() {
+                let mut one = false;
+                for value in in_case(check, &scrutinee, addresses[index])? {
+                    for &asked_value in &asked_values {
+                        if check.converts_as_it_stands(value, asked_value)? {
+                            one = true;
                         }
                     }
+                }
+                if !one {
+                    let mut same = Vec::new();
+                    compare(
+                        check,
+                        node,
+                        asked,
+                        (at, address),
+                        held.clone(),
+                        true,
+                        (&mut same, &mut Vec::new(), &mut Vec::new(), &mut Vec::new()),
+                        &mut doubt,
+                    )?;
+                    one = !same.is_empty();
+                }
+                if one {
+                    answering.push(index);
                 }
             }
             Ok((answering, doubt))
@@ -313,6 +304,41 @@ fn scrutinee(
         }));
     }
     Ok(None)
+}
+
+/// What a value is in the case under the probe: the value, what it
+/// computes to there, and, of each, the other side of each equation in
+/// scope it is a side of, each read over the variable
+/// (`Scrutinee::read`), again until nothing new comes. So the equations that name the
+/// scrutinee read the case as decided equality reads the equations of a
+/// variable the probe refined. O(the values met, each the equations with
+/// a side at its head), the values met at most the sides of the
+/// equations in scope and what each computes to.
+fn in_case(check: &mut Elaborator<'_>, scrutinee: &Scrutinee, value: Value) -> Elab<Vec<Value>> {
+    let mut values = vec![scrutinee.read(check, value)];
+    let mut at = 0;
+    while at < values.len() {
+        let value = values[at];
+        at += 1;
+        let computed = check.weak_head(value)?;
+        let mut met = vec![scrutinee.read(check, computed)];
+        for side in sides(check, value)?.into_iter().skip(1) {
+            met.push(scrutinee.read(check, side));
+        }
+        for new in met {
+            let mut seen = false;
+            for &old in &values {
+                if check.converts_as_it_stands(old, new)? {
+                    seen = true;
+                    break;
+                }
+            }
+            if !seen {
+                values.push(new);
+            }
+        }
+    }
+    Ok(values)
 }
 
 /// A value and the other side of each equation in scope it is a side
