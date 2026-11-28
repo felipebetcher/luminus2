@@ -591,23 +591,74 @@ const DECIDERS: &[Decider] = &[
     (
         "unify::tokens_at(",
         "luminus_elaborator/",
+        &[(
+            "luminus_elaborator/src/tokens/request.rs free of_class",
+            "the one reader of the tokens kept by root: those of every root of the class",
+        )],
+    ),
+    // The relation of two addresses asks the arithmetic of each step that
+    // does not convert, and the arithmetic states the facts of tokens,
+    // which read the tokens at an address: a fact that asked the relation
+    // asked itself, and three programs broke so (unit 35). A reader that
+    // wants a token at the address asks `addresses::same`, conversion alone.
+    (
+        "addresses::relation(",
+        "luminus_elaborator/",
         &[
             (
-                "luminus_elaborator/src/tokens/request.rs free of_class",
-                "the one reader of the tokens kept by root: those of every root of the class",
+                "luminus_elaborator/src/tokens/address.rs free at_address",
+                "a token above the address a step reads (`Reach::AtOrAbove`)",
+            ),
+            (
+                "luminus_elaborator/src/tokens/address.rs free compare",
+                "a request at an address: the token at, above, below or beside it",
+            ),
+            (
+                "luminus_elaborator/src/tokens/address.rs free token_of_field",
+                "the token of a field, cut down from one above it",
+            ),
+            (
+                "luminus_elaborator/src/tokens/frozen.rs free thawed",
+                "a `Frozen` at or above the address a request reads",
+            ),
+            (
+                "luminus_elaborator/src/tokens/mod.rs free source_of",
+                "the token a request that leaves its part open is cut from",
+            ),
+            (
+                "luminus_elaborator/src/tokens/reinterpreted.rs free mended",
+                "a cell held at another type, taken back",
+            ),
+            (
+                "luminus_elaborator/src/tokens/sliced.rs free inside",
+                "the piece of a token inside what is asked",
+            ),
+            (
+                "luminus_elaborator/src/tokens/sliced.rs free mended",
+                "the pieces of an array mended in order of address",
+            ),
+            (
+                "luminus_elaborator/src/tokens/sliced.rs free windows_mended",
+                "the tokens below each window, mended from its shell",
+            ),
+            (
+                "luminus_elaborator/src/tokens/viewed.rs free viewed_back",
+                "a cell of a some-type held at a view, taken back",
+            ),
+            (
+                "luminus_elaborator/src/tokens/waiting.rs free blocking",
+                "the claim a request waits on, at an address not proved apart",
             ),
         ],
     ),
     (
         "addresses::root(",
         "luminus_elaborator/",
-        &[
-            (
-                "luminus_elaborator/src/tokens/address.rs free at_address",
-                "the key of the class of the tokens at an address, each then compared by the \
-                 relation of two addresses",
-            ),
-        ],
+        &[(
+            "luminus_elaborator/src/tokens/address.rs free at_address",
+            "the key of the class of the tokens at an address, each then compared with it \
+                 (`addresses::same`, or `relation` for one above it)",
+        )],
     ),
     (
         "Declaration::Constructor",

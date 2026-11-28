@@ -73,7 +73,9 @@
 //! what it met here (`kept_where_read`, `parts.rs`). The search keeps a
 //! token whose address starts from a part under no root
 //! (`addresses::Root::Waiting`), so the address is read only where a
-//! search at an address compares with it. The rewrite `through-loop` of the
+//! search at an address compares with it. A fact of tokens reads a
+//! carried token as it stands and keeps nothing: where its part waits,
+//! the goal waits on it (`token_facts.rs`, In a loop). The rewrite `through-loop` of the
 //! test of meetings carries every token of every program with parts. A part is solved by no solution that makes an
 //! unknown beside it, which nothing would decide (`Restricts::Nothing`):
 //! that pair waits, and the door keeps the part.

@@ -260,15 +260,20 @@ it is for, the rule it runs, its cost and what it does not read yet.
 - `token_facts`: what the checker knows of the tokens it holds, the five
   facts of `memory.lus`, each a look the checker writes where a decided
   procedure reads a term an access holds, found by one lookup in the
-  index of the scope (`unify.rs`, `by_root` and `by_term`): the
-  arithmetic at its atoms (`of_atoms`), the closure at its nodes in the
-  rounds of the rules with a condition (`instances`).
+  index of the scope: at an address through the one reader, as it stands
+  (`tokens::at_address`, `Reach::AtAsItStands`), at a part or a content
+  by its head (`unify.rs`, `by_term`): the arithmetic at its atoms
+  (`of_atoms`), the closure at its nodes in the rounds of the rules with
+  a condition (`instances`). It keeps no part of a loop's head: a goal
+  that an access carried with a part not decided would prove waits on
+  the part (`Facts::rests_on`).
 - `tokens`: the search for tokens, a folder: the requests of a call and
   the order they are answered in (`mod.rs`), what a request is and which
   candidates answer it (`request.rs`), what the path used, read from
   an index of the kernel's log of its own (`index.rs`), the answer by an address
   and the one reader of the tokens at an address, through the class of
-  its root (`address.rs`, `at_address`), a request whose address waits on a `match` answered
+  its root, told what it reads and where (`address.rs`, `at_address`,
+  `Reach`), a request whose address waits on a `match` answered
   under each constructor of its scrutinee, one that is no variable read
   over a variable that stands for it, the tokens each case finds
   taken apart in front by the `match` the program would write on the

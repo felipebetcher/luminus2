@@ -64,8 +64,10 @@
 //! one (`unify.rs`, `Hypotheses`, which keeps the tokens by the root of
 //! their address as written). Whoever reads what is at an address reads
 //! the class, through one reader (`tokens/request.rs`, `of_class`), and
-//! compares each token by `relation` (`tokens/address.rs`, `at_address`):
-//! the root as written is a key and no answer. Where two roots do not convert, decided
+//! compares each token (`tokens/address.rs`, `at_address`): one at the
+//! address by conversion of the root and of each step (`same`), which
+//! asks the arithmetic nothing, one above it by `relation`. The root as
+//! written is a key and no answer. Where two roots do not convert, decided
 //! equality compares the two addresses whole: the congruence closure
 //! decides the pair and writes the proof the cast reads. The class is a
 //! union of roots and not a class of the closure: a token at `a` covers

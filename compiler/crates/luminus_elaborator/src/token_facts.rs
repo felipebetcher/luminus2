@@ -9,8 +9,12 @@
 //! address, `bounded` and `below_frozen` through its part, `agree`
 //! through its content. A term a decided procedure reads finds the
 //! accesses that hold it by one lookup in the index of the scope
-//! (`unify.rs`, `Hypotheses`): at an address by its root (`tokens_at`),
-//! at a part or a content by the head of the term (`accesses_holding`).
+//! (`unify.rs`, `Hypotheses`): at an address through the one reader of
+//! what is at an address (`tokens::at_address`), which reads the class of
+//! its root and compares by conversion alone (`addresses::same`), so
+//! stating a fact asks the arithmetic nothing and no question asks
+//! itself; at a part or a content by the head of the term
+//! (`accesses_holding`).
 //!
 //! - The arithmetic (`decided.rs`), at the atoms of its reading
 //!   (`of_atoms`), as it states the ranges of views: an atom that is the
@@ -46,11 +50,22 @@
 //! log (`tokens/index.rs`, `bound_at`, `spent_before`). A premise, `sized` and `above`, is stated
 //! only where it computes to a type of one value.
 //!
-//! Time: for each node read, one lookup and the accesses under its key,
-//! each compared by conversion; the pairs only within one class. A
-//! hole that reads no term of a token pays a lookup per node, whatever
-//! the tokens in scope. Space: the accesses found at nodes, and the
-//! facts tried.
+//! **In a loop.** A fact only proves more, so it reads as it stands
+//! (`shapes::Stands`) and keeps no part of a loop's head: a step that
+//! cannot wait would keep it, and a part kept for a fact tried would
+//! refuse a call that changes it. A token carried with parts is kept in
+//! the index under a key every lookup reads (`Term::Waiting`,
+//! `addresses::Root::Waiting`); where a part of an access found is a part
+//! not decided yet (`settled`), no fact is stated of it, and a goal the
+//! decided procedure does not prove waits on that part (`Facts::rests_on`),
+//! asked again once the head is decided, when the fact reads its value.
+//!
+//! Time: for each node read, one lookup and the accesses under its key
+//! (at an address, those of the class of its root), each compared by
+//! conversion, and those carried with parts not decided, a weak head
+//! each; the pairs only within one class. A hole that reads no term of a
+//! token pays a lookup per node, whatever the tokens in scope. Space: the
+//! accesses found at nodes, and the facts tried.
 
 use luminus_decide::closure::Node;
 use luminus_kernel::{Callee, Value};
