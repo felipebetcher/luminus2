@@ -201,6 +201,8 @@ impl LeastRanks {
     }
 }
 
+impl crate::facts::sealed::Sealed for LeastRanks {}
+
 impl Ranks for LeastRanks {
     fn holds(
         &mut self,

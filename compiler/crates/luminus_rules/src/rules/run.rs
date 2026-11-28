@@ -331,9 +331,9 @@ impl From<Wrong> for Refusal {
     }
 }
 
-/// What the levels refuse, as a rule refuses it.
-impl From<luminus_levels::Wrong> for Wrong {
-    fn from(wrong: luminus_levels::Wrong) -> Self {
+impl Wrong {
+    /// What the levels refuse, as a rule refuses it.
+    pub(crate) fn of_levels(wrong: luminus_levels::Wrong) -> Self {
         match wrong {
             luminus_levels::Wrong::Malformed => Self::Malformed,
             luminus_levels::Wrong::Steps => Self::Bound(Budget::Steps),

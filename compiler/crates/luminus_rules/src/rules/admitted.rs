@@ -384,7 +384,7 @@ impl Admissions {
         let mut blamed = None;
         let stated = levels.state(&mut block, sites).map_err(|(reason, site)| {
             blamed = site;
-            refused(reason.into())
+            refused(Wrong::of_levels(reason))
         });
         let block = Arc::new(block);
         let admitted = stated.map(|()| {

@@ -136,7 +136,7 @@ impl Region {
             parts.push((None, 0));
         }
         for part in &mut parts {
-            part.1 = up(part.1, steps)?;
+            part.1 = up(part.1, steps).map_err(Wrong::of_levels)?;
         }
         Ok(self.found(parts))
     }
@@ -367,7 +367,9 @@ impl<'s> Check<'s> {
         self.path_named(lower.as_deref().unwrap_or(&[]));
         self.path_named(upper.as_deref().unwrap_or(&[]));
         match self.kept() {
-            Some(kept) => Ok(kept.fact(lower.as_deref(), steps, upper.as_deref())?),
+            Some(kept) => kept
+                .fact(lower.as_deref(), steps, upper.as_deref())
+                .map_err(Wrong::of_levels),
             None => Ok(true),
         }
     }
@@ -397,7 +399,9 @@ impl<'s> Check<'s> {
         self.path_named(&left);
         self.path_named(&right);
         match self.kept() {
-            Some(kept) => Ok(kept.link(&left, &right, kind, member)?),
+            Some(kept) => kept
+                .link(&left, &right, kind, member)
+                .map_err(Wrong::of_levels),
             None => Ok(true),
         }
     }
@@ -498,7 +502,7 @@ impl<'s> Check<'s> {
             found.push((None, 0));
         }
         for part in &mut found {
-            part.1 = up(part.1, steps)?;
+            part.1 = up(part.1, steps).map_err(Wrong::of_levels)?;
         }
         // The parts still to show, each read as its `max` where it has one.
         while let Some((lower, up)) = found.pop() {
@@ -515,7 +519,7 @@ impl<'s> Check<'s> {
                 && let Some(parts) = self.state.defined_parts(&self.work, level)?
             {
                 for (part, more) in parts {
-                    found.push((part, self::up(more, up)?));
+                    found.push((part, self::up(more, up).map_err(Wrong::of_levels)?));
                 }
                 continue;
             }
@@ -548,7 +552,7 @@ impl<'s> Check<'s> {
                 Some(level) => match self.state.defined_parts(&self.work, level)? {
                     Some(parts) => {
                         for (part, more) in parts {
-                            work.push((part, self::up(more, up)?));
+                            work.push((part, self::up(more, up).map_err(Wrong::of_levels)?));
                         }
                     }
                     None => whole.push((part, up)),

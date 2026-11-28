@@ -40,7 +40,8 @@ functions of `Keeping`.
   `back` take back an attempt given up, `blamed` names the site of the
   last fact refused, and `so_far` and `end` give what was kept. Who
   finds the ranks (`Ranks`) is asked as each fact comes and reads the
-  facts by a shared reference (`Facts`); it writes none.
+  facts by a shared reference (`Facts`); it writes none. `Ranks` is
+  sealed, so what it reads of `Facts` is the crate's own.
 - `ranks.rs` is the `Ranks` a proposer uses, `LeastRanks`: the least
   rank of each level, raised as the facts come along every edge and link
   that leaves a level raised, with the fact that closes a cycle answered

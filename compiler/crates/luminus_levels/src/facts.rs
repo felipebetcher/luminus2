@@ -88,8 +88,10 @@ type Node = u32;
 /// Whoever proposes a block hands one to the check that writes it
 /// (`Keeping::new`). It is asked as the facts come, reads them and
 /// writes none, and what it answers is checked when the walk ends
-/// (`LevelsKept::state`). Each method is what the facts need of it:
-pub trait Ranks {
+/// (`LevelsKept::state`). It is sealed: `LeastRanks` is the one there
+/// is, and it reads the facts through what only this crate sees. Each
+/// method is what the facts need of it:
+pub trait Ranks: sealed::Sealed {
     /// Asked whether `lower + steps <= upper`, which the facts hold
     /// already, can stand with the facts before it; an end that is none
     /// is the lowest level. The answer is whether the fact is kept.
@@ -125,6 +127,11 @@ pub trait Ranks {
     /// The rank of each level that has one, by its path, in any order:
     /// what the block states, and the check of its table reads.
     fn ranks(&self) -> Vec<(Vec<Site>, u32)>;
+}
+
+/// What seals `Ranks`: only this crate implements it.
+pub(crate) mod sealed {
+    pub trait Sealed {}
 }
 
 struct NodeOf<'s> {
@@ -449,7 +456,7 @@ impl<'s> Facts<'s> {
     /// # Errors
     ///
     /// `Malformed` where a site on the way is of no mention.
-    pub fn read_rank(&self, sites: &[Site]) -> Result<u32, Wrong> {
+    pub(crate) fn read_rank(&self, sites: &[Site]) -> Result<u32, Wrong> {
         match sites {
             [] => Err(Wrong::Malformed),
             [_] => Ok(0),
@@ -464,7 +471,7 @@ impl<'s> Facts<'s> {
     /// levels (`check.rs`, `leaving`). O(depth) lookups, and O(1) for each
     /// edge.
     #[must_use]
-    pub fn kept(&self, sites: &[Site]) -> Vec<Edge> {
+    pub(crate) fn kept(&self, sites: &[Site]) -> Vec<Edge> {
         let Some(node) = self.found(sites) else {
             return Vec::new();
         };
@@ -483,7 +490,7 @@ impl<'s> Facts<'s> {
     /// # Errors
     ///
     /// `Malformed` where a site on the way is of no mention.
-    pub fn linked(&self, sites: &[Site]) -> Result<Vec<Edge>, Wrong> {
+    pub(crate) fn linked(&self, sites: &[Site]) -> Result<Vec<Edge>, Wrong> {
         let mut edges = Vec::new();
         for split in 1..sites.len() {
             let Some(mention) = self.found(&sites[..split]) else {
@@ -502,7 +509,7 @@ impl<'s> Facts<'s> {
     /// # Errors
     ///
     /// `Malformed` where a site on the way is of no mention.
-    pub fn twin(
+    pub(crate) fn twin(
         &self,
         sites: &[Site],
         mention: &[Site],
@@ -557,7 +564,7 @@ impl<'s> Facts<'s> {
     /// # Errors
     ///
     /// `Malformed` where a site on the way is of no mention.
-    pub fn read(&self, sites: &[Site]) -> Result<Vec<Edge>, Wrong> {
+    pub(crate) fn read(&self, sites: &[Site]) -> Result<Vec<Edge>, Wrong> {
         let [first, rest @ ..] = sites else {
             return Err(Wrong::Malformed);
         };
@@ -582,7 +589,7 @@ impl<'s> Facts<'s> {
     /// # Errors
     ///
     /// `Malformed` where a site on the way is of no mention.
-    pub fn raised_under(&self, mention: &[Site]) -> Result<Vec<Vec<Site>>, Wrong> {
+    pub(crate) fn raised_under(&self, mention: &[Site]) -> Result<Vec<Vec<Site>>, Wrong> {
         let [first, ..] = mention else {
             return Err(Wrong::Malformed);
         };

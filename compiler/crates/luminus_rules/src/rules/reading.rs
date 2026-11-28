@@ -1097,7 +1097,7 @@ impl<'s> Check<'s> {
     /// goal, each binder a new variable. None for any other type.
     fn goal_function(&mut self, goal: Value) -> Result<Option<Opened>, Wrong> {
         let mut opened: Option<Opened> = None;
-        self.goal_head::<(), Wrong>(
+        self.goal_head(
             goal,
             &mut |check, function| {
                 if opened.is_some() {
