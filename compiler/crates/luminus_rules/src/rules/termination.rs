@@ -904,7 +904,8 @@ impl<'s> Check<'s> {
     ///
     /// `Recursion` where a mention goes to a definition whose cycle was
     /// whole later, or to one of its own cycle and is no call that is
-    /// smaller; `Position` where the member's body was not written
+    /// smaller (a mention of what is no definition where the block ends
+    /// asks nothing); `Position` where the member's body was not written
     /// before its cycle was whole.
     pub(crate) fn stated_termination(
         &self,
@@ -921,6 +922,11 @@ impl<'s> Check<'s> {
             return Err(Wrong::Position);
         }
         for mention in mentions.iter().filter(|mention| mention.caller == member) {
+            // A member declared ahead that is written a `type`, or left
+            // with no body, never unfolds, and closes no cycle.
+            let Some(Declaration::Definition { .. }) = root.declaration(mention.callee) else {
+                continue;
+            };
             let other = root.termination(mention.callee).ok_or(Wrong::Recursion)?;
             if other.closed < own.closed {
                 continue;
