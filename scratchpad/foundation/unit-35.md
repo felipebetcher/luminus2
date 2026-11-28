@@ -50,6 +50,58 @@ cells = function (n: Natural, at: Pointer(Array(u64, n)), i: Natural, j: Natural
 - The program above goes into `tests/memory/`, with every pair of the
   meetings run on it.
 
+Both lemmas check today as written below, over the library of `main`
+(the imports at the top; `offsets_apart` and `cells_apart` go into
+`memory.lus`):
+
+```
+(Pointer, at_offset, at_cell, address, address_offset, address_retype, size) = std.memory;
+
+offsets_apart = function (T: linear Type = _, n: Natural = _, at: Pointer(Array(T, n)), i: Natural, j: Natural, k: Natural,
+    sized: 0 < size(T), first: i + k <= n, second: j + k <= n, differ: i != j)
+    -> Not(Equal(at_offset(at, i, count = k), at_offset(at, j, count = k))) {
+    function (same) {
+        left = address_offset(at, i, k, first);
+        right = address_offset(at, j, k, second);
+        numbers: address(at = at_offset(at, i, count = k)) == address(at = at_offset(at, j, count = k)) = _;
+        products: i * size(T) == j * size(T) = _;
+        equal: i == j = natural_positive_factor_cancels_from_equality(i, b = j, size(T), products, sized);
+        differ(equal)
+    }
+};
+
+cells_apart = function (T: linear Type = _, n: Natural = _, at: Pointer(Array(T, n)), i: Natural, j: Natural,
+    sized: 0 < size(T), first: i < n, second: j < n, differ: i != j)
+    -> Not(Equal(at_cell(at, i), at_cell(at, j))) {
+    function (same) {
+        left = address_offset(at, i, 1, _);
+        right = address_offset(at, j, 1, _);
+        left_cell = address_retype(T, at_offset(at, i, count = 1), _);
+        right_cell = address_retype(T, at_offset(at, j, count = 1), _);
+        numbers: Equal(address(at = at_cell(at, i)), address(at = at_cell(at, j))) = congruence(function (p: Pointer(T)) -> u64 { address(at = p) }, same);
+        products: i * size(T) == j * size(T) = _;
+        equal: i == j = natural_positive_factor_cancels_from_equality(i, b = j, size(T), products, sized);
+        differ(equal)
+    }
+};
+
+
+cells = function (n: Natural, at: Pointer(Array(u64, n)), i: Natural, j: Natural,
+                  first: i < n, second: j < n, differ: i != j)
+    -> Not(Equal(at_cell(at, i), at_cell(at, j))) { cells_apart(at, i, j, _, first, second, differ) };
+```
+
+A defect met there, not fixed: in `cells_apart`, the hole
+`numbers: address(at = at_cell(at, i)) == address(at = at_cell(at, j)) = _`
+fails (LUS3001) under `same: Equal(at_cell(at, i), at_cell(at, j))`, so the
+proof above writes the congruence by hand, which is a way around it and is
+not to land. The same hole with `at_offset` in the place of `at_cell`
+passes (`offsets_apart`). The difference is that `at_cell` is a ghost
+function that unfolds to `retype(T, at_offset(at, i), fits = ..)`: the
+cause is to be found in how decided equality reads the sides of `same`
+and of the goal, read at `u64` through its view, before part 4 builds
+on it.
+
 ## Model
 
 `model/README.md` holds, with the look, a row of "The forms the checker
