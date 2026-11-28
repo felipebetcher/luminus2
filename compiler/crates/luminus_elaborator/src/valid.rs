@@ -498,7 +498,7 @@ pub(crate) fn bounded(check: &mut Elaborator<'_>, goal: &Goal<'_>) -> Elab<Answe
     // What `Bounded` computes to: a goal of another head, or none.
     let opened = check.weak_head(asked)?;
     if crate::roles::library_call(check, opened, &[Role::Bounded])?.is_some() {
-        return Ok(fails("Bounded", NOT_BOUNDED));
+        return not_bounded(check, Answer::NotMine, (held, value));
     }
     let mut hypotheses = Vec::new();
     for (local, type_) in in_hand_read(check, value)? {
@@ -508,9 +508,31 @@ pub(crate) fn bounded(check: &mut Elaborator<'_>, goal: &Goal<'_>) -> Elab<Answe
             hypotheses.push((proof, bound));
         }
     }
-    Ok(match goal.part(check, opened, &hypotheses)? {
-        Answer::Proved(proof) => Answer::Proved(proof),
-        answer => Unread::Part(answer, NOT_BOUNDED).answer("Bounded"),
+    match goal.part(check, opened, &hypotheses)? {
+        Answer::Proved(proof) => Ok(Answer::Proved(proof)),
+        answer => not_bounded(check, answer, (held, value)),
+    }
+}
+
+/// LUS3005 of `Bounded(value)`, naming the value and its type
+/// (`language/proofs.md`, The bound of an address), with what the part
+/// that was asked read; its wait, or a budget it passed, as it is.
+fn not_bounded(
+    check: &mut Elaborator<'_>,
+    answer: Answer,
+    (type_, value): (Value, Value),
+) -> Elab<Answer> {
+    let said = Message::new(
+        "`Bounded` fails: the addresses of `{value}`, of type `{type}`, are not shown bounded",
+    )
+    .with("value", Named::Text(crate::printer::printed(check, value)))
+    .with("type", Named::Text(crate::printer::printed(check, type_)));
+    let refused = Failure::refuted(Code::ValidFails, "proofs.md#valid", said);
+    Ok(match answer {
+        Answer::Waits(on) => Answer::Waits(on),
+        Answer::Fails(stopped @ Failure::Stopped(_)) => Answer::Fails(stopped),
+        Answer::Fails(Failure::Refuted(part)) => Answer::Fails(part.restated(refused)),
+        Answer::Proved(_) | Answer::NotMine => Answer::Fails(refused),
     })
 }
 
