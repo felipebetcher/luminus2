@@ -1708,6 +1708,8 @@ public external alloca: function (T: linear Type, count: u64)
 // at an access, so what the library assumes of memory is in their types. None is code, and a program has
 // no need to call one. The address of a field and the cut of a record by field,
 // which gives its Shell, are built into the checker, and are no declaration.
+// Each move and fact of an access takes its content `ghost`: the content is
+// an index of the access's type, and the tokens it holds are the access's.
 
 // A content of class `free` needs nothing to end, so it may be forgotten where
 // .Uninitialized is asked: before a `free`, at the end of a cell. It is a change of
@@ -1715,7 +1717,7 @@ public external alloca: function (T: linear Type, count: u64)
 public external forget: tracked function (
     T: free Type = _,
     at: Pointer(T),
-    content: Content(T) = _,
+    content: ghost Content(T) = _,
     token: Access(at, content) = _,
 ) -> (token: Access(at, .Uninitialized));
 
@@ -1727,7 +1729,7 @@ public external forget: tracked function (
 #[role(Forgettable)]
 public Forgettable = free type (Token: function (T: free Type, at: Pointer(T), content: Content(T)) -> tracked Type) {
     public (
-        forget: tracked function (T: free Type, at: Pointer(T), content: Content(T), token: Token(T, at, content))
+        forget: tracked function (T: free Type, at: Pointer(T), content: ghost Content(T), token: Token(T, at, content))
             -> (token: Token(T, at, .Uninitialized)),
     ),
 };
@@ -1823,7 +1825,7 @@ public external mend: tracked function (
 public external as_cell: tracked function (
     T: linear Type = _,
     at: Pointer(Array(T, 1)),
-    content: Content(T) = _,
+    content: ghost Content(T) = _,
     part: Part = _,
     access: Access(at, [content], part = part) = _,
 ) -> (access: Access(at_cell(at, 0), content, part = part));
@@ -1831,7 +1833,7 @@ public external as_cell: tracked function (
 public external as_array: tracked function (
     T: linear Type = _,
     at: Pointer(Array(T, 1)),
-    content: Content(T) = _,
+    content: ghost Content(T) = _,
     part: Part = _,
     access: Access(at_cell(at, 0), content, part = part) = _,
 ) -> (access: Access(at, [content], part = part));
@@ -1860,7 +1862,7 @@ public forget_at = tracked function (
 public external freeze: tracked function (
     T: Type = _,
     at: Pointer(T),
-    content: Content(T) = _,
+    content: ghost Content(T) = _,
     part: Part = _,
     token: Access(at, content, part = part) = _,
 ) -> Frozen(at, content);
@@ -1868,7 +1870,7 @@ public external freeze: tracked function (
 public external thaw: tracked function (
     T: Type,
     at: Pointer(T),
-    content: Content(T),
+    content: ghost Content(T),
     splits: Splits(T) = _,
     fact: Frozen(at, content),
 ) -> (part: Part, token: Access(at, content, part = part));
@@ -1889,14 +1891,14 @@ public Freezable = free type (
         freeze: tracked function (
             T: Type = _,
             at: Pointer(T),
-            content: Content(T) = _,
+            content: ghost Content(T) = _,
             part: Part = _,
             token: Token(T, at, content, part) = _,
         ) -> Fact(T, at, content),
         thaw: tracked function (
             T: Type,
             at: Pointer(T),
-            content: Content(T),
+            content: ghost Content(T),
             splits: Splits(T) = _,
             fact: Fact(T, at, content),
         ) -> (part: Part, token: Token(T, at, content, part)),
@@ -1967,7 +1969,7 @@ external constant_frozen: function (T: Type = _, value: constant T)
 public external bounded: tracked function (
     T: Type,
     at: Pointer(T),
-    content: Content(T),
+    content: ghost Content(T),
     part: Part,
     sized: 0 < size(T),
     access: Access(at, content, part = part),
@@ -2219,7 +2221,7 @@ public Aligned = function (T: Type, U: Type = _, at: Pointer(U)) -> ghost Type {
 public external placed: tracked function (
     T: Type = _,
     at: Pointer(T),
-    content: Content(T) = _,
+    content: ghost Content(T) = _,
     part: Part = _,
     access: Access(at, content, part = part) = _,
 ) -> (
