@@ -1861,9 +1861,14 @@ impl Hypotheses {
         self.lowest = self.lowest.min(kept);
     }
 
-    /// Enters a binder under a refinement; the number it is entered
-    /// under.
-    fn enter(&mut self, binder: u32, refined: Option<luminus_kernel::Refinement>) -> u32 {
+    /// Enters a binder under a refinement, aside from the reading in work
+    /// (`kept.rs`); the number it is entered under.
+    fn enter(
+        &mut self,
+        _: &crate::kept::Aside,
+        binder: u32,
+        refined: Option<luminus_kernel::Refinement>,
+    ) -> u32 {
         self.entered += 1;
         self.indexed.push(Indexed {
             binder,
@@ -1976,6 +1981,11 @@ fn enter_hypotheses(check: &mut Elaborator<'_>, _: &Own) -> Elab<()> {
 /// Enters the hypotheses and the tokens of the binders of the scope
 /// where the walk stands that are not entered yet.
 fn enter_scope(check: &mut Elaborator<'_>) -> Elab<()> {
+    crate::kept::aside(check, entered_scope)
+}
+
+/// `enter_scope`, set aside from the reading around it (`kept.rs`).
+fn entered_scope(check: &mut Elaborator<'_>, aside: &crate::kept::Aside) -> Elab<()> {
     let run = &mut check.elaboration;
     let mut kept = run.indexed_standing(&run.logs.hypotheses.indexed, |indexed| indexed.binder);
     if !crate::kept::reads_kept(check) {
@@ -2032,7 +2042,11 @@ fn enter_scope(check: &mut Elaborator<'_>) -> Elab<()> {
     for position in kept..check.elaboration.scope.len() {
         let entry = &check.elaboration.scope[position];
         let (value, binder) = (entry.local, entry.binder);
-        let entered = check.elaboration.logs.hypotheses.enter(binder, refined);
+        let entered = check
+            .elaboration
+            .logs
+            .hypotheses
+            .enter(aside, binder, refined);
         let place = check.elaboration.logs.hypotheses.indexed.len() - 1;
         // A join point is no hypothesis: its name is never a value, and
         // inside its own function a call of it is the recursion of the
@@ -2133,10 +2147,11 @@ fn enter_scope(check: &mut Elaborator<'_>) -> Elab<()> {
                 let mut terms = Vec::new();
                 if let Some([_, _, content, part]) = check.access_parts(type_)? {
                     // A content is kept by the value it holds, which is what
-                    // a hole reads.
+                    // a hole reads, read as it stands: filling the index
+                    // decides no part (`kept.rs`).
                     let content = crate::heads::content_value(
                         check,
-                        crate::shapes::Stands::WhereTheStepStands,
+                        crate::shapes::Stands::AsItStands,
                         content,
                     )?
                     .flatten()

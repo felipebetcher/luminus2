@@ -1,0 +1,16 @@
+// values.md, loop, The carried type: a write takes nothing apart, so a
+// content a turn writes opens. The search forgets the cell without reading
+// what it holds, and what the checker knows of the tokens reads the scope
+// aside from the step that asks, keeping no part of the head.
+(Pointer, Access) = std.memory;
+
+counted = function (limit: u64, a: Pointer(u64), access: Access(a, 0))
+    -> (access: Access(a, _), count: u64) {
+    i: u64 = 0;
+    loop again {
+        .Yes = i < limit else { .No { (access = _, count = i) } };
+        mutable a.dereference = i;
+        mutable i = i + 1;
+        again()
+    }
+};
