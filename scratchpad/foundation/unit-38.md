@@ -256,6 +256,10 @@ On `main` (`8143d464c`) and on the branch `unit/38-a-variant-in-a-cell-2`:
   field left to the call computed the call again (LUS9002, the stack):
   fixed in the kernel (`equation.rs`, `named_value`, given the call), with
   `tests/constants/field_left_to_call.lus`.
+- A `match` of the program on a field path inside a type, as the result
+  of a function type a block binds, opened the record in front of the
+  statement where the type's binder is not in scope (LUS9003): fixed in
+  `front::opened_local`, which asks `erased_statement_here`.
 
 - A tuple whose type no binding states, in a branch, is walked late
   under a closed front, so a read in it that needs a cut fails: the cause
