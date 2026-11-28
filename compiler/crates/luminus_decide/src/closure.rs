@@ -320,6 +320,33 @@ impl Closure {
         node
     }
 
+    /// A node the closure holds equal to a head applied to nodes, found
+    /// without making one: a call of the head whose arguments are of the
+    /// same classes, read in the table of signatures as it stood when the
+    /// closure last closed. None where it has none, which says nothing.
+    /// O(the arguments).
+    #[must_use]
+    pub fn congruent_call(&self, head: Head, arguments: &[Node]) -> Option<Node> {
+        let form = &self.heads[head.0 as usize];
+        if form.positions.len() != arguments.len() {
+            return None;
+        }
+        let mut key = Vec::with_capacity(arguments.len() + 1);
+        key.push(head.0);
+        for (position, argument) in form.positions.iter().zip(arguments) {
+            match position {
+                Position::Compared { .. } => key.push(self.class[argument.0 as usize].0),
+                Position::Fixed => key.push(argument.0),
+                Position::Cast { reads } => {
+                    key.push(self.class[argument.0 as usize].0);
+                    key.extend(reads.iter().map(|&at| arguments[at as usize].0));
+                }
+                Position::Skipped => {}
+            }
+        }
+        self.signatures.get(&key).copied()
+    }
+
     /// The head and the arguments of a node; none for a leaf.
     #[must_use]
     pub fn applied(&self, node: Node) -> Option<(Head, &[Node])> {
