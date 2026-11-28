@@ -1163,7 +1163,8 @@ pub(crate) struct Count {
     lambdas: Vec<Lambda>,
     /// How many erased positions stood where the outermost type position
     /// around what is typed now was entered (`Check::enter_type`); none
-    /// outside one. A lambda opens with none.
+    /// outside one. A lambda opens with none, but one that stands in a
+    /// type, which is in that type position whole.
     types: Option<u32>,
     /// What the lambdas of the member captured, judged when it is whole
     /// (`replay/captured.rs`).
@@ -3015,7 +3016,10 @@ impl<'s> Check<'s> {
         // one around it.
         let lambda = framed == Framed::Function;
         if lambda {
-            let types = self.count.types.take();
+            // A lambda that stands in a type is in that type position
+            // whole, so it captures nothing (`language/syntax.md`, What no
+            // lambda captures).
+            let types = self.count.types;
             self.count.lambdas.push(Lambda {
                 locals: self.state.region.locals.len(),
                 kind,
