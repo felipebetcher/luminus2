@@ -231,6 +231,9 @@ Stage 1, the defects and the structures their fixes need, is done.
 
 #### 38. A variant in a cell
 
+Open, in part landed: `scratchpad/foundation/unit-38.md` says what stands
+and what is left.
+
 - **Subject.** Phases 24e:
   - where an access states `.C`, the cell is the record of `.C`, cut
     and mended with a shell that keeps the tag;
