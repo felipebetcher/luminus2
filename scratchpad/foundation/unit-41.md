@@ -41,41 +41,20 @@ function, and `loops.rs` split into writes, labels and loops (`s3 f9`).
 - [x] **An exit of a loop whose head waits, in a branch no value reaches**:
   gone with unit 38 (`meetings.rs`, `End`); `loops/comes_back.lus` under
   `rows-behind-name` holds it.
-- [ ] **The address, the part and the type arguments** of a carried token
-  as parts (below, 1 and 2).
+- [x] **The address and the part** of a carried token as parts
+  (`tests/loops/address_and_part.lus`): a rule of the kernel whose
+  premises are parts rests where its reading of a part meets an unknown
+  (`PartStep::Rests`), and its one driver keeps through the door; a
+  token whose address starts from a part is kept under no root
+  (`Root::Waiting`); `is_whole` answers through the door.
+- [ ] **A type argument as a part** (below, 1).
 - [ ] **C**: the 24g items (half of the first holds:
-  `tests/loops/label_entry.lus`).
+  `tests/loops/label_entry.lus`) (below, 2).
+- [ ] **A request whose address is an unknown** (below, 3).
 
 ## What is left, in order
 
-1. **The address and the part.** Branch `unit/41-address-part` (pushed,
-   on `main` b0dd9a864): `loops.rs`, `parted`, makes every argument of a
-   carried token's type that is no type a part (`tokens::choosing` goes),
-   and `addresses::key` reads the root of a token's address where the
-   step stands. `net=programs` passes (482). `net=meetings pairs=all`
-   fails 201 checks, every one under `through-loop`, in `memory/`
-   (`bytes`, `fields`, `binders`, `variant_starts`, `full`, `in_hand`,
-   `index_record`, `mend_one_value`, `mend_named`), `loops/kept_where_read`
-   and `tokens/shell_other_former`: LUS9003 "did not wait" 202 times,
-   LUS4019 ("an access is not whole") 152, LUS2002 16, LUS4018 13. The
-   rewrite's loop breaks at once and has no call, so every part is kept
-   by the decision; what fails reads a part before the decision. The
-   cause, by the message: a rule of the kernel that reads an access's
-   address or part (the cut, the mend, the address of a field, the frame
-   of a cell) meets the part's unknown inside its walk and refuses
-   `Stuck`, which leaves the walk as a fault (`elaboration.rs`, `blame`);
-   and a decider that asks whether an access is whole reads the part as
-   it stands. Every reading of an address or a part by a step that
-   cannot wait must keep the part first: the elaborator's drivers of
-   those rules (`parts.rs`, `pieces.rs`, `cells.rs`, `tags.rs`) read the
-   token's type through `heads::where_it_stands` before they hand it to
-   the rule, as `heads::cut_pieces` does for the cut it reads. Find the
-   readers from the failures (`-- net=meetings pairs=all memory/bytes`),
-   one at a time. No program of `tests/` shows the two cases where the
-   branch parts from `syntax.md` (an address a call changes that no step
-   of the body searches for, which opens; one the entry wrote over
-   another local); write one of each first.
-2. **A type argument as a part.** With every argument a part, the exit
+1. **A type argument as a part.** With every argument a part, the exit
    of a loop that carries an `Access` is LUS9003 ("the checker wrote a
    term its own rules refuse: Malformed") at the exit `.No { }`:
    ```
@@ -98,7 +77,7 @@ function, and `loops.rs` split into writes, labels and loops (`s3 f9`).
    entry wrote them (`loops.rs`, `signature`, `opened_tuple`), while
    `content: Content(T)` names `T`: a part whose type names an opened
    part is opened with it (`syntax.md`).
-3. **24g** (`scratchpad/foundation/audit/owed.md`, 24g).
+2. **24g** (`scratchpad/foundation/audit/owed.md`, 24g).
    - A token the entry of a label makes, which nothing before it held,
      does not reach the label's body: below, `finish()` is LUS2002. The
      label's signature is fixed before its entry is walked (`labels.rs`,
@@ -168,6 +147,19 @@ function, and `loops.rs` split into writes, labels and loops (`s3 f9`).
      on the path: `count` as it was, `mark` the token the search finds
      where `held.mark` was spent (`carried_operand`, as a token spent and
      given back is found for a carried token itself).
+
+3. **A request whose address is an unknown.** `language/tokens.md`,
+   Where the search runs: a request that mentions an unknown that is no
+   open argument of its call waits for the end of its statement, and is
+   answered there where exactly one token answers it. A request at an
+   address left out is LUS2002 instead, outside a loop too:
+   ```
+   (Pointer, Access) = std.memory;
+   plain = function (a: Pointer(u64), access: Access(a, 0))
+       -> (last: ghost Pointer(u64) = _, access: Access(last, 0) = _) { };
+   ```
+   With the address of a carried token a part, this is what lets an exit
+   give a token whose address opened with its address left out.
 
 Each item lands by `./land.sh` when it passes: `net=programs`, the
 structure test, and `net=meetings pairs=all` where it changes how rules
@@ -357,3 +349,38 @@ written names, the value, what is handed, the opened parts and the
 tokens; an end of a label's entry gives the call of the label over the
 same operands. The rest is in item 3 above, with what the kernel must
 change.
+
+**Round 6, question 1: one place for the drivers.** Every rule of the
+kernel that reads an access's address or part from a part it is handed
+(the cut, the mend, the address of a field; a list, an array, a view,
+its moves, a tag, a cast, an `ap` and `decided` read none yet) is a
+rule whose premises are parts, and the elaborator has one driver of
+those, `parts::driven`: one place. Calls (`moved_through`) compare and
+wait and needed nothing. What says it by a type is on the step, not the
+value: a value that passed the door cannot be a type of its own, since
+the door keeps only what a reading rests on, and a token's address is
+in its type whether a rule reads it or not (keeping every part a value
+mentions keeps the address of every access cut, which is the program
+item 1 opens). So a rule reads each part before it takes it
+(`Parts::reads`, writing nothing), hands what it read to the step that
+takes it (`Parts::Read`), and where the reading meets an unknown the
+step answers `PartStep::Rests` with the part held. The driver must
+match it: a new driver does not compile until it says what it does with
+a reading that rests, and the step cannot refuse for one.
+
+**Question 2: "an access is not whole".** It was `Check::is_whole`, a
+comparison as it stands read two-valued: "not decided" came back as
+"not whole". The kernel now refuses with the unknown it waits on, and
+the elaborator reads it through one reader where the step stands
+(`heads::is_whole`, `DECIDERS`). The arithmetic of parts reads a part
+not decided as an atom; a goal over one waits and is pressed as any.
+
+**Question 4: the pointer walk.** `followed` in
+`tests/loops/address_and_part.lus` was accepted already: an address the
+entry wrote over a written variable followed it. What the item makes
+possible: an address a call changes that no step searches for opens
+(`walked`), and a part changed each turn opens (`halved`, refused on
+`main` with LUS2001 at the call). Where the entry wrote the address
+over a local the loop does not write, `p = start`, a search at `p`
+keeps it at `start`, as `language/values.md` says of a step that reads
+a part where it stands (`started`, LUS4008).

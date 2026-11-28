@@ -114,6 +114,7 @@ impl crate::rules::undecided::sealed::Sealed for Tag {}
 
 impl Parts for Tag {
     type Part = TagPart;
+    type Read = ();
 
     fn asked(&self) -> TagPart {
         match (&self.stated, &self.token) {
@@ -123,12 +124,21 @@ impl Parts for Tag {
         }
     }
 
+    fn reads<'s>(&self, _check: &mut Check<'s>, _part: &Typed) -> Rule<()> {
+        Ok(())
+    }
+
     /// # Errors
     ///
     /// `NotAType`, `Tag` where the token is no access or shell at the
     /// cell holding a value, or a shell whose tag a field may cover, and
     /// what comparing the value with its content refuses.
-    fn taken<'s>(mut self: Box<Self>, check: &mut Check<'s>, part: Typed) -> Rule<PartStep<Self>> {
+    fn taken<'s>(
+        mut self: Box<Self>,
+        check: &mut Check<'s>,
+        part: Typed,
+        (): (),
+    ) -> Rule<PartStep<Self>> {
         match self.asked() {
             TagPart::Type => {
                 check.take(&part)?;

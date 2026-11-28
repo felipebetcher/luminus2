@@ -50,7 +50,7 @@ pub(super) fn mended_at(
         return Ok(None);
     };
     let token_type = crate::pieces::family_at(check, family, [of, at, held_content, part])?;
-    let whole = check.is_whole(token_type, part)?;
+    let whole = crate::heads::is_whole(check, token_type, part)?;
     // The pieces of the cut of what the shell holds, each found.
     // A shell that keeps a constructor was started at it.
     let kept = crate::heads::kept_constructor(check, kept)?;

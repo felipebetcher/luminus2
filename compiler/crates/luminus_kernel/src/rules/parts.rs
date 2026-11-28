@@ -20,6 +20,14 @@
 //! - `Waits`: the comparison of the part's type is blocked (`Waiting`,
 //!   `undecided.rs`): the part is held, not taken, and the rule takes it
 //!   once the driver answered.
+//! - `Rests`: what the rule reads of the part met unknowns not solved
+//!   (`PartRests`): the part is held, not taken, and the rule reads it
+//!   again once the driver answered. A rule reads a part before it takes
+//!   it (`Parts::reads`), writing nothing, and hands what it read to the
+//!   step that takes it, so nothing is done twice and a step never
+//!   refuses for an unknown in what it reads: the driver says what it
+//!   does with one, as it says for a comparison that waits. The kernel's
+//!   own run meets no unknown, and refuses there.
 //! - `Typed`: the rule's part, typed, and its node written.
 //!
 //! The rule's state is one box, an enum of where it stands, each variant
@@ -29,16 +37,18 @@
 //! derives (the cell of a field, the pieces of a cut, the equality a proof
 //! is of) asks conversion alone: those types are written from what the
 //! rule gives, so the check solves nothing, and where it is blocked the
-//! rule cannot go on (`Refusal::Stuck`).
+//! reading answers the unknowns it met (`Rests`).
 //!
 //! Time: O(1) for each part beside the comparison of its type and what
-//! the rule does with it. Space: the parts given, in the box.
+//! the rule does with it, and the reading once more each time it rests.
+//! Space: the parts given, in the box.
 
 use crate::rules::check::Check;
 use crate::rules::run::Refusal;
 use crate::rules::typed::{Expected, Typed};
 use crate::rules::undecided::{Compared, GoesOn, Waiting};
 use crate::rules::value::Value;
+use luminus_terms::Unknown;
 
 type Rule<T> = Result<T, Refusal>;
 
@@ -62,6 +72,9 @@ pub enum PartStep<P: Parts> {
     /// The comparison of the part's type is blocked: boxed, since it is
     /// rare.
     Waits(Box<Waiting<PartWaits<P>>>),
+    /// What the rule reads of the part met unknowns not solved: boxed,
+    /// since it is rare.
+    Rests(Box<PartRests<P>>),
     /// The rule's part, typed.
     Typed(Typed),
 }
@@ -73,16 +86,35 @@ pub trait Parts: crate::rules::undecided::sealed::Sealed + Sized {
     /// Which part the rule asks, for its driver.
     type Part: Copy;
 
+    /// What the rule reads of the part before it takes it, which the step
+    /// that takes it is handed: `()` where it reads nothing.
+    type Read;
+
     /// The part it asks next.
     fn asked(&self) -> Self::Part;
 
-    /// Takes the part asked, its type compared, and answers the next
-    /// step.
+    /// What the rule reads of the part asked, its type compared, where
+    /// the part stands: what it checks of the part's type against what
+    /// it derives. It writes nothing, so it is read again where it met an
+    /// unknown not solved (`PartStep::Rests`).
+    ///
+    /// # Errors
+    ///
+    /// What the rule refuses of the part, and the unknown it met.
+    fn reads<'s>(&self, check: &mut Check<'s>, part: &Typed) -> Rule<Self::Read>;
+
+    /// Takes the part asked, with what was read of it, and answers the
+    /// next step.
     ///
     /// # Errors
     ///
     /// What the rule refuses of the part.
-    fn taken<'s>(self: Box<Self>, check: &mut Check<'s>, part: Typed) -> Rule<PartStep<Self>>;
+    fn taken<'s>(
+        self: Box<Self>,
+        check: &mut Check<'s>,
+        part: Typed,
+        read: Self::Read,
+    ) -> Rule<PartStep<Self>>;
 }
 
 /// A rule asks a part: the position of the part is entered.
@@ -97,6 +129,17 @@ pub struct PartAsking<P: Parts> {
 pub struct PartWaits<P: Parts> {
     asking: PartAsking<P>,
     part: Typed,
+}
+
+/// Where a rule whose premises are parts stopped at what it reads of a
+/// part: the step that asked, the part it was given, not taken, and the
+/// unknowns the reading met not solved, and the one it stopped at.
+#[must_use]
+pub struct PartRests<P: Parts> {
+    asking: PartAsking<P>,
+    part: Typed,
+    met: Vec<Unknown>,
+    stopped: Unknown,
 }
 
 impl<P: Parts> PartStep<P> {
@@ -144,7 +187,7 @@ impl<'s, P: Parts> PartAsking<P> {
             PartAt::Fits(type_) => check.fit_or_waits(type_, part.type_())?,
         };
         match compared {
-            Compared::Holds => self.rule.taken(check, part),
+            Compared::Holds => self.read_and_taken(check, part),
             Compared::Waits(blocked, comparison) => Ok(PartStep::Waits(Box::new(Waiting::new(
                 PartWaits { asking: self, part },
                 blocked,
@@ -152,13 +195,59 @@ impl<'s, P: Parts> PartAsking<P> {
             )))),
         }
     }
+
+    /// The part, its type compared, read and then taken; where the
+    /// reading meets an unknown not solved, the step rests on what it met.
+    fn read_and_taken(self, check: &mut Check<'s>, part: Typed) -> Rule<PartStep<P>> {
+        let start = check.reading_starts();
+        match self.rule.reads(check, &part) {
+            Ok(read) => self.rule.taken(check, part, read),
+            Err(Refusal::Stuck(on)) => {
+                let mut met = check.rested_on(start);
+                if !met.contains(&on) {
+                    met.push(on);
+                }
+                Ok(PartStep::Rests(Box::new(PartRests {
+                    asking: self,
+                    part,
+                    met,
+                    stopped: on,
+                })))
+            }
+            Err(refusal) => Err(refusal),
+        }
+    }
+}
+
+impl<'s, P: Parts> PartRests<P> {
+    /// The unknowns the reading met not solved.
+    pub fn met(&self) -> &[Unknown] {
+        &self.met
+    }
+
+    /// The part read again, once the driver gave a value to what the
+    /// reading met.
+    ///
+    /// # Errors
+    ///
+    /// What the rule refuses of the part.
+    pub fn again(self, check: &mut Check<'s>) -> Rule<PartStep<P>> {
+        self.asking.read_and_taken(check, self.part)
+    }
+
+    /// The rule cannot go on: the part is given up, and the refusal is the
+    /// unknown the reading stopped at.
+    pub fn refused(self, check: &mut Check<'s>) -> Refusal {
+        check.given_up(self.part);
+        Refusal::Stuck(self.stopped)
+    }
 }
 
 impl<P: Parts> GoesOn for PartWaits<P> {
     type Step = PartStep<P>;
 
     fn go_on<'s>(self, check: &mut Check<'s>) -> Rule<PartStep<P>> {
-        self.asking.rule.taken(check, self.part)
+        self.asking.read_and_taken(check, self.part)
     }
 }
 

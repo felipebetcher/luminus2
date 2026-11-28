@@ -207,6 +207,7 @@ impl crate::rules::undecided::sealed::Sealed for View {}
 
 impl Parts for View {
     type Part = ViewPart;
+    type Read = ();
 
     fn asked(&self) -> ViewPart {
         match self.values.len() < self.count {
@@ -215,12 +216,21 @@ impl Parts for View {
         }
     }
 
+    fn reads<'s>(&self, _check: &mut Check<'s>, _part: &Typed) -> Rule<()> {
+        Ok(())
+    }
+
     /// # Errors
     ///
     /// `NotAType`, `Mismatch` where the type stated is no `Pointer`,
     /// `View` where a value is not of its binder's type or the type
     /// stated is not the value's at them.
-    fn taken<'s>(mut self: Box<Self>, check: &mut Check<'s>, part: Typed) -> Rule<PartStep<Self>> {
+    fn taken<'s>(
+        mut self: Box<Self>,
+        check: &mut Check<'s>,
+        part: Typed,
+        (): (),
+    ) -> Rule<PartStep<Self>> {
         let given: Vec<Value> = self.values.iter().map(|(_, value)| *value).collect();
         match self.asked() {
             ViewPart::Value(_) => {
@@ -279,6 +289,7 @@ impl crate::rules::undecided::sealed::Sealed for Viewed {}
 
 impl Parts for Viewed {
     type Part = ViewedPart;
+    type Read = ();
 
     fn asked(&self) -> ViewedPart {
         match self.stated {
@@ -287,11 +298,20 @@ impl Parts for Viewed {
         }
     }
 
+    fn reads<'s>(&self, _check: &mut Check<'s>, _part: &Typed) -> Rule<()> {
+        Ok(())
+    }
+
     /// # Errors
     ///
     /// `NotAType`, `View` where the two accesses are not one cell at a
     /// view, and what comparing them refuses.
-    fn taken<'s>(mut self: Box<Self>, check: &mut Check<'s>, part: Typed) -> Rule<PartStep<Self>> {
+    fn taken<'s>(
+        mut self: Box<Self>,
+        check: &mut Check<'s>,
+        part: Typed,
+        (): (),
+    ) -> Rule<PartStep<Self>> {
         match self.stated {
             None => {
                 check.take(&part)?;

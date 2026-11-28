@@ -1464,6 +1464,19 @@ const DECIDERS: &[Decider] = &[
             "the one reader of the constructor a shell keeps where a step stands",
         )],
     ),
+    // Whether a token is whole is read so too: the kernel's answer
+    // refuses with the unknown it waits on, and the one reader keeps a
+    // part of a head it reaches. Read as it stood, a carried access's part
+    // was "not whole" and every cut, mend and write of a whole cell after
+    // it was LUS4019 (unit 41).
+    (
+        ".is_whole(",
+        "luminus_elaborator/",
+        &[(
+            "luminus_elaborator/src/heads.rs free is_whole",
+            "the one reader of whether a part is the whole where a step stands",
+        )],
+    ),
     (
         "check.alone(",
         "luminus_elaborator/",
