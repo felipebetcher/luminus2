@@ -3309,6 +3309,20 @@ impl<'s> Check<'s> {
         self.state.region.forget_met();
     }
 
+    /// How many unknowns the readings in work have met so far, for a
+    /// memo filled inside a reading to take back what it met
+    /// (`unmet_since`). O(1).
+    pub fn met_so_far(&self) -> usize {
+        self.state.region.met_length()
+    }
+
+    /// Takes back the unknowns met since `length`: what a memo filled
+    /// inside a reading read, which no answer of that reading rests on.
+    /// O(1).
+    pub fn unmet_since(&mut self, length: usize) {
+        self.state.region.unmet(length);
+    }
+
     /// Keeps of the unknowns met those made before the first `made`: an
     /// attempt given up drops those it made, and keeps what its answer
     /// rests on.

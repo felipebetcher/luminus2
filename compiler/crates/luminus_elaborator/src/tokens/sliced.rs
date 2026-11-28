@@ -68,7 +68,11 @@ fn array(check: &mut Elaborator<'_>, held: &Held) -> Elab<Option<Array>> {
     let Some(shape) = crate::arrays::array_type(check, of)? else {
         return Ok(None);
     };
-    let cells = match crate::heads::content_value(check, content)? {
+    let cells = match crate::heads::content_value(
+        check,
+        crate::shapes::Stands::WhereTheStepStands,
+        content,
+    )? {
         Some(cells) => cells,
         None => return Ok(None),
     };
@@ -432,7 +436,9 @@ pub(super) fn mended(
     // The content mended; an access asked `.Uninitialized` is mended to
     // its cells each `.Uninitialized`, then gathered.
     let asked_cells = match content {
-        Some(content) => crate::heads::content_value(check, content)?,
+        Some(content) => {
+            crate::heads::content_value(check, crate::shapes::Stands::WhereTheStepStands, content)?
+        }
         None => None,
     };
     let (content, gathered) = match asked_cells {
@@ -572,7 +578,14 @@ fn content_mended(check: &mut Elaborator<'_>, lists: &Lists, order: &[Piece]) ->
         let position = content_position(check, &piece.held)?;
         let content = argument_of(check, piece.held.type_, position)?;
         contents.push(
-            match (piece.cell, crate::heads::content_value(check, content)?) {
+            match (
+                piece.cell,
+                crate::heads::content_value(
+                    check,
+                    crate::shapes::Stands::WhereTheStepStands,
+                    content,
+                )?,
+            ) {
                 (true, _) => Some(content),
                 (false, Some(Some(cells))) => Some(cells),
                 (false, Some(None)) => {

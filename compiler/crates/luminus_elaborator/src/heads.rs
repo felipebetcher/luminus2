@@ -635,15 +635,22 @@ fn keeps(check: &mut Elaborator<'_>, unknown: Unknown) -> Elab<bool> {
     }
 }
 
-/// What a content is where a step reads it (`Check::content_value`):
-/// `.Uninitialized` as none, `.Initialized(v)` as `v`, nothing where it is
-/// no constructor. It reads where it stands (`where_it_stands`). The one
-/// reader of a content in the elaborator (`luminus_cli/tests/structure.rs`).
+/// What a content is (`Check::content_value`): `.Uninitialized` as none,
+/// `.Initialized(v)` as `v`, nothing where it is no constructor. A step
+/// that takes it apart reads it where it stands (`where_it_stands`); one
+/// whose answer decides no part reads it as it stands. The one reader of
+/// a content in the elaborator (`luminus_cli/tests/structure.rs`).
 pub(crate) fn content_value(
     check: &mut Elaborator<'_>,
+    stands: crate::shapes::Stands,
     content: Value,
 ) -> Elab<Option<Option<Value>>> {
-    where_it_stands(check, |check| Ok(check.content_value(content)?))
+    match stands {
+        crate::shapes::Stands::AsItStands => Ok(check.content_value(content)?),
+        crate::shapes::Stands::WhereTheStepStands => {
+            where_it_stands(check, |check| Ok(check.content_value(content)?))
+        }
+    }
 }
 
 /// The constructor a content holds at the cell of type `of`

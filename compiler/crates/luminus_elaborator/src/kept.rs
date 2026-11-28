@@ -17,8 +17,21 @@
 //! read again (`reads_kept`), so the runner's net of that tuning shows an
 //! answer read beyond what it rested on.
 //!
+//! **A memo filled inside a reading.** The kernel notes each unknown a
+//! reading meets, and a step that cannot wait keeps each part of a
+//! loop's head its reading met (`heads::where_it_stands`). A memo of the
+//! elaborator, the index of the scope, is filled where some reading first
+//! asks it, which the shortcut decides: with it on, once and often
+//! before; with it off, again inside each reading that asks. So filling
+//! it is set aside from the reading around it (`aside`), which takes back
+//! what the filling met, and it reads as it stands, keeping no part. Its
+//! writer takes an `Aside`, which only `aside` makes. A reading that uses
+//! an entry meets what the entry names where it reads it, whichever run
+//! filled the memo, as the kernel's answers tell the reading in work what
+//! they rested on only where they are read (`Region::answer`).
+//!
 //! Cost: a stamp is one word; whether it holds is O(the refinements in
-//! force).
+//! force). A filling set aside costs one truncation of the record.
 
 use luminus_kernel::{ReadUnder, ReadingStart};
 
@@ -59,4 +72,21 @@ impl Stamp {
 /// rested on.
 pub(crate) fn reads_kept(check: &Elaborator<'_>) -> bool {
     check.limits().tuning.shortcuts.kept
+}
+
+/// A memo is being filled aside from the reading around it: the proof
+/// of it, which only `aside` makes.
+pub(crate) struct Aside(());
+
+/// Fills a memo aside from the reading in work: what `fill` meets is
+/// taken back from the kernel's record of what that reading rests on
+/// (the top of this module). O(1) beside `fill`.
+pub(crate) fn aside<'s, T>(
+    check: &mut Elaborator<'s>,
+    fill: impl FnOnce(&mut Elaborator<'s>, &Aside) -> T,
+) -> T {
+    let met = check.met_so_far();
+    let filled = fill(check, &Aside(()));
+    check.unmet_since(met);
+    filled
 }

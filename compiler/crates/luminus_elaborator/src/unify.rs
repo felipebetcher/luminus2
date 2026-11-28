@@ -1861,9 +1861,14 @@ impl Hypotheses {
         self.lowest = self.lowest.min(kept);
     }
 
-    /// Enters a binder under a refinement; the number it is entered
-    /// under.
-    fn enter(&mut self, binder: u32, refined: Option<luminus_kernel::Refinement>) -> u32 {
+    /// Enters a binder under a refinement, aside from the reading in work
+    /// (`kept.rs`); the number it is entered under.
+    fn enter(
+        &mut self,
+        _: &crate::kept::Aside,
+        binder: u32,
+        refined: Option<luminus_kernel::Refinement>,
+    ) -> u32 {
         self.entered += 1;
         self.indexed.push(Indexed {
             binder,
@@ -1976,6 +1981,11 @@ fn enter_hypotheses(check: &mut Elaborator<'_>, _: &Own) -> Elab<()> {
 /// Enters the hypotheses and the tokens of the binders of the scope
 /// where the walk stands that are not entered yet.
 fn enter_scope(check: &mut Elaborator<'_>) -> Elab<()> {
+    crate::kept::aside(check, entered_scope)
+}
+
+/// `enter_scope`, set aside from the reading around it (`kept.rs`).
+fn entered_scope(check: &mut Elaborator<'_>, aside: &crate::kept::Aside) -> Elab<()> {
     let run = &mut check.elaboration;
     let mut kept = run.indexed_standing(&run.logs.hypotheses.indexed, |indexed| indexed.binder);
     if !crate::kept::reads_kept(check) {
@@ -2032,7 +2042,11 @@ fn enter_scope(check: &mut Elaborator<'_>) -> Elab<()> {
     for position in kept..check.elaboration.scope.len() {
         let entry = &check.elaboration.scope[position];
         let (value, binder) = (entry.local, entry.binder);
-        let entered = check.elaboration.logs.hypotheses.enter(binder, refined);
+        let entered = check
+            .elaboration
+            .logs
+            .hypotheses
+            .enter(aside, binder, refined);
         let place = check.elaboration.logs.hypotheses.indexed.len() - 1;
         // A join point is no hypothesis: its name is never a value, and
         // inside its own function a call of it is the recursion of the
@@ -2133,10 +2147,15 @@ fn enter_scope(check: &mut Elaborator<'_>) -> Elab<()> {
                 let mut terms = Vec::new();
                 if let Some([_, _, content, part]) = check.access_parts(type_)? {
                     // A content is kept by the value it holds, which is what
-                    // a hole reads.
-                    let content = crate::heads::content_value(check, content)?
-                        .flatten()
-                        .unwrap_or(content);
+                    // a hole reads, read as it stands: filling the index
+                    // decides no part (`kept.rs`).
+                    let content = crate::heads::content_value(
+                        check,
+                        crate::shapes::Stands::AsItStands,
+                        content,
+                    )?
+                    .flatten()
+                    .unwrap_or(content);
                     for (term, spoken) in [(part, Spoken::Part), (content, Spoken::Content)] {
                         let side = match side_of(check, term)? {
                             Side::Other if waits_on_a_part(check, term)? => Side::Waiting,
@@ -2569,9 +2588,7 @@ pub(crate) fn live_held(check: &mut Elaborator<'_>) -> Elab<Vec<(usize, crate::t
             }
             continue;
         }
-        // A record opened into names that its value does not name is
-        // read through those names.
-        if !token.path.is_empty() && crate::tokens::index::opened_into_names(check, token.local) {
+        if read_through_names(check, token.local, &token.path) {
             continue;
         }
         if spent_whole(check, token.local, &token.path, token.type_)?.is_some() {
@@ -2639,6 +2656,18 @@ pub(crate) fn spent_whole(
         crate::unify::give_fitted(check, &mut telescope, field_value)?;
     }
     Ok(last)
+}
+
+/// Whether the token at `path` of `local` is a field of a record a
+/// statement opened into names that its value does not name: it is read
+/// through those names, so the field is no token of its own, and the
+/// field and its name are not two tokens. O(the uses of the local).
+pub(crate) fn read_through_names(
+    check: &mut Elaborator<'_>,
+    local: luminus_kernel::Local,
+    path: &[u32],
+) -> bool {
+    !path.is_empty() && crate::tokens::index::opened_into_names(check, local)
 }
 
 /// The name a statement gave the field at `path` of a record it opened:

@@ -51,6 +51,18 @@ function, and `loops.rs` split into writes, labels and loops (`s3 f9`).
   an open address chooses nothing; the request is answered as a former
   with no address is, all its answers at one address
   (`tokens/address.rs`, `at_open_address`).
+- [x] **The facts of tokens under a head that waits** (`main` b8fc6823e):
+  the closing run failed at ded008eb9 (the address and the part) on
+  `tokens/what_the_checker_knows` under `through-loop`; the one reader by
+  root reads the tokens kept under no root, the reader by term the parts
+  not decided (`unify.rs`, `tokens_at`, `Side::Waiting`).
+- [x] **Three defects a type argument as a part showed** (branch
+  `unit/41-type-argument-part`, `tests/loops/written_cell.lus`): a cell
+  asked empty is forgotten without reading it (`tokens/moves.rs`,
+  `content_taken`); the facts read a record opened into names through its
+  names (`unify::read_through_names`); the index of the scope is filled
+  aside from the reading that asks it (`kept.rs`, `aside`), the shortcut
+  that answered `halved` otherwise.
 - [ ] **A type argument as a part** (below, 1).
 - [ ] **C**: the 24g items (half of the first holds:
   `tests/loops/label_entry.lus`) (below, 2).
@@ -59,45 +71,46 @@ function, and `loops.rs` split into writes, labels and loops (`s3 f9`).
 
 1. **A type argument as a part.** `loops.rs`, `parted`: a part is every
    argument but a type (`parts.push(!matches!(..., Value::Sort(..)))`).
-   With every argument a part (`parts.push(true)`), measured on `main`
-   c7c063660: `total` below passes (the conversion of one unknown at one
-   spine with itself, landed with the address, kept `T` where it opened),
-   but `loops/kept_where_read` (`stored`) and `memory/locals` are LUS9003
-   `Malformed` at the exit `.No { }`, and `loops/address_and_part`
-   (`halved`) answers otherwise under the tuning with no shortcut, no
-   collection and the smallest stacks.
-   ```
-   (Pointer, Access) = std.memory;
-   total = function (at: Pointer(u64), v: ghost u64, h: Access(at, v), n: u64)
-       -> (h: Access(at, v), last: u64) {
-       i: u64 = 0;
-       loop step {
-           .Yes = i < n else { .No { } };
-           mutable i = i + 1;
-           step()
-       };
-       (h = _, last = i)
-   };
-   ```
-   The cause, as far as read: the opened binder holds a field for every
-   part at its type at the entry (`loops.rs`, `signature`,
-   `opened_tuple`: `Content(u64)`), while a part's unknown is of the type
-   of its place in the former read over the unknowns before it
-   (`part_unknowns`: `Content(T)`). Where `T` opens, the content opens
-   with it (`syntax.md`: a part whose type names an opened part is
-   opened with it) and is solved to its field, of `Content(u64)`, where
-   its unknown asks `Content(opened.T)`: `solve` fails and
-   `heads::decide` answers `Malformed`. So the order is the former's
-   telescope: the field of a part is typed over the fields before it,
-   a kept part read as its value and an opened one as its field, which
-   is known only at the decision. What to build: the opened binder's
-   type an unknown solved at the decision to that telescope (as the top
-   of `heads.rs` says it is), not the tuple at the entry; and why `T`
-   opens in `stored` at all (no call changes it) is the first thing to
-   read, with the round's comparison printed (`heads::holds`).
-   A type argument that changes each turn passes the budget of steps,
-   on `main` too, whether `T` is a part or not; with the result of
-   `grow` `Box(T, x)` it passes:
+   With every argument a part (`parts.push(true)`), on the branch's three
+   fixes and the two below, every program of `loops/`, `tokens/` and
+   `memory/locals` passes under every tuning, and so do all 487 programs.
+   What `T` did in `stored` was no opening: keeping `T` through the door
+   woke the exit's step that gives its tuple (`meetings::give`) before the
+   exits' meeting was decided, since it waited on the unknown the type of
+   the end waits on, here `T`, and `give` found no decision (`Malformed`).
+   It must wait on the meeting's own result, which only the decision
+   solves (`meetings.rs`, `end`: `waits_on(result)` before
+   `waits_on(expected)`). Second, `heads::holds` compares a part only
+   where the type of its place at the call converts with the candidate's
+   (item 3 below).
+   What stays: where `T` opens, a part whose type names it opens with it,
+   and its field must be typed over `T`'s field. The opened binder is a
+   tuple typed at the entry (`opened_tuple`), so `grows` with `T` a part
+   is LUS9003 ("gave an unknown a value it may not hold"). Tried: the
+   opened binder's type is the gate itself, solved by the decision to the
+   telescope (each field the type of its place read over the arguments
+   before it, an opened part as its field, any other as its value at the
+   entry), in each round's attempt and at the end. It breaks readings in
+   the body: a part a step keeps can no longer be solved while the
+   binder's type is an unknown (`solve_to_spine` waits), and `stored`
+   and `halved` become LUS4008 ("not of one type"). The next design to
+   try: one erased binder per part in place of one tuple, each typed over
+   the parts before it through their unknowns, each unknown a function of
+   the written variables and the part binders up to its own, so the
+   binder types are known terms and the decision only solves unknowns.
+   Programs, beside `grows` below: `stored` (LUS2001 at the call),
+   `memory/locals`, `halved` under every tuning.
+   A type argument that changes each turn (`grows`) passed the budget of
+   steps on `main`, whether `T` is a part or not. Measured: every sample
+   of the run's stack is in one comparison of the head's decision
+   (`heads::holds`, `same_part`): the part `x` at the call is `[x]`, a
+   `List(Natural)`, and its candidate `0`, a `Natural`. Two values of two
+   types, which conversion reads as numbers (`linear_one`, `layers`,
+   `cancelled`) and never ends: with `--budget steps=N` for N of 1, 4 and
+   16 million, the run stops at N each time. The loop is walked once and
+   nothing is walked again for each turn. The fix, on its own branch:
+   `holds` compares only where the types convert; with `T` no part,
+   `grows` is then LUS2001 at the call.
    ```
    external Box: function (T: Type, x: T) -> tracked Type;
    external grow: function (T: ghost Type = _, x: ghost T = _, b: Box(T, x) = _)
@@ -113,6 +126,11 @@ function, and `loops.rs` split into writes, labels and loops (`s3 f9`).
        }
    };
    ```
+   A write at an address that decided equality proves the access's
+   (`b` with `Equal(b, a)` in scope) still keeps the content: the cast
+   written in front reads it, though it stands alike on both sides
+   (`casts.rs`, `cast_where_equal`, `solved_beside` through the door).
+
 2. **24g** (`scratchpad/foundation/audit/owed.md`, 24g).
    - A token the entry of a label makes, which nothing before it held,
      does not reach the label's body: below, `finish()` is LUS2002. The
@@ -416,3 +434,22 @@ opened leaves the content a field whose type names a `T` that is no
 longer what the field says. The order that decides the parts of one
 token is the former's telescope, and nothing says it yet: the opened
 binder's type is fixed before the body.
+
+**`started`: an address copied to a local before a loop.** `p = start`,
+then a loop that writes `p` and searches at it, is LUS4008 at the first
+search: the search reads the address part where it stands, so the part is
+kept at its first candidate, `start`, and inside the body `p` is a binder
+no hypothesis ties to `start`. To be accepted the program carries the
+variable the access's address was written over: `mutable start = next`
+in place of a copy, as `followed` does. The message does not say it: it
+names two addresses neither the same nor apart, not that the head kept
+the address at `start`. The text refuses a program that is plainly right:
+`values.md` keeps a part a step reads "its value at the entry", the first
+candidate, even where the step's own comparison names a later candidate
+under which it holds at every turn (`p` follows the written `p`, whose
+value at the entry is the address). A rule that keeps the first candidate
+under which the step's reading holds (kept, then each written variable in
+the order of their bindings) is decided where the step stands, reads no
+order of calls, and would accept `started`; a call that gives the part another
+value still does not fit. News for the owner of the project.
+
