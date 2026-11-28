@@ -143,6 +143,9 @@ struct Crossing {
     /// The outside local it is or stands for, by which it is named after.
     origin: Option<luminus_kernel::Local>,
     type_: Value,
+    /// While the ends are walked, the parts opened so far, which the
+    /// requests of the next end hold open; from the decision on, what
+    /// opens, read again over every end.
     opened: Vec<Vec<u32>>,
 }
 
@@ -667,17 +670,59 @@ fn open_arguments(
 }
 
 /// Where no token answers a request, the token of its former that keeps
-/// the most of it: the live one, not answered already at this end, whose
-/// parts that differ are among those of every other. LUS4023 where none
-/// is of the former, or none keeps the most.
+/// the most of it (`keeping_most`). LUS4023 where none is of the former,
+/// or none keeps the most.
 fn kept_most(
     check: &mut Elaborator<'_>,
     node: Node,
     (type_, opened): (Value, &[Vec<u32>]),
     (answered, given): (&[Held], Option<luminus_kernel::Local>),
 ) -> Elab<Held> {
+    match most(check, (type_, opened), (answered, given))? {
+        Most::One(held) => Ok(held),
+        Most::None => Err(missing(check, node)),
+        Most::Several => Err(check.elaboration.error_found_by(
+            Code::TokensDifferWherePathsMeet,
+            "syntax.md#where-paths-meet",
+            at_node(node),
+            Message::new(
+                "two tokens here could be the one the first path of the `match` leaves, and neither keeps more of it: use one before the end",
+            ),
+        )),
+    }
+}
+
+/// The token of the former of `type_` that keeps the most of it where the
+/// walk stands, none where none does or two keep as much: a loop's head
+/// reads it at a call, and the call says what is wrong when it is made.
+pub(crate) fn keeping_most(
+    check: &mut Elaborator<'_>,
+    type_: Value,
+    answered: &[Held],
+) -> Elab<Option<Held>> {
+    Ok(match most(check, (type_, &[]), (answered, None))? {
+        Most::One(held) => Some(held),
+        Most::None | Most::Several => None,
+    })
+}
+
+/// Which token keeps the most of a type.
+enum Most {
+    One(Held),
+    None,
+    Several,
+}
+
+/// The live token of the former of `type_`, not answered already and not
+/// the value given, whose parts that differ from `type_` with `opened`
+/// open are among those of every other.
+fn most(
+    check: &mut Elaborator<'_>,
+    (type_, opened): (Value, &[Vec<u32>]),
+    (answered, given): (&[Held], Option<luminus_kernel::Local>),
+) -> Elab<Most> {
     let Some(former) = crate::tokens::token_head(check, type_)? else {
-        return Err(missing(check, node));
+        return Ok(Most::None);
     };
     let mut candidates: Vec<(Held, Vec<Vec<u32>>)> = Vec::new();
     for (_, held) in crate::unify::live_held(check)? {
@@ -702,18 +747,11 @@ fn kept_most(
             (0..candidates.len()).all(|other| covers(&candidates[one].1, &candidates[other].1))
         })
         .collect();
-    match best[..] {
-        [one] => Ok(candidates.swap_remove(one).0),
-        [] if candidates.is_empty() => Err(missing(check, node)),
-        _ => Err(check.elaboration.error_found_by(
-            Code::TokensDifferWherePathsMeet,
-            "syntax.md#where-paths-meet",
-            at_node(node),
-            Message::new(
-                "two tokens here could be the one the first path of the `match` leaves, and neither keeps more of it: use one before the end",
-            ),
-        )),
-    }
+    Ok(match best[..] {
+        [one] => Most::One(candidates.swap_remove(one).0),
+        [] if candidates.is_empty() => Most::None,
+        _ => Most::Several,
+    })
 }
 
 /// The error of a token the first end leaves that this one has none of.
@@ -830,7 +868,7 @@ fn names_inside(check: &mut Elaborator<'_>, value: Value, depth: usize) -> Elab<
 /// The arguments of a former, a constructor or a declared member called
 /// on them, read before any definition in it is unfolded; none for any
 /// other value.
-fn arguments(check: &mut Elaborator<'_>, value: Value) -> Elab<Option<Vec<Value>>> {
+pub(crate) fn arguments(check: &mut Elaborator<'_>, value: Value) -> Elab<Option<Vec<Value>>> {
     let (Shape::Rigid(_, Some(arguments)), _) = check.shape(value)? else {
         return Ok(None);
     };
@@ -855,7 +893,11 @@ fn same_head(check: &mut Elaborator<'_>, one: Value, other: Value) -> Elab<bool>
 
 /// The types of the binders of the head of a value called on `values`,
 /// each under the values before it.
-fn argument_types(check: &mut Elaborator<'_>, value: Value, values: &[Value]) -> Elab<Vec<Value>> {
+pub(crate) fn argument_types(
+    check: &mut Elaborator<'_>,
+    value: Value,
+    values: &[Value],
+) -> Elab<Vec<Value>> {
     let forced = check.force(value)?;
     let Some(declared) = check.head_type(forced)? else {
         return Err(luminus_kernel::Wrong::Malformed.into());
@@ -873,7 +915,11 @@ fn argument_types(check: &mut Elaborator<'_>, value: Value, values: &[Value]) ->
 }
 
 /// The part of a value at a path, and the type of its binder there.
-fn part_at(check: &mut Elaborator<'_>, value: Value, path: &[u32]) -> Elab<Option<(Value, Value)>> {
+pub(crate) fn part_at(
+    check: &mut Elaborator<'_>,
+    value: Value,
+    path: &[u32],
+) -> Elab<Option<(Value, Value)>> {
     let mut at = value;
     let mut type_ = None;
     for &step in path {
@@ -955,6 +1001,39 @@ pub(crate) fn decide(check: &mut Elaborator<'_>, node: Node, meeting: usize) -> 
             meeting.ends.len(),
         )
     };
+    // What opens is read again now that every end is walked, the ends in
+    // the order walked: a part that names a local of the meeting, then
+    // each part an end's answer differs at. What the walk opened so far
+    // served its requests only: a part of a loop's head that an end held
+    // named the body's binders then, and is decided only once the body
+    // is (`heads.rs`).
+    let depth = check.elaboration.meetings[meeting].depth;
+    for at in 0..count {
+        let type_ = check.elaboration.meetings[meeting]
+            .crossing
+            .as_ref()
+            .unwrap()[at]
+            .type_;
+        let mut opened = Vec::new();
+        if let Some(arguments) = arguments(check, type_)? {
+            for (position, argument) in arguments.into_iter().enumerate() {
+                inside(check, argument, depth, vec![position as u32], &mut opened)?;
+            }
+        }
+        for end in 0..ends {
+            let Some(answer) = check.elaboration.meetings[meeting].ends[end]
+                .as_ref()
+                .map(|answers| answers[at].type_)
+            else {
+                continue;
+            };
+            let differ = differing(check, type_, &opened, answer)?;
+            opened.extend(differ);
+        }
+        if let Some(crossing) = check.elaboration.meetings[meeting].crossing.as_mut() {
+            crossing[at].opened = opened;
+        }
+    }
     // An outside token every end left as it was does not cross.
     let mut crosses = Vec::with_capacity(count);
     for at in 0..count {

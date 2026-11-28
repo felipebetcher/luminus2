@@ -447,6 +447,12 @@ loop adds:
 - What the body asks at a call waits on what the call gives. The body is read
   once, with the opened parts as unknowns. Which order the calls are met in
   changes nothing.
+- A step that takes a value apart where it stands cannot wait: the rest of
+  its block is read under what it takes apart. A read of a cell is one, since
+  it takes apart the equation of what it read. A part such a step reads is
+  kept, its value at the entry, and a call that gives it another value is
+  LUS2001 at the call. Where a turn changes it, the loop's list states the
+  token as an invariant.
 
 ```
 counted: u64 = 0;                   // a `Tally(0, .Nil)` is in scope
@@ -463,14 +469,38 @@ type differ from the entry. The count was `0` at the entry, as `counted` was,
 so it follows `counted`. The items open to a value with no name. The body is
 read with `Tally(natural(counted), items)`, and the call fits.
 
+A read in the body keeps what it reads:
+
+```lus
+(Pointer, Access) = std.memory;
+
+total = function (at: Pointer(u64), v: ghost u64, h: Access(at, v), n: u64)
+    -> (h: Access(at, v), last: u64) {
+    i: u64 = 0;
+    last: u64 = 0;
+    loop step {
+        .Yes = i < n else { .No { } };
+        mutable last = at.dereference;  // the content of `h` is kept: `.Initialized(v)`
+        mutable i = i + 1;
+        step()                          // fits: the content is the same
+    };
+    (h = _, last = last)
+};
+```
+
+Had the body written `mutable at.dereference = i;` after the read, the
+call would give `.Initialized(i)` where `.Initialized(v)` is kept: LUS2001
+at `step()`.
+
 **What is written.** What no call changes, and what follows a written
 variable, is kept of the type at the entry. The rest is opened. A relation
 that the entry does not show is written as an invariant. In `fill` below the
 content is `[.Uninitialized; n]` at the entry and a prefix of `i` cells filled
 at every call, which the meeting opens to a value with no name. Where an
-opened part is too little for the body or for what follows the loop, the
-error stands where more is asked, a read of a cell not full or a result that
-asks a content, with a note at the call that opened it. Its fix states the
+opened part is too little for a step of the body that waits on it or for
+what follows the loop, the error stands where more is asked, a proof that
+reads it, a read of a cell not full after the loop or a result that asks a
+content, with a note at the call that opened it. Its fix states the
 invariant.
 
 A buffer filled by a loop has its access as an invariant:

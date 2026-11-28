@@ -586,7 +586,8 @@ pub(crate) fn cast_where_equal(
     expected: Value,
 ) -> Elab<Result<Typed, Typed>> {
     let found = typed.type_();
-    if !solved_beside(check, found, expected)? {
+    // The cast is written here, so the two types are read where it stands.
+    if !crate::heads::where_it_stands(check, |check| solved_beside(check, found, expected))? {
         return Ok(Err(typed));
     }
     let mut pairs = Vec::new();

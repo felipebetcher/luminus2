@@ -2268,13 +2268,20 @@ pub(crate) enum Operand {
     /// No part: the binder is left out, as a call that does not give it
     /// leaves it, at the node it is blamed at.
     LeftOut(Node),
+    /// The tuple of values the checker read, at the type of the binder,
+    /// with the node it is blamed at: the opened parts a loop's call gives
+    /// (`heads.rs`).
+    Values { node: Node, values: Vec<Value> },
 }
 
 impl Operand {
     /// The node of the source it stands for.
     pub(crate) fn node(&self) -> Node {
         match self {
-            Self::Node(node) | Self::Walked { node, .. } | Self::LeftOut(node) => *node,
+            Self::Node(node)
+            | Self::Walked { node, .. }
+            | Self::LeftOut(node)
+            | Self::Values { node, .. } => *node,
         }
     }
 }
@@ -2442,6 +2449,16 @@ fn fill_and_call(
             Some(Operand::Walked { node: at, part }) => {
                 stand_at(check, at_node(at));
                 checked(check, at, part, parameter.expected).map(Answer::from)
+            }
+            Some(Operand::Values { node: at, values }) => {
+                stand_at(check, at_node(at));
+                let count = values.len();
+                crate::call::tupled(check, parameter.expected, count, |check, field| {
+                    let part = values[field.position];
+                    let part = crate::unify::written_back(check, part, field.expected)?;
+                    checked(check, at, part, field.expected).map(Answer::from)
+                })
+                .map(Answer::from)
             }
             None | Some(Operand::LeftOut(_)) => {
                 argument(check, node, None, parameter, &signs[position])

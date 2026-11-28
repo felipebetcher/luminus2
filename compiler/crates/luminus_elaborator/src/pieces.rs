@@ -393,8 +393,9 @@ fn cut_of<'s>(
             ),
         ));
     }
+    // The pieces are read off the content where the cut stands.
     let whole = check.is_whole(held.type_, part)?;
-    let pieces = match check.cut_pieces(of, held_content, kept, whole) {
+    let pieces = match crate::heads::cut_pieces(check, of, held_content, kept, whole)? {
         Ok(pieces) => pieces,
         // Below the whole a content that holds a token with no part is
         // not cut (`language/memory.md`, The cut).

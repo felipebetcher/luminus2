@@ -468,6 +468,16 @@ fn element_type(check: &mut Elaborator<'_>, node: Node, array: &Typed) -> Elab<V
     }
 }
 
+/// A read takes apart what it read where it stands, so the content of the
+/// access at its address is read there (`heads::content_value`).
+fn read_where_it_stands(check: &mut Elaborator<'_>, address: &Typed) -> Elab<()> {
+    let address = check.value(address)?;
+    if let Some(content) = crate::tokens::held_at(check, address)? {
+        crate::heads::content_value(check, content)?;
+    }
+    Ok(())
+}
+
 /// Whether a value of a type is copied: of class `free`.
 fn copied(check: &mut Elaborator<'_>, type_: Value) -> Elab<bool> {
     let class = check.class_of(type_)?;
@@ -480,6 +490,7 @@ fn copied(check: &mut Elaborator<'_>, type_: Value) -> Elab<bool> {
 /// value read is the content (`expression.rs`, `read_at`). A cell of a
 /// some-type is read packed, and the path goes through to its value.
 pub(crate) fn read_cell(check: &mut Elaborator<'_>, node: Node, at: Typed) -> Elab<Typed> {
+    read_where_it_stands(check, &at)?;
     let some = match check.pointed(at.type_())? {
         Some(held) => crate::some::fields(check, held)?,
         None => None,
@@ -498,6 +509,7 @@ pub(crate) fn read_cell(check: &mut Elaborator<'_>, node: Node, at: Typed) -> El
 /// `read_at` or `move_out_at` of an element by the class of what it
 /// holds, bound in front, which gives the element.
 fn element_read(check: &mut Elaborator<'_>, node: Node, array: Typed, index: Node) -> Elab<Typed> {
+    read_where_it_stands(check, &array)?;
     let held = element_type(check, node, &array)?;
     let name = if copied(check, held)? {
         Role::ReadAt

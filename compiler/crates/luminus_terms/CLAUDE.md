@@ -10,8 +10,11 @@ only way to make one, and the block a finished one is frozen into.
 - An unknown belongs to the binders open when it was made. A mention of it
   says how many were opened since, its solution is a term under its own
   binders, held by the builder, and `freeze` writes the solution where the
-  unknown stood. `detach` sets the open binders aside, to write a term at
-  another depth.
+  unknown stood. An unknown solved to a function that runs nowhere and
+  applied is frozen as the body under the arguments (`block.rs`,
+  `redex`), so no frozen term holds a function a solution was written
+  as. `detach` sets the open binders aside, to write a term at another
+  depth.
 - A sequence is one term: statements that each bind names for those
   after them, then a result. A statement binds one name to a value of a
   type, or one name for each field of a value, or one name for each

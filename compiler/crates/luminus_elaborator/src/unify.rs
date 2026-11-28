@@ -579,11 +579,38 @@ fn solved_with(
         if let Some(spine) = spine(check, unknown, flexible, home)?
             && let Some(type_) = check.entry_type(unknown)
         {
-            return Ok(match check.solve_to_spine(unknown, type_, &spine, other)? {
-                Ok(()) => Solving::Solved,
-                Err(Escape::Waits(on)) => Solving::Waits(on),
-                Err(_) => Solving::Waits(unknown),
-            });
+            // Of two unknowns the one of the deeper scope is solved, to
+            // the function applied, before the function is pruned to what
+            // the deeper one could be: a callee's binder left out, met
+            // with a part of a loop's head (`heads.rs`).
+            if let (
+                Shape::Unknown {
+                    unknown: found,
+                    environment: read_in,
+                },
+                _,
+            ) = check.shape(other)?
+                && found != unknown
+                && Some(read_in) == check.entry_environment(found)
+                && check.scope_within(unknown, found)
+                && check.solve_to(found, flexible, None)?.is_ok()
+            {
+                return Ok(Solving::Solved);
+            }
+            // A part of a loop's head that waits is solved to what holds
+            // no unknown made after it: the decision reads it whole
+            // (`heads.rs`), and a pair it is not solved by waits.
+            let restricts = match crate::heads::waiting_part(check, unknown) {
+                true => luminus_kernel::Restricts::Nothing,
+                false => luminus_kernel::Restricts::Deeper,
+            };
+            return Ok(
+                match check.solve_to_spine(unknown, type_, &spine, other, restricts)? {
+                    Ok(()) => Solving::Solved,
+                    Err(Escape::Waits(on)) => Solving::Waits(on),
+                    Err(_) => Solving::Waits(unknown),
+                },
+            );
         }
         // What eliminates the unknown computes once it is solved. A
         // `match` on it may be inverted (`inverted`).
@@ -897,8 +924,11 @@ pub(crate) fn drain(check: &mut Elaborator<'_>) -> Elab<()> {
 /// up drains all that is woken once it is done (the mark goes back to
 /// the first woken), so from the first one on, the loop reads from the
 /// first woken: one loop, and no level of the stack for each walk taken
-/// up. O(the steps taken up) beside what each costs.
-pub(crate) fn drain_since(check: &mut Elaborator<'_>, mark: usize) -> Elab<()> {
+/// up. Where the run holds what is woken to the end of the statement,
+/// nothing is taken up here: a step that cannot wait takes up what it
+/// woke through `part_ends`, held or not, so this is private.
+/// O(the steps taken up) beside what each costs.
+fn drain_since(check: &mut Elaborator<'_>, mark: usize) -> Elab<()> {
     let woken = check.limits().tuning.woken;
     if crate::elaboration::unknowns(check).holds_woken(woken) {
         return Ok(());
@@ -1890,6 +1920,13 @@ fn enter_scope(check: &mut Elaborator<'_>) -> Elab<()> {
             continue;
         };
         if check.is_join_point(local) {
+            continue;
+        }
+        // The binder of the parts a loop's head opens is no hypothesis
+        // either: its fields are the checker's names for what the head
+        // opens, which the program never wrote, and a binder left out
+        // found among them would take the part of another token.
+        if crate::heads::is_opened_binder(check, local) {
             continue;
         }
         let start = check.reading_starts();
@@ -2938,7 +2975,11 @@ fn patterns_asked(check: &mut Elaborator<'_>, type_: Value) -> Elab<()> {
 /// inferred.
 pub(crate) fn finish(check: &mut Elaborator<'_>, first: usize) -> Elab<()> {
     check.elaboration.finishing = true;
-    at_an_end(check, |check| finished(check, first))
+    let finished = at_an_end(check, |check| finished(check, first));
+    // A declared type finishes before its body is walked: the body is
+    // not at its end.
+    check.elaboration.finishing = false;
+    finished
 }
 
 /// `finish`, where held wakes are taken up.

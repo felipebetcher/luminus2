@@ -582,14 +582,14 @@ pub(crate) fn stated_constructor(
         if let Some([_, at, content, _]) = check.access_parts(token.type_)?
             && check.converts_as_it_stands(at, address)?
         {
-            return Ok(check.content_constructor(of, content)?);
+            return crate::heads::content_constructor(check, of, content);
         }
         if let Some([_, at, content, _, _, kept, _]) = check.shell_parts(token.type_)?
             && check.converts_as_it_stands(at, address)?
         {
-            return Ok(match check.kept_constructor(kept)? {
+            return Ok(match crate::heads::kept_constructor(check, kept)? {
                 Some(kept) => Some(kept),
-                None => check.content_constructor(of, content)?,
+                None => crate::heads::content_constructor(check, of, content)?,
             });
         }
     }

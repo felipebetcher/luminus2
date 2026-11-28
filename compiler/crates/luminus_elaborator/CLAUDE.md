@@ -117,6 +117,17 @@ it is for, the rule it runs, its cost and what it does not read yet.
 - `functions`: a function and a lambda, the one reading of a signature
   (`Signature`), which serves a function in a body and a member of its
   own alike, and the one driver of the rule of a function (`driven`).
+- `heads`: the head of a loop, where its entry and its calls meet: a
+  part of the type of each value carried with parts is an unknown, the
+  body is walked once, each call is a path that waits (`walk.rs`,
+  `Step::Turn`), and once the body is walked each part is decided over
+  the paths, kept, following a written variable or opened, and the calls
+  are made; a step that cannot wait reads through one door
+  (`where_it_stands`), which keeps each part the reading rests on, and
+  the readers of a content, of the constructor a content holds or a shell
+  keeps, of a cut and of a cut by `Divisible` where a step stands are its
+  (`content_value`, `content_constructor`, `kept_constructor`,
+  `cut_pieces`, `divided_pieces`).
 - `kept`: what an answer kept across steps of the walk read, the
   deepest refinement its reading read (`Stamp`), and where it still
   holds; nothing kept is read again where the run takes no shortcut.

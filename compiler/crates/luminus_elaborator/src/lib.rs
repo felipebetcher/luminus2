@@ -27,6 +27,7 @@ mod equality;
 mod expression;
 mod front;
 mod functions;
+mod heads;
 mod judgment;
 mod kept;
 mod literals;

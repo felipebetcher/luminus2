@@ -1,0 +1,13 @@
+// A block with no value where a tuple is expected is that tuple with every
+// field found, a loop's exit included (syntax.md, Blocks).
+external Count: function (n: Natural) -> tracked Type;
+external step: function (n: Natural = _, count: Count(n) = _) -> (count: Count(n + 1));
+walk = function (limit: u64, start: Count(0)) -> (n: ghost Natural = _, count: Count(n) = _) {
+    i: u64 = 0;
+    loop again {
+        .Yes = i < limit else { .No { } };
+        step();
+        mutable i = i + 1;
+        again()
+    }
+};

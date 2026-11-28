@@ -72,6 +72,19 @@ pub enum Target {
     ScopeOf(Unknown),
 }
 
+/// What a solution does with an unknown of a deeper scope than the one
+/// it solves.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Restricts {
+    /// It is solved to a new unknown of the scope solved, which the
+    /// solution holds (`Quote::restrict`).
+    Deeper,
+    /// It escapes: the unknown solved is one whose solution may hold no
+    /// unknown made after it, as a part of a loop's head
+    /// (`luminus_elaborator`, `heads.rs`).
+    Nothing,
+}
+
 /// Why a value is not written in a scope.
 #[derive(Clone, Copy, Debug)]
 pub enum Escape {
@@ -154,6 +167,9 @@ struct Quote {
     escaped: Set<Value>,
     /// How many definitions stand opened one inside another.
     unfolding: u32,
+    /// Whether an unknown of a deeper scope than the one solved is
+    /// written as a new unknown of that scope (`restrict`), or escapes.
+    restricts: Restricts,
     /// Whether the term is for a message, where every neutral that
     /// computes to a value form is written as that form
     /// (`quote_settled`).
@@ -196,6 +212,7 @@ pub fn quote_settled<'s>(
         in_place: false,
         escaped: Set::default(),
         unfolding: 0,
+        restricts: Restricts::Deeper,
         settled: true,
     };
     let shortcuts = check.state.shortcuts;
@@ -229,6 +246,7 @@ pub fn quote_naming<'s>(
         in_place: false,
         escaped: Set::default(),
         unfolding: 0,
+        restricts: Restricts::Deeper,
         settled: false,
     };
     let term = state.write(check, value);
@@ -260,6 +278,7 @@ pub fn quote_within<'s>(
         in_place: true,
         escaped: Set::default(),
         unfolding: 0,
+        restricts: Restricts::Deeper,
         settled: false,
     }
     .write(check, value)
@@ -289,6 +308,7 @@ pub fn quote_closed<'s>(
         in_place: false,
         escaped: Set::default(),
         unfolding: 0,
+        restricts: Restricts::Deeper,
         settled: false,
     }
     .write(check, value)
@@ -316,6 +336,7 @@ pub fn quote_renamed<'s>(
         in_place: false,
         escaped: Set::default(),
         unfolding: 0,
+        restricts: Restricts::Deeper,
         settled: false,
     }
     .write(check, value)
@@ -339,6 +360,7 @@ pub fn quote_over_spine<'s>(
     unknown: Unknown,
     type_: Value,
     spine: &[Local],
+    restricts: Restricts,
 ) -> Result<Term, Escape> {
     let mut state = Quote {
         target: Target::ScopeOf(unknown),
@@ -353,6 +375,7 @@ pub fn quote_over_spine<'s>(
         in_place: false,
         escaped: Set::default(),
         unfolding: 0,
+        restricts,
         settled: false,
     };
     let builder = Quote::builder(check);
@@ -407,6 +430,7 @@ pub fn quote_over_locals<'s>(
         in_place: false,
         escaped: Set::default(),
         unfolding: 0,
+        restricts: Restricts::Deeper,
         settled: false,
     };
     let depth = Quote::builder(check).depth();
@@ -455,6 +479,7 @@ pub fn quote_abstracting<'s>(
         in_place: false,
         escaped: Set::default(),
         unfolding: 0,
+        restricts: Restricts::Deeper,
         settled: false,
     };
     let family = state.write(check, type_)?;
@@ -1263,7 +1288,9 @@ impl Quote {
             Target::ScopeOf(solved) if check.scope_within(unknown, solved) => {
                 Ok(Self::builder(check).unknown_mention(unknown))
             }
-            Target::ScopeOf(solved) if check.scope_within(solved, unknown) => {
+            Target::ScopeOf(solved)
+                if self.restricts == Restricts::Deeper && check.scope_within(solved, unknown) =>
+            {
                 self.restrict(check, unknown, solved)
             }
             Target::ScopeOf(_) => Err(Escape::OutOfScope),

@@ -15,17 +15,17 @@ count = ghost function (n: Natural) -> Natural {
     }
 };
 // The witness written before `i` is of the old `i`: the call does not fit,
-// in the branch that writes them.
+// and the error stands at the call.
 early = ghost function (n: Natural) -> Natural {
     i = n;
     witness: Is(i) = .Shown;
     loop walk {
         match i {
             .Zero { 0 }
-            .Successor(p) { //~ ERROR LUS2001 expected="(witness: Is(i✝), i: Natural, value: Natural)" found="(witness: Is(i), i: Natural, value: Natural)"
+            .Successor(p) {
                 mutable witness = Is.Shown;
                 mutable i = p;
-                walk()
+                walk() //~ ERROR LUS2001 expected="(witness: Is(i✝), i: Natural, value: Natural)" found="(witness: Is(i), i: Natural, value: Natural)"
             }
         }
     }

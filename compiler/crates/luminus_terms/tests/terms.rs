@@ -283,6 +283,84 @@ fn a_solution_inside_a_raised_term_keeps_its_own_binders() {
     assert!(matches!(block.form(result), Form::Variable(0)));
 }
 
+/// The result of `function (T: Type, a: Type, b: Type) -> ?(b, a)`, with
+/// `?` made under `T` and solved to a function of `kind` of two binders
+/// `(x, y)` whose body `body` writes, given the level of `T`, `x` and `y`.
+fn frozen_applied(
+    kind: Kind,
+    body: impl FnOnce(&mut TermBuilder, [u32; 3]) -> luminus_terms::Term,
+) -> (luminus_terms::Block, luminus_terms::Term) {
+    let mut builder = TermBuilder::new();
+    let member = builder.reserve();
+    let site = builder.site();
+    let type_ = builder.sort(None, Some(site));
+    let t = builder.bind();
+    let (unknown, _) = builder.unknown();
+    let a = builder.bind();
+    let b = builder.bind();
+    let (b_term, a_term) = (builder.variable(b), builder.variable(a));
+    let mention = builder.unknown_mention(unknown);
+    let applied = builder.application(mention, &[b_term, a_term]);
+    let result = builder.function_type(
+        Kind::Runs,
+        &[(t, binder(type_)), (a, binder(type_)), (b, binder(type_))],
+        applied,
+    );
+    builder.external(member, result);
+    let detached = builder.detach(builder.unknown_depth(unknown));
+    let x = builder.bind();
+    let y = builder.bind();
+    let written = body(&mut builder, [0, 1, 2]);
+    let solution = builder.function(kind, &[(x, binder(type_)), (y, binder(type_))], written);
+    builder.attach(detached);
+    builder.solve(unknown, solution);
+    let block = builder.freeze().unwrap();
+    let Some(Declaration::External { type_, .. }) = block.declaration(member) else {
+        panic!("the member is declared with no body");
+    };
+    let Form::FunctionType { result, .. } = block.form(type_) else {
+        panic!("the type is a function type");
+    };
+    (block, result)
+}
+
+/// An unknown solved to a function that runs nowhere and applied is
+/// frozen as the body under the arguments: no frozen term holds a
+/// function a solution was written as.
+#[test]
+fn an_unknown_solved_to_a_function_and_applied_freezes_computed() {
+    // `?(b, a)` with `? = function (x, y) { y }` is `a`.
+    let (block, result) = frozen_applied(Kind::Erased, |builder, [_, _, y]| builder.at(y));
+    assert!(matches!(block.form(result), Form::Variable(1)));
+    // With `? = function (x, y) { (T, x) }`, `(T, b)`: `T` is raised by
+    // the binders between and `x` is the argument.
+    let (block, result) = frozen_applied(Kind::Erased, |builder, [t, x, _]| {
+        let (t, x) = (builder.at(t), builder.at(x));
+        builder.tuple(&[t, x])
+    });
+    let Form::Tuple { fields } = block.form(result) else {
+        panic!("the body is a tuple");
+    };
+    assert!(matches!(block.form(fields.get(0)), Form::Variable(2)));
+    assert!(matches!(block.form(fields.get(1)), Form::Variable(0)));
+    // With `? = function (x, y) { function (z: Type) { x } }`, the
+    // argument `b` is raised by the binder `z` it stands under.
+    let (block, result) = frozen_applied(Kind::Erased, |builder, [_, x, _]| {
+        let site = builder.site();
+        let type_ = builder.sort(None, Some(site));
+        let z = builder.bind();
+        let x = builder.at(x);
+        builder.function(Kind::Erased, &[(z, binder(type_))], x)
+    });
+    let Form::Function { body, .. } = block.form(result) else {
+        panic!("the body is a function");
+    };
+    assert!(matches!(block.form(body), Form::Variable(1)));
+    // A function that runs is written as it was, applied.
+    let (block, result) = frozen_applied(Kind::Runs, |builder, [_, _, y]| builder.at(y));
+    assert!(matches!(block.form(result), Form::Application { .. }));
+}
+
 /// `{ pair: (a: Type, b: a) = (Type, T); (first, second) = pair; second }`
 /// under a binder `T`, as the body of `function (T: Type) -> ...`.
 #[test]

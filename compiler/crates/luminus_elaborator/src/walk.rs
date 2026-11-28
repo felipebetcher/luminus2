@@ -108,6 +108,15 @@ pub(crate) enum Step<'s> {
         given: crate::meetings::Given,
         expected: Expected,
     },
+    /// A call of a loop, a path of its head, which is the call of the
+    /// loop's join point once the head is decided (`heads.rs`).
+    Turn {
+        node: Node,
+        head: usize,
+        path: usize,
+        entries: Children<'s>,
+        expected: Expected,
+    },
     /// A token of the scope around a lambda, read through its
     /// environment once the type of the environment is solved: the field
     /// of the environment binder, and how a message names the token
@@ -193,10 +202,13 @@ pub(crate) fn postpone<'s>(
                 None => (typed, None),
             }
         }
+        // A call of a loop is a jump at the end of its path: nothing stands
+        // in front of it.
         Step::Check { .. }
         | Step::Project { .. }
         | Step::View { .. }
         | Step::Meet { .. }
+        | Step::Turn { .. }
         | Step::Compare { .. } => (typed, None),
     };
     let run = &mut check.elaboration;
@@ -272,6 +284,8 @@ fn take_up_alone(check: &mut Elaborator<'_>, kept: u32, chosen: Option<Choice>) 
     let walk = *walk;
     let at = waiting.place.at;
     let refined = waiting.refined;
+    // A call of a loop ends its path: no statement binds what it gives.
+    let jump = matches!(walk.step, Step::Turn { .. });
 
     let standing = standing_of(check, walk.placeholder);
     let depth = check.writer().unknown_depth(walk.placeholder);
@@ -307,7 +321,7 @@ fn take_up_alone(check: &mut Elaborator<'_>, kept: u32, chosen: Option<Choice>) 
     if let Some(reservation) = walk.reservation {
         crate::front::settle(check, reservation, (raised, members))?;
     }
-    if !reserved && raised != luminus_kernel::Verdict::Term {
+    if !reserved && !jump && raised != luminus_kernel::Verdict::Term {
         // The call gives a new value: the statement that binds it must
         // know before its name is bound.
         if walk.statement.is_some()
@@ -474,6 +488,13 @@ impl<'s> Step<'s> {
                 given,
                 expected,
             } => crate::meetings::give(check, node, given, expected),
+            Self::Turn {
+                node,
+                head,
+                path,
+                entries,
+                expected,
+            } => crate::loops::turned(check, node, (head, path, entries), expected),
             Self::View {
                 node,
                 value,
