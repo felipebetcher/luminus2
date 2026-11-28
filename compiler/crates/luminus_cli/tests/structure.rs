@@ -1505,6 +1505,12 @@ const DECIDERS: &[Decider] = &[
             "the door, with levels aside",
         )],
     ),
+    // The kind of a join point is the kind of the code where it stands,
+    // which the kernel's count says (`Check::kind_here`): three join
+    // points chose it by the standing alone and made one that runs in a
+    // tracked function, which a call there refused (LUS4021).
+    ("=> luminus_terms::Kind::Runs", "luminus_elaborator/", &[]),
+    ("=> Kind::Runs", "luminus_elaborator/", &[]),
     // Where a part not decided yet may count as differing: where a part
     // that differs opens, and where the reading of a goal keeps two
     // leaves apart, which proves less and chooses nothing.

@@ -494,7 +494,7 @@ impl<'s> Step<'s> {
                 path,
                 entries,
                 expected,
-            } => crate::loops::turned(check, node, (head, path, entries), expected),
+            } => crate::loops::turned(check, node, (head, path, Some(entries)), expected),
             Self::View {
                 node,
                 value,

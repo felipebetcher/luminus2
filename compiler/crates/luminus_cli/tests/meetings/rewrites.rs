@@ -321,7 +321,9 @@ struct Place {
     outer: bool,
     /// Whether the stated type is a name the file declares in the
     /// program: a field of it in a tuple is held, so what is given for
-    /// it runs.
+    /// it runs. Not in the body of a tracked function, which holds a
+    /// `free` field of a value at `ghost`, so what is given for it is not
+    /// counted (`language/theory.md`, Three kinds of function).
     held: bool,
     /// Whether the stated type reads the same wherever a type stands.
     plain: bool,
@@ -366,6 +368,7 @@ fn places(tree: &SyntaxTree, named_elsewhere: &dyn Fn(&str) -> bool) -> Vec<Plac
     let statements: Vec<_> = tree.statements().collect();
     let in_program = in_program(tree);
     for (index, statement) in tree.statements().enumerate() {
+        let tracked = tracked_bodies(statement);
         let top_value = match statement.statement(statement.root()) {
             StatementForm::Definition { value, .. } => Some(value),
             _ => None,
@@ -424,7 +427,11 @@ fn places(tree: &SyntaxTree, named_elsewhere: &dyn Fn(&str) -> bool) -> Vec<Plac
                 plain: !reads_what_is_expected(tree, statement, stated),
                 function_typed: function_type(tree, statement, stated),
                 outer: body && top_value == Some(node),
-                held: in_program.contains(&source(tree, &statement.node_bytes(stated))),
+                held: in_program.contains(&source(tree, &statement.node_bytes(stated)))
+                    && !tracked.iter().any(|body| {
+                        let value = statement.node_bytes(value);
+                        body.start <= value.start && value.end <= body.end
+                    }),
                 body,
                 stated: written_again(statement, stated).then(|| statement.node_bytes(stated)),
                 value: statement.node_bytes(value),
@@ -542,6 +549,23 @@ fn function_type(
         (statement, node) = (other, form(other, value));
     }
     false
+}
+
+/// The bytes of each tracked function a statement writes.
+fn tracked_bodies(statement: Statement<'_>) -> Vec<Range<u32>> {
+    (0..statement.node_count())
+        .map(luminus_syntax::Node::from_index)
+        .filter_map(|node| match statement.expression(node) {
+            Expression::Marked {
+                mark: Some(Mark::Tracked),
+                operand,
+                ..
+            } if statement.kind(operand) == NodeKind::Function => {
+                Some(statement.node_bytes(operand))
+            }
+            _ => None,
+        })
+        .collect()
 }
 
 /// The names a file declares of a class in the program: a `type` or an

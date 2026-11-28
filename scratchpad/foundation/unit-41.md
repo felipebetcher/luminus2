@@ -32,9 +32,11 @@ function, and `loops.rs` split into writes, labels and loops (`s3 f9`).
   five of loops), so it is not a patch for loops.
 - [x] **The split of `loops.rs`**: `writes.rs` (a write, a part that
   writes, the ends of a part), `labels.rs` and `loops.rs`.
+- [x] **A call that comes back in a tracked function**
+  (`tests/loops/comes_back.lus`): `loops.rs`, `comes_back`; a join point
+  takes the kind of the code where it stands (`Check::kind_here`).
 - [ ] **C**: the 24g items (half of the first holds:
-  `tests/loops/label_entry.lus`), the call that comes back in a `tracked`
-  function.
+  `tests/loops/label_entry.lus`).
 - [ ] **The address, the part and the type arguments** of a carried token
   as parts (below).
 
@@ -122,10 +124,37 @@ function, and `loops.rs` split into writes, labels and loops (`s3 f9`).
      ```
    - A token in a field of a carried local, spent by a use of the field,
      is passed whole (`writes.rs`, `carried_operand`). No program yet.
-4. **A call that comes back in a `tracked` function** (`values.md`, `loop`,
-   Where nothing runs): `comes_back` asks `Standing::Erased`, which a
-   tracked function's body is not. What says the kind of the function in
-   work is to be found; a program in `tests/loops/comes_back.lus`.
+4. **An exit of a loop whose head waits, in a branch no value reaches**,
+   is LUS2002 ("nothing fixes the type this reads") at the exit's value,
+   where code runs too. `rows-behind-name` makes one of
+   `tests/loops/comes_back.lus`, `tracked_count`; its failures are owed
+   in `tests/meetings/waits.txt`, "unit 41". The narrowest program
+   (where code runs, the layout errors aside):
+   ```
+   Count = free type { None, More(less: Self) };
+   Steps = tracked type (n: Natural) { Made };
+   external step: function (n: Natural = _, steps: Steps(n) = _) -> (steps: Steps(n));
+   external done: function (n: Natural = _, steps: Steps(n) = _);
+   written = function (n: Count, steps: Steps(0)) -> Count {
+       m = n;
+       counted = loop walk {
+           match m {
+               .None { m }
+               other { match other { .None { m }
+               .More(less) { mutable m = less; step(); walk() } } }
+           }
+       };
+       done();
+       counted
+   };
+   ```
+   It needs the parts (with `Steps` of no index it passes) and the end
+   no value reaches (with `.More` straight under `match m` it passes).
+   The unknown left open is one the kernel makes (`Purpose::Made`) under
+   the refinement of that branch, while the end's value is bound in front
+   (`meetings.rs`, `named_value`), before its step waits; the end then
+   gives the refutation and its value is never read. The binder of the
+   opened parts is already passed over by `never_built` (`unify.rs`).
 Each item lands by `./land.sh` when it passes, alone or with one other
 small one: `net=programs`, the structure test, and `net=meetings
 pairs=all` where it changes how rules meet. The last landing deletes
@@ -288,3 +317,45 @@ landing of this round merged `origin/main` first; a03f53f2d, where
 The two answer different questions (whether unification can fix an
 argument, and whether an argument names such a variable at all), so both
 stay.
+
+**Round 4, question 1: items 1 and 2.** Two pieces, and item 1 lands
+first. Item 1 alone changes no answer on `main` but where a reader took
+an unknown head for "no constructor, no former": there it now keeps a
+part of a loop's head or waits. Item 2 makes the address, the part and
+the type arguments of a carried token parts, so more readers meet a part
+at a head; landed first, each of those readers would answer "no" there
+quietly. After item 1, a reader another unit adds in `tokens/` or
+`meetings.rs` (35, 38, 42, 48) reads through the readers by question, and
+one that asks the kernel's `shape` by hand fails the structure test after
+its merge, as the comparison does now.
+
+**Round 4, question 2: 141 places.** A read-only survey of the 140 calls
+of `Check::shape` in the elaborator: about fourteen are unification,
+meetings, the printer and writing back, which read every variant; the
+rest ask some six questions: is this a call of a former or member and on
+what (41), is it a call of the member a role names (18), the
+constructors of a type (13), is it a former declared and its key (8), a
+stuck call's head (9), the constructor of a value and its fields (7), and
+the kind of a type, a sort, a function type or a tuple type (18). About
+112 send an unknown head to the `else`. Helpers that answer one of these
+exist already in several copies (`cases::former_of` and
+`unify::head_of`; four copies of "same former"; `is_address_type` and
+`is_pointer`). So the structure is a handful of readers by question over
+one door, and the shape with no unknown in it is needed by those readers
+only.
+
+**Round 4, question 3: the label's entry.** It is one more caller of the
+one meeting, with no case of its own but where its result goes: a
+`match`'s ends give the tuple, which the statement opens; a label's ends
+give the call of the label with the tuple, which the label's body opens.
+So an end of a label's entry is checked against the type of the
+sequence, which is known, and waits on the meeting's result, which is
+not: an end waits on the type it is checked against where that is open,
+else on the meeting's result. The label then has one parameter, the
+meeting's result, and its body opens it as `writing_part` and a loop's
+statement do (`writes.rs`, `opened`). Unit 26c's change (which token
+answers at an end) and unit 38's (every path reached by no value) are
+changes of the meeting, which a label's entry then has as a `match` has;
+unit 42's log carried at a meeting is one more field of the result, which
+the label's body opens with the rest.
+
