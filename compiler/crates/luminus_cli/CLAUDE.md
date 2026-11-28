@@ -28,36 +28,22 @@ The program `luminus`, and the library it is made of.
 - `check`: the check of the sources and its `Report`. It orders the work
   of a run: what the graph refuses (LUS1003, and each file not checked
   for the module it imports), then a queue of the modules whose imports
-  are done, each file into its blocks, each block elaborated and shown
-  to the kernel where it was elaborated, or taken from its record, and a
-  root module with no `main` (LUS6005). A file reached only through a root says an error only
+  are done, each file into its blocks, each block elaborated and
+  admitted where it was elaborated, and a root module with no `main`
+  (LUS6005). A file reached only through a root says an error only
   where a file of the paths rests on it (`reached_failures`). A stage of the compiler enters
   here. `check_syntax` reads the files and goes no further, and
   `check_within` takes the bounds of each check. A `Base` is modules
   checked once; a run over it takes each that is the same (its name,
   its text, and each path reaching the same module) and checks the
-  rest, and holds the records its caller gives, which every run over it
-  takes and writes. `check_observed` and `Base::observed` show an `Observer` each
-  block a run elaborates, with the names and the program it was
-  elaborated under, for a test that reads it. `dump_core` is a check that writes each file the paths name as
+  rest. `dump_core` is a check that writes each file the paths name as
   the core holds it, through the elaborator's printer
   (`luminus_elaborator::dump_core`). Once every module is checked, the run reads the externals each
   kept, in the order it reports, and a symbol whose C type differs
   from its first declaration is LUS6006 (`symbols_agree`): a symbol is
   of the program, so no module's answer holds it.
-- `records`: `Records`, the store of records in a folder the caller
-  gives, the identity of the compiler (the hash of the executable that
-  runs) and the `Counts` of what the runs over it took and wrote. Before
-  a block is elaborated its key is made and the store read; the first
-  value that holds is taken, shown to the kernel on the thread that
-  would have elaborated it; a block elaborated gets a record. With the
-  switch of records off (`Shortcuts::records`), each record that holds
-  is held against an elaboration, and where they part the run says LUS9003
-  with the first read where they do. The top of the module says what the
-  threads of a run share and what each holds, and the cost.
 - `arguments`: the command line, read by hand. A command is a variant of
-  `Command` and a line of `USAGE`. `--records DIRECTORY` gives a run its
-  records; with none it keeps no record. `--target` names the target,
+  `Command` and a line of `USAGE`. `--target` names the target,
   this machine by default where it is one; `--fix` applies the fixes, in
   at most `--budget rounds=N` rounds.
 - `command`: `run`, from the arguments to what is written and the exit
@@ -90,23 +76,12 @@ the two is one queue over the threads.
 is to a run, one check of it, the tunings each is checked again
 under, the base of the library for each set of limits, made once
 a run, which every program is checked over: what every run loads of
-`library/`, the modules bare in every file and the modules of roles;
-and the records of the run, a store of its own in a folder made for
-the process and deleted at its end, which every check of the run takes
-and writes, the bases among them, and whose counts the run writes.
+`library/`, the modules bare in every file and the modules of roles.
 `tests/structure.rs` holds the recursions that pass no guard, the
 integer constants, and the places that decide a question
-(`DECIDERS`), each with its reason. `check_with` checks with a
-kernel the caller gives, which then reads what was admitted.
-`tests/records.rs` writes the record of every block the base and the
-programs of `tests/` elaborate (`luminus_records`), takes it back and
-asks that the kernel admits it and that it gives what the block gave;
-and over a store, that a block moved in its file is taken where it
-stands now and that the base checked again takes every record it
-wrote, with the counts of the two checks; and, a check on one thread
-held against the records of another, that a shape a module not reached
-writes first, and ranks the blocks read state otherwise, change no
-record that holds.
+(`DECIDERS`), each with its reason. `check_with` checks with
+admissions the caller gives (`Admissions`), which then read what was
+admitted.
 `tests/modules.rs` holds what no program shows of a run of
 many modules: a chain and a ladder of thousands, a module of thousands
 of names read by one, the order of a report, what a run takes from a

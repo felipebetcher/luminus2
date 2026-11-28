@@ -8,7 +8,7 @@
 //! assumed member of that type, so that what mentions it is still
 //! checked, and where it has none what mentions it is listed as not
 //! checked (`language/errors.md`, What a run reports). A block with a
-//! statement that failed is not whole, and the kernel is not asked.
+//! statement that failed is not whole, and is not admitted.
 //!
 //! Whether each definition is an action is stated when the block ends,
 //! from the reasons the rules found in each body (`actions.rs`). A member
@@ -18,16 +18,17 @@
 //! (`actions.rs`).
 //!
 //! `elaborate` gives an `Elaborated`: the frozen block, the names it gives,
-//! the place of each member, its diagnostics, what was not checked, and what
-//! it read of other blocks.
+//! the place of each member, its diagnostics and what was not checked.
 //!
-//! A block that stands is shown to the kernel before it is shared
-//! (`Admissions::admit`, with `LeastRanks` to find the ranks of its levels): the
-//! kernel's walk keeps what the block states of its levels, and its refusal
-//! is LUS7001 at the member refused. The walk keeps no level: it writes a
-//! site on each sort and on each mention of a block that has a level, and
-//! none on a mention of a block with none. A cycle of levels is LUS2006 at
-//! the place the site that closes it was written (`kernel_refused`).
+//! The check of the block keeps the facts about levels its rules ask
+//! (`Check::keep_levels`, with `LeastRanks` to find the ranks of its
+//! levels), and a block that stands is admitted before it is shared, by
+//! what the check kept (`Admissions::admit_elaborated`): it states those
+//! levels, and a refusal is LUS7001 at the member refused. The check
+//! writes a site on each sort and on each mention of a block that has a
+//! level, and none on a mention of a block with none. A cycle of levels
+//! is LUS2006 at the place the site that closes it was written
+//! (`kernel_refused`).
 //!
 //! The kinds of the function types that read a `type` while it lacks
 //! constructors are found when it has its last one, in place, and what
@@ -42,7 +43,8 @@
 //! arguments (`state_proofs`).
 //!
 //! The shape of a `type` and of its constructors is not judged here: the
-//! kernel's rules of a declaration answer when the block is admitted.
+//! kernel's rules of a declaration answer as each is declared
+//! (`Check::declare_former`, `declare_constructor`).
 //!
 //! Time: the walk of each statement, once, and the freeze of the
 //! block. Space: the builder and the region of the check, which the next
@@ -169,10 +171,9 @@ pub(crate) fn statement_ends(
 
 /// Elaborates one block of a file, given the statements of the file, the
 /// names the blocks before it gave and the modules of the run, which
-/// hold every module the file reaches. A block that stands is shown to
-/// the kernel before it is shared, and states what the kernel's walk
-/// kept of its levels. It answers with the region of its check, for the
-/// next block.
+/// hold every module the file reaches. A block that stands is admitted
+/// before it is shared, and states what its check kept of its levels. It
+/// answers with the region of its check, for the next block.
 #[must_use]
 pub fn elaborate<'s>(
     statements: &'s [Statement<'s>],
@@ -309,10 +310,9 @@ pub fn elaborate<'s>(
                     *member = member.and_then(|member| members[member.index()]);
                 }
             }
-            // A block that stands so far is shown to the kernel
-            // before it is shared: the kernel's walk keeps what the
-            // block states of its levels, with the ranks found
-            // here, and admits it or says why not.
+            // A block that stands so far is admitted before it is
+            // shared: it states the levels its check kept, with the
+            // ranks found here, or the admission says why not.
             let (block, admitted) = if whole {
                 let rows = names.rows_in_force(program);
                 let shown = run.admissions.admit_elaborated(
@@ -463,9 +463,9 @@ pub fn elaborate<'s>(
         Some((block, _)) => types_of(&run.own_types, (block, &members), &set_apart),
         None => Vec::new(),
     };
-    // A block that stood is the one the kernel admitted; one that did not
-    // holds no admission, though the kernel admitted it before a lemma
-    // of it was found to state no rule.
+    // A block that stood is the one admitted; one that did not holds no
+    // admission, though it was admitted before a lemma of it was found
+    // to state no rule.
     let standing = match block {
         Some((_, Some(admitted))) if whole => Standing::Stands(Some(admitted)),
         Some((block, _)) => Standing::Failed(Some(block)),
@@ -539,7 +539,7 @@ fn types_of(
         .collect()
 }
 
-/// What the kernel adds to the shape of a block that a `type` nothing
+/// What is added to the shape of a block that a `type` nothing
 /// binds was set apart in, to know it by: the name and the `public` of
 /// each constructor, which the program reads it by. The label is in no
 /// table, so two `type`s that differ only by it are one.

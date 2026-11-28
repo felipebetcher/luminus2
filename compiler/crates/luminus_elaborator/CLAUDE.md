@@ -1,8 +1,10 @@
 # The elaborator
 
 The source into terms. It searches and proposes: it runs the kernel's
-rules with unknowns over the block it is writing, freezes the block, and
-the kernel answers whether the block stands. It holds no rule of the
+rules with unknowns over the block it is writing, and that run is the
+one check of the block. Once every statement stood, the block is frozen
+and admitted by what the check kept (`Admissions::admit_elaborated`):
+nothing walks it again. It holds no rule of the
 language and writes no term: each part it hands a rule is a `Typed` a
 rule answered, at an `Expected` a rule made, and the rule writes the
 node (`compiler/architecture.md`, Who runs the rules). A value it
@@ -98,8 +100,7 @@ it is for, the rule it runs, its cost and what it does not read yet.
   walk stands, so no decider asks one. A hole a part leaves to the
   stages says the part's error where it fails (`Failing`).
 - `definition`: `elaborate`, the statements of a block into a frozen
-  block that the kernel admits, with what the rules read of other
-  blocks where its caller asks (`Reads`), and the drivers of the rules of a
+  block that is admitted by what its check kept, and the drivers of the rules of a
   declared type and of the body of a definition (`declared_driven`,
   `body_driven`).
 - `disjunction`: the decider of a goal whose constructors hold only
@@ -186,11 +187,8 @@ it is for, the rule it runs, its cost and what it does not read yet.
   its start joined with what each end added (`Opening::Entries`).
 - `names`: the names of a file, the module a file is once checked, and
   the modules of a run; what a block gives them (`Elaborated`), which
-  holds the kernel's `Admitted` where the block stood, and its block
-  bare where it did not; the name of each block of a file that another
-  run finds it by (`Names::block_name`, the first name of a member it
-  exports and how many blocks before it have that name), and a module by
-  its name.
+  holds the `Admitted` of the block where it stood, and its block bare
+  where it did not.
 - `operators`: an operation as the field of an instance, and the table
   of instances: its slots, its lookup and its stage.
 - `parts`: the one driver of a rule whose premises are parts
@@ -200,15 +198,12 @@ it is for, the rule it runs, its cost and what it does not read yet.
   of a part rests on a part of a loop's head keeps it and is asked
   again.
 - `outside`: what a block asks of what is outside it beside the parts
-  the rules read and the names of other modules (`Asked`): a name of the
-  file, a path, a root, a role, a row of the library a rule asked (told
-  where the statement ends, `roles.rs`, `rows_told`), an instance at a
-  slot the elaborator asks the table, the constructors of a `type` of another block,
-  the symbol of a declared function, and whether the block of a shape it
-  writes is held by an earlier block of the file or a module below it
-  (`shape`, never a module it does not reach); and the one function that answers
-  each (`answers`), which the elaboration asks and so does whoever
-  verifies a record of the block (`luminus_records`).
+  the rules read and the names of other modules: a name of the file, a
+  path, a root, a role, an instance at a slot the elaborator asks the
+  table, the constructors of a `type` of another block, the symbol of a
+  declared function, and whether the block of a shape it writes is held
+  by an earlier block of the file or a module below it (`shape`, never a
+  module it does not reach); and the one function that answers each.
 - `paths`: the one point where a path leaves a block.
 - `places`: a path of the source as one place, a root and its steps,
   read, written and addressed; and which binders have a cell.
@@ -413,16 +408,14 @@ A test of what the compiler says of a program is a program of
   modules and rules across modules, each a folder of several files.
 
 `tests/elaborator.rs` holds what no program shows: the grouping, the
-reads, the bytes of a string where nothing runs, the site of a value
+bytes of a string where nothing runs, the site of a value
 written back, a sequence written back, a body
 of thousands of statements on a stack that may not grow, thousands of
 calls that each leave a binder out and hold a part that waits, a cycle of
 thousands of actions with the rank of each, which ends by a list the
 block states, the lists found for a cycle, a `match` of a few rows over a
 type of thousands of constructors, thousands of bindings with `else` in
-one sequence, a pattern nested sixty deep, a `cast` and an `ap` written
-by hand that the kernel admits or refuses, a `match` written by hand
-whose branches the kernel checks at the motive at their constructors, programs shaped like
+one sequence, a pattern nested sixty deep, programs shaped like
 mathematics at a size and at twice it, with what their blocks state of
 levels, and what a number costs: a sum and a product of numbers of
 thousands of digits within one bound of steps, a computation in steps

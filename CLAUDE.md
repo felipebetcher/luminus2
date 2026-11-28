@@ -87,8 +87,8 @@ language.
   read is never built.
 - **Whoever searches leaves evidence that is cheap to check.** A search
   ends in a small certificate, and whoever checks reads it and repeats no
-  search. This is what lets the kernel be an oracle: it is shown a
-  finished thing and answers by lookups.
+  search. This is what lets a rule decide what a search proposes: it is
+  shown what was found and answers by lookups.
 - **Wait in place of doing again.** Work that cannot go on is kept where
   it stopped and taken up from there. Starting it over throws away what
   was done and, where it has effects, does them twice.

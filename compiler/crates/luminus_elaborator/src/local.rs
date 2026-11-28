@@ -37,9 +37,12 @@
 //!
 //! A `type` that nothing binds is the same former, and its value where
 //! it is written is the former at those locals. Once it has its last
-//! constructor it is frozen alone (`luminus_terms`, `freeze_group`) and
-//! the admissions keeps one block for each shape in the run
-//! (`Admissions::admit_shape`, `compiler/architecture.md`, A block): it is
+//! constructor it is frozen alone (`luminus_terms`, `freeze_group`), and
+//! the run keeps one block for each shape (`Admissions::admit_shape`,
+//! `compiler/architecture.md`, A block). A shape new to the run is
+//! admitted by what the check kept of its levels so far
+//! (`Check::levels_set_apart`), and from then on the check reads the sort
+//! of the `type` as that block states it (`Check::close_sorts`). It is
 //! the former of a block the file reaches where one holds the shape (an
 //! earlier block of the file or a module below it, never a module it
 //! does not reach, which may have written the shape first), of
@@ -53,7 +56,8 @@
 //! name, each mentioned local's type asked of each local in scope; the
 //! signature once, and once more as a term where it is lifted; the
 //! function once. A `type` that nothing binds adds the freeze of its
-//! members and a lookup of their words. Space: one entry for each local
+//! members and a lookup of their words, and where its shape is new to the
+//! run the facts about levels the check kept so far. Space: one entry for each local
 //! closed over.
 
 use luminus_diagnostics::{Code, Message};
@@ -413,14 +417,15 @@ pub(crate) fn unbound_type(
 
 /// The former of a `type` that nothing binds, which has its last
 /// constructor, by its shape: set apart with its constructors in a block
-/// of its own, which the admissions admits as the block of that shape in the
-/// run (`Admissions::admit_shape`). Where a block the file reaches holds it,
+/// of its own, admitted as the block of that shape in the run
+/// (`Admissions::admit_shape`). Where a block the file reaches holds it,
 /// its former there; where a `type` written before in the block is that
 /// shape, its former; and its own former otherwise, which is the same
 /// type once the block freezes. One that mentions another member of the
 /// block is in a cycle with it and stays its own.
 ///
-/// Time: the freeze of its members and a lookup of their words.
+/// Time: the freeze of its members and a lookup of their words; for a
+/// shape new to the run, the facts about levels the check kept so far.
 fn shaped<'s>(check: &mut Elaborator<'s>, former: Member) -> Elab<Typed> {
     let (run, writer) = (&mut check.elaboration, check.check.writer_mut());
     let constructors = run.own_types.get(&former).map(Vec::as_slice).unwrap_or(&[]);

@@ -109,7 +109,7 @@ the end of that `type`.
 judgment it asks, given in its section.
 
 **The term.** In the core a decided hole is a `decided` term of its goal,
-which the kernel checks again. So a wider search adds no trust. Two proofs of
+which the rules check. So a wider search adds no trust. Two proofs of
 one proposition convert ([Conversion and equality](theory.md#conversion-and-equality)),
 so `nth(items, index, _)` written twice is one value.
 

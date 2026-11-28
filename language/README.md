@@ -100,10 +100,11 @@ trusted parts are:
   `store`, `memcpy` and `freeze`; IEEE-754.
 
 A search that only proposes, of a certificate, a proof or a token, is not
-trusted: what it proposes is checked. The **kernel** checks again, by the rules
-of [Core theory](theory.md), each definition the checker accepted, in the terms
-the checker wrote; only what it accepts stands. A definition it refuses is a
-defect of the compiler (LUS7001).
+trusted: what it proposes is checked. The **rules** of [Core theory](theory.md)
+are written once, and the checker runs them over each definition as it writes
+its terms; only what they accept stands. A block whose definitions the rules
+accepted and that is then refused where it is admitted, for what it states of
+its levels or of what it read, is a defect of the compiler (LUS7001).
 
 ## What is guaranteed
 

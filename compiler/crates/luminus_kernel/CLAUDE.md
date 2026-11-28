@@ -1,62 +1,60 @@
 # The kernel
 
-The kernel is the oracle: it is shown a finished definition and answers
-whether it stands, in one walk of its terms. It only verifies. It
-searches nothing, chooses nothing, solves no unknown and fills no hole.
-Three kinds of thing meet in a check, and each has one place:
+The rules of the language, each written once, and the blocks of a run
+that stood. Whoever writes a block runs the rules over it as it writes
+it (`luminus_elaborator`), and that run is the one check of the block:
+a part a rule typed is a `Typed`, which only a rule makes, and a block
+that stood is an `Admitted`, which only the admission of what its check
+kept makes (`admitted.rs`). Nothing walks a block again. The rules
+search nothing, choose nothing, solve no unknown and fill no hole: they
+answer what they are asked, and say where they wait. Three kinds of
+thing meet in a check, and each has one place:
 
-- What the rules give of the terms, the kernel derives where it types:
-  the type of a term, the class of a type, the count of uses, and the
-  facts about universe levels its rules ask, which nobody writes and
-  which are therefore no statement that could be wrong.
+- What the rules give of the terms, they derive where they type: the
+  type of a term, the class of a type, the count of uses, and the facts
+  about universe levels they ask, which nobody writes and which are
+  therefore no statement that could be wrong.
 - What was chosen or searched for, whoever proposes the block states,
-  and the kernel checks it: whether a definition is an action and how
-  it ends, a name the rules know, the rules of computation in force
-  where the block was written, and the ranks that show the facts about
-  levels stand together.
-- Nothing is made by the kernel and then checked by the kernel: a check
-  that passes by construction is no check.
+  and the rules check it where it is stated: whether a definition is an
+  action and how it ends (`ends.rs`), a name the rules know, the rules
+  of computation in force where the block was written, and the ranks
+  that show the facts about levels stand together (`level.rs`,
+  `check_table`).
+- Nothing is made by the rules and then checked by them: a check that
+  passes by construction is no check.
 
 Evaluating a term to compare it is part of checking.
 
-It depends on `luminus_terms` and `luminus_structures`. The block it
-admits holds no unknown, by the type of its forms. `extern` is the only
-trust boundary.
+It depends on `luminus_terms` and `luminus_structures`. A block freezes
+only with no open entry (`Check::freeze`), so a block that stood holds
+no unknown, by the type of its forms. `extern` is the only trust
+boundary.
 
-The kernel knows no module, no name and no visibility. It is shown
-blocks whose mentions are resolved, and answers whether each is typed.
-Whether a source may name a private member or write a private
-constructor is checked by the elaborator, where the source is read
-(`compiler/architecture.md`, Modules): reduction carries private
-members of one module into the terms of another, so no rule on mentions
-could stand here.
+The kernel knows no module, no name and no visibility. It is given
+blocks whose mentions are resolved. Whether a source may name a private
+member or write a private constructor is checked by the elaborator,
+where the source is read (`compiler/architecture.md`, Modules):
+reduction carries private members of one module into the terms of
+another, so no rule on mentions could stand here.
 
 ## How it is laid out
 
-The crate is three modules, and what each reaches is held by its type.
-`rules/` is the rules every run runs, with the facts about levels the
-check keeps; `oracle/` is `Kernel::admit`;
-`writer/` is what only a check that writes a block with
-unknowns reaches: the `Writer`, the rules of a check whose unknowns are
-the writer's, quote,
-and what a proposer searches for, the ranks of levels (`ranks.rs`),
-whether a lemma states a rule (`rule_stands.rs`), the log of the count
-as a reader outside the kernel reads it (`logged.rs`), and what a search
-asks of a `match` before it is written (`search.rs`). The block in
-work is the check's (`Check::work`, `typed.rs`), an enum of a frozen
-block and the writer, whose methods are the one door from the rules to
-the writer: the arm of a frozen block writes nothing and holds no open
-entry. `Kernel::admit` holds a frozen block, whose forms read `Never`
-where an unknown would stand, and only the writer makes an open entry,
-so its walk meets none; a refusal that waits there leaves the block not
-shown typed. No file of `rules/` or `oracle/` names the writer but the
-arm of the work (`luminus_cli/tests/structure.rs`).
+The crate is two modules. `rules/` is the rules, with the facts about
+levels the check keeps, the rules of a declaration (`declarations.rs`)
+and the blocks of a run that stood (`admitted.rs`); `writer/` is the
+`Writer` of the block in work, the rules that write a term beside the
+node of a rule (`writes.rs`), quote, and what a proposer searches for,
+the ranks of levels (`ranks.rs`), whether a lemma states a rule
+(`rule_stands.rs`), the log of the count as a reader outside the kernel
+reads it (`logged.rs`), and what a search asks of a `match` before it is
+written (`search.rs`). The block in work is the check's writer
+(`Check::work`).
 
 - The rules are the methods of `Check`, which is not generic over who
   runs them: evaluation (`evaluate.rs`), conversion (`convert.rs`), typing
   and the telescope (`typing.rs`), the rule of a call and of a tuple
   (`call.rs`), the rules that bind binders (`binders.rs`), and the rules
-  of a declaration (`admit.rs`). Each is written once, over one type of
+  of a declaration (`declarations.rs`). Each is written once, over one type of
   value. The check runs no code of whoever drives it: around code of
   its driver it gives the mark of a bracket, and the function the mark
   is given back to closes it with what the code answered, so the path
@@ -64,13 +62,13 @@ arm of the work (`luminus_cli/tests/structure.rs`).
   nest, and one left open where the member is settled, or closed out of
   turn, is refused in every build (`Wrong::LeftOpen`). A public function
   that takes code is listed with its reason
-  (`luminus_cli/tests/structure.rs`, `HANDED_CODE`). The check holds the block in work (`Work`), whose
+  (`luminus_cli/tests/structure.rs`, `HANDED_CODE`). The check holds the block in work (`Writer`), whose
   terms hold the value of each unknown given one (`Read::solution`); who
   runs the rules is
   handed no comparison to solve, and what a rule tells is kept on the
-  check, where the driver reads it: the reads of other blocks
-  (`take_reads`), the leans (`take_leans`), and a fact about levels,
-  which the check keeps or not as it was made (`facts.rs`).
+  check, where the driver reads it: the leans (`take_leans`), and a fact
+  about levels, which the check keeps once its driver asks it to
+  (`facts.rs`).
 - Conversion answers equal, apart, or blocked, and calls no one
   (`convert.rs`, `undecided.rs`). Blocked is the pairs it could not
   decide, each with the unknown it waits on and how it was asked; the
@@ -115,8 +113,9 @@ arm of the work (`luminus_cli/tests/structure.rs`).
   back as the pair of the turn blocked on what it waits on
   (`answer_of`).
 - A rule of typing owns the order of its steps and its checks, and is
-  given each part by whoever drives it. The kernel's driver, `infer`
-  and `check`, walks a finished term. An elaborator's walks the source.
+  given each part by whoever drives it. The kernel's own driver, `infer`
+  and `check`, walks a term written already, as a value written back
+  (quote) or a proof a proposer found. An elaborator's walks the source.
   Every rule whose premises are parts is a value its driver advances
   (`call.rs`, whose top says the pattern): `call` and `tuple`; the rules
   whose every premise is a part (`parts.rs`: `cast`, `ap`, `decided`,
@@ -127,7 +126,7 @@ arm of the work (`luminus_cli/tests/structure.rs`).
   `function_of` (`binders.rs`); for sequences `read_type`, `bind_type`
   with `Binding::answer` and `Valued::bound`, `open_statement` and
   `sequence_ends` (`typing.rs`), and `join_begins` and `label_begins`
-  (`join.rs`); `declared_type` and `body_of` (`admit.rs`); and
+  (`join.rs`); `declared_type` and `body_of` (`declarations.rs`); and
   `checked` (`typed.rs`). A rule whose premises are parts reads each part
   before it takes it (`Parts::reads`), writing nothing, and hands what it
   read to the step that takes it; where that reading meets an unknown
@@ -171,9 +170,9 @@ arm of the work (`luminus_cli/tests/structure.rs`).
   (`solve_proof`), each where it stands. A statement
   in front takes its part inside the front it stands in, and a walk
   taken up later through `resume`. The type a rule asks a part at is an `Expected`.
-  A rule writes its node through the work of its check: `Writer`, the
-  builder of a block being written, or `Frozen`, the node of a finished
-  term. `Check::checked` is the rule of a part found where a type is
+  A rule writes its node through the writer of its check, the builder
+  of the block in work, or reads the node there where it is written
+  already (`Fresh`). `Check::checked` is the rule of a part found where a type is
   asked, and the only one, of one step: where its comparison is
   blocked, it answers that it waits (`Next`), and the driver keeps the
   comparison to ask again, so no run that can wait has a rule that
@@ -220,14 +219,14 @@ arm of the work (`luminus_cli/tests/structure.rs`).
   names its variable. Each entry made is told to the driver with the spot
   and the refinement (`Check::take_made`), not taken back by a
   checkpoint.
-- `writer/writes.rs` and `writer/quote.rs` are the rules that only a
-  check that writes a block with unknowns reaches: an unknown, a
+- `writer/writes.rs` and `writer/quote.rs` are the rules that write a
+  term beside the node of a rule: an unknown, a
   value written back as a term, the statements a sequence binds in front
   of the one in work, and the solution of an unknown. A value written
   back as an operand of a move (`written_operand`) is walked where the
-  part stands, so its uses are counted at the binder that takes it, as
-  the kernel's walk of the finished term counts them. A type written back
-  from values (`written_typed`) is read by the kernel's driver, and a
+  part stands, so its uses are counted at the binder that takes it, as a
+  walk of the finished term counts them. A type written back from values
+  (`written_typed`) is read by the kernel's own driver, and a
   comparison it leaves blocked there is handed back
   (`Check::take_handed_back`), the part taken at its type: the rules
   that made the values compared their parts already, and whoever runs
@@ -332,8 +331,8 @@ arm of the work (`luminus_cli/tests/structure.rs`).
   key of a call that is compiled, `computed_binder`), which has no
   variable to stand for it, and none a binder given in its turn reads.
   So what a later argument bound
-  in front of the statement stands before them, as the kernel's walk of
-  the finished term has it. A comparison of a step that meets an unknown
+  in front of the statement stands before them, as the finished term
+  has it. A comparison of a step that meets an unknown
   is answered to the driver (`CallStep::Waits`), which keeps it to ask
   again where it cannot solve it.
 - A function type holds its kind, and the rules read it as stated: the
@@ -553,8 +552,7 @@ arm of the work (`luminus_cli/tests/structure.rs`).
   (`type_chooses_at_compile_time`) to decide that a local function is a
   member of its own. The rule of a function takes the signature as a
   part (`function_of`), so its walk stands where the function does,
-  wherever the elaborator read it. The
-  kernel is shown the part as written and computes it again.
+  wherever the elaborator read it.
 - A function the checker runs (`Kind::Checked`, a result `constant U`)
   gives a value the checker computes at each call (`callee_verdict`):
   each argument in the program stands where a constant does, unless the
@@ -735,12 +733,17 @@ arm of the work (`luminus_cli/tests/structure.rs`).
   (`luminus_cli/tests/structure.rs`).
 - `facts.rs` is what a check that keeps facts does with one: it keeps
   it, by the paths of its ends, and what it kept is what the block states
-  once it is typed (`Kernel::admit`). What a check does with facts is
-  data it is given when it is made: `Check::new` keeps none and answers
-  yes, as the elaborator's walk does, and `Check::keeping`, the kernel's,
-  is given the facts with who finds the ranks (`Keeping`) and gives them
-  back when its walk ends, so only that check states the levels of a
-  block. The facts are derived; the ranks are evidence, found by who the
+  once it is admitted (`Admissions::admit_elaborated`), by the sites the
+  frozen block keeps. `Check::new` keeps none and answers yes;
+  `Check::keep_levels` keeps each from then on, with who finds the ranks
+  (`Keeping`), and `take_levels` gives them when the check ends, so only
+  that check states the levels of a block. A `type` that nothing binds
+  is set apart in a block of its own when it has its last constructor:
+  that block states what the facts kept so far say of its sites
+  (`Check::levels_set_apart`, which leaves the facts as they are), and
+  its sort is closed in the check from then on (`Check::close_sorts`):
+  what is at most the sort is read against the parts the block states
+  it is the `max` of, and is never one more part. The facts are derived; the ranks are evidence, found by who the
   proposer hands in (`Ranks`), which is asked as each fact comes whether
   it can stand, since a rule needs the answer where it asks. An answer
   steers the walk and is trusted for nothing: the ranks given at the
@@ -755,7 +758,8 @@ arm of the work (`luminus_cli/tests/structure.rs`).
   rank of each level, raised as the facts come along every edge and link
   that leaves a level raised, with the fact that closes a cycle answered
   no; two mentions made one ask the link of each level under them whose
-  rank may differ from its twin's. `Kernel::admit` never makes one.
+  rank may differ from its twin's. The admission checks the ranks it
+  found and never makes one.
 - Fit is a direction of conversion (`convert_fit`): a sort at a level at
   most the other's, a function type by its result, a `type` by its
   covariant levels. `fit_or_waits` and `has_type_or_waits` ask it;
@@ -901,17 +905,9 @@ arm of the work (`luminus_cli/tests/structure.rs`).
   the data the driver gives (`stated.rs`, `RowsInForce`), whatever the
   block states: the elaborator's check and the admission are given the
   rows of the scope of the block alike. For the block in work the check
-  writes the mention, once a member, at a site of its own. A frozen
-  block states it (`Check::reading_stated`), and the admission refuses
-  one that states another member than a row its walk asked answers, or
-  one where none answers, an attempt given up included
-  (`NotStatedAsRead`). Which rows a walk asks follows the order in which
-  conversion unfolds, which is no rule, so a block may state none where
-  a member answers: the kernel reads none there where that only refuses
-  more, and the member the scope answers, at no site, where it would
-  skip a check, as `layout` would (`known.rs`, `absent`). The admission
-  keeps of what a block states in a role only what its walk asked
-  (`Block::keep_rules`), as it writes the levels. Either way the
+  writes the mention, once a member, at a site of its own, and the
+  admission refuses a block that states another member than a row its
+  check asked answers (`NotStatedAsRead`, `Check::take_rows_asked`). The
   mention is checked to be stated so (`Check::stated_mention`).
   A rule that writes a member of the library into a term adds a
   variant of `Stating`, and no map and no hook.
@@ -1000,7 +996,7 @@ arm of the work (`luminus_cli/tests/structure.rs`).
   them before the rules look, a fact over parameters matched as a rule's
   left side is and then checked; a premise of an instance that is no
   judgment is answered by a fact, and where none does it fails in the
-  kernel's walk and is owed in an elaborator's (`Premises::Owed`), taken
+  kernel's own driver and is owed in an elaborator's (`Premises::Owed`), taken
   to hold and handed back in the order read (`FactRead`), which is exact
   since the walk is one conjunction that stops at its first part that
   fails. `judgment_goal` reads a goal a step at a time, so a
@@ -1357,14 +1353,14 @@ arm of the work (`luminus_cli/tests/structure.rs`).
   rules with a condition, every leaf kept, for the decided procedures,
   each position a left side names a call at read as every member of its
   class where the caller gives the classes it found (`Classes`);
-  `Kernel::admit` refuses a block that states such a rule.
+  no block states such a rule (`admitted.rs`, `Stated::of`).
 - `rule_stands.rs` is what LUS2051 asks of a lemma that states a rule:
   the recursive path order with a status for each member, the open ones
   of the file tried each way, the critical pairs with the rules in force,
   and the join with the definitions; of a rule with a condition, only
   that each condition is a proposition. Whoever proposes a block runs it,
-  with the order of the definitions and the rules in scope;
-  `Kernel::admit` never does, and no answer of the kernel rests on it.
+  with the order of the definitions and the rules in scope, once the
+  block is frozen, and no rule reads its search.
 - Evaluation is one machine with its stack in the heap (`evaluate.rs`,
   `Pending`): what waits for a value is an entry of at most 40 bytes,
   and `evaluate`, `force`, `weak_head`, `unfolded` and `eliminate_value`
@@ -1445,20 +1441,24 @@ arm of the work (`luminus_cli/tests/structure.rs`).
 - `shape.rs` reads a value one level deep, and a body that is a sequence
   statement by statement, for whoever writes a value back as a term. No
   rule reads a value that way.
-- `Kernel::admit_shape` admits a block that is its shape, a `type` that
-  nothing binds: one block for each shape and what the proposer adds to
-  the key, in a table shared as the admitted blocks are and frozen with
-  them, so the first block of a shape admitted is the one every module
-  gets. A refused block is not kept.
-- `Kernel::admit` runs them over a frozen block (`Frozen`). It is the
-  only maker of an `Admitted`. It takes
-  the block before it is shared, since the block states what the walk
-  kept of its levels, and gives it back shared; the kernels of the
-  threads of a run (`Kernel::beside`) admit into one set of blocks.
-  `Kernel::finish` freezes that set (`AdmittedBlocks`), and a kernel
-  `over` it admits into a set of its own and reads the frozen one
-  beneath, with no lock: a later run stands on the blocks of an earlier
-  one, and its own go with it.
+- `Admissions::admit_shape` admits a block that is its shape, a `type`
+  that nothing binds: one block for each shape and what the proposer
+  adds to the key (`held_shape` finds it), in a table shared as the
+  admitted blocks are and frozen with them, so the first block of a
+  shape admitted is the one every module gets. A refused block is not
+  kept.
+- `Admissions::admit_elaborated` admits a block its check wrote, and is
+  with `admit_shape` the only maker of an `Admitted`. It walks nothing:
+  every block the block imports stood, what it states it read in a role
+  is what the rows its rules asked answer, and it states the levels its
+  check kept, which stand with the ranks found (`check_table`). It takes
+  the block before it is shared, since the block states its levels, and
+  gives it back shared; the admissions of the threads of a run
+  (`Admissions::beside`) admit into one set of blocks.
+  `Admissions::finish` freezes that set (`AdmittedBlocks`), and
+  admissions `over` it admit into a set of their own and read the frozen
+  one beneath, with no lock: a later run stands on the blocks of an
+  earlier one, and its own go with it.
 - A check owns a `Region` (`value.rs`): the values, the pairs found equal
   and the types found. It is cleared between checks and no value outlives
   its check. `Check::checkpoint` and `rollback` are the state of a check
@@ -1494,8 +1494,7 @@ arm of the work (`luminus_cli/tests/structure.rs`).
   changes no answer. A check spends them one definition at a time:
   whoever drives it calls `Check::within` as each begins, with the run's
   times the `budget(n)` the block states on the member
-  (`Stated::budget`, `Limits::times`); `Kernel::admit` does so for the
-  declaration, the class and the body of each. The tuning is when a
+  (`Stated::budget`, `Limits::times`). The tuning is when a
   collection runs, the sizes of the stacks a walk grows, and the
   shortcuts (`Shortcuts`), each read at the one place it is taken. A shortcut that is off takes the
   plain path it stands for, and the programs of `tests/` are checked
@@ -1520,9 +1519,8 @@ arm of the work (`luminus_cli/tests/structure.rs`).
   refinement gave, or a member of the block in work, is no cell at all,
   since a cell outlives the refinement and a move of the position: a
   definition opened where its cycle is whole would otherwise unfold
-  through its cell at a position where it is not, and the kernel's walk
-  goes back from the position where every cycle is whole to that of each
-  body. An opening takes a `Since` where it begins, and evaluation
+  through its cell at a position where it is not, and a walk may go back
+  from the position where every cycle is whole to that of a body. An opening takes a `Since` where it begins, and evaluation
   writes a cell only through `Region::keep_step` and `keep_weak_head`,
   which take it and ask what was read since: a new step of the machine
   cannot keep a cell without that question. A cell a rule that compares

@@ -166,16 +166,8 @@ only way to make one, and the block a finished one is frozen into.
   (`Block::to_bytes`, `from_bytes`): its tables word for word, each
   import as the number its writer gives it, and no levels, nor the
   paths named for them past every site the terms write
-  (`Block::forget_levels`), which the kernel derives again from the
-  block read back. The bytes begin with
-  `FORMAT`. `Block::entry_bytes` is what a member is beside its terms,
-  in the same words.
-- `digest.rs` is what a term of a frozen block is as a digest
-  (`Block::digest`): Merkle hashing over the shared structure, each
-  node at each start of its sites once, a name hashed as its text, never
-  its number in the block's table (`share.rs`, `name_words`, the one list
-  of where a form holds a name), and a mention of an import hashed as
-  the digest its caller gives the import. The hash is the caller's.
+  (`Block::forget_levels`). The bytes begin with `FORMAT`. No crate of
+  the compiler reads them yet.
 - `Read` is how a builder and a block are read alike, one form at a time.
   A reader of a block sees no unknown, by type. `Read::tag` is the form
   of a term without its parts (`Tag`), for a rule that asks no more.
@@ -200,9 +192,10 @@ only way to make one, and the block a finished one is frozen into.
   `lower + steps <= upper` between its sites, a rank for each level it
   raised, the pairs of mentions that are one, the sort of each `type`
   defined as a `max`, and where each site a term of a member writes
-  stands. The kernel writes the table when its walk of the block ends,
-  before the block is shared: what the walk derived, and the ranks a
-  proposer found, which it then checks. A mention of a member
+  stands. The table is written when the block is admitted, before it is
+  shared: what the check that wrote the block kept as its rules asked,
+  and the ranks a proposer found, which the admission then checks
+  (`luminus_kernel`, `admitted.rs`). A mention of a member
   reads a level only where a term of a member writes a site that is no
   constant (`Block::has_levels`): a site only the check writes beside
   the terms is the block's own.

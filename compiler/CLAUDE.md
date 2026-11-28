@@ -1,11 +1,12 @@
 # The compiler
 
 - A rule of the language has one implementation, in `luminus_kernel`,
-  over one type of value. The kernel runs it over a frozen block, which
-  holds no unknown; the elaborator over the block it writes, whose
-  unknowns are open entries of the check. The kernel runs no code of
-  whoever drives it. The elaborator searches and proposes; a rule
-  decides.
+  over one type of value. The elaborator runs it over the block it
+  writes, whose unknowns are open entries of the check, and the check
+  that writes a block is the one check of it: what the rules typed
+  (`Typed`) and the blocks that stood (`Admitted`) only the rules make.
+  The rules run no code of whoever drives them. The elaborator searches
+  and proposes; a rule decides.
 - A type that holds an invariant has no public field and no public
   constructor. Only the functions that keep the invariant make a value of
   it.
@@ -40,11 +41,10 @@ why nothing can.
   answer the kernel keeps takes what it read, which only the region
   makes (`answers.rs`, `Reads`).
 - **One implementation of each thing.** Each question with one answerer
-  is a line of `DECIDERS`; the elaborator names no builder of terms, and
-  the oracle and the rules name nothing of the writer.
+  is a line of `DECIDERS`; the elaborator names no builder of terms.
 - **Equal by its shape.** Terms are interned by their builder, so equal
   shapes are one term; a `type` nothing binds is one block for each
-  shape (`Kernel::admit_shape`); no map orders anything by an address,
+  shape (`Admissions::admit_shape`); no map orders anything by an address,
   since every map iterates in the order of insertion (`clippy.toml`).
 - **The cost follows what is read.** Every module states its cost at its
   top, or is listed with why it holds no algorithm (`COSTLESS`). Whether
@@ -55,10 +55,9 @@ why nothing can.
   made before it is read is a property of when code runs, which no type
   or scan reads.
 - **Whoever searches leaves evidence.** A frozen block's forms read
-  `Never` where an unknown would stand, the oracle and the rules name
-  nothing of the writer but the arm of the block in work, and no public
-  function of the kernel takes code of its driver but those listed with
-  their reason (`HANDED_CODE`).
+  `Never` where an unknown would stand, so no block that stood holds an
+  open entry, and no public function of the kernel takes code of its
+  driver but those listed with their reason (`HANDED_CODE`).
 - **Wait in place of doing again.** That two values differ has one maker
   (`No`, private), and so has a decider's refusal (`Failure::refuted`);
   an attempt is a closure and the stages are one driver (`DECIDERS`).
