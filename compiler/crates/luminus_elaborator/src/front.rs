@@ -48,7 +48,8 @@
 
 use luminus_diagnostics::{Code, Message};
 use luminus_kernel::{
-    Began, Expected, Fresh, RestStep, SplitStep, Standing, StatementDepth, Typed, Value, Verdict,
+    Began, Expected, Fresh, Refusal, RestStep, SplitStep, Standing, StatementDepth, Typed, Value,
+    Verdict,
 };
 use luminus_syntax::{Node, Statement};
 
@@ -377,6 +378,25 @@ pub(crate) fn taken_apart(
     proof: luminus_kernel::Local,
     constructor: u32,
 ) -> Elab<bool> {
+    // The statement unifies the indices of the proof's type with the
+    // constructor's where it stands, and cannot wait: what that reads of
+    // a part of a loop's head is kept first, by the same unification run
+    // as a probe, which writes nothing (`heads::refusing_where_it_stands`).
+    // A refusal is the rule's to say.
+    let type_ = check.local_type(proof);
+    let environment = check.writer().environment_now();
+    let probed = crate::heads::where_it_stands(check, |check| {
+        match check.probe(type_, Value::Local(proof), constructor, environment) {
+            Ok(Some(probe)) => check.unprobe(probe),
+            Ok(None) | Err(Refusal::Wrong(_) | Refusal::Differs(..)) => {}
+            Err(stuck @ Refusal::Stuck(_)) => return Err(stuck.into()),
+        }
+        Ok(())
+    });
+    match probed {
+        Ok(()) | Err(Stop::Refusal(Refusal::Stuck(_))) => {}
+        Err(stop) => return Err(stop),
+    }
     let Some(mut writing) = take(check) else {
         return Ok(false);
     };

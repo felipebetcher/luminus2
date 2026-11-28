@@ -118,8 +118,10 @@ and what is left (a4.1 is closed).
     where their token comes in;
   - two addresses are apart by the laws of `memory.lus`;
   - a `Pointer` in hand is bounded.
-- **Compiler.** The facts stated at the binding that brings a token in,
-  read as hypotheses where a hole speaks of what they speak of.
+- **Compiler.** Open, in part landed: `scratchpad/foundation/unit-35.md`
+  says what stands. The look (kernel) and the facts of tokens, each a
+  look stated where a decided procedure reads a term an access holds
+  (`token_facts.rs`), are landed; the laws of apartness are left.
 - **Rows.**
   - a5.18: `a5/m2/checker_facts.lus`.
   - a6.21: two cells of one array apart.

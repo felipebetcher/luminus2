@@ -392,7 +392,7 @@ fn cut_of<'s>(
         ));
     }
     // The pieces are read off the content where the cut stands.
-    let whole = check.is_whole(held.type_, part)?;
+    let whole = crate::heads::is_whole(check, held.type_, part)?;
     let pieces = match crate::heads::cut_pieces(check, of, held_content, kept, whole)? {
         Ok(pieces) => pieces,
         // Below the whole a content that holds a token with no part is
@@ -459,7 +459,7 @@ pub(crate) fn mend(
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
     let access = family_at(check, family, [of, at, content, part])?;
-    let whole = check.is_whole(access, part)?;
+    let whole = crate::heads::is_whole(check, access, part)?;
     let constructor = match crate::heads::kept_constructor(check, kept)? {
         Some(kept) => Some(kept),
         None => crate::heads::content_constructor(check, of, held)?,

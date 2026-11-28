@@ -254,7 +254,7 @@ fn whole_empty(
         &[of, address, empty, part],
     )?
     .ok_or(luminus_kernel::Wrong::Malformed)?;
-    if !check.is_whole(type_, part)? {
+    if !crate::heads::is_whole(check, type_, part)? {
         return Err(check.elaboration.error_found_by(
             Code::AccessNotWhole,
             "memory.md",

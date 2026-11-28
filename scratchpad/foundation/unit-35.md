@@ -5,7 +5,7 @@
 | Row | Program | Today |
 |---|---|---|
 | a4.1 | `a4/m2/address_bound.lus` | closed (part 1) |
-| a5.18 | `a5/m2/checker_facts.lus` | LUS3001 at both holes: no fact is stated (part 3) |
+| a5.18 | `a5/m2/checker_facts.lus` | closed (part 3, landed): its two holes are the first two of `tests/tokens/what_the_checker_knows.lus` |
 | a6.21 | two cells of one array apart, below | LUS3001: no law reads `at_cell` apart (part 4) |
 
 The program of a6.21:
@@ -21,88 +21,109 @@ cells = function (n: Natural, at: Pointer(Array(u64, n)), i: Natural, j: Natural
 
 1. `Bounded` of a `Pointer` in hand (a4.1): landed.
 2. The look in the kernel (`luminus_kernel`, `looks.rs`; `language/tokens.md`,
-   A look): landed with no caller in the elaborator. It replaced
-   `Given::looked`; the oracle gained `DoubleLook` and `UnheldToken`.
-3. The facts of tokens (a5.18), below.
+   A look): landed.
+3. The facts of tokens (a5.18): landed. `token_facts.rs` (elaborator),
+   whose top says the design: a fact is an instance at a term a decided procedure
+   reads, found by one lookup in the scope's index (`unify.rs`, `by_root`
+   and `by_term`); the closure's facts in the rounds of the rules with a
+   condition. Its cost is held by `luminus_cli/tests/depth.rs`,
+   `a_fact_of_tokens_costs_the_tokens_its_hole_reads`.
 4. The laws of apartness (a6.21), below.
 
-## Part 3, the facts of tokens: the design
+## Owed by part 3: the facts read an address through its one reader
 
-The branch `unit/35-whole` holds the first attempt (triggers that scan the
-accesses in scope; `token_facts.rs`, `of_atoms` and `of_addresses`). It
-does not pass: `memory/bytes.lus` and `memory/index_record.lus` do not end,
-since every question the closure asks pays the accesses in scope squared,
-and `memory/locals.lus` fails, since a pair was formed of one token seen
-twice. Its `fact_of`, `held`, `together`, the five roles in `roles.rs` and
-`definition.rs`, the `#[role(..)]` of `memory.lus`, `index::spent_before`,
-`Check::looked_in_hand` and `tests/tokens/what_the_checker_knows.lus` are
-kept. The scans are replaced by this:
-
-**A fact is an instance at a node.** Each fact speaks of a token through
-a term its type holds: `placed` and `apart` through its address,
-`bounded` and `below_frozen` through its part, `agree` through its
-content. The two decided procedures read values into the nodes of a
-reader (`equality.rs`, `Reader`): the closure the sides of its equations,
-the arithmetic its atoms. The facts are instances matched at those nodes
-in the rounds the rules with a condition already run (`conditional.rs`,
-`instances`), each tried once by its role and the places of its tokens,
-given to the closure by `equality::given` and to the arithmetic as a
-hypothesis (`Steps::made`). The kernel's tree does not hold them: the
-pattern is a token held, not a term shape, so the index is the scope's.
-
-**The index.** `Hypotheses` (`unify.rs`) keeps each token by the root of
-its address (`by_root`, as today) and each access by the head of its part
-and of its content (`by_term`, keyed as `by_side` keys a side of an
-equation, `side_of`). A node looks up its own key: O(1) and the accesses
-under it.
-
-- a node at a `Pointer` type: the accesses at it give `placed`; two whose
-  addresses are nodes of one class give `apart`, a difference of two
-  sides of one class, so the contradiction where their parts sum above 1;
-  two at one address give `agree`.
-- a node that is the part of an access: `bounded`, and `below_frozen`
-  with each `Frozen` at its address.
-- a node that is the content of an access: `agree` with each other access
-  at its address.
-
-Cost: per node read, one lookup and the accesses under its key; pairs only
-within one class. A hole that reads no term a token holds pays one lookup
-per node, whatever the tokens in scope. A test in counts holds it: a
-scope of `n` accesses and a hole that reads none of their terms costs the
-same steps at `n` and at `2n`.
-
-**Two tokens are two** where neither place holds the other, the relation
-the kernel's look asks (`replay/uses.rs`, `within`, LookedTwice), and each
-is the local that stands for its origin. The kernel refuses one token at
-two binders and a token with a field of it (`tests/tokens/looks.lus`,
-`twice` and `inside`); the oracle's `DoubleLook` writes the first.
-
-The new `token_facts.rs` is on the branch `unit/35-facts`.
+`token_facts.rs`, `at_address`, reads the accesses at an address by its
+root and compares them by conversion as they stand. The one reader of
+what is at an address is `tokens::at_address` (`tokens/address.rs`), which
+reads the class of the root and compares by `addresses::relation`; the
+structure test lists the facts' reader beside it as owed. Read through
+`tokens::at_address` (the commit `1ce0ac07` on `unit/35-facts`), the facts
+broke three programs: `memory/cells.lus` and `memory/forgetting_at_index.lus`
+say LUS9003, "the checker wrote a term its own rules refuse: Malformed",
+at `write_at(at = at, i = i, value = ..)`, and `tokens/cells.lus` says
+LUS4008 at `read_cell(at = at, i = j)`. The relation asks the arithmetic,
+which states facts, which read addresses through the relation again: the
+cause is to be found there, at the first of those programs, and the
+facts then read through the one reader.
 
 ## Part 4, the laws of apartness (a6.21): not started
 
-`offsets_apart` in `memory.lus`, proved in the language from
-`address_offset` and `address_retype`, with
-`natural_positive_factor_cancels_from_equality` for its last step; and in
-`addresses::relation` (elaborator), the law that proves two steps apart,
-which the decider of `Equal` at a `Pointer` writes where `relation`
-answers `Apart` under a common prefix: one more reading of `relation`,
-no second decider. No new `external`.
+- `memory.lus` gains `offsets_apart`: two ranges of one array at one count
+  and two starts are two addresses. Premises `sized: 0 < size(T)`,
+  `i + k <= n`, `j + k <= n`, `i != j`. Proved in the language: from
+  `Equal` of the two ranges, `address_offset` of each gives
+  `address(at) + i * size(T) == address(at) + j * size(T)` (congruence
+  through `address`), the arithmetic drops `address(at)`, and
+  `natural_positive_factor_cancels_from_equality` (prelude) gives `i == j`.
+  Two cells follow through `at_cell`, a `retype` of a range of one, by
+  `address_retype`. No new `external`.
+- `addresses::relation` (elaborator) stays the one place that tells two
+  addresses apart. Where it answers `Apart` for two cells or two ranges
+  under one prefix, the decider of `Equal` at a `Pointer` type, which the
+  driver opened as `Not(Equal(p, q))`, writes the law: `offsets_apart`
+  with the premises `relation` decided by the arithmetic. One more
+  reading of `relation`, no second decider.
+- The program above goes into `tests/memory/`, with every pair of the
+  meetings run on it.
+
+Both lemmas check today as written below, over the library of `main`
+(the imports at the top; `offsets_apart` and `cells_apart` go into
+`memory.lus`):
+
+```
+(Pointer, at_offset, at_cell, address, address_offset, address_retype, size) = std.memory;
+
+offsets_apart = function (T: linear Type = _, n: Natural = _, at: Pointer(Array(T, n)), i: Natural, j: Natural, k: Natural,
+    sized: 0 < size(T), first: i + k <= n, second: j + k <= n, differ: i != j)
+    -> Not(Equal(at_offset(at, i, count = k), at_offset(at, j, count = k))) {
+    function (same) {
+        left = address_offset(at, i, k, first);
+        right = address_offset(at, j, k, second);
+        numbers: address(at = at_offset(at, i, count = k)) == address(at = at_offset(at, j, count = k)) = _;
+        products: i * size(T) == j * size(T) = _;
+        equal: i == j = natural_positive_factor_cancels_from_equality(i, b = j, size(T), products, sized);
+        differ(equal)
+    }
+};
+
+cells_apart = function (T: linear Type = _, n: Natural = _, at: Pointer(Array(T, n)), i: Natural, j: Natural,
+    sized: 0 < size(T), first: i < n, second: j < n, differ: i != j)
+    -> Not(Equal(at_cell(at, i), at_cell(at, j))) {
+    function (same) {
+        left = address_offset(at, i, 1, _);
+        right = address_offset(at, j, 1, _);
+        left_cell = address_retype(T, at_offset(at, i, count = 1), _);
+        right_cell = address_retype(T, at_offset(at, j, count = 1), _);
+        numbers: Equal(address(at = at_cell(at, i)), address(at = at_cell(at, j))) = congruence(function (p: Pointer(T)) -> u64 { address(at = p) }, same);
+        products: i * size(T) == j * size(T) = _;
+        equal: i == j = natural_positive_factor_cancels_from_equality(i, b = j, size(T), products, sized);
+        differ(equal)
+    }
+};
+
+
+cells = function (n: Natural, at: Pointer(Array(u64, n)), i: Natural, j: Natural,
+                  first: i < n, second: j < n, differ: i != j)
+    -> Not(Equal(at_cell(at, i), at_cell(at, j))) { cells_apart(at, i, j, _, first, second, differ) };
+```
+
+A defect met there, not fixed: in `cells_apart`, the hole
+`numbers: address(at = at_cell(at, i)) == address(at = at_cell(at, j)) = _`
+fails (LUS3001) under `same: Equal(at_cell(at, i), at_cell(at, j))`, so the
+proof above writes the congruence by hand, which is a way around it and is
+not to land. The same hole with `at_offset` in the place of `at_cell`
+passes (`offsets_apart`). The difference is that `at_cell` is a ghost
+function that unfolds to `retype(T, at_offset(at, i), fits = ..)`: the
+cause is to be found in how decided equality reads the sides of `same`
+and of the goal, read at `u64` through its view, before part 4 builds
+on it.
 
 ## Model
 
-`model/README.md` gains, with the look, a row of "The forms the checker
+`model/README.md` holds, with the look, a row of "The forms the checker
 has built in" that owes `look_earlier`: for a move `R ⊢ |={E}=> R ∗ P`
 with `P` persistent, `R ∗ (□ P -∗ R -∗ WP e @ E {{ Φ }}) ⊢ WP e @ E {{ Φ }}`.
 It is short given `fupd_wp`, the frame rule and that the reading of a
-value of class `ghost` or `free` is persistent. The row is of the forms
-the checker has built in, which `sh model/rows.sh --count` does not count:
-379 externals and 49 owed before the look and after.
-
-## Oracle
-
-Over every program, on the look: 713464 mutants, 0 failed;
-meetings with every pair, 57127 checks, 0 failed; `DoubleLook`
-36 of 36 refused, `UnheldToken` 13 of 13; refused for `LookedNotHeld` 3,
-`LookedTwice` 2, `UsedTwice` 11, `NoTermWhereNothingRuns` 44,
-`ErasedUsed` 193.
+value of class `ghost` or `free` is persistent. `sh model/rows.sh --count`
+does not count that table: 379 externals and 49 owed, before and after the
+look and the facts (the five facts were externals with their rows already).

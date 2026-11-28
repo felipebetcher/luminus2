@@ -135,7 +135,11 @@ it is for, the rule it runs, its cost and what it does not read yet.
   (`where_it_stands`), which keeps each part the reading rests on; a
   comparison as it stands is that door (`Elaborator::converts_as_it_stands`,
   over the kernel's three answers, `AsItStands`), and one where a part
-  that differs opens is `converts_with_parts_open`; and
+  that differs opens is `converts_with_parts_open`; a reading that
+  refused for an unknown rested on it (`refusing_where_it_stands`), and
+  a rule of the kernel that rests on what it read of a part is kept for
+  by its driver (`kept_where_read`, `parts.rs`); and whether a part is
+  the whole (`is_whole`), and
   the readers of a content, of the constructor a content holds or a shell
   keeps, of a cut and of a cut by `Divisible` where a step stands are its
   (`content_value`, `content_constructor`, `kept_constructor`,
@@ -186,7 +190,9 @@ it is for, the rule it runs, its cost and what it does not read yet.
 - `parts`: the one driver of a rule whose premises are parts
   (`luminus_kernel`, `parts.rs`): `cast`, `ap`, the address of a field,
   the cut, the mend, a list, an array, a list of cells seen as an
-  array, the address of a view and a move of one.
+  array, the address of a view and a move of one; a step whose reading
+  of a part rests on a part of a loop's head keeps it and is asked
+  again.
 - `outside`: what a block asks of what is outside it beside the parts
   the rules read and the names of other modules (`Asked`): a name of the
   file, a path, a root, a role, a row of the library a rule asked (told
@@ -251,6 +257,12 @@ it is for, the rule it runs, its cost and what it does not read yet.
   a catch-all name names the address.
 - `termination`: which cycles of calls of a block are whole, and the list
   each definition goes down by.
+- `token_facts`: what the checker knows of the tokens it holds, the five
+  facts of `memory.lus`, each a look the checker writes where a decided
+  procedure reads a term an access holds, found by one lookup in the
+  index of the scope (`unify.rs`, `by_root` and `by_term`): the
+  arithmetic at its atoms (`of_atoms`), the closure at its nodes in the
+  rounds of the rules with a condition (`instances`).
 - `tokens`: the search for tokens, a folder: the requests of a call and
   the order they are answered in (`mod.rs`), what a request is and which
   candidates answer it (`request.rs`), what the path used, read from

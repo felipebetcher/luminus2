@@ -88,6 +88,8 @@ pub(crate) struct Index {
     read: u32,
     stamp: u32,
     uses: Map<Local, Vec<(u32, u32)>>,
+    /// The event that bound each local the log binds.
+    bound: Map<Local, u32>,
     fields_out_of: Map<Local, (Local, u32, u32)>,
     open: Vec<Open>,
     /// The `match`es open where each part walked later was marked, by
@@ -103,6 +105,7 @@ pub(crate) struct Index {
 /// What reading an event added to the index.
 enum Undo {
     Use(Local),
+    Bound(Local),
     Field(Local),
     Began,
     Branched,
@@ -143,8 +146,12 @@ impl Index {
                     }
                 }
             }
+            Undo::Bound(local) => {
+                self.bound.remove(&local);
+            }
             Undo::Field(local) => {
                 self.fields_out_of.remove(&local);
+                self.bound.remove(&local);
             }
             Undo::Began => {
                 self.open.pop();
@@ -175,7 +182,14 @@ impl Index {
                 of: Some(of),
             } => {
                 self.fields_out_of.insert(local, (of, field, at));
+                self.bound.insert(local, at);
                 Undo::Field(local)
+            }
+            LoggedEvent::Bound {
+                local, of: None, ..
+            } => {
+                self.bound.insert(local, at);
+                Undo::Bound(local)
             }
             LoggedEvent::Branches => {
                 self.open.push((at, Vec::new()));
@@ -250,10 +264,11 @@ impl Index {
         local: Local,
         path: &[u32],
         whole: bool,
+        before: Option<u32>,
     ) -> Option<Spot> {
         let (mut local, mut path, mut after) = (local, path.to_vec(), None);
         loop {
-            if let Some(place) = self.spent_after(check, local, &path, whole, after) {
+            if let Some(place) = self.spent_after(check, local, &path, whole, (after, before)) {
                 return Some(place);
             }
             let &(of, field, bound) = self.fields_out_of.get(&local)?;
@@ -263,19 +278,20 @@ impl Index {
     }
 
     /// As `spent`, of the uses of the local itself, those after the event
-    /// `after` alone where it is given.
+    /// `after` and before the event `before` alone where each is given.
     fn spent_after(
         &self,
         check: &Elaborator<'_>,
         local: Local,
         path: &[u32],
         whole: bool,
-        after: Option<u32>,
+        (after, before): (Option<u32>, Option<u32>),
     ) -> Option<Spot> {
         let uses = self.uses.get(&local)?;
         'uses: for &used in uses.iter().rev() {
             let event = used.0;
             if after.is_some_and(|after| event <= after)
+                || before.is_some_and(|before| event >= before)
                 || !self.on_the_path(used)
                 || !counted(check, event)
             {
@@ -366,7 +382,29 @@ fn asked<T>(check: &mut Elaborator<'_>, question: impl FnOnce(&Index, &Elaborato
 /// read of it on the way to the path, that stands on the path and not in
 /// an earlier branch of a `match` whose branches are still being walked.
 pub(crate) fn spent(check: &mut Elaborator<'_>, local: Local, path: &[u32]) -> Option<Spot> {
-    asked(check, |index, check| index.spent(check, local, path, true))
+    asked(check, |index, check| {
+        index.spent(check, local, path, true, None)
+    })
+}
+
+/// The event that bound a local, where the log binds it; none for one
+/// bound before the log of the definition in work began.
+pub(crate) fn bound_at(check: &mut Elaborator<'_>, local: Local) -> Option<u32> {
+    asked(check, |index, _| index.bound.get(&local).copied())
+}
+
+/// As `spent`, of a use logged before the event `before`: tokens a look
+/// takes together are in hand together where none was used before the
+/// last of them was bound, as the kernel's look asks (`token_facts.rs`).
+pub(crate) fn spent_before(
+    check: &mut Elaborator<'_>,
+    local: Local,
+    path: &[u32],
+    before: u32,
+) -> Option<Spot> {
+    asked(check, |index, check| {
+        index.spent(check, local, path, true, Some(before))
+    })
 }
 
 /// As `spent`, of a use that read a field of the local on the way: the
@@ -377,7 +415,9 @@ pub(crate) fn spent_through_field(
     local: Local,
     path: &[u32],
 ) -> Option<Spot> {
-    asked(check, |index, check| index.spent(check, local, path, false))
+    asked(check, |index, check| {
+        index.spent(check, local, path, false, None)
+    })
 }
 
 /// Whether a statement on the path to where the search stands opened

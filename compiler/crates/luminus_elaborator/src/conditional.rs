@@ -162,6 +162,9 @@ pub(crate) struct Matching {
     asked: u64,
     /// What the instances gave.
     pub(crate) steps: Steps,
+    /// What the facts of tokens found and tried at the nodes of the
+    /// closure (`token_facts.rs`).
+    pub(crate) facts: crate::token_facts::Facts,
 }
 
 /// A value an instance binds, as its key reads it.
