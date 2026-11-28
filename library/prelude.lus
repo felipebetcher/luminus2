@@ -2183,6 +2183,16 @@ public replicate = function (T: Type = _, count: Natural, item: T) -> List(T) {
     }
 };
 
+// `each` of every item, in order. Written before `take` and `drop`, so that
+// the rules below, which move a `take` or a `drop` inside a map, end
+// (theory.md, Rules of computation).
+public map = function (T: Type = _, U: Type = _, each: function (item: T) -> U, items: List(T)) -> List(U) {
+    match items {
+        .Nil { .Nil }
+        .Prepend(head, tail) { .Prepend(each(item = head), self(each, tail)) }
+    }
+};
+
 #[role(take)]
 public take = function (T: Type = _, count: Natural, items: List(T)) -> List(T) {
     match count {
@@ -2338,6 +2348,43 @@ public list_monoid = function (T: Type = _) -> Monoid(List(T)) {
         unit_right = function (item) { append_with_empty_right_is_itself() },
         associative = append_is_associative,
     )
+};
+
+// A map keeps the length of its items, and a `take` or a `drop` of a map is
+// the map of the `take` or the `drop`: each a rule, so whatever is defined as
+// a map (`contents`, `numbers` of `bytes.lus`) is read through them.
+public length_of_map_is_length = function (T: Type = _, U: Type = _, each: function (item: T) -> U, items: List(T))
+    -> Computes(length(map(each, items)), length(items)) {
+    match items {
+        .Nil { .Reflexivity }
+        .Prepend(_, tail) { congruence(function (n) { .Successor(n) }, self(each, tail)) }
+    }
+};
+
+public take_of_map_is_map_of_take = function (T: Type = _, U: Type = _, count: Natural, each: function (item: T) -> U, items: List(T))
+    -> Computes(take(count, map(each, items)), map(each, take(count, items))) {
+    match count {
+        .Zero { .Reflexivity }
+        .Successor(count1) {
+            match items {
+                .Nil { .Reflexivity }
+                .Prepend(_, tail) { prepend_same(self(count1, each, tail)) }
+            }
+        }
+    }
+};
+
+public drop_of_map_is_map_of_drop = function (T: Type = _, U: Type = _, count: Natural, each: function (item: T) -> U, items: List(T))
+    -> Computes(drop(count, map(each, items)), map(each, drop(count, items))) {
+    match count {
+        .Zero { .Reflexivity }
+        .Successor(count1) {
+            match items {
+                .Nil { .Reflexivity }
+                .Prepend(_, tail) { self(count1, each, tail) }
+            }
+        }
+    }
 };
 
 public length_of_append_is_sum_of_lengths = function (T: Type = _, left: List(T), right: List(T))
@@ -2690,7 +2737,7 @@ public NoSize = function (T: Type) -> proposition Type { size_of(layout(T)) == 0
 // `n`. A list given where one is expected owes that length. The checker reads
 // `length` through the functions of this file by the lemmas of this file:
 // length_of_append_is_sum_of_lengths, length_of_replicate_is_count, length_of_take_is_minimum, length_of_drop_is_difference, update_keeps_length
-// and contents_keep_length. It decides the rest by arithmetic (lang.md 2.10).
+// and length_of_map_is_length. It decides the rest by arithmetic (lang.md 2.10).
 //
 // content_at and update read and write one content of a list. Both are total:
 // out of range content_at is .Uninitialized and update changes nothing. The checker
@@ -2905,10 +2952,7 @@ public full_content_is_initialized_filled_value = function (T: Type = _, content
 // The content of an array full of `items`.
 #[role(contents)]
 public contents = function (T: Type = _, items: List(T)) -> List(Content(T)) {
-    match items {
-        .Nil { .Nil }
-        .Prepend(head, tail) { .Prepend(.Initialized(head), self(tail)) }
-    }
+    map(function (item) { Content.Initialized(item) }, items)
 };
 
 #[role(content_at)]
@@ -3256,23 +3300,6 @@ public update_keeps_length = function (T: Type = _, c: List(Content(T)), i: Natu
                 .Successor(i1) { congruence(function (n) { .Successor(n) }, self(tail, i1, value)) }
             }
         }
-    }
-};
-
-public contents_keep_length = function (T: Type = _, items: List(T)) -> Computes(length(contents(items)), length(items)) {
-    match items {
-        .Nil { .Reflexivity }
-        .Prepend(_, tail) { congruence(function (n) { .Successor(n) }, self(tail)) }
-    }
-};
-
-// The contents of `count` copies of an item are `count` cells that hold it:
-// `[item; count]` seen as its cells, as a list of cells written so reads it.
-public contents_of_replicate_hold_item = function (T: Type = _, count: Natural = _, item: T)
-    -> Computes(contents(replicate(count, item)), replicate(count, Content.Initialized(item))) {
-    match count {
-        .Zero { .Reflexivity }
-        .Successor(_) { prepend_same(self(item)) }
     }
 };
 

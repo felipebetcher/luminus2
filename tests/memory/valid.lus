@@ -24,6 +24,8 @@ other = function (p: (left: u8, right: u8)) -> Valid(u16, to_bytes(p)) { _ };
 // Numbers whose count a fact gives.
 numbered = function (values: List(u8), long: length(numbers(values)) == 4) -> Valid(u32, contents(numbers(values))) { _ };
 raw = function (values: List(u8), long: length(numbers(values)) == 2) -> Valid(Array(Byte, 2), contents(numbers(values))) { _ };
+// Bytes written out before a stretch of numbers, read across the two.
+prefixed = function (values: List(u8), long: length(numbers(values)) == 3) -> Valid(u32, append([Content(Byte).Initialized(number(n = 7))], contents(numbers(values)))) { _ };
 // The eight pieces of an address in hand, at a type no larger.
 narrower = function (at: Pointer(u64)) -> u8 {
     as_word: Valid(Pointer(u32), [

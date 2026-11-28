@@ -428,13 +428,7 @@ public Wrote = type (count: u64) {
 // The cells a read wrote are the first ones.
 public fresh_bytes_are_the_prefix = function (fresh: List(u8), rest: List(Content(u8)))
     -> take(length(fresh), append(contents(fresh), rest)) == contents(fresh) {
-    cast(
-        Family = function (k: Natural) -> ghost Type {
-            take(k, append(contents(fresh), rest)) == contents(fresh)
-        },
-        value = taking_left_length_gives_left(rest),
-        equal = contents_keep_length(fresh),
-    )
+    taking_left_length_gives_left(rest)
 };
 
 // Reads from a file or a socket into the buffer at `buffer`. A count of 0 is
