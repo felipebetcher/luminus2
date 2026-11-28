@@ -1265,14 +1265,9 @@ pub(crate) fn lifted_member<'s>(
     walk: impl FnOnce(&mut Elaborator<'s>, AwaitedBody, AwaitedSignature) -> Elab<(Typed, Value, Typed)>,
 ) -> Elab<Member> {
     let member = crate::definition::reserve(check, at_node(node));
-    check.member_begins(member);
-    let awaited = check.function_caller_begins(member);
-    let signature = check.signature_first();
     let self_value = check.elaboration.of_statement.self_value.take();
-    let walked = walk(check, awaited, signature);
+    let walked = Check::member_inside(check, member, walk);
     check.elaboration.of_statement.self_value = self_value;
-    check.caller_ends();
-    check.member_ends();
     let (run, writer) = (&mut check.elaboration, &mut check.check);
     match walked {
         Ok((signature, type_, function)) => {

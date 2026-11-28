@@ -1801,12 +1801,12 @@ fn walk_fueled<'s>(
     let run = &mut check.elaboration;
     run.of_statement.self_value = Some(again.member);
     run.of_statement.self_label = label.map(|label| (statement.token_text(label), again.member));
-    check.member_begins(again.fueled);
-    let awaited = check.function_caller_begins(again.fueled);
-    let expected = check.as_expected(&again.typed);
     let names = &again.names;
     let count = again.position + 1;
-    let walked = expected.map_err(Into::into).and_then(|expected| {
+    let walked = Check::member_inside(check, again.fueled, |check, awaited, _| {
+        let expected = check
+            .as_expected(&again.typed)
+            .map_err(crate::elaboration::Stop::from)?;
         Check::definition_walk(check, |check| {
             crate::functions::function_driven(
                 check,
@@ -1837,8 +1837,6 @@ fn walk_fueled<'s>(
             )
         })
     });
-    check.caller_ends();
-    check.member_ends();
     let run = &mut check.elaboration;
     run.of_statement.self_value = None;
     run.of_statement.self_label = None;
@@ -1864,78 +1862,84 @@ fn rewritten<'s>(
     let declared = run.places.len();
     run.of_statement.defining = Some(again.member);
     let first_unknown = crate::elaboration::unknowns(check).len();
-    let awaited = check.function_caller_begins(again.member);
     let names = &again.names;
     let count = again.position;
     let node = again.function;
     let fueled = again.fueled;
-    let body = crate::definition::body_driven(check, again.member, |check, expected| {
-        let depth = check.elaboration.scope.len();
-        crate::functions::function_driven(
-            check,
-            (expected, Some(awaited)),
-            None,
-            count,
-            |check, position| {
-                names
-                    .get(position)
-                    .copied()
-                    .flatten()
-                    .map(|name| check.check.name(name))
-            },
-            |check, position, local, mark| {
-                let name = names.get(position).copied().flatten();
-                check.elaboration.enter_marked(name, local, mark);
-            },
-            |check, _, asked| {
-                crate::loops::function_body(check, |check| {
-                    crate::front::body(check, (asked, None), |check| {
-                        let locals: Vec<Value> = check.elaboration.scope[depth..]
-                            .iter()
-                            .map(|entry| entry.local)
-                            .collect();
-                        let callee = check.mention(
-                            luminus_rules::Fresh::NEW,
-                            luminus_terms::Target::Own(fueled),
-                        )?;
-                        let subject = check.subject();
-                        let called = crate::call::called(
-                            check,
-                            callee,
-                            &subject,
-                            count + 1,
-                            |check, parameter| {
-                                if parameter.position < count {
-                                    let Value::Local(local) = locals[parameter.position] else {
-                                        return Err(luminus_rules::Wrong::Malformed.into());
-                                    };
-                                    let typed = check.variable(luminus_rules::Fresh::NEW, local)?;
-                                    return crate::expression::checked(
+    let body = Check::definition_body(check, again.member, |check, awaited, _| {
+        crate::definition::body_driven(check, again.member, |check, expected| {
+            let depth = check.elaboration.scope.len();
+            crate::functions::function_driven(
+                check,
+                (expected, Some(awaited)),
+                None,
+                count,
+                |check, position| {
+                    names
+                        .get(position)
+                        .copied()
+                        .flatten()
+                        .map(|name| check.check.name(name))
+                },
+                |check, position, local, mark| {
+                    let name = names.get(position).copied().flatten();
+                    check.elaboration.enter_marked(name, local, mark);
+                },
+                |check, _, asked| {
+                    crate::loops::function_body(check, |check| {
+                        crate::front::body(check, (asked, None), |check| {
+                            let locals: Vec<Value> = check.elaboration.scope[depth..]
+                                .iter()
+                                .map(|entry| entry.local)
+                                .collect();
+                            let callee = check.mention(
+                                luminus_rules::Fresh::NEW,
+                                luminus_terms::Target::Own(fueled),
+                            )?;
+                            let subject = check.subject();
+                            let called = crate::call::called(
+                                check,
+                                callee,
+                                &subject,
+                                count + 1,
+                                |check, parameter| {
+                                    if parameter.position < count {
+                                        let Value::Local(local) = locals[parameter.position] else {
+                                            return Err(luminus_rules::Wrong::Malformed.into());
+                                        };
+                                        let typed =
+                                            check.variable(luminus_rules::Fresh::NEW, local)?;
+                                        return crate::expression::checked(
+                                            check,
+                                            node,
+                                            typed,
+                                            parameter.expected,
+                                        );
+                                    }
+                                    let measure = measure_of(check, parameter.expected.type_())?;
+                                    let value = crate::unify::applied(
+                                        check,
+                                        luminus_rules::Callee::Value(maker),
+                                        &[measure],
+                                    )?
+                                    .0;
+                                    let typed = check.written_typed(value)?;
+                                    crate::expression::checked(
                                         check,
                                         node,
                                         typed,
                                         parameter.expected,
-                                    );
-                                }
-                                let measure = measure_of(check, parameter.expected.type_())?;
-                                let value = crate::unify::applied(
-                                    check,
-                                    luminus_rules::Callee::Value(maker),
-                                    &[measure],
-                                )?
-                                .0;
-                                let typed = check.written_typed(value)?;
-                                crate::expression::checked(check, node, typed, parameter.expected)
-                            },
-                        )?;
-                        crate::expression::checked(check, node, called, asked)
+                                    )
+                                },
+                            )?;
+                            crate::expression::checked(check, node, called, asked)
+                        })
                     })
-                })
-            },
-        )
-    })
-    .and_then(|body| crate::unify::finish(check, first_unknown).map(|()| body));
-    check.caller_ends();
+                },
+            )
+        })
+        .and_then(|body| crate::unify::finish(check, first_unknown).map(|()| body))
+    });
     // The rules write the new body where the statement ends.
     let outcome = body.map(|body| check.elaboration.logs.bodies.push((again.member, body)));
     let failed = outcome.is_err();

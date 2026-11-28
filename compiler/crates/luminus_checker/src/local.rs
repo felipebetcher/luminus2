@@ -346,11 +346,6 @@ fn function_member<'s>(
     prefix: Vec<crate::signatures::Item>,
     signature: Signature,
 ) -> Elab<Member> {
-    check.member_begins(member);
-    let awaited = check.function_caller_begins(member);
-    let declared = check.signature_first();
-    // It is the whole value of a definition, where a function may
-    // have keys.
     // The signature is the member's declared type before the body is
     // read, so a call of `self` there is a call of the member.
     let mut declare = |check: &mut Elaborator<'s>, signature: &Typed| {
@@ -359,20 +354,22 @@ fn function_member<'s>(
         crate::definition::decide_by_type(check, member, type_);
         Ok(())
     };
-    let written = Check::definition_walk(check, |check| {
-        let signature = signature.over_locals(check, prefix, declared)?;
-        crate::functions::function_read(
-            check,
-            node,
-            (
-                crate::functions::Before::Settled(&mut declare),
-                Some(awaited),
-            ),
-            signature,
-        )
+    let written = Check::member_inside(check, member, |check, awaited, declared| {
+        // It is the whole value of a definition, where a function may
+        // have keys.
+        Check::definition_walk(check, |check| {
+            let signature = signature.over_locals(check, prefix, declared)?;
+            crate::functions::function_read(
+                check,
+                node,
+                (
+                    crate::functions::Before::Settled(&mut declare),
+                    Some(awaited),
+                ),
+                signature,
+            )
+        })
     });
-    check.caller_ends();
-    check.member_ends();
     match written {
         Ok(written) => {
             if written.signature.is_none() {

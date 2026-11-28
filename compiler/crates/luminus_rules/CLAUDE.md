@@ -657,7 +657,7 @@ written (`search.rs`). The block in work is the check's writer
   a body, of a definition of the block whose cycle is not whole
   where the rules stand (`Check::stand_at`); the binders of a declared type that is a function type
   as written are the parameters there: the rule of that function type
-  is given the `AwaitedSignature` that `signature_first` makes, read
+  is given the `AwaitedSignature` that `Check::definition_body` makes, read
   from the source or from a type written back (`written_signature`,
   `written_over_locals`). A
   value the writer writes back as a part where nothing is counted, and
@@ -667,15 +667,16 @@ written (`search.rs`). The block in work is the check's writer
   their mentions are logged as the rules log them. The function that
   is the body of a member or of a join point is the one whose rule is
   given the `AwaitedBody` the step that begins that body makes
-  (`function_caller_begins`, `DeclaringJoin::answer`; `Check::function`,
+  (`Check::definition_body`, `DeclaringJoin::answer`; `Check::function`,
   `function_of`). Each is a value moved into one rule, so a function or
   a function type read back, or written inside a type, is neither;
   the rule of a call adds what each argument is of the parameters of the
   definition in work, read off its value where the call stands, or,
   for an argument still an unknown, when the mentions are taken;
   `stated_termination` compares
-  each with the lists. A driver says which body it walks
-  (`caller_begins` or `function_caller_begins`, `caller_ends`). A definition of the block in work
+  each with the lists. A driver walks the body of each definition
+  inside `Check::definition_body`, or `Check::member_inside` for a
+  member written inside another. A definition of the block in work
   unfolds only where its cycle is whole, and a call of one whose list
   names a parameter does not unfold where the argument there is a
   projection or an application of a variable (`evaluate.rs`). The

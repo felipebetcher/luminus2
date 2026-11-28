@@ -63,7 +63,7 @@
 use luminus_terms::{Declaration, Measure, Member, Read};
 
 use crate::rules::check::Check;
-use crate::rules::count::Spot;
+use crate::rules::count::{Driver, Spot};
 use crate::rules::run::Wrong;
 use crate::rules::value::{Arguments, Elimination, Global, Head, Local, Neutral, Value};
 
@@ -147,11 +147,16 @@ struct Caller {
 
 /// The function a body in work is, before its rule starts: the one
 /// function whose binders are the parameters the calls of that body are
-/// read against. The step that begins the body makes it, and the rule of
+/// read against. The bracket or the step that begins the body makes it
+/// (`Check::definition_body`, `DeclaringJoin::answer`), and the rule of
 /// a function is given it (`Check::function`): a function that is not
 /// given it, as one written back or one walked in a type, is no body.
 /// It is moved into the one rule that takes it, so no second function
-/// claims the body.
+/// claims the body. The rule refuses it where its body is not the
+/// innermost in work (`function_of_caller`, `Wrong::Malformed`): it is a
+/// value, which a driver can hold past the end of its body or give
+/// inside the body of a join point or of a member written inside, and
+/// no type says which body is innermost where a rule starts.
 #[must_use]
 #[derive(Debug)]
 pub struct AwaitedBody {
@@ -161,10 +166,11 @@ pub struct AwaitedBody {
 /// The declared type of the member whose body is in work, a function
 /// type as written, before its rule starts: its binders are the
 /// parameters the calls in it are read against, at the positions of
-/// those of the body. `Check::signature_first` makes it, and the rule of
+/// those of the body. `Check::definition_body` makes it, and the rule of
 /// that one function type is given it (`Check::function_type`): a
 /// function type that is not given it, as one inside that type, is no
-/// signature.
+/// signature. It is refused where its body is not the innermost in work,
+/// as `AwaitedBody` is (`signature_of_caller`).
 #[must_use]
 #[derive(Debug)]
 pub struct AwaitedSignature {
@@ -311,18 +317,32 @@ where {
 }
 
 impl<'s> Check<'s> {
-    /// Says that what is walked until `caller_ends` is the body of a
-    /// definition of the block in work.
-    pub fn caller_begins(&mut self, member: Member) {
-        let _ = self.body_begins(Body::Member(member));
-    }
-
-    /// Says that what is walked until `caller_ends` is the body of a
-    /// definition of the block in work, a function: the answer is given
-    /// to its rule, whose binders are then the parameters its calls are
-    /// compared with.
-    pub fn function_caller_begins(&mut self, member: Member) -> AwaitedBody {
-        self.body_begins(Body::Member(member))
+    /// Walks the body of a definition of the block in work, the
+    /// driver's `walk` (`count.rs`, `Driver`): the calls in it are of
+    /// `member`. Where the body is a function, the rule of that one
+    /// function is given the `AwaitedBody`, and its binders are then the
+    /// parameters its calls are compared with; where the walk begins
+    /// with the declared type of the member, a function type as written,
+    /// the rule of that one function type is given the
+    /// `AwaitedSignature`. What is not given is dropped, and no rule
+    /// takes it. O(1) beside `walk`.
+    pub fn definition_body<D: Driver<'s>, T>(
+        driver: &mut D,
+        member: Member,
+        walk: impl FnOnce(&mut D, AwaitedBody, AwaitedSignature) -> T,
+    ) -> T {
+        let check = driver.check();
+        let body = check.body_begins(Body::Member(member));
+        let signature = AwaitedSignature {
+            serial: body.serial,
+        };
+        let opened = check.bracket_opens();
+        let answer = walk(driver, body, signature);
+        let check = driver.check();
+        if check.bracket_closes(opened) {
+            check.recursion.callers.pop();
+        }
+        answer
     }
 
     fn body_begins(&mut self, body: Body) -> AwaitedBody {
@@ -342,24 +362,6 @@ impl<'s> Check<'s> {
             calls: Vec::new(),
         });
         AwaitedBody { serial }
-    }
-
-    /// Says that the walk of the body in work begins with the declared
-    /// type of its member, a function type as written: the answer is
-    /// given to its rule, whose binders are then the parameters the calls
-    /// in it are read against. Where no body is in work, no rule takes
-    /// the answer.
-    pub fn signature_first(&self) -> AwaitedSignature {
-        let serial = self
-            .recursion
-            .callers
-            .last()
-            .map_or(u64::MAX, |caller| caller.serial);
-        AwaitedSignature { serial }
-    }
-
-    pub fn caller_ends(&mut self) {
-        self.recursion.callers.pop();
     }
 
     /// Says that what is walked until `join_body_calls` ends it is the

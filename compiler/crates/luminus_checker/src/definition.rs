@@ -1810,14 +1810,13 @@ fn signature(
         Marking::Kind(_, operand) => operand,
         _ => node,
     };
-    check.caller_begins(member);
-    let signature = match statement.expression(form) {
-        Expression::Function { body: None, .. } => Some((form, check.signature_first())),
-        _ => None,
-    };
-    let declared = declared(check, node, first, signature);
-    check.caller_ends();
-    declared
+    Check::definition_body(check, member, |check, _, awaited| {
+        let signature = match statement.expression(form) {
+            Expression::Function { body: None, .. } => Some((form, awaited)),
+            _ => None,
+        };
+        declared(check, node, first, signature)
+    })
 }
 
 /// The type a definition writes after its forward declaration, which
@@ -1878,29 +1877,19 @@ fn body(check: &mut Elaborator<'_>, member: Member, value: Node, first: usize) -
     // with its type declared: the signature first, then the body, whose
     // rule is given the body the member awaits.
     let function = own_function(check.elaboration.statement, value);
-    let awaited = match function {
-        Some(_) => {
-            let body = check.function_caller_begins(member);
-            let signature = check.signature_first();
-            Some(crate::functions::Awaited {
-                body: Some(body),
-                signature: Some(signature),
-            })
-        }
-        None => {
-            check.caller_begins(member);
-            None
-        }
-    };
-    let body = body_driven(check, member, |check, expected| match (function, awaited) {
-        (Some(function), Some(awaited)) => {
-            crate::expression::own_body(check, (value, function), expected, awaited)
-        }
-        _ => check_against(check, value, expected),
-    })
-    .and_then(|body| finish(check, first).map(|()| body));
-    check.caller_ends();
-    let body = body?;
+    let body = Check::definition_body(check, member, |check, body, signature| {
+        body_driven(check, member, |check, expected| match function {
+            Some(function) => {
+                let awaited = crate::functions::Awaited {
+                    body: Some(body),
+                    signature: Some(signature),
+                };
+                crate::expression::own_body(check, (value, function), expected, awaited)
+            }
+            None => check_against(check, value, expected),
+        })
+        .and_then(|body| finish(check, first).map(|()| body))
+    })?;
     let run = &mut check.elaboration;
     // The rules write the body where the statement ends.
     run.logs.bodies.push((member, body));
@@ -1992,26 +1981,26 @@ fn definition_of<'s>(
         };
         // The signature is walked first, as the declared type of the
         // member, and then the body.
-        let awaited = crate::functions::Awaited {
-            body: Some(check.function_caller_begins(reserved)),
-            signature: Some(check.signature_first()),
-        };
-        let subject = check.subject();
-        let written = Check::definition_walk(check, |check| {
-            function(
-                check,
-                form,
-                kind,
-                crate::functions::Before::Declare(&mut declare),
-                awaited,
-            )
-        })
-        .and_then(|written| {
-            check.defined(&subject, &written.typed)?;
-            finish(check, first).map(|()| written)
-        });
-        check.caller_ends();
-        let written = written?;
+        let written = Check::definition_body(check, reserved, |check, body, signature| {
+            let awaited = crate::functions::Awaited {
+                body: Some(body),
+                signature: Some(signature),
+            };
+            let subject = check.subject();
+            Check::definition_walk(check, |check| {
+                function(
+                    check,
+                    form,
+                    kind,
+                    crate::functions::Before::Declare(&mut declare),
+                    awaited,
+                )
+            })
+            .and_then(|written| {
+                check.defined(&subject, &written.typed)?;
+                finish(check, first).map(|()| written)
+            })
+        })?;
         if member.is_none() || written.signature.is_none() {
             return Err(Wrong::Malformed.into());
         }
@@ -2026,22 +2015,18 @@ fn definition_of<'s>(
         return top_level_class(check, type_, false, None, value);
     }
     let subject = check.subject();
-    check.caller_begins(reserved);
-    let walked = Check::definition_walk(check, |check| infer(check, value)).and_then(|typed| {
+    let walked = Check::definition_body(check, reserved, |check, _, awaited| {
+        let typed = Check::definition_walk(check, |check| infer(check, value))?;
         check.defined(&subject, &typed)?;
         finish(check, first)?;
         // The type found is the declared type of the member.
         let found = typed.type_();
         let signature = match check.weak_head(found)? {
-            Value::FunctionType(_) => {
-                let awaited = check.signature_first();
-                check.written_signature(found, awaited)?
-            }
+            Value::FunctionType(_) => check.written_signature(found, awaited)?,
             _ => check.written_typed(found)?,
         };
-        Ok((typed, found, signature))
+        Ok::<_, Stop>((typed, found, signature))
     });
-    check.caller_ends();
     let (typed, found, signature) = walked?;
     let (run, writer) = (&mut check.elaboration, &mut check.check);
     writer.declare(reserved, &signature)?;

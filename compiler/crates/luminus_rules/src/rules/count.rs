@@ -1055,7 +1055,7 @@ pub(crate) struct Count {
     /// Where the log stood when a part given to a constructor or to a
     /// tuple started.
     built_at: Option<usize>,
-    /// For each member written inside the part in work (`member_begins`),
+    /// For each member written inside the part in work (`member_inside`),
     /// whether the part was whole where it began.
     whole_around: Vec<bool>,
     /// The reasons the replay found where code runs, each with the
@@ -3539,29 +3539,40 @@ impl<'s> Check<'s> {
     /// The reasons the replays since the last call found for a member to
     /// be an action, in the order of the log: for the member in work, or
     /// for the member named, whose function stood around the reason
-    /// (`member_begins`).
+    /// (`member_inside`).
     pub(crate) fn take_reasons(&mut self) -> Vec<(Option<Member>, Reason)> {
         std::mem::take(&mut self.count.reasons)
     }
 
-    /// Says that what is walked until `member_ends` is the function of
-    /// another member of the block, written inside the member in work: a
-    /// driver that writes a function given as a field of a record at the
-    /// top level as a member of its own says so, and what the function
-    /// runs is then a reason of that member alone.
-    pub fn member_begins(&mut self, member: Member) {
-        let whole = self.given_whole();
-        self.count.whole_around.push(whole);
-        self.log(Event::Member(member));
-    }
-
-    /// The end of the member `member_begins` began: what it logged is no
-    /// part of the part around it, which is as whole as it was.
-    pub fn member_ends(&mut self) {
-        self.log(Event::EndMember);
-        if self.count.whole_around.pop() == Some(true) {
-            self.count.built_at = Some(self.count.events.len());
+    /// Walks the body of another member of the block, written inside the
+    /// member in work, the driver's `walk`, as `Check::definition_body` walks one:
+    /// a function given as a field of a record at the top level, written
+    /// as a member of its own. What the function runs is a reason of that
+    /// member alone, and what it logged is no part of the part around it,
+    /// which is as whole as it was. O(1) beside `walk`.
+    pub fn member_inside<D: Driver<'s>, T>(
+        driver: &mut D,
+        member: Member,
+        walk: impl FnOnce(
+            &mut D,
+            crate::rules::termination::AwaitedBody,
+            crate::rules::termination::AwaitedSignature,
+        ) -> T,
+    ) -> T {
+        let check = driver.check();
+        let whole = check.given_whole();
+        check.count.whole_around.push(whole);
+        check.log(Event::Member(member));
+        let opened = check.bracket_opens();
+        let answer = Self::definition_body(driver, member, walk);
+        let check = driver.check();
+        if check.bracket_closes(opened) {
+            check.log(Event::EndMember);
+            if check.count.whole_around.pop() == Some(true) {
+                check.count.built_at = Some(check.count.events.len());
+            }
         }
+        answer
     }
 }
 

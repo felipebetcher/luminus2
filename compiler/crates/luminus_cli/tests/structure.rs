@@ -2602,12 +2602,13 @@ fn the_rules_run_code_of_whoever_drives_them_only_in_a_bracket() {
                 .chars()
                 .take_while(|c| c.is_alphanumeric() || *c == '_')
                 .collect();
-            let bracket = signature.contains("D: Driver<'s>")
-                && signature.matches("FnOnce(").count() == 1
-                && signature.matches("FnOnce(&mut D").count() == 1
-                && !["impl Fn(", "dyn Fn", "FnMut", "Opens<", "Stops<", "Ranks"]
+            let compact: String = signature.chars().filter(|c| !c.is_whitespace()).collect();
+            let bracket = compact.contains("D:Driver<'s>")
+                && compact.matches("FnOnce(").count() == 1
+                && compact.matches("FnOnce(&mutD").count() == 1
+                && !["implFn(", "dynFn", "FnMut", "Opens<", "Stops<", "Ranks"]
                     .iter()
-                    .any(|marker| signature.contains(marker));
+                    .any(|marker| compact.contains(marker));
             if markers.iter().any(|marker| signature.contains(marker)) && !bracket {
                 found.push(format!("{name} {function}"));
             }
