@@ -1839,12 +1839,11 @@ public external as_array: tracked function (
 ) -> (access: Access(at, [content], part = part));
 
 // The cut and the mend the checker writes, each the converse of the other,
-// over one content `cells`. Neither is an assumption: each is the move
-// above with the list lemma that spells its pieces so (lang.md 4.6, At an
-// index). A cut at `k` and the mend at `k` leave the content as it was,
-// `take_then_drop_rebuild_list`; the first cell is the cut at 1, whose first
-// piece is the list of the content at 0, `first_is_first_content`, and the
-// list is its first content and the rest, `first_and_rest_rebuild_list`.
+// over one content `cells`. Neither is an assumption: each is a move above
+// with the list lemma that spells its pieces so (lang.md 4.6, At an index).
+// A cut at `k` and the mend at `k` leave the content as it was,
+// `take_then_drop_rebuild_list`; an array of one cell is the list of its one
+// content, `one_item_is_its_first_content`.
 public mend_cut = tracked function (
     T: linear Type = _,
     n: Natural = _,
@@ -1860,48 +1859,39 @@ public mend_cut = tracked function (
     mend(at = at, k = k, left = left, right = right);
 };
 
-public cut_first_cell = tracked function (
+public array_of_one_as_cell = tracked function (
     T: linear Type = _,
-    n: Natural = _,
-    at: Pointer(Array(T, n)),
-    cells: ghost Array(T, n),
+    at: Pointer(Array(T, 1)),
+    cells: ghost Array(T, 1),
     part: Part = _,
-    inside: 0 < n = _,
     access: Access(at, cells, part = part),
-) -> (
-    cell: Access(at_cell(at, 0), content_at(cells, 0), part = part) = _,
-    rest: Access(at_offset(at, 1, count = truncated_difference(n, 1)), drop(1, cells), part = part) = _,
-) {
-    (left = first, right = rest) = cut(at = at, cells = cells, part = part, k = 1, access = access);
-    one: ghost Equal(T = Array(T, 1), take(1, cells), [content_at(cells, 0)]) = equal_contents_give_equal_arrays(a = take(1, cells), b = [content_at(cells, 0)], same = first_is_first_content(items = cells, inside = inside));
+) -> (cell: Access(at_cell(at, 0), content_at(cells, 0), part = part) = _) {
+    one: ghost Equal(T = Array(T, 1), cells, [content_at(cells, 0)]) = equal_contents_give_equal_arrays(a = cells, b = [content_at(cells, 0)], same = one_item_is_its_first_content(items = cells));
     first_content: ghost Content(T) = content_at(cells, 0);
-    as_cell(at = at_offset(at, 0, count = 1), content = first_content, part = part);
+    as_cell(at = at, content = first_content, part = part);
 };
 
-public mend_first_cell = tracked function (
+public cell_as_array_of_one = tracked function (
     T: linear Type = _,
-    n: Natural = _,
-    at: Pointer(Array(T, n)),
-    cells: ghost Array(T, n),
+    at: Pointer(Array(T, 1)),
+    cells: ghost Array(T, 1),
     part: Part = _,
-    inside: 0 < n = _,
     cell: Access(at_cell(at, 0), content_at(cells, 0), part = part),
-    rest: Access(at_offset(at, 1, count = truncated_difference(n, 1)), drop(1, cells), part = part),
 ) -> (access: Access(at, cells, part = part) = _) {
     first_content: ghost Content(T) = content_at(cells, 0);
     same_first: Equal(first_content, content_at(cells, 0)) = .Reflexivity;
-    (access = first) = as_array(at = at_offset(at, 0, count = 1), content = first_content, part = part, access = cell);
-    rebuilt: ghost Equal(T = Array(T, n), append([content_at(cells, 0)], drop(1, cells)), cells) = equal_contents_give_equal_arrays(a = append([content_at(cells, 0)], drop(1, cells)), b = cells, same = first_and_rest_rebuild_list(items = cells, inside = inside));
-    mend(at = at, k = 1, left = first, right = rest);
+    one: ghost Equal(T = Array(T, 1), [content_at(cells, 0)], cells) = equal_contents_give_equal_arrays(a = [content_at(cells, 0)], b = cells, same = symmetry(one_item_is_its_first_content(items = cells)));
+    as_array(at = at, content = first_content, part = part, access = cell);
 };
 
 // A token of an array cut by range and by cell, and mended, through its
 // former's instance of `Sliceable` (lang.md 4.6, Cutting and mending): the
 // token as a function of its cell's type, address, content and part. The
-// checker cuts at `k` by `cut`, takes the first cell of an array by
-// `cut_first`, and mends each by its converse over the content it was cut
-// from, in the order of the addresses; an array that is .Uninitialized is
-// first `spread`, and `gather`ed where .Uninitialized is asked back.
+// checker cuts at `k` by `cut`, takes an array of one cell as that cell by
+// `as_cell`, and mends by their converses, `as_array` and `mend` over the
+// content mended, from the last piece to the first in the order of the
+// addresses; an array that is .Uninitialized is first `spread`, and
+// `gather`ed where .Uninitialized is asked back.
 #[role(Sliceable)]
 public Sliceable = free type (Token: function (T: Type, at: Pointer(T), content: Content(T), part: Part) -> tracked Type) {
     public (
@@ -1929,28 +1919,20 @@ public Sliceable = free type (Token: function (T: Type, at: Pointer(T), content:
             left: Token(Array(T, k), at_offset(at, 0, count = k), take(k, cells), part),
             right: Token(Array(T, truncated_difference(n, k)), at_offset(at, k, count = truncated_difference(n, k)), drop(k, cells), part),
         ) -> (access: Token(Array(T, n), at, cells, part)),
-        cut_first: tracked function (
+        as_cell: tracked function (
             T: linear Type,
-            n: Natural,
-            at: Pointer(Array(T, n)),
-            cells: ghost Array(T, n),
+            at: Pointer(Array(T, 1)),
+            cells: ghost Array(T, 1),
             part: Part,
-            inside: 0 < n = _,
-            access: Token(Array(T, n), at, cells, part),
-        ) -> (
-            cell: Token(T, at_cell(at, 0), content_at(cells, 0), part),
-            rest: Token(Array(T, truncated_difference(n, 1)), at_offset(at, 1, count = truncated_difference(n, 1)), drop(1, cells), part),
-        ),
-        mend_first: tracked function (
+            access: Token(Array(T, 1), at, cells, part),
+        ) -> (cell: Token(T, at_cell(at, 0), content_at(cells, 0), part)),
+        as_array: tracked function (
             T: linear Type,
-            n: Natural,
-            at: Pointer(Array(T, n)),
-            cells: ghost Array(T, n),
+            at: Pointer(Array(T, 1)),
+            cells: ghost Array(T, 1),
             part: Part,
-            inside: 0 < n = _,
             cell: Token(T, at_cell(at, 0), content_at(cells, 0), part),
-            rest: Token(Array(T, truncated_difference(n, 1)), at_offset(at, 1, count = truncated_difference(n, 1)), drop(1, cells), part),
-        ) -> (access: Token(Array(T, n), at, cells, part)),
+        ) -> (access: Token(Array(T, 1), at, cells, part)),
         spread: tracked function (T: linear Type, n: Natural, at: Pointer(Array(T, n)), access: Token(Array(T, n), at, .Uninitialized, 1))
             -> (access: Token(Array(T, n), at, [.Uninitialized; n], 1)),
         gather: tracked function (T: linear Type, n: Natural, at: Pointer(Array(T, n)), access: Token(Array(T, n), at, [.Uninitialized; n], 1))
@@ -1962,8 +1944,8 @@ public Sliceable = free type (Token: function (T: Type, at: Pointer(T), content:
 public sliceable_of_access: Sliceable(function (T, at, content, part) { Access(at, content, part = part) }) = .(
     cut = cut,
     mend = mend_cut,
-    cut_first = cut_first_cell,
-    mend_first = mend_first_cell,
+    as_cell = array_of_one_as_cell,
+    as_array = cell_as_array_of_one,
     spread = spread,
     gather = gather,
 );

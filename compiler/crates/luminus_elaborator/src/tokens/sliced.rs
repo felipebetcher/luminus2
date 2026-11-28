@@ -4,8 +4,8 @@
 //!
 //! A range from `f` of `c` cells is `cut` at `f`, where `f` does not
 //! convert to 0, and the right piece `cut` at `c`, where `c` does not
-//! convert to the cells left; a cell at `i` is cut at `i`, then the first
-//! cell of the rest is taken by `cut_first`. The pieces left stay in
+//! convert to the cells left; a cell at `i` is the range of one cell
+//! there, taken as that cell by `as_cell`. The pieces left stay in
 //! scope with no name, and their contents are the table of `memory.md`:
 //! `take`, `drop` and `content_at` of the content cut. An array that is
 //! `.Uninitialized`, held whole, is first `spread` into its cells. Each
@@ -64,9 +64,10 @@ pub(super) fn cut_by(
     let Some(instance) = instance_of(check, Role::Sliceable, &asked, Applied::Nothing)? else {
         return Ok(None);
     };
+    // A cell is the range of one cell at its index, then that cell.
     let (from, count) = match step {
-        Step::Range { from, count } => (from, Some(count)),
-        Step::Cell(index) => (index, None),
+        Step::Range { from, count } => (from, count),
+        Step::Cell(index) => (index, crate::arrays::natural_value(check, node, &[1])?),
         Step::Field(_) | Step::View(_) => return Ok(None),
     };
     let mut held = held;
@@ -77,21 +78,17 @@ pub(super) fn cut_by(
         let [_, right] = cut(check, node, &instance, &held, from)?;
         held = right;
     }
-    let held = match count {
-        Some(count) => {
-            let Some(rest) = array(check, &held)? else {
-                return Err(luminus_kernel::Wrong::Malformed.into());
-            };
-            if check.converts_as_it_stands(count, rest.count)? {
-                held
-            } else {
-                let [left, _] = cut(check, node, &instance, &held, count)?;
-                left
-            }
-        }
-        None => first(check, node, &instance, &held)?,
+    let Some(rest) = array(check, &held)? else {
+        return Err(luminus_kernel::Wrong::Malformed.into());
     };
-    Ok(Some(held))
+    if !check.converts_as_it_stands(count, rest.count)? {
+        let [left, _] = cut(check, node, &instance, &held, count)?;
+        held = left;
+    }
+    Ok(Some(match step {
+        Step::Cell(_) => as_cell(check, node, &instance, &held)?,
+        _ => held,
+    }))
 }
 
 fn is_zero(check: &mut Elaborator<'_>, node: Node, number: Value) -> Elab<bool> {
@@ -135,18 +132,26 @@ fn cut<'s>(
     Ok([held_local(check, made[0])?, held_local(check, made[1])?])
 }
 
-/// `instance.cut_first(T, n, at, cells, part, access)`: the first cell,
-/// the rest left in scope.
-fn first<'s>(
+/// `instance.as_cell(T, at, cells, part, access)`: an array of one cell
+/// as that cell.
+fn as_cell<'s>(
     check: &mut Elaborator<'s>,
     node: Node,
     instance: &Instance<'s>,
     held: &Held,
 ) -> Elab<Held> {
     let array = array(check, held)?.ok_or(luminus_kernel::Wrong::Malformed)?;
-    let mut given = operands(check, node, &array)?;
-    given.push(("access", token_operand(check, node, held)?));
-    let made = moved_through(check, node, instance, "cut_first", given, 2)?;
+    let Some(cells) = array.cells else {
+        return Err(luminus_kernel::Wrong::Malformed.into());
+    };
+    let given = vec![
+        ("T", value_operand(check, node, array.element)?),
+        ("at", value_operand(check, node, array.at)?),
+        ("cells", value_operand(check, node, cells)?),
+        ("part", value_operand(check, node, array.part)?),
+        ("access", token_operand(check, node, held)?),
+    ];
+    let made = moved_through(check, node, instance, "as_cell", given, 1)?;
     held_local(check, made[0])
 }
 
