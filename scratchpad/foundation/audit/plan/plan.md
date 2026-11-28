@@ -279,6 +279,9 @@ Stage 1, the defects and the structures their fixes need, is done.
   step at the same place; a cell of a some-type whose value is a variant
   is cut at `.C` at its view, where its access is moved
   (`tokens/viewed.rs`).
+  `Viewed` takes an `Access` only, so a token of another former held at
+  a cell of a some-type (a piece of a cut through `Divisible`) cannot be
+  taken at the full type; no program asks for it yet.
 - **Library and model.** None.
 - **Needs.** Units 32, 33 and 37.
 - **Size.** L, about 3,500 lines (phases 24e).
