@@ -940,7 +940,7 @@ public external no_mask_of_shell: function (T: Type, at: Pointer(T), content: Co
 public external fractional_of_shell: tracked function (
     T: Type,
     at: Pointer(T),
-    content: Content(T),
+    content: ghost Content(T),
     taken: List(Piece),
     kept: Option(Natural),
 ) -> Fractional(function (part) { Shell(at, content, part = part, taken = taken, kept = kept) });
@@ -1760,7 +1760,7 @@ public external gather: tracked function (
 public external split_part: tracked function (
     T: Type = _,
     at: Pointer(T),
-    content: Content(T) = _,
+    content: ghost Content(T) = _,
     p: Part,
     q: Part,
     splits: Splits(T) = _,
@@ -1770,7 +1770,7 @@ public external split_part: tracked function (
 public external join_part: tracked function (
     T: Type = _,
     at: Pointer(T),
-    content: Content(T) = _,
+    content: ghost Content(T) = _,
     p: Part = _,
     q: Part = _,
     left: Access(at, content, part = p),
@@ -1784,7 +1784,7 @@ public external join_part: tracked function (
 // `Capturable(T)` as a premise it would split fewer accesses than
 // `split_part` does.
 #[instance]
-public external fractional_of_access: tracked function (T: Type, at: Pointer(T), content: Content(T), splits: Splits(T))
+public external fractional_of_access: tracked function (T: Type, at: Pointer(T), content: ghost Content(T), splits: Splits(T))
     -> Fractional(function (part) { Access(at, content, part = part) });
 
 // By range: an access to an array is cut at `k` into the accesses to its first
