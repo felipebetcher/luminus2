@@ -408,8 +408,9 @@ of one constructor, at the offsets of [Layout](compilation.md#layout).
   at any part, where no access at `p` is in scope and the known layout has
   the tag shape (tag bytes at offset 0 that no field covers) or no tag. With
   the niche shape, an unknown layout, or a shell whose content is not
-  `.Initialized(v)`, it is LUS4018. At the niche shape its fix adds
-  `#[tag(u8)]` to the type ([Definitions](syntax.md#definitions)).
+  `.Initialized(v)`, it is LUS4018. At the niche shape its fix writes
+  `#[tag(W)]` before the statement of the type, `W` the narrowest that holds
+  the number of its last constructor ([Definitions](syntax.md#definitions)).
 
 ## Arrays
 

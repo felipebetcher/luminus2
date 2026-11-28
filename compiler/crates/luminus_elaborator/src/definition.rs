@@ -188,7 +188,7 @@ pub(crate) fn statement_ends(
     reason = "what a block is elaborated in, and whether its reads are kept"
 )]
 pub fn elaborate<'s>(
-    statements: &[Statement<'s>],
+    statements: &'s [Statement<'s>],
     source: &BlockSource,
     names: &'s Names,
     program: &'s Program,
@@ -200,7 +200,7 @@ pub fn elaborate<'s>(
     let first = statements[source.statements[0] as usize];
     let mut check = Elaborator {
         check: Check::new(luminus_kernel::Writer::new().into(), region, limits),
-        elaboration: Elaboration::new(first, (names, program), kernel),
+        elaboration: Elaboration::new((statements, first), (names, program), kernel),
     };
     // Each read is noted where a run keeps records, and nowhere else.
     if reads == Reads::Kept {

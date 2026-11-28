@@ -30,6 +30,7 @@
 use luminus_terms::{Primitive, Read};
 
 use crate::rules::check::Check;
+use crate::rules::layout::TagBytes;
 use crate::rules::parts::{PartAt, PartStep, Parts};
 use crate::rules::run::{Refusal, Wrong};
 use crate::rules::typed::{Fresh, Typed};
@@ -72,7 +73,7 @@ impl<'s> Check<'s> {
             Some([of, _, content, _]) => (of, content),
             None => match self.shell_parts(token)? {
                 Some([of, _, content, ..]) => {
-                    if !self.tag_outside_fields(of)? {
+                    if self.tag_bytes(of)? != TagBytes::Outside {
                         return Err(Wrong::Tag.into());
                     }
                     (of, content)

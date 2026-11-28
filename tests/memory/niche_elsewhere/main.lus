@@ -1,0 +1,13 @@
+// memory.md, A variant in a cell: where the type of the niche shape is
+// in another module, LUS4018 names it and writes no fix there.
+(Pointer, Access) = std.memory;
+(Link) = links.link;
+
+through_shell = function (p: Pointer(Link), q: Pointer(u64), held: Access(p, Link.Next(at = q))) -> (got: u64, held: Access(p, _)) {
+    mutable p.at = q;
+    got = match p { //~ ERROR LUS4018 type="Link"
+        .End { 0 }
+        .Next { 1 }
+    };
+    (got = got, held = _)
+};

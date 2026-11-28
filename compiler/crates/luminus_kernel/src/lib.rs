@@ -48,6 +48,7 @@ pub use rules::join::{
 pub use rules::judgment::{
     Bound as Reached, DepthBinder, Fact, FactRead, JudgedFacts, Judgment, Premises,
 };
+pub use rules::layout::TagBytes;
 pub use rules::layout_node::{LayoutNode, ScalarKind};
 pub use rules::level::{Found, Level};
 pub use rules::matching::{

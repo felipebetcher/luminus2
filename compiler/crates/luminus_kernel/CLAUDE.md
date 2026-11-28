@@ -1165,7 +1165,7 @@ arm of the work (`luminus_cli/tests/structure.rs`).
 - `tags.rs` is the value in a cell read for its tag
   (`Primitive::Tag`), the scrutinee of a `match` on an address: the
   token at the cell, an access or a shell whose layout keeps the tag
-  where no field is (`tag_outside_fields`), held looked at and not taken
+  where no field is (`tag_bytes`), held looked at and not taken
   (`Given::looked`, which the count refuses where a use on the path took
   the token), and the value, erased, which is its value. The `match`
   binds its fields at `ghost` and looks at the tag in the cell
