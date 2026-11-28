@@ -583,6 +583,28 @@ const DECIDERS: &[Decider] = &[
             ),
         ],
     ),
+    // The tokens kept by the root of their address are read through the
+    // class of that root, so a name bound in front to an address, as
+    // `index` binds one, is read through its equation: four readers that
+    // each took the root as written found no token kept under another
+    // name for the same cell (unit 38).
+    (
+        "unify::tokens_at(",
+        "luminus_elaborator/",
+        &[(
+            "luminus_elaborator/src/tokens/request.rs free of_class",
+            "the one reader of the tokens kept by root: those of every root of the class",
+        )],
+    ),
+    (
+        "addresses::root(",
+        "luminus_elaborator/",
+        &[(
+            "luminus_elaborator/src/tokens/address.rs free at_address",
+            "the key of the class of the tokens at an address, each then compared by the \
+             relation of two addresses",
+        )],
+    ),
     (
         "Declaration::Constructor",
         "luminus_kernel/",

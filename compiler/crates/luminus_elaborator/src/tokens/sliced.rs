@@ -27,7 +27,9 @@
 //! order of address (`content_mended`). The proof is the converse of
 //! cutting that content off from the left: each piece is `mend`ed, from
 //! the last, with what follows it, a cell first given back as an array of
-//! one by `as_array`, each piece cast to its binder along decided
+//! one by `as_array`; a cell or a range cut further below its window, as
+//! a variant started in a cell, is first mended from its shell
+//! (`windows_mended`). Each piece is cast to its binder along decided
 //! equality, which reads the rules of `take`, `drop` and `update` the
 //! prelude states. Silicon's quantified chunks take a request from every
 //! chunk that meets it (`QuantifiedChunkSupport.removePermissions`); Iris
@@ -233,6 +235,58 @@ struct Piece {
     cell: bool,
 }
 
+/// The tokens below the steps `shared`, as the pieces of a mend by
+/// window: a token whose window is its last step is itself; the tokens
+/// below a window that is cut further, a cell of a variant started or a
+/// record cut by field, give the token at that window mended from its
+/// shell (`mend.rs`, `mended_at`), once for each window. Those below a
+/// window no shell is at give nothing, and the windows do not tile.
+/// O(the tokens, each read and compared with the windows found).
+fn windows_mended(
+    check: &mut Elaborator<'_>,
+    node: Node,
+    (former, at): (&Head, usize),
+    shared: &crate::addresses::Address,
+    below: Vec<Held>,
+) -> Elab<Vec<Held>> {
+    let depth = shared.steps.len() + 1;
+    let mut pieces = Vec::with_capacity(below.len());
+    let mut windows: Vec<crate::addresses::Address> = Vec::new();
+    for held in below {
+        let address = argument_of(check, held.type_, at)?;
+        let read = crate::addresses::read(check, address)?;
+        if read.steps.len() <= depth
+            || !matches!(read.steps[depth - 1], Step::Cell(_) | Step::Range { .. })
+        {
+            pieces.push(held);
+            continue;
+        }
+        let window = crate::addresses::Address {
+            root: read.root,
+            steps: read.steps[..depth].to_vec(),
+            retyped_twice: read.retyped_twice,
+        };
+        let mut seen = false;
+        for other in &windows {
+            if matches!(
+                crate::addresses::relation(check, node, other, &window)?,
+                crate::addresses::Relation::Same
+            ) {
+                seen = true;
+                break;
+            }
+        }
+        if seen {
+            continue;
+        }
+        if let Some(mended) = mended_at(check, node, (None, former), &window)? {
+            pieces.push(mended);
+        }
+        windows.push(window);
+    }
+    Ok(pieces)
+}
+
 /// The access to the array at the address asked mended from the tokens
 /// below it that tile it, in order of address (`language/memory.md`, At
 /// an index). Each token's window is its last step below the steps it
@@ -294,6 +348,7 @@ pub(super) fn mended(
         steps: shared,
         retyped_twice: target.retyped_twice,
     };
+    let below = windows_mended(check, node, (&asked.head, at), &shared, below)?;
     let mut pieces = Vec::with_capacity(below.len());
     let mut part = None;
     for held in below {

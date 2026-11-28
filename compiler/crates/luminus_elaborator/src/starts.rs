@@ -23,9 +23,13 @@
 //! bound with no name, and the mend of the shell of the start takes it
 //! where it is in scope (`tokens/mend.rs`, `Logs::started`).
 //!
+//! A cell of an array is started the same way, at the address of the
+//! element (`places::element_written`): the whole access to the cell is
+//! cut down from the access to the array, and the array is mended from
+//! the cell mended from its shell (`tokens/sliced.rs`).
+//!
 //! Not written yet: a `tracked` field given a value in the write, whose
-//! token the mend would take as a piece, and a cell of an array started
-//! so.
+//! token the mend would take as a piece.
 //!
 //! Time: O(the entries of the write), each field one write.
 
@@ -262,7 +266,7 @@ fn whole_empty(
     address: Value,
 ) -> Elab<crate::tokens::Held> {
     let empty = crate::pieces::content(check, of, None)?;
-    let Some(part) = crate::tokens::access_part_at(check, address)? else {
+    let Some(part) = crate::tokens::access_part_at(check, item, address)? else {
         return Err(check.elaboration.error_found_by(
             Code::NoAccessHere,
             "memory.md",
