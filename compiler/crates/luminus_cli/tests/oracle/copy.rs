@@ -1149,9 +1149,15 @@ impl<'b> Copy<'b> {
                     written.push((variable, ghostly(type_)));
                     self.captured = Some(variable);
                 }
-                // The first lambda that runs reads the binder first.
+                // The first lambda that runs outside a type position reads
+                // the binder first: one in a type captures nothing.
                 let captures = match self.captured {
-                    Some(captured) if !join && kind == Kind::Runs && !self.kinds.is_empty() => {
+                    Some(captured)
+                        if !join
+                            && kind == Kind::Runs
+                            && !self.kinds.is_empty()
+                            && self.in_type == 0 =>
+                    {
                         self.captured = None;
                         Some(captured)
                     }

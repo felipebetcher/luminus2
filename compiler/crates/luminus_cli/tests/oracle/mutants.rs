@@ -406,10 +406,12 @@ pub enum Operator {
     /// of the region stands at an address not among them (LUS4029).
     EmptyCells,
     /// A definition no member of its block mentions, whose body holds a
-    /// lambda that runs, takes one binder more, held `ghost`, of type
-    /// `Unshared`, in its type and in its body alike, and the first such
-    /// lambda reads it first: a value of a `ghost` type that no instance
-    /// says `Capturable`, captured (LUS4028).
+    /// lambda that runs outside a type position, takes one binder more,
+    /// held `ghost`, of type `Unshared`, in its type and in its body
+    /// alike, and the first such lambda reads it first: a value of a
+    /// `ghost` type that no instance says `Capturable`, captured (LUS4028).
+    /// A lambda in a type position captures nothing (`language/syntax.md`,
+    /// What no lambda captures).
     CaptureOfFact,
     /// A definition that counts a binder of a type used once gives the
     /// value of `Unit`, in its type and in its body alike: a value of a
@@ -1131,6 +1133,7 @@ fn occurrence(block: &Block, seen: &Seen<'_>, found: &mut Vec<Mutant>, members: 
     ) = (seen.form, seen.member)
         && seen.lambdas >= 1
         && !seen.join
+        && !seen.in_type
     {
         members.lambdas.insert(member);
     }
