@@ -79,6 +79,7 @@ unknown = frozen_empty(); //~ ERROR LUS2029
 // An address of the checker's memory is eight pieces, and a piece read as
 // a number is stuck there: the number of the address never reaches the
 // program.
+external discard: tracked function (T: tracked Type = _, token: T);
 frozen_address = function () -> constant u64 {
     heap = checker_heap();
     (state, made) = allocate(T = u16, state = heap);
@@ -102,7 +103,8 @@ frozen_address = function () -> constant u64 {
                     (access = slot_access) = write(at = where, access = slot_access, value = at);
                     (values, undefined, same, long, access = slot_access) = freeze_bytes(count = 8, at = bytes_of(at = where));
                     (got, same, access = slot_access) = move_out(at = value_at(T = u64, raw = bytes_of(at = where)));
-                    (state) = deallocate(state = state, at = where, allocation = slot_allocation);
+                    discard(token = slot_access);
+                    discard(token = slot_allocation);
                     (state) = deallocate(state = state, at = at, access = access, allocation = allocation);
                     close_checker_heap(heap = state);
                     got
