@@ -178,7 +178,7 @@ Stage 1, the defects and the structures their fixes need, is done.
 #### 35. The facts of tokens and apartness
 
 Open, in part landed: `scratchpad/foundation/unit-35.md` says what stands
-and what is left (a4.1 is closed).
+and what is left (a4.1 and a5.18 are closed; a6.21 is left).
 
 - **Subject.** What the checker knows of its tokens:
   - the five facts are hypotheses of every hole;

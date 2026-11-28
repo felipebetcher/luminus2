@@ -369,10 +369,17 @@ Where paths meet, a token is asked at the end of each path as
 tokens in scope, and are hypotheses of every hole. The library states each as
 a `tracked function` that assumes it, which takes the tokens and gives them
 back with the fact, and declares it by its role ([Roles](library.md#roles)).
-The checker calls it right after the binding that brings the token into scope.
-A fact is stated once for what it speaks of, in the scope its token comes into,
-and not of a token reached only through a path, an access that `thaw` gave, or
-a binder held at `ghost`.
+The checker calls it as a look ([A look](#a-look)) where a hole reads what the
+fact speaks of: [Decided arithmetic](proofs.md#decided-arithmetic) states the
+first and the fourth where it reads the part of an access, and the fifth where
+it reads the number of its address; [Decided equality](proofs.md#decided-equality)
+states the second where it reads two addresses of accesses, and the third
+where it reads the content of one of two accesses at one address. A fact of
+one token is stated of any token held in the program, a fact of two of tokens
+no statement before the hole's took, and none of a binder held at `ghost`. A
+premise, `sized` or `above`, is one the checker computes: where it does not
+compute to a type of one value, the fact is not stated, and a program that
+holds it calls the function itself.
 
 | Of | The fact |
 |---|---|
@@ -436,6 +443,44 @@ A request at a narrower cell, a cell of `U` at the address of a cell of `T`, is
 the same move at the first `size(U)` bytes. A program needs no import for any
 of these moves: the modules of the roles are in every run
 ([Roles](library.md#roles)).
+
+## A look
+
+A tracked function whose type gives back each token it takes, at the type it
+took it, and gives nothing else that is counted, changes no token: a call of
+it **looks** at its tokens. Where code runs it is a call as any other, which
+takes its tokens and gives them back. Where nothing runs it is a term, which
+takes none of them, under three conditions:
+
+- each token it is given is a variable held in the program, at `tracked` or
+  `linear`, or a field of one at any depth: not a binder held at `ghost`, and
+  not a value made where the look stands, which is bound first by a statement
+  of its own (LUS4021);
+- each is another token: one token given at two binders is one token, not two
+  (LUS4001);
+- they were in hand together at some point of the path before the look: no
+  use of one of them came before the last of them came into scope (LUS4001,
+  which names that use).
+
+What else a look gives is held `ghost` or `free`, a fact of values: an
+address, a part, a content. It stays true once its tokens were held together,
+whatever happens to them after, so a look stands after a statement that gave a
+token away, and in the same statement as one that gives it away:
+
+```
+(Pointer, Access, Part, bounded, split_part) = std.memory;
+halves = function (a: Pointer(u64), x: ghost u64, h: Access(a, x, part = 1/2 + 1/2))
+    -> (left: Access(a, x, part = 1/2), right: Access(a, x, part = 1/2), fact: 1/2 + 1/2 <= 1) {
+    (left = one, right = other) = split_part(at = a, p = 1/2, q = 1/2, access = h);
+    // `h` was in hand: its part is at most 1.
+    (left = one, right = other, fact = bounded(T = u64, at = a, content = _, part = 1/2 + 1/2, sized = _, access = h).fact)
+};
+```
+
+A look at `h` and `one` there is refused: `h` was taken before `one` came in,
+and a whole access and its half are never held together. The load of the tag
+of a `match` on an address ([`match`](syntax.md#match)) is a look where
+code runs: its token is in hand where the load runs.
 
 ## Traits and instances
 

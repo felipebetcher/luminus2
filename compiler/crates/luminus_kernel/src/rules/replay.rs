@@ -140,8 +140,7 @@ enum At {
     /// local bound before the outermost constant standing is used only
     /// where it is closed.
     Checked,
-    /// A token looked at and not taken (`Given::looked`): no use on its
-    /// path took it, and this one does not.
+    /// A token a look takes (`Event::Look`), which it does not take.
     Looked,
 }
 
@@ -393,6 +392,20 @@ trait Analysis<'s> {
         _paths: &Paths,
         _events: &[Event],
         _using: &Using,
+    ) -> Rule<()> {
+        Ok(())
+    }
+
+    /// A look stands here (`Event::Look`): each token resolved, none
+    /// where it is no place of a local bound on the path; `runs` says it
+    /// is the load of a tag where code runs.
+    fn looked(
+        &mut self,
+        _check: &mut Check<'s>,
+        _paths: &Paths,
+        _tokens: &[Option<Using>],
+        _runs: bool,
+        _place: Spot,
     ) -> Rule<()> {
         Ok(())
     }
@@ -674,7 +687,10 @@ impl<'s> Check<'s> {
                     .push(engine.replay.paths.functions.len() as u32);
                 engine.owed_only = false;
             }
-            if engine.owed_only && !matches!(events[index], Event::Oblige(..)) {
+            // A look is read wherever it stands: one where nothing runs
+            // asks where its tokens were (`looks.rs`).
+            if engine.owed_only && !matches!(events[index], Event::Oblige(..) | Event::Look { .. })
+            {
                 continue;
             }
             match self.replay(&mut engine.replay, &events, index) {
@@ -883,6 +899,20 @@ impl<'s> Check<'s> {
             Event::Call { place, .. } => {
                 self.count.place = place;
                 each_checked!(replay, self, called(events, index))?;
+            }
+            Event::Look {
+                start,
+                end,
+                runs,
+                place,
+            } => {
+                self.count.place = place;
+                let mut tokens = Vec::with_capacity((end - start) as usize);
+                for index in start..end {
+                    let value = self.count.looked[index as usize];
+                    tokens.push(self.resolve_looked(&replay.paths, value, place)?);
+                }
+                each_checked!(replay, self, looked(&tokens, runs, place))?;
             }
             Event::Begins => {
                 let paths = &mut replay.paths;
@@ -1097,7 +1127,6 @@ impl<'s> Check<'s> {
             // A value built where it is not held has parts that are not
             // held either: what it is built of flows nowhere it runs.
             At::Unheld if to.builds() => return Ok(At::Unheld),
-            _ if to.is_looked() => return Ok(At::Looked),
             _ => {}
         }
         let inside = to.held_inside(paths.tracked(), matches!(flow, At::Once { tracked: true }));
@@ -1152,6 +1181,29 @@ impl<'s> Check<'s> {
             binder,
             parts,
             base,
+            place,
+        }))
+    }
+
+    /// A token a look takes, resolved as a use is (`resolve`): its place
+    /// read through the refinements in force, and the binder of its
+    /// local on the path. None where it is no place, or its local was
+    /// bound on no path the replay walked.
+    fn resolve_looked(
+        &mut self,
+        paths: &Paths,
+        value: Value,
+        place: Spot,
+    ) -> Rule<Option<Use<'s>>> {
+        let Some((local, parts)) = self.looked_place(value)? else {
+            return Ok(None);
+        };
+        let (local, parts) = self.through_refined(local, parts)?;
+        Ok(paths.of_local.get(&local).map(|&binder| Using {
+            local,
+            binder,
+            parts,
+            base: At::Looked,
             place,
         }))
     }
