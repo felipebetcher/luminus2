@@ -652,7 +652,7 @@ pub(crate) fn cast_where_equal(
 /// comparison, and the pairs each solved or asked once for each unknown
 /// it waited on).
 fn solved_beside(check: &mut Elaborator<'_>, found: Value, expected: Value) -> Elab<bool> {
-    if !check.holds_compared_unknown(found)? && !check.holds_compared_unknown(expected)? {
+    if !check.holds_unknown(found)? && !check.holds_unknown(expected)? {
         return Ok(true);
     }
     let tried = attempt(check, |check| {

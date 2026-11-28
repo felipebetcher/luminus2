@@ -203,8 +203,11 @@ impl<'s> Check<'s> {
     /// values of a type of one value convert before either is opened
     /// (`convert.rs`), so an unknown of one, as the proof of a premise a
     /// call left as a hole, changes no comparison of the value, whatever
-    /// it is solved to. O(the value), and the walk of `OneValue` for the
-    /// type of each unknown it holds.
+    /// it is solved to. A proposition is told by its sort, which no
+    /// unknown in it changes; any other type by the walk of `OneValue`,
+    /// which a type that waits on an unknown does not answer. O(the
+    /// value), and for the type of each unknown it holds its class, and
+    /// the walk where it is no proposition.
     ///
     /// # Errors
     ///
@@ -212,7 +215,7 @@ impl<'s> Check<'s> {
     pub fn holds_compared_unknown(&mut self, value: Value) -> Result<bool, Wrong> {
         for unknown in self.unknowns_held(value)? {
             match self.entry_type(unknown) {
-                Some(type_) if self.one_value_type(type_)? => {}
+                Some(type_) if self.is_proposition(type_)? || self.one_value_type(type_)? => {}
                 _ => return Ok(true),
             }
         }
