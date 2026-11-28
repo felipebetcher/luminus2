@@ -411,6 +411,15 @@ pub(crate) struct Apart {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct StatementDepth(Option<u32>, u32);
 
+impl StatementDepth {
+    /// The event of the log the statement began at, where it is one
+    /// where uses are counted.
+    #[must_use]
+    pub fn began_at(self) -> Option<u32> {
+        self.0
+    }
+}
+
 impl Subject {
     /// Where the walk of the part began: the subject was asked before it.
     pub fn began(&self) -> Began {

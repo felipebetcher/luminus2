@@ -39,6 +39,14 @@
 //! `never_returns`) owes nothing it leaves unused, but the value that
 //! ended it.
 //!
+//! **A look** (`looks.rs`) fills no slot. It asks that each of its
+//! tokens is held in the program, each once, and that none was used
+//! before the point the look needs them together: where it stands, for
+//! the load of a tag; where the last of them was bound, for one where
+//! nothing runs. Each binding and each use takes the next tick of a clock,
+//! and a slot keeps the tick of its local's binding and of its use, so the
+//! question is a comparison of ticks.
+//!
 //! Time: O(1) for each use, and for a record used by its fields, its
 //! fields once where its scope ends. Space: one slot for each local
 //! bound, and one for each field a path names.

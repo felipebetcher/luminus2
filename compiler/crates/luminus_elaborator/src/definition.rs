@@ -1802,6 +1802,11 @@ fn state_role(
         | Role::Precision
         | Role::Layout
         | Role::Scalar
+        | Role::TokenBounded
+        | Role::TokensApart
+        | Role::TokensAgree
+        | Role::BelowFrozen
+        | Role::Placed
         | Role::Result => None,
     };
     if let Some(missing) = missing {

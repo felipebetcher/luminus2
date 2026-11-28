@@ -151,7 +151,9 @@ use crate::rules::action::{Leaned, Verdict};
 use crate::rules::check::Check;
 use crate::rules::class::Held;
 use crate::rules::count::Spot;
-use crate::rules::count::{Computes, Entry, Given, Obligation, Raised, Subject, SubjectKind};
+use crate::rules::count::{
+    Computes, Entry, FaultKind, Given, Obligation, Raised, Subject, SubjectKind,
+};
 use crate::rules::holds::Holding;
 use crate::rules::run::{Part, Refusal, Wrong};
 use crate::rules::shape::DefaultShape;
@@ -286,9 +288,9 @@ struct Function {
     members: Vec<Leaned>,
     /// The binders the type calls through, and the keys.
     called_through: Vec<u32>,
-    /// Where the call is a look where nothing runs (`looks.rs`), the
-    /// binders at which it takes its tokens.
-    looks: Option<Vec<usize>>,
+    /// Whether the call is of a tracked function where nothing runs: a
+    /// look (`looks.rs`), or no term.
+    looks: bool,
 }
 
 /// What a call that builds a value builds it with: a constructor, whose
@@ -825,14 +827,22 @@ impl<'s> Function {
             instruction,
         );
         check.held_in_hand(function, telescope)?;
-        if let Some(positions) = &self.looks {
+        if self.looks {
             let given = check.given(telescope);
-            let mut tokens = Vec::with_capacity(positions.len());
-            for &position in positions {
-                let token = check.state.region.value(given.start + position as u32);
-                tokens.push(token.ok_or(Wrong::Malformed)?);
+            let arguments: Vec<Value> = (0..given.count)
+                .map(|position| check.state.region.value(given.start + position))
+                .collect::<Option<_>>()
+                .ok_or(Wrong::Malformed)?;
+            match check.looks(function_type, &arguments)? {
+                Some(positions) => {
+                    let tokens = positions
+                        .iter()
+                        .map(|&position| arguments[position])
+                        .collect();
+                    check.look(tokens, false);
+                }
+                None => check.fault(FaultKind::NoTermWhereNothingRuns, None, None),
             }
-            check.look(tokens, false);
         }
         let result = check.call_result(function, telescope)?;
         // A call compiled here of a function with instance binders may
@@ -1009,17 +1019,11 @@ impl<'s> Check<'s> {
             }
             None => {
                 let mut members = Vec::new();
-                let looks = match kind {
-                    Kind::Tracked if self.count.erased > 0 => self.looks(function_type)?,
-                    _ => None,
-                };
-                let (verdict, runs_action) = self.callee_verdict(
-                    called,
-                    function_type,
-                    kind,
-                    looks.is_some(),
-                    &mut members,
-                )?;
+                // A tracked call where nothing runs is a look, or no term:
+                // which, its arguments say (`Function::ends`).
+                let looks = kind == Kind::Tracked && self.count.erased > 0;
+                let (verdict, runs_action) =
+                    self.callee_verdict(called, function_type, kind, looks, &mut members)?;
                 // A key is called through as a binder its type calls
                 // through is: each copy is given a known function
                 // (`language/values.md`, Keys).

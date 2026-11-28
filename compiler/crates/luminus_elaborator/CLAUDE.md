@@ -230,6 +230,11 @@ it is for, the rule it runs, its cost and what it does not read yet.
   a catch-all name names the address.
 - `termination`: which cycles of calls of a block are whole, and the list
   each definition goes down by.
+- `token_facts`: what the checker knows of the tokens it holds, the five
+  facts of `memory.lus`, each a look the checker writes where a decider
+  reads what it speaks of: the arithmetic at a part or the number of an
+  address (`of_atoms`), the closure at two addresses or a content
+  (`of_addresses`).
 - `tokens`: the search for tokens, a folder: the requests of a call and
   the order they are answered in (`mod.rs`), what a request is and which
   candidates answer it (`request.rs`), what the path used, read from

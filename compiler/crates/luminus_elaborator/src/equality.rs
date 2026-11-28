@@ -71,7 +71,9 @@
 //! type, and the injectivity of constructors class by class.
 //!
 //! The hypotheses are the equations, the differences and the constructors
-//! a default branch excludes in scope, a record of them by its fields. A
+//! a default branch excludes in scope, a record of them by its fields,
+//! and the facts of the tokens at the sides read (`token_facts.rs`,
+//! `of_addresses`). A
 //! value of a record is read as its constructor at its fields, the
 //! positions of a head are read off its type at its own mention, a tuple
 //! is a constructor of one case, and a field of a value that waits is the
@@ -290,6 +292,8 @@ pub(crate) fn closure(check: &mut Elaborator<'_>, goal: &deciders::Goal<'_>) -> 
             sides.extend([left, right]);
         }
     }
+    // What the checker knows of the tokens at the addresses read.
+    hypotheses.extend(crate::token_facts::of_addresses(check, &sides)?);
     let mut visited = crate::conditional::Visited::default();
     let steps =
         check.nested(|check| crate::conditional::steps(check, goal, &sides, &mut visited))?;

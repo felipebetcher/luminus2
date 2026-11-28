@@ -242,10 +242,11 @@ impl Index {
         local: Local,
         path: &[u32],
         whole: bool,
+        before: Option<u32>,
     ) -> Option<Spot> {
         let (mut local, mut path, mut after) = (local, path.to_vec(), None);
         loop {
-            if let Some(place) = self.spent_after(check, local, &path, whole, after) {
+            if let Some(place) = self.spent_after(check, local, &path, whole, (after, before)) {
                 return Some(place);
             }
             let &(of, field, bound) = self.fields_out_of.get(&local)?;
@@ -255,19 +256,20 @@ impl Index {
     }
 
     /// As `spent`, of the uses of the local itself, those after the event
-    /// `after` alone where it is given.
+    /// `after` and before the event `before` alone where each is given.
     fn spent_after(
         &self,
         check: &Elaborator<'_>,
         local: Local,
         path: &[u32],
         whole: bool,
-        after: Option<u32>,
+        (after, before): (Option<u32>, Option<u32>),
     ) -> Option<Spot> {
         let uses = self.uses.get(&local)?;
         'uses: for &used in uses.iter().rev() {
             let event = used.0;
             if after.is_some_and(|after| event <= after)
+                || before.is_some_and(|before| event >= before)
                 || !self.on_the_path(used)
                 || !counted(check, event)
             {
@@ -358,7 +360,23 @@ fn asked<T>(check: &mut Elaborator<'_>, question: impl FnOnce(&Index, &Elaborato
 /// read of it on the way to the path, that stands on the path and not in
 /// an earlier branch of a `match` whose branches are still being walked.
 pub(crate) fn spent(check: &mut Elaborator<'_>, local: Local, path: &[u32]) -> Option<Spot> {
-    asked(check, |index, check| index.spent(check, local, path, true))
+    asked(check, |index, check| {
+        index.spent(check, local, path, true, None)
+    })
+}
+
+/// As `spent`, of a use logged before the event `before`: a token a
+/// look takes with others is in hand with them where its statement began
+/// if no use before took it (`token_facts.rs`).
+pub(crate) fn spent_before(
+    check: &mut Elaborator<'_>,
+    local: Local,
+    path: &[u32],
+    before: u32,
+) -> Option<Spot> {
+    asked(check, |index, check| {
+        index.spent(check, local, path, true, Some(before))
+    })
 }
 
 /// As `spent`, of a use that read a field of the local on the way: the
@@ -369,7 +387,9 @@ pub(crate) fn spent_through_field(
     local: Local,
     path: &[u32],
 ) -> Option<Spot> {
-    asked(check, |index, check| index.spent(check, local, path, false))
+    asked(check, |index, check| {
+        index.spent(check, local, path, false, None)
+    })
 }
 
 /// Whether a statement on the path to where the search stands opened

@@ -187,7 +187,8 @@ impl<'s> Check<'s> {
 
     /// The verdict of a call by its callee alone: `function` of type
     /// `function_type`, which is a function type of kind `kind`; `looks`
-    /// says the call is a look where nothing runs (`looks.rs`). The
+    /// says the call is of a tracked function where nothing runs, which
+    /// is a look or refused (`looks.rs`). The
     /// second answer is whether the callee is an action that runs. The
     /// members it leans on are added to `members`.
     pub(crate) fn callee_verdict(
@@ -206,8 +207,9 @@ impl<'s> Check<'s> {
             // computes at each call, whatever its body runs.
             Kind::Checked => return Ok((Verdict::Term, false)),
             // A look where nothing runs takes none of its tokens and
-            // changes none: it is a term (`looks.rs`). Any other call of a
-            // tracked function moves tokens.
+            // changes none: it is a term (`looks.rs`); the rule of the call
+            // refuses one that is no look once its arguments are given.
+            // Any other call of a tracked function moves tokens.
             Kind::Tracked if looks => return Ok((Verdict::Term, false)),
             Kind::Tracked => return Ok((Verdict::NoTerm, false)),
             Kind::Runs => {}

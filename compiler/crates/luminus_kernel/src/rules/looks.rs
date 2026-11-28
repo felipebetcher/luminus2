@@ -45,7 +45,7 @@ use luminus_terms::{Class, Kind};
 use crate::rules::check::Check;
 use crate::rules::class::Held;
 use crate::rules::run::Refusal;
-use crate::rules::value::{Elimination, Head, Local, Value};
+use crate::rules::value::{Elimination, Head, Holding, Local, Origin, Value};
 
 type Rule<T> = Result<T, Refusal>;
 
@@ -54,25 +54,32 @@ type Rule<T> = Result<T, Refusal>;
 pub(crate) type Place = (Local, Vec<(u32, Value, Option<Class>)>);
 
 impl Check<'_> {
-    /// The positions of the binders at which a function type takes its
-    /// tokens, where it is a look: tracked, and each part of its result
-    /// that is counted is of the type of one binder that is counted,
-    /// each binder given back once. None for any other.
-    pub(crate) fn looks(&mut self, function_type: Value) -> Rule<Option<Vec<usize>>> {
+    /// The positions of the binders at which a call of a function type
+    /// on `arguments` takes its tokens, where it is a look: tracked, and
+    /// each part of its result that is counted is of the type of one
+    /// binder that is counted, each binder given back once. None for any
+    /// other. The binders are read at the arguments, so that a binder of
+    /// a type that a parameter makes counted or not is read as the call
+    /// makes it.
+    pub(crate) fn looks(
+        &mut self,
+        function_type: Value,
+        arguments: &[Value],
+    ) -> Rule<Option<Vec<usize>>> {
         let mut telescope = self.telescope(function_type)?;
-        if self.telescope_kind(&telescope)? != Kind::Tracked {
+        if self.telescope_kind(&telescope)? != Kind::Tracked
+            || arguments.len() != (telescope.count() - telescope.given()) as usize
+        {
             return Ok(None);
         }
         let mut taken: Vec<(usize, Value)> = Vec::new();
-        while telescope.given() < telescope.count() {
-            let position = telescope.given() as usize;
+        for (position, &argument) in arguments.iter().enumerate() {
             let mark = self.next_binder(&telescope)?.mark;
             let type_ = self.parameter(&telescope)?;
             if self.counted_in_tracked(mark, type_)? {
                 taken.push((position, type_));
             }
-            let variable = self.state.region.local(type_);
-            self.give(&mut telescope, variable)?;
+            self.give(&mut telescope, argument)?;
         }
         let positions: Vec<usize> = taken.iter().map(|&(position, _)| position).collect();
         let result = self.result(&telescope)?;
@@ -123,6 +130,36 @@ impl Check<'_> {
             Err(Refusal::Stuck(_)) => Ok(false),
             Err(other) => Err(other),
         }
+    }
+
+    /// Whether a token is one a look may take: a variable bound where
+    /// uses are counted and held so, or a field of one held so. The replay
+    /// of the count judges it again where the look stands
+    /// (`replay/uses.rs`, `looked`); a proposer asks it before it writes
+    /// a look. O(the fields).
+    ///
+    /// # Errors
+    ///
+    /// What reading the class of a type refuses.
+    pub fn looked_in_hand(&mut self, token: Value) -> Rule<bool> {
+        let Some((local, parts)) = self.looked_place(token)? else {
+            return Ok(false);
+        };
+        let node = self.state.region.locals[local.0];
+        let (Origin::Bound(Holding::Held { mark, tracked })
+        | Origin::Field {
+            holding: Holding::Held { mark, tracked },
+            ..
+        }) = node.origin
+        else {
+            return Ok(false);
+        };
+        let inside = if tracked { Held::Tracked } else { Held::Linear };
+        let mut held = self.held(mark, node.type_, inside)?;
+        for (_, type_, mark) in parts {
+            held = self.held(mark, type_, held)?;
+        }
+        Ok(held.once())
     }
 
     /// The place of a token a look takes: a variable, or a field at any
