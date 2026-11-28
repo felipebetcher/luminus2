@@ -29,9 +29,18 @@
 //! opens to, so `p + q` of a fraction type is one number of the
 //! arithmetic and not the parts of the fraction (the purification of
 //! Nelson and Oppen, with the node as the new name). Of each class, each
-//! such node is stated to the arithmetic equal to the first of its
-//! class, a proof the closure writes, so `Equal(.Some(a), .Some(b + 1))`
-//! gives it `a == b + 1`. Where two calls would be one but for two
+//! node the two share is stated to the arithmetic equal to the first of
+//! its class, a proof the closure writes, so `Equal(.Some(a), .Some(b +
+//! 1))` gives it `a == b + 1` (`shared`). Where the arithmetic read a
+//! problem, the nodes it shares are its atoms, the numbers it is asked
+//! of, the nodes it reads as more than an atom
+//! (`Check::read_as_more_than_an_atom`) and their numbers; a call of no
+//! number of its own, as a call the rules with a condition make, is the
+//! closure's alone, so it is told one equation where the closure merged
+//! many (`Exchange::read_by_the_arithmetic`). With no reading, every
+//! number node is shared. The proof of an equation stated is a hole the
+//! closure solves, or, where its explanation reads an instance of a rule
+//! with a condition, a step after the conditions (`stated_equal`). Where two calls would be one but for two
 //! numbers (`Closure::numbers_asked`, the care graph of cvc5), the
 //! arithmetic is asked of the two, quietly, with the hypotheses in scope
 //! and what was stated (`decided.rs`), and an equation it decides is
@@ -176,11 +185,14 @@ enum Calls {
 }
 
 /// An equation or a difference given to the closure: its proof and its
-/// type.
+/// type, and whether its proof names a step of the proof of the goal: an
+/// instance of a rule with a condition, whose conditions are steps
+/// (`conditional.rs`), and which no value of the scope can name.
 #[derive(Clone, Copy)]
 struct Given {
     proof: Value,
     type_: Value,
+    after_steps: bool,
 }
 
 /// The lemmas a proof is written with, each a mention.
@@ -331,20 +343,27 @@ pub(crate) fn closure(check: &mut Elaborator<'_>, goal: &deciders::Goal<'_>) -> 
 
 /// The hypotheses the checker makes of the atoms of a reading by the
 /// closure of the equations in scope (`language/proofs.md`, Hypotheses
-/// the checker makes, group 2), each a proof and its type: of the atoms
-/// of one class, that each is the first; of an atom whose class holds a
-/// closed number, that it is that number; of a call whose arguments
-/// the closure proves equal to closed values, that it is the number the
-/// call on those computes to; and of a product, a quotient or a
-/// remainder the reading read (`calls`), with an operand the closure
-/// proves equal to a closed number, that it is the call with that number
-/// in its place.
+/// the checker makes, group 2), each a proof and its type: of the terms
+/// the closure and the arithmetic share in one class, that each is the
+/// first (`shared`); of an atom whose class holds a closed number, that
+/// it is that number; of a call whose arguments the closure proves equal
+/// to closed values, that it is the number the call on those computes
+/// to; and of a product, a quotient or a remainder the reading read
+/// (`calls`), with an operand the closure proves equal to a closed
+/// number, that it is the call with that number in its place.
 /// Each proof is a hole the closure solves. `atoms` holds each atom with
 /// whether it is of the `Integer`.
+///
+/// The closure is the one the rules with a condition were matched in for
+/// this goal (`conditional::steps`), given the equations in scope now, so
+/// the rules are matched modulo them too and no instance is read twice.
+/// What its instances asked is left in `stepping` for the caller.
 pub(crate) fn of_atoms(
     check: &mut Elaborator<'_>,
+    goal: &deciders::Goal<'_>,
     (atoms, fractions, calls): ReadAtoms<'_>,
     hypotheses: &[(Value, Value)],
+    stepping: &mut crate::conditional::Stepping,
 ) -> Elab<Of> {
     if (atoms.is_empty() && fractions.is_empty() && calls.is_empty()) || check.elaboration.closing {
         return Ok(Of::default());
@@ -355,7 +374,7 @@ pub(crate) fn of_atoms(
             equations.push((proof, type_));
         }
     }
-    if equations.is_empty() {
+    if equations.is_empty() && !stepping.instances_given() {
         return Ok(Of::default());
     }
     let Some(lemmas) = lemmas(check)? else {
@@ -369,63 +388,92 @@ pub(crate) fn of_atoms(
                 Some(crate::unify::applied(check, luminus_kernel::Callee::Member(import), &[])?.0);
         }
     }
-    let mut reader = new_reader(check);
+    let (reader, matching, exchange) = stepping.parts(check);
     let mut nodes = Vec::with_capacity(atoms.len());
     for &(atom, integer) in atoms {
         let Some(type_) = types[usize::from(integer)] else {
             return Ok(Of::default());
         };
-        nodes.push(intern(check, &mut reader, atom, type_)?);
+        let node = intern(check, reader, atom, type_)?;
+        exchange.atom_read(node);
+        nodes.push(node);
     }
     for &atom in fractions {
         if let Some(type_) = check.type_of_waiting(atom)? {
-            intern(check, &mut reader, atom, type_)?;
+            let node = intern(check, reader, atom, type_)?;
+            exchange.atom_read(node);
         }
     }
     // The products, quotients and remainders read, each of its type.
     let mut read_calls = Vec::with_capacity(calls.len());
     for &call in calls {
         if let Some(type_) = check.type_of_waiting(call)? {
-            let node = intern(check, &mut reader, call, type_)?;
+            let node = intern(check, reader, call, type_)?;
             if !read_calls.contains(&node) {
                 read_calls.push(node);
             }
         }
     }
+    let before = reader.closure.given_count();
     for (proof, type_) in equations {
-        given(check, &mut reader, proof, type_)?;
+        given(check, reader, proof, type_)?;
     }
-    let mut exchange = Exchange::default();
+    exchange.hypotheses_given(check, reader, before);
+    let shared_before = exchange.shared_count();
     if !matches!(
         exchanged(
             check,
-            &mut reader,
+            reader,
             &lemmas,
             hypotheses,
-            &mut exchange,
+            exchange,
             None,
-            None
+            Some((goal, &mut *matching))
         )?,
         Closed::Consistent
-    ) {
+    ) || matching.steps.stopped.is_some()
+    {
         return Ok(Of::default());
     }
-    let splits = splits_named(check, &reader, &lemmas, hypotheses, &exchange, &nodes)?;
-    let mut made = exchange.shared;
+    shared(check, reader, &lemmas, exchange)?;
+    let splits = splits_named(check, reader, &lemmas, hypotheses, exchange, &nodes)?;
+    let mut made = exchange.shared_from(shared_before).to_vec();
+    matching.steps.place(exchange.take_steps());
     // Last, a product, a quotient or a remainder with an operand the
     // closure proves equal to a closed number: the call with that number
     // in its place, which the reading reads by a literal.
     for &node in &read_calls {
-        let replaced = closed_arguments(check, &reader, node)?;
+        let replaced = closed_arguments(check, reader, node)?;
         if replaced.is_empty() {
             continue;
         }
-        if let Some((given, _)) = on_values(check, &mut reader, &lemmas, node, &replaced, false)? {
+        if let Some((given, _)) = on_values(check, reader, &lemmas, node, &replaced, false)? {
             made.push((given.proof, given.type_));
         }
     }
     Ok((made, splits))
 }
+
+/// What the closure of the arithmetic's steps proves of the terms it
+/// shares with the arithmetic since it last told it (`shared`), each a
+/// local and its type, and the steps that name them. O(the nodes, and the explanation of each equation
+/// stated).
+pub(crate) fn shared_of_atoms(
+    check: &mut Elaborator<'_>,
+    reader: &Reader,
+    exchange: &mut Exchange,
+) -> Elab<Stated> {
+    let Some(lemmas) = lemmas(check)? else {
+        return Ok((Vec::new(), Vec::new()));
+    };
+    let before = exchange.shared.len();
+    shared(check, reader, &lemmas, exchange)?;
+    Ok((exchange.shared[before..].to_vec(), exchange.take_steps()))
+}
+
+/// The equations stated to the arithmetic, each a proof and its type,
+/// and the steps that name those whose proofs are steps.
+pub(crate) type Stated = (Vec<(Value, Value)>, Vec<ProofStep>);
 
 /// What the closure makes of the atoms of a reading: the hypotheses, and
 /// the splits it names for cases.
@@ -546,14 +594,20 @@ fn closed(check: &mut Elaborator<'_>, reader: &Reader, node: Node) -> Elab<bool>
     Ok(true)
 }
 
-/// The proof of an equation of two nodes of one class, a hole the closure
-/// solves, with its type: none where the hole is not solved.
+/// The proof of an equation of two nodes of one class the closure states
+/// to the arithmetic, with its type. Where its explanation reads only
+/// hypotheses of the scope, a hole the closure solves, a value any
+/// question asked in the scope may read: none where the hole is not
+/// solved. Where it reads an instance of a rule with a condition, whose
+/// conditions are steps of the proof (`conditional.rs`), a local the last
+/// of the steps written names, which stand after them in that proof, as
+/// a condition does (`deciders::Goal::named_part`).
 fn stated_equal(
     check: &mut Elaborator<'_>,
     reader: &Reader,
     lemmas: &Lemmas,
-    left: Node,
-    right: Node,
+    (left, right): (Node, Node),
+    steps: &mut Vec<ProofStep>,
 ) -> Elab<Option<(Value, Value)>> {
     let type_ = equation_of(check, reader, lemmas, left, right)?;
     let mut writing = Writing {
@@ -561,7 +615,29 @@ fn stated_equal(
         placed: Map::default(),
     };
     let place = proof_of(check, reader, lemmas, &mut writing, left, right)?;
-    solved_hole(check, type_, &writing, place)
+    let after_steps = reader
+        .closure
+        .explain(left, right)
+        .is_some_and(|(explained, _)| {
+            explained.iter().any(|step| {
+            matches!(step.by, By::Given(place) if reader.equations[place as usize].after_steps)
+        })
+        });
+    if !after_steps {
+        return solved_hole(check, type_, &writing, place);
+    }
+    let value = Proof {
+        steps: writing.steps,
+        result: Part::Step(place),
+    }
+    .placed(steps);
+    let named = check.proof_binder(type_);
+    steps.push(ProofStep {
+        type_: Part::Value(type_),
+        value,
+        names: Some(named),
+    });
+    Ok(Some((Value::Local(named), type_)))
 }
 
 /// A hole of a type solved by the steps written, the last at `place`:
@@ -693,8 +769,18 @@ fn on_values(
         &[of, atom, right],
     )?
     .0;
-    Ok(solved_hole(check, type_, &writing, place)?
-        .map(|(proof, type_)| (Given { proof, type_ }, computed)))
+    Ok(
+        solved_hole(check, type_, &writing, place)?.map(|(proof, type_)| {
+            (
+                Given {
+                    proof,
+                    type_,
+                    after_steps: false,
+                },
+                computed,
+            )
+        }),
+    )
 }
 
 /// Each call with a compared argument whose class holds a constructor or
@@ -960,6 +1046,7 @@ fn search(
         given(check, &mut reader, proof, type_)?;
     }
     let mut exchange = Exchange::default();
+    exchange.hypotheses_given(check, &reader, 0);
     let (asked, matching) = rules;
     let closed = exchanged(
         check,
@@ -973,6 +1060,9 @@ fn search(
     if let Some(budget) = matching.steps.stopped {
         return Ok(Searched::Stopped(budget));
     }
+    // What was stated to the arithmetic stands after the conditions its
+    // explanations read, and before the proof that reads it.
+    matching.steps.place(exchange.take_steps());
     let conflict = match closed {
         Closed::Contradiction(conflict) => Some(conflict),
         Closed::Stopped => return Ok(Searched::Stopped(Budget::Merges)),
@@ -1046,17 +1136,25 @@ fn search(
 /// What the closure and the arithmetic told each other in one search
 /// (`language/proofs.md`, Decided equality, Two procedures).
 #[derive(Default)]
-struct Exchange {
-    /// The equations of numbers stated to the arithmetic, each a proof
-    /// the closure wrote and its type.
+pub(crate) struct Exchange {
+    /// The equations of numbers stated to the arithmetic, each a local
+    /// a step of `steps` names and its type.
     shared: Vec<(Value, Value)>,
+    /// The steps that prove what was stated, not yet taken into the proof
+    /// of the goal, which they stand before (`take_steps`).
+    steps: Vec<ProofStep>,
     /// Of each node, an earlier node the arithmetic knows it equal to:
     /// a forest whose trees are what it knows, by a hypothesis it reads,
     /// an equation stated or one it proved.
     known: Vec<u32>,
-    /// Whether the equations of the hypotheses, given to the closure
-    /// before the exchange began, were read into `known`.
-    hypotheses_read: bool,
+    /// The nodes that are atoms the arithmetic read, or a number asked
+    /// of it: with what it interprets, the terms the two share
+    /// (`read_by_the_arithmetic`). None where nothing read the atoms,
+    /// and every number is one.
+    atoms: Option<Set<Node>>,
+    /// Whether the arithmetic reads each node as more than an atom
+    /// (`Check::read_as_more_than_an_atom`).
+    interpreted: Map<Node, bool>,
     /// Each pair of numbers asked of the arithmetic, with how many
     /// equations had been stated when it was asked: asked again only once
     /// more are.
@@ -1073,6 +1171,39 @@ struct Exchange {
 }
 
 impl Exchange {
+    /// An exchange whose arithmetic reads a problem: the nodes it shares
+    /// are the atoms of that problem (`atom_read`) and what it
+    /// interprets.
+    pub(crate) fn of_a_reading() -> Self {
+        Self {
+            atoms: Some(Set::default()),
+            ..Self::default()
+        }
+    }
+
+    /// A node the arithmetic read as an atom of its problem.
+    pub(crate) fn atom_read(&mut self, node: Node) {
+        if let Some(atoms) = self.atoms.as_mut() {
+            atoms.insert(node);
+        }
+    }
+
+    /// The equations stated to the arithmetic, from the place given on.
+    pub(crate) fn shared_from(&self, place: usize) -> &[(Value, Value)] {
+        &self.shared[place..]
+    }
+
+    /// The steps that prove the equations stated since they were last
+    /// taken: they stand in the proof of the goal before what reads them.
+    pub(crate) fn take_steps(&mut self) -> Vec<ProofStep> {
+        std::mem::take(&mut self.steps)
+    }
+
+    /// How many equations were stated to the arithmetic.
+    pub(crate) fn shared_count(&self) -> usize {
+        self.shared.len()
+    }
+
     fn root(&mut self, node: Node) -> u32 {
         while self.known.len() <= node.0 as usize {
             self.known.push(self.known.len() as u32);
@@ -1102,6 +1233,18 @@ impl Exchange {
         true
     }
 
+    /// Records that the arithmetic reads the equations given to the
+    /// closure from the place given on, which are hypotheses: it knows
+    /// their sides equal, and is not told them again.
+    fn hypotheses_given(&mut self, check: &mut Elaborator<'_>, reader: &Reader, from: u32) {
+        for place in from..reader.closure.given_count() {
+            let (left, right) = reader.closure.given(place);
+            if self.is_number(check, reader, left) {
+                self.know(left, right);
+            }
+        }
+    }
+
     fn is_number(&mut self, check: &mut Elaborator<'_>, reader: &Reader, node: Node) -> bool {
         if let Some(&number) = self.numbers.get(&node) {
             return number;
@@ -1109,6 +1252,62 @@ impl Exchange {
         let number = is_number_type(check, reader.nodes[node.0 as usize].type_);
         self.numbers.insert(node, number);
         number
+    }
+
+    /// Whether the arithmetic reads a node as more than an atom: a
+    /// number, an operation, a quotient. Asked of the reading once.
+    fn is_interpreted(
+        &mut self,
+        check: &mut Elaborator<'_>,
+        reader: &Reader,
+        node: Node,
+    ) -> Elab<bool> {
+        if let Some(&interpreted) = self.interpreted.get(&node) {
+            return Ok(interpreted);
+        }
+        let read = &reader.nodes[node.0 as usize];
+        let interpreted = check.read_as_more_than_an_atom(read.type_, read.value)?;
+        self.interpreted.insert(node, interpreted);
+        Ok(interpreted)
+    }
+
+    /// The terms the closure and the arithmetic share (Nelson and Oppen's
+    /// shared variables, after purification): the atoms the arithmetic
+    /// read, the numbers it was asked of, each node of a number it
+    /// interprets, and the numbers such a node is made of, which it reads
+    /// as atoms of their own. With no reading, every number. A node's
+    /// arguments are read before it, so one walk from the last node
+    /// marks them. O(the nodes), each asked of the reading once.
+    fn read_by_the_arithmetic(
+        &mut self,
+        check: &mut Elaborator<'_>,
+        reader: &Reader,
+    ) -> Elab<Vec<bool>> {
+        let count = reader.nodes.len();
+        let mut read = vec![false; count];
+        for at in (0..count).rev() {
+            let node = Node(at as u32);
+            if !self.is_number(check, reader, node) {
+                read[at] = false;
+                continue;
+            }
+            let Some(atoms) = &self.atoms else {
+                read[at] = true;
+                continue;
+            };
+            let atom = atoms.contains(&node);
+            let interpreted = self.is_interpreted(check, reader, node)?;
+            read[at] = read[at] || atom || interpreted;
+            if read[at]
+                && interpreted
+                && let Some((_, arguments)) = reader.closure.applied(node)
+            {
+                for argument in arguments {
+                    read[argument.0 as usize] = true;
+                }
+            }
+        }
+        Ok(read)
     }
 }
 
@@ -1123,10 +1322,11 @@ fn is_number_type(check: &mut Elaborator<'_>, type_: Value) -> bool {
 
 /// The closure and the arithmetic, each told what the other found until
 /// neither finds more (Nelson and Oppen, "Simplification by cooperating
-/// decision procedures", TOPLAS 1(2), 1979). Of each class the closure
-/// makes, each node of a number type is stated equal to the first of
-/// its class, a proof the closure writes (`stated_equal`), so `Equal(.Some(a),
-/// .Some(b + 1))` gives the arithmetic `a == b + 1`. Each pair of numbers
+/// decision procedures", TOPLAS 1(2), 1979). Where a pair is asked of
+/// the arithmetic, of each class the closure makes, each node the two
+/// share is stated equal to the first of its class first, a proof the
+/// closure writes (`shared`), so `Equal(.Some(a), .Some(b + 1))` gives
+/// the arithmetic `a == b + 1`. Each pair of numbers
 /// that would make two calls one (`Closure::numbers_asked`, the care
 /// graph of cvc5) is asked of the arithmetic with the hypotheses and what
 /// was stated, and an equation it proves is given back to the closure
@@ -1159,24 +1359,26 @@ fn exchanged(
         {
             return Ok(Closed::Consistent);
         }
-        shared(check, reader, lemmas, exchange)?;
         let mut new = reduced(check, reader, lemmas, exchange)?;
+        // What the arithmetic is asked of, it reads: the closure tells it
+        // what it proves of the terms they share first, and only where
+        // something is asked.
+        let numbers_asked = reader.closure.numbers_asked();
+        if !numbers_asked.is_empty() {
+            for &(left, right) in &numbers_asked {
+                exchange.atom_read(left);
+                exchange.atom_read(right);
+            }
+            shared(check, reader, lemmas, exchange)?;
+        }
         let mut known: Option<Vec<(Value, Value)>> = None;
-        for (left, right) in reader.closure.numbers_asked() {
+        for (left, right) in numbers_asked {
             if exchange.asked.get(&(left, right)) == Some(&exchange.shared.len()) {
                 continue;
             }
             exchange.asked.insert((left, right), exchange.shared.len());
-            let instances = rules
-                .as_ref()
-                .map_or(&[][..], |(_, matching)| &matching.steps.made[..]);
             let known = known.get_or_insert_with(|| {
-                hypotheses
-                    .iter()
-                    .chain(&exchange.shared)
-                    .chain(instances)
-                    .copied()
-                    .collect()
+                hypotheses.iter().chain(&exchange.shared).copied().collect()
             });
             if let Some(proof) = numbers_equal(check, reader, lemmas, known, left, right)? {
                 exchange.know(left, right);
@@ -1310,41 +1512,31 @@ fn splits_named(
     Ok(splits)
 }
 
-/// States to the arithmetic, of each class, each node of a number type
-/// it does not know equal to the first of its class, having first
-/// recorded the equations of the hypotheses, which it reads. O(the nodes, and the explanation of each
-/// equation stated).
+/// States to the arithmetic, of each class, each term the two share
+/// (`Exchange::read_by_the_arithmetic`) it does not know equal to the
+/// first of its class. O(the nodes, and the explanation of each equation
+/// stated).
 fn shared(
     check: &mut Elaborator<'_>,
     reader: &Reader,
     lemmas: &Lemmas,
     exchange: &mut Exchange,
 ) -> Elab<()> {
-    // The equations the closure was given before the exchange are of the
-    // hypotheses, which the arithmetic reads; those it gives itself since,
-    // of a call computed or of a cast, it does not.
-    if !exchange.hypotheses_read {
-        exchange.hypotheses_read = true;
-        for place in 0..reader.closure.given_count() {
-            let (left, right) = reader.closure.given(place);
-            if exchange.is_number(check, reader, left) {
-                exchange.know(left, right);
-            }
-        }
-    }
+    let read = exchange.read_by_the_arithmetic(check, reader)?;
     let mut firsts: Map<Node, Node> = Map::default();
-    for at in 0..reader.nodes.len() {
-        let node = Node(at as u32);
-        if !exchange.is_number(check, reader, node) {
+    for (at, &read) in read.iter().enumerate() {
+        if !read {
             continue;
         }
+        let node = Node(at as u32);
         let name = reader.closure.class_name(node);
         let Some(&first) = firsts.get(&name) else {
             firsts.insert(name, node);
             continue;
         };
         if exchange.know(first, node)
-            && let Some(proof) = stated_equal(check, reader, lemmas, first, node)?
+            && let Some(proof) =
+                stated_equal(check, reader, lemmas, (first, node), &mut exchange.steps)?
         {
             exchange.shared.push(proof);
         }
@@ -1368,12 +1560,83 @@ fn reflexivity(check: &mut Elaborator<'_>, lemmas: &Lemmas, opened: &Opened) -> 
         .ok_or(luminus_kernel::Wrong::Malformed)?)
 }
 
+/// Whether the closure holds a node equal to a value already, read
+/// without making a node: the value of a node, or a call of a head the
+/// reader read whose arguments are values of nodes, found by its
+/// signature (`Closure::congruent_call`). No where the value is none of
+/// those, which says nothing: what is not read here is no node yet.
+/// O(the arguments of the call).
+pub(crate) fn holds_equal(
+    check: &mut Elaborator<'_>,
+    reader: &Reader,
+    node: Node,
+    value: Value,
+    nodes: &Map<Value, Node>,
+) -> Elab<bool> {
+    let value = check.force(value)?;
+    if let Some(&other) = nodes.get(&value) {
+        return Ok(reader.closure.equal(node, other));
+    }
+    let (shape, _) = check.shape(value)?;
+    let applied = match shape {
+        Shape::Rigid(mentioned, arguments) => Some((mentioned.block, mentioned.member, arguments)),
+        Shape::Neutral(neutral) => called(check, neutral)
+            .map(|(block, member, arguments)| (block, member, Some(arguments))),
+        _ => None,
+    };
+    let Some((block, member, Some(arguments))) = applied else {
+        return Ok(false);
+    };
+    let key = (
+        block.map_or(0, |block| std::sync::Arc::as_ptr(block) as usize),
+        member,
+    );
+    let Some(&Some(head)) = reader.heads.get(&key) else {
+        return Ok(false);
+    };
+    let mut argument_nodes = Vec::with_capacity(arguments.count());
+    for position in 0..arguments.count() {
+        let argument = check.argument_at(arguments, position)?;
+        let argument = check.force(argument)?;
+        let Some(&argument) = nodes.get(&argument) else {
+            return Ok(false);
+        };
+        argument_nodes.push(argument);
+    }
+    Ok(reader
+        .closure
+        .congruent_call(head, &argument_nodes)
+        .is_some_and(|other| reader.closure.equal(node, other)))
+}
+
 /// Gives the closure a hypothesis that is an equation or a difference.
 pub(crate) fn given(
     check: &mut Elaborator<'_>,
     reader: &mut Reader,
     proof: Value,
     type_: Value,
+) -> Elab<()> {
+    given_after(check, reader, (proof, type_), false)
+}
+
+/// Gives the closure an instance of a rule with a condition, an
+/// equation whose proof names the steps that prove its conditions.
+pub(crate) fn instance_given(
+    check: &mut Elaborator<'_>,
+    reader: &mut Reader,
+    proof: Value,
+    type_: Value,
+) -> Elab<()> {
+    given_after(check, reader, (proof, type_), true)
+}
+
+/// Gives the closure a hypothesis, saying whether its proof names a step
+/// of the proof of the goal (`Given::after_steps`).
+fn given_after(
+    check: &mut Elaborator<'_>,
+    reader: &mut Reader,
+    (proof, type_): (Value, Value),
+    after_steps: bool,
 ) -> Elab<()> {
     // A record of facts is read by its fields, each a record met once on
     // the way down: a hypothesis that is a proposition is in scope whole,
@@ -1388,7 +1651,11 @@ pub(crate) fn given(
             let right = intern(check, reader, right, of)?;
             if left != right {
                 reader.closure.equation(left, right);
-                reader.equations.push(Given { proof, type_ });
+                reader.equations.push(Given {
+                    proof,
+                    type_,
+                    after_steps,
+                });
             }
             continue;
         }
@@ -1397,7 +1664,11 @@ pub(crate) fn given(
                 let left = intern(check, reader, left, of)?;
                 let right = intern(check, reader, right, of)?;
                 reader.closure.difference(left, right);
-                reader.differences.push(Given { proof, type_ });
+                reader.differences.push(Given {
+                    proof,
+                    type_,
+                    after_steps,
+                });
             }
             continue;
         }
@@ -1410,7 +1681,11 @@ pub(crate) fn given(
             });
             if let Some((of, number)) = excluded {
                 reader.closure.excluded(scrutinee, of, number);
-                reader.exclusions.push(Given { proof, type_ });
+                reader.exclusions.push(Given {
+                    proof,
+                    type_,
+                    after_steps,
+                });
             }
             continue;
         }
@@ -2422,7 +2697,11 @@ fn numbers_equal(
     let decided = crate::decided::from_given(check, goal, hypotheses);
     check.elaboration.closing = closing;
     Ok(match decided? {
-        deciders::Quietly::Proved(proof) => Some(Given { proof, type_: goal }),
+        deciders::Quietly::Proved(proof) => Some(Given {
+            proof,
+            type_: goal,
+            after_steps: false,
+        }),
         _ => None,
     })
 }

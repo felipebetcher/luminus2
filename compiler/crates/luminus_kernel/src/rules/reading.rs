@@ -777,6 +777,42 @@ impl<'s> Check<'s> {
         ))
     }
 
+    /// Whether decided arithmetic reads a value of a type as more than an
+    /// atom of its own: a closed number, a constructor of one, an
+    /// operation, a quotient, a half, a `depth`. The reading of the value
+    /// alone answers, at the sort of its type, so what a term is to the
+    /// arithmetic is said in this module alone. Decided equality shares
+    /// such a node with the arithmetic, as it does an atom the arithmetic
+    /// read (`luminus_elaborator`, `equality.rs`, the shared terms of
+    /// Nelson and Oppen). No for a value of a type that is no number, and
+    /// for one that meets an unknown. O(what the reading reads of it).
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check.
+    pub fn read_as_more_than_an_atom(&mut self, of: Value, value: Value) -> Result<bool, Wrong> {
+        let mut reader = Reader::new(None);
+        let of = self.weak_head(of)?;
+        if self.state.flexible(of).is_some() {
+            return Ok(false);
+        }
+        let sort = match self.known_head(of)? {
+            Some(Known::Natural) => Sort::Natural,
+            Some(Known::Integer { .. }) => Sort::Integer,
+            _ => match self.fraction_sort(&mut reader, of)? {
+                Some(sort) => Sort::Fraction(sort),
+                None => return Ok(false),
+            },
+        };
+        let Ok(read) = self.read_number(&mut reader, value, sort)? else {
+            return Ok(false);
+        };
+        Ok(match reader.atoms.as_slice() {
+            [(_, _, unknown)] => read != atom_polynomial(*unknown, sort) || !reader.made.is_empty(),
+            _ => true,
+        })
+    }
+
     /// A call of an operation conversion reads, with every operand: the
     /// operation and the member of the system it is stated of. Of the
     /// `Natural`, a call the machine computes (`State::computed_call`),

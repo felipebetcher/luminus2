@@ -27,12 +27,17 @@
 //! its bound by `held_bounded` (`in_hand_bounds`); the bounds of a `depth`
 //! (`judgment.rs`, `depth_bounds`); the step of each `length` of a
 //! content that the problem reads as an atom, in the order found
-//! (`contents.rs`, `length_steps`). The problem is read again with them
-//! until a reading brings no new one. Where that does not refute it, the
-//! closure of the equations in scope is asked, since it only adds facts:
-//! the closure and the arithmetic exchange equalities until neither finds
-//! more, each number of a class the closure makes stated equal to the
-//! first of its class (`equality.rs`, `of_atoms`, `exchanged`), and a
+//! (`contents.rs`, `length_steps`); and what the rules with a condition
+//! prove of the atoms (`conditional.rs`, `steps`): their instances are
+//! equations of a closure kept for the goal, never hypotheses of the
+//! problem, and of each class that closure makes, each term it shares
+//! with the arithmetic, an atom read or a number the arithmetic
+//! interprets, is stated equal to the first of its class. The problem is
+//! read again with them until a reading brings no new one. Where that
+//! does not refute it, the equations in scope are given to the same
+//! closure, since they only add facts: the closure and the arithmetic
+//! exchange equalities of the terms they share until neither finds more
+//! (`equality.rs`, `of_atoms`, `exchanged`), and a
 //! call it proves equal to a call on closed values or with a closed
 //! operand gives an equation; the products, quotients and remainders the
 //! reading read with an operand it proves closed are read among them,
@@ -138,7 +143,7 @@ fn from_hypotheses(
         if let Some(budget) = rules.stopped {
             return Ok(Answer::Fails(Failure::Stopped(budget)));
         }
-        made.append(&mut rules.made);
+        made.append(&mut rules.shared);
         undecided.append(&mut rules.undecided);
         rules.proof_placed(&mut conditions);
         if made.is_empty() {
@@ -174,8 +179,19 @@ fn from_hypotheses(
                 _ => None,
             })
             .collect();
-        let (of_closure, named) =
-            crate::equality::of_atoms(check, (&atoms, &fractions, &reading.calls), &hypotheses)?;
+        let (of_closure, named) = crate::equality::of_atoms(
+            check,
+            goal,
+            (&atoms, &fractions, &reading.calls),
+            &hypotheses,
+            &mut stepping,
+        )?;
+        let mut rules = stepping.take_steps();
+        if let Some(budget) = rules.stopped {
+            return Ok(Answer::Fails(Failure::Stopped(budget)));
+        }
+        undecided.append(&mut rules.undecided);
+        rules.proof_placed(&mut conditions);
         splits = named;
         if !of_closure.is_empty() {
             hypotheses.extend(of_closure);

@@ -47,3 +47,6 @@ in_place = function (n: Natural, small: n < 5) -> Equal(first(pack(n)), n) { _ }
 // And up to the equations in scope: `first(y)` where `y == .Make(n)` is
 // held is matched as `first(.Make(n))`.
 held = function (n: Natural, small: n < 5, y: Box, same: Equal(y, Box.Make(n))) -> Equal(first(y), n) { _ };
+// So does the arithmetic: the equations in scope are given to the closure
+// its rules are matched in, and it is told `first(y) == n`.
+held_in_arithmetic = function (n: Natural, small: n < 5, y: Box, same: Equal(y, Box.Make(n))) -> first(y) < 5 { _ };
