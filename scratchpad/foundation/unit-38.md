@@ -207,8 +207,27 @@ On `main` (`8143d464c`) and on the branch `unit/38-a-variant-in-a-cell-2`:
       at.dereference
   };
   ```
-- `.Uninitialized` in a `tracked` field given in a start: its token would
-  be a piece the mend takes, which the mend does not ask yet.
+- A `tracked` field given in a start, `.D(token = t, value =
+  .Uninitialized)`: LUS9004 today (`starts.rs`, `started`). What I found:
+  the cut of a start is of an empty content, so `cut_pieces` gives no
+  token piece for the field, while the mend's new content is full and
+  gives one (`tokens/mend.rs`, `mended_at`, where `new` is zipped with
+  `found` by position, so the two fall out of step). Next: bind `t` with
+  no name as an erased field is (`Logs::started`), and in `mended_at`
+  walk `new`, taking a cell from `found` in order and, for a token piece
+  `old` has not, the one the start bound; the record takes it as the
+  field's value (`changed`). The kernel's mend to another content than
+  the shell's takes the tokens as pieces at the whole. Program:
+  ```lus
+  external Key: tracked Type;
+  external no_mask_of_key: NoMask(Key);
+  Slot = type { Held(key: tracked Key, value: u64), Empty0 };
+  given = function (p: Pointer(Slot), k: Key, held: Access(p, .Uninitialized)) -> (held: Access(p, _)) {
+      mutable p.dereference = .Held(key = k, value = .Uninitialized);
+      mutable p.value = 1;
+      (held = _)
+  };
+  ```
 - a5.17, a scrutinee that is no variable: `language/tokens.md`, An
   address that is a `match`, says "A scrutinee that is no local with no
   definition is first bound with no name", so LUS4008 there is a case not
