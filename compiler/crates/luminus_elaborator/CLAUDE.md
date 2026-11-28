@@ -231,9 +231,10 @@ it is for, the rule it runs, its cost and what it does not read yet.
   of another former than `Access` through its instance of `Divisible`,
   and its cut with a shell through its instance of `Shelled`
   (`divided.rs`), the cut of an array by range and by cell through its
-  instance of `Sliceable` (`sliced.rs`), a cell seen as its bytes and
-  back, and a narrower cell, through its instance of `Reinterpretable`
-  (`reinterpreted.rs`), the moves of a view
+  instance of `Sliceable`, the mend of its pieces in order of address
+  and a cell forgotten at an index (`sliced.rs`), a cell seen as its
+  bytes and back, and a narrower cell, through its instance of
+  `Reinterpretable` (`reinterpreted.rs`), the moves of a view
   (`viewed.rs`), a fact thawed (`frozen.rs`),
   the moves written, each a call through the instance of a trait of
   `memory.lus` at the token's former (`moves.rs`: `split`, `joined`,

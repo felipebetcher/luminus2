@@ -1,20 +1,50 @@
-//! The cut of a token of an array by range and by cell, through its
-//! former's instance of `Sliceable` (`language/tokens.md`, Cutting and
-//! mending; `language/memory.md`, At an index).
+//! The cut and the mend of a token of an array by range and by cell,
+//! through its former's instance of `Sliceable` (`language/tokens.md`,
+//! Cutting and mending; `language/memory.md`, At an index), and a cell
+//! forgotten at an index.
 //!
-//! A range from `f` of `c` cells is `cut` at `f`, where `f` does not
-//! convert to 0, and the right piece `cut` at `c`, where `c` does not
-//! convert to the cells left; a cell at `i` is cut at `i`, then the first
-//! cell of the rest is taken by `cut_first`. The pieces left stay in
-//! scope with no name, and their contents are the table of `memory.md`:
-//! `take`, `drop` and `content_at` of the content cut. An array that is
+//! **The cut.** A range from `f` of `c` cells is `cut` at `f`, where `f`
+//! does not convert to 0, and the right piece `cut` at `c`, where `c` does
+//! not convert to the cells left; a cell at `i` is the range of one cell
+//! there, taken as that cell by `as_cell`. The pieces left stay in scope
+//! with no name, and their contents are the table of `memory.md`: `take`,
+//! `drop` and `content_at` of the content cut. An array that is
 //! `.Uninitialized`, held whole, is first `spread` into its cells. Each
 //! move is a call through the instance (`moves.rs`, `moved_through`), as
 //! VeriFast splits a `chars` chunk by its lemma `chars_split` and Iris
 //! takes a cell of a list by `big_sepL_insert_acc`.
 //!
-//! Time: at most three moves a step, each one call bound in front of the
-//! statement, and two conversions. Space: the pieces.
+//! **The mend** (`mended`). The tokens below the address asked, each
+//! inside it, are all taken in order of address, each by its window, its
+//! last step below the steps it shares with the address asked, read as
+//! one step (`addresses.rs`, `read`), the windows chained from the first
+//! cell asked, a start that converts before one decided arithmetic
+//! proves, and the end asked once no piece is left: so a scope that
+//! contradicts, where every goal is proved, takes the moves any other
+//! does. The content is the one
+//! asked, or where the request leaves it open the content the pieces
+//! were cut from with each piece that changed applied by its row, in
+//! order of address (`content_mended`). The proof is the converse of
+//! cutting that content off from the left: each piece is `mend`ed, from
+//! the last, with what follows it, a cell first given back as an array of
+//! one by `as_array`, each piece cast to its binder along decided
+//! equality, which reads the rules of `take`, `drop` and `update` the
+//! prelude states. Silicon's quantified chunks take a request from every
+//! chunk that meets it (`QuantifiedChunkSupport.removePermissions`); Iris
+//! rebuilds a list from its pieces kept as data (`take_drop_middle`).
+//!
+//! **Forgetting at an index** (`forgotten_at`). A cell a call asks empty,
+//! `content_at(cells, i) == .Uninitialized`, of a token the search found,
+//! is cut out, forgotten through `Forgettable` and the pieces mended to
+//! `update(cells, i, .Uninitialized)`, as `forget_at` of `memory.lus` is
+//! written.
+//!
+//! Time: a cut, at most three moves, each one call bound in front of the
+//! statement, and two conversions; a mend, O(the pieces squared)
+//! comparisons of two starts, each a conversion and at most one decided
+//! goal, a move for each piece, and where the content is left open, for
+//! each candidate content one conversion for each piece. Space: the
+//! pieces.
 
 use super::*;
 use crate::addresses::Step;
@@ -64,9 +94,10 @@ pub(super) fn cut_by(
     let Some(instance) = instance_of(check, Role::Sliceable, &asked, Applied::Nothing)? else {
         return Ok(None);
     };
+    // A cell is the range of one cell at its index, then that cell.
     let (from, count) = match step {
-        Step::Range { from, count } => (from, Some(count)),
-        Step::Cell(index) => (index, None),
+        Step::Range { from, count } => (from, count),
+        Step::Cell(index) => (index, crate::arrays::natural_value(check, node, &[1])?),
         Step::Field(_) | Step::View(_) | Step::Retype(_) => return Ok(None),
     };
     let mut held = held;
@@ -77,21 +108,17 @@ pub(super) fn cut_by(
         let [_, right] = cut(check, node, &instance, &held, from)?;
         held = right;
     }
-    let held = match count {
-        Some(count) => {
-            let Some(rest) = array(check, &held)? else {
-                return Err(luminus_kernel::Wrong::Malformed.into());
-            };
-            if check.converts_as_it_stands(count, rest.count)? {
-                held
-            } else {
-                let [left, _] = cut(check, node, &instance, &held, count)?;
-                left
-            }
-        }
-        None => first(check, node, &instance, &held)?,
+    let Some(rest) = array(check, &held)? else {
+        return Err(luminus_kernel::Wrong::Malformed.into());
     };
-    Ok(Some(held))
+    if !check.converts_as_it_stands(count, rest.count)? {
+        let [left, _] = cut(check, node, &instance, &held, count)?;
+        held = left;
+    }
+    Ok(Some(match step {
+        Step::Cell(_) => as_cell(check, node, &instance, &held)?,
+        _ => held,
+    }))
 }
 
 fn is_zero(check: &mut Elaborator<'_>, node: Node, number: Value) -> Elab<bool> {
@@ -135,18 +162,26 @@ fn cut<'s>(
     Ok([held_local(check, made[0])?, held_local(check, made[1])?])
 }
 
-/// `instance.cut_first(T, n, at, cells, part, access)`: the first cell,
-/// the rest left in scope.
-fn first<'s>(
+/// `instance.as_cell(T, at, cells, part, access)`: an array of one cell
+/// as that cell.
+fn as_cell<'s>(
     check: &mut Elaborator<'s>,
     node: Node,
     instance: &Instance<'s>,
     held: &Held,
 ) -> Elab<Held> {
     let array = array(check, held)?.ok_or(luminus_kernel::Wrong::Malformed)?;
-    let mut given = operands(check, node, &array)?;
-    given.push(("access", token_operand(check, node, held)?));
-    let made = moved_through(check, node, instance, "cut_first", given, 2)?;
+    let Some(cells) = array.cells else {
+        return Err(luminus_kernel::Wrong::Malformed.into());
+    };
+    let given = vec![
+        ("T", value_operand(check, node, array.element)?),
+        ("at", value_operand(check, node, array.at)?),
+        ("cells", value_operand(check, node, cells)?),
+        ("part", value_operand(check, node, array.part)?),
+        ("access", token_operand(check, node, held)?),
+    ];
+    let made = moved_through(check, node, instance, "as_cell", given, 1)?;
     held_local(check, made[0])
 }
 
@@ -167,4 +202,630 @@ fn spread<'s>(
     ];
     let made = moved_through(check, node, instance, "spread", given, 1)?;
     held_local(check, made[0])
+}
+
+/// A token below the address asked, with its window there: where it
+/// starts among the cells of the array asked, how many it holds, and
+/// whether it is a cell, which holds one.
+struct Piece {
+    held: Held,
+    start: Value,
+    count: Value,
+    cell: bool,
+}
+
+/// The access to the array at the address asked mended from the tokens
+/// below it that tile it, in order of address (`language/memory.md`, At
+/// an index). Each token's window is its last step below the steps it
+/// shares with the address asked, read as one step (`addresses.rs`,
+/// `read`); the windows are chained from the first cell asked, each where
+/// the one before ends, by conversion and then decided arithmetic. The
+/// content is the one asked, or the one the pieces were cut from with
+/// each piece that changed applied by its row (`content_mended`).
+///
+/// The proof is one shape for any number of pieces: the converse of
+/// cutting the content off from the left. Over the address `a_j`, the
+/// count `n_j` and the content `c_j` of what is left from piece `j` on,
+/// `a_0` the address asked, `n_0` its count and `c_0` the content, each
+/// piece is `mend`ed, from the last, with what follows it:
+/// `instance.mend(T, n_j, a_j, c_j, part, k_j, piece_j, rest)`, where
+/// `a_{j+1}` is `at_offset(a_j, k_j)`, `n_{j+1}` is `n_j - k_j` and
+/// `c_{j+1}` is `drop(k_j, c_j)`, exactly the right side the move
+/// states, so no cast stands between two moves. A cell is first given
+/// back as an array of one by `as_array`. Each piece is cast to its
+/// binder by the rule of the call, along decided equality: the address
+/// by the laws of addresses, the content by the rules of `take`, `drop`
+/// and `update` the prelude states. None where the tokens do not tile
+/// the address, or its former has no instance of `Sliceable`.
+///
+/// Time: O(the pieces squared) comparisons of two starts, each a
+/// conversion and at most one decided goal, then a move for each piece,
+/// each one call bound in front. Space: the pieces.
+pub(super) fn mended(
+    check: &mut Elaborator<'_>,
+    node: Node,
+    (asked, content): (&Asked, Option<Value>),
+    at: usize,
+    target: &crate::addresses::Address,
+    below: Vec<Held>,
+) -> Elab<Option<Held>> {
+    let Some(part_position) = asked.roles.part else {
+        return Ok(None);
+    };
+    let Some(instance) = instance_of(check, Role::Sliceable, asked, Applied::Nothing)? else {
+        return Ok(None);
+    };
+    let Some(pointed) = pointed(check, asked)? else {
+        return Ok(None);
+    };
+    let Some(shape) = crate::arrays::array_type(check, pointed)? else {
+        return Ok(None);
+    };
+    let (element, count) = (shape.held, shape.length);
+    let lists = Lists::new(check, node, element)?;
+    let (zero, one) = (lists.zero, lists.one);
+    // The steps every piece shares with the address asked, and the first
+    // cell asked below them.
+    let (shared, first) = match target.steps.split_last() {
+        Some((&Step::Range { from, .. }, shared)) => (shared.to_vec(), from),
+        _ => (target.steps.clone(), zero),
+    };
+    let shared = crate::addresses::Address {
+        root: target.root,
+        steps: shared,
+        retyped_twice: target.retyped_twice,
+    };
+    let mut pieces = Vec::with_capacity(below.len());
+    let mut part = None;
+    for held in below {
+        let address = argument_of(check, held.type_, at)?;
+        let read = crate::addresses::read(check, address)?;
+        let Some((&last, steps)) = read.steps.split_last() else {
+            continue;
+        };
+        let theirs = crate::addresses::Address {
+            root: read.root,
+            steps: steps.to_vec(),
+            retyped_twice: read.retyped_twice,
+        };
+        if !matches!(
+            crate::addresses::relation(check, node, &shared, &theirs)?,
+            crate::addresses::Relation::Same
+        ) {
+            continue;
+        }
+        let (start, cells, cell) = match last {
+            Step::Range { from, count } => (from, count, false),
+            Step::Cell(index) => (index, one, true),
+            Step::Field(_) | Step::View(_) | Step::Retype(_) => continue,
+        };
+        // The pieces of one mend are at one part.
+        let their_part = argument_of(check, held.type_, part_position)?;
+        match part {
+            None => part = Some(their_part),
+            Some(part) if check.converts_as_it_stands(part, their_part)? => {}
+            Some(_) => return Ok(None),
+        }
+        pieces.push(Piece {
+            held,
+            start,
+            count: cells,
+            cell,
+        });
+    }
+    let Some(part) = part else {
+        return Ok(None);
+    };
+    // In order of address, each piece where the one before ends: every
+    // piece below the address asked is inside it, so each is taken, a
+    // start that converts with where the last ended before one decided
+    // arithmetic proves there, and the end is asked once none is left. So
+    // a scope that contradicts, where every goal is proved, takes the
+    // moves a scope that does not would.
+    let end = crate::addresses::sum(check, first, count)?;
+    let mut order = Vec::with_capacity(pieces.len());
+    let mut position = first;
+    while !pieces.is_empty() {
+        let mut next = None;
+        for (index, piece) in pieces.iter().enumerate() {
+            if check.converts_as_it_stands(piece.start, position)? {
+                next = Some(index);
+                break;
+            }
+        }
+        if next.is_none() {
+            for (index, piece) in pieces.iter().enumerate() {
+                if crate::addresses::same_number(check, node, piece.start, position)? {
+                    next = Some(index);
+                    break;
+                }
+            }
+        }
+        let Some(next) = next else {
+            return Ok(None);
+        };
+        let mut piece = pieces.swap_remove(next);
+        position = crate::addresses::sum(check, position, piece.count)?;
+        piece.start = crate::addresses::difference(check, node, piece.start, first)?;
+        order.push(piece);
+    }
+    if !crate::addresses::same_number(check, node, position, end)? {
+        return Ok(None);
+    }
+    if order.is_empty() {
+        return Ok(None);
+    }
+    // The content mended; an access asked `.Uninitialized` is mended to
+    // its cells each `.Uninitialized`, then gathered.
+    let asked_cells = match content {
+        Some(content) => crate::heads::content_value(check, content)?,
+        None => None,
+    };
+    let (content, gathered) = match asked_cells {
+        Some(Some(cells)) => (cells, false),
+        Some(None) => {
+            let empty = crate::pieces::content(check, element, None)?;
+            (lists.replicate(check, count, empty)?, true)
+        }
+        None => (content_mended(check, &lists, &order)?, false),
+    };
+    // What is left from each piece on: its address, count and content.
+    let mut left = Vec::with_capacity(order.len());
+    let mut here = (asked.arguments[at], count, content);
+    for piece in &order {
+        left.push(here);
+        let (address, cells, content) = here;
+        let rest = lists.difference(check, cells, piece.count)?;
+        here = (
+            lists.offset(check, (cells, address), piece.count, rest)?,
+            rest,
+            lists.drop(check, piece.count, content)?,
+        );
+    }
+    let last = order.len() - 1;
+    let (address, _, content) = left[last];
+    let mut mended = match order[last].cell {
+        true => as_array(
+            check,
+            node,
+            &instance,
+            (element, address, content, part),
+            &order[last].held,
+        )?,
+        false => order[last].held.clone(),
+    };
+    for index in (0..last).rev() {
+        let piece = &order[index];
+        let (address, cells, content) = left[index];
+        let given = match piece.cell {
+            true => {
+                let first_address = lists.offset(check, (cells, address), zero, one)?;
+                let first_cells = lists.take(check, one, content)?;
+                as_array(
+                    check,
+                    node,
+                    &instance,
+                    (element, first_address, first_cells, part),
+                    &piece.held,
+                )?
+            }
+            false => piece.held.clone(),
+        };
+        let operands = vec![
+            ("T", value_operand(check, node, element)?),
+            ("n", value_operand(check, node, cells)?),
+            ("at", value_operand(check, node, address)?),
+            ("cells", value_operand(check, node, content)?),
+            ("part", value_operand(check, node, part)?),
+            ("k", value_operand(check, node, piece.count)?),
+            ("left", token_operand(check, node, &given)?),
+            ("right", token_operand(check, node, &mended)?),
+        ];
+        let made = moved_through(check, node, &instance, "mend", operands, 1)?;
+        mended = held_local(check, made[0])?;
+    }
+    if last == 0 && !order[0].cell {
+        // One piece that is all of what is asked, at another address as
+        // written.
+        let theirs = argument_of(check, mended.type_, at)?;
+        if !check.converts_as_it_stands(theirs, asked.arguments[at])? {
+            mended = cast_to(check, node, mended, asked, &[at])?;
+        }
+    }
+    if gathered {
+        mended = gather(check, node, &instance, &mended)?;
+    }
+    Ok(Some(mended))
+}
+
+/// `instance.as_array(T, at, cells, part, cell)`: a cell given back as
+/// the array of one cell at `at` whose content is `cells`, the cell cast
+/// to its binder by the rule of the call.
+fn as_array<'s>(
+    check: &mut Elaborator<'s>,
+    node: Node,
+    instance: &Instance<'s>,
+    (element, at, cells, part): (Value, Value, Value, Value),
+    cell: &Held,
+) -> Elab<Held> {
+    let given = vec![
+        ("T", value_operand(check, node, element)?),
+        ("at", value_operand(check, node, at)?),
+        ("cells", value_operand(check, node, cells)?),
+        ("part", value_operand(check, node, part)?),
+        ("cell", token_operand(check, node, cell)?),
+    ];
+    let made = moved_through(check, node, instance, "as_array", given, 1)?;
+    held_local(check, made[0])
+}
+
+/// `instance.gather(T, n, at, access)`: an array whose cells are each
+/// `.Uninitialized` as one that is.
+fn gather<'s>(
+    check: &mut Elaborator<'s>,
+    node: Node,
+    instance: &Instance<'s>,
+    held: &Held,
+) -> Elab<Held> {
+    let array = array(check, held)?.ok_or(luminus_kernel::Wrong::Malformed)?;
+    let given = vec![
+        ("T", value_operand(check, node, array.element)?),
+        ("n", value_operand(check, node, array.count)?),
+        ("at", value_operand(check, node, array.at)?),
+        ("access", token_operand(check, node, held)?),
+    ];
+    let made = moved_through(check, node, instance, "gather", given, 1)?;
+    held_local(check, made[0])
+}
+
+/// The content a mend gives where the request leaves it open
+/// (`language/memory.md`, At an index, the table of the mend): the
+/// content the pieces were cut from, read off a piece whose content is
+/// its cut of it, with each piece that changed applied by its row in
+/// order of address, a cell by `update` and a range by the splice
+/// `append(take(from, cells), append(r, drop(from + count, cells)))`.
+/// Where no piece holds its cut of a content, every cell changed: the
+/// contents of the pieces in order, each cell an array of one.
+///
+/// Time: for each piece, O(the calls of `take`, `drop` and `content_at`
+/// its content is written with) candidates, each compared with every
+/// piece by conversion. Space: the candidates.
+fn content_mended(check: &mut Elaborator<'_>, lists: &Lists, order: &[Piece]) -> Elab<Value> {
+    // What each piece holds: a cell its content, an array the list of
+    // its cells, each `.Uninitialized` where the array is.
+    let mut contents = Vec::with_capacity(order.len());
+    for piece in order {
+        let position = content_position(check, &piece.held)?;
+        let content = argument_of(check, piece.held.type_, position)?;
+        contents.push(
+            match (piece.cell, crate::heads::content_value(check, content)?) {
+                (true, _) => Some(content),
+                (false, Some(Some(cells))) => Some(cells),
+                (false, Some(None)) => {
+                    let empty = crate::pieces::content(check, lists.element, None)?;
+                    Some(lists.replicate(check, piece.count, empty)?)
+                }
+                (false, None) => None,
+            },
+        );
+    }
+    // The candidates: each piece's content read back through the calls
+    // a cut writes.
+    let mut candidates = Vec::new();
+    for content in contents.iter().flatten() {
+        let mut at = *content;
+        loop {
+            let inner = if let Some(call) =
+                crate::contents::library_call(check, at, &[Role::Take, Role::Drop])?
+            {
+                call.arguments.get(2).copied()
+            } else if let Some(call) = crate::contents::library_call(check, at, &[Role::ContentAt])?
+            {
+                call.arguments.get(1).copied()
+            } else {
+                None
+            };
+            let Some(inner) = inner else {
+                break;
+            };
+            candidates.push(inner);
+            at = inner;
+        }
+    }
+    for base in candidates {
+        let unchanged = unchanged_pieces(check, lists, order, &contents, base)?;
+        if !unchanged.iter().any(|&same| same) {
+            continue;
+        }
+        let mut mended = base;
+        for ((piece, content), same) in order.iter().zip(&contents).zip(unchanged) {
+            if same {
+                continue;
+            }
+            let Some(content) = *content else {
+                return Err(luminus_kernel::Wrong::Malformed.into());
+            };
+            mended = match piece.cell {
+                true => lists.update(check, mended, piece.start, content)?,
+                false => {
+                    let before = lists.take(check, piece.start, mended)?;
+                    let end = crate::addresses::sum(check, piece.start, piece.count)?;
+                    let after = lists.drop(check, end, mended)?;
+                    let tail = lists.append(check, content, after)?;
+                    lists.append(check, before, tail)?
+                }
+            };
+        }
+        return Ok(mended);
+    }
+    // Every cell changed: the pieces' contents in order.
+    let one = lists.one;
+    let mut whole = None;
+    for (piece, content) in order.iter().zip(&contents).rev() {
+        let Some(content) = *content else {
+            return Err(luminus_kernel::Wrong::Malformed.into());
+        };
+        let list = match piece.cell {
+            true => lists.replicate(check, one, content)?,
+            false => content,
+        };
+        whole = Some(match whole {
+            None => list,
+            Some(after) => lists.append(check, list, after)?,
+        });
+    }
+    whole.ok_or_else(|| luminus_kernel::Wrong::Malformed.into())
+}
+
+/// Whether each piece holds its cut of `base`, as the chain of the mend
+/// writes the cut: `take(k_j, c_j)` of an array, the whole rest `c_j` of
+/// the last, `content_at(take(1, c_j), 0)` of a cell, with `c_0` the base
+/// and `c_{j+1}` `drop(k_j, c_j)`. By conversion.
+fn unchanged_pieces(
+    check: &mut Elaborator<'_>,
+    lists: &Lists,
+    order: &[Piece],
+    contents: &[Option<Value>],
+    base: Value,
+) -> Elab<Vec<bool>> {
+    let (zero, one) = (lists.zero, lists.one);
+    let mut unchanged = Vec::with_capacity(order.len());
+    let mut rest = base;
+    for (index, (piece, content)) in order.iter().zip(contents).enumerate() {
+        let Some(content) = *content else {
+            unchanged.push(false);
+            rest = lists.drop(check, piece.count, rest)?;
+            continue;
+        };
+        let cut = lists.take(check, piece.count, rest)?;
+        let same = match piece.cell {
+            true => {
+                let first = lists.take(check, one, rest)?;
+                let cell = lists.content_at(check, first, zero)?;
+                check.converts_as_it_stands(content, cell)?
+            }
+            false => {
+                check.converts_as_it_stands(content, cut)?
+                    || (index + 1 == order.len() && check.converts_as_it_stands(content, rest)?)
+            }
+        };
+        unchanged.push(same);
+        rest = lists.drop(check, piece.count, rest)?;
+    }
+    Ok(unchanged)
+}
+
+/// The place of the content among the arguments of a token's type.
+fn content_position(check: &mut Elaborator<'_>, held: &Held) -> Elab<usize> {
+    let Some(asked) = read(check, held.type_)? else {
+        return Err(luminus_kernel::Wrong::Malformed.into());
+    };
+    asked
+        .roles
+        .content
+        .ok_or_else(|| luminus_kernel::Wrong::Malformed.into())
+}
+
+/// The functions of the prelude over the contents of an array of one
+/// element type, as values, and the addresses of its ranges.
+struct Lists {
+    element: Value,
+    content: Value,
+    zero: Value,
+    one: Value,
+}
+
+impl Lists {
+    fn new(check: &mut Elaborator<'_>, node: Node, element: Value) -> Elab<Self> {
+        let content = library(check, Role::Content, &[element])?;
+        let zero = crate::arrays::natural_value(check, node, &[])?;
+        let one = crate::arrays::natural_value(check, node, &[1])?;
+        Ok(Self {
+            element,
+            content,
+            zero,
+            one,
+        })
+    }
+
+    fn take(&self, check: &mut Elaborator<'_>, count: Value, items: Value) -> Elab<Value> {
+        library(check, Role::Take, &[self.content, count, items])
+    }
+
+    fn drop(&self, check: &mut Elaborator<'_>, count: Value, items: Value) -> Elab<Value> {
+        library(check, Role::Drop, &[self.content, count, items])
+    }
+
+    fn append(&self, check: &mut Elaborator<'_>, left: Value, right: Value) -> Elab<Value> {
+        library(check, Role::Append, &[self.content, left, right])
+    }
+
+    fn replicate(&self, check: &mut Elaborator<'_>, count: Value, item: Value) -> Elab<Value> {
+        library(check, Role::Replicate, &[self.content, count, item])
+    }
+
+    fn update(
+        &self,
+        check: &mut Elaborator<'_>,
+        cells: Value,
+        index: Value,
+        value: Value,
+    ) -> Elab<Value> {
+        library(check, Role::Update, &[self.element, cells, index, value])
+    }
+
+    fn content_at(&self, check: &mut Elaborator<'_>, cells: Value, index: Value) -> Elab<Value> {
+        library(check, Role::ContentAt, &[self.element, cells, index])
+    }
+
+    fn difference(&self, check: &mut Elaborator<'_>, high: Value, low: Value) -> Elab<Value> {
+        library(check, Role::TruncatedDifference, &[high, low])
+    }
+
+    /// `at_offset(at, from, count = count)` of the array of `cells` at `at`.
+    fn offset(
+        &self,
+        check: &mut Elaborator<'_>,
+        (cells, at): (Value, Value),
+        from: Value,
+        count: Value,
+    ) -> Elab<Value> {
+        library(
+            check,
+            Role::AtOffset,
+            &[self.element, cells, at, from, count],
+        )
+    }
+}
+
+fn library(check: &mut Elaborator<'_>, role: Role, arguments: &[Value]) -> Elab<Value> {
+    crate::contents::library_value(check, role, arguments)?
+        .ok_or_else(|| luminus_kernel::Wrong::Malformed.into())
+}
+
+/// A token of an array with the cell at `index` forgotten, where the cell
+/// is not proved `.Uninitialized` (`language/memory.md`, Forgetting): cut
+/// at the cell, the cell forgotten through its former's instance of
+/// `Forgettable` (`moves.rs`, `forgotten`), and the pieces mended to the
+/// content with the cell `.Uninitialized`, `update(cells, index,
+/// .Uninitialized)`, as `forget_at` of `memory.lus` is written. None where
+/// the token is no array of a former with an instance of `Sliceable`.
+pub(super) fn forgotten_at(
+    check: &mut Elaborator<'_>,
+    node: Node,
+    held: Held,
+    index: Value,
+) -> Elab<Option<Held>> {
+    let Some(array) = array(check, &held)? else {
+        return Ok(None);
+    };
+    let Some(cells) = array.cells else {
+        return Ok(None);
+    };
+    let lists = Lists::new(check, node, array.element)?;
+    let empty = crate::pieces::content(check, array.element, None)?;
+    // Where the cell is proved empty, nothing is forgotten.
+    let there = lists.content_at(check, cells, index)?;
+    let content = library(check, Role::Content, &[array.element])?;
+    let at_node = crate::elaboration::node(node);
+    if let Some(goal) = crate::casts::equation_goal(check, at_node, [content, there, empty])?
+        && let Proved::Yes(_) = prove(check, node, goal)?
+    {
+        return Ok(Some(held));
+    }
+    let Some(asked) = read(check, held.type_)? else {
+        return Ok(None);
+    };
+    let Some(at) = asked.roles.address else {
+        return Ok(None);
+    };
+    let Some(cell) = cut_by(check, node, held, Step::Cell(index))? else {
+        return Ok(None);
+    };
+    forgotten(check, node, cell, true)?;
+    // The array mended at the content the mend gives: the content it was
+    // cut from with the cell empty, `update(cells, index, .Uninitialized)`.
+    match mended_below(check, node, &asked, at)? {
+        Some(mended) => Ok(Some(mended)),
+        None => Err(missing(check, node, None, None)),
+    }
+}
+
+/// The piece of a token of an array that holds some of the cells asked
+/// and others, cut at the edges of what is asked: at the first cell asked
+/// where the token starts before it, and at the end asked where the token
+/// ends past it, each side decided by arithmetic. Where a side is not
+/// decided, what the arithmetic found against it. None where the token is
+/// no range below the steps of the address asked. Silicon takes a request
+/// from every chunk that meets it
+/// (`QuantifiedChunkSupport.removePermissions`).
+pub(super) fn inside(
+    check: &mut Elaborator<'_>,
+    node: Node,
+    asked: &Asked,
+    at: usize,
+    held: Held,
+) -> Elab<Option<Result<Held, String>>> {
+    use crate::addresses::proved_order;
+    let Some(pointed) = pointed(check, asked)? else {
+        return Ok(None);
+    };
+    let Some(shape) = crate::arrays::array_type(check, pointed)? else {
+        return Ok(None);
+    };
+    let target = crate::addresses::read(check, asked.arguments[at])?;
+    let zero = crate::arrays::natural_value(check, node, &[])?;
+    let (shared, first) = match target.steps.split_last() {
+        Some((&Step::Range { from, .. }, shared)) => (shared.to_vec(), from),
+        _ => (target.steps.clone(), zero),
+    };
+    let end = crate::addresses::sum(check, first, shape.length)?;
+    let theirs = argument_of(check, held.type_, at)?;
+    let read = crate::addresses::read(check, theirs)?;
+    let Some((&Step::Range { from: start, count }, steps)) = read.steps.split_last() else {
+        return Ok(None);
+    };
+    let (asked_shared, their_shared) = (
+        crate::addresses::Address {
+            root: target.root,
+            steps: shared,
+            retyped_twice: target.retyped_twice,
+        },
+        crate::addresses::Address {
+            root: read.root,
+            steps: steps.to_vec(),
+            retyped_twice: read.retyped_twice,
+        },
+    );
+    if !matches!(
+        crate::addresses::relation(check, node, &asked_shared, &their_shared)?,
+        crate::addresses::Relation::Same
+    ) {
+        return Ok(None);
+    }
+    let finish = crate::addresses::sum(check, start, count)?;
+    // Where the piece inside starts, and how far into the token.
+    let (from, low) = match proved_order(check, node, (first, start), false)? {
+        Ok(()) => (zero, start),
+        Err(why) => match proved_order(check, node, (start, first), true)? {
+            Ok(()) => (
+                crate::addresses::difference(check, node, first, start)?,
+                first,
+            ),
+            Err(_) => return Ok(Some(Err(why))),
+        },
+    };
+    // Where it ends: the token's own end, the cells left past the start
+    // as the cut writes them, or the end asked.
+    let cells = match proved_order(check, node, (finish, end), false)? {
+        Ok(()) => match crate::addresses::is_zero(check, from)? {
+            true => count,
+            false => library(check, Role::TruncatedDifference, &[count, from])?,
+        },
+        Err(why) => match proved_order(check, node, (end, finish), true)? {
+            Ok(()) => crate::addresses::difference(check, node, end, low)?,
+            Err(_) => return Ok(Some(Err(why))),
+        },
+    };
+    Ok(cut_by(check, node, held, Step::Range { from, count: cells })?.map(Ok))
 }
