@@ -577,9 +577,13 @@ impl<'b> Copy<'b> {
                 gives_proof,
                 budget,
                 only_when_closed,
+                logs,
             } = &stated[&member];
             if let Some(budget) = budget {
                 self.builder.state_budget(member, *budget);
+            }
+            for log in logs.iter() {
+                self.builder.state_log(member, *log);
             }
             if *only_when_closed {
                 self.builder.state_only_when_closed(member);

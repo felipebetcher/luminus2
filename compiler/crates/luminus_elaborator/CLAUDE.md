@@ -141,6 +141,9 @@ it is for, the rule it runs, its cost and what it does not read yet.
 - `local`: a member a block binds by name, written over the locals it
   mentions, a `type` that nothing binds as the block of its shape, and
   the label of a `type`.
+- `log_entries`: logs (`#[log(binder = monoid)]`): the monoid of each
+  written as a member of its own over the former's binders before its
+  index, and stated on the former (`Stated::logs`).
 - `logs`: what the elaboration of a block appends, held in one value so
   that an attempt given up drops all of it.
 - `loops`: a write to a local, a `loop`, a function in a body that calls

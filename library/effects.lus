@@ -38,7 +38,9 @@ public Event = ghost type {
     public Joined(did: List(Self)),
 };
 
-#[role(Effects)]
+// The trace grows at its front, newest first, so by the opposite of the
+// monoid of `append` (lang.md, The trace).
+#[role(Effects), log(done = opposite(list_monoid()))]
 public external Effects: function (done: List(Event)) -> tracked Type;
 
 // Reads the string through an access of any part, which it gives back. For a

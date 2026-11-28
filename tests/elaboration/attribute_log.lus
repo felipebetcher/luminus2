@@ -1,0 +1,20 @@
+// `log(binder = monoid)` stands before a former and names a binder of it,
+// with the monoid its index grows by, checked at the binder's type.
+#[log(done = opposite(list_monoid()))]
+external Trace: function (done: List(u64)) -> tracked Type;
+// The binders before the log's are those its monoid reads.
+#[log(items = list_monoid())]
+external Bag: function (T: Type, items: List(T)) -> tracked Type;
+#[log(items = list_monoid())]
+Kept = type (T: Type, items: List(T)) { Kept };
+// A name that is no binder of the former, and a binder named twice.
+#[log(missing = list_monoid())] //~ ERROR LUS1015
+external Lost: function (done: List(u64)) -> tracked Type;
+#[log(done = list_monoid(), done = list_monoid())] //~ ERROR LUS1015
+external Twice: function (done: List(u64)) -> tracked Type;
+// A value of another type.
+#[log(done = 1)] //~ ERROR LUS2001
+external Counted: function (done: List(u64)) -> tracked Type;
+// Before what is no former.
+#[log(done = list_monoid())] //~ ERROR LUS1015
+external count: function (done: List(u64)) -> u64;

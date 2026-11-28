@@ -92,8 +92,9 @@ only way to make one, and the block a finished one is frozen into.
   type of the other.
 - What a block states of a member beside its terms is one `Stated`:
   whether it acts, how it ends, the name it is and whether it gives a
-  proof. It names members by the imports of its block, so it leaves the
-  block only through `Stated::renamed`, which takes each table apart
+  proof, and of a former the indices it declares logs, each with the
+  member its monoid is (`Log`), which no rule reads. It names members
+  by the imports of its block, so it leaves the block only through `Stated::renamed`, which takes each table apart
   whole: freezing and the oracle's copy both go through it, and a table
   added, or a member named in one, does not compile until it is
   renamed there.

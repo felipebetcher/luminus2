@@ -1237,6 +1237,19 @@ fn lifted<'s>(
     expected: Expected,
     walk: impl FnOnce(&mut Elaborator<'s>, AwaitedBody, AwaitedSignature) -> Elab<(Typed, Value, Typed)>,
 ) -> Elab<Typed> {
+    let member = lifted_member(check, node, walk)?;
+    let mention = check.mention(Fresh::NEW, Target::Own(member))?;
+    checked(check, node, mention, expected)
+}
+
+/// The member `lifted` writes, which nothing mentions yet: a field's
+/// function, or a value the block states beside its terms, as the
+/// monoid of a log (`log_entries.rs`).
+pub(crate) fn lifted_member<'s>(
+    check: &mut Elaborator<'s>,
+    node: Node,
+    walk: impl FnOnce(&mut Elaborator<'s>, AwaitedBody, AwaitedSignature) -> Elab<(Typed, Value, Typed)>,
+) -> Elab<Member> {
     let member = crate::definition::reserve(check, at_node(node));
     check.member_begins(member);
     let awaited = check.function_caller_begins(member);
@@ -1252,8 +1265,7 @@ fn lifted<'s>(
             writer.declare(member, &signature);
             run.logs.lifted.push((member, function));
             crate::definition::decide_by_type(check, member, type_);
-            let mention = check.mention(Fresh::NEW, Target::Own(member))?;
-            checked(check, node, mention, expected)
+            Ok(member)
         }
         Err(stop) => {
             writer.failed(member);
