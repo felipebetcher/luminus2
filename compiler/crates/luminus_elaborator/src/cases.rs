@@ -96,7 +96,7 @@ type Former = (usize, u32);
 
 /// What a value waits on by a `match`.
 #[derive(Clone, Copy)]
-enum Waited {
+pub(crate) enum Waited {
     Variable(Local),
     Value(Value),
 }
@@ -444,7 +444,7 @@ fn former_of(check: &mut Elaborator<'_>, type_: Value) -> Elab<Option<Former>> {
 /// arguments of a call or a constructor, the fields of a tuple and the
 /// value a neutral eliminates, and not under a binder. O(the values
 /// read).
-fn waited(check: &mut Elaborator<'_>, roots: &[Value]) -> Elab<Vec<Waited>> {
+pub(crate) fn waited(check: &mut Elaborator<'_>, roots: &[Value]) -> Elab<Vec<Waited>> {
     let mut seen = Set::default();
     let mut found = Vec::new();
     let mut work: Vec<Value> = roots.iter().rev().copied().collect();

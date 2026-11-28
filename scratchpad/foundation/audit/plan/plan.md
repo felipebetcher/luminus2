@@ -175,42 +175,6 @@ Stage 1, the defects and the structures their fixes need, is done.
   comparison, not beside it.
 - **Size.** L.
 
-#### 34. Arrays by range and by cell
-
-- **Subject.** Phases 24d's moves:
-  - an access to an array is cut where a cell or a range is asked, and
-    any number of pieces are mended in order of address;
-  - the contents of the pieces are spelled as `memory.md` says;
-  - tokens in the contents of accesses at any depth;
-  - a content that is no constructor of `Content` is opened.
-- **Compiler.** The range and cell steps exist and are compared
-  (`addresses.rs`, `Step::Cell`, `Step::Range`, `step_relation`): a token
-  that covers what is asked comes as `Relation::Inside` with the step that
-  cuts it down, at the start asked less the token's. Their cut is
-  `not_built` in `cut_down` (`tokens/address.rs`) and their mend is not
-  written; this unit writes both as calls through `moved_through` of an
-  instance of a trait of `memory.lus` at the former, with their moves as
-  instances (`cut`, `mend`, `as_cell`, `as_array`, `spread`,
-  `gather`).
-- **Rows.**
-  - a4.42: `a4/m2/array_cut.lus`.
-  - a4.6, a4.7: `a4/m2/forgetting_at_index.lus`: a cell asked empty by
-    `content_at(cells, i) == .Uninitialized` is forgotten first, by
-    `forget_at` of `memory.lus`, a definition over the cut by cell, which
-    this unit builds; `tests/memory/cells.lus:22` changes with them. The
-    forgetting itself is one move (`moves.rs`, `forgotten`).
-  - a5.15: the range moves read by a program that cuts and mends.
-  - a5.2: `a5/m2/candidates_deep_cell.lus`.
-- **Library and model.** The range moves as instances in `memory.lus`.
-  A model row and lemma for each new `external`.
-- **Where it stands.** `Sliceable` and the cut by range and by cell
-  landed (`tokens/sliced.rs`), with five defects of decided equality,
-  the count and the writer it met; the cast of the piece to the address
-  asked, the mend in order of address, overlap, forgetting at an index
-  and the rows' programs are left: `unit-34.md`.
-- **Needs.** Unit 33.
-- **Size.** L, about 3,500 lines (phases 24d).
-
 #### 35. The facts of tokens and apartness
 
 - **Subject.** What the checker knows of its tokens:
@@ -257,29 +221,10 @@ and what is left.
   - a4.2 and the `whole_coin` half of a4.4: `a4/m2/full_variant.lus`.
 - **From unit 37.** The mend owes the index equation where the fields fix
   an index that does not convert with the cell's, and casts the content
-  along it (`memory.md`, An index). Today that is LUS2001:
-  `type (n: Natural) { Holds(k: Natural): Self(k) }` in a cell of
-  `Self(3)`, after `mutable at.k = m`.
-- **From unit 14, once the text settles it (section 2).** A path to an
-  erased field of a record in a cell can be read nowhere. Where nothing
-  runs, no path goes through an address (LUS2011). Where code runs, the
-  value is ghost. `memory.md` says such a path is a projection of the
-  content. The rule on erased paths lets a projection of an access's
-  content through, since it reads no memory. `cells::content_field`
-  already has that branch, and nothing reaches it today.
-- **From unit 33.** The cut by field with a shell of a former other than
-  `Access` whose token holds the content of its cell (`language/tokens.md`,
-  The moves; decision 1.3). Its program, `a5/m2/shell_other_former.lus`: a
-  program's own `Mine(at, content, part)` lends one field and is mended
-  whole, the erased field kept by the shell. `Divisible` cannot give it:
-  its family has no content, and its mend has nothing to rebuild an erased
-  field from. What it asks: a trait of `memory.lus` over the token as a
-  function of the cell's type, address, content and part, whose instance is
-  an `external`; the cut and the mend of a field step taking that instance
-  in the shell's place as they take `Divisible`'s (`divided.rs` of each
-  crate); and a shell that names the family it was cut from, since
-  `Shell(at, content, part, taken, kept)` gives an access back. It is this
-  unit's, since this unit reworks the shell (`kept`).
+  along it (`memory.md`, An index). Today that is LUS9003:
+  `type (n: u64) { Holds(k: u64): Self(k) }` in a cell of `Self(3)`,
+  after `mutable at.k = m` with `Equal(m, 3)` in scope (`unit-38.md`, What
+  is left).
 - **From unit 36.** A step `View` stands in `AddressStep` (kernel,
   `cells.rs`) and in `addresses::Step`: the cell of a some-type viewed at
   values. The step of a constructor meets it in `view_relation`
@@ -290,7 +235,9 @@ and what is left.
   `Viewed` takes an `Access` only, so a token of another former held at
   a cell of a some-type (a piece of a cut through `Divisible`) cannot be
   taken at the full type; no program asks for it yet.
-- **Library and model.** None.
+- **Library and model.** `Shell` names its family and `Shelled` is the
+  trait of a cut with a shell (`memory.lus`); `variant_start` in
+  `model/theories/variant_cells.v`.
 - **Needs.** Units 32, 33 and 37.
 - **Size.** L, about 3,500 lines (phases 24e).
 
@@ -842,7 +789,8 @@ the kernel calls is whoever finds the ranks of levels
 | The environment of a lambda (1.15): a binder of the type expected of an unknown `tracked` sort left open where the statement ends; the tokens of the scope around read through it (`Step::Kept`), its type solved to their tuple where the body ends; a lambda that waits for its statement (`Check::open_binder`), and what a part that waits chooses at an end, a value walked by the rule of its form, which cannot wait again (`walk::chooses`, `Chosen`); a token request of an open type waits, and the stages run again after a walk that chose | elab `environment.rs`, `functions.rs`, `walk.rs`, `unify.rs` | 40 (done) | 41 (a loop's parts as unknowns its body fixes), 44 (`spawn` takes the shape) |
 | A function beside a constant standing, not its whole value, runs in the checker: what its body owes as code is owed where the standing ends, only where its type holds a code address (`language/values.md`, What runs) | kernel `replay.rs` (`Frame::beside`), `replay/compiled.rs` | 40 (done) | 46 |
 | Moves of a token as calls through the instance of a trait of `memory.lus` at its former (`Fractional`, `Forgettable`, `Freezable`): `split`, `joined`, `forgotten`, `thawed`, each through `moved_through(check, node, &Instance, field, operands, count)`, the instance found by `instance_of` (the table, or a field of the key a spine projects from); `Splits` is the instance of `Fractional` (`Known::Fractional`, `is_instance`); the roles `tokens/` names are listed (`TOKEN_ROLES`) | elab `tokens/moves.rs`, `tokens/frozen.rs`; kernel `known.rs`, `cells.rs` (`part_position`), `convert.rs` (`family_head`) | 26 (done) | 26c, 33, 34, 35, 47 |
-| A list seen as an array read by decided equality under a head of its own, its congruence `equal_contents_give_equal_arrays` (a role) | elab `equality.rs` (`seen_node`); kernel `Check::list_seen_as_array` | 34 | 35, 47 |
+| A list seen as an array read by decided equality under a head of its own, its congruence `equal_contents_give_equal_arrays` (a role) | elab `equality.rs` (`seen_node`); kernel `Check::list_seen_as_array` | 34 (done) | 35, 47 |
+| Decided equality reads a stuck call as a rule of computation steps it (`Check::rule_read`, `equality.rs` `computed`), matches the rules with a condition there and in place in each call that holds a value a rule read (`conditional.rs`, `read_in_place`), and reads a call at a call of an argument's class where a rule steps it there (`stepped_in_class`); an unknown conversion reads, the one question of a cast and of an open request (`Check::holds_compared_unknown`); a role as a value with no part (`expression::role_value`) | kernel `computation.rs`, `mentions.rs`; elab `equality.rs`, `conditional.rs`, `casts.rs`, `expression.rs` | 34 (done) | 35, 47 |
 | Whether a type has one value: the judgment `OneValue` of the prelude (`Judgment::OneValue`), one more judgment of `Judging`, a declared former by its instance; `Check::one_value_type`, the walk with no fact and kept by the type, which conversion (`unless_one_value`, and `single_type` at a type's head), the cut and the mend (`Piece::Token`) and the elaborator ask; no fact in scope makes two values one | kernel `judgment.rs`, `convert.rs`, `cells.rs` | 26b (done) | 26c, 34, 47 (a token the mend takes) |
 | The one meeting of a part with its type expected, which casts where the two are one function at arguments proved equal: `expression::checked` (`fit_or_cast` is gone); a value read as a function at its arguments, `Check::application`, and a path through applications, `Step` (`Unfold`, `Function`, `Argument`) for `Check::at_path` and `Check::replaced` | elab `expression.rs`, `casts.rs`; kernel `shape.rs` | 27 (done) | every unit that adds a form (`checked`), 16 (`cast_where_equal`, `replaced`) |
 | The two procedures as one reasoner: the closure and the arithmetic exchange equalities until nothing is new (`equality.rs`, `exchanged`), a call of an operation of a number kept as one number (`Check::is_number_operation`), a call meeting a constructor computed (`reduced`); the splits a decider names for cases, an inverted variable first and two undecided numbers last (`deciders::Split`, `cases::inverse`, `split_decision`); a failure out of an attempt given up drops what it read (`deciders::given_up`) | elab `equality.rs`, `deciders.rs`, `cases.rs`; kernel `reading.rs` | 28 | 29 (a view's number is a node), 30, 31, 32 |
@@ -853,7 +801,7 @@ the kernel calls is whoever finds the ranks of levels
 | `Check::inferable_term`, `Check::motive_matters`; the count's records, each placed where its part is taken (`Event::Part`) | kernel | 15 (done) | 19, 21, 40, 41 |
 | Conditional rules in a tree of their own per head (`Head::conditional`, which conversion, the critical pairs and `Kernel::admit` never read); `Check::conditional_matches(value) -> Vec<Matched { rule, values }>`; the one matcher, called by the arithmetic and the closure; the status per head for the order by which rules end (`Rules::ordered`, `Rules::statuses`; LUS2051 where two rules disagree) | kernel `computation.rs`, `rules_in_force.rs`; elab `conditional.rs` | 31 (done) | 32, 33, 34, 47, 48 |
 | Rules of a goal: a lemma to `Gives(G)` is a rule of the head of `G` (`Known::Gives`, `Rule::of_a_goal`), asked by the driver where the head's decider does not prove a goal, its conditions parts (`conditional::by_rules`); a judgment a walk reads is stated by an instance and refused as a rule (LUS2051, `OfJudgment`). A part asked by a decider that builds a value, named by a local (`Goal::named_part`); a part of function type under its binders (`ProofPart::Sequence`, `PartBinder` with its mark). `FilledCells` is a goal form. A value in hand read over a value (`Check::in_hand_value`). The one type a `match` takes its scrutinee at, an array as the list of its cells (`Check::matched_type`; the `Known::Former` of `Array` states `List` and `Content`) | kernel `rules_in_force.rs`, `writer/proof.rs`, `count.rs`, `convert.rs`; elab `deciders.rs`, `conditional.rs`, `contents.rs` | 32 | 20, 38, 48, 63 |
-| Steps of an address: the one reader of a step (`Check::address_step`, `AddressStep`: a field, a cell, a range), the search's `Step` and `relation` (`Same`, `Equal`, `Inside`, `Covers`, `Apart`, `Overlap`, `Doubt`), each kind's cut (`cut_down`) and mend; the cut and the mend by field of a token of another former through its instance of `Divisible`, the instance in the place of the shell (`Primitive::Cut` and `Mend`, `through`); the cut of an array by range and by cell through its instance of `Sliceable` (`tokens/sliced.rs`, `cut_by`); an address read on through an equation that defines its root below another (`addresses::read`) | kernel `cells.rs`, `divided.rs`; elab `addresses.rs`, `tokens/divided.rs`, `tokens/sliced.rs` | 33 (done), 34 | 34, 35, 36, 38, 47 |
+| Steps of an address: the one reader of a step (`Check::address_step`, `AddressStep`: a field, a cell, a range), the search's `Step` and `relation` (`Same`, `Equal`, `Inside`, `Covers`, `Apart`, `Overlap`, `Doubt`), each kind's cut (`cut_down`) and mend; the cut and the mend by field of a token of another former through its instance of `Divisible`, the instance in the place of the shell (`Primitive::Cut` and `Mend`, `through`); the cut of an array by range and by cell through its instance of `Sliceable` (`tokens/sliced.rs`, `cut_by`), the mend of the pieces that tile an address in order of address, a range held across what is asked cut at its edges (`mended`, `inside`), and a cell a call asks empty forgotten first (`forgotten_at`); ranges under a range read as one step, an address read on through an equation that defines its root below another (`addresses::read`) | kernel `cells.rs`, `divided.rs`; elab `addresses.rs`, `tokens/divided.rs`, `tokens/sliced.rs` | 33 (done), 34 (done) | 35, 36, 38, 47 |
 | The view of a cell of a some-type: its address (`Primitive::View`, `AddressStep::View`, `addresses::Step::View`), the two moves (`Primitive::Viewed`), an address viewed where the full type is asked, its values by unification (`some::viewed`), the moves the search writes (`tokens/viewed.rs`) | kernel `cell_views.rs`; elab `some.rs`, `tokens/viewed.rs` | 36 (done) | 34, 38 |
 | The one decoder of a layout node: `LayoutNode<V>`, `ScalarKind<V>`, `Check::layout_node`, `scalar_kind`, `layout_value`, read by `layout.rs`, `rep.rs`, `valid.rs` and `known.rs` | kernel `rules/layout_node.rs` | 39 (done) | 36, 48, 56 |
 | A fact read off a hypothesis, `Check::read_fact` (its relation by `Check::relation`, unit 29); `Walking::chosen`, the field variables `each_field` binds, so a type that waits only on fields before it can be built (rule 5) | kernel `reading.rs`, `walk.rs` | 39 (done) | 30, 36, 38, 48 |
@@ -1078,6 +1026,20 @@ Every row of the maps is placed. Four groups need a word.
     left for the end of its statement (from unit 25b) is reached first
     by a `free` former with binders whose instance's field runs in an
     erased position; no program reaches it yet.
+- **From unit 34, placed in no unit yet.** A proof a branch binds is no
+  hypothesis of a hole inside a lambda in the branch, where a binder of
+  the function is (`language/proofs.md`, Decided arithmetic: the
+  hypotheses in scope). It keeps `held_ranges_do_not_overlap` of
+  `memory.lus` from standing (LUS3001 at its `absurd()`), on `main` too:
+
+  ```
+  branch = function (a: Natural, b: Natural) -> (fact: function (meet: a < b) -> a < b) {
+      match b <= a {
+          .Yes(proof = past) { (fact = function (meet) { absurd() }) } // LUS3001: `past` not read
+          .No(refutation = after) { (fact = function (meet) { meet }) }
+      }
+  };
+  ```
 
 **What the text does not settle**, raised by a5 and a4. Section 3 lists
 these fixes. Each helps before the unit named:
@@ -1095,11 +1057,6 @@ which the library expects: unit 44 replaces `Blocking`.
 From unit 9: whether an or-pattern that covers every constructor is a
 branch on a value of the program, which `values.md`, Keys, refuses with
 LUS2034 under a checker call (unit 9b).
-
-From unit 14: whether a path to an erased field of a record in a cell
-reads, where nothing runs, as a projection of the access's content
-(`memory.md` says it is one; the rule on erased paths refuses it)
-(unit 38).
 
 From unit 22: whether a code's row names every section that writes it,
 and a diagnostic prints them all, as today (ten for LUS2001), or a

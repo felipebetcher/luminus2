@@ -522,6 +522,7 @@ fn left_out(
             {
                 crate::tokens::asked_last(check, parameter.position, type_, parameter.mark);
             }
+            crate::tokens::asked_empty(check, type_)?;
             return Ok(Answer::Last(call));
         }
         if let Some(found) = crate::tokens::answered_last(check, call, parameter, name.clone())? {

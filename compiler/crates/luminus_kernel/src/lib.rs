@@ -48,6 +48,7 @@ pub use rules::join::{
 pub use rules::judgment::{
     Bound as Reached, DepthBinder, Fact, FactRead, JudgedFacts, Judgment, Premises,
 };
+pub use rules::layout::TagBytes;
 pub use rules::layout_node::{LayoutNode, ScalarKind};
 pub use rules::level::{Found, Level};
 pub use rules::matching::{
@@ -96,8 +97,8 @@ pub use writer::builder::{NotFrozen, Writer};
 pub use writer::logged::LoggedEvent;
 pub use writer::proof::{DecidedPart, PartBinder, ProofBinder, ProofCase, ProofPart, ProofStep};
 pub use writer::quote::{
-    Abstracted, ClosedBinder, Escape, Renaming, Target as QuoteTarget, quote, quote_abstracting,
-    quote_naming, quote_renamed, quote_settled,
+    Abstracted, ClosedBinder, Escape, Renaming, Restricts, Target as QuoteTarget, quote,
+    quote_abstracting, quote_naming, quote_renamed, quote_settled,
 };
 pub use writer::ranks::LeastRanks;
 pub use writer::rule_stands::{Rank, RuleRefused, Stood, rule_stands};

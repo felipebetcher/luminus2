@@ -1,0 +1,483 @@
+//! A request whose address waits on a `match`, answered under each
+//! constructor of the scrutinee (`language/tokens.md`, An address that is
+//! a `match`).
+//!
+//! **The scrutinee.** The values read for it are the address asked, the
+//! address of each token of the former in scope, and the other side of
+//! each equation in scope one of those is a side of; the first variable
+//! with no value whose type has constructors that a `match` among them
+//! waits on is split (`cases.rs`, `waited`, the walk proof by cases makes).
+//!
+//! **The cases.** Under each constructor that fits, asked of the kernel's
+//! probe as proof by cases asks it (`Check::probe`), each token is
+//! compared with the address asked as the search compares one
+//! (`address.rs`, `compare`): the refinement makes a `match` on the
+//! variable its branch, and decided equality reads the equations in scope
+//! under it. Exactly one token answers in each case; none is LUS4008 where
+//! one is in doubt and LUS4018 otherwise, several LUS4020. Where no case
+//! answers, the request is left to the search as it was.
+//!
+//! **What is written.** A `match` on the variable, bound in front of the
+//! statement and opened: each branch gives the tuple of every token some
+//! case chose, the one its case chose first, checked at the type asked
+//! (cast along what the case proves where the two do not convert), then
+//! the others in order. Each field has the type every case gives it: an
+//! argument that is one value in every case is that value, and one that
+//! differs is the `match` on the variable of the value in each case,
+//! which decided arithmetic reads as an atom. So the first field answers
+//! the request, and the others stay in scope for the requests after.
+//! Lean's `split` tactic and Agda's `with` rewrite the goal and the
+//! hypotheses along the equation of each case and give back one term by
+//! cases; Iris's points-to at a conditional location is destructed the
+//! same way, `destruct b` then a proof per branch. What is taken from
+//! them is that the case analysis is one `match` the checker writes, with
+//! the goal read under each case, and nothing new in the kernel: the
+//! `match` is checked by its rule as any other.
+//!
+//! Not read yet: a scrutinee that is no variable, as a `ghost` field of
+//! a result left a projection, which the rule binds in front with no name
+//! first (it is left to the search as it was, LUS4008); a token above the
+//! address asked in a case, which would be cut inside the branch; and
+//! pieces at the address in one case, which would be joined there and
+//! are LUS4020.
+//!
+//! Time: the walk for the scrutinee, O(the values read); then for each
+//! constructor a probe and O(the tokens of the former in scope)
+//! comparisons, as a search by address; then, for each field and each
+//! argument of its type, at most O(the constructors²) conversions under a
+//! probe, and one `match` for an argument that differs. Space: the
+//! tokens chosen, one field each, and their arguments in each case.
+
+use luminus_kernel::{
+    Arm, BranchPart, Expected, Fresh, MatchEnds, Motive, OfMatch, SplitStep, Step, Typed,
+};
+
+use super::*;
+
+/// What the cases give a request.
+pub(super) enum Cased {
+    /// Nothing waits on a `match`, or no case answers: the search goes on
+    /// as it was.
+    Not,
+    /// The token at the address asked, bound in front.
+    Token(Held),
+    /// Some case answers and one has no token.
+    Missing,
+}
+
+/// A variable the cases split: it, its type, and the constructors that
+/// fit, by number.
+struct Scrutinee {
+    variable: Local,
+    type_: Value,
+    numbers: Vec<u32>,
+}
+
+/// The request for a token at an address answered under each constructor
+/// of the variable the address or a token's waits on. `given` is a token
+/// that is not a candidate.
+pub(super) fn under_each_case(
+    check: &mut Elaborator<'_>,
+    node: Node,
+    type_: Value,
+    asked: &Asked,
+    at: usize,
+    given: Option<Local>,
+) -> Elab<Cased> {
+    let address = asked.arguments[at];
+    let (live, _) = candidates(check, asked.key())?;
+    let live: Vec<Held> = live
+        .into_iter()
+        .filter(|held| Some(held.local) != given)
+        .collect();
+    if live.is_empty() {
+        return Ok(Cased::Not);
+    }
+    let Some(scrutinee) = scrutinee(check, address, &live, at)? else {
+        return Ok(Cased::Not);
+    };
+    // The token each case chooses.
+    let mut chosen = Vec::with_capacity(scrutinee.numbers.len());
+    let mut lacking = None;
+    for &number in &scrutinee.numbers {
+        let found = under(check, &scrutinee, number, |check| {
+            let mut same = Vec::new();
+            let mut doubt = None;
+            let mut answering = Vec::new();
+            for (index, held) in live.iter().enumerate() {
+                let before = same.len();
+                compare(
+                    check,
+                    node,
+                    asked,
+                    (at, address),
+                    held.clone(),
+                    true,
+                    (&mut same, &mut Vec::new(), &mut Vec::new(), &mut Vec::new()),
+                    &mut doubt,
+                )?;
+                if same.len() > before {
+                    answering.push(index);
+                }
+            }
+            Ok((answering, doubt))
+        })?;
+        match found {
+            (answering, _) if answering.len() == 1 => chosen.push(answering[0]),
+            (answering, _) if answering.len() > 1 => {
+                return Err(several(
+                    check,
+                    node,
+                    answering.iter().map(|&index| &live[index]),
+                ));
+            }
+            (_, doubt) => {
+                lacking.get_or_insert(doubt);
+            }
+        }
+    }
+    if chosen.is_empty() {
+        return Ok(Cased::Not);
+    }
+    if let Some(doubt) = lacking {
+        return match doubt {
+            Some(why) => Err(in_doubt(check, node, why)),
+            None => Ok(Cased::Missing),
+        };
+    }
+    // Every token some case chose, in the order of the scope; in each
+    // case the one it chose first, then the others.
+    let mut taken: Vec<usize> = chosen.clone();
+    taken.sort_unstable();
+    taken.dedup();
+    let fields: Vec<Vec<usize>> = chosen
+        .iter()
+        .map(|&first| {
+            std::iter::once(first)
+                .chain(taken.iter().copied().filter(|&index| index != first))
+                .collect()
+        })
+        .collect();
+    // The type of each field.
+    let mut types = Vec::with_capacity(taken.len());
+    for field in 0..taken.len() {
+        let tokens: Vec<&Held> = fields.iter().map(|case| &live[case[field]]).collect();
+        let (mut whole, positions) = if field == 0 {
+            let open = (0..asked.arguments.len())
+                .filter_map(|position| match is_open(check, asked.arguments[position]) {
+                    Ok(true) => Some(Ok(position)),
+                    Ok(false) => None,
+                    Err(stop) => Some(Err(stop)),
+                })
+                .collect::<Elab<Vec<_>>>()?;
+            (type_, open)
+        } else {
+            (tokens[0].type_, (0..asked.arguments.len()).collect())
+        };
+        for position in positions {
+            let values = tokens
+                .iter()
+                .map(|held| argument_of(check, held.type_, position))
+                .collect::<Elab<Vec<_>>>()?;
+            let Some(read) = read(check, whole)? else {
+                return Err(luminus_kernel::Wrong::Malformed.into());
+            };
+            let of = read.types[position];
+            let value = one_value(check, node, &scrutinee, &values, of)?;
+            whole = check.replaced(
+                whole,
+                &[Step::Unfold, Step::Argument(position as u32)],
+                value,
+            )?;
+        }
+        types.push(whole);
+    }
+    let held = written_in_front(check, node, &scrutinee, (&live, &fields), &types)?;
+    Ok(Cased::Token(held))
+}
+
+/// The first variable a `match` among the values read waits on, whose
+/// type has constructors: the address asked, the address of each token
+/// and the other side of each equation in scope with one of those as a
+/// side. None where there is none.
+fn scrutinee(
+    check: &mut Elaborator<'_>,
+    address: Value,
+    live: &[Held],
+    at: usize,
+) -> Elab<Option<Scrutinee>> {
+    let mut addresses = vec![address];
+    for held in live {
+        addresses.push(argument_of(check, held.type_, at)?);
+    }
+    let mut read = addresses.clone();
+    for &side in &addresses {
+        for (_, type_) in crate::unify::equations_of_sides(check, (side, side))? {
+            let Some([_, left, right]) = check.equal_sides(type_)? else {
+                continue;
+            };
+            if check.converts_as_it_stands(left, side)? {
+                read.push(right);
+            } else if check.converts_as_it_stands(right, side)? {
+                read.push(left);
+            }
+        }
+    }
+    for waits in crate::cases::waited(check, &read)? {
+        let crate::cases::Waited::Variable(variable) = waits else {
+            continue;
+        };
+        let type_ = check.local_type(variable);
+        let Some(count) = check.constructors_split(type_)? else {
+            continue;
+        };
+        let scrutinee = Scrutinee {
+            variable,
+            type_,
+            numbers: Vec::new(),
+        };
+        let mut numbers = Vec::with_capacity(count);
+        for number in 0..count as u32 {
+            if under_fitting(check, &scrutinee, number, |_| Ok(()))?.is_some() {
+                numbers.push(number);
+            }
+        }
+        return Ok(Some(Scrutinee {
+            numbers,
+            ..scrutinee
+        }));
+    }
+    Ok(None)
+}
+
+/// What `ask` answers with the variable refined to the constructor of
+/// that number, where it fits.
+fn under_fitting<T>(
+    check: &mut Elaborator<'_>,
+    scrutinee: &Scrutinee,
+    number: u32,
+    ask: impl FnOnce(&mut Elaborator<'_>) -> Elab<T>,
+) -> Elab<Option<T>> {
+    let environment = check.writer().environment_now();
+    let Some(probe) = check.probe(
+        scrutinee.type_,
+        Value::Local(scrutinee.variable),
+        number,
+        environment,
+    )?
+    else {
+        return Ok(None);
+    };
+    let answer = check.nested(ask);
+    check.unprobe(probe);
+    answer.map(Some)
+}
+
+/// What `ask` answers under the constructor of that number, which fits.
+fn under<T>(
+    check: &mut Elaborator<'_>,
+    scrutinee: &Scrutinee,
+    number: u32,
+    ask: impl FnOnce(&mut Elaborator<'_>) -> Elab<T>,
+) -> Elab<T> {
+    match under_fitting(check, scrutinee, number, ask)? {
+        Some(answer) => Ok(answer),
+        None => Err(luminus_kernel::Wrong::Malformed.into()),
+    }
+}
+
+/// An argument of type `of` that is `values` in the cases, in order, as
+/// one value: the value one case computes it to where it is that in
+/// every case, and otherwise the `match` on the variable of each.
+fn one_value(
+    check: &mut Elaborator<'_>,
+    node: Node,
+    scrutinee: &Scrutinee,
+    values: &[Value],
+    of: Value,
+) -> Elab<Value> {
+    let mut alike = true;
+    for &value in &values[1..] {
+        if !check.converts_as_it_stands(value, values[0])? {
+            alike = false;
+            break;
+        }
+    }
+    if alike {
+        return Ok(values[0]);
+    }
+    for (case, &number) in scrutinee.numbers.iter().enumerate() {
+        let candidate = under(check, scrutinee, number, |check| {
+            Ok(check.weak_head(values[case])?)
+        })?;
+        let mut every = true;
+        for (other, &number) in scrutinee.numbers.iter().enumerate() {
+            let value = values[other];
+            if !under(check, scrutinee, number, |check| {
+                Ok(check.converts_as_it_stands(candidate, value)?)
+            })? {
+                every = false;
+                break;
+            }
+        }
+        if every {
+            return Ok(candidate);
+        }
+    }
+    // The `match` stands in a type: its value alone is read.
+    check.aside(|check| {
+        let typed = check.walked(|check| {
+            let motive = check.written_typed(of)?;
+            let motive = check.as_expected(&motive)?;
+            matched(
+                check,
+                node,
+                scrutinee,
+                motive,
+                &mut |check, case, expected| {
+                    Ok(crate::unify::written_back(check, values[case], expected)?)
+                },
+            )
+        })?;
+        let value = check.value(&typed);
+        check.given_up(typed);
+        Ok(value?)
+    })
+}
+
+/// The tokens each case chose bound in front of the statement in work by
+/// a `match` on the variable, opened into one name for each: the first,
+/// which answers the request.
+fn written_in_front(
+    check: &mut Elaborator<'_>,
+    node: Node,
+    scrutinee: &Scrutinee,
+    (live, fields): (&[Held], &[Vec<usize>]),
+    types: &[Value],
+) -> Elab<Held> {
+    let Some(statement) = crate::front::statement_began(check) else {
+        return Err(no_room(check, node));
+    };
+    let count = types.len();
+    let made = crate::front::write_in_front(check, statement, (), |check, ()| {
+        let began = check.began();
+        let depth = check.elaboration.scope.len();
+        let motive = if count == 1 {
+            check.written_typed(types[0])?
+        } else {
+            crate::signatures::tuple_type_driven(
+                check,
+                count,
+                |check, position, _| {
+                    Ok(luminus_kernel::BinderPart {
+                        name: None,
+                        mark: None,
+                        constant: false,
+                        type_: check.written_typed(types[position])?,
+                    })
+                },
+                |_, _, _, _| Ok(luminus_kernel::DefaultPart::Written),
+                |check, _, local| check.elaboration.enter(None, local),
+            )?
+        };
+        check.elaboration.leave(depth);
+        let motive = check.as_expected(&motive)?;
+        let typed = check.walked_apart(|check| {
+            check
+                .given_to_name(motive.type_(), |check| {
+                    matched(
+                        check,
+                        node,
+                        scrutinee,
+                        motive,
+                        &mut |check, case, expected| {
+                            let tokens = &fields[case];
+                            if count == 1 {
+                                let token = written(check, &live[tokens[0]])?;
+                                return crate::expression::checked(check, node, token, expected);
+                            }
+                            crate::call::tupled(check, expected, count, |check, parameter| {
+                                let token = written(check, &live[tokens[parameter.position]])?;
+                                crate::expression::checked(check, node, token, parameter.expected)
+                            })
+                        },
+                    )
+                })
+                .map_err(Stop::from)
+                .and_then(|typed| typed)
+        })?;
+        crate::front::opened(check, node, &began, typed, count)
+    })?;
+    match made.as_deref() {
+        Some([first, ..]) => held_local(check, *first),
+        _ => Err(no_room(check, node)),
+    }
+}
+
+/// The `match` on the variable at `motive`, with a branch for each
+/// constructor that fits, whose body `branch` gives at the type of the
+/// branch, the case by its place among those that fit. The fields and
+/// the hypotheses of a branch are names of the scope while it is walked.
+fn matched(
+    check: &mut Elaborator<'_>,
+    node: Node,
+    scrutinee: &Scrutinee,
+    motive: Expected,
+    branch: &mut dyn FnMut(&mut Elaborator<'_>, usize, Expected) -> Elab<Typed>,
+) -> Elab<Typed> {
+    let subject = check.subject();
+    let variable = check.variable(Fresh::NEW, scrutinee.variable)?;
+    let asking = check.eliminate(
+        Fresh::NEW,
+        variable,
+        &subject,
+        scrutinee.numbers.clone(),
+        false,
+    )?;
+    let mut step: SplitStep<OfMatch> = asking.answer(check, Motive::Constant(motive))?;
+    loop {
+        let next = match step {
+            SplitStep::AsksHypothesis(asking) => {
+                let stated = crate::rows::stated(check, node, &asking.hypothesis())?;
+                asking.answer(check, stated)
+            }
+            SplitStep::AsksBranch(mut asking) => {
+                let depth = check.elaboration.scope.len();
+                let offer = asking.offer();
+                let Arm::Constructor(number) = offer.arm else {
+                    return Err(luminus_kernel::Wrong::Malformed.into());
+                };
+                let names = vec![None; offer.fields.len()];
+                let expected = offer.expected;
+                let bound: Vec<Value> = offer
+                    .fields
+                    .iter()
+                    .chain(offer.hypotheses)
+                    .copied()
+                    .collect();
+                for local in bound {
+                    check.elaboration.enter(None, local);
+                }
+                let case = scrutinee
+                    .numbers
+                    .iter()
+                    .position(|&fits| fits == number)
+                    .ok_or(luminus_kernel::Wrong::Malformed)?;
+                let body = check.nested(|check| branch(check, case, expected));
+                check.elaboration.leave(depth);
+                asking.answer(check, BranchPart { names, body: body? })
+            }
+            SplitStep::Waits(waiting) => crate::unify::answered(check, *waiting)?,
+            SplitStep::Ends(ends) => {
+                return match ends {
+                    MatchEnds::Typed(typed) => Ok(typed),
+                    // A variant of no quotient owes no proof.
+                    MatchEnds::AsksBranchAt(_) | MatchEnds::AsksRespects(_) => {
+                        Err(luminus_kernel::Wrong::Malformed.into())
+                    }
+                };
+            }
+        };
+        step = next?;
+    }
+}

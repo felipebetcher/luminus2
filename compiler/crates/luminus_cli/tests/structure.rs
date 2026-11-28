@@ -766,6 +766,11 @@ const DECIDERS: &[Decider] = &[
                  field, each a statement in front walked where the statement in work began",
             ),
             (
+                "luminus_elaborator/src/tokens/cases.rs free written_in_front",
+                "the `match` the search writes where an address waits on one: the tokens each \
+                 case found, bound in front and opened as a call's are",
+            ),
+            (
                 "luminus_elaborator/src/tokens/divided.rs free cut_through",
                 "the cut of a token through its former's instance of `Divisible`, a move of the \
                  search written in front as any move is",
@@ -776,8 +781,9 @@ const DECIDERS: &[Decider] = &[
                  search written in front as any move is",
             ),
             (
-                "luminus_elaborator/src/pieces.rs free cut_at",
-                "the cut of an access, a move of the search written in front as any move is",
+                "luminus_elaborator/src/pieces.rs free cut_of",
+                "the cut of an access, or of a token through its former's instance of `Shelled`, \
+                 a move of the search written in front as any move is",
             ),
             (
                 "luminus_elaborator/src/pieces.rs free mend",
@@ -1267,6 +1273,63 @@ const DECIDERS: &[Decider] = &[
             ),
         ],
     ),
+    // A content is read where a step stands, which cannot wait for a
+    // loop's head to be decided: the one reader keeps a part of the head
+    // it meets (`heads.rs`, `where_it_stands`). A reader of its own read a
+    // carried access's content as no constructor (unit 41), and two the
+    // search added later did again (`sliced.rs`, `viewed.rs`), and a
+    // `match` on an address (`tags.rs`) a third time.
+    (
+        "check.content_value(",
+        "luminus_elaborator/",
+        &[(
+            "luminus_elaborator/src/heads.rs free content_value",
+            "the one reader of a content where a step stands",
+        )],
+    ),
+    // So is the cut of a content, by field and through `Divisible`, the
+    // constructor a content holds or a shell keeps, and the constructor a
+    // type leaves by its indices.
+    (
+        ".cut_pieces(",
+        "luminus_elaborator/",
+        &[(
+            "luminus_elaborator/src/heads.rs free cut_pieces",
+            "the one reader of a cut where a step stands",
+        )],
+    ),
+    (
+        ".divided_pieces(",
+        "luminus_elaborator/",
+        &[(
+            "luminus_elaborator/src/heads.rs free divided_pieces",
+            "the one reader of a cut by `Divisible` where a step stands",
+        )],
+    ),
+    (
+        ".content_constructor(",
+        "luminus_elaborator/",
+        &[(
+            "luminus_elaborator/src/heads.rs free content_constructor",
+            "the one reader of the constructor a content holds where a step stands",
+        )],
+    ),
+    (
+        ".kept_constructor(",
+        "luminus_elaborator/",
+        &[(
+            "luminus_elaborator/src/heads.rs free kept_constructor",
+            "the one reader of the constructor a shell keeps where a step stands",
+        )],
+    ),
+    (
+        "check.alone(",
+        "luminus_elaborator/",
+        &[(
+            "luminus_elaborator/src/statements.rs free alone",
+            "the one reader of the constructor a type leaves where a step stands",
+        )],
+    ),
 ];
 
 /// The integer constants of the sources, by file, each group with
@@ -1683,7 +1746,10 @@ const TOKEN_ROLES: &[(&str, &str)] = &[
         "Access",
         "the access, whose cut by field and mend are the kernel's",
     ),
-    ("Shell", "what the kernel's cut of an access leaves"),
+    (
+        "Shell",
+        "what the kernel's cut of an access, or of a token through `Shelled`, leaves",
+    ),
     (
         "Content",
         "what a cell holds, which a request asks of an access",
@@ -1700,10 +1766,46 @@ const TOKEN_ROLES: &[(&str, &str)] = &[
         "Divisible",
         "the trait a token is cut by field and mended through, with no shell",
     ),
+    (
+        "Shelled",
+        "the trait a token is cut by field through as an access is, with a shell",
+    ),
     ("Forgettable", "the trait a token is forgotten through"),
     (
         "Sliceable",
         "the trait a token of an array is cut by range and by cell through",
+    ),
+    (
+        "AtOffset",
+        "the address of a range, which the mend of an array writes",
+    ),
+    (
+        "Take",
+        "the content of a piece of an array (memory.md, At an index)",
+    ),
+    (
+        "Drop",
+        "the content of a piece of an array (memory.md, At an index)",
+    ),
+    (
+        "ContentAt",
+        "the content of a cell of an array (memory.md, At an index)",
+    ),
+    (
+        "Update",
+        "the content of an array mended with a cell changed (memory.md, At an index)",
+    ),
+    (
+        "Append",
+        "the content of an array mended with a range changed (memory.md, At an index)",
+    ),
+    (
+        "Replicate",
+        "the cells of an array that is .Uninitialized, each .Uninitialized",
+    ),
+    (
+        "TruncatedDifference",
+        "the count of what is left of an array past a piece",
     ),
     (
         "Reinterpretable",
@@ -1737,6 +1839,62 @@ const TOKEN_ROLES: &[(&str, &str)] = &[
     ),
     ("Not", "the negation of a hypothesis the search reads"),
 ];
+
+/// The places that mention a member by its role as a part
+/// (`expression.rs`, `role_mention`), each with the rule that takes the
+/// part. A part no rule takes is read where the walk stood, so a mention
+/// of an erased member, as `Equal`, made for its value alone is one used
+/// where code runs: the value alone is `role_value`, which gives the part
+/// up once its value is read (`computed_value`).
+const ROLE_MENTIONS: &[(&str, &str)] = &[
+    (
+        "luminus_elaborator/src/expression.rs",
+        "`role_value` gives it up once its value is read (`computed_value`)",
+    ),
+    (
+        "luminus_elaborator/src/literals.rs",
+        "`library`, a part its callers give a rule: a callee, a type",
+    ),
+    (
+        "luminus_elaborator/src/roles.rs",
+        "a role read where another's expected type is read, a part the rule of the type takes",
+    ),
+    (
+        "luminus_elaborator/src/statements.rs",
+        "`Unit` and `Empty` as types, each taken by `as_expected` or the rule of a type",
+    ),
+    (
+        "luminus_elaborator/src/rows.rs",
+        "`Empty` as the type of a branch, taken by the rule of the branch",
+    ),
+];
+
+#[test]
+fn a_role_is_mentioned_as_a_part_only_where_listed() {
+    let mut found = Vec::new();
+    for file in sources() {
+        let name = name_of(&file);
+        let text = strip(&std::fs::read_to_string(&file).expect("a source is read"));
+        let calls =
+            text.matches("role_mention(").count() - text.matches("fn role_mention(").count();
+        if calls > 0 && !found.contains(&name) {
+            found.push(name);
+        }
+    }
+    let unlisted: Vec<_> = found
+        .iter()
+        .filter(|name| !ROLE_MENTIONS.iter().any(|(listed, _)| listed == name))
+        .collect();
+    let unused: Vec<_> = ROLE_MENTIONS
+        .iter()
+        .filter(|(listed, _)| !found.iter().any(|name| name == listed))
+        .map(|(listed, _)| listed)
+        .collect();
+    assert!(
+        unlisted.is_empty() && unused.is_empty(),
+        "role_mention is called where not listed: {unlisted:?}; listed and not called: {unused:?}"
+    );
+}
 
 #[test]
 fn the_search_names_no_token_former_but_the_cut() {
@@ -2404,6 +2562,10 @@ const TABLES: &[(&str, &str)] = &[
     (
         "luminus_elaborator/src/logs.rs Logs cells",
         "no answer: the cell of each local with an address in scope",
+    ),
+    (
+        "luminus_elaborator/src/logs.rs Logs started",
+        "no answer: the erased fields a start gave a value, by the shell of the start",
     ),
     (
         "luminus_elaborator/src/unify.rs Hypotheses by_head",

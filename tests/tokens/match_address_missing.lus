@@ -1,0 +1,13 @@
+// Under one constructor of the scrutinee no token is at the address the
+// `match` gives there: the request is missing a token (`language/tokens.md`,
+// An address that is a `match`).
+(Pointer, Access) = std.memory;
+Pair = type { (left: u64, right: u64) };
+Side = free type { Left, Right };
+// The field of `side`: the right one has its token, the left one none.
+one_side = function (side: Side, at: Pointer(Pair), y: ghost u64, r: Access(at.right.pointer, y))
+    -> (value: u64, r: Access(at.right.pointer, y)) {
+    field = match side { .Left { at.left.pointer } .Right { at.right.pointer } };
+    value = field.dereference; //~ ERROR LUS4018
+    (value = value, r = _)
+};

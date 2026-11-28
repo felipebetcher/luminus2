@@ -863,6 +863,18 @@ impl Names {
         Arc::new(Module { names: self })
     }
 
+    /// The statement of the file that gives a member of one of its
+    /// blocks a name. O(the names of the file), asked only where an error
+    /// writes a fix in front of that statement.
+    pub(crate) fn statement_of(&self, block: &Arc<Block>, member: Member) -> Option<u32> {
+        self.entries
+            .values()
+            .find(|named| {
+                matches!(&named.stands, Stands::Member(held, at) if Arc::ptr_eq(held, block) && *at == member)
+            })
+            .map(|named| named.statement)
+    }
+
     /// Whether a block is of this file.
     pub(crate) fn holds(&self, block: usize) -> bool {
         self.order.contains_key(&block)

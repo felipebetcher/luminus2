@@ -1477,6 +1477,20 @@ pub(crate) fn role_mention(check: &mut Elaborator<'_>, role: Role) -> Elab<Optio
     }
 }
 
+/// The member that plays a role, as a value: its mention a part walked
+/// for its value alone and given up (`Elaborator::computed_value`). A
+/// mention left to no rule is read where the walk stood, and a member
+/// that is erased, as `Equal`, would be one used where code runs.
+pub(crate) fn role_value(check: &mut Elaborator<'_>, role: Role) -> Elab<Option<Value>> {
+    if !role_in_scope(check, role) {
+        return Ok(None);
+    }
+    let value = check.computed_value(|check| {
+        role_mention(check, role)?.ok_or_else(|| Stop::from(luminus_kernel::Wrong::Malformed))
+    })?;
+    Ok(Some(value))
+}
+
 /// A primary and what follows it: calls, and a constructor after the type
 /// that gives it.
 pub(crate) fn operand<'s>(
@@ -2268,13 +2282,20 @@ pub(crate) enum Operand {
     /// No part: the binder is left out, as a call that does not give it
     /// leaves it, at the node it is blamed at.
     LeftOut(Node),
+    /// The tuple of values the checker read, at the type of the binder,
+    /// with the node it is blamed at: the opened parts a loop's call gives
+    /// (`heads.rs`).
+    Values { node: Node, values: Vec<Value> },
 }
 
 impl Operand {
     /// The node of the source it stands for.
     pub(crate) fn node(&self) -> Node {
         match self {
-            Self::Node(node) | Self::Walked { node, .. } | Self::LeftOut(node) => *node,
+            Self::Node(node)
+            | Self::Walked { node, .. }
+            | Self::LeftOut(node)
+            | Self::Values { node, .. } => *node,
         }
     }
 }
@@ -2443,6 +2464,16 @@ fn fill_and_call(
                 stand_at(check, at_node(at));
                 checked(check, at, part, parameter.expected).map(Answer::from)
             }
+            Some(Operand::Values { node: at, values }) => {
+                stand_at(check, at_node(at));
+                let count = values.len();
+                crate::call::tupled(check, parameter.expected, count, |check, field| {
+                    let part = values[field.position];
+                    let part = crate::unify::written_back(check, part, field.expected)?;
+                    checked(check, at, part, field.expected).map(Answer::from)
+                })
+                .map(Answer::from)
+            }
             None | Some(Operand::LeftOut(_)) => {
                 argument(check, node, None, parameter, &signs[position])
             }
@@ -2460,9 +2491,8 @@ pub(crate) fn field_written(check: &mut Elaborator<'_>, typed: Typed, field: u32
 /// The role `Equal` at a type and two sides; LUS1004 where the run does
 /// not play it with `Unit` and `Empty`.
 pub(crate) fn equal_of_role(check: &mut Elaborator<'_>, at: At, sides: [Value; 3]) -> Elab<Value> {
-    let equal = match role_mention(check, Role::Equal)? {
+    let equal = match role_value(check, Role::Equal)? {
         Some(former) => {
-            let former = check.value(&former)?;
             Some(crate::unify::applied(check, luminus_kernel::Callee::Value(former), &sides)?.0)
         }
         None => None,

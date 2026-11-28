@@ -15,10 +15,13 @@
 //! Time: O(the tokens at the root of the address), each compared once.
 
 use luminus_diagnostics::{Code, Message};
-use luminus_kernel::{Fresh, Shape, TagPart, Typed, Value};
+use luminus_diagnostics::{Diagnostic, Value as Named};
+use luminus_kernel::{Fresh, Shape, TagBytes, TagPart, Typed, Value};
 use luminus_syntax::Node;
+use luminus_syntax::Token;
 
-use crate::elaboration::{Elab, Elaborator, node as at_node};
+use crate::elaboration::{Elab, Elaborator, Stop, node as at_node};
+use crate::names::{At, Place};
 use crate::tokens::Held;
 
 /// The scrutinee of a `match` on the address `typed`, of a `Pointer(T)`
@@ -48,18 +51,25 @@ pub(crate) fn in_cell(
     };
     // Through a shell, the tag is read where no field covers it: not at
     // the niche shape, whose tag is in the bytes of a field the cut gave
-    // away (`language/memory.md`, A variant in a cell).
-    if check.shell_parts(held.type_)?.is_some() && !check.tag_outside_fields(of)? {
-        return Err(check.elaboration.error_found_by(
-            Code::NoAccessHere,
-            "memory.md",
-            at_node(node),
-            Message::new(
-                "the access to the cell is cut, and its layout keeps the tag in the bytes of a field: with no access, the tag is read through the shell only where no field covers it, as `#[tag(u8)]` on the type keeps it",
-            ),
-        ));
+    // away, nor where the layout is not known (`language/memory.md`, A
+    // variant in a cell).
+    if check.shell_parts(held.type_)?.is_some() {
+        match check.tag_bytes(of)? {
+            TagBytes::Outside => {}
+            TagBytes::Niche => return Err(in_niche(check, node, of)?),
+            TagBytes::Unknown => {
+                return Err(check.elaboration.error_found_by(
+                    Code::NoAccessHere,
+                    "memory.md",
+                    at_node(node),
+                    Message::new(
+                        "the access to the cell is cut, and the layout of its type is not known here: with no access, the tag is read through the shell only where the layout keeps it where no field is",
+                    ),
+                ));
+            }
+        }
     }
-    let Some(Some(value)) = check.content_value(content)? else {
+    let Some(Some(value)) = crate::heads::content_value(check, content)? else {
         return Err(check.elaboration.error_found_by(
             Code::ReadOfCellNotFull,
             "memory.md",
@@ -110,8 +120,12 @@ fn token_at(check: &mut Elaborator<'_>, address: Value) -> Elab<Option<(Held, Va
             check.shell_parts(token.type_)?,
         ) {
             (Some([_, at, content, _]), _) => (at, content, true),
-            (None, Some([_, at, content, ..])) => (at, content, false),
-            (None, None) => continue,
+            // A shell of another family than the access's keeps no tag
+            // the model knows of (`model/README.md`).
+            (None, Some([_, at, content, .., family])) if check.shell_of_access(family)? => {
+                (at, content, false)
+            }
+            (None, _) => continue,
         };
         if !check.converts_as_it_stands(at, address)? {
             continue;
@@ -127,4 +141,75 @@ fn token_at(check: &mut Elaborator<'_>, address: Value) -> Elab<Option<(Held, Va
         shell.get_or_insert((held, content));
     }
     Ok(shell)
+}
+
+/// LUS4018 where the tag of a cut cell is in the niche of a field: its
+/// fix writes `#[tag(W)]` in front of the statement of the type, `W` the
+/// narrowest of `u8`, `u16`, `u32` and `u64` that holds the number of its
+/// last constructor (`language/memory.md`, A variant in a cell). A fix
+/// writes only in the file of the error, since a place of the elaborator
+/// is a statement of its file: where the type is of another module, or
+/// is a `type` that nothing binds, the message names the type and where
+/// it is, and there is no edit. O(the names of the file) to find the
+/// statement.
+fn in_niche(check: &mut Elaborator<'_>, node: Node, of: Value) -> Elab<Stop> {
+    let weak = check.weak_head(of)?;
+    let (block, member) = match check.shape(weak)?.0 {
+        Shape::Rigid(mentioned, _) => (mentioned.block.cloned(), mentioned.member),
+        _ => return Err(luminus_kernel::Wrong::Malformed.into()),
+    };
+    let written = crate::printer::printed(check, weak);
+    let run = &check.elaboration;
+    // The statement of the type in this file, and how many constructors
+    // it has.
+    let here = match &block {
+        None => run
+            .own
+            .values()
+            .find(|own| own.member == Some(member))
+            .map(|own| {
+                (
+                    own.statement,
+                    run.own_types.get(&member).map_or(0, Vec::len),
+                )
+            }),
+        Some(block) if run.names.holds(std::sync::Arc::as_ptr(block) as usize) => {
+            run.names.statement_of(block, member).map(|statement| {
+                let count = run
+                    .names
+                    .constructors_of(block, member)
+                    .map_or(0, <[_]>::len);
+                (statement, count)
+            })
+        }
+        Some(_) => None,
+    };
+    let message = Message::new(
+        "the access to the cell is cut, and the layout of {type} keeps the tag in the bytes of a field: with no access, the tag is read through the shell only where no field covers it, as `#[tag(u8)]` before the statement of {type} keeps it",
+    )
+    .with("type", Named::Text(written));
+    let place = run.place(at_node(node));
+    let mut diagnostic = Diagnostic::new(Code::NoAccessHere, place, message).found_by("memory.md");
+    if let Some((statement, count)) = here
+        && let Some(&written_in) = run.statements.get(statement as usize)
+    {
+        let last = count.saturating_sub(1) as u64;
+        let width = match last {
+            0..=0xff => "u8",
+            0x100..=0xffff => "u16",
+            0x1_0000..=0xffff_ffff => "u32",
+            _ => "u64",
+        };
+        let first = Token::from_index(0);
+        let at = Place {
+            statement,
+            at: At::Token(first),
+        };
+        diagnostic = diagnostic.with_edit(
+            at,
+            format!("#[tag({width})]\n{}", written_in.token_text(first)),
+        );
+    }
+    check.elaboration.logs.diagnostics.push(diagnostic);
+    Ok(Stop::Reported)
 }

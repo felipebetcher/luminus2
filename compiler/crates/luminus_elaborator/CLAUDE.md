@@ -42,7 +42,9 @@ it is for, the rule it runs, its cost and what it does not read yet.
 - `cases`: proof by cases, the stage of the driver where no decider
   proved a goal that waits on a `match`: what it waits on split, each
   case asked of the driver again; the splits a decider names
-  (`deciders::Split`), and whether a call is inverted (`inverse`).
+  (`deciders::Split`), whether a call is inverted (`inverse`), and the
+  walk for what a value waits on by a `match` (`waited`), which the
+  search for tokens reads too.
 - `casts`: casts and equal types: a value cast along the proofs in
   scope, once the unknowns the two types fix beside where they differ
   are solved, and a `match` on a proof written as a `cast` along an `ap`.
@@ -115,6 +117,17 @@ it is for, the rule it runs, its cost and what it does not read yet.
 - `functions`: a function and a lambda, the one reading of a signature
   (`Signature`), which serves a function in a body and a member of its
   own alike, and the one driver of the rule of a function (`driven`).
+- `heads`: the head of a loop, where its entry and its calls meet: a
+  part of the type of each value carried with parts is an unknown, the
+  body is walked once, each call is a path that waits (`walk.rs`,
+  `Step::Turn`), and once the body is walked each part is decided over
+  the paths, kept, following a written variable or opened, and the calls
+  are made; a step that cannot wait reads through one door
+  (`where_it_stands`), which keeps each part the reading rests on, and
+  the readers of a content, of the constructor a content holds or a shell
+  keeps, of a cut and of a cut by `Divisible` where a step stands are its
+  (`content_value`, `content_constructor`, `kept_constructor`,
+  `cut_pieces`, `divided_pieces`).
 - `kept`: what an answer kept across steps of the walk read, the
   deepest refinement its reading read (`Stamp`), and where it still
   holds; nothing kept is read again where the run takes no shortcut.
@@ -167,7 +180,10 @@ it is for, the rule it runs, its cost and what it does not read yet.
 - `paths`: the one point where a path leaves a block.
 - `places`: a path of the source as one place, a root and its steps,
   read, written and addressed; and which binders have a cell.
-- `pieces`: the cut and the mend of an access to a record by field.
+- `pieces`: the cut and the mend of an access to a record by field, and
+  of a token of another former through its instance of `Shelled`, each
+  of a family: the access's, read off the default of `Shell`, or the
+  instance's.
 - `printer`: a core term written as the source writes it, resolved where
   the error stands, for messages and `luminus dump core`; and LUS2001,
   both sides of a mismatch. A value of a message is written as it
@@ -190,6 +206,11 @@ it is for, the rule it runs, its cost and what it does not read yet.
   told by its shape (`Check::some_type`): where one is formed, packed,
   gone through and viewed (`viewed`), and the some-type a local's cell is
   at (`of_cell`).
+- `starts`: a write or a binding that starts a constructor, a value with
+  an entry `.Uninitialized` at any depth: the cell cut at the constructor
+  with its shell keeping it, each field given written in its cell, an
+  erased one bound with no name for the mend of the shell
+  (`Logs::started`), and a local bound so given a cell made empty.
 - `statements`: a block and its statements, written as one sequence.
 - `tags`: a `match` on an address: the scrutinee is the value in the
   cell read for its tag through the access or the shell at the cell, and
@@ -200,12 +221,17 @@ it is for, the rule it runs, its cost and what it does not read yet.
   the order they are answered in (`mod.rs`), what a request is and which
   candidates answer it (`request.rs`), what the path used, read from
   an index of the kernel's log of its own (`index.rs`), the answer by an address
-  (`address.rs`), the mend (`mend.rs`), the cut and the mend of a token
-  of another former than `Access` through its instance of `Divisible`
+  (`address.rs`), a request whose address waits on a `match` answered
+  under each constructor of its scrutinee, the tokens each case finds
+  taken apart in front by a `match` the search writes (`cases.rs`), the
+  mend (`mend.rs`), the cut and the mend of a token
+  of another former than `Access` through its instance of `Divisible`,
+  and its cut with a shell through its instance of `Shelled`
   (`divided.rs`), the cut of an array by range and by cell through its
-  instance of `Sliceable` (`sliced.rs`), a cell seen as its bytes and
-  back, and a narrower cell, through its instance of `Reinterpretable`
-  (`reinterpreted.rs`), the moves of a view
+  instance of `Sliceable`, the mend of its pieces in order of address
+  and a cell forgotten at an index (`sliced.rs`), a cell seen as its
+  bytes and back, and a narrower cell, through its instance of
+  `Reinterpretable` (`reinterpreted.rs`), the moves of a view
   (`viewed.rs`), a fact thawed (`frozen.rs`),
   the moves written, each a call through the instance of a trait of
   `memory.lus` at the token's former (`moves.rs`: `split`, `joined`,

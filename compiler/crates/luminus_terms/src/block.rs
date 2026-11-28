@@ -13,10 +13,30 @@
 //! of an unknown is copied as the solution of the unknown, raised by the
 //! binders opened between the two: a term whose free variables are raised
 //! is another copy, kept by how far and from which variable on, and a term
-//! that sees none of them is copied once. The copy is then shared: each
-//! structure once, with the sites beside it (`share.rs`). It is O(terms
-//! reached, once for each way one is raised) in time, and in space the
-//! block plus one word for each term of the builder.
+//! that sees none of them is copied once.
+//!
+//! An unknown solved to a function and applied, a function that runs
+//! nowhere, is written computed: the body of the function, its binders
+//! given the arguments (`Freezer::redex`). A solution is a term under the
+//! unknown's own binders, so an unknown that stands for a function of
+//! binders it cannot see (a part of a loop's head, a function of the
+//! written variables and the opened binder) is solved to a function, and
+//! the term written before the solution was known holds it applied. As
+//! Lean's `instantiateMVars` beta-reduces an assigned metavariable at the
+//! head of an application (`instantiateMVars`, `betaRev`) and Agda applies
+//! a meta's solution by substitution (`instantiateFull`), no frozen term
+//! holds a function a solution was written as: the kernel would judge it
+//! as a function the program wrote, and what it captures as a capture.
+//! The value is the same, and a function that runs nowhere counts no use
+//! of its arguments, so no rule reads another answer. A function the
+//! program wrote and applied is written as it is. The arguments are a
+//! link of the shift as a raise is (`Step::Substitute`), so a body is
+//! copied once for each substitution it is read under.
+//!
+//! The copy is then shared: each structure once, with the sites beside it
+//! (`share.rs`). It is O(terms reached, once for each way one is raised or
+//! substituted) in time, and in space the block plus one word for each
+//! term of the builder.
 
 use std::fmt;
 use std::sync::Arc;
@@ -663,8 +683,27 @@ impl Shift {
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 struct Link {
     cutoff: u32,
-    raise: u32,
+    step: Step,
     then: Shift,
+}
+
+/// What a link does to a variable from its cutoff on.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Step {
+    /// Raised by this many.
+    Raise(u32),
+    /// The binders of a function written computed (`Freezer::redex`):
+    /// the first variables are the arguments of a list of the freezer,
+    /// the last argument first, each raised by the cutoff, and the rest
+    /// are lowered past them.
+    Substitute(u32),
+}
+
+/// Where a variable of a piece goes: a variable of the copy, or the
+/// argument a substitution gives it, raised by the binders between.
+enum Place {
+    Variable(u32),
+    Argument(Piece),
 }
 
 /// The shifts of a freeze, each link interned. The least cutoff of each
@@ -673,11 +712,14 @@ struct Link {
 struct Shifts {
     links: Vec<(Link, u32)>,
     numbers: Map<Link, u32>,
+    /// The arguments of each substitution, each list interned.
+    arguments: Vec<Vec<Piece>>,
+    argument_numbers: Map<Vec<Piece>, u32>,
 }
 
 impl Shifts {
     fn link(&mut self, link: Link) -> Shift {
-        if link.raise == 0 {
+        if link.step == Step::Raise(0) {
             return link.then;
         }
         if let Some(&number) = self.numbers.get(&link) {
@@ -727,27 +769,79 @@ impl Shifts {
     fn after(&mut self, mut raise: u32, mut shift: Shift) -> Shift {
         while let Some((link, _)) = self.get(shift)
             && link.cutoff <= raise
+            && let Step::Raise(more) = link.step
         {
-            raise += link.raise;
+            raise += more;
             shift = link.then;
         }
         self.link(Link {
             cutoff: 0,
-            raise,
+            step: Step::Raise(raise),
             then: shift,
         })
     }
 
+    /// `shift`, then `raise` from zero. O(the links).
+    fn followed(&mut self, shift: Shift, raise: u32) -> Shift {
+        let mut links = Vec::new();
+        let mut at = shift;
+        while let Some((link, _)) = self.get(at) {
+            links.push(link);
+            at = link.then;
+        }
+        let last = self.link(Link {
+            cutoff: 0,
+            step: Step::Raise(raise),
+            then: Shift::NONE,
+        });
+        links
+            .into_iter()
+            .rev()
+            .fold(last, |then, link| self.link(Link { then, ..link }))
+    }
+
+    /// The shift that gives the first variables `arguments` and lowers
+    /// the rest past them, then applies `then`. O(the arguments).
+    fn substitute(&mut self, arguments: Vec<Piece>, then: Shift) -> Shift {
+        let next = self.arguments.len() as u32;
+        let number = *self
+            .argument_numbers
+            .entry(arguments.clone())
+            .or_insert(next);
+        if number == next {
+            self.arguments.push(arguments);
+        }
+        self.link(Link {
+            cutoff: 0,
+            step: Step::Substitute(number),
+            then,
+        })
+    }
+
     /// Where a variable goes. O(the links).
-    fn applied(&self, shift: Shift, mut index: u32) -> u32 {
+    fn applied(&mut self, shift: Shift, mut index: u32) -> Place {
         let mut at = shift;
         while let Some((link, _)) = self.get(at) {
             if index >= link.cutoff {
-                index += link.raise;
+                match link.step {
+                    Step::Raise(raise) => index += raise,
+                    Step::Substitute(number) => {
+                        let given = &self.arguments[number as usize];
+                        let place = (index - link.cutoff) as usize;
+                        if let Some(&argument) = given.get(place) {
+                            let shift = self.followed(argument.shift, link.cutoff);
+                            return Place::Argument(Piece {
+                                node: argument.node,
+                                shift,
+                            });
+                        }
+                        index -= given.len() as u32;
+                    }
+                }
             }
             at = link.then;
         }
-        index
+        Place::Variable(index)
     }
 }
 
@@ -868,10 +962,108 @@ impl Freezer<'_> {
         Ok(self.plain(solution.0, shift))
     }
 
+    /// Where a variable of a piece goes, its argument as a piece.
+    fn place(&self, piece: Piece, index: u32) -> Place {
+        let place = self.shifts.borrow_mut().applied(piece.shift, index);
+        match place {
+            Place::Argument(argument) => Place::Argument(self.plain(argument.node, argument.shift)),
+            variable @ Place::Variable(_) => variable,
+        }
+    }
+
+    /// An application whose function is an unknown solved, through its
+    /// solutions, to a function that runs nowhere, of at most as many
+    /// binders as it is given arguments: the body of that function under
+    /// the arguments, and how many it takes. The solution may be the
+    /// function bound with its type (`Check::with_its_type`), a sequence
+    /// of the one statement whose result is its name. None for any other
+    /// term, and for a function the program wrote.
+    /// O(the solutions on the way and the arguments taken).
+    fn redex(&self, piece: Piece) -> Result<Option<(Piece, u32)>, FreezeError> {
+        let node = self.from.nodes[piece.node];
+        if node.tag() != Tag::Application {
+            return Ok(None);
+        }
+        let extra = self.from.words(node);
+        let Some(function) = Id::from_word(extra[0]) else {
+            return Ok(None);
+        };
+        let mut head = self.under(piece, function, 0);
+        let mut solved = false;
+        loop {
+            let at = self.from.nodes[head.node];
+            let words = self.from.words(at);
+            match at.tag() {
+                Tag::Unknown => {
+                    head = self.solution(head, at)?;
+                    solved = true;
+                }
+                Tag::Sequence
+                    if solved
+                        && words[2] == 1
+                        && crate::store::statement_kind(words[4]) == StatementKind::Bind
+                        && Id::<Node>::from_word(words[1]).is_some_and(|result| {
+                            let result = self.from.nodes[result];
+                            result.tag() == Tag::Variable && result.payload == 0
+                        }) =>
+                {
+                    let Some(value) = Id::from_word(words[8]) else {
+                        return Ok(None);
+                    };
+                    head = self.under(head, value, 0);
+                }
+                Tag::Function if solved => {
+                    let count = crate::store::head_count(words[0]);
+                    let kind = match crate::store::head_kind(words[0]) {
+                        WAITS => {
+                            let unknown = Unknown(words[2 + 3 * count as usize]);
+                            let found = self.kinds.get(unknown.index()).copied().flatten();
+                            found.ok_or(FreezeError::Unsolved(unknown))?
+                        }
+                        packed => crate::store::unpack_kind(packed),
+                    };
+                    if kind != Kind::Erased || count == 0 || count > extra[1] {
+                        return Ok(None);
+                    }
+                    let Some(body) = Id::from_word(words[1]) else {
+                        return Ok(None);
+                    };
+                    let mut arguments = Vec::with_capacity(count as usize);
+                    for &argument in &extra[2..2 + count as usize] {
+                        let Some(argument) = Id::from_word(argument) else {
+                            return Ok(None);
+                        };
+                        arguments.push(self.under(piece, argument, 0));
+                    }
+                    // The innermost binder is the variable of index zero.
+                    arguments.reverse();
+                    let shift = self.shifts.borrow_mut().substitute(arguments, head.shift);
+                    return Ok(Some((self.plain(body, shift), count)));
+                }
+                _ => return Ok(None),
+            }
+        }
+    }
+
     /// The children of a term, each with how it is raised.
     fn children(&self, piece: Piece, mut child: impl FnMut(Piece)) -> Result<(), FreezeError> {
         let node = self.from.nodes[piece.node];
         let extra = self.from.words(node);
+        if let Some((body, taken)) = self.redex(piece)? {
+            child(body);
+            for &argument in &extra[2 + taken as usize..2 + extra[1] as usize] {
+                if let Some(id) = Id::from_word(argument) {
+                    child(self.under(piece, id, 0));
+                }
+            }
+            return Ok(());
+        }
+        if node.tag() == Tag::Variable
+            && let Place::Argument(argument) = self.place(piece, node.payload)
+        {
+            child(argument);
+            return Ok(());
+        }
         let mut word = |word: u32, binders: u32| {
             if let Some(id) = Id::from_word(word) {
                 child(self.under(piece, id, binders));
@@ -1015,10 +1207,16 @@ impl Freezer<'_> {
         let mut height = 0;
         let mut range;
         let written = match node.tag() {
-            Tag::Variable => {
-                let index = self.shifts.borrow().applied(piece.shift, node.payload);
-                Node::new(Tag::Variable, index + 1, index)?
-            }
+            Tag::Variable => match self.place(piece, node.payload) {
+                Place::Variable(index) => Node::new(Tag::Variable, index + 1, index)?,
+                Place::Argument(argument) => {
+                    let copy = self
+                        .done(argument)
+                        .expect("children are copied before parents");
+                    self.keep(piece, copy);
+                    return Ok(());
+                }
+            },
             Tag::Mention => {
                 let mut field = node.field();
                 if field & 1 == 1 {
@@ -1065,10 +1263,20 @@ impl Freezer<'_> {
                 return Ok(());
             }
             Tag::Application => {
-                let function = self.copied(piece, extra[0], 0);
+                let (function, taken) = match self.redex(piece)? {
+                    Some((body, taken)) => {
+                        let body = self.done(body).expect("children are copied before parents");
+                        if taken == extra[1] {
+                            self.keep(piece, body);
+                            return Ok(());
+                        }
+                        (body.word(), taken)
+                    }
+                    None => (self.copied(piece, extra[0], 0), 0),
+                };
                 (height, range) = (self.height(function), self.range(function, 0));
-                self.to.extra.extend([function, extra[1]]);
-                for &argument in &extra[2..2 + extra[1] as usize] {
+                self.to.extra.extend([function, extra[1] - taken]);
+                for &argument in &extra[2 + taken as usize..2 + extra[1] as usize] {
                     let argument = self.copied(piece, argument, 0);
                     height = height.max(self.height(argument));
                     range = range.max(self.range(argument, 0));

@@ -159,3 +159,16 @@ broken = function (n: u64) -> u64 {
         step.break(x)
     }
 };
+
+// A `match` on a local with a cell whose value is known: the branch it
+// does not take is reached by no value, and its end is the refutation
+// while the access of the cell is live across the `match`.
+Message = type { Page(bytes: u64), Note(chars: u64) };
+known_branch = function () -> u64 {
+    m: Message = .Page(bytes = 4);
+    p = m.pointer;
+    match m {
+        .Page(bytes = b) { b }
+        .Note(chars = c) { c }
+    }
+};

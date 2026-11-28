@@ -26,48 +26,36 @@ pub(super) fn by_address(
     if is_open(check, address)? {
         return Ok(Found::Waits);
     }
-    // The tokens of the class of the address first; where none of them
-    // answers, every other token of the former, which only decided
-    // equality can prove the same.
-    let (mut live, mut spent) = at_class(check, asked.key(), address)?;
-    live.retain(|held| Some(held.local) != given);
-    let mut same = Vec::new();
-    let mut below = Vec::new();
-    let mut doubt = None;
-    let mut compared = Vec::with_capacity(live.len());
-    for held in live {
-        compared.push((held.local, held.path.clone()));
-        compare(
-            check,
-            node,
-            asked,
-            (at, address),
-            held,
-            true,
-            (&mut same, &mut below),
-            &mut doubt,
-        )?;
-    }
-    // Where none of the class is at or above it, every other token of
-    // the former, which only decided equality can prove the same.
-    if same.is_empty() && below.is_empty() {
-        let (live, others) = candidates(check, asked.key())?;
-        for held in live.into_iter().filter(|held| Some(held.local) != given) {
-            if compared.contains(&(held.local, held.path.clone())) {
-                continue;
+    let Compared {
+        mut same,
+        mut below,
+        mut covered,
+        overlapping,
+        mut doubt,
+        spent,
+    } = compared(check, node, asked, at, given)?;
+    // A token that holds some of the cells asked and others is cut at the
+    // edges of what is asked, and its piece inside is mended with the
+    // others; one whose edges are not decided is in doubt.
+    if same.is_empty() && below.is_empty() && moves {
+        for held in overlapping {
+            match super::sliced::inside(check, node, asked, at, held)? {
+                Some(Ok(piece)) => covered.push(piece),
+                Some(Err(why)) => {
+                    doubt.get_or_insert(why);
+                }
+                None => {
+                    doubt.get_or_insert_with(|| {
+                        "a token in scope holds some of the cells asked and not all of them"
+                            .to_string()
+                    });
+                }
             }
-            compare(
-                check,
-                node,
-                asked,
-                (at, address),
-                held,
-                false,
-                (&mut same, &mut below),
-                &mut doubt,
-            )?;
         }
-        spent.extend(others);
+    } else if !overlapping.is_empty() {
+        doubt.get_or_insert_with(|| {
+            "a token in scope holds some of the cells asked and not all of them".to_string()
+        });
     }
     // A token above the address asked is cut down to it, one step at a
     // time; pieces below it are mended where their shell is at it, and
@@ -83,28 +71,24 @@ pub(super) fn by_address(
         let theirs = argument_of(check, piece.type_, at)?;
         let piece = match check.converts_as_it_stands(theirs, address)? {
             true => piece,
-            // Where the cast cannot be written yet (`unit-34.md`), it is
-            // said so, and no fault of the compiler.
-            false => match cast_to(check, node, piece, asked, &[at]) {
-                Err(Stop::Refusal(luminus_kernel::Refusal::Wrong(
-                    luminus_kernel::Wrong::Malformed,
-                ))) => {
-                    return Err(crate::expression::not_built(
-                        check,
-                        node,
-                        "the cast of a piece of an array to the address asked",
-                        "tokens.md#the-search-for-tokens",
-                    ));
-                }
-                cast => cast?,
-            },
+            false => cast_to(check, node, piece, asked, &[at])?,
         };
         same.push((piece, None, true));
     } else if moves
-        && asks_access(check, asked)
+        && !covered.is_empty()
         && let content = asked_content(check, asked)?
         && let target = crate::addresses::read(check, address)?
-        && let Some(mended) = mended_at(check, node, content, &target)?
+        && let Some(mended) =
+            super::sliced::mended(check, node, (asked, content), at, &target, covered)?
+    {
+        // Pieces of an array below the address asked, mended in order of
+        // address.
+        same.push((mended, None, true));
+    } else if moves
+        && asked.roles.content.is_some()
+        && let content = asked_content(check, asked)?
+        && let target = crate::addresses::read(check, address)?
+        && let Some(mended) = mended_at(check, node, (content, &asked.head), &target)?
     {
         same.push((mended, None, true));
     } else if moves
@@ -126,23 +110,23 @@ pub(super) fn by_address(
     {
         same.push((mended, None, true));
     }
+    // An address that waits on a `match` is answered under each case.
+    if same.is_empty() && moves {
+        match under_each_case(check, node, type_, asked, at, given)? {
+            Cased::Token(held) => same.push((held, None, true)),
+            Cased::Missing => return Ok(Found::Missing(None)),
+            Cased::Not => {}
+        }
+    }
     if same.is_empty() {
+        // A token in doubt answers nothing: where the scope contradicts,
+        // the contradiction answers (`find_among`), and every relation of
+        // two addresses was proved there.
+        if doubt.is_some() && contradicts(check, node)? {
+            return Ok(Found::Missing(None));
+        }
         if let Some(why) = doubt {
-            let message = if why.is_empty() {
-                Message::new(
-                    "a token in scope is at an address neither proved the same as the one asked nor apart from it",
-                )
-            } else {
-                Message::new(
-                    "a token in scope is at an address neither proved the same as the one asked nor apart from it: {why}",
-                )
-                .with("why", Named::Text(why))
-            };
-            return Err(check.elaboration.error(
-                Code::AddressesNeitherSameNorApart,
-                at_node(node),
-                message,
-            ));
+            return Err(in_doubt(check, node, why));
         }
         // A request that takes a part it leaves open reads only: a
         // `Frozen` at the address answers it, thawed.
@@ -188,6 +172,129 @@ pub(super) fn by_address(
         Some(content) => content_taken(check, node, asked, held, content, (moves, meeting))?,
         None => held,
     }))
+}
+
+/// The tokens of a former compared with the address a request asks.
+struct Compared {
+    /// Those at the address (`AtAddress`).
+    same: Vec<AtAddress>,
+    /// Those above it, with the steps down to it.
+    below: Vec<Above>,
+    /// Those below it, pieces of what is asked.
+    covered: Vec<Held>,
+    /// Those that hold some of the cells asked and others.
+    overlapping: Vec<Held>,
+    /// What was found where one is neither the same nor apart.
+    doubt: Option<String>,
+    /// Those a use on the path spent, with where.
+    spent: Vec<Spent>,
+}
+
+/// The tokens of the class of the address asked compared with it; where
+/// none of them is at or above it, every other token of the former,
+/// which only decided equality can prove the same. `given` is a local a
+/// meeting is given and does not compare. O(the tokens of the former).
+fn compared(
+    check: &mut Elaborator<'_>,
+    node: Node,
+    asked: &Asked,
+    at: usize,
+    given: Option<Local>,
+) -> Elab<Compared> {
+    let address = asked.arguments[at];
+    let (mut live, mut spent) = at_class(check, asked.key(), address)?;
+    live.retain(|held| Some(held.local) != given);
+    let mut same = Vec::new();
+    let mut below = Vec::new();
+    let mut covered = Vec::new();
+    let mut overlapping = Vec::new();
+    let mut doubt = None;
+    let mut seen = Vec::with_capacity(live.len());
+    for held in live {
+        seen.push((held.local, held.path.clone()));
+        compare(
+            check,
+            node,
+            asked,
+            (at, address),
+            held,
+            true,
+            (&mut same, &mut below, &mut covered, &mut overlapping),
+            &mut doubt,
+        )?;
+    }
+    if same.is_empty() && below.is_empty() {
+        let (live, others) = candidates(check, asked.key())?;
+        for held in live.into_iter().filter(|held| Some(held.local) != given) {
+            if seen.contains(&(held.local, held.path.clone())) {
+                continue;
+            }
+            compare(
+                check,
+                node,
+                asked,
+                (at, address),
+                held,
+                false,
+                (&mut same, &mut below, &mut covered, &mut overlapping),
+                &mut doubt,
+            )?;
+        }
+        spent.extend(others);
+    }
+    Ok(Compared {
+        same,
+        below,
+        covered,
+        overlapping,
+        doubt,
+        spent,
+    })
+}
+
+/// The access to an array at the address a request asks mended from the
+/// pieces below it, at the content the mend gives where none is asked
+/// (`sliced.rs`, `mended`); none where no pieces tile it.
+pub(super) fn mended_below(
+    check: &mut Elaborator<'_>,
+    node: Node,
+    asked: &Asked,
+    at: usize,
+) -> Elab<Option<Held>> {
+    let Compared {
+        mut covered,
+        overlapping,
+        ..
+    } = compared(check, node, asked, at, None)?;
+    for held in overlapping {
+        match super::sliced::inside(check, node, asked, at, held)? {
+            Some(Ok(piece)) => covered.push(piece),
+            Some(Err(_)) | None => return Ok(None),
+        }
+    }
+    if covered.is_empty() {
+        return Ok(None);
+    }
+    let target = crate::addresses::read(check, asked.arguments[at])?;
+    super::sliced::mended(check, node, (asked, None), at, &target, covered)
+}
+
+/// LUS4008: a token in scope at an address neither proved the same as
+/// the one asked nor apart from it, with what the arithmetic found.
+pub(super) fn in_doubt(check: &mut Elaborator<'_>, node: Node, why: String) -> Stop {
+    let message = if why.is_empty() {
+        Message::new(
+            "a token in scope is at an address neither proved the same as the one asked nor apart from it",
+        )
+    } else {
+        Message::new(
+            "a token in scope is at an address neither proved the same as the one asked nor apart from it: {why}",
+        )
+        .with("why", Named::Text(why))
+    };
+    check
+        .elaboration
+        .error(Code::AddressesNeitherSameNorApart, at_node(node), message)
 }
 
 /// What a request takes of the pieces that answer it, each at what it
@@ -267,8 +374,9 @@ pub(super) type Above = (Held, Vec<crate::addresses::Step>);
 /// A token compared with the address asked: kept among those proved the
 /// same, with the proof where its address does not convert and whether it
 /// answers where some address converts, which one of the class of the
-/// address does (`linked`); or its doubt kept where it is neither the
-/// same nor apart.
+/// address does (`linked`); among those above it, with the steps down to
+/// it; among those it covers, a piece of what is asked; or its doubt kept
+/// where it is neither the same nor apart.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn compare(
     check: &mut Elaborator<'_>,
@@ -277,7 +385,12 @@ pub(super) fn compare(
     (at, address): (usize, Value),
     held: Held,
     linked: bool,
-    (same, below): (&mut Vec<AtAddress>, &mut Vec<Above>),
+    (same, below, covered, overlapping): (
+        &mut Vec<AtAddress>,
+        &mut Vec<Above>,
+        &mut Vec<Held>,
+        &mut Vec<Held>,
+    ),
     doubt: &mut Option<String>,
 ) -> Elab<()> {
     use crate::addresses::Relation;
@@ -293,11 +406,13 @@ pub(super) fn compare(
             below.push((held, steps));
             return Ok(());
         }
-        Relation::Covers | Relation::Apart => return Ok(()),
+        Relation::Covers => {
+            covered.push(held);
+            return Ok(());
+        }
+        Relation::Apart => return Ok(()),
         Relation::Overlap => {
-            doubt.get_or_insert_with(|| {
-                "a token in scope holds some of the cells asked and not all of them".to_string()
-            });
+            overlapping.push(held);
             return Ok(());
         }
         Relation::Doubt(why) => {
@@ -374,21 +489,25 @@ pub(super) fn cut_down(
                 continue;
             }
         };
-        // An access is cut with its shell; a token of another former
-        // through its instance of `Divisible`, with none.
-        let pieces: Vec<(luminus_kernel::FieldAt, Held)> = if is_access(check, &held)? {
-            crate::pieces::cut(check, node, &held)?
+        // An access is cut with its shell; a token of another former with
+        // its shell through its instance of `Shelled`, or with none
+        // through its instance of `Divisible`.
+        let shelled = match is_access(check, &held)? {
+            true => Some(crate::pieces::cut(check, node, &held)?),
+            false => super::divided::cut_shelled(check, node, &held)?,
+        };
+        let pieces: Vec<(luminus_kernel::FieldAt, Held)> = match shelled {
+            Some(pieces) => pieces
                 .into_iter()
                 .filter_map(|(piece, piece_held)| match piece {
                     luminus_kernel::Piece::Cell { field, .. } => Some((field, piece_held)),
                     luminus_kernel::Piece::Token { .. } => None,
                 })
-                .collect()
-        } else {
-            match super::divided::cut_through(check, node, &held)? {
+                .collect(),
+            None => match super::divided::cut_through(check, node, &held)? {
                 Some(pieces) => pieces,
                 None => return Err(missing(check, node, None, None)),
-            }
+            },
         };
         let Some(piece) = pieces
             .into_iter()
@@ -566,14 +685,14 @@ pub(crate) fn stated_constructor(
         if let Some([_, at, content, _]) = check.access_parts(token.type_)?
             && check.converts_as_it_stands(at, address)?
         {
-            return Ok(check.content_constructor(of, content)?);
+            return crate::heads::content_constructor(check, of, content);
         }
-        if let Some([_, at, content, _, _, kept]) = check.shell_parts(token.type_)?
+        if let Some([_, at, content, _, _, kept, _]) = check.shell_parts(token.type_)?
             && check.converts_as_it_stands(at, address)?
         {
-            return Ok(match check.kept_constructor(kept)? {
+            return Ok(match crate::heads::kept_constructor(check, kept)? {
                 Some(kept) => Some(kept),
-                None => check.content_constructor(of, content)?,
+                None => crate::heads::content_constructor(check, of, content)?,
             });
         }
     }

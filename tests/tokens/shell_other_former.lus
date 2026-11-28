@@ -1,0 +1,31 @@
+// The cut by field with a shell of a token of a former other than `Access`
+// that holds the content of its cell (`language/tokens.md`, Cutting and
+// mending): the former's instance of `Shelled` says it is cut as an access
+// is. Its mend gives the content back with its erased field, which only the
+// shell keeps.
+
+(Pointer, Part, Shelled) = std.memory;
+
+external Mine: function (T: Type = _, at: Pointer(T), content: Content(T), part: Part = 1) -> tracked Type;
+#[instance]
+external shelled_of_mine: Shelled(function (T, at, content, part) { Mine(at, content, part = part) });
+
+Pair = type { (left: u64, right: u64, note: ghost Natural) };
+
+external poke: function (at: Pointer(u64), v: ghost u64 = _, m: Mine(at, .Initialized(v)) = _) -> (m);
+
+// The token of `left` is lent; the rest stays held, `note` in the shell; the
+// mend gives `Mine(at, .Initialized(p))` back whole.
+lend = function (at: Pointer(Pair), p: ghost Pair, m: Mine(at, .Initialized(p))) -> (m: Mine(at, .Initialized(p))) {
+    poke(at = at.left.pointer);
+    (m = _)
+};
+
+// A former with no instance of `Shelled` is not cut.
+external Theirs: function (T: Type = _, at: Pointer(T), content: Content(T), part: Part = 1) -> tracked Type;
+external poke_theirs: function (at: Pointer(u64), v: ghost u64 = _, t: Theirs(at, .Initialized(v)) = _) -> (t);
+
+held_whole = function (at: Pointer(Pair), p: ghost Pair, t: Theirs(at, .Initialized(p))) -> (t: Theirs(at, .Initialized(p))) {
+    poke_theirs(at = at.left.pointer); //~ ERROR LUS4018
+    (t = _)
+};

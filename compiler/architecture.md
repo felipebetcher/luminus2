@@ -233,14 +233,20 @@ cell). Each kind of step gives its relation to
 another (`luminus_elaborator`, `addresses.rs`), its cut and its mend. A
 field step is cut and mended by a rule of the kernel, since its pieces
 are the record's fields, a tuple no declaration states for every record:
-an access with its shell, a token of another former through its
-instance of `Divisible`, which takes the shell's place (`divided.rs` of
-each crate). A range and a cell are cut and mended by moves, calls
-through an instance (`moved_through`), whose types a declaration states,
-`Sliceable`'s; and so is a cell seen at another type, through
-`Reinterpretable` of `bytes.lus` (`tokens/reinterpreted.rs`): to the
-bytes, a range of them cut, and from them to the cell asked, the value
-`Valid` reads off the bytes proved where the move is written.
+an access with its shell, a token of another former that holds its
+content through its instance of `Shelled`, with a shell that names its
+family, and one that holds none through its instance of `Divisible`,
+which takes the shell's place (`divided.rs` of each crate). A range and a
+cell are cut and mended by moves, calls through an instance of
+`Sliceable` (`moved_through`), whose types a declaration states: the
+pieces that tile an address are mended in order of address, each cast
+to its cut of the content along decided equality (`tokens/sliced.rs`).
+Ranges under a range are read as one step, so a piece has one window
+below its array (`addresses.rs`, `read`). So is a cell seen at another
+type, through `Reinterpretable` of `bytes.lus`
+(`tokens/reinterpreted.rs`): to the bytes, a range of them cut, and from
+them to the cell asked, the value `Valid` reads off the bytes proved
+where the move is written.
 A view is cut and mended by the two moves of a view, one rule of the
 kernel (`cell_views.rs`), since no declaration states them for every
 some-type: a request at a view takes the access to the cell there, and
@@ -426,6 +432,26 @@ the type it is checked against (`loops.rs`, `hand_on`). A rule that
 reads the result before its ends are walked, a `cast` or a join point
 that takes no value used once, decides the meeting first, with nothing
 crossing.
+
+The head of a loop, where its entry and its calls meet, is the same
+rule over paths the body has not reached yet (`luminus_elaborator`,
+`heads.rs`). Each argument of the type of a value carried with parts is
+an unknown made outside the join point, a function of its written
+variables and of one erased binder that holds a field for each part. The
+body is walked once; each call records the token that answers each value
+carried and waits on the head as a step of the walk (`Step::Turn`). Once
+the body is walked each part is decided over the paths by simultaneous
+rounds, kept, following a written variable, or opened to its field, and
+each call is made where it stood with what its path recorded, which the
+kernel checks against the join point's telescope as any call. A step
+that takes a value apart where it stands, as a read of a cell does, cannot
+wait for that: a part its reading rests on is kept there, and a call
+that changes it does not fit. Such a step reads through one door,
+`heads::where_it_stands`, which takes what the reading rested on from
+the kernel's record of what a reading met (`Check::rested_on`). A part
+is solved by no solution that makes an unknown beside it
+(`Restricts::Nothing`). The exits of the loop are a meeting of their own,
+decided after the head.
 
 A `match` on an address takes apart the value in the cell where it
 lies: its scrutinee is that value read for its tag through the access or

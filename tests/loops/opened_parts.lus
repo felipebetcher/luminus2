@@ -1,0 +1,41 @@
+// The parts a loop's head opens are the checker's names for what changes
+// at its calls (`language/values.md`, The carried type), which the program
+// never wrote: no token left out is answered by one of them. Here `mask`
+// left out at the `break` is the one in scope, not a field of the binder
+// of the parts, which holds a `Mask` too.
+(Pointer, Part) = std.memory;
+(Name) = std.logical;
+(Invariant, Mask, ThreadId, Stake, open, close) = std.invariant;
+(View, In, At, Seen, SequentialCell, sequential_load) = std.atomic;
+load_inside = function (
+    name: Name,
+    P: tracked Type,
+    thread: ThreadId,
+    at: Pointer(u64),
+    handle: Invariant(name, P, .Sequential([at]), 1),
+    objective: Objective(P),
+    stake: Stake(name, 1),
+    mask: Mask(thread, .Top),
+    id: Name,
+    value: ghost u64,
+    part: Part,
+    before: View,
+    cell: SequentialCell(at, id, value),
+    seen: Seen(at, id, part),
+    saw: In(before),
+) -> (
+    stake: Stake(name, 1),
+    mask: Mask(thread, .Top),
+    now: View,
+    cell: SequentialCell(at, id, value),
+    seen: At(Seen(at, id, part), now),
+    saw: In(now),
+    got: u64,
+) {
+    loop again {
+        (inside, opened) = open(handle = handle);
+        (got = got, now = now) = sequential_load(at = at);
+        close(handle = handle, opened = opened, inside = inside);
+        again.break((stake = _, mask = _, now = now, cell = _, seen = _, saw = _, got = got))
+    }
+};

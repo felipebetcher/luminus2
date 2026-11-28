@@ -161,7 +161,9 @@ of a place by `.pointer`.
   ([Decided arithmetic](proofs.md#decided-arithmetic)).
 - In an erased position a path goes through no `Pointer`, and `x[i]` reads
   nothing (LUS2011): a content is named through its access (`held.count`,
-  `content_at`). There an address path stands as a term, and
+  `content_at`). A field with no cell is no load, and is read there too: a
+  projection of the content of the access at its record ([A record in a
+  cell](#a-record-in-a-cell)). There an address path stands as a term, and
   `x[i].pointer` is `at_cell(x.pointer, natural(i))`.
 
 ## A local with an address
@@ -169,11 +171,14 @@ of a place by `.pointer`.
 A binder has a cell in the frame where, in its
 scope, `.pointer` of it or of a field of it is taken, or it is indexed. This
 holds of every kind of binder: a local of a statement, a parameter, a field a
-pattern binds, and a written variable of a loop. Nothing else gives a binder a
-cell.
+pattern binds, and a written variable of a loop. A local of a statement whose
+type is written and whose value starts a constructor
+(`m: Message = .Page(bytes = .Uninitialized);`, [A variant in a
+cell](#a-variant-in-a-cell)) has one too, since a value with an empty field is
+no value. Nothing else gives a binder a cell.
 
 - Where it is bound, the cell is made and written, and its whole access comes
-  into scope with no name.
+  into scope with no name. The cell of a start is made empty and started.
 - A read by name reads through the access, and `mutable x = e;` writes
   through it, by the rules of a cell.
 - `x.pointer` is a `Pointer` of its type with the positional value parameters
@@ -408,8 +413,9 @@ of one constructor, at the offsets of [Layout](compilation.md#layout).
   at any part, where no access at `p` is in scope and the known layout has
   the tag shape (tag bytes at offset 0 that no field covers) or no tag. With
   the niche shape, an unknown layout, or a shell whose content is not
-  `.Initialized(v)`, it is LUS4018. At the niche shape its fix adds
-  `#[tag(u8)]` to the type ([Definitions](syntax.md#definitions)).
+  `.Initialized(v)`, it is LUS4018. At the niche shape its fix writes
+  `#[tag(W)]` before the statement of the type, `W` the narrowest that holds
+  the number of its last constructor ([Definitions](syntax.md#definitions)).
 
 ## Arrays
 
@@ -911,9 +917,10 @@ mend, the tag of a variant read through an access or a shell
 some-type with its two moves ([Views](#views)): no declaration states them for
 every record and every some-type, whose fields and binders left out are a
 telescope. The same cut and mend take a token
-of another former through its instance of `Divisible`, with no shell
+of another former through its instance of `Divisible`, with no shell, or of
+`Shelled`, with a shell that names its family
 ([The search for tokens](tokens.md#the-search-for-tokens)): the instance is the
-`external`. `Pointer` and `Array` name them, and a new record adds no
+`external`. The tag is read through the shell of an access only. `Pointer` and `Array` name them, and a new record adds no
 `external`. The cell of a local with an address is the
 checker's too. `Access` and `Shell` are `tracked` by their type
 ([Where marks are written](theory.md#where-marks-are-written)).

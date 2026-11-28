@@ -2,6 +2,9 @@
 //! mend, through the former's instance of `Divisible`
 //! (`language/tokens.md`, Cutting and mending): the token at a record is
 //! the token at each field in the program, at its part, with no shell.
+//! Through an instance of `Shelled` the token is cut as an access is, with
+//! a shell (`cut_shelled`, `pieces.rs`), and mended as an access is, from
+//! the shell alone (`mend.rs`).
 //!
 //! The cut and the mend are the kernel's rules of a field step, given the
 //! instance (`luminus_kernel`, `divided.rs`), since what a cut gives is a
@@ -37,7 +40,8 @@ pub(super) fn cut_through(
     let Some(trait_at) = instance.trait_at(check)? else {
         return Ok(None);
     };
-    let pieces = check.divided_pieces(trait_at, held.type_)?;
+    // Read where the cut stands.
+    let pieces = crate::heads::divided_pieces(check, trait_at, held.type_)??;
     let types = piece_types(check, held.type_, &pieces)?;
     let Some(statement) = crate::front::statement_began(check) else {
         return Err(no_room(check, node));
@@ -63,6 +67,31 @@ pub(super) fn cut_through(
         out.push((field, held_local(check, local)?));
     }
     Ok(Some(out))
+}
+
+/// The token of a former with an instance of `Shelled`, cut by field in
+/// front of the statement in work as an access is, its pieces and its
+/// shell of the instance's family (`pieces.rs`). None where the former
+/// has no instance.
+pub(super) fn cut_shelled<'s>(
+    check: &mut Elaborator<'s>,
+    node: Node,
+    held: &Held,
+) -> Elab<Option<Vec<(luminus_kernel::Piece, Held)>>> {
+    let Some(asked) = read(check, held.type_)? else {
+        return Ok(None);
+    };
+    let Some(instance) = instance_of(check, Role::Shelled, &asked, Applied::Nothing)? else {
+        return Ok(None);
+    };
+    let Some(trait_at) = instance.trait_mentioned(check)? else {
+        return Ok(None);
+    };
+    let Some(family) = check.shelled_family(trait_at)? else {
+        return Ok(None);
+    };
+    let written = |check: &mut Elaborator<'s>| instance_mentioned(check, &instance);
+    crate::pieces::cut_shelled(check, node, held, family, &written).map(Some)
 }
 
 /// The token a request asks at a record, mended in front of the statement
@@ -92,7 +121,7 @@ pub(super) fn mended_through(
     };
     // A token of a cell that is no record, or whose record has no field
     // in the program, is not mended so.
-    let pieces = match check.divided_pieces(trait_at, type_) {
+    let pieces = match crate::heads::divided_pieces(check, trait_at, type_)? {
         Ok(pieces) => pieces,
         Err(luminus_kernel::Refusal::Wrong(wrong) | luminus_kernel::Refusal::Differs(wrong, _))
             if matches!(

@@ -534,16 +534,9 @@ pub(crate) fn reflexive(
     one: Value,
     other: Value,
 ) -> Elab<Option<(Value, Value)>> {
-    // The former as a value, with no part: a part made for its value
-    // alone would stand where the search does, and a proof is erased.
-    let equal = match check.elaboration.role_in_work(Role::Equal) {
-        Some(member) => luminus_terms::Target::Own(member),
-        None => match check.elaboration.role(Role::Equal) {
-            Some((block, member)) => check.writer_mut().import(block, member),
-            None => return Ok(None),
-        },
+    let Some(former) = crate::expression::role_value(check, Role::Equal)? else {
+        return Ok(None);
     };
-    let former = crate::unify::applied(check, luminus_kernel::Callee::Member(equal), &[])?.0;
     let type_ = crate::unify::applied(
         check,
         luminus_kernel::Callee::Value(former),

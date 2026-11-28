@@ -27,6 +27,7 @@ mod equality;
 mod expression;
 mod front;
 mod functions;
+mod heads;
 mod judgment;
 mod kept;
 mod literals;
@@ -79,3 +80,4 @@ pub mod answers {
 pub use printer::dump_core;
 pub use roles::{Role, Roles, declared as roles_declared};
 pub use root_module::MAIN;
+pub use starts::is_start;

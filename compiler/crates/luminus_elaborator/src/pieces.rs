@@ -1,6 +1,14 @@
 //! The cut and the mend of an access to a record by field
 //! (`language/memory.md`, A record in a cell; `language/tokens.md`,
-//! Cutting and mending), as the search writes them.
+//! Cutting and mending), as the search writes them, and of a token of
+//! another former that holds the content of its cell, through its
+//! instance of `Shelled`.
+//!
+//! Each is of a family, the token as a function of its cell's type,
+//! address, content and part: an access's is the default `Shell` gives
+//! its last binder (`access_family`), another's the one of its instance.
+//! A piece of a cell is the family at the field, the shell names the
+//! family, and the mend gives the family at what it mends.
 //!
 //! Each is a statement in front of the one in work, as any move is
 //! (`tokens/`, `moved`): the cut takes an access and is opened into the
@@ -122,13 +130,68 @@ pub(crate) fn view_address(
     })
 }
 
-/// The type of a piece of a cut of the access at `at` of the part
-/// `part`.
+/// The family of an access, the default `Shell` gives its last binder,
+/// read where it is given the arguments of a shell of the access
+/// `access`, none taken and none kept. O(the binders of `Shell`).
+pub(crate) fn access_family(check: &mut Elaborator<'_>, access: [Value; 4]) -> Elab<Value> {
+    let Some((block, member)) = check.elaboration.role(Role::Shell) else {
+        return Err(luminus_kernel::Wrong::Malformed.into());
+    };
+    let piece = library_at(check, Role::NamedPiece, &[])?;
+    let taken = constructor_at(check, Role::List, 0, &[piece])?;
+    let natural = crate::contents::library_value(check, Role::Natural, &[])?
+        .ok_or(luminus_kernel::Wrong::Malformed)?;
+    let kept = constructor_at(check, Role::Option, 0, &[natural])?;
+    let declared = sited_type(check, (block, member))?;
+    let mut telescope = check.telescope(declared)?;
+    let [of, at, content, part] = access;
+    for value in [of, at, content, part, taken, kept] {
+        crate::unify::give_fitted(check, &mut telescope, value)?;
+    }
+    match check.binder_shape(&telescope)?.default {
+        luminus_kernel::DefaultShape::Given(family) => Ok(family),
+        _ => Err(luminus_kernel::Wrong::Malformed.into()),
+    }
+}
+
+/// The type of a member of the library, mentioned at a site of its own,
+/// so that the levels its type reads are those of a mention in the block.
+fn sited_type<'s>(
+    check: &mut Elaborator<'s>,
+    (block, member): (
+        &'s std::sync::Arc<luminus_terms::Block>,
+        luminus_terms::Member,
+    ),
+) -> Elab<Value> {
+    let target = check.writer_mut().import(block, member);
+    Ok(crate::unify::applied(check, luminus_kernel::Callee::Member(target), &[])?.1)
+}
+
+/// The token of `family` at the cell type, address, content and part
+/// given: what a piece of a cell and a mend give. The family is a
+/// function whose type is not on its head: it is applied at the type of
+/// the parameter of `Shelled`, which is the family's of a shell too.
+pub(crate) fn family_at(
+    check: &mut Elaborator<'_>,
+    family: Value,
+    arguments: [Value; 4],
+) -> Elab<Value> {
+    let Some((block, member)) = check.elaboration.role(Role::Shelled) else {
+        return Err(luminus_kernel::Wrong::Malformed.into());
+    };
+    let declared = sited_type(check, (block, member))?;
+    let telescope = check.telescope(declared)?;
+    let type_ = check.parameter(&telescope)?;
+    let callee = luminus_kernel::Callee::Typed(family, type_);
+    Ok(crate::unify::applied(check, callee, &arguments)?.0)
+}
+
+/// The type of a piece of a cut of the token of `family` at `at` of the
+/// part `part`.
 fn piece_type(
     check: &mut Elaborator<'_>,
-    of: Value,
-    at: Value,
-    part: Value,
+    (of, at, part): (Value, Value, Value),
+    family: Value,
     piece: Piece,
 ) -> Elab<Value> {
     match piece {
@@ -136,7 +199,7 @@ fn piece_type(
             let cell = crate::cells::cell_type(check, of, field, cell)?;
             let address = field_address(check, at, field, cell)?;
             let content = content(check, cell, value)?;
-            library_at(check, Role::Access, &[cell, address, content, part])
+            family_at(check, family, [cell, address, content, part])
         }
         Piece::Token { type_, scaled, .. } => token_type(check, type_, scaled, part),
     }
@@ -170,13 +233,13 @@ pub(crate) fn token_type(
     )?)
 }
 
-/// The shell of a cut of an access of cell type, address, content and
-/// part `access`, naming each token of `named`, its type and the token,
-/// and keeping the constructor `kept` where it starts one.
+/// The shell of a cut of a token of `family` of cell type, address,
+/// content and part `access`, naming each token of `named`, its type and
+/// the token, and keeping the constructor `kept` where it starts one.
 fn shell_type(
     check: &mut Elaborator<'_>,
     node: Node,
-    access: [Value; 4],
+    (access, family): ([Value; 4], Value),
     named: &[(Value, Value)],
     kept: Option<u32>,
 ) -> Elab<Value> {
@@ -197,7 +260,11 @@ fn shell_type(
         }
     };
     let [of, at, held, part] = access;
-    library_at(check, Role::Shell, &[of, at, held, part, taken, kept])
+    library_at(
+        check,
+        Role::Shell,
+        &[of, at, held, part, taken, kept, family],
+    )
 }
 
 /// The tuple type of the pieces of a cut, written through the rule of a
@@ -207,7 +274,7 @@ fn shell_type(
 fn pieces_type(
     check: &mut Elaborator<'_>,
     node: Node,
-    access: [Value; 4],
+    (access, family): ([Value; 4], Value),
     pieces: &[Piece],
     kept: Option<u32>,
 ) -> Elab<Typed> {
@@ -222,7 +289,7 @@ fn pieces_type(
         |check, position, _| {
             let type_ = match pieces.get(position) {
                 Some(&piece) => {
-                    let type_ = piece_type(check, of, at, part, piece)?;
+                    let type_ = piece_type(check, (of, at, part), family, piece)?;
                     types.borrow_mut().push(type_);
                     type_
                 }
@@ -237,7 +304,7 @@ fn pieces_type(
                         })
                         .collect();
                     drop((variables, written));
-                    shell_type(check, node, access, &named, kept)?
+                    shell_type(check, node, (access, family), &named, kept)?
                 }
             };
             Ok::<_, Stop>(BinderPart {
@@ -262,20 +329,53 @@ fn pieces_type(
 /// pieces the kernel says it gives, each with the token it is opened
 /// into; the shell comes into scope with no name.
 pub(crate) fn cut(check: &mut Elaborator<'_>, node: Node, held: &Held) -> Elab<Vec<(Piece, Held)>> {
-    cut_at(check, node, held, None)
+    cut_at(check, node, held, None).map(|(pieces, _)| pieces)
 }
 
 /// A cut of a token, its shell keeping the constructor `kept` where it
 /// is the start of one: of the whole access to an empty cell, into an
 /// empty access to each field of that constructor (`language/memory.md`,
-/// A variant in a cell).
+/// A variant in a cell). The pieces, and the local of the shell.
 pub(crate) fn cut_at(
     check: &mut Elaborator<'_>,
     node: Node,
     held: &Held,
     kept: Option<u32>,
-) -> Elab<Vec<(Piece, Held)>> {
+) -> Elab<(Vec<(Piece, Held)>, luminus_kernel::Local)> {
     let Some(access) = check.access_parts(held.type_)? else {
+        return Err(luminus_kernel::Wrong::Malformed.into());
+    };
+    let family = access_family(check, access)?;
+    cut_of(check, node, held, (family, None), kept)
+}
+
+/// The instance a cut is through, written where the rule asks it.
+pub(crate) type Through<'a, 's> = &'a dyn Fn(&mut Elaborator<'s>) -> Elab<Typed>;
+
+/// A cut of a token of a former that holds the content of its cell,
+/// through its instance of `Shelled`, whose family is `family` and which
+/// `instance` writes: as an access's, its pieces and its shell of the
+/// family.
+pub(crate) fn cut_shelled<'s>(
+    check: &mut Elaborator<'s>,
+    node: Node,
+    held: &Held,
+    family: Value,
+    instance: Through<'_, 's>,
+) -> Elab<Vec<(Piece, Held)>> {
+    cut_of(check, node, held, (family, Some(instance)), None).map(|(pieces, _)| pieces)
+}
+
+/// A cut of a token of `family`, through the instance where one is given:
+/// the pieces, and the local of the shell.
+fn cut_of<'s>(
+    check: &mut Elaborator<'s>,
+    node: Node,
+    held: &Held,
+    (family, instance): (Value, Option<Through<'_, 's>>),
+    kept: Option<u32>,
+) -> Elab<(Vec<(Piece, Held)>, luminus_kernel::Local)> {
+    let Some(access) = check.family_parts(family, held.type_)? else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
     let [of, _, held_content, part] = access;
@@ -293,8 +393,9 @@ pub(crate) fn cut_at(
             ),
         ));
     }
+    // The pieces are read off the content where the cut stands.
     let whole = check.is_whole(held.type_, part)?;
-    let pieces = match check.cut_pieces(of, held_content, kept, whole) {
+    let pieces = match crate::heads::cut_pieces(check, of, held_content, kept, whole)? {
         Ok(pieces) => pieces,
         // Below the whole a content that holds a token with no part is
         // not cut (`language/memory.md`, The cut).
@@ -318,11 +419,14 @@ pub(crate) fn cut_at(
     let made = crate::front::write_in_front(check, statement, token, |check, token| {
         let began = check.began();
         let mut token = Some(token);
-        let step = check.cut(Fresh::NEW, false);
+        let step = check.cut(Fresh::NEW, instance.is_some());
         let cut = crate::parts::driven(check, step, |check, part, _| match part {
-            CutPart::Pieces => pieces_type(check, node, access, &pieces, kept),
+            CutPart::Pieces => pieces_type(check, node, (access, family), &pieces, kept),
             CutPart::Access => Ok(token.take().ok_or(Wrong::Malformed)?),
-            CutPart::Instance => Err(Wrong::Malformed.into()),
+            CutPart::Instance => match instance {
+                Some(instance) => instance(check),
+                None => Err(Wrong::Malformed.into()),
+            },
         })?;
         crate::front::opened(check, node, &began, cut, count)
     })?;
@@ -333,12 +437,14 @@ pub(crate) fn cut_at(
     for (&piece, &local) in pieces.iter().zip(&locals) {
         out.push((piece, held_local(check, local)?));
     }
-    Ok(out)
+    // The shell comes after the pieces.
+    let shell = *locals.last().ok_or(Wrong::Malformed)?;
+    Ok((out, shell))
 }
 
 /// A mend, written in front of the statement in work: the shell and a
 /// token for each piece the cut of `content` gives, in order, into the
-/// access holding `content`.
+/// token of the shell's family holding `content`.
 pub(crate) fn mend(
     check: &mut Elaborator<'_>,
     node: Node,
@@ -346,10 +452,10 @@ pub(crate) fn mend(
     content: Value,
     pieces: Vec<Held>,
 ) -> Elab<Held> {
-    let Some([of, at, _, part, _, _]) = check.shell_parts(shell.type_)? else {
+    let Some([of, at, _, part, _, _, family]) = check.shell_parts(shell.type_)? else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
-    let access = library_at(check, Role::Access, &[of, at, content, part])?;
+    let access = family_at(check, family, [of, at, content, part])?;
     let Some(statement) = crate::front::statement_began(check) else {
         return Err(no_room(check, node));
     };

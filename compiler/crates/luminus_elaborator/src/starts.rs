@@ -12,15 +12,27 @@
 //! beside a full one. A record is started the same way, by its one
 //! constructor, `.(...)` where it has no name.
 //!
-//! Not written yet: a field given `.Uninitialized` at a depth below the
-//! fields of `.D`, an erased or `tracked` field given a value in the
-//! write, a local with no cell and a cell of an array started so.
+//! A binding whose value is a start, `m: T = .D(f = .Uninitialized);`,
+//! gives its binder a cell, made empty and started the same way
+//! (`binding`).
+//!
+//! A field written a start, `.D(f = .E(g = .Uninitialized))`, is started
+//! in its own cell, as a write of that cell would start it.
+//!
+//! An erased field given a value in the write has no cell: its value is
+//! bound with no name, and the mend of the shell of the start takes it
+//! where it is in scope (`tokens/mend.rs`, `Logs::started`).
+//!
+//! Not written yet: a `tracked` field given a value in the write, whose
+//! token the mend would take as a piece, and a cell of an array started
+//! so.
 //!
 //! Time: O(the entries of the write), each field one write.
 
 use luminus_diagnostics::{Code, Message};
 use luminus_kernel::{Shape, Typed, Value};
-use luminus_syntax::{Expression, Node, Postfix, Token};
+use luminus_syntax::{Expression, Node, Postfix, Statement, Token};
+use luminus_terms::Class;
 
 use crate::elaboration::{Elab, Elaborator, node as at_node};
 
@@ -33,7 +45,7 @@ pub(crate) fn started(
     at: &Typed,
     value: Node,
 ) -> Elab<bool> {
-    let Some((name, entries)) = constructor_entries(check, value) else {
+    let Some((name, entries)) = constructor_entries(check.elaboration.statement, value) else {
         return Ok(false);
     };
     let statement = check.elaboration.statement;
@@ -44,8 +56,10 @@ pub(crate) fn started(
         let Some(field) = entry.name else {
             return Ok(false);
         };
-        let uninitialized = is_uninitialized(check, entry.value);
-        empty |= uninitialized;
+        let uninitialized = is_uninitialized(check.elaboration.statement, entry.value);
+        // A field written a start is started in its own cell
+        // (`places::write_cell`).
+        empty |= uninitialized || is_start(check.elaboration.statement, entry.value);
         given.push((field, entry.value, uninitialized));
     }
     if !empty {
@@ -59,7 +73,8 @@ pub(crate) fn started(
     };
     let address = check.value(at)?;
     let held = whole_empty(check, item, of, address)?;
-    crate::pieces::cut_at(check, item, &held, Some(constructor))?;
+    let (_, shell) = crate::pieces::cut_at(check, item, &held, Some(constructor))?;
+    let mut erased = Vec::new();
     for (field, value, uninitialized) in given {
         if uninitialized {
             continue;
@@ -69,23 +84,113 @@ pub(crate) fn started(
             crate::cells::Field::Cell(field_at) => {
                 crate::places::write_cell(check, item, field_at, value, false)?;
             }
-            crate::cells::Field::Content(..) => {
-                return Err(crate::expression::not_built(
-                    check,
-                    value,
-                    "an erased or `tracked` field given in a write that starts a constructor",
-                    "memory.md#a-variant-in-a-cell",
-                ));
+            crate::cells::Field::Content(number, at) => {
+                check.given_up(at);
+                if field_mark(check, of, constructor, number)? == Some(Class::Tracked) {
+                    return Err(crate::expression::not_built(
+                        check,
+                        value,
+                        "a `tracked` field given in a write that starts a constructor",
+                        "memory.md#a-variant-in-a-cell",
+                    ));
+                }
+                // An erased field has no cell: its value comes into scope
+                // with no name, and the mend takes it for that field where
+                // it is in scope, checked against the fields as they are
+                // then.
+                let Value::Local(local) = crate::statements::bind_unnamed(check, value, None)?
+                else {
+                    return Err(luminus_kernel::Wrong::Malformed.into());
+                };
+                erased.push((number, local));
             }
         }
+    }
+    if !erased.is_empty() {
+        check.elaboration.logs.started.insert(shell, erased);
+    }
+    Ok(true)
+}
+
+/// The mark of a field of the constructor `constructor` of the cell type
+/// `of`, by its number.
+fn field_mark(
+    check: &mut Elaborator<'_>,
+    of: Value,
+    constructor: u32,
+    field: u32,
+) -> Elab<Option<Class>> {
+    let Some(record) = check.cell_record(of)? else {
+        return Ok(None);
+    };
+    Ok(
+        crate::expression::constructor_field_signs_at(check, record, constructor)?
+            .and_then(|(_, signs)| signs.get(field as usize).and_then(|sign| sign.mark)),
+    )
+}
+
+/// Whether a value written is a start: a constructor called with an entry
+/// written `.Uninitialized`, or with an entry that is a start itself, at
+/// any depth. A loop over the entries, each read once.
+pub fn is_start(statement: Statement<'_>, value: Node) -> bool {
+    let mut values = vec![value];
+    while let Some(value) = values.pop() {
+        let Some((_, entries)) = constructor_entries(statement, value) else {
+            continue;
+        };
+        for entry in entries {
+            let entry = statement.entry(entry).value;
+            if is_uninitialized(statement, entry) {
+                return true;
+            }
+            values.push(entry);
+        }
+    }
+    false
+}
+
+/// The binding of a start, `m: T = .D(f = .Uninitialized, ...);`: the
+/// binder has a cell (`language/memory.md`, A local with an address),
+/// made empty, and the start writes it as a write of the whole cell does.
+/// False, with nothing done, where the binder can have no cell: its type
+/// marked, or of a class nothing runs, or where nothing runs; the binding
+/// is then checked as any, which refuses the `.Uninitialized` entry.
+pub(crate) fn binding(
+    check: &mut Elaborator<'_>,
+    item: Node,
+    name: Token,
+    declared_type: Node,
+    value: Node,
+) -> Elab<bool> {
+    if matches!(check.standing(), luminus_kernel::Standing::Erased) {
+        return Ok(false);
+    }
+    let (mark, constant, type_node) = crate::constructors::marked_type(check, declared_type);
+    if mark.is_some() || constant {
+        return Ok(false);
+    }
+    let typed = check.walked_apart(|check| crate::expression::written_type(check, type_node))?;
+    let held = check.value(&typed)?;
+    check.given_up(typed);
+    if check.class_of(held)?.in_program != luminus_kernel::Answer::Yes {
+        return Ok(false);
+    }
+    let at = crate::cells::bind_empty(check, item, name, held)?;
+    let address = check.variable(luminus_kernel::Fresh::NEW, at)?;
+    let started = started(check, item, &address, value)?;
+    check.given_up(address);
+    if !started {
+        return Err(luminus_kernel::Wrong::Malformed.into());
     }
     Ok(true)
 }
 
 /// The constructor a value written is, by its name or none for `.(...)`,
 /// and its entries; none where it is no constructor called.
-fn constructor_entries(check: &Elaborator<'_>, value: Node) -> Option<(Option<Token>, Vec<Node>)> {
-    let statement = check.elaboration.statement;
+fn constructor_entries(
+    statement: Statement<'_>,
+    value: Node,
+) -> Option<(Option<Token>, Vec<Node>)> {
     match statement.expression(value) {
         Expression::UnnamedConstructor { entries } => Some((None, entries.collect())),
         Expression::Operand { primary, postfixes } => {
@@ -106,8 +211,7 @@ fn constructor_entries(check: &Elaborator<'_>, value: Node) -> Option<(Option<To
 }
 
 /// Whether an entry is written `.Uninitialized`.
-fn is_uninitialized(check: &Elaborator<'_>, value: Node) -> bool {
-    let statement = check.elaboration.statement;
+fn is_uninitialized(statement: Statement<'_>, value: Node) -> bool {
     let named = |node: Node| match statement.expression(node) {
         Expression::Constructor { name } => statement.token_text(name) == "Uninitialized",
         _ => false,

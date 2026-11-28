@@ -920,6 +920,17 @@ impl<'s> Check<'s> {
                 && self.state.flexible(left).is_none()
                 && self.state.flexible(right).is_none()
             {
+                // A number is read before it is opened: its weak head, a
+                // `match` of its definition stuck on a variable, is no
+                // number the reading reads.
+                if !turn.linear_asked && (self.is_arithmetic(left) || self.is_arithmetic(right)) {
+                    turn.linear_asked = true;
+                    let met = self.state.region.met_length();
+                    if self.linear_one(left, right, true)? == Some(true) {
+                        return Ok(Step::Answer(Conversion::Equal));
+                    }
+                    self.state.region.unmet(met);
+                }
                 left = self.weak_head(left)?;
                 right = self.weak_head(right)?;
                 if left == right {
@@ -3174,6 +3185,19 @@ impl<'s> Check<'s> {
             .iter()
             .copied()
             .find(|&unknown| Some(unknown) != other_than && self.work.solution(unknown).is_none())
+    }
+
+    /// Every unknown a reading that began at `start` met unsolved that is
+    /// still not solved, in the order met: all its answer rests on of the
+    /// unknowns. O(what it met).
+    pub fn rested_on(&self, start: crate::rules::value::ReadingStart) -> Vec<Unknown> {
+        let mut out: Vec<Unknown> = Vec::new();
+        for &unknown in self.state.region.met_since(start) {
+            if self.work.solution(unknown).is_none() && !out.contains(&unknown) {
+                out.push(unknown);
+            }
+        }
+        out
     }
 
     /// Where a reading begins, for `rests_on` and `different_since`.

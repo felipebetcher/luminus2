@@ -34,7 +34,7 @@
 //! walks.
 
 use luminus_diagnostics::{Code, Message};
-use luminus_kernel::{Fresh, Local, Shape, Value};
+use luminus_kernel::{Fresh, Local, Value};
 use luminus_syntax::{Node, Token};
 
 use crate::elaboration::{Elab, Elaborator, Stop, node as at_node};
@@ -67,10 +67,23 @@ pub(crate) fn bind<'s>(
         check,
         item,
         Some(written),
-        (Value::Local(initial), held),
+        (Some(Value::Local(initial)), held),
         false,
     )
     .map(|_| ())
+}
+
+/// Binds the local `name` to a cell in the frame of type `held`, made and
+/// left empty: the binding of a start (`starts.rs`, `binding`). The
+/// address.
+pub(crate) fn bind_empty<'s>(
+    check: &mut Elaborator<'s>,
+    item: Node,
+    name: Token,
+    held: Value,
+) -> Elab<Local> {
+    let written = check.elaboration.statement.token_text(name);
+    made(check, item, Some(written), (None, held), false)
 }
 
 /// A value in no place that an index is taken of, in a cell of its own
@@ -82,18 +95,19 @@ pub(crate) fn bind_for_statement(
 ) -> Elab<luminus_kernel::Typed> {
     let held = value.type_();
     let value = check.value(&value)?;
-    let at = made(check, node, None, (value, held), true)?;
+    let at = made(check, node, None, (Some(value), held), true)?;
     Ok(check.variable(Fresh::NEW, at)?)
 }
 
 /// A cell made and written with `initial`, its address named `name`: as
 /// statements of the block in work after the binding of a binder, and
-/// in front of the statement in work for a value in no place.
+/// in front of the statement in work for a value in no place. With no
+/// `initial` it is left empty.
 fn made<'s>(
     check: &mut Elaborator<'s>,
     node: Node,
     name: Option<&'s str>,
-    (initial, held): (Value, Value),
+    (initial, held): (Option<Value>, Value),
     of_statement: bool,
 ) -> Elab<Local> {
     // A `type` applied is held at the some-type that leaves out its
@@ -114,7 +128,7 @@ fn made<'s>(
             vec![(Some("T"), Operand::Walked { node, part: typed })],
         )
     };
-    let write_call = move |check: &mut Elaborator<'s>, at: Local| {
+    let write_call = move |check: &mut Elaborator<'s>, at: Local, initial: Value| {
         let write = write.clone_walked(check)?;
         let address = check.walked_apart(|check| Ok::<_, Stop>(check.variable(Fresh::NEW, at)?))?;
         let given = check.walked_apart(|check| {
@@ -167,13 +181,16 @@ fn made<'s>(
             of_statement,
         },
     );
-    match of_statement {
-        true => {
+    match (initial, of_statement) {
+        (None, _) => {}
+        (Some(initial), true) => {
             let began = check.began();
-            let call = write_call(check, at)?;
+            let call = write_call(check, at, initial)?;
             in_front(check, node, &began, call, 1)?;
         }
-        false => written_statement(check, node, move |check| write_call(check, at))?,
+        (Some(initial), false) => {
+            written_statement(check, node, move |check| write_call(check, at, initial))?;
+        }
     }
     Ok(at)
 }
@@ -237,7 +254,7 @@ pub(crate) fn read(
                 Message::new("no access to the cell of this local is in scope"),
             ));
         };
-        let Some(value) = initialized(check, held)? else {
+        let Some(Some(value)) = crate::heads::content_value(check, held)? else {
             return Err(check.elaboration.error_found_by(
                 Code::ReadOfCellNotFull,
                 "memory.md",
@@ -407,26 +424,6 @@ pub(crate) fn role<'s>(check: &mut Elaborator<'s>, node: Node, name: Role) -> El
     }
 }
 
-/// The value of a content written `.Initialized(v)`; none for any other.
-fn initialized(check: &mut Elaborator<'_>, content: Value) -> Elab<Option<Value>> {
-    let weak = check.weak_head(content)?;
-    let (Shape::Rigid(written, Some(fields)), _) = check.shape(weak)? else {
-        return Ok(None);
-    };
-    let Some((block, member)) = check.elaboration.role(Role::Content) else {
-        return Ok(None);
-    };
-    let initialized = check
-        .elaboration
-        .constructors(Some(block), member)
-        .and_then(|constructors| constructors.get(1))
-        .map(|constructor| constructor.member);
-    if Some(written.member) != initialized || fields.count() != 2 {
-        return Ok(None);
-    }
-    Ok(Some(check.argument_at(fields, 1)?))
-}
-
 /// The address of the field `name` of the record in the cell at `at`
 /// (`language/memory.md`, A record in a cell): of type `Pointer` of the
 /// cell of the field, written by the kernel's rule (`Check::field_address`).
@@ -556,8 +553,10 @@ pub(crate) fn field_of(
 
 /// A field with no cell of the record in the cell at `address`, read: a
 /// projection of the content the access there holds, never a load. An
-/// erased field is read off the content; a `tracked` one is the token
-/// the cut of the access takes out of it (`tokens::token_of_field`).
+/// erased field is read off the content, where code runs and where
+/// nothing does; a `tracked` one is the token the cut of the access takes
+/// out of it (`tokens::token_of_field`), and where nothing runs it is read
+/// off the content too.
 pub(crate) fn content_field(
     check: &mut Elaborator<'_>,
     node: Node,
@@ -582,7 +581,7 @@ pub(crate) fn content_field(
     let Some(record) = check.cell_record(of)? else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
-    let Some(Some(value)) = check.content_value(content)? else {
+    let Some(Some(value)) = crate::heads::content_value(check, content)? else {
         return Err(check.elaboration.error_found_by(
             Code::ReadOfCellNotFull,
             "memory.md",
@@ -592,8 +591,12 @@ pub(crate) fn content_field(
     };
     let (mark, type_) = check.field_type(record, value, position)?;
     let class = check.class_of(type_)?;
-    let token =
-        mark != Some(luminus_terms::Class::Ghost) && class.used_once == luminus_kernel::Answer::Yes;
+    // Where nothing runs a `tracked` field is read off the content too:
+    // nothing is moved there.
+    let erased = matches!(check.standing(), luminus_kernel::Standing::Erased);
+    let token = !erased
+        && mark != Some(luminus_terms::Class::Ghost)
+        && class.used_once == luminus_kernel::Answer::Yes;
     if !token {
         let field = check.field_of(value, position)?;
         return Ok(check.written_typed(field)?);
