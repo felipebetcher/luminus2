@@ -81,6 +81,9 @@ pub struct Check<'s> {
     /// the constructor reads it where the constructor is declared
     /// (`declare_constructor`).
     pub(crate) field_levels: luminus_structures::Map<Term, Vec<crate::rules::level::Found>>,
+    /// What the statements that ended logged, held against what the
+    /// block states where it ends (`ends.rs`).
+    pub(crate) ended: crate::rules::ends::Ended,
     /// Whether the kernel's driver reads a term written back from values
     /// (`written_typed`), whose parts the rules that made the values
     /// compared already: a comparison it leaves blocked is handed back.
@@ -142,6 +145,7 @@ impl<'s> Check<'s> {
             stated: crate::rules::stated::RowsInForce::default(),
             rows_asked: luminus_structures::Set::new(),
             field_levels: luminus_structures::Map::default(),
+            ended: crate::rules::ends::Ended::default(),
             reading_back: false,
             handed_back: Vec::new(),
             keeping: None,
@@ -261,6 +265,8 @@ impl<'s> Check<'s> {
             // Read by the term of a type a rule typed: a term of an
             // attempt given up is declared nowhere.
             field_levels: _,
+            // Kept where a statement ends, which no attempt cuts.
+            ended: _,
             // Set and cleared around one reading, which no attempt cuts.
             reading_back: _,
             handed_back,

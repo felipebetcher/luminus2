@@ -99,17 +99,16 @@ pub(crate) fn statement_ends(
     if outcome.is_ok() {
         whole &= crate::usage::settle(check);
         // What the body runs is known with its replay.
-        let reasons = check.take_reasons();
-        let not_ending = check.take_not_ending();
-        let asked = check.take_asked();
+        let defining = check.elaboration.of_statement.defining;
+        let logged = check.statement_ends(defining);
         let cycles = &mut check.elaboration.cycles;
-        for (member, place) in not_ending {
+        for (member, place) in logged.not_ending {
             cycles.not_ending.entry(member).or_default().push(place);
         }
-        for ask in asked {
+        for ask in logged.asked {
             cycles.asked.entry(ask.member).or_default().push(ask);
         }
-        let mentions = match check.take_mentions() {
+        let mentions = match logged.mentions {
             Ok(mentions) => mentions,
             Err(wrong) => {
                 whole = false;
@@ -120,11 +119,7 @@ pub(crate) fn statement_ends(
         };
         let (run, writer) = (&mut check.elaboration, check.check.writer_mut());
         let defining = run.of_statement.defining;
-        for (of, reason) in reasons {
-            if let Some(member) = of.or(defining) {
-                run.logs.reasons.push((member, reason));
-            }
-        }
+        run.logs.reasons.extend(logged.reasons);
         // A function written as a member of its own has its body now.
         let mut bodies = Vec::new();
         for (member, function) in run.logs.lifted.take() {
@@ -150,11 +145,8 @@ pub(crate) fn statement_ends(
     } else {
         check.elaboration.logs.known_owed.clear();
         check.discard_count();
-        check.take_reasons();
-        check.take_not_ending();
-        check.take_asked();
-        // What the mentions said is dropped with the statement.
-        let _ = check.take_mentions();
+        // What the statement logged is dropped with it.
+        check.statement_dropped();
         // What the statement lifted stays as members nothing
         // mentions, of a type that is closed.
         let (run, writer) = (&mut check.elaboration, check.check.writer_mut());
@@ -260,6 +252,15 @@ pub fn elaborate<'s>(
         .diagnostics
         .iter()
         .any(|diagnostic| diagnostic.code.severity() == luminus_diagnostics::Severity::Error);
+    // What the block states of its definitions is held against what
+    // their statements logged.
+    if whole && let Err(refused) = check.block_stated() {
+        whole = false;
+        let run = &mut check.elaboration;
+        if let Some(said) = kernel_refused(refused, None, &run.places, &[], &[]) {
+            run.logs.diagnostics.push(said);
+        }
+    }
     // One that failed freezes its names, and the terms that held what it
     // left open are not kept, so nothing will give those a value. One that
     // stands holds no open entry, which freezing refuses.

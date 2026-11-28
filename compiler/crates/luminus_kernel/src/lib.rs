@@ -35,6 +35,7 @@ pub use rules::count::{
 pub use rules::crossing::{CType, Crossing, CrossingRefused, Place, Prototype};
 pub use rules::decided::{Decided, Goal};
 pub use rules::divided::DividedPieces;
+pub use rules::ends::StatementLogged;
 pub use rules::entries::{Made, MadeAs, Numbered, Showing};
 pub use rules::enumerations;
 pub use rules::equality::{Ap, ApPart, Cast, CastPart};
