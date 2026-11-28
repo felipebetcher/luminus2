@@ -345,6 +345,27 @@ pub(crate) fn decide(check: &mut Elaborator<'_>, head: usize) -> Elab<()> {
     Ok(())
 }
 
+/// A head read where a call of its loop that comes back stands
+/// (`loops.rs`, `comes_back`): the call gives the loop's result there,
+/// which reads every part, so each part is kept, as a step that cannot
+/// wait keeps what it reads, and the head is decided over the paths
+/// walked so far. A call walked before that gives a part another value
+/// does not fit its join point, LUS2001 at that call.
+pub(crate) fn decided_where_read(check: &mut Elaborator<'_>, head: usize) -> Elab<()> {
+    if !waits(check, head) {
+        return Ok(());
+    }
+    let parts: Vec<Unknown> = check.elaboration.heads[head]
+        .parts
+        .iter()
+        .map(|part| part.unknown)
+        .collect();
+    for unknown in parts {
+        keeps(check, unknown)?;
+    }
+    decide(check, head)
+}
+
 /// A reading by a step that cannot wait, the one door through which such
 /// a step reads (`language/values.md`, The carried type): `read` runs,
 /// and each part of a head that waits that it met unsolved, by the

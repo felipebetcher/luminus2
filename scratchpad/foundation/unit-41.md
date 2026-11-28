@@ -32,9 +32,11 @@ function, and `loops.rs` split into writes, labels and loops (`s3 f9`).
   five of loops), so it is not a patch for loops.
 - [x] **The split of `loops.rs`**: `writes.rs` (a write, a part that
   writes, the ends of a part), `labels.rs` and `loops.rs`.
+- [x] **A call that comes back in a tracked function**
+  (`tests/loops/comes_back.lus`): `loops.rs`, `comes_back`; a join point
+  takes the kind of the code where it stands (`Check::kind_here`).
 - [ ] **C**: the 24g items (half of the first holds:
-  `tests/loops/label_entry.lus`), the call that comes back in a `tracked`
-  function.
+  `tests/loops/label_entry.lus`).
 - [ ] **The address, the part and the type arguments** of a carried token
   as parts (below).
 
@@ -122,10 +124,37 @@ function, and `loops.rs` split into writes, labels and loops (`s3 f9`).
      ```
    - A token in a field of a carried local, spent by a use of the field,
      is passed whole (`writes.rs`, `carried_operand`). No program yet.
-4. **A call that comes back in a `tracked` function** (`values.md`, `loop`,
-   Where nothing runs): `comes_back` asks `Standing::Erased`, which a
-   tracked function's body is not. What says the kind of the function in
-   work is to be found; a program in `tests/loops/comes_back.lus`.
+4. **An exit of a loop whose head waits, in a branch no value reaches**,
+   is LUS2002 ("nothing fixes the type this reads") at the exit's value,
+   where code runs too. `rows-behind-name` makes one of
+   `tests/loops/comes_back.lus`, `tracked_count`; its failures are owed
+   in `tests/meetings/waits.txt`, "unit 41". The narrowest program
+   (where code runs, the layout errors aside):
+   ```
+   Count = free type { None, More(less: Self) };
+   Steps = tracked type (n: Natural) { Made };
+   external step: function (n: Natural = _, steps: Steps(n) = _) -> (steps: Steps(n));
+   external done: function (n: Natural = _, steps: Steps(n) = _);
+   written = function (n: Count, steps: Steps(0)) -> Count {
+       m = n;
+       counted = loop walk {
+           match m {
+               .None { m }
+               other { match other { .None { m }
+               .More(less) { mutable m = less; step(); walk() } } }
+           }
+       };
+       done();
+       counted
+   };
+   ```
+   It needs the parts (with `Steps` of no index it passes) and the end
+   no value reaches (with `.More` straight under `match m` it passes).
+   The unknown left open is one the kernel makes (`Purpose::Made`) under
+   the refinement of that branch, while the end's value is bound in front
+   (`meetings.rs`, `named_value`), before its step waits; the end then
+   gives the refutation and its value is never read. The binder of the
+   opened parts is already passed over by `never_built` (`unify.rs`).
 Each item lands by `./land.sh` when it passes, alone or with one other
 small one: `net=programs`, the structure test, and `net=meetings
 pairs=all` where it changes how rules meet. The last landing deletes

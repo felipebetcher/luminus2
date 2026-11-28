@@ -19,7 +19,7 @@
 //! Time: O(the names handed to the label) for its signature, and one
 //! statement in front. Space: one entry for the entry's ends.
 
-use luminus_kernel::{BinderPart, DefaultPart, Expected, Fresh, Standing, Typed, Value};
+use luminus_kernel::{BinderPart, DefaultPart, Expected, Fresh, Typed, Value};
 use luminus_syntax::{Expression, Node};
 
 use crate::elaboration::{Elab, Elaborator, Stop, node as at_node};
@@ -169,10 +169,7 @@ pub(crate) fn label<'s>(
     let own = unknown_type(check, at_node(node))?;
     let own = check.as_expected(&own)?;
     let statement = writing.statement;
-    let kind = match check.standing() {
-        Standing::Erased => luminus_terms::Kind::Erased,
-        _ => luminus_terms::Kind::Runs,
-    };
+    let kind = check.kind_here();
     let names: Vec<Option<&'s str>> = written
         .iter()
         .map(|name| Some(*name))
