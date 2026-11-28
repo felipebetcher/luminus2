@@ -444,6 +444,10 @@ loop adds:
   bindings, as a type that names the variable does. Where a call gives it
   another value it follows the next, and with none left it is a value with no
   name.
+- An index at a log is `join(t0, entry)` from the head on, `t0` its value at
+  the entry and `entry` the part, the unit at the entry: a log only grows, so
+  the paths begin at `t0`. A step that reads the index reads `t0` under what
+  the turns add, and keeps nothing for it.
 - What the body asks at a call waits on what the call gives. The body is read
   once, with the opened parts as unknowns. Which order the calls are met in
   changes nothing.

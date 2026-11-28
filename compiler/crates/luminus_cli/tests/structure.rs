@@ -1756,6 +1756,10 @@ const DECIDERS: &[Decider] = &[
                 "a part read back over a variable where every end agrees",
             ),
             (
+                "luminus_elaborator/src/log_entries.rs free converts",
+                "the taking off of a log's start where a meeting or a head decides its parts by it",
+            ),
+            (
                 "luminus_elaborator/src/meetings.rs free logged",
                 "the starts of a log that keep as much, one where their indices are one",
             ),

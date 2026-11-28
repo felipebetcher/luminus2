@@ -815,6 +815,7 @@ fn entries_left(
             ];
             taken.push(crate::log_entries::taken_off(
                 check,
+                crate::shapes::Stands::AsItStands,
                 &log,
                 start,
                 (index, &path),

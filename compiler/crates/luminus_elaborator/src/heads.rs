@@ -11,6 +11,18 @@
 //! body is walked, to the tuple of their types, as a lambda's environment
 //! is (`environment.rs`).
 //!
+//! **Logs** (`language/syntax.md`, Where paths meet, Logs). An argument
+//! that is a log of the token's former is `join(t0, E)` at the head, `t0`
+//! the index at the entry and the part `E` what the turns added, since a
+//! log only grows (`loops.rs`, `Parted::argument_of`): so a step that reads
+//! the index reads the entry's under the part, and no step keeps the part
+//! for reading `t0`. The value of `E` at the entry is the unit, and at
+//! each call the call's index with `t0` taken off, as it stands
+//! (`log_entries::taken_off`, `grown`); the token the entry and each call
+//! give is cast along the laws that took it (`Answered`, `entry_casts`).
+//! A call whose index does not hold `t0` so is LUS2001 there. `E` is then
+//! decided as any part.
+//!
 //! **One walk.** The body is walked once with the parts as unknowns. A
 //! step that compares a part with a value fixes it to that value, as any
 //! unknown is fixed; a step that must read a part it cannot fix waits on
@@ -130,7 +142,15 @@ pub(crate) struct Part<'s> {
     /// of their bindings: the name, the local around the loop, and the view
     /// of its type where its number is the part.
     pub(crate) follows: Follows<'s>,
+    /// Where the argument is a log of the token's former, the log and its
+    /// index at the entry, `t0`: the argument is `join(t0, part)`, the part
+    /// what the turns added, the unit at the entry, and at each call its
+    /// index taken `t0` off.
+    pub(crate) log: Option<LogStart>,
 }
+
+/// A log of a value carried and its index at the entry, `t0`.
+pub(crate) type LogStart = (crate::log_entries::Log, Value);
 
 /// The body of the loop as the decision reads it: how the scope around
 /// reads over its binders (the binders a call gives, the first at
@@ -147,10 +167,17 @@ struct Body {
 /// it, and the value of each part there, none where no token answers.
 struct Path {
     at: Option<Unknown>,
-    /// The token that answers each value carried with parts, by its place.
-    answers: Vec<(usize, crate::tokens::Held)>,
+    /// The token that answers each value carried with parts, by its place,
+    /// with the casts that show its index at each log is `join(t0, part)`.
+    answers: Vec<Answered>,
     values: Vec<Option<Value>>,
 }
+
+/// The token that answers a value carried with parts on a path: the
+/// value's place, the token, and the casts along a log's laws that make
+/// its type the binder's (`log_entries::taken_off`), none where every step
+/// converts.
+pub(crate) type Answered = (usize, crate::tokens::Held, Vec<crate::casts::Along>);
 
 /// What a part is.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -222,11 +249,12 @@ pub(crate) fn waited_on(check: &Elaborator<'_>, head: usize) -> Option<Unknown> 
         .map(|(_, unknown)| unknown)
 }
 
-/// A call of the loop, a path of its head: which token answers each
-/// value carried that has parts, and the value of each part there. The
-/// answer is the path's place; where the call stands is told once it
+/// A call of the loop at `node`, a path of its head: which token answers
+/// each value carried that has parts, and the value of each part there,
+/// LUS2001 where an index at a log does not hold the entry's. The answer
+/// is the path's place; where the call stands is told once it
 /// waits (`stands`).
-pub(crate) fn path(check: &mut Elaborator<'_>, head: usize) -> Elab<usize> {
+pub(crate) fn path(check: &mut Elaborator<'_>, node: Node, head: usize) -> Elab<usize> {
     // What the path leaves is read here, so a request on it that waits
     // is answered first (`tokens/waiting.rs`, `pressed`).
     crate::tokens::pressed(check)?;
@@ -245,28 +273,48 @@ pub(crate) fn path(check: &mut Elaborator<'_>, head: usize) -> Elab<usize> {
         }
         answers.push((index, held));
     }
-    let parts: Vec<(usize, u32)> = check.elaboration.heads[head]
+    let parts: Vec<(usize, u32, Option<LogStart>)> = check.elaboration.heads[head]
         .parts
         .iter()
-        .map(|part| (part.carried, part.argument))
+        .map(|part| (part.carried, part.argument, part.log))
         .collect();
     let mut values = Vec::with_capacity(parts.len());
-    for (carried, argument) in parts {
+    let mut casts: Vec<(usize, Vec<crate::casts::Along>)> = Vec::new();
+    for (carried, argument, log) in parts {
         let held = answers
             .iter()
             .find(|(index, _)| *index == carried)
             .and_then(|(_, held)| held.as_ref());
-        values.push(match held {
-            Some(held) => {
-                crate::meetings::part_at(check, held.type_, &[argument])?.map(|(value, _)| value)
+        let Some(held) = held else {
+            values.push(None);
+            continue;
+        };
+        let value =
+            crate::meetings::part_at(check, held.type_, &[argument])?.map(|(value, _)| value);
+        values.push(match (value, log) {
+            (Some(index), Some((log, start))) => {
+                let Some(taken) = grown(check, (&log, start), index, argument)? else {
+                    let at = at_node(node);
+                    return Err(crate::log_entries::not_held(check, at, (index, start)));
+                };
+                casts.push((carried, taken.steps));
+                Some(taken.entry)
             }
-            None => None,
+            (value, _) => value,
         });
     }
     let paths = &mut check.elaboration.heads[head].paths;
     let answers = answers
         .into_iter()
-        .filter_map(|(index, held)| held.map(|held| (index, held)))
+        .filter_map(|(index, held)| {
+            let held = held?;
+            let steps = casts
+                .iter()
+                .filter(|(of, _)| *of == index)
+                .flat_map(|(_, steps)| steps.iter().cloned())
+                .collect();
+            Some((index, held, steps))
+        })
         .collect();
     paths.push(Path {
         at: None,
@@ -276,15 +324,53 @@ pub(crate) fn path(check: &mut Elaborator<'_>, head: usize) -> Elab<usize> {
     Ok(paths.len() - 1)
 }
 
+/// What a path's index at a log added to the index at the entry, as it
+/// stands (`log_entries::taken_off`): the head decides the part by it.
+fn grown(
+    check: &mut Elaborator<'_>,
+    (log, start): (&crate::log_entries::Log, Value),
+    index: Value,
+    argument: u32,
+) -> Elab<Option<crate::log_entries::Taken>> {
+    let path = [
+        luminus_kernel::Step::Unfold,
+        luminus_kernel::Step::Argument(argument),
+    ];
+    let stands = crate::shapes::Stands::AsItStands;
+    crate::log_entries::taken_off(check, stands, log, start, (index, &path))
+}
+
 /// The token that answered each value carried with parts on a path, by
-/// the value's place: the call gives it, cast where its type is proved
-/// the binder's (`expression::checked`).
-pub(crate) fn answers(
-    check: &Elaborator<'_>,
-    head: usize,
-    path: usize,
-) -> Vec<(usize, crate::tokens::Held)> {
+/// the value's place: the call gives it, cast along a log's laws, and
+/// where its type is proved the binder's (`expression::checked`).
+pub(crate) fn answers(check: &Elaborator<'_>, head: usize, path: usize) -> Vec<Answered> {
     check.elaboration.heads[head].paths[path].answers.clone()
+}
+
+/// What the entry gives each value carried with a log, as a call does: the
+/// casts that show the index there, `t0`, is `join(t0, unit)`, where that
+/// does not convert (`log_entries::taken_off`).
+pub(crate) fn entry_casts(
+    check: &mut Elaborator<'_>,
+    head: usize,
+) -> Elab<Vec<(usize, Vec<crate::casts::Along>)>> {
+    let parts: Vec<(usize, u32, Option<LogStart>)> = check.elaboration.heads[head]
+        .parts
+        .iter()
+        .map(|part| (part.carried, part.argument, part.log))
+        .collect();
+    let mut casts = Vec::new();
+    for (carried, argument, log) in parts {
+        let Some((log, start)) = log else {
+            continue;
+        };
+        if let Some(taken) = grown(check, (&log, start), start, argument)?
+            && !taken.steps.is_empty()
+        {
+            casts.push((carried, taken.steps));
+        }
+    }
+    Ok(casts)
 }
 
 /// Where a path's call stands: the unknown that stands for it, which

@@ -127,7 +127,8 @@ it is for, the rule it runs, its cost and what it does not read yet.
   (`Signature`), which serves a function in a body and a member of its
   own alike, and the one driver of the rule of a function (`driven`).
 - `heads`: the head of a loop, where its entry and its calls meet: a
-  part of the type of each value carried with parts is an unknown, the
+  part of the type of each value carried with parts is an unknown, at a
+  log what the turns add to the index at the entry (`Part::log`), the
   body is walked once, each call is a path that waits (`walk.rs`,
   `Step::Turn`), and once the body is walked each part is decided over
   the paths, kept, following a written variable or opened, and the calls
@@ -166,8 +167,8 @@ it is for, the rule it runs, its cost and what it does not read yet.
   the logs of a token's former (`stated`, read by `logs_of` and
   `declares_log`); and the taking off of the start of a log from an
   index (`taken_off`), which the search reads where a type asks entries
-  to be found (`answers`) and a meeting where an index differs
-  (`meetings.rs`).
+  to be found (`answers`), where the step stands, and a meeting where an
+  index differs and a loop's head at each call, as it stands.
 - `logs`: what the elaboration of a block appends, held in one value so
   that an attempt given up drops all of it.
 - `loops`: a `loop`, a function in a body that calls itself, the

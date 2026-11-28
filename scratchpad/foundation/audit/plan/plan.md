@@ -223,33 +223,6 @@ and what is left.
 - **Size.** L+, about 4,000 lines (`s3 f5`: "large, but it replaces the
   rounds").
 
-#### 42. Logs and the trace
-
-- **Subject.** 1.10's logs:
-  - `log(binder = monoid)`, with a trait `Monoid` (a role) whose instance
-    holds the operation and its laws, and an `opposite` for `Effects`
-    (unit 1b);
-  - a log carried at a meeting by taking the entry off its end;
-  - the `did` of `Effects(append(did, done))` found;
-  - a function writing a log stands where its entries are asked.
-- **Compiler.** The log rule in `meetings.rs`, used by unit 15's
-  meetings and unit 41's loops.
-- **Rows.**
-  - a1.20: `a1/p2/attribute_log.lus`.
-  - a1.26: `a1/p2/written_log.lus`.
-  - a2.18: `a2/p2/meet_log.lus`.
-  - a2.19: `Effects` with its log.
-  - a3.28: a loop over the `Effects`.
-  - a5.44: `a5/m2/trace.lus`.
-- **From unit 1.** `attributes::read` checks `log`'s place and arguments, then
-  stops with LUS9004 (unit 2). This unit replaces that with the meaning,
-  and checks the semantic half of the place: a former of class `tracked`.
-  `Declared::Sort { class, .. }` already carries it.
-- **Library and model.** `Monoid` and its instances; `log` on `Effects`
-  and `ArrayList`.
-- **Needs.** Unit 41.
-- **Size.** M, about 2,500 lines.
-
 #### 44. Waits, part one: obligations, signals, the wait
 
 - **From unit 43.** A local function with a key binder that calls itself
@@ -865,7 +838,6 @@ unit not yet done. These are starting points, not answers.
 | 38 | rustc MIR's `Downcast` projection and `SetDiscriminant`. RefinedC on tagged unions. |
 | 39 | rustc's layout of niches (`rustc_abi`, `Scalar` valid ranges). |
 | 41 | Liquid Types (Rondon, Kawaguchi and Jhala, PLDI 2008). Kildall's dataflow (`s3 f5`). |
-| 42 | Anti-unification modulo associativity and unit (Cerna and Kutsia 2020). |
 | 43 | Lean's `GuessLex`. Size-change termination (Lee, Jones and Ben-Amram). |
 | 44, 45 | Reinhard and Jacobs, *Ghost Signals* (CAV 2021). Jacobs, ISoLA 2020. `model/theories/waits/`. |
 | 46 | The global universe-constraint graphs of Rocq and Lean, checked by lookup. |

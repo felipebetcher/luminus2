@@ -27,17 +27,50 @@
 //!    entries are `b` where `a` is `t`, else `join(e, b)` by associativity.
 //! 3. `x` is an application with one argument of the type of the index
 //!    from which `t` is taken: the entries are `x` with that argument's
-//!    entries in its place, where `join(t, them)` converts with `x` with
-//!    that argument written as `join(t, e)`. So `.Prepend(.Put, done)`,
-//!    one step of `append` on what the program wrote, never on `t`.
+//!    entries in its place, where `join(t, x[v])` converts with
+//!    `x[join(t, v)]` for a variable `v`: the operation computes through
+//!    the layer whatever the entries below are, a part not decided yet
+//!    among them. So `.Prepend(.Put, done)`, one step of `append` on what
+//!    the program wrote, never on `t`.
 //!
-//! Anything else holds no `t` that way, and the caller says so. Each step
+//! Anything else holds no `t` that way, and the caller says so: LUS2001,
+//! a log only grows (`not_held`), where a type asks the entries, at the
+//! end of a meeting whose index differs, and at a call of a loop. That is
+//! the elaborator's rule alone: the kernel reads no log, a function that
+//! resets one is a valid declaration, and what the kernel holds is that
+//! each cast the taking off writes is one. Each step
 //! that uses a law is a cast of the token at the place in its type where
 //! the law applies, with the law applied there as its proof
 //! (`casts::cast_along`); a step by conversion writes nothing. The kernel
 //! types each cast, so the walk is trusted for nothing. In a free monoid,
 //! as a log of lists is, the entries are unique: left division. The
 //! arguments are tried in their order, so no order of paths chooses.
+//! The search reads each layer where its step stands, keeping a part of a
+//! loop's head its answer rests on; a meeting and a loop's head read it
+//! as it stands, since they decide those parts by what it gives
+//! (`taken_off`).
+//!
+//! No comparison fixes the entries a type leaves open: `append(d, done)`
+//! against an index computes on what was added, as far as the
+//! constructors the program wrote go, so `d` is never solved by unifying
+//! the two. The search and a meeting give the entries the taking off
+//! found (`tokens/mod.rs`, `found_for_last`; `meetings.rs`, `opened_at`).
+//!
+//! Sources. Generalization modulo associativity and unit is finitary,
+//! not unitary (Cerna and Kutsia, "Unital anti-unification: type and
+//! algorithms", FSCD 2020), so a search would have to choose; a log is
+//! anchored at a known start, and what is left is one left division in
+//! a free monoid, found by a walk. CompCert's traces (`common/Events.v`,
+//! `E0`, `Eapp` and their three laws, the tactic `traceEq`) rewrite both
+//! sides blindly; here one side is the start, so the walk reassociates
+//! only where it is and writes proofs the kernel checks. Mathlib's
+//! `Monoid` and `MulOpposite` hold the laws as fields and the opposite as
+//! a definition, as `Monoid` and `opposite` of the prelude do. Iris's
+//! monotone lists (`mono_list`) and Ley-Wild and Nanevski's subjective
+//! histories (POPL 2013) hold "a log only grows" as ghost state; here it
+//! is in the index of a token, and the meeting and the loop's head
+//! (`heads.rs`, `join(t0, E)`, a one-step widening of an append-only
+//! summary) are what those leave to a written invariant.
 //!
 //! Time: for each log, the walk of the former's binders up to the one
 //! named, and the check of its value. A taking off is O(the layers of `x`
@@ -51,6 +84,7 @@ use luminus_terms::{Kind, Member, Read as _, Target};
 
 use crate::elaboration::{Elab, Elaborator, Stop};
 use crate::roles::Role;
+use crate::shapes::Stands;
 
 /// Writes the monoid of each log the attribute at `node` names and states
 /// the log on the former, whose type is `type_`. A name that is no binder
@@ -257,6 +291,13 @@ pub(crate) fn declares_log(check: &mut Elaborator<'_>, type_: Value) -> Elab<boo
     Ok(stated(check, type_)?.is_some_and(|(_, _, logs)| !logs.is_empty()))
 }
 
+impl Log {
+    /// The unit of its monoid.
+    pub(crate) fn unit(&self) -> Value {
+        self.unit
+    }
+}
+
 /// The logs the former of a token type declares, at its arguments; none
 /// for a type that is no former applied. O(the logs, and the binders
 /// before each).
@@ -320,13 +361,14 @@ pub(crate) type Placed = (usize, Value);
 /// their positions and values.
 pub(crate) fn as_join(
     check: &mut Elaborator<'_>,
+    stands: Stands,
     log: &Log,
     value: Value,
 ) -> Elab<Option<(Placed, Placed)>> {
     let Some((_, arguments)) = check.application(value)? else {
         return Ok(None);
     };
-    let of_index = indexed(check, log, &arguments)?;
+    let of_index = indexed(check, stands, log, &arguments)?;
     for &first in &of_index {
         for &second in &of_index {
             if first == second {
@@ -334,7 +376,7 @@ pub(crate) fn as_join(
             }
             let (a, b) = (arguments[first], arguments[second]);
             let join = joined(check, log, a, b)?;
-            if check.converts_as_it_stands(join, value)? {
+            if converts(check, stands, join, value)? {
                 return Ok(Some(((first, a), (second, b))));
             }
         }
@@ -343,11 +385,16 @@ pub(crate) fn as_join(
 }
 
 /// The positions of the arguments of the index's type.
-fn indexed(check: &mut Elaborator<'_>, log: &Log, arguments: &[Value]) -> Elab<Vec<usize>> {
+fn indexed(
+    check: &mut Elaborator<'_>,
+    stands: Stands,
+    log: &Log,
+    arguments: &[Value],
+) -> Elab<Vec<usize>> {
     let mut positions = Vec::with_capacity(arguments.len());
     for (position, &argument) in arguments.iter().enumerate() {
         if let Some(type_) = check.type_of_value(argument)?
-            && check.converts_as_it_stands(type_, log.of)?
+            && converts(check, stands, type_, log.of)?
         {
             positions.push(position);
         }
@@ -357,21 +404,39 @@ fn indexed(check: &mut Elaborator<'_>, log: &Log, arguments: &[Value]) -> Elab<V
 
 /// The entries `index` adds to `start` (the top of this module), with
 /// the casts at `path`, the place of the index in the token's type, that
-/// show it is `join(start, entries)`; none where it is not so.
+/// show it is `join(start, entries)`; none where it is not so. Read where
+/// `stands` says: where the step stands for the search, which chooses a
+/// candidate by it, so a part of a loop's head it rests on is kept; as it
+/// stands where a meeting or a loop's head decides its parts by what it
+/// gives, so a part it would rest on is not known to be the start there
+/// and stays to decide.
 pub(crate) fn taken_off(
     check: &mut Elaborator<'_>,
+    stands: Stands,
     log: &Log,
     start: Value,
     (index, path): (Value, &[Step]),
 ) -> Elab<Option<Taken>> {
-    crate::heads::where_it_stands(check, |check| {
+    let taking = |check: &mut Elaborator<'_>| {
         let mut steps = Vec::new();
-        let entry = check.nested(|check| layer(check, log, start, (index, path), &mut steps))?;
-        Ok(entry.map(|entry| Taken {
-            entry,
-            steps: steps.clone(),
-        }))
-    })
+        let entry =
+            check.nested(|check| layer(check, stands, log, start, (index, path), &mut steps))?;
+        Ok(entry.map(|entry| Taken { entry, steps }))
+    };
+    match stands {
+        Stands::AsItStands => taking(check),
+        Stands::WhereTheStepStands => crate::heads::where_it_stands(check, taking),
+    }
+}
+
+/// Whether two values convert, read where `stands` says: where the step
+/// stands, through the door that keeps a part of a loop's head the answer
+/// rests on; as it stands, with such a part counted as differing.
+fn converts(check: &mut Elaborator<'_>, stands: Stands, left: Value, right: Value) -> Elab<bool> {
+    match stands {
+        Stands::AsItStands => check.converts_with_parts_open(left, right),
+        Stands::WhereTheStepStands => check.converts_as_it_stands(left, right),
+    }
 }
 
 /// How a candidate's index at a log answers a request's.
@@ -398,14 +463,15 @@ pub(crate) fn answers(
     (asked, theirs): (Value, Value),
     bound: &mut crate::tokens::Bound,
 ) -> Elab<Answers> {
-    let Some(((_, start), (at, rest))) = as_join(check, log, asked)? else {
+    let stands = Stands::WhereTheStepStands;
+    let Some(((_, start), (at, rest))) = as_join(check, stands, log, asked)? else {
         return Ok(Answers::NoJoin);
     };
     if crate::tokens::is_open(check, start)? {
         return Ok(Answers::NoJoin);
     }
     let path = [Step::Unfold, Step::Argument(log.position as u32)];
-    let Some(taken) = taken_off(check, log, start, (theirs, &path))? else {
+    let Some(taken) = taken_off(check, stands, log, start, (theirs, &path))? else {
         return Ok(Answers::NotHeld(start));
     };
     if crate::tokens::matching(check, rest, taken.entry, bound)? == crate::tokens::Matched::No {
@@ -440,15 +506,16 @@ pub(crate) fn not_held(
 /// added to `steps`.
 fn layer(
     check: &mut Elaborator<'_>,
+    stands: Stands,
     log: &Log,
     start: Value,
     (index, path): (Value, &[Step]),
     steps: &mut Vec<crate::casts::Along>,
 ) -> Elab<Option<Value>> {
     // The start itself: nothing was added.
-    if check.converts_as_it_stands(index, start)? {
+    if converts(check, stands, index, start)? {
         let whole = joined(check, log, start, log.unit)?;
-        if !check.converts_as_it_stands(whole, index)? {
+        if !converts(check, stands, whole, index)? {
             let (proof, _) = crate::unify::applied(
                 check,
                 luminus_kernel::Callee::Value(log.unit_right),
@@ -467,8 +534,8 @@ fn layer(
         return Ok(None);
     };
     // A join: the start is taken off its left side.
-    if let Some(((left, a), (_, b))) = as_join(check, log, index)? {
-        if check.converts_as_it_stands(a, start)? {
+    if let Some(((left, a), (_, b))) = as_join(check, stands, log, index)? {
+        if converts(check, stands, a, start)? {
             return Ok(Some(b));
         }
         let inner: Vec<Step> = path
@@ -476,7 +543,8 @@ fn layer(
             .copied()
             .chain([Step::Argument(left as u32)])
             .collect();
-        let Some(entry) = check.nested(|check| layer(check, log, start, (a, &inner), steps))?
+        let Some(entry) =
+            check.nested(|check| layer(check, stands, log, start, (a, &inner), steps))?
         else {
             return Ok(None);
         };
@@ -497,29 +565,29 @@ fn layer(
     }
     // One argument of the index's type holds the start: what the
     // operation computes on the constructors the program wrote.
-    for position in indexed(check, log, &arguments)? {
+    for position in indexed(check, stands, log, &arguments)? {
         let argument = arguments[position];
         let at = [Step::Argument(position as u32)];
         let inner: Vec<Step> = path.iter().copied().chain(at).collect();
         let mark = steps.len();
         let Some(entry) =
-            check.nested(|check| layer(check, log, start, (argument, &inner), steps))?
+            check.nested(|check| layer(check, stands, log, start, (argument, &inner), steps))?
         else {
             steps.truncate(mark);
             continue;
         };
-        let entries = check.replaced(index, &at, entry)?;
-        let whole = joined(check, log, start, entries)?;
-        // The index with that argument as the casts before leave it.
-        let left = match check.converts_as_it_stands(argument, start)? {
-            true => index,
-            false => {
-                let argument_joined = joined(check, log, start, entry)?;
-                check.replaced(index, &at, argument_joined)?
-            }
-        };
-        if check.converts_as_it_stands(whole, left)? {
-            return Ok(Some(entries));
+        // The operation computes through the layer the program wrote:
+        // `join(start, x[v]) = x[join(start, v)]` for a variable `v`, so for
+        // the entries below, whatever is not decided in them yet, and the
+        // index as the casts before leave it, `x[join(start, entry)]`, is
+        // the start joined with `x[entry]`.
+        let variable = Value::Local(check.proof_binder(log.of));
+        let over = check.replaced(index, &at, variable)?;
+        let whole = joined(check, log, start, over)?;
+        let variable_joined = joined(check, log, start, variable)?;
+        let through = check.replaced(index, &at, variable_joined)?;
+        if converts(check, stands, whole, through)? {
+            return Ok(Some(check.replaced(index, &at, entry)?));
         }
         steps.truncate(mark);
     }

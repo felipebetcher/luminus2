@@ -260,7 +260,7 @@ pub(crate) fn comes_back<'s>(
     }
     let call = match head {
         Some(head) => {
-            let path = crate::heads::path(check, head)?;
+            let path = crate::heads::path(check, node, head)?;
             call_on_path(check, node, (head, path, Some(*entries)))?
         }
         None => call_loop(check, node, of, Some(*entries))?,
@@ -385,7 +385,7 @@ pub(crate) fn jumped<'s>(
         && crate::heads::waits(check, head)
         && let Some(on) = crate::heads::waited_on(check, head)
     {
-        let path = crate::heads::path(check, head)?;
+        let path = crate::heads::path(check, node, head)?;
         let step = crate::walk::Step::Turn {
             node,
             head,
@@ -403,7 +403,7 @@ pub(crate) fn jumped<'s>(
     // A head a call that comes back decided already gives this call its
     // path at once.
     if let Some(head) = check.elaboration.context.get::<InWork>(jump.of).head {
-        let path = crate::heads::path(check, head)?;
+        let path = crate::heads::path(check, node, head)?;
         return turned(check, node, (head, path, Some(jump.entries)), expected);
     }
     let typed = call_loop(check, node, jump.of, Some(jump.entries))?;
@@ -447,7 +447,7 @@ fn call_join<'s>(
     check: &mut Elaborator<'s>,
     node: Node,
     (join, written, carried): (luminus_kernel::Local, &[&'s str], &[Handed<'s>]),
-    (opened, answered): (Option<Operand>, Vec<(usize, crate::tokens::Held)>),
+    (opened, answered): (Option<Operand>, Vec<crate::heads::Answered>),
     entries: Option<Children<'s>>,
 ) -> Elab<Typed> {
     let statement = check.elaboration.statement;
@@ -962,6 +962,22 @@ struct Parted<'s> {
     types: Vec<Value>,
     follows: Vec<crate::heads::Follows<'s>>,
     parts: Vec<bool>,
+    /// For each argument, the log its former declares there, if any: the
+    /// part is then what the turns add to the index at the entry
+    /// (`heads.rs`, `Part::log`).
+    logs: Vec<Option<crate::log_entries::Log>>,
+}
+
+impl Parted<'_> {
+    /// The argument at `position` of the carried type over the binders,
+    /// given its part there: the part itself, or at a log the index at
+    /// the entry joined with it, since a log only grows.
+    fn argument_of(&self, check: &mut Elaborator<'_>, position: usize, part: Value) -> Elab<Value> {
+        match self.logs[position] {
+            Some(log) => crate::log_entries::joined(check, &log, self.arguments[position], part),
+            None => Ok(part),
+        }
+    }
 }
 
 /// The values a loop carries whose types have parts (`Parted`): each token
@@ -999,11 +1015,20 @@ fn parted<'s>(
             continue;
         };
         let types = crate::meetings::argument_types(check, type_, &arguments)?;
+        let declared = crate::log_entries::logs_of(check, type_)?;
         let mut follows = Vec::with_capacity(arguments.len());
         let mut parts = Vec::with_capacity(arguments.len());
-        for (&argument, &of) in arguments.iter().zip(&types) {
-            follows.push(followed(check, written, argument, of)?);
+        let mut logs = Vec::with_capacity(arguments.len());
+        for (position, (&argument, &of)) in arguments.iter().zip(&types).enumerate() {
+            let log = declared
+                .iter()
+                .find(|log| log.position == position)
+                .copied();
+            // What the turns add starts as the unit.
+            let start = log.map_or(argument, |log| log.unit());
+            follows.push(followed(check, written, start, of)?);
             parts.push(!matches!(check.weak_head(of)?, Value::Sort(..)));
+            logs.push(log);
         }
         if parts.iter().any(|&part| part) {
             parted.push(Parted {
@@ -1012,6 +1037,7 @@ fn parted<'s>(
                 types,
                 follows,
                 parts,
+                logs,
             });
         }
     }
@@ -1139,7 +1165,8 @@ fn part_unknowns(
                     let argument = match before {
                         Some((_, part)) => {
                             let callee = luminus_kernel::Callee::Value(*part);
-                            crate::unify::applied(check, callee, &binders)?.0
+                            let applied = crate::unify::applied(check, callee, &binders)?.0;
+                            parted.argument_of(check, at, applied)?
                         }
                         None => {
                             let entry = parted.arguments[at];
@@ -1248,13 +1275,15 @@ fn signature<'s>(
                 values.push(None);
                 continue;
             };
+            let log = one.logs[argument].map(|log| (log, one.arguments[argument]));
             parts.push(crate::heads::Part {
                 carried: one.index,
                 argument: argument as u32,
                 unknown,
                 type_: one.types[argument],
-                entry: one.arguments[argument],
+                entry: log.map_or(one.arguments[argument], |(log, _)| log.unit()),
                 follows: one.follows[argument].clone(),
+                log,
             });
             values.push(Some(value));
         }
@@ -1304,10 +1333,13 @@ fn signature<'s>(
                     let value = check.value(&type_)?;
                     let mut arguments = crate::meetings::arguments(check, value)?
                         .ok_or(luminus_kernel::Wrong::Malformed)?;
-                    for (argument, part) in arguments.iter_mut().zip(&made[at]) {
+                    for (position, (argument, part)) in
+                        arguments.iter_mut().zip(&made[at]).enumerate()
+                    {
                         if let Some(part) = part {
                             let callee = luminus_kernel::Callee::Value(*part);
-                            *argument = crate::unify::applied(check, callee, &binders)?.0;
+                            let applied = crate::unify::applied(check, callee, &binders)?.0;
+                            *argument = parted[at].argument_of(check, position, applied)?;
                         }
                     }
                     let with = check
@@ -1579,7 +1611,7 @@ fn handed_operands<'s>(
     node: Node,
     written: &[&'s str],
     carried: &[Handed<'s>],
-    answered: &[(usize, crate::tokens::Held)],
+    answered: &[crate::heads::Answered],
 ) -> Elab<Vec<Operand>> {
     let mut operands: Vec<Operand> = Vec::new();
     for name in written {
@@ -1587,9 +1619,12 @@ fn handed_operands<'s>(
         operands.push(Operand::Walked { node, part });
     }
     for (index, &handed) in carried.iter().enumerate() {
-        let operand = match answered.iter().find(|(at, _)| *at == index) {
-            Some((_, held)) => {
-                let part = check.walked_apart(|check| crate::tokens::written(check, held))?;
+        let operand = match answered.iter().find(|(at, _, _)| *at == index) {
+            Some((_, held, steps)) => {
+                let part = check.walked_apart(|check| {
+                    let token = crate::tokens::written(check, held)?;
+                    crate::casts::cast_along(check, node, token, steps)
+                })?;
                 Operand::Walked { node, part }
             }
             None => carried_operand(check, node, handed)?,
@@ -1612,7 +1647,26 @@ fn call_loop_at_entry<'s>(
     let Value::Local(local) = join.join else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
-    let mut operands = handed_operands(check, node, written, carried, &[])?;
+    // The entry gives a value carried with a log cast to `join(t0, unit)`
+    // where that does not convert, as a call casts its own.
+    let mut answered = Vec::new();
+    if let Some(head) = join.head {
+        for (index, steps) in crate::heads::entry_casts(check, head)? {
+            let handed = carried[index];
+            if crate::writes::searched(check, handed)? {
+                continue;
+            }
+            let local = standing(check, handed)?;
+            let type_ = check.local_type(local);
+            let held = crate::tokens::Held {
+                local,
+                path: Vec::new(),
+                type_,
+            };
+            answered.push((index, held, steps));
+        }
+    }
+    let mut operands = handed_operands(check, node, written, carried, &answered)?;
     if let Some(head) = join.head {
         operands.insert(written.len(), opened_operand(check, node, head, None));
     }
