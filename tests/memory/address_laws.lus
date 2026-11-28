@@ -1,4 +1,19 @@
-(Pointer, at_offset, at_cell) = std.memory;
+(Pointer, at_offset, at_cell, size) = std.memory;
 nested = function (a: Pointer(Array(u64, 10)), i: Natural, j: Natural) -> Equal(at_offset(at_offset(a, i, count = 5), j, count = 2), at_offset(a, i + j, count = 2)) { .Reflexivity };
 whole = function (a: Pointer(Array(u64, 10))) -> Equal(at_offset(a, 0, count = 10), a) { .Reflexivity };
 cell = function (a: Pointer(Array(u64, 10)), i: Natural, j: Natural) -> Equal(at_cell(at_offset(a, i, count = 5), j), at_cell(a, i + j)) { .Reflexivity };
+
+// The laws of `retype` (`language/memory.md`, One address at another type):
+// a cell at its own type is the cell, by conversion, and so is its number at
+// any type; two retypes in a row are the second, and the first cells of an
+// array are its retype, which decided equality reads once it decides that
+// each is no larger, through the definitions that name them.
+(retype, address, Aligned) = std.memory;
+(bytes_of, value_at) = std.bytes;
+own_type = function (a: Pointer(u32)) -> Equal(retype(U = u32, at = a), a) { .Reflexivity };
+same_number = function (a: Pointer(u32)) -> address(at = bytes_of(at = a)) == address(at = a) { .Reflexivity };
+aligned_bytes = function (a: Pointer(u32), aligned: Aligned(u32, a)) -> Aligned(u32, bytes_of(at = a)) { aligned };
+twice = function (a: Pointer(u32)) -> Equal(retype(U = u16, at = retype(U = Array(Byte, 4), at = a)), retype(U = u16, at = a)) { _ };
+own_twice = function (a: Pointer(u32)) -> Equal(retype(U = u32, at = retype(U = Array(Byte, 4), at = a)), a) { _ };
+back = function (a: Pointer(u32)) -> Equal(value_at(T = u32, raw = bytes_of(at = a)), a) { _ };
+first_bytes = function (a: Pointer(u32)) -> Equal(at_offset(bytes_of(at = a), 0, count = size(u16)), retype(U = Array(Byte, size(u16)), at = a)) { _ };

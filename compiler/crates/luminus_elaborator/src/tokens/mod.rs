@@ -143,6 +143,7 @@ mod frozen;
 pub(crate) mod index;
 mod mend;
 mod moves;
+mod reinterpreted;
 mod report;
 mod request;
 mod sliced;

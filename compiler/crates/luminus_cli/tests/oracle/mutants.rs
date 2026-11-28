@@ -1385,12 +1385,17 @@ fn is_counted_place(block: &Block, seen: &Seen<'_>) -> bool {
         return false;
     };
     // A parameter of a constructor's former is given where nothing runs:
-    // the value holds its fields alone.
+    // the value holds its fields alone; and a field of a constructor of
+    // a `ghost type`, as `.Initialized(v)` of a `Content`, is erased.
     if let Form::Mention(target, _) = block.form(callee)
         && let Some((other, member)) = resolve(block, target)
         && let Some(Declaration::Constructor { former, .. }) = other.declaration(member)
         && let Some(Declaration::Former { parameters, .. }) = other.declaration(former)
-        && (position as u32) < parameters
+        && ((position as u32) < parameters
+            || matches!(
+                sort_class(other, former),
+                Some(Class::Ghost | Class::Proposition)
+            ))
     {
         return false;
     }

@@ -25,7 +25,8 @@ it is for, the rule it runs, its cost and what it does not read yet.
 - `actions`: which definitions of a block are actions, found once for the
   block from the reasons the rules logged.
 - `addresses`: an address as a root and its steps (a field of a
-  constructor, a cell, a range, a view, as the kernel reads them), the one place where the search tells
+  constructor, a cell, a range, a view, a cell at another type, as the
+  kernel reads them), the one place where the search tells
   two addresses apart: two steps by number or by decided arithmetic, the
   same, inside, covering, apart, overlapping or in doubt; and where each
   kind of step is cut and mended.
@@ -213,7 +214,9 @@ it is for, the rule it runs, its cost and what it does not read yet.
   (`address.rs`), the mend (`mend.rs`), the cut and the mend of a token
   of another former than `Access` through its instance of `Divisible`
   (`divided.rs`), the cut of an array by range and by cell through its
-  instance of `Sliceable` (`sliced.rs`), the moves of a view
+  instance of `Sliceable` (`sliced.rs`), a cell seen as its bytes and
+  back, and a narrower cell, through its instance of `Reinterpretable`
+  (`reinterpreted.rs`), the moves of a view
   (`viewed.rs`), a fact thawed (`frozen.rs`),
   the moves written, each a call through the instance of a trait of
   `memory.lus` at the token's former (`moves.rs`: `split`, `joined`,

@@ -201,12 +201,20 @@ pub(super) fn read(check: &mut Elaborator<'_>, type_: Value) -> Elab<Option<Aske
 }
 
 /// Whether an argument of a request is open, wholly or in part: it holds
-/// an unknown, or a binder of its call given last stands in it, as
-/// `.Initialized(v)` with `v` given last, which the token found fixes.
-/// O(the nodes of the argument down to what stands for a binder).
+/// an unknown that is no proof, or a binder of its call given last stands
+/// in it, as `.Initialized(v)` with `v` given last, which the token found
+/// fixes. A proof left open, as the `fits` of `retype(U = u16, at = a)`,
+/// fixes nothing: two proofs of one proposition are one. O(the nodes of
+/// the argument down to what stands for a binder).
 pub(super) fn is_open(check: &mut Elaborator<'_>, value: Value) -> Elab<bool> {
-    if check.holds_unknown(value)? {
-        return Ok(true);
+    for unknown in check.unknowns_held(value)? {
+        let proof = match check.entry_type(unknown) {
+            Some(type_) => check.is_proposition(type_)?,
+            None => false,
+        };
+        if !proof {
+            return Ok(true);
+        }
     }
     let forced = check.force(value)?;
     if super::stands_for_last(check, forced) {

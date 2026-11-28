@@ -67,7 +67,7 @@ pub(super) fn cut_by(
     let (from, count) = match step {
         Step::Range { from, count } => (from, Some(count)),
         Step::Cell(index) => (index, None),
-        Step::Field(_) | Step::View(_) => return Ok(None),
+        Step::Field(_) | Step::View(_) | Step::Retype(_) => return Ok(None),
     };
     let mut held = held;
     if array(check, &held)?.is_some_and(|array| array.cells.is_none()) {

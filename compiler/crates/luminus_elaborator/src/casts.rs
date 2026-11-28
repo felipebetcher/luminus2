@@ -611,6 +611,12 @@ pub(crate) fn cast_where_equal(
         if check.converts_as_it_stands(from_side, to_side)? {
             continue;
         }
+        // Where the two differ holds no unknown: what is cast there is
+        // fixed. An unknown elsewhere stands alike on both sides, and the
+        // family of the cast keeps it.
+        if check.holds_unknown(from_side)? || check.holds_unknown(to_side)? {
+            return Ok(Err(typed));
+        }
         let next = check.replaced(current, &path, to_side)?;
         let place = Value::Local(check.proof_binder(of));
         let family = (check.replaced(current, &path, place)?, place);
@@ -633,15 +639,17 @@ pub(crate) fn cast_where_equal(
     Ok(Ok(casts_over(check, node, &casts, typed)?))
 }
 
-/// Whether two types that differ hold no unknown, once those the
-/// comparison of the two fixes are solved: the pairs it leaves blocked
-/// beside where they differ, past every pair apart
+/// Whether two types that differ are one beside where they differ, once
+/// the unknowns the comparison of the two fixes are solved: the pairs it
+/// leaves blocked beside where they differ, past every pair apart
 /// (`Check::blocked_beside`), solved by the one function that solves
 /// from pairs (`unify.rs`, `undecided`). All of them or none: where a
-/// pair asked again comes out apart, or an unknown is left in either
-/// type, what was solved is given up, so what an unknown is solved with
-/// does not follow which pair came first. O(the comparison, and the
-/// pairs each solved or asked once for each unknown it waited on).
+/// pair asked again comes out apart or stays blocked, what was solved is
+/// given up, so what an unknown is solved with does not follow which
+/// pair came first. An unknown that stands alike on both sides blocks
+/// nothing, and where the two differ is read by the caller. O(the
+/// comparison, and the pairs each solved or asked once for each unknown
+/// it waited on).
 fn solved_beside(check: &mut Elaborator<'_>, found: Value, expected: Value) -> Elab<bool> {
     if !check.holds_unknown(found)? && !check.holds_unknown(expected)? {
         return Ok(true);
@@ -651,8 +659,7 @@ fn solved_beside(check: &mut Elaborator<'_>, found: Value, expected: Value) -> E
             Some(blocked) => crate::unify::undecided(check, blocked, None)?,
             None => Conversion::Equal,
         };
-        let left =
-            answer.differs() || check.holds_unknown(found)? || check.holds_unknown(expected)?;
+        let left = !matches!(answer, Conversion::Equal);
         Ok(if left {
             Tried::GivenUp(())
         } else {
