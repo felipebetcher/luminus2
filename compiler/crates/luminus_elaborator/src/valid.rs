@@ -668,6 +668,17 @@ impl Bytes {
                 _ => break,
             }
         }
+        // `append(written, stretch)` gives its written part a constructor
+        // at a time and stands as `append(.Nil, stretch)` after it.
+        while let Some(call) = crate::roles::library_call(check, rest, &[Role::Append])?
+            && let [_, left, right] = call[..]
+        {
+            let left = check.constructor_written(left)?;
+            match check.shape(left)?.0 {
+                Shape::Rigid(_, Some(fields)) if fields.count() == 1 => rest = right,
+                _ => break,
+            }
+        }
         let after = rest;
         let rest = match numbers_of(check, rest)? {
             Some(values) => Rest::Numbers(values),
@@ -734,12 +745,11 @@ fn numbers_of(check: &mut Elaborator<'_>, bytes: Value) -> Elab<Option<Value>> {
     let [_, list] = call[..] else {
         return Ok(None);
     };
-    let values = match crate::roles::library_call(check, list, &[Role::Numbers, Role::Map])?
-        .as_deref()
-    {
-        Some([values]) | Some([_, _, _, values]) => *values,
-        _ => return Ok(None),
-    };
+    let values =
+        match crate::roles::library_call(check, list, &[Role::Numbers, Role::Map])?.as_deref() {
+            Some([values]) | Some([_, _, _, values]) => *values,
+            _ => return Ok(None),
+        };
     let Some(numbers) = contents::library_value(check, Role::Numbers, &[values])? else {
         return Ok(None);
     };
@@ -869,7 +879,9 @@ fn value_here(
             };
             let value = match kind {
                 ScalarKind::Number { .. } => match integer(check, reading, held, &window)? {
-                    Some(value) if word_read(check, reading, (held, value), (start, size))? => {
+                    Some((value, numbers))
+                        if word_read(check, reading, (held, value, numbers), (start, size))? =>
+                    {
                         Some(value)
                     }
                     _ => None,
@@ -1151,15 +1163,15 @@ fn closed_bytes(check: &mut Elaborator<'_>, contents: &[Value]) -> Elab<Option<V
     Ok(Some(digits))
 }
 
-/// An integer of the type `held` from its bytes: `from_numbers` of the
-/// numbers written there, then of `take(k, drop(j, values))` of the
-/// stretch where the bytes reach it.
+/// An integer of the type `held` from its bytes, with the numbers it is
+/// read from: `from_numbers` of the numbers written there, then of
+/// `take(k, drop(j, values))` of the stretch where the bytes reach it.
 fn integer(
     check: &mut Elaborator<'_>,
     reading: &Reading<'_, '_>,
     held: Value,
     window: &Window,
-) -> Elab<Option<Value>> {
+) -> Elab<Option<(Value, Value)>> {
     let weak = check.weak_head(held)?;
     let (Shape::Rigid(_, Some(arguments)), _) = check.shape(weak)? else {
         return Ok(None);
@@ -1209,14 +1221,13 @@ fn integer(
     let Some(values) = list_value(check, word, &numbers, tail)? else {
         return Ok(None);
     };
-    Ok(Some(
-        crate::unify::applied(
-            check,
-            luminus_kernel::Callee::Value(from_numbers),
-            &[sign, width, values],
-        )?
-        .0,
-    ))
+    let value = crate::unify::applied(
+        check,
+        luminus_kernel::Callee::Value(from_numbers),
+        &[sign, width, values],
+    )?
+    .0;
+    Ok(Some((value, values)))
 }
 
 /// The values of the stretch from `at`, `count` of them:
@@ -1243,11 +1254,15 @@ fn stretch_window(
 /// a part of the goal the rules of the library prove, kept as a
 /// hypothesis of the fields: `rep` gives the word only where a rule that
 /// compares opens it, so the closure meets the word, and the rules on it,
-/// through this equation.
+/// through this equation. `x` is `from_numbers` of `values`, so the two
+/// sides are each the contents of `numbers(values)`, two parts asked
+/// first and given to it: the window by computation and the rules of
+/// `map`, the word by the rule that numbers of the count of a width are
+/// the bytes of the integer they make.
 fn word_read(
     check: &mut Elaborator<'_>,
     reading: &mut Reading<'_, '_>,
-    (held, value): (Value, Value),
+    (held, value, values): (Value, Value, Value),
     (start, size): (u64, u64),
 ) -> Elab<bool> {
     let weak = check.weak_head(held)?;
@@ -1274,18 +1289,35 @@ fn word_read(
         natural(check, reading.natural, start)?,
         natural(check, reading.natural, size)?,
     );
-    let (Some(dropped), Some(word)) = (
+    let (Some(dropped), Some(word), Some(numbers)) = (
         contents::library_value(check, Role::Drop, &[content, start, reading.read])?,
         contents::library_value(check, Role::FixedIntegerBytes, &[sign, width, value])?,
+        contents::library_value(check, Role::Numbers, &[values])?,
     ) else {
         return Ok(false);
     };
-    let (Some(window), Some(word)) = (
+    let (Some(window), Some(word), Some(numbers)) = (
         contents::library_value(check, Role::Take, &[content, size, dropped])?,
         contents::library_value(check, Role::Contents, &[byte, word])?,
+        contents::library_value(check, Role::Contents, &[byte, numbers])?,
     ) else {
         return Ok(false);
     };
+    let mut known = Vec::with_capacity(2);
+    for side in [window, word] {
+        let Some(equation) =
+            crate::casts::equation_goal(check, reading.goal.at(), [list, side, numbers])?
+        else {
+            return Ok(false);
+        };
+        let Ok(proof) = reading
+            .goal
+            .named_part(check, equation, &known, reading.steps)?
+        else {
+            return Ok(false);
+        };
+        known.push((proof, equation));
+    }
     let Some(equation) =
         crate::casts::equation_goal(check, reading.goal.at(), [list, window, word])?
     else {
@@ -1293,7 +1325,7 @@ fn word_read(
     };
     let Ok(proof) = reading
         .goal
-        .named_part(check, equation, &[], reading.steps)?
+        .named_part(check, equation, &known, reading.steps)?
     else {
         return Ok(false);
     };

@@ -1856,39 +1856,72 @@ fn intern_level<'s>(
 }
 
 /// The calls written inside a value whose head has a rule with a
-/// condition and that compute to a value form, each a node of its own as
-/// it stands, given to the closure as equal to what it computes to
-/// (`.Reflexivity`, the two convert). A value is interned as it
-/// computes, so a call it computes past, as
+/// condition, and the calls written around them, that compute to a value
+/// form, each a node of its own as it stands, given to the closure as
+/// equal to what it computes to (`.Reflexivity`, the two convert). A
+/// value is interned as it computes, so a call it computes past, as
 /// `fixed_integer_bytes(from_numbers(s, w, values))`, which opens to its
 /// bytes, would otherwise be no node, and the rules with a condition,
 /// matched at the nodes that are calls (`conditional.rs`), would never
 /// meet it: the terms of the problem, the sides of the goal and of the
 /// equations in scope, are the triggers, as an SMT solver instantiates at
-/// the terms it was given. A value is looked at once a reader. O(the
-/// calls written, through the arguments of calls and constructors), in a
-/// loop.
+/// the terms it was given. A call around one, as `contents(..)` of it,
+/// is a node too, so that what an instance says of the call inside is
+/// carried to it by congruence. A value is looked at once a reader.
+/// O(the calls written, through the arguments of calls and
+/// constructors), in a loop.
 fn written_calls(check: &mut Elaborator<'_>, reader: &mut Reader, value: Value) -> Elab<()> {
-    let mut work = vec![value];
-    while let Some(value) = work.pop() {
-        let value = check.read_through(value)?;
-        if !reader.written.insert(value) {
-            continue;
-        }
-        let arguments = match check.shape(value)?.0 {
-            Shape::Rigid(_, Some(arguments)) => arguments,
-            Shape::Neutral(neutral) => match called(check, neutral) {
-                Some((_, _, arguments)) => arguments,
-                None => continue,
-            },
-            _ => continue,
+    // Each value is looked at before its arguments and decided after
+    // them: a call is a node where its head has a rule with a condition
+    // or an argument holds one that does.
+    enum Visit {
+        Enter(Value),
+        Leave(Value, usize),
+    }
+    let mut work = vec![Visit::Enter(value)];
+    // Whether each value left holds a call with a rule with a condition.
+    let mut holds: Vec<bool> = Vec::new();
+    while let Some(visit) = work.pop() {
+        let value = match visit {
+            Visit::Enter(value) => {
+                let value = check.read_through(value)?;
+                if !reader.written.insert(value) {
+                    holds.push(false);
+                    continue;
+                }
+                let arguments = match check.shape(value)?.0 {
+                    Shape::Rigid(_, Some(arguments)) => arguments,
+                    Shape::Neutral(neutral) => match called(check, neutral) {
+                        Some((_, _, arguments)) => arguments,
+                        None => {
+                            holds.push(false);
+                            continue;
+                        }
+                    },
+                    _ => {
+                        holds.push(false);
+                        continue;
+                    }
+                };
+                work.push(Visit::Leave(value, arguments.count()));
+                for position in 0..arguments.count() {
+                    work.push(Visit::Enter(check.argument_at(arguments, position)?));
+                }
+                continue;
+            }
+            Visit::Leave(value, count) => {
+                let below = holds.split_off(holds.len() - count);
+                let own = check.has_conditional_rule(value);
+                holds.push(own || below.contains(&true));
+                if !own && !below.contains(&true) {
+                    continue;
+                }
+                value
+            }
         };
-        for position in 0..arguments.count() {
-            work.push(check.argument_at(arguments, position)?);
-        }
         // A number the arithmetic reads by its operation stays its call
         // already (`computed`).
-        if !check.has_conditional_rule(value) || check.is_number_operation(value)? {
+        if check.is_number_operation(value)? {
             continue;
         }
         let Some(type_) = check.type_of_value(value)? else {
@@ -2037,15 +2070,7 @@ fn call_node(
                         return Ok(None);
                     }
                     nodes.push(intern(check, reader, argument, argument_type)?);
-                    if let Err(e) = crate::unify::give_fitted(check, &mut telescope, argument) {
-                        let a = crate::printer::printed(check, callee_type);
-                        let b = crate::printer::printed(check, argument_type);
-                        let c = crate::printer::printed(check, argument);
-                        let d = check.type_of_value(argument)?.map(|t| crate::printer::printed(check, t));
-                        let previous: Vec<String> = values.iter().map(|v| crate::printer::printed(check, *v)).collect();
-                        eprintln!("ZZCALL callee {a} at {b} arg {c} of {d:?} all {previous:?}");
-                        return Err(e.into());
-                    }
+                    crate::unify::give_fitted(check, &mut telescope, argument)?;
                 }
             }
             let node = reader.closure.apply(head, &nodes);
