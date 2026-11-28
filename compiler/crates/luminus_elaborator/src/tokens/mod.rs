@@ -981,7 +981,11 @@ pub(super) fn opened_content(check: &mut Elaborator<'_>, node: Node, head: &Head
         let Some([of, _, content, part]) = check.access_parts(held.type_)? else {
             continue;
         };
-        if !matches!(check.content_value(content)?, Some(Some(_))) {
+        // Only a cell whose record has a field that reaches the token is
+        // cut, so only its content is read, here (`heads::content_value`).
+        if !reaches(check, of, head, &mut Vec::new())?
+            || !matches!(crate::heads::content_value(check, content)?, Some(Some(_)))
+        {
             continue;
         }
         let whole = check.is_whole(held.type_, part)?;

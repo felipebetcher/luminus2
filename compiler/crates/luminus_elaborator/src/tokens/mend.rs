@@ -63,7 +63,7 @@ pub(super) fn mended_at(
                 let Some([_, _, content, _]) = check.access_parts(held.type_)? else {
                     return Err(luminus_kernel::Wrong::Malformed.into());
                 };
-                let now = check.content_value(content)?;
+                let now = crate::heads::content_value(check, content)?;
                 match (now, value) {
                     (Some(None), None) => {}
                     (Some(Some(now)), Some(was)) if check.converts_as_it_stands(now, was)? => {}
@@ -114,7 +114,7 @@ pub(super) fn mended_at(
         Some(content) => content,
         None if same_content => held_content,
         _ => {
-            let before = check.content_value(held_content)?.flatten();
+            let before = crate::heads::content_value(check, held_content)?.flatten();
             let record = match emptied_since {
                 true => None,
                 false => crate::pieces::record_of(check, node, of, before, &changed)?,
@@ -162,7 +162,7 @@ pub(super) fn emptied(check: &mut Elaborator<'_>, node: Node, held: Held) -> Ela
     let Some([_, _, content, _]) = check.access_parts(held.type_)? else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
-    if matches!(check.content_value(content)?, Some(None)) {
+    if matches!(crate::heads::content_value(check, content)?, Some(None)) {
         return Ok(held);
     }
     forgotten(check, node, held, true)

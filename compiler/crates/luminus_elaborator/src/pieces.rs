@@ -241,6 +241,9 @@ pub(crate) fn cut(check: &mut Elaborator<'_>, node: Node, held: &Held) -> Elab<V
             ),
         ));
     }
+    // The pieces are read off the content where the cut stands, so a part
+    // of a loop's head the access holds is kept (`heads::needed`).
+    crate::heads::needed(check, held.type_)?;
     let whole = check.is_whole(held.type_, part)?;
     let pieces = match check.cut_pieces(of, held_content, whole) {
         Ok(pieces) => pieces,

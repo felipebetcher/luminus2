@@ -37,6 +37,9 @@ pub(super) fn cut_through(
     let Some(trait_at) = instance.trait_at(check)? else {
         return Ok(None);
     };
+    // Read where the cut stands: a part of a loop's head the token holds
+    // is kept (`heads::needed`).
+    crate::heads::needed(check, held.type_)?;
     let pieces = check.divided_pieces(trait_at, held.type_)?;
     let types = piece_types(check, held.type_, &pieces)?;
     let Some(statement) = crate::front::statement_began(check) else {

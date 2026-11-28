@@ -1204,6 +1204,18 @@ const DECIDERS: &[Decider] = &[
             "whether that function is a member of its own, asked of the one reading",
         )],
     ),
+    // A content is read where a step stands, which cannot wait for a
+    // loop's head to be decided: the one reader keeps a part of the head
+    // it meets (`heads.rs`). A reader of its own read a carried access's
+    // content as no constructor (unit 41).
+    (
+        "check.content_value(",
+        "luminus_elaborator/",
+        &[(
+            "luminus_elaborator/src/heads.rs free content_value",
+            "the one reader of a content where a step stands",
+        )],
+    ),
 ];
 
 /// The integer constants of the sources, by file, each group with

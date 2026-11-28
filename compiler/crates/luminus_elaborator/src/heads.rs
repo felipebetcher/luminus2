@@ -362,6 +362,27 @@ pub(crate) fn keeps(check: &mut Elaborator<'_>, unknown: Unknown) -> Elab<bool> 
     }
 }
 
+/// What a content is where a step reads it (`Check::content_value`):
+/// `.Uninitialized` as none, `.Initialized(v)` as `v`, nothing where it is
+/// no constructor. A step reads it where it stands and cannot wait, so a
+/// part of a head that waits it meets is kept (`keeps`). The one reader of
+/// a content in the elaborator (`luminus_cli/tests/structure.rs`).
+pub(crate) fn content_value(
+    check: &mut Elaborator<'_>,
+    content: Value,
+) -> Elab<Option<Option<Value>>> {
+    loop {
+        let read = check.content_value(content)?;
+        if read.is_some() {
+            return Ok(read);
+        }
+        match check.waits_on(content)? {
+            Some(unknown) if keeps(check, unknown)? => {}
+            _ => return Ok(read),
+        }
+    }
+}
+
 /// Every part solved as `choices` say: the parts that could not be.
 fn applied(check: &mut Elaborator<'_>, head: usize, choices: &[Choice]) -> Elab<Vec<usize>> {
     let mut unsolved = Vec::new();
