@@ -23,9 +23,18 @@
 //! neutral eliminates. The first variable is split. Where there is none,
 //! the first other value is taken over by a new variable `s`, with
 //! `Equal(e, s)` and each hypothesis that reads `e` read over `s`, the
-//! goal too, and `s` is split (`generalized`): `(function (s, h: Equal(e,
-//! s), h1: H1(s), ..) -> G(s) { match s { .. } })(e, .Reflexivity, h1,
-//! ..)`. As Lean's `split` generalizes the discriminant of a `match`.
+//! goal too, and `s` is split (`generalized`), as Lean's `split`
+//! generalizes the discriminant of a `match`. The proof is the `match` on
+//! `e` itself, whose motive takes the hypotheses read over its variable
+//! and whose branches have the rule's own `Equal(e, .C(fields))` for the
+//! equation: `(match e { .C(..) { function (h1: H1(.C(..)), ..) { .. } }
+//! })(h1, ..)` (`luminus_kernel`, `TakenOver`). A `match` on a value that
+//! waits is stuck, so the proof is written back as it was checked; the
+//! function of `s` called on `e` would reduce, and its binders would hold
+//! the hypotheses at their types over `e`. A value taken over at another
+//! type than its own, an array by the list of its cells, is no scrutinee
+//! of the rule of a `match`, and its proof stays that function, called on
+//! `e`, `.Reflexivity` and the proofs of the hypotheses.
 //!
 //! **The split.** Every constructor of the former of the type is asked of
 //! the kernel's probe, the unification of `match` (`Check::probe`): one
@@ -623,6 +632,7 @@ fn split_variable(
             scrutinee: variable,
             motive: Box::new(ProofPart::Value(motive)),
             branches,
+            over: None,
         },
     }))
 }
@@ -761,6 +771,7 @@ fn split_decision(
         scrutinee: variable,
         motive: Box::new(ProofPart::Value(goal.type_())),
         branches,
+        over: None,
     };
     let binders = vec![(variable, ProofPart::Value(decision_type), None)];
     Ok(Some(Answer::Proved(Proof {
@@ -896,20 +907,8 @@ fn generalized(
     )?
     .0;
     let equation = check.proof_binder(equation_type);
-    let reflexive = crate::unify::applied(
-        check,
-        luminus_kernel::Callee::Member(equal),
-        &[type_, scrutinee, scrutinee],
-    )?
-    .0;
-    let reflexivity = crate::unify::constructor_fields(check, reflexive, 0, &[])?
-        .and_then(|at| at.value)
-        .ok_or(luminus_kernel::Wrong::Malformed)?;
-    let mut binders = vec![
-        (variable, ProofPart::Value(type_), None),
-        (equation, ProofPart::Value(equation_type), None),
-    ];
-    let mut arguments = vec![ProofPart::Value(scrutinee), ProofPart::Value(reflexivity)];
+    let mut binders = Vec::new();
+    let mut arguments = Vec::new();
     let mut inside = Vec::with_capacity(base.hypotheses.len() + 1);
     for &(proof, type_) in &base.hypotheses {
         match check.over_variable(type_, scrutinee, variable) {
@@ -929,7 +928,7 @@ fn generalized(
         Ok(None) | Err(_) => goal.type_(),
     };
     // A split that takes nothing over reduces nothing.
-    if binders.len() == 2 && motive == goal.type_() {
+    if binders.is_empty() && motive == goal.type_() {
         return Ok(None);
     }
     inside.push((Value::Local(equation), equation_type));
@@ -951,23 +950,81 @@ fn generalized(
         ancestry: Rc::from([]),
     };
     let cases = match split_variable(check, goal, when, motive, within, split)? {
-        Answer::Proved(proof) => proof.result,
+        Answer::Proved(proof) => proof,
         other => return Ok(Some(other)),
     };
-    let function_type = ProofPart::FunctionType {
-        binders: binders.clone(),
-        result: Box::new(ProofPart::Value(motive)),
+    // A value of another type than the variable, an array taken over by
+    // the list of its cells, is no scrutinee of the rule of a `match`:
+    // the proof is the function of the variable, its equation and the
+    // hypotheses, called on the value, `.Reflexivity` and their proofs.
+    let own_type = match check.type_of_value(scrutinee)? {
+        Some(of) => check.converts_as_it_stands(of, type_)?,
+        None => true,
     };
-    let function = ProofPart::Function {
+    if !own_type {
+        let reflexive = crate::unify::applied(
+            check,
+            luminus_kernel::Callee::Member(equal),
+            &[type_, scrutinee, scrutinee],
+        )?
+        .0;
+        let reflexivity = crate::unify::constructor_fields(check, reflexive, 0, &[])?
+            .and_then(|at| at.value)
+            .ok_or(luminus_kernel::Wrong::Malformed)?;
+        let mut all = vec![
+            (variable, ProofPart::Value(type_), None),
+            (equation, ProofPart::Value(equation_type), None),
+        ];
+        all.append(&mut binders);
+        let mut given = vec![ProofPart::Value(scrutinee), ProofPart::Value(reflexivity)];
+        given.append(&mut arguments);
+        let function_type = ProofPart::FunctionType {
+            binders: all.clone(),
+            result: Box::new(ProofPart::Value(motive)),
+        };
+        let function = ProofPart::Function {
+            binders: all,
+            body: Box::new(cases.result),
+        };
+        return Ok(Some(Answer::Proved(Proof {
+            steps: vec![ProofStep {
+                type_: function_type,
+                value: function,
+                names: None,
+            }],
+            result: ProofPart::Apply(Box::new(ProofPart::Step(0)), given),
+        })));
+    }
+    let Proof {
+        steps,
+        result:
+            ProofPart::Cases {
+                scrutinee: taken,
+                motive,
+                branches,
+                over: None,
+            },
+    } = cases
+    else {
+        return Err(luminus_kernel::Wrong::Malformed.into());
+    };
+    // The `match` on the value itself, so that the proof is written back
+    // as it was checked (`TakenOver`): the variable and its equation are
+    // the rule's own in each branch, and the hypotheses taken over are
+    // binders of its motive.
+    let over = luminus_kernel::TakenOver {
+        value: scrutinee,
+        equation,
         binders,
-        body: Box::new(cases),
+        arguments,
     };
     Ok(Some(Answer::Proved(Proof {
-        steps: vec![ProofStep {
-            type_: function_type,
-            value: function,
-            names: None,
-        }],
-        result: ProofPart::Apply(Box::new(ProofPart::Step(0)), arguments),
+        steps,
+        result: ProofPart::Cases {
+            scrutinee: taken,
+            motive,
+            branches,
+            over: Some(Box::new(over)),
+        },
     })))
 }

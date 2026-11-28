@@ -191,7 +191,13 @@ fn moved(part: &mut ProofPart, offset: usize) {
                 proof,
                 value,
             } => work.extend([&mut **from, &mut **to, &mut **proof, &mut **value]),
-            ProofPart::Cases { motive, .. } => work.push(motive),
+            ProofPart::Cases { motive, over, .. } => {
+                work.push(motive);
+                if let Some(over) = over {
+                    work.extend(over.binders.iter_mut().map(|(_, type_, _)| type_));
+                    work.extend(over.arguments.iter_mut());
+                }
+            }
             // Its steps are its own, and its value names them.
             ProofPart::Sequence { .. } => {}
         }
@@ -1813,9 +1819,17 @@ fn mentioned(part: &ProofPart, values: &mut Vec<Value>) {
                 work.push(result);
             }
             ProofPart::Cases {
-                motive, branches, ..
+                motive,
+                branches,
+                over,
+                ..
             } => {
                 work.push(motive);
+                if let Some(over) = over {
+                    values.push(over.value);
+                    work.extend(over.binders.iter().map(|(_, type_, _)| type_));
+                    work.extend(&over.arguments);
+                }
                 for case in branches {
                     for step in &case.steps {
                         work.push(&step.type_);

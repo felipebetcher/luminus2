@@ -295,6 +295,7 @@ fn chain(
         scrutinee: variable,
         motive: Box::new(ProofPart::Value(goal.type_())),
         branches,
+        over: None,
     };
     let binders = vec![(variable, ProofPart::Value(*decision_type), None)];
     Ok(Ok(Proof {

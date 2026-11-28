@@ -284,7 +284,14 @@ arm of the work (`luminus_cli/tests/structure.rs`).
   `cast` (`ProofPart::Cast`), and a sequence of steps of its own, the
   body of a function a proof writes whose steps read its binders
   (`ProofPart::Sequence`): it is the one writer of the proof of a
-  hole. A binder a part writes carries its mark (`PartBinder`). `over_variable` reads a type with a value in it
+  hole. A binder a part writes carries its mark (`PartBinder`). A proof
+  by cases on a value that is no variable, searched as cases on a
+  variable that stands for it, is written as the `match` on the value
+  itself, its motive the function type of the hypotheses read over the
+  variable, applied to them (`TakenOver`): a `match` on a value that
+  waits is stuck, so its value is written back as it was checked, where
+  the function of the variable called on the value would reduce and hold
+  the hypotheses at their own types. `over_variable` reads a type with a value in it
   taken over by a variable, for a proof by cases on a value that is no
   variable, and `occurs_in` whether the value occurs in the type as the
   motive of a `match` abstracts it (`quote_abstracting`, which says
