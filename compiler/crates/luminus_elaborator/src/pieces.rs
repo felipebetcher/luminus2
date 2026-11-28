@@ -98,6 +98,34 @@ pub(crate) fn field_address(
     Ok(check.value(&typed)?)
 }
 
+/// The address of the cell of a some-type `some` at `at` viewed at
+/// `values`, as a value, written through the kernel's rule where nothing
+/// is counted (`luminus_kernel`, `cell_views.rs`).
+pub(crate) fn view_address(
+    check: &mut Elaborator<'_>,
+    at: Value,
+    some: Value,
+    values: &[Value],
+) -> Elab<Value> {
+    let value_type = check.view_binder(some, values)?;
+    let pointer = memory_value(check, Role::Pointer, &[value_type])?
+        .ok_or(luminus_kernel::Wrong::Malformed)?;
+    let typed = check.computed(|check| {
+        let at = check.written_typed(at)?;
+        let step = check.view(Fresh::NEW, at, values.len())?;
+        crate::parts::driven(check, step, |check, part, _| match part {
+            luminus_kernel::ViewPart::Value(position) => {
+                let value = *values.get(position).ok_or(Wrong::Malformed)?;
+                Ok(check.written_typed(value)?)
+            }
+            luminus_kernel::ViewPart::Type => Ok(check.written_typed(pointer)?),
+        })
+    })?;
+    let value = check.value(&typed)?;
+    check.given_up(typed);
+    Ok(value)
+}
+
 /// The type of a piece of a cut of the access at `at` of the part
 /// `part`.
 fn piece_type(

@@ -994,6 +994,8 @@ The checker trusts these forms of memory
 | the cut, the mend and the mend at part 1 of a variant of the niche shape | `niche_cut_mend`, `niche_mend_whole`, `niche_uninit_mend_whole` | `variant_cells.v` | |
 | a token inside a content | `token_out`, `access_token_out`, `alloc_token_out`, `whole_token_out` | `builtin.v` | |
 | a piece of an array | `piece`, `piece_same`, `cell_piece` | `access.v` | |
+| the address of a view of a cell of a some-type `S` at values `q`, of type `Pointer(B(q))` | none: owes that it is the address it views, as `at_field l 0` is `l`; it runs nothing | | |
+| the move of a view, into it and back | none: owes `access l S (Init (q, v)) p ⊣⊢ access l (B q) (Init v) p` and `access l S Uninit p ⊣⊢ access l (B q) Uninit p`, which hold since a some-type is laid out as its value, its erased fields taking no bytes | | |
 
 - The lemmas on a record take its layout: `os = record_offsets Ts`.
 - The mend below part 1 compares the fields with the content of the shell.

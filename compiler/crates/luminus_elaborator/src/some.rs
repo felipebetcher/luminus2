@@ -300,6 +300,115 @@ pub(crate) fn through<'s>(
     })
 }
 
+/// An address of a cell of a some-type `S` found where an address of
+/// another type is expected: the address viewed at values of the
+/// binders `S` leaves out (`language/memory.md`, Views), each an unknown
+/// the type expected fixes. Where one is not fixed yet, the view waits on
+/// it (`walk.rs`, `Step::View`). An address grants nothing: a request at
+/// the view takes the access to the cell there (`tokens/viewed.rs`). The part given back where the address is
+/// of no some-type, or the type expected is no address, or one of a
+/// some-type, or one of another former than the value's, or where the
+/// two do not unify. O(the binders of `S`).
+pub(crate) fn viewed(
+    check: &mut Elaborator<'_>,
+    node: Node,
+    walked: Typed,
+    expected: Expected,
+) -> Elab<Result<Typed, Typed>> {
+    let (Some(some), Some(wanted)) = (
+        check.pointed(walked.type_())?,
+        check.pointed(expected.type_())?,
+    ) else {
+        return Ok(Err(walked));
+    };
+    let Some(count) = fields(check, some)? else {
+        return Ok(Err(walked));
+    };
+    // Viewed only where the value's former is the one asked.
+    let Some(value) = check.some_value(some)? else {
+        return Ok(Err(walked));
+    };
+    if fields(check, wanted)?.is_some() || !same_former(check, value, wanted)? {
+        return Ok(Err(walked));
+    }
+    // The values, each an unknown of its binder's type, which the type
+    // asked fixes.
+    let mut values: Vec<Value> = Vec::with_capacity(count - 1);
+    for _ in 1..count {
+        let binder = check.view_binder(some, &values)?;
+        let asked = check.as_type(binder)?;
+        let value = check.aside(|check| {
+            let (_, typed) = unknown_at(check, asked, at_node(node), Purpose::Made)?;
+            let value = check.value(&typed)?;
+            check.given_up(typed);
+            Ok::<_, Stop>(value)
+        })?;
+        values.push(value);
+    }
+    let value_type = check.view_binder(some, &values)?;
+    if crate::unify::fit(check, value_type, wanted).is_err() {
+        return Ok(Err(walked));
+    }
+    view_at(check, node, walked, expected, values).map(Ok)
+}
+
+/// The view of the address `walked` at `values`, once each is known:
+/// where one is still an unknown, the view waits on it.
+pub(crate) fn view_at(
+    check: &mut Elaborator<'_>,
+    node: Node,
+    walked: Typed,
+    expected: Expected,
+    values: Vec<Value>,
+) -> Elab<Typed> {
+    for &value in &values {
+        let value = check.read_through(value)?;
+        if let (Shape::Unknown { unknown, .. }, _) = check.shape(value)? {
+            let step = crate::walk::Step::View {
+                node,
+                value: walked,
+                expected,
+                values,
+            };
+            return crate::walk::postpone(check, step, Some(expected), unknown, at_node(node));
+        }
+    }
+    let Some(some) = check.pointed(walked.type_())? else {
+        return Err(luminus_kernel::Wrong::Malformed.into());
+    };
+    let value_type = check.view_binder(some, &values)?;
+    let pointer = crate::tokens::memory_value(check, crate::roles::Role::Pointer, &[value_type])?
+        .ok_or(luminus_kernel::Wrong::Malformed)?;
+    let step = check.view(Fresh::NEW, walked, values.len())?;
+    let typed = crate::parts::driven(check, step, |check, part, _| match part {
+        luminus_kernel::ViewPart::Value(position) => {
+            let value = *values
+                .get(position)
+                .ok_or(luminus_kernel::Wrong::Malformed)?;
+            Ok(check.written_typed(value)?)
+        }
+        luminus_kernel::ViewPart::Type => Ok(check.written_typed(pointer)?),
+    })?;
+    checked(check, node, typed, expected)
+}
+
+/// Whether two types are of one former at their weak heads.
+fn same_former(check: &mut Elaborator<'_>, one: Value, other: Value) -> Elab<bool> {
+    let one = check.weak_head(one)?;
+    let other = check.weak_head(other)?;
+    Ok(match (check.shape(one)?.0, check.shape(other)?.0) {
+        (Shape::Rigid(one, _), Shape::Rigid(other, _)) => {
+            one.member == other.member
+                && match (one.block, other.block) {
+                    (Some(one), Some(other)) => std::sync::Arc::ptr_eq(one, other),
+                    (None, None) => true,
+                    _ => false,
+                }
+        }
+        _ => false,
+    })
+}
+
 /// The some-type the cell of a local of type `held` is at
 /// (`language/memory.md`, A local with an address): a `type` applied, with
 /// its positional value parameters left out, but each its layout reads,

@@ -1538,6 +1538,19 @@ impl Quote {
                 let type_ = check.nested(|check| self.value(check, type_))?;
                 Ok(Self::builder(check).primitive(Primitive::FieldAddress(field), type_, &[inner]))
             }
+            Some(EliminationShape::View(type_, values)) => {
+                let node = check.state.region.closures[type_.0];
+                let type_ = check.state.argument(
+                    &check.work,
+                    node.instance,
+                    node.term,
+                    node.environment,
+                )?;
+                let type_ = check.nested(|check| self.value(check, type_))?;
+                let mut parts = vec![inner];
+                parts.extend(self.arguments(check, values)?);
+                Ok(Self::builder(check).primitive(Primitive::View, type_, &parts))
+            }
             // The statement stands for the neutral: its value is written
             // by the reader, which reads it where the sequence stopped.
             Some(EliminationShape::Take(closure, cursor)) => {

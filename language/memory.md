@@ -256,25 +256,28 @@ the access to the record, or the shell its cut left, states:
 `Access(at, .Initialized(v))` gives the field's address and cell its type at
 `v`'s values, and the shell keeps those values until the mend. The value of
 a some-type is such a field, at the address of the cell. A view is valid
-while an access states it: each use asks an access at its type, and once the
-cells are mended into an empty cell at the some-type, a use of the viewed
-address is LUS4018. A view costs nothing: the layout is the same at every
+while an access states it: each use asks an access at its type, which a move
+gives only of the access to the cell in scope, so where the cell holds a value
+packed at other values, or its access was cut, a use of the viewed address is
+LUS4018. A view costs nothing: the layout is the same at every
 value of erased parameters ([Layout](compilation.md#layout)).
 
 Two moves of the checker, which run nothing, take a cell of a some-type `S`
 at its full type `F(p)` and back, at the same part:
 
 - An empty cell, at any `p`: `Access(at, .Uninitialized, T = S)` is
-  `Access(at, .Uninitialized, T = F(p))`. Where `Pointer(F(p))` is asked of
-  an empty cell of `S`, it is taken at `F(p)` and its address viewed there.
-  A cell whose access was cut is not taken.
+  `Access(at, .Uninitialized, T = F(p))`. Where an access at the view of an
+  empty cell of `S` at `p` is asked, the cell is taken at `F(p)`. A cell
+  whose access was cut is not taken.
 - A full cell, at the parameters its content packs only:
   `Access(at, .Initialized(packed), T = S)`, with `packed` holding `p` then
   `value`, is `Access(at, .Initialized(value), T = F(p))`.
 
-In an erased position, the address of a cell of a some-type is an address of
-the full type at whatever values the type it stands in names; an address
-grants nothing, and only a move or a view makes a token at it.
+Where `Pointer(F(p))` is asked of the address of a cell of a some-type `S`,
+the address is viewed at the values the type asked names, found by
+unification, where code runs or not: an address grants nothing, and only a
+move makes a token at it. An access to the cell at `S` is asked of a view
+back: the access at the view is taken back.
 
 ## The shell
 
@@ -898,9 +901,11 @@ LLVM says of `load`, `store`, `memcpy` and `freeze`, and IEEE-754.
 
 ## What is built in
 
-Two forms of memory are built into the checker
-([Principle](README.md#principle)): the address of a field, and the cut of an
-access by field, with its shell and mend. The same cut and mend take a token
+Three forms of memory are built into the checker
+([Principle](README.md#principle)): the address of a field, the cut of an
+access by field, with its shell and mend, and the view of a cell of a
+some-type with its two moves ([Views](#views)): no declaration states them for
+every some-type, whose binders left out are a telescope. The same cut and mend take a token
 of another former through its instance of `Divisible`, with no shell
 ([The search for tokens](tokens.md#the-search-for-tokens)): the instance is the
 `external`. `Pointer` and `Array` name them, and a new record adds no

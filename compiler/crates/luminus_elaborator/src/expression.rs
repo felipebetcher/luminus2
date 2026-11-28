@@ -989,6 +989,11 @@ fn met(check: &mut Elaborator<'_>, node: Node, typed: Typed, expected: Expected)
         Ok(sized) => return Ok(sized),
         Err(typed) => typed,
     };
+    // An address of a cell of a some-type where one of its value is.
+    let typed = match crate::some::viewed(check, node, typed, expected)? {
+        Ok(viewed) => return Ok(viewed),
+        Err(typed) => typed,
+    };
     // Two types that differ: one function at arguments proved equal is
     // a cast, and any other pair the mismatch.
     let sorts = (check.weak_head(found)?, check.weak_head(wanted)?);

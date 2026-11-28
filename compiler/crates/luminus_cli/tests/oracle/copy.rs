@@ -1394,9 +1394,23 @@ impl<'b> Copy<'b> {
                 let (type_, written) = match primitive {
                     // The type each states is a type, read where nothing
                     // runs, as an array's is.
-                    Primitive::FieldAddress(_) | Primitive::Cut { .. } => {
+                    Primitive::FieldAddress(_)
+                    | Primitive::Cut { .. }
+                    | Primitive::Viewed { .. } => {
                         let written = parts.iter().map(|part| self.term(*part)).collect();
                         (self.typed(|copy| copy.term(type_)), written)
+                    }
+                    // The values a view is at are read where nothing
+                    // runs, as its type is.
+                    Primitive::View => {
+                        let mut written = vec![self.term(parts[0])];
+                        let (type_, values) = self.typed(|copy| {
+                            let values: Vec<Term> =
+                                parts[1..].iter().map(|value| copy.term(*value)).collect();
+                            (copy.term(type_), values)
+                        });
+                        written.extend(values);
+                        (type_, written)
                     }
                     Primitive::Mend { .. } => {
                         let type_ = self.typed(|copy| copy.term(type_));
@@ -1692,6 +1706,8 @@ pub fn shape(form: &Form<'_, Never>) -> &'static str {
             Primitive::Mend { .. } => "Mend",
             Primitive::Array { .. } => "Array",
             Primitive::Sized => "Sized",
+            Primitive::View => "View",
+            Primitive::Viewed { .. } => "Viewed",
         },
         Form::Cast { .. } => "Cast",
         Form::Decided { .. } => "Decided",

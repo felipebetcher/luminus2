@@ -1570,6 +1570,7 @@ pub(crate) fn blame(check: &mut Elaborator<'_>, stop: Stop, at: At) -> Stop {
             | Wrong::FormerType
             | Wrong::CellType
             | Wrong::Cut
+            | Wrong::View
             | Wrong::Mend
             | Wrong::ConstructorResult => {
                 // What refused is the data of the message: no test reads

@@ -204,6 +204,10 @@ impl Elimination {
             Self::Match(closure) | Self::Take(closure, _) | Self::Address(closure, _) => {
                 visitor.closure(closure);
             }
+            Self::View(closure, arguments) => {
+                visitor.closure(closure);
+                visitor.arguments(arguments);
+            }
             Self::Project(_) => {}
         }
     }

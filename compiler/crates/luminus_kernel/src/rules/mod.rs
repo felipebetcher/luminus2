@@ -10,6 +10,7 @@ pub(crate) mod binders;
 pub(crate) mod built;
 pub(crate) mod call;
 pub(crate) mod cast;
+pub(crate) mod cell_views;
 pub(crate) mod cells;
 pub(crate) mod certificate;
 pub(crate) mod check;

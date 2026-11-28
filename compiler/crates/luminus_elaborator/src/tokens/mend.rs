@@ -187,6 +187,9 @@ pub(super) fn piece_at(
             return Ok(Some(held));
         }
     }
+    if let Some(back) = viewed_back(check, node, target)? {
+        return Ok(Some(back));
+    }
     mended_at(check, node, None, target)
 }
 

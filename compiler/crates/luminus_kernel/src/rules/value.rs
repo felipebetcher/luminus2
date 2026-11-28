@@ -726,6 +726,10 @@ pub(crate) enum Elimination {
     /// at the neutral, an address (`Primitive::FieldAddress`): the
     /// closure is its type, a `Pointer` of the cell of the field.
     Address(Closure, u32),
+    /// The address of the cell of a some-type at the neutral viewed at
+    /// the values of the binders it leaves out (`Primitive::View`): the
+    /// closure is its type, a `Pointer` of the value's type at them.
+    View(Closure, Arguments),
 }
 
 #[derive(Clone, Copy, Debug)]

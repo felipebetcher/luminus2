@@ -2360,7 +2360,8 @@ impl<'s> Check<'s> {
                 (None, None)
                 | (Some(Elimination::Match(_)), Some(Elimination::Match(_)))
                 | (Some(Elimination::Take(..)), Some(Elimination::Take(..))) => true,
-                (Some(Elimination::Apply(one)), Some(Elimination::Apply(other))) => {
+                (Some(Elimination::Apply(one)), Some(Elimination::Apply(other)))
+                | (Some(Elimination::View(_, one)), Some(Elimination::View(_, other))) => {
                     one.count == other.count
                 }
                 (Some(Elimination::Project(one)), Some(Elimination::Project(other)))
@@ -2400,6 +2401,20 @@ impl<'s> Check<'s> {
                     given.count,
                     mode,
                     skipped,
+                    ArgumentsThen::Answer,
+                );
+            }
+            // The type of a view is the value's at its values: the two
+            // views compare by them.
+            (Some(Elimination::View(_, given)), Some(Elimination::View(_, other))) => {
+                rests.push(rest);
+                return self.arguments_begin(
+                    rests,
+                    given,
+                    other,
+                    given.count,
+                    mode,
+                    None,
                     ArgumentsThen::Answer,
                 );
             }
@@ -4099,7 +4114,7 @@ impl<'s> Check<'s> {
                 // A sequence that stopped holds no motive: its type is
                 // that expected of it, which the value does not say.
                 Some(Elimination::Take(..)) => return Ok(None),
-                Some(Elimination::Address(type_, _)) => {
+                Some(Elimination::Address(type_, _) | Elimination::View(type_, _)) => {
                     let node = self.state.region.closures[type_.0];
                     self.state
                         .evaluate(&self.work, node.instance, node.term, node.environment)?

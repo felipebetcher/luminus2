@@ -58,7 +58,8 @@
 //!
 //! The word of a primitive holds what it is in its low four bits, room
 //! for sixteen, and above them its number: the field of a
-//! `FieldAddress`, one for an `Array` that is `repeated`, else zero
+//! `FieldAddress`, one for an `Array` that is `repeated` and for a
+//! `Viewed` move `into` the view, else zero
 //! (`pack_primitive`).
 //!
 //! A number and a list are one node whatever their size: a numeral of n
@@ -323,6 +324,8 @@ pub(crate) fn pack_primitive(primitive: Primitive) -> u32 {
         Primitive::Mend { through } => (2, u32::from(through)),
         Primitive::Array { repeated } => (3, u32::from(repeated)),
         Primitive::Sized => (4, 0),
+        Primitive::View => (5, 0),
+        Primitive::Viewed { into } => (6, u32::from(into)),
     };
     assert!(
         number < 1 << (32 - PRIMITIVE_BITS),
@@ -344,7 +347,9 @@ pub(crate) fn unpack_primitive(word: u32) -> Primitive {
         3 => Primitive::Array {
             repeated: number != 0,
         },
-        _ => Primitive::Sized,
+        4 => Primitive::Sized,
+        5 => Primitive::View,
+        _ => Primitive::Viewed { into: number != 0 },
     }
 }
 

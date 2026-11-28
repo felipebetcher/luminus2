@@ -424,6 +424,12 @@ impl<'s> Check<'s> {
                         let node = check.state.region.closures[closure.0];
                         check.mentions_term(walk, node)?
                     }
+                    Some(Elimination::View(closure, values)) => {
+                        let node = check.state.region.closures[closure.0];
+                        check
+                            .mentions_term(walk, node)?
+                            .and(check.mentions_arguments(walk, values, 0, values.count, false)?)
+                    }
                     Some(Elimination::Project(_)) | None => Mentions::No,
                 });
                 Ok(mentions)
