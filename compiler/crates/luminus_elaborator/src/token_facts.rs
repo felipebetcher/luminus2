@@ -59,7 +59,8 @@ use luminus_structures::Set;
 use crate::elaboration::{Elab, Elaborator};
 use crate::equality::Reader;
 use crate::roles::Role;
-use crate::unify::{Spoken, Token};
+use crate::tokens::Held;
+use crate::unify::Spoken;
 
 /// A fact: its proof and its type.
 type Fact = (Value, Value);
@@ -71,13 +72,17 @@ type Place = (luminus_kernel::Local, Vec<u32>);
 /// of its cell, its address, its content and its part.
 #[derive(Clone)]
 struct Found {
-    token: Token,
+    token: Held,
     parts: [Value; 4],
 }
 
 /// What the facts of one search found and tried, across its rounds.
 #[derive(Default)]
 pub(crate) struct Facts {
+    /// The node of the statement the goal stands in, where a reading of
+    /// an address that runs out of its budget is said; none for a goal
+    /// at a token, where no fact at an address is stated.
+    node: Option<luminus_syntax::Node>,
     /// How many nodes of the reader were read.
     read: usize,
     /// The accesses at the nodes of a `Pointer` type, each with its node.
@@ -87,6 +92,17 @@ pub(crate) struct Facts {
 }
 
 impl Facts {
+    /// The facts of a goal that stands at `at`.
+    pub(crate) fn at(at: crate::names::At) -> Self {
+        Self {
+            node: match at {
+                crate::names::At::Node(node) => Some(node),
+                crate::names::At::Token(_) => None,
+            },
+            ..Self::default()
+        }
+    }
+
     /// How many facts were tried: each counts as a merge of the closure
     /// it is given to (`equality.rs`).
     pub(crate) fn tried(&self) -> usize {
@@ -109,7 +125,7 @@ pub(crate) fn instances(
         facts.read += 1;
         let (value, type_) = reader.read_at(node);
         if crate::roles::library_call(check, type_, &[Role::Pointer])?.is_some() {
-            for found in at_address(check, value)? {
+            for found in at_address(check, facts.node, value)? {
                 facts.at_nodes.push((node, found));
             }
             continue;
@@ -139,7 +155,12 @@ pub(crate) fn instances(
 
 /// Whether a fact of one token is new: its key not tried, and the token
 /// one a look may take.
-fn one_token(check: &mut Elaborator<'_>, facts: &mut Facts, role: Role, found: &Found) -> Elab<bool> {
+fn one_token(
+    check: &mut Elaborator<'_>,
+    facts: &mut Facts,
+    role: Role,
+    found: &Found,
+) -> Elab<bool> {
     let place = (found.token.local, found.token.path.clone());
     if !facts.tried.insert((role, vec![place])) {
         return Ok(false);
@@ -185,12 +206,18 @@ fn bounded(check: &mut Elaborator<'_>, found: &Found) -> Elab<Vec<Fact>> {
 
 /// `apart` of two accesses of one type of cell, where they are two
 /// tokens held together.
-fn apart(check: &mut Elaborator<'_>, facts: &mut Facts, left: &Found, right: &Found) -> Elab<Vec<Fact>> {
+fn apart(
+    check: &mut Elaborator<'_>,
+    facts: &mut Facts,
+    left: &Found,
+    right: &Found,
+) -> Elab<Vec<Fact>> {
     let ([type_, a, x, p], [other_type, b, y, q]) = (left.parts, right.parts);
     if !check.converts_as_it_stands(type_, other_type)? {
         return Ok(Vec::new());
     }
-    let Some([left_access, right_access]) = two(check, facts, Role::TokensApart, left, right)? else {
+    let Some([left_access, right_access]) = two(check, facts, Role::TokensApart, left, right)?
+    else {
         return Ok(Vec::new());
     };
     fact_of(
@@ -205,12 +232,18 @@ fn apart(check: &mut Elaborator<'_>, facts: &mut Facts, left: &Found, right: &Fo
 
 /// `agree` of two accesses at one address, where they are two tokens
 /// held together.
-fn agree(check: &mut Elaborator<'_>, facts: &mut Facts, left: &Found, right: &Found) -> Elab<Vec<Fact>> {
+fn agree(
+    check: &mut Elaborator<'_>,
+    facts: &mut Facts,
+    left: &Found,
+    right: &Found,
+) -> Elab<Vec<Fact>> {
     let ([type_, at, x, p], [other_type, _, y, q]) = (left.parts, right.parts);
     if !check.converts_as_it_stands(type_, other_type)? {
         return Ok(Vec::new());
     }
-    let Some([left_access, right_access]) = two(check, facts, Role::TokensAgree, left, right)? else {
+    let Some([left_access, right_access]) = two(check, facts, Role::TokensAgree, left, right)?
+    else {
         return Ok(Vec::new());
     };
     fact_of(
@@ -272,7 +305,7 @@ pub(crate) fn of_atoms(
                 let Some(at) = numbered(check, atom)? else {
                     continue;
                 };
-                for found in at_address(check, at)? {
+                for found in at_address(check, facts.node, at)? {
                     if one_token(check, facts, Role::Placed, &found)? {
                         made.extend(placed(check, &found)?);
                     }
@@ -311,6 +344,11 @@ fn of_term(
         if !check.converts_as_it_stands(term, value)? {
             continue;
         }
+        let token = Held {
+            local: token.local,
+            path: token.path,
+            type_: token.type_,
+        };
         let found = Found { token, parts };
         match spoken {
             Spoken::Part => {
@@ -319,7 +357,7 @@ fn of_term(
                 }
             }
             Spoken::Content => {
-                for other in at_address(check, at)? {
+                for other in at_address(check, facts.node, at)? {
                     made.extend(agree(check, facts, &found, &other)?);
                 }
             }
@@ -328,18 +366,20 @@ fn of_term(
     Ok(made)
 }
 
-/// The accesses in scope at an address, innermost first: those kept
-/// under its root whose address converts with it (`unify.rs`, `by_root`).
-fn at_address(check: &mut Elaborator<'_>, at: Value) -> Elab<Vec<Found>> {
-    let Value::Local(root) = crate::addresses::root(check, at)? else {
+/// The accesses in scope at an address, through the one reader of what
+/// is at an address (`tokens::at_address`), live and spent.
+fn at_address(
+    check: &mut Elaborator<'_>,
+    node: Option<luminus_syntax::Node>,
+    at: Value,
+) -> Elab<Vec<Found>> {
+    let Some(node) = node else {
         return Ok(Vec::new());
     };
+    let (live, spent) = crate::tokens::at_address(check, node, at, false)?;
     let mut found = Vec::new();
-    for token in crate::unify::tokens_at(check, crate::addresses::Root::Local(root))? {
-        let Some(parts) = check.access_parts(token.type_)? else {
-            continue;
-        };
-        if check.converts_as_it_stands(parts[1], at)? {
+    for token in live.into_iter().chain(spent) {
+        if let Some(parts) = check.access_parts(token.type_)? {
             found.push(Found { token, parts });
         }
     }
@@ -400,7 +440,6 @@ fn fact_of(
     Ok(made)
 }
 
-
 /// The address an atom is the number of, through its view.
 fn numbered(check: &mut Elaborator<'_>, atom: Value) -> Elab<Option<Value>> {
     let weak = check.weak_head(atom)?;
@@ -418,7 +457,6 @@ fn numbered(check: &mut Elaborator<'_>, atom: Value) -> Elab<Option<Value>> {
         _ => None,
     })
 }
-
 
 /// The `Frozen` facts in scope at an address.
 fn frozen_at(check: &mut Elaborator<'_>, at: Value) -> Elab<Vec<Fact>> {
@@ -446,7 +484,7 @@ fn frozen_at(check: &mut Elaborator<'_>, at: Value) -> Elab<Vec<Fact>> {
 
 /// A token as a value, where a look may take it: the local that stands
 /// for its origin, with no value, so that one token is one entry.
-fn held(check: &mut Elaborator<'_>, token: &Token) -> Elab<Option<Value>> {
+fn held(check: &mut Elaborator<'_>, token: &Held) -> Elab<Option<Value>> {
     let origin = check.elaboration.origin_of(token.local);
     let innermost = check
         .elaboration
@@ -468,7 +506,7 @@ fn held(check: &mut Elaborator<'_>, token: &Token) -> Elab<Option<Value>> {
 /// Whether two tokens are in hand together, as the kernel's look asks
 /// (`replay/uses.rs`, `looked`): no use of either before the later of
 /// their bindings. O(the uses of each).
-fn together(check: &mut Elaborator<'_>, left: &Token, right: &Token) -> bool {
+fn together(check: &mut Elaborator<'_>, left: &Held, right: &Held) -> bool {
     let point = [left.local, right.local]
         .into_iter()
         .map(|local| crate::tokens::index::bound_at(check, local).unwrap_or(0))

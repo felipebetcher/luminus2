@@ -128,7 +128,7 @@ fn from_hypotheses(
     made.extend(crate::token_facts::of_atoms(
         check,
         &reading,
-        &mut crate::token_facts::Facts::default(),
+        &mut crate::token_facts::Facts::at(goal.at()),
     )?);
     made.extend(crate::judgment::depth_bounds(check, goal, &reading)?);
     // The steps of the atoms: the length of a list seen as an array, and

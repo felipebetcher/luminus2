@@ -185,7 +185,9 @@ impl Index {
                 self.bound.insert(local, at);
                 Undo::Field(local)
             }
-            LoggedEvent::Bound { local, of: None, .. } => {
+            LoggedEvent::Bound {
+                local, of: None, ..
+            } => {
                 self.bound.insert(local, at);
                 Undo::Bound(local)
             }

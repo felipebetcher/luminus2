@@ -334,6 +334,10 @@ const DECIDERS: &[Decider] = &[
                 "the type of an atom of the closure",
             ),
             (
+                "luminus_elaborator/src/token_facts.rs free fact_of",
+                "the type of a fact a look gives, a field of the call it writes",
+            ),
+            (
                 "luminus_elaborator/src/tokens/frozen.rs free thawed",
                 "the type of a fact found",
             ),
@@ -2962,6 +2966,10 @@ const TABLES: &[(&str, &str)] = &[
     ),
     (
         "luminus_elaborator/src/unify.rs Hypotheses by_root",
+        "an answer read again, as `by_head`",
+    ),
+    (
+        "luminus_elaborator/src/unify.rs Hypotheses by_term",
         "an answer read again, as `by_head`",
     ),
     (
