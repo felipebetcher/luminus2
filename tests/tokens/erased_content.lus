@@ -1,0 +1,34 @@
+// tokens.md, The moves: the content of an access is an index of its type,
+// so every move and fact of memory.lus takes it erased, and a generic
+// program holds it `ghost` at any T.
+(Pointer, Access, Part, Frozen, as_cell, as_array, bounded, placed, size) = std.memory;
+
+// `forget`, through `Forgettable`, at a free T.
+external clear: function (T: free Type, at: Pointer(T), access: Access(at, .Uninitialized) = _) -> (access);
+forgotten = function (T: free Type, at: Pointer(T), content: ghost Content(T), access: Access(at, content))
+    -> (access: Access(at, .Uninitialized)) {
+    clear(T, at = at);
+    (access = _)
+};
+
+// `as_cell` and `as_array`: the one cell of an array of one, and back.
+one_cell = function (T: linear Type, at: Pointer(Array(T, 1)), content: ghost Content(T), access: Access(at, [content]))
+    -> (access: Access(at, [content])) {
+    cell = as_cell(at = at, content = content, access = access);
+    (access = as_array(at = at, content = content, access = cell.access).access)
+};
+
+// `thaw` where a request that only reads finds no token, and `freeze` after.
+external peek: function (T: Type, at: Pointer(T), content: ghost Content(T), part: Part = _, access: Access(at, content, part = part) = _) -> (access);
+frozen = function (T: Type, at: Pointer(T), content: ghost Content(T), splits: Splits(T), fact: Frozen(at, content)) -> u64 {
+    peek(T, at = at, content = content);
+    0
+};
+
+// `bounded` and `placed`, called by the program.
+facts = function (T: Type, at: Pointer(T), content: ghost Content(T), sized: 0 < size(T), access: Access(at, content))
+    -> (access: Access(at, content)) {
+    (access, fact) = bounded(T, at = at, content = content, part = 1, sized = sized, access = access);
+    (access, aligned, not_null, inside) = placed(at = at, access = access);
+    (access = access)
+};
