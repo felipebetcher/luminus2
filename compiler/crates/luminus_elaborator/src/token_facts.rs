@@ -126,10 +126,16 @@ pub(crate) fn of_atoms(check: &mut Elaborator<'_>, reading: &Reading) -> Elab<Ve
 /// The facts of the sides the closure reads (the top of the module): of
 /// two sides at a `Pointer` type, each the address of an access in scope,
 /// that they differ, and of two accesses at one address whose content is
-/// read that their contents are one.
+/// read that their contents are one. What the search's index answers is
+/// asked last, of the tokens of a pair that may stand.
 pub(crate) fn of_addresses(check: &mut Elaborator<'_>, sides: &[Value]) -> Elab<Vec<Fact>> {
-    let mut at_sides: Vec<Vec<(Value, [Value; 4])>> = Vec::new();
+    let mut made = Vec::new();
+    if sides.is_empty() {
+        return Ok(made);
+    }
+    // The accesses at each side at a `Pointer` type, each side once.
     let mut read: Vec<Value> = Vec::new();
+    let mut at_sides: Vec<Vec<(Token, [Value; 4])>> = Vec::new();
     for &side in sides {
         let Some(type_) = check.type_of_waiting(side)? else {
             continue;
@@ -148,24 +154,31 @@ pub(crate) fn of_addresses(check: &mut Elaborator<'_>, sides: &[Value]) -> Elab<
             continue;
         }
         read.push(side);
-        let mut held_there = Vec::new();
+        let mut there = Vec::new();
         for token in at_address(check, side)? {
-            let Some(parts) = check.access_parts(token.type_)? else {
-                continue;
-            };
-            if let Some(access) = together(check, &token)? {
-                held_there.push((access, parts));
+            if let Some(parts) = check.access_parts(token.type_)? {
+                there.push((token, parts));
             }
         }
-        at_sides.push(held_there);
+        if !there.is_empty() {
+            at_sides.push(there);
+        }
     }
-    let mut made = Vec::new();
     // An access at each of two addresses.
-    for (place, here) in at_sides.iter().enumerate() {
-        for there in &at_sides[place + 1..] {
-            for &(left, [type_, a, x, p]) in here {
-                for &(right, [other_type, b, y, q]) in there {
+    for place in 0..at_sides.len() {
+        for other in place + 1..at_sides.len() {
+            for (left_token, [type_, a, x, p]) in at_sides[place].clone() {
+                for (right_token, [other_type, b, y, q]) in at_sides[other].clone() {
                     if !check.converts_as_it_stands(type_, other_type)? {
+                        continue;
+                    }
+                    let (Some((left, left_hand)), Some((right, right_hand))) = (
+                        together(check, &left_token)?,
+                        together(check, &right_token)?,
+                    ) else {
+                        continue;
+                    };
+                    if !left_hand.with(right_hand) {
                         continue;
                     }
                     made.extend(fact_of(
@@ -181,25 +194,29 @@ pub(crate) fn of_addresses(check: &mut Elaborator<'_>, sides: &[Value]) -> Elab<
         }
     }
     // Two accesses at one address, one of whose contents is read.
-    if sides.is_empty() {
-        return Ok(made);
-    }
-    let mut held_all = Vec::new();
+    let mut all = Vec::new();
     for token in accesses(check)? {
-        let Some(parts) = check.access_parts(token.type_)? else {
-            continue;
-        };
-        if let Some(access) = together(check, &token)? {
-            let read = content_read(check, parts[2], sides)?;
-            held_all.push((access, parts, read));
+        if let Some(parts) = check.access_parts(token.type_)? {
+            all.push((token, parts));
         }
     }
-    for (first, &(left, [type_, at, x, p], read)) in held_all.iter().enumerate() {
-        for &(right, [other_type, other_at, y, q], other_read) in &held_all[first + 1..] {
-            if !(read || other_read)
+    for first in 0..all.len() {
+        for second in first + 1..all.len() {
+            let (left_token, [type_, at, x, p]) = all[first].clone();
+            let (right_token, [other_type, other_at, y, q]) = all[second].clone();
+            if !check.converts_as_it_stands(at, other_at)?
                 || !check.converts_as_it_stands(type_, other_type)?
-                || !check.converts_as_it_stands(at, other_at)?
+                || !(content_read(check, x, sides)? || content_read(check, y, sides)?)
             {
+                continue;
+            }
+            let (Some((left, left_hand)), Some((right, right_hand))) = (
+                together(check, &left_token)?,
+                together(check, &right_token)?,
+            ) else {
+                continue;
+            };
+            if !left_hand.with(right_hand) {
                 continue;
             }
             made.extend(fact_of(
@@ -363,15 +380,38 @@ fn held(check: &mut Elaborator<'_>, token: &Token) -> Elab<Option<Value>> {
     })
 }
 
-/// A token as a value, where a look may take it with others: no use
-/// before the statement in work began took it.
-fn together(check: &mut Elaborator<'_>, token: &Token) -> Elab<Option<Value>> {
+/// Where a token a look takes with others is in hand: where the walk
+/// stands, and where the statement in work began (it came in before it,
+/// and no use before then took it). Two tokens are in hand together where
+/// both are at one of the two.
+#[derive(Clone, Copy)]
+struct InHand {
+    now: bool,
+    began: bool,
+}
+
+impl InHand {
+    fn with(self, other: Self) -> bool {
+        (self.now && other.now) || (self.began && other.began)
+    }
+}
+
+/// A token as a value where a look may take it with others, and where it
+/// is in hand; none where it is in hand at neither point.
+fn together(check: &mut Elaborator<'_>, token: &Token) -> Elab<Option<(Value, InHand)>> {
     let Some(value) = held(check, token)? else {
         return Ok(None);
     };
-    let spent = match crate::front::statement_began(check).and_then(|depth| depth.began_at()) {
-        Some(before) => crate::tokens::index::spent_before(check, token.local, &token.path, before),
-        None => crate::tokens::index::spent(check, token.local, &token.path),
+    let now = crate::tokens::index::spent(check, token.local, &token.path).is_none();
+    let began = match crate::front::statement_began(check) {
+        Some(depth) => match depth.began_at() {
+            Some(before) if depth.before(token.local) => {
+                crate::tokens::index::spent_before(check, token.local, &token.path, before)
+                    .is_none()
+            }
+            _ => false,
+        },
+        None => false,
     };
-    Ok(spent.is_none().then_some(value))
+    Ok((now || began).then_some((value, InHand { now, began })))
 }

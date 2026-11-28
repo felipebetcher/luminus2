@@ -167,10 +167,45 @@ by the arithmetic.
      tokens were held together: an address outlives its cell, and two
      allocations are never one address (`memory.md`, Addresses).
 
-## Where it stands: open, parts 1 and 2 landed
+## Where it stands: open, part 1 landed, part 2 built and not passing
 
-Landed: a4.1 and the arithmetic (part 1); a5.18 (part 2), on the branch
-`unit/35-the-look`. Left: a6.21 (part 3), below.
+Landed: a4.1 and the arithmetic (part 1). Part 2 (a5.18) is built on the
+branch `unit/35-the-look` and not landed. Left: finishing part 2, then
+a6.21 (part 3).
+
+### What fails on the branch, and what to do next
+
+- The kernel's look (first commit of the branch) passed the net of
+  programs over every program alone (475, 0 failed). The meetings with
+  every pair were not run on it: run them before landing.
+- With the triggers, `memory/bytes.lus` and `memory/index_record.lus` do
+  not end in two minutes, and `memory/locals.lus` fails (LUS4031 at a
+  branch of `known_branch`). Both come from the closure's triggers
+  (`token_facts.rs`, `of_addresses`): with them off, each passes in the
+  time of the base. On `locals.lus` it states 30 `agree` facts, of
+  accesses that are not two tokens (a token seen twice in the index, or
+  the access of a local's cell and a path into it); `looked_in_hand` now
+  refuses a token whose type holds a frame mark, and that was not
+  enough. On the other two no fact is stated before the limit: the scan
+  itself is the cost, every question the search asks the closure
+  quietly paying the accesses in scope squared.
+- Next: state `agree` only from what is read, not from a scan of the
+  accesses in scope: an index of the tokens of the scope by their
+  content (beside `by_root` in `unify.rs`, `Hypotheses`), or `agree`
+  only at two accesses found at one `Pointer` side; skip two tokens of
+  one local where one path is a prefix of the other; and ask nothing of
+  the closure's triggers on a question asked quietly by the search
+  (`deciders.rs`, `Quietly`). Then the net of programs, the oracle over
+  every program (baseline below), the meetings with every pair, and
+  land.
+- Oracle baseline on `main` before the unit: 693436 mutants, 0 failed;
+  `UsedTwice` 11, `NoTermWhereNothingRuns` 44, `ErasedUsed` 175 refused.
+  On the two programs of the look: `DoubleLook` 20 of 20, `UnheldToken`
+  10 of 10, `LookedNotHeld` 2, `LookedTwice` 2.
+- This machine lost `/tmp` and `~/.cache` (the build directory
+  `compiler/target` links into it) at each restart of its server, and a
+  run in the background with them: build with `CARGO_TARGET_DIR` under
+  the home folder, and run each net in the foreground.
 
 ### Part 2, as built
 

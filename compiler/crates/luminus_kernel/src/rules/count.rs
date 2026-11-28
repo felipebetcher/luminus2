@@ -407,9 +407,10 @@ pub(crate) struct Apart {
 
 /// Where a statement of the sequence in work began: the event that marks
 /// it in the log, where something is counted (`Check::statement_depth`),
-/// and how many erased positions stood around it.
+/// how many erased positions stood around it, and how many locals the
+/// region held then.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct StatementDepth(Option<u32>, u32);
+pub struct StatementDepth(Option<u32>, u32, usize);
 
 impl StatementDepth {
     /// The event of the log the statement began at, where it is one
@@ -417,6 +418,12 @@ impl StatementDepth {
     #[must_use]
     pub fn began_at(self) -> Option<u32> {
         self.0
+    }
+
+    /// Whether a local was made before the statement began.
+    #[must_use]
+    pub fn before(self, local: Local) -> bool {
+        local.0.index() < self.2
     }
 }
 
@@ -2841,10 +2848,14 @@ impl<'s> Check<'s> {
     /// keeps how many positions stand there. O(1).
     pub fn statement_depth(&mut self) -> StatementDepth {
         if self.count.erased > 0 {
-            return StatementDepth(None, self.count.erased);
+            return StatementDepth(None, self.count.erased, self.state.region.locals.len());
         }
         self.count.push(Event::Begins);
-        StatementDepth(Some(self.count.events.len() as u32 - 1), 0)
+        StatementDepth(
+            Some(self.count.events.len() as u32 - 1),
+            0,
+            self.state.region.locals.len(),
+        )
     }
 
     /// Whether a part walked now, where nothing runs, may be bound in

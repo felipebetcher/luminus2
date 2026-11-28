@@ -133,7 +133,8 @@ impl Check<'_> {
     }
 
     /// Whether a token is one a look may take: a variable bound where
-    /// uses are counted and held so, or a field of one held so. The replay
+    /// uses are counted and held so, or a field of one held so, that holds
+    /// no mark of a cell in the frame. The replay
     /// of the count judges it again where the look stands
     /// (`replay/uses.rs`, `looked`); a proposer asks it before it writes
     /// a look. O(the fields).
@@ -156,10 +157,14 @@ impl Check<'_> {
         };
         let inside = if tracked { Held::Tracked } else { Held::Linear };
         let mut held = self.held(mark, node.type_, inside)?;
-        for (_, type_, mark) in parts {
-            held = self.held(mark, type_, held)?;
+        let mut type_ = node.type_;
+        for (_, part, mark) in parts {
+            held = self.held(mark, part, held)?;
+            type_ = part;
         }
-        Ok(held.once())
+        // A value that holds the mark of a cell in the frame is taken only
+        // where the cell ends (LUS4031), so no look is given it.
+        Ok(held.once() && !self.holds_frame(type_)?)
     }
 
     /// The place of a token a look takes: a variable, or a field at any
