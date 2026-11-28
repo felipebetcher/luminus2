@@ -6,7 +6,19 @@
 //! from its pairs as a call's is (`unify::undecided`), kept to be asked
 //! again where it still waits, and the rule goes on from that step.
 //!
-//! Time and space: what the parts cost, and O(1) for each step.
+//! What the rule reads of a part (its address, its content, its part)
+//! is read where the step stands: the rule cannot wait, since the rest
+//! of the block is read under what it gives. Where that reading meets
+//! unknowns (`PartStep::Rests`), each part of a loop's head they reach is
+//! kept, through the one door of a step that cannot wait
+//! (`heads::kept_where_read`), and the rule reads the part again; where
+//! they reach none the rule cannot go on, and refuses with the unknown.
+//! So no driver hands a rule a part whose reading rests on a part not
+//! kept: the step that reads is the only one that takes the part, and it
+//! answers `Rests` before it takes anything.
+//!
+//! Time and space: what the parts cost, and O(1) for each step, and a
+//! reading again for each round that keeps a part.
 
 use luminus_kernel::{Expected, PartStep, Parts, Typed};
 
@@ -27,6 +39,13 @@ pub(crate) fn driven<'s, P: Parts>(
                 asking.answer(check, given)?
             }
             PartStep::Waits(waiting) => crate::unify::went_on(check, *waiting)?,
+            PartStep::Rests(rests) => {
+                if crate::heads::kept_where_read(check, rests.met())? {
+                    rests.again(check)?
+                } else {
+                    return Err(rests.refused(check).into());
+                }
+            }
             PartStep::Typed(typed) => return Ok(typed),
         }
     }

@@ -386,14 +386,44 @@ pub(crate) fn where_it_stands<'s, T>(
 ) -> Elab<T> {
     loop {
         let start = check.reading_starts();
-        let answer = read(check)?;
+        let answer = read(check);
         if !any_waits(check) {
-            return Ok(answer);
+            return answer;
         }
-        let rested = check.rested_on(start);
+        let mut rested = check.rested_on(start);
+        // A reading that refuses for an unknown rested on it.
+        if let Err(Stop::Refusal(luminus_kernel::Refusal::Stuck(on))) = &answer
+            && !rested.contains(on)
+        {
+            rested.push(*on);
+        }
         if !kept_rested(check, &rested)? {
-            return Ok(answer);
+            return answer;
         }
+    }
+}
+
+/// A rule of the kernel that cannot wait read a part where its step
+/// stands and met the unknowns `met` (`luminus_kernel`, `PartStep::Rests`):
+/// each part of a head that waits that they reach is kept, as through
+/// `where_it_stands`, and the answer is whether any was, so the rule
+/// reads again. O(what `rested_parts` costs), once a round.
+pub(crate) fn kept_where_read(check: &mut Elaborator<'_>, met: &[Unknown]) -> Elab<bool> {
+    if !any_waits(check) {
+        return Ok(false);
+    }
+    kept_rested(check, met)
+}
+
+/// Whether a part of a token is the whole (`Check::is_whole`), read where
+/// the step stands: a part of a loop's head the comparison waits on is
+/// kept, and compared again. Where it waits on an unknown no part
+/// reaches, the part is not known to be the whole, and is read so. The
+/// one reader of it in the elaborator (`luminus_cli/tests/structure.rs`).
+pub(crate) fn is_whole(check: &mut Elaborator<'_>, token: Value, part: Value) -> Elab<bool> {
+    match where_it_stands(check, |check| Ok(check.is_whole(token, part)?)) {
+        Err(Stop::Refusal(luminus_kernel::Refusal::Stuck(_))) => Ok(false),
+        answer => answer,
     }
 }
 

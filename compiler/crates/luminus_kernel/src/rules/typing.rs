@@ -2815,6 +2815,7 @@ impl<'s> Check<'s> {
                     asking.answer(self, given)?
                 }
                 PartStep::Waits(waiting) => self.waited(*waiting)?,
+                PartStep::Rests(rests) => return Err(rests.refused(self)),
                 PartStep::Typed(typed) => return Ok(typed),
             }
         }
