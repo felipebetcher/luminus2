@@ -192,16 +192,22 @@ pub(crate) struct Mark {
     around: Floor,
 }
 
-/// A token a request that waits will take (`tokens/waiting.rs`): where
-/// its moves stand, the event of the mark of their part, and the unknown
-/// they fill, open while the claim holds.
+/// What a request that waits will take (`tokens/waiting.rs`): the token
+/// it chose, where it chose one, and the type of what it may take, which
+/// is that token's, or the request's own where its type waits; where its
+/// moves stand, the event of the mark of their part; and the unknown they
+/// fill, open while the claim holds.
 #[derive(Clone)]
 pub(crate) struct Claim {
-    pub(crate) token: crate::tokens::Held,
+    pub(crate) token: Option<crate::tokens::Held>,
+    pub(crate) type_: Value,
     pub(crate) at: Option<u32>,
     pub(crate) until: Unknown,
-    /// What the request waits on, whose solution takes its moves up.
+    /// What the request waits on, whose solution takes it up.
     pub(crate) on: Unknown,
+    /// Whether its moves are reserved in front, so that what its path
+    /// leaves holds a name whose type is known only once they are written.
+    pub(crate) reserved: bool,
 }
 
 /// How many of the steps woken and of the unknowns and walks no end of a

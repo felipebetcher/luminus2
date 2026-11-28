@@ -999,24 +999,29 @@ pub(crate) fn answered_last(
         }
         Some((_, Answer::Waits)) => {
             let later = index::later(check);
-            Ok(Some(
-                crate::expression::unknown_at(
-                    check,
-                    parameter.expected,
-                    at_node(node),
-                    Purpose::Token {
-                        name,
-                        later,
-                        default: match parameter.default {
-                            luminus_kernel::DefaultShape::Given(default) => Some(default),
-                            luminus_kernel::DefaultShape::Written
-                            | luminus_kernel::DefaultShape::Found => None,
-                        },
-                        mark: parameter.mark,
+            let stands = later.clone();
+            let type_ = parameter.expected.type_();
+            let (request, typed) = crate::expression::unknown_at(
+                check,
+                parameter.expected,
+                at_node(node),
+                Purpose::Token {
+                    name,
+                    later,
+                    default: match parameter.default {
+                        luminus_kernel::DefaultShape::Given(default) => Some(default),
+                        luminus_kernel::DefaultShape::Written
+                        | luminus_kernel::DefaultShape::Found => None,
                     },
-                )?
-                .1,
-            ))
+                    mark: parameter.mark,
+                },
+            )?;
+            // A token whose type is not known yet claims what it may come
+            // to; a fact is copied, and claims nothing.
+            if !is_fact(check, type_)? {
+                claimed_by_type(check, type_, request, &stands)?;
+            }
+            Ok(Some(typed))
         }
     }
 }
@@ -1169,6 +1174,12 @@ pub(super) fn find_among(
     }
     // A token a request that waits claimed answers this one after that
     // one: this one waits.
+    if blocking(check, node, &asked)?.is_some() {
+        // It reads what the request before it takes, where it stands: the
+        // claim is pressed here, as where paths meet, and only one that
+        // still holds keeps this request waiting.
+        press(check, false)?;
+    }
     if let Some((on, _)) = blocking(check, node, &asked)? {
         return Ok(Found::Blocked(on));
     }

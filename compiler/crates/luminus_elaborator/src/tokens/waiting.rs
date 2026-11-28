@@ -103,8 +103,11 @@ pub(super) fn deferred(
     on: Unknown,
 ) -> Elab<Answer> {
     let at = at_node(node);
+    // What it claims: the token it chose; or, blocked, the token the
+    // claim before it holds, after it; or, where that claim holds none,
+    // what its own type may come to.
     let token = match &from {
-        Some(held) => held.clone(),
+        Some(held) => Some(held.clone()),
         None => match read(check, type_)? {
             Some(asked) => match blocking(check, node, &asked)? {
                 Some((_, held)) => held,
@@ -113,6 +116,7 @@ pub(super) fn deferred(
             None => return Err(luminus_kernel::Wrong::Malformed.into()),
         },
     };
+    let claimed_type = token.as_ref().map_or(type_, |held| held.type_);
     if !crate::walk::may_reserve(check) {
         return Err(crate::unify::waits_not_yet(check, on, at));
     }
@@ -129,9 +133,11 @@ pub(super) fn deferred(
     };
     crate::elaboration::unknowns(check).claim(Claim {
         token,
+        type_: claimed_type,
         at: mark,
         until,
         on,
+        reserved: true,
     });
     Ok(Answer::Moved(token_name, rest))
 }
@@ -305,20 +311,29 @@ pub(super) fn claimed(check: &mut Elaborator<'_>, local: Local, path: &[u32]) ->
     holding(check)
         .into_iter()
         .rev()
-        .find(|claim| claim.token.local == local && claim.token.path == path)
+        .find(|claim| {
+            claim
+                .token
+                .as_ref()
+                .is_some_and(|token| token.local == local && token.path == path)
+        })
         .map(|claim| claim.until)
 }
 
-/// The claim a request waits on: the latest that holds here on a token of
-/// its former, at an address not proved apart from the one asked; with
-/// the token claimed.
+/// The claim a request waits on: the latest that holds here on what may
+/// be a token of its former, at an address not proved apart from the one
+/// asked; with the token claimed, where one is. A claim whose type has no
+/// head yet may come to any former.
 pub(super) fn blocking(
     check: &mut Elaborator<'_>,
     node: Node,
     asked: &Asked,
-) -> Elab<Option<(Unknown, Held)>> {
+) -> Elab<Option<(Unknown, Option<Held>)>> {
     for claim in holding(check).into_iter().rev() {
-        let Some(theirs) = read(check, claim.token.type_)? else {
+        let Some(theirs) = read(check, claim.type_)? else {
+            if check.waits_on(claim.type_)?.is_some() {
+                return Ok(Some((claim.until, claim.token)));
+            }
             continue;
         };
         if theirs.head != asked.head {
@@ -364,6 +379,34 @@ pub(super) fn blocking(
     Ok(None)
 }
 
+/// A request left to the end of its statement whose type is not known
+/// where the search ran (`mod.rs`, `answered_last`), as `state:
+/// A.State(instance)` before the default of `A`, claims what its type may
+/// come to: a later request it could answer waits for it, so the two are
+/// answered in the order of the source, though the later one's statement
+/// ends first. It stands where the request stood, and ends when the
+/// request is answered.
+pub(super) fn claimed_by_type(
+    check: &mut Elaborator<'_>,
+    type_: Value,
+    request: Unknown,
+    later: &luminus_kernel::Later,
+) -> Elab<()> {
+    let on = match check.waits_on(type_)? {
+        Some(on) => on,
+        None => return Ok(()),
+    };
+    crate::elaboration::unknowns(check).claim(Claim {
+        token: None,
+        type_,
+        at: later.stands_at(),
+        until: request,
+        on,
+        reserved: false,
+    });
+    Ok(())
+}
+
 /// The requests that wait on the path to here, answered before what the
 /// path leaves is read where it meets another (`meetings.rs`, `met`;
 /// `heads.rs`, `path`): such a reading takes apart where it stands, and
@@ -375,21 +418,32 @@ pub(super) fn blocking(
 /// request that waits again once taken up, each the comparisons that
 /// wait on what it waits on.
 pub(crate) fn pressed(check: &mut Elaborator<'_>) -> Elab<()> {
+    press(check, true)?;
+    match holding(check).into_iter().find(|claim| claim.reserved) {
+        Some(claim) => Err(crate::unify::cannot_infer(check, claim.on)),
+        None => Ok(()),
+    }
+}
+
+/// The claims that hold on the path to here, pressed: the comparisons
+/// their requests wait on asked at last, then the defaults of what they
+/// wait on given, as at the end of its statement, each unknown once; only
+/// those that reserved moves, where `reserved` says so. A claim that
+/// still holds is left as it is.
+pub(super) fn press(check: &mut Elaborator<'_>, reserved: bool) -> Elab<()> {
     let mut asked: Vec<Unknown> = Vec::new();
     loop {
         let on: Vec<Unknown> = holding(check)
             .into_iter()
+            .filter(|claim| claim.reserved || !reserved)
             .map(|claim| claim.on)
             .filter(|on| !asked.contains(on))
             .collect();
         if on.is_empty() {
-            break;
+            return Ok(());
         }
         crate::unify::asked_for(check, &on)?;
+        crate::unify::defaults_for(check, &on)?;
         asked.extend(on);
-    }
-    match holding(check).first() {
-        Some(claim) => Err(crate::unify::cannot_infer(check, claim.on)),
-        None => Ok(()),
     }
 }

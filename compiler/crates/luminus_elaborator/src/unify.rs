@@ -3124,6 +3124,21 @@ fn comparisons_asked(check: &mut Elaborator<'_>, unknowns: &[Unknown]) -> Elab<(
     ask_at_last(check, kept, false)
 }
 
+/// The stages of these unknowns, where still open, as where their
+/// statement ends, defaults and all: a step that reads where it stands
+/// presses them, as at the end of their statement (`tokens/waiting.rs`,
+/// `pressed`). One no stage answers stays open.
+pub(crate) fn defaults_for(check: &mut Elaborator<'_>, unknowns: &[Unknown]) -> Elab<()> {
+    at_an_end(check, |check| {
+        for &unknown in unknowns {
+            if check.writer().solution(unknown).is_none() && !check.entry_given_up(unknown) {
+                stages(check, Over::One(unknown.index()), Ending::Taken)?;
+            }
+        }
+        drain(check)
+    })
+}
+
 /// LUS2002 for an unknown nothing fixed, where it was made, as the end of
 /// the definition says it (`finished`): where paths meet, a request that
 /// still waits on it is answered by nothing more that comes.
