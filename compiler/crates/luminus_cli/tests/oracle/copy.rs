@@ -355,6 +355,9 @@ pub struct Copy<'b> {
     /// How many arguments of a declared former stated `unused` it stands
     /// in.
     in_unused: u32,
+    /// How many arguments of a call where nothing runs stand around the
+    /// term: of an erased callee, or of one that gives a proof.
+    in_erased_call: u32,
     /// Where the next occurrence is the whole type of a binder, its place
     /// and its mark.
     binder_next: Option<(usize, Option<Class>)>,
@@ -461,6 +464,7 @@ impl<'b> Copy<'b> {
             in_constructor: None,
             in_binder: 0,
             in_unused: 0,
+            in_erased_call: 0,
             binder_next: None,
             root_next: false,
             argument_next: None,
@@ -905,7 +909,9 @@ impl<'b> Copy<'b> {
                 },
                 _ => None,
             };
-            let runs = self.in_type == 0 && self.kinds.last() == Some(&Kind::Runs);
+            let runs = self.in_type == 0
+                && self.in_erased_call == 0
+                && self.kinds.last() == Some(&Kind::Runs);
             let parent = self.open.len().checked_sub(2).map(|index| self.open[index]);
             let seen = Seen {
                 term,
@@ -1120,8 +1126,10 @@ impl<'b> Copy<'b> {
                     }
                     _ => None,
                 };
+                let erased = erased_call(self.from, callee);
                 let function = self.term(function);
                 let mut written = Vec::new();
+                self.in_erased_call += u32::from(erased);
                 for (position, argument) in arguments.iter().enumerate() {
                     let unused = polarities.is_some_and(|polarities| {
                         polarities.of(position as u32) == luminus_terms::Polarity::Unused
@@ -1131,6 +1139,7 @@ impl<'b> Copy<'b> {
                     written.push(self.term(argument));
                     self.in_unused -= u32::from(unused);
                 }
+                self.in_erased_call -= u32::from(erased);
                 match edit {
                     Some(Edit::Swap { left, right }) => written.swap(left, right),
                     Some(Edit::Double { from, to }) => written[to] = written[from],
@@ -1738,4 +1747,29 @@ pub fn shape(form: &Form<'_, Never>) -> &'static str {
         Form::List { .. } => "List",
         Form::Unknown { unknown, .. } => match *unknown {},
     }
+}
+
+/// Whether a call stands where nothing runs, whatever is around it: its
+/// callee is a member of an erased function type, or is stated to give a
+/// proof (`language/theory.md`, Where marks are written).
+fn erased_call(block: &Block, callee: Term) -> bool {
+    let Form::Mention(target, _) = block.form(callee) else {
+        return false;
+    };
+    let Some((other, member)) = resolve(block, target) else {
+        return false;
+    };
+    if other.gives_proof(member) {
+        return true;
+    }
+    let Some(declaration) = other.declaration(member) else {
+        return false;
+    };
+    matches!(
+        other.form(declaration.type_()),
+        Form::FunctionType {
+            kind: Kinded::Is(Kind::Erased),
+            ..
+        }
+    )
 }

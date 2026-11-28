@@ -386,6 +386,14 @@ a string literal and of `.pointer` of a constant is
 - Back from the bytes, a cell is taken as its bytes, so two cells of two
   types over the same bytes are a union ([Bytes](memory.md#bytes)).
 
+What the checker knows of bytes is their content, and it says nothing more:
+a byte of padding, of an empty cell or of a field no layout places is
+`.Uninitialized`, so reading it, among the bytes of a cell, is LUS4005, as
+reading any empty cell is; and bytes that are no value of `T`, padding read
+where a field of `T` lies or the pieces of no one address among them, fail
+`Valid` where the cell of `T` is asked, LUS3005, naming the byte no rule
+reads ([`Valid`](proofs.md#valid)).
+
 A request at a narrower cell, a cell of `U` at the address of a cell of `T`, is
 the same move at the first `size(U)` bytes. A program needs no import for any
 of these moves: the modules of the roles are in every run

@@ -1154,9 +1154,11 @@ arm of the work (`luminus_cli/tests/structure.rs`).
   `Check::address_step` is the one reader of a step of an address: the
   address of a field of the record of a constructor (`FieldAt`), a range
   of an array (`at_offset`), `retype` of
-  a range of one cell to its element, that cell, and a view; the search reads an
+  a range of one cell to its element, that cell, a view, and any other
+  `retype`, the first bytes of the cell seen at another type
+  (`AddressStep::Retype`); the search reads an
   address through it (`luminus_elaborator`, `addresses.rs`), and a step
-  added (the bytes of a cell) is a variant of `AddressStep` there. A
+  added is a variant of `AddressStep` there. A
   variant in a cell is the record of the constructor its content states:
   the frame of a cell type is read at a constructor
   (`frame_of_constructor`), the cut of a content at its value's, and the
