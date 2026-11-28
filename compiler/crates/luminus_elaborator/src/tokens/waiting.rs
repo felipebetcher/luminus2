@@ -67,6 +67,20 @@
 //! yet. A part is positive, so the rest of a split is no zero part, and
 //! the choice of the move waits with the comparison.
 //!
+//! A point that must have the answer presses it: Lean runs the default
+//! instances and reports what is still stuck where it synthesizes with
+//! `postpone := .no` (`synthesizeSyntheticMVars`), and GHC defaults its
+//! wanted constraints at the end of a binding group. Here a later request
+//! that reads what the waiting one takes, and a reading of what a path
+//! leaves, press it by the last step of unification and the defaults,
+//! which a binding by a pattern already presses (`unify.rs`,
+//! `pattern_asks`). None of those postpones what takes a linear resource:
+//! a resource-managing search threads what is left as an input and an
+//! output of each goal (Hodas, Cervesato and Pfenning, the IO system of
+//! Lolli), as the index does for a path, and a postponed request keeps
+//! the threading whole only by holding its output place, the statement
+//! reserved, and its input, the claim, from the start.
+//!
 //! **A request never answered.** The unknown it waited on is never
 //! solved, and the end of the definition says "cannot infer" (LUS2002)
 //! for the oldest unknown left, where it was made: what to write. Where
