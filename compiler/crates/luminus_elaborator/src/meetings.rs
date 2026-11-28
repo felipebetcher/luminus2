@@ -1284,6 +1284,11 @@ pub(crate) fn give<'s>(
     // the type of the tuple (`language/syntax.md`, `match`, A branch that
     // contradicts).
     if tuple && check.elaboration.meetings[meeting].ends[end].is_none() {
+        // Its value was walked as a part where no tuple was asked of an
+        // end no value reaches: the refutation stands in its place.
+        if let EndValue::Part(part) = value {
+            check.given_up(part);
+        }
         return match crate::statements::refuted_body(check, node, expected, true)? {
             Some(typed) => crate::expression::checked(check, node, typed, expected),
             None => Err(crate::statements::no_value(check, node)),

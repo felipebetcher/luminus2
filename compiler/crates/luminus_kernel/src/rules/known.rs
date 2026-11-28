@@ -351,6 +351,29 @@ impl<'s> Check<'s> {
         Ok(Some(self.argument_at(arguments, 0)?))
     }
 
+    /// The family of a type `Shelled(family)`, where its head is stated
+    /// `Known::Shelled`. O(1) past its weak head.
+    ///
+    /// # Errors
+    ///
+    /// The bound of the check.
+    pub fn shelled_family(&mut self, type_: Value) -> Result<Option<Value>, Wrong> {
+        let Value::Rigid(rigid) = self.weak_head(type_)? else {
+            return Ok(None);
+        };
+        let node = self.state.region.rigids[rigid.0];
+        if self.known_name(node.global()) != Some(Known::Shelled) {
+            return Ok(None);
+        }
+        let arguments = node
+            .arguments
+            .unwrap_or(crate::rules::value::Arguments::NONE);
+        if arguments.count() != 1 {
+            return Ok(None);
+        }
+        Ok(Some(self.argument_at(arguments, 0)?))
+    }
+
     /// Whether a member is `Fractional(Token)`: a `type` of one parameter,
     /// a family of tokens over one binder of the known `Part`. What its
     /// fields are, `split` and `join`, its role's type says where it is
@@ -394,6 +417,46 @@ impl<'s> Check<'s> {
                 })
             )
             && self.known_head(binders[2])? == Some(Known::Part)
+            && matches!(
+                self.weak_head(result)?,
+                Value::Sort(Some(Class::Tracked), _)
+            ))
+    }
+
+    /// Whether a member is `Shelled(Token)`: a `type` of one parameter,
+    /// a family of tokens over a cell's type, an address, a content and a
+    /// part (`is_family_type`). O(1).
+    fn is_shelled(&mut self, global: Global) -> Rule<bool> {
+        let Some((type_, 1)) = self.former_type(global)? else {
+            return Ok(false);
+        };
+        let Some((types, _, _)) = self.opened_binders(type_, 1)? else {
+            return Ok(false);
+        };
+        self.is_family_type(types[0])
+    }
+
+    /// Whether a type is that of the family of a shell, `function (T:
+    /// Type, at: Pointer(T), content: Content(T), part: Part) -> tracked
+    /// Type`: the last binder of `Shell` and the parameter of `Shelled`.
+    /// O(its binders).
+    fn is_family_type(&mut self, type_: Value) -> Rule<bool> {
+        let Some((binders, own, result)) = self.opened_binders(type_, 4)? else {
+            return Ok(false);
+        };
+        let at = matches!(
+            self.known_applied(binders[1])?,
+            Some((Known::Former { memory: Some(luminus_terms::Memory::Pointer), .. }, ref given))
+                if given.len() == 1 && self.same(given[0], own[0])?
+        );
+        let content = matches!(
+            self.known_applied(binders[2])?,
+            Some((Known::Content, ref given)) if given.len() == 1 && self.same(given[0], own[0])?
+        );
+        Ok(matches!(self.weak_head(binders[0])?, Value::Sort(..))
+            && at
+            && content
+            && self.known_head(binders[3])? == Some(Known::Part)
             && matches!(
                 self.weak_head(result)?,
                 Value::Sort(Some(Class::Tracked), _)
@@ -856,6 +919,7 @@ impl<'s> Check<'s> {
             Known::Judged(judgment) => self.reads_a_property(global, judgment)?,
             Known::Fractional => self.is_fractional(global)?,
             Known::Divisible => self.is_divisible(global)?,
+            Known::Shelled => self.is_shelled(global)?,
             Known::Former {
                 table,
                 memory,
@@ -2170,13 +2234,14 @@ impl<'s> Check<'s> {
     /// Whether a declared former has the shape its role in a record in a
     /// cell reads (`cells.rs`): `Pointer` of one type; `Access` of a type,
     /// an address of it, a content of it and a part, to the `tracked`
-    /// sort; `Shell` of those and two more. O(the binders).
+    /// sort; `Shell` of those, two more and the family it was cut from
+    /// (`is_family_type`). O(the binders).
     fn is_memory_former(&mut self, global: Global, memory: Option<Memory>) -> Rule<bool> {
         let count = match memory {
             None => return Ok(true),
             Some(Memory::Pointer) => 1,
             Some(Memory::Access) => 4,
-            Some(Memory::Shell) => 6,
+            Some(Memory::Shell) => 7,
         };
         let type_ = self.state.type_by_rule(&self.work, global)?;
         let Some((types, own, result)) = self.opened_binders(type_, count)? else {
@@ -2197,8 +2262,13 @@ impl<'s> Check<'s> {
             self.known_applied(types[2])?,
             Some((Known::Content, ref given)) if given.len() == 1 && self.same(given[0], own[0])?
         );
+        let family = match memory {
+            Some(Memory::Shell) => self.is_family_type(types[6])?,
+            _ => true,
+        };
         Ok(at
             && content
+            && family
             && self.known_head(types[3])? == Some(Known::Part)
             && matches!(
                 self.weak_head(result)?,

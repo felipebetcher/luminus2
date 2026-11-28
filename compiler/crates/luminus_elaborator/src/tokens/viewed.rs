@@ -95,9 +95,12 @@ pub(super) fn viewed_back(
             }
         }
     }
+    let Some(access) = role_head(check, Role::Access) else {
+        return Ok(None);
+    };
     for at in views {
         let read = crate::addresses::read(check, at)?;
-        let Some(held) = piece_at(check, node, &read)? else {
+        let Some(held) = piece_at(check, node, &read, (None, &access))? else {
             continue;
         };
         let Some([_, _, content, part]) = check.access_parts(held.type_)? else {

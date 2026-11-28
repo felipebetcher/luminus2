@@ -743,6 +743,16 @@ pub(crate) fn statement<'s>(check: &mut Elaborator<'s>, item: Node) -> Elab<()> 
     match source.statement(item) {
         StatementForm::Definition {
             name,
+            declared_type: Some(declared_type),
+            value,
+            ..
+        } if crate::starts::is_start(check.elaboration.statement, value)
+            && crate::starts::binding(check, item, name, declared_type, value)? =>
+        {
+            Ok(())
+        }
+        StatementForm::Definition {
+            name,
             declared_type,
             value,
             ..

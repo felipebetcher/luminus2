@@ -88,7 +88,19 @@ built yet, and what is open.
   move the checker cannot write here"): `got = match b { .No { (first =
   0, second = 0) } .Yes { (first = p.left, second = p.right) } };` with
   `p` a `Pointer` of a record and its access in scope. With the type
-  stated on `got` it passes. Met by unit 38.
+  stated on `got` it passes. The cause: the tuple waits as a
+  `Step::Check`, which reserves no statement, and it is taken up where
+  the statement ends, after the body of its branch ended and the meeting
+  of the branches decided the tokens each end leaves. The cut
+  (`pieces.rs`, `cut`) is a statement in front of the statement in work
+  and its pieces are tokens of the branch, so no place is left to write
+  it. The fix needs the end of a front (`front::body`, `Writing::finish`)
+  to be an end where a walk that stood in it chooses, as the end of a
+  statement is (`walk::chooses`), before the meeting reads the tokens.
+  Its cost: a tuple then takes its own type at the end of its branch, so
+  a later part of the statement that would have given it a dependent
+  tuple type or a some-type no longer can. Not small: it changes which
+  programs pass.
 - A part read where nothing is counted and a part read where it stands
   are one type (`Typed`), so nothing refuses an operand of a move
   written by the erased reading, which the checker then does not count

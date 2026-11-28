@@ -1,0 +1,4 @@
+// A type of the niche shape, in a module of its own.
+(Pointer) = std.memory;
+
+public Link = type { public End, public Next(at: Pointer(u64)) };

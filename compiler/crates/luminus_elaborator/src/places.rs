@@ -324,9 +324,28 @@ fn taken(
                     subject = check.subject();
                 }
                 if check.pointed(value.type_())?.is_some() {
-                    // A step at an address goes through it.
+                    // A step at an address goes through it. Where nothing
+                    // runs only a field with no cell is read through it:
+                    // it is a projection of the content, never a load
+                    // (`language/memory.md`, A record in a cell).
                     if erased && used != Use::Address {
-                        return Err(through_address(check, node));
+                        let Step::Field(name) = step else {
+                            return Err(through_address(check, node));
+                        };
+                        match crate::cells::field(check, node, value, name)? {
+                            crate::cells::Field::Content(position, address)
+                                if used == Use::Read =>
+                            {
+                                return Ok(At::Value(crate::cells::content_field(
+                                    check, node, address, position,
+                                )?));
+                            }
+                            crate::cells::Field::Content(_, address)
+                            | crate::cells::Field::Cell(address) => {
+                                check.given_up(address);
+                                return Err(through_address(check, node));
+                            }
+                        }
                     }
                     match step {
                         Step::Dereference => return Ok(At::Cell(value)),

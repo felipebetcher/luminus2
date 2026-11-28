@@ -26,8 +26,18 @@
 //! access. A record with no field in the program is not cut so, since
 //! its mend would make a token from nothing.
 //!
+//! **A family with a shell.** A token that holds the content of its cell
+//! is cut as an access is, with a shell, through its former's instance of
+//! `Shelled(F)`, `F = function (T, at, content, part) { R(...) }`: the
+//! rules of `cells.rs` read the four off the token and each piece at the
+//! places `F` gives them (`Shelled`, `family_whole`), an access by the
+//! family of `Access` with no instance (`of_access`). So one reading of a
+//! family serves both traits: what it is of, and where each binder
+//! stands among the former's arguments (`family`).
+//!
 //! Time: O(the fields of the record) a cut or a mend, each piece a
-//! conversion of the family at its arguments.
+//! conversion of the family at its arguments; reading a family is
+//! O(the arguments of its former).
 
 use crate::rules::cells::{AddressStep, FieldAt, FieldCell};
 use crate::rules::check::Check;
@@ -36,17 +46,35 @@ use crate::rules::value::Value;
 
 type Rule<T> = Result<T, Refusal>;
 
-/// What an instance of `Divisible` tells: its family, and the places of
-/// the cell type, the address and the part among the arguments of the
-/// former the family is of.
+/// What a family of tokens tells: the family, a function of `N`
+/// binders to a former applied, the former, and the place of each binder
+/// among the arguments of the former. An instance of `Divisible` holds a
+/// family of the cell type, the address and the part (`Divided`); one of
+/// `Shelled` and a shell, of those and the content between the address
+/// and the part (`Shelled`).
 #[derive(Clone, Copy)]
-pub struct Divided {
+pub struct Family<const N: usize> {
     family: Value,
-    places: [usize; 3],
+    former: crate::rules::value::Global,
+    places: [usize; N],
 }
+
+/// What an instance of `Divisible` tells.
+pub type Divided = Family<3>;
+
+/// What the family of a shell tells: the token it was cut from, an
+/// access or the token of a former with an instance of `Shelled`.
+pub type Shelled = Family<4>;
 
 /// The cell type, the address and the part of a token of the family.
 pub type Whole = [Value; 3];
+
+impl<const N: usize> Family<N> {
+    /// The family, as a value.
+    pub(crate) fn value(self) -> Value {
+        self.family
+    }
+}
 
 impl Check<'_> {
     /// What an instance of the type `instance` tells, where it is
@@ -56,24 +84,44 @@ impl Check<'_> {
         let Some(family) = self.divisible_family(instance)? else {
             return Err(Wrong::Cut.into());
         };
+        self.family(family)
+    }
+
+    /// What an instance of the type `instance` tells, where it is
+    /// `Shelled(F)`; none where it is of another type. O(the arguments of
+    /// the former).
+    pub(crate) fn shelled(&mut self, instance: Value) -> Rule<Option<Shelled>> {
+        match self.shelled_family(instance)? {
+            Some(family) => Ok(Some(self.family(family)?)),
+            None => Ok(None),
+        }
+    }
+
+    /// What a family tells, where it is a former at its `N` binders, each
+    /// at a place of its own; `Cut` otherwise. O(the arguments of the
+    /// former).
+    pub(crate) fn family<const N: usize>(&mut self, family: Value) -> Rule<Family<N>> {
         let Some((locals, body)) = self.opened_function(family)? else {
             return Err(Wrong::Cut.into());
         };
         let Value::Rigid(rigid) = self.weak_head(body)? else {
             return Err(Wrong::Cut.into());
         };
-        let Some(arguments) = self.state.region.rigids[rigid.0].arguments else {
+        let node = self.state.region.rigids[rigid.0];
+        let Some(arguments) = node.arguments else {
             return Err(Wrong::Cut.into());
         };
-        let [
-            Value::Local(type_),
-            Value::Local(address),
-            Value::Local(part),
-        ] = locals[..]
-        else {
+        if locals.len() != N {
             return Err(Wrong::Cut.into());
-        };
-        let mut places = [None; 3];
+        }
+        let mut sought = Vec::with_capacity(N);
+        for local in locals {
+            let Value::Local(local) = local else {
+                return Err(Wrong::Cut.into());
+            };
+            sought.push(local);
+        }
+        let mut places = [None; N];
         for place in 0..arguments.count {
             let argument = self
                 .state
@@ -84,33 +132,52 @@ impl Check<'_> {
             let Value::Local(local) = argument else {
                 continue;
             };
-            for (at, sought) in [type_, address, part].into_iter().enumerate() {
-                if local == sought && places[at].is_none() {
+            for (at, &binder) in sought.iter().enumerate() {
+                if local == binder && places[at].is_none() {
                     places[at] = Some(place as usize);
                 }
             }
         }
-        let [Some(type_), Some(address), Some(part)] = places else {
-            return Err(Wrong::Cut.into());
-        };
-        Ok(Divided {
+        let mut found = [0; N];
+        for (at, place) in places.into_iter().enumerate() {
+            found[at] = place.ok_or(Wrong::Cut)?;
+        }
+        Ok(Family {
             family,
-            places: [type_, address, part],
+            former: node.global(),
+            places: found,
         })
     }
 
-    /// The cell type, the address and the part of a token of the family,
-    /// read at their places, where the token is the family at them;
-    /// `Cut` otherwise. O(the arguments of the former).
-    pub(crate) fn divided_whole(&mut self, divided: Divided, token: Value) -> Rule<Whole> {
+    /// Whether a shell's family is the access: its former is the
+    /// `Access` of `memory.lus`, which is cut with a shell and no
+    /// instance. O(1).
+    pub(crate) fn of_access(&self, shelled: Shelled) -> bool {
+        matches!(
+            self.known_name(shelled.former),
+            Some(luminus_terms::Known::Former {
+                memory: Some(luminus_terms::Memory::Access),
+                ..
+            })
+        )
+    }
+
+    /// The arguments of a token of the family at the places of its
+    /// binders, where the token is the family at them; `Cut` otherwise.
+    /// O(the arguments of the former).
+    pub(crate) fn family_whole<const N: usize>(
+        &mut self,
+        family: Family<N>,
+        token: Value,
+    ) -> Rule<[Value; N]> {
         let Value::Rigid(rigid) = self.weak_head(token)? else {
             return Err(Wrong::Cut.into());
         };
         let Some(arguments) = self.state.region.rigids[rigid.0].arguments else {
             return Err(Wrong::Cut.into());
         };
-        let mut read = Vec::with_capacity(3);
-        for &place in &divided.places {
+        let mut read = Vec::with_capacity(N);
+        for &place in &family.places {
             if place as u32 >= arguments.count {
                 return Err(Wrong::Cut.into());
             }
@@ -121,13 +188,20 @@ impl Check<'_> {
                     .ok_or(Wrong::Malformed)?,
             );
         }
-        let whole: Whole = read.try_into().map_err(|_| Wrong::Malformed)?;
+        let whole: [Value; N] = read.try_into().map_err(|_| Wrong::Malformed)?;
         let run = self.state.run_of(&whole);
-        let family = self.state.applied(&self.work, divided.family, run)?;
-        if !self.converts_as_it_stands(family, token)? {
+        let applied = self.state.applied(&self.work, family.family, run)?;
+        if !self.converts_as_it_stands(applied, token)? {
             return Err(Wrong::Cut.into());
         }
         Ok(whole)
+    }
+
+    /// The cell type, the address and the part of a token of the family,
+    /// read at their places, where the token is the family at them;
+    /// `Cut` otherwise. O(the arguments of the former).
+    pub(crate) fn divided_whole(&mut self, divided: Divided, token: Value) -> Rule<Whole> {
+        self.family_whole(divided, token)
     }
 
     /// The fields of the record a token of the family is at, in the

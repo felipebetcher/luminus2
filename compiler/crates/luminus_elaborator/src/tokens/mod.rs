@@ -77,7 +77,10 @@
 //! where they tile it in order of address (`sliced.rs`, `mended`). A cell
 //! a binder of the call asks empty, `content_at(cells, i) ==
 //! .Uninitialized`, of a token found, is forgotten first
-//! (`emptied_first`). A token in the
+//! (`emptied_first`). An address that waits on a `match`, as it stands,
+//! through an equation in scope or through a token's, is answered under
+//! each constructor of the scrutinee, and what the cases find is taken
+//! apart in front by a `match` the search writes (`cases.rs`). A token in the
 //! content of an access in scope is reached by cutting the access
 //! (`opened_content`), and one in a field of a `tracked` value whose type
 //! leaves one constructor by its indices by taking the value apart in
@@ -141,6 +144,7 @@ use crate::roles::Role;
 use crate::unknowns::Purpose;
 
 mod address;
+mod cases;
 mod divided;
 mod facts;
 mod frozen;
@@ -154,6 +158,7 @@ mod sliced;
 mod viewed;
 
 use address::*;
+use cases::*;
 use facts::*;
 use frozen::*;
 use mend::*;
