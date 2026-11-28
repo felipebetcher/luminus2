@@ -503,11 +503,17 @@ pub(super) fn content_taken(
     if is_open(check, wanted)? {
         return Ok(held);
     }
-    // A cell asked empty is forgotten whatever it holds, so nothing reads
-    // what it holds: a part of a loop's head there is not kept
-    // (`language/values.md`, The carried type: a step that takes a value
-    // apart keeps what it reads, and a forget takes nothing apart).
-    if empty_as_it_stands(check, wanted)? {
+    // A cell of class `free` asked empty is forgotten whatever it holds, so
+    // nothing reads what it holds: a part of a loop's head there is not
+    // kept (`language/values.md`, The carried type: a step that takes a
+    // value apart keeps what it reads, and a forget takes nothing apart).
+    // A cell of another class is empty only where it holds nothing, which
+    // is read where the step stands.
+    let free = match check.access_parts(held.type_)? {
+        Some([of, ..]) => forgettable(check, of)?,
+        None => false,
+    };
+    if free && empty_as_it_stands(check, wanted)? {
         return match empty_as_it_stands(check, has)? {
             true => Ok(held),
             false => forgotten(check, node, held, moves),
@@ -515,6 +521,9 @@ pub(super) fn content_taken(
     }
     if check.converts_as_it_stands(wanted, has)? || is_empty(check, has)? {
         return Ok(held);
+    }
+    if is_empty(check, wanted)? {
+        return forgotten(check, node, held, moves);
     }
     // A value the call leaves open inside the content is fixed by the
     // token found, which nothing compares.
@@ -540,6 +549,14 @@ pub(super) fn content_taken(
 /// a request that asks a cell empty and the mend of a record asked empty
 /// both ask. A token whose former has no instance is not forgotten:
 /// LUS4006 too.
+/// Whether a content of the cell type `of` may be forgotten: its class is
+/// `free`, in the program and not used once.
+fn forgettable(check: &mut Elaborator<'_>, of: Value) -> Elab<bool> {
+    let class = check.class_of(of)?;
+    Ok(class.in_program == luminus_kernel::Answer::Yes
+        && class.used_once == luminus_kernel::Answer::No)
+}
+
 pub(super) fn forgotten(
     check: &mut Elaborator<'_>,
     node: Node,
@@ -549,10 +566,7 @@ pub(super) fn forgotten(
     let Some([of, at, content, _]) = check.access_parts(held.type_)? else {
         return Err(cannot_die(check, node));
     };
-    let class = check.class_of(of)?;
-    if class.in_program != luminus_kernel::Answer::Yes
-        || class.used_once != luminus_kernel::Answer::No
-    {
+    if !forgettable(check, of)? {
         return Err(cannot_die(check, node));
     }
     if !moves {
