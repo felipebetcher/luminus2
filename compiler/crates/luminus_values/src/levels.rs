@@ -140,6 +140,7 @@ impl Region {
     }
 
     /// The `max` of found levels.
+    #[inline]
     pub fn highest(&mut self, founds: &[Found]) -> Found {
         match founds {
             [] => Found::LOWEST,
@@ -267,6 +268,7 @@ impl<'s> State<'s> {
     /// The level a sort stands at. A sort its block defines as a `max`
     /// is read as that `max` where a rule compares it (`defined_parts`),
     /// and not before.
+    #[inline]
     pub fn sort_level(
         &mut self,
         work: &TermBuilder<'s>,
@@ -310,6 +312,7 @@ impl<'s> State<'s> {
 
     /// The sites from the block in work down to an instance; none where a
     /// mention on the way writes no site.
+    #[inline]
     pub fn instance_sites(&self, mut instance: Instance) -> Option<Vec<Site>> {
         let mut sites = Vec::new();
         while let Some((under, site)) = self.region.instances[instance.0].under {
@@ -320,6 +323,7 @@ impl<'s> State<'s> {
         Some(sites)
     }
 
+    #[inline]
     pub fn level_sites(&self, level: Level) -> Option<Vec<Site>> {
         let node = self.region.levels[level.0];
         let mut sites = self.instance_sites(node.instance)?;
@@ -328,6 +332,7 @@ impl<'s> State<'s> {
     }
 
     /// Whether the block of a member has a level a mention could read.
+    #[inline]
     pub fn has_levels(&self, global: Global) -> bool {
         self.block_of(global).is_none_or(|block| block.has_levels())
     }

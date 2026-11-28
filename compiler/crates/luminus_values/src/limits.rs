@@ -23,6 +23,7 @@ impl Wrong {
     /// What the levels refuse, as evaluation refuses it. A level refused
     /// is the rules' to say; here it is malformed.
     #[must_use]
+    #[inline]
     pub fn of_levels(wrong: luminus_levels::Wrong) -> Self {
         match wrong {
             luminus_levels::Wrong::Malformed | luminus_levels::Wrong::Level => Self::Malformed,
@@ -81,6 +82,7 @@ impl Budget {
 
     /// The budget of a name, where there is one.
     #[must_use]
+    #[inline]
     pub fn named(name: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|budget| budget.name() == name)
     }
@@ -149,6 +151,7 @@ impl Bounds {
 
     /// The same, with a shortcut taken or not.
     #[must_use]
+    #[inline]
     pub fn with(mut self, shortcut: Shortcut, on: bool) -> Self {
         let bit = 1 << shortcut as u8;
         if on {

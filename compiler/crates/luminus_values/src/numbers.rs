@@ -106,6 +106,7 @@ impl Layer {
     /// A layer of a closed part, what it is more than, and the `Natural`
     /// it is of.
     #[must_use]
+    #[inline]
     pub fn new(closed: Vec<u32>, rest: Option<Value>, of: Option<Rigid>) -> Self {
         Self { closed, rest, of }
     }
@@ -223,6 +224,7 @@ impl Call {
 impl Call {
     /// Whether the function called is a definition, which answers in
     /// place of the computation where the shortcut is not taken.
+    #[inline]
     pub fn is_definition(&self) -> bool {
         self.function.is_some()
     }
@@ -230,6 +232,7 @@ impl Call {
 
 impl<'s> State<'s> {
     /// The known name a member is stated to be. O(1).
+    #[inline]
     pub fn known(&self, work: &TermBuilder<'s>, global: Global) -> Option<Known> {
         match self.block_of(global) {
             None => work.known(global.member),
@@ -259,12 +262,14 @@ impl<'s> State<'s> {
     }
 
     /// A member alone as a value, mentioned by a rule (`by_rule`).
+    #[inline]
     pub fn bare(&mut self, global: Global) -> Result<Rigid, Wrong> {
         let mention = self.by_rule(global)?;
         Ok(self.rigid_member(mention))
     }
 
     /// A definition alone as a value, mentioned by a rule (`by_rule`).
+    #[inline]
     pub fn defined(&mut self, global: Global) -> Result<Value, Wrong> {
         let head = Head::Definition(self.by_rule(global)?);
         Ok(self.region.neutral(head, None, None))
@@ -292,6 +297,7 @@ impl<'s> State<'s> {
     }
 
     /// A run of these values.
+    #[inline]
     pub fn run_of(&mut self, values: &[Value]) -> Arguments {
         let run = self.region.reserve(values.len());
         for (position, value) in values.iter().enumerate() {
@@ -307,6 +313,7 @@ impl<'s> State<'s> {
     /// machine (`evaluate.rs`, `collect_at`) sees in time, so the number
     /// is asked where it is made; what it is asked of is the number
     /// alone, so no answer depends on when a collection runs.
+    #[inline]
     pub fn magnitude(&mut self, words: &[u32]) -> Result<Magnitude, Wrong> {
         if words.len().saturating_mul(size_of::<u32>()) > self.bounds.space() {
             return Err(Wrong::Bound(crate::limits::Budget::Space));
@@ -317,6 +324,7 @@ impl<'s> State<'s> {
     }
 
     /// The closed number of these words, of a `Natural`.
+    #[inline]
     pub fn number(&mut self, of: Rigid, words: &[u32]) -> Result<Value, Wrong> {
         let magnitude = self.magnitude(words)?;
         Ok(self.region.literal(LiteralNode::Natural { of, magnitude }))
@@ -625,6 +633,7 @@ impl<'s> State<'s> {
     }
 
     /// The member of the number system a call computed in binary is of.
+    #[inline]
     pub fn call_system(&mut self, work: &TermBuilder<'s>, call: &Call) -> Result<Global, Wrong> {
         self.companion(work, call.global, call.system)
     }
@@ -632,16 +641,19 @@ impl<'s> State<'s> {
     /// The argument of a call at an operand.
     /// An argument of a call, a number or not, by its place.
     /// How many arguments a call is given.
+    #[inline]
     pub fn arguments_given(call: &Call) -> u32 {
         call.arguments.count
     }
 
+    #[inline]
     pub fn argument_of(&self, call: &Call, position: u32) -> Result<Value, Wrong> {
         self.region
             .value(call.arguments.start + position)
             .ok_or(Wrong::Malformed)
     }
 
+    #[inline]
     pub fn operand(&self, call: &Call, position: u32) -> Result<Value, Wrong> {
         self.region
             .value(call.arguments.start + call.first + position)
@@ -703,11 +715,13 @@ impl<'s> State<'s> {
     /// The slots of the operands of a call computed in binary: each
     /// opened, and after them what each is more than as it was held. The
     /// collection reads the run whole (`Pending::Operand`).
+    #[inline]
     pub fn operand_slots(&mut self, call: &Call) -> Arguments {
         self.region.reserve(2 * call.operands as usize)
     }
 
     /// The two slots of an operand in a run `operand_slots` made.
+    #[inline]
     pub fn operand_at(call: &Call, opened: Arguments, position: u32) -> Operands {
         Operands {
             slot: opened.start + position,
@@ -716,6 +730,7 @@ impl<'s> State<'s> {
     }
 
     /// How many operands a call needs opened before it is computed.
+    #[inline]
     pub fn operands_read(call: &Call) -> u32 {
         call.operands
     }

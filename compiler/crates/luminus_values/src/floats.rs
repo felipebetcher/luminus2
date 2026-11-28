@@ -55,6 +55,7 @@ impl<'s> State<'s> {
     /// A call of a member at its arguments, projected to its first
     /// field: the member as its rigid and the arguments. None for any
     /// other value. O(1).
+    #[inline]
     pub fn first_of_call(
         &self,
         value: Value,

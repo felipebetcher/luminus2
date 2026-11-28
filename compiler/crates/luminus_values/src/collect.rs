@@ -100,6 +100,7 @@ pub struct Young {
 
 impl Young {
     /// Where the table of the node of a cell stood.
+    #[inline]
     pub fn of(&self, cell: &Cell) -> usize {
         match cell {
             Cell::Unfolded(_) => self.neutrals,
@@ -142,6 +143,7 @@ fn optional<V: Visitor + ?Sized>(value: &mut Option<Value>, visitor: &mut V) {
 }
 
 impl ClosureNode {
+    #[inline]
     pub fn each<V: Visitor + ?Sized>(&mut self, visitor: &mut V) {
         visitor.environment(&mut self.environment);
     }
@@ -832,6 +834,7 @@ impl Region {
     }
 
     /// Says that the run ended: what it left is as old as the rest.
+    #[inline]
     pub fn run_ends(&mut self) {
         self.young = None;
         self.written.clear();

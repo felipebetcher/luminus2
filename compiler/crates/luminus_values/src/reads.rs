@@ -45,6 +45,7 @@ pub struct TermReads {
 
 impl TermReads {
     /// How many values are compared.
+    #[inline]
     pub fn count(self) -> u32 {
         self.whole + self.entries.1
     }
@@ -54,6 +55,7 @@ impl<'s> State<'s> {
     /// Each part of a term, one level deep, with how many binders of the
     /// term stand around it. A variable, a mention, a sort and an unknown
     /// have none.
+    #[inline]
     pub fn parts(
         &self,
         work: &TermBuilder<'s>,

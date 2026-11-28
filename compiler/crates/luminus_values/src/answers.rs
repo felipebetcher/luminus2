@@ -123,6 +123,7 @@ pub struct Reads {
 impl Reads {
     /// Adds an unknown the answer waits on beside those it met: the head
     /// of a value found to wait, which no read noted (`Region::met`).
+    #[inline]
     pub fn wait_on(&mut self, unknown: Unknown) {
         if !self.unknowns.contains(&unknown) {
             self.unknowns.push(unknown);
@@ -230,6 +231,7 @@ impl<K: Copy + Eq + Hash, V: Copy, L: Lasting> Answers<K, V, L> {
 
     /// Whether an answer is kept for a key, whatever it rests on: for a
     /// collection, which is told what a kept answer names.
+    #[inline]
     pub fn holds(&self, key: K) -> Option<V> {
         self.entries.get(&key).map(|entry| entry.answer)
     }
@@ -289,6 +291,7 @@ impl<K: Copy + Eq + Hash, V: Copy, L: Lasting> Answers<K, V, L> {
     }
 
     /// A refinement comes into force. O(1).
+    #[inline]
     pub fn enter(&mut self) {
         self.living.push(Vec::new());
         self.floors.push(self.order.len() as u32);
@@ -296,6 +299,7 @@ impl<K: Copy + Eq + Hash, V: Copy, L: Lasting> Answers<K, V, L> {
 
     /// The innermost refinement in force ends: the answers that live in
     /// it go. O(those answers).
+    #[inline]
     pub fn lift(&mut self) {
         let living = self.living.pop().unwrap_or_default();
         self.floors.pop();
@@ -307,6 +311,7 @@ impl<K: Copy + Eq + Hash, V: Copy, L: Lasting> Answers<K, V, L> {
     }
 
     /// The position moves: the answers that read it go. O(those answers).
+    #[inline]
     pub fn forget_positional(&mut self) {
         for at in std::mem::take(&mut self.positional) {
             self.drop_at(at);
@@ -319,6 +324,7 @@ impl<K: Copy + Eq + Hash, V: Copy, L: Lasting> Answers<K, V, L> {
         self.order.len()
     }
 
+    #[inline]
     pub fn mark(&self) -> AnswersMark {
         AnswersMark {
             order: self.order.len() as u32,
@@ -327,6 +333,7 @@ impl<K: Copy + Eq + Hash, V: Copy, L: Lasting> Answers<K, V, L> {
     }
 
     /// Drops every answer kept since a mark. O(those answers).
+    #[inline]
     pub fn truncate(&mut self, mark: AnswersMark) {
         let length = mark.order.min(self.order.len() as u32);
         for at in length..self.order.len() as u32 {
@@ -354,6 +361,7 @@ impl<K: Copy + Eq + Hash, V: Copy, L: Lasting> Answers<K, V, L> {
     }
 
     /// Drops every answer, with the refinements in force.
+    #[inline]
     pub fn clear(&mut self) {
         self.entries.clear();
         self.order.clear();
@@ -365,6 +373,7 @@ impl<K: Copy + Eq + Hash, V: Copy, L: Lasting> Answers<K, V, L> {
 
     /// The keys kept from place `length` on that still hold their
     /// answer, with the answer.
+    #[inline]
     pub fn since(&self, length: usize) -> impl Iterator<Item = (K, V)> + '_ {
         self.order[length.min(self.order.len())..]
             .iter()

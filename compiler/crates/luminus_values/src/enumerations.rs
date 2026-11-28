@@ -33,6 +33,7 @@ macro_rules! enumeration {
 
             /// The constructor of a number; none past the last.
             #[must_use]
+            #[inline]
             pub fn of_number(number: u32) -> Option<Self> {
                 match number {
                     $($number => Some(Self::$variant),)*
@@ -42,6 +43,7 @@ macro_rules! enumeration {
 
             /// The number of the constructor.
             #[must_use]
+            #[inline]
             pub fn number(self) -> u32 {
                 match self {
                     $(Self::$variant => $number,)*
@@ -72,6 +74,7 @@ enumeration! {
 impl Width {
     /// The bits of an integer of the width.
     #[must_use]
+    #[inline]
     pub fn bits(self) -> u32 {
         8 << self.number()
     }
@@ -88,6 +91,7 @@ enumeration! {
 impl Precision {
     /// The bytes of a float of the precision.
     #[must_use]
+    #[inline]
     pub fn bytes(self) -> u64 {
         match self {
             Self::Single => 4,
@@ -108,6 +112,7 @@ enumeration! {
 impl Bool {
     /// The constructor of a truth.
     #[must_use]
+    #[inline]
     pub fn of(holds: bool) -> Self {
         match holds {
             true => Self::Yes,

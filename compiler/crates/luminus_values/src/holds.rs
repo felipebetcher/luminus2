@@ -109,6 +109,7 @@ impl<'s> State<'s> {
 
     /// Whether a definition may not end: its whole value holds what may
     /// not end. Such a definition never unfolds.
+    #[inline]
     pub fn not_ending(&mut self, work: &TermBuilder<'s>, global: Global) -> bool {
         self.below(work, (global, &[]), &Candidates::default()) == Below::Whole
     }

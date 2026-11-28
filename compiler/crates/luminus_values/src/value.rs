@@ -262,6 +262,7 @@ impl Environment {
     /// so that one scope is one environment: no environment shows a frame
     /// with nothing of it, and two environments of the same values in the
     /// same frames are equal.
+    #[inline]
     pub fn of(outside: Self, frame: Frame, visible: u32) -> Self {
         if visible == 0 {
             outside
@@ -366,6 +367,7 @@ pub struct Mention {
 
 impl Mention {
     /// The member mentioned.
+    #[inline]
     pub fn global(self) -> Global {
         self.global
     }
@@ -373,12 +375,14 @@ impl Mention {
     /// The reading of the member's block: the block in work, a block
     /// read under a mention, or the reading itself for a member of the
     /// block it reads.
+    #[inline]
     pub fn reading(self) -> Instance {
         self.reading
     }
 
     /// What tells two mentions apart: the reading, the block and the
     /// member.
+    #[inline]
     pub fn key(self) -> (Instance, u32, Member) {
         (self.reading, self.global.source.0, self.global.member)
     }
@@ -410,6 +414,7 @@ impl<'s> crate::evaluate::State<'s> {
     /// # Errors
     ///
     /// `Malformed` where the reading found is of another block.
+    #[inline]
     pub fn by_rule(&mut self, global: Global) -> Result<Mention, crate::limits::Wrong> {
         let root = self.root;
         self.unsited(global, root)
@@ -636,6 +641,7 @@ impl RigidNode {
 
 impl RigidNode {
     /// The member mentioned.
+    #[inline]
     pub fn global(&self) -> Global {
         self.mention.global()
     }
@@ -828,6 +834,7 @@ pub enum Holding {
 
 impl Origin {
     /// The value it is a field of, where it is one.
+    #[inline]
     pub fn taken_from(self) -> Option<Value> {
         match self {
             Self::Field { from, .. } => Some(from),
@@ -1293,6 +1300,7 @@ pub struct ReadingStart {
 impl ReadingStart {
     /// Where the opening that begins with the reading began, for a cell
     /// to be kept (`Region::keep_step`).
+    #[inline]
     pub fn since(self) -> Since {
         Since {
             dependent: self.dependent,
@@ -1738,6 +1746,7 @@ impl Region {
     }
 
     /// Keeps what was done since a checkpoint.
+    #[inline]
     pub fn commit(&mut self) {
         self.close();
     }
@@ -1757,6 +1766,7 @@ impl Region {
 
     /// Where an opening begins: what it reads from here on says whether
     /// what it finds is kept in a cell (`keep_step`, `keep_weak_head`).
+    #[inline]
     pub fn since(&self) -> Since {
         Since {
             dependent: self.dependent,
@@ -1765,6 +1775,7 @@ impl Region {
     }
 
     /// Where a reading begins (`ReadingStart`). O(1).
+    #[inline]
     pub fn reading_starts(&mut self) -> ReadingStart {
         self.latest_reading = self.refined_reads.len() as u32;
         ReadingStart {
@@ -1778,6 +1789,7 @@ impl Region {
 
     /// Whether a reading that began at `start` read what may rest on a
     /// refinement. O(1).
+    #[inline]
     pub fn read_refined_since(&self, start: ReadingStart) -> bool {
         self.dependent != start.dependent
     }
@@ -1785,6 +1797,7 @@ impl Region {
     /// The deepest refinement in force a reading that began at `start`
     /// read. O(the refinements it read, each noted once in a row, times
     /// those in force).
+    #[inline]
     pub fn read_under(&self, start: ReadingStart) -> ReadUnder {
         match self.deepest_read(start) {
             Some(Some(depth)) => ReadUnder::Refinement(self.in_force[depth].refinement),
@@ -1852,6 +1865,7 @@ impl Region {
     /// An answer kept, once the reading in work is told what it rested
     /// on: the refinement it lives in, the position, and the unknowns a
     /// waiting answer hangs on. The one way a kept answer is read.
+    #[inline]
     pub fn answer<V>(&mut self, kept: Kept<V>) -> V {
         if let Some(refinement) = kept.under {
             self.read_refinement(refinement);
@@ -1865,6 +1879,7 @@ impl Region {
 
     /// Notes a read that rests on the position: a member of the block in
     /// work. O(1).
+    #[inline]
     pub fn read_position(&self) {
         self.positional
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -1872,30 +1887,35 @@ impl Region {
 
     /// The unknowns met unsolved since a reading began, solved since or
     /// not. Empty where none was, which costs one comparison.
+    #[inline]
     pub fn met_since(&self, start: ReadingStart) -> &[Unknown] {
         self.met.get(start.met as usize..).unwrap_or(&[])
     }
 
     /// How many unknowns were noted, for a trial of conversion to take
     /// back what it read (`unmet`).
+    #[inline]
     pub fn met_length(&self) -> usize {
         self.met.len()
     }
 
     /// Takes back the unknowns noted since `length`: a trial of
     /// conversion given up, whose reads no answer rests on.
+    #[inline]
     pub fn unmet(&mut self, length: usize) {
         self.met.truncate(length);
     }
 
     /// Notes an unknown a read found unsolved where a rule needed its
     /// value. O(1).
+    #[inline]
     pub fn met(&mut self, unknown: Unknown) {
         self.met.push(unknown);
     }
 
     /// Forgets what was met: no reading is open, as at the head of a
     /// statement of whoever drives the rules.
+    #[inline]
     pub fn forget_met(&mut self) {
         self.met.clear();
         self.refined_reads.clear();
@@ -1904,6 +1924,7 @@ impl Region {
 
     /// Keeps of what was met the unknowns `keep` answers for: those that
     /// outlive an attempt given up. O(what was met).
+    #[inline]
     pub fn keep_met(&mut self, keep: impl Fn(Unknown) -> bool) {
         self.met.retain(|&unknown| keep(unknown));
     }
@@ -1956,6 +1977,7 @@ impl Region {
     /// Keeps a neutral opened one step, found since `since`, where
     /// nothing read since rests on a refinement. Whether it was kept.
     /// The one way evaluation writes the step of a cell.
+    #[inline]
     pub fn keep_step(&mut self, neutral: Neutral, value: Value, since: Since) -> bool {
         let keeps = self.keeps(since);
         if keeps {
@@ -1968,6 +1990,7 @@ impl Region {
     /// since `since`: a value that is no neutral, with nothing read
     /// since that rests on a refinement. Whether it was kept. The one
     /// way evaluation writes a weak head into a cell.
+    #[inline]
     pub fn keep_weak_head(&mut self, neutral: Neutral, value: Value, since: Since) -> bool {
         let keeps = crate::evaluate::is_whole(value) && self.keeps(since);
         if keeps && self.neutrals[neutral.0].unfolded != Some(value) {
@@ -1980,6 +2003,7 @@ impl Region {
     /// `since`: a cell that rests on the refinements in force wherever it
     /// is read, where nothing read since rests on the position, which a
     /// cell outlives (`keeps`).
+    #[inline]
     pub fn unfold_compared(&mut self, neutral: Neutral, value: Value, since: Since) {
         if self.positional.load(std::sync::atomic::Ordering::Relaxed) == since.positional {
             self.write_cell(neutral, value, false);
@@ -1990,6 +2014,7 @@ impl Region {
     /// Gives a cell the weak head another cell on its way already holds,
     /// or gives back the one it held: nothing is read, so nothing rests
     /// on a refinement that the cell it came from did not.
+    #[inline]
     pub fn give_weak_head(&mut self, neutral: Neutral, value: Value) {
         self.write_cell(neutral, value, true);
     }
@@ -2006,6 +2031,7 @@ impl Region {
     /// wherever it is read (`suspended`), which may be under no
     /// refinement and at another position. Whether it was kept. The one
     /// way evaluation writes a forced cell.
+    #[inline]
     pub fn keep_forced(&mut self, suspended: Suspended, value: Value, since: Since) -> bool {
         let keeps = self.keeps(since);
         if keeps {
@@ -2015,6 +2041,7 @@ impl Region {
         keeps
     }
 
+    #[inline]
     pub fn solve(&mut self, flexible: Flexible, value: Value) {
         self.flexibles[flexible.0].solved = Some(value);
         self.wrote(Cell::Solved(flexible), flexible.0.index());
@@ -2036,12 +2063,14 @@ impl Region {
     }
 
     /// The refinement in force, the innermost.
+    #[inline]
     pub fn refined(&self) -> Option<Refinement> {
         self.in_force.last().map(|in_force| in_force.refinement)
     }
 
     /// Whether a refinement is in force: none is always. O(the refinements
     /// in force).
+    #[inline]
     pub fn in_force(&self, refinement: Option<Refinement>) -> bool {
         refinement.is_none_or(|refinement| {
             self.in_force
@@ -2052,6 +2081,7 @@ impl Region {
 
     /// The variables defined by the refinements in force that were made
     /// under `since` and after it, the innermost first.
+    #[inline]
     pub fn refined_under(&self, since: Option<Refinement>) -> Vec<Local> {
         self.in_force
             .iter()
@@ -2063,6 +2093,7 @@ impl Region {
 
     /// Defines a variable for what is checked from here to the `restore`
     /// that ends it. O(1).
+    #[inline]
     pub fn refine(&mut self, local: Local, value: Value, beside: &mut dyn Follows) -> Refinement {
         let refinement = Refinement(self.refinements.push(RefinementNode {
             parent: self.refined(),
@@ -2151,6 +2182,7 @@ impl Region {
     /// declaration and whether it unfolds may not be the same
     /// (`termination.rs`), and so do the positions conversion skips,
     /// which are read off members by their key alone. O(those answers).
+    #[inline]
     pub fn position_moved(&mut self, beside: &mut dyn Follows) {
         self.through.forget_positional();
         self.stuck.forget_positional();
@@ -2173,6 +2205,7 @@ impl Region {
         }
     }
 
+    #[inline]
     pub fn give(&mut self, index: u32, value: Value) {
         self.values[index as usize] = Some(value);
         if let Some(young) = &self.young
@@ -2183,17 +2216,20 @@ impl Region {
     }
 
     /// The value at an index of a run, if it was given.
+    #[inline]
     pub fn value(&self, index: u32) -> Option<Value> {
         self.values.get(index as usize).copied().flatten()
     }
 
     /// A frame of `count` values to give, inside an environment.
+    #[inline]
     pub fn frame(&mut self, parent: Environment, count: usize) -> Frame {
         let start = self.reserve(count).start;
         self.frame_over(parent, start)
     }
 
     /// A frame over values that are in the region already.
+    #[inline]
     pub fn frame_over(&mut self, parent: Environment, start: u32) -> Frame {
         let outside = self.depth(parent);
         Frame(self.frames.push(FrameNode {
@@ -2204,6 +2240,7 @@ impl Region {
     }
 
     /// The binders whose values an environment holds. O(1).
+    #[inline]
     pub fn depth(&self, environment: Environment) -> luminus_terms::Depth {
         environment
             .frame
@@ -2250,6 +2287,7 @@ impl Region {
     /// place: a suspension kept outside the region since values were
     /// dropped may name none, or another. O(1).
     #[must_use]
+    #[inline]
     pub fn still(&self, suspended: Suspended) -> Option<&SuspensionNode> {
         self.suspensions.get(suspended.0)
     }
@@ -2257,6 +2295,7 @@ impl Region {
     /// What an elimination gives through a spine, where it is kept and
     /// read nothing that changed since (`answers.rs`); the reading in
     /// work rests on what it rested on. O(1) expected.
+    #[inline]
     pub fn kept_through(
         &mut self,
         neutral: Neutral,
@@ -2268,6 +2307,7 @@ impl Region {
 
     /// The first `count` values of a frame, as a run. O(1).
     #[must_use]
+    #[inline]
     pub fn frame_values(&self, frame: Frame, count: u32) -> Arguments {
         Arguments {
             start: self.frames[frame.0].start,
@@ -2276,43 +2316,51 @@ impl Region {
     }
 
     /// A new row of an equality of types. O(1).
+    #[inline]
     pub fn row(&mut self, node: RowNode) -> Over {
         Over(self.rows.push(node))
     }
 
     /// Gives a local the value it is bound to, or none. O(1).
+    #[inline]
     pub fn set_value(&mut self, local: Local, value: Option<Value>) {
         self.locals[local.0].value = value;
     }
 
     /// Says where a local comes from, which says how it is held. O(1).
+    #[inline]
     pub fn set_origin(&mut self, local: Local, origin: Origin) {
         self.locals[local.0].origin = origin;
     }
 
     /// Says that the type of its function calls through a local. O(1).
+    #[inline]
     pub fn set_called_through(&mut self, local: Local) {
         self.locals[local.0].called_through = true;
     }
 
     /// Says where what may not end the value of a local holds is kept,
     /// in a table of whoever runs the rules. O(1).
+    #[inline]
     pub fn set_holding(&mut self, local: Local, holding: u32) {
         self.locals[local.0].holding = Some(holding);
     }
 
     /// Says where the members a binding leans on until it is settled are
     /// kept, a range of a table of whoever runs the rules, or none. O(1).
+    #[inline]
     pub fn set_provisional(&mut self, local: Local, provisional: Option<(u32, u32)>) {
         self.locals[local.0].provisional = provisional;
     }
 
     /// Says which binder the writer opened for a local. O(1).
+    #[inline]
     pub fn set_level(&mut self, local: Local, level: luminus_terms::BinderLevel) {
         self.locals[local.0].level = Some(level);
     }
 
     /// A new variable of a type.
+    #[inline]
     pub fn local(&mut self, type_: Value) -> Value {
         self.new_local(type_, None)
     }
@@ -2345,12 +2393,14 @@ impl Region {
     }
 
     /// A new binding: a local of a type that has a value.
+    #[inline]
     pub fn binding(&mut self, type_: Value, value: Value) -> Value {
         self.new_local(type_, Some(value))
     }
 
     /// A value of the type `from` seen at the type `to`: the value itself
     /// where the two types are one value of the region.
+    #[inline]
     pub fn cast(&mut self, node: CastNode) -> Value {
         // A list seen as an array keeps its node, of another type than
         // its value, until a rule that compares opens it.
@@ -2361,16 +2411,19 @@ impl Region {
         self.neutral(Head::Cast(cast), None, None)
     }
 
+    #[inline]
     pub fn ap(&mut self, node: ApNode) -> Value {
         let ap = Ap(self.aps.push(node));
         self.neutral(Head::Ap(ap), None, None)
     }
 
     /// A tuple over a run of values.
+    #[inline]
     pub fn tuple(&mut self, fields: Arguments) -> Value {
         Value::Tuple(Tuple(self.tuples.push(TupleNode { fields })))
     }
 
+    #[inline]
     pub fn literal(&mut self, literal: LiteralNode) -> Value {
         Value::Literal(Literal(self.literals.push(literal)))
     }
@@ -2412,6 +2465,7 @@ impl Region {
         }
     }
 
+    #[inline]
     pub fn closure(&mut self, closure: ClosureNode) -> Closure {
         Closure(self.closures.push(closure))
     }
@@ -2444,6 +2498,7 @@ impl Region {
     /// parameter does not unfold at one, and termination reads one as
     /// that parameter or a piece of it. O(1), by the bit each neutral
     /// keeps (`NeutralNode::plain`).
+    #[inline]
     pub fn piece_of(&self, value: Value) -> Option<Local> {
         let Value::Neutral(neutral) = value else {
             return None;
@@ -2455,6 +2510,7 @@ impl Region {
         }
     }
 
+    #[inline]
     pub fn rigid(&mut self, rigid: RigidNode) -> Value {
         Value::Rigid(Rigid(self.rigids.push(rigid)))
     }

@@ -452,6 +452,7 @@ impl<'s> State<'s> {
 
     /// Says which `type` of the block in work has its constructors being
     /// written, if one has.
+    #[inline]
     pub fn forming(
         &mut self,
         former: Option<luminus_terms::Member>,
@@ -463,12 +464,14 @@ impl<'s> State<'s> {
     /// is whole: the block states how it ends (`termination.rs`). The
     /// rules stand after all the block wrote. Only then does it unfold
     /// inside its block. O(1).
+    #[inline]
     pub fn whole(&self, root: &impl Read, member: luminus_terms::Member) -> bool {
         root.termination(member).is_some()
     }
 
     /// Whether a `type` of the block in work has every constructor it
     /// will have where the rules stand. O(1).
+    #[inline]
     pub fn former_whole(&self, member: luminus_terms::Member) -> bool {
         self.standing.forming != Some(member)
     }
@@ -542,6 +545,7 @@ impl<'s> State<'s> {
     /// From here on, the check spends within `limits`: each budget
     /// whole again, as a definition begins (`language/errors.md`,
     /// Limits). The tuning stays that of the check.
+    #[inline]
     pub fn within(&mut self, bounds: Bounds) {
         self.bounds = Bounds {
             steps: bounds.steps,
@@ -555,6 +559,7 @@ impl<'s> State<'s> {
 
     /// The region of values the check held, for the next check.
     #[must_use]
+    #[inline]
     pub fn into_region(self) -> Region {
         self.region
     }
@@ -586,11 +591,13 @@ impl<'s> State<'s> {
     /// Makes the budget of steps whole again, and gives the steps that
     /// were left, which `steps_back` gives back: what is spent between
     /// the two is spent by no answer (`Check::steps_aside`). O(1).
+    #[inline]
     pub fn steps_whole(&mut self) -> u64 {
         std::mem::replace(&mut self.steps, self.bounds.steps)
     }
 
     /// Gives back the steps `steps_whole` gave. O(1).
+    #[inline]
     pub fn steps_back(&mut self, left: u64) {
         self.steps = left;
     }
@@ -598,6 +605,7 @@ impl<'s> State<'s> {
     /// The stack the walks of the check grow: the rules and whoever
     /// drives them run a level of their own walks on it
     /// (`luminus_structures::deeper`), so one bound holds over all. O(1).
+    #[inline]
     pub fn stack(&mut self) -> &mut GrowingStack {
         &mut self.stack
     }
@@ -610,6 +618,7 @@ impl<'s> State<'s> {
 
     /// Takes a shortcut or not from here on, and gives whether it was
     /// taken. O(1).
+    #[inline]
     pub fn take(&mut self, shortcut: Shortcut, on: bool) -> bool {
         let was = self.takes(shortcut);
         self.bounds = self.bounds.with(shortcut, on);
@@ -618,10 +627,12 @@ impl<'s> State<'s> {
 
     /// Reads a function the rules compute as one, or not, from here on,
     /// and gives whether it was read so (`computing`). O(1).
+    #[inline]
     pub fn compute(&mut self, computing: bool) -> bool {
         std::mem::replace(&mut self.computing, computing)
     }
 
+    #[inline]
     pub fn step(&mut self) -> Result<(), Wrong> {
         self.steps = self
             .steps
@@ -632,6 +643,7 @@ impl<'s> State<'s> {
 
     /// One level of a walk that nests, on a stack that grows: refused
     /// where the stack may grow no more.
+    #[inline]
     pub fn nested<T, E: From<Wrong>>(
         &mut self,
         inside: impl FnOnce(&mut Self) -> Result<T, E>,
@@ -640,6 +652,7 @@ impl<'s> State<'s> {
             .unwrap_or_else(|| Err(Wrong::Bound(crate::limits::Budget::Stack).into()))
     }
 
+    #[inline]
     pub fn block(&self, instance: Instance) -> Option<&'s Block> {
         self.sources[self.region.instances[instance.0].source.0 as usize]
             .block
@@ -648,6 +661,7 @@ impl<'s> State<'s> {
 
     /// The value of a binding, for a rule that reads it. None for a
     /// variable.
+    #[inline]
     pub fn opened_local(&mut self, local: crate::value::Local) -> Option<Value> {
         let node = &mut self.region.locals[local.0];
         if node.refined {
@@ -689,6 +703,7 @@ impl<'s> State<'s> {
     }
 
     /// Whether a member is stated to give a proof at any arguments. O(1).
+    #[inline]
     pub fn gives_proof(&self, work: &TermBuilder<'s>, global: Global) -> bool {
         match self.sources[global.source.0 as usize].block {
             None => work.gives_proof(global.member),
@@ -698,6 +713,7 @@ impl<'s> State<'s> {
 
     /// Whether a definition is stated to unfold only on closed arguments
     /// (`language/theory.md`, Conversion and equality). O(1).
+    #[inline]
     pub fn only_when_closed(&self, work: &TermBuilder<'s>, global: Global) -> bool {
         match self.sources[global.source.0 as usize].block {
             None => work.only_when_closed(global.member),
@@ -839,16 +855,19 @@ impl<'s> State<'s> {
     }
 
     /// The block of a source; none for the block in work.
+    #[inline]
     pub fn block_at(&self, source: Source) -> Option<&'s Arc<Block>> {
         self.sources[source.0 as usize].block
     }
 
     /// The block of a member; none for the block in work.
+    #[inline]
     pub fn block_of(&self, global: Global) -> Option<&'s Arc<Block>> {
         self.sources[global.source.0 as usize].block
     }
 
     /// The mention an instance is read under; none for the block in work.
+    #[inline]
     pub fn under(&self, instance: Instance) -> Option<(Instance, Option<Site>)> {
         self.region.instances[instance.0].under
     }
@@ -1016,6 +1035,7 @@ impl<'s> State<'s> {
 
     /// The body of an arm of the `match` of a closure at values for the
     /// names it binds.
+    #[inline]
     pub fn enter_branch(
         &mut self,
         work: &TermBuilder<'s>,
@@ -1138,6 +1158,7 @@ impl<'s> State<'s> {
     }
 
     /// The free range of the term of a closure.
+    #[inline]
     pub fn free_range(&self, work: &TermBuilder<'s>, closure: ClosureNode) -> Depth {
         match self.block(closure.instance) {
             None => work.free_range(closure.term),
@@ -1146,11 +1167,13 @@ impl<'s> State<'s> {
     }
 
     /// Whether two closures read one term of one block.
+    #[inline]
     pub fn same_term(&self, left: ClosureNode, right: ClosureNode) -> bool {
         let source = |closure: ClosureNode| self.region.instances[closure.instance.0].source;
         left.term == right.term && self.same_block(source(left), source(right))
     }
 
+    #[inline]
     pub fn same_block(&self, left: Source, right: Source) -> bool {
         match (
             self.sources[left.0 as usize].block,
@@ -1163,16 +1186,19 @@ impl<'s> State<'s> {
     }
 
     /// Whether a member is of the block in work.
+    #[inline]
     pub fn own(&self, global: Global) -> bool {
         self.sources[global.source.0 as usize].block.is_none()
     }
 
+    #[inline]
     pub fn same_global(&self, left: Global, right: Global) -> bool {
         left.member == right.member && self.same_block(left.source, right.source)
     }
 
     /// The member a mention names. O(1); the first reading of a slot of a
     /// block's imports adds the block it names to those of the check.
+    #[inline]
     pub fn resolve(
         &mut self,
         work: &TermBuilder<'s>,
@@ -1219,6 +1245,7 @@ impl<'s> State<'s> {
 
     /// What a member is. Every read of a member of another block goes
     /// through here and `constructors`.
+    #[inline]
     pub fn declaration(&self, work: &TermBuilder<'s>, global: Global) -> Option<Declaration> {
         match self.sources[global.source.0 as usize].block {
             None => {
@@ -1229,6 +1256,7 @@ impl<'s> State<'s> {
         }
     }
 
+    #[inline]
     pub fn constructors(
         &self,
         work: &TermBuilder<'s>,
@@ -1242,6 +1270,7 @@ impl<'s> State<'s> {
 
     /// The constructors of a former, each a member of its block.
     /// O(the constructors).
+    #[inline]
     pub fn constructor_globals(&self, work: &TermBuilder<'s>, former: Global) -> Vec<Global> {
         self.constructors(work, former)
             .into_iter()
@@ -1254,6 +1283,7 @@ impl<'s> State<'s> {
 
     /// The former of a constructor, a member of its block; none for a
     /// member that is no constructor. O(1).
+    #[inline]
     pub fn former_of(&mut self, work: &TermBuilder<'s>, constructor: Global) -> Option<Global> {
         match self.declaration(work, constructor)? {
             Declaration::Constructor { former, .. } => Some(Global {
@@ -1264,6 +1294,7 @@ impl<'s> State<'s> {
         }
     }
 
+    #[inline]
     pub fn height(&self, work: &TermBuilder<'s>, global: Global) -> u32 {
         match self.sources[global.source.0 as usize].block {
             None => work.height(global.member),
@@ -1290,6 +1321,7 @@ impl<'s> State<'s> {
 
     /// The declared type of a member a rule mentions at no site
     /// (`by_rule`).
+    #[inline]
     pub fn type_by_rule(&mut self, work: &TermBuilder<'s>, global: Global) -> Result<Value, Wrong> {
         let mention = self.by_rule(global)?;
         self.declared_type(work, mention)
@@ -2588,6 +2620,7 @@ impl<'s> State<'s> {
         }
     }
 
+    #[inline]
     pub fn mention(
         &mut self,
         work: &TermBuilder<'s>,
@@ -2720,6 +2753,7 @@ impl<'s> State<'s> {
     }
 
     /// What a function comes to at its arguments.
+    #[inline]
     pub fn applied(
         &mut self,
         work: &TermBuilder<'s>,
@@ -2730,6 +2764,7 @@ impl<'s> State<'s> {
     }
 
     /// How many parameters a former has, as it states. O(1).
+    #[inline]
     pub fn parameters(&self, work: &TermBuilder<'s>, former: Global) -> Result<u32, Wrong> {
         match self.declaration(work, former) {
             Some(Declaration::Former { parameters, .. }) => Ok(parameters),
@@ -2740,6 +2775,7 @@ impl<'s> State<'s> {
     /// The field of that number of a value: the field itself where the
     /// value is a tuple or a constructor with its arguments, in O(1), and
     /// otherwise the neutral that waits on the value.
+    #[inline]
     pub fn project(
         &mut self,
         work: &TermBuilder<'s>,
@@ -2779,6 +2815,7 @@ impl<'s> State<'s> {
 
     /// Whether a member is declared with no body: a declared function or
     /// value, which nothing opens, and no constructor and no former.
+    #[inline]
     pub fn has_no_body(&mut self, work: &TermBuilder<'s>, global: Global) -> bool {
         matches!(
             self.declaration(work, global),
@@ -3127,6 +3164,7 @@ impl<'s> State<'s> {
 
     /// What a reading that began at `start` read that may change, the
     /// unknowns asked of `run` (`Region::reads_since`).
+    #[inline]
     pub fn reads_since(
         &self,
         work: &TermBuilder<'s>,
@@ -3347,6 +3385,7 @@ impl<'s> State<'s> {
     }
 
     /// What an elimination comes to on a value.
+    #[inline]
     pub fn eliminate_value(
         &mut self,
         work: &TermBuilder<'s>,
@@ -3360,6 +3399,7 @@ impl<'s> State<'s> {
 
     /// The value with definitions and bindings opened until its head is
     /// none.
+    #[inline]
     pub fn weak_head(&mut self, work: &TermBuilder<'s>, value: Value) -> Result<Value, Wrong> {
         let opening = self.opening();
         let value = self.machine(work, Some(opening), Control::Return(value))?;
@@ -3387,6 +3427,7 @@ impl<'s> State<'s> {
     }
 
     /// The unknown at the head of a forced value, if one is.
+    #[inline]
     pub fn flexible(&self, value: Value) -> Option<Unknown> {
         match value {
             Value::Unknown(flexible) => Some(self.region.flexibles[flexible.0].unknown),
