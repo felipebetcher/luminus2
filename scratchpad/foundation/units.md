@@ -165,9 +165,10 @@ check comes first:
   by hand, each part once; `check.sh` whole is run again by the
   landing.
 - The whole of the meetings with every pair, and the oracle over every
-  program, are not yours to run. `./land.sh` runs `check.sh` and the
-  pairs of the programs you touch, and the closing run follows every
-  landing on `main` within minutes and names the landing that broke it.
+  program, are not yours to run. The session that joins branches to
+  `main` runs `check.sh` and the pairs of the programs you touch on the
+  commit that joins, and the closing run follows on `main` within
+  minutes and names what broke it.
   Measured over the sessions of two days: from half to four fifths of a
   session went to waiting for whole runs, and one session ran ten in an
   hour. A change in how rules meet (the count, the search, a `match`, a
@@ -175,18 +176,12 @@ check comes first:
   (`-- net=meetings pairs=all loops`, a minute or two) and on the
   programs it concerns.
 - A program you add to `tests/` or change is run with every pair
-  after your last merge of `origin/main` and before you land
-  (`-- net=meetings pairs=all PROGRAM`, under a minute each): the
-  merge may have brought a rule your program meets for the first time
-  under a rewrite, which `check.sh` does not hold. Twice in one night
-  a new program of one unit broke the closing run on `main` under a
-  rule another unit had just landed. `./land.sh` runs them too and
-  refuses the landing where one fails; running them first saves the
-  wait for it.
-- `check.sh` whole is run by `./land.sh`, once, on the commit that
-  lands, and the closing run follows on `main` (below). A whole run on
-  a tip without `main` does not carry over, and five sessions paid both
-  runs twice for it.
+  before you hand its branch over (`-- net=meetings pairs=all PROGRAM`,
+  under a minute each): `check.sh` holds one check of each kind of
+  meeting, and three landings in two days broke the closing run on
+  `main` with a new program under a rewrite.
+- `compiler/check.sh` whole is run once by you, when an item is
+  finished, on your branch as it is.
 - A long run goes in the background, and you work meanwhile on what
   does not need its answer: the documents, the plan file, the report.
   No loop that sleeps and looks; the harness tells you when it ends.
@@ -207,52 +202,38 @@ check comes first:
 - The shell is zsh: quote a pattern (`grep --include='*.rs'`), and there
   is no `timeout`.
 
-**A unit lands itself, in its turn.** With your work committed and the
-tree clean, run `./land.sh` from the root of your worktree, in the
-background. It merges `origin/main` and builds, waits for its turn
-among the sessions on this machine, runs `compiler/check.sh` on the
-commit that lands, and moves `main` forward to it; it ends by saying
-where `main` is, or what failed. One landing runs at a time, so no
-session tests on a `main` that moves under it. The turn is short on
-purpose, since every session waits behind it: land from the worktree
-you built in, never from a new one, whose build from nothing would be
-done inside the turn.
+**A finished item is handed over, and you go on.** It works as a pull
+request with no page: the branch is the request. When an item of your
+unit passes (the tests it concerns, and `compiler/check.sh` once on
+your branch), push the branch, and push it again under `ready/`:
 
-One machine lands, the one the sessions began on. A session on another
-machine runs the same `./land.sh`: there it hands the branch over, and
-`lander.sh` on the machine that lands takes it in the same turn. It ends
-the same way, by saying where `main` is or why the branch did not land.
+    git push origin HEAD
+    git push -f origin HEAD:refs/heads/ready/$(git rev-parse --abbrev-ref HEAD)
 
-A unit of several parts lands each part when it passes, not all of them
-at the end. A branch that holds a part for days pays for it: `main`
-moves under it, each merge brings readers that must follow the part's
-new rule, and what waits for the part waits for the whole unit. So the
-plan of a unit orders its parts so that each can land alone, and no
-branch holds more than one part unlanded.
+That is all a landing asks of you, and you do not wait for it: go on
+with your next item on the same branch. One session has no other work
+than to join branches to `main` (the merger). It takes each `ready/`
+branch, oldest first, merges it with `main`, settles what the merge
+brings, checks the commit that joins and moves `main`. So nothing is
+checked twice by you, and no session stands still for a turn.
 
-So `check.sh` whole is the script's, and you do not run it before.
-Before it you run what is cheap, above: the tests your changes concern,
-the structure test, the net over every program for what every program
-passes through, and the meetings with every pair for a change in how
-rules meet. While it runs, write the report. Where it fails, fix what
-it names, commit, and run it again. Where `origin/main` does not merge,
-merge it by hand first: that is the one time you meet another unit's
-change, and it is read with care.
+Start each item by taking `main` in: `git fetch origin main && git
+merge origin/main`. It brings what the merger joined, your own work
+among it. Where it does not merge clean, settle it then, with care: it
+is where you meet another unit's change. Where the merger cannot join
+your branch without what you know (a conflict of two designs, a failure
+whose cause is in your change), the coordinator tells you, with what
+was found, and that comes first.
 
-The closing run is not in the turn. It runs on `main` after each
-landing (`closing.sh`, which the coordinator keeps running), about six
-minutes behind. It is what holds the meetings with every pair, which
-`check.sh` checks once of each kind: on the round on the kernel's shape
-five pieces each broke a meeting that showed only on a larger program.
-Where it fails, it names the units that landed since it last passed,
-and the one that broke it is open again: its session is told, and fixes
-it before anything else. So a change in how rules meet is checked on
-the meetings with every pair before it lands, as above; that is yours
-to judge and to say in the report.
+The closing run follows on `main` after each joining (`closing.sh`,
+kept running), about six minutes behind. It holds the meetings with
+every pair, which `check.sh` checks once of each kind. Where it fails,
+it names what joined since it last passed; the merger looks first, and
+what it cannot settle goes back to the unit that brought it.
 
-Then report, and delete your plan file and your entry in `plan.md` in
-the commit that lands, with what the unit left open placed where its
-next reader looks.
+When the last item of the unit is handed over, report, and delete your
+plan file and your entry in `plan.md` in that last commit, with what
+the unit left open placed where its next reader looks.
 
 **Then the unit is over.** The next unit of the lane is started by the
 coordinator in a session that reads from the documents: a new subject
