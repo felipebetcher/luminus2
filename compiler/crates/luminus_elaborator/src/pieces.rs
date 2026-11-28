@@ -542,7 +542,23 @@ fn record_of_cell(
                 }
             }
         };
-        crate::unify::give_fitted(check, &mut telescope, value)?;
+        // The constructor is applied to the fields as they are: a field
+        // not of its type at the fields before it is a mismatch there, as
+        // a field of a constructor written so (`language/memory.md`, The
+        // mend), a cell of a some-type packed at other values among them.
+        match crate::unify::give_fitted(check, &mut telescope, value) {
+            Ok(()) => {}
+            Err(luminus_kernel::Refusal::Differs(luminus_kernel::Wrong::Unfitted, differ)) => {
+                return Err(crate::printer::mismatch(
+                    check,
+                    differ.found,
+                    differ.expected,
+                    "theory.md#conversion-and-equality",
+                    crate::elaboration::node(node),
+                ));
+            }
+            Err(refusal) => return Err(refusal.into()),
+        }
         values.push(value);
     }
     let built = match check.weak_head(record)? {
