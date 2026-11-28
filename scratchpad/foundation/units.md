@@ -172,40 +172,59 @@ check comes first:
   background: five such changes each broke a meeting that `check.sh`
   does not hold, and finding them later took a session two hours of
   halving.
-- The whole runs are run by `./land.sh`, once, on the commit that
-  lands (below). A whole run on a tip without `main` does not carry
-  over, and five sessions paid both runs twice for it.
+- `check.sh` whole is run by `./land.sh`, once, on the commit that
+  lands, and the closing run follows on `main` (below). A whole run on
+  a tip without `main` does not carry over, and five sessions paid both
+  runs twice for it.
 - A long run goes in the background, and you work meanwhile on what
   does not need its answer: the documents, the plan file, the report.
   No loop that sleeps and looks; the harness tells you when it ends.
+- The machine has ten cores, and it is also the desk of whoever sits at
+  it. A net over every program runs on every core, so put `nice -n 10`
+  in front of one (`nice -n 10 cargo test -q -p luminus_cli --test
+  programs -- net=meetings pairs=all`), and run one build or test of
+  your own at a time. Five sessions that each ran one at full priority
+  put the load at seven times the cores. A process of the compiler or
+  its tests runs at most `LUMINUS_THREADS` threads at work, the cores by
+  default: give a net over every program a share of them where others
+  are at work (`LUMINUS_THREADS=4 nice -n 10 cargo test ...`).
 - The shell is zsh: quote a pattern (`grep --include='*.rs'`), and there
   is no `timeout`.
 
 **A unit lands itself, in its turn.** With your work committed and the
 tree clean, run `./land.sh` from the root of your worktree, in the
-background. It waits for its turn among the sessions on this machine,
-merges `origin/main`, runs `compiler/check.sh` and the closing run once
-on that commit, and moves `main` forward to it; it ends by saying where
-`main` is, or what failed. One landing runs at a time, so no session
-runs the whole tests on a `main` that moves under it, and no two whole
-runs slow each other.
+background. It merges `origin/main` and builds, waits for its turn
+among the sessions on this machine, runs `compiler/check.sh` on the
+commit that lands, and moves `main` forward to it; it ends by saying
+where `main` is, or what failed. One landing runs at a time, so no
+session tests on a `main` that moves under it. The turn is short on
+purpose, since every session waits behind it: land from the worktree
+you built in, never from a new one, whose build from nothing would be
+done inside the turn.
 
-So the whole runs are the script's, and you do not run them before it.
+So `check.sh` whole is the script's, and you do not run it before.
 Before it you run what is cheap, above: the tests your changes concern,
 the structure test, the net over every program for what every program
-passes through, the meetings with every pair for a change in how rules
-meet. While it runs, write the report. Where it fails, look at the
-failure on its one program, fix, commit, and run it again. Where
-`origin/main` does not merge, merge it by hand first: that is the one
-time you meet another unit's change, and it is read with care.
+passes through, and the meetings with every pair for a change in how
+rules meet. While it runs, write the report. Where it fails, fix what
+it names, commit, and run it again. Where `origin/main` does not merge,
+merge it by hand first: that is the one time you meet another unit's
+change, and it is read with care.
 
-`main` moves only so, forward, on a commit both runs passed. The
-closing run is part of every landing because `check.sh` checks each
-kind of meeting once, on the smallest program that has it, and on the
-round on the kernel's shape five pieces each broke a meeting that
-showed only on a larger program. Then report, and delete your plan
-file and your entry in `plan.md` in the commit that lands, with what
-the unit left open placed where its next reader looks.
+The closing run is not in the turn. It runs on `main` after each
+landing (`closing.sh`, which the coordinator keeps running), about six
+minutes behind. It is what holds the meetings with every pair, which
+`check.sh` checks once of each kind: on the round on the kernel's shape
+five pieces each broke a meeting that showed only on a larger program.
+Where it fails, it names the units that landed since it last passed,
+and the one that broke it is open again: its session is told, and fixes
+it before anything else. So a change in how rules meet is checked on
+the meetings with every pair before it lands, as above; that is yours
+to judge and to say in the report.
+
+Then report, and delete your plan file and your entry in `plan.md` in
+the commit that lands, with what the unit left open placed where its
+next reader looks.
 
 **Then the unit is over.** The next unit of the lane is started by the
 coordinator in a session that reads from the documents: a new subject

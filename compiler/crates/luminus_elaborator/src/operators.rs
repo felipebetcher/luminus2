@@ -2074,12 +2074,11 @@ pub(crate) fn compared<'s>(
         return addresses(check, node, relation, spelling, operands, proposition);
     }
     // Where no operand has a type known, one whose type waits on an
-    // unknown makes the comparison wait: it reads that type once it is
-    // known, as no literal would give it one.
-    if !forced
-        && matches!(relation, Relation::Less | Relation::LessOrEqual)
-        && sums.iter().all(Option::is_none)
-    {
+    // unknown makes the comparison wait, an equation as an order: it
+    // reads that type once it is known, as no literal would give it one,
+    // since the type says what the operands meet in and which instance
+    // decides them.
+    if !forced && sums.iter().all(Option::is_none) {
         let mut waits = None;
         for operand in &operands {
             match operand {

@@ -90,12 +90,36 @@ pub(crate) fn field_address(
 ) -> Elab<Value> {
     let pointer =
         memory_value(check, Role::Pointer, &[cell])?.ok_or(luminus_kernel::Wrong::Malformed)?;
-    let typed = check.computed(|check| {
+    check.computed_value(|check| {
         let at = check.written_typed(at)?;
         let step = check.field_address(Fresh::NEW, at, field)?;
         crate::parts::driven(check, step, |check, _, _| Ok(check.written_typed(pointer)?))
-    })?;
-    Ok(check.value(&typed)?)
+    })
+}
+
+/// The address of the cell of a some-type `some` at `at` viewed at
+/// `values`, as a value, written through the kernel's rule where nothing
+/// is counted (`luminus_kernel`, `cell_views.rs`).
+pub(crate) fn view_address(
+    check: &mut Elaborator<'_>,
+    at: Value,
+    some: Value,
+    values: &[Value],
+) -> Elab<Value> {
+    let value_type = check.view_binder(some, values)?;
+    let pointer = memory_value(check, Role::Pointer, &[value_type])?
+        .ok_or(luminus_kernel::Wrong::Malformed)?;
+    check.computed_value(|check| {
+        let at = check.written_typed(at)?;
+        let step = check.view(Fresh::NEW, at, values.len())?;
+        crate::parts::driven(check, step, |check, part, _| match part {
+            luminus_kernel::ViewPart::Value(position) => {
+                let value = *values.get(position).ok_or(Wrong::Malformed)?;
+                Ok(check.written_typed(value)?)
+            }
+            luminus_kernel::ViewPart::Type => Ok(check.written_typed(pointer)?),
+        })
+    })
 }
 
 /// The type of a piece of a cut of the access at `at` of the part
@@ -517,7 +541,23 @@ fn record_of_cell(
                 }
             }
         };
-        crate::unify::give_fitted(check, &mut telescope, value)?;
+        // The constructor is applied to the fields as they are: a field
+        // not of its type at the fields before it is a mismatch there, as
+        // a field of a constructor written so (`language/memory.md`, The
+        // mend), a cell of a some-type packed at other values among them.
+        match crate::unify::give_fitted(check, &mut telescope, value) {
+            Ok(()) => {}
+            Err(luminus_kernel::Refusal::Differs(luminus_kernel::Wrong::Unfitted, differ)) => {
+                return Err(crate::printer::mismatch(
+                    check,
+                    differ.found,
+                    differ.expected,
+                    "theory.md#conversion-and-equality",
+                    crate::elaboration::node(node),
+                ));
+            }
+            Err(refusal) => return Err(refusal.into()),
+        }
         values.push(value);
     }
     let built = match check.weak_head(record)? {

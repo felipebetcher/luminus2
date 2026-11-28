@@ -97,6 +97,8 @@ pub enum Edit {
     DropArgument(usize),
     /// A call is one of its arguments alone.
     Collapse(usize),
+    /// A move of a view made the other way.
+    OtherWay,
     /// A mention, in a field of a constructor, of the former of the
     /// constructor, written as a function from it to it.
     Negative,
@@ -1483,9 +1485,27 @@ impl<'b> Copy<'b> {
                 let (type_, written) = match primitive {
                     // The type each states is a type, read where nothing
                     // runs, as an array's is.
-                    Primitive::FieldAddress(_) | Primitive::Cut { .. } => {
+                    Primitive::FieldAddress(_)
+                    | Primitive::Cut { .. }
+                    | Primitive::Viewed { .. } => {
                         let written = parts.iter().map(|part| self.term(*part)).collect();
                         (self.typed(|copy| copy.term(type_)), written)
+                    }
+                    // The values a view is at are read where nothing
+                    // runs, as its type is.
+                    Primitive::View => {
+                        let mut written = vec![self.term(parts[0])];
+                        let (type_, values) = self.typed(|copy| {
+                            let values: Vec<Term> =
+                                parts[1..].iter().map(|value| copy.term(*value)).collect();
+                            (copy.term(type_), values)
+                        });
+                        written.extend(values);
+                        // The view is its address alone.
+                        if let Some(Edit::Collapse(kept)) = edit {
+                            return written[kept];
+                        }
+                        (type_, written)
                     }
                     Primitive::Mend { .. } => {
                         let type_ = self.typed(|copy| copy.term(type_));
@@ -1511,6 +1531,12 @@ impl<'b> Copy<'b> {
                         let length = self.term(parts[1]);
                         (type_, vec![cells, length, statement])
                     }
+                };
+                let primitive = match (primitive, edit) {
+                    (Primitive::Viewed { into }, Some(Edit::OtherWay)) => {
+                        Primitive::Viewed { into: !into }
+                    }
+                    _ => primitive,
                 };
                 self.builder.primitive(primitive, type_, &written)
             }
@@ -1788,6 +1814,8 @@ pub fn shape(form: &Form<'_, Never>) -> &'static str {
             Primitive::Mend { .. } => "Mend",
             Primitive::Array { .. } => "Array",
             Primitive::Sized => "Sized",
+            Primitive::View => "View",
+            Primitive::Viewed { .. } => "Viewed",
         },
         Form::Cast { .. } => "Cast",
         Form::Decided { .. } => "Decided",

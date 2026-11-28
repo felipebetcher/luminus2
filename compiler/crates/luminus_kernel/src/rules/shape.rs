@@ -240,6 +240,9 @@ pub enum EliminationShape {
     /// The address of the field of that number, of the type the closure
     /// is, read through `address_type`.
     Address(Closure, u32),
+    /// The view of the address at the values, of the type the closure
+    /// is.
+    View(Closure, Arguments),
 }
 
 /// A term in its environment, not evaluated yet: the body of a function,
@@ -537,6 +540,22 @@ impl<'s> Check<'s> {
         Ok((shape, value))
     }
 
+    /// The list of a list of cells seen as an array (`Primitive::Sized`
+    /// or `Primitive::Array`), where the value is one; none otherwise.
+    /// Decided equality reads it as the list under a head of its own,
+    /// whose congruence is `equal_contents_give_equal_arrays`. O(1).
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check.
+    pub fn list_seen_as_array(
+        &mut self,
+        value: Value,
+    ) -> Result<Option<Value>, crate::rules::run::Wrong> {
+        let value = self.force(value)?;
+        Ok(self.state.sized_cells(value))
+    }
+
     /// A value as a reader that steps what is written reads it: forced, a
     /// binding opened to what it is bound to, and a list of cells seen as
     /// an array (`Primitive::Sized`) as that list. Each reader that steps a
@@ -679,6 +698,7 @@ impl<'s> Check<'s> {
                 Elimination::Take(closure, cursor) => EliminationShape::Take(closure, cursor),
                 Elimination::Project(field) => EliminationShape::Project(field),
                 Elimination::Address(type_, field) => EliminationShape::Address(type_, field),
+                Elimination::View(type_, values) => EliminationShape::View(type_, values),
             }),
         }
     }
@@ -1165,7 +1185,50 @@ impl<'s> Check<'s> {
         else {
             return Err(Wrong::Malformed);
         };
-        self.variable_replaced(node.instance, scrutinee, node.environment)
+        let Some(index) = self.variable_replaced(node.instance, scrutinee, node.environment)?
+        else {
+            return Ok(None);
+        };
+        Ok((!self.states_equation_of(node, index)?).then_some(index))
+    }
+
+    /// Whether a branch of a constructor of a `match` states a hypothesis
+    /// that reads the variable at `index` of the `match`'s environment:
+    /// the equation of a scrutinee the rule did not refine, as a name a
+    /// statement bound to a value. The default branch is not read: it
+    /// states that the scrutinee is none of the other constructors
+    /// whatever it is. Such a `match` was not typed with the variable refined,
+    /// so it is written over the value, where the rule asks that equation
+    /// again; over a new variable it would ask none. A walk of the types
+    /// of the hypotheses as written, O(their nodes).
+    fn states_equation_of(&mut self, node: ClosureNode, index: u32) -> Result<bool, Wrong> {
+        let Form::Match { branches, .. } = self.state.form(&self.work, node.instance, node.term)
+        else {
+            return Err(Wrong::Malformed);
+        };
+        // A term, and how many binders of the `match` stand around it.
+        let mut work: Vec<(luminus_terms::Term, u32)> = Vec::new();
+        for branch in branches.iter().map(|(_, branch)| branch) {
+            let form = self.state.branch_form(&self.work, node.instance, branch);
+            let fields = form.fields() as u32;
+            for (position, type_) in form.hypotheses.iter().enumerate() {
+                work.push((type_, fields + position as u32));
+            }
+        }
+        while let Some((term, depth)) = work.pop() {
+            self.state.step()?;
+            if let Form::Variable(read) = self.state.form(&self.work, node.instance, term) {
+                if read.checked_sub(depth) == Some(index) {
+                    return Ok(true);
+                }
+                continue;
+            }
+            self.state
+                .parts(&self.work, node.instance, term, &mut |part, binders| {
+                    work.push((part, depth + binders));
+                });
+        }
+        Ok(false)
     }
 
     /// Where the statement a sequence being read stands at takes apart a

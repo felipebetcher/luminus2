@@ -73,9 +73,11 @@ trusted parts are:
   ([Declared functions](compilation.md#declared-functions),
   [Layout](compilation.md#layout));
 - the memory built into the checker: the cell of a local with its access and
-  its frame mark `Frame(at)`, the address of a field, and the cut of the
-  access of a record by field and its mending with the shell
-  ([What is built in](memory.md#what-is-built-in));
+  its frame mark `Frame(at)`, the address of a field, the cut of the
+  access of a record by field and its mending with the shell, and the
+  address of a view of a cell of a some-type with its two moves, which the
+  model owes ([What is built in](memory.md#what-is-built-in),
+  [Views](memory.md#views));
 - `array_length`, which gives an erased array its length
   ([Arrays](memory.md#arrays));
 - the two decided arithmetics and the checker of their certificates

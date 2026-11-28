@@ -50,6 +50,13 @@
 //! It is tried on a pair where nothing else moves, each constructor in an
 //! attempt given up.
 //!
+//! An unknown under `natural`, `natural(?x)` met against a closed number,
+//! is the word of that number at its type, made by the rule of a literal,
+//! which refuses a number out of the range (`under_number`): `natural` is
+//! injective, so this is the one solution, as Agda's injectivity analysis
+//! solves an unknown under a constructor. It is what fixes the values of
+//! a view where the type asked names a number (`some.rs`, `viewed`).
+//!
 //! A comparison that waits is kept in a list threaded from the unknown it
 //! waits on, with the walks that wait on it (`walk.rs`); the kernel
 //! tells the unknowns it gave a value (`Check::take_given`), and each
@@ -171,6 +178,12 @@ pub(crate) fn undecided(
                 continue;
             }
             let Some((unknown, flexible, other)) = pair.headed() else {
+                if let Some((unknown, flexible, word)) = under_number(check, &pair)?
+                    && let Solving::Solved = check
+                        .as_asked(&pair, |check| solved_with(check, unknown, flexible, word))?
+                {
+                    continue;
+                }
                 waiting.push(pair);
                 continue;
             };
@@ -443,6 +456,73 @@ fn inverted_any(
         }
     }
     Ok(false)
+}
+
+/// A pair `natural(?x)` against a closed number, the number of an
+/// unsigned integer of a fixed type whose word is an unknown alone: the
+/// unknown, read as the pair reads it, and the word of that number at
+/// its type, which the rule of a literal makes only where the number is
+/// in the range of the type. `natural` is injective, so that word is the
+/// one solution, as Agda solves an unknown under a constructor. None
+/// for any other pair. O(the words of the number).
+fn under_number(
+    check: &mut Elaborator<'_>,
+    pair: &Undecided,
+) -> Result<Option<(Unknown, Value, Value)>, Wrong> {
+    let Some((block, member)) = check.elaboration.role(crate::roles::Role::NaturalOf) else {
+        return Ok(None);
+    };
+    let block = block.clone();
+    let (left, right) = pair.sides();
+    for (number, other) in [(left, right), (right, left)] {
+        // A call of a member with no body at an unknown is a head
+        // nothing opens, at those arguments.
+        let number = check.weak_head(number)?;
+        let (head, arguments) = match check.shape(number)?.0 {
+            Shape::Neutral(neutral) => match check.neutral(neutral) {
+                luminus_kernel::NeutralShape {
+                    head: luminus_kernel::HeadShape::Member(head),
+                    of: None,
+                    elimination: Some(luminus_kernel::EliminationShape::Apply(arguments)),
+                } => (head, arguments),
+                _ => continue,
+            },
+            _ => continue,
+        };
+        let (Shape::Rigid(of, None), _) = check.shape(head)? else {
+            continue;
+        };
+        if of.member != member
+            || !of
+                .block
+                .is_some_and(|of| std::sync::Arc::ptr_eq(of, &block))
+        {
+            continue;
+        }
+        let word = check.argument_at(arguments, arguments.count() - 1)?;
+        let (Shape::Unknown { unknown, .. }, _) = check.shape(word)? else {
+            continue;
+        };
+        let Some(words) = check.closed_natural(other)? else {
+            continue;
+        };
+        let Ok(Some(type_)) = check.type_of_value(word) else {
+            continue;
+        };
+        let Ok(expected) = check.as_type(type_) else {
+            continue;
+        };
+        let made = check.walked_apart(move |check| {
+            Ok::<_, Stop>(check.number(luminus_kernel::Fresh::NEW, expected, false, &words)?)
+        });
+        let Ok(literal) = made else {
+            continue;
+        };
+        let value = check.value(&literal)?;
+        check.given_up(literal);
+        return Ok(Some((unknown, word, value)));
+    }
+    Ok(None)
 }
 
 /// Solves `unknown` with `other`, or says why it waits.
@@ -1035,7 +1115,8 @@ fn takes(ending: Ending, stage: Stage, role: &Purpose) -> bool {
     let left_out = matches!(role, Purpose::Binder { .. } | Purpose::Hole { .. });
     match stage {
         Stage::Token => ending == Ending::Statement && matches!(role, Purpose::Token { .. }),
-        Stage::OneValue => ending != Ending::Scope,
+        // A token is answered by the search alone (`ValueOpen`).
+        Stage::OneValue => ending != Ending::Scope && !matches!(role, Purpose::Token { .. }),
         Stage::Table | Stage::Hypothesis => {
             left_out && !(ending == Ending::Definition && defaulted)
         }
@@ -1072,6 +1153,37 @@ struct Open {
     role: Purpose,
     refined: Option<luminus_kernel::Refinement>,
 }
+
+/// An open unknown that is no token request: what a stage that builds a
+/// value or picks one may be handed (the value of a type of one value, the
+/// table, a default). A token is found, and built only by the search,
+/// where no candidate answers and its constructor is visible
+/// (`language/tokens.md`, Building): a stage that built one would make it
+/// from nothing beside one in scope, or past a private constructor, and
+/// the kernel, which knows no visibility, would admit it. So such a stage
+/// takes this type, which only `ValueOpen::of` makes.
+mod value_open {
+    use super::{Open, Purpose};
+
+    #[derive(Clone, Copy)]
+    pub(super) struct ValueOpen<'a>(&'a Open);
+
+    impl<'a> ValueOpen<'a> {
+        /// The unknown, where it is no token request.
+        pub(super) fn of(open: &'a Open) -> Option<Self> {
+            (!matches!(open.role, Purpose::Token { .. })).then_some(Self(open))
+        }
+    }
+
+    impl std::ops::Deref for ValueOpen<'_> {
+        type Target = Open;
+
+        fn deref(&self) -> &Open {
+            self.0
+        }
+    }
+}
+use value_open::ValueOpen;
 
 impl Open {
     /// The unknown at `index`, where it is open: none where it is solved,
@@ -1227,8 +1339,14 @@ fn staged(check: &mut Elaborator<'_>, stage: Stage, open: &Open, ending: Ending)
             }
         }
         Stage::Token => token(check, open)?.into(),
-        Stage::OneValue => one_value(check, open)?.into(),
-        Stage::Table => from_table(check, &by, open)?.into(),
+        Stage::OneValue => match ValueOpen::of(open) {
+            Some(open) => one_value(check, open)?.into(),
+            None => Staged::NotMine,
+        },
+        Stage::Table => match ValueOpen::of(open) {
+            Some(open) => from_table(check, &by, open)?.into(),
+            None => Staged::NotMine,
+        },
         Stage::Hypothesis => in_own_scope(check, open.unknown, |check, own| {
             hypothesis(check, &by, own, open.type_, open.at)
         })
@@ -1244,10 +1362,13 @@ fn staged(check: &mut Elaborator<'_>, stage: Stage, open: &Open, ending: Ending)
                 Decision::Open => Staged::NotMine,
             }
         }
-        Stage::Default => {
-            default(check, open)?;
-            Staged::Solved
-        }
+        Stage::Default => match ValueOpen::of(open) {
+            Some(open) => {
+                default(check, open)?;
+                Staged::Solved
+            }
+            None => Staged::NotMine,
+        },
     })
 }
 
@@ -1396,7 +1517,7 @@ fn token(check: &mut Elaborator<'_>, open: &Open) -> Elab<bool> {
 /// The stage of the one value of a type. The type is read under the
 /// refinement the unknown was made under: a branch that learned `a` is
 /// `.Zero` has ended by now, and `a <= b` has one value there alone.
-fn one_value(check: &mut Elaborator<'_>, open: &Open) -> Elab<bool> {
+fn one_value(check: &mut Elaborator<'_>, open: ValueOpen<'_>) -> Elab<bool> {
     let from = stand_under(check, open.refined);
     let only = check.one_value(open.type_);
     let solved = match only {
@@ -1418,7 +1539,7 @@ fn one_value(check: &mut Elaborator<'_>, open: &Open) -> Elab<bool> {
 /// The stage of the table of instances (`operators.rs`, `from_table`),
 /// in the scope and under the refinement the unknown was made in, before
 /// any hypothesis or decider.
-fn from_table(check: &mut Elaborator<'_>, by: &ByStages, open: &Open) -> Elab<bool> {
+fn from_table(check: &mut Elaborator<'_>, by: &ByStages, open: ValueOpen<'_>) -> Elab<bool> {
     let from = stand_under(check, open.refined);
     let filled = in_own_scope(check, open.unknown, |check, _| {
         crate::operators::from_table(check, by, open.unknown, open.type_)
@@ -1431,7 +1552,7 @@ fn from_table(check: &mut Elaborator<'_>, by: &ByStages, open: &Open) -> Elab<bo
 /// comparison as any. Where its value reads an unknown the binder's scope
 /// cannot write yet, it waits on that unknown and is taken up once it is
 /// solved (`language/syntax.md`, Defaults).
-fn default(check: &mut Elaborator<'_>, open: &Open) -> Elab<()> {
+fn default(check: &mut Elaborator<'_>, open: ValueOpen<'_>) -> Elab<()> {
     let Purpose::Binder {
         default: Some(default),
         ..

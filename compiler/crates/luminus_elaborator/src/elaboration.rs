@@ -145,6 +145,19 @@ impl<'s> Elaborator<'s> {
         self.check.computed_ends(computing, walked)
     }
 
+    /// The value of a part the checker computes, walked for its value
+    /// alone: the part is given up once its value is read, so no record
+    /// of its walk is left for no rule to place, wherever it is asked.
+    pub(crate) fn computed_value<E: From<luminus_kernel::Wrong>>(
+        &mut self,
+        walk: impl FnOnce(&mut Self) -> Result<Typed, E>,
+    ) -> Result<Value, E> {
+        let typed = self.computed(walk)?;
+        let value = self.check.value(&typed);
+        self.check.given_up(typed);
+        Ok(value?)
+    }
+
     /// Walks the value of a definition at the top level
     /// (`Check::definition_walk_begins`).
     pub(crate) fn definition_walked<T>(&mut self, walk: impl FnOnce(&mut Self) -> T) -> T {
@@ -1573,6 +1586,7 @@ pub(crate) fn blame(check: &mut Elaborator<'_>, stop: Stop, at: At) -> Stop {
             | Wrong::FormerType
             | Wrong::CellType
             | Wrong::Cut
+            | Wrong::View
             | Wrong::Mend
             | Wrong::ConstructorResult => {
                 // What refused is the data of the message: no test reads

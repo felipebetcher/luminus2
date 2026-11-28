@@ -121,7 +121,40 @@ Stage 1, the defects and the structures their fixes need, is done.
     known, while an order waits as a walk for the type (`operators.rs`,
     `Step::Compare`); an equation stated at an unknown type with only its
     instance waiting, as Lean's `BEq ?α`, would let it wait as an order
-    does.
+    does;
+  - a token whose type waits on a default is never searched for once the
+    default comes in. `examples/heap.lus` stops there (LUS4020 at
+    `deallocate`), and so does this program. Accepted is right: one
+    `Heap` is in scope and `make` takes it (`tokens.md`, a `Heap` is
+    found by its type).
+
+    ```
+    (Effects, open_heap, close_heap) = std.effects;
+    (Allocator, malloc) = std.memory;
+    Box = type (A: Allocator = malloc, instance: A.Instance = A.home(.())) { (count: u64) };
+    external make: function (A: constant Allocator = malloc, instance: A.Instance = A.home(.()), state: A.State(instance))
+        -> (state, made: Box(A = A, instance = instance));
+    external drop: function (A: constant Allocator = _, instance: A.Instance = _, state: A.State(instance), box: Box(A = A, instance = instance))
+        -> (state);
+    main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) {
+        open_heap();
+        b = make().made;
+        drop(box = b); // LUS4020: `make().made.0` and `_.1` answer
+        close_heap();
+    };
+    ```
+
+    The request for `make`'s `state` is `A.State(instance)`. At the end
+    of its statement the search waits on `A` (`unify.rs`, `staged`).
+    When the defaults come in the run is woken, and there the search
+    stage takes no token (`takes`, `Stage::Token` only where a statement
+    ends). The one-value stage takes it and builds `Heap.()` from
+    nothing while the `Heap` of `open_heap` is in scope. Letting the
+    search run when woken, and the one-value stage take no token, gets
+    past that and stops at `instance: A.Instance`: it was made a token
+    request while `A` was unknown, and is searched as one (LUS4018). So
+    the role a binder whose type waits is given, and the stage that
+    answers it once woken, are one design with the first item.
 - **The cause.** The design that opened a statement in front before its
   part and read the count ahead was set aside (`README.md`, Open, with
   the two `wip/` branches): the search keeps its own account of a path
@@ -131,48 +164,16 @@ Stage 1, the defects and the structures their fixes need, is done.
   the log and the open entries (`entries.rs`). Lean postpones an
   instance problem and retries it only when a metavariable in its type is
   assigned (`Elab/SyntheticMVars.lean`, `isStuckTCUnchanged`).
-- **Needs.** Unit 26 (landed).
+- **Where it stands.** The second item landed. The first is built on
+  the branch `unit/26c-moves` and fails the meetings where the request
+  stands in a join point or where paths meet: what is left, and what to
+  do, is in `unit-26c.md`.
+- **Needs.** Unit 41, for what is left: both failures are in what unit
+  41 rebuilds (a local handed to a join point, `loops.rs`; the one
+  comparison of what paths leave where they meet, `meetings.rs`), and a
+  meeting that waits on the claims of its paths is designed on that
+  comparison, not beside it.
 - **Size.** L.
-
-#### 26d. An instance of `Fractional` is proved, not assumed
-
-- **Subject.** Unit 26 made each instance of `Fractional` an `external`
-  (`fractional_of_access`, `_shell`, `_allocation`, `_seen`, `_stake` in
-  `library/memory.lus`, `fractional_of_device` in `device.lus`): an
-  assumption with a row in `model/README.md`. Three of them pair moves
-  the model already proves; `Device`'s is new, and assumed though
-  `split_device` and `join_device` prove it in Luminus. And a program's
-  own former gets its instance only by an `external` of its own: a user
-  assumes the law of split and join where the language should check it.
-  The first aim of the language is that every program the theory allows
-  can be written; here the proof exists and cannot be given.
-- **The cause, as unit 26 reported it.** `Fractional` is over the token
-  as a function of its part alone, so an instance has the former's other
-  binders, and its fields are tracked functions that mention them. Each
-  way to write that as a definition is refused today: an instance that
-  runs would be code with a symbol; an erased one is refused where a
-  move stands (LUS4002); a tracked lambda that captures `content:
-  Content(T)` is LUS4028. `Forgettable` at `Access` is a definition
-  (`.(forget = forget)`) because its family takes every binder, so
-  nothing is captured.
-- **What unit 40 left.** `fractional_of_device` is a definition, a
-  record of two tracked lambdas over `split_device` and `join_device`,
-  and its row is gone: a tracked lambda's body is counted wherever it
-  stands, so the record is no longer refused where a move stands. Of
-  the three refusals, the third stands and is right: a tracked lambda
-  that mentions `content: Content(T)` at a type variable captures what
-  `Capturable` does not decide (LUS4028). The same instance with a
-  premise `capturable: Capturable(T)`, as `Splits(T)` is one, stands
-  (the program is in unit 40's report). The other instances have no
-  moves of their own to pair (`fractional_of_access` is the assumption
-  itself); what is to weigh is whether each takes `Capturable(T)` as a
-  premise, which narrows it, or the trait takes the content as a
-  binder of its moves.
-- **Rows.** Each `fractional_of_*` a definition over the moves it pairs,
-  its row gone from `model/README.md` or naming only what the moves
-  owe; a program whose own former states an instance by a definition.
-- **Needs.** Nothing.
-- **Size.** M.
 
 #### 34. Arrays by range and by cell
 
@@ -202,6 +203,11 @@ Stage 1, the defects and the structures their fixes need, is done.
   - a5.2: `a5/m2/candidates_deep_cell.lus`.
 - **Library and model.** The range moves as instances in `memory.lus`.
   A model row and lemma for each new `external`.
+- **Where it stands.** `Sliceable` and the cut by range and by cell
+  landed (`tokens/sliced.rs`), with five defects of decided equality,
+  the count and the writer it met; the cast of the piece to the address
+  asked, the mend in order of address, overlap, forgetting at an index
+  and the rows' programs are left: `unit-34.md`.
 - **Needs.** Unit 33.
 - **Size.** L, about 3,500 lines (phases 24d).
 
@@ -227,33 +233,6 @@ Stage 1, the defects and the structures their fixes need, is done.
     be prepared ahead (section 3).
 - **Needs.** Unit 34.
 - **Size.** M, about 2,500 lines.
-
-#### 36. Some-types
-
-- **Subject.** A some-type in memory and in types:
-  - `Pointer` over a some-type;
-  - a cell of a some-type and its access;
-  - `x.pointer` with the positional parameters left out;
-  - the cut through a some-type;
-  - views and their two moves;
-  - the erased address of a full type;
-  - the layout of a some-type.
-- **Compiler.** `some.rs`, `cells.rs`, the views, and the layout's
-  reading of a bare former as its some-type.
-  The cut through `Divisible` refuses a field that mentions another
-  (`divided.rs`, `divided_fields`, `CellType`): its piece would be the
-  family at the some-type of the field, which the rule has no way to
-  read off the piece's type; the cut of an access takes it.
-- **Rows.**
-  - a1.27, a1.28: `a1/p2/some_pointer.lus`.
-  - a4.5, a4.15, a4.21, a4.25: `a4/m2/some_type_cell.lus`.
-  - a4.22, a4.23, a4.24: `a4/m2/views.lus`.
-  - a7.21: `a7/m2/some_type_layout.lus`.
-- **From the library (#965).** `library/programs/some_type_by_name.lus` (array_list, twelve lines),
-  a second program of a1.27, a1.28 and a4.5.
-- **Library and model.** None.
-- **Needs.** Units 13 and 33.
-- **Size.** L, about 3,000 lines.
 
 #### 38. A variant in a cell
 
@@ -298,6 +277,16 @@ Stage 1, the defects and the structures their fixes need, is done.
   crate); and a shell that names the family it was cut from, since
   `Shell(at, content, part, taken, kept)` gives an access back. It is this
   unit's, since this unit reworks the shell (`kept`).
+- **From unit 36.** A step `View` stands in `AddressStep` (kernel,
+  `cells.rs`) and in `addresses::Step`: the cell of a some-type viewed at
+  values. The step of a constructor meets it in `view_relation`
+  (`addresses.rs`), which answers `Doubt` for a view against any other
+  step at the same place; a cell of a some-type whose value is a variant
+  is cut at `.C` at its view, where its access is moved
+  (`tokens/viewed.rs`).
+  `Viewed` takes an `Access` only, so a token of another former held at
+  a cell of a some-type (a piece of a cut through `Divisible`) cannot be
+  taken at the full type; no program asks for it yet.
 - **Library and model.** None.
 - **Needs.** Units 32, 33 and 37.
 - **Size.** L, about 3,500 lines (phases 24e).
@@ -848,6 +837,7 @@ the kernel calls is whoever finds the ranks of levels
 | The environment of a lambda (1.15): a binder of the type expected of an unknown `tracked` sort left open where the statement ends; the tokens of the scope around read through it (`Step::Kept`), its type solved to their tuple where the body ends; a lambda that waits for its statement (`Check::open_binder`), and what a part that waits chooses at an end, a value walked by the rule of its form, which cannot wait again (`walk::chooses`, `Chosen`); a token request of an open type waits, and the stages run again after a walk that chose | elab `environment.rs`, `functions.rs`, `walk.rs`, `unify.rs` | 40 (done) | 41 (a loop's parts as unknowns its body fixes), 44 (`spawn` takes the shape) |
 | A function beside a constant standing, not its whole value, runs in the checker: what its body owes as code is owed where the standing ends, only where its type holds a code address (`language/values.md`, What runs) | kernel `replay.rs` (`Frame::beside`), `replay/compiled.rs` | 40 (done) | 46 |
 | Moves of a token as calls through the instance of a trait of `memory.lus` at its former (`Fractional`, `Forgettable`, `Freezable`): `split`, `joined`, `forgotten`, `thawed`, each through `moved_through(check, node, &Instance, field, operands, count)`, the instance found by `instance_of` (the table, or a field of the key a spine projects from); `Splits` is the instance of `Fractional` (`Known::Fractional`, `is_instance`); the roles `tokens/` names are listed (`TOKEN_ROLES`) | elab `tokens/moves.rs`, `tokens/frozen.rs`; kernel `known.rs`, `cells.rs` (`part_position`), `convert.rs` (`family_head`) | 26 (done) | 26c, 33, 34, 35, 47 |
+| A list seen as an array read by decided equality under a head of its own, its congruence `equal_contents_give_equal_arrays` (a role) | elab `equality.rs` (`seen_node`); kernel `Check::list_seen_as_array` | 34 | 35, 47 |
 | Whether a type has one value: the judgment `OneValue` of the prelude (`Judgment::OneValue`), one more judgment of `Judging`, a declared former by its instance; `Check::one_value_type`, the walk with no fact and kept by the type, which conversion (`unless_one_value`, and `single_type` at a type's head), the cut and the mend (`Piece::Token`) and the elaborator ask; no fact in scope makes two values one | kernel `judgment.rs`, `convert.rs`, `cells.rs` | 26b (done) | 26c, 34, 47 (a token the mend takes) |
 | The one meeting of a part with its type expected, which casts where the two are one function at arguments proved equal: `expression::checked` (`fit_or_cast` is gone); a value read as a function at its arguments, `Check::application`, and a path through applications, `Step` (`Unfold`, `Function`, `Argument`) for `Check::at_path` and `Check::replaced` | elab `expression.rs`, `casts.rs`; kernel `shape.rs` | 27 (done) | every unit that adds a form (`checked`), 16 (`cast_where_equal`, `replaced`) |
 | The two procedures as one reasoner: the closure and the arithmetic exchange equalities until nothing is new (`equality.rs`, `exchanged`), a call of an operation of a number kept as one number (`Check::is_number_operation`), a call meeting a constructor computed (`reduced`); the splits a decider names for cases, an inverted variable first and two undecided numbers last (`deciders::Split`, `cases::inverse`, `split_decision`); a failure out of an attempt given up drops what it read (`deciders::given_up`) | elab `equality.rs`, `deciders.rs`, `cases.rs`; kernel `reading.rs` | 28 | 29 (a view's number is a node), 30, 31, 32 |
@@ -858,7 +848,8 @@ the kernel calls is whoever finds the ranks of levels
 | `Check::inferable_term`, `Check::motive_matters`; the count's records, each placed where its part is taken (`Event::Part`) | kernel | 15 (done) | 19, 21, 40, 41 |
 | Conditional rules in a tree of their own per head (`Head::conditional`, which conversion, the critical pairs and `Kernel::admit` never read); `Check::conditional_matches(value) -> Vec<Matched { rule, values }>`; the one matcher, called by the arithmetic and the closure; the status per head for the order by which rules end (`Rules::ordered`, `Rules::statuses`; LUS2051 where two rules disagree) | kernel `computation.rs`, `rules_in_force.rs`; elab `conditional.rs` | 31 (done) | 32, 33, 34, 47, 48 |
 | Rules of a goal: a lemma to `Gives(G)` is a rule of the head of `G` (`Known::Gives`, `Rule::of_a_goal`), asked by the driver where the head's decider does not prove a goal, its conditions parts (`conditional::by_rules`); a judgment a walk reads is stated by an instance and refused as a rule (LUS2051, `OfJudgment`). A part asked by a decider that builds a value, named by a local (`Goal::named_part`); a part of function type under its binders (`ProofPart::Sequence`, `PartBinder` with its mark). `FilledCells` is a goal form. A value in hand read over a value (`Check::in_hand_value`). The one type a `match` takes its scrutinee at, an array as the list of its cells (`Check::matched_type`; the `Known::Former` of `Array` states `List` and `Content`) | kernel `rules_in_force.rs`, `writer/proof.rs`, `count.rs`, `convert.rs`; elab `deciders.rs`, `conditional.rs`, `contents.rs` | 32 | 20, 38, 48, 63 |
-| Steps of an address: the one reader of a step (`Check::address_step`, `AddressStep`: a field, a cell, a range), the search's `Step` and `relation` (`Same`, `Equal`, `Inside`, `Covers`, `Apart`, `Overlap`, `Doubt`), each kind's cut (`cut_down`) and mend; the cut and the mend by field of a token of another former through its instance of `Divisible`, the instance in the place of the shell (`Primitive::Cut` and `Mend`, `through`) | kernel `cells.rs`, `divided.rs`; elab `addresses.rs`, `tokens/divided.rs` | 33 (done) | 34, 35, 36, 38, 47 |
+| Steps of an address: the one reader of a step (`Check::address_step`, `AddressStep`: a field, a cell, a range), the search's `Step` and `relation` (`Same`, `Equal`, `Inside`, `Covers`, `Apart`, `Overlap`, `Doubt`), each kind's cut (`cut_down`) and mend; the cut and the mend by field of a token of another former through its instance of `Divisible`, the instance in the place of the shell (`Primitive::Cut` and `Mend`, `through`); the cut of an array by range and by cell through its instance of `Sliceable` (`tokens/sliced.rs`, `cut_by`); an address read on through an equation that defines its root below another (`addresses::read`) | kernel `cells.rs`, `divided.rs`; elab `addresses.rs`, `tokens/divided.rs`, `tokens/sliced.rs` | 33 (done), 34 | 34, 35, 36, 38, 47 |
+| The view of a cell of a some-type: its address (`Primitive::View`, `AddressStep::View`, `addresses::Step::View`), the two moves (`Primitive::Viewed`), an address viewed where the full type is asked, its values by unification (`some::viewed`), the moves the search writes (`tokens/viewed.rs`) | kernel `cell_views.rs`; elab `some.rs`, `tokens/viewed.rs` | 36 (done) | 34, 38 |
 | The one decoder of a layout node: `LayoutNode<V>`, `ScalarKind<V>`, `Check::layout_node`, `scalar_kind`, `layout_value`, read by `layout.rs`, `rep.rs`, `valid.rs` and `known.rs` | kernel `rules/layout_node.rs` | 39 (done) | 36, 48, 56 |
 | A fact read off a hypothesis, `Check::read_fact` (its relation by `Check::relation`, unit 29); `Walking::chosen`, the field variables `each_field` binds, so a type that waits only on fields before it can be built (rule 5) | kernel `reading.rs`, `walk.rs` | 39 (done) | 30, 36, 38, 48 |
 | The walk of copies: every definition that runs is a root; a copy is recorded where the replay meets a call whose key and `Type` arguments are known, and walked once when the block ends; a failure in a copy is reported at the call that chose its values. LUS6004 by the graph of ECMA-335 II.9.2 | kernel `rules/copies.rs` | 10 (done) | 39, 43, 56 (lowers them) |
@@ -951,8 +942,9 @@ at most one of each. Within a lane a unit starts when the one before it
 has landed and its needs, named in brackets, have landed. Done, and so
 out of the lanes: units with no section left.
 
-1. **Tokens and memory:** 26c, 26d, 34, 35 [34], 36, 38, 47 and
-   48 [47], one at a time.
+1. **Tokens and memory,** in trails that do not wait for each other:
+   34 [33] → 35 [34]; 36 [33] → 38 [36: `places.rs`, `rows.rs`];
+   47 [33] → 48 [47]; and what is left of 26c [41].
 2. **Functions, loops and waits:** 41 → 42 → 44 → 45 [42, 44] →
    46 [45].
 

@@ -82,6 +82,13 @@ built yet, and what is open.
 
 ## Open
 
+- A part read where nothing is counted and a part read where it stands
+  are one type (`Typed`), so nothing refuses an operand of a move
+  written by the erased reading, which the checker then does not count
+  and the kernel does (LUS7001 until unit 26d). Two programs hold it
+  (`tests/traits/fractional_defined.lus`, `tests/tokens/erased_content.lus`);
+  a type of its own for a part read erased would, across the eighty
+  callers of `written_typed`.
 - The number of the format of a block's bytes (`FORMAT`, `luminus_terms`
   `bytes.rs`) is raised by hand, and two units that each raise it to the
   same number merge with no conflict (units 33 and 26b both wrote 3).
@@ -365,6 +372,10 @@ built yet, and what is open.
 - The join of a `match` (`syntax.md`, `match`) still names an access and the
   `Effects`. Where its scrutinee is not a variable it could open the parts that
   differ as a loop does, for every token.
+- A part asked as a closed fraction against a part held that is no number,
+  `keep(p = 2/3)` with `h: Access(at, v, part = p)`, passes the budget of
+  the arithmetic (LUS9002) where it is short (LUS4019): reading `2/3` as a
+  quotient of parts costs the refutation of `2/3 < p` more than the budget.
 - The search chooses a candidate by its address for a list of formers of the
   library (`tokens.md`). A loop's choice of the token that comes back is
   general; the search's could be the same.

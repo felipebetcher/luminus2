@@ -86,7 +86,8 @@ taking apart a value of no byte ([No size](proofs.md#no-size)). What a
   the value ([Some value of a type](syntax.md#application)).
 
 The type of every binder of class `linear` or `free` has a layout once the
-`Type` arguments and the keys are known, and it is LUS6002 where it has none:
+`Type` arguments and the keys are known, the result of a function that runs
+among them ([What runs](values.md#constants-and-keys)), and it is LUS6002 where it has none:
 a type stuck on an erased value; a field whose type mentions a `Type` the
 same constructor or tuple binds; an `Array(T, n)` held by value whose `n` is
 neither closed nor computed from keys; a type that holds itself, or a type of

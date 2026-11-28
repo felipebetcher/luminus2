@@ -38,6 +38,13 @@
 //! given back to the closure. A member with no body, as `natural` of a
 //! fixed integer, is a head as a call that does not unfold is.
 //!
+//! **A list seen as an array** is the list under a head of its own, one
+//! for each array type, whose congruence is the prelude's
+//! `equal_contents_give_equal_arrays` (`seen_node`): an equation at
+//! `List(Content(T))` is then one of the arrays the lists are, and the
+//! node writes back the array as written. A variable of an array type
+//! is still a leaf of its own beside the list it is.
+//!
 //! **A call meets a constructor.** A call whose argument's class holds a
 //! constructor or a closed number is equal to what the call computes to
 //! at it (`reduced`), its proof a congruence the kernel reads by
@@ -163,6 +170,9 @@ enum Calls {
     Tuple,
     /// The field of that number of its one argument.
     Field(u32),
+    /// A list of cells seen as the array of this element type and count:
+    /// its one argument is the list (`language/memory.md`, Arrays).
+    Seen { element: Value, count: Value },
 }
 
 /// An equation or a difference given to the closure: its proof and its
@@ -180,6 +190,9 @@ struct Lemmas {
     transitivity: Value,
     congruence: Value,
     empty: Value,
+    /// `equal_contents_give_equal_arrays`, the congruence of a list seen
+    /// as an array, where the run has it.
+    equal_arrays: Option<Value>,
 }
 
 /// The values read into nodes.
@@ -198,6 +211,9 @@ struct Reader {
     /// told apart by conversion.
     tuples: Vec<(Value, Head)>,
     fields: Vec<(u32, Value, Head)>,
+    /// The heads of lists seen as arrays, each with its array type, told
+    /// apart by conversion.
+    seen: Vec<(Value, Head)>,
     /// The records being read as their constructor, so that one which
     /// reaches itself through its fields is read once.
     expanding: Vec<(usize, Member)>,
@@ -434,6 +450,7 @@ fn new_reader(check: &mut Elaborator<'_>) -> Reader {
         locals: Map::default(),
         others: Vec::new(),
         tuples: Vec::new(),
+        seen: Vec::new(),
         fields: Vec::new(),
         expanding: Vec::new(),
         cuts: 0,
@@ -738,12 +755,14 @@ fn lemmas(check: &mut Elaborator<'_>) -> Elab<Option<Lemmas>> {
     else {
         return Ok(None);
     };
+    let equal_arrays = mention(check, Role::EqualContentsGiveEqualArrays)?.map(|(_, value)| value);
     Ok(Some(Lemmas {
         equal,
         symmetry,
         transitivity,
         congruence,
         empty,
+        equal_arrays,
     }))
 }
 
@@ -1363,6 +1382,9 @@ fn intern_once<'s>(
     type_: Value,
     plain: bool,
 ) -> Elab<Node> {
+    if let Some(node) = seen_node(check, reader, value, type_)? {
+        return Ok(node);
+    }
     let mut read = computed(check, value)?;
     // A list written as a literal is its constructors, as the kernel
     // reads it: `[a]` is `.Prepend(a, .Nil)`. A number stays a leaf,
@@ -1743,6 +1765,75 @@ fn tuple_node<'s>(
             value,
             type_,
             callee: Some(type_),
+        });
+    }
+    Ok(Some(node))
+}
+
+/// The node of a list of cells seen as an array: the head of lists
+/// seen at its array type applied to the node of the list, read at the
+/// list's own type. So an equation of two lists is one of the arrays
+/// they are, which an equation at `List(Content(T))` alone says nothing
+/// of, and the value of the node is the array as written, which a proof
+/// writes back where the array is asked. None for any other value, or
+/// where the run has no `equal_contents_give_equal_arrays`.
+fn seen_node<'s>(
+    check: &mut Elaborator<'s>,
+    reader: &mut Reader,
+    value: Value,
+    type_: Value,
+) -> Elab<Option<Node>> {
+    let Some(list) = check.list_seen_as_array(value)? else {
+        return Ok(None);
+    };
+    if check
+        .elaboration
+        .role(Role::EqualContentsGiveEqualArrays)
+        .is_none()
+    {
+        return Ok(None);
+    }
+    let Some(array) = crate::arrays::array_type(check, type_)? else {
+        return Ok(None);
+    };
+    let Some(list_type) = check.type_of_value(list)? else {
+        return Ok(None);
+    };
+    let mut head = None;
+    for &(other, made) in &reader.seen {
+        if check.converts_as_it_stands(other, type_)? {
+            head = Some(made);
+            break;
+        }
+    }
+    let head = match head {
+        Some(head) => head,
+        None => {
+            let head = reader.closure.head(HeadForm {
+                positions: vec![Position::Compared { number: false }],
+                constructor: None,
+            });
+            debug_assert_eq!(head.0 as usize, reader.callees.len());
+            reader.callees.push(Callee {
+                kind: Calls::Seen {
+                    element: array.held,
+                    count: array.length,
+                },
+                parameters: 0,
+                dependents: vec![Vec::new()],
+            });
+            reader.seen.push((type_, head));
+            head
+        }
+    };
+    let inner = intern(check, reader, list, list_type)?;
+    let node = reader.closure.apply(head, &[inner]);
+    if node.0 as usize == reader.nodes.len() {
+        let value = check.force(value)?;
+        reader.nodes.push(Read {
+            value,
+            type_,
+            callee: None,
         });
     }
     Ok(Some(node))
@@ -2312,6 +2403,17 @@ fn congruence(
         Calls::Tuple => {
             return congruence_of_tuples(check, reader, lemmas, writing, left, right, proofs);
         }
+        Calls::Seen { element, count } => {
+            return congruence_of_seen(
+                check,
+                reader,
+                lemmas,
+                writing,
+                (left, right),
+                [element, count],
+                proofs,
+            );
+        }
         Calls::Field(field) => {
             return congruence_of_field(
                 check,
@@ -2350,6 +2452,35 @@ fn congruence(
         (&right_values, value_of(right)),
         proofs,
     )
+}
+
+/// The congruence of two lists seen as arrays of one type, from the
+/// equation of the lists: `equal_contents_give_equal_arrays` at them.
+fn congruence_of_seen(
+    check: &mut Elaborator<'_>,
+    reader: &Reader,
+    lemmas: &Lemmas,
+    writing: &mut Writing,
+    (left, right): (Node, Node),
+    [element, count]: [Value; 2],
+    proofs: &[(u32, usize)],
+) -> Elab<usize> {
+    let (Some(lemma), [(_, proof)]) = (lemmas.equal_arrays, proofs) else {
+        return Err(luminus_kernel::Wrong::Malformed.into());
+    };
+    let value_of = |at: Node| reader.nodes[at.0 as usize].value;
+    let type_ = equation_of(check, reader, lemmas, left, right)?;
+    let value = Part::Apply(
+        Box::new(Part::Value(lemma)),
+        vec![
+            Part::Value(element),
+            Part::Value(count),
+            Part::Value(value_of(left)),
+            Part::Value(value_of(right)),
+            Part::Step(*proof),
+        ],
+    );
+    Ok(writing.push(type_, value))
 }
 
 /// The congruence of two calls of one head where a proposition among

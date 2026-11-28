@@ -1,0 +1,53 @@
+// memory.md, Views; syntax.md, Some value of a type: the address of a cell
+// of a some-type viewed at the values of the binders it leaves out, and the
+// two moves of the checker between the cell and its view.
+(Pointer, Access) = std.memory;
+
+// Where an address of the full type is asked, the address of a cell of the
+// some-type is viewed at the values the type asked names.
+Counted = type (n: Natural) { (value: u64) };
+at_three = function (q: Pointer(Counted(3))) -> u64 { 1 };
+viewed = function (p: Pointer(Counted)) -> u64 { at_three(q = p) };
+// A full cell is taken at its view at the values its content packs.
+packed = function (p: Pointer(Counted), c: ghost Counted(3), held: Access(p, c)) -> (got: u64, held = _) {
+    q: Pointer(Counted(3)) = p;
+    (got = q.value)
+};
+// A view is valid while an access states it: at other values, no access.
+other = function (p: Pointer(Counted), c: ghost Counted(3), held: Access(p, c)) -> (got: u64, held = _) {
+    q: Pointer(Counted(4)) = p;
+    (got = q.value) //~ ERROR LUS4018
+};
+
+// Where nothing runs, at any values: the view asks no layout, so the
+// address of a some-type whose layout reads its parameter is viewed.
+Sized = type (n: Natural) { (items: Array(u8, n)) };
+erased = ghost function (p: Pointer(Sized)) -> Pointer(Sized(2)) { p };
+
+// A field whose type mentions erased fields only: at the values the access
+// states, its value and its address.
+Ref = type { (n: ghost Natural, data: Pointer(Array(u64, n))) };
+field = function (at: Pointer(Ref), v: ghost Ref, held: Access(at, v, part = _)) -> (got: Pointer(Array(u64, v.n)), held = _) {
+    (got = at.data)
+};
+field_address = function (at: Pointer(Ref), v: ghost Ref, held: Access(at, v, part = _)) -> (cell: Pointer(Pointer(Array(u64, v.n))), held = _) {
+    (cell = at.data.pointer)
+};
+
+// An empty cell of a some-type taken at its full type: the field written at
+// the capacity the value stored fixes, and mended back with the record.
+Buffer = type { (capacity: u64, data: Pointer(Array(u64, natural(capacity)))) };
+external store: function (n: Natural = _, at: Pointer(Pointer(Array(u64, n))), held: Access(at, .Uninitialized) = _, value: Pointer(Array(u64, n)))
+    -> (held: Access(at, value));
+empty = function (at: Pointer(Buffer), held: Access(at, .Uninitialized), more: Pointer(Array(u64, 5))) -> (held: Access(at, _)) {
+    mutable at.capacity = 5;
+    store(at = at.data.pointer, value = more);
+    (held = _)
+};
+// The mend applies the constructor to the fields as they are: a capacity
+// other than the one the data is packed at does not fit.
+mismatched = function (at: Pointer(Buffer), held: Access(at, .Uninitialized), more: Pointer(Array(u64, 5))) -> (held: Access(at, _)) {
+    mutable at.capacity = 6;
+    mutable at.data = more;
+    (held = _) //~ ERROR LUS2001
+};

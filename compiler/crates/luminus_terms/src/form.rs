@@ -1123,6 +1123,16 @@ pub enum Primitive {
     /// `array_length` that states it at `T` and `n` (`language/memory.md`,
     /// The length of a content). Its value is that of the cells.
     Sized,
+    /// The address of a cell of a some-type `S` viewed at values of the
+    /// binders it leaves out (`language/memory.md`, Views): its parts
+    /// are the address, then those values, each erased; its type is
+    /// `Pointer` of the value's type at them. An address grants nothing:
+    /// only a move of a view makes a token at it.
+    View,
+    /// A move of a view: a token of a cell of a some-type taken at its
+    /// view, `into` it, or back. Its one part is the token, its type the
+    /// access it gives (`language/memory.md`, Views).
+    Viewed { into: bool },
 }
 
 impl Primitive {
@@ -1135,6 +1145,8 @@ impl Primitive {
             Self::Mend { through: false } | Self::Array { repeated: false } => parts >= 1,
             Self::Mend { through: true } => parts >= 2,
             Self::Sized => parts == 3,
+            Self::View => parts >= 2,
+            Self::Viewed { .. } => parts == 1,
         }
     }
 }

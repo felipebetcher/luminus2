@@ -565,6 +565,15 @@ fn check_form<'s>(check: &mut Elaborator<'s>, node: Node, expected: Expected) ->
     if let Some(typed) = initialized(check, node, expected)? {
         return Ok(typed);
     }
+    // A bare former where a type is expected is the type of some value
+    // of it (`language/syntax.md`, Some value of a type).
+    let weak = check.weak_head(expected.type_())?;
+    if matches!(check.shape(weak)?, (Shape::Sort(..), _))
+        && let Some(some) = crate::some::formed(check, node)?
+    {
+        stand_at(check, at_node(node));
+        return checked(check, node, some, expected);
+    }
     match statement.expression(node) {
         Expression::Lambda { parameters, body } => {
             walked_lambda(check, node, parameters, body, expected)
@@ -980,6 +989,11 @@ fn met(check: &mut Elaborator<'_>, node: Node, typed: Typed, expected: Expected)
         Ok(sized) => return Ok(sized),
         Err(typed) => typed,
     };
+    // An address of a cell of a some-type where one of its value is.
+    let typed = match crate::some::viewed(check, node, typed, expected)? {
+        Ok(viewed) => return Ok(viewed),
+        Err(typed) => typed,
+    };
     // Two types that differ: one function at arguments proved equal is
     // a cast, and any other pair the mismatch.
     let sorts = (check.weak_head(found)?, check.weak_head(wanted)?);
@@ -1130,7 +1144,12 @@ fn initialized(check: &mut Elaborator<'_>, node: Node, expected: Expected) -> El
     {
         return checked(check, node, part, expected).map(Some);
     }
+    // A value of the full type is packed where the content is of some
+    // value of it.
     construct_numbered(check, node, expected, 1, move |check, asked| {
+        if crate::some::packs(check, part.type_(), asked.type_())? {
+            return crate::some::packed(check, node, part, asked);
+        }
         checked(check, node, part, asked)
     })
     .map(Some)

@@ -93,7 +93,12 @@ const RECURSIONS: &[(&str, &str)] = &[
     (
         "luminus_cli/src/parallel.rs serve",
         "no nesting: a thread spawns the next thread of the queue, which serves on a stack \
-         of its own, and no more threads are started than the machine runs",
+         of its own, and no more threads are started than the budget of the process holds",
+    ),
+    (
+        "luminus_cli/src/parallel.rs start",
+        "no nesting: a thread of `in_parallel` spawns the next, which serves on a stack of \
+         its own, and no more threads are started than the budget of the process holds",
     ),
     (
         "luminus_cli/src/sources.rs collect",
@@ -711,6 +716,32 @@ const DECIDERS: &[Decider] = &[
             "the one mark, which the index reads the log at",
         )],
     ),
+    // A part the checker computes is walked apart: whoever walks it for
+    // its value alone gives it up there (`computed_value`); any other
+    // caller hands it to the statement that binds it.
+    (
+        ".computed(",
+        "luminus_elaborator/",
+        &[
+            (
+                "luminus_elaborator/src/elaboration.rs method computed_value",
+                "the value of a part the checker computes, the part given up once read",
+            ),
+            (
+                "luminus_elaborator/src/expression.rs free computed",
+                "`constant e` where code runs, bound in front of its statement",
+            ),
+            (
+                "luminus_elaborator/src/loops.rs free writing_part",
+                "a constant a write names, bound in front of its statement",
+            ),
+            (
+                "luminus_elaborator/src/places.rs free element_address",
+                "the address of a cell of an array where code runs, bound in front as a \
+                 constant",
+            ),
+        ],
+    ),
     (
         "write_in_front(",
         "luminus_elaborator/",
@@ -747,6 +778,11 @@ const DECIDERS: &[Decider] = &[
             (
                 "luminus_elaborator/src/pieces.rs free mend",
                 "the mend of an access, a move of the search written in front as any move is",
+            ),
+            (
+                "luminus_elaborator/src/tokens/viewed.rs free moved",
+                "a move of a view, into it or back, a move of the search written in front as any \
+                 move is",
             ),
             (
                 "luminus_elaborator/src/tokens/address.rs free cast_in_front",
@@ -895,6 +931,11 @@ const DECIDERS: &[Decider] = &[
                 "luminus_elaborator/src/measure.rs free fitted",
                 "the fuel's type solved to the type of what the entry passes: three \
                  unknowns the fit solves, some through the unknowns quote made of them",
+            ),
+            (
+                "luminus_elaborator/src/some.rs free viewed",
+                "the values of a view found from the type asked before the rule states it, a \
+                 fit whose refusal gives the part back to the mismatch it was",
             ),
             (
                 "luminus_elaborator/src/unify.rs free token",
@@ -1650,6 +1691,10 @@ const TOKEN_ROLES: &[(&str, &str)] = &[
         "the trait a token is cut by field and mended through, with no shell",
     ),
     ("Forgettable", "the trait a token is forgotten through"),
+    (
+        "Sliceable",
+        "the trait a token of an array is cut by range and by cell through",
+    ),
     (
         "Freezable",
         "the trait a token is frozen and thawed through",

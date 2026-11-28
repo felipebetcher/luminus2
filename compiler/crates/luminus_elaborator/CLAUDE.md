@@ -159,8 +159,8 @@ it is for, the rule it runs, its cost and what it does not read yet.
   of instances: its slots, its lookup and its stage.
 - `parts`: the one driver of a rule whose premises are parts
   (`luminus_kernel`, `parts.rs`): `cast`, `ap`, the address of a field,
-  the cut, the mend, a list, an array and a list of cells seen as an
-  array.
+  the cut, the mend, a list, an array, a list of cells seen as an
+  array, the address of a view and a move of one.
 - `outside`: what a block asks of what is outside it beside the parts
   the rules read and the names of other modules (`Asked`): a name of the
   file, a path, a root, a role, a row of the library a rule asked (told
@@ -193,7 +193,10 @@ it is for, the rule it runs, its cost and what it does not read yet.
   them, the holes in the place of their arguments, and the one driver
   of a telescope of binders, of a function type and of a tuple type
   (`function_type_driven`, `tuple_type_driven`).
-- `some`: some value of a type, which is a tuple type to the kernel.
+- `some`: some value of a type, which is a tuple type to the kernel,
+  told by its shape (`Check::some_type`): where one is formed, packed,
+  gone through and viewed (`viewed`), and the some-type a local's cell is
+  at (`of_cell`).
 - `statements`: a block and its statements, written as one sequence.
 - `termination`: which cycles of calls of a block are whole, and the list
   each definition goes down by.
@@ -203,7 +206,9 @@ it is for, the rule it runs, its cost and what it does not read yet.
   an index of the kernel's log of its own (`index.rs`), the answer by an address
   (`address.rs`), the mend (`mend.rs`), the cut and the mend of a token
   of another former than `Access` through its instance of `Divisible`
-  (`divided.rs`), a fact thawed (`frozen.rs`),
+  (`divided.rs`), the cut of an array by range and by cell through its
+  instance of `Sliceable` (`sliced.rs`), the moves of a view
+  (`viewed.rs`), a fact thawed (`frozen.rs`),
   the moves written, each a call through the instance of a trait of
   `memory.lus` at the token's former (`moves.rs`: `split`, `joined`,
   `forgotten`, `moved_through`), and the errors (`report.rs`).
@@ -233,8 +238,9 @@ it is for, the rule it runs, its cost and what it does not read yet.
 
 **Unknowns and the end of a statement.** `unknowns.rs` holds the unknowns
 and what waits on them, `unify.rs` solves them and fills what a statement
-left open, one stage after another: the value of a type of one value,
-the search (`tokens`), the table of instances (`operators`), a
+left open, one stage after another: the value of a type of one value
+(never a token, which only the search builds, where no candidate answers
+and its constructor is visible), the search (`tokens`), the table of instances (`operators`), a
 hypothesis, and the deciders of goals, which `deciders.rs` asks through
 one driver, each decider in the module of what it decides (`decided`,
 `equality`, `judgment`, `contents`, `valid`, `disjunction`), with a

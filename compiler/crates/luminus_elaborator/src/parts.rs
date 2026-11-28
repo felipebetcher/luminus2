@@ -1,6 +1,7 @@
 //! The one driver of a rule whose premises are parts (`luminus_kernel`,
 //! `parts.rs`): `cast`, `ap`, the address of a field, the cut, the mend,
-//! a list, an array and a list of cells seen as an array. Its caller
+//! a list, an array, a list of cells seen as an array, the address of a
+//! view and a move of one. Its caller
 //! walks each part the rule asks; a comparison that waits is answered
 //! from its pairs as a call's is (`unify::undecided`), kept to be asked
 //! again where it still waits, and the rule goes on from that step.

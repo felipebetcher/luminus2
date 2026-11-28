@@ -642,9 +642,10 @@ pub(crate) fn token_walked(check: &mut Elaborator<'_>, held: &Held) -> Elab<Type
     check.walked_apart(|check| written(check, &held))
 }
 
-/// A value as the operand of a move.
+/// A value as the operand of a move, counted where the rule that takes
+/// it places it (`Check::written_operand`).
 pub(crate) fn value_operand(check: &mut Elaborator<'_>, node: Node, value: Value) -> Elab<Operand> {
-    let part = check.walked_apart(|check| Ok::<_, Stop>(check.written_typed(value)?))?;
+    let part = check.walked_apart(|check| Ok::<_, Stop>(check.written_operand(value)?))?;
     Ok(Operand::Walked { node, part })
 }
 

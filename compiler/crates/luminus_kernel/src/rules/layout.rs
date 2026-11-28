@@ -262,6 +262,35 @@ impl Niche {
 }
 
 impl<'s> Check<'s> {
+    /// Whether the type of a call of `layout` has a layout: none for any
+    /// other value. The elaborator asks it of the some-type a cell is at
+    /// (`language/memory.md`, A local with an address). O(the layout).
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check.
+    pub fn lays_out(&mut self, call: Value) -> Result<Option<bool>, Wrong> {
+        let Value::Rigid(rigid) = self.force(call)? else {
+            return Ok(None);
+        };
+        let node = self.state.region.rigids[rigid.0];
+        let Some(given) = node.arguments else {
+            return Ok(None);
+        };
+        if given.count != 1 || !matches!(self.known_name(node.global()), Some(Known::Layout)) {
+            return Ok(None);
+        }
+        let type_ = self
+            .state
+            .region
+            .value(given.start)
+            .ok_or(Wrong::Malformed)?;
+        let Some(words) = self.layout_words(node)? else {
+            return Ok(None);
+        };
+        Ok(Some(self.laid(words, type_, &mut Vec::new())?.is_some()))
+    }
+
     /// A call of `layout` at one type, computed; none where it is stuck
     /// or is no such call.
     ///
@@ -1319,7 +1348,9 @@ impl<'s> Check<'s> {
                 || match self.in_program(class_type)? {
                     Some(Answer::No) => true,
                     Some(_) => false,
-                    None => return Ok(None),
+                    // Whether the field is in the program waits on what
+                    // its type reads, as the class of a whole type does.
+                    None => return Ok(self.stuck_on(class_type)),
                 };
             if erased {
                 fields.push(None);

@@ -48,29 +48,9 @@ pub(super) fn by_address(
             &mut doubt,
         )?;
     }
-    // A token above the address asked is cut down to it, one step at a
-    // time; pieces below it are mended where their shell is at it, and
-    // joined with those at it (`language/tokens.md`, What a request
-    // takes: pieces cut from a part are mended into it first).
-    if same.is_empty()
-        && moves
-        && let Some((held, steps)) = below.pop()
-    {
-        same.push((cut_down(check, node, held, &steps)?, None, true));
-    } else if moves
-        && asks_access(check, asked)
-        && let content = asked_content(check, asked)?
-        && let target = crate::addresses::read(check, address)?
-        && let Some(mended) = mended_at(check, node, content, &target)?
-    {
-        same.push((mended, None, true));
-    } else if moves
-        && !asks_access(check, asked)
-        && let Some(mended) = super::divided::mended_through(check, node, type_, asked)?
-    {
-        same.push((mended, None, true));
-    }
-    if same.is_empty() {
+    // Where none of the class is at or above it, every other token of
+    // the former, which only decided equality can prove the same.
+    if same.is_empty() && below.is_empty() {
         let (live, others) = candidates(check, asked.key())?;
         for held in live.into_iter().filter(|held| Some(held.local) != given) {
             if compared.contains(&(held.local, held.path.clone())) {
@@ -88,6 +68,57 @@ pub(super) fn by_address(
             )?;
         }
         spent.extend(others);
+    }
+    // A token above the address asked is cut down to it, one step at a
+    // time; pieces below it are mended where their shell is at it, and
+    // joined with those at it (`language/tokens.md`, What a request
+    // takes: pieces cut from a part are mended into it first).
+    if same.is_empty()
+        && moves
+        && let Some((held, steps)) = below.pop()
+    {
+        let piece = cut_down(check, node, held, &steps)?;
+        // The piece is at the address asked, written as the cut writes
+        // it: cast where the two do not convert.
+        let theirs = argument_of(check, piece.type_, at)?;
+        let piece = match check.converts_as_it_stands(theirs, address)? {
+            true => piece,
+            // Where the cast cannot be written yet (`unit-34.md`), it is
+            // said so, and no fault of the compiler.
+            false => match cast_to(check, node, piece, asked, &[at]) {
+                Err(Stop::Refusal(luminus_kernel::Refusal::Wrong(
+                    luminus_kernel::Wrong::Malformed,
+                ))) => {
+                    return Err(crate::expression::not_built(
+                        check,
+                        node,
+                        "the cast of a piece of an array to the address asked",
+                        "tokens.md#the-search-for-tokens",
+                    ));
+                }
+                cast => cast?,
+            },
+        };
+        same.push((piece, None, true));
+    } else if moves
+        && asks_access(check, asked)
+        && let content = asked_content(check, asked)?
+        && let target = crate::addresses::read(check, address)?
+        && let Some(mended) = mended_at(check, node, content, &target)?
+    {
+        same.push((mended, None, true));
+    } else if moves
+        && asks_access(check, asked)
+        && let target = crate::addresses::read(check, address)?
+        && let Some(back) = viewed_back(check, node, &target)?
+    {
+        // A cell of a some-type held at a view of it is taken back.
+        same.push((back, None, true));
+    } else if moves
+        && !asks_access(check, asked)
+        && let Some(mended) = super::divided::mended_through(check, node, type_, asked)?
+    {
+        same.push((mended, None, true));
     }
     if same.is_empty() {
         if let Some(why) = doubt {
@@ -306,13 +337,28 @@ pub(super) fn cut_down(
     for &step in steps {
         let asked = match step {
             Step::Field(asked) => asked,
+            // A cell of a some-type is taken at a view of it: empty at
+            // any values, full at the values its content packs alone.
+            Step::View(values) => {
+                let Some([some, at, ..]) = check.access_parts(held.type_)? else {
+                    return Err(missing(check, node, None, None));
+                };
+                let values = (0..values.count())
+                    .map(|position| check.argument_at(values, position))
+                    .collect::<Result<Vec<_>, _>>()?;
+                let view = crate::pieces::view_address(check, at, some, &values)?;
+                held = match into_view(check, node, &held, view)? {
+                    Some(viewed) => viewed,
+                    None => return Err(missing(check, node, None, None)),
+                };
+                continue;
+            }
             Step::Cell(_) | Step::Range { .. } => {
-                return Err(crate::expression::not_built(
-                    check,
-                    node,
-                    "the cut of an array by range and by cell",
-                    "tokens.md#the-search-for-tokens",
-                ));
+                held = match super::sliced::cut_by(check, node, held, step)? {
+                    Some(piece) => piece,
+                    None => return Err(missing(check, node, None, None)),
+                };
+                continue;
             }
         };
         // An access is cut with its shell; a token of another former

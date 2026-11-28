@@ -20,6 +20,7 @@ access.v split_part 053f8b58bd059fb6
 access.v spread 920f3ad61d42e9d3
 atomics/cell.v aseen_cut 4c354e5d94f36f2c
 atomics/cell.v aseen_join 0901f82119ea4334
+atomics/cell.v aseen_split 5c917563edf2c3c1
 atomics/cell.v cell_cas a4677a88f7dcdeca
 atomics/cell.v cell_load a0fd3b0df2d31561
 atomics/cell.v cell_make 86af324f15cd57ae
@@ -77,6 +78,7 @@ builtin.v alloca 75f4492b2b2528a6
 builtin.v at_field 0d37c6e4994b63cb
 builtin.v local_begin cd3327642070c429
 builtin.v local_end e609944860784d5e
+builtin.v shell_split 5684127956c72979
 builtin.v token_one_value 5a212da0e4ef07b6
 erasure.v prophecy_erasure f9f9c6c0a1d691ca
 floats.v abs_spec 344fb02af454a0bd
@@ -266,6 +268,7 @@ types.v at_offset 7d25d8425e9e2cc6
 types.v join_part 016796f3901d0b89
 types.v ty_align 9c36e69b6a7a8dd4
 types.v ty_size 9c36e69b6a7a8dd4
+variant_cells.v variant_shell_fractional d107dc665c1f76af
 widths.v add_carry_spec 31ffb91ae6606fa6
 widths.v add_checked_spec c074d4dd9b8e5449
 widths.v add_exact_spec ef2e169aba3df86c
