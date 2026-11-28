@@ -372,12 +372,13 @@ impl Rebinding {
     }
 
     /// The locals the names written are bound to where the walk
-    /// stands, then none for the value where `value`, then those that
-    /// stand for what is carried.
+    /// stands, then none for each of `between` binders that stand for no
+    /// local (the value of a meeting, the parts of a loop's head), then
+    /// those that stand for what is carried.
     pub(crate) fn of(
         check: &Elaborator<'_>,
         written: &[&str],
-        value: bool,
+        between: usize,
         carried: &[Handed<'_>],
     ) -> Elab<Self> {
         let mut locals: Vec<Option<luminus_kernel::Local>> = written
@@ -387,9 +388,7 @@ impl Rebinding {
                 _ => None,
             })
             .collect();
-        if value {
-            locals.push(None);
-        }
+        locals.extend(std::iter::repeat_n(None, between));
         for &handed in carried {
             locals.push(match handed.cell {
                 true => None,
@@ -500,7 +499,7 @@ fn result_type<'s>(
         fields.push((Some(*name), type_of(check, name)?, mark_of(check, name)));
     }
     fields.push((Some("value"), value, None));
-    let rebinding = Rebinding::of(check, written, true, carried)?;
+    let rebinding = Rebinding::of(check, written, 1, carried)?;
     let depth = check.elaboration.scope.len();
     let level = WriterLevel::now(check);
     let first = fields.len();

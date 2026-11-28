@@ -449,13 +449,16 @@ crossing.
 
 The head of a loop, where its entry and its calls meet, is the same
 rule over paths the body has not reached yet (`luminus_elaborator`,
-`heads.rs`). Each argument of the type of a value carried with parts is
-an unknown made outside the join point, a function of its written
-variables and of one erased binder that holds a field for each part. The
-body is walked once; each call records the token that answers each value
-carried and waits on the head as a step of the walk (`Step::Turn`). Once
-the body is walked each part is decided over the paths by simultaneous
-rounds, kept, following a written variable, or opened to its field, and
+`heads.rs`). Each argument of the type of a value carried with parts,
+a type among them, is a part: an unknown made outside the join point, a
+function of its written variables and of the erased binders of the parts
+up to its own, one for each part, each of the type of the part's place
+read over the parts before it, so the binders are a telescope by
+construction. The body is walked once; each call records the token that
+answers each value carried and waits on the head as a step of the walk
+(`Step::Turn`). Once the body is walked each part is decided over the
+paths by simultaneous rounds, kept, following a written variable, or
+opened to its binder, a part whose type names an opened part with it, and
 each call is made where it stood with what its path recorded, which the
 kernel checks against the join point's telescope as any call. A step
 that takes a value apart where it stands, as a read of a cell does, cannot

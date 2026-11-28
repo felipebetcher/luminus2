@@ -1764,6 +1764,10 @@ const DECIDERS: &[Decider] = &[
                 "a head's decision: whether a part's place at a call is of its candidate's type",
             ),
             (
+                "luminus_elaborator/src/heads.rs free solve",
+                "a head's decision: whether the parts before a part left its place of its type at the entry",
+            ),
+            (
                 "luminus_elaborator/src/loops.rs free followed",
                 "the written variables a part of a head may follow, its candidates",
             ),

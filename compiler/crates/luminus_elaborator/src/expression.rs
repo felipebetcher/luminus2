@@ -2321,10 +2321,6 @@ pub(crate) enum Operand {
     /// takes it stands and at its type (`Check::written_operand`), with
     /// the node it is blamed at.
     Value { node: Node, value: Value },
-    /// The tuple of values the checker read, at the type of the binder,
-    /// with the node it is blamed at: the opened parts a loop's call gives
-    /// (`heads.rs`).
-    Values { node: Node, values: Vec<Value> },
 }
 
 impl Operand {
@@ -2334,8 +2330,7 @@ impl Operand {
             Self::Node(node)
             | Self::Walked { node, .. }
             | Self::LeftOut(node)
-            | Self::Value { node, .. }
-            | Self::Values { node, .. } => *node,
+            | Self::Value { node, .. } => *node,
         }
     }
 }
@@ -2485,7 +2480,7 @@ fn fill_and_call(
         .map(|operand| match operand {
             None | Some(Operand::LeftOut(_)) => true,
             Some(Operand::Node(entry)) => left_out(check, Some(*entry)),
-            Some(Operand::Walked { .. } | Operand::Value { .. } | Operand::Values { .. }) => false,
+            Some(Operand::Walked { .. } | Operand::Value { .. }) => false,
         })
         .collect();
     let last = crate::tokens::given_last(check, &telescope, &left_out)?;
@@ -2526,16 +2521,6 @@ fn operand_answer(
             let part = check
                 .walked_apart(|check| Ok::<_, Stop>(check.written_operand(value, Some(type_))?))?;
             checked(check, at, part, parameter.expected).map(Answer::from)
-        }
-        Some(Operand::Values { node: at, values }) => {
-            stand_at(check, at_node(at));
-            let count = values.len();
-            crate::call::tupled(check, parameter.expected, count, |check, field| {
-                let part = values[field.position];
-                let part = crate::unify::written_back(check, part, field.expected)?;
-                checked(check, at, part, field.expected).map(Answer::from)
-            })
-            .map(Answer::from)
         }
         None | Some(Operand::LeftOut(_)) => argument(check, node, None, parameter, sign),
     }

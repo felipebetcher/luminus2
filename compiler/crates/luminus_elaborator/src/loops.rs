@@ -30,10 +30,10 @@
 //! token and is decided before its body. Where a value it carries has a
 //! type that is a former called on arguments, those arguments are parts
 //! its head decides once the body is walked (`heads.rs`): each is an
-//! unknown made outside the join point (`part_unknowns`), the join point
-//! has one more erased binder, after its written variables, with a field
-//! for each part (`opened_tuple`), and a call is a path that waits on the
-//! head (`jumped`, `turned`).
+//! unknown made outside the join point, and the join point has one more
+//! erased binder for each part, after its written variables, of the type
+//! of its place read over the parts before it (`head_parts`); a call is a
+//! path that waits on the head (`jumped`, `turned`).
 //!
 //! **A call that comes back.** Where nothing runs, a call of a loop that
 //! is no jump is the call of its join point at the current values,
@@ -434,27 +434,25 @@ fn call_loop<'s>(
         check,
         node,
         (join, &written, &carried),
-        (None, Vec::new()),
+        (Vec::new(), Vec::new()),
         entries,
     )
 }
 
 /// A call of a loop's join point: its written variables and what it
-/// carries at their current values, the opened parts where it has them,
+/// carries at their current values, the parts where it has them,
 /// and its invariants as `entries` writes them, by name, and found where
 /// they are left out.
 fn call_join<'s>(
     check: &mut Elaborator<'s>,
     node: Node,
     (join, written, carried): (luminus_kernel::Local, &[&'s str], &[Handed<'s>]),
-    (opened, answered): (Option<Operand>, Vec<(usize, crate::tokens::Held)>),
+    (opened, answered): (Vec<Operand>, Vec<(usize, crate::tokens::Held)>),
     entries: Option<Children<'s>>,
 ) -> Elab<Typed> {
     let statement = check.elaboration.statement;
     let mut operands = handed_operands(check, node, written, carried, &answered)?;
-    if let Some(opened) = opened {
-        operands.insert(written.len(), opened);
-    }
+    operands.splice(written.len()..written.len(), opened);
     for entry in entries.into_iter().flatten() {
         let entry = statement.entry(entry);
         if entry.name.is_none() {
@@ -473,21 +471,26 @@ fn call_join<'s>(
     call_with(check, node, function, subject, operands, written)
 }
 
-/// The operand of the opened parts of a loop's head on a path: the tuple
-/// of their values there, at the entry where `path` is none; left out
-/// where a value is missing, so that the call says what is wrong.
-fn opened_operand(check: &Elaborator<'_>, node: Node, head: usize, path: Option<usize>) -> Operand {
-    let values: Option<Vec<Value>> = crate::heads::opened_values(check, head, path)
+/// The operands of the parts of a loop's head on a path, one for each
+/// part binder: its value there, at the entry where `path` is none; left
+/// out where a value is missing, so that the call says what is wrong.
+fn opened_operands(
+    check: &Elaborator<'_>,
+    node: Node,
+    head: usize,
+    path: Option<usize>,
+) -> Vec<Operand> {
+    crate::heads::opened_values(check, head, path)
         .into_iter()
-        .collect();
-    match values {
-        Some(values) => Operand::Values { node, values },
-        None => Operand::LeftOut(node),
-    }
+        .map(|value| match value {
+            Some(value) => Operand::Value { node, value },
+            None => Operand::LeftOut(node),
+        })
+        .collect()
 }
 
 /// A call of a loop taken up once its head is decided (`walk.rs`,
-/// `Step::Turn`): the call of its join point with the opened parts of
+/// `Step::Turn`): the call of its join point with the parts of
 /// its path.
 pub(crate) fn turned<'s>(
     check: &mut Elaborator<'s>,
@@ -500,7 +503,7 @@ pub(crate) fn turned<'s>(
 }
 
 /// The call of a loop's join point on a path of its decided head: the
-/// opened parts and the tokens that answered there.
+/// parts and the tokens that answered there.
 fn call_on_path<'s>(
     check: &mut Elaborator<'s>,
     node: Node,
@@ -510,13 +513,13 @@ fn call_on_path<'s>(
         let at = &check.elaboration.heads[head];
         (at.join, at.written.clone(), at.carried.clone())
     };
-    let opened = opened_operand(check, node, head, Some(path));
+    let opened = opened_operands(check, node, head, Some(path));
     let answered = crate::heads::answers(check, head, path);
     call_join(
         check,
         node,
         (join, &written, &carried),
-        (Some(opened), answered),
+        (opened, answered),
         entries,
     )
 }
@@ -724,7 +727,7 @@ fn join_in<'s>(
     )?;
     let layout = Layout {
         written: written.len(),
-        opened: opened.is_some(),
+        opened: head_parts.len(),
         carried: carried.len(),
         invariants: invariants.len(),
         fueled,
@@ -779,7 +782,7 @@ fn join_in<'s>(
         |check, position| match layout.place(position) {
             Place::Written(at) => Some(check.writer_mut().name(written[at])),
             Place::Carried(at) => carried[at].name.map(|name| check.writer_mut().name(name)),
-            Place::Opened | Place::Fuel => None,
+            Place::Opened(_) | Place::Fuel => None,
             Place::Invariant(at) => source.name(check, at),
         },
         |check, position, local, mark| match layout.place(position) {
@@ -795,7 +798,7 @@ fn join_in<'s>(
             Place::Carried(at) => check
                 .elaboration
                 .enter_marked(carried[at].name, local, mark),
-            Place::Opened => check.elaboration.enter_marked(None, local, mark),
+            Place::Opened(_) => check.elaboration.enter_marked(None, local, mark),
             Place::Fuel => {
                 crate::measure::binder_entered(check, local);
                 check.elaboration.enter_marked(None, local, mark);
@@ -813,7 +816,8 @@ fn join_in<'s>(
         |check, _, asked| {
             hand_on(check, body, ends);
             if let Some(head) = head {
-                let binders: Vec<Value> = check.elaboration.scope[inside..=inside + layout.written]
+                let binders: Vec<Value> = check.elaboration.scope
+                    [inside..inside + layout.written + layout.opened]
                     .iter()
                     .map(|entry| entry.local)
                     .collect();
@@ -895,13 +899,14 @@ pub(crate) fn join_ended(
 }
 
 /// The places of a loop's binders (`language/values.md`, `loop`, The
-/// translation): its written variables, the binder of its opened parts
-/// where something it carries has parts (`heads.rs`), what it carries, its
+/// translation): its written variables, a binder for each part where
+/// something it carries has parts (`heads.rs`), what it carries, its
 /// invariants and its fuel.
 #[derive(Clone, Copy)]
 struct Layout {
     written: usize,
-    opened: bool,
+    /// One erased binder for each part of the head (`heads.rs`).
+    opened: usize,
     carried: usize,
     invariants: usize,
     fueled: bool,
@@ -911,7 +916,7 @@ struct Layout {
 #[derive(Clone, Copy)]
 enum Place {
     Written(usize),
-    Opened,
+    Opened(usize),
     Carried(usize),
     Invariant(usize),
     Fuel,
@@ -920,7 +925,7 @@ enum Place {
 impl Layout {
     /// The binders a call gives before its invariants.
     fn given(self) -> usize {
-        self.written + usize::from(self.opened) + self.carried
+        self.written + self.opened + self.carried
     }
 
     fn fuel_at(self) -> usize {
@@ -932,13 +937,12 @@ impl Layout {
     }
 
     fn place(self, position: usize) -> Place {
-        let opened = usize::from(self.opened);
         if position < self.written {
             Place::Written(position)
-        } else if self.opened && position == self.written {
-            Place::Opened
+        } else if position < self.written + self.opened {
+            Place::Opened(position - self.written)
         } else if position < self.given() {
-            Place::Carried(position - self.written - opened)
+            Place::Carried(position - self.written - self.opened)
         } else if position < self.fuel_at() {
             Place::Invariant(position - self.given())
         } else {
@@ -950,12 +954,9 @@ impl Layout {
 /// A value a loop carries whose type has parts the head decides
 /// (`heads.rs`): its place among what is carried, the arguments of its
 /// type at the entry, their types, the written variables whose value at
-/// the entry each is, and which are parts: every argument that is no
-/// type, the address and the part among them (`language/syntax.md`,
-/// Where paths meet, where only the former of a token is never opened).
-/// One that is a type is not one yet: it stays as the entry wrote it,
-/// over the binders, so one the entry wrote over written variables
-/// follows them.
+/// the entry each is, and which are parts: every argument, a type, the
+/// address and the part among them (`language/syntax.md`, Where paths
+/// meet, where only the former of a token is never opened).
 struct Parted<'s> {
     index: usize,
     arguments: Vec<Value>,
@@ -1003,7 +1004,7 @@ fn parted<'s>(
         let mut parts = Vec::with_capacity(arguments.len());
         for (&argument, &of) in arguments.iter().zip(&types) {
             follows.push(followed(check, written, argument, of)?);
-            parts.push(!matches!(check.weak_head(of)?, Value::Sort(..)));
+            parts.push(true);
         }
         if parts.iter().any(|&part| part) {
             parted.push(Parted {
@@ -1054,124 +1055,168 @@ fn followed<'s>(
     Ok(follows)
 }
 
-/// The tuple type of the parts of what a loop carries, each erased, at
-/// its type at the entry: the type of its opened binder (`heads.rs`).
-fn opened_tuple(check: &mut Elaborator<'_>, types: &[Value]) -> Elab<Value> {
-    let typed = crate::signatures::tuple_type_driven(
-        check,
-        types.len(),
-        |check, position, _| {
-            Ok(BinderPart {
-                name: None,
-                mark: Some(luminus_terms::Class::Ghost),
-                constant: false,
-                type_: check.written_typed(types[position])?,
-            })
-        },
-        |_, _, _, _| Ok(DefaultPart::Written),
-        |check, _, local| check.elaboration.enter(None, local),
-    );
-    Ok(check.value(&typed?)?)
+/// The parts of a loop's head, in the order of what is carried and of
+/// the arguments of each, each an unknown and its value unapplied.
+struct HeadParts {
+    /// For each part, the value carried, by its place in `parted`, and
+    /// the argument.
+    places: Vec<(usize, usize)>,
+    /// For each part made so far, its unknown and its value.
+    made: Vec<(luminus_terms::Unknown, Value)>,
+    /// For each value carried with parts, by its place in `parted`, the
+    /// part of each argument, by its place in `made`.
+    of: Vec<Vec<Option<usize>>>,
+    /// For each value carried with parts, the type of its former.
+    declared: Vec<Value>,
 }
 
-/// The unknowns of the parts of a value a loop carries (`heads.rs`), made
-/// in the scope around the loop, before its binders: each a function of
-/// the written variables and the opened binder, of the type of its place
-/// in the former, so the signature reads it applied to its binders and
-/// the body to its own, a Miller pattern either way. A join point's
-/// function is typed under its own name, a level past its type: an
-/// unknown made among the binders of the type would be read in the body
-/// at shifted levels, which nothing can solve another unknown to. The
-/// answer is, for each argument, the unknown and its value.
-fn part_unknowns(
+impl HeadParts {
+    /// The type of the place of the part `at` in its former, read over
+    /// `binders`, the written variables and the binders of the parts
+    /// before it at least: each argument before it a part applied to the
+    /// written variables and the part binders up to its own, any other as
+    /// the entry wrote it.
+    fn place_type(
+        &self,
+        check: &mut Elaborator<'_>,
+        parted: &[Parted<'_>],
+        at: usize,
+        binders: &[Value],
+        (rebinding, level, written): (&Rebinding, WriterLevel, usize),
+    ) -> Elab<Typed> {
+        let (one, argument) = self.places[at];
+        let mut telescope = check.telescope(self.declared[one])?;
+        for before in 0..argument {
+            let value = match self.of[one][before] {
+                Some(part) => {
+                    let callee = luminus_kernel::Callee::Value(self.made[part].1);
+                    crate::unify::applied(check, callee, &binders[..written + part + 1])?.0
+                }
+                None => {
+                    let entry = parted[one].arguments[before];
+                    let typed = rebinding.written(check, entry, level, written)?;
+                    check.value(&typed)?
+                }
+            };
+            crate::unify::give_fitted(check, &mut telescope, value)?;
+        }
+        let type_ = check.parameter(&telescope)?;
+        Ok(check.written_typed(type_)?)
+    }
+}
+
+/// The unknowns of the parts of the values a loop carries (`heads.rs`),
+/// made in the scope around the loop, before its binders, in order. The
+/// part `k` is a function of the written variables and of the binders of
+/// the parts up to its own, `k + 1` of them, of the type of its place in
+/// its former read over them; the binder of the part `k` is of that type
+/// too. So the binders' types are a telescope by construction: where the
+/// head decides a part opened, it is its binder, and a part after it whose
+/// type names it is of a type over that binder; where it keeps a part,
+/// the types after it read its value. The signature reads each applied
+/// to its binders and the body to its own, a Miller pattern either way.
+/// A join point's function is typed under its own name, a level past its
+/// type: an unknown made among the binders of the type would be read in
+/// the body at shifted levels, which nothing can solve another unknown
+/// to. O(the parts squared) arguments given, each a telescope's step.
+fn head_parts(
     check: &mut Elaborator<'_>,
     node: Node,
-    written: &[&str],
-    (type_, opened): (Value, Value),
-    parted: &Parted<'_>,
-) -> Elab<Vec<Option<(luminus_terms::Unknown, Value)>>> {
-    let forced = check.force(type_)?;
-    let Some(declared) = check.head_type(forced)? else {
-        return Err(luminus_kernel::Wrong::Malformed.into());
+    (written, carried): (&[&str], &[Handed<'_>]),
+    parted: &[Parted<'_>],
+) -> Elab<HeadParts> {
+    let mut parts = HeadParts {
+        places: Vec::new(),
+        made: Vec::new(),
+        of: Vec::with_capacity(parted.len()),
+        declared: Vec::with_capacity(parted.len()),
     };
-    let rebinding = Rebinding::of(check, written, false, &[])?;
-    let mut made: Vec<Option<(luminus_terms::Unknown, Value)>> =
-        Vec::with_capacity(parted.parts.len());
-    for &part in &parted.parts {
-        if !part {
-            made.push(None);
-            continue;
-        }
-        let depth = check.elaboration.scope.len();
-        let level = WriterLevel::now(check);
-        let typed = crate::signatures::function_type_driven(
-            check,
-            written.len() + 1,
-            Some(luminus_terms::Kind::Erased),
-            (None, None),
-            |check, position, _| {
-                let type_ = match written.get(position) {
-                    Some(name) => {
-                        let type_ = type_of(check, name)?;
-                        rebinding.written(check, type_, level, position)?
-                    }
-                    None => check.written_typed(opened)?,
-                };
-                Ok::<_, Stop>(BinderPart {
-                    name: None,
-                    mark: Some(luminus_terms::Class::Ghost),
-                    constant: false,
-                    type_,
-                })
-            },
-            |_, _, _, _| Ok(DefaultPart::Written),
-            |check, _, local| check.elaboration.enter(None, local),
-            // The type of its place, given the arguments before it as they
-            // read over these binders: a part applied to them, any other
-            // as the entry wrote it.
-            |check, _| {
-                let binders: Vec<Value> = check.elaboration.scope[depth..]
-                    .iter()
-                    .map(|entry| entry.local)
-                    .collect();
-                let mut telescope = check.telescope(declared)?;
-                for (at, before) in made.iter().enumerate() {
-                    let argument = match before {
-                        Some((_, part)) => {
-                            let callee = luminus_kernel::Callee::Value(*part);
-                            crate::unify::applied(check, callee, &binders)?.0
+    for one in parted {
+        let local = standing(check, carried[one.index])?;
+        let type_ = check.local_type(local);
+        let forced = check.force(type_)?;
+        let Some(declared) = check.head_type(forced)? else {
+            return Err(luminus_kernel::Wrong::Malformed.into());
+        };
+        parts.declared.push(declared);
+        parts.of.push(vec![None; one.parts.len()]);
+    }
+    let rebinding = Rebinding::of(check, written, 0, &[])?;
+    for (at, one) in parted.iter().enumerate() {
+        for (argument, &part) in one.parts.iter().enumerate() {
+            if !part {
+                continue;
+            }
+            let k = parts.places.len();
+            parts.of[at][argument] = Some(k);
+            parts.places.push((at, argument));
+            let depth = check.elaboration.scope.len();
+            let level = WriterLevel::now(check);
+            let read = (&rebinding, level, written.len());
+            let typed = crate::signatures::function_type_driven(
+                check,
+                written.len() + k + 1,
+                Some(luminus_terms::Kind::Erased),
+                (None, None),
+                |check, position, _| {
+                    let type_ = match written.get(position) {
+                        Some(name) => {
+                            let type_ = type_of(check, name)?;
+                            rebinding.written(check, type_, level, position)?
                         }
                         None => {
-                            let entry = parted.arguments[at];
-                            let typed = rebinding.written(check, entry, level, written.len())?;
-                            check.value(&typed)?
+                            let binders = scope_from(check, depth);
+                            parts.place_type(
+                                check,
+                                parted,
+                                position - written.len(),
+                                &binders,
+                                read,
+                            )?
                         }
                     };
-                    crate::unify::give_fitted(check, &mut telescope, argument)?;
-                }
-                let type_ = check.parameter(&telescope)?;
-                Ok(check.written_typed(type_)?)
-            },
-        );
-        let expected = check.as_expected(&typed?.0)?;
-        let (unknown, hole) = crate::expression::unknown_at(
-            check,
-            expected,
-            at_node(node),
-            crate::unknowns::Purpose::Made,
-        )?;
-        let hole = check.value(&hole)?;
-        made.push(Some((unknown, hole)));
+                    Ok::<_, Stop>(BinderPart {
+                        name: None,
+                        mark: Some(luminus_terms::Class::Ghost),
+                        constant: false,
+                        type_,
+                    })
+                },
+                |_, _, _, _| Ok(DefaultPart::Written),
+                |check, _, local| check.elaboration.enter(None, local),
+                |check, _| {
+                    let binders = scope_from(check, depth);
+                    parts.place_type(check, parted, k, &binders, read)
+                },
+            );
+            let expected = check.as_expected(&typed?.0)?;
+            let (unknown, hole) = crate::expression::unknown_at(
+                check,
+                expected,
+                at_node(node),
+                crate::unknowns::Purpose::Made,
+            )?;
+            let hole = check.value(&hole)?;
+            parts.made.push((unknown, hole));
+        }
     }
-    Ok(made)
+    Ok(parts)
+}
+
+/// The locals of the scope from `depth` on.
+fn scope_from(check: &Elaborator<'_>, depth: usize) -> Vec<Value> {
+    check.elaboration.scope[depth..]
+        .iter()
+        .map(|entry| entry.local)
+        .collect()
 }
 
 /// The function type of a loop's join point (`Layout`): its written
-/// variables at their types, the binder of its opened parts, whose type is
-/// an unknown, what it carries, each value with parts at its former on
-/// an unknown for each, its invariants as the entry read them, to its
-/// result. The answer is the type, and the parts with the opened binder
-/// where it has them.
+/// variables at their types, an erased binder for each part at the type
+/// of its place (`head_parts`), what it carries, each value with parts at
+/// its former on the unknown of each part applied, its invariants as the
+/// entry read them, to its result. The answer is the type, and the parts
+/// with their binders where it has them.
 #[allow(clippy::type_complexity)]
 fn signature<'s>(
     check: &mut Elaborator<'s>,
@@ -1182,13 +1227,16 @@ fn signature<'s>(
     mut fuel: Option<&mut Option<crate::measure::Made>>,
 ) -> Elab<(
     Typed,
-    Option<(luminus_kernel::Local, luminus_terms::Unknown)>,
+    Option<(Vec<luminus_kernel::Local>, luminus_terms::Unknown)>,
     Vec<crate::heads::Part<'s>>,
 )> {
     let parted = parted(check, kind, written, carried)?;
+    // The parts of each value carried are made in the scope around the
+    // loop, and so is what its calls wait on.
+    let head = head_parts(check, node, (written, carried), &parted)?;
     let layout = Layout {
         written: written.len(),
-        opened: !parted.is_empty(),
+        opened: head.places.len(),
         carried: carried.len(),
         invariants: invariants.len(),
         fueled: fuel.is_some(),
@@ -1205,27 +1253,8 @@ fn signature<'s>(
         marks.push(handed_type(check, carried, index, (depth, layout.given()))?.1);
     }
     let source = SourceBinders::new(check, invariants);
-    let opened = std::cell::Cell::new(None);
-    // The opened binder holds a field for every part, at its type at the
-    // entry; the parts of each value carried are made in the scope around
-    // the loop, and so is what its calls wait on.
-    let opened_type = match layout.opened {
-        true => {
-            let types: Vec<Value> = parted
-                .iter()
-                .flat_map(|one| {
-                    one.types
-                        .iter()
-                        .zip(&one.parts)
-                        .filter(|(_, part)| **part)
-                        .map(|(type_, _)| *type_)
-                })
-                .collect();
-            Some(opened_tuple(check, &types)?)
-        }
-        false => None,
-    };
-    let gate = match layout.opened {
+    let opened = std::cell::RefCell::new(Vec::with_capacity(layout.opened));
+    let gate = match layout.opened > 0 {
         true => {
             let typed = unknown_type(check, at_node(node))?;
             let value = check.value(&typed)?;
@@ -1233,33 +1262,20 @@ fn signature<'s>(
         }
         false => None,
     };
-    let mut parts: Vec<crate::heads::Part<'s>> = Vec::new();
-    let mut made: Vec<Vec<Option<Value>>> = Vec::with_capacity(parted.len());
-    for one in &parted {
-        let Some(opened_type) = opened_type else {
-            break;
-        };
-        let local = standing(check, carried[one.index])?;
-        let type_ = check.local_type(local);
-        let unknowns = part_unknowns(check, node, written, (type_, opened_type), one)?;
-        let mut values = Vec::with_capacity(unknowns.len());
-        for (argument, made) in unknowns.into_iter().enumerate() {
-            let Some((unknown, value)) = made else {
-                values.push(None);
-                continue;
-            };
-            parts.push(crate::heads::Part {
-                carried: one.index,
-                argument: argument as u32,
-                unknown,
-                type_: one.types[argument],
-                entry: one.arguments[argument],
-                follows: one.follows[argument].clone(),
-            });
-            values.push(Some(value));
-        }
-        made.push(values);
-    }
+    let parts: Vec<crate::heads::Part<'s>> = head
+        .places
+        .iter()
+        .zip(&head.made)
+        .map(|(&(at, argument), &(unknown, _))| crate::heads::Part {
+            carried: parted[at].index,
+            argument: argument as u32,
+            unknown,
+            type_: parted[at].types[argument],
+            entry: parted[at].arguments[argument],
+            follows: parted[at].follows[argument].clone(),
+        })
+        .collect();
+    let read = (&rebinding, level, written.len());
     let typed = crate::signatures::function_type_driven(
         check,
         layout.count(),
@@ -1282,32 +1298,32 @@ fn signature<'s>(
                     type_,
                 })
             }
-            // Erased, of a type the head solves once the body is walked.
-            Place::Opened => Ok(BinderPart {
-                name: None,
-                mark: Some(luminus_terms::Class::Ghost),
-                constant: false,
-                type_: check.written_typed(opened_type.ok_or(luminus_kernel::Wrong::Malformed)?)?,
-            }),
+            // Erased, of the type of its place over the parts before it.
+            Place::Opened(at) => {
+                let binders = scope_from(check, depth);
+                Ok(BinderPart {
+                    name: None,
+                    mark: Some(luminus_terms::Class::Ghost),
+                    constant: false,
+                    type_: head.place_type(check, &parted, at, &binders, read)?,
+                })
+            }
             // What is carried is typed over the binders before it.
             Place::Carried(index) => {
                 let (type_, mark) = handed_type(check, carried, index, (depth, position))?;
                 let mut type_ = rebinding.written(check, type_, level, position)?;
                 // A value with parts is its former on each part applied to
-                // the written variables and the opened binder.
+                // the written variables and the part binders up to its own.
                 if let Some(at) = parted.iter().position(|one| one.index == index) {
-                    let binders: Vec<Value> = check.elaboration.scope
-                        [depth..=depth + written.len()]
-                        .iter()
-                        .map(|entry| entry.local)
-                        .collect();
+                    let binders = scope_from(check, depth);
                     let value = check.value(&type_)?;
                     let mut arguments = crate::meetings::arguments(check, value)?
                         .ok_or(luminus_kernel::Wrong::Malformed)?;
-                    for (argument, part) in arguments.iter_mut().zip(&made[at]) {
-                        if let Some(part) = part {
-                            let callee = luminus_kernel::Callee::Value(*part);
-                            *argument = crate::unify::applied(check, callee, &binders)?.0;
+                    for (argument, part) in arguments.iter_mut().zip(&head.of[at]) {
+                        if let &Some(part) = part {
+                            let callee = luminus_kernel::Callee::Value(head.made[part].1);
+                            let over = &binders[..written.len() + part + 1];
+                            *argument = crate::unify::applied(check, callee, over)?.0;
                         }
                     }
                     let with = check
@@ -1360,7 +1376,7 @@ fn signature<'s>(
         |check, position, _, asked| match layout.place(position) {
             // The value of a cell is found where the access to it is.
             Place::Carried(index) if carried[index].cell => Ok(DefaultPart::Found),
-            Place::Written(_) | Place::Opened | Place::Carried(_) => Ok(DefaultPart::Written),
+            Place::Written(_) | Place::Opened(_) | Place::Carried(_) => Ok(DefaultPart::Written),
             // The fuel is found, as `= _` is: a call leaves it out
             // (`measure.rs`, `at_call`).
             Place::Fuel => Ok(DefaultPart::Found),
@@ -1377,9 +1393,9 @@ fn signature<'s>(
                     .elaboration
                     .enter_marked(Some(written[at]), local, mark);
             }
-            Place::Opened => {
+            Place::Opened(_) => {
                 if let Value::Local(local) = local {
-                    opened.set(Some(local));
+                    opened.borrow_mut().push(local);
                 }
                 check
                     .elaboration
@@ -1414,8 +1430,9 @@ fn signature<'s>(
         },
     );
     let typed = typed?.0;
-    let opened = match (opened.get(), gate) {
-        (Some(binder), Some(gate)) => Some((binder, gate)),
+    let opened = opened.into_inner();
+    let opened = match gate {
+        Some(gate) if opened.len() == layout.opened => Some((opened, gate)),
         _ => None,
     };
     Ok((typed, opened, parts))
@@ -1444,7 +1461,7 @@ fn entry_invariants<'s>(
         return Ok(None);
     }
     let source = SourceBinders::new(check, invariants);
-    let rebinding = Rebinding::of(check, written, false, &[])?;
+    let rebinding = Rebinding::of(check, written, 0, &[])?;
     let level = WriterLevel::now(check);
     let count = written.len() + invariants.len();
     // The tuple's type, and the tuple, are settled before the body: what
@@ -1614,7 +1631,8 @@ fn call_loop_at_entry<'s>(
     };
     let mut operands = handed_operands(check, node, written, carried, &[])?;
     if let Some(head) = join.head {
-        operands.insert(written.len(), opened_operand(check, node, head, None));
+        let opened = opened_operands(check, node, head, None);
+        operands.splice(written.len()..written.len(), opened);
     }
     for &invariant in entry {
         let part = check.walked_apart(|check| check.variable(Fresh::NEW, invariant))?;

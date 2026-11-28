@@ -263,7 +263,7 @@ fn label_signature<'s>(
         let local = standing(check, handed)?;
         given.push((handed.name, check.local_type(local)));
     }
-    let rebinding = Rebinding::of(check, written, true, carried)?;
+    let rebinding = Rebinding::of(check, written, 1, carried)?;
     let level = WriterLevel::now(check);
     let typed = crate::signatures::function_type_driven(
         check,

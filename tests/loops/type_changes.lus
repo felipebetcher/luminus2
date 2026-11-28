@@ -1,18 +1,34 @@
-// values.md, loop, The carried type: a type argument is no part of the
-// loop's head, so a call that gives the token another type does not fit,
-// LUS2001 at the call. The head compares a part only at the type of its
-// place: `[x]` of a `List(Natural)` is never compared with `0`.
+// values.md, loop, The carried type: every argument of a carried token's
+// type is a part, a type among them. A type that changes each turn opens,
+// and a part whose type names it opens with it, at a type over it.
 external Box: function (T: Type, x: T) -> tracked Type;
-external grow: function (T: ghost Type = _, x: ghost T = _, b: Box(T, x) = _)
+external grow: function (T: Type = _, x: ghost T = _, b: Box(T, x) = _)
     -> (b: Box(List(T), [x]));
 
 grows = function (limit: u64, b: Box(Natural, 0))
-    -> (U: ghost Type = _, y: ghost U = _, b: Box(U, y) = _) {
+    -> (U: Type = _, y: ghost U = _, b: Box(U, y) = _) {
     i: u64 = 0;
     loop again {
         .Yes = i < limit else { .No { } };
         grow();
         mutable i = i + 1;
-        again() //~ ERROR LUS2001
+        again()
+    }
+};
+
+// The opened type is of the type of its place in `Box`, `Type`, whose
+// variables count as `linear` (theory.md, The class): a call that asks it
+// at `ghost Type` does not fit.
+external grow_erased: function (T: ghost Type = _, x: ghost T = _, b: Box(T, x) = _)
+    -> (b: Box(List(T), [x]));
+
+grows_erased = function (limit: u64, b: Box(Natural, 0))
+    -> (U: Type = _, y: ghost U = _, b: Box(U, y) = _) {
+    i: u64 = 0;
+    loop again {
+        .Yes = i < limit else { .No { } };
+        grow_erased(); //~ ERROR LUS2019
+        mutable i = i + 1;
+        again()
     }
 };

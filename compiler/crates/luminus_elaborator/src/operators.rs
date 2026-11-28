@@ -1239,7 +1239,7 @@ fn beyond_numbers(
                 Operand::Node(node) | Operand::Walked { node, .. } => {
                     Some(statement.node_text(*node))
                 }
-                Operand::LeftOut(_) | Operand::Value { .. } | Operand::Values { .. } => None,
+                Operand::LeftOut(_) | Operand::Value { .. } => None,
             })
             .collect();
         if let Some([a, b]) = texts.as_deref() {
@@ -2059,10 +2059,7 @@ pub(crate) fn compared<'s>(
     // it is walked as any operand, and is the machine's on two words.
     let arithmetic = [&left, &right].map(|operand| match operand {
         Operand::Node(node) => proposition && is_arithmetic(check, *node),
-        Operand::Walked { .. }
-        | Operand::LeftOut(_)
-        | Operand::Value { .. }
-        | Operand::Values { .. } => false,
+        Operand::Walked { .. } | Operand::LeftOut(_) | Operand::Value { .. } => false,
     });
     let mut negative = [&left, &right]
         .iter()
@@ -2096,10 +2093,7 @@ pub(crate) fn compared<'s>(
                         break;
                     }
                 },
-                Operand::Node(_)
-                | Operand::LeftOut(_)
-                | Operand::Value { .. }
-                | Operand::Values { .. } => {}
+                Operand::Node(_) | Operand::LeftOut(_) | Operand::Value { .. } => {}
             }
         }
         if let Some(on) = waits {

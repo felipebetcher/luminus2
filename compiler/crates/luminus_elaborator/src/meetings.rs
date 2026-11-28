@@ -632,8 +632,16 @@ fn met<'s>(
     if check.elaboration.meetings[meeting].decided.is_some() {
         return give(check, node, given, expected);
     }
-    let Some(on) = check.waits_on(expected.type_())? else {
-        return Err(luminus_kernel::Wrong::Malformed.into());
+    // The end's tuple waits on the decision, which solves the meeting's
+    // result once it has written what it decided: the type the end is
+    // asked at may wait on another unknown, as a part of a loop's head
+    // that a step keeps before the meeting is decided.
+    let result = check.elaboration.meetings[meeting].result.type_();
+    let on = match check.waits_on(result)? {
+        Some(on) => on,
+        None => check
+            .waits_on(expected.type_())?
+            .ok_or(luminus_kernel::Wrong::Malformed)?,
     };
     let holds = match &given.value {
         EndValue::Part(part) => Some(part.holds_what()),
@@ -1634,7 +1642,7 @@ fn result_type(check: &mut Elaborator<'_>, meeting: usize) -> Elab<Typed> {
     // The fields are named by their levels in the writer
     // (`writes::WriterLevel`).
     let level = crate::writes::WriterLevel::now(check);
-    let rebinding = crate::writes::Rebinding::of(check, &written, true, &handed)?;
+    let rebinding = crate::writes::Rebinding::of(check, &written, 1, &handed)?;
     // The opened parts are binders of the tuple type, entered in the scope
     // after the written names, the value and what is handed.
     let opened_from = depth + written.len() + 1 + handed.len();

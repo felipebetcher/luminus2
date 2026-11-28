@@ -6,10 +6,14 @@
 //! former called on arguments, is typed at the head of a turn as that
 //! former called on one unknown for each argument, made in the join
 //! point's telescope where its binder stands (`loops.rs`, `signature`).
-//! The join point has one more binder, erased, after its written
-//! variables: the opened parts, whose type is an unknown solved, once the
-//! body is walked, to the tuple of their types, as a lambda's environment
-//! is (`environment.rs`).
+//! The join point has one more binder for each part, erased, after its
+//! written variables, of the type of the part's place in its former read
+//! over the parts before it; the unknown of a part is a function of the
+//! written variables and of the part binders up to its own
+//! (`loops.rs`, `head_parts`). So the binders are a telescope by
+//! construction: a part the decision opens is its binder, and a part
+//! whose type names it is of a type over that binder; a part it keeps is
+//! its value at the entry there, read by the types after it.
 //!
 //! **One walk.** The body is walked once with the parts as unknowns. A
 //! step that compares a part with a value fixes it to that value, as any
@@ -18,8 +22,8 @@
 //! part's token there, as an end of a `match` does (`meetings.rs`): the
 //! binder itself where no use on the path spent it, else the live token
 //! of its former that keeps the most of its type. Its arguments are the
-//! path's values of the parts. The call then waits on the type of the
-//! opened parts (`walk.rs`, `Step::Turn`).
+//! path's values of the parts. The call then waits on the head's gate, an
+//! unknown type the decision solves (`walk.rs`, `Step::Turn`).
 //!
 //! **The decision.** Once the body is walked, each part no step fixed is
 //! decided over the paths: kept, the value at the entry; else following a
@@ -37,9 +41,12 @@
 //! assistant for ESC/Java", FME 2001), the fixpoint of Liquid Types over
 //! their unknown refinements (Rondon, Kawaguchi and Jhala, PLDI 2008),
 //! here over the candidates the meeting's rule gives a part. The parts
-//! are then solved, the opened ones to the fields of the opened binder,
-//! and each call taken up is the call of the join point, which the
-//! kernel checks against its telescope as it checks any call.
+//! are then solved in their order, each opened one to its binder, and a
+//! part kept or followed whose place the parts before it made of another
+//! type, as a type argument opened, moves on with them; each call taken
+//! up is the call of the join point, which the kernel checks against its
+//! telescope as it checks any call. A step that keeps a part keeps the
+//! parts its type names first.
 //!
 //! **A step that cannot wait.** A step that takes a value apart where it
 //! stands, as a read of a cell takes apart the equation of what it read,
@@ -102,9 +109,9 @@ pub(crate) struct Head<'s> {
     pub(crate) join: luminus_kernel::Local,
     pub(crate) written: Vec<&'s str>,
     pub(crate) carried: Vec<Handed<'s>>,
-    /// The binder of the parts, as the signature holds it, and what the
+    /// The binder of each part, as the signature holds it, and what the
     /// calls wait on, an unknown type the decision solves.
-    opened: Option<(luminus_kernel::Local, Unknown)>,
+    opened: Option<(Vec<luminus_kernel::Local>, Unknown)>,
     parts: Vec<Part<'s>>,
     paths: Vec<Path>,
     /// For each part, where the decision left it; none before it.
@@ -134,8 +141,8 @@ pub(crate) struct Part<'s> {
 
 /// The body of the loop as the decision reads it: how the scope around
 /// reads over its binders (the binders a call gives, the first at
-/// `level`), and the binders each part is a function of, the written
-/// variables and the opened binder.
+/// `level`), and the binders the parts are functions of, the written
+/// variables and the part binders, each part of those up to its own.
 struct Body {
     rebinding: Rebinding,
     level: WriterLevel,
@@ -163,7 +170,7 @@ enum Choice {
     Kept,
     /// It follows the written variable of its `follows` at this place.
     Follows(usize),
-    /// It is the field of this place of the opened binder.
+    /// It is its binder, by its place among the parts.
     Opened(u32),
 }
 
@@ -171,7 +178,7 @@ impl<'s> Head<'s> {
     pub(crate) fn new(
         node: Node,
         (join, written, carried): (luminus_kernel::Local, Vec<&'s str>, Vec<Handed<'s>>),
-        opened: Option<(luminus_kernel::Local, Unknown)>,
+        opened: Option<(Vec<luminus_kernel::Local>, Unknown)>,
         parts: Vec<Part<'s>>,
     ) -> Self {
         Self {
@@ -218,11 +225,12 @@ pub(crate) fn waits(check: &Elaborator<'_>, head: usize) -> bool {
     at.opened.is_some() && at.decided.is_none()
 }
 
-/// The unknown a call of the loop waits on: the type of the opened parts.
+/// The unknown a call of the loop waits on: the head's gate.
 pub(crate) fn waited_on(check: &Elaborator<'_>, head: usize) -> Option<Unknown> {
     check.elaboration.heads[head]
         .opened
-        .map(|(_, unknown)| unknown)
+        .as_ref()
+        .map(|(_, unknown)| *unknown)
 }
 
 /// A call of the loop, a path of its head: which token answers each
@@ -597,15 +605,16 @@ fn rested_parts(check: &mut Elaborator<'_>, met: &[Unknown]) -> Elab<(Vec<Unknow
     Ok((rested, reached))
 }
 
-/// Whether `local` is the binder of the opened parts of a head, as its
-/// signature or its body holds it.
+/// Whether `local` is the binder of a part of a head, as its signature or
+/// its body holds it.
 pub(crate) fn is_opened_binder(check: &Elaborator<'_>, local: luminus_kernel::Local) -> bool {
     check.elaboration.heads.iter().any(|head| {
-        head.opened.is_some_and(|(binder, _)| binder == local)
-            || head
-                .body
-                .as_ref()
-                .is_some_and(|body| body.spine.last() == Some(&local))
+        head.opened
+            .as_ref()
+            .is_some_and(|(binders, _)| binders.contains(&local))
+            || head.body.as_ref().is_some_and(|body| {
+                body.spine[head.written.len().min(body.spine.len())..].contains(&local)
+            })
     })
 }
 
@@ -632,12 +641,72 @@ fn keeps(check: &mut Elaborator<'_>, unknown: Unknown) -> Elab<bool> {
             let part = at.parts.iter().position(|part| part.unknown == unknown)?;
             waits.then_some((head, part))
         });
-    match found {
-        Some((head, part)) if check.writer().solution(unknown).is_none() => {
-            solve(check, head, part, Choice::Kept)
-        }
-        _ => Ok(false),
+    let Some((head, part)) = found else {
+        return Ok(false);
+    };
+    if check.writer().solution(unknown).is_some() {
+        return Ok(false);
     }
+    // Kept at its value at the entry, it is of its type at the entry: the
+    // parts before it that its type names are kept first, each of a type
+    // that names only parts before it, so in the order of the parts.
+    let mut named = vec![part];
+    let mut at = 0;
+    while let Some(&next) = named.get(at) {
+        at += 1;
+        for before in parts_named(check, head, next)? {
+            let unknown = check.elaboration.heads[head].parts[before].unknown;
+            if !named.contains(&before) && check.writer().solution(unknown).is_none() {
+                named.push(before);
+            }
+        }
+    }
+    named.sort_unstable();
+    let mut kept = true;
+    for part in named {
+        kept &= solve(check, head, part, Choice::Kept)?;
+    }
+    Ok(kept)
+}
+
+/// The parts before `part` that the type of its place names, read over
+/// the spine of its binders. Nothing is kept of the reading. O(the
+/// telescope of the part and the value of its place).
+fn parts_named(check: &mut Elaborator<'_>, head: usize, part: usize) -> Elab<Vec<usize>> {
+    let unknown = check.elaboration.heads[head].parts[part].unknown;
+    let written = check.elaboration.heads[head].written.len();
+    let (Some(type_), Some(spine)) = (
+        check.entry_type(unknown),
+        check.elaboration.heads[head]
+            .body
+            .as_ref()
+            .and_then(|body| body.spine.get(..written + part + 1))
+            .map(<[luminus_kernel::Local]>::to_vec),
+    ) else {
+        return Ok(Vec::new());
+    };
+    let parts: Vec<Unknown> = check.elaboration.heads[head]
+        .parts
+        .iter()
+        .map(|part| part.unknown)
+        .collect();
+    let named = crate::elaboration::attempt(check, |check| {
+        let mut telescope = check.telescope(type_)?;
+        for &local in &spine {
+            crate::unify::give_fitted(check, &mut telescope, Value::Local(local))?;
+        }
+        let place = check.result(&telescope)?;
+        let named: Vec<usize> = check
+            .unknowns_held(place)?
+            .into_iter()
+            .filter_map(|held| parts.iter().position(|&part| part == held))
+            .collect();
+        Ok(crate::elaboration::Tried::<(), Vec<usize>>::GivenUp(named))
+    })?;
+    Ok(match named {
+        crate::elaboration::Tried::GivenUp(named) => named,
+        crate::elaboration::Tried::Kept(()) => Vec::new(),
+    })
 }
 
 /// What a content is (`Check::content_value`): `.Uninitialized` as none,
@@ -816,10 +885,16 @@ fn number(check: &mut Elaborator<'_>, view: crate::views::ViewOf, value: Value) 
 
 /// What the calls wait on solved, once the parts are: they are taken up.
 fn opens(check: &mut Elaborator<'_>, head: usize) -> Elab<()> {
-    let Some((binder, gate)) = check.elaboration.heads[head].opened else {
+    let Some((binder, gate)) = check.elaboration.heads[head]
+        .opened
+        .as_ref()
+        .and_then(|(binders, gate)| Some((*binders.first()?, *gate)))
+    else {
         return Ok(());
     };
     let node = check.elaboration.heads[head].node;
+    // Its value is no matter: what waits on it is taken up. The type of
+    // the first part binder is closed over the scope around the loop.
     let type_ = check.local_type(binder);
     let there = surroundings(check, gate);
     crate::elaboration::elsewhere(check, there, |check| {
@@ -839,19 +914,43 @@ fn solve(check: &mut Elaborator<'_>, head: usize, part: usize, choice: Choice) -
     let Some(value) = value_of(check, head, part, choice)? else {
         return Ok(false);
     };
+    let written = check.elaboration.heads[head].written.len();
     let (Some(type_), Some(spine)) = (
         check.entry_type(unknown),
         check.elaboration.heads[head]
             .body
             .as_ref()
-            .map(|body| body.spine.clone()),
+            .and_then(|body| body.spine.get(..written + part + 1))
+            .map(<[luminus_kernel::Local]>::to_vec),
     ) else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
+    // A candidate kept or followed is of the type of its place at the
+    // entry. Where the parts before it, once solved, as the decision
+    // solves them in order, make its place of another type, as a type
+    // argument that opened, it is not it: the part opens with them
+    // (`language/syntax.md`, Where paths meet). Where a part before it is
+    // not solved yet, as where a step keeps it in the body, the solution
+    // is what is compared.
+    if matches!(choice, Choice::Kept | Choice::Follows(_)) {
+        let at_entry = check.elaboration.heads[head].parts[part].type_;
+        let apart = crate::elaboration::attempt(check, |check| {
+            let mut telescope = check.telescope(type_)?;
+            for &local in &spine {
+                crate::unify::give_fitted(check, &mut telescope, Value::Local(local))?;
+            }
+            let place = check.result(&telescope)?;
+            let apart =
+                !check.holds_unknown(place)? && !check.converts_with_parts_open(place, at_entry)?;
+            Ok(crate::elaboration::Tried::<(), bool>::GivenUp(apart))
+        })?;
+        if matches!(apart, crate::elaboration::Tried::GivenUp(true)) {
+            return Ok(false);
+        }
+    }
     let restricts = luminus_kernel::Restricts::Nothing;
-    Ok(check
-        .solve_to_spine(unknown, type_, &spine, value, restricts)?
-        .is_ok())
+    let solved = check.solve_to_spine(unknown, type_, &spine, value, restricts);
+    Ok(solved?.is_ok())
 }
 
 /// What a part is where the body stands, as its choice makes it: none
@@ -863,9 +962,10 @@ fn value_of(
     choice: Choice,
 ) -> Elab<Option<Value>> {
     let entry = check.elaboration.heads[head].parts[part].entry;
+    let written = check.elaboration.heads[head].written.len();
     let Some((rebinding, level, given, opened)) =
         check.elaboration.heads[head].body.as_ref().map(|body| {
-            let opened = body.spine.last().copied();
+            let opened = body.spine.get(written + part).copied();
             (body.rebinding.clone(), body.level, body.given, opened)
         })
     else {
@@ -897,21 +997,19 @@ fn value_of(
                 }
             }
         }
-        Choice::Opened(field) => {
+        // Its own binder.
+        Choice::Opened(_) => {
             let Some(binder) = opened else {
                 return Err(luminus_kernel::Wrong::Malformed.into());
             };
-            // A value, read where no use is counted: the part stands in
-            // types.
-            let field = check.field_of(Value::Local(binder), field)?;
-            return Ok(Some(field));
+            return Ok(Some(Value::Local(binder)));
         }
         Choice::Fixed => return Err(luminus_kernel::Wrong::Malformed.into()),
     };
     Ok(Some(check.value(&typed)?))
 }
 
-/// The values of the parts on a path, the fields of the opened binder:
+/// The values of the parts on a path, one for each part binder:
 /// at a call, the value of each part that opens there, none where no
 /// token answered, and of each other part its value at the entry, which
 /// nothing reads and which is of its field's type whatever the call
