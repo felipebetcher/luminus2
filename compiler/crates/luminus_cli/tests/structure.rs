@@ -1756,6 +1756,10 @@ const DECIDERS: &[Decider] = &[
                 "a part read back over a variable where every end agrees",
             ),
             (
+                "luminus_elaborator/src/meetings.rs free logged",
+                "the starts of a log that keep as much, one where their indices are one",
+            ),
+            (
                 "luminus_elaborator/src/loops.rs free followed",
                 "the written variables a part of a head may follow, its candidates",
             ),
@@ -1801,8 +1805,8 @@ const DECIDERS: &[Decider] = &[
         "stated.logs",
         "luminus_elaborator/",
         &[(
-            "luminus_elaborator/src/log_entries.rs free logs_of",
-            "the logs of a token's former, with their monoids at its arguments",
+            "luminus_elaborator/src/log_entries.rs free stated",
+            "the logs of a token's former, which `logs_of` makes the monoids of at its arguments and `declares_log` asks of",
         )],
     ),
 ];

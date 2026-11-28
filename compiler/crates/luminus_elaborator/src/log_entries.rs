@@ -220,27 +220,51 @@ pub(crate) struct Log {
     associative: Value,
 }
 
-/// The logs the former of a token type declares, at its arguments; none
-/// for a type that is no former applied. O(the logs, and the binders
-/// before each).
-pub(crate) fn logs_of(check: &mut Elaborator<'_>, type_: Value) -> Elab<Vec<Log>> {
+/// The logs the former of a token type states, with the former and its
+/// arguments; none for a type that is no former applied.
+fn stated<'s>(
+    check: &mut Elaborator<'s>,
+    type_: Value,
+) -> Elab<
+    Option<(
+        luminus_kernel::Mentioned<'s>,
+        luminus_kernel::Arguments,
+        Vec<luminus_terms::Log>,
+    )>,
+> {
     let Some((of, Some(arguments))) =
         crate::shapes::called(check, crate::shapes::Stands::AsItStands, type_)?
     else {
-        return Ok(Vec::new());
+        return Ok(None);
     };
-    let (block, member) = (of.block, of.member);
-    let stated: Vec<luminus_terms::Log> = match block {
+    let stated = match of.block {
         Some(block) => block
-            .stated(member)
+            .stated(of.member)
             .map(|stated| stated.logs.to_vec())
             .unwrap_or_default(),
         None => check
             .writer()
-            .stated(member)
+            .stated(of.member)
             .map(|stated| stated.logs.to_vec())
             .unwrap_or_default(),
     };
+    Ok(Some((of, arguments, stated)))
+}
+
+/// Whether the former of a token type declares a log: what `logs_of`
+/// reads, with no monoid made. O(1) past the reading of the type's head.
+pub(crate) fn declares_log(check: &mut Elaborator<'_>, type_: Value) -> Elab<bool> {
+    Ok(stated(check, type_)?.is_some_and(|(_, _, logs)| !logs.is_empty()))
+}
+
+/// The logs the former of a token type declares, at its arguments; none
+/// for a type that is no former applied. O(the logs, and the binders
+/// before each).
+pub(crate) fn logs_of(check: &mut Elaborator<'_>, type_: Value) -> Elab<Vec<Log>> {
+    let Some((of, arguments, stated)) = stated(check, type_)? else {
+        return Ok(Vec::new());
+    };
+    let block = of.block;
     let mut logs = Vec::with_capacity(stated.len());
     for log in stated {
         let Target::Own(monoid) = log.monoid else {
