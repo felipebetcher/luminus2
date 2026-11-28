@@ -1093,11 +1093,7 @@ fn call_join<'s>(
     entries: Option<Children<'s>>,
 ) -> Elab<Typed> {
     let statement = check.elaboration.statement;
-    let mut operands = handed_operands(check, node, written, carried)?;
-    for (index, held) in answered {
-        let part = check.walked_apart(|check| crate::tokens::written(check, &held))?;
-        operands[written.len() + index] = Operand::Walked { node, part };
-    }
+    let mut operands = handed_operands(check, node, written, carried, &answered)?;
     if let Some(opened) = opened {
         operands.insert(written.len(), opened);
     }
@@ -2252,20 +2248,30 @@ fn invariant_erased(check: &mut Elaborator<'_>, part: &BinderPart, item: Item) -
 }
 
 /// The current values of the written variables and of what is carried,
-/// the first binders of a loop's join point, by their places.
+/// the first binders of a loop's join point, by their places: a value
+/// carried with parts is the token its path recorded where `answered`
+/// has one (`heads.rs`).
 fn handed_operands<'s>(
     check: &mut Elaborator<'s>,
     node: Node,
     written: &[&'s str],
     carried: &[Handed<'s>],
+    answered: &[(usize, crate::tokens::Held)],
 ) -> Elab<Vec<Operand>> {
     let mut operands: Vec<Operand> = Vec::new();
     for name in written {
         let part = current(check, name)?;
         operands.push(Operand::Walked { node, part });
     }
-    for &handed in carried {
-        operands.push(carried_operand(check, node, handed)?);
+    for (index, &handed) in carried.iter().enumerate() {
+        let operand = match answered.iter().find(|(at, _)| *at == index) {
+            Some((_, held)) => {
+                let part = check.walked_apart(|check| crate::tokens::written(check, held))?;
+                Operand::Walked { node, part }
+            }
+            None => carried_operand(check, node, handed)?,
+        };
+        operands.push(operand);
     }
     Ok(operands)
 }
@@ -2283,7 +2289,7 @@ fn call_loop_at_entry<'s>(
     let Value::Local(local) = join.join else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
-    let mut operands = handed_operands(check, node, written, carried)?;
+    let mut operands = handed_operands(check, node, written, carried, &[])?;
     if let Some(head) = join.head {
         operands.insert(written.len(), opened_operand(check, node, head, None));
     }
