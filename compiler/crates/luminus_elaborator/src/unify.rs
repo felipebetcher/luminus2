@@ -1017,7 +1017,8 @@ fn takes(ending: Ending, stage: Stage, role: &Purpose) -> bool {
     let left_out = matches!(role, Purpose::Binder { .. } | Purpose::Hole { .. });
     match stage {
         Stage::Token => ending == Ending::Statement && matches!(role, Purpose::Token { .. }),
-        Stage::OneValue => ending != Ending::Scope,
+        // A token is answered by the search alone (`ValueOpen`).
+        Stage::OneValue => ending != Ending::Scope && !matches!(role, Purpose::Token { .. }),
         Stage::Table | Stage::Hypothesis => {
             left_out && !(ending == Ending::Definition && defaulted)
         }
@@ -1054,6 +1055,37 @@ struct Open {
     role: Purpose,
     refined: Option<luminus_kernel::Refinement>,
 }
+
+/// An open unknown that is no token request: what a stage that builds a
+/// value or picks one may be handed (the value of a type of one value, the
+/// table, a default). A token is found, and built only by the search,
+/// where no candidate answers and its constructor is visible
+/// (`language/tokens.md`, Building): a stage that built one would make it
+/// from nothing beside one in scope, or past a private constructor, and
+/// the kernel, which knows no visibility, would admit it. So such a stage
+/// takes this type, which only `ValueOpen::of` makes.
+mod value_open {
+    use super::{Open, Purpose};
+
+    #[derive(Clone, Copy)]
+    pub(super) struct ValueOpen<'a>(&'a Open);
+
+    impl<'a> ValueOpen<'a> {
+        /// The unknown, where it is no token request.
+        pub(super) fn of(open: &'a Open) -> Option<Self> {
+            (!matches!(open.role, Purpose::Token { .. })).then_some(Self(open))
+        }
+    }
+
+    impl std::ops::Deref for ValueOpen<'_> {
+        type Target = Open;
+
+        fn deref(&self) -> &Open {
+            self.0
+        }
+    }
+}
+use value_open::ValueOpen;
 
 impl Open {
     /// The unknown at `index`, where it is open: none where it is solved,
@@ -1209,8 +1241,14 @@ fn staged(check: &mut Elaborator<'_>, stage: Stage, open: &Open, ending: Ending)
             }
         }
         Stage::Token => token(check, open)?.into(),
-        Stage::OneValue => one_value(check, open)?.into(),
-        Stage::Table => from_table(check, &by, open)?.into(),
+        Stage::OneValue => match ValueOpen::of(open) {
+            Some(open) => one_value(check, open)?.into(),
+            None => Staged::NotMine,
+        },
+        Stage::Table => match ValueOpen::of(open) {
+            Some(open) => from_table(check, &by, open)?.into(),
+            None => Staged::NotMine,
+        },
         Stage::Hypothesis => in_own_scope(check, open.unknown, |check, own| {
             hypothesis(check, &by, own, open.type_, open.at)
         })
@@ -1226,10 +1264,13 @@ fn staged(check: &mut Elaborator<'_>, stage: Stage, open: &Open, ending: Ending)
                 Decision::Open => Staged::NotMine,
             }
         }
-        Stage::Default => {
-            default(check, open)?;
-            Staged::Solved
-        }
+        Stage::Default => match ValueOpen::of(open) {
+            Some(open) => {
+                default(check, open)?;
+                Staged::Solved
+            }
+            None => Staged::NotMine,
+        },
     })
 }
 
@@ -1378,7 +1419,7 @@ fn token(check: &mut Elaborator<'_>, open: &Open) -> Elab<bool> {
 /// The stage of the one value of a type. The type is read under the
 /// refinement the unknown was made under: a branch that learned `a` is
 /// `.Zero` has ended by now, and `a <= b` has one value there alone.
-fn one_value(check: &mut Elaborator<'_>, open: &Open) -> Elab<bool> {
+fn one_value(check: &mut Elaborator<'_>, open: ValueOpen<'_>) -> Elab<bool> {
     let from = stand_under(check, open.refined);
     let only = check.one_value(open.type_);
     let solved = match only {
@@ -1400,7 +1441,7 @@ fn one_value(check: &mut Elaborator<'_>, open: &Open) -> Elab<bool> {
 /// The stage of the table of instances (`operators.rs`, `from_table`),
 /// in the scope and under the refinement the unknown was made in, before
 /// any hypothesis or decider.
-fn from_table(check: &mut Elaborator<'_>, by: &ByStages, open: &Open) -> Elab<bool> {
+fn from_table(check: &mut Elaborator<'_>, by: &ByStages, open: ValueOpen<'_>) -> Elab<bool> {
     let from = stand_under(check, open.refined);
     let filled = in_own_scope(check, open.unknown, |check, _| {
         crate::operators::from_table(check, by, open.unknown, open.type_)
@@ -1413,7 +1454,7 @@ fn from_table(check: &mut Elaborator<'_>, by: &ByStages, open: &Open) -> Elab<bo
 /// comparison as any. Where its value reads an unknown the binder's scope
 /// cannot write yet, it waits on that unknown and is taken up once it is
 /// solved (`language/syntax.md`, Defaults).
-fn default(check: &mut Elaborator<'_>, open: &Open) -> Elab<()> {
+fn default(check: &mut Elaborator<'_>, open: ValueOpen<'_>) -> Elab<()> {
     let Purpose::Binder {
         default: Some(default),
         ..

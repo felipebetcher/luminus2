@@ -379,16 +379,15 @@ has no type. `at_cell` is `retype` of the range of one cell, read as
 | `Pointer` | name | `ref T`: a location, where a cell of `T` ends below `2^64` (`fits_at`) | `types.v` | | |
 | `Access` | name | `access` | `types.v` | | |
 | `one_value_of_access` | fact | `token_one_value`, at the reading `access_token T l c p` of an `Access` in a content, a `token` whose carrier is `unit` | `builtin.v`, `types.v` | same | |
-| `fractional_of_access` | fact | `split_part`, `join_part` | `access.v`, `types.v` | less: the model has no `Fractional`; the instance is the pair of these two moves, `split_part` taking `Splits T`, the premise | |
+| `fractional_of_access` | fact | `split_part`, `join_part` | `access.v`, `types.v` | less: the instance is the pair of these two moves, `split_part` taking `Splits T`, the premise. The library states it: defined over them, it would capture `content` | |
 | `Frozen` | name | `frozen` | `frozen.v` | | |
 | `Shell` | name | `shell_named`, at a record | `builtin.v` | | |
-| `fractional_of_shell` | fact | | | none: owes `shell Ts l c (p + q) ⊣⊢ shell Ts l c p ∗ shell Ts l c q`, which the cut by field reads | |
+| `fractional_of_shell` | fact | `shell_split`, at a record; `variant_shell_fractional`, at a variant | `builtin.v`, `variant_cells.v` | same: Iris's `Fractional` of the reading, at every `taken` and `kept` | |
 | `at_offset` | name | `at_offset` | `types.v` | | |
 | `Exposed` | name | `exposed`: the address is in the set the machine exposed, and its type has a size | `numbers.v` | | |
 | `Allocation` | name | `alloc` | `types.v` | | |
 | `one_value_of_allocation` | fact | `token_one_value`, at the reading `alloc_token T l p`, a `token` | `builtin.v`, `types.v` | same | |
 | `objective_of_allocation` | fact | `block_objective`, of the `block` that `alloc` is | `invariants/tokens.v` | same | |
-| `fractional_of_allocation` | fact | `split_alloc`, `join_alloc` | `heap.v` | less: the model has no `Fractional`; the instance is the pair of `split_allocation` and `join_allocation` | |
 | `heap_instance` | name | a `gname` at which no ghost state is allocated | | | |
 | `Frame` | name | `frame` | `builtin.v` | | |
 | `Text` | name | `str`, the bytes before the zero that ends them; at an access `str_access`, at a `Frozen` `str_frozen` | `std/static.v` | | |
@@ -525,7 +524,7 @@ on a lemma of `atomics/cell.v` or `atomics/views.v` for a free `tid`.
 | `Cell` | name | `acell` | `atomics/cell.v` | |
 | `objective_of_cell` | fact | `cell_objective` | `atomics/cell.v` | same |
 | `Seen` | name | `aseen` | `atomics/cell.v` | |
-| `fractional_of_seen` | fact | | | none: owes `aseen l γ (p + q) ⊣⊢ aseen l γ p ∗ aseen l γ q`, which the instructions that take a part of it read |
+| `fractional_of_seen` | fact | `aseen_split` | `atomics/cell.v` | same: Iris's `Fractional` of the reading |
 | `Turn` | name | `turn` | `atomics/cell.v` | |
 | `Wrote` | name | `wrote` | `atomics/cell.v` | |
 | `objective_of_wrote` | fact | `wrote_objective` | `atomics/cell.v` | same |
@@ -635,7 +634,6 @@ of `Natural`. The model has a lemma of each still, which no external asks.
 | `Stake`, `Permanent` | name | `Stake`, `Permanent` | `std/moves.v` | |
 | `objective_of_stake`, `objective_of_permanent` | fact | `stake_objective`, of the `stake` each is | `atomics/shared.v` | same |
 | `one_value_of_stake` | fact | `token_one_value`, at the reading `token (Stake n)` of a `Stake` in a content | `builtin.v`, `types.v` | same |
-| `fractional_of_stake` | fact | `split_stake`, `join_stake` | `std/moves.v` | less: the model has no `Fractional`; the instance is the pair of these two moves |
 | `Mask` | name | `Mask` | `std/invariant.v` | |
 | `Opened` | name | `Opened` | `std/moves.v` | |
 | `split_stake`, `join_stake` | move | the same names | `std/moves.v` | same |
@@ -797,6 +795,9 @@ The model has no lemma for `value_at_of_bytes_is_itself`,
 The definition `pattern` of the library is `pattern` of `widths.v`, with
 `pattern_bound` and `pattern_unsigned`. Each operation is a program over the
 pure operators of the machine, generic in the sign and the width (`widths.v`).
+The judgments `Splits`, `Objective`, `Capturable`, `NoMask` and `OneValue` are
+propositions of the library, and each reads as a proposition of Rocq, which
+holds at every view.
 
 | External | Kind | Lemma | File | Statement | Not used |
 |---|---|---|---|---|---|

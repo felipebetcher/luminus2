@@ -111,13 +111,16 @@ roles! {
     Equal = "Equal",
     Equivalent = "Equivalent",
     Quotient = "Quotient",
-    Objective = "Objective",
-    Splits = "Splits",
-    Capturable = "Capturable",
-    NoSize = "NoSize",
+    // A judgment read off a type holds for good and is no data: its proof is
+    // a proposition, so a lambda captures it and two holes of it convert
+    // (`language/proofs.md`). `Plain` is a function type, objective as one.
+    Objective = "Objective": "function (P: Type) -> proposition Type",
+    Splits = "Splits": "function (T: Type) -> proposition Type",
+    Capturable = "Capturable": "function (P: Type) -> proposition Type",
+    NoSize = "NoSize": "function (T: Type) -> proposition Type",
     Plain = "Plain",
-    NoMask = "NoMask",
-    OneValue = "OneValue",
+    NoMask = "NoMask": "function (S: Type) -> proposition Type",
+    OneValue = "OneValue": "function (T: Type) -> proposition Type",
     Depth = "depth",
     Nodes = "nodes",
     Computes = "Computes",
@@ -168,9 +171,9 @@ roles! {
     // The traits of the moves of a token (`language/tokens.md`, The
     // moves), whose instances the search writes its moves through.
     Fractional = "Fractional": "ghost function (Token: function (part: Part) -> tracked Type) -> free Type" { 0: "function (Token: function (part: Part) -> tracked Type, split: tracked function (p: Part, q: Part, whole: Token(part_sum(p, q))) -> (left: Token(p), right: Token(q)), join: tracked function (p: Part, q: Part, left: Token(p), right: Token(q)) -> (whole: Token(part_sum(p, q)))) -> Fractional(Token)" },
-    Freezable = "Freezable": "ghost function (Token: function (T: Type, at: Pointer(T), content: Content(T), part: Part) -> tracked Type, Fact: function (T: Type, at: Pointer(T), content: Content(T)) -> ghost Type) -> free Type" { 0: "function (Token: function (T: Type, at: Pointer(T), content: Content(T), part: Part) -> tracked Type, Fact: function (T: Type, at: Pointer(T), content: Content(T)) -> ghost Type, freeze: tracked function (T: Type = _, at: Pointer(T), content: Content(T) = _, part: Part = _, token: Token(T, at, content, part) = _) -> Fact(T, at, content), thaw: tracked function (T: Type, at: Pointer(T), content: Content(T), splits: Splits(T) = _, fact: Fact(T, at, content)) -> (part: Part, token: Token(T, at, content, part))) -> Freezable(Token, Fact)" },
+    Freezable = "Freezable": "ghost function (Token: function (T: Type, at: Pointer(T), content: Content(T), part: Part) -> tracked Type, Fact: function (T: Type, at: Pointer(T), content: Content(T)) -> ghost Type) -> free Type" { 0: "function (Token: function (T: Type, at: Pointer(T), content: Content(T), part: Part) -> tracked Type, Fact: function (T: Type, at: Pointer(T), content: Content(T)) -> ghost Type, freeze: tracked function (T: Type = _, at: Pointer(T), content: ghost Content(T) = _, part: Part = _, token: Token(T, at, content, part) = _) -> Fact(T, at, content), thaw: tracked function (T: Type, at: Pointer(T), content: ghost Content(T), splits: Splits(T) = _, fact: Fact(T, at, content)) -> (part: Part, token: Token(T, at, content, part))) -> Freezable(Token, Fact)" },
     Divisible = "Divisible": "ghost function (Token: function (T: Type, at: Pointer(T), part: Part) -> tracked Type) -> ghost Type" { 0: "function (Token: function (T: Type, at: Pointer(T), part: Part) -> tracked Type) -> Divisible(Token)" },
-    Forgettable = "Forgettable": "ghost function (Token: function (T: free Type, at: Pointer(T), content: Content(T)) -> tracked Type) -> free Type" { 0: "function (Token: function (T: free Type, at: Pointer(T), content: Content(T)) -> tracked Type, forget: tracked function (T: free Type, at: Pointer(T), content: Content(T), token: Token(T, at, content)) -> (token: Token(T, at, .Uninitialized))) -> Forgettable(Token)" },
+    Forgettable = "Forgettable": "ghost function (Token: function (T: free Type, at: Pointer(T), content: Content(T)) -> tracked Type) -> free Type" { 0: "function (Token: function (T: free Type, at: Pointer(T), content: Content(T)) -> tracked Type, forget: tracked function (T: free Type, at: Pointer(T), content: ghost Content(T), token: Token(T, at, content)) -> (token: Token(T, at, .Uninitialized))) -> Forgettable(Token)" },
     Sliceable = "Sliceable": "ghost function (Token: function (T: Type, at: Pointer(T), content: Content(T), part: Part) -> tracked Type) -> free Type" { 0: "function (Token: function (T: Type, at: Pointer(T), content: Content(T), part: Part) -> tracked Type, cut: tracked function (T: linear Type, n: Natural, at: Pointer(Array(T, n)), cells: ghost Array(T, n), part: Part, k: Natural, within: k <= n = _, access: Token(Array(T, n), at, cells, part)) -> (left: Token(Array(T, k), at_offset(at, 0, count = k), take(k, cells), part), right: Token(Array(T, truncated_difference(n, k)), at_offset(at, k, count = truncated_difference(n, k)), drop(k, cells), part)), mend: tracked function (T: linear Type, n: Natural, at: Pointer(Array(T, n)), cells: ghost Array(T, n), part: Part, k: Natural, within: k <= n = _, left: Token(Array(T, k), at_offset(at, 0, count = k), take(k, cells), part), right: Token(Array(T, truncated_difference(n, k)), at_offset(at, k, count = truncated_difference(n, k)), drop(k, cells), part)) -> (access: Token(Array(T, n), at, cells, part)), cut_first: tracked function (T: linear Type, n: Natural, at: Pointer(Array(T, n)), cells: ghost Array(T, n), part: Part, inside: 0 < n = _, access: Token(Array(T, n), at, cells, part)) -> (cell: Token(T, at_cell(at, 0), content_at(cells, 0), part), rest: Token(Array(T, truncated_difference(n, 1)), at_offset(at, 1, count = truncated_difference(n, 1)), drop(1, cells), part)), mend_first: tracked function (T: linear Type, n: Natural, at: Pointer(Array(T, n)), cells: ghost Array(T, n), part: Part, inside: 0 < n = _, cell: Token(T, at_cell(at, 0), content_at(cells, 0), part), rest: Token(Array(T, truncated_difference(n, 1)), at_offset(at, 1, count = truncated_difference(n, 1)), drop(1, cells), part)) -> (access: Token(Array(T, n), at, cells, part)), spread: tracked function (T: linear Type, n: Natural, at: Pointer(Array(T, n)), access: Token(Array(T, n), at, .Uninitialized, 1)) -> (access: Token(Array(T, n), at, [.Uninitialized; n], 1)), gather: tracked function (T: linear Type, n: Natural, at: Pointer(Array(T, n)), access: Token(Array(T, n), at, [.Uninitialized; n], 1)) -> (access: Token(Array(T, n), at, .Uninitialized, 1))) -> Sliceable(Token)" },
     EqualContentsGiveEqualArrays = "equal_contents_give_equal_arrays": "function (T: linear Type = _, n: Natural = _, a: ghost Array(T, n) = _, b: ghost Array(T, n) = _, same: Equal(T = List(Content(T)), a, b)) -> a == b",
     // The token of an invariant that is open, and the instructions of the

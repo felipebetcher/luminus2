@@ -121,7 +121,40 @@ Stage 1, the defects and the structures their fixes need, is done.
     known, while an order waits as a walk for the type (`operators.rs`,
     `Step::Compare`); an equation stated at an unknown type with only its
     instance waiting, as Lean's `BEq ?α`, would let it wait as an order
-    does.
+    does;
+  - a token whose type waits on a default is never searched for once the
+    default comes in. `examples/heap.lus` stops there (LUS4020 at
+    `deallocate`), and so does this program. Accepted is right: one
+    `Heap` is in scope and `make` takes it (`tokens.md`, a `Heap` is
+    found by its type).
+
+    ```
+    (Effects, open_heap, close_heap) = std.effects;
+    (Allocator, malloc) = std.memory;
+    Box = type (A: Allocator = malloc, instance: A.Instance = A.home(.())) { (count: u64) };
+    external make: function (A: constant Allocator = malloc, instance: A.Instance = A.home(.()), state: A.State(instance))
+        -> (state, made: Box(A = A, instance = instance));
+    external drop: function (A: constant Allocator = _, instance: A.Instance = _, state: A.State(instance), box: Box(A = A, instance = instance))
+        -> (state);
+    main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) {
+        open_heap();
+        b = make().made;
+        drop(box = b); // LUS4020: `make().made.0` and `_.1` answer
+        close_heap();
+    };
+    ```
+
+    The request for `make`'s `state` is `A.State(instance)`. At the end
+    of its statement the search waits on `A` (`unify.rs`, `staged`).
+    When the defaults come in the run is woken, and there the search
+    stage takes no token (`takes`, `Stage::Token` only where a statement
+    ends). The one-value stage takes it and builds `Heap.()` from
+    nothing while the `Heap` of `open_heap` is in scope. Letting the
+    search run when woken, and the one-value stage take no token, gets
+    past that and stops at `instance: A.Instance`: it was made a token
+    request while `A` was unknown, and is searched as one (LUS4018). So
+    the role a binder whose type waits is given, and the stage that
+    answers it once woken, are one design with the first item.
 - **The cause.** The design that opened a statement in front before its
   part and read the count ahead was set aside (`README.md`, Open, with
   the two `wip/` branches): the search keeps its own account of a path
@@ -141,46 +174,6 @@ Stage 1, the defects and the structures their fixes need, is done.
   meeting that waits on the claims of its paths is designed on that
   comparison, not beside it.
 - **Size.** L.
-
-#### 26d. An instance of `Fractional` is proved, not assumed
-
-- **Subject.** Unit 26 made each instance of `Fractional` an `external`
-  (`fractional_of_access`, `_shell`, `_allocation`, `_seen`, `_stake` in
-  `library/memory.lus`, `fractional_of_device` in `device.lus`): an
-  assumption with a row in `model/README.md`. Three of them pair moves
-  the model already proves; `Device`'s is new, and assumed though
-  `split_device` and `join_device` prove it in Luminus. And a program's
-  own former gets its instance only by an `external` of its own: a user
-  assumes the law of split and join where the language should check it.
-  The first aim of the language is that every program the theory allows
-  can be written; here the proof exists and cannot be given.
-- **The cause, as unit 26 reported it.** `Fractional` is over the token
-  as a function of its part alone, so an instance has the former's other
-  binders, and its fields are tracked functions that mention them. Each
-  way to write that as a definition is refused today: an instance that
-  runs would be code with a symbol; an erased one is refused where a
-  move stands (LUS4002); a tracked lambda that captures `content:
-  Content(T)` is LUS4028. `Forgettable` at `Access` is a definition
-  (`.(forget = forget)`) because its family takes every binder, so
-  nothing is captured.
-- **What unit 40 left.** `fractional_of_device` is a definition, a
-  record of two tracked lambdas over `split_device` and `join_device`,
-  and its row is gone: a tracked lambda's body is counted wherever it
-  stands, so the record is no longer refused where a move stands. Of
-  the three refusals, the third stands and is right: a tracked lambda
-  that mentions `content: Content(T)` at a type variable captures what
-  `Capturable` does not decide (LUS4028). The same instance with a
-  premise `capturable: Capturable(T)`, as `Splits(T)` is one, stands
-  (the program is in unit 40's report). The other instances have no
-  moves of their own to pair (`fractional_of_access` is the assumption
-  itself); what is to weigh is whether each takes `Capturable(T)` as a
-  premise, which narrows it, or the trait takes the content as a
-  binder of its moves.
-- **Rows.** Each `fractional_of_*` a definition over the moves it pairs,
-  its row gone from `model/README.md` or naming only what the moves
-  owe; a program whose own former states an instance by a definition.
-- **Needs.** Nothing.
-- **Size.** M.
 
 #### 34. Arrays by range and by cell
 
@@ -257,13 +250,11 @@ Stage 1, the defects and the structures their fixes need, is done.
   (`divided.rs`, `divided_fields`, `CellType`): its piece would be the
   family at the some-type of the field, which the rule has no way to
   read off the piece's type; the cut of an access takes it.
-- **Rows.**
-  - a1.27, a1.28: `a1/p2/some_pointer.lus`.
-  - a4.5, a4.15, a4.21, a4.25: `a4/m2/some_type_cell.lus`.
-  - a4.22, a4.23, a4.24: `a4/m2/views.lus`.
-  - a7.21: `a7/m2/some_type_layout.lus`.
-- **From the library (#965).** `library/programs/some_type_by_name.lus` (array_list, twelve lines),
-  a second program of a1.27, a1.28 and a4.5.
+- **Rows.** Left: the views, a1.28, a4.22, a4.23, a4.24, a4.25
+  (`a1/p2/some_pointer.lus`, `a4/m2/views.lus`), and the cut through
+  `Divisible` below. a1.27, a4.5, a4.15, a4.21, a7.21 and the library's
+  `some_type_by_name.lus` stand in `tests/memory/some_type_cells.lus`
+  and `some_type_layout.lus`; `unit-36.md` holds the rest of the design.
 - **Library and model.** None.
 - **Needs.** Units 13 and 33.
 - **Size.** L, about 3,000 lines.
@@ -967,7 +958,7 @@ out of the lanes: units with no section left.
 
 1. **Tokens and memory,** in trails that do not wait for each other:
    34 [33] → 35 [34]; 36 [33] → 38 [36: `places.rs`, `rows.rs`];
-   47 [33] → 48 [47]; 26d; and what is left of 26c [41].
+   47 [33] → 48 [47]; and what is left of 26c [41].
 2. **Functions, loops and waits:** 41 → 42 → 44 → 45 [42, 44] →
    46 [45].
 

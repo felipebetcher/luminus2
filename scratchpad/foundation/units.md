@@ -179,6 +179,12 @@ check comes first:
 - A long run goes in the background, and you work meanwhile on what
   does not need its answer: the documents, the plan file, the report.
   No loop that sleeps and looks; the harness tells you when it ends.
+- The machine has ten cores, and it is also the desk of whoever sits at
+  it. A net over every program runs on every core, so put `nice -n 10`
+  in front of one (`nice -n 10 cargo test -q -p luminus_cli --test
+  programs -- net=meetings pairs=all`), and run one build or test of
+  your own at a time. Five sessions that each ran one at full priority
+  put the load at seven times the cores.
 - The shell is zsh: quote a pattern (`grep --include='*.rs'`), and there
   is no `timeout`.
 

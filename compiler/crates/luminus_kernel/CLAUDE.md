@@ -211,7 +211,10 @@ arm of the work (`luminus_cli/tests/structure.rs`).
 - `writer/writes.rs` and `writer/quote.rs` are the rules that only a
   check that writes a block with unknowns reaches: an unknown, a
   value written back as a term, the statements a sequence binds in front
-  of the one in work, and the solution of an unknown. A type written back
+  of the one in work, and the solution of an unknown. A value written
+  back as an operand of a move (`written_operand`) is walked where the
+  part stands, so its uses are counted at the binder that takes it, as
+  the kernel's walk of the finished term counts them. A type written back
   from values (`written_typed`) is read by the kernel's driver, and a
   comparison it leaves blocked there is handed back
   (`Check::take_handed_back`), the part taken at its type: the rules

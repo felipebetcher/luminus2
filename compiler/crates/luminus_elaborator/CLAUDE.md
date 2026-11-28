@@ -185,7 +185,9 @@ it is for, the rule it runs, its cost and what it does not read yet.
   them, the holes in the place of their arguments, and the one driver
   of a telescope of binders, of a function type and of a tuple type
   (`function_type_driven`, `tuple_type_driven`).
-- `some`: some value of a type, which is a tuple type to the kernel.
+- `some`: some value of a type, which is a tuple type to the kernel,
+  told by its shape (`Check::some_type`): where one is formed, packed and
+  gone through, and the some-type a local's cell is at (`of_cell`).
 - `statements`: a block and its statements, written as one sequence.
 - `termination`: which cycles of calls of a block are whole, and the list
   each definition goes down by.
@@ -226,8 +228,9 @@ it is for, the rule it runs, its cost and what it does not read yet.
 
 **Unknowns and the end of a statement.** `unknowns.rs` holds the unknowns
 and what waits on them, `unify.rs` solves them and fills what a statement
-left open, one stage after another: the value of a type of one value,
-the search (`tokens`), the table of instances (`operators`), a
+left open, one stage after another: the value of a type of one value
+(never a token, which only the search builds, where no candidate answers
+and its constructor is visible), the search (`tokens`), the table of instances (`operators`), a
 hypothesis, and the deciders of goals, which `deciders.rs` asks through
 one driver, each decider in the module of what it decides (`decided`,
 `equality`, `judgment`, `contents`, `valid`, `disjunction`), with a

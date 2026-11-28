@@ -56,3 +56,34 @@ under_binders = function (n: u64) -> u64 {
     lemma: function (k: Natural, below: k < 10) -> Objective(Ticket(k)) = _;
     n
 };
+
+// A proof of a judgment read off a type holds at every view: it is a
+// proposition, and a lambda captures it at a type variable as anywhere.
+external need_splits: function (T: Type, splits: Splits(T));
+external need_objective: function (T: Type, objective: Objective(T));
+external need_capturable: function (T: Type, capturable: Capturable(T));
+external need_no_size: function (T: Type, no_size: NoSize(T));
+external need_no_mask: function (T: Type, no_mask: NoMask(T));
+external need_one_value: function (T: Type, one_value: OneValue(T));
+judgments = function (
+    T: Type,
+    splits: Splits(T),
+    objective: Objective(T),
+    capturable: Capturable(T),
+    no_size: NoSize(T),
+    no_mask: NoMask(T),
+    one_value: OneValue(T),
+    f: function (n: u64) -> u64,
+) -> u64 {
+    f(n = 1);
+    g = function (n: u64) -> u64 {
+        need_splits(T, splits);
+        need_objective(T, objective);
+        need_capturable(T, capturable);
+        need_no_size(T, no_size);
+        need_no_mask(T, no_mask);
+        need_one_value(T, one_value);
+        n
+    };
+    g(n = 2)
+};
