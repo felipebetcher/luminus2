@@ -179,6 +179,13 @@ check comes first:
   machine: three at once took five times as long each. Look before you
   start one (`pgrep -f 'net=meetings pairs=all'`); if one runs, work on
   something else until it ends.
+- A program you add to `tests/` or change is run with every pair
+  after your last merge of `origin/main` and before you land
+  (`-- net=meetings pairs=all PROGRAM`, under a minute each): the
+  merge may have brought a rule your program meets for the first time
+  under a rewrite, which `check.sh` does not hold. Twice in one night
+  a new program of one unit broke the closing run on `main` under a
+  rule another unit had just landed.
 - `check.sh` whole is run by `./land.sh`, once, on the commit that
   lands, and the closing run follows on `main` (below). A whole run on
   a tip without `main` does not carry over, and five sessions paid both
