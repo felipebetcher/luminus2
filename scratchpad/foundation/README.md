@@ -82,14 +82,6 @@ built yet, and what is open.
 
 ## Open
 
-- A token at `value_at(u64, bytes_of(c))`, mended into the cell `c` of
-  `Pointer(u16)` by a request there (`frozen_address` of
-  `tests/constants/checker_memory_bytes.lus`, with `deallocate` asking `c`
-  in place of the `discard`s), casts along `retype` three deep; since the
-  merge of unit 34's steps of conditional rules, decided equality does
-  not prove it in that scope and proof by cases passes the budget
-  `splits` (LUS9002; `--budget splits=200` passes). In a plain function
-  with the same facts it is proved at once.
 - A message of a constant stuck where the checker's memory is names the
   stuck value `_`: the printer cannot write a value that names a variable
   of the checker's run (`printer.rs`, `printed`, which gives up whole).

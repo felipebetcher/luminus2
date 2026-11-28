@@ -2,15 +2,19 @@
 //! procedures (`language/theory.md`, Rules of computation;
 //! `language/proofs.md`, Contents). Conversion never reads them.
 //!
-//! **The steps.** One worklist over the values a procedure reads: the
-//! atoms of the arithmetic's reading, and the sides of the closure's
-//! equations. Each value is read through bindings, visited once, and its
-//! arguments are visited after it, and so is the call it computes to as
-//! the closure reads it (`equality.rs`, `computed`), so that a rule with
-//! a condition is matched at what a rule with none stepped it to. At a call whose head has rules with a
-//! condition, the kernel's tree proposes each rule whose left side the
-//! call may be, with the values of the binders the left side names
-//! (`Check::conditional_matches`). The lemma's telescope is then walked.
+//! **The steps.** The values a procedure reads are interned as the
+//! nodes of a congruence closure (`equality.rs`, `Reader`): the sides of
+//! the closure's equations, or the atoms of the arithmetic's reading. A
+//! node is read as the closure reads it, a call opened and stepped by the
+//! rules with no condition (`equality.rs`, `computed`), and two calls that
+//! differ only at a proposition are one class. At each call whose head
+//! has rules with a condition, the kernel's tree proposes each rule whose
+//! left side the call may be modulo the classes (`Check::conditional_matches`
+//! with `Classes`): where a left side names a call at a position, each
+//! member of the class there is read in its place. So `drop(1, drop(i,
+//! update(c, i, v)))`, whose inner call a rule makes one with `update(drop(i,
+//! c), 0, v)`, meets the rule on `drop` of an `update` through that class,
+//! and nothing is written in place. The lemma's telescope is then walked.
 //! Each condition is its goal at the values before it, asked of the
 //! driver as a part of the goal (`Goal::part`), under its hypotheses,
 //! those a branch of cases learned among them:
@@ -19,29 +23,28 @@
 //! - Neither: the condition is undecided, and the failure names it, so
 //!   that cases splits on its decision (`cases.rs`).
 //!
-//! The call is compared with the left side the lemma states at those
-//! values, by conversion, and the instance is a hypothesis: the lemma
-//! applied, of the type `Computes(lhs, rhs)`. Where the call as the goal
-//! reads it is another value, a `.Reflexivity` between the two bridges
-//! them for the closure. The right side is visited in turn.
+//! The instance is a hypothesis: the lemma applied, of the type
+//! `Computes(lhs, rhs)`, given to the closure as an equation, whose left
+//! side meets the call by congruence. Its right side is interned in turn,
+//! and its calls matched in the next round. Each instance is tried once,
+//! for its rule and the classes of the values it binds: rounds go on
+//! until a round gives none (a fixed point), or the goal is proved.
 //!
-//! **Matched in place.** An instance's right side is read in the place
-//! of its call inside each call that holds it, which is then visited:
-//! `drop(1, drop(i, update(c, i, v)))`, whose inner call a rule steps to
-//! `update(drop(i, c), 0, v)`, is read as `drop(1, update(drop(i, c), 0,
-//! v))`, where a rule on `drop` of an `update` is matched. The closure
-//! makes the two one by congruence. This is matching up to the instances
-//! found, the part of E-matching that rewriting under a context needs
-//! (Lean's `simp` rewrites at every position; de Moura and Bjørner's
-//! E-matching matches modulo the classes).
+//! This is E-matching (de Moura and Bjørner, "Efficient E-matching for
+//! SMT Solvers", CADE 2007), the discrimination tree of the kernel being
+//! the index of the patterns, and the rounds those of equality
+//! saturation over an e-graph (Willsey et al., "egg", POPL 2021), here
+//! with each rule an equation rather than a rewrite that may be
+//! extracted. Lean 4's `simp` rewrites at every position instead, and
+//! drops a conditional lemma whose side goal fails; Z3 and cvc5
+//! instantiate a quantifier by its trigger modulo the classes, as here.
 //!
 //! **Why no order is asked.** An instance is an equation added to a
 //! congruence closure or to a set of facts, not an orientation of a
 //! rewrite. The answer does not depend on the order instances are added
 //! in, so a conditional rule needs no critical pair and no proof that it
 //! ends. This is how an SMT solver instantiates a quantifier by its
-//! trigger (de Moura and Bjørner, "Efficient E-matching for SMT
-//! Solvers", CADE 2007; Dafny's `Seq#Index(Seq#Update(s, i, v), n)` in
+//! trigger (Dafny's `Seq#Index(Seq#Update(s, i, v), n)` in
 //! `DafnyPrelude.bpl`), with the condition decided after the match. Lean
 //! 4's `simp` discharges the side goal of a conditional lemma and drops
 //! the lemma where that fails (`Simp/Rewrite.lean`, `synthesizeArgs`).
@@ -63,25 +66,34 @@
 //! conditions of a rule on it are asked is not read again. The steps of
 //! the two procedures skip such a rule: it reads no value.
 //!
-//! **The bound.** Each instance spends one question of the goal's budget
-//! (`elaboration.rs`, `Searching`). A set of rules whose instances do not
+//! **The bound.** Each instance tried counts as a merge of the closure
+//! it is given to, within the budget `merges` of its search; the
+//! conditions it asks spend the operations of the question in work, as
+//! any goal asked under it does. A set of rules whose instances do not
 //! end reaches it, and the goal is LUS9002: nothing is accepted because
-//! the budget ran out.
+//! the budget ran out. A rule of a goal spends one question of the
+//! budget of cases (`elaboration.rs`, `Searching`), as a split does.
 //!
-//! Not read yet: a value equal to a call only by a hypothesis. Matching
-//! it there is matching modulo the classes of the closure, E-matching.
-//!
-//! Time: O(1) for each value whose head has no rule with a condition.
-//! Otherwise one walk of the head's tree, one conversion for each
-//! candidate, and one quiet question for each condition. Space: the
-//! values visited.
+//! Time: a round is one walk of the head's tree for each call read whose
+//! head has a rule with a condition (O(1) for any other), each position a
+//! pattern names read once for each member of its class, then one quiet
+//! question for each condition of each instance new; the classes it
+//! reads are rebuilt once a round, O(the nodes). The instances are one
+//! for each rule and classes of what it binds, so they follow the classes
+//! and not the ways a term can be rewritten: a chain of `n` calls of
+//! `retype` over a few types is `n - 1` instances, and a chain of `n`
+//! distinct calls with a rule at every pair, `f(j, f(k, x))` to `f(j, x)`,
+//! is the C(n + 1, 3) triples of the saturated classes. The arithmetic
+//! reads each instance as a hypothesis. Space: the nodes, and the
+//! instances tried.
 
-use luminus_kernel::{Budget, ProofPart, ProofStep, Shape, Value};
+use luminus_decide::closure::{Closed, Node};
+use luminus_kernel::{Budget, ProofPart, ProofStep, Value};
 
 use crate::deciders::{Answer, Goal, Proof};
 use crate::elaboration::{Elab, Elaborator};
 use crate::roles::Role;
-use luminus_structures::{Map, Set};
+use luminus_structures::Set;
 
 /// What the rules with a condition gave of some values.
 #[derive(Default)]
@@ -98,171 +110,153 @@ pub(crate) struct Steps {
     pub(crate) stopped: Option<Budget>,
 }
 
-/// The values visited by the steps of one goal, kept across the
-/// readings of its procedure, so that each is visited once.
-pub(crate) type Visited = Set<Value>;
+/// What the instances of one search tried and gave, kept across its
+/// rounds: each instance is tried once.
+#[derive(Default)]
+pub(crate) struct Matching {
+    /// Each instance tried: its rule, and of each value it binds the node
+    /// read as its class, or the value where no node reads it; none for a
+    /// condition.
+    tried: Vec<(usize, Vec<Option<Bound>>)>,
+    /// What the instances gave.
+    pub(crate) steps: Steps,
+}
 
-/// The instances of the rules with a condition at the values and at what
-/// they hold, and at the right side of each instance in turn.
+/// A value an instance binds, as its key reads it.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Bound {
+    Node(Node),
+    Value(Value),
+}
+
+/// The rules with a condition matched at the atoms of a reading of the
+/// arithmetic, over a reader of their own: the atoms, each with its type,
+/// interned, and the rounds made until none gives an instance. What was
+/// made since the last call. The reader is kept across the readings of
+/// one goal, so that each instance is made once.
 pub(crate) fn steps(
     check: &mut Elaborator<'_>,
     goal: &Goal<'_>,
-    roots: &[Value],
-    visited: &mut Visited,
+    roots: &[(Value, Value)],
+    stepping: &mut Stepping,
 ) -> Elab<Steps> {
-    let mut steps = Steps::default();
-    let mut work: Vec<Value> = roots.iter().rev().copied().collect();
-    // The calls each value visited is an argument of, at its place: an
-    // instance's right side is read in the place of its call there too.
-    let mut holders: Map<Value, Vec<(Value, u32)>> = Map::default();
-    while let Some(value) = work.pop() {
-        let value = check.read_through(value)?;
-        if !visited.insert(value) {
-            continue;
-        }
-        // The call it computes to, as the closure reads it, where a rule
-        // with no condition steps it to another: `content_at(drop(k, c),
-        // i)` is `content_at(c, k + i)`, where a rule on `c` is matched.
-        let read = crate::equality::computed(check, value)?;
-        if read != value {
-            work.push(read);
-            read_in_place(check, &mut holders, &mut work, value, read)?;
-        }
-        if let Some((_, arguments)) = check.application(value)? {
-            for (position, argument) in arguments.into_iter().enumerate() {
-                let argument = check.read_through(argument)?;
-                holders
-                    .entry(argument)
-                    .or_default()
-                    .push((value, position as u32));
+    let reader = stepping
+        .reader
+        .get_or_insert_with(|| crate::equality::new_reader(check));
+    for &(value, type_) in roots {
+        crate::equality::intern(check, reader, value, type_)?;
+    }
+    loop {
+        match reader.closure.close(check.limits().merges) {
+            Closed::Consistent => {}
+            Closed::Contradiction(_) => break,
+            Closed::Stopped => {
+                stepping.matching.steps.stopped = Some(Budget::Merges);
+                break;
             }
         }
-        let matches = check.conditional_matches(value)?;
-        // A call whose rules are being decided further out is read there,
-        // its arguments with it.
-        if !matches.is_empty() && asked_under(check, value)? {
+        if !instances(check, goal, reader, &mut stepping.matching)? {
+            break;
+        }
+    }
+    Ok(std::mem::take(&mut stepping.matching.steps))
+}
+
+/// The reader of the arithmetic's steps, kept across the readings of
+/// one goal, and what its instances tried.
+#[derive(Default)]
+pub(crate) struct Stepping {
+    reader: Option<crate::equality::Reader>,
+    matching: Matching,
+}
+
+/// One round of the rules with a condition over the calls a reader read,
+/// matched modulo its classes (module top): each instance not tried
+/// before decided, and given to the closure as an equation. Whether one
+/// was given; at the budget, `matching.steps.stopped` says it.
+pub(crate) fn instances(
+    check: &mut Elaborator<'_>,
+    goal: &Goal<'_>,
+    reader: &mut crate::equality::Reader,
+    matching: &mut Matching,
+) -> Elab<bool> {
+    if matching.steps.stopped.is_some() {
+        return Ok(false);
+    }
+    let classes = reader.classes();
+    let nodes = reader.nodes_of_values();
+    // The keys of the instances tried, read with the classes as they
+    // stand: two that merged since are one.
+    let key_of = |reader: &crate::equality::Reader, rule: usize, bound: &[Option<Bound>]| {
+        let bound: Vec<Option<Bound>> = bound
+            .iter()
+            .map(|bound| match bound {
+                Some(Bound::Node(node)) => Some(Bound::Node(reader.closure.class_name(*node))),
+                other => *other,
+            })
+            .collect();
+        (rule, bound)
+    };
+    let mut tried: Set<(usize, Vec<Option<Bound>>)> = matching
+        .tried
+        .iter()
+        .map(|(rule, bound)| key_of(reader, *rule, bound))
+        .collect();
+    let mut given = false;
+    for call in reader.calls() {
+        let value = reader.value_of(call);
+        let matches = check.conditional_matches(value, Some(&classes))?;
+        if matches.is_empty() || asked_under(check, value)? {
             continue;
         }
-        if matches.is_empty() {
-            push_arguments(check, value, &mut work)?;
-            continue;
-        }
-        for matched in matches {
+        for mut matched in matches {
             // A rule of a goal proves a goal, and reads no value.
             if matched.rule.of_a_goal() {
                 continue;
             }
-            if !spent(check, goal)? {
-                steps.stopped = Some(Budget::Splits);
-                return Ok(steps);
+            // A binder takes the value of its node, as the closure reads
+            // it: `shift(n)` stepped to `n + 1` is `n + 1` in the
+            // conditions too, which the arithmetic reads.
+            for value in matched.values.iter_mut().flatten() {
+                if let Some(&node) = nodes.get(value) {
+                    *value = reader.value_of(node);
+                }
+            }
+            let rule = std::sync::Arc::as_ptr(matched.rule) as usize;
+            let bound: Vec<Option<Bound>> = matched
+                .values
+                .iter()
+                .map(|value| {
+                    value.map(|value| match nodes.get(&value) {
+                        Some(&node) => Bound::Node(node),
+                        None => Bound::Value(value),
+                    })
+                })
+                .collect();
+            if !tried.insert(key_of(reader, rule, &bound)) {
+                continue;
+            }
+            matching.tried.push((rule, bound));
+            // An instance is a step of the closure: it counts as a merge.
+            if matching.tried.len() as u64 > check.limits().merges {
+                matching.steps.stopped = Some(Budget::Merges);
+                return Ok(given);
             }
             check.elaboration.conditions_asked.push(value);
-            let made = instance(check, goal, &matched, value, &mut steps.proof);
+            let made = applied(check, goal, &matched, &mut matching.steps.proof);
             check.elaboration.conditions_asked.pop();
             match made? {
-                Instance::Made { made, right } => {
-                    steps.made.extend(made);
-                    work.push(right);
-                    let right = check.read_through(right)?;
-                    read_in_place(check, &mut holders, &mut work, value, right)?;
+                Applied::Lemma(lemma, stated) => {
+                    crate::equality::given(check, reader, lemma, stated)?;
+                    matching.steps.made.push((lemma, stated));
+                    given = true;
                 }
-                Instance::Undecided(goal) => steps.undecided.push(goal),
-                Instance::None => {}
+                Applied::Undecided(condition) => matching.steps.undecided.push(condition),
+                Applied::None => {}
             }
         }
-        push_arguments(check, value, &mut work)?;
     }
-    Ok(steps)
-}
-
-/// A value read as another, `right`, by a rule: each call that holds the
-/// value holds `right` there too, by congruence, and is read so, visited
-/// in turn and held where the call is. O(the calls that hold the value).
-fn read_in_place(
-    check: &mut Elaborator<'_>,
-    holders: &mut Map<Value, Vec<(Value, u32)>>,
-    work: &mut Vec<Value>,
-    value: Value,
-    right: Value,
-) -> Elab<()> {
-    let Some(held) = holders.get(&value).cloned() else {
-        return Ok(());
-    };
-    holders
-        .entry(right)
-        .or_default()
-        .extend(held.iter().copied());
-    for (holder, position) in held {
-        let path = [luminus_kernel::Step::Argument(position)];
-        let rewritten = check.replaced(holder, &path, right)?;
-        if let Some(held) = holders.get(&holder).cloned() {
-            holders.entry(rewritten).or_default().extend(held);
-        }
-        work.push(rewritten);
-    }
-    Ok(())
-}
-
-/// The arguments of a call, to visit after it.
-fn push_arguments(check: &mut Elaborator<'_>, value: Value, work: &mut Vec<Value>) -> Elab<()> {
-    let arguments = match check.shape(value)?.0 {
-        Shape::Rigid(_, Some(arguments)) => Some(arguments),
-        Shape::Neutral(neutral) => {
-            crate::equality::called(check, neutral).map(|(_, _, arguments)| arguments)
-        }
-        _ => None,
-    };
-    if let Some(arguments) = arguments {
-        for position in (0..arguments.count()).rev() {
-            work.push(check.argument_at(arguments, position)?);
-        }
-    }
-    Ok(())
-}
-
-/// What one rule gave at one call.
-enum Instance {
-    /// The hypotheses, and the right side to visit.
-    Made {
-        made: Vec<(Value, Value)>,
-        right: Value,
-    },
-    /// A condition neither proved nor refuted.
-    Undecided(Value),
-    /// The rule does not hold here.
-    None,
-}
-
-/// A rule at a call: its conditions decided, the lemma applied, and the
-/// call compared with its left side.
-fn instance<'s>(
-    check: &mut Elaborator<'s>,
-    goal: &Goal<'_>,
-    matched: &luminus_kernel::Matched<'s>,
-    call: Value,
-    proof: &mut Vec<ProofStep>,
-) -> Elab<Instance> {
-    let (lemma, stated) = match applied(check, goal, matched, proof)? {
-        Applied::Lemma(lemma, stated) => (lemma, stated),
-        Applied::Undecided(condition) => return Ok(Instance::Undecided(condition)),
-        Applied::None => return Ok(Instance::None),
-    };
-    let Some([of, left, right]) = check.equal_sides(stated)? else {
-        return Ok(Instance::None);
-    };
-    if !check.converts_as_it_stands(call, left)? {
-        return Ok(Instance::None);
-    }
-    let mut made = Vec::with_capacity(2);
-    // The call as the procedure reads it is the left side the lemma
-    // states: an equation by conversion, for the closure.
-    if call != left
-        && let Some(same) = crate::contents::reflexive(check, of, call, left)?
-    {
-        made.push(same);
-    }
-    made.push((lemma, stated));
-    Ok(Instance::Made { made, right })
+    Ok(given)
 }
 
 /// The lemma of a rule at the values matched and at the proofs of its
@@ -322,7 +316,7 @@ pub(crate) fn by_rules(
     goal: &Goal<'_>,
 ) -> Elab<Result<Proof, Vec<Value>>> {
     let value = goal.type_();
-    let matches = check.conditional_matches(value)?;
+    let matches = check.conditional_matches(value, None)?;
     let mut undecided = Vec::new();
     if matches.iter().all(|matched| !matched.rule.of_a_goal()) || asked_under(check, value)? {
         return Ok(Err(undecided));

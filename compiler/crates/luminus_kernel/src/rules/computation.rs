@@ -34,6 +34,16 @@
 //! member is named, makes the match wait: the comparison that asked is
 //! then stuck on the unknown and never different.
 //!
+//! **Matching modulo classes.** The decided procedures match the rules
+//! with a condition up to the equalities they found (`Classes`): where a
+//! node names members, each value of the argument's class is read there
+//! as the argument is, and each that reaches a leaf is kept. This is
+//! E-matching (de Moura and Bjørner, "Efficient E-matching for SMT
+//! solvers", CADE 2007), with the discrimination tree as the index of the
+//! patterns. The classes are data the searcher gives; the tree only
+//! proposes, and whoever reads a rule writes the instance's proof, which
+//! the kernel types as any term.
+//!
 //! `symbol_of` is the one place that says which member a value is
 //! written with: a closed `Natural` is `.Zero` or `.Successor` there,
 //! and a list `.Nil` or `.Prepend`. Where a left side writes a number,
@@ -45,7 +55,11 @@
 //! and as a parameter, then one comparison of the call with the left
 //! side and one evaluation of the right side. On the way from a value
 //! the rules are asked once for each spine the way passes, not once a
-//! level (`read_until`). Space: the values those make.
+//! level (`read_until`). Modulo classes, a position a left side names a
+//! member at is read once for each value of its class: a match costs the
+//! product of the classes at the positions its patterns name, which is
+//! the depth of the patterns, not of the value. Space: the values those
+//! make.
 
 use luminus_terms::Read as _;
 use luminus_terms::Unknown;
@@ -64,6 +78,38 @@ use crate::rules::value::{
 /// A leaf of a tree a walk reached: its rules, and the value each
 /// parameter position met on the way.
 type Leaf<'s> = (&'s [Arc<Rule>], Vec<Value>);
+
+/// The classes of values a matcher reads a value through: of a value, the
+/// values found equal to it, each read in its place where a left side
+/// names a member (`Check::conditional_matches`). A value no class holds
+/// is read as it stands.
+#[derive(Default)]
+pub struct Classes {
+    class: luminus_structures::Map<Value, u32>,
+    members: Vec<Vec<Value>>,
+}
+
+impl Classes {
+    /// A value of a class: read there as each member of the class, and,
+    /// where `member`, one of them. O(1).
+    pub fn insert(&mut self, value: Value, class: u32, member: bool) {
+        self.class.insert(value, class);
+        let at = class as usize;
+        if self.members.len() <= at {
+            self.members.resize_with(at + 1, Vec::new);
+        }
+        if member && !self.members[at].contains(&value) {
+            self.members[at].push(value);
+        }
+    }
+
+    /// The members of the class of a value, none where no class holds it.
+    fn members_of(&self, value: Value) -> &[Value] {
+        self.class
+            .get(&value)
+            .map_or(&[], |&class| &self.members[class as usize][..])
+    }
+}
 
 /// A rule with a condition whose left side a value may be: the rule, and
 /// the value of each binder the left side names, none for a condition
@@ -317,6 +363,7 @@ impl<'s> Check<'s> {
         bound: &mut Vec<Value>,
         waits: &mut Option<Unknown>,
         every: &mut Option<Vec<Leaf<'s>>>,
+        classes: Option<&Classes>,
     ) -> Result<Option<&'s [Arc<Rule>]>, Wrong> {
         let Some((&value, rest)) = todo.split_last() else {
             if node.rules.is_empty() {
@@ -330,8 +377,15 @@ impl<'s> Check<'s> {
                 None => Some(&node.rules[..]),
             });
         };
-        if !node.applied.is_empty() || !node.numbers.is_empty() {
-            let mut at = value;
+        // The value as it stands, then each other member of its class.
+        let members = classes.map_or(&[][..], |classes| classes.members_of(value));
+        let readings =
+            std::iter::once(value).chain(members.iter().copied().filter(|member| *member != value));
+        for start in readings {
+            if node.applied.is_empty() && node.numbers.is_empty() {
+                break;
+            }
+            let mut at = start;
             loop {
                 self.state.step()?;
                 at = self.state.force(&self.work, at)?;
@@ -344,7 +398,7 @@ impl<'s> Check<'s> {
                             if let Some(child) = node.number(negative, &magnitude) {
                                 let kept = bound.len();
                                 let found = self.nested(|check| {
-                                    check.match_node(child, rest, bound, waits, every)
+                                    check.match_node(child, rest, bound, waits, every, classes)
                                 })?;
                                 if found.is_some() {
                                     return Ok(found);
@@ -373,7 +427,7 @@ impl<'s> Check<'s> {
                             }
                             let kept = bound.len();
                             let found = self.nested(|check| {
-                                check.match_node(child, &below, bound, waits, every)
+                                check.match_node(child, &below, bound, waits, every, classes)
                             })?;
                             if found.is_some() {
                                 return Ok(found);
@@ -392,7 +446,8 @@ impl<'s> Check<'s> {
         if let Some(child) = &node.parameter {
             let kept = bound.len();
             bound.push(value);
-            let found = self.nested(|check| check.match_node(child, rest, bound, waits, every))?;
+            let found =
+                self.nested(|check| check.match_node(child, rest, bound, waits, every, classes))?;
             if found.is_some() {
                 return Ok(found);
             }
@@ -413,8 +468,9 @@ impl<'s> Check<'s> {
             todo.push(argument.ok_or(Wrong::Malformed)?);
         }
         let (mut bound, mut waits) = (Vec::new(), None);
-        let found =
-            self.nested(|check| check.match_node(tree, &todo, &mut bound, &mut waits, &mut None))?;
+        let found = self.nested(|check| {
+            check.match_node(tree, &todo, &mut bound, &mut waits, &mut None, None)
+        })?;
         for rule in found.unwrap_or(&[]) {
             match self.rule_at(rule, &call, &bound)? {
                 Reading::None => {}
@@ -435,13 +491,19 @@ impl<'s> Check<'s> {
     /// names, for the decided procedures (`language/theory.md`, Rules of
     /// computation). The tree only proposes: whoever reads a rule
     /// compares the call with the left side at those values. None where
-    /// a position waits on an unknown. O(1) for a head with no such rule;
+    /// a position waits on an unknown. With `classes`, a position a left
+    /// side names a member at is read as each value of its class (module
+    /// top, Matching modulo classes). O(1) for a head with no such rule;
     /// otherwise one walk of its tree, every leaf kept.
     ///
     /// # Errors
     ///
     /// At the bound of the check.
-    pub fn conditional_matches(&mut self, value: Value) -> Result<Vec<Matched<'s>>, Wrong> {
+    pub fn conditional_matches(
+        &mut self,
+        value: Value,
+        classes: Option<&Classes>,
+    ) -> Result<Vec<Matched<'s>>, Wrong> {
         let Some((call, tree)) = self.head_call(value, true) else {
             return Ok(Vec::new());
         };
@@ -451,7 +513,9 @@ impl<'s> Check<'s> {
             todo.push(argument.ok_or(Wrong::Malformed)?);
         }
         let (mut bound, mut waits, mut every) = (Vec::new(), None, Some(Vec::new()));
-        self.nested(|check| check.match_node(tree, &todo, &mut bound, &mut waits, &mut every))?;
+        self.nested(|check| {
+            check.match_node(tree, &todo, &mut bound, &mut waits, &mut every, classes)
+        })?;
         let mut matched = Vec::new();
         for (rules, bound) in every.unwrap_or_default() {
             for rule in rules {

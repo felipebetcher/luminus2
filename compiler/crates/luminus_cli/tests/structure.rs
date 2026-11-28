@@ -322,6 +322,10 @@ const DECIDERS: &[Decider] = &[
                 "the array type of a list whose length is read",
             ),
             (
+                "luminus_elaborator/src/decided.rs free typed_atoms",
+                "the type an atom of the arithmetic is interned at",
+            ),
+            (
                 "luminus_elaborator/src/equality.rs free field_node",
                 "the record type a projection reads",
             ),

@@ -121,7 +121,7 @@ fn from_hypotheses(
     // the rules with a condition (`conditional.rs`), whose right sides
     // bring atoms of their own, read in turn.
     let mut stepped = Vec::new();
-    let mut visited = crate::conditional::Visited::default();
+    let mut stepping = crate::conditional::Stepping::default();
     let mut undecided = Vec::new();
     let mut conditions = Vec::new();
     let mut reading = reading;
@@ -131,7 +131,8 @@ fn from_hypotheses(
             &reading,
             &mut stepped,
         )?);
-        let rules = crate::conditional::steps(check, goal, &atoms_read(&reading), &mut visited)?;
+        let roots = typed_atoms(check, &reading)?;
+        let rules = crate::conditional::steps(check, goal, &roots, &mut stepping)?;
         if let Some(budget) = rules.stopped {
             return Ok(Answer::Fails(Failure::Stopped(budget)));
         }
@@ -292,6 +293,39 @@ fn atoms_read(reading: &Reading) -> Vec<Value> {
             _ => None,
         })
         .collect()
+}
+
+/// The atoms of a reading, each with its type: the type it waits at,
+/// else the `Natural` or the `Integer` it stands for.
+fn typed_atoms(check: &mut Elaborator<'_>, reading: &Reading) -> Elab<Vec<(Value, Value)>> {
+    let mut typed = Vec::new();
+    for stands in &reading.unknowns {
+        let (atom, role) = match stands {
+            StandsFor::Natural(atom) => (*atom, Some(crate::roles::Role::Natural)),
+            StandsFor::Above(atom) | StandsFor::Below(atom) => {
+                (*atom, Some(crate::roles::Role::Integer))
+            }
+            StandsFor::Fraction(atom) => (*atom, None),
+            _ => continue,
+        };
+        let type_ = match check.type_of_waiting(atom)? {
+            Some(type_) => Some(type_),
+            None => match role.and_then(|role| check.elaboration.role(role)) {
+                Some((block, member)) => {
+                    let import = check.writer_mut().import(block, member);
+                    Some(
+                        crate::unify::applied(check, luminus_kernel::Callee::Member(import), &[])?
+                            .0,
+                    )
+                }
+                None => None,
+            },
+        };
+        if let Some(type_) = type_ {
+            typed.push((atom, type_));
+        }
+    }
+    Ok(typed)
 }
 
 /// A problem searched within the operations the question in work has left,
