@@ -201,7 +201,9 @@ it is for, the rule it runs, its cost and what it does not read yet.
   depth, and the local used whole after it.
 - `resolve`: what a name and a path of the source stand for.
 - `roles`: the roles the compiler reads, the run's table of their
-  declarations, and the one lookup, `Elaboration::role`.
+  declarations, the one lookup, `Elaboration::role`, and the one finder
+  of a call of the member that plays a role (`library_call`), read
+  through bindings, rigid or waiting.
 - `root_module`: `main` of the root module of a build, its type and
   where it may be named.
 - `rows`: the rows of a `match` and of a binding by a pattern, written as
