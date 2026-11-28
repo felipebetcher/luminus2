@@ -123,7 +123,10 @@ it is for, the rule it runs, its cost and what it does not read yet.
   `Step::Turn`), and once the body is walked each part is decided over
   the paths, kept, following a written variable or opened, and the calls
   are made; a step that cannot wait reads through one door
-  (`where_it_stands`), which keeps each part the reading rests on, and
+  (`where_it_stands`), which keeps each part the reading rests on; a
+  comparison as it stands is that door (`Elaborator::converts_as_it_stands`,
+  over the kernel's three answers, `AsItStands`), and one where a part
+  that differs opens is `converts_with_parts_open`; and
   the readers of a content, of the constructor a content holds or a shell
   keeps, of a cut and of a cut by `Divisible` where a step stands are its
   (`content_value`, `content_constructor`, `kept_constructor`,

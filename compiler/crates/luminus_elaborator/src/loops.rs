@@ -1744,8 +1744,8 @@ fn followed<'s>(
             continue;
         };
         let type_ = type_of(check, name)?;
-        if check.converts_as_it_stands(type_, of)? {
-            if check.converts_as_it_stands(local, value)? {
+        if check.converts_with_parts_open(type_, of)? {
+            if check.converts_with_parts_open(local, value)? {
                 follows.push((name, local, None));
             }
             continue;
@@ -1753,12 +1753,12 @@ fn followed<'s>(
         let Some(view) = crate::views::view_of(check, type_)? else {
             continue;
         };
-        if !check.converts_as_it_stands(view.system, of)? {
+        if !check.converts_with_parts_open(view.system, of)? {
             continue;
         }
         let callee = luminus_kernel::Callee::Field(view.view, 0);
         let number = crate::unify::applied(check, callee, &[local])?.0;
-        if check.converts_as_it_stands(number, value)? {
+        if check.converts_with_parts_open(number, value)? {
             follows.push((name, local, Some(view)));
         }
     }

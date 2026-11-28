@@ -1312,6 +1312,91 @@ const DECIDERS: &[Decider] = &[
             "the one reader of the constructor a type leaves where a step stands",
         )],
     ),
+    // A comparison as it stands answers equal, apart, or what it waits on
+    // (`luminus_kernel`, `AsItStands`), and the elaborator reads it in one
+    // place, the door of a loop's head, which keeps a part the answer
+    // would rest on (`heads.rs`, `compared_where_it_stands`): read as a
+    // yes or no it answered "no" where a part was not decided yet, and
+    // four units chose a move by that "no" (34, 36, 47, 38).
+    (
+        ".compared_as_it_stands(",
+        "luminus_elaborator/",
+        &[
+            (
+                "luminus_elaborator/src/heads.rs method converts_as_it_stands",
+                "the door: a comparison where a step stands",
+            ),
+            (
+                "luminus_elaborator/src/heads.rs method converts_with_parts_open",
+                "the comparison where a part that differs opens",
+            ),
+        ],
+    ),
+    (
+        ".compared_levels_aside(",
+        "luminus_elaborator/",
+        &[(
+            "luminus_elaborator/src/heads.rs method converts_levels_aside",
+            "the door, with levels aside",
+        )],
+    ),
+    // Where a part not decided yet may count as differing: where a part
+    // that differs opens, and where the reading of a goal keeps two
+    // leaves apart, which proves less and chooses nothing.
+    (
+        ".converts_with_parts_open(",
+        "luminus_elaborator/",
+        &[
+            (
+                "luminus_elaborator/src/meetings.rs free differ",
+                "the parts that differ where paths meet open",
+            ),
+            (
+                "luminus_elaborator/src/meetings.rs free decide",
+                "the opened parts of a meeting that are one field",
+            ),
+            (
+                "luminus_elaborator/src/meetings.rs free read_back",
+                "a part read back over a variable where every end agrees",
+            ),
+            (
+                "luminus_elaborator/src/loops.rs free followed",
+                "the written variables a part of a head may follow, its candidates",
+            ),
+            (
+                "luminus_elaborator/src/tokens/request.rs free compared_same",
+                "a head's decision (`same_part`); the search asks it inside the door (`same_argument`)",
+            ),
+            (
+                "luminus_elaborator/src/equality.rs free search",
+                "decided equality reads a goal: two sides that convert",
+            ),
+            (
+                "luminus_elaborator/src/equality.rs free intern_level",
+                "decided equality reads a goal: a node met again",
+            ),
+            (
+                "luminus_elaborator/src/equality.rs free intern_once",
+                "decided equality reads a goal: a value met again",
+            ),
+            (
+                "luminus_elaborator/src/equality.rs free other_leaf",
+                "decided equality reads a goal: one leaf for values that convert",
+            ),
+            (
+                "luminus_elaborator/src/equality.rs free seen_node",
+                "decided equality reads a goal: one head for each array type",
+            ),
+            (
+                "luminus_elaborator/src/equality.rs free tuple_head",
+                "decided equality reads a goal: one head for each tuple type",
+            ),
+            (
+                "luminus_elaborator/src/equality.rs free field_head",
+                "decided equality reads a goal: one head for each field",
+            ),
+        ],
+    ),
 ];
 
 /// The integer constants of the sources, by file, each group with

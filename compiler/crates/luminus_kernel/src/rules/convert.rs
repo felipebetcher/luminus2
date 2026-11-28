@@ -235,6 +235,21 @@ pub struct No {
     made: (),
 }
 
+/// How two values compare as they stand, solving nothing
+/// (`Check::compared_as_it_stands`). A comparison that met an unknown
+/// not solved yet says so, with each unknown its pairs wait on, so no
+/// asker can read "not known yet" as "apart": what it does there is its
+/// own to say.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum AsItStands {
+    Equal,
+    /// They differ whatever is solved later (`No`).
+    Apart,
+    /// The pairs it could not decide wait on these unknowns, in the order
+    /// conversion met them.
+    Waits(Vec<Unknown>),
+}
+
 /// What a reading rested on that may change (`Check::rests_on`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct RestsOn {
@@ -593,23 +608,80 @@ impl<'s> Check<'s> {
 
     /// Whether two values convert as they stand: an unknown one of them
     /// meets is not solved, and the two are then not known to be one.
-    ///
-    /// # Errors
-    ///
-    /// At the bound of the check, and for a value no typed term has.
-    pub fn converts_as_it_stands(&mut self, left: Value, right: Value) -> Result<bool, Wrong> {
+    /// The rules' own question, where an unknown is the driver's and the
+    /// rule waits or refuses on it; whoever drives the rules asks
+    /// `compared_as_it_stands`, which tells an unknown met from apart.
+    pub(crate) fn converts_as_it_stands(
+        &mut self,
+        left: Value,
+        right: Value,
+    ) -> Result<bool, Wrong> {
         Ok(self.atoms_compared(left, right)?.is_equal())
     }
 
-    /// Whether two values convert as they stand with their levels aside:
-    /// whether they are one shape, as the sides of an equation are read,
-    /// which is at every level (`Check::levels_aside`).
+    /// How two values compare as they stand, solving nothing: equal,
+    /// apart, or waiting on the unknowns its pairs met (`AsItStands`).
+    /// O(the comparison), and the pairs it left once more.
     ///
     /// # Errors
     ///
     /// At the bound of the check, and for a value no typed term has.
-    pub fn converts_levels_aside(&mut self, left: Value, right: Value) -> Result<bool, Wrong> {
+    pub fn compared_as_it_stands(
+        &mut self,
+        left: Value,
+        right: Value,
+    ) -> Result<AsItStands, Wrong> {
+        let trial = self.trial();
+        let answer = self
+            .compare(left, right, Mode::Lazy)
+            .map(|answer| self.as_it_stands(answer));
+        if !matches!(answer, Ok(AsItStands::Equal)) {
+            self.give_up(trial);
+        }
+        answer
+    }
+
+    /// Whether two values convert as they stand with their levels aside,
+    /// as `compared_levels_aside`, the rules' own question.
+    pub(crate) fn converts_levels_aside(
+        &mut self,
+        left: Value,
+        right: Value,
+    ) -> Result<bool, Wrong> {
         self.levels_aside(|check| check.converts_as_it_stands(left, right))
+    }
+
+    /// `compared_as_it_stands` with their levels aside: whether they are
+    /// one shape, as the sides of an equation are read, which is at every
+    /// level (`Check::levels_aside`).
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check, and for a value no typed term has.
+    pub fn compared_levels_aside(
+        &mut self,
+        left: Value,
+        right: Value,
+    ) -> Result<AsItStands, Wrong> {
+        self.levels_aside(|check| check.compared_as_it_stands(left, right))
+    }
+
+    /// A conversion's answer as `AsItStands`: the unknowns of its pairs,
+    /// read before anything that made them is given up.
+    fn as_it_stands(&self, answer: Conversion) -> AsItStands {
+        match answer {
+            Conversion::Equal => AsItStands::Equal,
+            Conversion::Apart(_) => AsItStands::Apart,
+            Conversion::Blocked(blocked) => {
+                let mut on: Vec<Unknown> = Vec::new();
+                for pair in self.blocked_pairs(blocked) {
+                    if !on.contains(&pair.on()) {
+                        on.push(pair.on());
+                    }
+                }
+                AsItStands::Waits(on)
+            }
+        }
     }
 
     /// How two atoms of a reading compare as they stand, solving

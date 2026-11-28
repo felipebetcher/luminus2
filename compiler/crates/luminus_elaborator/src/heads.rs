@@ -48,26 +48,36 @@
 //! A part it reads is kept there, the strongest candidate, and the
 //! decision leaves it so: a call that gives it another value does not fit
 //! its join point, LUS2001 at the call. Such a step reads through one door,
-//! `where_it_stands`, whatever it reads: the kernel notes each unknown a
-//! reading meets unsolved where a rule needs its value (`Region::met`),
+//! whatever it reads. A comparison as it stands is the door itself: the
+//! kernel answers it equal, apart, or with the unknowns it waits on
+//! (`AsItStands`), and the elaborator's one reader of that answer,
+//! `Elaborator::converts_as_it_stands`, keeps each part those unknowns
+//! reach and compares again (`compared_where_it_stands`). So no step
+//! takes "not decided yet" for "apart": the two-valued comparison is the
+//! kernel's own (`pub(crate)`), and the one that counts a part as
+//! differing, `converts_with_parts_open`, is asked only where a part that
+//! differs opens or a goal is read (`luminus_cli/tests/structure.rs`,
+//! `DECIDERS`). The search cannot wait instead: its moves stand in front
+//! of its statement and the rest of the body is read under them, while a
+//! part is decided once the whole body is walked. Only the comparison is
+//! asked again, and it keeps nothing where it answers no. Any other
+//! reading reads through `where_it_stands`: the kernel notes each unknown
+//! a reading meets unsolved where a rule needs its value (`Region::met`),
 //! so the door keeps what the answer rested on before it is used, and the
-//! parts that an unknown it rested on waits for through a comparison. No
-//! type can make a reading past the door fail to compile: the part is a
-//! subterm of a value every reader of the kernel takes, and whether a
-//! reading may wait is the asking step's, not the reading's (one
-//! conversion waits in a call and cannot in the search). So the readers
-//! that take a value apart are each the one reader of their question
-//! (`luminus_cli/tests/structure.rs`, `DECIDERS`), and the rewrite
-//! `through-loop` of the test of meetings carries every token of every
-//! program with parts. A part is solved by no solution that makes an
+//! parts that an unknown it rested on waits for through a comparison. A
+//! reading of a kernel's rule that takes a value apart is the one reader
+//! of its question (`DECIDERS`), and the rewrite `through-loop` of the
+//! test of meetings carries every token of every program with parts. A part is solved by no solution that makes an
 //! unknown beside it, which nothing would decide (`Restricts::Nothing`):
 //! that pair waits, and the door keeps the part.
 //!
 //! Time: for each round, O(the calls times the parts) comparisons, each
 //! a conversion or a decided goal; at most the parts times (the written
-//! variables + 2) rounds. Space: for each call, a value for each part.
+//! variables + 2) rounds. Space: for each call, a value for each part. A
+//! comparison where a step stands: one, and one more for each part it
+//! keeps.
 
-use luminus_kernel::Value;
+use luminus_kernel::{AsItStands, Value};
 use luminus_syntax::Node;
 use luminus_terms::Read as _;
 use luminus_terms::Unknown;
@@ -352,32 +362,99 @@ pub(crate) fn where_it_stands<T>(
     loop {
         let start = check.reading_starts();
         let answer = read(check)?;
-        if !check
-            .elaboration
-            .heads
-            .iter()
-            .any(|head| head.opened.is_some() && head.decided.is_none())
-        {
+        if !any_waits(check) {
             return Ok(answer);
         }
         let rested = check.rested_on(start);
-        let (parts, through) = rested_parts(check, &rested)?;
-        let mark = crate::unknowns::woken_so_far(check);
-        let mut kept = false;
-        for part in parts {
-            kept |= keeps(check, part)?;
-        }
-        if !kept {
+        if !kept_rested(check, &rested)? {
             return Ok(answer);
         }
-        // What waits on an unknown that a kept part reaches goes on before
-        // `read` runs again, held or not: the step cannot wait, so what it
-        // rests on is taken up here, as where a part meets its type.
-        for unknown in through {
-            crate::elaboration::unknowns(check).wake(unknown);
-        }
-        crate::unify::part_ends(check, mark)?;
     }
+}
+
+/// Whether two values convert as they stand, read where the step stands
+/// (`language/values.md`, The carried type): equal, or apart whatever is
+/// solved later, and where the comparison waits on an unknown, each part
+/// of a head that waits that the unknown reaches is kept and the two are
+/// compared again; where it reaches none, they are not known to be one.
+/// So "not decided yet" is never read as "apart" where a part would
+/// decide it: what a step chooses by the answer holds once the head is
+/// decided. A comparison writes nothing it keeps where it answers no
+/// (`Check::compared_as_it_stands`), so it is the only thing done again.
+/// Time: one comparison, and one more for each round that keeps a part,
+/// at most the parts of the heads that wait.
+fn compared_where_it_stands(
+    check: &mut Elaborator<'_>,
+    compare: impl Fn(&mut Elaborator<'_>) -> Result<AsItStands, luminus_kernel::Wrong>,
+) -> Elab<bool> {
+    loop {
+        match compare(check)? {
+            AsItStands::Equal => return Ok(true),
+            AsItStands::Apart => return Ok(false),
+            AsItStands::Waits(on) => {
+                if !any_waits(check) || !kept_rested(check, &on)? {
+                    return Ok(false);
+                }
+            }
+        }
+    }
+}
+
+impl Elaborator<'_> {
+    /// Whether two values convert as they stand, where the step stands:
+    /// the one comparison as they stand of the elaborator, which keeps a
+    /// part of a loop's head the answer would rest on
+    /// (`compared_where_it_stands`).
+    pub(crate) fn converts_as_it_stands(&mut self, left: Value, right: Value) -> Elab<bool> {
+        compared_where_it_stands(self, |check| check.check.compared_as_it_stands(left, right))
+    }
+
+    /// `converts_as_it_stands` with their levels aside: whether they are
+    /// one shape, as the sides of an equation are read.
+    pub(crate) fn converts_levels_aside(&mut self, left: Value, right: Value) -> Elab<bool> {
+        compared_where_it_stands(self, |check| check.check.compared_levels_aside(left, right))
+    }
+
+    /// Whether two values convert as they stand, where a part of a loop's
+    /// head not decided yet counts as differing: the question of a
+    /// meeting and of a head's decision, where a part that differs opens,
+    /// and of the reading of a goal, where a leaf apart proves less. No
+    /// part is kept, and no is the answer that holds whatever the part
+    /// becomes. Only those ask it (`luminus_cli/tests/structure.rs`,
+    /// `DECIDERS`).
+    pub(crate) fn converts_with_parts_open(&mut self, left: Value, right: Value) -> Elab<bool> {
+        Ok(self.check.compared_as_it_stands(left, right)? == AsItStands::Equal)
+    }
+}
+
+/// Whether a head waits: its parts are unknowns not decided yet.
+fn any_waits(check: &Elaborator<'_>) -> bool {
+    check
+        .elaboration
+        .heads
+        .iter()
+        .any(|head| head.opened.is_some() && head.decided.is_none())
+}
+
+/// Keeps each part of a head that waits that the unknowns `met` reach
+/// (`rested_parts`), and takes up what waits on the unknowns on the way,
+/// held or not: the step cannot wait, so what it rests on is taken up
+/// here, as where a part meets its type. Whether any part was kept.
+fn kept_rested(check: &mut Elaborator<'_>, met: &[Unknown]) -> Elab<bool> {
+    let (parts, through) = rested_parts(check, met)?;
+    let mark = crate::unknowns::woken_so_far(check);
+    let mut kept = false;
+    for part in parts {
+        kept |= keeps(check, part)?;
+    }
+    if !kept {
+        return Ok(false);
+    }
+    for unknown in through {
+        crate::elaboration::unknowns(check).wake(unknown);
+    }
+    crate::unify::part_ends(check, mark)?;
+    Ok(true)
 }
 
 /// The parts of the heads that wait that an answer resting on the

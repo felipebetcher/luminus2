@@ -803,7 +803,7 @@ fn search(
     // Two sides that convert are one: `.Reflexivity`, as a proof written
     // by hand is, whatever the closure reads of them.
     if let Goal::Equal { left, right, .. } = opened.goal
-        && check.converts_as_it_stands(left, right)?
+        && check.converts_with_parts_open(left, right)?
     {
         return Ok(Searched::Found(
             Vec::new(),
@@ -1373,7 +1373,7 @@ fn intern_level<'s>(
 ) -> Elab<Node> {
     let key = (value, plain);
     if let Some(&(read_at, node)) = reader.interned.get(&key)
-        && check.converts_as_it_stands(read_at, type_)?
+        && check.converts_with_parts_open(read_at, type_)?
     {
         return Ok(node);
     }
@@ -1478,7 +1478,7 @@ fn intern_once<'s>(
     if let Shape::Local(local) = shape {
         let read = reader.locals.get(&local).cloned().unwrap_or_default();
         for node in read {
-            if check.converts_as_it_stands(reader.nodes[node.0 as usize].type_, type_)? {
+            if check.converts_with_parts_open(reader.nodes[node.0 as usize].type_, type_)? {
                 return Ok(node);
             }
         }
@@ -1501,8 +1501,8 @@ fn other_leaf(
         let other = reader.others[at];
         let read = &reader.nodes[other.0 as usize];
         let (other_value, other_type) = (read.value, read.type_);
-        if check.converts_as_it_stands(other_type, type_)?
-            && check.converts_as_it_stands(other_value, value)?
+        if check.converts_with_parts_open(other_type, type_)?
+            && check.converts_with_parts_open(other_value, value)?
         {
             return Ok(other);
         }
@@ -1820,7 +1820,7 @@ fn seen_node<'s>(
     };
     let mut head = None;
     for &(other, made) in &reader.seen {
-        if check.converts_as_it_stands(other, type_)? {
+        if check.converts_with_parts_open(other, type_)? {
             head = Some(made);
             break;
         }
@@ -1868,7 +1868,7 @@ fn tuple_head(
     count: usize,
 ) -> Elab<Option<Head>> {
     for &(other, head) in &reader.tuples {
-        if check.converts_as_it_stands(other, type_)? {
+        if check.converts_with_parts_open(other, type_)? {
             return Ok(Some(head));
         }
     }
@@ -1976,7 +1976,7 @@ fn field_head(
     type_: Value,
 ) -> Elab<Option<Head>> {
     for &(number, other, head) in &reader.fields {
-        if number == field && check.converts_as_it_stands(other, type_)? {
+        if number == field && check.converts_with_parts_open(other, type_)? {
             return Ok(Some(head));
         }
     }

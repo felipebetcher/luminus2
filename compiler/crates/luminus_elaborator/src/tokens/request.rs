@@ -683,7 +683,8 @@ pub(super) fn same_argument(
 }
 
 /// `same_argument`, with no part of a loop's head kept: where paths meet,
-/// a part that differs opens.
+/// a part that differs opens, and where the search stands the door
+/// around it keeps what it rested on (`same_argument`).
 fn compared_same(
     check: &mut Elaborator<'_>,
     node: Node,
@@ -692,7 +693,7 @@ fn compared_same(
     asked: Value,
     apart: bool,
 ) -> Elab<Same> {
-    if check.converts_as_it_stands(theirs, asked)? {
+    if check.converts_with_parts_open(theirs, asked)? {
         return Ok(Same::Converts);
     }
     // Two closed values that compute to a form, as two literals, are

@@ -808,7 +808,7 @@ fn differ(
     if opened.iter().any(|open| path.starts_with(open)) {
         return Ok(());
     }
-    if check.converts_as_it_stands(mine, theirs)? {
+    if check.converts_with_parts_open(mine, theirs)? {
         return Ok(());
     }
     if same_head(check, mine, theirs)?
@@ -1069,7 +1069,7 @@ pub(crate) fn decide(check: &mut Elaborator<'_>, node: Node, meeting: usize) -> 
                     }
                     let mine = opened_at(check, meeting, end, (at, &path))?;
                     let theirs = opened_at(check, meeting, end, (other, &other_path))?;
-                    if !check.converts_as_it_stands(mine, theirs)? {
+                    if !check.converts_with_parts_open(mine, theirs)? {
                         continue 'groups;
                     }
                 }
@@ -1555,7 +1555,7 @@ fn read_back(
         }
         match values.iter().find(|(one, _)| *one == number) {
             Some(&(_, other)) => {
-                if !check.converts_as_it_stands(value, other)? {
+                if !check.converts_with_parts_open(value, other)? {
                     return Ok(None);
                 }
             }

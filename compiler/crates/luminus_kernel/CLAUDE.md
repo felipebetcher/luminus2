@@ -87,7 +87,11 @@ arm of the work (`luminus_cli/tests/structure.rs`).
   part held with it; a spine goes on past a pair apart only where the
   two are of one shape (`spines_compared`); and a question asked inside
   a comparison is conversion's. A pair waits only on an unknown not
-  solved (`Check::waiting_on`). A rule that is a value asks a part at a
+  solved (`Check::waiting_on`). A comparison as it stands that solves
+  nothing answers its driver the same three (`compared_as_it_stands`,
+  `AsItStands`, with the unknowns its pairs wait on); its yes or no,
+  `converts_as_it_stands`, is the rules' own, where an unknown is the
+  driver's to wait on. A rule that is a value asks a part at a
   type by `has_type_or_waits`, which gives a blocked comparison back as
   its pairs and the two types (`Compared`), and the rule answers its
   driver that it waits (`Waiting`); the driver's answer is told the run

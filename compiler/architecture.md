@@ -444,7 +444,13 @@ that takes a value apart where it stands, as a read of a cell does, cannot
 wait for that: a part its reading rests on is kept there, and a call
 that changes it does not fit. Such a step reads through one door,
 `heads::where_it_stands`, which takes what the reading rested on from
-the kernel's record of what a reading met (`Check::rested_on`). A part
+the kernel's record of what a reading met (`Check::rested_on`). A
+comparison as it stands is the door itself: the kernel answers equal,
+apart, or the unknowns it waits on (`AsItStands`), and the elaborator's
+`converts_as_it_stands` keeps a part those reach and compares again, so
+no step takes a part not decided for one apart; a meeting, a head's
+decision and the reading of a goal, where a part that differs opens or
+proves less, ask `converts_with_parts_open`. A part
 is solved by no solution that makes an unknown beside it
 (`Restricts::Nothing`). The exits of the loop are a meeting of their own,
 decided after the head.
