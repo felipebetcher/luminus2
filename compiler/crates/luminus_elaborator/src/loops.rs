@@ -840,6 +840,9 @@ pub(crate) struct Jump<'s> {
     pub(crate) of: usize,
     pub(crate) breaks: bool,
     entries: Children<'s>,
+    /// The expression of the jump, where a call that does not fit is
+    /// blamed.
+    call: Node,
 }
 
 /// Whether an expression is a jump.
@@ -867,11 +870,13 @@ pub(crate) fn jump<'s>(check: &Elaborator<'s>, node: Node) -> Option<Jump<'s>> {
             of,
             breaks: false,
             entries,
+            call: node,
         }),
         [Postfix::Break, Postfix::Call(entries)] => Some(Jump {
             of,
             breaks: true,
             entries,
+            call: node,
         }),
         _ => None,
     }
@@ -1027,6 +1032,8 @@ pub(crate) fn jumped<'s>(
             None => exit(check, node, gives, value, expected),
         };
     }
+    // A call of a loop stands where it is written.
+    let node = jump.call;
     // A call of a loop whose head is not decided is a path of the head,
     // and waits for it (`heads.rs`).
     if let Some(head) = check.elaboration.context.get::<InWork>(jump.of).head
