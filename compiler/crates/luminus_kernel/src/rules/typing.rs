@@ -2155,6 +2155,29 @@ impl<'s> Check<'s> {
             }))
     }
 
+    /// The fields of the constructor of that number of a type, as
+    /// `fields_by_constructor` gives them: a variant in a cell started at
+    /// a constructor its shell keeps (`language/memory.md`, A variant in
+    /// a cell). None where the type has no such constructor.
+    ///
+    /// # Errors
+    ///
+    /// The unknown the type waits on, and the bound.
+    pub fn fields_at_constructor(
+        &mut self,
+        type_: Value,
+        constructor: u32,
+    ) -> Result<Option<Fields>, Refusal> {
+        Ok(self
+            .record_at_constructor(type_, constructor)?
+            .map(|record| Fields {
+                count: record.fields() as usize,
+                telescope: record.telescope,
+                of_tuple: record.constructor.is_none(),
+                constructor,
+            }))
+    }
+
     /// The type of a term of the block in work, in an environment whose
     /// values are variables. The part carries the record of its walk,
     /// which the rule that takes it places (`Check::part_begins`).

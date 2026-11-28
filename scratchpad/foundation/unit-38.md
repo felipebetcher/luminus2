@@ -110,8 +110,69 @@ a new trait of `memory.lus`, `Shelled(Token)`, an `external` instance as
 
 ## What stands
 
-Nothing landed yet.
+On the branch (commit `9ae3ba320` and after):
+
+- Parts 1 and 2: the field step names its constructor (`FieldAt`); the
+  cut and the mend at `.C`; LUS3002 for a mend to another constructor;
+  `Primitive::Tag` and `Given::looked`; a `match` on an address
+  (`luminus_elaborator`, `tags.rs`), through the access or a shell, LUS4018
+  at the niche shape. A catch-all of a `match` on an address names the
+  address (`language/syntax.md`, a sentence added). Programs:
+  `tests/memory/variant_cells.lus`, `tests/memory/full_variant.lus`,
+  `tests/matching/match_address.lus`.
+- Part 3 for a cell: the start (`starts.rs`, the kernel's cut reading
+  `kept` off the shell it states, the mend reading the constructor from
+  `kept`), `.Uninitialized` at part 1 where every piece is empty.
+  Program: `tests/memory/variant_starts.lus`.
+
+## What is left
+
+- The fix of LUS4018 at the niche shape: an edit that adds `#[tag(u8)]`
+  before the statement of the type. The place of another statement is
+  not at hand where the error is found (`Place` is a statement and a
+  token in it); the type may be in another file, where no fix is.
+- A local started by a binding with `.Uninitialized` entries
+  (`m: Message = .Page(bytes = .Uninitialized);`): the binder needs a
+  cell, which `places.rs`, `has_cell`, does not give it (a change to
+  `memory.md`, A local with an address, which lists what gives a cell).
+- A cell of an array started (needs unit 34's cut by cell).
+- `.Uninitialized` below the fields of `.D`, and an erased or `tracked`
+  field given in a start.
+- a5.17 (part 5), the shell of another former (part 6), unit 37's index
+  equation and unit 14's erased path (part 7).
 
 ## Learned
 
+- A tuple whose type no binding states, in a branch, is walked late under
+  a closed front, so a read in it that needs a cut fails (README, Open).
+- The audit program `a4/m2/variants.lus` writes positional patterns
+  `.Taken(_, _)`, refused by LUS2059 where the callee runs, a `match` on
+  an address with no token, and `.Empty { p.guest.pointer }`, a field
+  `.Empty` has not; the programs in `tests/` are written right.
+
 ## Next
+
+Part 6, as designed and not built:
+
+- `memory.lus`: `Shell` gains a last binder `family: function (T: Type,
+  at: Pointer(T), content: Content(T), part: Part) -> tracked Type =
+  function (T, at, content, part) { Access(at, content, part = part) }`
+  (`Access` is declared before `Shell`); `no_mask_of_shell` and
+  `fractional_of_shell` take it. A trait `Shelled(Token)` of that family's
+  type, a `ghost type` of no field as `Divisible`, `#[role(Shelled)]`,
+  `Known::Shelled` (`known.rs`, as `is_divisible`), and its row in
+  `model/README.md`: an instance assumes its former is cut so, owed.
+- Kernel: `shell_parts` reads seven (`known.rs` checks the arity, 6 today);
+  the cut through an instance reads the instance's former, `Divisible` or
+  `Shelled`; through `Shelled` it is `cut_stands` with the token's
+  `[of, at, content, part]` read at the family's places (as
+  `divided_whole` reads them) and each piece the family at its field in
+  place of `Access`, the shell naming the family. The mend takes the shell
+  alone, as an access's: its family says which token it gives, and a
+  shell exists only from a cut that took the instance.
+- Elaborator: `pieces.rs`, `shell_type` writes the family; the search
+  cuts a token whose former has a `Shelled` instance as it cuts an access
+  (`tokens/address.rs`, `cut_down`, where `is_access` chooses today).
+- Program: `a5/m2/shell_other_former.lus`, its instance written
+  `#[instance] external shelled_of_mine: Shelled(function (T, at,
+  content, part) { Mine(at, content, part = part) });`.

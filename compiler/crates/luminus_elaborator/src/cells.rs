@@ -465,6 +465,19 @@ pub(crate) fn field(
     at: luminus_kernel::Typed,
     name: Token,
 ) -> Elab<Field> {
+    field_of(check, node, at, name, None)
+}
+
+/// The field `name` of the record in the cell at `at`, of the constructor
+/// `known` where the caller knows it, else of the one a token at the cell
+/// states.
+pub(crate) fn field_of(
+    check: &mut Elaborator<'_>,
+    node: Node,
+    at: luminus_kernel::Typed,
+    name: Token,
+    known: Option<u32>,
+) -> Elab<Field> {
     let written = check.elaboration.statement.token_text(name);
     let Some(of) = check.pointed(at.type_())? else {
         return Err(luminus_kernel::Wrong::Malformed.into());
@@ -482,20 +495,28 @@ pub(crate) fn field(
     // address states: in the branch `.C` of a `match` on the address, or
     // after a write of `.C(...)` (`language/memory.md`, A variant in a
     // cell).
-    let (record, value) = match check.cell_record(of)? {
-        Some(record) => (record, None),
+    let (found, stated) = match check.cell_record(of)? {
+        Some(record) => (
+            crate::expression::constructor_field_signs(check, record, None)?,
+            true,
+        ),
         None => {
             let address = check.value(&at)?;
-            let stated = match crate::tokens::stated_at(check, address)? {
-                Some(content) => check.content_value(content)?.flatten(),
-                None => None,
+            let stated = match known {
+                Some(known) => Some(known),
+                None => crate::tokens::stated_constructor(check, of, address)?,
             };
-            (of, stated)
+            match stated {
+                Some(constructor) => (
+                    crate::expression::constructor_field_signs_at(check, of, constructor)?,
+                    true,
+                ),
+                None => (None, false),
+            }
         }
     };
-    let Some((fields, signs)) = crate::expression::constructor_field_signs(check, record, value)?
-    else {
-        return Err(match value.is_none() && check.has_constructors(of)? {
+    let Some((fields, signs)) = found else {
+        return Err(match !stated && check.has_constructors(of)? {
             true => check.elaboration.error_found_by(
                 Code::NoSuchField,
                 "memory.md",

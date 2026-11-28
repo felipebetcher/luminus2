@@ -75,8 +75,9 @@ trusted parts are:
 - the memory built into the checker: the cell of a local with its access and
   its frame mark `Frame(at)`, the address of a field, of a record or of a
   constructor of a variant, the cut of the access of a record or a variant
-  by field and its mending with the shell, the tag of a variant read
-  through an access or a shell, and the address of a view of a cell of a
+  by field and its mending with the shell, the start of a constructor in
+  an empty cell, a cut whose shell keeps it and whose code stores the tag,
+  the tag of a variant read through an access or a shell, and the address of a view of a cell of a
   some-type with its two moves, which the model owes or proves
   (`model/README.md`, The forms the checker has built in;
   [What is built in](memory.md#what-is-built-in),

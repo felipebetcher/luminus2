@@ -51,6 +51,7 @@ mod root_module;
 mod rows;
 mod signatures;
 mod some;
+mod starts;
 mod statements;
 mod tags;
 mod termination;

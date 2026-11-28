@@ -1152,10 +1152,10 @@ impl<'s> Check<'s> {
 
     /// Checks that a type stated for the shell of a cut is the shell of
     /// the access: at its cell type, address, content and part, naming in
-    /// `taken`, in order, each token out that is not single, and keeping
-    /// no constructor.
+    /// `taken`, in order, each token out that is not single. What it
+    /// keeps was read off it (`stated_kept`).
     fn shell_stands(&mut self, stated: Value, access: [Value; 4], named: &[Named]) -> Rule<()> {
-        let Some([cell, at, content, part, taken, kept]) = self.shell_parts(stated)? else {
+        let Some([cell, at, content, part, taken, _]) = self.shell_parts(stated)? else {
             return Err(Wrong::Cut.into());
         };
         let [of, address, held, whole] = access;
@@ -1163,9 +1163,6 @@ impl<'s> Check<'s> {
         self.fits_alone(address, at)?;
         self.fits_alone(held, content)?;
         self.fits_alone(whole, part)?;
-        if !matches!(self.constructor_arguments(kept)?, Some((0, _))) {
-            return Err(Wrong::Cut.into());
-        }
         let items = self.named_pieces(taken)?.ok_or(Wrong::Cut)?;
         if items.len() != named.len() {
             return Err(Wrong::Cut.into());
@@ -1256,10 +1253,18 @@ impl<'s> Check<'s> {
         };
         let [of, at, content, part] = parts;
         let whole = self.is_whole(access, part)?;
-        let derived = self.cut_pieces(of, content, None, whole)?;
         let Value::TupleType(closure) = self.weak_head(stated)? else {
             return Err(Wrong::Cut.into());
         };
+        // A cut whose shell keeps a constructor is the start of it: of the
+        // whole access to an empty cell, into an empty access to each
+        // field of that constructor, its code the store of the tag
+        // (`language/memory.md`, A variant in a cell).
+        let kept = self.stated_kept(closure)?;
+        if kept.is_some() && (!whole || self.content_value(content)? != Some(None)) {
+            return Err(Wrong::Cut.into());
+        }
+        let derived = self.cut_pieces(of, content, kept, whole)?;
         let mut telescope = self.telescope_of(closure)?;
         if telescope.count() as usize != derived.len() + 1 {
             return Err(Wrong::Cut.into());
@@ -1277,6 +1282,41 @@ impl<'s> Check<'s> {
         }
         let shell = self.parameter(&telescope)?;
         self.shell_stands(shell, parts, &named)
+    }
+
+    /// The constructor the shell of a stated cut keeps, its last binder:
+    /// none where it keeps none (`.None`). O(the binders).
+    fn stated_kept(&mut self, closure: crate::rules::value::Closure) -> Rule<Option<u32>> {
+        let mut telescope = self.telescope_of(closure)?;
+        while telescope.given() + 1 < telescope.count() {
+            self.bind(&mut telescope)?;
+        }
+        let shell = self.parameter(&telescope)?;
+        let Some([.., kept]) = self.shell_parts(shell)? else {
+            return Err(Wrong::Cut.into());
+        };
+        self.kept_constructor(kept)
+    }
+
+    /// The number of the constructor a `kept` of a shell names: none for
+    /// `.None`. `Cut` where it is no `Option` of a closed number.
+    ///
+    /// # Errors
+    ///
+    /// `Cut`, and the bound of the check.
+    pub fn kept_constructor(&mut self, kept: Value) -> Rule<Option<u32>> {
+        match self.constructor_arguments(kept)? {
+            Some((0, _)) => Ok(None),
+            Some((1, fields)) => {
+                let number = *fields.last().ok_or(Wrong::Cut)?;
+                match self.closed_natural(number)?.as_deref() {
+                    Some([]) => Ok(Some(0)),
+                    Some(&[word]) => Ok(Some(word)),
+                    _ => Err(Wrong::Cut.into()),
+                }
+            }
+            _ => Err(Wrong::Cut.into()),
+        }
     }
 
     /// A token a move takes is walked where a binder of a token type
@@ -1365,9 +1405,7 @@ impl<'s> Check<'s> {
         self.fits_alone(cell, of)?;
         self.fits_alone(address, at)?;
         self.fits_alone(shell_part, part)?;
-        if !matches!(self.constructor_arguments(kept)?, Some((0, _))) {
-            return Err(Wrong::Mend.into());
-        }
+        let kept = self.kept_constructor(kept)?;
         let whole = self.is_whole(access, part)?;
         let same = self.converts_as_it_stands(content, held)?;
         if !same && !whole {
@@ -1375,7 +1413,10 @@ impl<'s> Check<'s> {
         }
         // The mend gives the constructor the shell was cut at and no
         // other (`language/memory.md`, A variant in a cell).
-        let constructor = self.content_constructor(of, held)?;
+        let constructor = match kept {
+            Some(kept) => Some(kept),
+            None => self.content_constructor(of, held)?,
+        };
         let derived = self.cut_pieces(of, content, constructor, whole)?;
         if derived.len() != count {
             return Err(Wrong::Mend.into());

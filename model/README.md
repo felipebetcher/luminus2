@@ -990,6 +990,7 @@ The checker trusts these forms of memory
 | the cut of a variant in a cell, at its constructor | `variant_cut_mend`, left to right | `variant_cells.v` | |
 | the mend of a variant, to the content of its shell | `variant_cut_mend`, right to left | `variant_cells.v` | |
 | the mend of a variant at part 1 | `variant_mend_whole`, `variant_uninit_mend_whole` | `variant_cells.v` | |
+| the start of a constructor `n` in an empty cell: the cut of `access l T Uninit 1` into a shell keeping `n` and an empty access to each field of `n`, its code the store of the tag | none: owes `access l T Uninit 1 ⊢ |={E}=> shell kept n ∗ access to each field, empty`, the tag stored; the mend from such a shell is `variant_mend_whole` and `variant_uninit_mend_whole` once the shell is read as `variant_shell` at `n` | | |
 | a `match` on the address of a variant, through the shell of its cut | `shell_reads_tag`, with `variant_shell_tag` | `variant_cells.v` | |
 | a `match` on the address of a variant, through its access | at the tag shape, `variant_cut_mend`, then `shell_reads_tag`, then `variant_cut_mend` back; at the niche shape, none: owes the load of the niche from `access l T (Init v) q`, given back | `variant_cells.v` | |
 | the cut, the mend and the mend at part 1 of a variant with no tag | `untagged_cut_mend`, `untagged_mend_whole`, `untagged_uninit_mend_whole` | `variant_cells.v` | |
@@ -1011,7 +1012,8 @@ The checker trusts these forms of memory
 - `Shell` of the library has the arguments `taken` and `kept`. The model
   reads it at a record, `shell_named Ts l c q taken`, which is `shell` at
   every `taken` (`shell_named_erased`), and at a variant in a cell by the
-  lemmas of `variant_cells.v`; it names no `kept`.
+  lemmas of `variant_cells.v`; it names no `kept`, which the checker
+  writes at a start (the row above).
 
 ## Where the reading of concurrency differs from the library
 

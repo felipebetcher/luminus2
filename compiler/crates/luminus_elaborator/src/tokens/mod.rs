@@ -156,7 +156,9 @@ use report::*;
 use request::*;
 use viewed::*;
 
-pub(crate) use address::{access_address, access_holding, held_at, stated_at, token_of_field};
+pub(crate) use address::{
+    access_address, access_holding, access_part_at, held_at, stated_constructor, token_of_field,
+};
 pub(crate) use facts::{fact, is_fact};
 pub(crate) use frozen::{refrozen, refrozen_in_front};
 pub(crate) use moves::{held_local, memory_value, token_walked, value_operand, written};
@@ -852,6 +854,16 @@ pub(crate) fn answer(
         }
     };
     Ok(match found {
+        Found::Token(held) => Some(held),
+        Found::Fact(_) | Found::Waits | Found::Built | Found::Missing(_) | Found::Refuted => None,
+    })
+}
+
+/// The token that answers a request of the type `type_` now, with the
+/// moves it takes written in front of the statement in work; none where
+/// none answers.
+pub(crate) fn found(check: &mut Elaborator<'_>, node: Node, type_: Value) -> Elab<Option<Held>> {
+    Ok(match find(check, node, type_, true)? {
         Found::Token(held) => Some(held),
         Found::Fact(_) | Found::Waits | Found::Built | Found::Missing(_) | Found::Refuted => None,
     })

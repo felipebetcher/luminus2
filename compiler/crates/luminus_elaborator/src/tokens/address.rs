@@ -491,22 +491,54 @@ pub(crate) fn held_at(check: &mut Elaborator<'_>, address: Value) -> Elab<Option
     Ok(None)
 }
 
-/// The content stated of the cell at `address`: by the access there, or
-/// else by the shell of a cut there, which keeps the content it was cut
-/// from; none where no token at it states one (`language/memory.md`, A
-/// variant in a cell).
-pub(crate) fn stated_at(check: &mut Elaborator<'_>, address: Value) -> Elab<Option<Value>> {
-    if let Some(content) = held_at(check, address)? {
-        return Ok(Some(content));
-    }
+/// The part of the access at `address` no use on the path spent; none
+/// where no access is there.
+pub(crate) fn access_part_at(check: &mut Elaborator<'_>, address: Value) -> Elab<Option<Value>> {
     let Value::Local(root) = crate::addresses::root(check, address)? else {
         return Ok(None);
     };
     for token in crate::unify::tokens_at(check, crate::addresses::Root::Local(root))? {
-        if let Some([_, at, content, ..]) = check.shell_parts(token.type_)?
+        if crate::unify::spent_whole(check, token.local, &token.path, token.type_)?.is_some() {
+            continue;
+        }
+        if let Some([_, at, _, part]) = check.access_parts(token.type_)?
             && check.converts_as_it_stands(at, address)?
         {
-            return Ok(Some(content));
+            return Ok(Some(part));
+        }
+    }
+    Ok(None)
+}
+
+/// The constructor a token at the cell of type `of` at `address`
+/// states: by the content of the access there, or else by the shell of a
+/// cut there, which keeps the constructor it was cut or started at; none
+/// where no token at it states one (`language/memory.md`, A variant in a
+/// cell).
+pub(crate) fn stated_constructor(
+    check: &mut Elaborator<'_>,
+    of: Value,
+    address: Value,
+) -> Elab<Option<u32>> {
+    let Value::Local(root) = crate::addresses::root(check, address)? else {
+        return Ok(None);
+    };
+    for token in crate::unify::tokens_at(check, crate::addresses::Root::Local(root))? {
+        if crate::unify::spent_whole(check, token.local, &token.path, token.type_)?.is_some() {
+            continue;
+        }
+        if let Some([_, at, content, _]) = check.access_parts(token.type_)?
+            && check.converts_as_it_stands(at, address)?
+        {
+            return Ok(check.content_constructor(of, content)?);
+        }
+        if let Some([_, at, content, _, _, kept]) = check.shell_parts(token.type_)?
+            && check.converts_as_it_stands(at, address)?
+        {
+            return Ok(match check.kept_constructor(kept)? {
+                Some(kept) => Some(kept),
+                None => check.content_constructor(of, content)?,
+            });
         }
     }
     Ok(None)

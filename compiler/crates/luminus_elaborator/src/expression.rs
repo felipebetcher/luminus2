@@ -1907,6 +1907,17 @@ pub(crate) fn constructor_field_signs(
     signs_of(check, type_, fields)
 }
 
+/// The fields of the constructor of that number of a type, with the
+/// signs of their binders; none where it has no such constructor.
+pub(crate) fn constructor_field_signs_at(
+    check: &mut Elaborator<'_>,
+    type_: Value,
+    constructor: u32,
+) -> Elab<Option<(luminus_kernel::Fields, Vec<Sign>)>> {
+    let fields = check.fields_at_constructor(type_, constructor)?;
+    signs_of(check, type_, fields)
+}
+
 fn signs_of(
     check: &mut Elaborator<'_>,
     type_: Value,
