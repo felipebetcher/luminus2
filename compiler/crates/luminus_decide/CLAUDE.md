@@ -31,13 +31,17 @@ into the problem and checks the certificate (`luminus_terms`,
   the search uses by multiplying the fact in hand for the guard. Every
   product is numbered by a `Product` step, and those no step read
   names are cut with the facts no step read reads.
-- `bounded`: where values are not whole, a split on a whole form the
-  equalities in force fix at a value that is not whole, where they have
-  no whole solution (the omega test's first step); else the split that makes branch
-  and bound end, on a direction the facts bound (Bromberger's reduction
-  to the bounded directions of the recession cone), or a whole point of
-  the facts where every bounded direction is whole. A split is a
-  `Split` on a whole form, so the certificate gains no step.
+- `bounded`: where values are not whole, first what the equalities in
+  force give, read as a lattice: a split on a whole form they fix at a
+  value that is not whole, where they have no whole solution, or on a
+  bound made whole on their whole points, divided by the gcd of what is
+  left of it once they are solved, where that cuts the values found (the
+  omega test's exact steps, before any split on an unknown, whose range
+  may be 2^64 wide); else the split that makes branch and bound end, on
+  a direction the facts bound (Bromberger's reduction to the bounded
+  directions of the recession cone), or a whole point of the facts where
+  every bounded direction is whole. A split is a `Split` on a whole
+  form, so the certificate gains no step.
 - `closure`: the congruence closure of decided equality, over nodes the
   elaborator interns, a leaf or a head applied to nodes, each head saying
   what congruence does at each argument and whether it is a constructor.

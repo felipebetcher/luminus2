@@ -4,9 +4,10 @@
 //! The facts are bounds of the simplex (`simplex.rs`). Above it, the
 //! search splits as SMT solvers do (Dutertre and de Moura 2006; Lean's
 //! `omega` splits the same way, lazily): where the values the simplex
-//! found are not whole, on a direction the facts bound whose value is
-//! not (branch and bound, on the directions of `bounded.rs`, which make it
-//! end); where they are whole, or `bounded.rs` gives a whole point, on a
+//! found are not whole, first where the equalities in force cut them
+//! (`bounded.rs`, `on_the_equalities`), then on a direction the facts
+//! bound whose value is not (branch and bound, on the directions of
+//! `bounded.rs`, which make it end); where they are whole, or `bounded.rs` gives a whole point, on a
 //! difference that is zero there, or on a guard of a guarded fact whose
 //! terms they break; and where they break nothing, they are the
 //! counterexample. A branch whose bounds conflict ends at the sum
@@ -22,14 +23,15 @@
 //! Time: each node of the tree is a `check` of the simplex; the nodes are
 //! at most two for each difference and guard on a path, times the
 //! branches on directions that are not whole, finite since each is
-//! bounded. `budget` bounds the operations of the simplex,
+//! bounded, and the cuts of the equalities, at most one for each bound
+//! and set of equalities on a path, each with one side refuted at once. `budget` bounds the operations of the simplex,
 //! and passing it is `Stopped`, never an answer. Space: the tableau, the
 //! facts derived on the path and the certificate.
 
 use luminus_structures::{Integer, Rational};
 use luminus_terms::arithmetic::{Certificate, FactRef, Form, Problem, Step};
 
-use crate::bounded::{Reduced, reduced};
+use crate::bounded::{Reduced, on_the_equalities, reduced};
 use crate::simplex::{Checked, Reason, Tableau};
 
 /// What the search found.
@@ -267,26 +269,23 @@ impl Search<'_> {
     }
 
     /// The values of the unknowns where they are whole. Where one is
-    /// not, a split on it where the facts bound it above, and otherwise
-    /// what the reduction to the bounded directions gives
-    /// (`bounded.rs`): a split there, or a whole point of the facts.
+    /// not, the split the equalities in force give (`bounded.rs`,
+    /// `on_the_equalities`), then a split on it where the facts bound it
+    /// above, and otherwise what the reduction to the bounded directions
+    /// gives (`bounded.rs`): a split there, or a whole point of the facts.
+    /// The equalities come first: a split on one unknown cuts one value
+    /// of its range, and the range may be 2^64 wide.
     fn whole_values(&mut self) -> Whole {
         let unknowns = self.problem.unknowns;
-        let mut whole = true;
-        for unknown in 0..unknowns {
-            let value = self.tableau.value(unknown);
-            if value.is_whole() || self.problem.is_rational(unknown) {
-                continue;
-            }
-            whole = false;
-            if self.tableau.bounded_above(unknown) {
-                return Whole::Split(Form::unknown(unknown), value.floor());
-            }
-        }
+        let not_whole: Vec<u32> = (0..unknowns)
+            .filter(|&unknown| {
+                !self.problem.is_rational(unknown) && !self.tableau.value(unknown).is_whole()
+            })
+            .collect();
         // The values at an infinitesimal small enough for every bound;
         // those of the integer sort have no infinitesimal part.
         let concrete = self.tableau.concrete();
-        if whole {
+        if not_whole.is_empty() {
             return Whole::Values(concrete);
         }
         let point: Vec<Rational> = (0..unknowns)
@@ -305,6 +304,15 @@ impl Search<'_> {
                     .is_some_and(|(unknown, _)| self.problem.is_rational(*unknown))
             })
             .collect();
+        if let Some((form, at)) = on_the_equalities(unknowns, &bounds, &point) {
+            return Whole::Split(form, at);
+        }
+        if let Some(&unknown) = not_whole
+            .iter()
+            .find(|&&unknown| self.tableau.bounded_above(unknown))
+        {
+            return Whole::Split(Form::unknown(unknown), point[unknown as usize].floor());
+        }
         let budget = self.budget.saturating_sub(self.tableau.operations);
         match reduced(
             unknowns,
