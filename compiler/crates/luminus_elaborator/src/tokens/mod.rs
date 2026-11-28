@@ -992,7 +992,7 @@ pub(super) fn opened_content(check: &mut Elaborator<'_>, node: Node, head: &Head
             continue;
         }
         let whole = check.is_whole(held.type_, part)?;
-        let Ok(pieces) = check.cut_pieces(of, content, whole) else {
+        let Ok(pieces) = crate::heads::cut_pieces(check, of, content, whole)? else {
             continue;
         };
         let mut holds = false;

@@ -266,8 +266,24 @@ pub(super) type Bound = Vec<(Variable, Value)>;
 /// binder (`unify.rs`). An equation in doubt waits for its unknown, as
 /// Agda postpones one; first-order approximation, which Lean and Rocq try
 /// beyond the pattern, may pick a solution that is not the only one, and
-/// the search never guesses. O(the nodes of the argument).
+/// the search never guesses. The search chooses where it stands, so the
+/// candidate is read there (`heads::where_it_stands`). O(the nodes of the
+/// argument).
 pub(super) fn matching(
+    check: &mut Elaborator<'_>,
+    asked: Value,
+    theirs: Value,
+    bound: &mut Bound,
+) -> Elab<Matched> {
+    let before = bound.len();
+    crate::heads::where_it_stands(check, |check| {
+        bound.truncate(before);
+        matched(check, asked, theirs, bound)
+    })
+}
+
+/// `matching`, read as it stands.
+fn matched(
     check: &mut Elaborator<'_>,
     asked: Value,
     theirs: Value,
@@ -337,7 +353,7 @@ fn matched_all(
     for position in 0..ones.count() {
         let one = check.argument_at(ones, position)?;
         let other = check.argument_at(others, position)?;
-        match check.nested(|check| matching(check, one, other, bound))? {
+        match check.nested(|check| matched(check, one, other, bound))? {
             Matched::No => return Ok(Matched::No),
             Matched::Doubt => answer = Matched::Doubt,
             Matched::Yes => {}
@@ -585,12 +601,6 @@ pub(super) fn answering(
                 continue;
             }
             let theirs = argument_of(check, held.type_, position)?;
-            // A fixed argument is compared where the search stands, which
-            // cannot wait for a loop's head: a part of it is kept
-            // (`heads::needed`).
-            if fixed[position] {
-                crate::heads::needed(check, theirs)?;
-            }
             if !fixed[position] {
                 if matching(check, argument, theirs, &mut bound)? == Matched::No {
                     continue 'candidates;
@@ -649,8 +659,24 @@ pub(super) enum Same {
 /// equality (`language/tokens.md`, The search). Where `apart` asks it, a
 /// pair not proved the same is decided apart or left in doubt, as an
 /// address is; otherwise it is in doubt. What the decision logs stands
-/// nowhere: only its answer is read.
+/// nowhere: only its answer is read. The search chooses where it stands,
+/// so the two are read there (`heads::where_it_stands`).
 pub(super) fn same_argument(
+    check: &mut Elaborator<'_>,
+    node: Node,
+    of: Value,
+    theirs: Value,
+    asked: Value,
+    apart: bool,
+) -> Elab<Same> {
+    crate::heads::where_it_stands(check, |check| {
+        compared_same(check, node, of, theirs, asked, apart)
+    })
+}
+
+/// `same_argument`, with no part of a loop's head kept: where paths meet,
+/// a part that differs opens.
+fn compared_same(
     check: &mut Elaborator<'_>,
     node: Node,
     of: Value,
@@ -683,7 +709,7 @@ pub(crate) fn same_part(
     one: Value,
     other: Value,
 ) -> Elab<bool> {
-    match same_argument(check, node, of, one, other, false)? {
+    match compared_same(check, node, of, one, other, false)? {
         Same::Converts | Same::Proved(_) => Ok(true),
         Same::Apart | Same::Doubt(_) => Ok(false),
         Same::Stopped(spent) => Err(budget(check, node, spent)),

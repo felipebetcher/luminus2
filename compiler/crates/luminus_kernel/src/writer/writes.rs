@@ -97,9 +97,10 @@ impl<'s> Check<'s> {
         type_: Value,
         spine: &[crate::rules::value::Local],
         value: Value,
+        restricts: crate::writer::quote::Restricts,
     ) -> Result<Result<(), Escape>, Wrong> {
         self.solve_written(unknown, |check| {
-            crate::writer::quote::quote_over_spine(check, value, unknown, type_, spine)
+            crate::writer::quote::quote_over_spine(check, value, unknown, type_, spine, restricts)
         })
     }
 

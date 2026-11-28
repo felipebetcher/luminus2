@@ -431,8 +431,12 @@ rounds, kept, following a written variable, or opened to its field, and
 each call is made where it stood with what its path recorded, which the
 kernel checks against the join point's telescope as any call. A step
 that takes a value apart where it stands, as a read of a cell does, cannot
-wait for that: a part it reads is kept there, and a call that changes it
-does not fit (`needed`). The exits of the loop are a meeting of their own,
+wait for that: a part its reading rests on is kept there, and a call
+that changes it does not fit. Such a step reads through one door,
+`heads::where_it_stands`, which takes what the reading rested on from
+the kernel's record of what a reading met (`Check::rested_on`). A part
+is solved by no solution that makes an unknown beside it
+(`Restricts::Nothing`). The exits of the loop are a meeting of their own,
 decided after the head.
 
 A binding by a pattern is a statement of its sequence that takes the

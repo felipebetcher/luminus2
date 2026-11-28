@@ -450,12 +450,11 @@ fn element_type(check: &mut Elaborator<'_>, node: Node, array: &Typed) -> Elab<V
 }
 
 /// A read takes apart what it read where it stands, so the content of the
-/// access at its address is read there: a part of a loop's head it holds
-/// is kept (`heads::needed`).
+/// access at its address is read there (`heads::content_value`).
 fn read_where_it_stands(check: &mut Elaborator<'_>, address: &Typed) -> Elab<()> {
     let address = check.value(address)?;
     if let Some(content) = crate::tokens::held_at(check, address)? {
-        crate::heads::needed(check, content)?;
+        crate::heads::content_value(check, content)?;
     }
     Ok(())
 }

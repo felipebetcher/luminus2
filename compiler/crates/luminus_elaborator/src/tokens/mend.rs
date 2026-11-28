@@ -43,7 +43,7 @@ pub(super) fn mended_at(
         .ok_or(luminus_kernel::Wrong::Malformed)?;
     let whole = check.is_whole(access_type, part)?;
     // The pieces of the cut of what the shell holds, each found.
-    let old = check.cut_pieces(of, held_content, whole)?;
+    let old = crate::heads::cut_pieces(check, of, held_content, whole)??;
     let named = named_tokens(check, taken)?;
     let mut found = Vec::with_capacity(old.len());
     let mut named = named.into_iter();
@@ -142,7 +142,7 @@ pub(super) fn mended_at(
     }
     // A piece asked empty that holds a value of class `free` is
     // forgotten first.
-    let new = check.cut_pieces(of, content, whole)?;
+    let new = crate::heads::cut_pieces(check, of, content, whole)??;
     let mut pieces = Vec::with_capacity(found.len());
     for (piece, held) in new.into_iter().zip(found) {
         let held = match piece {

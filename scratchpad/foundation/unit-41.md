@@ -32,24 +32,44 @@ function, and `loops.rs` split into writes, labels and loops (`s3 f9`; unit
 ## What is left, in order
 
 0. **B's meetings under `through-loop`.** Every program is put inside a
-   loop by that rewrite, so every token it uses is carried with parts. A
-   step that reads a part where it stands and cannot wait keeps it
-   (`heads::needed`, `keeps`, `content_value`); the steps found so far are
-   a read of a cell or element, a cut, a path to a field, the constructor
-   a type's indices leave, the search's comparison of a fixed argument,
-   and the search that cuts for a token. Run
-   `LUMINUS_THREADS=4 nice -n 10 cargo test -q -p luminus_cli --test programs -- net=meetings pairs=all rewrite=through-loop`
-   (after merging `origin/main` for the variable); these fail:
-   `tokens/fixed_part` (`equal`: a term the checker wrote is `Malformed`
-   where the whole token is taken at part 1/2; it failed at 813db371 too),
-   `tokens/meetings` (`both`: a keep the search makes inside an attempt
-   that is given up is undone with it, so the part stays open; a keep must
-   outlast the attempt, or be made before it), `concurrency/orders`
-   (LUS7001, `CaptureOfFactNotObjective`), `memory/paths`,
-   `concurrency/sequential_region`, `tokens/cells`, `tokens/parts`,
-   `memory/mend_one_value`, `tokens/open_pattern`. Read each on its
-   program (`rewrite=through-loop PROGRAM`); write the rewritten function
-   to a file and check it with `luminus check` to iterate fast.
+   loop by that rewrite, so every token it uses is carried with parts.
+   A step that reads a part where it stands reads through one door,
+   `heads::where_it_stands`: it runs any reading, takes from the kernel's
+   one record of what a reading met (`Check::rested_on`, `Region::met`)
+   the unknowns its answer rests on, keeps each part of a head that waits
+   they reach through the comparisons that wait (`rested_parts`), wakes
+   what waits on the way, and reads again. The readers that take a value
+   apart go through it and are each listed in `DECIDERS`: a content
+   (`heads::content_value`), a cut (`heads::cut_pieces`,
+   `heads::divided_pieces`), the constructor indices leave
+   (`statements::alone`); and the search compares and matches through it
+   (`request.rs`, `same_argument`, `matching`), as a cast does
+   (`casts.rs`, `cast_where_equal`). A part is solved by no solution that
+   makes an unknown beside it (`Restricts::Nothing`): that pair waits.
+   Seven of the nine pass. Left, run with
+   `LUMINUS_THREADS=4 nice -n 10 cargo test -q -p luminus_cli --test programs -- net=meetings pairs=all rewrite=through-loop PROGRAM`:
+   - `concurrency/orders` (`loaded`, LUS7001 `CaptureOfFactNotObjective`).
+     A binder a call leaves out, met with a part, is solved to the part
+     applied to the body's binders, `?p(o)`. Once the part is solved the
+     frozen argument is the redex `(ghost function (o) { id })(o)` in an
+     erased argument of the call, which the kernel judges as a lambda
+     that captures, and the elaborator's replay never saw (it walked
+     `?p(o)`). The fix found: write a solved unknown applied to its spine
+     beta-reduced, as Lean's `instantiateMVars` does (`headBeta` of an
+     assigned metavariable at the head), in the freeze
+     (`luminus_terms`, `block.rs`, `children` at `Tag::Application`
+     whose head is an unknown solved to a function), or by writing the
+     solution of each unknown solved to a part applied again once the
+     part is solved. Not built.
+   - `concurrency/sequential_region` (`load_inside`, LUS4018). The
+     parts of `cell` and `seen` that hold `id`, and the thread of `mask`,
+     are solved during the walk to fields of the opened binder
+     (`?4 := o.1`, `?8 := o.5`), from comparisons a statement's end asks
+     again (`unify.rs`, `drain` from `settled_statement`); the search at
+     the exit then finds `Mask(o.1, _)` where `Mask(thread, .Top)` is
+     asked. Who writes the opened field into those comparisons is not
+     found yet: only `heads::value_of`, `Choice::Opened`, makes one, in
+     the decision, which this program never reaches.
 1. **fill.** Two changes are written and set aside, not committed: in
    `call.rs`, `left_out`, a token found last is checked as a `_` written
    there is (`expression::checked`, which casts along a fact), so
@@ -124,7 +144,7 @@ function, and `loops.rs` split into writes, labels and loops (`s3 f9`; unit
    (the text opens it; the branch refuses the call). A body that searches
    for the token reads its address and part where it stands, so by the
    kept rule they are kept under either. To build: make them parts as the
-   rest, and keep (`heads::keeps`) what the search reads of a candidate
+   rest, and read through `heads::where_it_stands` what the search reads of a candidate
    before it indexes it by the root of its address (`tokens/index.rs`,
    `addresses.rs`, which unit 34 is changing; merge with it first).
 4. **Unit 62.** `expression.rs`, `checked`, takes up what a part waits on
@@ -162,11 +182,13 @@ function, and `loops.rs` split into writes, labels and loops (`s3 f9`; unit
   of its statement, and the calls missed the join point's measure.
 - A step that takes a value apart where it stands (a read of a cell, the
   constructor a type's indices leave, a cut, a path to a field) cannot wait
-  for the head: the rest of its block is read under it. It keeps the parts
-  it meets (`heads::needed`, `heads::keeps`, and `heads::content_value`,
-  the one reader of a content, which `DECIDERS` holds). Anything that
-  answers "none" where an index is unknown is such a step, and gave a
-  wrong answer quietly before.
+  for the head: the rest of its block is read under it. It reads through
+  `heads::where_it_stands`. Anything that answers "none" where an index
+  is unknown is such a step, and gave a wrong answer quietly before: the
+  merge with `main` brought two more (`sliced.rs`, `viewed.rs`), which
+  the structure test refused. The record of what a reading met is too
+  broad for a check after the fact: unification and meetings meet the
+  parts without resting on them (46 times in `tally`).
 - A defect a test of the branch showed only under a meeting's rewrite
   (`tokens/candidates_indexed` through a loop): run `net=meetings` on
   `tokens/` after a change to the head.

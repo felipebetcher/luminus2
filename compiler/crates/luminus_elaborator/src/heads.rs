@@ -45,9 +45,23 @@
 //! stands, as a read of a cell takes apart the equation of what it read,
 //! has the rest of its block read under what it takes apart, so it cannot
 //! wait for the decision (`language/values.md`, `loop`, The carried type).
-//! A part it reads is kept there (`needed`), the strongest candidate, and
-//! the decision leaves it so: a call that gives it another value does not
-//! fit its join point, LUS2001 at the call.
+//! A part it reads is kept there, the strongest candidate, and the
+//! decision leaves it so: a call that gives it another value does not fit
+//! its join point, LUS2001 at the call. Such a step reads through one door,
+//! `where_it_stands`, whatever it reads: the kernel notes each unknown a
+//! reading meets unsolved where a rule needs its value (`Region::met`),
+//! so the door keeps what the answer rested on before it is used, and the
+//! parts that an unknown it rested on waits for through a comparison. No
+//! type can make a reading past the door fail to compile: the part is a
+//! subterm of a value every reader of the kernel takes, and whether a
+//! reading may wait is the asking step's, not the reading's (one
+//! conversion waits in a call and cannot in the search). So the readers
+//! that take a value apart are each the one reader of their question
+//! (`luminus_cli/tests/structure.rs`, `DECIDERS`), and the rewrite
+//! `through-loop` of the test of meetings carries every token of every
+//! program with parts. A part is solved by no solution that makes an
+//! unknown beside it, which nothing would decide (`Restricts::Nothing`):
+//! that pair waits, and the door keeps the part.
 //!
 //! Time: for each round, O(the calls times the parts) comparisons, each
 //! a conversion or a decided goal; at most the parts times (the written
@@ -320,30 +334,116 @@ pub(crate) fn decide(check: &mut Elaborator<'_>, head: usize) -> Elab<()> {
     Ok(())
 }
 
-/// A step that cannot wait, as a read of a cell that takes its equation
-/// apart where it stands, reads the parts in `value` of a head that waits:
-/// each is kept, its value at the entry, and the decision leaves it so. A
-/// call that gives it another value is refused when it is made, as any
-/// call that does not fit its join point. A part kept so where it cannot
-/// be written in the body is left for the step to say.
-pub(crate) fn needed(check: &mut Elaborator<'_>, value: Value) -> Elab<()> {
-    if !check
+/// A reading by a step that cannot wait, the one door through which such
+/// a step reads (`language/values.md`, The carried type): `read` runs,
+/// and each part of a head that waits that it met unsolved, by the
+/// kernel's one record of what a reading met (`Check::rested_on`), is
+/// kept, its value at the entry, and `read` runs again, until it meets
+/// none that can be kept. So whatever `read` reads, a part it rested on
+/// is kept before its answer is used. `read` writes nothing: it may run
+/// again. A part kept so where it cannot be written in the body is left
+/// for the step to say.
+/// Time: the cost of `read` once, and again for each round that keeps
+/// a part, at most the parts of the heads that wait.
+pub(crate) fn where_it_stands<T>(
+    check: &mut Elaborator<'_>,
+    mut read: impl FnMut(&mut Elaborator<'_>) -> Elab<T>,
+) -> Elab<T> {
+    loop {
+        let start = check.reading_starts();
+        let answer = read(check)?;
+        if !check
+            .elaboration
+            .heads
+            .iter()
+            .any(|head| head.opened.is_some() && head.decided.is_none())
+        {
+            return Ok(answer);
+        }
+        let rested = check.rested_on(start);
+        let (parts, through) = rested_parts(check, &rested)?;
+        let mark = crate::unknowns::woken_so_far(check);
+        let mut kept = false;
+        for part in parts {
+            kept |= keeps(check, part)?;
+        }
+        if !kept {
+            return Ok(answer);
+        }
+        // What waits on an unknown that a kept part reaches may go on.
+        for unknown in through {
+            crate::elaboration::unknowns(check).wake(unknown);
+        }
+        crate::unify::drain_since(check, mark)?;
+    }
+}
+
+/// The parts of the heads that wait that an answer resting on the
+/// unknowns `met` rests on, and the unknowns on the way that steps wait
+/// on: what `met` reaches through the comparisons that wait, each of
+/// which joins the unknowns it holds with the one it waits on. So a step
+/// that reads the `x` a call left out, where the call gave a token
+/// carried with its content a part `c` and `.Initialized(x)` against `c`
+/// waits, reads `c`: only `c`, once it has a value, fixes `x`.
+/// O(the unknowns made since the first head that waits, and the
+/// comparisons that wait on them, times their size).
+fn rested_parts(check: &mut Elaborator<'_>, met: &[Unknown]) -> Elab<(Vec<Unknown>, Vec<Unknown>)> {
+    let parts: Vec<Unknown> = check
         .elaboration
         .heads
         .iter()
-        .any(|head| head.opened.is_some() && head.decided.is_none())
-    {
-        return Ok(());
+        .filter(|head| head.opened.is_some() && head.decided.is_none())
+        .flat_map(|head| head.parts.iter().map(|part| part.unknown))
+        .collect();
+    let Some(from) = parts.iter().map(|part| part.index()).min() else {
+        return Ok((Vec::new(), Vec::new()));
+    };
+    if met.is_empty() {
+        return Ok((Vec::new(), Vec::new()));
     }
-    for unknown in check.unknowns_held(value)? {
-        keeps(check, unknown)?;
+    // Each comparison as the unknowns it joins.
+    let mut joins: Vec<Vec<Unknown>> = Vec::new();
+    for (on, found, expected) in crate::elaboration::unknowns(check).comparisons_waiting(from) {
+        let mut held = check.unknowns_held(found)?;
+        held.extend(check.unknowns_held(expected)?);
+        held.push(on);
+        joins.push(held);
     }
-    Ok(())
+    let mut reached: Vec<Unknown> = met.to_vec();
+    let mut grew = true;
+    while grew {
+        grew = false;
+        for join in &mut joins {
+            if !join.is_empty() && join.iter().any(|unknown| reached.contains(unknown)) {
+                for unknown in std::mem::take(join) {
+                    if !reached.contains(&unknown) {
+                        reached.push(unknown);
+                    }
+                }
+                grew = true;
+            }
+        }
+    }
+    let rested = parts
+        .into_iter()
+        .filter(|part| reached.contains(part))
+        .collect();
+    Ok((rested, reached))
 }
 
-/// A step that cannot wait met `unknown` (`needed`): where it is a part of
-/// a head that waits, it is kept, and the answer is whether it was.
-pub(crate) fn keeps(check: &mut Elaborator<'_>, unknown: Unknown) -> Elab<bool> {
+/// Whether `unknown` is a part of a head that waits.
+pub(crate) fn waiting_part(check: &Elaborator<'_>, unknown: Unknown) -> bool {
+    check.elaboration.heads.iter().any(|head| {
+        head.opened.is_some()
+            && head.decided.is_none()
+            && head.parts.iter().any(|part| part.unknown == unknown)
+    })
+}
+
+/// A step that cannot wait met `unknown` (`where_it_stands`): where it is
+/// a part of a head that waits, it is kept, and the answer is whether it
+/// was.
+fn keeps(check: &mut Elaborator<'_>, unknown: Unknown) -> Elab<bool> {
     let found = check
         .elaboration
         .heads
@@ -364,23 +464,36 @@ pub(crate) fn keeps(check: &mut Elaborator<'_>, unknown: Unknown) -> Elab<bool> 
 
 /// What a content is where a step reads it (`Check::content_value`):
 /// `.Uninitialized` as none, `.Initialized(v)` as `v`, nothing where it is
-/// no constructor. A step reads it where it stands and cannot wait, so a
-/// part of a head that waits it meets is kept (`keeps`). The one reader of
-/// a content in the elaborator (`luminus_cli/tests/structure.rs`).
+/// no constructor. It reads where it stands (`where_it_stands`). The one
+/// reader of a content in the elaborator (`luminus_cli/tests/structure.rs`).
 pub(crate) fn content_value(
     check: &mut Elaborator<'_>,
     content: Value,
 ) -> Elab<Option<Option<Value>>> {
-    loop {
-        let read = check.content_value(content)?;
-        if read.is_some() {
-            return Ok(read);
-        }
-        match check.waits_on(content)? {
-            Some(unknown) if keeps(check, unknown)? => {}
-            _ => return Ok(read),
-        }
-    }
+    where_it_stands(check, |check| Ok(check.content_value(content)?))
+}
+
+/// The pieces of a cut of an access holding `content` (`Check::cut_pieces`),
+/// read where the step stands (`where_it_stands`): the one reader of a
+/// cut in the elaborator (`luminus_cli/tests/structure.rs`).
+pub(crate) fn cut_pieces(
+    check: &mut Elaborator<'_>,
+    of: Value,
+    content: Value,
+    whole: bool,
+) -> Elab<Result<Vec<luminus_kernel::Piece>, luminus_kernel::Refusal>> {
+    where_it_stands(check, |check| Ok(check.cut_pieces(of, content, whole)))
+}
+
+/// The pieces of a cut by field of a token through its instance of
+/// `Divisible` (`Check::divided_pieces`), read where the step stands
+/// (`where_it_stands`): the one reader of such a cut in the elaborator.
+pub(crate) fn divided_pieces(
+    check: &mut Elaborator<'_>,
+    instance: Value,
+    token: Value,
+) -> Elab<Result<luminus_kernel::DividedPieces, luminus_kernel::Refusal>> {
+    where_it_stands(check, |check| Ok(check.divided_pieces(instance, token)))
 }
 
 /// Every part solved as `choices` say: the parts that could not be.
@@ -519,7 +632,10 @@ fn solve(check: &mut Elaborator<'_>, head: usize, part: usize, choice: Choice) -
     ) else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
-    Ok(check.solve_to_spine(unknown, type_, &spine, value)?.is_ok())
+    let restricts = luminus_kernel::Restricts::Nothing;
+    Ok(check
+        .solve_to_spine(unknown, type_, &spine, value, restricts)?
+        .is_ok())
 }
 
 /// What a part is where the body stands, as its choice makes it: none

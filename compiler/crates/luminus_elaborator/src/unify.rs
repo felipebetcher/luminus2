@@ -597,11 +597,20 @@ fn solved_with(
             {
                 return Ok(Solving::Solved);
             }
-            return Ok(match check.solve_to_spine(unknown, type_, &spine, other)? {
-                Ok(()) => Solving::Solved,
-                Err(Escape::Waits(on)) => Solving::Waits(on),
-                Err(_) => Solving::Waits(unknown),
-            });
+            // A part of a loop's head that waits is solved to what holds
+            // no unknown made after it: the decision reads it whole
+            // (`heads.rs`), and a pair it is not solved by waits.
+            let restricts = match crate::heads::waiting_part(check, unknown) {
+                true => luminus_kernel::Restricts::Nothing,
+                false => luminus_kernel::Restricts::Deeper,
+            };
+            return Ok(
+                match check.solve_to_spine(unknown, type_, &spine, other, restricts)? {
+                    Ok(()) => Solving::Solved,
+                    Err(Escape::Waits(on)) => Solving::Waits(on),
+                    Err(_) => Solving::Waits(unknown),
+                },
+            );
         }
         // What eliminates the unknown computes once it is solved. A
         // `match` on it may be inverted (`inverted`).

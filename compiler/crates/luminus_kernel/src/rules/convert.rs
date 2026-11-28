@@ -3174,6 +3174,19 @@ impl<'s> Check<'s> {
             .find(|&unknown| Some(unknown) != other_than && self.work.solution(unknown).is_none())
     }
 
+    /// Every unknown a reading that began at `start` met unsolved that is
+    /// still not solved, in the order met: all its answer rests on of the
+    /// unknowns. O(what it met).
+    pub fn rested_on(&self, start: crate::rules::value::ReadingStart) -> Vec<Unknown> {
+        let mut out: Vec<Unknown> = Vec::new();
+        for &unknown in self.state.region.met_since(start) {
+            if self.work.solution(unknown).is_none() && !out.contains(&unknown) {
+                out.push(unknown);
+            }
+        }
+        out
+    }
+
     /// Where a reading begins, for `rests_on` and `different_since`.
     pub fn reading_starts(&mut self) -> crate::rules::value::ReadingStart {
         self.state.region.reading_starts()

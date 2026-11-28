@@ -119,9 +119,10 @@ it is for, the rule it runs, its cost and what it does not read yet.
   body is walked once, each call is a path that waits (`walk.rs`,
   `Step::Turn`), and once the body is walked each part is decided over
   the paths, kept, following a written variable or opened, and the calls
-  are made; a part a step that cannot wait reads is kept there
-  (`needed`, `keeps`), and the one reader of a content where a step
-  stands (`content_value`) keeps what it meets.
+  are made; a step that cannot wait reads through one door
+  (`where_it_stands`), which keeps each part the reading rests on, and
+  the readers of a content, of a cut and of a cut by `Divisible` where a
+  step stands are its (`content_value`, `cut_pieces`, `divided_pieces`).
 - `kept`: what an answer kept across steps of the walk read, the
   deepest refinement its reading read (`Stamp`), and where it still
   holds; nothing kept is read again where the run takes no shortcut.

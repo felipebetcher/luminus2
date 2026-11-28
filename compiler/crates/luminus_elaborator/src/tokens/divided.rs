@@ -37,10 +37,8 @@ pub(super) fn cut_through(
     let Some(trait_at) = instance.trait_at(check)? else {
         return Ok(None);
     };
-    // Read where the cut stands: a part of a loop's head the token holds
-    // is kept (`heads::needed`).
-    crate::heads::needed(check, held.type_)?;
-    let pieces = check.divided_pieces(trait_at, held.type_)?;
+    // Read where the cut stands.
+    let pieces = crate::heads::divided_pieces(check, trait_at, held.type_)??;
     let types = piece_types(check, held.type_, &pieces)?;
     let Some(statement) = crate::front::statement_began(check) else {
         return Err(no_room(check, node));
@@ -95,7 +93,7 @@ pub(super) fn mended_through(
     };
     // A token of a cell that is no record, or whose record has no field
     // in the program, is not mended so.
-    let pieces = match check.divided_pieces(trait_at, type_) {
+    let pieces = match crate::heads::divided_pieces(check, trait_at, type_)? {
         Ok(pieces) => pieces,
         Err(luminus_kernel::Refusal::Wrong(wrong) | luminus_kernel::Refusal::Differs(wrong, _))
             if matches!(

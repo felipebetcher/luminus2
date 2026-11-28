@@ -39,7 +39,7 @@ pub(super) fn into_view(
         return Ok(None);
     };
     let value_type = check.view_binder(some, &values)?;
-    let viewed = match check.content_value(content)? {
+    let viewed = match crate::heads::content_value(check, content)? {
         Some(None) => crate::pieces::content(check, value_type, None)?,
         Some(Some(packed)) => {
             for (position, &given) in values.iter().enumerate() {
@@ -112,7 +112,7 @@ pub(super) fn viewed_back(
         let Some(some) = check.pointed(pointer)? else {
             continue;
         };
-        let back = match check.content_value(content)? {
+        let back = match crate::heads::content_value(check, content)? {
             Some(None) => crate::pieces::content(check, some, None)?,
             Some(Some(value)) => {
                 let mut fields = values;
