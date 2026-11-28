@@ -226,6 +226,11 @@ struct Paths {
     begun: Map<u32, u32>,
     binders: Vec<Binder>,
     of_local: Map<Local, u32>,
+    /// The looks where nothing runs read before one of their tokens was
+    /// bound, by the local of that token, each with its tokens in the
+    /// log and where it stands: one is read where the local is bound
+    /// (`Check::looked_at`).
+    looks_before: Map<Local, Vec<(std::ops::Range<u32>, Spot)>>,
     functions: Vec<Frame>,
     /// The position among `functions` of each that is no join point,
     /// innermost last: a value the program holds is not read inside one.
@@ -254,6 +259,7 @@ impl Paths {
             begun: Map::default(),
             binders: Vec::new(),
             of_local: Map::default(),
+            looks_before: Map::default(),
             functions: Vec::new(),
             closures: Vec::new(),
             matches: Vec::new(),
@@ -596,6 +602,14 @@ impl<'s> Check<'s> {
             .take()
             .unwrap_or_else(|| Box::new(Engine::new()));
         self.run_engine(&mut engine, true);
+        // A look whose token no path bound reads no token the program
+        // holds.
+        for (_, looks) in std::mem::take(&mut engine.replay.paths.looks_before) {
+            for (_, place) in looks {
+                self.count.place = place;
+                self.fault(FaultKind::LookedNotHeld, None, None);
+            }
+        }
         let mut outcome = engine.outcome;
         self.count.clear_log();
         if outcome.is_ok() {
@@ -901,6 +915,14 @@ impl<'s> Check<'s> {
                 });
                 paths.of_local.insert(local, binder);
                 each_checked!(replay, self, bound(events, index))?;
+                // The looks read before this token was bound are taken
+                // here, where it came in.
+                if let Some(looks) = replay.paths.looks_before.remove(&local) {
+                    for (tokens, stands) in looks {
+                        self.looked_at(replay, tokens, false, stands)?;
+                    }
+                    self.count.place = place;
+                }
             }
             Event::Use { local, place } => {
                 self.count.place = place;
@@ -928,15 +950,7 @@ impl<'s> Check<'s> {
                 end,
                 runs,
                 place,
-            } => {
-                self.count.place = place;
-                let mut tokens = Vec::with_capacity((end - start) as usize);
-                for index in start..end {
-                    let value = self.count.looked[index as usize];
-                    tokens.push(self.resolve_looked(&replay.paths, value, place)?);
-                }
-                each_checked!(replay, self, looked(&tokens, runs, place))?;
-            }
+            } => self.looked_at(replay, start..end, runs, place)?,
             Event::Begins => {
                 let paths = &mut replay.paths;
                 paths
@@ -1229,6 +1243,54 @@ impl<'s> Check<'s> {
             base: At::Looked,
             place,
         }))
+    }
+
+    /// A look stands at `place`, at the tokens the log holds in `tokens`.
+    /// One where nothing runs is taken where the last of its tokens was
+    /// bound (`looks.rs`), wherever it stands: read before a token of it
+    /// was bound, it is kept by the local of that token and read where
+    /// the local is bound. O(the tokens, and the fields of each).
+    fn looked_at(
+        &mut self,
+        replay: &mut Replay,
+        tokens: std::ops::Range<u32>,
+        runs: bool,
+        place: Spot,
+    ) -> Rule<()> {
+        self.count.place = place;
+        if !runs && let Some(local) = self.looked_before(&replay.paths, tokens.clone())? {
+            let looks = replay.paths.looks_before.entry(local).or_default();
+            looks.push((tokens, place));
+            return Ok(());
+        }
+        let mut resolved = Vec::with_capacity(tokens.len());
+        for index in tokens {
+            let value = self.count.looked[index as usize];
+            resolved.push(self.resolve_looked(&replay.paths, value, place)?);
+        }
+        each_checked!(replay, self, looked(&resolved, runs, place))
+    }
+
+    /// The local of the first token of a look, among those the log
+    /// holds in `tokens`, that no path walked so far bound: the look
+    /// stands before where that token came in. O(the tokens, and the
+    /// fields of each).
+    fn looked_before(
+        &mut self,
+        paths: &Paths,
+        tokens: std::ops::Range<u32>,
+    ) -> Rule<Option<Local>> {
+        for index in tokens {
+            let value = self.count.looked[index as usize];
+            let Some((local, parts)) = self.looked_place(value)? else {
+                continue;
+            };
+            let (local, _) = self.through_refined(local, parts)?;
+            if !paths.of_local.contains_key(&local) {
+                return Ok(Some(local));
+            }
+        }
+        Ok(None)
     }
 
     /// A path of fields from a local, read through what the refinements
