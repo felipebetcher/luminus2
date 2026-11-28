@@ -84,9 +84,46 @@ pub(crate) struct Address {
 }
 
 /// Reads an address: through what it is bound to, then each step taken
-/// off, until what is left is no step. O(the steps).
+/// off, until what is left is no step; a root an equation of the scope
+/// defines as an address below another root is read as that address.
+/// O(the steps, and the equations of each root with a side that is it).
 pub(crate) fn read(check: &mut Elaborator<'_>, address: Value) -> Elab<Address> {
+    let mut seen: Set<Value> = Set::default();
+    let mut read = steps_off(check, address)?;
     let mut steps = Vec::new();
+    loop {
+        steps.extend(read.steps.iter().rev());
+        // As `index` gives `Equal(cell, at_cell(at, i))`. Each root is
+        // read so once.
+        if !seen.insert(read.root) {
+            break;
+        }
+        let Some(defined) = defined_below(check, (read.written, read.root))? else {
+            break;
+        };
+        read = steps_off(check, defined)?;
+    }
+    steps.reverse();
+    Ok(Address {
+        root: read.root,
+        steps,
+    })
+}
+
+/// An address with its steps taken off: what is left, as written and as
+/// it reads, and the steps, outermost first.
+struct SteppedOff {
+    written: Value,
+    root: Value,
+    steps: Vec<Step>,
+}
+
+/// The steps of an address taken off, through what it is bound to: the
+/// equations of the scope are kept by their sides as written, a local
+/// bound to the root. O(the steps).
+fn steps_off(check: &mut Elaborator<'_>, address: Value) -> Elab<SteppedOff> {
+    let mut steps = Vec::new();
+    let mut written = address;
     let mut at = check.read_through(address)?;
     while let Some((of, step)) = check.address_step(at)? {
         steps.push(match step {
@@ -94,10 +131,14 @@ pub(crate) fn read(check: &mut Elaborator<'_>, address: Value) -> Elab<Address> 
             AddressStep::Cell { index } => Step::Cell(index),
             AddressStep::Range { from, count } => Step::Range { from, count },
         });
-        at = check.read_through(of)?;
+        (written, at) = (of, check.read_through(of)?);
     }
     steps.reverse();
-    Ok(Address { root: at, steps })
+    Ok(SteppedOff {
+        written,
+        root: at,
+        steps,
+    })
 }
 
 /// How the address of a token stands to the address a request asks.
@@ -362,10 +403,50 @@ pub(crate) fn is_at(
     ))
 }
 
-/// The root of an address: the value it starts from once read through
-/// what it is bound to and its steps taken off.
+/// The address an equation of addresses in scope gives `root`, where
+/// its other side is an address with steps below another root; none
+/// where none does. O(the equations with a side `root`).
+fn defined_below(
+    check: &mut Elaborator<'_>,
+    (written, root): (Value, Value),
+) -> Elab<Option<Value>> {
+    for (_, type_) in crate::unify::equations_of_sides(check, (written, root))? {
+        if !matches!(
+            check.known_head(type_)?,
+            Some(luminus_terms::Known::Equal { .. })
+        ) {
+            continue;
+        }
+        let weak = check.weak_head(type_)?;
+        let (Shape::Rigid(_, Some(arguments)), _) = check.shape(weak)? else {
+            continue;
+        };
+        if arguments.count() != 3 || !is_address_type(check, check.argument_at(arguments, 0)?)? {
+            continue;
+        }
+        let (left, right) = (
+            check.argument_at(arguments, 1)?,
+            check.argument_at(arguments, 2)?,
+        );
+        let other = if check.converts_as_it_stands(left, root)? {
+            right
+        } else if check.converts_as_it_stands(right, root)? {
+            left
+        } else {
+            continue;
+        };
+        let read = steps_off(check, other)?;
+        if !read.steps.is_empty() && !check.converts_as_it_stands(read.root, root)? {
+            return Ok(Some(other));
+        }
+    }
+    Ok(None)
+}
+
+/// The root as the address is written, no link read: the key the tokens
+/// of the scope are kept under, and what a link is made from.
 pub(crate) fn root(check: &mut Elaborator<'_>, address: Value) -> Elab<Value> {
-    Ok(read(check, address)?.root)
+    Ok(steps_off(check, address)?.root)
 }
 
 /// The key of a token of the head `head` whose address is `address`, or
