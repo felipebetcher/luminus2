@@ -566,6 +566,9 @@ pub(crate) type Held<'s> = (&'s Arc<Block>, Member, bool);
 pub(crate) struct Elaboration<'s> {
     pub(crate) statement: Statement<'s>,
     pub(crate) statement_index: u32,
+    /// The statements of the file, which a fix may write in front of
+    /// (`tags.rs`, the tag of a type of the file).
+    pub(crate) statements: &'s [Statement<'s>],
     /// Where the walk last said it stands.
     pub(crate) standing_at: At,
     pub(crate) names: &'s Names,
@@ -746,13 +749,14 @@ pub(crate) struct OfStatement<'s> {
 
 impl<'s> Elaboration<'s> {
     pub(crate) fn new(
-        statement: Statement<'s>,
+        (statements, statement): (&'s [Statement<'s>], Statement<'s>),
         (names, program): (&'s Names, &'s Program),
         kernel: &'s mut luminus_kernel::Kernel,
     ) -> Self {
         Self {
             kernel,
             program,
+            statements,
             alias_versions: vec![PersistentMap::new()],
             aliases: 0,
             names_read: Vec::new(),

@@ -101,10 +101,10 @@ pub(super) fn by_address(
         };
         same.push((piece, None, true));
     } else if moves
-        && asks_access(check, asked)
+        && asked.roles.content.is_some()
         && let content = asked_content(check, asked)?
         && let target = crate::addresses::read(check, address)?
-        && let Some(mended) = mended_at(check, node, content, &target)?
+        && let Some(mended) = mended_at(check, node, (content, &asked.head), &target)?
     {
         same.push((mended, None, true));
     } else if moves
@@ -126,23 +126,17 @@ pub(super) fn by_address(
     {
         same.push((mended, None, true));
     }
+    // An address that waits on a `match` is answered under each case.
+    if same.is_empty() && moves {
+        match under_each_case(check, node, type_, asked, at, given)? {
+            Cased::Token(held) => same.push((held, None, true)),
+            Cased::Missing => return Ok(Found::Missing(None)),
+            Cased::Not => {}
+        }
+    }
     if same.is_empty() {
         if let Some(why) = doubt {
-            let message = if why.is_empty() {
-                Message::new(
-                    "a token in scope is at an address neither proved the same as the one asked nor apart from it",
-                )
-            } else {
-                Message::new(
-                    "a token in scope is at an address neither proved the same as the one asked nor apart from it: {why}",
-                )
-                .with("why", Named::Text(why))
-            };
-            return Err(check.elaboration.error(
-                Code::AddressesNeitherSameNorApart,
-                at_node(node),
-                message,
-            ));
+            return Err(in_doubt(check, node, why));
         }
         // A request that takes a part it leaves open reads only: a
         // `Frozen` at the address answers it, thawed.
@@ -188,6 +182,24 @@ pub(super) fn by_address(
         Some(content) => content_taken(check, node, asked, held, content, (moves, meeting))?,
         None => held,
     }))
+}
+
+/// LUS4008: a token in scope at an address neither proved the same as
+/// the one asked nor apart from it, with what the arithmetic found.
+pub(super) fn in_doubt(check: &mut Elaborator<'_>, node: Node, why: String) -> Stop {
+    let message = if why.is_empty() {
+        Message::new(
+            "a token in scope is at an address neither proved the same as the one asked nor apart from it",
+        )
+    } else {
+        Message::new(
+            "a token in scope is at an address neither proved the same as the one asked nor apart from it: {why}",
+        )
+        .with("why", Named::Text(why))
+    };
+    check
+        .elaboration
+        .error(Code::AddressesNeitherSameNorApart, at_node(node), message)
 }
 
 /// What a request takes of the pieces that answer it, each at what it
@@ -374,21 +386,25 @@ pub(super) fn cut_down(
                 continue;
             }
         };
-        // An access is cut with its shell; a token of another former
-        // through its instance of `Divisible`, with none.
-        let pieces: Vec<(luminus_kernel::FieldAt, Held)> = if is_access(check, &held)? {
-            crate::pieces::cut(check, node, &held)?
+        // An access is cut with its shell; a token of another former with
+        // its shell through its instance of `Shelled`, or with none
+        // through its instance of `Divisible`.
+        let shelled = match is_access(check, &held)? {
+            true => Some(crate::pieces::cut(check, node, &held)?),
+            false => super::divided::cut_shelled(check, node, &held)?,
+        };
+        let pieces: Vec<(luminus_kernel::FieldAt, Held)> = match shelled {
+            Some(pieces) => pieces
                 .into_iter()
                 .filter_map(|(piece, piece_held)| match piece {
                     luminus_kernel::Piece::Cell { field, .. } => Some((field, piece_held)),
                     luminus_kernel::Piece::Token { .. } => None,
                 })
-                .collect()
-        } else {
-            match super::divided::cut_through(check, node, &held)? {
+                .collect(),
+            None => match super::divided::cut_through(check, node, &held)? {
                 Some(pieces) => pieces,
                 None => return Err(missing(check, node, None, None)),
-            }
+            },
         };
         let Some(piece) = pieces
             .into_iter()
@@ -568,7 +584,7 @@ pub(crate) fn stated_constructor(
         {
             return crate::heads::content_constructor(check, of, content);
         }
-        if let Some([_, at, content, _, _, kept]) = check.shell_parts(token.type_)?
+        if let Some([_, at, content, _, _, kept, _]) = check.shell_parts(token.type_)?
             && check.converts_as_it_stands(at, address)?
         {
             return Ok(match crate::heads::kept_constructor(check, kept)? {

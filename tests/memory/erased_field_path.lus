@@ -1,0 +1,20 @@
+// memory.md, A record in a cell: an erased field has no cell, and a path
+// to it is a projection of the content the access holds, never a load,
+// where code runs and where nothing does.
+(Pointer, Access) = std.memory;
+Noted = type { (value: u64, note: ghost Natural) };
+
+// Where code runs, it is a ghost value.
+note_of = function (p: Pointer(Noted), v: ghost Noted, held: Access(p, v)) -> (n: ghost Natural, held = _) {
+    (n = p.note)
+};
+
+// Where nothing runs, in a type: what the access holds at that field.
+same = function (p: Pointer(Noted), v: ghost Noted, held: Access(p, v)) -> (proof: Equal(p.note, v.note), held = _) {
+    (proof = .Reflexivity)
+};
+
+// A field in the program is a load, which no erased position makes.
+loaded = function (p: Pointer(Noted), v: ghost Noted, held: Access(p, v)) -> (n: ghost u64, held = _) {
+    (n = p.value) //~ ERROR LUS2011
+};

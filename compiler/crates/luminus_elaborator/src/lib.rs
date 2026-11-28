@@ -80,3 +80,4 @@ pub mod answers {
 pub use printer::dump_core;
 pub use roles::{Role, Roles, declared as roles_declared};
 pub use root_module::MAIN;
+pub use starts::is_start;

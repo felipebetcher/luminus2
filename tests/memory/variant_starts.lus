@@ -23,3 +23,55 @@ record_started = function (h: Pointer(Header), held: Access(h, .Uninitialized)) 
     mutable h.kind = 1;
     (held = _)
 };
+
+// A binding whose value is a start gives its binder a cell, made empty and
+// started as a write of the whole cell is (memory.md, A local with an
+// address).
+Message = type { Page(bytes: u64), Note(chars: u64) };
+local_started = function () -> u64 {
+    m: Message = .Page(bytes = .Uninitialized);
+    mutable m.bytes = 4;
+    match m {
+        .Page(bytes = b) { b }
+        .Note(chars = c) { c }
+    }
+};
+
+// Its cell ends with its scope, asked empty: a content of class `free` is
+// forgotten field by field, beside a field never written too.
+local_left_empty = function () -> u64 {
+    m: Message = .Page(bytes = .Uninitialized);
+    0
+};
+Pair = type { Both(left: u64, right: u64) };
+local_half_full = function () -> u64 {
+    m: Pair = .Both(left = 1, right = .Uninitialized);
+    0
+};
+
+// A field written a start is started in its own cell: the program fills
+// what is left at any depth.
+Inner = type { (low: u64, high: u64) };
+Outer = type { Wide(inner: Inner, tag: u64), Narrow };
+nested = function (p: Pointer(Outer), held: Access(p, .Uninitialized)) -> (held: Access(p, Outer.Wide(inner = .(low = 1, high = 2), tag = 3))) {
+    mutable p.dereference = .Wide(inner = .(low = 1, high = .Uninitialized), tag = 3);
+    mutable p.inner.high = 2;
+    (held = _)
+};
+
+// An erased field given in a start has no cell: its value comes into
+// scope with no name, and the mend takes it for that field, checked
+// against the fields as they are then. A proposition left out is proved
+// there.
+Counted = type { Some(count: u64, below: count < 10), None };
+proved_at_mend = function (p: Pointer(Counted), held: Access(p, .Uninitialized)) -> (held: Access(p, _)) {
+    mutable p.dereference = .Some(count = .Uninitialized, below = .Uninitialized);
+    mutable p.count = 3;
+    (held = _)
+};
+Noted = type { (value: u64, note: ghost Natural) };
+ghost_given = function (p: Pointer(Noted), n: ghost Natural, held: Access(p, .Uninitialized)) -> (held: Access(p, Noted.(value = 4, note = n))) {
+    mutable p.dereference = .(value = .Uninitialized, note = n);
+    mutable p.value = 4;
+    (held = _)
+};

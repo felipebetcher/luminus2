@@ -77,6 +77,17 @@ use crate::rules::run::{Part, Refusal, Wrong};
 use crate::rules::typing::Telescope;
 use crate::rules::value::{Arguments, Elimination, Global, LiteralNode, Rigid, RigidNode, Value};
 
+/// Where the layout of a type of several constructors keeps its tag.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum TagBytes {
+    /// Where no field is: a tag at offset 0, or no tag.
+    Outside,
+    /// In the niche of the one field that takes bytes.
+    Niche,
+    /// The layout is not known.
+    Unknown,
+}
+
 /// The bytes of a word of the target.
 const WORD: u64 = 8;
 
@@ -350,28 +361,29 @@ impl<'s> Check<'s> {
             .map(|laid| laid.value))
     }
 
-    /// Whether the layout of a type keeps its tag where no field is: a
-    /// tag at offset 0, or no tag. Not at the niche shape, nor where the
-    /// layout is not known. O(the layout).
+    /// Where the layout of a type keeps its tag: where no field is (a
+    /// tag at offset 0, or no tag), in the niche of a field, or not known.
+    /// O(the layout).
     ///
     /// # Errors
     ///
     /// At the bound of the check.
     /// (`tags.rs`, a shell a tag is read through.)
-    pub fn tag_outside_fields(&mut self, of: Value) -> Result<bool, Wrong> {
+    pub fn tag_bytes(&mut self, of: Value) -> Result<TagBytes, Wrong> {
         let Some(member) = self.layout_member()? else {
-            return Ok(false);
+            return Ok(TagBytes::Unknown);
         };
         let Some(words) = self.layout_words(member)? else {
-            return Ok(false);
+            return Ok(TagBytes::Unknown);
         };
         let Some(laid) = self.laid(words, of, &mut Vec::new())? else {
-            return Ok(false);
+            return Ok(TagBytes::Unknown);
         };
-        Ok(!matches!(
-            self.layout_node(laid.value)?,
-            Some(LayoutNode::Niche { .. }) | None
-        ))
+        Ok(match self.layout_node(laid.value)? {
+            Some(LayoutNode::Niche { .. }) => TagBytes::Niche,
+            Some(_) => TagBytes::Outside,
+            None => TagBytes::Unknown,
+        })
     }
     /// Whether a type is known to be of class `ghost` or `tracked`.
     fn erased(&mut self, type_: Value) -> Result<bool, Wrong> {

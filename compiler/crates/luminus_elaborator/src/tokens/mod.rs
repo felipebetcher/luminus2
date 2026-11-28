@@ -73,7 +73,11 @@
 //! define a root; where none of those answers, every other does. A token
 //! above the address asked is cut down to it a step at a time, and pieces
 //! below it are mended where their shell is at it, each piece found at its
-//! own address (`pieces.rs`; `cut_down`, `mended_at`). A token in the
+//! own address (`pieces.rs`; `cut_down`, `mended_at`). An address that
+//! waits on a `match`, as it stands, through an equation in scope or
+//! through a token's, is answered under each constructor of the
+//! scrutinee, and what the cases find is taken apart in front by a
+//! `match` the search writes (`cases.rs`). A token in the
 //! content of an access in scope is reached by cutting the access
 //! (`opened_content`), and one in a field of a `tracked` value whose type
 //! leaves one constructor by its indices by taking the value apart in
@@ -137,6 +141,7 @@ use crate::roles::Role;
 use crate::unknowns::Purpose;
 
 mod address;
+mod cases;
 mod divided;
 mod facts;
 mod frozen;
@@ -150,6 +155,7 @@ mod sliced;
 mod viewed;
 
 use address::*;
+use cases::*;
 use facts::*;
 use frozen::*;
 use mend::*;

@@ -601,6 +601,81 @@ Section variant_cells.
       (split3_length _ _ _ _ (tagged_room R Rs w - ty_size T) HA HBlen) Hsize Hb Hg with "H").
   Qed.
 
+  (** * The start of a constructor in an empty cell *)
+
+  (** The whole access to an empty cell starts the constructor [T] of [v]:
+      the store of its tag in the [w] bytes at offset 0 cuts the cell into
+      the shell of [v] and the empty access to the record of [T]
+      ([language/memory.md], A variant in a cell). The shell of the model
+      names a value, not a constructor alone, so [v] is any value of the
+      constructor: [variant_mend_whole] mends to any value of it, and
+      [variant_uninit_mend_whole] mends back to [.Uninitialized]. *)
+  Lemma variant_start R Rs w Hw Hn tid E l (v : ctors_car R Rs) T (a : ty_car T) :
+    ↑histN ⊆ E → chosen R Rs v T a →
+    {{{ access (tagged R Rs w Hw Hn) l Uninit 1 }}}
+      store_word [ #l; #w; #(ctors_index R Rs v)] @ tid; E
+    {{{ RET #☠; variant_shell R Rs w Hw Hn l (Init v) 1 ∗
+        access T (l >> tagged_start R Rs w) Uninit 1 }}}.
+  Proof.
+    iIntros (HE Hc Φ) "H Post". have HT := chosen_in _ _ _ _ _ Hc.
+    set s := tagged_start R Rs w. set k := tagged_room R Rs w - ty_size T.
+    have Hs := tagged_start_ge R Rs w. have Hroom := tagged_room_ge R Rs w T HT.
+    have Hsize : ty_size (tagged R Rs w Hw Hn) = s + ty_size T + k.
+    { change (ty_size (tagged R Rs w Hw Hn)) with (tagged_size R Rs w).
+      rewrite tagged_size_room. lia. }
+    have HB : ∀ ws, (λ ws, ⌜length ws = ty_size T⌝)%I ws ⊢@{vProp}
+      ⌜length ws = ty_size T ∧ length (ty_empty T) = ty_size T ∧
+       length <$> ((λ h, replicate h (@blank mem_atom)) <$> ty_heights T) = ty_heights T⌝.
+    { iIntros (ws) "%H". iPureIntro. cbv beta.
+      split; [done|split; [apply ty_empty_size|apply blanks_heights]]. }
+    have Hg : ty_heights (tagged R Rs w Hw Hn) =
+      length <$> (replicate s (variant_top R Rs v) ++
+        ((λ g, g ++ variant_top R Rs v) <$>
+          raise (((λ h, replicate h (@blank mem_atom)) <$> ty_heights T) ++ replicate k [])
+          (max_heights (tagged_room R Rs w) (R :: Rs)))).
+    { symmetry.
+      change (ty_heights (tagged R Rs w Hw Hn)) with (tagged_heights R Rs w).
+      rewrite (tagged_heights_top R Rs w v) /tagged_base_heights !fmap_app !fmap_replicate
+        heights_top (raise_room_heights R Rs w T _ HT (blanks_heights (ty_heights T))).
+      done. }
+    rewrite access_uninit_owned /owned. iDestruct "H" as (Hp) "[(%ws & Hl & %Hlen) [Hf Hg]]".
+    iMod (fills_update _ _ ((replicate w 0 ++ replicate (s - w) 1) ++ ty_empty T ++
+      replicate k 1) with "Hf") as "Hf".
+    { change (ty_empty (tagged R Rs w Hw Hn)) with (replicate (tagged_size R Rs w) 1).
+      rewrite !length_app !length_replicate ty_empty_size tagged_size_room. lia. }
+    iMod (towers_update with "Hg") as "Hg"; [rewrite blanks_heights; exact Hg|].
+    have HA : ∀ ws, (λ ws, ⌜length ws = s⌝)%I ws ⊢@{vProp} ⌜length ws = s⌝.
+    { iIntros (ws') "%H". by iPureIntro. }
+    iDestruct (bi.equiv_entails_1_1 _ _ (owned_variant l 1 (λ ws, ⌜length ws = s⌝)%I _ s
+      (ty_size T) k _ _ _ _ _ _ (variant_top R Rs v) HA (head_fill_length R Rs w)
+      (length_replicate s (variant_top R Rs v)) HB (ty_heights_size T)
+      (room_heights_length R Rs w T HT)) with "[Hl Hf Hg]") as "(Hh & Ht & Hr & Hlift)".
+    { iFrame "Hf Hg". iExists ws. iFrame "Hl".
+      iExists (take s ws), (take (ty_size T) (drop s ws)), (drop (ty_size T) (drop s ws)).
+      rewrite !take_drop. cbv beta. iPureIntro. rewrite !length_take !length_drop.
+      split_and!; [done|lia..]. }
+    iDestruct "Hh" as "[(%wh & Hl & %Hwh) Hh]".
+    have Hw' : length (take w wh) = w by rewrite length_take; lia.
+    iDestruct (bi.equiv_entails_1_1 _ _ (cells_app l 1 (take w wh) (drop w wh)) with "[Hl]")
+      as "[Ht0 Hpad]";
+      [by rewrite take_drop|]. iEval (rewrite Hw') in "Hpad".
+    iDestruct (cells_vec_acc with "Ht0") as "[Ht0 Hclose]".
+    pose proof (store_int_spec tid E l (take w wh) (ctors_index R Rs v) HE) as Hstore.
+    rewrite Hw' in Hstore. iApply (Hstore with "Ht0"). iIntros "!> Ht0".
+    iDestruct ("Hclose" with "[] [] Ht0") as "Ht0".
+    { by rewrite length_fmap mem_int_length Hw'. }
+    { iPureIntro. apply mem_int_bytes. }
+    iApply "Post".
+    rewrite variant_shell_init (chosen_ctor_of _ _ _ _ _ Hc) /variant_parts /ctor_heights
+      (access_uninit_owned T).
+    iFrame "Hh Hr Hlift". iSplitR "Ht".
+    - iSplit; [done|]. iExists (tag_words w (ctors_index R Rs v) ++ drop w wh).
+      rewrite cells_app length_tag_words /tag_head /tag_words bytes_vals /tag_bytes
+        num_bytes_lit.
+      iFrame "Ht0 Hpad". iPureIntro. exists (drop w wh). rewrite length_drop. split; [done|lia].
+    - iSplit; [iPureIntro; by apply (variant_placed R Rs w Hw Hn)|]. iFrame "Ht".
+  Qed.
+
   (** * The levels on top of a run of cells *)
 
   (** A list of levels raised to its own heights is itself. *)

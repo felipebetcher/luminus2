@@ -46,7 +46,7 @@ use luminus_terms::{Class, Form, Known, Memory, Operation, Primitive, Read, Stat
 use crate::rules::check::Check;
 use crate::rules::count::Spot;
 use crate::rules::count::{Given, Obligation};
-use crate::rules::divided::{Divided, Whole};
+use crate::rules::divided::{Divided, Shelled, Whole};
 use crate::rules::parts::{PartAt, PartStep, Parts};
 use crate::rules::run::{Refusal, Wrong};
 use crate::rules::typed::{Expected, Fresh, Typed};
@@ -744,8 +744,9 @@ impl<'s> Check<'s> {
     }
 
     /// The parts of a shell: its cell type, address, content, part,
-    /// `taken` and `kept`; none for any other type.
-    pub fn shell_parts(&mut self, type_: Value) -> Result<Option<[Value; 6]>, Wrong> {
+    /// `taken`, `kept` and the family of the token it was cut from; none
+    /// for any other type.
+    pub fn shell_parts(&mut self, type_: Value) -> Result<Option<[Value; 7]>, Wrong> {
         Ok(match self.known_applied(type_)? {
             Some((
                 Known::Former {
@@ -753,11 +754,47 @@ impl<'s> Check<'s> {
                     ..
                 },
                 given,
-            )) if given.len() == 6 => {
-                Some([given[0], given[1], given[2], given[3], given[4], given[5]])
-            }
+            )) if given.len() == 7 => Some([
+                given[0], given[1], given[2], given[3], given[4], given[5], given[6],
+            ]),
             _ => None,
         })
+    }
+
+    /// The cell type, the address, the content and the part of a token
+    /// of `family` (`divided.rs`, `family_whole`), the family of a shell
+    /// or of an instance of `Shelled`; none where the family is no former
+    /// at its binders or the token is not of it.
+    ///
+    /// # Errors
+    ///
+    /// The bound of the check.
+    pub fn family_parts(&mut self, family: Value, token: Value) -> Rule<Option<[Value; 4]>> {
+        let shelled: Shelled = match self.family(family) {
+            Ok(shelled) => shelled,
+            Err(Refusal::Wrong(Wrong::Cut)) => return Ok(None),
+            Err(refusal) => return Err(refusal),
+        };
+        match self.family_whole(shelled, token) {
+            Ok(parts) => Ok(Some(parts)),
+            Err(Refusal::Wrong(Wrong::Cut)) => Ok(None),
+            Err(refusal) => Err(refusal),
+        }
+    }
+
+    /// Whether a shell's family is the one of `Access` (`divided.rs`,
+    /// `of_access`): the shell keeps what the cut of an access leaves,
+    /// the tag of a variant among it.
+    ///
+    /// # Errors
+    ///
+    /// The bound of the check.
+    pub fn shell_of_access(&mut self, family: Value) -> Rule<bool> {
+        match self.family::<4>(family) {
+            Ok(shelled) => Ok(self.of_access(shelled)),
+            Err(Refusal::Wrong(Wrong::Cut)) => Ok(false),
+            Err(refusal) => Err(refusal),
+        }
     }
 
     /// What a content is: `.Uninitialized` as none, `.Initialized(v)` as
@@ -791,10 +828,11 @@ impl<'s> Check<'s> {
         Ok(Some((number, fields)))
     }
 
-    /// Whether a part of an access is the whole: the default the former
-    /// of the access gives its part.
-    pub fn is_whole(&mut self, access: Value, part: Value) -> Rule<bool> {
-        let Value::Rigid(rigid) = self.weak_head(access)? else {
+    /// Whether a part of a token is the whole: the default the former of
+    /// the token gives its part, its first binder of the known `Part`
+    /// (`part_binder`). O(the binders before the part).
+    pub fn is_whole(&mut self, token: Value, part: Value) -> Rule<bool> {
+        let Value::Rigid(rigid) = self.weak_head(token)? else {
             return Ok(false);
         };
         let rigid = self.state.region.rigids[rigid.0];
@@ -802,8 +840,14 @@ impl<'s> Check<'s> {
             return Ok(false);
         };
         let declared = self.state.type_by_rule(&self.work, rigid.global())?;
+        let Some((place, _)) = self.part_binder(declared)? else {
+            return Ok(false);
+        };
+        if place >= arguments.count {
+            return Ok(false);
+        }
         let mut telescope = self.telescope(declared)?;
-        for at in 0..3 {
+        for at in 0..place {
             let given = self
                 .state
                 .region
@@ -901,20 +945,19 @@ impl<'s> Check<'s> {
     }
 
     /// Checks that a type stated for a piece of a cut, or found of a part
-    /// a mend takes, is the piece: of a cell, the access to the cell of
-    /// its field at the address, of the cell type, holding its value and
-    /// of the part; of a token, its type.
+    /// a mend takes, is the piece: of a cell, the token of the family at
+    /// the cell of its field at the address, of the cell type, holding its
+    /// value and of the part; of a token, its type.
     fn piece_stands(
         &mut self,
         stated: Value,
         piece: Piece,
+        family: Shelled,
         [of, at, part]: [Value; 3],
     ) -> Rule<()> {
         match piece {
             Piece::Cell { field, cell, value } => {
-                let Some([cell_type, address, content, held]) = self.access_parts(stated)? else {
-                    return Err(Wrong::Cut.into());
-                };
+                let [cell_type, address, content, held] = self.family_whole(family, stated)?;
                 match cell {
                     FieldCell::Type(cell) => self.fits_alone(cell, cell_type)?,
                     FieldCell::Mentions => self.cell_stands(of, field, cell_type)?,
@@ -1160,11 +1203,11 @@ impl<'s> Check<'s> {
     }
 
     /// Checks that a type stated for the shell of a cut is the shell of
-    /// the access: at its cell type, address, content and part, naming in
+    /// the token: at its cell type, address, content and part, naming in
     /// `taken`, in order, each token out that is not single. What it
-    /// keeps was read off it (`stated_kept`).
+    /// keeps and its family were read off it (`stated_shell`).
     fn shell_stands(&mut self, stated: Value, access: [Value; 4], named: &[Named]) -> Rule<()> {
-        let Some([cell, at, content, part, taken, _]) = self.shell_parts(stated)? else {
+        let Some([cell, at, content, part, taken, ..]) = self.shell_parts(stated)? else {
             return Err(Wrong::Cut.into());
         };
         let [of, address, held, whole] = access;
@@ -1216,8 +1259,10 @@ impl<'s> Check<'s> {
     ///
     /// `through` an instance of `Divisible`, the cut is of a token of its
     /// family, into the token at each field in the program at its part,
-    /// and no shell (`divided.rs`): it asks the instance after the type,
-    /// where nothing is counted, then the token.
+    /// and no shell (`divided.rs`); through one of `Shelled`, it is the
+    /// cut of an access with the family of the instance in the place of
+    /// `Access`, its pieces and its shell of that family. It asks the
+    /// instance after the type, where nothing is counted, then the token.
     pub fn cut(&mut self, node: Fresh, through: bool) -> PartStep<Cut> {
         // What it moves stands where it begins, not where its parts end.
         let place = self.count.place;
@@ -1253,15 +1298,13 @@ impl<'s> Check<'s> {
         Ok(())
     }
 
-    /// The tokens the cut of an access gives, against the type of the
-    /// pieces stated: each piece of `derived` at its binder, and the
-    /// shell, naming each token that is not single.
-    fn cut_stands(&mut self, stated: Value, access: Value) -> Rule<()> {
-        let Some(parts) = self.access_parts(access)? else {
-            return Err(Wrong::Mismatch.into());
-        };
-        let [of, at, content, part] = parts;
-        let whole = self.is_whole(access, part)?;
+    /// The tokens the cut of a token that holds its content gives,
+    /// against the type of the pieces stated: each piece of `derived` at
+    /// its binder, and the shell, naming each token that is not single.
+    /// The token is of the family the shell states: an access with no
+    /// instance, or of the family of the instance of `Shelled` it is cut
+    /// through (`divided.rs`).
+    fn cut_stands(&mut self, stated: Value, access: Value, through: Option<Shelled>) -> Rule<()> {
         let Value::TupleType(closure) = self.weak_head(stated)? else {
             return Err(Wrong::Cut.into());
         };
@@ -1269,7 +1312,22 @@ impl<'s> Check<'s> {
         // whole access to an empty cell, into an empty access to each
         // field of that constructor, its code the store of the tag
         // (`language/memory.md`, A variant in a cell).
-        let kept = self.stated_kept(closure)?;
+        let (kept, family) = self.stated_shell(closure)?;
+        let family = match through {
+            Some(through) => {
+                self.fits_alone(through.value(), family.value())?;
+                through
+            }
+            None if self.of_access(family) => family,
+            None => return Err(Wrong::Cut.into()),
+        };
+        let parts = match self.family_whole(family, access) {
+            Ok(parts) => parts,
+            Err(Refusal::Wrong(Wrong::Cut)) => return Err(Wrong::Mismatch.into()),
+            Err(refusal) => return Err(refusal),
+        };
+        let [of, at, content, part] = parts;
+        let whole = self.is_whole(access, part)?;
         if kept.is_some() && (!whole || self.content_value(content)? != Some(None)) {
             return Err(Wrong::Cut.into());
         }
@@ -1281,7 +1339,7 @@ impl<'s> Check<'s> {
         let mut named = Vec::new();
         for piece in derived {
             let binder = self.parameter(&telescope)?;
-            self.piece_stands(binder, piece, [of, at, part])?;
+            self.piece_stands(binder, piece, family, [of, at, part])?;
             let local = self.bind(&mut telescope)?;
             // A token is named at the type of its piece, which a cut below
             // the whole scales.
@@ -1293,18 +1351,22 @@ impl<'s> Check<'s> {
         self.shell_stands(shell, parts, &named)
     }
 
-    /// The constructor the shell of a stated cut keeps, its last binder:
-    /// none where it keeps none (`.None`). O(the binders).
-    fn stated_kept(&mut self, closure: crate::rules::value::Closure) -> Rule<Option<u32>> {
+    /// The constructor the shell of a stated cut keeps, its last binder,
+    /// none where it keeps none (`.None`), and the family it names.
+    /// O(the binders).
+    fn stated_shell(
+        &mut self,
+        closure: crate::rules::value::Closure,
+    ) -> Rule<(Option<u32>, Shelled)> {
         let mut telescope = self.telescope_of(closure)?;
         while telescope.given() + 1 < telescope.count() {
             self.bind(&mut telescope)?;
         }
         let shell = self.parameter(&telescope)?;
-        let Some([.., kept]) = self.shell_parts(shell)? else {
+        let Some([.., kept, family]) = self.shell_parts(shell)? else {
             return Err(Wrong::Cut.into());
         };
-        self.kept_constructor(kept)
+        Ok((self.kept_constructor(kept)?, self.family(family)?))
     }
 
     /// The number of the constructor a `kept` of a shell names: none for
@@ -1350,8 +1412,10 @@ impl<'s> Check<'s> {
     }
 
     /// The rule of a mend: the shell of a cut and a piece for each field
-    /// the cut gives give the access of the type it states, at the
-    /// shell's cell type, address and part. Where the content stated is
+    /// the cut gives give the token of the type it states, of the
+    /// shell's family (an access, or the token of a former cut through
+    /// its instance of `Shelled`), at the shell's cell type, address and
+    /// part. Where the content stated is
     /// the shell's, each piece is what the cut of that content gives, a
     /// token not single the one the shell names; otherwise the part is
     /// the whole and each piece is what the cut of the content stated
@@ -1395,21 +1459,28 @@ impl<'s> Check<'s> {
         }
         Ok(Mending {
             parts: whole,
+            family: None,
             derived: Vec::new(),
             known: Vec::new(),
             through: Some(Box::new((divided, fields))),
         })
     }
 
-    /// What a mend reads off its shell, against the access it states:
-    /// the pieces the cut gives, and the tokens the shell names of the
-    /// content it was cut from, by field.
+    /// What a mend reads off its shell, against the token it states, of
+    /// the shell's family: the pieces the cut gives, and the tokens the
+    /// shell names of the content it was cut from, by field. A shell is
+    /// made only by a cut, which took the instance its family asks.
     fn mend_stands(&mut self, access: Value, shell: Value, count: usize) -> Rule<Mending> {
-        let Some([of, at, content, part]) = self.access_parts(access)? else {
+        let Some([cell, address, held, shell_part, taken, kept, family]) =
+            self.shell_parts(shell)?
+        else {
             return Err(Wrong::Mismatch.into());
         };
-        let Some([cell, address, held, shell_part, taken, kept]) = self.shell_parts(shell)? else {
-            return Err(Wrong::Mismatch.into());
+        let family: Shelled = self.family(family)?;
+        let [of, at, content, part] = match self.family_whole(family, access) {
+            Ok(parts) => parts,
+            Err(Refusal::Wrong(Wrong::Cut)) => return Err(Wrong::Mismatch.into()),
+            Err(refusal) => return Err(refusal),
         };
         self.fits_alone(cell, of)?;
         self.fits_alone(address, at)?;
@@ -1455,6 +1526,7 @@ impl<'s> Check<'s> {
         }
         Ok(Mending {
             parts: [of, at, part],
+            family: Some(Box::new(family)),
             derived,
             known,
             through: None,
@@ -1487,7 +1559,8 @@ impl<'s> Check<'s> {
             return self.divided_piece(*divided, mending.parts, field, given.type_());
         }
         let expected = *mending.derived.get(position).ok_or(Wrong::Mend)?;
-        self.piece_stands(given.type_(), expected, mending.parts)?;
+        let family = *mending.family.as_deref().ok_or(Wrong::Mend)?;
+        self.piece_stands(given.type_(), expected, family, mending.parts)?;
         if let Piece::Token {
             field,
             value,
@@ -1542,8 +1615,17 @@ pub enum Cut {
         place: Spot,
         pieces: Typed,
         stated: Value,
-        instance: Option<(Typed, Divided)>,
+        instance: Option<(Typed, CutThrough)>,
     },
+}
+
+/// What the instance a cut is through tells: of `Divisible`, a cut with
+/// no shell; of `Shelled`, the cut of an access with the family of the
+/// instance in the place of `Access`.
+#[derive(Clone, Copy)]
+pub enum CutThrough {
+    Divided(Divided),
+    Shelled(Shelled),
 }
 
 impl crate::rules::undecided::sealed::Sealed for Cut {}
@@ -1603,14 +1685,17 @@ impl Parts for Cut {
             } => {
                 check.take(&part)?;
                 check.leave();
-                let divided = check.divided(part.type_())?;
+                let through = match check.shelled(part.type_())? {
+                    Some(shelled) => CutThrough::Shelled(shelled),
+                    None => CutThrough::Divided(check.divided(part.type_())?),
+                };
                 check.token_begins(stated)?;
                 let next = Self::Access {
                     node,
                     place,
                     pieces,
                     stated,
-                    instance: Some((part, divided)),
+                    instance: Some((part, through)),
                 };
                 Ok(PartStep::asks(Box::new(next), PartAt::Any))
             }
@@ -1624,10 +1709,13 @@ impl Parts for Cut {
                 check.take(&part)?;
                 check.leave();
                 match instance {
-                    Some((_, divided)) => {
+                    Some((_, CutThrough::Divided(divided))) => {
                         check.cut_through_stands(stated, part.type_(), divided)?
                     }
-                    None => check.cut_stands(stated, part.type_())?,
+                    Some((_, CutThrough::Shelled(shelled))) => {
+                        check.cut_stands(stated, part.type_(), Some(shelled))?
+                    }
+                    None => check.cut_stands(stated, part.type_(), None)?,
                 }
                 check.moved(place);
                 let [access, pieces] = [&part, &pieces].map(|part| check.here(part));
@@ -1652,13 +1740,14 @@ impl Parts for Cut {
     }
 }
 
-/// What a mend reads off its shell: the access's cell type, address and
-/// part, the pieces the cut gives, and the tokens the shell names of the
-/// content it was cut from, by field. Through an instance of
-/// `Divisible`, what it tells and the fields whose tokens the mend
-/// takes, the parts those of the token stated.
+/// What a mend reads off its shell: the token's cell type, address and
+/// part, the family of the shell, the pieces the cut gives, and the
+/// tokens the shell names of the content it was cut from, by field.
+/// Through an instance of `Divisible`, what it tells and the fields whose
+/// tokens the mend takes, the parts those of the token stated.
 pub struct Mending {
     parts: Whole,
+    family: Option<Box<Shelled>>,
     derived: Vec<Piece>,
     known: Vec<(u32, Named)>,
     through: Option<Box<Through>>,

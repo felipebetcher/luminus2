@@ -218,13 +218,20 @@ scope. There is one trait for each kind of move:
   the mend as it does for an access, and an instance is the assumption that
   its former is so cut. Only `memory.lus` writes its constructor, so an
   instance elsewhere is an `external`.
-- The cut by field with a shell, and its mend, of a former other than
-  `Access` whose token holds the content of its cell: the shell keeps what
-  no field gives, the erased fields of the content, so the mend gives the
-  content back whole, as an access's does. A token with no content leaves
-  nothing for a shell, and its cut is `Divisible`'s. The cut of an `Access`
-  by field, and its mend with the shell, are built into the checker
-  ([What is built in](memory.md#what-is-built-in)).
+- **`Shelled(Token)`**: the cut by field with a shell, and its mend, of a
+  former other than `Access` whose token holds the content of its cell,
+  over the token as a function of its cell's type, address, content and
+  part. The token is cut as an access is, into the token of the family at
+  each field in the program, the `tracked` fields of the content and a
+  `Shell` that names the family: the shell keeps what no field gives, the
+  erased fields of the content, so the mend gives the content back whole,
+  as an access's does, and gives a token of the family the shell names.
+  The trait has no field and an instance elsewhere is an `external`, as
+  `Divisible`'s. A token with no content leaves nothing for a shell, and
+  its cut is `Divisible`'s. The cut of an `Access` by field, and its mend
+  with the shell, are built into the checker
+  ([What is built in](memory.md#what-is-built-in)), with no instance: the
+  family of a `Shell` is the access's where none is written.
 - The cut of an array by range and by cell, and its mend.
 
 A token holds no more than its type where its former is declared to have one

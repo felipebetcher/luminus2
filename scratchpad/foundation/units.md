@@ -195,6 +195,11 @@ check comes first:
   its tests runs at most `LUMINUS_THREADS` threads at work, the cores by
   default: give a net over every program a share of them where others
   are at work (`LUMINUS_THREADS=4 nice -n 10 cargo test ...`).
+- Start no session of your own that builds or tests (a delegate, a
+  subagent with a checkout). How many sessions are at work on this
+  machine is the coordinator's count, kept to what the machine holds,
+  and each one you start is one it did not count. A subagent that only
+  reads, for research or a search over the code, is fine.
 - The shell is zsh: quote a pattern (`grep --include='*.rs'`), and there
   is no `timeout`.
 

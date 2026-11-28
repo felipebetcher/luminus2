@@ -290,6 +290,10 @@ logs! {
     /// The cells of the locals with an address in scope, by their
     /// address, which their name stands for (`cells.rs`).
     cells: Keyed<Local, crate::cells::Cell>,
+    /// The erased fields a start gave a value, by the shell of the start:
+    /// each field's number and the local with no name that holds its
+    /// value, which the mend takes where it is in scope (`starts.rs`).
+    started: Keyed<Local, Vec<(u32, Local)>>,
     /// The hypotheses of the scope, by the head of their type
     /// (`unify.rs`, `Hypotheses`).
     hypotheses: crate::unify::Hypotheses,
