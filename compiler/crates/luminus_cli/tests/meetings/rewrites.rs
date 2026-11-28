@@ -474,8 +474,9 @@ fn is_function(statement: Statement<'_>, value: luminus_syntax::Node) -> bool {
 }
 
 /// Whether a stated type is a function type: written so, or the name of a
-/// definition of the file whose value is one, through names that name
-/// names, at most once for each statement of the file.
+/// definition of the file whose value is one, or a block whose value is
+/// one, through names that name names and blocks, at most once for each
+/// statement of the file.
 fn function_type(
     tree: &SyntaxTree,
     statement: Statement<'_>,
@@ -491,6 +492,40 @@ fn function_type(
         let name = match statement.expression(node) {
             Expression::Function { body: None, .. } => return true,
             Expression::Name(name) => statement.token_text(name),
+            // A block is its value, or what a binding of it gives the
+            // name its value is.
+            Expression::Block {
+                items,
+                has_value: true,
+            } => {
+                let items: Vec<luminus_syntax::Node> = items.collect();
+                let Some((&value, statements)) = items.split_last() else {
+                    return false;
+                };
+                let bound = match statement.expression(value) {
+                    Expression::Name(name) => {
+                        let name = statement.token_text(name);
+                        statements
+                            .iter()
+                            .rev()
+                            .find_map(|&item| match statement.statement(item) {
+                                StatementForm::Binding { pattern, value, .. }
+                                    if matches!(
+                                        statement.pattern(pattern),
+                                        luminus_syntax::Pattern::Name(token)
+                                            if statement.token_text(token) == name
+                                    ) =>
+                                {
+                                    Some(value)
+                                }
+                                _ => None,
+                            })
+                    }
+                    _ => None,
+                };
+                node = form(statement, bound.unwrap_or(value));
+                continue;
+            }
             _ => return false,
         };
         let Some((other, value)) =
