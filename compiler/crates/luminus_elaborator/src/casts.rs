@@ -225,7 +225,6 @@ fn cast_over<'s>(
 /// a function type and of a function, and bound with its type.
 fn family_of(check: &mut Elaborator<'_>, of: Value, whole: Value, leaf: Value) -> Elab<Typed> {
     let began = check.began();
-    let depth = check.elaboration.scope.len();
     let family_type = crate::signatures::function_type_driven(
         check,
         1,
@@ -243,7 +242,6 @@ fn family_of(check: &mut Elaborator<'_>, of: Value, whole: Value, leaf: Value) -
         |check, _, local| check.elaboration.enter(None, local),
         |check, _| sort(check, None, false),
     );
-    check.elaboration.leave(depth);
     let (family_type, _) = family_type?;
     let asked = check.as_expected(&family_type)?;
     let family = crate::functions::function_driven(
@@ -262,7 +260,6 @@ fn family_of(check: &mut Elaborator<'_>, of: Value, whole: Value, leaf: Value) -
             Ok(crate::expression::by_rule(check, typed, result)??)
         },
     );
-    check.elaboration.leave(depth);
     with_its_type(check, family?, &began)
 }
 

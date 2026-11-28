@@ -282,8 +282,7 @@ fn pieces_type(
     let bound = std::cell::RefCell::new(Vec::with_capacity(pieces.len()));
     let types = std::cell::RefCell::new(Vec::with_capacity(pieces.len()));
     let count = pieces.len() + 1;
-    let depth = check.elaboration.scope.len();
-    let typed = crate::signatures::tuple_type_driven(
+    crate::signatures::tuple_type_driven(
         check,
         count,
         |check, position, _| {
@@ -320,9 +319,7 @@ fn pieces_type(
             check.elaboration.enter_marked(None, variable, None);
             bound.borrow_mut().push(variable);
         },
-    );
-    check.elaboration.leave(depth);
-    typed
+    )
 }
 
 /// A cut of a token, written in front of the statement in work: the

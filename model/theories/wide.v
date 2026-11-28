@@ -347,10 +347,31 @@ Section stores.
   Qed.
 End stores.
 
+(** The number a load reads fixes its bytes, at every width: bytes each
+    below [256] are the bytes of the number they are, lowest first. So
+    where [load_int] reads [n] from [k] cells of numbers, they hold the
+    [k] low bytes of [n]. *)
+Lemma le_num_bytes_of (ns : list Z) :
+  Forall (λ n, 0 ≤ n < 256)%Z ns →
+  ns = (λ j, byte_of (le_num ns) j) <$> seq 0 (length ns).
+Proof.
+  induction 1 as [|n ns Hn _ IH]; [done|].
+  change (length (n :: ns)) with (S (length ns)).
+  change (le_num (n :: ns)) with (n + 256 * le_num ns)%Z.
+  rewrite -cons_seq fmap_cons. f_equal.
+  - rewrite /byte_of /= Z.div_1_r Z.mul_comm Z_mod_plus_full. by rewrite Z.mod_small.
+  - rewrite {1}IH -fmap_S_seq -list_fmap_compose. apply list_fmap_ext.
+    intros i j _. rewrite /= /byte_of Nat2Z.inj_succ Z.pow_succ_r; [|lia].
+    rewrite -Z.div_div; [|lia|apply Z.pow_pos_nonneg; lia].
+    rewrite Z.mul_comm Z.div_add; [|lia]. rewrite (Z.div_small n 256); [|lia].
+    by rewrite Z.add_0_l.
+Qed.
+
 Print Assumptions load_int_spec.
 Print Assumptions store_int_spec.
 Print Assumptions store_ref_spec.
 Print Assumptions load_ref_spec.
 Print Assumptions load_ref_zero.
 Print Assumptions le_num_bytes.
+Print Assumptions le_num_bytes_of.
 Print Assumptions freeze_spec.

@@ -1184,7 +1184,7 @@ fn result_type(check: &mut Elaborator<'_>, meeting: usize) -> Elab<Typed> {
     // The opened parts are binders of the tuple type, entered in the scope
     // after the written names, the value and what is handed.
     let opened_from = depth + written.len() + 1 + handed.len();
-    let typed = crate::signatures::tuple_type_driven(
+    crate::signatures::tuple_type_driven(
         check,
         first + crosses.len(),
         |check, position, _| {
@@ -1239,9 +1239,7 @@ fn result_type(check: &mut Elaborator<'_>, meeting: usize) -> Elab<Typed> {
         },
         |_, _, _, _| Ok(DefaultPart::Written),
         |check, _, local| check.elaboration.enter(None, local),
-    );
-    check.elaboration.leave(depth);
-    typed
+    )
 }
 
 /// What an end gives once its meeting is decided, where it stood: its

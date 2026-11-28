@@ -64,7 +64,11 @@
 //! leave it open share the token that covers their addresses, a half
 //! each, before any move is written (`search_call`, `shared`). Where no
 //! token answers and the scope contradicts, the contradiction answers
-//! (`Found::Refuted`). A content
+//! (`Found::Refuted`), and so where a token is in doubt or an address is
+//! proved the same by no more than decided equality, which proves any two
+//! one there (`language/tokens.md`, Where the hypotheses contradict): no
+//! token is taken, and the answer is written at the type of such a token,
+//! which fixes what the request leaves open. A content
 //! `.Uninitialized` asked of one of class `free` is forgotten first, and
 //! of one used once is LUS4006. Where no access answers a request that
 //! leaves its part open, a fact at the address does, of the former the
@@ -267,14 +271,24 @@ pub(crate) fn choosing(check: &mut Elaborator<'_>, type_: Value) -> Elab<Vec<usi
 }
 
 /// How a request is asked: whether moves may be written in front of its
-/// statement, the local a meeting is given and does not search for, and
-/// whether it is a meeting's, where what each path leaves is compared by
-/// `meetings.rs` and the content asked chooses nothing.
+/// statement, the local a meeting is given and does not search for, the
+/// tokens the requests of its call answered before it took, which none
+/// answers again, and whether it is a meeting's, where what each path
+/// leaves is compared by `meetings.rs` and the content asked chooses
+/// nothing.
 #[derive(Clone, Copy)]
-pub(super) struct Asking {
+pub(super) struct Asking<'t> {
     pub(super) moves: bool,
     pub(super) given: Option<Local>,
+    pub(super) taken: &'t [Held],
     pub(super) meeting: bool,
+}
+
+impl Asking<'_> {
+    /// Whether a token in hand is a candidate of the request.
+    pub(super) fn candidate(&self, held: &Held) -> bool {
+        Some(held.local) != self.given && !self.taken.iter().any(|other| same_token(other, held))
+    }
 }
 
 /// A token type read by its former.
@@ -349,8 +363,10 @@ impl CallInWork {
 #[derive(Clone)]
 pub(super) enum Answer {
     Held(Held),
-    /// None, in a scope that contradicts: the contradiction answers.
-    Refuted,
+    /// None, in a scope that contradicts: the contradiction answers, at
+    /// the type of a token whose address only decided equality proved the
+    /// same where there is one (`Found::Refuted`).
+    Refuted(Option<Value>),
     /// A fact, copied: no use is counted of it.
     Fact(Value),
     Waits,
@@ -567,7 +583,13 @@ pub(crate) fn search_call(check: &mut Elaborator<'_>, node: Node) -> Elab<()> {
     // addresses.
     for index in 0..asked.len() {
         if answers[index].is_none() && part_fixed_at_address(check, asked[index].1)? {
-            answers[index] = Some(answered(check, node, asked[index].1, &taken)?);
+            // It is answered by a piece of exactly its part, which the
+            // call takes: no later request reads it again.
+            let answer = answered(check, node, asked[index].1, &taken)?;
+            if let Answer::Held(held) = &answer {
+                taken.push(held.clone());
+            }
+            answers[index] = Some(answer);
         }
     }
     shared(check, node, &asked, &mut answers)?;
@@ -793,7 +815,7 @@ fn answered(check: &mut Elaborator<'_>, node: Node, type_: Value, taken: &[Held]
         Found::Fact(value) => Answer::Fact(value),
         Found::Waits => Answer::Waits,
         Found::Built => Answer::Built,
-        Found::Refuted => Answer::Refuted,
+        Found::Refuted(at) => Answer::Refuted(at),
         Found::Missing(_) => return Err(luminus_kernel::Wrong::Malformed.into()),
     })
 }
@@ -939,17 +961,24 @@ pub(crate) fn answered_last(
         None => Ok(None),
         Some((_, Answer::Held(held))) => written(check, &held).map(Some),
         Some((_, Answer::Fact(value))) => Ok(Some(check.written_typed(value)?)),
-        // A hole the contradiction decides, at the end of the statement
-        // or of the definition, where what its type leaves open is fixed.
-        Some((_, Answer::Refuted)) => Ok(Some(
-            crate::expression::unknown_at(
+        // A hole the contradiction decides where the call stands, so a
+        // step after it reads a token and no unknown; where what its type
+        // leaves open is not fixed yet, at the end of the statement or of
+        // the definition.
+        Some((_, Answer::Refuted(at))) => {
+            let type_ = at.unwrap_or(parameter.expected.type_());
+            let asked = check.as_type(type_)?;
+            let (hole, typed) = crate::expression::unknown_at(
                 check,
-                parameter.expected,
+                asked,
                 at_node(node),
                 Purpose::Hole { owed: None },
-            )?
-            .1,
-        )),
+            )?;
+            if !check.holds_unknown(type_)? {
+                crate::deciders::contradicted(check, hole, type_, at_node(node))?;
+            }
+            crate::expression::checked(check, node, typed, parameter.expected).map(Some)
+        }
         Some((_, Answer::Built)) => {
             crate::statements::block_value(check, node, None, Some(parameter.expected)).map(Some)
         }
@@ -984,8 +1013,11 @@ pub(super) enum Found {
     Missing(Option<crate::names::Place>),
     /// No token answers, and the hypotheses in scope contradict: the
     /// contradiction is a value of every type (`language/syntax.md`, A
-    /// branch that contradicts).
-    Refuted,
+    /// branch that contradicts). Where a token's address was proved the
+    /// same by no more than decided equality, it is written at that
+    /// token's type, which fixes what the request leaves open as a token
+    /// found does, and no token is taken.
+    Refuted(Option<Value>),
 }
 
 /// What answers a request that waited, at the end of its statement.
@@ -1006,7 +1038,7 @@ pub(crate) fn settled(
     match find(check, node, type_, false)? {
         Found::Token(held) => Ok(Some(Settled::Token(held.local, held.path))),
         Found::Fact(value) => Ok(Some(Settled::Fact(value))),
-        Found::Waits | Found::Built | Found::Missing(_) | Found::Refuted => Ok(None),
+        Found::Waits | Found::Built | Found::Missing(_) | Found::Refuted(_) => Ok(None),
     }
 }
 
@@ -1031,6 +1063,7 @@ pub(crate) fn answer(
             Asking {
                 moves: true,
                 given,
+                taken: &[],
                 meeting: true,
             },
         )?,
@@ -1042,7 +1075,9 @@ pub(crate) fn answer(
     };
     Ok(match found {
         Found::Token(held) => Some(held),
-        Found::Fact(_) | Found::Waits | Found::Built | Found::Missing(_) | Found::Refuted => None,
+        Found::Fact(_) | Found::Waits | Found::Built | Found::Missing(_) | Found::Refuted(_) => {
+            None
+        }
     })
 }
 
@@ -1052,7 +1087,9 @@ pub(crate) fn answer(
 pub(crate) fn found(check: &mut Elaborator<'_>, node: Node, type_: Value) -> Elab<Option<Held>> {
     Ok(match find(check, node, type_, true)? {
         Found::Token(held) => Some(held),
-        Found::Fact(_) | Found::Waits | Found::Built | Found::Missing(_) | Found::Refuted => None,
+        Found::Fact(_) | Found::Waits | Found::Built | Found::Missing(_) | Found::Refuted(_) => {
+            None
+        }
     })
 }
 
@@ -1096,6 +1133,7 @@ pub(super) fn find_among(
             Asking {
                 moves,
                 given: None,
+                taken,
                 meeting: false,
             },
         ),
@@ -1119,7 +1157,7 @@ pub(super) fn find_among(
     match found {
         // None answers: a value the module may build is built.
         Found::Missing(_) if moves && buildable(check, type_)? => Ok(Found::Built),
-        Found::Missing(_) if contradicts(check, node)? => Ok(Found::Refuted),
+        Found::Missing(_) if contradicts(check, node)? => Ok(Found::Refuted(None)),
         Found::Missing(went) => {
             let (live, _) = candidates(check, asked.key())?;
             let request = crate::printer::printed(check, type_);
@@ -1146,9 +1184,12 @@ pub(super) fn find_among(
 }
 
 /// Whether the hypotheses in scope contradict: decided arithmetic or
-/// decided equality proves `Empty` where the search stands. Asked only
-/// where no token answers, so it costs nothing where one does.
-pub(super) fn contradicts(check: &mut Elaborator<'_>, node: Node) -> Elab<bool> {
+/// decided equality proves `Empty` where the search stands. There no
+/// value reaches, and the search does nothing (`language/tokens.md`,
+/// Where the hypotheses contradict). Asked only where it would change
+/// what is done: no token answers, one is in doubt, or an address is
+/// proved the same by no more than decided equality (`address.rs`).
+pub(crate) fn contradicts(check: &mut Elaborator<'_>, node: Node) -> Elab<bool> {
     let decided = check.aside(|check| {
         let Some(empty) = crate::contents::library_value(check, Role::Empty, &[])? else {
             return Ok::<_, Stop>(false);

@@ -1552,7 +1552,7 @@ by rows, at a sort too, `cast` and `ap`, a `match` on a proof by its
 indices, the hypotheses of a branch, a class of a quotient, the equality
 of two and a `match` on one that gives data, and rule 4. Not there yet: a
 cast on a constructor of a `type` with an index whose indices do not
-convert, which waits; what an `Equal` stands for kept across its
+convert, which waits, but for a field of it (`cast.rs`, `cast_projected`); what an `Equal` stands for kept across its
 openings.
 The rules of computation are there, a number in a left side, a list
 written in one and a closed `Natural` read as a constructor included, and

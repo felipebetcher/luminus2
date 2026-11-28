@@ -861,7 +861,6 @@ pub(crate) fn unapplied<'s>(
             })
         },
     );
-    check.elaboration.leave(depth);
     lambda.map(Some)
 }
 
@@ -2306,6 +2305,10 @@ pub(crate) enum Operand {
     /// No part: the binder is left out, as a call that does not give it
     /// leaves it, at the node it is blamed at.
     LeftOut(Node),
+    /// A value the checker wrote, written back where the binder that
+    /// takes it stands and at its type (`Check::written_operand`), with
+    /// the node it is blamed at.
+    Value { node: Node, value: Value },
     /// The tuple of values the checker read, at the type of the binder,
     /// with the node it is blamed at: the opened parts a loop's call gives
     /// (`heads.rs`).
@@ -2319,6 +2322,7 @@ impl Operand {
             Self::Node(node)
             | Self::Walked { node, .. }
             | Self::LeftOut(node)
+            | Self::Value { node, .. }
             | Self::Values { node, .. } => *node,
         }
     }
@@ -2469,7 +2473,7 @@ fn fill_and_call(
         .map(|operand| match operand {
             None | Some(Operand::LeftOut(_)) => true,
             Some(Operand::Node(entry)) => left_out(check, Some(*entry)),
-            Some(Operand::Walked { .. } | Operand::Values { .. }) => false,
+            Some(Operand::Walked { .. } | Operand::Value { .. } | Operand::Values { .. }) => false,
         })
         .collect();
     let last = crate::tokens::given_last(check, &telescope, &left_out)?;
@@ -2502,6 +2506,13 @@ fn operand_answer(
         Some(Operand::Node(entry)) => argument(check, node, Some(entry), parameter, sign),
         Some(Operand::Walked { node: at, part }) => {
             stand_at(check, at_node(at));
+            checked(check, at, part, parameter.expected).map(Answer::from)
+        }
+        Some(Operand::Value { node: at, value }) => {
+            stand_at(check, at_node(at));
+            let type_ = parameter.expected.type_();
+            let part = check
+                .walked_apart(|check| Ok::<_, Stop>(check.written_operand(value, Some(type_))?))?;
             checked(check, at, part, parameter.expected).map(Answer::from)
         }
         Some(Operand::Values { node: at, values }) => {

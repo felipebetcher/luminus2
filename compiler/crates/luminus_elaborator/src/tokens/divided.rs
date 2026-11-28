@@ -224,8 +224,7 @@ fn piece_types(
 /// The tuple type of the pieces, written through the rule of a tuple
 /// type.
 fn tuple_of(check: &mut Elaborator<'_>, types: &[Value]) -> Elab<Typed> {
-    let depth = check.elaboration.scope.len();
-    let typed = crate::signatures::tuple_type_driven(
+    crate::signatures::tuple_type_driven(
         check,
         types.len(),
         |check, position, _| {
@@ -238,7 +237,5 @@ fn tuple_of(check: &mut Elaborator<'_>, types: &[Value]) -> Elab<Typed> {
         },
         |_, _, _, _| Ok(luminus_kernel::DefaultPart::Written),
         |check, _, variable| check.elaboration.enter_marked(None, variable, None),
-    );
-    check.elaboration.leave(depth);
-    typed
+    )
 }

@@ -15,13 +15,9 @@ pub(super) fn by_address(
     node: Node,
     (type_, asked): (Value, &Asked),
     at: usize,
-    asking: Asking,
+    asking: Asking<'_>,
 ) -> Elab<Found> {
-    let Asking {
-        moves,
-        given,
-        meeting,
-    } = asking;
+    let Asking { moves, meeting, .. } = asking;
     let address = asked.arguments[at];
     if is_open(check, address)? {
         return Ok(Found::Waits);
@@ -33,7 +29,7 @@ pub(super) fn by_address(
         overlapping,
         mut doubt,
         spent,
-    } = compared(check, node, asked, at, given)?;
+    } = compared(check, node, asked, at, &asking)?;
     // A token that holds some of the cells asked and others is cut at the
     // edges of what is asked, and its piece inside is mended with the
     // others; one whose edges are not decided is in doubt.
@@ -112,7 +108,7 @@ pub(super) fn by_address(
     }
     // An address that waits on a `match` is answered under each case.
     if same.is_empty() && moves {
-        match under_each_case(check, node, type_, asked, at, given)? {
+        match under_each_case(check, node, type_, asked, at, &asking)? {
             Cased::Token(held) => same.push((held, None, true)),
             Cased::Missing => return Ok(Found::Missing(None)),
             Cased::Not => {}
@@ -152,6 +148,11 @@ pub(super) fn by_address(
     // scope, names no piece of it.
     if same.iter().any(|(_, _, kept)| *kept) {
         same.retain(|(_, _, kept)| *kept);
+    } else if contradicts(check, node)? {
+        // Every address is proved the same by no more than decided
+        // equality, which proves any two one where the scope contradicts:
+        // the contradiction answers, and no token is taken.
+        return Ok(Found::Refuted(Some(same[0].0.type_)));
     }
     if same.len() > 1 && asked.roles.part.is_none() {
         return Err(several(check, node, same.iter().map(|(held, _, _)| held)));
@@ -192,18 +193,19 @@ struct Compared {
 
 /// The tokens of the class of the address asked compared with it; where
 /// none of them is at or above it, every other token of the former,
-/// which only decided equality can prove the same. `given` is a local a
-/// meeting is given and does not compare. O(the tokens of the former).
+/// which only decided equality can prove the same. A token that is no
+/// candidate of the request is not compared (`Asking::candidate`).
+/// O(the tokens of the former).
 fn compared(
     check: &mut Elaborator<'_>,
     node: Node,
     asked: &Asked,
     at: usize,
-    given: Option<Local>,
+    asking: &Asking<'_>,
 ) -> Elab<Compared> {
     let address = asked.arguments[at];
     let (mut live, mut spent) = at_class(check, asked.key(), address)?;
-    live.retain(|held| Some(held.local) != given);
+    live.retain(|held| asking.candidate(held));
     let mut same = Vec::new();
     let mut below = Vec::new();
     let mut covered = Vec::new();
@@ -225,7 +227,7 @@ fn compared(
     }
     if same.is_empty() && below.is_empty() {
         let (live, others) = candidates(check, asked.key())?;
-        for held in live.into_iter().filter(|held| Some(held.local) != given) {
+        for held in live.into_iter().filter(|held| asking.candidate(held)) {
             if seen.contains(&(held.local, held.path.clone())) {
                 continue;
             }
@@ -265,7 +267,18 @@ pub(super) fn mended_below(
         mut covered,
         overlapping,
         ..
-    } = compared(check, node, asked, at, None)?;
+    } = compared(
+        check,
+        node,
+        asked,
+        at,
+        &Asking {
+            moves: true,
+            given: None,
+            taken: &[],
+            meeting: false,
+        },
+    )?;
     for held in overlapping {
         match super::sliced::inside(check, node, asked, at, held)? {
             Some(Ok(piece)) => covered.push(piece),

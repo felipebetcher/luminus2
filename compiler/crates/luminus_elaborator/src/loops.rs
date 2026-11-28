@@ -646,7 +646,7 @@ fn result_type<'s>(
     let level = WriterLevel::now(check);
     let first = fields.len();
     let count = first + carried.len();
-    let typed = crate::signatures::tuple_type_driven(
+    crate::signatures::tuple_type_driven(
         check,
         count,
         |check, position, _| {
@@ -668,9 +668,7 @@ fn result_type<'s>(
         },
         |_, _, _, _| Ok(DefaultPart::Written),
         |check, _, local| check.elaboration.enter(None, local),
-    );
-    check.elaboration.leave(depth);
-    typed
+    )
 }
 
 /// The part in work whose end the block, `match` or loop at `node` is.
@@ -1505,7 +1503,6 @@ fn join_in<'s>(
             })
         },
     );
-    check.elaboration.leave(inside);
     let in_work = check.elaboration.context.pop::<InWork>();
     let function = match function {
         Ok(function) => function,
@@ -1768,7 +1765,6 @@ fn followed<'s>(
 /// The tuple type of the parts of what a loop carries, each erased, at
 /// its type at the entry: the type of its opened binder (`heads.rs`).
 fn opened_tuple(check: &mut Elaborator<'_>, types: &[Value]) -> Elab<Value> {
-    let depth = check.elaboration.scope.len();
     let typed = crate::signatures::tuple_type_driven(
         check,
         types.len(),
@@ -1783,7 +1779,6 @@ fn opened_tuple(check: &mut Elaborator<'_>, types: &[Value]) -> Elab<Value> {
         |_, _, _, _| Ok(DefaultPart::Written),
         |check, _, local| check.elaboration.enter(None, local),
     );
-    check.elaboration.leave(depth);
     Ok(check.value(&typed?)?)
 }
 
@@ -1866,7 +1861,6 @@ fn part_unknowns(
                 Ok(check.written_typed(type_)?)
             },
         );
-        check.elaboration.leave(depth);
         let expected = check.as_expected(&typed?.0)?;
         let (unknown, hole) = crate::expression::unknown_at(
             check,
@@ -2128,7 +2122,6 @@ fn signature<'s>(
             None => rebinding.written(check, result, level, layout.given()),
         },
     );
-    check.elaboration.leave(depth);
     let typed = typed?.0;
     let opened = match (opened.get(), gate) {
         (Some(binder), Some(gate)) => Some((binder, gate)),
@@ -2161,7 +2154,6 @@ fn entry_invariants<'s>(
     }
     let source = SourceBinders::new(check, invariants);
     let rebinding = Rebinding::of(check, written, false, &[])?;
-    let depth = check.elaboration.scope.len();
     let level = WriterLevel::now(check);
     let count = written.len() + invariants.len();
     // The tuple's type, and the tuple, are settled before the body: what
@@ -2204,7 +2196,6 @@ fn entry_invariants<'s>(
             None => source.bound(check, position - written.len(), local),
         },
     );
-    check.elaboration.leave(depth);
     let typed = typed?;
     let shape = check.value(&typed)?;
     let expected = check.as_expected(&typed)?;
@@ -2980,7 +2971,6 @@ fn label_signature<'s>(
         given.push((handed.name, check.local_type(local)));
     }
     let rebinding = Rebinding::of(check, written, true, carried)?;
-    let depth = check.elaboration.scope.len();
     let level = WriterLevel::now(check);
     let typed = crate::signatures::function_type_driven(
         check,
@@ -3002,7 +2992,6 @@ fn label_signature<'s>(
         |check, position, local| check.elaboration.enter(given[position].0, local),
         |check, _| Ok(check.written_typed(result)?),
     );
-    check.elaboration.leave(depth);
     Ok(typed?.0)
 }
 
@@ -3384,7 +3373,6 @@ fn recursive_join<'s>(
         |check, _, asked| front::body(check, (asked, None), |check| self::body(check, body, asked)),
     );
     check.elaboration.context.pop::<Recursive>();
-    check.elaboration.leave(depth);
     let function = match function {
         Ok(function) => function,
         Err(stop) => {
