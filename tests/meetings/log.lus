@@ -1,0 +1,85 @@
+// A log where paths meet (syntax.md, Where paths meet, Logs): where the
+// ends of a `match` leave its index different, it comes out as
+// `join(t, entry)`, `t` the index where the paths began and `entry` what
+// each path added.
+#[log(done = opposite(list_monoid()))]
+external Journal: function (done: List(u64)) -> tracked Type;
+external record: function (event: u64, done: List(u64) = _, journal: Journal(done) = _)
+    -> (journal: Journal(.Prepend(event, done)));
+Choice = free type { Left, Right };
+logged = function (c: Choice, done: ghost List(u64), journal: Journal(done))
+    -> (did: ghost List(u64) = _, journal: Journal(append(did, done)) = _) {
+    match c {
+        .Left { record(event = 1); }
+        .Right { record(event = 2); record(event = 3); }
+    };
+    (did = _, journal = _)
+};
+// A path that adds nothing adds the unit; on a scrutinee that is no
+// variable the entries are an erased part.
+external pick: function (n: u64) -> Choice;
+sometimes = function (n: u64, done: ghost List(u64), journal: Journal(done))
+    -> (did: ghost List(u64) = _, journal: Journal(append(did, done)) = _) {
+    match pick(n) {
+        .Left { record(event = n); }
+        .Right { }
+    };
+    (did = _, journal = _)
+};
+// What every path added alike is kept, as any part.
+alike = function (c: Choice, done: ghost List(u64), journal: Journal(done))
+    -> (journal: Journal(.Prepend(7, done))) {
+    match c {
+        .Left { record(event = 7); }
+        .Right { record(event = 7); }
+    };
+    (journal = _)
+};
+// A log that grows at its end, by `list_monoid` itself: a path that adds
+// nothing holds the start by the law of the unit on the right.
+#[log(items = list_monoid())]
+external Bag: function (items: List(u64)) -> tracked Type;
+external add: function (item: u64, items: List(u64) = _, bag: Bag(items) = _)
+    -> (bag: Bag(append(items, .Prepend(item, .Nil))));
+filled = function (n: u64, items: ghost List(u64), bag: Bag(items))
+    -> (more: ghost List(u64) = _, bag: Bag(append(items, more)) = _) {
+    match pick(n) {
+        .Left { add(item = n); add(item = n); }
+        .Right { }
+    };
+    (more = _, bag = _)
+};
+// A token no path began with has no start: its index is a part as any
+// other.
+external fresh: function (event: u64) -> (journal: Journal(.Prepend(event, .Nil)));
+made = function (c: Choice) -> (journal: Journal(_) = _) {
+    match c {
+        .Left { fresh(event = 1); }
+        .Right { fresh(event = 2); record(event = 3); }
+    };
+    (journal = _)
+};
+// The exits of a loop meet as the ends of a `match` do: the start is
+// the index where the loop is entered.
+exits = function (limit: u64, done: ghost List(u64), journal: Journal(done))
+    -> (did: ghost List(u64) = _, journal: Journal(append(did, done)) = _) {
+    counted: u64 = 0;
+    loop again {
+        .Yes = counted < limit else { .No { record(event = 1); } };
+        match pick(n = counted) {
+            .Left { record(event = 2); record(event = 3); again.break() }
+            .Right { mutable counted = counted + 1; again() }
+        }
+    };
+    (did = _, journal = _)
+};
+// A path whose index does not hold `done` under its entries is LUS2001.
+external reset: function (done: List(u64) = _, journal: Journal(done) = _) -> (journal: Journal(List.Nil));
+lost = function (c: Choice, done: ghost List(u64), journal: Journal(done))
+    -> (did: ghost List(u64) = _, journal: Journal(append(did, done)) = _) {
+    match c {
+        .Left { record(event = 1); }
+        .Right { reset(); } //~ ERROR LUS2001
+    };
+    (did = _, journal = _)
+};
