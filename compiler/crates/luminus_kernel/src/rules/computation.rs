@@ -69,7 +69,7 @@ use luminus_terms::Stating;
 
 use crate::rules::check::Check;
 
-use crate::rules::rules_in_force::{Key, Node, Rule, Symbol};
+use crate::rules::rules_in_force::{Node, Rule, Symbol};
 use crate::rules::run::{Conversion, Part, Wrong};
 use crate::rules::value::{
     Arguments, Elimination, Environment, Global, Head, Instance, Mention, Neutral, Value,
@@ -520,12 +520,10 @@ impl<'s> Check<'s> {
         for (rules, bound) in every.unwrap_or_default() {
             for rule in rules {
                 let mut values = vec![None; rule.binders as usize];
-                let parameters = rule.keys.iter().filter_map(|key| match key {
-                    Key::Parameter(parameter) => Some(*parameter),
-                    Key::Applied { .. } | Key::Number => None,
-                });
-                for (parameter, value) in parameters.zip(&bound) {
-                    values[parameter as usize].get_or_insert(*value);
+                for (parameter, value) in rule.parameter_edges().zip(&bound) {
+                    if let Some(parameter) = parameter {
+                        values[parameter as usize].get_or_insert(*value);
+                    }
                 }
                 matched.push(Matched { rule, values });
             }
@@ -578,12 +576,10 @@ impl<'s> Check<'s> {
         };
         let instance = lemma.reading();
         let mut values = vec![None; rule.binders as usize];
-        let parameters = rule.keys.iter().filter_map(|key| match key {
-            Key::Parameter(parameter) => Some(*parameter),
-            Key::Applied { .. } | Key::Number => None,
-        });
-        for (parameter, value) in parameters.zip(bound) {
-            values[parameter as usize].get_or_insert(*value);
+        for (parameter, value) in rule.parameter_edges().zip(bound) {
+            if let Some(parameter) = parameter {
+                values[parameter as usize].get_or_insert(*value);
+            }
         }
         let values: Option<Vec<_>> = values.into_iter().collect();
         let values = values.ok_or(Wrong::NoRule)?;
