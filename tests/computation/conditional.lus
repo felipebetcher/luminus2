@@ -44,3 +44,10 @@ external first: function (b: Box) -> Natural;
 external first_made_proved: function (n: Natural, small: n < 5) -> Equal(first(Box.Make(n)), n);
 first_made = function (n: Natural, small: n < 5) -> Computes(first(Box.Make(n)), n) { first_made_proved(n, small) };
 in_place = function (n: Natural, small: n < 5) -> Equal(first(pack(n)), n) { _ };
+// A left side that names a definition with no parameter in it, as `u8` in
+// `take(T = u8, ..)`, is matched where the value holds the definition
+// opened, `FixedInteger(.Unsigned, .Bits8)`.
+external weight: function (items: List(u8)) -> Natural;
+external weight_of_take_proved: function (items: List(u8), c: Natural, within: c <= length(items)) -> Equal(weight(take(c, items)), c);
+weight_of_take = function (items: List(u8), c: Natural, within: c <= length(items)) -> Computes(weight(take(c, items)), c) { weight_of_take_proved(items, c, within) };
+taken = function (items: List(u8), long: 2 <= length(items)) -> weight(take(2, items)) == 2 { _ };

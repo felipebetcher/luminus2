@@ -5,9 +5,12 @@
 //! `Computes(T, lhs, rhs)`, and is stored nowhere else: `Rule::read`
 //! gives the two sides as terms of the lemma's block and the left side
 //! in preorder, one key for each position. A position is a parameter of
-//! the lemma, a member applied to positions, or a number as written: a
-//! number is one position whatever it is, and is matched by a closed
-//! number equal to it, so a rule on `f(1000000)` costs one key. A list
+//! the lemma, a member applied to positions, a number as written, or a
+//! call of a definition that names no parameter, as `u8` in `take(T =
+//! u8, ..)`, which any value takes, as at a parameter, since the value
+//! there may hold the definition opened: a number is one position
+//! whatever it is, and is matched by a closed number equal to it, so a
+//! rule on `f(1000000)` costs one key. A list
 //! written there is `.Prepend` of each item and then `.Nil`, as a list
 //! value is read (`computation.rs`, `symbol_of`). A binder the left side
 //! does not name is a condition: a rule with one is put in a tree of its
@@ -163,6 +166,32 @@ impl<'s> InForce<'s> {
     }
 }
 
+/// Whether a term of a left side names a parameter of the lemma, or is
+/// of a form a left side does not read, which is taken to. O(the term),
+/// with a stack of its own.
+fn names_parameter(block: &Arc<Block>, term: Term, binders: u32) -> bool {
+    let mut work = vec![term];
+    while let Some(term) = work.pop() {
+        match block.form(term) {
+            Form::Variable(index) if index < binders => return true,
+            Form::Mention(..) | Form::Number { .. } => {}
+            Form::Application {
+                function,
+                arguments,
+            } => {
+                work.push(function);
+                work.extend(arguments.iter());
+            }
+            Form::List { type_, items } => {
+                work.push(type_);
+                work.extend(items.iter());
+            }
+            _ => return true,
+        }
+    }
+    false
+}
+
 /// One position of a left side.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Key {
@@ -180,6 +209,12 @@ pub(crate) enum Key {
     /// A number as written: its sign and its magnitude are in the term
     /// of the position (`Rule::number`).
     Number,
+    /// A call of a definition that reads no parameter of the lemma, as
+    /// `u8` in `take(T = u8, ..)`: the value there may be the definition
+    /// opened, which no symbol tells, so the tree takes any value there,
+    /// as at a parameter, and binds nothing; the comparison of the call
+    /// with the left side, which every reader of a rule makes, decides.
+    Any,
 }
 
 /// The term a position of a left side is read from: a term of the
@@ -391,6 +426,17 @@ impl Rule {
                 of.declaration(named_member),
                 Some(Declaration::Definition { .. } | Declaration::External { .. })
             );
+            // A definition below the head that names no parameter.
+            if !keys.is_empty()
+                && matches!(
+                    of.declaration(named_member),
+                    Some(Declaration::Definition { .. })
+                )
+                && !names_parameter(block, term, binders)
+            {
+                keys.push(Key::Any);
+                continue;
+            }
             let arity = arguments.map_or(0, |arguments| arguments.len());
             keys.push(Key::Applied {
                 symbol: Symbol::of(of, named_member),
@@ -531,8 +577,20 @@ impl Rule {
     pub fn head(&self) -> Symbol {
         match self.keys[0] {
             Key::Applied { symbol, .. } => symbol,
-            Key::Parameter(_) | Key::Number => unreachable!("a left side is a call"),
+            Key::Parameter(_) | Key::Number | Key::Any => unreachable!("a left side is a call"),
         }
+    }
+
+    /// The positions the tree takes on its edge of a parameter, in order,
+    /// each the parameter it binds, or none at a position any value
+    /// takes (`Key::Any`): the values a walk of the tree met there, in
+    /// order, are those of these.
+    pub(crate) fn parameter_edges(&self) -> impl Iterator<Item = Option<u32>> + '_ {
+        self.keys.iter().filter_map(|key| match key {
+            Key::Parameter(parameter) => Some(Some(*parameter)),
+            Key::Any => Some(None),
+            Key::Applied { .. } | Key::Number => None,
+        })
     }
 
     /// The position after the last one of the pattern that starts at a
@@ -607,7 +665,7 @@ impl Node {
         let mut at = copy_of(node);
         for (position, key) in keys.iter().enumerate() {
             let next = match key {
-                Key::Parameter(_) => copy_of(at.parameter.as_ref()),
+                Key::Parameter(_) | Key::Any => copy_of(at.parameter.as_ref()),
                 Key::Applied { symbol, arity, .. } => copy_of(at.child(*symbol, *arity)),
                 Key::Number => {
                     let (negative, magnitude) = number(position);
@@ -631,7 +689,7 @@ impl Node {
                         None => copy.numbers.push((negative, magnitude.into(), below)),
                     }
                 }
-                Key::Parameter(_) => copy.parameter = Some(below),
+                Key::Parameter(_) | Key::Any => copy.parameter = Some(below),
                 Key::Applied { symbol, arity, .. } => {
                     let place = copy
                         .applied
