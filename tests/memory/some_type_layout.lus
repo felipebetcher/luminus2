@@ -1,0 +1,8 @@
+// compilation.md, Layout: a some-type is laid out as a tuple of the
+// parameters left out, erased, and the value; a bare former where a type
+// is expected is its some-type (syntax.md, Some value of a type).
+(size) = std.memory;
+Count = type { Zero, More(less: Self) };
+Counted = type (count: Count) { (first: u32, second: u8) };
+bare: Equal(size(Counted), 8) = .Reflexivity;
+wrong: Equal(size(Counted), 9) = .Reflexivity; //~ ERROR LUS2001

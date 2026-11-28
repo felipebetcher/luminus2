@@ -1017,7 +1017,11 @@ fn takes(ending: Ending, stage: Stage, role: &Purpose) -> bool {
     let left_out = matches!(role, Purpose::Binder { .. } | Purpose::Hole { .. });
     match stage {
         Stage::Token => ending == Ending::Statement && matches!(role, Purpose::Token { .. }),
-        Stage::OneValue => ending != Ending::Scope,
+        // A token is found, and built only by the search, where no
+        // candidate answers and its constructor is visible
+        // (`language/tokens.md`, Building): built here, it would be made
+        // from nothing beside one in scope, or past a private constructor.
+        Stage::OneValue => ending != Ending::Scope && !matches!(role, Purpose::Token { .. }),
         Stage::Table | Stage::Hypothesis => {
             left_out && !(ending == Ending::Definition && defaulted)
         }
