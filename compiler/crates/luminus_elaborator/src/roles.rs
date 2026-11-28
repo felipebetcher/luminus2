@@ -23,6 +23,12 @@
 //! A module of roles sees the roles of what it reaches; every other file
 //! waits on every module of roles, so sees each role.
 //!
+//! An expected type is written in the prelude's names and elaborated
+//! where the attribute stands: a `_` stands for a whole type (`-> _`),
+//! not for a part inside a field's result, and `size(T)` is written
+//! `size_of(layout(T))`. `Layout` is the type and `LayoutOf` the function
+//! `layout`.
+//!
 //! A role the elaborator writes into terms has the type it is read at,
 //! written beside its variant as source text: its names are roles and its
 //! own binders, and `_` stands where the compiler reads nothing. A
@@ -368,6 +374,7 @@ roles! {
     ToBytesReadsBack = "to_bytes_reads_back": "ghost function (T: Type = _, item: T, whole: whole(layout(T)) == .Yes) -> _",
     Bounded = "Bounded": "function (T: Type = _, value: T) -> ghost Type",
     HeldBounded = "held_bounded": "function (T: Type = _, value: T) -> Bounded(value)",
+    BytesOf = "bytes_of": "function (T: Type = _, at: Pointer(T)) -> Pointer(Array(Byte, size_of(layout(T))))",
     Number = "number": "function (n: FixedInteger(.Unsigned, .Bits8)) -> Byte",
     Piece = "piece": "ghost function (T: Type = _, of: Pointer(T), k: Natural) -> Byte",
     AddressAs = "address_as": "ghost function (U: Type = _, T: Type, of: Pointer(U)) -> Pointer(T)",

@@ -14,6 +14,23 @@
 //!   size(U)), a)`, and taken as above;
 //! - any other `T`: to its bytes first, then as above.
 //!
+//! **The mend** of a token at `retype(U, a)` into the cell of `T` at `a`
+//! a request asks (`mended`): the token to its bytes where `U` is no
+//! bytes; where `U` is narrower, those bytes cast to the range of the
+//! first `size(U)` bytes of `a` (`offset_zero_is_retype`,
+//! `retype_retype`) and mended with the rest of them, which the cut left
+//! in scope, as any range of an array is (`sliced.rs`, `mended`); then
+//! the cell over the bytes, by the move the content of the bytes calls
+//! for. A request that asks the cell empty forgets the bytes first where
+//! they hold anything (`moves.rs`, `forgotten`), and bytes `.Uninitialized`
+//! whole are spread into their cells, the form `as_uninitialized` takes.
+//!
+//! A move from bytes to a cell owes `Aligned` of the cell, which no fact
+//! of a token states yet: a program states it. Each premise the moved
+//! token's type names, `valid` of `as_value`, is proved where the move is
+//! written (`proof_of`): left a hole, a cast in front of it would be
+//! stuck on it.
+//!
 //! `Array` and `Byte` are read by the former each is to the backend's
 //! table (`Known::Former`, `Table::Array` and `Table::Byte`), which their
 //! roles state, and `size` as `size_of(layout(T))`, two roles: no name
@@ -123,8 +140,7 @@ pub(super) fn cut_by(
 /// `address`. None where no token in scope is at such a step below it,
 /// or its former has no instance of `Reinterpretable`. A token at a
 /// narrower cell is taken back by the mend of the range of its bytes
-/// with the rest (`sliced.rs`, `mended`), which this module does not ask
-/// yet.
+/// with the rest (`narrower_mended`).
 pub(super) fn mended(
     check: &mut Elaborator<'_>,
     node: Node,
@@ -169,20 +185,83 @@ pub(super) fn mended(
     if !is_bytes_of(check, to, of)? {
         let size = crate::valid::size(check, to)?;
         let whole = crate::valid::size(check, of)?;
-        if !check.converts_as_it_stands(size, whole)? {
-            return Err(crate::expression::not_built(
-                check,
-                node,
-                "a narrower cell taken back into the wider cell, which mends a range of its bytes",
-                "tokens.md#the-search-for-tokens",
-            ));
-        }
         if crate::arrays::bytes_count(check, to)?.is_none() {
             held = to_bytes(check, node, &instance, &held)?;
+        }
+        if !check.converts_as_it_stands(size, whole)? {
+            held = narrower_mended(check, node, held, (asked, at), (of, size, whole))?;
+        }
+    }
+    // A request that asks the cell empty forgets its bytes first, where
+    // they hold anything (`language/tokens.md`, Bytes).
+    if let Some(content) = super::mend::asked_content(check, asked)?
+        && matches!(crate::heads::content_value(check, content)?, Some(None))
+    {
+        let bytes = cell(check, &held)?;
+        let holds = match crate::heads::content_value(check, bytes.content)? {
+            Some(Some(cells)) => !all_empty(check, cells, bytes.of)?,
+            Some(None) | None => false,
+        };
+        if holds {
+            held = super::moves::forgotten(check, node, held, true)?;
         }
     }
     let back = from_bytes(check, node, &instance, &held, of)?;
     Ok(Some(at_address(check, node, back, address)?))
+}
+
+/// The bytes of the wider cell of `of` at the address asked, mended from
+/// the bytes of a narrower cell, its first `size` of `whole`, and the
+/// rest, which its cut left in scope (`sliced.rs`, `mended`): the bytes of
+/// the narrower cell are the range of the first `size` bytes, by
+/// `offset_zero_is_retype` and `retype_retype`, cast there, then the
+/// range is mended with the pieces after it as any range of an array is.
+/// LUS4018 where the rest is not in scope.
+fn narrower_mended(
+    check: &mut Elaborator<'_>,
+    node: Node,
+    bytes: Held,
+    (asked, at): (&Asked, usize),
+    (of, size, whole): (Value, Value, Value),
+) -> Elab<Held> {
+    let address = asked.arguments[at];
+    let wider = crate::contents::library_value(check, Role::BytesOf, &[of, address])?
+        .ok_or(luminus_kernel::Wrong::Malformed)?;
+    let byte = crate::contents::library_value(check, Role::Byte, &[])?
+        .ok_or(luminus_kernel::Wrong::Malformed)?;
+    let zero = crate::arrays::natural_value(check, node, &[])?;
+    let first =
+        crate::contents::library_value(check, Role::AtOffset, &[byte, whole, wider, zero, size])?
+            .ok_or(luminus_kernel::Wrong::Malformed)?;
+    let piece = at_address(check, node, bytes, first)?;
+    // The request of the wider bytes, at the piece's part: the access to
+    // all of them at their address, of no content asked.
+    let (Some(position), Some(part_at)) = (asked.roles.address, asked.roles.part) else {
+        return Err(luminus_kernel::Wrong::Malformed.into());
+    };
+    let Some(theirs) = read(check, piece.type_)? else {
+        return Err(luminus_kernel::Wrong::Malformed.into());
+    };
+    let part = theirs.arguments[part_at];
+    let all = crate::arrays::bytes_type(check, whole)?;
+    let empty = crate::pieces::content(check, all, None)?;
+    let over = crate::contents::library_value(check, Role::Access, &[all, wider, empty, part])?
+        .ok_or(luminus_kernel::Wrong::Malformed)?;
+    let Some(request) = read(check, over)? else {
+        return Err(luminus_kernel::Wrong::Malformed.into());
+    };
+    match super::address::mended_below(check, node, &request, position)? {
+        Some(mended) => Ok(mended),
+        None => {
+            let printed = crate::printer::printed(check, over);
+            Err(super::report::missing(
+                check,
+                node,
+                Some((printed, Vec::new(), request.head.clone())),
+                None,
+            ))
+        }
+    }
 }
 
 /// The token at the bytes of its cell: `as_bytes` of a whole token,

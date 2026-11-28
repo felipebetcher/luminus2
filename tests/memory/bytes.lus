@@ -80,15 +80,22 @@ read_out = function (at: Pointer(u32), aligned: Aligned(u32, at), access: Access
 };
 
 // A narrower cell is the same moves at the first bytes of the cell: the
-// first two bytes of a cell of u32, seen as a u16. The rest of the bytes
-// stays in scope; `drop` takes each piece.
-(retype, at_offset) = std.memory;
-external drop: tracked function (T: Type = _, at: Pointer(T), content: Content(T) = _, part: Part = _, access: Access(at, content, part = part) = _);
-narrower = function (at: Pointer(u32), aligned: Aligned(u16, at), access: Access(at, 7)) -> u16 {
+// first two bytes of a cell of u32, seen as a u16, and the cell read back
+// whole, its bytes mended from the narrower cell's and the rest (a5.20).
+(retype) = std.memory;
+narrower = function (at: Pointer(u32), aligned: Aligned(u32, at), access: Access(at, 7)) -> (got: u16, access: Access(at, 7)) {
     (got, same, access) = read(at = retype(U = u16, at = at));
-    drop(at = retype(U = u16, at = at));
-    drop(at = at_offset(bytes_of(at = at), 2, count = 2));
-    got
+    (got = whole, same = whole_same, access) = read(at = at);
+    (got, access)
+};
+
+keep = function (cell: Pointer(u32), access: Access(cell, 258)) -> (access: Access(cell, 258)) { (access) };
+// A write through the narrower cell changes its bytes and keeps the rest:
+// 7 is [7, 0, 0, 0], and 258 at the first two bytes makes [2, 1, 0, 0].
+narrower_written = function (at: Pointer(u32), aligned: Aligned(u32, at), access: Access(at, 7)) -> (access: Access(at, 258)) {
+    (access) = write(at = retype(U = u16, at = at), value = 258);
+    (access) = keep(cell = at);
+    (access)
 };
 
 (address) = std.memory;
@@ -109,4 +116,16 @@ frozen_piece = function (of: Pointer(u64), at: Pointer(Pointer(u64)), access: Ac
     left: content_at(contents(numbers(values)), 0) == .Initialized(number(n = value(b = piece(of, 0)))) = _;
     low = value_piece(of = of, k = 0, below = _);
     (values, long, access, left, low)
+};
+
+// A request that asks a cell empty over bytes that hold something forgets
+// the bytes first: the numbers `freeze_bytes` left are no address, and the
+// cell is given back empty (`language/tokens.md`, Bytes).
+(Allocation, deallocate, Heap) = std.memory;
+(Name) = std.logical;
+emptied_frozen = function (instance: Name, state: Heap(instance = instance), at: Pointer(Pointer(u16)), of: Pointer(u16), aligned: Aligned(Pointer(u16), at), access: Access(at, of), allocation: Allocation(at))
+    -> (state: Heap(instance = instance)) {
+    (values, undefined, same, long, access) = freeze_bytes(count = 8, at = bytes_of(at = at));
+    (state) = deallocate(state = state, at = at, allocation = allocation);
+    (state)
 };
