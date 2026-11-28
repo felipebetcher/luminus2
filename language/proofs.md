@@ -600,8 +600,8 @@ empty `u8` (LUS3002).
 **The number of a piece.** For `k` below 8, `natural(bytes.value(bytes.piece(of,
 k)))` is `natural_total_remainder(natural_total_quotient(natural(address(of)),
 power_of_two(natural_product(8, k))), 256)`, by the law `value_piece`.
-`freeze_bytes` leaves that number where it was given a piece (its result
-`pieces`). The equation exposes nothing.
+`freeze_bytes` leaves that number where it was given a piece
+(`frozen_keeps_piece`). The equation exposes nothing.
 
 **`Plain`.** `Plain(T)` says that every list of `size(T)` numbers is a value of
 `T`:

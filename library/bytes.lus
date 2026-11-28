@@ -1869,6 +1869,7 @@ size_is_at_most_byte_array_size = function (T: Type) -> size(T) <= size(Array(By
     _
 };
 
+#[role(bytes_of)]
 public bytes_of = function (T: Type = _, at: Pointer(T)) -> Pointer(Array(Byte, size(T))) {
     retype(U = Array(Byte, size(T)), at, fits = byte_array_size_is_at_most_size(T))
 };
@@ -2090,10 +2091,31 @@ public length_of_numbers_is_length = function (values: List(u8)) -> length(numbe
     }
 };
 
+// The number that `values` are, the lowest first, modulo 2^64: what a load
+// of up to eight bytes reads. Each step is a wrapping form, whose equation
+// names its value, so on closed numbers it computes (values.md, What the
+// checker evaluates).
+public little_endian = ghost function (values: List(u8)) -> u64 {
+    match values {
+        .Nil { 0 }
+        .Prepend(head, tail) {
+            wrapping_sum(
+                a = wrapping_convert(sign = .Unsigned, width = .Bits64, x = head).to,
+                b = wrapping_product(a = self(tail), b = 256).product,
+            ).sum
+        }
+    }
+};
+
 // The integer of a sign and a width whose bytes are `values`, the lowest
-// first (lang.md 3.5). It is erased: it names the value bytes are read as.
+// first (lang.md 3.5): the number they are, cut to the width. No width is
+// wider than 64 bits, so the cut to 64 first changes nothing. It is erased:
+// it names the value bytes are read as, and on closed numbers it is the
+// literal.
 #[role(from_numbers)]
-public external from_numbers: ghost function (sign: Sign, width: Width = _, values: List(u8)) -> FixedInteger(sign, width);
+public from_numbers = ghost function (sign: Sign, width: Width = _, values: List(u8)) -> FixedInteger(sign, width) {
+    wrapping_convert(sign = sign, width = width, x = little_endian(values)).to
+};
 
 public external bytes_from_numbers: function (
     sign: Sign,
@@ -2235,12 +2257,30 @@ public retyped_smaller_address_keeps_bound = function (
     (_, _)
 };
 
-// A load, a `freeze` and a store, over `count` bytes. A byte that nothing
-// defined becomes some number, which stays. A number stays: `stays`. A piece
-// of an address becomes the byte that is its number: `pieces`, whose number
-// `value_piece` says. What it leaves is numbers,
-// `n` of them: `long`, which is what the content of the access owes, and
-// `length_of_numbers_is_length` says the same of `values`.
+// What a load, a `freeze` and a store leave of `cells`: the number of each
+// byte that holds one, `value` of it, which is `n` for number(n) and for a
+// piece the number of its byte (`value_piece`), and `undefined(i)` at a
+// byte `i` that nothing defined, some number that stays.
+public frozen = ghost function (cells: ghost List(Content(Byte)), undefined: ghost function (i: Natural) -> u8) -> List(u8) {
+    match cells {
+        .Nil { .Nil }
+        .Prepend(head, tail) {
+            first = match head {
+                .Uninitialized { undefined(i = .Zero) }
+                .Initialized(byte) { value(b = byte) }
+            };
+            .Prepend(first, self(tail, function (i) { undefined(i = .Successor(i)) }))
+        }
+    }
+};
+
+// A load, a `freeze` and a store, over `count` bytes: `values` are what
+// `frozen` leaves of the cells, `undefined` the numbers a byte nothing
+// defined became. Its result names `values` by an equation, so where the
+// checker runs it and knows the cells, each byte that holds a number is
+// that number and a byte nothing defined is a number it does not know
+// (values.md, The checker's memory). What it leaves is numbers, `n` of
+// them: `long`, which is what the content of the access owes.
 public external freeze_bytes: function (
     n: Natural = _,
     count: u64,
@@ -2250,14 +2290,52 @@ public external freeze_bytes: function (
     access: Access(at, cells) = _,
 ) -> (
     values: List(u8),
+    undefined: ghost function (i: Natural) -> u8,
+    same: values == frozen(cells, undefined),
     long: length(numbers(values)) == n,
-    stays: function (i: Natural, k: u8, was: content_at(cells, i) == .Initialized(number(n = k)))
-        -> content_at(contents(numbers(values)), i) == .Initialized(number(n = k)),
-    pieces: function (i: Natural, T: Type = _, of: Pointer(T), k: Natural,
-                      was: content_at(cells, i) == .Initialized(piece(of, k)))
-        -> content_at(contents(numbers(values)), i) == .Initialized(number(n = value(b = piece(of, k)))),
     access: Access(at, contents(numbers(values))),
 );
+
+// A byte that holds a number holds it after `freeze_bytes`.
+public frozen_keeps_number = function (
+    cells: List(Content(Byte)),
+    undefined: ghost function (i: Natural) -> u8,
+    i: Natural,
+    k: u8,
+    was: content_at(cells, i) == .Initialized(number(n = k)),
+) -> content_at(contents(numbers(frozen(cells, undefined))), i) == .Initialized(number(n = k)) {
+    match cells {
+        .Nil { _ }
+        .Prepend(head, tail) {
+            match i {
+                .Zero { _ }
+                .Successor(i1) { self(tail, function (j) { undefined(i = .Successor(j)) }, i1, k, was) }
+            }
+        }
+    }
+};
+
+// A piece of an address becomes the byte that is its number, which
+// `value_piece` says.
+public frozen_keeps_piece = function (
+    cells: List(Content(Byte)),
+    undefined: ghost function (i: Natural) -> u8,
+    i: Natural,
+    T: Type = _,
+    of: Pointer(T),
+    k: Natural,
+    was: content_at(cells, i) == .Initialized(piece(of, k)),
+) -> content_at(contents(numbers(frozen(cells, undefined))), i) == .Initialized(number(n = value(b = piece(of, k)))) {
+    match cells {
+        .Nil { _ }
+        .Prepend(head, tail) {
+            match i {
+                .Zero { _ }
+                .Successor(i1) { self(tail, function (j) { undefined(i = .Successor(j)) }, i1, of = of, k = k, was = was) }
+            }
+        }
+    }
+};
 
 // Plain(T) says that every list of size(T) numbers is a value of T: an
 // integer type, Byte, an Unaligned of one, and an array, a tuple or a record

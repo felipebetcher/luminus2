@@ -423,6 +423,20 @@ impl<'s> TermBuilder<'s> {
             .budget = Some(budget);
     }
 
+    /// States that a former declares a log at a binder, with the member
+    /// that is its monoid (`Stated::logs`).
+    ///
+    /// # Panics
+    ///
+    /// When the member is not declared.
+    pub fn state_log(&mut self, former: Member, log: crate::form::Log) {
+        let stated = &mut self.store.members[former.index()]
+            .as_mut()
+            .expect("a former is declared before it is stated a log")
+            .stated;
+        stated.logs = stated.logs.iter().copied().chain([log]).collect();
+    }
+
     /// States that a definition unfolds only where its arguments are
     /// closed (`#[unfolds_only_when_closed]`).
     ///

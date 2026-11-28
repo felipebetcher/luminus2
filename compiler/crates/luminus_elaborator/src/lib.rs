@@ -32,6 +32,7 @@ mod judgment;
 mod kept;
 mod literals;
 mod local;
+mod log_entries;
 mod logs;
 mod loops;
 mod marks;

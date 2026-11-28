@@ -97,6 +97,9 @@ file binds that name to. The roles are:
 - the traits of the operators ([Traits and instances](tokens.md#traits-and-instances)),
   and `Not` and `Decision`, which a comparison that decides gives
   ([Operators](values.md#operators));
+- `Monoid`, the trait a log grows by, whose record the checker reads by the
+  places of its fields: `unit`, `join`, `unit_left`, `unit_right` and
+  `associative` ([Where paths meet](syntax.md#where-paths-meet));
 - the traits of the moves of the search, and the five facts the checker
   states of the tokens it holds ([The search for tokens](tokens.md#the-search-for-tokens));
 - the forms of bytes: `Byte`, `Valid`, `Kept`, `Plain`, `to_bytes`,

@@ -25,7 +25,7 @@ pub use rules::certificate::{Reach, Read, Unrefuted, reach, refutes};
 pub use rules::check::{Check, Checkpoint};
 pub use rules::class::{Answer, Answered, Answering, Held, TypeClass};
 pub use rules::computation::Matched;
-pub use rules::convert::{No, RestsOn};
+pub use rules::convert::{AsItStands, No, RestsOn};
 pub use rules::copies::{
     Copied, Copies, CopiesWalked, Copy, CopyFails, CopyStopped, Crossed, Cycles, Demanded, Stopped,
 };

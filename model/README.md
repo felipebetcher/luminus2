@@ -705,13 +705,15 @@ and `Kept` are definitions of the library, which `layout.v` transcribes line
 against line; the lemmas read them at `ty_layout T` and `ty_view T`.
 `to_bytes(item)` is `ty_bytes T item` (`ty_to_bytes`), `Valid` is
 `valid_bytes`, `Kept` is `kept_bytes`. `bytes_of` and `value_at` are `retype`
-of their address.
+of their address. `little_endian` and `from_numbers` are definitions too, over the
+wrapping forms of `fixed_integers.lus`, which `widths.v` transcribes;
+`from_numbers_int` says the integer is the number its values are, cut to
+the width.
 
 | External | Kind | Lemma | File | Statement | Not used |
 |---|---|---|---|---|---|
 | `piece` | name | `Piece`, which names an address and no type | `layout.v` | | |
 | `divisible_of_device` | fact | | | none: owes `device T l p ⊣⊢ ∗ device Tᵢ (l + offᵢ) p` over the fields of a record, `os = record_offsets Ts`, the cut by field with no shell that the checker writes through it. The model has no reading of `Device`, a token of the hardware; in Luminus it holds, as any cut of a token with no field, since `device.lus` makes a `Device` of any address from `.()`, but no statement over the fields of every record can be written there | |
-| `from_numbers` | name | `from_numbers` | `widths.v` | | |
 | `address_as` | name | the identity | | | |
 | `Unaligned` | name | `unaligned` | `types.v` | | |
 | `Effects`, `Blocking` | name | none: each lemma holds whatever they are | | | |
@@ -732,7 +734,7 @@ of their address.
 | `as_bytes` | move | `as_bytes` | `std/bytes.v` | same | |
 | `as_uninitialized` | move | `as_uninit` | `std/bytes.v` | same | |
 | `copy_bytes` | call to C | `copy_bytes`, over `copy_spec` | `std/bytes.v` | same | |
-| `freeze_bytes` | instruction | `freeze_bytes`, over `freeze_cells_spec`; `pieces`: a piece is frozen to its `value`, the byte `FreezeOp` gives | `std/bytes.v`, `layout.v` | same | |
+| `freeze_bytes` | instruction | `freeze_bytes`, over `freeze_cells_spec`, with `frozen` of `bytes.lus` written again: a full byte is frozen to its `value`, a piece too, the byte `FreezeOp` gives, and an empty one to `undefined` at its index | `std/bytes.v`, `layout.v` | same | |
 | `device.read` | instruction | `read`, over `freezes` | `std/device.v` | same | |
 | `device.write` | instruction | `write` | `std/device.v` | same | |
 | `puts` | call to C | `puts_spec` | `std/effects.v` | same | |
