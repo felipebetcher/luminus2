@@ -403,6 +403,26 @@ pub(crate) fn where_it_stands<'s, T>(
     }
 }
 
+/// `where_it_stands` of a reading of the kernel that answers its refusal:
+/// a refusal for an unknown is what the reading rested on, as through the
+/// door, and where it reaches no part to keep it is the answer, as any
+/// other refusal. Time: as `where_it_stands`.
+pub(crate) fn refusing_where_it_stands<'s, T>(
+    check: &mut Elaborator<'s>,
+    mut read: impl FnMut(&mut Elaborator<'s>) -> Result<T, luminus_kernel::Refusal>,
+) -> Elab<Result<T, luminus_kernel::Refusal>> {
+    let answer = where_it_stands(check, |check| match read(check) {
+        Err(luminus_kernel::Refusal::Stuck(on)) => {
+            Err(Stop::Refusal(luminus_kernel::Refusal::Stuck(on)))
+        }
+        answer => Ok(answer),
+    });
+    match answer {
+        Err(Stop::Refusal(refusal @ luminus_kernel::Refusal::Stuck(_))) => Ok(Err(refusal)),
+        answer => answer,
+    }
+}
+
 /// A rule of the kernel that cannot wait read a part where its step
 /// stands and met the unknowns `met` (`luminus_kernel`, `PartStep::Rests`):
 /// each part of a head that waits that they reach is kept, as through
@@ -646,8 +666,8 @@ pub(crate) fn cut_pieces(
     constructor: Option<u32>,
     whole: bool,
 ) -> Elab<Result<Vec<luminus_kernel::Piece>, luminus_kernel::Refusal>> {
-    where_it_stands(check, |check| {
-        Ok(check.cut_pieces(of, content, constructor, whole))
+    refusing_where_it_stands(check, |check| {
+        check.cut_pieces(of, content, constructor, whole)
     })
 }
 
@@ -659,7 +679,7 @@ pub(crate) fn divided_pieces(
     instance: Value,
     token: Value,
 ) -> Elab<Result<luminus_kernel::DividedPieces, luminus_kernel::Refusal>> {
-    where_it_stands(check, |check| Ok(check.divided_pieces(instance, token)))
+    refusing_where_it_stands(check, |check| check.divided_pieces(instance, token))
 }
 
 /// Every part solved as `choices` say: the parts that could not be.

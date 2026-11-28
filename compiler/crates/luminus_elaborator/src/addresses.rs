@@ -85,11 +85,17 @@ use crate::roles::Role;
 use luminus_structures::Set;
 
 /// The key the tokens of the scope are kept under: the local an address
-/// starts from, or, for a token whose address starts from no local or
-/// that has none, its head.
+/// starts from; for one whose address starts from a part of a loop's head
+/// not decided, none, which a search at any address reads (`Waiting`);
+/// or, for a token whose address starts from no local or that has none,
+/// its head.
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub(crate) enum Root {
     Local(Local),
+    /// The root is a part of a loop's head: what it is, a search at an
+    /// address reads where it stands, which keeps it (`heads.rs`), and no
+    /// other step does.
+    Waiting,
     Head(crate::tokens::Head),
 }
 
@@ -732,12 +738,16 @@ pub(crate) fn key(
     let Some(address) = address else {
         return Ok(Root::Head(head.clone()));
     };
-    // The search reads the root where the step stands: a token is kept
-    // by it, so a part of a loop's head its address rests on is kept.
-    let root = crate::heads::where_it_stands(check, |check| root(check, address))?;
+    // A token is kept by the root as it stands: keeping it reads nothing
+    // of a part of a loop's head, so the part stays open to the decision
+    // until a search at an address compares with it.
+    let root = root(check, address)?;
     Ok(match root {
         Value::Local(local) => Root::Local(local),
-        _ => Root::Head(head.clone()),
+        _ => match check.waits_on(root)? {
+            Some(unknown) if crate::heads::waiting_part(check, unknown) => Root::Waiting,
+            _ => Root::Head(head.clone()),
+        },
     })
 }
 
