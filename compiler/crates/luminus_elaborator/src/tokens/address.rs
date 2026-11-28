@@ -48,6 +48,27 @@ pub(super) fn by_address(
             &mut doubt,
         )?;
     }
+    // Where none of the class is at or above it, every other token of
+    // the former, which only decided equality can prove the same.
+    if same.is_empty() && below.is_empty() {
+        let (live, others) = candidates(check, asked.key())?;
+        for held in live.into_iter().filter(|held| Some(held.local) != given) {
+            if compared.contains(&(held.local, held.path.clone())) {
+                continue;
+            }
+            compare(
+                check,
+                node,
+                asked,
+                (at, address),
+                held,
+                false,
+                (&mut same, &mut below),
+                &mut doubt,
+            )?;
+        }
+        spent.extend(others);
+    }
     // A token above the address asked is cut down to it, one step at a
     // time; pieces below it are mended where their shell is at it, and
     // joined with those at it (`language/tokens.md`, What a request
@@ -56,7 +77,29 @@ pub(super) fn by_address(
         && moves
         && let Some((held, steps)) = below.pop()
     {
-        same.push((cut_down(check, node, held, &steps)?, None, true));
+        let piece = cut_down(check, node, held, &steps)?;
+        // The piece is at the address asked, written as the cut writes
+        // it: cast where the two do not convert.
+        let theirs = argument_of(check, piece.type_, at)?;
+        let piece = match check.converts_as_it_stands(theirs, address)? {
+            true => piece,
+            // Where the cast cannot be written yet (`unit-34.md`), it is
+            // said so, and no fault of the compiler.
+            false => match cast_to(check, node, piece, asked, &[at]) {
+                Err(Stop::Refusal(luminus_kernel::Refusal::Wrong(
+                    luminus_kernel::Wrong::Malformed,
+                ))) => {
+                    return Err(crate::expression::not_built(
+                        check,
+                        node,
+                        "the cast of a piece of an array to the address asked",
+                        "tokens.md#the-search-for-tokens",
+                    ));
+                }
+                cast => cast?,
+            },
+        };
+        same.push((piece, None, true));
     } else if moves
         && asks_access(check, asked)
         && let content = asked_content(check, asked)?
@@ -76,25 +119,6 @@ pub(super) fn by_address(
         && let Some(mended) = super::divided::mended_through(check, node, type_, asked)?
     {
         same.push((mended, None, true));
-    }
-    if same.is_empty() {
-        let (live, others) = candidates(check, asked.key())?;
-        for held in live.into_iter().filter(|held| Some(held.local) != given) {
-            if compared.contains(&(held.local, held.path.clone())) {
-                continue;
-            }
-            compare(
-                check,
-                node,
-                asked,
-                (at, address),
-                held,
-                false,
-                (&mut same, &mut below),
-                &mut doubt,
-            )?;
-        }
-        spent.extend(others);
     }
     if same.is_empty() {
         if let Some(why) = doubt {
@@ -330,12 +354,11 @@ pub(super) fn cut_down(
                 continue;
             }
             Step::Cell(_) | Step::Range { .. } => {
-                return Err(crate::expression::not_built(
-                    check,
-                    node,
-                    "the cut of an array by range and by cell",
-                    "tokens.md#the-search-for-tokens",
-                ));
+                held = match super::sliced::cut_by(check, node, held, step)? {
+                    Some(piece) => piece,
+                    None => return Err(missing(check, node, None, None)),
+                };
+                continue;
             }
         };
         // An access is cut with its shell; a token of another former

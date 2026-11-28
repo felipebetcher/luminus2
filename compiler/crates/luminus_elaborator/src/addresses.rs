@@ -11,8 +11,9 @@
 //!   decided arithmetic over its start and its count, conversion first,
 //!   as VeriFast decides which chunk of an array a request falls in and
 //!   Viper's quantified permissions leave containment to the solver;
-//! - its cut (`tokens/address.rs`, `cut_down`), and
-//! - its mend (`tokens/mend.rs`).
+//! - its cut (`tokens/address.rs`, `cut_down`; a range and a cell in
+//!   `tokens/sliced.rs`), and
+//! - its mend (`tokens/mend.rs`; a range and a cell have none yet).
 //!
 //! A field step is cut and mended by a rule of the kernel, since the
 //! pieces are the record's fields, a tuple no declaration states for
@@ -20,10 +21,15 @@
 //! through its former's instance of `Divisible`. A range and a cell are
 //! moves of the library, calls through the instance of a trait at the
 //! token's former (`tokens/moves.rs`, `moved_through`), whose types a
-//! declaration states; they are built with the moves of arrays.
+//! declaration states: the instance of `Sliceable`.
 //!
 //! **The root.** An address is read through what it is bound to, then its
-//! steps are taken off one at a time; what is left is its root. A root
+//! steps are taken off one at a time; what is left is its root. A root an
+//! equation of the scope gives as an address with steps below another
+//! root, as `index` gives `Equal(cell, at_cell(at, i))`, is read on as
+//! that address (`read`), so a request at the cell is inside the access
+//! to the array; the key a token is kept under is its root as written
+//! (`root`). A root
 //! that is a local may be defined by an equation of the scope: an
 //! equation of two addresses links the locals they start from, so
 //! `Equal(cell, at_cell(at, i))`, which `index` gives, links `cell` and
@@ -87,9 +93,46 @@ pub(crate) struct Address {
 }
 
 /// Reads an address: through what it is bound to, then each step taken
-/// off, until what is left is no step. O(the steps).
+/// off, until what is left is no step; a root an equation of the scope
+/// defines as an address below another root is read as that address.
+/// O(the steps, and the equations of each root with a side that is it).
 pub(crate) fn read(check: &mut Elaborator<'_>, address: Value) -> Elab<Address> {
+    let mut seen: Set<Value> = Set::default();
+    let mut read = steps_off(check, address)?;
     let mut steps = Vec::new();
+    loop {
+        steps.extend(read.steps.iter().rev());
+        // As `index` gives `Equal(cell, at_cell(at, i))`. Each root is
+        // read so once.
+        if !seen.insert(read.root) {
+            break;
+        }
+        let Some(defined) = defined_below(check, (read.written, read.root))? else {
+            break;
+        };
+        read = steps_off(check, defined)?;
+    }
+    steps.reverse();
+    Ok(Address {
+        root: read.root,
+        steps,
+    })
+}
+
+/// An address with its steps taken off: what is left, as written and as
+/// it reads, and the steps, outermost first.
+struct SteppedOff {
+    written: Value,
+    root: Value,
+    steps: Vec<Step>,
+}
+
+/// The steps of an address taken off, through what it is bound to: the
+/// equations of the scope are kept by their sides as written, a local
+/// bound to the root. O(the steps).
+fn steps_off(check: &mut Elaborator<'_>, address: Value) -> Elab<SteppedOff> {
+    let mut steps = Vec::new();
+    let mut written = address;
     let mut at = check.read_through(address)?;
     while let Some((of, step)) = check.address_step(at)? {
         steps.push(match step {
@@ -98,10 +141,14 @@ pub(crate) fn read(check: &mut Elaborator<'_>, address: Value) -> Elab<Address> 
             AddressStep::Range { from, count } => Step::Range { from, count },
             AddressStep::View { values } => Step::View(values),
         });
-        at = check.read_through(of)?;
+        (written, at) = (of, check.read_through(of)?);
     }
     steps.reverse();
-    Ok(Address { root: at, steps })
+    Ok(SteppedOff {
+        written,
+        root: at,
+        steps,
+    })
 }
 
 /// How the address of a token stands to the address a request asks.
@@ -398,10 +445,50 @@ pub(crate) fn is_at(
     ))
 }
 
-/// The root of an address: the value it starts from once read through
-/// what it is bound to and its steps taken off.
+/// The address an equation of addresses in scope gives `root`, where
+/// its other side is an address with steps below another root; none
+/// where none does. O(the equations with a side `root`).
+fn defined_below(
+    check: &mut Elaborator<'_>,
+    (written, root): (Value, Value),
+) -> Elab<Option<Value>> {
+    for (_, type_) in crate::unify::equations_of_sides(check, (written, root))? {
+        if !matches!(
+            check.known_head(type_)?,
+            Some(luminus_terms::Known::Equal { .. })
+        ) {
+            continue;
+        }
+        let weak = check.weak_head(type_)?;
+        let (Shape::Rigid(_, Some(arguments)), _) = check.shape(weak)? else {
+            continue;
+        };
+        if arguments.count() != 3 || !is_address_type(check, check.argument_at(arguments, 0)?)? {
+            continue;
+        }
+        let (left, right) = (
+            check.argument_at(arguments, 1)?,
+            check.argument_at(arguments, 2)?,
+        );
+        let other = if check.converts_as_it_stands(left, root)? {
+            right
+        } else if check.converts_as_it_stands(right, root)? {
+            left
+        } else {
+            continue;
+        };
+        let read = steps_off(check, other)?;
+        if !read.steps.is_empty() && !check.converts_as_it_stands(read.root, root)? {
+            return Ok(Some(other));
+        }
+    }
+    Ok(None)
+}
+
+/// The root as the address is written, no link read: the key the tokens
+/// of the scope are kept under, and what a link is made from.
 pub(crate) fn root(check: &mut Elaborator<'_>, address: Value) -> Elab<Value> {
-    Ok(read(check, address)?.root)
+    Ok(steps_off(check, address)?.root)
 }
 
 /// The key of a token of the head `head` whose address is `address`, or

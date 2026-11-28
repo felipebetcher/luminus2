@@ -145,6 +145,7 @@ mod mend;
 mod moves;
 mod report;
 mod request;
+mod sliced;
 mod viewed;
 
 use address::*;

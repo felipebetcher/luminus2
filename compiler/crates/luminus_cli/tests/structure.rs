@@ -1680,6 +1680,10 @@ const TOKEN_ROLES: &[(&str, &str)] = &[
     ),
     ("Forgettable", "the trait a token is forgotten through"),
     (
+        "Sliceable",
+        "the trait a token of an array is cut by range and by cell through",
+    ),
+    (
         "Freezable",
         "the trait a token is frozen and thawed through",
     ),

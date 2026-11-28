@@ -2149,8 +2149,9 @@ impl Parts for Sized {
                 Ok(PartStep::asks(Box::new(next), PartAt::Type(asked)))
             }
             Self::Length { node, parts, array } => {
-                check.leave();
+                // Taken where it was asked, where nothing is counted.
                 check.take(&part)?;
+                check.leave();
                 let [type_, cells, statement] = parts.each_ref().map(|part| check.here(part));
                 let proof = check.here(&part);
                 Ok(PartStep::Typed(check.typed(node, array, None, |builder| {

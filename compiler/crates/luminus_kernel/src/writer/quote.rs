@@ -1662,9 +1662,12 @@ impl Quote {
         let bound = self.bound.len();
         let variable = self.bind_local(check, local);
         let (motive, _) = check.branch_body(closure, Arm::Motive, &[local])?;
+        let kind = match check.read_body(motive)? {
+            BodyShape::Value(motive) => Self::kind_giving(check, motive)?,
+            BodyShape::Sequence(_) => Kind::Runs,
+        };
         let result = check.nested(|check| self.body(check, motive))?;
         self.bound.truncate(bound);
-        let kind = Kind::Runs;
         let function_type = Self::builder(check).function_type(kind, &[(variable, binder)], result);
         // The function: the `match` on the variable.
         let variable = self.bind_local(check, local);
@@ -1719,7 +1722,7 @@ impl Quote {
         let variable = self.bind_local(check, local);
         let result = check.nested(|check| self.value(check, stated))?;
         self.bound.truncate(bound);
-        let kind = Kind::Runs;
+        let kind = Self::kind_giving(check, stated)?;
         let function_type = Self::builder(check).function_type(kind, &[(variable, binder)], result);
         let variable = self.bind_local(check, local);
         let body = check.nested(|check| self.sequence(check, replaced))?;
@@ -1737,6 +1740,18 @@ impl Quote {
             value: function,
         };
         Ok(builder.sequence(&[statement], &[(name, None)], call))
+    }
+
+    /// The kind of a function the writer makes of a `match` or the rest
+    /// of a sequence it writes over a variable: erased where it gives a
+    /// proof, which nothing runs, so it captures as an erased lambda does
+    /// (`language/syntax.md`, Capture by the result); one that runs
+    /// otherwise.
+    fn kind_giving(check: &mut Check<'_>, result: Value) -> Result<Kind, Escape> {
+        Ok(match check.is_proposition(result)? {
+            true => Kind::Erased,
+            false => Kind::Runs,
+        })
     }
 
     /// Binds a variable of the builder that stands for a local.
