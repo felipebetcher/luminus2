@@ -2331,8 +2331,8 @@ fn type_labelled(
         }
         None => reserve(check, name),
     };
-    let (run, writer) = (&mut check.elaboration, check.check.writer_mut());
-    writer.former(former, &former_type, stated as u32, tag);
+    check.declare_former(former, &former_type, stated as u32, tag)?;
+    let run = &mut check.elaboration;
     run.of_statement.self_type = Some(former);
     if let Some(label) = label {
         let label = crate::local::TypeLabel {
@@ -2434,8 +2434,8 @@ fn type_labelled(
             ));
         }
         let member = reserve(check, at);
-        let (run, writer) = (&mut check.elaboration, check.check.writer_mut());
-        writer.constructor(member, former, &type_);
+        check.declare_constructor(member, former, &type_)?;
+        let run = &mut check.elaboration;
         let written = Constructor {
             name: form.name.map(|name| statement.token_text(name).to_owned()),
             member,

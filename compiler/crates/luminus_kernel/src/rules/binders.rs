@@ -521,6 +521,11 @@ impl<'s> AskingResult {
         let typed = check.typed(node, Value::Sort(None, level), None, |builder| {
             builder.function_type(written_kind, &written_binders(&written), result)
         });
+        // The type of a constructor a rule writes: the rule of the
+        // constructor reads the levels of its fields where it is declared.
+        if of.builds.is_some() && check.writes() {
+            check.field_levels.insert(typed.term, levels.clone());
+        }
         Ok((typed, kind, levels))
     }
 }

@@ -416,6 +416,45 @@ impl<'s> Check<'s> {
         }
     }
 
+    /// Declares a former of a block being written, of a type a rule
+    /// typed, with `parameters` parameters and the bytes of the tag an
+    /// attribute fixes, by the rule of a former.
+    ///
+    /// # Errors
+    ///
+    /// What the rule of a former refuses.
+    pub fn declare_former(
+        &mut self,
+        member: Member,
+        type_: &Typed,
+        parameters: u32,
+        tag: Option<luminus_terms::TagWidth>,
+    ) -> Result<(), Refusal> {
+        self.writer_mut().former(member, type_, parameters, tag);
+        self.former(type_.term, parameters)
+    }
+
+    /// Declares a constructor of a former of a block being written, of a
+    /// type a rule typed, by the rule of a constructor.
+    ///
+    /// # Errors
+    ///
+    /// What the rule of a constructor refuses.
+    pub fn declare_constructor(
+        &mut self,
+        member: Member,
+        former: Member,
+        type_: &Typed,
+    ) -> Result<(), Refusal> {
+        self.writer_mut().constructor(member, former, type_);
+        let levels = self
+            .field_levels
+            .get(&type_.term)
+            .cloned()
+            .unwrap_or_default();
+        self.constructor(type_.term, former, &levels)
+    }
+
     /// The rule of a former: its type ends in a sort, under binders of
     /// which the first `parameters` are its parameters.
     fn former(&mut self, type_: Term, parameters: u32) -> Result<(), Refusal> {

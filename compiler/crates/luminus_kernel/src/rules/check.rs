@@ -77,6 +77,11 @@ pub struct Check<'s> {
     /// Each row a rule asked since the driver last took them, once, in
     /// the order asked (`take_rows_asked`).
     pub(crate) rows_asked: luminus_structures::Set<crate::rules::stated::StatedRow>,
+    /// The level of the sort of each binder of each type of a constructor
+    /// a rule typed for a block being written, by its term: the rule of
+    /// the constructor reads it where the constructor is declared
+    /// (`declare_constructor`).
+    pub(crate) field_levels: luminus_structures::Map<Term, Vec<crate::rules::level::Found>>,
     /// Whether the kernel's driver reads a term written back from values
     /// (`written_typed`), whose parts the rules that made the values
     /// compared already: a comparison it leaves blocked is handed back.
@@ -137,6 +142,7 @@ impl<'s> Check<'s> {
             stated_reads: None,
             stated: crate::rules::stated::RowsInForce::default(),
             rows_asked: luminus_structures::Set::new(),
+            field_levels: luminus_structures::Map::default(),
             reading_back: false,
             handed_back: Vec::new(),
             keeping: None,
@@ -252,6 +258,9 @@ impl<'s> Check<'s> {
             stated: _,
             // Told whatever came of the attempt, as what was read.
             rows_asked: _,
+            // Read by the term of a type a rule typed: a term of an
+            // attempt given up is declared nowhere.
+            field_levels: _,
             // Set and cleared around one reading, which no attempt cuts.
             reading_back: _,
             handed_back,
