@@ -83,7 +83,7 @@ impl CType {
     /// a record, a tuple or a variant, is passed as it is
     /// (`language/compilation.md`, Declared functions).
     #[must_use]
-    pub fn promoted(&self) -> bool {
+    pub(crate) fn promoted(&self) -> bool {
         match self {
             Self::Number { bytes, .. } => *bytes < 4,
             Self::Byte => true,
@@ -103,7 +103,7 @@ impl CType {
     /// registers with it, and AAPCS64 has short vectors of 8 and 16 bytes
     /// alone (`language/compilation.md`, Declared functions).
     #[must_use]
-    pub fn holds_vector_that_does_not_cross(&self) -> bool {
+    pub(crate) fn holds_vector_that_does_not_cross(&self) -> bool {
         let mut work = vec![self];
         while let Some(c) = work.pop() {
             match c {

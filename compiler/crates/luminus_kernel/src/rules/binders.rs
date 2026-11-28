@@ -274,12 +274,6 @@ impl<'s, E: Closing> AskingBinder<E> {
 }
 
 impl<'s, E: Closing> AskingDefault<E> {
-    /// The number of the binder.
-    #[must_use]
-    pub fn position(&self) -> usize {
-        self.binders.position
-    }
-
     /// The environment the default is walked in: that of the binder.
     #[must_use]
     pub fn inside(&self) -> Environment {
@@ -817,15 +811,8 @@ impl<'s> AskingFunctionBinder {
 
     /// The environment of the binders before it.
     #[must_use]
-    pub fn inside(&self) -> Environment {
+    pub(crate) fn inside(&self) -> Environment {
         self.function.inside(self.function.position)
-    }
-
-    /// The type of the binder of the type, which a binder written must
-    /// fit.
-    #[must_use]
-    pub fn expected(&self) -> Expected {
-        Expected(self.binder.asked)
     }
 
     /// The binders entered since the step before, each with its number,
@@ -864,7 +851,7 @@ impl<'s> AskingFunctionBinder {
     /// # Errors
     ///
     /// `Misplaced`, `NotAType`.
-    pub fn answer_written(
+    pub(crate) fn answer_written(
         self,
         check: &mut Check<'s>,
         part: BinderPart,
@@ -887,21 +874,15 @@ impl<'s> AskingFunctionBinder {
 }
 
 impl<'s> AskingFunctionDefault {
-    /// The number of the binder.
-    #[must_use]
-    pub fn position(&self) -> usize {
-        self.function.position
-    }
-
     /// The environment the default is walked in: that of the binder.
     #[must_use]
-    pub fn inside(&self) -> Environment {
+    pub(crate) fn inside(&self) -> Environment {
         self.function.inside(self.function.position)
     }
 
     /// The type a default given is asked at: the type written.
     #[must_use]
-    pub fn expected(&self) -> Expected {
+    pub(crate) fn expected(&self) -> Expected {
         Expected(self.found)
     }
 
@@ -913,7 +894,7 @@ impl<'s> AskingFunctionDefault {
     ///
     /// `Misplaced`, `Mismatch`, `Mark`, and the unknown a comparison
     /// waits on.
-    pub fn answer(self, check: &mut Check<'s>, default: DefaultPart) -> Rule<FunctionStep> {
+    pub(crate) fn answer(self, check: &mut Check<'s>, default: DefaultPart) -> Rule<FunctionStep> {
         match default {
             DefaultPart::Written => self.defaulted(check, Default::Written),
             DefaultPart::Found => self.defaulted(check, Default::Found),

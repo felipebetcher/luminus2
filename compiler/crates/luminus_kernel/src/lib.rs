@@ -100,7 +100,7 @@ pub use writer::proof::{
 };
 pub use writer::quote::{
     Abstracted, ClosedBinder, Escape, Renaming, Restricts, Target as QuoteTarget, quote,
-    quote_abstracting, quote_naming, quote_renamed, quote_settled,
+    quote_abstracting, quote_naming, quote_settled,
 };
 pub use writer::ranks::LeastRanks;
 pub use writer::rule_stands::{Rank, RuleRefused, Stood, rule_stands};

@@ -312,11 +312,6 @@ impl<'s> Writer<'s> {
         self.builder.assume(member);
     }
 
-    #[must_use]
-    pub fn clock(&self) -> u32 {
-        self.builder.clock()
-    }
-
     pub fn set_acts(&mut self, member: Member, acts: Acts) {
         self.builder.set_acts(member, acts);
     }

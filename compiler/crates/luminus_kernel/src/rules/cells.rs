@@ -1071,7 +1071,7 @@ impl<'s> Check<'s> {
     /// otherwise. A token that has a part and no instance has no part that
     /// comes out of a cut below the whole (`language/memory.md`, The cut).
     /// O(the binders of the former) past the lookup of its instance.
-    pub fn part_position(&mut self, type_: Value) -> Rule<Option<u32>> {
+    pub(crate) fn part_position(&mut self, type_: Value) -> Rule<Option<u32>> {
         let Value::Rigid(rigid) = self.weak_head(type_)? else {
             return Ok(None);
         };
@@ -1127,7 +1127,7 @@ impl<'s> Check<'s> {
 
     /// The address a field address is of, and the number of its field;
     /// none for any other value (`address_step`).
-    pub fn address_of_field(&mut self, address: Value) -> Result<Option<FieldOf>, Wrong> {
+    pub(crate) fn address_of_field(&mut self, address: Value) -> Result<Option<FieldOf>, Wrong> {
         Ok(match self.address_step(address)? {
             Some((of, AddressStep::Field(at))) => Some((of, at)),
             _ => None,

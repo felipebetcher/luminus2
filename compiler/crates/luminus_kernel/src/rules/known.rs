@@ -553,31 +553,6 @@ impl<'s> Check<'s> {
         Ok(true)
     }
 
-    /// The instance of a judgment at a declared former, from the table of
-    /// instances (`language/tokens.md`, The table of instances): the
-    /// mention the block in work states it read in the role
-    /// `Stating::Instance` of the former, evaluated. Its member was checked
-    /// to be such an instance when its block was admitted
-    /// (`Known::Instance`), whether a definition proves it or an
-    /// `external` assumes it; its type gives the premises, the binders of
-    /// a function type. None where the block states none: the former has
-    /// no instance of the judgment. O(1) past evaluating the mention.
-    ///
-    /// # Errors
-    ///
-    /// `NoRule` where the block states another member there, and the
-    /// bound of the check.
-    pub fn instance_at(
-        &mut self,
-        judgment: Judgment,
-        block: &'s Arc<Block>,
-        former: Member,
-    ) -> Result<Option<Value>, Wrong> {
-        Ok(self
-            .stated_mention(Stating::Instance(judgment), Some((block, former)))?
-            .map(|(_, value)| value))
-    }
-
     /// The premises of the instance of `judgment` at the declared former a
     /// type is, at its arguments: each judgment its instance asks, and
     /// the type it asks it of (`Known::Instance`, whose shape gives the

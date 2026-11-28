@@ -381,7 +381,7 @@ impl<'s> Facts<'s> {
     /// # Errors
     ///
     /// `Malformed` where a site on the way is of no mention.
-    pub fn read_rank(&self, sites: &[Site]) -> Result<u32, Wrong> {
+    pub(crate) fn read_rank(&self, sites: &[Site]) -> Result<u32, Wrong> {
         match sites {
             [] => Err(Wrong::Malformed),
             [_] => Ok(0),
@@ -397,7 +397,7 @@ impl<'s> Facts<'s> {
     /// edge.
     ///
     #[must_use]
-    pub fn kept(&self, sites: &[Site]) -> Vec<Edge> {
+    pub(crate) fn kept(&self, sites: &[Site]) -> Vec<Edge> {
         let Some(node) = self.found(sites) else {
             return Vec::new();
         };
@@ -416,7 +416,7 @@ impl<'s> Facts<'s> {
     /// # Errors
     ///
     /// `Malformed` where a site on the way is of no mention.
-    pub fn linked(&self, sites: &[Site]) -> Result<Vec<Edge>, Wrong> {
+    pub(crate) fn linked(&self, sites: &[Site]) -> Result<Vec<Edge>, Wrong> {
         let mut edges = Vec::new();
         for split in 1..sites.len() {
             let Some(mention) = self.found(&sites[..split]) else {
@@ -435,7 +435,7 @@ impl<'s> Facts<'s> {
     /// # Errors
     ///
     /// `Malformed` where a site on the way is of no mention.
-    pub fn twin(
+    pub(crate) fn twin(
         &self,
         sites: &[Site],
         mention: &[Site],
@@ -490,7 +490,7 @@ impl<'s> Facts<'s> {
     /// # Errors
     ///
     /// `Malformed` where a site on the way is of no mention.
-    pub fn read(&self, sites: &[Site]) -> Result<Vec<Edge>, Wrong> {
+    pub(crate) fn read(&self, sites: &[Site]) -> Result<Vec<Edge>, Wrong> {
         let [first, rest @ ..] = sites else {
             return Err(Wrong::Malformed);
         };
@@ -515,7 +515,7 @@ impl<'s> Facts<'s> {
     /// # Errors
     ///
     /// `Malformed` where a site on the way is of no mention.
-    pub fn raised_under(&self, mention: &[Site]) -> Result<Vec<Vec<Site>>, Wrong> {
+    pub(crate) fn raised_under(&self, mention: &[Site]) -> Result<Vec<Vec<Site>>, Wrong> {
         Ok(raised_under(self.root, mention)?
             .into_iter()
             .map(|(_, below)| mention.iter().chain(&below).copied().collect())

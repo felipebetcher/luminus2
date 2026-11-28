@@ -412,20 +412,7 @@ pub(crate) struct Apart {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct StatementDepth(Option<u32>, u32, usize);
 
-impl StatementDepth {
-    /// The event of the log the statement began at, where it is one
-    /// where uses are counted.
-    #[must_use]
-    pub fn began_at(self) -> Option<u32> {
-        self.0
-    }
-
-    /// Whether a local was made before the statement began.
-    #[must_use]
-    pub fn before(self, local: Local) -> bool {
-        local.0.index() < self.2
-    }
-}
+impl StatementDepth {}
 
 impl Subject {
     /// Where the walk of the part began: the subject was asked before it.
@@ -527,35 +514,11 @@ impl Later {
     }
 }
 
-impl Later {
-    /// Whether the part stands in the log at or after `event`: inside a
-    /// part or a statement that began there. A part that is erased stands
-    /// nowhere.
-    #[must_use]
-    pub fn stands_from(&self, event: Option<u32>) -> bool {
-        match (self.splice, event) {
-            (Some((splice, _)), Some(event)) => splice >= event,
-            (Some(_), None) => true,
-            (None, _) => false,
-        }
-    }
-}
+impl Later {}
 
-impl Began {
-    /// The event the walk of the part began at; none where it is erased.
-    #[must_use]
-    pub fn event(&self) -> Option<u32> {
-        self.0.0
-    }
-}
+impl Began {}
 
-impl StatementDepth {
-    /// The event the statement began at; none where it is erased.
-    #[must_use]
-    pub fn event(&self) -> Option<u32> {
-        self.0
-    }
-}
+impl StatementDepth {}
 
 /// What a subject is, once its rule knows.
 #[derive(Clone, Copy, Debug)]
@@ -3526,7 +3489,7 @@ impl<'s> Check<'s> {
     /// # Errors
     ///
     /// For a telescope of no function and no function type.
-    pub fn kind_written(&self, telescope: &Telescope) -> Result<Kinded<Unknown>, Wrong> {
+    pub(crate) fn kind_written(&self, telescope: &Telescope) -> Result<Kinded<Unknown>, Wrong> {
         match telescope.kind() {
             Some(kind) => Ok(Kinded::Is(kind)),
             None => {

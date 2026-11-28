@@ -496,7 +496,7 @@ pub struct Frozen<'s> {
 impl<'s> Frozen<'s> {
     /// A frozen block, read with no tries.
     #[must_use]
-    pub fn new(block: &'s Block) -> Self {
+    pub(crate) fn new(block: &'s Block) -> Self {
         Self { block, tries: None }
     }
 
@@ -657,7 +657,7 @@ impl Typed {
 
     /// Its term, to read. A term alone is no part of any rule.
     #[must_use]
-    pub fn term(&self) -> Term {
+    pub(crate) fn term(&self) -> Term {
         self.term
     }
 

@@ -206,7 +206,7 @@ impl<'s> Check<'s> {
     /// # Errors
     ///
     /// At the bound of the check, and for a value no typed term has.
-    pub fn demanded(
+    pub(crate) fn demanded(
         &mut self,
         function: Value,
         arguments: &[Value],
@@ -315,7 +315,7 @@ impl<'s> Check<'s> {
     /// # Errors
     ///
     /// At the bound of the check, and for a value no typed term has.
-    pub fn copied(
+    pub(crate) fn copied(
         &mut self,
         layout: Option<Value>,
         copy: Copy,

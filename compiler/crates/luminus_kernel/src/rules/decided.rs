@@ -54,7 +54,7 @@ impl<'s> Check<'s> {
     /// type whose first `locals` binders are locals and whose others are
     /// the hypotheses, typed where no local is visible and nothing runs
     /// (`Decided`, `parts.rs`).
-    pub fn decided(
+    pub(crate) fn decided(
         &mut self,
         node: Fresh,
         locals: u32,

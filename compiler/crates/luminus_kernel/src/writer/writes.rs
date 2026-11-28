@@ -365,7 +365,7 @@ impl<'s> Check<'s> {
     ///
     /// What writing the value back refuses.
     #[doc(hidden)]
-    pub fn stated_value(
+    pub(crate) fn stated_value(
         &mut self,
         value: Value,
         type_: Value,

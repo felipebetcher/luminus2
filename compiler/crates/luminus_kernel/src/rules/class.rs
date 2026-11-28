@@ -189,14 +189,14 @@ impl TypeClass {
     /// that decides the kind of a function reads it: a type that counts as
     /// `tracked` is read so.
     #[must_use]
-    pub fn known_used_once(self) -> bool {
+    pub(crate) fn known_used_once(self) -> bool {
         self.used_once == Answer::Yes
             || (self.in_program == Answer::No && self.used_once == Answer::Maybe)
     }
 
     /// Whether the type belongs to a marked sort.
     #[must_use]
-    pub fn belongs(self, sort: Class) -> bool {
+    pub(crate) fn belongs(self, sort: Class) -> bool {
         match sort {
             Class::Free => self.in_program == Answer::Yes && self.used_once == Answer::No,
             Class::Linear => self.in_program == Answer::Yes,
@@ -211,7 +211,7 @@ impl TypeClass {
     /// the type cannot have it. `ghost Natural` and `free u64` change
     /// nothing; `ghost T` with `T: Type` does.
     #[must_use]
-    pub fn changed_by(self, mark: Class) -> bool {
+    pub(crate) fn changed_by(self, mark: Class) -> bool {
         let marked = self.marked(Some(mark));
         (marked.in_program, marked.used_once) != (self.in_program, self.used_once)
             || matches!(
@@ -223,7 +223,7 @@ impl TypeClass {
     /// Why a mark does not stand on a type of this class; none where it
     /// does.
     #[must_use]
-    pub fn refuses(self, mark: Class) -> Option<crate::rules::count::FaultKind> {
+    pub(crate) fn refuses(self, mark: Class) -> Option<crate::rules::count::FaultKind> {
         use crate::rules::count::FaultKind;
         let known_free = self.in_program == Answer::Yes && self.used_once == Answer::No;
         match mark {
@@ -271,7 +271,7 @@ impl Held {
     /// How a field held so is held in a value held at `self`
     /// (`language/syntax.md`, Taking a value apart).
     #[must_use]
-    pub fn holds(self, field: Self) -> Self {
+    pub(crate) fn holds(self, field: Self) -> Self {
         match (self, field) {
             (Self::Ghost, _) | (Self::Tracked, Self::Free) => Self::Ghost,
             (Self::Tracked, Self::Linear) => Self::Tracked,
@@ -281,7 +281,7 @@ impl Held {
 
     /// Whether the value is counted, with a count that must be 1.
     #[must_use]
-    pub fn once(self) -> bool {
+    pub(crate) fn once(self) -> bool {
         matches!(self, Self::Linear | Self::Tracked)
     }
 }
@@ -323,14 +323,14 @@ pub enum Answered<T> {
 
 impl<T> Answered<T> {
     /// The answer, final or not.
-    pub fn value(self) -> T {
+    pub(crate) fn value(self) -> T {
         match self {
             Self::Final(value) | Self::NotFinal(value) => value,
         }
     }
 
     #[must_use]
-    pub fn is_final(&self) -> bool {
+    pub(crate) fn is_final(&self) -> bool {
         matches!(self, Self::Final(_))
     }
 }

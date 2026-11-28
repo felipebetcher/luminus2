@@ -53,7 +53,7 @@ impl<A> Conversion<A> {
     }
 
     /// Whether the two are one.
-    pub fn is_equal(&self) -> bool {
+    pub(crate) fn is_equal(&self) -> bool {
         matches!(self, Self::Equal)
     }
 }
@@ -443,7 +443,7 @@ pub struct Limits {
 impl Limits {
     /// The value of a budget.
     #[must_use]
-    pub fn of(&self, budget: Budget) -> u64 {
+    pub(crate) fn of(&self, budget: Budget) -> u64 {
         match budget {
             Budget::Steps => self.steps,
             Budget::Stack => u64::try_from(self.stack).unwrap_or(u64::MAX),

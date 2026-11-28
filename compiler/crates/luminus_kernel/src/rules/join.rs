@@ -87,7 +87,7 @@ pub struct JoinBinding {
 
 impl JoinBinding {
     /// The type its function is checked against.
-    pub fn type_(&self) -> Value {
+    pub(crate) fn type_(&self) -> Value {
         self.type_
     }
 
@@ -118,18 +118,13 @@ pub struct LabelBinding {
 
 impl LabelBinding {
     /// The type its entry is walked against: that of its sequence.
-    pub fn expected(&self) -> crate::rules::typed::Expected {
+    pub(crate) fn expected(&self) -> crate::rules::typed::Expected {
         crate::rules::typed::Expected(self.result)
     }
 
     /// Its name, in scope in its entry and after the statement.
     pub fn name(&self) -> Value {
         Value::Local(self.local)
-    }
-
-    /// Its type: a function type of its parameters.
-    pub fn type_(&self) -> Value {
-        self.type_
     }
 }
 
@@ -173,7 +168,7 @@ fn declared_taken<'s>(check: &mut Check<'s>, written: &Typed) -> Result<Value, R
 impl DeclaringJoin {
     /// The environment the type is walked in.
     #[must_use]
-    pub fn inside(&self) -> Environment {
+    pub(crate) fn inside(&self) -> Environment {
         self.inside
     }
 
@@ -224,7 +219,7 @@ impl DeclaringJoin {
 impl DeclaringLabel {
     /// The environment the type is walked in.
     #[must_use]
-    pub fn inside(&self) -> Environment {
+    pub(crate) fn inside(&self) -> Environment {
         self.inside
     }
 
@@ -495,7 +490,7 @@ impl LabelBinding {
 impl LabelEntry {
     /// How many parameters the label has.
     #[must_use]
-    pub fn parameters(&self) -> usize {
+    pub(crate) fn parameters(&self) -> usize {
         self.binding.parameters as usize
     }
 

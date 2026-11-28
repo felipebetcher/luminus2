@@ -342,7 +342,7 @@ impl Rule {
     /// of a definition or of a declared member on patterns. A binder
     /// the left side does not name is a condition. O(the left side).
     #[must_use]
-    pub fn read(block: &Arc<Block>, member: Member) -> Option<Self> {
+    pub(crate) fn read(block: &Arc<Block>, member: Member) -> Option<Self> {
         let Some(Declaration::Definition { type_, .. }) = block.declaration(member) else {
             return None;
         };
@@ -479,7 +479,7 @@ impl Rule {
     /// Whether conversion reads the rule: an equation with no
     /// condition. Any other is read by the decided procedures alone.
     #[must_use]
-    pub fn read_by_conversion(&self) -> bool {
+    pub(crate) fn read_by_conversion(&self) -> bool {
         self.conditions.is_empty() && self.rhs.is_some()
     }
 
@@ -494,7 +494,7 @@ impl Rule {
     /// reads off a type by its walk, which an instance states and no
     /// rule (`language/theory.md`, Rules of a goal).
     #[must_use]
-    pub fn of_a_judgment(&self) -> bool {
+    pub(crate) fn of_a_judgment(&self) -> bool {
         let target = match self.lemma.form(self.lhs) {
             Form::Application { function, .. } => match self.lemma.form(function) {
                 Form::Mention(target, _) => target,
@@ -513,18 +513,6 @@ impl Rule {
     /// The right side, of an equation.
     pub(crate) fn right(&self) -> Result<Term, crate::rules::run::Wrong> {
         self.rhs.ok_or(crate::rules::run::Wrong::Malformed)
-    }
-
-    /// The binders the left side does not name: the conditions.
-    #[must_use]
-    pub fn conditions(&self) -> &[u32] {
-        &self.conditions
-    }
-
-    /// The number of the lemma's binders.
-    #[must_use]
-    pub fn binders(&self) -> u32 {
-        self.binders
     }
 
     /// The lemma: its block and its member there.
@@ -787,7 +775,7 @@ impl Rules {
 
     /// The statuses under which each rule ends that compared two calls
     /// of a member of the file, in the order the rules were added.
-    pub fn orders(&self) -> impl Iterator<Item = &Arc<[Assignment]>> + '_ {
+    pub(crate) fn orders(&self) -> impl Iterator<Item = &Arc<[Assignment]>> + '_ {
         (0..self.ordered).filter_map(|at| self.orders.get(&at))
     }
 
@@ -838,7 +826,7 @@ impl Rules {
     /// more than `bound` steps. A search with backtracking over the rules
     /// (as a SAT solver's), each a few members: O(the steps).
     #[must_use]
-    pub fn statuses(
+    pub(crate) fn statuses(
         &self,
         more: Option<&[Assignment]>,
         bound: usize,

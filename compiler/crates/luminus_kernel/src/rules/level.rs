@@ -121,7 +121,7 @@ impl Value {
     /// A sort of a class at the lowest level, for whoever stands a sort
     /// where no rule reads its level.
     #[must_use]
-    pub const fn sort(class: Option<luminus_terms::Class>) -> Self {
+    pub(crate) const fn sort(class: Option<luminus_terms::Class>) -> Self {
         Self::Sort(class, Found::LOWEST)
     }
 }
@@ -378,7 +378,7 @@ impl<'s> Check<'s> {
     /// work, then the site of its sort. None where a mention on the way
     /// writes no site.
     #[must_use]
-    pub fn level_sites(&self, level: Level) -> Option<Vec<Site>> {
+    pub(crate) fn level_sites(&self, level: Level) -> Option<Vec<Site>> {
         self.state.level_sites(level)
     }
 
@@ -481,7 +481,7 @@ impl<'s> Check<'s> {
 
     /// The one level a found level is, where it is one.
     #[must_use]
-    pub fn one_level(&self, found: Found) -> Option<Level> {
+    pub(crate) fn one_level(&self, found: Found) -> Option<Level> {
         match self.state.region.parts(found).as_slice() {
             [(Some(level), 0)] => Some(*level),
             _ => None,
@@ -602,7 +602,7 @@ impl<'s> Check<'s> {
     /// # Errors
     ///
     /// What reading the path of the sort refuses.
-    pub fn type_of_sort(&mut self, site: Option<Site>) -> Result<Value, Wrong> {
+    pub(crate) fn type_of_sort(&mut self, site: Option<Site>) -> Result<Value, Wrong> {
         let root = self.state.root;
         let found = match site {
             Some(site) => self.state.sort_level(&self.work, root, site)?,
@@ -699,7 +699,7 @@ fn defined_at<'b>(
 /// where the `max`es read pass `budget`: a `type` that holds a `type`
 /// that holds a `type` is read as deep as the chain is, and nothing but
 /// the steps of the check bounds a chain.
-pub fn read_whole(
+pub(crate) fn read_whole(
     block: &Block,
     sites: &[Site],
     steps: u32,
@@ -735,7 +735,7 @@ pub fn read_whole(
 /// # Errors
 ///
 /// `Malformed` where the site is of no mention of another block.
-pub fn block_at(block: &Block, site: Site) -> Result<(&Arc<Block>, Member), Wrong> {
+pub(crate) fn block_at(block: &Block, site: Site) -> Result<(&Arc<Block>, Member), Wrong> {
     let import = block.of_site(site).mentioned.ok_or(Wrong::Malformed)?;
     Ok(block.imported(import))
 }
@@ -747,7 +747,7 @@ pub fn block_at(block: &Block, site: Site) -> Result<(&Arc<Block>, Member), Wron
 ///
 /// `Malformed` for a path that stands under itself: one longer than the
 /// sites the block has.
-pub fn sites_of(block: &Block, mut site: Site) -> Result<Vec<Site>, Wrong> {
+pub(crate) fn sites_of(block: &Block, mut site: Site) -> Result<Vec<Site>, Wrong> {
     let mut sites = Vec::new();
     let most = block.levels().places().len();
     while let Some((parent, inner)) = block.of_site(site).path {
@@ -764,7 +764,7 @@ pub fn sites_of(block: &Block, mut site: Site) -> Result<Vec<Site>, Wrong> {
 
 /// The site of a block that names a path, where the block names it.
 #[must_use]
-pub fn site_of(block: &Block, sites: &[Site]) -> Option<Site> {
+pub(crate) fn site_of(block: &Block, sites: &[Site]) -> Option<Site> {
     let (first, rest) = sites.split_first()?;
     rest.iter()
         .try_fold(*first, |parent, inner| block.path_site(parent, *inner))
@@ -778,7 +778,7 @@ pub fn site_of(block: &Block, sites: &[Site]) -> Option<Site> {
 /// # Errors
 ///
 /// `Malformed` where a site on the way is of no mention.
-pub fn rank_at(mut block: &Block, mut sites: &[Site]) -> Result<u32, Wrong> {
+pub(crate) fn rank_at(mut block: &Block, mut sites: &[Site]) -> Result<u32, Wrong> {
     loop {
         if let Some(rank) = site_of(block, sites).and_then(|site| block.levels().rank(site)) {
             return Ok(rank);
@@ -855,7 +855,7 @@ fn under_mention(place: Place, target: Member, inner: Variance) -> Variance {
 /// # Errors
 ///
 /// `Malformed` where a site on the way is of no mention.
-pub fn variance(block: &Block, sites: &[Site]) -> Result<Variance, Wrong> {
+pub(crate) fn variance(block: &Block, sites: &[Site]) -> Result<Variance, Wrong> {
     if sites.is_empty() {
         return Err(Wrong::Malformed);
     }
@@ -918,7 +918,7 @@ fn suffix(
 /// # Errors
 ///
 /// `Malformed` where a site on the way is of no mention.
-pub fn leaving(block: &Block, sites: &[Site]) -> Result<Vec<Edge>, Wrong> {
+pub(crate) fn leaving(block: &Block, sites: &[Site]) -> Result<Vec<Edge>, Wrong> {
     let mut edges = Vec::new();
     let (mut block, mut before) = (block, 0);
     loop {
@@ -1006,7 +1006,7 @@ pub(crate) fn raised_under<'b>(
 /// taken in a type twice as wide, so it is exact: a rank at the highest a
 /// table holds is not one step from itself, and a cycle stays a cycle.
 #[must_use]
-pub fn at_most(lower: u32, steps: u32, upper: u32) -> bool {
+pub(crate) fn at_most(lower: u32, steps: u32, upper: u32) -> bool {
     u64::from(lower) + u64::from(steps) <= u64::from(upper)
 }
 
@@ -1017,7 +1017,7 @@ pub fn at_most(lower: u32, steps: u32, upper: u32) -> bool {
 ///
 /// `Bound` where the sum passes what a count holds: no table could rank
 /// a level that far up, so the check stops there and says so.
-pub fn up(steps: u32, more: u32) -> Result<u32, Wrong> {
+pub(crate) fn up(steps: u32, more: u32) -> Result<u32, Wrong> {
     steps
         .checked_add(more)
         .ok_or(Wrong::Bound(crate::Budget::Steps))
@@ -1038,7 +1038,7 @@ pub fn up(steps: u32, more: u32) -> Result<u32, Wrong> {
 ///
 /// `Level` where a rank fails an edge, `Malformed` for a table that names
 /// what the block does not have.
-pub fn check_table(block: &Block) -> Result<(), Wrong> {
+pub(crate) fn check_table(block: &Block) -> Result<(), Wrong> {
     let levels = block.levels();
     let rank = |site: Option<Site>| match site {
         None => Ok(0),
@@ -1129,7 +1129,7 @@ impl Standing {
 /// term of a member writes, which no mention reads (`luminus_terms`,
 /// `Levels`). O(the terms) in time and in space.
 #[must_use]
-pub fn places(block: &Block) -> Vec<Option<Place>> {
+pub(crate) fn places(block: &Block) -> Vec<Option<Place>> {
     let mut places: Vec<Option<Place>> = Vec::new();
     let mut seen = Set::default();
     let mut work: Vec<(Term, Standing, bool)> = Vec::new();

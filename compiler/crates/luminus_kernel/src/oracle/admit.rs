@@ -74,7 +74,7 @@ impl<'s> Check<'s> {
     /// # Errors
     ///
     /// What the rules refuse, and the unknown a rule waits on.
-    pub fn declare(&mut self, member: Member) -> Result<(), Refusal> {
+    pub(crate) fn declare(&mut self, member: Member) -> Result<(), Refusal> {
         let declaration = self.work.declaration(member).ok_or(Wrong::Undeclared)?;
         let type_ = declaration.type_();
         // The declared type of a definition is walked with its member in
@@ -353,7 +353,7 @@ impl<'s> Check<'s> {
     /// # Errors
     ///
     /// What the rules refuse, and the unknown a rule waits on.
-    pub fn define(&mut self, member: Member) -> Result<(), Refusal> {
+    pub(crate) fn define(&mut self, member: Member) -> Result<(), Refusal> {
         let declaration = self.work.declaration(member).ok_or(Wrong::Undeclared)?;
         let Declaration::Definition { body, .. } = declaration else {
             return Ok(());

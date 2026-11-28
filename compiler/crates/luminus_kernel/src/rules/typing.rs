@@ -169,13 +169,13 @@ pub struct Names {
 impl Names {
     /// The environment of the names bound so far.
     #[must_use]
-    pub fn inside(&self) -> Environment {
+    pub(crate) fn inside(&self) -> Environment {
         Environment::of(self.outside, self.frame, self.given)
     }
 
     /// How many names it still takes.
     #[must_use]
-    pub fn left(&self) -> usize {
+    pub(crate) fn left(&self) -> usize {
         (self.slots - self.given) as usize
     }
 }
@@ -215,7 +215,7 @@ pub(crate) enum Opened {
 impl Sequence {
     /// The environment of the names bound so far.
     #[must_use]
-    pub fn inside(&self) -> Environment {
+    pub(crate) fn inside(&self) -> Environment {
         self.names.inside()
     }
 
@@ -285,7 +285,7 @@ impl Binding {
     /// The type the statement declares, which its value is checked
     /// against.
     #[must_use]
-    pub fn declared(&self) -> Option<Value> {
+    pub(crate) fn declared(&self) -> Option<Value> {
         self.declared
     }
 
@@ -353,7 +353,7 @@ pub struct DeclaringBinding {
 impl DeclaringBinding {
     /// The environment the type is walked in.
     #[must_use]
-    pub fn inside(&self) -> Environment {
+    pub(crate) fn inside(&self) -> Environment {
         self.inside
     }
 
@@ -1427,7 +1427,7 @@ impl<'s> Check<'s> {
     /// # Errors
     ///
     /// `NotAType`, and the unknown the type waits on.
-    pub fn is_sort(&mut self, type_: Value) -> Rule<Found> {
+    pub(crate) fn is_sort(&mut self, type_: Value) -> Rule<Found> {
         match self.weak_head(type_)? {
             Value::Sort(_, level) => Ok(level),
             other => Err(self.refuse(other, Wrong::NotAType)),
@@ -1496,7 +1496,11 @@ impl<'s> Check<'s> {
     /// # Errors
     ///
     /// `Undeclared` where the member has no type yet.
-    pub fn mention_type(&mut self, target: Target, site: Option<Site>) -> Result<Value, Wrong> {
+    pub(crate) fn mention_type(
+        &mut self,
+        target: Target,
+        site: Option<Site>,
+    ) -> Result<Value, Wrong> {
         let root = self.state.root;
         let mention = self.state.mention_of(&self.work, root, target, site)?;
         let global = mention.global();
@@ -2096,7 +2100,7 @@ impl<'s> Check<'s> {
     /// # Errors
     ///
     /// `DataOutOfProof`, and the unknown the type waits on.
-    pub fn gives_a_proof(&mut self, type_: Value) -> Rule<()> {
+    pub(crate) fn gives_a_proof(&mut self, type_: Value) -> Rule<()> {
         if self.is_proposition(type_)? {
             Ok(())
         } else {
@@ -3379,7 +3383,12 @@ impl<'s> Check<'s> {
     /// # Errors
     ///
     /// What the rules refuse, and the unknown a rule waits on.
-    pub fn check(&mut self, term: Term, environment: Environment, expected: Value) -> Rule<Typed> {
+    pub(crate) fn check(
+        &mut self,
+        term: Term,
+        environment: Environment,
+        expected: Value,
+    ) -> Rule<Typed> {
         self.walked(|check| check.walk_checked(term, environment, expected, None))
     }
 
@@ -3541,7 +3550,7 @@ impl<'s> Check<'s> {
     /// # Errors
     ///
     /// At the bound of the check, and for a term no typed term reduces to.
-    pub fn under(
+    pub(crate) fn under(
         &mut self,
         term: Term,
         environment: Environment,
@@ -3562,13 +3571,7 @@ pub struct Statements {
     pub(crate) names: Vec<(Variable, Option<Name>)>,
 }
 
-impl Statements {
-    /// Whether no statement was written.
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.statements.is_empty()
-    }
-}
+impl Statements {}
 
 /// What a finished term that lacks the branch of an arm a rule offers
 /// refuses: the constructor with no branch.

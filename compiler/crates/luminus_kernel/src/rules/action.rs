@@ -179,7 +179,7 @@ impl<'s> Check<'s> {
     /// Keeps what the body of a function of the block in work ran, for a
     /// call through that function. A driver says so once the function is
     /// written, with what its rule answered.
-    pub fn function_ran(&mut self, function: Term, ran: Ran) {
+    pub(crate) fn function_ran(&mut self, function: Term, ran: Ran) {
         if ran != Ran::Nothing {
             self.state.region.keep_ran(function, ran);
         }
@@ -498,7 +498,11 @@ impl<'s> Check<'s> {
     /// `ActionNotStated` where a reason holds and the member is stated no
     /// action; `ActionNotWitnessed` where it is stated an action and no
     /// reason shows it at its rank.
-    pub fn stated_action(&mut self, member: Member, reasons: &[Reason]) -> Result<(), Wrong> {
+    pub(crate) fn stated_action(
+        &mut self,
+        member: Member,
+        reasons: &[Reason],
+    ) -> Result<(), Wrong> {
         let of = |other: Member| self.work.acts(other).unwrap_or_default();
         let stated = of(member);
         match stated {

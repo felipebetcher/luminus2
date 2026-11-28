@@ -155,11 +155,6 @@ impl<'s, P: Parts> PartAsking<P> {
         self.rule.asked()
     }
 
-    /// What the rule asks of the part's type.
-    pub fn at(&self) -> PartAt {
-        self.at
-    }
-
     /// The type the part is asked at, where it is asked at one.
     pub fn expected(&self) -> Option<Expected> {
         match self.at {

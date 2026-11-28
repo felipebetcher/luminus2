@@ -797,18 +797,10 @@ impl<'s> Check<'s> {
         Some(value)
     }
 
-    /// Whether an instance is a reading of this block.
-    #[must_use]
-    pub fn reads(&self, instance: Instance, block: &Block) -> bool {
-        self.state
-            .block(instance)
-            .is_some_and(|read| std::ptr::eq(read, block))
-    }
-
     /// The mention the reading of a block stands under; none for the
     /// block in work.
     #[must_use]
-    pub fn under_mention(&self, instance: Instance) -> Option<(Instance, Option<Site>)> {
+    pub(crate) fn under_mention(&self, instance: Instance) -> Option<(Instance, Option<Site>)> {
         self.state.under(instance)
     }
 
@@ -838,21 +830,6 @@ impl<'s> Check<'s> {
     /// A new variable of a type.
     pub(crate) fn new_variable(&mut self, type_: Value) -> Value {
         self.state.region.local(type_)
-    }
-
-    /// The value of a term of the block in work that stands as an
-    /// argument: a call or a `match` is computed when first asked.
-    ///
-    /// # Errors
-    ///
-    /// At the bound of the check, and for a term no typed term reduces to.
-    pub fn argument(
-        &mut self,
-        term: luminus_terms::Term,
-        environment: Environment,
-    ) -> Result<Value, Wrong> {
-        let root = self.state.root;
-        self.state.argument(&self.work, root, term, environment)
     }
 
     /// The binders of a function type, of a function or of a tuple type,
@@ -1004,7 +981,7 @@ impl<'s> Check<'s> {
     /// # Errors
     ///
     /// `Malformed` where the closure is of no `match`.
-    pub fn branches(&self, closure: Closure) -> Result<(Vec<(u32, usize)>, bool), Wrong> {
+    pub(crate) fn branches(&self, closure: Closure) -> Result<(Vec<(u32, usize)>, bool), Wrong> {
         self.state
             .match_branches(&self.work, self.match_of(closure))
     }
@@ -1012,7 +989,7 @@ impl<'s> Check<'s> {
     /// Whether the `match` of an elimination holds the proof a `match`
     /// on a class of a quotient owes: an arm under three names.
     #[must_use]
-    pub fn holds_respects(&self, closure: Closure) -> bool {
+    pub(crate) fn holds_respects(&self, closure: Closure) -> bool {
         let node = self.match_of(closure);
         matches!(
             self.state.form(&self.work, node.instance, node.term),
@@ -1029,7 +1006,7 @@ impl<'s> Check<'s> {
     /// # Errors
     ///
     /// `ArgumentCount` where a binder has none.
-    pub fn body(&self, telescope: &Telescope) -> Result<Body, Wrong> {
+    pub(crate) fn body(&self, telescope: &Telescope) -> Result<Body, Wrong> {
         if telescope.given() != telescope.count() {
             return Err(Wrong::ArgumentCount);
         }
@@ -1155,7 +1132,7 @@ impl<'s> Check<'s> {
     ///
     /// `Malformed` where the branch binds another number of fields, and
     /// at the bound of the check.
-    pub fn branch_at(
+    pub(crate) fn branch_at(
         &mut self,
         branch: luminus_terms::Branch,
         environment: Environment,
@@ -1175,7 +1152,7 @@ impl<'s> Check<'s> {
     /// # Errors
     ///
     /// `Malformed` where the closure is of no `match`.
-    pub fn taken_variable(&mut self, closure: Closure) -> Result<Option<u32>, Wrong> {
+    pub(crate) fn taken_variable(&mut self, closure: Closure) -> Result<Option<u32>, Wrong> {
         let node = self.match_of(closure);
         let Form::Match { scrutinee, .. } = self.state.form(&self.work, node.instance, node.term)
         else {
@@ -1234,7 +1211,10 @@ impl<'s> Check<'s> {
     /// # Errors
     ///
     /// `Malformed` where the reader is of no sequence.
-    pub fn taken_variable_at(&mut self, reader: &SequenceReader) -> Result<Option<u32>, Wrong> {
+    pub(crate) fn taken_variable_at(
+        &mut self,
+        reader: &SequenceReader,
+    ) -> Result<Option<u32>, Wrong> {
         let closure = reader.closure;
         let Form::Sequence { statements, .. } =
             self.state.form(&self.work, closure.instance, closure.term)
@@ -1254,7 +1234,11 @@ impl<'s> Check<'s> {
     /// # Errors
     ///
     /// `Malformed` where the environment has no such variable.
-    pub fn read_variable(&mut self, reader: &SequenceReader, index: u32) -> Result<Value, Wrong> {
+    pub(crate) fn read_variable(
+        &mut self,
+        reader: &SequenceReader,
+        index: u32,
+    ) -> Result<Value, Wrong> {
         self.state.lookup(reader.sequence.inside(), index)
     }
 
@@ -1266,7 +1250,7 @@ impl<'s> Check<'s> {
     /// # Errors
     ///
     /// `Malformed` where the environment has no such variable.
-    pub fn reader_replacing(
+    pub(crate) fn reader_replacing(
         &mut self,
         reader: &SequenceReader,
         index: u32,
@@ -1306,7 +1290,7 @@ impl<'s> Check<'s> {
     /// # Errors
     ///
     /// `Malformed` where the statement takes nothing apart.
-    pub fn stated_type_at(&mut self, reader: &SequenceReader) -> Result<Value, Wrong> {
+    pub(crate) fn stated_type_at(&mut self, reader: &SequenceReader) -> Result<Value, Wrong> {
         let closure = reader.closure;
         let Form::Sequence { statements, .. } =
             self.state.form(&self.work, closure.instance, closure.term)
@@ -1367,7 +1351,7 @@ impl<'s> Check<'s> {
     /// # Errors
     ///
     /// `Malformed` where the environment has no such variable.
-    pub fn match_replacing(
+    pub(crate) fn match_replacing(
         &mut self,
         closure: Closure,
         index: u32,
@@ -1389,7 +1373,7 @@ impl<'s> Check<'s> {
     ///
     /// `Malformed` where the closure is of no `match`, or has no such
     /// arm.
-    pub fn branch_body(
+    pub(crate) fn branch_body(
         &mut self,
         closure: Closure,
         arm: Arm,
@@ -1434,7 +1418,7 @@ impl<'s> Check<'s> {
     /// # Errors
     ///
     /// `Malformed` where the statement has no such branch.
-    pub fn other_branch(
+    pub(crate) fn other_branch(
         &mut self,
         arms: &Arms,
         arm: Arm,
@@ -1497,7 +1481,7 @@ impl<'s> Check<'s> {
     /// # Errors
     ///
     /// `Malformed` where the closure is of no sequence.
-    pub fn stopped_sequence(
+    pub(crate) fn stopped_sequence(
         &mut self,
         closure: Closure,
         cursor: u32,
@@ -1531,7 +1515,7 @@ impl<'s> Check<'s> {
     /// # Errors
     ///
     /// At the bound of the check, and for a term no typed term reduces to.
-    pub fn read_body(&mut self, body: Body) -> Result<BodyShape, Wrong> {
+    pub(crate) fn read_body(&mut self, body: Body) -> Result<BodyShape, Wrong> {
         let closure = body.0;
         match self.state.form(&self.work, closure.instance, closure.term) {
             Form::Sequence { statements, .. } => {
@@ -1561,7 +1545,7 @@ impl<'s> Check<'s> {
     /// # Errors
     ///
     /// At the bound of the check, and for a term no typed term reduces to.
-    pub fn next_statement(
+    pub(crate) fn next_statement(
         &mut self,
         reader: &mut SequenceReader,
     ) -> Result<Option<StatementShape>, Wrong> {
@@ -1852,7 +1836,7 @@ impl<'s> Check<'s> {
     /// # Errors
     ///
     /// `Malformed` where a statement is left.
-    pub fn sequence_result(&self, reader: &SequenceReader) -> Result<Body, Wrong> {
+    pub(crate) fn sequence_result(&self, reader: &SequenceReader) -> Result<Body, Wrong> {
         let closure = reader.closure;
         let Form::Sequence { statements, result } =
             self.state.form(&self.work, closure.instance, closure.term)
@@ -1877,7 +1861,7 @@ impl<'s> Check<'s> {
 
     /// Whether a reading is that of the block in work.
     #[must_use]
-    pub fn is_root(&self, instance: Instance) -> bool {
+    pub(crate) fn is_root(&self, instance: Instance) -> bool {
         instance == self.state.root
     }
 }

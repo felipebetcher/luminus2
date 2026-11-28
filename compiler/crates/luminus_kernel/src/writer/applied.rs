@@ -195,20 +195,6 @@ impl<'s> Check<'s> {
         Ok(self.expected(value))
     }
 
-    /// That a value is of the type `binder`: its type read off it fits,
-    /// a tuple by its fields, a type of parts where a sort is asked, and a
-    /// function by its term, checked against the binder where nothing is
-    /// counted.
-    ///
-    /// # Errors
-    ///
-    /// `Unfitted`, the run told both types.
-    pub fn fitted(&mut self, value: Value, binder: Value) -> Result<Fitted<()>, Refusal> {
-        let mut waits = Vec::new();
-        self.fitted_waiting(value, binder, &mut waits)?;
-        Ok(Fitted::new((), waits, true))
-    }
-
     fn fitted_waiting(
         &mut self,
         value: Value,

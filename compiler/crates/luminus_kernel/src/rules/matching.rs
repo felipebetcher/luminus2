@@ -1772,12 +1772,6 @@ impl<'s> AskingMotive {
         self.inside
     }
 
-    /// The variable of the type of the scrutinee the motive is under.
-    #[must_use]
-    pub fn variable(&self) -> Value {
-        self.variable
-    }
-
     /// The motive: the type expected of the `match`, whatever the
     /// scrutinee, or a family typed under the variable.
     ///
@@ -1849,7 +1843,7 @@ impl<'s> AskingMotive {
 impl<'s> AskingStated {
     /// The environment the type is stated in: before the statement.
     #[must_use]
-    pub fn inside(&self) -> Environment {
+    pub(crate) fn inside(&self) -> Environment {
         self.split.environment
     }
 
@@ -2466,13 +2460,13 @@ impl<'s> Respecting {
 impl<'s> AskingBranchAt {
     /// The value the branch is asked at, for its field.
     #[must_use]
-    pub fn field(&self) -> Value {
+    pub(crate) fn field(&self) -> Value {
         self.value
     }
 
     /// The environment of the `match`.
     #[must_use]
-    pub fn environment(&self) -> Environment {
+    pub(crate) fn environment(&self) -> Environment {
         self.respecting.split.environment
     }
 
@@ -2481,7 +2475,7 @@ impl<'s> AskingBranchAt {
     /// # Errors
     ///
     /// What comes after.
-    pub fn answer(self, check: &mut Check<'s>, branch: Value) -> Rule<MatchEnds> {
+    pub(crate) fn answer(self, check: &mut Check<'s>, branch: Value) -> Rule<MatchEnds> {
         let mut respecting = self.respecting;
         respecting.sides.push((self.type_, branch));
         respecting.next_side(check)
@@ -2492,7 +2486,7 @@ impl<'s> AskingRespects {
     /// The environment the proof is under: the two values and the proof
     /// that they are related.
     #[must_use]
-    pub fn inside(&self) -> Environment {
+    pub(crate) fn inside(&self) -> Environment {
         self.respecting.inside
     }
 

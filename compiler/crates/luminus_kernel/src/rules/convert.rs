@@ -710,7 +710,7 @@ impl<'s> Check<'s> {
     /// # Errors
     ///
     /// At the bound of the check, and for a value no typed term has.
-    pub fn occurs_as(&mut self, value: Value, of: Value) -> Result<bool, Wrong> {
+    pub(crate) fn occurs_as(&mut self, value: Value, of: Value) -> Result<bool, Wrong> {
         let forced = self.force(value)?;
         let waits = match forced {
             Value::Neutral(_) | Value::Local(_) => true,
@@ -734,7 +734,11 @@ impl<'s> Check<'s> {
     /// # Errors
     ///
     /// At the bound of the check, and for a value no typed term has.
-    pub fn conversion_fit(&mut self, found: Value, expected: Value) -> Result<Conversion, Wrong> {
+    pub(crate) fn conversion_fit(
+        &mut self,
+        found: Value,
+        expected: Value,
+    ) -> Result<Conversion, Wrong> {
         self.compare_towards(found, expected, Mode::Lazy, true)
     }
 

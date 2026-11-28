@@ -901,7 +901,7 @@ impl<'s> Check<'s> {
     /// whole later, or to one of its own cycle and is no call that is
     /// smaller; `Position` where the member's body was not written
     /// before its cycle was whole.
-    pub fn stated_termination(
+    pub(crate) fn stated_termination(
         &self,
         member: Member,
         mentions: &[CycleMention],

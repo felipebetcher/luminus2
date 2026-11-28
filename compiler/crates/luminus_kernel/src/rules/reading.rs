@@ -1093,15 +1093,6 @@ impl<'s> Check<'s> {
         Ok(matches!(self.known_name(node.global()), Some(Known::Empty)).then_some(binder))
     }
 
-    /// Whether a type is a goal the checker decides, as it stands.
-    ///
-    /// # Errors
-    ///
-    /// At the bound of the check.
-    pub fn is_decided_goal(&mut self, goal: Value) -> Result<bool, Wrong> {
-        Ok(self.read_hole(&[], goal)?.is_some())
-    }
-
     /// The binders and the result of a goal that is a function type to a
     /// goal, each binder a new variable. None for any other type.
     fn goal_function(&mut self, goal: Value) -> Result<Option<Opened>, Wrong> {

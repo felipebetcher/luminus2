@@ -384,7 +384,7 @@ impl<'s> Check<'s> {
     ///
     /// The unknown a part waits on, `NotAType` for what is no type, and
     /// the bound of the check.
-    pub fn reach(&mut self, type_: Value) -> Rule<Option<Vec<Bound>>> {
+    pub(crate) fn reach(&mut self, type_: Value) -> Rule<Option<Vec<Bound>>> {
         let mut read = Vec::new();
         let mut judging = Judging {
             judgment: Judgment::Depth,
@@ -690,7 +690,7 @@ impl<'s> Check<'s> {
     /// # Errors
     ///
     /// The unknown a part waits on, and the bound of the check.
-    pub fn mentions_of_its_thread(&mut self, type_: Value) -> Rule<Option<Value>> {
+    pub(crate) fn mentions_of_its_thread(&mut self, type_: Value) -> Rule<Option<Value>> {
         let mut read = Vec::new();
         let mut judging = Judging {
             judgment: Judgment::NoMask,

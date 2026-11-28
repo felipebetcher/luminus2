@@ -130,7 +130,7 @@ impl<'a> Showing<'a> {
 
     /// A part a rule typed at the entry's type, in the entry's scope.
     #[must_use]
-    pub fn part(part: &'a crate::rules::typed::Typed) -> Self {
+    pub(crate) fn part(part: &'a crate::rules::typed::Typed) -> Self {
         Self(Shows::Part(part))
     }
 
@@ -628,7 +628,7 @@ impl<'s> Check<'s> {
     /// Whether the scope of an entry is the scope now, or one it goes
     /// on from: the writer stands where every value of its environment
     /// is. False for an entry of no type. O(the frames walked).
-    pub fn scope_open(&mut self, unknown: Unknown) -> bool {
+    pub(crate) fn scope_open(&mut self, unknown: Unknown) -> bool {
         let now = self.work.environment_now();
         self.entry_environment(unknown)
             .is_some_and(|home| self.environment_within(home, now))

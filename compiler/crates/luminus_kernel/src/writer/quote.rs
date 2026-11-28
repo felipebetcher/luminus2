@@ -259,7 +259,7 @@ pub fn quote_naming<'s>(
 /// of which is written as the binder at the level beside it: a proof
 /// written as the solution of the unknown (`proof.rs`). Every other local
 /// is checked against the unknown's scope.
-pub fn quote_within<'s>(
+pub(crate) fn quote_within<'s>(
     check: &mut Check<'s>,
     value: Value,
     unknown: Unknown,
@@ -290,7 +290,7 @@ pub fn quote_within<'s>(
 /// value, so that whoever reads the term reads the local as at its site
 /// (`language/proofs.md`, The `decided` term). O(the value, and the
 /// values of the locals with a value at each mention).
-pub fn quote_closed<'s>(
+pub(crate) fn quote_closed<'s>(
     check: &mut Check<'s>,
     value: Value,
     naming: &[(Local, u32)],
@@ -316,7 +316,7 @@ pub fn quote_closed<'s>(
 
 /// Writes a value as the solution of an unknown that stood in another
 /// environment than that of its scope, by the renaming that inverts it.
-pub fn quote_renamed<'s>(
+pub(crate) fn quote_renamed<'s>(
     check: &mut Check<'s>,
     value: Value,
     unknown: Unknown,
@@ -354,7 +354,7 @@ pub fn quote_renamed<'s>(
 ///
 /// What writing the value refuses, and `OutOfScope` where the function
 /// type has another number of binders.
-pub fn quote_over_spine<'s>(
+pub(crate) fn quote_over_spine<'s>(
     check: &mut Check<'s>,
     value: Value,
     unknown: Unknown,
@@ -412,7 +412,7 @@ pub struct ClosedBinder {
 ///
 /// What writing the type refuses: a local out of the scope that is not
 /// among `closed`, and an unknown not solved.
-pub fn quote_over_locals<'s>(
+pub(crate) fn quote_over_locals<'s>(
     check: &mut Check<'s>,
     type_: Value,
     closed: &[ClosedBinder],
