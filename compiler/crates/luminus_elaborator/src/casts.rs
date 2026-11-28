@@ -610,10 +610,12 @@ pub(crate) fn cast_where_equal(
         if check.converts_as_it_stands(from_side, to_side)? {
             continue;
         }
-        // Where the two differ holds no unknown: what is cast there is
-        // fixed. An unknown elsewhere stands alike on both sides, and the
-        // family of the cast keeps it.
-        if check.holds_unknown(from_side)? || check.holds_unknown(to_side)? {
+        // Where the two differ holds no unknown conversion reads: what is
+        // cast there is fixed. An unknown elsewhere stands alike on both
+        // sides, and the family of the cast keeps it; one of a type of one
+        // value, as the hole of a premise of the cut that made a piece,
+        // changes no comparison (`Check::holds_compared_unknown`).
+        if check.holds_compared_unknown(from_side)? || check.holds_compared_unknown(to_side)? {
             return Ok(Err(typed));
         }
         let next = check.replaced(current, &path, to_side)?;
