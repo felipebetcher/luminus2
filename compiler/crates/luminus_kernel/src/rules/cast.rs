@@ -19,7 +19,12 @@
 //!   where the type the constructor then gives converts with the second
 //!   type: a constructor is never left at an index it is not at, since a
 //!   `match` that takes its branch would read fields at types they do
-//!   not have. Otherwise the cast waits. A quotient is such a type;
+//!   not have. Otherwise the cast waits, and a field of it is the field
+//!   cast along it: what the cast is where an index is a field that holds
+//!   the equation of the index, as the TOPLAS paper reads an indexed type
+//!   (its section 6, Fordism), so the cast of the constructor is the
+//!   constructor of the fields cast, and the field read from it is that
+//!   field cast. A quotient is such a type;
 //! - two function types of one length, once the cast is called: each
 //!   argument cast back, the function called, and its result cast
 //!   forward. So a cast between function types is a function up to eta;
@@ -51,6 +56,16 @@ use crate::rules::value::{
 };
 
 type Answer<T> = Result<T, Wrong>;
+
+/// What a cast between two applications of one `type` makes of a
+/// constructor.
+enum Constructed {
+    /// The constructor at the second type.
+    Whole(Value),
+    /// Its fields cast, where the constructor is not at the second type's
+    /// index: the cast waits, and a field of it is read here.
+    AtAnotherIndex(Arguments),
+}
 
 /// Two values to compare.
 type Pair = (Value, Value);
@@ -98,12 +113,44 @@ impl<'s> Check<'s> {
         if let Some(value) = self.nested(|check| check.cast_alone(cast))? {
             return Ok(Some(Stepped::kept(spine, 0, value)));
         }
-        let Some(&called) = spine.nodes().get(1) else {
+        let Some(&above) = spine.nodes().get(1) else {
             return Ok(None);
         };
+        if let Some(Elimination::Project(field)) = self.state.region.neutrals[above.0].elimination {
+            return Ok(self
+                .nested(|check| check.cast_projected(cast, field))?
+                .map(|value| Stepped::kept(spine, 1, value)));
+        }
         Ok(self
-            .nested(|check| check.cast_called(cast, called))?
+            .nested(|check| check.cast_called(cast, above))?
             .map(|value| Stepped::kept(spine, 1, value)))
+    }
+
+    /// A field of a cast that waits: of a constructor between two
+    /// applications of one `type` that it is not at, the field cast along
+    /// it. None otherwise.
+    fn cast_projected(&mut self, cast: Cast, field: u32) -> Answer<Option<Value>> {
+        let node = self.state.region.casts[cast.0];
+        let (from, to) = (self.weak_head(node.from)?, self.weak_head(node.to)?);
+        let (Value::Rigid(left), Value::Rigid(right)) = (from, to) else {
+            return Ok(None);
+        };
+        let (left, right) = (
+            self.state.region.rigids[left.0],
+            self.state.region.rigids[right.0],
+        );
+        Ok(
+            match self.cast_constructor(left, right, (from, to), node.value)? {
+                Some(Constructed::AtAnotherIndex(fields)) => {
+                    let field = fields.start.checked_add(field).ok_or(Wrong::Malformed)?;
+                    if field >= fields.start + fields.count {
+                        return Err(Wrong::Malformed);
+                    }
+                    self.state.region.value(field)
+                }
+                Some(Constructed::Whole(_)) | None => None,
+            },
+        )
     }
 
     /// What a cast is by its two types and its value.
@@ -123,7 +170,10 @@ impl<'s> Check<'s> {
                     self.state.region.rigids[left.0],
                     self.state.region.rigids[right.0],
                 );
-                self.cast_constructor(left, right, (from, to), node.value)?
+                match self.cast_constructor(left, right, (from, to), node.value)? {
+                    Some(Constructed::Whole(value)) => Some(value),
+                    Some(Constructed::AtAnotherIndex(_)) | None => None,
+                }
             }
             _ => None,
         };
@@ -155,14 +205,16 @@ impl<'s> Check<'s> {
     }
 
     /// A cast between two applications of one `type`, on a value written
-    /// with a constructor.
+    /// with a constructor: the constructor at the second type, or its
+    /// fields cast where the constructor is not at the second type's
+    /// index.
     fn cast_constructor(
         &mut self,
         from: RigidNode,
         to: RigidNode,
         (from_type, to_type): Pair,
         value: Value,
-    ) -> Answer<Option<Value>> {
+    ) -> Answer<Option<Constructed>> {
         if !self.state.same_global(from.global(), to.global()) {
             return Ok(None);
         }
@@ -255,14 +307,21 @@ impl<'s> Check<'s> {
                 None => self.state.declared_type(&self.work, written.mention)?,
             };
             if !self.converts_as_it_stands(gives, to_type)? {
-                return Ok(None);
+                return Ok(result.map(|_| {
+                    Constructed::AtAnotherIndex(Arguments {
+                        start: arguments.start + parameters,
+                        count: given.count - parameters,
+                    })
+                }));
             }
         }
         // A constructor that takes nothing holds no arguments.
-        Ok(Some(self.state.region.rigid(RigidNode {
-            arguments: (given.count > 0).then_some(arguments),
-            ..written
-        })))
+        Ok(Some(Constructed::Whole(self.state.region.rigid(
+            RigidNode {
+                arguments: (given.count > 0).then_some(arguments),
+                ..written
+            },
+        ))))
     }
 
     /// A cast between two function types, called: `called` is the

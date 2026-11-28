@@ -740,8 +740,10 @@ applications of such a type, on a value written with a constructor, computes
 where the type the constructor gives at the cast fields converts with the
 second type: the constructor then stands there, its fields cast. Otherwise the
 cast waits: it is a constructor under a `cast`, at an index equal to its own
-and not convertible with it, and a `match` or a path on it waits with it
-([Paths](memory.md#paths)). A closed equality of two indices computes, so
+and not convertible with it, and a `match` on it waits with it. A path on it is
+the field cast along it ([Paths](memory.md#paths)): the constructor holds the
+equality of its index, so the cast is the constructor of the fields cast, and
+only a `match` would read the fields at the index the constructor is not at. A closed equality of two indices computes, so
 a closed cast does not wait. Such a type has no eta. A `match` on a value of a type of one constructor that is a proof or
 has no field is that constructor's branch once the indices convert, whatever
 the value is: with `p: Equal(a, a)`, `match p { .Reflexivity { v } }` is `v`.
