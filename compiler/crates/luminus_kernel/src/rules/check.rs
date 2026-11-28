@@ -191,6 +191,13 @@ impl<'s> Check<'s> {
         })
     }
 
+    /// The site of the block in work that the last fact about levels
+    /// refused names, where one was: where a cycle of levels is said.
+    #[must_use]
+    pub fn level_blamed(&self) -> Option<luminus_terms::Site> {
+        self.keeping.as_deref().and_then(Keeping::blamed)
+    }
+
     /// The facts kept, where the check keeps them.
     pub(crate) fn kept(&mut self) -> Option<&mut Keeping<'s>> {
         self.keeping.as_deref_mut()

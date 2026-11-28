@@ -441,6 +441,9 @@ impl<'s> Check<'s> {
             Some(level) => self.level_sites(level).map(Some),
         };
         let (Some(lower), Some(upper)) = (sites(lower), sites(upper)) else {
+            if self.rests_on_unstated() {
+                return Ok(true);
+            }
             if std::env::var("LVDBG").is_ok() {
                 for level in [lower_level, upper_level].into_iter().flatten() {
                     let node = self.state.region.levels[level.0];
@@ -456,8 +459,9 @@ impl<'s> Check<'s> {
                         {
                             let block = self.state.block(instance);
                             chain.push(format!(
-                                "{site:?} has_levels {:?}",
-                                block.map(|block| block.has_levels())
+                                "{site:?} has_levels {:?} block {:?}",
+                                block.map(|block| block.has_levels()),
+                                block.map(|block| std::ptr::from_ref::<Block>(block))
                             ));
                             instance = under;
                         }
@@ -542,6 +546,9 @@ impl<'s> Check<'s> {
         let (left_instance, right_instance) = (left, right);
         let (Some(left), Some(right)) = (self.instance_sites(left), self.instance_sites(right))
         else {
+            if self.rests_on_unstated() {
+                return Ok(true);
+            }
             if std::env::var("LVDBG").is_ok() {
                 for instance in [left_instance, right_instance] {
                     eprintln!("LVMADE {}\nLVEND", self.state.unsited_made(instance));
@@ -630,6 +637,17 @@ impl<'s> Check<'s> {
                 kept.definable(&sites);
             }
         }
+    }
+
+    /// Whether the block in work mentions a block that states no level:
+    /// one that did not stand. What is read through it has no level to
+    /// compare, and the block in work rests on it and is admitted
+    /// nowhere, so every fact about its levels holds. O(the blocks
+    /// mentioned), asked where a level has no name.
+    fn rests_on_unstated(&self) -> bool {
+        self.work
+            .imports()
+            .is_some_and(|mut imports| imports.any(|block| !block.levels().stated()))
     }
 
     /// Tells the facts kept which block the first site of a path reads,

@@ -366,8 +366,26 @@ pub fn elaborate<'s>(
                     }
                 }
             } else {
-                (Arc::new(block), None)
+                let block = Arc::new(block);
+                if std::env::var("LVDBG").is_ok() {
+                    eprintln!(
+                        "LVBLOCK not whole {:?} {} {:?}",
+                        Arc::as_ptr(&block),
+                        names.header.name,
+                        source.statements.first()
+                    );
+                }
+                (block, None)
             };
+            if std::env::var("LVDBG").is_ok() {
+                eprintln!(
+                    "LVBLOCK {:?} {} {:?} admitted {}",
+                    Arc::as_ptr(&block),
+                    names.header.name,
+                    source.statements.first(),
+                    admitted.is_some()
+                );
+            }
             // A lemma that states a rule of computation is asked what
             // keeps conversion a decision, with the rules in force
             // where it is declared.

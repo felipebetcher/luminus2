@@ -206,6 +206,12 @@ impl<'s> Writer<'s> {
         self.builder.imported(import)
     }
 
+    /// The block of each member the block in work mentions, in the order
+    /// first mentioned.
+    pub fn imports(&self) -> impl Iterator<Item = &'s Arc<Block>> + '_ {
+        self.builder.imports()
+    }
+
     pub fn members(&self) -> impl Iterator<Item = Member> + use<> {
         self.builder.members()
     }

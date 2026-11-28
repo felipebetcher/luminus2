@@ -255,6 +255,15 @@ impl<'s> Work<'s> {
         }
     }
 
+    /// The block of each member the block being written mentions; none
+    /// for a frozen block, whose mentions are of blocks admitted.
+    pub(crate) fn imports(&self) -> Option<impl Iterator<Item = &'s std::sync::Arc<Block>> + '_> {
+        match self {
+            Self::Frozen(_) => None,
+            Self::Writer(writer) => Some(writer.imports()),
+        }
+    }
+
     /// Stands again under `depth` of the binders open, those opened
     /// since closed with no term, in `environment`: where a question
     /// asked aside began (`Check::give_entry`).

@@ -207,6 +207,11 @@ impl<'s> TermBuilder<'s> {
         self.slots.get(&key).map(|import| Target::Imported(*import))
     }
 
+    /// The block of each slot of the table of imports, in their order.
+    pub fn imports(&self) -> impl Iterator<Item = &'s Arc<Block>> + '_ {
+        self.imports.iter().map(|(block, _)| *block)
+    }
+
     /// The block and the member a slot of the table of imports names.
     #[must_use]
     pub fn imported(&self, import: Import) -> (&'s Arc<Block>, Member) {

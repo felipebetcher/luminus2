@@ -852,6 +852,19 @@ impl Kernel {
         self.limits
     }
 
+    /// Whether a block is admitted, by this kernel, those beside it or
+    /// beneath. O(1).
+    #[must_use]
+    pub fn admits(&self, block: &Arc<Block>) -> bool {
+        let key = Arc::as_ptr(block) as usize;
+        self.beneath.blocks.contains_key(&key)
+            || self
+                .admitted
+                .lock()
+                .expect("no admission panics")
+                .contains_key(&key)
+    }
+
     /// Every block admitted by this kernel and those beside it, in no
     /// order, and none of those beneath. O(the blocks).
     #[must_use]
@@ -998,8 +1011,22 @@ impl Kernel {
                 })
                 .collect();
             links.sort();
+            let mut defined = Vec::new();
+            let mut all: Vec<luminus_terms::Site> = sites.iter().flatten().copied().collect();
+            all.sort();
+            all.dedup();
+            for site in all {
+                if let Some(atoms) = levels.defined(site) {
+                    let mut parts: Vec<_> = atoms
+                        .iter()
+                        .map(|atom| (path(atom.level), atom.steps))
+                        .collect();
+                    parts.sort();
+                    defined.push((site.index(), parts));
+                }
+            }
             format!(
-                "has {} edges {edges:?} ranks {ranks:?} links {links:?}",
+                "has {} edges {edges:?} ranks {ranks:?} links {links:?} defined {defined:?}",
                 levels.has_levels()
             )
         };

@@ -1660,6 +1660,23 @@ pub(crate) fn blame(check: &mut Elaborator<'_>, stop: Stop, at: At) -> Stop {
             }
         },
     };
+    // A cycle of levels is said where the site of the level that cannot
+    // stand was written.
+    if code == Code::UniverseCycle
+        && let Some(blamed) = check.level_blamed()
+        && let Some(place) = check
+            .sites_made()
+            .iter()
+            .find(|(site, _)| *site == blamed)
+            .and_then(|(_, spot)| crate::names::Place::of_spot(*spot))
+    {
+        check
+            .elaboration
+            .logs
+            .diagnostics
+            .push(Diagnostic::new(code, place, Message::new(message)).found_by(section));
+        return Stop::Reported;
+    }
     check
         .elaboration
         .error_found_by(code, section, at, Message::new(message))

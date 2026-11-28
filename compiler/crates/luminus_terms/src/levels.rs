@@ -130,6 +130,9 @@ pub struct Levels {
     places: Vec<Option<Place>>,
     /// Whether a term of a member writes a site that is no constant.
     has_levels: bool,
+    /// Whether the table was stated: a block that did not stand states
+    /// none, and what mentions it has no level to compare.
+    stated: bool,
 }
 
 impl Levels {
@@ -199,6 +202,7 @@ impl Levels {
             atoms,
             places,
             has_levels,
+            stated: true,
         }
     }
 
@@ -271,5 +275,12 @@ impl Levels {
     #[must_use]
     pub fn has_levels(&self) -> bool {
         self.has_levels
+    }
+
+    /// Whether the table was stated, and not left as a block that did
+    /// not stand leaves it. O(1).
+    #[must_use]
+    pub fn stated(&self) -> bool {
+        self.stated
     }
 }
