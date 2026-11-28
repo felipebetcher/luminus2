@@ -108,6 +108,12 @@ pub(super) fn by_address(
     {
         same.push((mended, None, true));
     } else if moves
+        && let Some([of, ..]) = check.access_parts(type_)?
+        && let Some(back) = super::reinterpreted::mended(check, node, (asked, at), of)?
+    {
+        // A cell held at another type is taken back.
+        same.push((back, None, true));
+    } else if moves
         && asks_access(check, asked)
         && let target = crate::addresses::read(check, address)?
         && let Some(back) = viewed_back(check, node, &target)?
@@ -361,6 +367,13 @@ pub(super) fn cut_down(
                 let view = crate::pieces::view_address(check, at, some, &values)?;
                 held = match into_view(check, node, &held, view)? {
                     Some(viewed) => viewed,
+                    None => return Err(missing(check, node, None, None)),
+                };
+                continue;
+            }
+            Step::Retype(to) => {
+                held = match super::reinterpreted::cut_by(check, node, held, to)? {
+                    Some(piece) => piece,
                     None => return Err(missing(check, node, None, None)),
                 };
                 continue;

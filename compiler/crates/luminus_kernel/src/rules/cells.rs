@@ -1105,7 +1105,9 @@ impl<'s> Check<'s> {
     /// (`Elimination::Address`), and so is a view (`Elimination::View`);
     /// a call of `at_offset` is a range of
     /// the array there; `retype` to the element type of a range of one
-    /// cell is that cell. None for any other value, which is a root.
+    /// cell is that cell, and any other `retype` the first bytes of the
+    /// cell there at another type. None for any other value, which is a
+    /// root.
     /// Whoever reads an address by its steps reads it here: the search
     /// (`luminus_elaborator`, `addresses.rs`) and the rules of a cell.
     /// O(1) beside reading the value through.
@@ -1142,18 +1144,25 @@ impl<'s> Check<'s> {
             ))),
             Known::Retype => {
                 // A range of one cell seen at the type of its element is
-                // that cell.
+                // that cell; any other `retype` is the first bytes of the
+                // cell there seen at another type.
+                let other = Ok(Some((
+                    arguments[RETYPE_ADDRESS],
+                    AddressStep::Retype {
+                        to: arguments[RETYPE_TO],
+                    },
+                )));
                 let range = self.read_through(arguments[RETYPE_ADDRESS])?;
                 let range = self.weak_head(range)?;
                 let Some((Known::AtOffset, inner)) = self.address_call(range)? else {
-                    return Ok(None);
+                    return other;
                 };
                 let one = self.closed_natural(inner[AT_OFFSET_COUNT])?;
                 if one.as_deref() != Some(&[1])
                     || !self
                         .converts_as_it_stands(arguments[RETYPE_TO], inner[AT_OFFSET_ELEMENT])?
                 {
-                    return Ok(None);
+                    return other;
                 }
                 Ok(Some((
                     inner[AT_OFFSET_ADDRESS],
@@ -1965,6 +1974,10 @@ pub enum AddressStep {
     View {
         values: crate::rules::value::Arguments,
     },
+    /// The first bytes of the cell seen as a cell of `to`, no larger
+    /// (`retype`): the bytes of a cell, a cell over bytes, a narrower
+    /// cell.
+    Retype { to: Value },
 }
 
 /// The binders of `at_offset(T, n, at, from, count)`, which `known.rs`

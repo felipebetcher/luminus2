@@ -398,18 +398,30 @@ fn bytes_member(check: &mut Elaborator<'_>, name: Role) -> Option<Target> {
 }
 
 /// The item where the bytes are `to_bytes(item)` at a type that converts
-/// with `T`.
+/// with `T`, or a call of a definition that opens to that, as
+/// `content_bytes(.Initialized(item))` does: each call opened a step at a
+/// time until `to_bytes` is met, which is not opened. O(the steps).
 fn to_bytes_item(check: &mut Elaborator<'_>, held: Value, bytes: Value) -> Elab<Option<Value>> {
     let Some((block, to_bytes)) = check.elaboration.role(Role::ToBytes) else {
         return Ok(None);
     };
-    let Value::Neutral(neutral) = check.read_through(bytes)? else {
-        return Ok(None);
+    let mut at = check.read_through(bytes)?;
+    let arguments = loop {
+        let Value::Neutral(neutral) = at else {
+            return Ok(None);
+        };
+        if let Some((Some(called), member, arguments)) = crate::equality::called(check, neutral)
+            && member == to_bytes
+            && std::sync::Arc::ptr_eq(called, block)
+        {
+            break arguments;
+        }
+        match check.unfold(neutral)? {
+            Some(next) if check.read_through(next)? != at => at = check.read_through(next)?,
+            _ => return Ok(None),
+        }
     };
-    let Some((Some(called), member, arguments)) = crate::equality::called(check, neutral) else {
-        return Ok(None);
-    };
-    if member != to_bytes || !std::sync::Arc::ptr_eq(called, block) || arguments.count() != 2 {
+    if arguments.count() != 2 {
         return Ok(None);
     }
     let of = check.argument_at(arguments, 0)?;
@@ -777,6 +789,19 @@ fn closed_size(check: &mut Elaborator<'_>, held: Value) -> Elab<Option<u64>> {
     };
     let size = size_of(check, layout)?;
     closed_number(check, size)
+}
+
+/// `size(T)`, `size_of(layout(T))`, as a value, closed or not.
+pub(crate) fn size(check: &mut Elaborator<'_>, of: Value) -> Elab<Value> {
+    let layout = contents::library_value(check, Role::LayoutOf, &[of])?
+        .ok_or(luminus_kernel::Wrong::Malformed)?;
+    size_of(check, layout)
+}
+
+/// `Valid(T, bytes)`, the goal of a move from bytes to a cell.
+pub(crate) fn goal(check: &mut Elaborator<'_>, of: Value, bytes: Value) -> Elab<Value> {
+    contents::library_value(check, Role::Valid, &[of, bytes])?
+        .ok_or_else(|| luminus_kernel::Wrong::Malformed.into())
 }
 
 /// `size_of(layout)`.

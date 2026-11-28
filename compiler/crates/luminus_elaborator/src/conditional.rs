@@ -106,7 +106,9 @@ pub(crate) fn steps(
             continue;
         }
         let matches = check.conditional_matches(value)?;
-        if matches.is_empty() || asked_under(check, value)? {
+        // A call whose rules are being decided further out is read there,
+        // its arguments with it.
+        if !matches.is_empty() && asked_under(check, value)? {
             continue;
         }
         for matched in matches {
@@ -141,6 +143,12 @@ pub(crate) fn steps(
             for position in (0..arguments.count()).rev() {
                 work.push(check.argument_at(arguments, position)?);
             }
+        }
+        // The value as the closure reads it, a call of a definition
+        // opened, is visited too: a rule on what it opens to holds of it.
+        let opened = crate::equality::computed(check, value)?;
+        if opened != value {
+            work.push(opened);
         }
     }
     Ok(steps)
