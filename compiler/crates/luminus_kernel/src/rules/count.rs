@@ -2287,6 +2287,21 @@ impl<'s> Check<'s> {
             .map_or(Standing::Untyped, |(standing, _)| *standing)
     }
 
+    /// The kind of the code where the walk stands: erased in an erased
+    /// position, tracked in the body of a tracked function, which emits
+    /// no code, and otherwise code that runs (`language/theory.md`, Three
+    /// kinds of function). A join point is of this kind. O(1).
+    #[must_use]
+    pub fn kind_here(&self) -> Kind {
+        if self.count.erased > 0 {
+            Kind::Erased
+        } else if self.count.tracked > 0 {
+            Kind::Tracked
+        } else {
+            Kind::Runs
+        }
+    }
+
     /// Whether what is typed here is part of what the checker computes:
     /// a constant standing is around it, inside the function it is in,
     /// erased positions between them included. O(the positions entered

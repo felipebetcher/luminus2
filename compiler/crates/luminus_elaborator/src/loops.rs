@@ -40,14 +40,19 @@
 //! opened in front of its statement as the loop's result is
 //! (`comes_back`): the written variables are bound to what that run left,
 //! and its value is the call's. So a loop there hands out every written
-//! variable, and its fuel goes down at the call as at a jump.
+//! variable, and its fuel goes down at the call as at a jump. Nothing
+//! runs in an erased position or in a tracked function (`Check::kind_here`,
+//! which is also the kind of every join point). In a tracked function the
+//! loop carries tokens, so its exits meet and its head may wait; the call
+//! reads the loop's result where it stands, as a step that cannot wait
+//! does: the head keeps every part and is decided there
+//! (`heads::decided_where_read`), and so is the meeting of the exits, over
+//! the exits walked before the call (`meetings::decided_where_read`).
 //!
 //! **A function in a body** whose body names `self` or its label is a join
 //! point called with its binders. A join point of a loop or of such a
 //! function, where the library gives a fuel, has one more binder, last,
 //! its fuel (`measure.rs`).
-//!
-//! Not read yet: a call that comes back in a tracked function.
 //!
 //! Time: for a loop, its body once, and O(its binders) at each call.
 //! Space: one entry for each loop in work.
@@ -231,7 +236,8 @@ pub(crate) fn comes_back<'s>(
     name: &str,
     postfixes: &[Postfix<'s>],
 ) -> Elab<Option<Typed>> {
-    let ([Postfix::Call(entries)], Standing::Erased) = (postfixes, check.standing()) else {
+    let nothing_runs = check.kind_here() != luminus_terms::Kind::Runs;
+    let ([Postfix::Call(entries)], true) = (postfixes, nothing_runs) else {
         return Ok(None);
     };
     let Some(of) = reached(check, name) else {
@@ -243,7 +249,22 @@ pub(crate) fn comes_back<'s>(
         let ends = context.get::<Ends>(context.get::<InWork>(of).ends);
         (ends.written.clone(), ends.meeting)
     };
-    let call = call_loop(check, node, of, Some(*entries))?;
+    // The call gives the loop's result where it stands: the head and the
+    // meeting of the exits are decided here, each over what was walked.
+    let head = check.elaboration.context.get::<InWork>(of).head;
+    if let Some(head) = head {
+        crate::heads::decided_where_read(check, head)?;
+    }
+    if let Some(meeting) = meeting {
+        crate::meetings::decided_where_read(check, node, meeting)?;
+    }
+    let call = match head {
+        Some(head) => {
+            let path = crate::heads::path(check, head)?;
+            call_on_path(check, node, (head, path, Some(*entries)))?
+        }
+        None => call_loop(check, node, of, Some(*entries))?,
+    };
     if !meeting.is_none_or(|meeting| crate::meetings::gives_tuple(check, meeting)) {
         return Ok(Some(call));
     }
@@ -292,11 +313,11 @@ pub(crate) fn misplaced_name<'s>(
 /// The error of a jump of a loop where it ends no path (LUS5002): a call
 /// in code that runs, which comes back nowhere, or a `break` anywhere.
 pub(crate) fn not_a_jump(check: &mut Elaborator<'_>, node: Node) -> Stop {
-    let message = match check.standing() {
-        luminus_kernel::Standing::Erased => Message::new(
+    let message = match check.kind_here() == luminus_terms::Kind::Runs {
+        false => Message::new(
             "`name.break(...)` is a jump: it stands as the last expression, or the last statement, of a block that ends a path of the loop's body",
         ),
-        _ => Message::new(
+        true => Message::new(
             "a call of a loop and `name.break(...)` are jumps: each stands as the last expression, or the last statement, of a block that ends a path of the loop's body",
         ),
     };
@@ -378,6 +399,12 @@ pub(crate) fn jumped<'s>(
             crate::heads::stands(check, head, path, at);
         }
         return Ok(placeholder);
+    }
+    // A head a call that comes back decided already gives this call its
+    // path at once.
+    if let Some(head) = check.elaboration.context.get::<InWork>(jump.of).head {
+        let path = crate::heads::path(check, head)?;
+        return turned(check, node, (head, path, Some(jump.entries)), expected);
     }
     let typed = call_loop(check, node, jump.of, Some(jump.entries))?;
     crate::expression::checked(check, node, typed, expected)
@@ -465,8 +492,19 @@ fn opened_operand(check: &Elaborator<'_>, node: Node, head: usize, path: Option<
 pub(crate) fn turned<'s>(
     check: &mut Elaborator<'s>,
     node: Node,
-    (head, path, entries): (usize, usize, Children<'s>),
+    (head, path, entries): (usize, usize, Option<Children<'s>>),
     expected: Expected,
+) -> Elab<Typed> {
+    let typed = call_on_path(check, node, (head, path, entries))?;
+    crate::expression::checked(check, node, typed, expected)
+}
+
+/// The call of a loop's join point on a path of its decided head: the
+/// opened parts and the tokens that answered there.
+fn call_on_path<'s>(
+    check: &mut Elaborator<'s>,
+    node: Node,
+    (head, path, entries): (usize, usize, Option<Children<'s>>),
 ) -> Elab<Typed> {
     let (join, written, carried) = {
         let at = &check.elaboration.heads[head];
@@ -474,15 +512,13 @@ pub(crate) fn turned<'s>(
     };
     let opened = opened_operand(check, node, head, Some(path));
     let answered = crate::heads::answers(check, head, path);
-    let given = (Some(opened), answered);
-    let typed = call_join(
+    call_join(
         check,
         node,
         (join, &written, &carried),
-        given,
-        Some(entries),
-    )?;
-    crate::expression::checked(check, node, typed, expected)
+        (Some(opened), answered),
+        entries,
+    )
 }
 
 /// A `loop` (`language/values.md`, `loop`): its join point bound in front
@@ -673,10 +709,7 @@ fn join_in<'s>(
     let interned = check.writer_mut().name(name);
     // A join point is code of the function around it, and of its kind
     // where it stands.
-    let kind = match check.standing() {
-        Standing::Erased => luminus_terms::Kind::Erased,
-        _ => luminus_terms::Kind::Runs,
-    };
+    let kind = check.kind_here();
     let mut made = None;
     let fuel = fueled.then_some(&mut made);
     let declaring = check.join_begins(Fresh::NEW, Some(interned));

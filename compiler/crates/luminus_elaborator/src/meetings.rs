@@ -73,7 +73,10 @@
 //! written for a proof, `casts.rs`, `transport`; a proof or a class
 //! of a quotient taken apart; a motive refined for a scrutinee; a join
 //! point of shared rows; a statement that takes a value apart) decides the
-//! meeting first, with nothing crossing (`decided_before`).
+//! meeting first, with nothing crossing (`decided_before`). A call of a
+//! loop that comes back decides the meeting of the loop's exits over the
+//! ends walked before it (`decided_where_read`); each end after it answers
+//! what crosses and gives its tuple at once, at the result decided.
 //!
 //! **Logs** (`language/syntax.md`, Where paths meet, Logs). Where a type
 //! asks a log's entries left out, the search finds them by taking the
@@ -133,6 +136,10 @@ pub(crate) struct Meeting<'s> {
     /// constructor of which can be built was in scope. What follows it
     /// reads that as its start did, and it adds no `Empty` of its own.
     begun_unreached: bool,
+    /// Whether it was decided where a call read it, before every end was
+    /// walked (`decided_where_read`): an end after may be reached, so it
+    /// gives no `Empty`.
+    read_early: bool,
     /// Whether the rows read its value over a scrutinee they abstract
     /// (`decided_if_read`): an end then reads it at the motive at the
     /// constructor of its branch, which no refinement gives.
@@ -245,6 +252,7 @@ pub(crate) fn begin<'s>(
     let run = &mut check.elaboration;
     run.meetings.push(Meeting {
         begun_unreached,
+        read_early: false,
         result,
         depth,
         written,
@@ -278,16 +286,13 @@ pub(crate) fn end<'s>(
         .get::<crate::writes::Ends>(ends)
         .meeting()
         .ok_or(luminus_kernel::Wrong::Malformed)?;
-    // A meeting decided before its ends were walked gives each end's
-    // value, or its tuple, as any part does, at the type its branch is
-    // checked at (`decided_asked`).
-    if let Some(tuple) = check.elaboration.meetings[meeting]
-        .decided
-        .as_ref()
-        .map(|decided| decided.tuple)
-    {
-        // An end no value reaches gives the refutation, and its path
-        // ends there with what it holds.
+    // A meeting decided before its ends were walked, with nothing
+    // crossing, gives each end's value, or its tuple, as any part does,
+    // at the type its branch is checked at (`decided_asked`). One where
+    // tokens cross answers them at each end first (`met`). An end no value
+    // reaches gives the refutation, and its path ends there with what it
+    // holds.
+    if let Some(tuple) = decided_with_nothing_crossing(check, meeting) {
         let asked = decided_asked(check, (ends, meeting), tuple, expected)?;
         let reach = reached(check, node, meeting)?;
         let named = Some(named_value(check, node, value, asked)?);
@@ -341,6 +346,16 @@ pub(crate) fn end<'s>(
         )?),
     };
     met(check, node, (meeting, reach), value, expected)
+}
+
+/// Where a meeting is decided and no token crosses it, whether its
+/// result is a tuple; none otherwise.
+fn decided_with_nothing_crossing(check: &Elaborator<'_>, meeting: usize) -> Option<bool> {
+    check.elaboration.meetings[meeting]
+        .decided
+        .as_ref()
+        .filter(|decided| decided.crosses.is_empty())
+        .map(|decided| decided.tuple)
 }
 
 /// The type an end's value is asked at: the value of the meeting, as the
@@ -430,7 +445,7 @@ pub(crate) fn broken<'s>(
     expected: Expected,
 ) -> Elab<Typed> {
     let asked = value_asked(check, ends, meeting)?;
-    if check.elaboration.meetings[meeting].decided.is_some() {
+    if decided_with_nothing_crossing(check, meeting).is_some() {
         return crate::writes::exit(check, node, ends, named, expected);
     }
     let reach = reached(check, node, meeting)?;
@@ -518,9 +533,6 @@ fn met<'s>(
     if let Some((_, ends)) = run.meetings[meeting].over.as_mut() {
         ends.push(on);
     }
-    let Some(on) = check.waits_on(expected.type_())? else {
-        return Err(luminus_kernel::Wrong::Malformed.into());
-    };
     // A written record whose fields were written is bound whole here,
     // where a statement can stand in front.
     let written = check.elaboration.meetings[meeting].written.clone();
@@ -529,17 +541,26 @@ fn met<'s>(
             crate::records::whole(check, node, name, local)?;
         }
     }
-    let holds = match &value {
+    let given = Given {
+        meeting,
+        end,
+        value,
+    };
+    // A meeting decided before this end, where tokens cross, gives the
+    // end's tuple at once, at the result decided.
+    if check.elaboration.meetings[meeting].decided.is_some() {
+        return give(check, node, given, expected);
+    }
+    let Some(on) = check.waits_on(expected.type_())? else {
+        return Err(luminus_kernel::Wrong::Malformed.into());
+    };
+    let holds = match &given.value {
         EndValue::Part(part) => Some(part.holds_what()),
         EndValue::Named(_) => None,
     };
     let step = crate::walk::Step::Meet {
         node,
-        given: Given {
-            meeting,
-            end,
-            value,
-        },
+        given,
         expected,
     };
     let placeholder = crate::walk::postpone(check, step, Some(expected), on, at_node(node))?;
@@ -1194,6 +1215,7 @@ pub(crate) fn decide(check: &mut Elaborator<'_>, node: Node, meeting: usize) -> 
     // already. An end the kernel reads as ended says so itself.
     let ended = &check.elaboration.meetings[meeting].ends;
     let unreached = !check.elaboration.meetings[meeting].begun_unreached
+        && !check.elaboration.meetings[meeting].read_early
         && ended.iter().any(|end| matches!(end, End::Refuted))
         && ended.iter().all(|end| end.answers().is_none());
     let tuple = !crosses.is_empty()
@@ -1551,6 +1573,25 @@ pub(crate) fn decided_unless_carried(
         return Ok(());
     }
     decided_first(check, node, meeting)
+}
+
+/// A meeting read where a call that comes back stands, before every end
+/// is walked (`loops.rs`, `comes_back`): what the call gives is read
+/// where it stands, so the meeting is decided over the ends walked so
+/// far, as for a step that cannot wait, and each end walked after gives
+/// its value or its tuple at the result decided (`decided_asked`). Where
+/// no end fell through yet, nothing crosses. The answer is whether the
+/// result is a tuple.
+pub(crate) fn decided_where_read(
+    check: &mut Elaborator<'_>,
+    node: Node,
+    meeting: usize,
+) -> Elab<bool> {
+    check.elaboration.meetings[meeting].read_early = true;
+    if check.elaboration.meetings[meeting].crossing.is_none() {
+        decided_first(check, node, meeting)?;
+    }
+    decide(check, node, meeting)
 }
 
 /// A meeting decided before its ends, with nothing crossing, where no end
