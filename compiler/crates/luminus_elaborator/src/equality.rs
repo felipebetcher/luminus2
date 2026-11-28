@@ -963,13 +963,8 @@ fn search(
         given(check, &mut reader, proof, type_)?;
     }
     // The calls the goal and the equations write, which the rules with a
-    // condition meet as written, where the goal is asked. In a case of a
-    // split the terms are read as the refinement computes them: a call
-    // there that computes to a value form only under the refinement is
-    // the split's, and read as written it sent the stage of cases down
-    // splits that do not end in a proof (`tests/memory/cells.lus`,
-    // `stepped`).
-    if !rules.0.within().is_some_and(|within| within.in_case) {
+    // condition meet as written.
+    {
         let mut sides = Vec::new();
         if let Goal::Equal { left, right, .. } = opened.goal {
             sides.extend([left, right]);
@@ -1623,13 +1618,20 @@ fn written_calls(check: &mut Elaborator<'_>, reader: &mut Reader, value: Value) 
         let Some(type_) = check.type_of_value(value)? else {
             continue;
         };
-        let computed = intern(check, reader, value, type_)?;
         // A call that stays stuck is read as the last call met, as it
-        // stands, which the rules meet already (`computed`).
-        let read = reader.nodes[computed.0 as usize].value;
-        if matches!(check.force(read)?, Value::Neutral(_)) {
+        // stands, which the rules meet already (`computed`); one that
+        // computes to a value form only by what a refinement in force
+        // gave, as a case of a split, is read as the refinement computes
+        // it, its call as written no term of the problem there: read so,
+        // it named splits of numbers the cases did not end
+        // (`tests/memory/cells.lus`, `stepped`).
+        let start = check.reading_starts();
+        let opened = computed(check, value)?;
+        if check.rests_on(start).refined || matches!(check.force(opened)?, Value::Neutral(_)) {
             continue;
         }
+        let computed = intern(check, reader, value, type_)?;
+        let read = reader.nodes[computed.0 as usize].value;
         let Some(call) = call_node(check, reader, value, type_)? else {
             continue;
         };
