@@ -55,6 +55,18 @@
 //! list, so what unfolds in an item was whole before the item, and
 //! mentions nothing that reaches it.
 //!
+//! **A walk taken up later** (`count.rs`, `Later`) logs in the bodies it
+//! stood in, not in those in work where it is taken up: `Later` holds
+//! the innermost body and entry of a label it stood in (`Stood`), each
+//! body and entry names the one it was begun inside, and the walk taken
+//! up stands in that chain again (`stand_where`). A mention is then of the
+//! definition whose body the walk stood in, and an argument is read
+//! against that body's parameters, later where it stood inside a join
+//! point. A join point or a label whose body or entry ended since stands
+//! again, ended: its calls were held against its list, or its parameters
+//! given what its calls gave, where it ended, so a call of it from the walk
+//! is refused (`join_called`), never lost.
+//!
 //! Time: for a mention O(1); for a call O(its arguments, and for each
 //! the depth of the piece it is); to check a call O(the shorter list).
 //! Space: one entry for each mention logged and one word for each
@@ -143,6 +155,58 @@ struct Caller {
     serial: u64,
     /// For a join point, the arguments of each call of it.
     calls: Vec<Box<[Argument]>>,
+    /// Whether its walk ended: it stands again only around a walk taken
+    /// up that stood inside it (`Stood`), whose mentions are its own and
+    /// whose call of it no check reads, since its calls were held against
+    /// its list where it ended.
+    ended: bool,
+}
+
+/// A body begun, by its serial (`Recursion::begun_bodies`): what it is
+/// the body of, where its parameters were last, and the body it was
+/// begun inside.
+#[derive(Clone, Copy)]
+struct BodyBegun {
+    body: Body,
+    parameters: usize,
+    around: Option<u64>,
+}
+
+/// The entry of a label in work: the label, the arguments of each call
+/// of it there, its number among the entries begun, and whether it ended
+/// and stands again only around a walk taken up that stood inside it,
+/// whose call of the label is refused: its parameters were given what
+/// the calls of the entry gave them where it ended (`label_entered`).
+#[derive(Clone)]
+struct LabelEntry {
+    label: Local,
+    calls: Vec<LabelCall>,
+    serial: u32,
+    ended: bool,
+}
+
+/// Where a part stood that a driver walks later (`count.rs`, `Later`):
+/// the innermost body and the innermost entry of a label in work there,
+/// each by its serial. The walk taken up stands in those again, whatever
+/// is in work where it is taken up (`Check::stand_where`), so what it
+/// logs is of the body it stood in by construction.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Stood {
+    body: Option<u64>,
+    label: Option<u32>,
+}
+
+/// What a walk taken up set aside to stand where it stood
+/// (`Check::stand_where`), given back when it is done
+/// (`Check::stand_back`).
+pub(crate) struct SetAside {
+    /// How many bodies in work around it were in work where it stood.
+    bodies: usize,
+    /// The bodies begun since it stood, around where it is taken up.
+    above: Vec<Caller>,
+    labels: usize,
+    labels_above: Vec<LabelEntry>,
+    callee: Option<usize>,
 }
 
 /// The function a body in work is, before its rule starts: the one
@@ -184,6 +248,13 @@ pub(crate) struct Recursion {
     callers: Vec<Caller>,
     /// How many bodies were begun: the serial of the next.
     begun: u64,
+    /// Each body begun since the mentions were last taken, by its serial
+    /// less `bodies_from`, for a walk taken up to stand in again.
+    begun_bodies: Vec<BodyBegun>,
+    bodies_from: u64,
+    /// Each entry of a label begun since the mentions were last taken,
+    /// by its serial: the label, and the entry it was begun inside.
+    begun_labels: Vec<(Local, Option<u32>)>,
     /// The binders of each body begun since the mentions were last
     /// taken, which what an argument is is read against.
     parameters: Vec<Vec<Local>>,
@@ -200,9 +271,8 @@ pub(crate) struct Recursion {
     /// What the branches of the `match`es in work hold that may not end,
     /// innermost last: the value of a `match` holds what each holds.
     pub(crate) branch_held: Vec<crate::rules::holds::Holding>,
-    /// Each label whose entry is walked, with the arguments of each
-    /// call of it there.
-    labels: Vec<(Local, Vec<LabelCall>)>,
+    /// Each label whose entry is walked, innermost last.
+    labels: Vec<LabelEntry>,
     /// How many mentions of members of the block in work a value
     /// written back wrote (`quote.rs`): no rule wrote those, so whoever
     /// hands such a value to a rule has it read (`Check::written_back`).
@@ -226,7 +296,7 @@ pub(crate) struct RecursionMark {
     not_ending: usize,
     asked: usize,
     branch_held: Vec<crate::rules::holds::Holding>,
-    labels: Vec<(Local, Vec<LabelCall>)>,
+    labels: Vec<LabelEntry>,
     own_written: u64,
     stands_for: Vec<(Local, Vec<Value>)>,
     joins_walked: Vec<(Local, Vec<Local>)>,
@@ -237,6 +307,9 @@ impl Recursion {
         Self {
             callers: Vec::new(),
             begun: 0,
+            begun_bodies: Vec::new(),
+            bodies_from: 0,
+            begun_labels: Vec::new(),
             parameters: Vec::new(),
             mentions: Vec::new(),
             calls: Vec::new(),
@@ -257,7 +330,12 @@ impl Recursion {
 where {
         let Self {
             callers,
+            // A body or an entry begun is told by its serial, which an
+            // attempt given up does not take back.
             begun: _,
+            begun_bodies: _,
+            bodies_from: _,
+            begun_labels: _,
             parameters,
             mentions,
             calls,
@@ -340,9 +418,24 @@ impl<'s> Check<'s> {
         let answer = walk(driver, body, signature);
         let check = driver.check();
         if check.bracket_closes(opened) {
-            check.recursion.callers.pop();
+            check.body_ends();
         }
         answer
+    }
+
+    /// The body in work ends: it is in work no more, and where its
+    /// parameters were last stays for a walk taken up that stood in it.
+    fn body_ends(&mut self) -> Option<Caller> {
+        let recursion = &mut self.recursion;
+        let caller = recursion.callers.pop()?;
+        if let Some(begun) = caller
+            .serial
+            .checked_sub(recursion.bodies_from)
+            .and_then(|at| recursion.begun_bodies.get_mut(at as usize))
+        {
+            begun.parameters = caller.parameters;
+        }
+        Some(caller)
     }
 
     fn body_begins(&mut self, body: Body) -> AwaitedBody {
@@ -355,13 +448,123 @@ impl<'s> Check<'s> {
         recursion.parameters.push(Vec::new());
         let serial = recursion.begun;
         recursion.begun += 1;
+        let parameters = recursion.parameters.len() - 1;
+        recursion.begun_bodies.push(BodyBegun {
+            body,
+            parameters,
+            around: recursion.callers.last().map(|caller| caller.serial),
+        });
         recursion.callers.push(Caller {
             body,
-            parameters: recursion.parameters.len() - 1,
+            parameters,
             serial,
             calls: Vec::new(),
+            ended: false,
         });
         AwaitedBody { serial }
+    }
+
+    /// Where a part stands that a driver walks later: the innermost body
+    /// and entry of a label in work. O(1).
+    pub(crate) fn stood(&self) -> Stood {
+        Stood {
+            body: self.recursion.callers.last().map(|caller| caller.serial),
+            label: self.recursion.labels.last().map(|entry| entry.serial),
+        }
+    }
+
+    /// Stands a walk taken up in the bodies and the entries of labels it
+    /// stood in (`Stood`): those begun since, around where it is taken
+    /// up, are set aside, and one that ended since stands again, ended.
+    /// So a mention the walk logs is of the definition whose body it
+    /// stood in, an argument is read against that body's parameters, and
+    /// a call of a join point or a label whose check was made without
+    /// it is refused (`join_called`). The call a mention may be of is the
+    /// walk's own. O(the bodies and entries around both places).
+    ///
+    /// # Errors
+    ///
+    /// `Malformed` where it stood in a body of a statement that ended.
+    pub(crate) fn stand_where(&mut self, stood: Stood) -> Result<SetAside, Wrong> {
+        let recursion = &mut self.recursion;
+        let mut bodies = Vec::new();
+        let mut at = stood.body;
+        while let Some(serial) = at {
+            let begun = serial
+                .checked_sub(recursion.bodies_from)
+                .and_then(|index| recursion.begun_bodies.get(index as usize))
+                .ok_or(Wrong::Malformed)?;
+            bodies.push((serial, *begun));
+            at = begun.around;
+        }
+        bodies.reverse();
+        let mut entries = Vec::new();
+        let mut at = stood.label;
+        while let Some(serial) = at {
+            let (label, around) = *recursion
+                .begun_labels
+                .get(serial as usize)
+                .ok_or(Wrong::Malformed)?;
+            entries.push((serial, label));
+            at = around;
+        }
+        entries.reverse();
+        let live = recursion
+            .callers
+            .iter()
+            .zip(&bodies)
+            .take_while(|(caller, (serial, _))| caller.serial == *serial)
+            .count();
+        let above = recursion.callers.split_off(live);
+        for &(serial, begun) in &bodies[live..] {
+            recursion.callers.push(Caller {
+                body: begun.body,
+                parameters: begun.parameters,
+                serial,
+                calls: Vec::new(),
+                ended: true,
+            });
+        }
+        let labels = recursion
+            .labels
+            .iter()
+            .zip(&entries)
+            .take_while(|(entry, (serial, _))| entry.serial == *serial)
+            .count();
+        let labels_above = recursion.labels.split_off(labels);
+        for &(serial, label) in &entries[labels..] {
+            recursion.labels.push(LabelEntry {
+                label,
+                calls: Vec::new(),
+                serial,
+                ended: true,
+            });
+        }
+        Ok(SetAside {
+            bodies: live,
+            above,
+            labels,
+            labels_above,
+            callee: recursion.callee.take(),
+        })
+    }
+
+    /// Gives back what `stand_where` set aside, once the walk taken up is
+    /// done: what ended stands no more.
+    pub(crate) fn stand_back(&mut self, aside: SetAside) {
+        let SetAside {
+            bodies,
+            above,
+            labels,
+            labels_above,
+            callee,
+        } = aside;
+        let recursion = &mut self.recursion;
+        recursion.callers.truncate(bodies);
+        recursion.callers.extend(above);
+        recursion.labels.truncate(labels);
+        recursion.labels.extend(labels_above);
+        recursion.callee = callee;
     }
 
     /// Says that what is walked until `join_body_calls` ends it is the
@@ -375,7 +578,7 @@ impl<'s> Check<'s> {
     /// and it is in work no more.
     pub(crate) fn join_body_calls(&mut self, ends: bool) -> Result<Vec<Box<[Passed]>>, Wrong> {
         let caller = match self.recursion.callers.last() {
-            Some(caller) if matches!(caller.body, Body::Join(_)) => caller,
+            Some(caller) if matches!(caller.body, Body::Join(_)) && !caller.ended => caller,
             _ => return Err(Wrong::Malformed),
         };
         let (parameters, calls) = (
@@ -390,7 +593,7 @@ impl<'s> Check<'s> {
             if let Some(Caller {
                 body: Body::Join(local),
                 ..
-            }) = self.recursion.callers.pop()
+            }) = self.body_ends()
                 && calls.is_empty()
             {
                 self.recursion
@@ -450,6 +653,9 @@ impl<'s> Check<'s> {
         self.recursion.parameters.clear();
         self.recursion.stands_for.clear();
         self.recursion.joins_walked.clear();
+        self.recursion.begun_bodies.clear();
+        self.recursion.bodies_from = self.recursion.begun;
+        self.recursion.begun_labels.clear();
         Ok(std::mem::take(&mut self.recursion.mentions))
     }
 
@@ -637,18 +843,27 @@ impl<'s> Check<'s> {
     /// O(the labels in work).
     pub(crate) fn jumps_to(&self, function: Value) -> bool {
         matches!(function, Value::Local(local)
-            if self.recursion.labels.iter().any(|(label, _)| *label == local))
+            if self.recursion.labels.iter().any(|entry| entry.label == local))
     }
 
     pub(crate) fn label_entry_begins(&mut self, label: Local) {
-        self.recursion.labels.push((label, Vec::new()));
+        let recursion = &mut self.recursion;
+        let serial = recursion.begun_labels.len() as u32;
+        let around = recursion.labels.last().map(|entry| entry.serial);
+        recursion.begun_labels.push((label, around));
+        recursion.labels.push(LabelEntry {
+            label,
+            calls: Vec::new(),
+            serial,
+            ended: false,
+        });
     }
 
     /// The entry of the label walked last ends: each of its parameters,
     /// in order, stands for what the calls of the entry gave it. A label
     /// is called nowhere else, so that is every value it takes.
     pub(crate) fn label_entered(&mut self, parameters: &[Value]) {
-        let Some((_, calls)) = self.recursion.labels.pop() else {
+        let Some(LabelEntry { calls, .. }) = self.recursion.labels.pop() else {
             return;
         };
         for (position, parameter) in parameters.iter().enumerate() {
@@ -677,8 +892,11 @@ impl<'s> Check<'s> {
             .recursion
             .labels
             .iter()
-            .rposition(|(label, _)| *label == local)
+            .rposition(|entry| entry.label == local)
         {
+            if self.recursion.labels[at].ended {
+                return Err(Wrong::Recursion);
+            }
             let given = (0..arguments.count())
                 .map(|position| {
                     self.state
@@ -687,7 +905,7 @@ impl<'s> Check<'s> {
                         .ok_or(Wrong::Malformed)
                 })
                 .collect::<Result<Box<[_]>, _>>()?;
-            self.recursion.labels[at].1.push(given);
+            self.recursion.labels[at].calls.push(given);
             return Ok(());
         }
         let Some(at) = self
@@ -724,6 +942,9 @@ impl<'s> Check<'s> {
             }
             return Ok(());
         };
+        if self.recursion.callers[at].ended {
+            return Err(Wrong::Recursion);
+        }
         let parameters = self.recursion.callers[at].parameters;
         let arguments = self.arguments_of(arguments, parameters)?;
         self.recursion.callers[at].calls.push(arguments);

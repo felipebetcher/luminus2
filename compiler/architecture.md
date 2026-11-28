@@ -992,7 +992,10 @@ parameters of the definition in work: the parameter itself, a piece of
 it, or neither, read off the value of the argument. A call inside a cycle
 stands where the two lists, compared place by place, come to a place
 where the argument is a piece or the rank is lower
-(`luminus_rules`, `termination.rs`). The parameters are the binders of
+(`luminus_rules`, `termination.rs`). A part walked later logs in the
+bodies it stood in, which its `Later` names, whatever is in work where
+it is taken up; a call it makes of a join point whose calls were checked
+since is refused. The parameters are the binders of
 the function that is the body: the step that begins the body of a
 definition or of a join point makes a value, `AwaitedBody`, which its
 driver gives the rule of that one function. No other function, written

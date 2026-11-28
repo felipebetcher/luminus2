@@ -386,7 +386,7 @@ fn take_up_alone(check: &mut Elaborator<'_>, kept: u32, chosen: Option<Choice>) 
     // Terms were written around where the walk stood: nothing is bound
     // in front from it. What the branches around it learned is in force
     // again.
-    let (outcome, raised) = crate::elaboration::elsewhere(check, there, |check| {
+    let resumed = crate::elaboration::elsewhere(check, there, |check| {
         let under = crate::elaboration::stand_under(check, refined);
         let later = &walk.later;
         let resumed = Check::resumed(check, later, walk.step, |check, step| {
@@ -409,7 +409,10 @@ fn take_up_alone(check: &mut Elaborator<'_>, kept: u32, chosen: Option<Choice>) 
         crate::elaboration::stand_under(check, under);
         resumed
     });
-    let (outcome, members) = outcome;
+    let ((outcome, members), raised) = match resumed {
+        Ok(resumed) => resumed,
+        Err(wrong) => return Err(blame(check, wrong.into(), at)),
+    };
 
     let typed = outcome.map_err(|stop| blame(check, stop, at))?;
     // What a statement reserved in front binds is decided now: its

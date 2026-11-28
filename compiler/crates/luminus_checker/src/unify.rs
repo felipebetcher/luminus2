@@ -1577,7 +1577,7 @@ fn token(check: &mut Elaborator<'_>, open: &Open, ending: Ending) -> Elab<Staged
             let expected = check.as_type(type_)?;
             let (built, _) = Check::resumed(check, later, (), |check, ()| {
                 crate::statements::block_value(check, node, None, Some(expected))
-            });
+            })?;
             let fitted = check.fill_unknown(unknown, built?)?;
             crate::unify::fitted_at(check, fitted, at)?;
             return Ok(Staged::Solved);
@@ -1628,7 +1628,7 @@ fn token(check: &mut Elaborator<'_>, open: &Open, ending: Ending) -> Elab<Staged
                 part = check.projection(luminus_rules::Fresh::NEW, part, &subject, field)?;
             }
             Ok::<_, crate::elaboration::Stop>(part)
-        });
+        })?;
         let _used = used?;
         Ok(Staged::Solved)
     });

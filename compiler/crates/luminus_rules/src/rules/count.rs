@@ -331,13 +331,15 @@ pub(crate) struct Opened(u32);
 
 /// A walk taken up where `later` marked it (`Check::resumed`): what the
 /// count stood at around it.
-#[derive(Debug)]
 struct Resuming {
     erased: u32,
+    tracked: u32,
+    checked: u32,
     flows: Vec<(Standing, u32)>,
     place: Spot,
     around: Raised,
     splice: Option<(u32, u32)>,
+    aside: crate::rules::termination::SetAside,
     opened: Opened,
 }
 
@@ -434,7 +436,11 @@ pub(crate) enum Position {
 /// A part a driver walks later than where it stands: where its events
 /// go in the log, and where it stood. A driver that reads a source asks
 /// for one where a part waits on an unknown, and walks the part inside
-/// `Check::resumed` once it can.
+/// `Check::resumed` once it can. Where it stood is every state the rules
+/// log by: the positions around it, erased and tracked functions and
+/// those the checker runs, and the bodies and the entries of labels in
+/// work (`termination.rs`, `Stood`); the walk taken up stands there
+/// again, whatever stands where it is taken up.
 #[derive(Clone, Copy, Debug)]
 #[must_use]
 pub struct Later {
@@ -442,11 +448,14 @@ pub struct Later {
     /// walk; none where it is erased.
     pub(crate) splice: Option<(u32, u32)>,
     erased: u32,
+    tracked: u32,
+    checked: u32,
     /// The serial of the position it stood in, so that a part kept with
     /// it is taken where it was walked.
     serial: u32,
     standing: Standing,
     place: Spot,
+    stood: crate::rules::termination::Stood,
 }
 
 impl Later {
@@ -2327,55 +2336,73 @@ impl<'s> Check<'s> {
         Later {
             splice,
             erased: self.count.erased,
+            tracked: self.count.tracked,
+            checked: self.count.checked,
             serial: self.count.flows.last().map_or(0, |(_, serial)| *serial),
             standing: self.standing(),
             place: self.count.place,
+            stood: self.stood(),
         }
     }
 
     /// Walks a part where `later` marked it, the driver's `walk`, given
     /// what was kept with it: the events of the walk are replayed there,
-    /// and the walk stands as the part stood. What was walked before and
-    /// kept with `later` was made in the position this stands the walk in
-    /// again. What the walk answered, and whether a call that is no term
-    /// was typed in it, which is not told the statement around. O(1)
-    /// beside `walk`.
+    /// and the walk stands as the part stood, in the bodies and the
+    /// entries of labels it stood in (`Check::stand_where`). What was
+    /// walked before and kept with `later` was made in the position this
+    /// stands the walk in again. What the walk answered, and whether a
+    /// call that is no term was typed in it, which is not told the
+    /// statement around. O(1) beside `walk` and the bodies around.
+    ///
+    /// # Errors
+    ///
+    /// `Malformed` where the part stood in a statement that ended, and
+    /// nothing is walked.
     pub fn resumed<D: Driver<'s>, K, T>(
         driver: &mut D,
         later: &Later,
         kept: K,
         walk: impl FnOnce(&mut D, K) -> T,
-    ) -> (T, Verdict) {
-        let resuming = driver.check().resume_begins(later);
+    ) -> Result<(T, Verdict), Wrong> {
+        let resuming = driver.check().resume_begins(later)?;
         let answer = walk(driver, kept);
-        driver.check().resume_ends(resuming, answer)
+        Ok(driver.check().resume_ends(resuming, answer))
     }
 
-    fn resume_begins(&mut self, later: &Later) -> Resuming {
+    fn resume_begins(&mut self, later: &Later) -> Result<Resuming, Wrong> {
+        let aside = self.stand_where(later.stood)?;
         let erased = std::mem::replace(&mut self.count.erased, later.erased);
+        let tracked = std::mem::replace(&mut self.count.tracked, later.tracked);
+        let checked = std::mem::replace(&mut self.count.checked, later.checked);
         let flows = std::mem::replace(&mut self.count.flows, vec![(later.standing, later.serial)]);
         let place = std::mem::replace(&mut self.count.place, later.place);
         let around = self.raised();
         if let Some((_, record)) = later.splice {
             self.count.writing.push(record);
         }
-        Resuming {
+        Ok(Resuming {
             erased,
+            tracked,
+            checked,
             flows,
             place,
             around,
             splice: later.splice,
+            aside,
             opened: self.bracket_opens(),
-        }
+        })
     }
 
     fn resume_ends<T>(&mut self, resuming: Resuming, answer: T) -> (T, Verdict) {
         let Resuming {
             erased,
+            tracked,
+            checked,
             flows,
             place,
             around,
             splice,
+            aside,
             opened,
         } = resuming;
         if !self.bracket_closes(opened) {
@@ -2385,7 +2412,10 @@ impl<'s> Check<'s> {
             self.count.writing.pop();
             self.count.close(record);
         }
+        self.stand_back(aside);
         self.count.erased = erased;
+        self.count.tracked = tracked;
+        self.count.checked = checked;
         self.count.flows = flows;
         self.count.place = place;
         let raised = self.verdict_since(around);
