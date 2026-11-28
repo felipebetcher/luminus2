@@ -207,8 +207,8 @@ pub enum Operator {
     /// A branch states `Unit` for a hypothesis, which is no `Equal`.
     Hypothesis,
     /// A `match` with no default, on a variable of a closed type of no
-    /// index and of no value, loses the branch of a constructor: each
-    /// constructor of such a type fits.
+    /// index and of no value, which no branch around it may refine, loses
+    /// the branch of a constructor: each constructor of such a type fits.
     DropBranch,
     /// Two arguments of a call, each a constructor of another `type`,
     /// trade places. The first of them was taken by its binder at a type
@@ -263,7 +263,8 @@ pub enum Operator {
     UnheldToken,
     /// A variable bound by a lambda that runs is, at one place, a
     /// variable of the program around the lambda, of the same closed
-    /// type, whose values exist where code runs.
+    /// type, whose values exist where code runs, which no branch around
+    /// may refine.
     Capture,
     /// A field of a constructor that mentions its own former mentions it
     /// to the left of an arrow, where no argument of a declared former
@@ -334,7 +335,7 @@ pub enum Operator {
     /// runs, that its body counts and that is no key and not held `ghost`
     /// already, is held `ghost`, in its type and in its body alike: the
     /// scrutinee of a `match` counts where the `match` gives a value in
-    /// the program.
+    /// the program or a branch of it runs (`scrutinees`).
     Ghost,
     /// A binder of a definition of a type stated used once, with no mark,
     /// is held `free`, in its type and in its body alike: a mark the type
@@ -496,6 +497,175 @@ fn is_key(block: &Block, member: Member, binder: usize) -> bool {
     }
 }
 
+/// The scrutinees of the `match`es where code runs, of a type whose
+/// values exist where code runs, held at no mark that erases, split by
+/// what holding one `ghost` does (`language/theory.md`, rule 5).
+struct Scrutinees {
+    /// Where the `match` gives a value in the program, or a branch runs:
+    /// held `ghost`, the `match` has no tag to look at, and is refused.
+    refused: BTreeSet<(Member, usize)>,
+    /// Where the `match` gives a value out of the program and no branch
+    /// runs: it runs nothing, so held `ghost` it is admitted. By the
+    /// occurrence of the scrutinee.
+    admitted: BTreeMap<usize, (Member, usize)>,
+}
+
+/// Splits the scrutinees of a block (`Scrutinees`). A branch runs where,
+/// where code runs, it calls an action (`calls_an_action`), mentions a
+/// value in the program used once, or gives a name it binds to a binder
+/// in the program, which held `ghost` a field of the scrutinee is not: the oracle's reading of what runs,
+/// which each side holds to the kernel's, a branch read as running where
+/// the kernel reads none by a `Ghost` mutant admitted, the other way by
+/// the converse (`ghost_stands`). O(the occurrences times the depth of a
+/// running one).
+fn scrutinees(block: &Block, others: &Others) -> Scrutinees {
+    // Each `match` with such a scrutinee: its occurrence, the
+    // scrutinee's, its binder, and whether its value is in the program.
+    let mut matches = BTreeMap::new();
+    let mut parents = BTreeMap::new();
+    let mut running = Vec::new();
+    let mut seen = |seen: Seen<'_>| {
+        parents.insert(seen.at, seen.parent);
+        if !seen.runs {
+            return;
+        }
+        match seen.form {
+            Form::Match { motive, .. } => {
+                if let Some(Entry {
+                    origin: Some(origin),
+                    held: Some((type_, mark)),
+                    ..
+                }) = seen.scrutinee
+                    && mark != Some(Class::Ghost)
+                    && holds_at_run(block, type_)
+                {
+                    let value = block.branch_form(motive).body;
+                    // Held `ghost`, a binder of a type stated used once no
+                    // longer makes its function an action by its type,
+                    // which the block states (rule 6): refused too.
+                    let refused = !out_of_program(block, value) || stated_once(block, type_);
+                    // The scrutinee is the first term the walk reads.
+                    matches.insert(seen.at, (seen.at + 1, origin, refused));
+                }
+            }
+            // A call of a function value, as of the join point of a body
+            // several rows share, runs what its body runs, which stands
+            // outside the branch: read as running.
+            Form::Application { function, .. }
+                if calls_an_action(block, function)
+                    || matches!(block.form(function), Form::Variable(_)) =>
+            {
+                running.push(seen.at);
+            }
+            _ => {}
+        }
+        if let Some(variable) = &seen.variable {
+            let in_program = match variable.entry.held {
+                // A value in the program used once: one that is copied
+                // runs nothing where it is used (rule 5).
+                Some((type_, mark)) => {
+                    mark != Some(Class::Ghost)
+                        && holds_at_run(block, type_)
+                        && stated_once(block, type_)
+                }
+                // A name a branch binds: given to a binder in the program
+                // of a function that runs, it is a value in the program.
+                None => seen.argument_of.is_some_and(|(callee, position)| {
+                    callee_binders(block, callee).is_some_and(|(binders, _)| {
+                        binders
+                            .get(position)
+                            .is_some_and(|&(mark, _)| mark != Some(Class::Ghost))
+                    })
+                }),
+            };
+            if in_program {
+                running.push(seen.at);
+            }
+        }
+    };
+    walk(block, others, &mut seen);
+    let mut branch_runs = BTreeSet::new();
+    for at in running {
+        let mut child = at;
+        let mut around = parents.get(&at).copied().flatten();
+        while let Some(parent) = around {
+            if let Some(&(scrutinee, _, _)) = matches.get(&parent)
+                && child != scrutinee
+            {
+                branch_runs.insert(parent);
+            }
+            child = parent;
+            around = parents.get(&parent).copied().flatten();
+        }
+    }
+    let mut split = Scrutinees {
+        refused: BTreeSet::new(),
+        admitted: BTreeMap::new(),
+    };
+    for (at, (scrutinee, origin, refused)) in matches {
+        if refused || branch_runs.contains(&at) {
+            split.refused.insert(origin);
+        } else {
+            split.admitted.insert(scrutinee, origin);
+        }
+    }
+    split
+}
+
+/// Whether a call where code runs calls an action (`language/theory.md`,
+/// rule 6): a member stated an action, or a function that runs whose
+/// type takes or gives a value used once, a binder `tracked` or of a type
+/// stated used once, or such a result or a field of one. A call of a
+/// function that runs and gives a proof, as a fact the checker states of
+/// a token, is a term.
+fn calls_an_action(block: &Block, function: Term) -> bool {
+    let Form::Mention(target, _) = block.form(function) else {
+        return false;
+    };
+    let Some((other, member)) = resolve(block, target) else {
+        return false;
+    };
+    if other.acts(member).is_some_and(Acts::is_action) {
+        return true;
+    }
+    let Some(declaration) = other.declaration(member) else {
+        return false;
+    };
+    let Form::FunctionType {
+        kind: Kinded::Is(Kind::Runs),
+        binders,
+        result,
+    } = other.form(declaration.type_())
+    else {
+        return false;
+    };
+    let once = |type_: Term| match other.form(type_) {
+        Form::TupleType { binders } => {
+            (0..binders.len()).any(|index| stated_once(other, binders.get(index).type_))
+        }
+        _ => stated_once(other, type_),
+    };
+    (0..binders.len()).any(|index| {
+        let binder = binders.get(index);
+        binder.mark == Some(Class::Tracked) || once(binder.type_)
+    }) || once(result)
+}
+
+/// Whether a type's values are out of the program: its head is stated
+/// `tracked`, `ghost` or a proposition, or it is a tuple type of such
+/// types, as the tokens the paths of a `match` leave are.
+fn out_of_program(block: &Block, type_: Term) -> bool {
+    if let Form::TupleType { binders } = block.form(type_) {
+        return (0..binders.len()).all(|index| out_of_program(block, binders.get(index).type_));
+    }
+    head(block, type_).is_some_and(|(other, member)| {
+        matches!(
+            sort_class(other, member),
+            Some(Class::Tracked | Class::Ghost | Class::Proposition)
+        )
+    })
+}
+
 /// The converse of `Ghost`: the binders of functions that run that the
 /// walk reads only where nothing runs (`copy.rs`, `Seen::runs`: in a
 /// type, in an erased function, or inside an argument of a call of an
@@ -510,9 +680,13 @@ fn is_key(block: &Block, member: Member, binder: usize) -> bool {
 /// A binder read inside a call of a member stated `Held` (`held`,
 /// `held_bounded`) is left out too: what that call gives holds of a value
 /// the program has in hand, which a name held `ghost` is not
-/// (`language/memory.md`, Arrays), so its mark is no licence.
-/// O(the occurrences).
+/// (`language/memory.md`, Arrays), so its mark is no licence. The
+/// scrutinee of a `match` that gives a value out of the program and
+/// whose branches run nothing is read where nothing runs
+/// (`scrutinees`): such a `match` runs nothing (`language/theory.md`,
+/// rule 5). O(the occurrences).
 pub fn ghost_stands(block: &Block, others: &Others) -> Vec<(Member, usize)> {
+    let admitted = scrutinees(block, others).admitted;
     let mut runs = BTreeSet::new();
     let mut erased = BTreeSet::new();
     let mut callees = BTreeSet::new();
@@ -550,7 +724,7 @@ pub fn ghost_stands(block: &Block, others: &Others) -> Vec<(Member, usize)> {
         if mark == Some(Class::Ghost) || !holds_at_run(block, type_) {
             return;
         }
-        if seen.runs {
+        if seen.runs && !admitted.contains_key(&seen.at) {
             runs.insert(origin);
         } else {
             erased.insert(origin);
@@ -607,6 +781,7 @@ pub fn mutants(block: &Block, others: &Others) -> Vec<Mutant> {
         let mut seen = |seen: Seen<'_>| occurrence(block, &seen, &mut found, &mut members);
         walk(block, others, &mut seen);
     }
+    members.ghost.extend(scrutinees(block, others).refused);
     for member in block.members() {
         stated(block, member, &mut found);
     }
@@ -893,10 +1068,7 @@ fn occurrence(block: &Block, seen: &Seen<'_>, found: &mut Vec<Mutant>, members: 
             term(found, block, Operator::ExtraBinder, seen, Edit::ExtraBinder);
         }
         Form::Match {
-            branches,
-            default,
-            motive,
-            ..
+            branches, default, ..
         } => {
             for (number, branch) in branches.iter() {
                 let to = 1 << 20;
@@ -925,16 +1097,20 @@ fn occurrence(block: &Block, seen: &Seen<'_>, found: &mut Vec<Mutant>, members: 
                 }
             }
             // A variable with no value: one bound to a constructor needs
-            // no branch for the others, which do not fit it.
+            // no branch for the others, which do not fit it, and so does
+            // one a branch around refines to a constructor.
             if default.is_none()
-                && let Some(Entry {
-                    held: Some((type_, _)),
-                    value: None,
-                    ..
-                }) = seen.scrutinee
+                && let Some(
+                    scrutinee @ Entry {
+                        held: Some((type_, _)),
+                        value: None,
+                        ..
+                    },
+                ) = seen.scrutinee
                 && let Some((other, former, parameters, binders)) = former_of(block, type_)
                 && parameters == binders
                 && other.constructors(former).len() == branches.len()
+                && !may_refine(block, &seen.refining, &scrutinee)
             {
                 for (number, _) in branches.iter() {
                     term(
@@ -956,22 +1132,6 @@ fn occurrence(block: &Block, seen: &Seen<'_>, found: &mut Vec<Mutant>, members: 
                 );
             } else {
                 term(found, block, Operator::Surplus, seen, Edit::SurplusRespects);
-            }
-            // A `match` whose own value is out of the program, a token,
-            // runs where its branches run (`language/theory.md`, rule 5):
-            // its scrutinee held `ghost` is refused only where its value
-            // is in the program.
-            if seen.runs
-                && let Some(Entry {
-                    origin: Some(origin),
-                    held: Some((type_, mark)),
-                    ..
-                }) = seen.scrutinee
-                && mark != Some(Class::Ghost)
-                && holds_at_run(block, type_)
-                && holds_at_run(block, block.branch_form(motive).body)
-            {
-                members.ghost.insert(origin);
             }
         }
         Form::Application {
@@ -1525,11 +1685,14 @@ fn variable(block: &Block, seen: &Seen<'_>, found: &mut Vec<Mutant>, members: &m
                 Edit::Variable(*index),
             );
         }
-        // Bound by the innermost lambda, and the other around it.
+        // Bound by the innermost lambda, and the other around it, which
+        // no branch around refines: one refined to a constructor is read
+        // through it, and one of no field holds no value to capture.
         if seen.lambdas >= 2
             && holds_at_run(block, other_type)
             && variable.entry.lambdas + 1 == seen.lambdas
             && near.lambdas + 1 < seen.lambdas
+            && !may_refine(block, &seen.refining, near)
         {
             term(
                 found,
@@ -1829,6 +1992,24 @@ fn other_holding(block: &Block, mark: Option<Class>, type_: Term) -> Option<Clas
 
 /// The former a closed type is of, with its block, its parameters and
 /// its binders.
+/// Whether a branch around may refine the binder of a variable: one on
+/// that variable, or on what is no variable, a variable with a value or a
+/// variable of a type with an index, whose unification may define
+/// another.
+fn may_refine(block: &Block, refining: &[Option<Entry>], variable: &Entry) -> bool {
+    refining.iter().any(|refines| match refines {
+        None => true,
+        Some(other) if other.same_binder(variable) || other.value.is_some() => true,
+        Some(Entry {
+            held: Some((type_, _)),
+            ..
+        }) => {
+            former_of(block, *type_).is_none_or(|(_, _, parameters, binders)| parameters != binders)
+        }
+        Some(_) => true,
+    })
+}
+
 fn former_of(block: &Block, type_: Term) -> Option<(&Block, Member, u32, u32)> {
     let (other, member) = head(block, type_)?;
     let Some(Declaration::Former {

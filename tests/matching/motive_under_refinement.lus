@@ -1,0 +1,20 @@
+// The type of a `match` read in one of its branches, where its scrutinee
+// is refined: a `match` on the scrutinee in that type is typed there as
+// where it was written (`luminus_kernel`, `matching.rs`, The hypotheses
+// of a branch), though the constructor of another branch no longer fits.
+// Here it is the motive of the refutation in `.Right`.
+
+Choice = free type { Left, Right };
+Nothing = free type { };
+external nothing_here: function (start: u64) -> Nothing;
+external Token: function (n: u64) -> tracked Type;
+
+refuted_first = function (option: Choice, h: Token(1)) -> Token(match option { .Left { 1 } .Right { 5 } }) {
+    match option {
+        .Right {
+            n = nothing_here(start = 0);
+            match n { }
+        }
+        .Left { h }
+    }
+};

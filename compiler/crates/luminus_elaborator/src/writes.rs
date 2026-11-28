@@ -712,7 +712,7 @@ pub(crate) fn carried_operand<'s>(
 
 /// Whether what a part hands on is left out for the search where it is
 /// handed (`carried_operand`).
-fn searched(check: &mut Elaborator<'_>, handed: Handed<'_>) -> Elab<bool> {
+pub(crate) fn searched(check: &mut Elaborator<'_>, handed: Handed<'_>) -> Elab<bool> {
     if handed.cell || !handed.token {
         return Ok(handed.cell);
     }

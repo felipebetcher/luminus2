@@ -84,23 +84,38 @@
 //! ends walked before it (`decided_where_read`); each end after it answers
 //! what crosses and gives its tuple at once, at the result decided.
 //!
-//! **Logs** (`language/syntax.md`, Where paths meet, Logs). Where a type
-//! asks a log's entries left out, the search finds them by taking the
-//! index it asks them added to off the token's (`log_entries.rs`). Not
-//! written yet: an index at a log that differs between the ends, which is
-//! opened whole here, where it is to be `join(t, E)` with `t` the index
-//! where the paths began and `E` a part over the entries of each end.
+//! **Logs** (`language/syntax.md`, Where paths meet, Logs). Each token
+//! live where the meeting began whose former declares a log is noted
+//! (`begin`). A token that crosses takes as the start of each of its
+//! logs the index there of the one it stands for: itself, the outside
+//! token a loop's binder stands for, or else the one of its former that
+//! keeps the most of its other arguments, where those that keep as much
+//! have one index there (`logged`); with none its index is a part as any
+//! other. At each end a value reaches, once what crosses is answered,
+//! the start is taken off the index its token has there
+//! (`log_entries::taken_off`, `entries_left`). Where the index differs
+//! between the ends, the part opened there is the entries, a part of its
+//! own kind (`Opening::Entries`): its value at each end is what the end
+//! added, it is shared, kept or read back over a variable as any other,
+//! and the token's type after is `join(start, part)` there. An end whose
+//! index does not hold the start so is LUS2001 there, a log only grows
+//! (`opened_at`); each other end gives its token cast along the laws the
+//! taking off used (`entries_cast`). A meeting no value reaches, an end
+//! pressed for a request that waits and the exits of a loop add nothing
+//! to this: an end no value reaches takes nothing off, and the press comes
+//! before what an end leaves is read.
 //!
 //! Time: at each end, O(the tokens of the scope) to read what is live,
 //! and for each token that crosses one request of the search and one
-//! comparison, O(the parts of its type); to decide, O(the opened parts
-//! squared times the ends) to share them. Space: for each end, one token
-//! for each that crosses.
+//! comparison, O(the parts of its type), and for each of its logs with a
+//! start one taking off, O(the layers its index adds); to decide, O(the
+//! opened parts squared times the ends) to share them. Space: for each
+//! end, one token for each that crosses, and the entries of each log.
 
 use luminus_diagnostics::{Code, Message};
 use luminus_kernel::{BinderPart, DefaultPart, Expected, Fresh, Shape, Typed, Value};
 use luminus_syntax::Node;
-use luminus_terms::Unknown;
+use luminus_terms::{Read as _, Unknown};
 
 use crate::elaboration::{Elab, Elaborator, Stop, Tried, node as at_node};
 use crate::tokens::Held;
@@ -120,6 +135,9 @@ pub(crate) struct Meeting<'s> {
     handed: Vec<crate::loops::Handed<'s>>,
     /// The type of its value, as the `match` was asked it.
     value: Expected,
+    /// The tokens live where it began whose former declares a log: where
+    /// each log of a token that crosses starts (`Logged`).
+    starts: Vec<Held>,
     /// What crosses, fixed by the first end that falls through.
     crossing: Option<Vec<Crossing>>,
     /// For each end, in the order walked, the token that answers each
@@ -173,18 +191,39 @@ struct Crossing {
     /// requests of the next end hold open; from the decision on, what
     /// opens, read again over every end.
     opened: Vec<Vec<u32>>,
+    /// The logs of its former that have a start where the meeting began.
+    logs: Vec<Logged>,
 }
 
-/// An opened part: the crossings, and the path in each, it stands for.
-type Opened = Vec<(usize, Vec<u32>)>;
+/// A log of a token that crosses, with where it starts: the index there
+/// of the token of its former live where the meeting began.
+#[derive(Clone, Copy)]
+struct Logged {
+    log: crate::log_entries::Log,
+    start: Value,
+}
+
+/// A part of a token's type opened where paths meet.
+#[derive(Clone, PartialEq, Eq)]
+enum Opening {
+    /// The argument at the path, by the positions of the arguments on the
+    /// way down from the top.
+    Argument(Vec<u32>),
+    /// The entries each end added to the start of the log of this place
+    /// among the crossing's `logs`: the index there is `join(start, it)`.
+    Entries(usize),
+}
+
+/// An opened part: the crossings, and the part of each, it stands for.
+type Opened = Vec<(usize, Opening)>;
 
 /// What the meeting decided.
 struct Decided {
     /// The crossings that cross, by their places.
     crosses: Vec<usize>,
     /// The opened parts, each one erased field of the tuple: for each,
-    /// the crossings and paths it stands for.
-    shared: Vec<Vec<(usize, Vec<u32>)>>,
+    /// the crossings and parts it stands for.
+    shared: Vec<Opened>,
     /// The opened parts that are the `match` of the variable over what
     /// each end leaves, with that value: no field of the tuple.
     read: Vec<(Opened, Value)>,
@@ -200,7 +239,7 @@ struct Decided {
 /// An end of a meeting as it was met.
 enum End {
     /// A value reaches it: the token that answers each that crosses.
-    Reached(Vec<Held>),
+    Reached(Reached),
     /// In a branch of a constructor that does not fit, or where a value in
     /// scope is of a type no constructor of which can be built: the
     /// kernel's count reads that the path has ended there.
@@ -210,11 +249,21 @@ enum End {
     Refuted,
 }
 
+/// An end a value reaches.
+struct Reached {
+    /// The token that answers each that crosses.
+    answers: Vec<Held>,
+    /// For each that crosses, for each of its `logs`, what its answer's
+    /// index added to the start, none where it does not hold the start so.
+    entries: Vec<Vec<Option<crate::log_entries::Taken>>>,
+    node: Node,
+}
+
 impl End {
     /// The tokens that answer what crosses, where a value reaches it.
     fn answers(&self) -> Option<&Vec<Held>> {
         match self {
-            End::Reached(answers) => Some(answers),
+            End::Reached(reached) => Some(&reached.answers),
             End::Ended | End::Refuted => None,
         }
     }
@@ -255,9 +304,16 @@ pub(crate) fn begin<'s>(
     let depth = check.elaboration.scope.len();
     let begun_unreached =
         check.elaboration.unreached != 0 || crate::unify::never_built_here(check)?.is_some();
+    let mut starts = Vec::new();
+    for (_, held) in crate::unify::live_held(check)? {
+        if crate::log_entries::declares_log(check, held.type_)? {
+            starts.push(held);
+        }
+    }
     let run = &mut check.elaboration;
     run.meetings.push(Meeting {
         begun_unreached,
+        starts,
         read_early: false,
         result,
         depth,
@@ -538,8 +594,18 @@ fn met<'s>(
     let answers = match (reach, first) {
         (Reach::Ended, _) => End::Ended,
         (Reach::Refuted, _) => End::Refuted,
-        (Reach::Reached, true) => End::Reached(fixed(check, node, meeting, given)?),
-        (Reach::Reached, false) => End::Reached(answered(check, node, meeting, given)?),
+        (Reach::Reached, first) => {
+            let answers = match first {
+                true => fixed(check, node, meeting, given)?,
+                false => answered(check, node, meeting, given)?,
+            };
+            let entries = entries_left(check, meeting, &answers)?;
+            End::Reached(Reached {
+                answers,
+                entries,
+                node,
+            })
+        }
     };
     let on = constructor_here(check, meeting)?;
     let run = &mut check.elaboration;
@@ -641,16 +707,123 @@ fn fixed(
         } else if names_inside(check, held.type_, depth)? {
             return Err(stays_in_branch(check, node));
         }
+        let logs = logged(check, meeting, &held, origin)?;
         crossing.push(Crossing {
             outside,
             origin,
             type_: held.type_,
             opened,
+            logs,
         });
         answers.push(held);
     }
     check.elaboration.meetings[meeting].crossing = Some(crossing);
     Ok(answers)
+}
+
+/// The logs of a token that crosses with their starts: for each log its
+/// former declares, the index there of the token of that former live
+/// where the meeting began that it stands for. That is the token itself
+/// where the first end left it unspent, or the outside one a loop's
+/// binder stands for; else the one that keeps the most of its arguments
+/// that are no log (`covering`), where those that keep as much have one
+/// index at each log. None where no token of its former was live there:
+/// its index is then a part as any other.
+fn logged(
+    check: &mut Elaborator<'_>,
+    meeting: usize,
+    held: &Held,
+    origin: Option<luminus_kernel::Local>,
+) -> Elab<Vec<Logged>> {
+    let starts = check.elaboration.meetings[meeting].starts.clone();
+    if starts.is_empty() {
+        return Ok(Vec::new());
+    }
+    let logs = crate::log_entries::logs_of(check, held.type_)?;
+    if logs.is_empty() {
+        return Ok(Vec::new());
+    }
+    let itself = starts.iter().find(|start| {
+        (start.local == held.local && start.path == held.path)
+            || (start.path.is_empty() && Some(start.local) == origin)
+    });
+    let chosen: Vec<Held> = match itself {
+        Some(start) => vec![start.clone()],
+        None => {
+            let former = crate::tokens::token_head(check, held.type_)?;
+            let mut candidates = Vec::new();
+            for start in starts {
+                if former.is_none() || crate::tokens::token_head(check, start.type_)? != former {
+                    continue;
+                }
+                let mut differ = differing(check, held.type_, &[], start.type_)?;
+                differ.retain(|path| {
+                    !logs
+                        .iter()
+                        .any(|log| path.first() == Some(&(log.position as u32)))
+                });
+                candidates.push((start, differ));
+            }
+            covering(candidates)
+        }
+    };
+    let Some(first) = chosen.first() else {
+        return Ok(Vec::new());
+    };
+    let mut logged = Vec::with_capacity(logs.len());
+    for log in logs {
+        let at = [log.position as u32];
+        let Some((start, _)) = part_at(check, first.type_, &at)? else {
+            return Ok(Vec::new());
+        };
+        for other in &chosen[1..] {
+            match part_at(check, other.type_, &at)? {
+                Some((index, _)) if check.converts_with_parts_open(index, start)? => {}
+                _ => return Ok(Vec::new()),
+            }
+        }
+        logged.push(Logged { log, start });
+    }
+    Ok(logged)
+}
+
+/// What each token an end leaves for those that cross added to the start
+/// of each of its logs, taken off where the end stands
+/// (`log_entries::taken_off`): none for a log whose index there does not
+/// hold the start under what the path added.
+fn entries_left(
+    check: &mut Elaborator<'_>,
+    meeting: usize,
+    answers: &[Held],
+) -> Elab<Vec<Vec<Option<crate::log_entries::Taken>>>> {
+    let mut entries = Vec::with_capacity(answers.len());
+    for (at, held) in answers.iter().enumerate() {
+        let logs = check.elaboration.meetings[meeting]
+            .crossing
+            .as_ref()
+            .map_or_else(Vec::new, |crossing| crossing[at].logs.clone());
+        let mut taken = Vec::with_capacity(logs.len());
+        for Logged { log, start } in logs {
+            let position = log.position as u32;
+            let Some((index, _)) = part_at(check, held.type_, &[position])? else {
+                taken.push(None);
+                continue;
+            };
+            let path = [
+                luminus_kernel::Step::Unfold,
+                luminus_kernel::Step::Argument(position),
+            ];
+            taken.push(crate::log_entries::taken_off(
+                check,
+                crate::shapes::Stands::AsItStands,
+                &log,
+                start,
+                (index, &path),
+            )?);
+        }
+        entries.push(taken);
+    }
+    Ok(entries)
 }
 
 /// What an end after the first answers for each token that crosses, and
@@ -749,11 +922,24 @@ fn request(
 ) -> Elab<Option<Held>> {
     use crate::elaboration::Tried;
     let tried = crate::elaboration::attempt(check, |check| {
-        let asked = open_arguments(check, node, type_, opened)?;
-        Ok(match crate::tokens::answer(check, node, asked, given)? {
-            Some(held) => Tried::Kept(held),
-            None => Tried::GivenUp(()),
-        })
+        let (asked, holes) = open_arguments(check, node, type_, opened)?;
+        let Some(held) = crate::tokens::answer(check, node, asked, given)? else {
+            return Ok(Tried::GivenUp(()));
+        };
+        // An argument held open stands for what the answer has there,
+        // which the search's comparison may leave waiting, as on a part
+        // of a loop's head not decided yet: nothing else fixes it.
+        if !holes.is_empty() {
+            let theirs = arguments(check, held.type_)?.unwrap_or_default();
+            for (unknown, at) in holes {
+                if check.writer().solution(unknown).is_none()
+                    && let Some(&value) = theirs.get(at)
+                {
+                    let _ = check.solve_to(unknown, value, None)?;
+                }
+            }
+        }
+        Ok(Tried::Kept(held))
     })?;
     Ok(match tried {
         Tried::Kept(held) => Some(held),
@@ -762,18 +948,18 @@ fn request(
 }
 
 /// A token type with each argument that holds an opened part an unknown
-/// of the type of its binder.
+/// of the type of its binder, with those unknowns and their places.
 fn open_arguments(
     check: &mut Elaborator<'_>,
     node: Node,
     type_: Value,
     opened: &[Vec<u32>],
-) -> Elab<Value> {
+) -> Elab<(Value, Vec<(Unknown, usize)>)> {
     let Some(mut values) = arguments(check, type_)? else {
-        return Ok(type_);
+        return Ok((type_, Vec::new()));
     };
+    let mut holes = Vec::new();
     let types = argument_types(check, type_, &values)?;
-    let mut changed = false;
     for (at, value) in values.iter_mut().enumerate() {
         if opened.iter().any(|path| path.first() == Some(&(at as u32))) {
             let Some(&binder) = types.get(at) else {
@@ -781,20 +967,23 @@ fn open_arguments(
             };
             let typed = check.written_typed(binder)?;
             let expected = check.as_expected(&typed)?;
-            let (_, hole) = crate::expression::unknown_at(
+            let (unknown, hole) = crate::expression::unknown_at(
                 check,
                 expected,
                 at_node(node),
                 crate::unknowns::Purpose::Made,
             )?;
             *value = check.value(&hole)?;
-            changed = true;
+            holes.push((unknown, at));
         }
     }
-    if !changed {
-        return Ok(type_);
+    if holes.is_empty() {
+        return Ok((type_, holes));
     }
-    Ok(check.with_arguments(type_, &values)?.unwrap_or(type_))
+    Ok((
+        check.with_arguments(type_, &values)?.unwrap_or(type_),
+        holes,
+    ))
 }
 
 /// Where no token answers a request, the token of its former that keeps
@@ -865,21 +1054,33 @@ fn most(
         let differ = differing(check, type_, opened, held.type_)?;
         candidates.push((held, differ));
     }
+    let none = candidates.is_empty();
+    let mut best = covering(candidates);
+    Ok(match best.len() {
+        1 => Most::One(best.swap_remove(0)),
+        0 if none => Most::None,
+        _ => Most::Several,
+    })
+}
+
+/// The candidates whose parts that differ are among those of every
+/// other: those that keep the most.
+fn covering<T>(candidates: Vec<(T, Vec<Vec<u32>>)>) -> Vec<T> {
     let covers = |small: &[Vec<u32>], large: &[Vec<u32>]| {
         small
             .iter()
             .all(|path| large.iter().any(|other| path.starts_with(other)))
     };
-    let best: Vec<usize> = (0..candidates.len())
-        .filter(|&one| {
+    let best: Vec<bool> = (0..candidates.len())
+        .map(|one| {
             (0..candidates.len()).all(|other| covers(&candidates[one].1, &candidates[other].1))
         })
         .collect();
-    Ok(match best[..] {
-        [one] => Most::One(candidates.swap_remove(one).0),
-        [] if candidates.is_empty() => Most::None,
-        _ => Most::Several,
-    })
+    candidates
+        .into_iter()
+        .zip(best)
+        .filter_map(|((candidate, _), best)| best.then_some(candidate))
+        .collect()
 }
 
 /// The error of a token the first end leaves that this one has none of.
@@ -1062,6 +1263,37 @@ pub(crate) fn part_at(
     Ok(type_.map(|type_| (at, type_)))
 }
 
+/// The type of a token that crosses with each opened part of it written
+/// as `value`: the argument at its path is `value`, and the index at a log
+/// is the start joined with `value`.
+fn written_open(
+    check: &mut Elaborator<'_>,
+    (meeting, at): (usize, usize),
+    type_: Value,
+    parts: &[(&Opening, Value)],
+) -> Elab<Value> {
+    let mut paths: Vec<(Vec<u32>, Value)> = Vec::with_capacity(parts.len());
+    for &(part, value) in parts {
+        paths.push(match part {
+            Opening::Argument(path) => (path.clone(), value),
+            Opening::Entries(log) => {
+                let Logged { log, start } = check.elaboration.meetings[meeting]
+                    .crossing
+                    .as_ref()
+                    .unwrap()[at]
+                    .logs[*log];
+                let index = crate::log_entries::joined(check, &log, start, value)?;
+                (vec![log.position as u32], index)
+            }
+        });
+    }
+    let paths: Vec<(&[u32], Value)> = paths
+        .iter()
+        .map(|(path, value)| (path.as_slice(), *value))
+        .collect();
+    replaced(check, type_, &paths)
+}
+
 /// A value with the part at each path replaced.
 fn replaced(check: &mut Elaborator<'_>, value: Value, parts: &[(&[u32], Value)]) -> Elab<Value> {
     if let Some((_, whole)) = parts.iter().find(|(path, _)| path.is_empty()) {
@@ -1090,17 +1322,37 @@ fn replaced(check: &mut Elaborator<'_>, value: Value, parts: &[(&[u32], Value)])
 
 /// The value of an opened part at an end: the part of its answer's type
 /// at the path, or of the type the crossing was fixed at, where the two
-/// were one there.
+/// were one there; or what the end added to the start of a log. LUS2001
+/// where its index does not hold the start under what it added: a log
+/// only grows.
 fn opened_at(
     check: &mut Elaborator<'_>,
     meeting: usize,
     end: usize,
-    (crossing, path): (usize, &[u32]),
+    (crossing, part): (usize, &Opening),
 ) -> Elab<Value> {
-    let held = check.elaboration.meetings[meeting].ends[end]
-        .answers()
-        .ok_or(luminus_kernel::Wrong::Malformed)?[crossing]
-        .type_;
+    let End::Reached(reached) = &check.elaboration.meetings[meeting].ends[end] else {
+        return Err(luminus_kernel::Wrong::Malformed.into());
+    };
+    let held = reached.answers[crossing].type_;
+    let path = match part {
+        Opening::Argument(path) => path,
+        Opening::Entries(log) => {
+            if let Some(taken) = &reached.entries[crossing][*log] {
+                return Ok(taken.entry);
+            }
+            let node = reached.node;
+            let Logged { log, start } = check.elaboration.meetings[meeting]
+                .crossing
+                .as_ref()
+                .unwrap()[crossing]
+                .logs[*log];
+            let index =
+                part_at(check, held, &[log.position as u32])?.map_or(held, |(index, _)| index);
+            let at = at_node(node);
+            return Err(crate::log_entries::not_held(check, at, (index, start)));
+        }
+    };
     if let Some((value, _)) = part_at(check, held, path)? {
         return Ok(value);
     }
@@ -1112,6 +1364,66 @@ fn opened_at(
     part_at(check, fixed, path)?
         .map(|(value, _)| value)
         .ok_or_else(|| luminus_kernel::Wrong::Malformed.into())
+}
+
+/// The type of an opened part: of the argument at its path in the type the
+/// crossing was fixed at, or of the index of its log.
+fn opened_type(
+    check: &mut Elaborator<'_>,
+    meeting: usize,
+    (crossing, part): (usize, &Opening),
+) -> Elab<Option<Value>> {
+    let at = &check.elaboration.meetings[meeting]
+        .crossing
+        .as_ref()
+        .unwrap()[crossing];
+    match part {
+        Opening::Argument(path) => {
+            let fixed = at.type_;
+            Ok(part_at(check, fixed, path)?.map(|(_, type_)| type_))
+        }
+        Opening::Entries(log) => Ok(Some(at.logs[*log].log.of)),
+    }
+}
+
+/// What opens of a token that crosses, once every end is walked: each
+/// argument it opened, but where one is under a log with a start, which
+/// opens as the entries each end added to the start, every end reached
+/// holding it (`opened_at`).
+fn openings(check: &mut Elaborator<'_>, meeting: usize, at: usize) -> Elab<Vec<Opening>> {
+    let (opened, logs) = {
+        let crossing = &check.elaboration.meetings[meeting]
+            .crossing
+            .as_ref()
+            .unwrap()[at];
+        (crossing.opened.clone(), crossing.logs.clone())
+    };
+    let mut openings = Vec::with_capacity(opened.len());
+    let mut entries = Vec::new();
+    for path in opened {
+        match logs
+            .iter()
+            .position(|logged| path.first() == Some(&(logged.log.position as u32)))
+        {
+            Some(log) if !entries.contains(&log) => entries.push(log),
+            Some(_) => {}
+            None => openings.push(Opening::Argument(path)),
+        }
+    }
+    let ends = check.elaboration.meetings[meeting].ends.len();
+    for log in entries {
+        let part = Opening::Entries(log);
+        for end in 0..ends {
+            if check.elaboration.meetings[meeting].ends[end]
+                .answers()
+                .is_some()
+            {
+                opened_at(check, meeting, end, (at, &part))?;
+            }
+        }
+        openings.push(part);
+    }
+    Ok(openings)
 }
 
 /// Decides the meeting once every end is walked: which tokens cross, the
@@ -1178,14 +1490,9 @@ pub(crate) fn decide(check: &mut Elaborator<'_>, node: Node, meeting: usize) -> 
         }
     }
     // Opened parts that hold one value at every end are one.
-    let mut shared: Vec<Vec<(usize, Vec<u32>)>> = Vec::new();
+    let mut shared: Vec<Opened> = Vec::new();
     for &at in &crosses {
-        let opened = check.elaboration.meetings[meeting]
-            .crossing
-            .as_ref()
-            .unwrap()[at]
-            .opened
-            .clone();
+        let opened = openings(check, meeting, at)?;
         for path in opened {
             let mut joined = None;
             'groups: for (group, members) in shared.iter().enumerate() {
@@ -1312,13 +1619,8 @@ fn result_type(check: &mut Elaborator<'_>, meeting: usize) -> Elab<Typed> {
         fields.push((one.name, check.local_type(local), mark));
     }
     for members in &shared {
-        let (at, path) = &members[0];
-        let fixed = check.elaboration.meetings[meeting]
-            .crossing
-            .as_ref()
-            .unwrap()[*at]
-            .type_;
-        let Some((_, type_)) = part_at(check, fixed, path)? else {
+        let (at, part) = &members[0];
+        let Some(type_) = opened_type(check, meeting, (*at, part))? else {
             return Err(luminus_kernel::Wrong::Malformed.into());
         };
         fields.push((None, type_, Some(luminus_terms::Class::Ghost)));
@@ -1349,23 +1651,23 @@ fn result_type(check: &mut Elaborator<'_>, meeting: usize) -> Elab<Typed> {
                         .as_ref()
                         .unwrap()[at]
                         .type_;
-                    let mut replacing: Vec<(&[u32], Value)> = Vec::new();
+                    let mut replacing: Vec<(&Opening, Value)> = Vec::new();
                     for (group, members) in shared.iter().enumerate() {
-                        for (of, path) in members {
+                        for (of, part) in members {
                             if *of == at {
-                                let part = check.elaboration.scope[opened_from + group].local;
-                                replacing.push((path.as_slice(), part));
+                                let value = check.elaboration.scope[opened_from + group].local;
+                                replacing.push((part, value));
                             }
                         }
                     }
                     for (members, value) in &read {
-                        for (of, path) in members {
+                        for (of, part) in members {
                             if *of == at {
-                                replacing.push((path.as_slice(), *value));
+                                replacing.push((part, *value));
                             }
                         }
                     }
-                    let type_ = replaced(check, crossing_type, &replacing)?;
+                    let type_ = written_open(check, (meeting, at), crossing_type, &replacing)?;
                     let mark = check.elaboration.meetings[meeting]
                         .ends
                         .iter()
@@ -1410,7 +1712,7 @@ pub(crate) fn give<'s>(
         end,
         value,
     } = given;
-    let (written, handed, shared, crosses, tuple) = {
+    let (written, handed, shared, read, crosses, tuple) = {
         let meeting = &check.elaboration.meetings[meeting];
         let decided = meeting
             .decided
@@ -1420,6 +1722,7 @@ pub(crate) fn give<'s>(
             meeting.written.clone(),
             meeting.handed.clone(),
             decided.shared.clone(),
+            decided.read.clone(),
             decided.crosses.clone(),
             decided.tuple,
         )
@@ -1463,10 +1766,32 @@ pub(crate) fn give<'s>(
         let (at, path) = &members[0];
         opened.push(opened_at(check, meeting, end, (*at, path))?);
     }
-    let tokens: Vec<Held> = match check.elaboration.meetings[meeting].ends[end].answers() {
-        Some(answers) => crosses.iter().map(|&at| answers[at].clone()).collect(),
-        None => Vec::new(),
-    };
+    // The opened parts read back are given nothing, but a token whose log
+    // they hold is cast to them all the same.
+    let opened_parts: Vec<(usize, Opening)> = shared
+        .iter()
+        .flatten()
+        .chain(read.iter().flat_map(|(members, _)| members))
+        .cloned()
+        .collect();
+    for (at, part) in &opened_parts {
+        if matches!(part, Opening::Entries(_)) {
+            opened_at(check, meeting, end, (*at, part))?;
+        }
+    }
+    let tokens: Vec<(Held, Vec<crate::casts::Along>)> =
+        match &check.elaboration.meetings[meeting].ends[end] {
+            End::Reached(reached) => crosses
+                .iter()
+                .map(|&at| {
+                    (
+                        reached.answers[at].clone(),
+                        entries_cast(reached, &opened_parts, at),
+                    )
+                })
+                .collect(),
+            End::Ended | End::Refuted => Vec::new(),
+        };
     let count = written.len() + 1 + handed.len() + opened.len() + tokens.len();
     crate::call::tupled(check, expected, count, |check, parameter| {
         let position = parameter.position;
@@ -1480,12 +1805,33 @@ pub(crate) fn give<'s>(
         } else if let Some(&part) = opened.get(after - handed.len()) {
             crate::unify::written_back(check, part, parameter.expected)?
         } else {
-            let held = &tokens[after - handed.len() - opened.len()];
-            crate::tokens::written(check, held)?
+            let (held, steps) = &tokens[after - handed.len() - opened.len()];
+            let token = crate::tokens::written(check, held)?;
+            crate::casts::cast_along(check, node, token, steps)?
         };
         crate::expression::checked(check, node, part, parameter.expected)
             .map(crate::call::Answer::from)
     })
+}
+
+/// The casts that show the index of the token an end leaves for the
+/// crossing `at` is, at each of its logs opened as entries, the start
+/// joined with what the end added (`log_entries::taken_off`). Where every
+/// step converts there are none.
+fn entries_cast(
+    reached: &Reached,
+    opened: &[(usize, Opening)],
+    at: usize,
+) -> Vec<crate::casts::Along> {
+    let mut steps = Vec::new();
+    for (of, part) in opened {
+        if let (true, Opening::Entries(log)) = (*of == at, part)
+            && let Some(taken) = &reached.entries[at][*log]
+        {
+            steps.extend(taken.steps.iter().cloned());
+        }
+    }
+    steps
 }
 
 /// The refutation an end no value reaches gives at the type expected,
@@ -1724,7 +2070,7 @@ fn constructor_here(check: &mut Elaborator<'_>, meeting: usize) -> Elab<Option<u
 fn read_back(
     check: &mut Elaborator<'_>,
     (node, meeting): (Node, usize),
-    (at, path): &(usize, Vec<u32>),
+    (at, path): &(usize, Opening),
 ) -> Elab<Option<Value>> {
     let Some((variable, on)) = check.elaboration.meetings[meeting].over.clone() else {
         return Ok(None);
@@ -1754,12 +2100,7 @@ fn read_back(
             None => values.push((number, value)),
         }
     }
-    let fixed = check.elaboration.meetings[meeting]
-        .crossing
-        .as_ref()
-        .unwrap()[*at]
-        .type_;
-    let Some((_, type_)) = part_at(check, fixed, path)? else {
+    let Some(type_) = opened_type(check, meeting, (*at, path))? else {
         return Ok(None);
     };
     if names_inside(check, type_, depth)? {
@@ -1779,25 +2120,18 @@ fn read_back(
         let Some(probe) = check.probe(of, Value::Local(variable), number, environment)? else {
             continue;
         };
-        let fields: Vec<luminus_kernel::Local> = probe
-            .fields
-            .iter()
-            .filter_map(|field| match field {
-                Value::Local(local) => Some(*local),
-                _ => None,
-            })
-            .collect();
-        let whole = fields.len() == probe.fields.len();
+        let bound = crate::cases::case_bound(check, &probe);
         check.unprobe(probe);
         let Some(&(_, value)) = values.iter().find(|(one, _)| *one == number) else {
             return Ok(None);
         };
-        if !whole {
+        let Some(bound) = bound? else {
             return Ok(None);
-        }
+        };
         branches.push(luminus_kernel::ProofCase {
             number,
-            fields,
+            fields: bound.fields,
+            hypotheses: bound.hypotheses,
             steps: Vec::new(),
             result: luminus_kernel::ProofPart::Value(value),
         });

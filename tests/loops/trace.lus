@@ -1,0 +1,57 @@
+// A loop over the `Effects` (syntax.md, Where paths meet, Logs; values.md,
+// `loop`, The carried type): at the head the trace is the one at the entry
+// joined with what the turns added, a part the head decides, since a log
+// only grows.
+(Effects, Event, puts) = std.effects;
+greet = function (done: List(Event) = _, effects: Effects(done) = _, limit: u64)
+    -> (effects: Effects(append(_, done)) = _) {
+    counted: u64 = 0;
+    loop again {
+        .Yes = counted < limit else { .No { } };
+        puts(text = "a");
+        mutable counted = counted + 1;
+        again()
+    };
+    (effects = _)
+};
+// A loop whose turns add nothing keeps the trace at the entry.
+quiet = function (done: List(Event) = _, effects: Effects(done) = _, limit: u64)
+    -> (effects: Effects(done) = _) {
+    counted: u64 = 0;
+    loop again {
+        .Yes = counted < limit else { .No { } };
+        mutable counted = counted + 1;
+        again()
+    };
+    (effects = _)
+};
+// A log that grows at its end: the entry holds the start under the unit by
+// the law of the unit on the right.
+#[log(items = list_monoid())]
+external Bag: function (items: List(u64)) -> tracked Type;
+external add: function (item: u64, items: List(u64) = _, bag: Bag(items) = _)
+    -> (bag: Bag(append(items, .Prepend(item, .Nil))));
+filled = function (limit: u64, items: ghost List(u64), bag: Bag(items))
+    -> (more: ghost List(u64) = _, bag: Bag(append(items, more)) = _) {
+    counted: u64 = 0;
+    loop again {
+        .Yes = counted < limit else { .No { } };
+        add(item = counted);
+        mutable counted = counted + 1;
+        again()
+    };
+    (more = _, bag = _)
+};
+// A turn whose trace does not hold the one at the entry: a log only grows.
+external reset: function (done: List(Event) = _, effects: Effects(done) = _) -> (effects: Effects(List.Nil));
+lost = function (done: List(Event) = _, effects: Effects(done) = _, limit: u64)
+    -> (effects: Effects(append(_, done)) = _) {
+    counted: u64 = 0;
+    loop again {
+        .Yes = counted < limit else { .No { } };
+        reset();
+        mutable counted = counted + 1;
+        again() //~ ERROR LUS2001
+    };
+    (effects = _)
+};

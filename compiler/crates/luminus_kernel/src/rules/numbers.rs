@@ -117,6 +117,14 @@ impl Layer {
     }
 }
 
+/// The two slots of an operand of a call computed in binary: the operand
+/// opened, and what it is more than as it was held (`operand_opened`).
+#[derive(Clone, Copy)]
+pub(crate) struct Operands {
+    slot: u32,
+    held: u32,
+}
+
 /// What a function computed in binary is: an operation of the `Natural`
 /// or the number of a literal (`Known::Operation`, `Known::NumberOf`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -604,12 +612,21 @@ impl<'s> State<'s> {
     /// number is more than. A tower of `.Successor` and of sums over one
     /// value comes out as one closed part over it. O(the words of the
     /// closed part) a layer.
+    ///
+    /// Its second slot (`Operands::held`) keeps what it is more than as
+    /// the call or a constructor held it: the operand as written, or the
+    /// field a layer read, never the value opening gave.
     pub(crate) fn operand_opened(
         &mut self,
         work: &Work<'s>,
-        slot: u32,
+        slots: Operands,
+        written: Value,
         value: Value,
     ) -> Result<Option<Value>, Wrong> {
+        let Operands { slot, held } = slots;
+        if self.region.value(held).is_none() {
+            self.region.give(held, written);
+        }
         let above = match self.region.value(slot) {
             Some(Value::Literal(literal)) => match self.region.literals[literal.0] {
                 LiteralNode::Offset { of, by, .. } => Some((of, self.region.words(by).to_vec())),
@@ -635,8 +652,26 @@ impl<'s> State<'s> {
                 }
             }
         };
+        if let Some(rest) = under {
+            self.region.give(held, rest);
+        }
         self.region.give(slot, kept);
         Ok(under)
+    }
+
+    /// The slots of the operands of a call computed in binary: each
+    /// opened, and after them what each is more than as it was held. The
+    /// collection reads the run whole (`Pending::Operand`).
+    pub(crate) fn operand_slots(&mut self, call: &Call) -> Arguments {
+        self.region.reserve(2 * call.operands as usize)
+    }
+
+    /// The two slots of an operand in a run `operand_slots` made.
+    pub(crate) fn operand_at(call: &Call, opened: Arguments, position: u32) -> Operands {
+        Operands {
+            slot: opened.start + position,
+            held: opened.start + call.operands + position,
+        }
     }
 
     /// How many operands a call needs opened before it is computed.
@@ -761,7 +796,26 @@ impl<'s> State<'s> {
                         Some(self.signed(work, call, integer, 1, value)?)
                     }
                     _ if dropped => {
-                        let (left, right) = (self.rebuilt(left, of)?, self.rebuilt(right, of)?);
+                        // The call again, on what each is more than as it
+                        // was held: the definition peels the closed part
+                        // a constructor at a time and calls itself on the
+                        // fields its `match` binds, never on what opening
+                        // gave, and its body then waits on those. Built on
+                        // the values opened, the call would wait on
+                        // another value than the definition's, and a rule
+                        // on a call there would be read by one and not by
+                        // the other.
+                        let held = |state: &Self, position: u32, layer: &Layer| Layer {
+                            closed: layer.closed.clone(),
+                            rest: layer.rest.and_then(|_| {
+                                state
+                                    .region
+                                    .value(Self::operand_at(call, opened, position).held)
+                            }),
+                            of: layer.of,
+                        };
+                        let (left, right) = (held(self, 0, left), held(self, 1, right));
+                        let (left, right) = (self.rebuilt(&left, of)?, self.rebuilt(&right, of)?);
                         Some(self.called(call, &[left, right])?)
                     }
                     _ => None,

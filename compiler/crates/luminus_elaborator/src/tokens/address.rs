@@ -20,7 +20,7 @@ pub(super) fn by_address(
     let Asking { moves, meeting, .. } = asking;
     let address = asked.arguments[at];
     if is_open(check, address)? {
-        return Ok(Found::Waits);
+        return at_open_address(check, node, asked, at, asking);
     }
     let Compared {
         mut same,
@@ -176,6 +176,31 @@ pub(super) fn by_address(
         Some(content) => content_taken(check, node, asked, held, content, (moves, meeting))?,
         None => held,
     }))
+}
+
+/// A request whose address is open, wholly or in part, as `Access(last,
+/// 0)` with `last` a binder its call leaves out: the address chooses
+/// nothing, so it is an open argument as any other, and the request is
+/// answered as a former with no address is, by the candidates whose
+/// fixed arguments are the same, the address matched as a pattern
+/// (`by_arguments`); those must stand at one address, which the answer
+/// fixes. At a call, an address that holds an unknown no binder of the
+/// call stands for waits for the end of its statement, where a token as
+/// it stands answers it (`language/tokens.md`, Where the search runs).
+/// O(the tokens of its former in scope) matches.
+fn at_open_address(
+    check: &mut Elaborator<'_>,
+    node: Node,
+    asked: &Asked,
+    at: usize,
+    asking: Asking<'_>,
+) -> Elab<Found> {
+    if asking.moves && !asking.meeting && holds_unknown(check, asked.arguments[at])? {
+        return Ok(Found::Waits);
+    }
+    let (mut live, spent) = candidates(check, asked.key())?;
+    live.retain(|held| asking.candidate(held));
+    by_arguments(check, node, asked, live, &spent, asking.moves)
 }
 
 /// The tokens of a former compared with the address a request asks.

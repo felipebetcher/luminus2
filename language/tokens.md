@@ -90,7 +90,10 @@ with no name ([Blocks](syntax.md#blocks)).
 
 **The address.** Where the former of a request has a binder of type
 `Pointer(_)`, the first such argument is its **address**, and the address
-chooses the candidate. The rest is found from it. For each candidate the
+chooses the candidate. The rest is found from it. An address the request
+leaves open chooses nothing: it is found as any argument left open, from
+the candidates whose other arguments answer, which must stand at one
+address, or it is LUS4020. For each candidate the
 checker asks whether its address is the same as the one asked or apart from it
 ([Decided equality](proofs.md#decided-equality)):
 

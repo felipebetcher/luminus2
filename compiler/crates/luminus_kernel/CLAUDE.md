@@ -286,7 +286,8 @@ arm of the work (`luminus_cli/tests/structure.rs`).
   type, read where the hole stands before it is solved, and a proof by
   cases, the `match` on a variable whose branches are each such steps
   (`ProofPart::Cases`), each written under the refinement it was searched
-  under, asked of the probe again. A `decided` term is a part too
+  under, asked of the probe again, and binding the hypotheses the probe
+  gives (`case_binders`). A `decided` term is a part too
   (`ProofPart::Decided`, written closed by `closed_decided`), and a
   `cast` (`ProofPart::Cast`), and a sequence of steps of its own, the
   body of a function a proof writes whose steps read its binders
@@ -298,7 +299,10 @@ arm of the work (`luminus_cli/tests/structure.rs`).
   variable, applied to them (`TakenOver`): a `match` on a value that
   waits is stuck, so its value is written back as it was checked, where
   the function of the variable called on the value would reduce and hold
-  the hypotheses at their own types. `over_variable` reads a type with a value in it
+  the hypotheses at their own types. Each branch binds the equation of
+  the value and its constructor where the probe of the value says the
+  rule binds it, and is `.Reflexivity` there where the rule solves it.
+  `over_variable` reads a type with a value in it
   taken over by a variable, for a proof by cases on a value that is no
   variable, and `occurs_in` whether the value occurs in the type as the
   motive of a `match` abstracts it (`quote_abstracting`, which says
@@ -411,7 +415,10 @@ arm of the work (`luminus_cli/tests/structure.rs`).
   (`held_position`) both ask; `Given` is asked, never matched. A tracked function
   holds every part but an argument of a callee that runs so, and an
   argument of a tracked callee is held so from any caller
-  (`Given::tracked_binder`).
+  (`Given::tracked_binder`). The function of a call whose type is held
+  `ghost` stands where a value nothing keeps does (`SubjectKind::Callee`):
+  a `match` whose value is a `ghost function` runs where a branch runs
+  (rule 5).
   Two binders are one where their marks hold the value alike at every
   instance and the type can have both (`Check::marks_one`): conversion,
   the telescopes, a function against its type and the row of `Equal`
@@ -616,8 +623,9 @@ arm of the work (`luminus_cli/tests/structure.rs`).
   binder of a join point its function never calls, of what the calls
   after it give it, which an argument read inside it as no piece waits
   for until the mentions are taken. Before a `match` is written its
-  driver may ask which constructors fit under the refinement of a path
-  (`Check::probe`), which logs and writes nothing.
+  driver may ask which constructors fit under the refinement of a path,
+  and what the branch of each binds (`Check::probe`), which logs and
+  writes nothing.
 - `holds.rs` is what may not end, followed through a record: a
   definition states with its list where its value, or its function's
   result, holds what may not end (`Termination::holds`), a grammar of
@@ -815,8 +823,11 @@ arm of the work (`luminus_cli/tests/structure.rs`).
   fits and can be built (`fitting`, `built.rs`): LUS4003 where two do. A branch binds its fields, then one
   erased variable for each equation its unification left, of the type
   the term states for it, which the rule checks to be the known `Equal`
-  of that equation; a branch for a constructor that does not fit binds
-  the equations it began with. The default branch binds one erased
+  of that equation (`bound_equations`, which the probe gives whoever
+  writes a branch); a branch for a constructor that does not fit binds
+  the equations it began with, or none where it states none, so a term
+  typed where its scrutinee is a variable stays typed under a refinement
+  of the variable. The default branch binds one erased
   variable for each constructor with a branch of its own, of the type
   the term states, which the rule checks to be `function (fields,
   Equal(scrutinee, .C(fields))) -> Empty`, and of a `type` with an index
@@ -931,6 +942,14 @@ arm of the work (`luminus_cli/tests/structure.rs`).
   stack, each through every layer of it, so `.Successor` over a number
   is the number, and `operate` gives the answer from the routines of
   `luminus_structures::natural`, or says that the definition goes on.
+  Each operand has a second slot, what it is more than as the call or
+  a constructor held it (`Operands`), and an answer that is the call
+  again, an order or a difference with their shared closed part
+  dropped, is built on that slot, never on the value opening gave
+  (`operate`): the definition calls itself on the fields its `match`
+  binds and then waits on them, so the two wait on one value, and a
+  rule on a call there is read whether the machine computed in binary
+  or not.
   `stated_computed` (`known.rs`) checks the equations that define the
   function with `State::computing` off, so no equation is answered by
   the step it justifies; the top of the module says what is trusted and

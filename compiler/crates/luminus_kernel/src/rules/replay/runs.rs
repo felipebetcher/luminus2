@@ -16,8 +16,9 @@
 //! (`taken`). One on a value out of the program whose own value is out
 //! of the program too, a value nothing keeps or a token, runs where its
 //! branches run: it is kept until they end, and refused where something
-//! in them runs, a value in the program used once or a new value
-//! (`runs_here`). So a `match` the search for tokens writes, whose
+//! in them runs, a value in the program used once, a new value a
+//! function that runs makes, or what may not end (`runs_here`); a move
+//! of tokens runs nothing. So a `match` the search for tokens writes, whose
 //! branches give tokens, is read as any other. A `match` on a constant
 //! is decided in each copy.
 //!
@@ -124,6 +125,7 @@ impl<'s> Analysis<'s> for Runs {
             checked,
             no_term,
             runs_action,
+            runs,
             place,
             ..
         } = events[index]
@@ -134,8 +136,10 @@ impl<'s> Analysis<'s> for Runs {
         if !erased && !checked && !no_term {
             return Ok(());
         }
-        // A new value made here runs.
+        // A new value made here by a function that runs runs; a move,
+        // the call of a tracked function, runs nothing.
         if no_term
+            && runs
             && !matches!(paths.flow(), At::Erased)
             && let Some(at) = self.runs_here(paths)
         {
@@ -199,6 +203,13 @@ impl<'s> Analysis<'s> for Runs {
                 if paths.erased() || paths.tracked() {
                     check.count.place = place;
                     check.fault(FaultKind::MayNotEndErased, None, None);
+                } else if let Some(at) = self.runs_here(paths) {
+                    // What may not end runs: erased with the `match`
+                    // around it, the code would go on where the branch
+                    // does not.
+                    check.count.place = at;
+                    check.fault(FaultKind::NothingToLookAt, None, None);
+                    check.count.place = place;
                 }
             }
             Event::Leans { start, end, place } if paths.erased() => {

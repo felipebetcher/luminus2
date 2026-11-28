@@ -82,6 +82,11 @@ built yet, and what is open.
 
 ## Open
 
+- Decided equality does not reduce a `match` whose scrutinee's class
+  holds a constructor (`h: Equal(pick(n), .Red)` beside `match pick(n)`),
+  so such a hole goes to cases, which also splits `n` first: `waited`
+  takes the variable arguments of a member with no body as scrutinees
+  even where no rule of computation reads that member.
 - A pair of numbers the closure asks the arithmetic of (`equality.rs`,
   `numbers_equal`) is a quiet goal of its own, whose arithmetic matches
   the rules with a condition again over a closure of its own; the

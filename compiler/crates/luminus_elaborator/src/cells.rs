@@ -254,7 +254,9 @@ pub(crate) fn read(
                 Message::new("no access to the cell of this local is in scope"),
             ));
         };
-        let Some(Some(value)) = crate::heads::content_value(check, held)? else {
+        let Some(Some(value)) =
+            crate::heads::content_value(check, crate::shapes::Stands::WhereTheStepStands, held)?
+        else {
             return Err(check.elaboration.error_found_by(
                 Code::ReadOfCellNotFull,
                 "memory.md",
@@ -581,7 +583,9 @@ pub(crate) fn content_field(
     let Some(record) = check.cell_record(of)? else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
-    let Some(Some(value)) = crate::heads::content_value(check, content)? else {
+    let Some(Some(value)) =
+        crate::heads::content_value(check, crate::shapes::Stands::WhereTheStepStands, content)?
+    else {
         return Err(check.elaboration.error_found_by(
             Code::ReadOfCellNotFull,
             "memory.md",
