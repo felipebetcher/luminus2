@@ -940,7 +940,7 @@ public external no_mask_of_shell: function (T: Type, at: Pointer(T), content: Co
 public external fractional_of_shell: tracked function (
     T: Type,
     at: Pointer(T),
-    content: Content(T),
+    content: ghost Content(T),
     taken: List(Piece),
     kept: Option(Natural),
 ) -> Fractional(function (part) { Shell(at, content, part = part, taken = taken, kept = kept) });
@@ -1399,8 +1399,13 @@ public external join_allocation: tracked function (
 
 // Its instance of `Fractional`: its moves are the two above.
 #[instance]
-public external fractional_of_allocation: tracked function (T: Type, at: Pointer(T), by: Region)
-    -> Fractional(function (part) { Allocation(at, by = by, part = part) });
+public fractional_of_allocation = tracked function (T: Type, at: Pointer(T), by: Region)
+    -> Fractional(function (part) { Allocation(at, by = by, part = part) }) {
+    .(
+        split = function (p, q, whole) { split_allocation(at = at, by = by, p = p, q = q, allocation = whole) },
+        join = function (p, q, left, right) { join_allocation(at = at, by = by, p = p, q = q, left = left, right = right) },
+    )
+};
 
 // ---- The C allocator -------------------------------------------------------
 // Each takes the Heap and gives it back as `state`, and a call names only what
@@ -1755,7 +1760,7 @@ public external gather: tracked function (
 public external split_part: tracked function (
     T: Type = _,
     at: Pointer(T),
-    content: Content(T) = _,
+    content: ghost Content(T) = _,
     p: Part,
     q: Part,
     splits: Splits(T) = _,
@@ -1765,7 +1770,7 @@ public external split_part: tracked function (
 public external join_part: tracked function (
     T: Type = _,
     at: Pointer(T),
-    content: Content(T) = _,
+    content: ghost Content(T) = _,
     p: Part = _,
     q: Part = _,
     left: Access(at, content, part = p),
@@ -1774,8 +1779,12 @@ public external join_part: tracked function (
 
 // An access splits where what its cell holds does: a part of it is a part of
 // each token the content holds. Its moves are `split_part` and `join_part`.
+// It is stated, not defined over them: their lambdas would capture
+// `content`, at a T that `Capturable` does not decide (LUS4028), and with
+// `Capturable(T)` as a premise it would split fewer accesses than
+// `split_part` does.
 #[instance]
-public external fractional_of_access: tracked function (T: Type, at: Pointer(T), content: Content(T), splits: Splits(T))
+public external fractional_of_access: tracked function (T: Type, at: Pointer(T), content: ghost Content(T), splits: Splits(T))
     -> Fractional(function (part) { Access(at, content, part = part) });
 
 // By range: an access to an array is cut at `k` into the accesses to its first

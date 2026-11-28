@@ -196,7 +196,11 @@ scope. There is one trait for each kind of move:
   a former exactly where it has one, and a cut below part 1 scales each
   `tracked` field whose former has one ([The cut](memory.md#the-cut)). A
   program's own token with a part, as a `Lease(at, part)` with an instance,
-  splits as `Access` does. A field of a key record whose type is
+  splits as `Access` does. An instance is a definition where the former has
+  its two moves: a record of two tracked lambdas over them, as
+  `fractional_of_device` is. Its lambdas capture the instance's binders by
+  the rules of [Functions](syntax.md#functions), so a binder of a type
+  variable's values is captured only under `Capturable`. A field of a key record whose type is
   `Fractional` at a sibling field, as `fractional` of an `Allocator` at
   `A.Owned`, is the instance at that field.
 - **`Forgettable(Token)`**: `forget`, over the token as a function of its

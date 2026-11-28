@@ -82,6 +82,15 @@ built yet, and what is open.
 
 ## Open
 
+- A move written through an instance whose binder is held `tracked` and
+  given an erased local is LUS7001 (`Fault(ErasedUsed)`), not LUS4001: a
+  program's own `external` instance of `Fractional` with an index binder
+  `content: Content(T)` left unmarked, joined at a type variable. The same
+  call written by the program is LUS4001, so the checker does not count the
+  arguments that `moved_through` (`tokens/moves.rs`) gives through
+  `value_operand` as the kernel counts them. In the library, `forget`,
+  `as_cell`, `as_array`, `freeze`, `thaw`, `bounded` and `placed` also take
+  `content` unmarked, and a generic program may reach them the same way.
 - The number of the format of a block's bytes (`FORMAT`, `luminus_terms`
   `bytes.rs`) is raised by hand, and two units that each raise it to the
   same number merge with no conflict (units 33 and 26b both wrote 3).
