@@ -1,0 +1,67 @@
+// values.md, loop, The carried type: every part of a carried token's type
+// that is no type is a part of the loop's head, its address and its part
+// among them (syntax.md, Where paths meet: only the former is never
+// opened).
+(Pointer, Access, Part, part_half) = std.memory;
+
+// An address a call changes, which no variable holds and no step of the
+// body searches for, opens: each token is given by name.
+external advance: function (at: ghost Pointer(u64) = _, access: Access(at, 0))
+    -> (next: ghost Pointer(u64), access: Access(next, 0));
+external release: function (at: ghost Pointer(u64) = _, access: Access(at, 0)) -> Unit;
+walked = function (limit: u64, start: Pointer(u64), access: Access(start, 0)) -> u64 {
+    i: u64 = 0;
+    loop again {
+        .Yes = i < limit else { .No { release(access = access); i } };
+        (next, access) = advance(access = access);
+        mutable i = i + 1;
+        again()
+    }
+};
+
+// A part a call halves each turn opens, and the exit gives it.
+external halve: function (at: ghost Pointer(u64) = _, p: ghost Part = _, access: Access(at, 0, part = p) = _)
+    -> (access: Access(at, 0, part = part_half(p)));
+halved = function (limit: u64, at: Pointer(u64), access: Access(at, 0))
+    -> (p: ghost Part = _, access: Access(at, 0, part = p) = _) {
+    i: u64 = 0;
+    loop again {
+        .Yes = i < limit else { .No { } };
+        halve(at = at);
+        mutable i = i + 1;
+        again()
+    }
+};
+
+// The address of the access is the pointer the loop writes: it follows it,
+// and the body searches at it.
+external next_of: function (at: Pointer(u64), access: Access(at, 0) = _)
+    -> (access: Access(at, 0), next: Pointer(u64), there: Access(next, 0));
+external give_back: function (at: Pointer(u64), access: Access(at, 0) = _) -> Unit;
+followed = function (limit: u64, p: Pointer(u64), access: Access(p, 0)) -> u64 {
+    i: u64 = 0;
+    loop again {
+        .Yes = i < limit else { .No { give_back(at = p); i } };
+        (access = here, next, there) = next_of(at = p);
+        give_back(at = p, access = here);
+        mutable p = next;
+        mutable i = i + 1;
+        again()
+    }
+};
+
+// The entry wrote the address over `start`, which the loop does not
+// write. A search reads it where it stands, so it is kept, `start`, and
+// the pointer the loop writes is not known to be it.
+started = function (limit: u64, start: Pointer(u64), access: Access(start, 0)) -> u64 {
+    i: u64 = 0;
+    p = start;
+    loop again {
+        .Yes = i < limit else { .No { give_back(at = p); i } }; //~ ERROR LUS4008
+        (access = here, next, there) = next_of(at = p);
+        give_back(at = p, access = here);
+        mutable p = next;
+        mutable i = i + 1;
+        again()
+    }
+};

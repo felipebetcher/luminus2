@@ -2877,7 +2877,8 @@ impl<'s> Check<'s> {
         mode: Mode,
         fit: bool,
     ) -> Answer<Step<A>> {
-        let headed = match (self.state.flexible(left), self.state.flexible(right)) {
+        let (left_unknown, right_unknown) = (self.state.flexible(left), self.state.flexible(right));
+        let headed = match (left_unknown, right_unknown) {
             (Some(unknown), _) => Some((unknown, Side::Left)),
             (None, Some(unknown)) => Some((unknown, Side::Right)),
             (None, None) => None,
@@ -2885,6 +2886,21 @@ impl<'s> Check<'s> {
         if let Some((unknown, side)) = headed {
             if mode == Mode::AsWritten {
                 return Ok(Step::Answer(self.different()));
+            }
+            // One unknown applied to the same values as written is one
+            // value whatever it is solved to, as Agda and Lean answer a
+            // metavariable against itself at the same spine: compared as
+            // written, in a run of its own, and passed over where it does
+            // not show them one.
+            if left_unknown == right_unknown {
+                let trial = self.trial();
+                let written: Conversion = self.run(|check, rests| {
+                    check.written_begins(rests, left, right, Mode::AsWritten)
+                })?;
+                if written.is_equal() {
+                    return Ok(Step::Answer(Conversion::Equal));
+                }
+                self.passed_over(trial);
             }
             return Ok(Step::Answer(self.blocked(Undecided::new(
                 left,

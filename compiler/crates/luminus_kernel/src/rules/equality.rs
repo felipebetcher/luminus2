@@ -1209,6 +1209,7 @@ impl crate::rules::undecided::sealed::Sealed for Cast {}
 
 impl Parts for Cast {
     type Part = CastPart;
+    type Read = ();
 
     fn asked(&self) -> CastPart {
         match self {
@@ -1219,11 +1220,20 @@ impl Parts for Cast {
         }
     }
 
+    fn reads<'s>(&self, _check: &mut Check<'s>, _part: &Typed) -> Rule<()> {
+        Ok(())
+    }
+
     /// # Errors
     ///
     /// `NotAType`, `Misplaced`, `Mismatch` where the proof is of another
     /// equality, and the unknown a type waits on.
-    fn taken<'s>(self: Box<Self>, check: &mut Check<'s>, part: Typed) -> Rule<PartStep<Self>> {
+    fn taken<'s>(
+        self: Box<Self>,
+        check: &mut Check<'s>,
+        part: Typed,
+        (): (),
+    ) -> Rule<PartStep<Self>> {
         match *self {
             Self::From { node } => {
                 check.take(&part)?;
@@ -1316,6 +1326,7 @@ impl crate::rules::undecided::sealed::Sealed for Ap {}
 
 impl Parts for Ap {
     type Part = ApPart;
+    type Read = ();
 
     fn asked(&self) -> ApPart {
         match self {
@@ -1326,11 +1337,20 @@ impl Parts for Ap {
         }
     }
 
+    fn reads<'s>(&self, _check: &mut Check<'s>, _part: &Typed) -> Rule<()> {
+        Ok(())
+    }
+
     /// # Errors
     ///
     /// `NotAFunction`, `ArgumentCount`, `NotAType`, `Misplaced`,
     /// `Mismatch`, and the unknown a type waits on.
-    fn taken<'s>(self: Box<Self>, check: &mut Check<'s>, part: Typed) -> Rule<PartStep<Self>> {
+    fn taken<'s>(
+        self: Box<Self>,
+        check: &mut Check<'s>,
+        part: Typed,
+        (): (),
+    ) -> Rule<PartStep<Self>> {
         match *self {
             Self::Family { node } => {
                 check.take(&part)?;

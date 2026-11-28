@@ -76,7 +76,9 @@ arm of the work (`luminus_cli/tests/structure.rs`).
   decide, each with the unknown it waits on and how it was asked; the
   two values convert exactly where every pair does, and conversion goes
   on past a blocked pair, so a pair apart decides in any order. Apart
-  says only that the two differ (`No`) and holds no pair. Where two
+  says only that the two differ (`No`) and holds no pair. One unknown
+  applied to the same values as written converts with itself, whatever
+  it is solved to (`compare_heads`). Where two
   types differ is the same comparison going on past every pair apart,
   with the pairs blocked beside them (`Check::blocked_beside`): what an
   answer that two values differ holds is the type parameter of
@@ -126,7 +128,12 @@ arm of the work (`luminus_cli/tests/structure.rs`).
   with `Binding::answer` and `Valued::bound`, `open_statement` and
   `sequence_ends` (`typing.rs`), and `join_begins` and `label_begins`
   (`join.rs`); `declared_type` and `body_of` (`admit.rs`); and
-  `checked` (`typed.rs`). The rule's method gives its first step, an
+  `checked` (`typed.rs`). A rule whose premises are parts reads each part
+  before it takes it (`Parts::reads`), writing nothing, and hands what it
+  read to the step that takes it; where that reading meets an unknown
+  not solved, the step rests on it (`PartStep::Rests`), the part held,
+  and its driver says what it does, so no step refuses for an unknown in
+  what it reads of a part. The rule's method gives its first step, an
   enum of what it asks next or the one struct it always asks first,
   each a value whose method takes it and gives the next step, and the
   last step is the part typed. A step enters the position of the part
@@ -470,6 +477,8 @@ arm of the work (`luminus_cli/tests/structure.rs`).
   each once, and that none was used before the point the look needs
   them together: where it runs, or the last of their bindings
   (`replay/uses.rs`, `looked`, by a clock of bindings and uses).
+  `Check::looked_in_hand` is the question a proposer asks before it
+  writes one.
 - `action.rs` is rule 6 of Rules. A block states on each definition
   whether it is an action, with a rank; the rule of a mention and the rule
   of a call log the reasons a body gives, the replay of the count keeps

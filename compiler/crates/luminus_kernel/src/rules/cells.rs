@@ -657,6 +657,8 @@ impl crate::rules::undecided::sealed::Sealed for FieldAddress {}
 
 impl Parts for FieldAddress {
     type Part = StatedType;
+    /// The type stated, its cell checked.
+    type Read = Value;
 
     fn asked(&self) -> StatedType {
         StatedType
@@ -666,21 +668,27 @@ impl Parts for FieldAddress {
     ///
     /// `NotAType`, `Mismatch` where the type stated is no `Pointer`, and
     /// what `cell_stands` refuses.
-    fn taken<'s>(self: Box<Self>, check: &mut Check<'s>, type_: Typed) -> Rule<PartStep<Self>> {
-        let Self {
-            node,
-            at,
-            of,
-            field,
-        } = *self;
-        check.take(&type_)?;
+    fn reads<'s>(&self, check: &mut Check<'s>, type_: &Typed) -> Rule<Value> {
         check.is_sort(type_.type_())?;
-        check.leave();
-        let pointer = check.value(&type_)?;
+        let pointer = check.value(type_)?;
         let Some(cell) = check.pointed(pointer)? else {
             return Err(Wrong::Mismatch.into());
         };
-        check.cell_stands(of, field, cell)?;
+        check.cell_stands(self.of, self.field, cell)?;
+        Ok(pointer)
+    }
+
+    fn taken<'s>(
+        self: Box<Self>,
+        check: &mut Check<'s>,
+        type_: Typed,
+        pointer: Value,
+    ) -> Rule<PartStep<Self>> {
+        let Self {
+            node, at, field, ..
+        } = *self;
+        check.take(&type_)?;
+        check.leave();
         let [at, type_] = [&at, &type_].map(|part| check.here(part));
         Ok(PartStep::Typed(check.typed(
             node,
@@ -844,7 +852,13 @@ impl<'s> Check<'s> {
 
     /// Whether a part of a token is the whole: the default the former of
     /// the token gives its part, its first binder of the known `Part`
-    /// (`part_binder`). O(the binders before the part).
+    /// (`part_binder`). Where the comparison waits it refuses with the
+    /// unknown it waits on: "not known to be the whole" is no answer, since
+    /// the part may yet be. O(the binders before the part).
+    ///
+    /// # Errors
+    ///
+    /// The bound of the check, and the unknown the comparison waits on.
     pub fn is_whole(&mut self, token: Value, part: Value) -> Rule<bool> {
         let Value::Rigid(rigid) = self.weak_head(token)? else {
             return Ok(false);
@@ -872,7 +886,14 @@ impl<'s> Check<'s> {
         let crate::rules::shape::DefaultShape::Given(whole) = self.default_of(&telescope)? else {
             return Ok(false);
         };
-        Ok(self.converts_as_it_stands(part, whole)?)
+        match self.compared_as_it_stands(part, whole)? {
+            crate::rules::convert::AsItStands::Equal => Ok(true),
+            crate::rules::convert::AsItStands::Apart => Ok(false),
+            crate::rules::convert::AsItStands::Waits(on) => match on.first() {
+                Some(&unknown) => Err(Refusal::Stuck(unknown)),
+                None => Ok(false),
+            },
+        }
     }
 
     /// What the cut of an access to a cell of type `of`, holding
@@ -1646,6 +1667,7 @@ impl crate::rules::undecided::sealed::Sealed for Cut {}
 
 impl Parts for Cut {
     type Part = CutPart;
+    type Read = ();
 
     fn asked(&self) -> CutPart {
         match self {
@@ -1655,11 +1677,40 @@ impl Parts for Cut {
         }
     }
 
+    /// What the cut reads of the access: that the pieces stated are those
+    /// it gives.
+    ///
     /// # Errors
     ///
-    /// `NotAType`, `Mismatch` where the part is no access; `Cut` where
-    /// the pieces stated are not those; and what `cut_pieces` refuses.
-    fn taken<'s>(self: Box<Self>, check: &mut Check<'s>, part: Typed) -> Rule<PartStep<Self>> {
+    /// `Mismatch` where the part is no access; `Cut` where the pieces
+    /// stated are not those; and what `cut_pieces` refuses.
+    fn reads<'s>(&self, check: &mut Check<'s>, part: &Typed) -> Rule<()> {
+        let Self::Access {
+            stated, instance, ..
+        } = self
+        else {
+            return Ok(());
+        };
+        match instance {
+            Some((_, CutThrough::Divided(divided))) => {
+                check.cut_through_stands(*stated, part.type_(), *divided)
+            }
+            Some((_, CutThrough::Shelled(shelled))) => {
+                check.cut_stands(*stated, part.type_(), Some(*shelled))
+            }
+            None => check.cut_stands(*stated, part.type_(), None),
+        }
+    }
+
+    /// # Errors
+    ///
+    /// `NotAType`.
+    fn taken<'s>(
+        self: Box<Self>,
+        check: &mut Check<'s>,
+        part: Typed,
+        (): (),
+    ) -> Rule<PartStep<Self>> {
         match *self {
             Self::Pieces {
                 node,
@@ -1722,15 +1773,6 @@ impl Parts for Cut {
             } => {
                 check.take(&part)?;
                 check.leave();
-                match instance {
-                    Some((_, CutThrough::Divided(divided))) => {
-                        check.cut_through_stands(stated, part.type_(), divided)?
-                    }
-                    Some((_, CutThrough::Shelled(shelled))) => {
-                        check.cut_stands(stated, part.type_(), Some(shelled))?
-                    }
-                    None => check.cut_stands(stated, part.type_(), None)?,
-                }
                 check.moved(place);
                 let [access, pieces] = [&part, &pieces].map(|part| check.here(part));
                 let instance = instance.map(|(instance, _)| check.here(&instance));
@@ -1827,6 +1869,8 @@ impl crate::rules::undecided::sealed::Sealed for Mend {}
 
 impl Parts for Mend {
     type Part = MendPart;
+    /// What the shell tells of the mend, read where the shell is asked.
+    type Read = Option<Mending>;
 
     fn asked(&self) -> MendPart {
         match self {
@@ -1837,12 +1881,43 @@ impl Parts for Mend {
         }
     }
 
+    /// What the mend reads of the shell, and that a piece is the one it
+    /// takes.
+    ///
     /// # Errors
     ///
-    /// `NotAType`, `Mismatch` where the type stated is no access or the
-    /// shell no shell; `Mend` where the pieces are not those, or the
-    /// content changes below the whole.
-    fn taken<'s>(self: Box<Self>, check: &mut Check<'s>, part: Typed) -> Rule<PartStep<Self>> {
+    /// `Mismatch` where the shell is no shell; `Mend` where the pieces
+    /// are not those, or the content changes below the whole.
+    fn reads<'s>(&self, check: &mut Check<'s>, part: &Typed) -> Rule<Option<Mending>> {
+        match self {
+            Self::Type { .. } => Ok(None),
+            Self::Shell {
+                count,
+                access,
+                through,
+                ..
+            } => Ok(Some(match through {
+                true => check.mend_through_stands(*access, part.type_(), *count)?,
+                false => check.mend_stands(*access, part.type_(), *count)?,
+            })),
+            Self::Pieces {
+                mending, pieces, ..
+            } => {
+                check.piece_mends(part, mending, pieces.len())?;
+                Ok(None)
+            }
+        }
+    }
+
+    /// # Errors
+    ///
+    /// `NotAType`, `Mismatch` where the type stated is no access.
+    fn taken<'s>(
+        self: Box<Self>,
+        check: &mut Check<'s>,
+        part: Typed,
+        read: Option<Mending>,
+    ) -> Rule<PartStep<Self>> {
         match *self {
             Self::Type {
                 node,
@@ -1875,14 +1950,11 @@ impl Parts for Mend {
                 count,
                 type_,
                 access,
-                through,
+                ..
             } => {
                 check.take(&part)?;
                 check.leave();
-                let mending = match through {
-                    true => check.mend_through_stands(access, part.type_(), count)?,
-                    false => check.mend_stands(access, part.type_(), count)?,
-                };
+                let mending = read.ok_or(Wrong::Malformed)?;
                 let next = Self::Pieces {
                     node,
                     place,
@@ -1905,7 +1977,6 @@ impl Parts for Mend {
             } => {
                 check.take(&part)?;
                 check.leave();
-                check.piece_mends(&part, &mending, pieces.len())?;
                 pieces.push(part);
                 let next = Self::Pieces {
                     node,
@@ -2171,15 +2242,25 @@ impl crate::rules::undecided::sealed::Sealed for Items {}
 impl Parts for Items {
     /// The position of the item asked.
     type Part = usize;
+    type Read = ();
 
     fn asked(&self) -> usize {
         self.items.len()
     }
 
+    fn reads<'s>(&self, _check: &mut Check<'s>, _part: &Typed) -> Rule<()> {
+        Ok(())
+    }
+
     /// # Errors
     ///
     /// `Misplaced`, and what the class of the item refuses.
-    fn taken<'s>(mut self: Box<Self>, check: &mut Check<'s>, part: Typed) -> Rule<PartStep<Self>> {
+    fn taken<'s>(
+        mut self: Box<Self>,
+        check: &mut Check<'s>,
+        part: Typed,
+        (): (),
+    ) -> Rule<PartStep<Self>> {
         check.take(&part)?;
         let raised = self.raised.take().ok_or(Wrong::Malformed)?;
         check.argument_ends(raised)?;
@@ -2300,6 +2381,7 @@ impl crate::rules::undecided::sealed::Sealed for Sized {}
 
 impl Parts for Sized {
     type Part = SizedPart;
+    type Read = ();
 
     fn asked(&self) -> SizedPart {
         match self {
@@ -2310,12 +2392,21 @@ impl Parts for Sized {
         }
     }
 
+    fn reads<'s>(&self, _check: &mut Check<'s>, _part: &Typed) -> Rule<()> {
+        Ok(())
+    }
+
     /// # Errors
     ///
     /// `NotAType`, `KnownShape` where the statement is no `array_length`,
     /// `Mismatch` where the type stated is no array, and the unknown a
     /// type waits on.
-    fn taken<'s>(self: Box<Self>, check: &mut Check<'s>, part: Typed) -> Rule<PartStep<Self>> {
+    fn taken<'s>(
+        self: Box<Self>,
+        check: &mut Check<'s>,
+        part: Typed,
+        (): (),
+    ) -> Rule<PartStep<Self>> {
         match *self {
             Self::Type { node } => {
                 check.take(&part)?;

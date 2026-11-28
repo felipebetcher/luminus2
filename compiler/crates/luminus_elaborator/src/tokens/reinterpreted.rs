@@ -274,7 +274,7 @@ fn to_bytes<'s>(
     held: &Held,
 ) -> Elab<Held> {
     let token = cell(check, held)?;
-    let whole = check.is_whole(held.type_, token.part)?;
+    let whole = crate::heads::is_whole(check, held.type_, token.part)?;
     let mut given = vec![
         ("T", value_operand(check, node, token.of)?),
         ("at", value_operand(check, node, token.at)?),

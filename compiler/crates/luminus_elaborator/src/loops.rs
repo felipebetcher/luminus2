@@ -950,11 +950,12 @@ impl Layout {
 /// A value a loop carries whose type has parts the head decides
 /// (`heads.rs`): its place among what is carried, the arguments of its
 /// type at the entry, their types, the written variables whose value at
-/// the entry each is, and which are parts. An argument by which the
-/// search chooses a token, its address and its part, and one that is a
-/// type, says which token it is, as its former does: it is no part, and
-/// stays as the entry wrote it, over the binders, so one the entry wrote
-/// over written variables follows them.
+/// the entry each is, and which are parts: every argument that is no
+/// type, the address and the part among them (`language/syntax.md`,
+/// Where paths meet, where only the former of a token is never opened).
+/// One that is a type is not one yet: it stays as the entry wrote it,
+/// over the binders, so one the entry wrote over written variables
+/// follows them.
 struct Parted<'s> {
     index: usize,
     arguments: Vec<Value>,
@@ -998,13 +999,11 @@ fn parted<'s>(
             continue;
         };
         let types = crate::meetings::argument_types(check, type_, &arguments)?;
-        let choosing = crate::tokens::choosing(check, type_)?;
         let mut follows = Vec::with_capacity(arguments.len());
         let mut parts = Vec::with_capacity(arguments.len());
-        for (position, (&argument, &of)) in arguments.iter().zip(&types).enumerate() {
+        for (&argument, &of) in arguments.iter().zip(&types) {
             follows.push(followed(check, written, argument, of)?);
-            let sort = matches!(check.weak_head(of)?, Value::Sort(..));
-            parts.push(!sort && !choosing.contains(&position));
+            parts.push(!matches!(check.weak_head(of)?, Value::Sort(..)));
         }
         if parts.iter().any(|&part| part) {
             parted.push(Parted {
@@ -1215,10 +1214,9 @@ fn signature<'s>(
             let types: Vec<Value> = parted
                 .iter()
                 .flat_map(|one| {
-                    let parts = one.parts.iter();
                     one.types
                         .iter()
-                        .zip(parts)
+                        .zip(&one.parts)
                         .filter(|(_, part)| **part)
                         .map(|(type_, _)| *type_)
                 })
