@@ -2,7 +2,8 @@
 # Runs the closing run on `main` each time `main` moves, in the checkout it is
 # started in, a worktree of its own that it moves to each `main`. It ends, saying which commits, at the
 # first `main` the closing run fails on; what it passed is in
-# /tmp/luminus-closing.passed, one commit a line.
+# /tmp/luminus-closing.passed, one commit a line. With the argument `once`
+# it ends when `main` is checked, in place of waiting for the next landing.
 #
 # The landing of a unit runs `compiler/check.sh` (`land.sh`), which checks each
 # kind of meeting once. The closing run checks every tuning and the meetings
@@ -19,6 +20,7 @@ while :; do
     git fetch -q origin main
     tip=$(git rev-parse origin/main)
     if [ "$tip" = "$last" ]; then
+        [ "${1:-}" = once ] && exit 0
         sleep 30
         continue
     fi
