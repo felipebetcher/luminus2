@@ -555,9 +555,19 @@ fn left_out(
         },
         Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => return Err(wrong.into()),
     };
-    Ok(Answer::Given(
-        crate::expression::unknown_at(check, parameter.expected, at_node(call), role)?.1,
-    ))
+    let (unknown, typed) =
+        crate::expression::unknown_at(check, parameter.expected, at_node(call), role)?;
+    // A proposition whose type holds no unknown is answered where it
+    // stands, by a hypothesis in scope or a decider; only one whose type
+    // holds an unknown waits for the end of its statement, after the
+    // tokens (`language/syntax.md`, A proposition left out). So a token
+    // the call gives last, whose type reads its proof, is searched for
+    // with that proof in scope.
+    let type_ = parameter.expected.type_();
+    if check.is_proposition(type_)? && !check.holds_unknown(type_)? {
+        crate::unify::answered_where_it_stands(check, unknown)?;
+    }
+    Ok(Answer::Given(typed))
 }
 
 /// A `_` in the place of an expression: an unknown, where it stands in an

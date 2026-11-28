@@ -308,7 +308,8 @@ arm of the work (`luminus_cli/tests/structure.rs`).
   of one value left out, or of a type that may be one once the call
   fixes it, and those whose type the driver searches for (a fact of the
   elaborator, which it answers as a step, `GivenLast`), the binders
-  left out their types read and
+  left out their types read but a proposition, which a type reads for
+  nothing but that its proof is one, and
   those left out whose types read them, but none the call computes (a
   key of a call that is compiled, `computed_binder`), which has no
   variable to stand for it, and none a binder given in its turn reads.

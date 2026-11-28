@@ -2,8 +2,7 @@
 
 Branch `unit/41-loops-carry-types`. Rows: a3.18 (`tests/loops/token_invariant.lus`),
 a3.24 to a3.27 (`tests/loops/tally.lus`), a2.13 (`tests/loops/exit_opens.lus`),
-a3.29 (`scratchpad/foundation/audit/a3/p2/fill.lus`, entries now in the order
-of the declaration). With them: the blame of a call that does not fit
+a3.29 (`tests/loops/fill.lus`). With them: the blame of a call that does not fit
 (`tests/loops/telescope.lus`, unit 22), a binding that shadows a written
 variable passed at a call (unit 12), a `match` with `break`s inside an
 expression (unit 62), the 24g items (a token given back in a label's entry, a
@@ -20,7 +19,10 @@ function, and `loops.rs` split into writes, labels and loops (`s3 f9`; unit
   tops of `heads.rs` and `loops.rs`.
 - [x] **Unit 22's item**: a call of a loop that does not fit is blamed at
   the call (`loops.rs`, `Jump::call`; `tests/loops/telescope.lus`).
-- [ ] **fill** (a3.29): one cause left, at the call (below).
+- [x] **fill** (a3.29): `tests/loops/fill.lus`. A proposition is never given
+  last for being read by a binder given last (`call.rs`, `GivenLast::answer`),
+  and one left out whose type holds no unknown is answered where it stands
+  (`call.rs`, `left_out`; `unify.rs`, `answered_where_it_stands`).
 - [x] **Unit 12's item**: a binding that hides a written variable is
   passed over at a call (`loops.rs`, `hiding`, `current_local`;
   `tests/loops/hidden.lus`).
@@ -31,41 +33,7 @@ function, and `loops.rs` split into writes, labels and loops (`s3 f9`; unit
 
 ## What is left, in order
 
-1. **fill** (a3.29, `audit/a3/p2/fill.lus`). Done: `cells()` and
-   `cells(access = _)` take one path (`expression.rs`, `left_out`); the
-   exit holds by the prelude's `contents_of_replicate_hold_item`
-   (`tests/memory/repeated_cells.lus`); quote no longer writes a list
-   seen as an array as its list where its proof escapes (`quote.rs`).
-   With `i_ok` given at the call, `cells(i_ok = next_ok)` after
-   `next_ok: next <= n = _;`, the program passes whole. Left out, the
-   call is LUS3002, and this is the one cause left:
-   - the asked content is `.Initialized(Sized(append(..), p))`, and the
-     proof `p` of its length reads `i_ok` (it was decided at the head
-     with `i_ok` in scope). `access` is given last, so the kernel gives
-     `i_ok`, which its type reads, last too (`call.rs`,
-     `GivenLast::answer`), and at `OthersWalked` the search reads `i_ok`
-     as the variable standing for it. The proof of the content's
-     equation, and the cast to the request, are written in front of the
-     statement, where that variable is not in scope: quote escapes.
-   - Tried: a proposition a binder given last reads is given in its
-     turn (a proof is read for nothing but that it is one; the diff is
-     in the next paragraph). The content then holds `i_ok`'s unknown,
-     made in the statement, and `deciders::written` waits on it
-     (`danger`, `Danger::May`), so the search's proof is not written.
-   - The two ways on: decide a proposition the call leaves out at once
-     where its type holds no unknown, so nothing waits; or write a list
-     seen as an array in a proof from its list and a length proof found
-     where the proof stands (proof irrelevance: any proof of the length
-     converts), a `ProofPart` of its own in `writer/proof.rs`. The first
-     is smaller and serves every call; weigh it against when a hole of
-     a call is decided (`unify.rs`, the stages).
-   ```rust
-   // call.rs, GivenLast::answer: the change tried
-   let mut proof = Vec::with_capacity(types.len());
-   for &type_ in &types { proof.push(check.is_proposition(type_)?); }
-   // and `&& !proof[read]` where a read of a binder given last goes last
-   ```
-2. **The search behind one door.** The comparison is done: a comparison
+1. **The search behind one door.** The comparison is done: a comparison
    as it stands is the door (`heads.rs`, `compared_where_it_stands`, over
    the kernel's `AsItStands`), and the yes or no that reads a part not
    decided as apart is private to the kernel. What is left of the door:
@@ -77,9 +45,9 @@ function, and `loops.rs` split into writes, labels and loops (`s3 f9`; unit
      `same_argument`;
    - a reader that matches a value's shape by hand where an unknown may
      stand (`Shape::Unknown`, `force` then a `match`): no line names it.
-     With item 3 the address is a part, so `addresses::read` and
+     With item 2 the address is a part, so `addresses::read` and
      `is_open` are such readers; read them through the door there.
-3. **The address, the part and the type arguments.** `syntax.md` says only
+2. **The address, the part and the type arguments.** `syntax.md` says only
    the former is never opened; on the branch the address, the part and the
    type arguments of a carried token are no parts (`loops.rs`, `parted`,
    `tokens::choosing`). The text is right, and the design is to follow it:
@@ -96,20 +64,20 @@ function, and `loops.rs` split into writes, labels and loops (`s3 f9`; unit
    rest, and read through `heads::where_it_stands` what the search reads of a candidate
    before it indexes it by the root of its address (`tokens/index.rs`,
    `addresses.rs`, which unit 34 is changing; merge with it first).
-4. **Unit 62.** `expression.rs`, `checked`, takes up what a part waits on
+3. **Unit 62.** `expression.rs`, `checked`, takes up what a part waits on
    before the part meets its type (`unify::part_ends`); without it 12
    programs fail under the plain order of wakes. Try it without, now that
    a call of a loop waits on its head (`Step::Turn`), and see which fail.
-5. **24g** (`scratchpad/foundation/audit/owed.md`, 24g): a token given back
+4. **24g** (`scratchpad/foundation/audit/owed.md`, 24g): a token given back
    in the entry of a label does not reach the label's body (`label`,
    `handed_to_label`); a token in a field of a carried local, spent by a
    use of the field, is passed whole (`carried_operand`). A program for
    each first.
-6. **A call that comes back in a `tracked` function** (`values.md`, `loop`,
+5. **A call that comes back in a `tracked` function** (`values.md`, `loop`,
    Where nothing runs): `comes_back` asks `Standing::Erased`, which a
    tracked function's body is not. What says the kind of the function in
    work is to be found; a program in `tests/loops/comes_back.lus`.
-7. **The split of `loops.rs`** into writes, labels and loops (`s3 f9`).
+6. **The split of `loops.rs`** into writes, labels and loops (`s3 f9`).
 Each item lands by `./land.sh` when it passes, alone or with one other
 small one: `net=programs`, the structure test, and `net=meetings
 pairs=all` where it changes how rules meet. The last landing deletes
@@ -231,3 +199,32 @@ token left out is, with the moves a search writes (a cut, a mend, a
 cast, a split), where before it took a token only as it stood: such a
 program is accepted where it was LUS2002 or LUS3002. No program of
 `tests/` changed its answer.
+
+**Fill's last cause (round 3, question 1).** The rule is `syntax.md`, A
+proposition left out: a proposition waits for the end of its statement,
+after the tokens, only "where its type holds an unknown"; one with none
+is answered by decided arithmetic or a hypothesis in scope, and "any
+proof says the same", so no token's search can fix it. `i_ok: next <= n`
+at `cells()` holds no unknown, so it is answered where it stands, and the
+access found there reads its proof. The kernel had given it last because
+`access`'s type reads it, inside the proof of the array's length; a type
+reads a proof for nothing but that it is one, so `GivenLast::answer` no
+longer gives a proposition last for that. A proposition whose type reads
+a binder given last still goes last, as the text says. The second way (a
+list seen as an array written with a length proof found where the proof
+stands) is no rule of `language/`: it is what a move needs where such a
+proposition went last and the move must name its proof in front, which
+no program of `tests/` reaches; it would be a `ProofPart` of its own.
+What refuses the defect where it is written: the kernel refuses a part
+written in front that was made deeper than its statement (`typing.rs`,
+`statement_term`, `Misplaced`), but fill never got there. The search
+asked decided equality over a request that named the variable standing
+for `i_ok`, and the proof could not be written at the hole. Quote's
+escape there means "cannot write it here" (447 times over the programs,
+all legitimate), so the answer came back "not proved", and that read as
+LUS3002. Now the search's comparison of an argument a request fixes
+refuses an argument that names a variable standing for a binder given
+last before it decides (`request.rs`, `compared_same`,
+`tokens::names_given_last`): no proof of it can stand in front. That is
+LUS2002 at the call ("found only by a move the checker cannot write
+here"), not a wrong answer read later.

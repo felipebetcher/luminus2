@@ -678,7 +678,7 @@ pub(super) fn same_argument(
     apart: bool,
 ) -> Elab<Same> {
     crate::heads::where_it_stands(check, |check| {
-        compared_same(check, node, of, theirs, asked, apart)
+        compared_same(check, node, of, theirs, asked, (apart, true))
     })
 }
 
@@ -691,10 +691,18 @@ fn compared_same(
     of: Value,
     theirs: Value,
     asked: Value,
-    apart: bool,
+    (apart, in_front): (bool, bool),
 ) -> Elab<Same> {
     if check.converts_with_parts_open(theirs, asked)? {
         return Ok(Same::Converts);
+    }
+    // The search's proof that the two are the same, and the move that
+    // casts along it, stand in front of the statement, so an argument
+    // that names a binder its call gives last, bound after the statement
+    // begins, has no proof there: refused here, where it is asked, and
+    // not answered as not proved.
+    if in_front && super::names_given_last(check, asked)? {
+        return Err(super::report::no_room(check, node));
     }
     // Two closed values that compute to a form, as two literals, are
     // values: conversion has told them apart, and no hypothesis, nor a
@@ -718,7 +726,7 @@ pub(crate) fn same_part(
     one: Value,
     other: Value,
 ) -> Elab<bool> {
-    match compared_same(check, node, of, one, other, false)? {
+    match compared_same(check, node, of, one, other, (false, false))? {
         Same::Converts | Same::Proved(_) => Ok(true),
         Same::Apart | Same::Doubt(_) => Ok(false),
         Same::Stopped(spent) => Err(budget(check, node, spent)),

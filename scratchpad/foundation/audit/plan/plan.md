@@ -266,7 +266,7 @@ and what is left.
   - a3.24, a3.25, a3.26, a3.27: `a3/p2/loop_tally.lus`.
   - a3.18: `a3/p2/token_invariant.lus`.
   - a2.13: `a2/p2/meet_loop_exit.lus`.
-  - a3.29: `a3/p2/fill.lus`.
+  - a3.29: `tests/loops/fill.lus` (closed).
 - **From unit 12.**
   - Possible defect, untested: inside a loop, a plain binding `i = q`
     that shadows a written variable is passed at a call as the current

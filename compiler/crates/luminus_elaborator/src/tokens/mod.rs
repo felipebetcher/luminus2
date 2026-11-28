@@ -384,6 +384,28 @@ pub(crate) fn stands_for_last(check: &Elaborator<'_>, value: Value) -> bool {
         .any(|(_, call)| call.standing.contains(&value))
 }
 
+/// Whether a value names, anywhere in it, a variable that stands for a
+/// binder given last of a call in work: what is bound after the
+/// statement of the call begins, which nothing written in front of that
+/// statement may name. O(the calls in work and what they give last,
+/// each a walk of the value).
+pub(crate) fn names_given_last(check: &mut Elaborator<'_>, value: Value) -> Elab<bool> {
+    let standing: Vec<Value> = check
+        .elaboration
+        .context
+        .iter::<CallInWork>()
+        .flat_map(|(_, call)| call.standing.iter().copied())
+        .collect();
+    for variable in standing {
+        if let Value::Local(local) = variable
+            && check.names_local(value, local)?
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 /// Whether the call in work gives a binder last.
 pub(crate) fn goes_last(check: &Elaborator<'_>, position: usize) -> bool {
     check
