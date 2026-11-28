@@ -150,28 +150,31 @@ On `main` (`8143d464c`) and on the branch `unit/38-a-variant-in-a-cell-2`:
   `tests/tokens/match_address_missing.lus`.
 - The model: `variant_start` proves the start at the tag shape
   (`model/theories/variant_cells.v`).
+- Part 7, the index equation: the mend's record meets the cell's type
+  through `expression::checked`, cast along a fact in scope, LUS2001
+  otherwise (`tokens/mend.rs`). Under it: quote writes the family of an
+  `ap` bound with its type (`writer/quote.rs`, `family`), and a field of
+  a cast that waits is the field cast (`cast.rs`, `cast_projected`;
+  `theory.md`, Indexed types). Program: `tests/memory/index_record.lus`.
+- The search under hypotheses that contradict (`tokens.md`, Where the
+  hypotheses contradict): an address proved the same by decided equality
+  alone is answered by the contradiction at that token's type, and no
+  token is taken (`tokens/address.rs`); an end there is reached by no
+  value (`meetings.rs`, `met`, `End::contradicted`) and its value is the
+  refutation, a `match` with no branch written by the rule
+  (`statements.rs`, `refuted_body`). The 16 lines of `waits.txt` are
+  gone. Program: `tests/tokens/contradiction.lus`.
+- `fractional_of_shell` splits a shell of an access whatever its content
+  holds (`Or` of the family of `Access` and `Splits` of the family's
+  token). Program: `tests/tokens/shell_fractional.lus`.
 
 ## What is left
 
-- The index equation the mend owes (part 7, from unit 37). Program:
-  `type (n: u64) { Holds(k: u64): Self(k) }` in a cell of `Self(3)`,
-  `mutable at.k = m` with `same: Equal(m, 3)` in scope, then the whole
-  asked: today LUS9003 (`pieces::content` builds `.Initialized` of a
-  record of `Counted(m)` at `Content(Counted(3))`). Tried: in
-  `tokens/mend.rs`, cast the record `record_of` builds to the cell's
-  type by `casts::cast_where_equal` before `pieces::content`. A written
-  `4` then gives LUS3001, as it should; with the proof in scope the
-  kernel refuses with `FunctionUnexpected` where the mend's type is
-  written back: the cast's types are written back as the family lambda
-  applied to the side, a lambda where a call's function stands. The fix
-  is where a cast value is written back (`writer/quote.rs`): its types
-  as the family applied and reduced, or the cast kept as the part it
-  was. The cast of a constructor to an index it is not at waits
-  (`cast.rs`), and a field of it is the field cast along it, so the
-  mend's pieces then match with no new premise of the kernel's mend.
 - `.Uninitialized` in a `tracked` field given in a start: its token would
   be a piece the mend takes, which the mend does not ask yet.
-- A cell of an array started (needs unit 34's cut by cell, not on `main`).
+- A cell of an array started (a4.35): unit 34's cut by cell is on `main`
+  (`tokens/sliced.rs`, `Sliceable` with `as_cell` and `as_array`); the
+  start at a cell is the start of `starts.rs` at the cell the cut gives.
 - a5.17, a scrutinee that is no variable: the rule binds it with no name
   first, which is not built; `side: Side` given by a call, the `match`
   waiting on a projection of the result, is still LUS4008. It needs the
@@ -180,28 +183,13 @@ On `main` (`8143d464c`) and on the branch `unit/38-a-variant-in-a-cell-2`:
 - a5.17, a token above the address in one case (a cut inside the branch)
   and several pieces at it (a join inside the branch): left to the
   search as before, and LUS4020.
-- The search where the hypotheses in scope contradict (`waits.txt`, the
-  16 lines of unit 38: `tokens/match_address.lus` under pairs that nest a
-  `match meeting_where()` in another, or put a row behind a default that
-  excludes it). There decided equality proves any two addresses one, so
-  `at.dereference` takes both `ha` and `hb` cast to `at` and joins them,
-  and the tuple's `ha = _` and `hb = _` answer by moves that use one
-  token twice (LUS4001), or the end leaves a token the first end does
-  not (LUS4023). It needs no rewrite: `written` with `one: ghost
-  Equal(side, Side.First)` and `two: ghost Equal(side, Side.Second)` as
-  parameters is refused with LUS4001. The design: a request where the
-  hypotheses contradict is answered by the contradiction, a token of any
-  type, with no token taken (`syntax.md`, A branch that contradicts: a
-  block there has a value of every type), asked only on the path where
-  decided equality would prove an address; and an end there is reached
-  by no value, as one of a constructor that does not fit, asked at the
-  first end that falls through where a token is or was in scope, and at
-  a later end only where it would be refused (`meetings.rs`, `met`,
-  `answered`). The second alone was tried: it turns the LUS4023 into the
-  LUS4001 of the first.
 - The `match` the checker writes for a5.17 runs, so a scrutinee whose
   type is not in the program is LUS4003. A `match` that only moves
   tokens could be erased: a question for the count.
+- The model, the niche read through an access: `le_num_bytes_of`
+  (`wide.v`) fixes the bytes of the number a load reads at every width;
+  the reading of the niche's cells out of the access is owed
+  (`model/README.md`).
 
 ## Learned
 

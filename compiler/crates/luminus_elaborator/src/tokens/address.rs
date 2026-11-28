@@ -148,6 +148,11 @@ pub(super) fn by_address(
     // scope, names no piece of it.
     if same.iter().any(|(_, _, kept)| *kept) {
         same.retain(|(_, _, kept)| *kept);
+    } else if contradicts(check, node)? {
+        // Every address is proved the same by no more than decided
+        // equality, which proves any two one where the scope contradicts:
+        // the contradiction answers, and no token is taken.
+        return Ok(Found::Refuted(Some(same[0].0.type_)));
     }
     if same.len() > 1 && asked.roles.part.is_none() {
         return Err(several(check, node, same.iter().map(|(held, _, _)| held)));

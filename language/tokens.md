@@ -129,6 +129,19 @@ candidate answers; the rest are then answered as above. Among the requests
 taken, a request of a fixed part takes its part before a request of the call
 at a field or a cell of the same token cuts it.
 
+**Where the hypotheses contradict.** Where the hypotheses in scope contradict
+([Decided holes](proofs.md#decided-holes), Contradiction), no value reaches
+the statement, and the search does nothing there: decided equality would prove
+any two addresses one. A request there is answered by the contradiction, a
+value of every type, and takes no token; an end of a branch there is reached
+by no value, leaves no token and is asked none, as one of a constructor that
+does not fit ([A branch that contradicts](syntax.md#match)). This is asked
+only where it would change what is done: where no token answers, where one is
+in doubt, where an address is proved the same by no more than decided
+equality, and at an end of a `match` where a token is in scope. Nothing is
+said of it, as nothing is said of a branch for a constructor that does not
+fit.
+
 **What a request takes.** A token whose type has a part is taken by part; one
 with no part is taken whole.
 

@@ -539,13 +539,14 @@ pub(crate) fn alone(check: &mut Elaborator<'_>, type_: Value) -> Elab<Option<u32
 }
 
 /// A body with no value where the hypotheses in scope contradict
-/// (`language/syntax.md`, A branch that contradicts): a hole of the type
-/// expected that the contradiction decides where it stands
-/// (`deciders.rs`). In a branch for a constructor unification leaves out,
-/// whose hypotheses contradict, it is otherwise the `match` with no
-/// branch on a hole of `Empty`, which the contradiction decides at the
-/// end of the statement, as it decides the binder of `absurd()`: `dead`
-/// says the body is in such a branch. None elsewhere.
+/// (`language/syntax.md`, A branch that contradicts): the `match` with no
+/// branch on a hole of `Empty` the contradiction decides where it stands
+/// (`deciders.rs`), written by the rule of a `match`, so the count reads
+/// that the path ends there and excuses what it leaves, as the kernel's
+/// walk of the finished term reads it. In a branch for a constructor
+/// unification leaves out, whose hypotheses contradict, the hole may be
+/// decided only at the end of the statement, as the binder of `absurd()`
+/// is: `dead` says the body is in such a branch. None elsewhere.
 pub(crate) fn refuted_body(
     check: &mut Elaborator<'_>,
     node: Node,
@@ -553,37 +554,43 @@ pub(crate) fn refuted_body(
     dead: bool,
 ) -> Elab<Option<Typed>> {
     use crate::elaboration::Tried;
-    let tried = crate::elaboration::attempt(check, |check| {
-        let role = Purpose::Hole { owed: None };
-        let (unknown, typed) = unknown_at(check, expected, at_node(node), role)?;
-        Ok(
-            match crate::deciders::contradicted(check, unknown, expected.type_(), at_node(node))? {
-                true => Tried::Kept(typed),
-                false => Tried::GivenUp(()),
-            },
-        )
-    })?;
-    if let Tried::Kept(typed) = tried {
-        return Ok(Some(typed));
-    }
-    if !dead {
-        return Ok(None);
-    }
     let Some(empty) = role_mention(check, Role::Empty)? else {
         return Ok(None);
     };
-    let empty = check.as_expected(&empty)?;
-    let (_, proof) = unknown_at(check, empty, at_node(node), Purpose::Hole { owed: None })?;
-    let refutation = luminus_kernel::ProofPart::NoBranch {
-        scrutinee: Box::new(luminus_kernel::ProofPart::Value(check.value(&proof)?)),
-        motive: Box::new(luminus_kernel::ProofPart::Value(expected.type_())),
-    };
-    let (unknown, typed) =
-        unknown_at(check, expected, at_node(node), Purpose::Hole { owed: None })?;
-    match check.solve_proof(unknown, &[], &[], &refutation)? {
-        Ok(()) => Ok(Some(typed)),
-        Err(_) => Err(luminus_kernel::Wrong::Malformed.into()),
-    }
+    let tried = crate::elaboration::attempt(check, |check| {
+        let asked = check.as_expected(&empty)?;
+        let (hole, proof) = unknown_at(check, asked, at_node(node), Purpose::Hole { owed: None })?;
+        let empty_type = asked.type_();
+        let decided = crate::deciders::contradicted(check, hole, empty_type, at_node(node))?;
+        if !decided && !dead {
+            return Ok(Tried::GivenUp(()));
+        }
+        let subject = check.subject();
+        let asking = check.eliminate(Fresh::NEW, proof, &subject, Vec::new(), false)?;
+        let mut step: luminus_kernel::SplitStep<luminus_kernel::OfMatch> =
+            asking.answer(check, luminus_kernel::Motive::Constant(expected))?;
+        loop {
+            step = match step {
+                luminus_kernel::SplitStep::AsksHypothesis(asking) => {
+                    let stated = crate::rows::stated(check, node, &asking.hypothesis())?;
+                    asking.answer(check, stated)?
+                }
+                luminus_kernel::SplitStep::Waits(waiting) => {
+                    crate::unify::answered(check, *waiting)??
+                }
+                luminus_kernel::SplitStep::Ends(luminus_kernel::MatchEnds::Typed(typed)) => {
+                    return Ok(Tried::Kept(typed));
+                }
+                luminus_kernel::SplitStep::AsksBranch(_) | luminus_kernel::SplitStep::Ends(_) => {
+                    return Err(luminus_kernel::Wrong::Malformed.into());
+                }
+            };
+        }
+    })?;
+    Ok(match tried {
+        Tried::Kept(typed) => Some(typed),
+        Tried::GivenUp(()) => None,
+    })
 }
 
 /// The error of a block with no value where the type expected has no

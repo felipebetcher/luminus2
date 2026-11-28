@@ -219,12 +219,8 @@ and what is left.
   - a2.11: `a2/p2/match_address.lus`.
   - a5.17: `a5/m2/match_address.lus`.
   - a4.2 and the `whole_coin` half of a4.4: `a4/m2/full_variant.lus`.
-- **From unit 37.** The mend owes the index equation where the fields fix
-  an index that does not convert with the cell's, and casts the content
-  along it (`memory.md`, An index). Today that is LUS9003:
-  `type (n: u64) { Holds(k: u64): Self(k) }` in a cell of `Self(3)`,
-  after `mutable at.k = m` with `Equal(m, 3)` in scope (`unit-38.md`, What
-  is left).
+- **From unit 37.** The mend owes the index equation and casts the
+  content along it: built (`tests/memory/index_record.lus`).
 - **From unit 36.** A step `View` stands in `AddressStep` (kernel,
   `cells.rs`) and in `addresses::Step`: the cell of a some-type viewed at
   values. The step of a constructor meets it in `view_relation`
