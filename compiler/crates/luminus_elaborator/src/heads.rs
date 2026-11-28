@@ -41,6 +41,14 @@
 //! and each call taken up is the call of the join point, which the
 //! kernel checks against its telescope as it checks any call.
 //!
+//! **A step that cannot wait.** A step that takes a value apart where it
+//! stands, as a read of a cell takes apart the equation of what it read,
+//! has the rest of its block read under what it takes apart, so it cannot
+//! wait for the decision (`language/values.md`, `loop`, The carried type).
+//! A part it reads is kept there (`needed`), the strongest candidate, and
+//! the decision leaves it so: a call that gives it another value does not
+//! fit its join point, LUS2001 at the call.
+//!
 //! Time: for each round, O(the calls times the parts) comparisons, each
 //! a conversion or a decided goal; at most the parts times (the written
 //! variables + 2) rounds. Space: for each call, a value for each part.

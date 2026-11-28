@@ -51,7 +51,13 @@
 //! (`meetings.rs`): its result is decided once its body is walked, the
 //! result of its join point an unknown under its binders that the meeting
 //! solves. A loop none of whose binders takes a value used once carries no
-//! token and is decided before its body.
+//! token and is decided before its body. Where a value it carries has a
+//! type that is a former called on arguments, those arguments are parts
+//! its head decides once the body is walked (`heads.rs`): each is an
+//! unknown made outside the join point (`part_unknowns`), the join point
+//! has one more erased binder, after its written variables, with a field
+//! for each part (`opened_tuple`), and a call is a path that waits on the
+//! head (`jumped`, `turned`).
 //!
 //! **A call that comes back.** Where nothing runs, a call of a loop that
 //! is no jump is the call of its join point at the current values,
@@ -90,9 +96,8 @@
 //! by a name, as a pattern does, joins `label` where it walks it.
 //!
 //! Not read yet: a call that comes back in a tracked function; a write
-//! through a field or an index other than those above; a loop whose carried token changes its type other than by a
-//! write to a cell, whose rounds open what differs (`language/values.md`,
-//! The carried type); a token given back in the entry of a label, which
+//! through a field or an index other than those above; a token given
+//! back in the entry of a label, which
 //! does not reach the label's body; a token in a field of a local a loop
 //! carries, given back by a use of that field, which the call does not
 //! carry as the whole local.
