@@ -317,3 +317,45 @@ landing of this round merged `origin/main` first; a03f53f2d, where
 The two answer different questions (whether unification can fix an
 argument, and whether an argument names such a variable at all), so both
 stay.
+
+**Round 4, question 1: items 1 and 2.** Two pieces, and item 1 lands
+first. Item 1 alone changes no answer on `main` but where a reader took
+an unknown head for "no constructor, no former": there it now keeps a
+part of a loop's head or waits. Item 2 makes the address, the part and
+the type arguments of a carried token parts, so more readers meet a part
+at a head; landed first, each of those readers would answer "no" there
+quietly. After item 1, a reader another unit adds in `tokens/` or
+`meetings.rs` (35, 38, 42, 48) reads through the readers by question, and
+one that asks the kernel's `shape` by hand fails the structure test after
+its merge, as the comparison does now.
+
+**Round 4, question 2: 141 places.** A read-only survey of the 140 calls
+of `Check::shape` in the elaborator: about fourteen are unification,
+meetings, the printer and writing back, which read every variant; the
+rest ask some six questions: is this a call of a former or member and on
+what (41), is it a call of the member a role names (18), the
+constructors of a type (13), is it a former declared and its key (8), a
+stuck call's head (9), the constructor of a value and its fields (7), and
+the kind of a type, a sort, a function type or a tuple type (18). About
+112 send an unknown head to the `else`. Helpers that answer one of these
+exist already in several copies (`cases::former_of` and
+`unify::head_of`; four copies of "same former"; `is_address_type` and
+`is_pointer`). So the structure is a handful of readers by question over
+one door, and the shape with no unknown in it is needed by those readers
+only.
+
+**Round 4, question 3: the label's entry.** It is one more caller of the
+one meeting, with no case of its own but where its result goes: a
+`match`'s ends give the tuple, which the statement opens; a label's ends
+give the call of the label with the tuple, which the label's body opens.
+So an end of a label's entry is checked against the type of the
+sequence, which is known, and waits on the meeting's result, which is
+not: an end waits on the type it is checked against where that is open,
+else on the meeting's result. The label then has one parameter, the
+meeting's result, and its body opens it as `writing_part` and a loop's
+statement do (`writes.rs`, `opened`). Unit 26c's change (which token
+answers at an end) and unit 38's (every path reached by no value) are
+changes of the meeting, which a label's entry then has as a `match` has;
+unit 42's log carried at a meeting is one more field of the result, which
+the label's body opens with the rest.
+
