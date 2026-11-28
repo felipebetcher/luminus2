@@ -49,7 +49,7 @@ use crate::rules::class::Held;
 use crate::rules::count::Spot;
 use crate::rules::count::{Event, Fault, FaultKind, SubjectKind};
 use crate::rules::run::Wrong;
-use crate::rules::value::{Origin, Value};
+use crate::rules::value::{Local, Origin, Value};
 use luminus_structures::Map;
 
 /// What a `match` counted at a slot: its number, how many of its branches
@@ -59,6 +59,10 @@ type Counted = (u32, u32, Option<Spot>);
 /// The slot of a local, or of a field of one.
 struct Node {
     used: Option<Spot>,
+    /// The time of the binding its local came in by, and of its use
+    /// where it is used (`Uses::clock`).
+    born: u32,
+    used_at: u32,
     field: u32,
     parent: Option<u32>,
     first_child: Option<u32>,
@@ -104,6 +108,9 @@ pub(super) struct Uses {
     branches: Vec<Branches>,
     /// Where `bound` stood where each function around began.
     functions: Vec<usize>,
+    /// The count of bindings and uses so far: a look asks whether a token
+    /// was used before another came in (`looked`).
+    clock: u32,
 }
 
 impl Uses {
@@ -117,12 +124,16 @@ impl Uses {
             opened: Map::default(),
             branches: Vec::new(),
             functions: Vec::new(),
+            clock: 0,
         }
     }
 
     fn node(&mut self, binder: u32, parent: Option<u32>, field: u32) -> u32 {
+        let born = parent.map_or(self.clock, |parent| self.nodes[parent as usize].born);
         self.nodes.push(Node {
             used: None,
+            born,
+            used_at: 0,
             field,
             parent,
             first_child: None,
@@ -200,25 +211,61 @@ impl Uses {
         // A whole used after a part of it is refused, and is used all the
         // same: no path is then said to lack the parts left.
         let part = self.used_below(node);
-        self.nodes[node as usize].used = Some(place);
+        self.fill(node, Some(place));
         if !paths.matches.is_empty() {
             self.trail.push(node);
         }
         part
     }
 
-    /// Where a node, a whole it is part of or a part of it was used on
-    /// the path, leaving it as it is. O(the nodes above it and under it).
-    fn first_use(&mut self, binder: u32, path: &[u32]) -> Option<Spot> {
-        let node = self.locate(binder, path);
+    /// Fills a slot, or empties it, now.
+    fn fill(&mut self, node: u32, used: Option<Spot>) {
+        self.clock += 1;
+        let entry = &mut self.nodes[node as usize];
+        entry.used = used;
+        entry.used_at = self.clock;
+    }
+
+    /// The earliest use on the path of a node, of a whole it is a part of
+    /// or of a part of it, with its time. O(the nodes above it and under
+    /// it).
+    fn earliest_use(&self, node: u32) -> Option<(Spot, u32)> {
+        let mut earliest: Option<(Spot, u32)> = None;
+        let mut keep = |entry: &Node| {
+            if let Some(place) = entry.used
+                && earliest.is_none_or(|(_, at)| entry.used_at < at)
+            {
+                earliest = Some((place, entry.used_at));
+            }
+        };
         let mut whole = Some(node);
         while let Some(at) = whole {
-            if let Some(first) = self.nodes[at as usize].used {
-                return Some(first);
-            }
+            keep(&self.nodes[at as usize]);
             whole = self.nodes[at as usize].parent;
         }
-        self.used_below(node)
+        let mut pending = vec![self.nodes[node as usize].first_child];
+        while let Some(at) = pending.pop() {
+            let Some(child) = at else {
+                continue;
+            };
+            keep(&self.nodes[child as usize]);
+            pending.push(self.nodes[child as usize].next);
+            pending.push(self.nodes[child as usize].first_child);
+        }
+        earliest
+    }
+
+    /// Whether one node is the other or a part of it.
+    fn within(&self, mut node: u32, whole: u32) -> bool {
+        loop {
+            if node == whole {
+                return true;
+            }
+            match self.nodes[node as usize].parent {
+                Some(parent) => node = parent,
+                None => return false,
+            }
+        }
     }
 
     /// The fields from a local to a node.
@@ -269,6 +316,7 @@ impl<'s> Analysis<'s> for Uses {
         };
         let opened = inside.and_then(|event| self.opened.get(&event).copied());
         let binder = paths.binders.len() as u32 - 1;
+        self.clock += 1;
         // A field of a record that has a slot is that part of the slot:
         // the record keeps the fields no name takes, and its scope
         // answers for them all.
@@ -343,15 +391,6 @@ impl<'s> Analysis<'s> for Uses {
             return Ok(());
         }
         let refused = match (base, held) {
-            // Looking at a token takes nothing: no use on its path took it.
-            (At::Looked, _) => {
-                if held.once()
-                    && let Some(first) = self.first_use(binder, &path)
-                {
-                    fault(check, FaultKind::UsedTwice, Some(first));
-                }
-                return Ok(());
-            }
             (At::Opened { event }, _) => {
                 // Opening a record uses nothing of it: each field is used
                 // through the name the pattern gives it, or by its path. A
@@ -404,6 +443,86 @@ impl<'s> Analysis<'s> for Uses {
         Ok(())
     }
 
+    /// A look (`looks.rs`): each token is held in the program, each is
+    /// another, and none was used before the point where the look needs
+    /// them in hand together: where it stands, for one that runs; where
+    /// the last of them came in, for one where nothing runs. It fills no
+    /// slot. O(the tokens squared, and the parts of each).
+    fn looked(
+        &mut self,
+        check: &mut Check<'s>,
+        paths: &Paths,
+        tokens: &[Option<Using>],
+        runs: bool,
+        place: Spot,
+    ) -> Rule<()> {
+        let mut nodes: Vec<(u32, Local, Vec<u32>)> = Vec::with_capacity(tokens.len());
+        let fault = |check: &mut Check<'s>, kind, local, path: &[u32], other| {
+            check.count.faults.push(Fault {
+                kind,
+                local,
+                path: path.to_vec(),
+                place,
+                other,
+                stuck: None,
+                type_: None,
+            });
+        };
+        for token in tokens {
+            let Some(using) = token else {
+                fault(check, FaultKind::LookedNotHeld, None, &[], None);
+                continue;
+            };
+            let path: Vec<u32> = using.parts.iter().map(|part| part.0).collect();
+            let mut held = paths.binders[using.binder as usize].held;
+            for &(_, type_, mark) in &using.parts {
+                held = check.held(mark, type_, held)?;
+            }
+            if !held.once() {
+                fault(
+                    check,
+                    FaultKind::LookedNotHeld,
+                    Some(using.local),
+                    &path,
+                    None,
+                );
+                continue;
+            }
+            let node = self.locate(using.binder, &path);
+            if nodes
+                .iter()
+                .any(|&(other, _, _)| self.within(node, other) || self.within(other, node))
+            {
+                fault(
+                    check,
+                    FaultKind::LookedTwice,
+                    Some(using.local),
+                    &path,
+                    None,
+                );
+                continue;
+            }
+            nodes.push((node, using.local, path));
+        }
+        let point = if runs && paths.runs() {
+            self.clock + 1
+        } else {
+            nodes
+                .iter()
+                .map(|&(node, _, _)| self.nodes[node as usize].born)
+                .max()
+                .unwrap_or(0)
+        };
+        for (node, local, path) in nodes {
+            if let Some((first, at)) = self.earliest_use(node)
+                && at < point
+            {
+                fault(check, FaultKind::UsedTwice, Some(local), &path, Some(first));
+            }
+        }
+        Ok(())
+    }
+
     fn function_begins(&mut self, _paths: &Paths) {
         self.functions.push(self.bound.len());
     }
@@ -437,8 +556,9 @@ impl<'s> Analysis<'s> for Uses {
             return;
         }
         for (node, around) in branches.touched {
+            let joined = self.nodes[node as usize].joined;
+            self.fill(node, joined);
             let entry = &mut self.nodes[node as usize];
-            entry.used = entry.joined;
             (entry.stamp, entry.agree, entry.joined) = around;
             if !paths.matches.is_empty() {
                 self.trail.push(node);
@@ -491,7 +611,7 @@ impl Uses {
             }
             return Ok(());
         }
-        entry.used = Some(first);
+        self.fill(node, Some(first));
         if !paths.never_returns && self.used_below(node).is_none() {
             let binder = &paths.binders[self.nodes[node as usize].binder as usize];
             check.count.faults.push(Fault {
@@ -632,9 +752,8 @@ impl Uses {
             match whole.iter().find(|&&root| below(self, node, root)) {
                 Some(&root) => {
                     let used = self.nodes[node as usize].used.take();
-                    let entry = &mut self.nodes[root as usize];
-                    if entry.used.is_none() {
-                        entry.used = used;
+                    if self.nodes[root as usize].used.is_none() {
+                        self.fill(root, used);
                         kept.push(root);
                     }
                 }

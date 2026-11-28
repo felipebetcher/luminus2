@@ -1,0 +1,49 @@
+// A look (`language/tokens.md`, A look): a tracked function that gives back
+// what it takes, called where nothing runs, reads tokens held together.
+(Pointer, Access, Part, bounded, apart, split_part) = std.memory;
+
+// A fact of a token in hand, written as a look.
+part_bounded = function (at: Pointer(u64), v: ghost u64, p: Part, h: Access(at, v, part = p))
+    -> (h: Access(at, v, part = p), fact: p <= 1) {
+    (h = h, fact = bounded(T = u64, at = at, content = _, part = p, sized = _, access = h).fact)
+};
+
+// The token given away earlier in the same statement: it was in hand
+// where the statement began.
+given_first = function (at: Pointer(u64), v: ghost u64, p: Part, h: Access(at, v, part = p))
+    -> (h: Access(at, v, part = p), fact: p <= 1) {
+    (h = h, fact = bounded(T = u64, at = at, content = _, part = p, sized = _, access = h).fact)
+};
+
+// Two tokens in hand together.
+two = function (a: Pointer(u64), b: Pointer(u64), x: ghost u64, y: ghost u64, l: Access(a, x), r: Access(b, y))
+    -> (l: Access(a, x), r: Access(b, y), fact: Not(Equal(a, b))) {
+    (l = l, r = r, fact = apart(a = a, b = b, left = l, right = r).fact)
+};
+
+// One token is not two.
+twice = function (a: Pointer(u64), x: ghost u64, l: Access(a, x))
+    -> (l: Access(a, x), fact: Not(Equal(a, a))) {
+    (l = l, fact = apart(a = a, b = a, left = l, right = l).fact) //~ ERROR LUS4001
+};
+
+// A binder held `ghost` holds no token: no fact follows from it.
+ghostly = function (a: Pointer(u64), x: ghost u64, p: Part, l: ghost Access(a, x, part = p))
+    -> p <= 1 {
+    bounded(T = u64, at = a, content = _, part = p, sized = _, access = l).fact //~ ERROR LUS4021
+};
+
+// The whole access is taken by the split before its halves come in: the
+// three were never in hand together.
+after_split = function (a: Pointer(u64), x: ghost u64, h: Access(a, x, part = 1/2 + 1/2)) -> Empty {
+    (left = one, right = other) = split_part(at = a, p = 1/2, q = 1/2, access = h);
+    never = apart(a = a, b = a, left = h, right = one).fact(_); //~ ERROR LUS4001
+    absurd()
+};
+
+// One token taken before: its fact still holds, since it was in hand.
+after_use = function (a: Pointer(u64), x: ghost u64, h: Access(a, x, part = 1/2 + 1/2))
+    -> (left: Access(a, x, part = 1/2), right: Access(a, x, part = 1/2), fact: 1/2 + 1/2 <= 1) {
+    (left = one, right = other) = split_part(at = a, p = 1/2, q = 1/2, access = h);
+    (left = one, right = other, fact = bounded(T = u64, at = a, content = _, part = 1/2 + 1/2, sized = _, access = h).fact)
+};

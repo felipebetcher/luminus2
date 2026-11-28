@@ -38,6 +38,7 @@ pub(crate) mod known;
 pub(crate) mod layout;
 pub(crate) mod layout_node;
 pub(crate) mod level;
+pub(crate) mod looks;
 pub(crate) mod matching;
 pub(crate) mod mentions;
 pub(crate) mod numbers;

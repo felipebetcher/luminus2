@@ -26,7 +26,8 @@ pub(crate) fn code(kind: FaultKind) -> Code {
         | FaultKind::Copied
         | FaultKind::PartLeft
         | FaultKind::ErasedUsed
-        | FaultKind::TokenWhereValueRuns => Code::UsageDoesNotMatchClass,
+        | FaultKind::TokenWhereValueRuns
+        | FaultKind::LookedTwice => Code::UsageDoesNotMatchClass,
         FaultKind::Captured | FaultKind::JoinCaptured => Code::CaptureOfRuntimeVariable,
         FaultKind::JoinNotCalled => Code::LoopCallNotInTailPosition,
         FaultKind::MayNotEndErased | FaultKind::CalledThroughMayNotEnd => {
@@ -34,7 +35,9 @@ pub(crate) fn code(kind: FaultKind) -> Code {
         }
         FaultKind::ErasedFunctionRuns => Code::ErasedDefinitionUsedAtRuntime,
         FaultKind::NothingToLookAt => Code::MatchWithNothingToLookAt,
-        FaultKind::NoTermWhereNothingRuns | FaultKind::CalledThroughNotKnown => Code::CallIsNoTerm,
+        FaultKind::NoTermWhereNothingRuns
+        | FaultKind::CalledThroughNotKnown
+        | FaultKind::LookedNotHeld => Code::CallIsNoTerm,
         FaultKind::MarkDoesNotFit | FaultKind::MarkInsideChangesClass => Code::MarkDoesNotFit,
         FaultKind::FieldNotObjective => Code::FieldNotObjective,
         FaultKind::DataOutOfProof => Code::DataTakenOutOfProof,
@@ -99,6 +102,7 @@ pub(crate) fn section(kind: FaultKind) -> &'static str {
         | FaultKind::ChosenInProgram => "values.md#constants-and-keys",
         FaultKind::FrameMarkOutOfPlace => "memory.md",
         FaultKind::NotInHand => "proofs.md#contents",
+        FaultKind::LookedNotHeld | FaultKind::LookedTwice => "tokens.md#a-look",
         FaultKind::StepWhereOpened
         | FaultKind::OpenedPassed
         | FaultKind::InstructionNotAdmitted => "concurrency.md#invariants",
@@ -135,6 +139,12 @@ pub(crate) fn text(kind: FaultKind) -> &'static str {
         }
         FaultKind::NotInHand => {
             "`held` and `held_bounded` stand on a value the program has in hand alone: give `Filled` or `Bounded` of this value"
+        }
+        FaultKind::LookedNotHeld => {
+            "a tracked function is called where nothing runs as a look, which reads tokens the program holds: give each a variable held `tracked`, or a field of one, bound before the statement"
+        }
+        FaultKind::LookedTwice => {
+            "`{name}` is given twice to one look, which reads tokens held together, each once"
         }
         FaultKind::FrameMarkOutOfPlace => {
             "the mark of a cell in the frame is taken only where the cell ends: it does not leave the frame"

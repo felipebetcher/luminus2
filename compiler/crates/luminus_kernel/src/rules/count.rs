@@ -211,6 +211,13 @@ pub enum FaultKind {
     /// value is not known filled, nor its addresses bounded
     /// (`language/memory.md`, Arrays, in hand).
     NotInHand,
+    /// A token a look takes (`looks.rs`) is no variable held in the
+    /// program, nor a field of one held so: a binder held `ghost`, or a
+    /// value made where the look stands (`language/tokens.md`, A look).
+    LookedNotHeld,
+    /// One token stands at two binders of one look: a look takes tokens
+    /// held together, each once (`language/tokens.md`, A look).
+    LookedTwice,
     /// While the `Opened` of an invariant that is not `.Local` is held,
     /// something runs that is no instruction on values and no one
     /// atomic instruction: another call that runs, a second instruction,
@@ -671,7 +678,6 @@ enum GivenTo {
     Built,
     Field,
     Name,
-    Looked,
 }
 
 impl Given {
@@ -708,19 +714,6 @@ impl Given {
     /// on a value in the program does (`language/theory.md`, Counting).
     pub(crate) const fn name() -> Self {
         Self(GivenTo::Name)
-    }
-
-    /// A token looked at and not taken, as the token a `match` on an
-    /// address reads the tag through (`language/syntax.md`, A `match` on
-    /// an address): it must be one no use on its path took, and it is
-    /// not taken.
-    pub(crate) const fn looked() -> Self {
-        Self(GivenTo::Looked)
-    }
-
-    /// Whether the part is a token looked at and not taken.
-    pub(crate) fn is_looked(self) -> bool {
-        self.0 == GivenTo::Looked
     }
 
     /// Whether the part is one a value is built of: a binder of a
@@ -887,6 +880,17 @@ pub(crate) enum Event {
         /// The instruction of the target the callee is, where it is one,
         /// with the address a sequential one takes.
         instruction: Option<Instructed>,
+        place: Spot,
+    },
+    /// A look (`looks.rs`): the tokens of `Count::looked` from `start` to
+    /// `end`, taken by none of its binders. `runs` says it is the load
+    /// of a tag where code runs, which needs them in hand where it
+    /// stands; one where nothing runs needs them in hand together at a
+    /// point of its path before it.
+    Look {
+        start: u32,
+        end: u32,
+        runs: bool,
         place: Spot,
     },
     /// A reason the member in work is an action, where this runs.
@@ -1113,6 +1117,10 @@ pub(crate) struct Count {
     /// The members not decided yet that a call or a mention leaned on,
     /// for the events and the functions that name a range of them.
     pub(crate) leans: Vec<Leaned>,
+    /// The tokens each look takes, as the call gave them, for the events
+    /// that name a range of them (`Event::Look`): the replay reads each
+    /// once every unknown of its statement is solved.
+    pub(crate) looked: Vec<Value>,
     /// How many reasons that hold whatever is decided were logged.
     pub(crate) acted: u32,
     /// How many tracked functions stand around what is typed now.
@@ -1242,6 +1250,7 @@ pub(crate) struct CountMark {
     new_values: u32,
     undecided: Vec<Leaned>,
     leans: usize,
+    looked: usize,
     acted: u32,
     tracked: u32,
     checked: u32,
@@ -1288,6 +1297,7 @@ impl Count {
             new_values: 0,
             undecided: Vec::new(),
             leans: Vec::new(),
+            looked: Vec::new(),
             acted: 0,
             tracked: 0,
             checked: 0,
@@ -1477,6 +1487,7 @@ impl Count {
             new_values,
             undecided,
             leans,
+            looked,
             acted,
             tracked,
             checked,
@@ -1527,6 +1538,7 @@ impl Count {
             new_values: *new_values,
             undecided: undecided.clone(),
             leans: leans.len(),
+            looked: looked.len(),
             acted: *acted,
             tracked: *tracked,
             checked: *checked,
@@ -1630,6 +1642,7 @@ impl Count {
             new_values,
             undecided,
             leans,
+            looked,
             acted,
             tracked,
             checked,
@@ -1660,6 +1673,7 @@ impl Count {
         self.new_values = new_values;
         self.undecided = undecided;
         self.leans.truncate(leans);
+        self.looked.truncate(looked);
         self.acted = acted;
         self.tracked = tracked;
         self.checked = checked;
@@ -2903,6 +2917,23 @@ impl<'s> Check<'s> {
     /// runs, and `runs` that it is a function that runs and no label it
     /// jumps to. `place` is where the rule began: its parts, walked since,
     /// moved the place in force to the last of them.
+    /// Logs a look at these tokens (`looks.rs`), wherever it stands:
+    /// one where nothing runs is logged too, since the count asks where
+    /// its tokens were. `runs` says the look is the load of a tag where
+    /// code runs.
+    pub(crate) fn look(&mut self, tokens: Vec<Value>, runs: bool) {
+        let place = self.count.place;
+        let start = self.count.looked.len() as u32;
+        self.count.looked.extend(tokens);
+        let end = self.count.looked.len() as u32;
+        self.count.push(Event::Look {
+            start,
+            end,
+            runs,
+            place,
+        });
+    }
+
     pub(crate) fn called(
         &mut self,
         place: Spot,

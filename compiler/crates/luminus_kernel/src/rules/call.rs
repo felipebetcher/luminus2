@@ -286,6 +286,9 @@ struct Function {
     members: Vec<Leaned>,
     /// The binders the type calls through, and the keys.
     called_through: Vec<u32>,
+    /// Where the call is a look where nothing runs (`looks.rs`), the
+    /// binders at which it takes its tokens.
+    looks: Option<Vec<usize>>,
 }
 
 /// What a call that builds a value builds it with: a constructor, whose
@@ -822,6 +825,15 @@ impl<'s> Function {
             instruction,
         );
         check.held_in_hand(function, telescope)?;
+        if let Some(positions) = &self.looks {
+            let given = check.given(telescope);
+            let mut tokens = Vec::with_capacity(positions.len());
+            for &position in positions {
+                let token = check.state.region.value(given.start + position as u32);
+                tokens.push(token.ok_or(Wrong::Malformed)?);
+            }
+            check.look(tokens, false);
+        }
         let result = check.call_result(function, telescope)?;
         // A call compiled here of a function with instance binders may
         // demand a copy, which the replay reads once its arguments are
@@ -997,8 +1009,17 @@ impl<'s> Check<'s> {
             }
             None => {
                 let mut members = Vec::new();
-                let (verdict, runs_action) =
-                    self.callee_verdict(called, function_type, kind, &mut members)?;
+                let looks = match kind {
+                    Kind::Tracked if self.count.erased > 0 => self.looks(function_type)?,
+                    _ => None,
+                };
+                let (verdict, runs_action) = self.callee_verdict(
+                    called,
+                    function_type,
+                    kind,
+                    looks.is_some(),
+                    &mut members,
+                )?;
                 // A key is called through as a binder its type calls
                 // through is: each copy is given a known function
                 // (`language/values.md`, Keys).
@@ -1027,6 +1048,7 @@ impl<'s> Check<'s> {
                     runs_action,
                     members,
                     called_through,
+                    looks,
                 };
                 let ends = Ends::Call {
                     function,

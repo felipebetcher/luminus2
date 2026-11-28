@@ -239,6 +239,8 @@ reasons! {
     Wrong::Fault(FaultKind::NotInHand) => Owed(
         "`held` or `held_bounded` of a value not in hand: no operator writes a call of either",
     ),
+    Wrong::Fault(FaultKind::LookedNotHeld) => Owed("a look at a token held `ghost`"),
+    Wrong::Fault(FaultKind::LookedTwice) => Owed("a look given one token at two binders"),
     Wrong::Fault(FaultKind::FrameMarkOutOfPlace) => Owed(
         "the mark of a cell in the frame given where its cell does not end, as \
         the result of the function: no operator moves a mark",
