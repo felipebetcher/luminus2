@@ -500,29 +500,36 @@ pub(super) fn content_taken(
 ) -> Elab<Held> {
     let wanted = asked.arguments[position];
     let has = argument_of(check, held.type_, position)?;
-    if is_open(check, wanted)? || check.converts_as_it_stands(wanted, has)? {
+    if is_open(check, wanted)? {
         return Ok(held);
     }
-    if is_empty(check, has)? {
-        return Ok(held);
-    }
-    if !is_empty(check, wanted)? {
-        // A value the call leaves open inside the content is fixed by
-        // the token found, which nothing compares.
-        let open = match crate::heads::content_value(
-            check,
-            crate::shapes::Stands::WhereTheStepStands,
-            wanted,
-        )? {
-            Some(Some(value)) => is_open(check, value)?,
-            _ => false,
+    // A cell asked empty is forgotten whatever it holds, so nothing reads
+    // what it holds: a part of a loop's head there is not kept
+    // (`language/values.md`, The carried type: a step that takes a value
+    // apart keeps what it reads, and a forget takes nothing apart).
+    if empty_as_it_stands(check, wanted)? {
+        return match empty_as_it_stands(check, has)? {
+            true => Ok(held),
+            false => forgotten(check, node, held, moves),
         };
-        if meeting || open {
-            return Ok(held);
-        }
-        return content_proved(check, node, asked, held, position, has, moves);
     }
-    forgotten(check, node, held, moves)
+    if check.converts_as_it_stands(wanted, has)? || is_empty(check, has)? {
+        return Ok(held);
+    }
+    // A value the call leaves open inside the content is fixed by the
+    // token found, which nothing compares.
+    let open = match crate::heads::content_value(
+        check,
+        crate::shapes::Stands::WhereTheStepStands,
+        wanted,
+    )? {
+        Some(Some(value)) => is_open(check, value)?,
+        _ => false,
+    };
+    if meeting || open {
+        return Ok(held);
+    }
+    content_proved(check, node, asked, held, position, has, moves)
 }
 
 /// A token whose cell holds a value, forgotten to `.Uninitialized`
@@ -616,6 +623,15 @@ fn content_proved(
 
 /// Whether a content is `.Uninitialized`, as the kernel reads a content
 /// (`Check::content_value`).
+/// Whether a content is `.Uninitialized` as it stands, a part of a
+/// loop's head not read (`Check::content_value`).
+fn empty_as_it_stands(check: &mut Elaborator<'_>, content: Value) -> Elab<bool> {
+    Ok(matches!(
+        crate::heads::content_value(check, crate::shapes::Stands::AsItStands, content)?,
+        Some(None)
+    ))
+}
+
 pub(super) fn is_empty(check: &mut Elaborator<'_>, content: Value) -> Elab<bool> {
     Ok(matches!(
         crate::heads::content_value(check, crate::shapes::Stands::WhereTheStepStands, content)?,
