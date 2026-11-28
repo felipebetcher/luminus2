@@ -624,7 +624,6 @@ pub(crate) fn cell_type(
         };
     };
     let count = check.cell_binder_types(of, field, &[])?.len();
-    let depth = check.elaboration.scope.len();
     let bound = std::cell::RefCell::new(Vec::with_capacity(count));
     let typed = crate::signatures::tuple_type_driven(
         check,
@@ -654,6 +653,5 @@ pub(crate) fn cell_type(
             bound.borrow_mut().push(variable);
         },
     );
-    check.elaboration.leave(depth);
     Ok(check.value(&typed?)?)
 }

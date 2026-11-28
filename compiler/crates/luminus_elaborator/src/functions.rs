@@ -465,7 +465,9 @@ pub(crate) fn driven<'s>(
 /// The rule of a function against the type expected, of the kind
 /// `stated` where it states one and of `count` binders, driven
 /// (`driven`); `awaited` is given where it is the body a member or a join
-/// point in work awaits (`luminus_kernel`, `AwaitedBody`).
+/// point in work awaits (`luminus_kernel`, `AwaitedBody`). The binders
+/// `entered` enters are left when the rule ends, on every path: the scope
+/// is a bracket the caller cannot leave open.
 pub(crate) fn function_driven<'s>(
     check: &mut Elaborator<'s>,
     (expected, awaited): (Expected, Option<AwaitedBody>),
@@ -475,8 +477,13 @@ pub(crate) fn function_driven<'s>(
     entered: impl FnMut(&mut Elaborator<'s>, usize, Value, Option<luminus_terms::Class>),
     body: impl FnOnce(&mut Elaborator<'s>, Environment, Expected) -> Elab<Typed>,
 ) -> Elab<Typed> {
-    let step = check.function(Fresh::NEW, expected, (stated, count), awaited)?;
-    driven(check, step, name, entered, body)
+    let depth = check.elaboration.scope.len();
+    let typed = check
+        .function(Fresh::NEW, expected, (stated, count), awaited)
+        .map_err(Stop::from)
+        .and_then(|step| driven(check, step, name, entered, body));
+    check.elaboration.leave(depth);
+    typed
 }
 
 /// Compares the type a function's signature writes with the type
@@ -566,7 +573,7 @@ pub(crate) fn lambda<'s>(
         })
     };
     // A lambda states no kind: it takes that of the type expected.
-    let function = crate::functions::function_driven(
+    crate::functions::function_driven(
         check,
         (expected, awaited),
         None,
@@ -626,9 +633,7 @@ pub(crate) fn lambda<'s>(
             ended?;
             Ok(walked)
         },
-    );
-    check.elaboration.leave(depth);
-    function
+    )
 }
 
 /// The first binder of the function type expected whose type is an

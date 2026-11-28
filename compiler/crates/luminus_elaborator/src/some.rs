@@ -240,7 +240,6 @@ pub(crate) fn formed<'s>(
             check.elaboration.enter_marked(None, local, mark);
         },
     );
-    check.elaboration.leave(depth);
     let type_ = type_?;
     Ok(Some(type_))
 }
@@ -483,7 +482,6 @@ fn left_out(
         telescope: luminus_kernel::Telescope,
         values: Vec<Value>,
     }
-    let depth = check.elaboration.scope.len();
     let walk = std::cell::RefCell::new(Walk {
         telescope: check.telescope_anew(telescope)?,
         values: Vec::with_capacity(arguments.len()),
@@ -537,6 +535,5 @@ fn left_out(
             }
         },
     );
-    check.elaboration.leave(depth);
     Ok(check.value(&typed?)?)
 }

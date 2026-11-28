@@ -201,7 +201,9 @@ it is for, the rule it runs, its cost and what it does not read yet.
 - `signatures`: the binders of a function type as the source writes
   them, the holes in the place of their arguments, and the one driver
   of a telescope of binders, of a function type and of a tuple type
-  (`function_type_driven`, `tuple_type_driven`).
+  (`function_type_driven`, `tuple_type_driven`), each of which, as
+  `functions::function_driven`, leaves the scope as it found it on every
+  path, so no caller leaves the binders it entered open.
 - `some`: some value of a type, which is a tuple type to the kernel,
   told by its shape (`Check::some_type`): where one is formed, packed,
   gone through and viewed (`viewed`), and the some-type a local's cell is

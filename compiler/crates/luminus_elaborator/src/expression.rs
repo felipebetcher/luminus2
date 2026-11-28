@@ -852,7 +852,6 @@ pub(crate) fn unapplied<'s>(
             })
         },
     );
-    check.elaboration.leave(depth);
     lambda.map(Some)
 }
 

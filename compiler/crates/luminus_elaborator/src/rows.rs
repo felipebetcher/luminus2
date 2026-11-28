@@ -1476,7 +1476,6 @@ impl Rows {
             crate::meetings::decided_unless_carried(check, body, meeting, join)?;
         }
         check.elaboration.enter(None, binding.name());
-        let inside = check.elaboration.scope.len();
         let level = crate::loops::WriterLevel::now(check);
         let rebinding =
             crate::loops::Rebinding::standing_for(Self::stood_for(check, names, carried)?);
@@ -1516,7 +1515,6 @@ impl Rows {
                 })
             },
         );
-        check.elaboration.leave(inside);
         let function = function?;
         let name = binding.name();
         crate::loops::join_ended(check, &mut writing.sequence, binding, function, Some(&[]))?;
@@ -1569,7 +1567,6 @@ impl Rows {
             let mark = check.elaboration.mark_of_local(local);
             given.push((handed.name, check.local_type(local), mark));
         }
-        let depth = check.elaboration.scope.len();
         let level = crate::loops::WriterLevel::now(check);
         let naming = |open: usize| -> Vec<(luminus_kernel::Local, u32)> {
             stands_for[..open]
@@ -1650,7 +1647,6 @@ impl Rows {
                 Ok(check.written_typed_naming(expected.type_(), &naming)?)
             },
         );
-        check.elaboration.leave(depth);
         Ok(typed?.0)
     }
 
@@ -2417,7 +2413,6 @@ fn excluded(check: &mut Elaborator<'_>, node: Node, exclusion: &Exclusion) -> El
         .as_ref()
         .map_or(0, |fields| (fields.count() - fields.given()) as usize);
     let exclusion = *exclusion;
-    let depth = check.elaboration.scope.len();
     // The fields' telescope, given each binder as it is bound, and the
     // binders bound so far.
     let state = std::cell::RefCell::new((fields, Vec::new()));
@@ -2466,7 +2461,6 @@ fn excluded(check: &mut Elaborator<'_>, node: Node, exclusion: &Exclusion) -> El
         },
         |check, _| empty(check, node),
     );
-    check.elaboration.leave(depth);
     let (typed, _) = typed?;
     Ok(check.value(&typed)?)
 }
@@ -2485,7 +2479,6 @@ fn indexed_sides(
     value: Value,
 ) -> Elab<[Value; 3]> {
     let count = indices.len();
-    let depth = check.elaboration.scope.len();
     let state = std::cell::RefCell::new((family, Vec::with_capacity(count)));
     let typed = crate::signatures::tuple_type_driven(
         check,
@@ -2517,7 +2510,6 @@ fn indexed_sides(
             check.elaboration.enter(None, local);
         },
     );
-    check.elaboration.leave(depth);
     let of = check.value(&typed?)?;
     let mut left = indices;
     left.push(exclusion.scrutinee);
@@ -2717,7 +2709,6 @@ fn pattern_value(check: &mut Elaborator<'_>, pattern: Node, type_: Value) -> Ela
 /// `function (Equal(left, right)) -> Empty` at a type, written by the
 /// rule of a function type.
 fn difference(check: &mut Elaborator<'_>, node: Node, sides: [Value; 3]) -> Elab<Value> {
-    let depth = check.elaboration.scope.len();
     let typed = crate::signatures::function_type_driven(
         check,
         1,
@@ -2736,7 +2727,6 @@ fn difference(check: &mut Elaborator<'_>, node: Node, sides: [Value; 3]) -> Elab
         |check, _, local| check.elaboration.enter(None, local),
         |check, _| empty(check, node),
     );
-    check.elaboration.leave(depth);
     let (typed, _) = typed?;
     Ok(check.value(&typed)?)
 }
