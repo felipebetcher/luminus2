@@ -45,7 +45,8 @@
 //! **A quotient** of `a` by `n`, rounded down, is an unknown `q` with
 //! `n·q <= a <= n·q + n - 1`, guarded by `a >= 0` and `n >= 1` where
 //! those are not known, and `q = 0` where `n <= 0`; the remainder of the
-//! same `a` and `n` is `a - n·q`, so the two share `q`. `quotient_count`
+//! same `a` and `n` is `a - n·q`, so the two share `q`. Of two closed
+//! forms each is its number, as any closed number is read. `quotient_count`
 //! and `remainder_count`, which the quotients of the `Natural` are
 //! defined by, are read the same way where their countdown starts at
 //! most at the divisor. A function of the `Integer` that reads the signs
@@ -3387,7 +3388,8 @@ fn guard(form: Form) -> Vec<Form> {
 }
 
 /// `a / n` rounded down, of forms whose values are natural where it is
-/// read: `0` by zero, and otherwise an unknown `q` with `a - n·q >= 0`
+/// read: `0` by zero, the number it is of two closed forms
+/// (`closed_division`), and otherwise an unknown `q` with `a - n·q >= 0`
 /// and `n·q + n - 1 - a >= 0`, guarded by `a >= 0` and `n >= 1` where they
 /// are not known, and `q = 0` where `n` is not above zero. A quotient and
 /// a remainder of the same forms share `q`.
@@ -3395,7 +3397,26 @@ fn quotient(reader: &mut Reader, a: Form, n: Form) -> Polynomial {
     if n.is_constant() && n.constant.is_zero() {
         return Polynomial::default();
     }
+    if let Some((quotient, _)) = closed_division(&a, &n) {
+        return constant(quotient);
+    }
     single(quotient_unknown(reader, a, n))
+}
+
+/// The quotient and the remainder of two closed forms, the dividend at
+/// least zero, as the facts of `quotient_unknown` and `remainder` fix
+/// them: rounded down by a divisor above zero, `0` and the dividend by
+/// one that is not. A closed number is read as the number it computes to
+/// (module top), so `2 / 1` read inside a closed part is `2`, and no
+/// unknown with its guarded facts. None for any other.
+fn closed_division(a: &Form, n: &Form) -> Option<(Integer, Integer)> {
+    if !a.is_constant() || !n.is_constant() || a.constant.is_negative() {
+        return None;
+    }
+    if n.constant < Integer::ONE {
+        return Some((Integer::ZERO, a.constant.clone()));
+    }
+    Some(a.constant.floor_divided(&n.constant))
 }
 
 fn quotient_unknown(reader: &mut Reader, a: Form, n: Form) -> u32 {
@@ -3435,6 +3456,9 @@ fn quotient_unknown(reader: &mut Reader, a: Form, n: Form) -> u32 {
 fn remainder(reader: &mut Reader, a: Form, n: Form) -> Polynomial {
     if n.is_constant() && n.constant.is_zero() {
         return polynomial_of(reader, &a);
+    }
+    if let Some((_, remainder)) = closed_division(&a, &n) {
+        return constant(remainder);
     }
     let positive = n.plus(&Form::constant(Integer::from(-1)));
     let q = quotient_unknown(reader, a.clone(), n.clone());
