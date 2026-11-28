@@ -66,7 +66,14 @@
 //! so the door keeps what the answer rested on before it is used, and the
 //! parts that an unknown it rested on waits for through a comparison. A
 //! reading of a kernel's rule that takes a value apart is the one reader
-//! of its question (`DECIDERS`), and the rewrite `through-loop` of the
+//! of its question (`DECIDERS`); a reading that refuses for an unknown
+//! rested on it (`refusing_where_it_stands`), and a rule of the kernel
+//! whose premises are parts, which reads a part before it takes it,
+//! rests where that reading meets an unknown, and its one driver keeps
+//! what it met here (`kept_where_read`, `parts.rs`). The search keeps a
+//! token whose address starts from a part under no root
+//! (`addresses::Root::Waiting`), so the address is read only where a
+//! search at an address compares with it. The rewrite `through-loop` of the
 //! test of meetings carries every token of every program with parts. A part is solved by no solution that makes an
 //! unknown beside it, which nothing would decide (`Restricts::Nothing`):
 //! that pair waits, and the door keeps the part.
