@@ -523,6 +523,7 @@ const TABLE: &[(Role, Decider)] = &[
     (Role::FilledCells, crate::contents::filled_cells),
     (Role::Valid, crate::valid::valid),
     (Role::Kept, crate::valid::kept),
+    (Role::Bounded, crate::valid::bounded),
 ];
 
 /// Which hypotheses a goal sets aside: none, those whose proof holds the

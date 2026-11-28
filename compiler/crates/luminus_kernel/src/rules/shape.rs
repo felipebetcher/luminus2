@@ -618,6 +618,19 @@ impl<'s> Check<'s> {
         self.state.number(of, words).map(Some)
     }
 
+    /// A closed number of the `Natural` `of`, the former, `words` its
+    /// magnitude, the lowest first; none where `of` is no former.
+    ///
+    /// # Errors
+    ///
+    /// `Bound` where the number cannot be held.
+    pub fn natural_of(&mut self, of: Value, words: &[u32]) -> Result<Option<Value>, Wrong> {
+        let Ok(Value::Rigid(rigid)) = self.state.force(&self.work, of) else {
+            return Ok(None);
+        };
+        self.state.number(rigid, words).map(Some)
+    }
+
     /// A number or a list, one level deep. O(the words of a number).
     #[must_use]
     pub fn literal(&self, literal: Literal) -> LiteralShape {
