@@ -20,7 +20,11 @@ position. Proofs come from:
   [`Splits`](#splits), [`Objective`](#objective),
   [`Capturable`](#capturable), [`NoSize`](#no-size), [`Plain`](#valid),
   [`OneValue`](#onevalue) and `NoMask` ([Invariants](concurrency.md#invariants)))
-  and the forms of bytes ([`Valid`](#valid)).
+  and the forms of bytes ([`Valid`](#valid)). A judgment but `Plain` is a
+  proposition: it is read off a type, so it holds at every view and one proof
+  of it is as good as another, and a lambda captures it
+  ([Functions](syntax.md#functions)). `Plain` is a function type, objective
+  as one.
 
 ## Decided holes
 
@@ -417,7 +421,7 @@ has no size, and `stored: ghost u64` has none at that binder. A program states
 it with `NoSize(T)`:
 
 ```
-public NoSize = function (T: Type) -> ghost Type { size_of(layout(T)) == 0 };
+public NoSize = function (T: Type) -> proposition Type { size_of(layout(T)) == 0 };
 ```
 
 The judgment proves what the definition states, and is trusted
@@ -682,7 +686,7 @@ is LUS3006, with the `Mask` reached and where.
 ## `Splits`
 
 ```
-public external Splits: function (T: Type) -> ghost Type;
+public external Splits: function (T: Type) -> proposition Type;
 ```
 
 `Splits(T)` of the prelude says that every token a content of `T` holds, at any
@@ -711,7 +715,7 @@ When it fails the error is LUS4019, which names the token: "the content holds a
 ## `Objective`
 
 ```
-public external Objective: function (P: Type) -> ghost Type;
+public external Objective: function (P: Type) -> proposition Type;
 ```
 
 `Objective(P)` of the prelude says that a `P` does not depend on what a thread
@@ -744,7 +748,7 @@ LUS3007, which names the token and where it stands: "the content holds an
 ## `Capturable`
 
 ```
-public external Capturable: function (P: Type) -> ghost Type;
+public external Capturable: function (P: Type) -> proposition Type;
 ```
 
 `Capturable(P)` of the prelude says that `P` is objective held at `ghost`, as
@@ -757,7 +761,7 @@ part not decided, so only a generic definition writes it.
 ## `OneValue`
 
 ```
-public external OneValue: function (T: Type) -> ghost Type;
+public external OneValue: function (T: Type) -> proposition Type;
 ```
 
 `OneValue(T)` of the prelude says that every value of `T` is one value

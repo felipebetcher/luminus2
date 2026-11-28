@@ -175,46 +175,6 @@ Stage 1, the defects and the structures their fixes need, is done.
   comparison, not beside it.
 - **Size.** L.
 
-#### 26d. An instance of `Fractional` is proved, not assumed
-
-- **Subject.** Unit 26 made each instance of `Fractional` an `external`
-  (`fractional_of_access`, `_shell`, `_allocation`, `_seen`, `_stake` in
-  `library/memory.lus`, `fractional_of_device` in `device.lus`): an
-  assumption with a row in `model/README.md`. Three of them pair moves
-  the model already proves; `Device`'s is new, and assumed though
-  `split_device` and `join_device` prove it in Luminus. And a program's
-  own former gets its instance only by an `external` of its own: a user
-  assumes the law of split and join where the language should check it.
-  The first aim of the language is that every program the theory allows
-  can be written; here the proof exists and cannot be given.
-- **The cause, as unit 26 reported it.** `Fractional` is over the token
-  as a function of its part alone, so an instance has the former's other
-  binders, and its fields are tracked functions that mention them. Each
-  way to write that as a definition is refused today: an instance that
-  runs would be code with a symbol; an erased one is refused where a
-  move stands (LUS4002); a tracked lambda that captures `content:
-  Content(T)` is LUS4028. `Forgettable` at `Access` is a definition
-  (`.(forget = forget)`) because its family takes every binder, so
-  nothing is captured.
-- **What unit 40 left.** `fractional_of_device` is a definition, a
-  record of two tracked lambdas over `split_device` and `join_device`,
-  and its row is gone: a tracked lambda's body is counted wherever it
-  stands, so the record is no longer refused where a move stands. Of
-  the three refusals, the third stands and is right: a tracked lambda
-  that mentions `content: Content(T)` at a type variable captures what
-  `Capturable` does not decide (LUS4028). The same instance with a
-  premise `capturable: Capturable(T)`, as `Splits(T)` is one, stands
-  (the program is in unit 40's report). The other instances have no
-  moves of their own to pair (`fractional_of_access` is the assumption
-  itself); what is to weigh is whether each takes `Capturable(T)` as a
-  premise, which narrows it, or the trait takes the content as a
-  binder of its moves.
-- **Rows.** Each `fractional_of_*` a definition over the moves it pairs,
-  its row gone from `model/README.md` or naming only what the moves
-  owe; a program whose own former states an instance by a definition.
-- **Needs.** Nothing.
-- **Size.** M.
-
 #### 34. Arrays by range and by cell
 
 - **Subject.** Phases 24d's moves:
@@ -992,7 +952,7 @@ out of the lanes: units with no section left.
 
 1. **Tokens and memory,** in trails that do not wait for each other:
    34 [33] → 35 [34]; 36 [33] → 38 [36: `places.rs`, `rows.rs`];
-   47 [33] → 48 [47]; 26d; and what is left of 26c [41].
+   47 [33] → 48 [47]; and what is left of 26c [41].
 2. **Functions, loops and waits:** 41 → 42 → 44 → 45 [42, 44] →
    46 [45].
 
