@@ -749,6 +749,11 @@ const DECIDERS: &[Decider] = &[
                 "the mend of an access, a move of the search written in front as any move is",
             ),
             (
+                "luminus_elaborator/src/tokens/viewed.rs free moved",
+                "a move of a view, into it or back, a move of the search written in front as any \
+                 move is",
+            ),
+            (
                 "luminus_elaborator/src/tokens/address.rs free cast_in_front",
                 "a token or a fact cast to the arguments a request fixes, a statement in front \
                  that uses the token as a move does",
@@ -895,6 +900,11 @@ const DECIDERS: &[Decider] = &[
                 "luminus_elaborator/src/measure.rs free fitted",
                 "the fuel's type solved to the type of what the entry passes: three \
                  unknowns the fit solves, some through the unknowns quote made of them",
+            ),
+            (
+                "luminus_elaborator/src/some.rs free viewed",
+                "the values of a view found from the type asked before the rule states it, a \
+                 fit whose refusal gives the part back to the mismatch it was",
             ),
             (
                 "luminus_elaborator/src/unify.rs free token",

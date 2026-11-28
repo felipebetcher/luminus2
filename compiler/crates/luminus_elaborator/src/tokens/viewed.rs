@@ -66,24 +66,43 @@ pub(super) fn viewed_back(
     node: Node,
     target: &Address,
 ) -> Elab<Option<Held>> {
-    let Some(head) = role_head(check, Role::Access) else {
-        return Ok(None);
-    };
-    let (live, _) = at_class(check, (&head, None), target.root)?;
-    for held in live {
-        let Some([_, at, content, part]) = check.access_parts(held.type_)? else {
+    // The addresses of the accesses and of the shells in scope at a view
+    // of the target: an access there, or one mended there from its
+    // pieces, is taken back.
+    let mut views = Vec::new();
+    for role in [Role::Access, Role::Shell] {
+        let Some(head) = role_head(check, role) else {
             continue;
         };
-        let mut read = crate::addresses::read(check, at)?;
-        if !matches!(read.steps.pop(), Some(Step::View(_))) {
-            continue;
+        let (live, _) = at_class(check, (&head, None), target.root)?;
+        for held in live {
+            let at = match role {
+                Role::Access => check.access_parts(held.type_)?.map(|[_, at, ..]| at),
+                _ => check.shell_parts(held.type_)?.map(|[_, at, ..]| at),
+            };
+            let Some(at) = at else {
+                continue;
+            };
+            let mut read = crate::addresses::read(check, at)?;
+            if !matches!(read.steps.pop(), Some(Step::View(_))) {
+                continue;
+            }
+            if matches!(
+                crate::addresses::relation(check, node, target, &read)?,
+                crate::addresses::Relation::Same
+            ) {
+                views.push(at);
+            }
         }
-        if !matches!(
-            crate::addresses::relation(check, node, target, &read)?,
-            crate::addresses::Relation::Same
-        ) {
+    }
+    for at in views {
+        let read = crate::addresses::read(check, at)?;
+        let Some(held) = piece_at(check, node, &read)? else {
             continue;
-        }
+        };
+        let Some([_, _, content, part]) = check.access_parts(held.type_)? else {
+            continue;
+        };
         let Some((of, values)) = check.view_of(at)? else {
             continue;
         };
