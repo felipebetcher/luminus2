@@ -22,3 +22,7 @@ erased = function (a: ghost Array(u64, 2)) -> u64 { f: Full(.Initialized(a)) = _
 // wrote them.
 parameter_erased = function (a: Array(u64, 2)) -> Full(.Initialized(a)) { _ }; //~ ERROR LUS4005
 field_erased = function (b: Boxed) -> Full(.Initialized(b.cells)) { _ }; //~ ERROR LUS4005
+// A call of a member with no body that is erased names no value the
+// program holds, whatever its type.
+external made: ghost function () -> Array(u64, 2);
+made_erased = function () -> u64 { f: Full(.Initialized(made())) = _; 0 }; //~ ERROR LUS4005
