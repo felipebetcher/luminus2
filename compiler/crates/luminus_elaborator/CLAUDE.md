@@ -250,7 +250,11 @@ it is for, the rule it runs, its cost and what it does not read yet.
   and a cell forgotten at an index (`sliced.rs`), a cell seen as its
   bytes and back, and a narrower cell, through its instance of
   `Reinterpretable` (`reinterpreted.rs`), the moves of a view
-  (`viewed.rs`), a fact thawed (`frozen.rs`),
+  (`viewed.rs`), a fact thawed (`frozen.rs`), a request whose part the
+  deciders cannot compare yet, its moves reserved in front and its token
+  claimed until they are written, a request whose type waits claiming
+  what it may come to, and the press of a claim where a later request or
+  a meeting reads what it takes (`waiting.rs`),
   the moves written, each a call through the instance of a trait of
   `memory.lus` at the token's former (`moves.rs`: `split`, `joined`,
   `forgotten`, `moved_through`), and the errors (`report.rs`).
@@ -262,8 +266,9 @@ it is for, the rule it runs, its cost and what it does not read yet.
   they left blocked (`fit`, `converted`, `applied`, `give_fitted`,
   `tuple_at`, `constructor_fields`, `written_back`), the end of a
   statement and the end of a definition.
-- `unknowns`: the unknowns of the block in work, what waits on each, and
-  the trail an attempt is given up by.
+- `unknowns`: the unknowns of the block in work, what waits on each, what
+  requests that wait claimed (`Claim`), and the trail an attempt is given
+  up by.
 - `usage`: what the classes and the count of uses refuse of a statement,
   as diagnostics.
 - `valid`: the deciders of `Valid(T, bytes)` and `Kept`.
@@ -274,7 +279,8 @@ it is for, the rule it runs, its cost and what it does not read yet.
 - `walk`: a step of the walk that reads a type not known yet, kept on the
   unknown it waits on, and what one chooses for itself where its
   statement or its definition ends (`Chosen`), walked by the rule of its
-  form, which cannot wait again.
+  form, which cannot wait again; and the moves of a request that waits,
+  in the statement reserved for them (`Step::Moves`, `keep_moves`).
 - `writes`: a write to a local, a part that writes, the ends of a part
   (`Ends`, `exit`, `hand_on`) and the rebinding of the scope over the
   binders of a loop (`Rebinding`).

@@ -23,17 +23,32 @@
 //!
 //! **What a later request sees.** The deferred request claims its token
 //! (`unknowns.rs`, `Claim`): no candidate list holds a claimed token
-//! (`request.rs`, `sorted`), and a later request at an address not apart
-//! from the claimed token's waits on the claim, reserving its own moves
-//! the same way and claiming the same token after it. So requests at one
-//! token are answered in the order of the source whatever order their
-//! waits are woken in. A claim counts where the mark of its moves stands
-//! on the path to where the search stands, as a use does
-//! (`index.rs`, `on_the_path`), so one in another branch of a `match`
-//! binds nothing; it ends when the moves are written, since they use the
-//! token and the log says so. A request that still waits where its moves
-//! are taken up reserves them again inside the block, whose value hands
-//! out that reservation's fields.
+//! (`request.rs`, `sorted`). A request left to the end of its statement
+//! whose type is not known yet, as `state: A.State(instance)` before the
+//! default of `A`, claims what its type may come to (`claimed_by_type`).
+//! A later request that a claim could answer, at an address not proved
+//! apart, reads what that one takes where it stands, so it presses the
+//! claim (`press`): the comparisons it waits on are asked at last, as the
+//! end of the definition asks them, and the defaults it waits on given, as
+//! where its statement ends. Only where the claim still holds does the
+//! later request wait on it, reserving its moves the same way and claiming
+//! the same token after it. So requests at one token are answered in the
+//! order of the source whatever order their waits are woken in. A claim
+//! counts where its mark stands on the path to where the search stands, as
+//! a use does (`index.rs`, `on_the_path`), so one in another branch of a
+//! `match` binds nothing; it ends when the request is answered. A request
+//! that still waits where its moves are taken up reserves them again
+//! inside the block, whose value hands out that reservation's fields.
+//!
+//! **Where paths meet** what a path leaves is read where it stands (an end
+//! of a `match`, `meetings.rs`, `met`; a call of a loop, `heads.rs`,
+//! `path`), and the rest of the block is read under it, while the second
+//! name of a reservation has no type until its moves are written. So the
+//! claims of moves reserved on the path are pressed there first
+//! (`pressed`); one that still holds is LUS2002 for what it waits on,
+//! where that was left out, the error the end of the definition would
+//! give. The comparison of what the paths leave then has no case of its
+//! own.
 //!
 //! **Where it comes from.** Lean 4 keeps an instance problem that fails
 //! as a synthetic metavariable and retries it only once a metavariable
@@ -60,7 +75,8 @@
 //!
 //! Time: a deferral is the tuple type of two unknowns, one statement
 //! reserved and one claim; a request asks the claims open, O(the
-//! requests waiting), each a comparison of two addresses; the moves
+//! requests waiting), each a comparison of two addresses; a press asks
+//! the comparisons that wait on what the claims wait on, each once; the moves
 //! taken up cost what they would have cost at once, and the tuple of the
 //! tokens left, O(the tokens of the scope). Space: a claim and a step for
 //! each request waiting.
@@ -379,8 +395,8 @@ pub(super) fn blocking(
     Ok(None)
 }
 
-/// A request left to the end of its statement whose type is not known
-/// where the search ran (`mod.rs`, `answered_last`), as `state:
+/// A request left to the end of its statement whose type waits on a
+/// default where the search ran (`mod.rs`, `answered_last`), as `state:
 /// A.State(instance)` before the default of `A`, claims what its type may
 /// come to: a later request it could answer waits for it, so the two are
 /// answered in the order of the source, though the later one's statement
@@ -392,10 +408,27 @@ pub(super) fn claimed_by_type(
     request: Unknown,
     later: &luminus_kernel::Later,
 ) -> Elab<()> {
-    let on = match check.waits_on(type_)? {
-        Some(on) => on,
-        None => return Ok(()),
+    // Only a type that waits on a default: one a part fixes, as the
+    // environment of a lambda (`environment.rs`), is fixed by that part,
+    // which the requests inside it are walked in.
+    let Some(on) = check.waits_on(type_)? else {
+        return Ok(());
     };
+    let defaulted = crate::elaboration::unknowns(check).get(on).is_some_and(|entry| {
+        matches!(
+            entry.role,
+            crate::unknowns::Purpose::Binder {
+                default: Some(_),
+                ..
+            } | crate::unknowns::Purpose::Token {
+                default: Some(_),
+                ..
+            }
+        )
+    });
+    if !defaulted {
+        return Ok(());
+    }
     crate::elaboration::unknowns(check).claim(Claim {
         token: None,
         type_,
