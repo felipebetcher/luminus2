@@ -1715,6 +1715,7 @@ fn state_role(
         | Role::ToBytesReadsBack
         | Role::Bounded
         | Role::HeldBounded
+        | Role::BytesOf
         | Role::Number
         | Role::Piece
         | Role::AddressAs

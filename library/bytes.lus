@@ -1869,6 +1869,7 @@ size_is_at_most_byte_array_size = function (T: Type) -> size(T) <= size(Array(By
     _
 };
 
+#[role(bytes_of)]
 public bytes_of = function (T: Type = _, at: Pointer(T)) -> Pointer(Array(Byte, size(T))) {
     retype(U = Array(Byte, size(T)), at, fits = byte_array_size_is_at_most_size(T))
 };

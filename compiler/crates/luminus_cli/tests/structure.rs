@@ -1836,6 +1836,14 @@ const TOKEN_ROLES: &[(&str, &str)] = &[
         "the trait a token of a cell is seen as its bytes and back through",
     ),
     (
+        "BytesOf",
+        "the address of the bytes of a cell, which a narrower cell's way back mends",
+    ),
+    (
+        "Byte",
+        "the cells of the bytes of a cell, at whose range a narrower cell's bytes are cast",
+    ),
+    (
         "Retype",
         "the address of the first bytes of a cell, where a narrower cell is cut",
     ),
