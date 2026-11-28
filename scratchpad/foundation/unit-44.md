@@ -289,7 +289,7 @@ All under `tests/concurrency/`:
 - [ ] Part 0: the note of unit 43 does not stand as written (checked);
   a local function with a key binder is LUS2018 only where it is called,
   which is still to settle against `values.md`, Keys.
-- [ ] A, built, not landed:
+- [x] A, landed:
   - kernel: `Descent::Waits`, `Passed::Waited`, `Known::Wait`, and a name
     bound to a wait keeps what it waited on (`bound_to_a_wait`);
   - elaborator: `loops::waits_at_call`, and the calls that wait set apart
@@ -298,75 +298,29 @@ All under `tests/concurrency/`:
     a thread's result; `given` of `spawn` is a family over the state);
   - text: `values.md` How it ends 3, `concurrency.md` Waits,
     `README.md` What is guaranteed;
-  - oracle: `JoinWaits`;
+  - oracle: `JoinWaits` and `FreshFuel`;
+  - model: the four rows of the waits on `wp_make`, `wp_set`,
+    `wp_observe` and `wp_wait`, each less: none holds the flag's cell
+    (below, What is left);
   - programs, all passing: `tests/concurrency/spin.lus` (a5.34, a3.33,
     a3.34, a2.20), `wait_order.lus` (a5.33), `obligations.lus` (a5.32),
-    `raised_measure.lus` (the counterexample).
-
-  Left before it lands:
-  - the head defect below;
-  - the lemmas of the four externals, whose rows say "none" now;
-  - `FreshFuel`, the counterexample's step as a mutant;
-  - the meetings with every pair.
+    `raised_measure.lus` (the counterexample). No loop states the
+    `Obligations` it carries.
 - [ ] B
 - [ ] C
 
-## Defects met, not fixed yet
+## What is left of A
 
-The coordinator's order to the landing of part A (after the merge of
-`origin/main` at 902a755d, which changed none of these):
-
-1. **The meetings: a `match` behind a name counts a ghost fact as used
-   once.** `tests/concurrency/obligations.lus`, `parent`, under
-   `rows-behind-name` and its pairs: LUS4001 on
-   `threads.spawn(...).made.made`, the `Made(end)` of the `.Ok` side, at
-   the end of the `.Error` path. The program as written is accepted, and
-   `Made` is `ghost`, so the rewrite's report is the wrong one. The cause
-   is in the count of a field of a scrutinee bound to a name, where the
-   field is of a side the path does not take; not found yet. Repeat:
-   `cargo test -p luminus_cli --test programs -- net=meetings pairs=all
-   concurrency/obligations`.
-2. **The meetings: `declared-ahead` warns LUS2057 where the program does
-   not.** `Given` (`obligations.lus`), a function whose result is a type
-   and whose binder holds an `Unset`. The warning comes from the rule of
-   a function type: `binders.rs`, `Binders::answer`, obliges `NotCounted`
-   wherever the function type states the kind `Erased`
-   (`function_type`, `ghost = stated == Some(Kind::Erased)`). A function
-   type read from a term states the kind it was found, so the declared
-   type of `Given` obliges it, while the definition as written, whose
-   type is inferred, does not. Which is right is a question of the text:
-   `theory.md`, What a function is, says "In a `ghost function`, a binder
-   of a type known to be used once that writes no mark is a warning",
-   just after saying a function is erased when written `ghost function`
-   or when its result is a type. Read as the written form, the warning
-   under `declared-ahead` is wrong, and the rule must know whether the
-   kind was written; read as every erased function, the definition as
-   written must warn too, from the rule of a function once its kind is
-   found. Settle the reading, write it in `theory.md`, and fix the rule
-   it makes wrong.
-3. **The head opens a token that a call's hole reads.** A loop carries
-   `Obligations(thread, owed)` and its turn calls `threads.wait`. The
-   value of the part at the call (`heads.rs`, `path`, `part_at` of the
-   token that answers there, the `obligations` `wait` gives back) is the
-   `owed` binder of `wait`'s call, an unknown not solved when the head
-   decides, even with the parts solved to their candidates (`holds` sees
-   `_` against `owed`). So the request for `wait`'s `obligations`, whose
-   index is that unknown, leaves it open: the search claimed the carried
-   token and did not solve the index to the token's part, or the press
-   at `path` answered the request without unifying the index. That is
-   where to look (`tokens/waiting.rs`, the press; `heads.rs`, `path`).
-   Program: `tests/concurrency/spin.lus` with `obligations` taken out of
-   each loop's list, as the coordinator asks once it is fixed. Every loop
-   of `spin.lus` and `raised_measure.lus` states it now.
-4. **The lemmas** of `make_signal`, `set_signal`, `observe_signal` and
-   `wait`, as rules of `waits/logic.v` over the flag's cell (the switch
-   builds here; `make -j3 theories/waits/assumptions.vo` from `model/`).
-   Counts now: 388 externals, 13 less, 54 none (379, 12 and 49 before).
-5. **The mutant `FreshFuel`**: at a call of a member of the cycle from
-   inside a loop, the fuel maker at the measure in place of a piece of
-   the caller's fuel. Give the count of mutants of each operator before
-   and after.
-6. Land part A with `./land.sh`.
+- The flag's cell in the model. The rows of `set_signal` and
+  `observe_signal` stand on a rule over any one atomic instruction whose
+  own proof is a premise; `make_signal`'s takes the flag's metadata and
+  keeps nothing of its `Access`. What the library keeps there is the
+  cell in the signal, an invariant over the cell read by the logic of
+  the waits, which has neither views nor invariants by level: `iwp_wide_load`
+  reads at some stamp from the last write, so reading the last write is
+  the argument of `atomics/sequential.v` (`seqcell`) done again over the
+  base logic, or the logic of the waits stands over `vProp`. That second
+  is (b) of What is not proved, above.
 
 ## What I learned that the documents do not say
 
