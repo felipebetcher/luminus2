@@ -660,7 +660,7 @@ fn element_written(
 /// `write` of the cell at an address, its access found by the search, as
 /// a statement whose access comes back into scope; where `packed`, the
 /// value is walked at the field's type and written through `pack`.
-fn write_cell(
+pub(crate) fn write_cell(
     check: &mut Elaborator<'_>,
     item: Node,
     at: Typed,
@@ -668,6 +668,11 @@ fn write_cell(
     packed: bool,
 ) -> Elab<()> {
     pointer(check, item, &at)?;
+    // A write with an entry `.Uninitialized` starts its constructor.
+    if !packed && crate::starts::started(check, item, &at, value)? {
+        check.given_up(at);
+        return Ok(());
+    }
     let write = crate::cells::role(check, item, Role::Write)?;
     let Some(held) = check.pointed(at.type_())? else {
         return Err(luminus_kernel::Wrong::Malformed.into());

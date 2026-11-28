@@ -24,8 +24,8 @@ it is for, the rule it runs, its cost and what it does not read yet.
 
 - `actions`: which definitions of a block are actions, found once for the
   block from the reasons the rules logged.
-- `addresses`: an address as a root and its steps (a field, a cell, a
-  range, as the kernel reads them), the one place where the search tells
+- `addresses`: an address as a root and its steps (a field of a
+  constructor, a cell, a range, a view, as the kernel reads them), the one place where the search tells
   two addresses apart: two steps by number or by decided arithmetic, the
   same, inside, covering, apart, overlapping or in doubt; and where each
   kind of step is cut and mended.
@@ -121,8 +121,10 @@ it is for, the rule it runs, its cost and what it does not read yet.
   the paths, kept, following a written variable or opened, and the calls
   are made; a step that cannot wait reads through one door
   (`where_it_stands`), which keeps each part the reading rests on, and
-  the readers of a content, of a cut and of a cut by `Divisible` where a
-  step stands are its (`content_value`, `cut_pieces`, `divided_pieces`).
+  the readers of a content, of the constructor a content holds or a shell
+  keeps, of a cut and of a cut by `Divisible` where a step stands are its
+  (`content_value`, `content_constructor`, `kept_constructor`,
+  `cut_pieces`, `divided_pieces`).
 - `kept`: what an answer kept across steps of the walk read, the
   deepest refinement its reading read (`Stamp`), and where it still
   holds; nothing kept is read again where the run takes no shortcut.
@@ -199,6 +201,9 @@ it is for, the rule it runs, its cost and what it does not read yet.
   gone through and viewed (`viewed`), and the some-type a local's cell is
   at (`of_cell`).
 - `statements`: a block and its statements, written as one sequence.
+- `tags`: a `match` on an address: the scrutinee is the value in the
+  cell read for its tag through the access or the shell at the cell, and
+  a catch-all name names the address.
 - `termination`: which cycles of calls of a block are whole, and the list
   each definition goes down by.
 - `tokens`: the search for tokens, a folder: the requests of a call and

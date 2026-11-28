@@ -509,6 +509,23 @@ pub(crate) fn content_value(
     where_it_stands(check, |check| Ok(check.content_value(content)?))
 }
 
+/// The constructor a content holds at the cell of type `of`
+/// (`Check::content_constructor`), read where the step stands
+/// (`where_it_stands`): the one reader of it in the elaborator.
+pub(crate) fn content_constructor(
+    check: &mut Elaborator<'_>,
+    of: Value,
+    content: Value,
+) -> Elab<Option<u32>> {
+    where_it_stands(check, |check| Ok(check.content_constructor(of, content)?))
+}
+
+/// The constructor a shell keeps (`Check::kept_constructor`), read where
+/// the step stands (`where_it_stands`).
+pub(crate) fn kept_constructor(check: &mut Elaborator<'_>, kept: Value) -> Elab<Option<u32>> {
+    where_it_stands(check, |check| Ok(check.kept_constructor(kept)?))
+}
+
 /// The pieces of a cut of an access holding `content` (`Check::cut_pieces`),
 /// read where the step stands (`where_it_stands`): the one reader of a
 /// cut in the elaborator (`luminus_cli/tests/structure.rs`).
@@ -516,9 +533,12 @@ pub(crate) fn cut_pieces(
     check: &mut Elaborator<'_>,
     of: Value,
     content: Value,
+    constructor: Option<u32>,
     whole: bool,
 ) -> Elab<Result<Vec<luminus_kernel::Piece>, luminus_kernel::Refusal>> {
-    where_it_stands(check, |check| Ok(check.cut_pieces(of, content, whole)))
+    where_it_stands(check, |check| {
+        Ok(check.cut_pieces(of, content, constructor, whole))
+    })
 }
 
 /// The pieces of a cut by field of a token through its instance of

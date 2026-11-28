@@ -3,11 +3,16 @@
 //!
 //! **The steps.** A step is read by the kernel's one reader
 //! (`luminus_kernel`, `cells.rs`, `address_step`): the address of a
-//! field, a range of an array (`at_offset`), a cell of one (`at_cell`).
+//! field of the record of a constructor, a range of an array
+//! (`at_offset`), a cell of one (`at_cell`), a view of a cell of a
+//! some-type. A field of a variant in a cell is a field of the
+//! constructor its token states, as rustc's `Downcast` then `Field` is
+//! one projection there.
 //! Each kind of step gives three things, and a kind added (the bytes of
-//! a cell, a cell at a constructor) gives the three:
+//! a cell) gives the three:
 //! - its relation to a step of the other address at the same place
-//!   (`step_relation`): a field by its number; a cell or a range by
+//!   (`step_relation`): a field by its number and its constructor, where
+//!   two constructors' fields are in doubt; a cell or a range by
 //!   decided arithmetic over its start and its count, conversion first,
 //!   as VeriFast decides which chunk of an array a request falls in and
 //!   Viper's quantified permissions leave containment to the solver;
@@ -73,8 +78,8 @@ pub(crate) enum Root {
 /// A step below an address, as the kernel reads it (`AddressStep`).
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Step {
-    /// The cell of a field of the record there, by its number.
-    Field(u32),
+    /// The cell of a field of the record of a constructor there.
+    Field(luminus_kernel::FieldAt),
     /// The cell at an index of the array there.
     Cell(Value),
     /// The cells of the array there from one, of a count.
@@ -243,7 +248,13 @@ fn step_relation(
         Step::Field(asked) => {
             return Ok(match held {
                 Step::Field(held) if held == asked => Relation::Same,
-                Step::Field(_) => Relation::Apart,
+                Step::Field(held) if held.constructor == asked.constructor => Relation::Apart,
+                // Fields of two constructors may share an offset, and no
+                // law relates their addresses (`language/memory.md`, A
+                // variant in a cell).
+                Step::Field(_) => {
+                    Relation::Doubt("fields of two constructors of one cell".to_string())
+                }
                 Step::View(_) => Relation::Doubt("a field and a view of one cell".to_string()),
                 _ => Relation::Doubt("a field and a cell of one address".to_string()),
             });

@@ -1743,12 +1743,15 @@ impl<'s> State<'s> {
                 type_,
                 parts,
             } => match primitive {
-                Primitive::FieldAddress(field) => {
+                Primitive::FieldAddress { constructor, field } => {
                     let type_ = self.region.closure(inside(type_));
+                    let at = crate::rules::cells::FieldAt { constructor, field };
                     self.pending
-                        .push(Pending::Eliminate(Elimination::Address(type_, field)));
+                        .push(Pending::Eliminate(Elimination::Address(type_, at)));
                     return Ok(Control::Enter(inside(parts.get(0))));
                 }
+                // The value in a cell read for its tag is the value.
+                Primitive::Tag => return Ok(Control::Enter(inside(parts.get(1)))),
                 // The view of an address keeps its type and its values.
                 Primitive::View => {
                     let type_ = self.region.closure(inside(type_));
@@ -2672,7 +2675,7 @@ impl<'s> State<'s> {
             | Form::Projection { .. }
             | Form::Primitive {
                 primitive:
-                    Primitive::FieldAddress(_)
+                    Primitive::FieldAddress { .. }
                     | Primitive::View
                     | Primitive::Cut { .. }
                     | Primitive::Mend { .. }

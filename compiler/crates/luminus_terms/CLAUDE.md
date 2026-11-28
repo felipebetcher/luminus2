@@ -121,8 +121,8 @@ only way to make one, and the block a finished one is frozen into.
   fixed set (`Form::Primitive`, `Primitive`): the type it states and
   its parts. A walk of the children treats every primitive alike, and a
   rule dispatches on which it is. `FieldAddress` is the address of a
-  field of the record in the cell at an address, of the type `Pointer`
-  of the cell of the field; `Cut` the cut of an access to a record, of
+  field of the record of a constructor in the cell at an address, of
+  the type `Pointer` of the cell of the field; `Cut` the cut of an access to a record, of
   the tuple type of its pieces; `Mend` the mend, of the type of the
   access it gives, from its shell and its pieces; each `through` an
   instance of `Divisible`, which stands in the place of the shell, is
@@ -132,7 +132,9 @@ only way to make one, and the block a finished one is frozen into.
   it or back, of the type of the access it gives; `Array` the values of
   an array where code runs, with the type of its cells, one item
   `repeated` or each; `Sized` a list of cells seen as an array, with the
-  proof of its length and the mention of `array_length` that states it.
+  proof of its length and the mention of `array_length` that states it;
+  `Tag` the value in a cell read for its tag through a token at the
+  cell, of the cell's type, the scrutinee of a `match` on an address.
 - `Cast` and `Ap` are terms only the checker writes: a value seen at
   another type along a proof that the two types are equal, and the proof
   that a family gives equal types at two equal values.

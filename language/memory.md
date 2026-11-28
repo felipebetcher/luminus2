@@ -901,11 +901,14 @@ LLVM says of `load`, `store`, `memcpy` and `freeze`, and IEEE-754.
 
 ## What is built in
 
-Three forms of memory are built into the checker
-([Principle](README.md#principle)): the address of a field, the cut of an
-access by field, with its shell and mend, and the view of a cell of a
+Four forms of memory are built into the checker
+([Principle](README.md#principle)): the address of a field, of a record or of
+a constructor of a variant, the cut of an access by field, with its shell and
+mend, the tag of a variant read through an access or a shell
+([A variant in a cell](#a-variant-in-a-cell)), and the view of a cell of a
 some-type with its two moves ([Views](#views)): no declaration states them for
-every some-type, whose binders left out are a telescope. The same cut and mend take a token
+every record and every some-type, whose fields and binders left out are a
+telescope. The same cut and mend take a token
 of another former through its instance of `Divisible`, with no shell
 ([The search for tokens](tokens.md#the-search-for-tokens)): the instance is the
 `external`. `Pointer` and `Array` name them, and a new record adds no

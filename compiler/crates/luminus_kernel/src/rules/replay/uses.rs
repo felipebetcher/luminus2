@@ -207,6 +207,20 @@ impl Uses {
         part
     }
 
+    /// Where a node, a whole it is part of or a part of it was used on
+    /// the path, leaving it as it is. O(the nodes above it and under it).
+    fn first_use(&mut self, binder: u32, path: &[u32]) -> Option<Spot> {
+        let node = self.locate(binder, path);
+        let mut whole = Some(node);
+        while let Some(at) = whole {
+            if let Some(first) = self.nodes[at as usize].used {
+                return Some(first);
+            }
+            whole = self.nodes[at as usize].parent;
+        }
+        self.used_below(node)
+    }
+
     /// The fields from a local to a node.
     fn path_of(&self, mut node: u32) -> Vec<u32> {
         let mut path = Vec::new();
@@ -329,6 +343,15 @@ impl<'s> Analysis<'s> for Uses {
             return Ok(());
         }
         let refused = match (base, held) {
+            // Looking at a token takes nothing: no use on its path took it.
+            (At::Looked, _) => {
+                if held.once()
+                    && let Some(first) = self.first_use(binder, &path)
+                {
+                    fault(check, FaultKind::UsedTwice, Some(first));
+                }
+                return Ok(());
+            }
             (At::Opened { event }, _) => {
                 // Opening a record uses nothing of it: each field is used
                 // through the name the pattern gives it, or by its path. A

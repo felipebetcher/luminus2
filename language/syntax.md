@@ -1037,6 +1037,8 @@ otherwise, as above).
   say which constructor the cell holds.
 - The fields bound are those of `v`, held at `ghost`. A field in the program
   is reached in place by its path, `p.f` ([A variant in a cell](memory.md#a-variant-in-a-cell)).
+  A catch-all branch names the address, the scrutinee as written: in
+  `other { match other { ... } }` the inner `match` is on the address again.
 
 It is one load of the tag and a jump; where `T` keeps no tag, no
 instruction.

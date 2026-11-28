@@ -62,10 +62,20 @@ pub(crate) struct FrameBinder {
 }
 
 /// The frame of a cell type: the parameters a some-type leaves out, then
-/// the fields of its record.
+/// the fields of its record, at the number of its constructor.
 pub(crate) struct Frame {
     pub(crate) parameters: usize,
     pub(crate) binders: Vec<FrameBinder>,
+    pub(crate) constructor: u32,
+}
+
+/// A field of a record in a cell, by the number of its constructor and
+/// its own among the constructor's fields (`language/memory.md`, A
+/// variant in a cell): a record is the case of its one constructor.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct FieldAt {
+    pub constructor: u32,
+    pub field: u32,
 }
 
 /// The cell of a field, as a driver that writes its address reads it.
@@ -146,13 +156,13 @@ impl<'s> Check<'s> {
     pub fn cell_binder_types(
         &mut self,
         of: Value,
-        field: u32,
+        at: FieldAt,
         given: &[Value],
     ) -> Rule<Vec<Value>> {
-        let Some(fresh) = self.frame(of)? else {
+        let Some(fresh) = self.frame_of_constructor(of, at.constructor)? else {
             return Err(Wrong::NotARecord.into());
         };
-        let position = fresh.parameters + field as usize;
+        let position = fresh.parameters + at.field as usize;
         if position >= fresh.binders.len() {
             return Err(Wrong::FieldCount.into());
         }
@@ -164,7 +174,7 @@ impl<'s> Check<'s> {
             values[before] = value;
         }
         values.truncate(position);
-        let Some(frame) = self.frame_from(of, None, &values)? else {
+        let Some(frame) = self.frame_from(of, None, Some(at.constructor), &values)? else {
             return Err(Wrong::NotARecord.into());
         };
         Ok(mentioned
@@ -179,11 +189,11 @@ impl<'s> Check<'s> {
     /// # Errors
     ///
     /// `NotARecord`, `FieldCount`, and the unknown the type waits on.
-    pub fn field_cell(&mut self, of: Value, field: u32) -> Rule<FieldCell> {
-        let Some(frame) = self.frame(of)? else {
+    pub fn field_cell(&mut self, of: Value, at: FieldAt) -> Rule<FieldCell> {
+        let Some(frame) = self.frame_of_constructor(of, at.constructor)? else {
             return Err(Wrong::NotARecord.into());
         };
-        let position = frame.parameters + field as usize;
+        let position = frame.parameters + at.field as usize;
         let Some(&binder) = frame.binders.get(position) else {
             return Err(Wrong::FieldCount.into());
         };
@@ -218,18 +228,33 @@ impl<'s> Check<'s> {
         self.frame_at(of, None)
     }
 
-    /// The frame of a cell type, each binder given the field of `value`,
-    /// a value of the type, or where there is none a new variable.
-    pub(crate) fn frame_at(&mut self, of: Value, value: Option<Value>) -> Rule<Option<Frame>> {
-        self.frame_from(of, value, &[])
+    /// The frame of a cell type at the constructor of that number, each
+    /// binder given a new variable; none where the type has no such
+    /// constructor.
+    pub(crate) fn frame_of_constructor(
+        &mut self,
+        of: Value,
+        constructor: u32,
+    ) -> Rule<Option<Frame>> {
+        self.frame_from(of, None, Some(constructor), &[])
     }
 
     /// The frame of a cell type, each binder given the field of `value`,
-    /// or else the value at its place in `each`, or else a new variable.
+    /// a value of the type, or where there is none a new variable.
+    pub(crate) fn frame_at(&mut self, of: Value, value: Option<Value>) -> Rule<Option<Frame>> {
+        self.frame_from(of, value, None, &[])
+    }
+
+    /// The frame of a cell type, at the constructor of `value`, or else
+    /// the one named, or else the one its type leaves; each binder given
+    /// the field of `value`, or else the value at its place in `each`, or
+    /// else a new variable. None where the value and the constructor
+    /// named differ.
     fn frame_from(
         &mut self,
         of: Value,
         value: Option<Value>,
+        constructor: Option<u32>,
         each: &[Value],
     ) -> Rule<Option<Frame>> {
         // A cell of `Unaligned(R)` is the frame of `R` read through
@@ -248,7 +273,7 @@ impl<'s> Check<'s> {
             }
             None => (of, None, value),
         };
-        let frame = self.frame_of_record(of, value, each)?;
+        let frame = self.frame_of_record(of, value, constructor, each)?;
         match (packed, frame) {
             (Some((former, _)), Some(frame)) => {
                 self.packed_frame(former, frame, packed_value.is_some())
@@ -264,6 +289,7 @@ impl<'s> Check<'s> {
         &mut self,
         of: Value,
         value: Option<Value>,
+        constructor: Option<u32>,
         each: &[Value],
     ) -> Rule<Option<Frame>> {
         let mut binders = Vec::new();
@@ -297,13 +323,23 @@ impl<'s> Check<'s> {
             }
         }
         let parameters = binders.len();
-        let Some((record, _)) = self.record_by_constructor(record_type, record_value)? else {
+        let found = match (record_value, constructor) {
+            (None, Some(named)) => self
+                .record_at_constructor(record_type, named)?
+                .map(|record| (record, named)),
+            _ => self.record_by_constructor(record_type, record_value)?,
+        };
+        let Some((record, number)) = found else {
             return Ok(None);
         };
+        if constructor.is_some_and(|named| named != number) {
+            return Ok(None);
+        }
         let Some(mut telescope) = record.telescope else {
             return Ok(Some(Frame {
                 parameters,
                 binders,
+                constructor: number,
             }));
         };
         let first = telescope.given();
@@ -328,6 +364,7 @@ impl<'s> Check<'s> {
         Ok(Some(Frame {
             parameters,
             binders,
+            constructor: number,
         }))
     }
 
@@ -464,6 +501,7 @@ impl<'s> Check<'s> {
         Ok(Some(Frame {
             parameters: 0,
             binders,
+            constructor: frame.constructor,
         }))
     }
 
@@ -530,12 +568,12 @@ impl<'s> Check<'s> {
     ///
     /// `NotARecord`, `FieldCount`, `NoCell` where the field is erased or
     /// `tracked`, and `CellType` where `cell` is another type.
-    pub(crate) fn cell_stands(&mut self, of: Value, field: u32, cell: Value) -> Rule<()> {
-        let Some(frame) = self.frame(of)? else {
+    pub(crate) fn cell_stands(&mut self, of: Value, at: FieldAt, cell: Value) -> Rule<()> {
+        let Some(frame) = self.frame_of_constructor(of, at.constructor)? else {
             let weak = self.weak_head(of)?;
             return Err(self.refuse(weak, Wrong::NotARecord));
         };
-        let position = frame.parameters + field as usize;
+        let position = frame.parameters + at.field as usize;
         let Some(&binder) = frame.binders.get(position) else {
             return Err(Wrong::FieldCount.into());
         };
@@ -584,7 +622,7 @@ impl<'s> Check<'s> {
         &mut self,
         node: Fresh,
         at: Typed,
-        field: u32,
+        field: FieldAt,
     ) -> Rule<PartStep<FieldAddress>> {
         self.take(&at)?;
         let Some(of) = self.pointed(at.type_())? else {
@@ -607,7 +645,7 @@ pub struct FieldAddress {
     node: Fresh,
     at: Typed,
     of: Value,
-    field: u32,
+    field: FieldAt,
 }
 
 /// The one part the rule of the address of a field asks: the type it
@@ -648,7 +686,16 @@ impl Parts for FieldAddress {
             node,
             pointer,
             None,
-            |builder| builder.primitive(Primitive::FieldAddress(field), type_, &[at]),
+            |builder| {
+                builder.primitive(
+                    Primitive::FieldAddress {
+                        constructor: field.constructor,
+                        field: field.field,
+                    },
+                    type_,
+                    &[at],
+                )
+            },
         )))
     }
 }
@@ -661,7 +708,7 @@ pub enum Piece {
     /// value in the content cut, packed with what it mentions where it
     /// mentions any, none where the cell is empty.
     Cell {
-        field: u32,
+        field: FieldAt,
         cell: FieldCell,
         value: Option<Value>,
     },
@@ -778,18 +825,31 @@ impl<'s> Check<'s> {
     /// `Cut` where the content is no constructor of `Content`, or holds a
     /// token and the part is not the whole; `NotARecord`; `CellType`
     /// where a field mentions another, which is not cut yet.
-    pub fn cut_pieces(&mut self, of: Value, content: Value, whole: bool) -> Rule<Vec<Piece>> {
+    pub fn cut_pieces(
+        &mut self,
+        of: Value,
+        content: Value,
+        constructor: Option<u32>,
+        whole: bool,
+    ) -> Rule<Vec<Piece>> {
         let Some(value) = self.content_value(content)? else {
             return Err(Wrong::Cut.into());
         };
-        let (Some(fresh), Some(frame)) = (self.frame(of)?, self.frame_at(of, value)?) else {
+        let Some(frame) = self.frame_from(of, value, constructor, &[])? else {
             let weak = self.weak_head(of)?;
             return Err(self.refuse(weak, Wrong::NotARecord));
+        };
+        let Some(fresh) = self.frame_of_constructor(of, frame.constructor)? else {
+            return Err(Wrong::Malformed.into());
         };
         let mut pieces = Vec::new();
         for position in frame.parameters..frame.binders.len() {
             let binder = frame.binders[position];
             let field = (position - frame.parameters) as u32;
+            let at = FieldAt {
+                constructor: frame.constructor,
+                field,
+            };
             if self.has_cell(binder)? {
                 let mentioned = self.mentioned_before(&fresh, position)?;
                 let (cell, packed) = if mentioned.is_empty() {
@@ -807,7 +867,7 @@ impl<'s> Check<'s> {
                     (FieldCell::Mentions, self.state.region.tuple(given))
                 };
                 pieces.push(Piece::Cell {
-                    field,
+                    field: at,
                     cell,
                     value: value.map(|_| packed),
                 });
@@ -860,13 +920,13 @@ impl<'s> Check<'s> {
                     FieldCell::Mentions => self.cell_stands(of, field, cell_type)?,
                     FieldCell::None => return Err(Wrong::Cut.into()),
                 }
-                let Some((of, number)) = self.address_of_field(address)? else {
+                let Some((record, named)) = self.address_of_field(address)? else {
                     return Err(Wrong::Cut.into());
                 };
-                if number != field {
+                if named != field {
                     return Err(Wrong::Cut.into());
                 }
-                self.fits_alone(of, at)?;
+                self.fits_alone(record, at)?;
                 self.fits_alone(part, held)?;
                 match (self.content_value(content)?, value) {
                     (Some(None), None) => Ok(()),
@@ -991,7 +1051,7 @@ impl<'s> Check<'s> {
     /// none for any other value (`address_step`).
     pub fn address_of_field(&mut self, address: Value) -> Result<Option<FieldOf>, Wrong> {
         Ok(match self.address_step(address)? {
-            Some((of, AddressStep::Field(field))) => Some((of, field)),
+            Some((of, AddressStep::Field(at))) => Some((of, at)),
             _ => None,
         })
     }
@@ -1018,9 +1078,7 @@ impl<'s> Check<'s> {
         if let Value::Neutral(neutral) = at {
             let node = self.state.region.neutrals[neutral.0];
             let step = match node.elimination {
-                Some(crate::rules::value::Elimination::Address(_, field)) => {
-                    AddressStep::Field(field)
-                }
+                Some(crate::rules::value::Elimination::Address(_, at)) => AddressStep::Field(at),
                 Some(crate::rules::value::Elimination::View(_, values)) => {
                     AddressStep::View { values }
                 }
@@ -1094,10 +1152,10 @@ impl<'s> Check<'s> {
 
     /// Checks that a type stated for the shell of a cut is the shell of
     /// the access: at its cell type, address, content and part, naming in
-    /// `taken`, in order, each token out that is not single, and keeping
-    /// no constructor.
+    /// `taken`, in order, each token out that is not single. What it
+    /// keeps was read off it (`stated_kept`).
     fn shell_stands(&mut self, stated: Value, access: [Value; 4], named: &[Named]) -> Rule<()> {
-        let Some([cell, at, content, part, taken, kept]) = self.shell_parts(stated)? else {
+        let Some([cell, at, content, part, taken, _]) = self.shell_parts(stated)? else {
             return Err(Wrong::Cut.into());
         };
         let [of, address, held, whole] = access;
@@ -1105,9 +1163,6 @@ impl<'s> Check<'s> {
         self.fits_alone(address, at)?;
         self.fits_alone(held, content)?;
         self.fits_alone(whole, part)?;
-        if !matches!(self.constructor_arguments(kept)?, Some((0, _))) {
-            return Err(Wrong::Cut.into());
-        }
         let items = self.named_pieces(taken)?.ok_or(Wrong::Cut)?;
         if items.len() != named.len() {
             return Err(Wrong::Cut.into());
@@ -1198,10 +1253,18 @@ impl<'s> Check<'s> {
         };
         let [of, at, content, part] = parts;
         let whole = self.is_whole(access, part)?;
-        let derived = self.cut_pieces(of, content, whole)?;
         let Value::TupleType(closure) = self.weak_head(stated)? else {
             return Err(Wrong::Cut.into());
         };
+        // A cut whose shell keeps a constructor is the start of it: of the
+        // whole access to an empty cell, into an empty access to each
+        // field of that constructor, its code the store of the tag
+        // (`language/memory.md`, A variant in a cell).
+        let kept = self.stated_kept(closure)?;
+        if kept.is_some() && (!whole || self.content_value(content)? != Some(None)) {
+            return Err(Wrong::Cut.into());
+        }
+        let derived = self.cut_pieces(of, content, kept, whole)?;
         let mut telescope = self.telescope_of(closure)?;
         if telescope.count() as usize != derived.len() + 1 {
             return Err(Wrong::Cut.into());
@@ -1219,6 +1282,41 @@ impl<'s> Check<'s> {
         }
         let shell = self.parameter(&telescope)?;
         self.shell_stands(shell, parts, &named)
+    }
+
+    /// The constructor the shell of a stated cut keeps, its last binder:
+    /// none where it keeps none (`.None`). O(the binders).
+    fn stated_kept(&mut self, closure: crate::rules::value::Closure) -> Rule<Option<u32>> {
+        let mut telescope = self.telescope_of(closure)?;
+        while telescope.given() + 1 < telescope.count() {
+            self.bind(&mut telescope)?;
+        }
+        let shell = self.parameter(&telescope)?;
+        let Some([.., kept]) = self.shell_parts(shell)? else {
+            return Err(Wrong::Cut.into());
+        };
+        self.kept_constructor(kept)
+    }
+
+    /// The number of the constructor a `kept` of a shell names: none for
+    /// `.None`. `Cut` where it is no `Option` of a closed number.
+    ///
+    /// # Errors
+    ///
+    /// `Cut`, and the bound of the check.
+    pub fn kept_constructor(&mut self, kept: Value) -> Rule<Option<u32>> {
+        match self.constructor_arguments(kept)? {
+            Some((0, _)) => Ok(None),
+            Some((1, fields)) => {
+                let number = *fields.last().ok_or(Wrong::Cut)?;
+                match self.closed_natural(number)?.as_deref() {
+                    Some([]) => Ok(Some(0)),
+                    Some(&[word]) => Ok(Some(word)),
+                    _ => Err(Wrong::Cut.into()),
+                }
+            }
+            _ => Err(Wrong::Cut.into()),
+        }
     }
 
     /// A token a move takes is walked where a binder of a token type
@@ -1307,22 +1405,26 @@ impl<'s> Check<'s> {
         self.fits_alone(cell, of)?;
         self.fits_alone(address, at)?;
         self.fits_alone(shell_part, part)?;
-        if !matches!(self.constructor_arguments(kept)?, Some((0, _))) {
-            return Err(Wrong::Mend.into());
-        }
+        let kept = self.kept_constructor(kept)?;
         let whole = self.is_whole(access, part)?;
         let same = self.converts_as_it_stands(content, held)?;
         if !same && !whole {
             return Err(Wrong::Mend.into());
         }
-        let derived = self.cut_pieces(of, content, whole)?;
+        // The mend gives the constructor the shell was cut at and no
+        // other (`language/memory.md`, A variant in a cell).
+        let constructor = match kept {
+            Some(kept) => Some(kept),
+            None => self.content_constructor(of, held)?,
+        };
+        let derived = self.cut_pieces(of, content, constructor, whole)?;
         if derived.len() != count {
             return Err(Wrong::Mend.into());
         }
         // The tokens the shell names, against the fields of its content.
         let named = self.named_pieces(taken)?.ok_or(Wrong::Mend)?;
         let before = match self.content_value(held)? {
-            Some(Some(_)) => self.cut_pieces(of, held, whole)?,
+            Some(Some(_)) => self.cut_pieces(of, held, None, whole)?,
             _ => Vec::new(),
         };
         let mut old_tokens = before.iter().filter_map(|old| match *old {
@@ -1347,6 +1449,23 @@ impl<'s> Check<'s> {
             derived,
             known,
             through: None,
+        })
+    }
+
+    /// The constructor a content of a cell of type `of` is at: of its
+    /// value, or the one its type leaves; none where it is
+    /// `.Uninitialized` or tells none. The mend gives the constructor its
+    /// shell was cut at and no other.
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check, and the unknown the type waits on.
+    pub fn content_constructor(&mut self, of: Value, held: Value) -> Rule<Option<u32>> {
+        Ok(match self.content_value(held)? {
+            Some(Some(value)) => self
+                .frame_at(of, Some(value))?
+                .map(|frame| frame.constructor),
+            _ => None,
         })
     }
 
@@ -1539,7 +1658,7 @@ pub struct Mending {
 /// What a mend through an instance of `Divisible` reads off it: what the
 /// instance tells, and each field the mend takes the token at, with its
 /// cell type.
-type Through = (Divided, Vec<(u32, FieldCell)>);
+type Through = (Divided, Vec<(FieldAt, FieldCell)>);
 
 impl Mending {
     /// How many pieces the mend takes.
@@ -1740,15 +1859,14 @@ type Rule<T> = Result<T, Refusal>;
 /// The number of the constructor a value is of, and its arguments.
 type Constructed = (u32, Vec<Value>);
 
-/// The address a field address is of, and the number of its field.
-type FieldOf = (Value, u32);
+/// The address a field address is of, and its field.
+type FieldOf = (Value, FieldAt);
 
 /// A step of an address (`Check::address_step`).
 #[derive(Clone, Copy, Debug)]
 pub enum AddressStep {
-    /// The address of the field of this number, counted from zero among
-    /// the fields of the record.
-    Field(u32),
+    /// The address of a field of the record of a constructor.
+    Field(FieldAt),
     /// The cell at `index` of the array.
     Cell { index: Value },
     /// The `count` cells of the array from the cell `from`.

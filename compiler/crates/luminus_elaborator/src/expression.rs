@@ -1907,6 +1907,17 @@ pub(crate) fn constructor_field_signs(
     signs_of(check, type_, fields)
 }
 
+/// The fields of the constructor of that number of a type, with the
+/// signs of their binders; none where it has no such constructor.
+pub(crate) fn constructor_field_signs_at(
+    check: &mut Elaborator<'_>,
+    type_: Value,
+    constructor: u32,
+) -> Elab<Option<(luminus_kernel::Fields, Vec<Sign>)>> {
+    let fields = check.fields_at_constructor(type_, constructor)?;
+    signs_of(check, type_, fields)
+}
+
 fn signs_of(
     check: &mut Elaborator<'_>,
     type_: Value,
@@ -2616,6 +2627,17 @@ pub(crate) fn match_on<'s>(
         };
         return postpone(check, step, Some(expected), on, at_node(node));
     }
+    // A `match` on an address takes apart the value in the cell, read for
+    // its tag (`tags.rs`).
+    let (typed, scrutinee_value, address) = match crate::tags::in_cell(check, scrutinee, &typed)? {
+        Some((tag, value)) => {
+            let address = (check.value(&typed)?, typed.type_());
+            check.given_up(typed);
+            (tag, value, Some(address))
+        }
+        None => (typed, scrutinee_value, None),
+    };
+    let scrutinee_type = typed.type_();
     let statement = check.elaboration.statement;
     let rows: Vec<(Node, Node)> = branches
         .filter_map(|branch| statement.branch(branch))
@@ -2634,5 +2656,5 @@ pub(crate) fn match_on<'s>(
         return Ok(cast);
     }
     let value = (typed, scrutinee_value);
-    crate::rows::match_rows(check, node, scrutinee, &rows, value, expected)
+    crate::rows::match_rows(check, node, scrutinee, &rows, value, address, expected)
 }

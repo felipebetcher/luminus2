@@ -2364,8 +2364,10 @@ impl<'s> Check<'s> {
                 | (Some(Elimination::View(_, one)), Some(Elimination::View(_, other))) => {
                     one.count == other.count
                 }
-                (Some(Elimination::Project(one)), Some(Elimination::Project(other)))
-                | (Some(Elimination::Address(_, one)), Some(Elimination::Address(_, other))) => {
+                (Some(Elimination::Project(one)), Some(Elimination::Project(other))) => {
+                    one == other
+                }
+                (Some(Elimination::Address(_, one)), Some(Elimination::Address(_, other))) => {
                     one == other
                 }
                 _ => false,

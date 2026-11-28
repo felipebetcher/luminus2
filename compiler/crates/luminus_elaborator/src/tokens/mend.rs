@@ -36,14 +36,16 @@ pub(super) fn mended_at(
     let Some(shell) = shell else {
         return Ok(None);
     };
-    let Some([of, at, held_content, part, taken, _]) = check.shell_parts(shell.type_)? else {
+    let Some([of, at, held_content, part, taken, kept]) = check.shell_parts(shell.type_)? else {
         return Ok(None);
     };
     let access_type = memory_value(check, Role::Access, &[of, at, held_content, part])?
         .ok_or(luminus_kernel::Wrong::Malformed)?;
     let whole = check.is_whole(access_type, part)?;
     // The pieces of the cut of what the shell holds, each found.
-    let old = crate::heads::cut_pieces(check, of, held_content, whole)??;
+    // A shell that keeps a constructor was started at it.
+    let kept = crate::heads::kept_constructor(check, kept)?;
+    let old = crate::heads::cut_pieces(check, of, held_content, kept, whole)??;
     let named = named_tokens(check, taken)?;
     let mut found = Vec::with_capacity(old.len());
     let mut named = named.into_iter();
@@ -52,6 +54,9 @@ pub(super) fn mended_at(
     // Whether a cell that held a value of the shell's content is empty
     // now: no record of the fields as they are is then whole.
     let mut emptied_since = false;
+    // Whether every piece is an empty cell now: the whole is then
+    // `.Uninitialized` (`language/memory.md`, A variant in a cell).
+    let mut all_empty = true;
     for piece in &old {
         match *piece {
             luminus_kernel::Piece::Cell { field, value, cell } => {
@@ -64,6 +69,7 @@ pub(super) fn mended_at(
                     return Err(luminus_kernel::Wrong::Malformed.into());
                 };
                 let now = crate::heads::content_value(check, content)?;
+                all_empty &= matches!(now, Some(None));
                 match (now, value) {
                     (Some(None), None) => {}
                     (Some(Some(now)), Some(was)) if check.converts_as_it_stands(now, was)? => {}
@@ -79,7 +85,7 @@ pub(super) fn mended_at(
                             }
                             _ => now,
                         };
-                        changed.push((field, now));
+                        changed.push((field.field, now));
                     }
                     (Some(None), Some(_)) => {
                         same_content = false;
@@ -95,6 +101,7 @@ pub(super) fn mended_at(
                 scaled,
                 ..
             } => {
+                all_empty = false;
                 let type_ = crate::pieces::token_type(check, type_, scaled, part)?;
                 let token = if single {
                     token_of_type(check, type_)?
@@ -113,11 +120,12 @@ pub(super) fn mended_at(
     let content = match asked {
         Some(content) => content,
         None if same_content => held_content,
+        None if all_empty && whole => crate::pieces::content(check, of, None)?,
         _ => {
             let before = crate::heads::content_value(check, held_content)?.flatten();
             let record = match emptied_since {
                 true => None,
-                false => crate::pieces::record_of(check, node, of, before, &changed)?,
+                false => crate::pieces::record_of(check, node, of, (before, kept), &changed)?,
             };
             let Some(record) = record else {
                 return Err(check.elaboration.error_found_by(
@@ -140,9 +148,21 @@ pub(super) fn mended_at(
             Message::new("a record held below part 1 is not changed: its mend asks part 1"),
         ));
     }
+    // A variant is mended to the constructor its shell was cut at and no
+    // other (`language/memory.md`, A variant in a cell).
+    let constructor = match kept {
+        Some(kept) => Some(kept),
+        None => crate::heads::content_constructor(check, of, held_content)?,
+    };
+    let asked_constructor = crate::heads::content_constructor(check, of, content)?;
+    if let (Some(cut), Some(asked)) = (constructor, asked_constructor)
+        && cut != asked
+    {
+        return Err(content_differs(check, node, content, held_content, &shell));
+    }
     // A piece asked empty that holds a value of class `free` is
     // forgotten first.
-    let new = crate::heads::cut_pieces(check, of, content, whole)??;
+    let new = crate::heads::cut_pieces(check, of, content, constructor, whole)??;
     let mut pieces = Vec::with_capacity(found.len());
     for (piece, held) in new.into_iter().zip(found) {
         let held = match piece {

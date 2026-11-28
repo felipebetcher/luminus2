@@ -973,7 +973,7 @@ impl Freezer<'_> {
             }
             Tag::Primitive => {
                 word(extra[0], 0);
-                for &part in &extra[3..3 + extra[2] as usize] {
+                for &part in &extra[4..4 + extra[3] as usize] {
                     word(part, 0);
                 }
             }
@@ -1293,8 +1293,8 @@ impl Freezer<'_> {
             Tag::Primitive => {
                 let type_ = self.copied(piece, extra[0], 0);
                 (height, range) = (self.height(type_), self.range(type_, 0));
-                self.to.extra.extend([type_, extra[1], extra[2]]);
-                for &part in &extra[3..3 + extra[2] as usize] {
+                self.to.extra.extend([type_, extra[1], extra[2], extra[3]]);
+                for &part in &extra[4..4 + extra[3] as usize] {
                     let part = self.copied(piece, part, 0);
                     height = height.max(self.height(part));
                     range = range.max(self.range(part, 0));

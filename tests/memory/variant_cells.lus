@@ -1,0 +1,88 @@
+// memory.md, A variant in a cell; syntax.md, A `match` on an address.
+(Pointer, Access) = std.memory;
+
+Seat = type { Empty, Taken(guest: u64, since: u64) };
+
+// In the branch `.Taken` of a `match` on `p`, the cell is the record of
+// `.Taken`: `p.guest` reads its field through the access cut at `.Taken`,
+// and the access is mended where the result asks it whole.
+guest_of = function (p: Pointer(Seat), v: ghost Seat, held: Access(p, v, part = _)) -> (got: u64, held = _) {
+    got = match p {
+        .Empty { 0 }
+        .Taken { p.guest }
+    };
+    (got = got)
+};
+
+// Two fields of `.Taken`, each through its cell.
+both = function (p: Pointer(Seat), v: ghost Seat, held: Access(p, v)) -> (got: (first: u64, second: u64), held = _) {
+    got: (first: u64, second: u64) = match p {
+        .Empty { (first = 0, second = 0) }
+        .Taken { (first = p.guest, second = p.since) }
+    };
+    (got = got)
+};
+
+// `p.f.pointer` names the field of the constructor of the branch.
+guest_address = function (p: Pointer(Seat), other: Pointer(u64), v: ghost Seat, held: Access(p, v))
+    -> (at: Pointer(u64), held = _) {
+    at = match p {
+        .Empty { other }
+        .Taken { p.guest.pointer }
+    };
+    (at = at)
+};
+
+// Where no token states a constructor, no field of a variant is named.
+nowhere = function (p: Pointer(Seat)) -> Pointer(u64) { p.guest.pointer }; //~ ERROR LUS2011
+
+// A `match` on an address reads the tag through a token at the cell.
+no_token = function (p: Pointer(Seat)) -> u64 {
+    match p { //~ ERROR LUS4018
+        .Empty { 0 }
+        .Taken { 1 }
+    }
+};
+
+// The type in the cell has constructors to look at.
+not_a_type = function (at: Pointer(u64), v: ghost u64, held: Access(at, v)) -> (n: u64, held = _) {
+    match at { .Some { (n = 0) } } //~ ERROR LUS2013
+};
+
+// With the access cut, the tag is read through the shell, where the
+// layout keeps it at offset 0 and no field covers it.
+#[tag(u8)]
+Slot = type { Free, Used(n: u64, m: u64) };
+tag_through_shell = function (p: Pointer(Slot), held: Access(p, Slot.Used(n = 1, m = 2))) -> (got: u64, held: Access(p, _)) {
+    mutable p.n = 5;
+    got = match p {
+        .Free { 0 }
+        .Used { 1 }
+    };
+    (got = got, held = _)
+};
+
+// At the niche shape the tag is in the bytes of a field, which the cut
+// gave away: no tag is read through the shell.
+Link = type { End, Next(at: Pointer(u64)) };
+niche_through_shell = function (p: Pointer(Link), q: Pointer(u64), held: Access(p, Link.Next(at = q))) -> (got: u64, held: Access(p, _)) {
+    mutable p.at = q;
+    got = match p { //~ ERROR LUS4018
+        .End { 0 }
+        .Next { 1 }
+    };
+    (got = got, held = _)
+};
+
+// After a write of `.Taken(...)`, the access states `.Taken`: a field of
+// it is written in place, and the mend gives `.Taken` and no other.
+written = function (p: Pointer(Seat), held: Access(p, .Uninitialized)) -> (held: Access(p, Seat.Taken(guest = 2, since = 3))) {
+    mutable p.dereference = .Taken(guest = 1, since = 3);
+    mutable p.guest = 2;
+    (held = _)
+};
+other_constructor = function (p: Pointer(Seat), held: Access(p, .Uninitialized)) -> (held: Access(p, Seat.Empty)) {
+    mutable p.dereference = .Taken(guest = 1, since = 3);
+    mutable p.guest = 2;
+    (held = _) //~ ERROR LUS3002
+};
