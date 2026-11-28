@@ -800,6 +800,16 @@ fn search(
     opened: &Opened,
     hypotheses: &[(Value, Value)],
 ) -> Elab<Searched> {
+    // Two sides that convert are one: `.Reflexivity`, as a proof written
+    // by hand is, whatever the closure reads of them.
+    if let Goal::Equal { left, right, .. } = opened.goal
+        && check.converts_as_it_stands(left, right)?
+    {
+        return Ok(Searched::Found(
+            Vec::new(),
+            Part::Value(reflexivity(check, lemmas, opened)?),
+        ));
+    }
     let mut reader = new_reader(check);
     let goal = match opened.goal {
         Goal::Equal { of, left, right } => {

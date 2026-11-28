@@ -81,3 +81,22 @@ narrower = function (at: Pointer(u32), aligned: Aligned(u16, at), access: Access
     drop(at = at_offset(bytes_of(at = at), 2, count = 2));
     got
 };
+
+(address) = std.memory;
+(freeze_bytes, piece, numbers, value, value_piece) = std.bytes;
+// `freeze_bytes` over the bytes of a cell that holds an address leaves, at
+// each byte that was a piece of it, the number of that piece, which
+// `value_piece` names (`language/proofs.md`, The number of a piece).
+frozen_piece = function (of: Pointer(u64), at: Pointer(Pointer(u64)), access: Access(at, of))
+    -> (
+        values: List(u8),
+        long: length(numbers(values)) == 8,
+        access: Access(bytes_of(at = at), contents(numbers(values))),
+        left: content_at(contents(numbers(values)), 0) == .Initialized(number(n = value(b = piece(of, 0)))),
+        low: natural(value(b = piece(of, 0))) == natural_total_remainder(natural(address(at = of)), 256),
+    ) {
+    (values, long, stays, pieces, access) = freeze_bytes(count = 8, at = bytes_of(at = at));
+    left = pieces(i = 0, of = of, k = 0, was = _);
+    low = value_piece(of = of, k = 0, below = _);
+    (values, long, access, left, low)
+};
