@@ -243,6 +243,16 @@ pub(crate) fn may_reserve(check: &Elaborator<'_>) -> bool {
         && crate::front::statement_began(check).is_some()
 }
 
+/// The moves of a request kept until what it waits on is solved
+/// (`keep_moves`): the two names the statement reserved for them opens
+/// into, the token and what the moves leave; the unknown their part is;
+/// and the event of the log their part stands at.
+pub(crate) struct MovesKept {
+    pub(crate) names: [luminus_kernel::Local; 2],
+    pub(crate) until: Unknown,
+    pub(crate) mark: Option<u32>,
+}
+
 /// Keeps the moves of a request until `on` is solved, in a statement
 /// reserved in front of the statement in work, of the tuple type `moves`
 /// says (`tokens/waiting.rs`), opened at once into a name for each of its
@@ -255,7 +265,7 @@ pub(crate) fn keep_moves<'s>(
     moves: crate::tokens::Moves,
     on: Unknown,
     at: At,
-) -> Elab<Option<([luminus_kernel::Local; 2], Unknown, Option<u32>)>> {
+) -> Elab<Option<MovesKept>> {
     let Some(statement) = crate::front::statement_began(check).filter(|_| may_reserve(check))
     else {
         return Ok(None);
@@ -301,7 +311,11 @@ pub(crate) fn keep_moves<'s>(
         on,
         Waiting::new(Waits::Walk(Box::new(walk)), place, refined),
     );
-    Ok(Some(([token, rest], placeholder, mark)))
+    Ok(Some(MovesKept {
+        names: [token, rest],
+        until: placeholder,
+        mark,
+    }))
 }
 
 /// What a part that waits does for itself where its statement or its

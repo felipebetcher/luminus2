@@ -999,7 +999,7 @@ pub(crate) fn answered_last(
         }
         Some((_, Answer::Waits)) => {
             let later = index::later(check);
-            let stands = later.clone();
+            let stands = later;
             let type_ = parameter.expected.type_();
             let (request, typed) = crate::expression::unknown_at(
                 check,

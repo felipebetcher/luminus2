@@ -143,7 +143,11 @@ pub(super) fn deferred(
         expected,
         from,
     };
-    let Some(([token_name, rest], until, mark)) = crate::walk::keep_moves(check, moves, on, at)?
+    let Some(crate::walk::MovesKept {
+        names: [token_name, rest],
+        until,
+        mark,
+    }) = crate::walk::keep_moves(check, moves, on, at)?
     else {
         return Err(crate::unify::waits_not_yet(check, on, at));
     };
@@ -233,7 +237,7 @@ pub(crate) fn moves_written(check: &mut Elaborator<'_>, moves: Moves) -> Elab<Ty
             types.push(held.type_);
         }
         let rest = tuple_type_of(check, &types)?;
-        let mut fields = vec![Some(token), None];
+        let mut fields = [Some(token), None];
         crate::call::tupled(check, expected, 2, |check, parameter| {
             match fields[parameter.position].take() {
                 Some(token) => {
@@ -414,18 +418,20 @@ pub(super) fn claimed_by_type(
     let Some(on) = check.waits_on(type_)? else {
         return Ok(());
     };
-    let defaulted = crate::elaboration::unknowns(check).get(on).is_some_and(|entry| {
-        matches!(
-            entry.role,
-            crate::unknowns::Purpose::Binder {
-                default: Some(_),
-                ..
-            } | crate::unknowns::Purpose::Token {
-                default: Some(_),
-                ..
-            }
-        )
-    });
+    let defaulted = crate::elaboration::unknowns(check)
+        .get(on)
+        .is_some_and(|entry| {
+            matches!(
+                entry.role,
+                crate::unknowns::Purpose::Binder {
+                    default: Some(_),
+                    ..
+                } | crate::unknowns::Purpose::Token {
+                    default: Some(_),
+                    ..
+                }
+            )
+        });
     if !defaulted {
         return Ok(());
     }
