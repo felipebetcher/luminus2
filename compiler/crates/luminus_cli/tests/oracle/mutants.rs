@@ -263,7 +263,8 @@ pub enum Operator {
     UnheldToken,
     /// A variable bound by a lambda that runs is, at one place, a
     /// variable of the program around the lambda, of the same closed
-    /// type, whose values exist where code runs.
+    /// type, whose values exist where code runs, which no branch around
+    /// may refine.
     Capture,
     /// A field of a constructor that mentions its own former mentions it
     /// to the left of an arrow, where no argument of a declared former
@@ -1684,11 +1685,14 @@ fn variable(block: &Block, seen: &Seen<'_>, found: &mut Vec<Mutant>, members: &m
                 Edit::Variable(*index),
             );
         }
-        // Bound by the innermost lambda, and the other around it.
+        // Bound by the innermost lambda, and the other around it, which
+        // no branch around refines: one refined to a constructor is read
+        // through it, and one of no field holds no value to capture.
         if seen.lambdas >= 2
             && holds_at_run(block, other_type)
             && variable.entry.lambdas + 1 == seen.lambdas
             && near.lambdas + 1 < seen.lambdas
+            && !may_refine(block, &seen.refining, near)
         {
             term(
                 found,
