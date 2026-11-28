@@ -1044,8 +1044,8 @@ pub(super) fn contradicts(check: &mut Elaborator<'_>, node: Node) -> Elab<bool> 
     Ok(decided)
 }
 
-/// Cuts an access in scope whose content holds, in a field, a token of
-/// the former `head`: whether one was cut.
+/// Cuts an access in scope whose content holds, in a field at any depth,
+/// a token of the former `head`: whether one was cut.
 pub(super) fn opened_content(check: &mut Elaborator<'_>, node: Node, head: &Head) -> Elab<bool> {
     let Some(access) = role_head(check, Role::Access) else {
         return Ok(false);
@@ -1063,9 +1063,20 @@ pub(super) fn opened_content(check: &mut Elaborator<'_>, node: Node, head: &Head
             continue;
         };
         let mut holds = false;
+        // A token of the former in a field, at any depth of the fields
+        // the search reaches (`reaches`): what comes out of the cut is a
+        // candidate by its path, or an access to the cell of a field,
+        // cut in turn (`find_among`, one cut at a time).
         for piece in pieces {
-            if let luminus_kernel::Piece::Token { type_, .. } = piece
-                && token_head(check, type_)?.as_ref() == Some(head)
+            let type_ = match piece {
+                luminus_kernel::Piece::Token { type_, .. } => Some(type_),
+                luminus_kernel::Piece::Cell {
+                    value: Some(value), ..
+                } => check.type_of_value(value)?,
+                luminus_kernel::Piece::Cell { value: None, .. } => None,
+            };
+            if let Some(type_) = type_
+                && reaches(check, type_, head, &mut Vec::new())?
             {
                 holds = true;
             }
