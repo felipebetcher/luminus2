@@ -942,7 +942,9 @@ that change the same mechanism or the same large file:
 
 Up to three units run at once, never two of one lane (`units.md`), so
 at most one of each. Within a lane a unit starts when the one before it
-has landed and its needs, named in brackets, have landed. Done, and so
+and its needs, named in brackets, have landed, or when the coordinator
+has it build on their branch (`units.md`, A unit may build on another
+unit's branch). Done, and so
 out of the lanes: units with no section left.
 
 1. **Tokens and memory,** in trails that do not wait for each other:
