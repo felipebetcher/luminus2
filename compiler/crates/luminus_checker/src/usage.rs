@@ -17,6 +17,7 @@ use luminus_rules::{Fault, FaultKind, Wrong};
 
 use crate::elaboration::Elaborator;
 use crate::names::{At, Place};
+use crate::printer::Says;
 
 /// The code of a fault.
 pub(crate) fn code(kind: FaultKind) -> Code {
@@ -238,8 +239,8 @@ pub(crate) enum Stopped<'a> {
 /// given, with what stopped it as `name` and, where a call stopped it,
 /// the call as `call`. Every writer of LUS2029 goes through it, so each
 /// carries the same data.
-pub(crate) fn stuck(
-    check: &mut Elaborator<'_>,
+pub(crate) fn stuck<'s, C: Says<'s>>(
+    check: &mut Elaborator<'s, C>,
     place: Place,
     message: &'static str,
     stopped: Stopped<'_>,
@@ -281,7 +282,7 @@ fn note(kind: FaultKind) -> &'static str {
 
 /// The local of a fault as the source names it, with the fields of the
 /// path.
-fn named(check: &mut Elaborator<'_>, fault: &Fault) -> String {
+fn named<'s, C: Says<'s>>(check: &mut Elaborator<'s, C>, fault: &Fault) -> String {
     let Some(local) = fault.local else {
         return String::new();
     };
@@ -316,7 +317,10 @@ fn named(check: &mut Elaborator<'_>, fault: &Fault) -> String {
 const RESULT_HAS_NO_LAYOUT: &str = "the result of this function is in the program, and its type has no layout here: hold it behind a `Pointer`, or give it a type whose size is known";
 
 /// What stopped a part the checker computes, in words.
-fn stuck_at(check: &mut Elaborator<'_>, stuck: Option<luminus_rules::StuckAt>) -> String {
+fn stuck_at<'s, C: Says<'s>>(
+    check: &mut Elaborator<'s, C>,
+    stuck: Option<luminus_rules::StuckAt>,
+) -> String {
     match stuck {
         Some(luminus_rules::StuckAt::Local(local)) => {
             let run = &check.elaboration;
@@ -339,7 +343,11 @@ fn stuck_at(check: &mut Elaborator<'_>, stuck: Option<luminus_rules::StuckAt>) -
 /// Writes what the classes and the count of uses refused of a statement
 /// or of the block where it ends (`Check::statement_ends`,
 /// `Check::block_ends`), or blames at `whole` why they could not say.
-pub(crate) fn said(check: &mut Elaborator<'_>, faults: Result<Vec<Fault>, Wrong>, whole: At) {
+pub(crate) fn said<'s, C: Says<'s>>(
+    check: &mut Elaborator<'s, C>,
+    faults: Result<Vec<Fault>, Wrong>,
+    whole: At,
+) {
     match faults {
         Ok(faults) => {
             let whole = check.elaboration.place(whole);
@@ -353,7 +361,7 @@ pub(crate) fn said(check: &mut Elaborator<'_>, faults: Result<Vec<Fault>, Wrong>
 
 /// Writes what the classes and the count of uses refused. A fault with
 /// no place of its own is said at `whole`.
-fn report(check: &mut Elaborator<'_>, faults: Vec<Fault>, whole: Place) {
+fn report<'s, C: Says<'s>>(check: &mut Elaborator<'s, C>, faults: Vec<Fault>, whole: Place) {
     for fault in faults {
         let place = Place::of_spot(fault.place).unwrap_or(whole);
         if fault.kind == FaultKind::Stuck {

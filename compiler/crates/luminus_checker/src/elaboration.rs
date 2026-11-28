@@ -83,20 +83,26 @@ use luminus_structures::Map;
 /// checker runs code of its own inside is a method here, which opens
 /// it, runs the code and closes it with what the code answered, so it is
 /// closed on every path.
-pub(crate) struct Elaborator<'s> {
-    pub(crate) check: Check<'s>,
+///
+/// Once the block's check ended, the walk is done and the checker holds
+/// the check that ended in its place (`Judged`), which it reads to say
+/// what the judgments where the block ends refused and writes nothing of:
+/// a function that says a refusal reads the check through `Reads`, and
+/// so says it of either.
+pub(crate) struct Elaborator<'s, C = Check<'s>> {
+    pub(crate) check: C,
     pub(crate) elaboration: Elaboration<'s>,
 }
 
-impl<'s> std::ops::Deref for Elaborator<'s> {
-    type Target = Check<'s>;
+impl<C> std::ops::Deref for Elaborator<'_, C> {
+    type Target = C;
 
     fn deref(&self) -> &Self::Target {
         &self.check
     }
 }
 
-impl std::ops::DerefMut for Elaborator<'_> {
+impl<C> std::ops::DerefMut for Elaborator<'_, C> {
     fn deref_mut(&mut self) -> &mut Self::Target {
         &mut self.check
     }
@@ -270,7 +276,9 @@ impl<'s> Elaborator<'s> {
 /// short of what the rules made. An entry made in the scope of another
 /// is of the other's statement and place; any other is of where the walk
 /// stands, at the place the rules say. O(1) beside the entries made.
-pub(crate) fn unknowns<'c, 's>(check: &'c mut Elaborator<'s>) -> &'c mut Unknowns<'s> {
+pub(crate) fn unknowns<'c, 's, C: luminus_rules::Reads<'s>>(
+    check: &'c mut Elaborator<'s, C>,
+) -> &'c mut Unknowns<'s> {
     for made in check.take_made() {
         let environment = check.writer().environment_now();
         let run = &mut check.elaboration;
@@ -1373,7 +1381,11 @@ pub(crate) fn passed(what: &str, budget: Budget) -> Message {
 
 /// The error of a rule that refused, at the place blamed: its code by the
 /// rule, and what it waits on as a thing that cannot be inferred.
-pub(crate) fn blame(check: &mut Elaborator<'_>, stop: Stop, at: At) -> Stop {
+pub(crate) fn blame<'s, C: crate::printer::Says<'s>>(
+    check: &mut Elaborator<'s, C>,
+    stop: Stop,
+    at: At,
+) -> Stop {
     let Stop::Refusal(refusal) = stop else {
         return stop;
     };

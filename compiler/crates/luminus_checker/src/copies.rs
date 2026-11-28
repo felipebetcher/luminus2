@@ -18,7 +18,10 @@ use crate::elaboration::Elaborator;
 /// Says what stops each copy the block demanded, as the rules walked them
 /// where it ends (`Check::block_ends`), and keeps each C function a copy
 /// calls for the table of the run.
-pub(crate) fn said(check: &mut Elaborator<'_>, walked: &Result<CopiesWalked, Wrong>) {
+pub(crate) fn said<'s, C: crate::printer::Says<'s>>(
+    check: &mut Elaborator<'s, C>,
+    walked: &Result<CopiesWalked, Wrong>,
+) {
     let (stopped, crossed) = match walked {
         Ok(walked) => (walked.stopped.clone(), walked.crossed.clone()),
         Err(wrong) => {

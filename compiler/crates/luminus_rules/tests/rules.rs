@@ -553,12 +553,12 @@ fn a_block_with_an_entry_open_does_not_freeze() {
     };
     // Admitted, it is not: it freezes only once what it left open is
     // given up, and stands nowhere.
-    let mut admitted = with_an_entry();
-    let end = admitted.block_ends();
-    let (frozen, _) = admitted.admit(end, &mut Admissions::default(), &[]);
+    let (frozen, _) = with_an_entry()
+        .block_ends()
+        .admit(&mut Admissions::default(), &[]);
     assert!(frozen.is_ok_and(|frozen| frozen.shown.admitted.is_err()));
     // Given up, it freezes, and is not admitted.
-    let (frozen, _) = with_an_entry().end_given_up(&[]);
+    let (frozen, _) = with_an_entry().block_ends().give_up(&[]);
     assert!(frozen.is_ok_and(|frozen| frozen.shown.admitted.is_err()));
 }
 

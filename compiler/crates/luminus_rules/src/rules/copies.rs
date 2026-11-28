@@ -137,6 +137,7 @@ pub type Stopped = (CopyFails, Option<luminus_terms::Member>, Spot);
 
 /// What the copies a block demanded gave: each that stopped, and each
 /// declared function they call, as it crosses.
+#[derive(Clone)]
 pub struct CopiesWalked {
     pub stopped: Vec<Stopped>,
     /// Each declared function a copy calls, with the place of the call

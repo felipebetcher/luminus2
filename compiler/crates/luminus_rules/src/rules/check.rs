@@ -116,7 +116,7 @@ impl<'s> Check<'s> {
     /// A check of the block in work `work`, that uses the memory of a
     /// region, emptied first. It keeps each fact about levels the rules
     /// ask, with whoever finds the ranks, and the block states the
-    /// levels it kept where it is admitted (`ends.rs`, `admit`).
+    /// levels it kept where it is admitted (`ends.rs`, `Judged::admit`).
     pub fn new(
         work: Writer<'s>,
         region: Region,
@@ -378,12 +378,6 @@ impl<'s> Check<'s> {
     #[must_use]
     pub fn sites_made(&self) -> &[(luminus_terms::Site, Spot)] {
         &self.sites_made
-    }
-
-    /// The sites made, as `sites_made`, taken: what the walk of the block
-    /// in work made once it is done.
-    pub fn take_sites(&mut self) -> Vec<(luminus_terms::Site, Spot)> {
-        std::mem::take(&mut self.sites_made)
     }
 
     /// Gives the rules of computation in force for the block in work,

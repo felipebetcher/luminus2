@@ -3,10 +3,11 @@
 The source into terms. It searches and proposes: it runs the rules with unknowns over the block it is writing, and that run is the
 one check of the block. Each statement ends in the rules, given the
 bodies it wrote (`Check::statement_ends`), and the block too: the rules
-run every judgment it owes there (`Check::block_ends`), the checker says
-what they refused, and the rules freeze and admit it
-(`Check::admit`), or the checker ends it as given up where it said an
-error (`Check::end_given_up`): nothing walks it again. It reads the
+run every judgment it owes there (`Check::block_ends`), which takes the
+check, the checker says what they refused, reading the check that
+ended (`Judged`, `Reads`), and the rules freeze and admit it
+(`Judged::admit`), or the checker gives it up where it said an error
+(`Judged::give_up`): nothing walks it again. It reads the
 writer of the block and writes through the rules alone. It holds no rule of the
 language and writes no term: each part it hands a rule is a `Typed` a
 rule answered, at an `Expected` a rule made, and the rule writes the

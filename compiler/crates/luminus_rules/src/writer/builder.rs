@@ -28,15 +28,7 @@ pub struct Writer<'s> {
     stated: luminus_structures::Map<Target, Term>,
     /// The members a statement that failed left (`fail`).
     failed: Vec<Member>,
-    /// How many times something was stated of a member or an unknown
-    /// was given a value (`changes`).
-    changes: u64,
-    /// The writer among those of the process (`serial`).
-    serial: u64,
 }
-
-/// The serial the next writer made has.
-static WRITERS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 /// What the rules ask of the writer of the block in work.
 impl<'s> Writer<'s> {
@@ -45,12 +37,10 @@ impl<'s> Writer<'s> {
     }
 
     pub(crate) fn take_back(&mut self, unknown: Unknown) {
-        self.changes += 1;
         self.builder.unsolve(unknown);
     }
 
     pub(crate) fn fill(&mut self, unknown: Unknown, value: Term) {
-        self.changes += 1;
         self.builder.solve(unknown, value);
     }
 
@@ -191,8 +181,6 @@ impl<'s> Writer<'s> {
             environment: Environment::EMPTY,
             stated: luminus_structures::Map::default(),
             failed: Vec::new(),
-            changes: 0,
-            serial: WRITERS.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
         }
     }
 
@@ -248,60 +236,39 @@ impl<'s> Writer<'s> {
         &self.failed
     }
 
-    /// How many times something was stated of a member or an unknown
-    /// was given a value: what the judgments where the block ends read
-    /// is what stood at that count (`Check::admit`).
-    pub(crate) fn changes(&self) -> u64 {
-        self.changes
-    }
-
-    /// The writer among those of the process: what the judgments where
-    /// a block ends answered is of one writer (`Check::admit`).
-    pub(crate) fn serial(&self) -> u64 {
-        self.serial
-    }
-
     pub(crate) fn state_gives_proof(&mut self, member: Member, gives_proof: bool) {
-        self.changes += 1;
         self.builder.state_gives_proof(member, gives_proof);
     }
 
     pub(crate) fn state_budget(&mut self, member: Member, budget: std::num::NonZeroU64) {
-        self.changes += 1;
         self.builder.state_budget(member, budget);
     }
 
     pub(crate) fn state_only_when_closed(&mut self, member: Member) {
-        self.changes += 1;
         self.builder.state_only_when_closed(member);
     }
 
     /// States that a former declares a log (`TermBuilder::state_log`).
     pub(crate) fn state_log(&mut self, former: Member, log: luminus_terms::Log) {
-        self.changes += 1;
         self.builder.state_log(former, log);
     }
 
     pub(crate) fn state_known(&mut self, member: Member, known: Option<Known>) {
-        self.changes += 1;
         self.builder.state_known(member, known);
     }
 
     pub(crate) fn close_cycle(&mut self, cycle: &[luminus_terms::Ending<'_>]) {
-        self.changes += 1;
         self.builder.close_cycle(cycle);
     }
 
     /// Declares a member ahead of its body, of a type a rule typed.
     pub(crate) fn declare(&mut self, member: Member, type_: &Typed) {
-        self.changes += 1;
         self.builder.declare_ahead(member, type_.term);
     }
 
     /// The body of a member declared ahead, a term a rule typed; or the
     /// new body of a definition, at its type (`TermBuilder::rewrite_body`).
     pub(crate) fn define(&mut self, member: Member, body: &Typed) {
-        self.changes += 1;
         match self.builder.declaration(member) {
             Some(Declaration::Declared { type_ }) => self.builder.define(member, type_, body.term),
             _ => self.builder.rewrite_body(member, body.term),
@@ -319,7 +286,6 @@ impl<'s> Writer<'s> {
         variadic: Option<u32>,
         (polarities, depth): (luminus_terms::Polarities, Option<u8>),
     ) {
-        self.changes += 1;
         self.builder
             .external_held(member, type_.term, mark, variadic, polarities, depth);
     }
@@ -330,7 +296,6 @@ impl<'s> Writer<'s> {
     /// field, which is closed. It is the recovery after an error, and the
     /// block is not admitted.
     pub(crate) fn fail(&mut self, member: Member, closed: bool) {
-        self.changes += 1;
         if !self.failed.contains(&member) {
             self.failed.push(member);
         }
@@ -356,18 +321,15 @@ impl<'s> Writer<'s> {
         parameters: u32,
         tag: Option<luminus_terms::TagWidth>,
     ) {
-        self.changes += 1;
         self.builder.former(member, type_.term, parameters, tag);
     }
 
     /// A constructor of a former, of a type a rule typed.
     pub(crate) fn constructor(&mut self, member: Member, former: Member, type_: &Typed) {
-        self.changes += 1;
         self.builder.constructor(member, former, type_.term);
     }
 
     pub(crate) fn set_acts(&mut self, member: Member, acts: Acts) {
-        self.changes += 1;
         self.builder.set_acts(member, acts);
     }
 

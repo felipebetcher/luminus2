@@ -2,7 +2,7 @@
 //! the block of each shape.
 //!
 //! A block stands when the check that wrote it ends with every judgment
-//! it owes standing (`ends.rs`, `Check::admit`). What is admitted here is held
+//! it owes standing (`ends.rs`, `Judged::admit`). What is admitted here is held
 //! against what the check kept, and nothing is walked again: every block
 //! it imports stood; what it states it read in a role is the member the
 //! rows of its scope answer, for every row its rules asked; and the
@@ -121,7 +121,7 @@ fn role_of(lemma: &Arc<Block>, member: Member) -> Option<(Stating, Option<Symbol
 }
 
 /// A block of the run that stood. Only `Admissions` makes one, from a
-/// check that ended (`Check::admit`, `Check::shape_apart`).
+/// check that ended (`Judged::admit`, `Check::shape_apart`).
 #[derive(Clone, Debug)]
 pub struct Admitted {
     block: Arc<Block>,
@@ -258,7 +258,7 @@ impl Admissions {
     }
 
     /// Admits a block its check wrote, once every judgment it owes where
-    /// it ends stood (`ends.rs`, `Check::admit`): every block it imports
+    /// it ends stood (`ends.rs`, `Judged::admit`): every block it imports
     /// is admitted; each member it states it read in a role is the one
     /// the rows of its scope (`rows`) answer, for every row its rules
     /// asked (`asked`); it states what the check kept of its levels,

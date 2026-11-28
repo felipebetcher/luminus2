@@ -41,13 +41,15 @@ freezes one. An `Admitted` is a block that stood, and only the rules
 make one, from a check that ended (`luminus_rules`, `ends.rs`): each
 statement ended in the rules with the bodies it wrote
 (`Check::statement_ends`); where the block ends the rules ran, once,
-every judgment it owes there (`Check::block_ends`); and the check is
-given, by value, with what those answered to `Check::admit`, which
-refuses a block where one refused, where something changed since, or
-where a statement that failed left a member, and otherwise freezes it
-and admits it by what the check kept against what the block states, by
-lookups and with no walk of the terms (`admitted.rs`). A block the
-checker said an error about ends as given up (`Check::end_given_up`). Every block the block imports
+every judgment it owes there (`Check::block_ends`), which takes the
+check and gives back a `Judged`: the check, which no rule writes to
+any more and the checker reads to say what was refused (`Reads`), and
+what each judgment answered. `Judged::admit` refuses a block where one
+refused or where a statement that failed left a member, and otherwise
+freezes it and admits it by what the check kept against what the block
+states, by lookups and with no walk of the terms (`admitted.rs`). A
+block the checker said an error about is given up
+(`Judged::give_up`). Every block the block imports
 stood; what it states it read in a role is the member the rows of its
 scope answer, for every row its rules asked; and the levels its check
 kept, which the block states from then on, stand with the ranks found

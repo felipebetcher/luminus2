@@ -730,7 +730,7 @@ written (`search.rs`). The block in work is the check's writer
   `luminus_levels`, which it reaches through its interface alone. A
   check that writes a block (`Check::new`) keeps each, with who finds
   the ranks (`Ranks`, which the proposer hands in), and the admission
-  takes what was kept when the check ends (`ends.rs`, `Check::admit`),
+  takes what was kept when the check ends (`ends.rs`, `Judged::admit`),
   so only that check states the levels of a block; one that asks of
   blocks that stood (`Check::asking`, for `rule_stands.rs`) keeps none
   and answers yes. A `type` that nothing binds is set apart in a block
@@ -1425,13 +1425,13 @@ written (`search.rs`). The block in work is the check's writer
   member whose body they began first in it, and give back what the
   logs hold for the searches of the checker; a body written again
   drops what the first walk logged of its definition. A block ends in
-  `Check::block_ends`, which runs once every judgment it owes there and
-  answers what each refused (`BlockEnd`), and `Check::admit`, which
-  takes that answer and the check by value: it refuses a block where a
-  judgment refused, where something changed since the judgments ran
-  (`Writer::changes`), or where a statement that failed left a member
+  `Check::block_ends`, which takes the check, runs once every judgment
+  it owes there, and gives back a `Judged`: what each refused
+  (`BlockEnd`) beside the check, which the driver reads through `Reads`
+  and nobody writes. `Judged::admit` refuses a block where a judgment
+  refused or where a statement that failed left a member
   (`Check::failed`), and freezes and admits the rest. One the checker
-  said an error about ends as given up (`end_given_up`). What the
+  said an error about is given up (`Judged::give_up`). What the
   checker searches and proposes it states through a function of
   `Check` whose doc names the judgment that holds it: how a cycle ends
   (`close_cycle`), whether a definition is an action (`state_acts`), a

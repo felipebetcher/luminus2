@@ -25,10 +25,11 @@
 //! the place of each member, its diagnostics and what was not checked.
 //!
 //! Where the block ends the rules run every judgment it owes there
-//! (`Check::block_ends`), what they refuse is said here, and the check
-//! ends: as given up where an error was said (`Check::end_given_up`), or
-//! admitted by the rules, which freeze the block and state the levels the
-//! check kept (`Check::admit`); a refusal of the admission is LUS7001 at
+//! (`Check::block_ends`), which takes the check: what they refuse is said
+//! here, over the check that ended (`Judged`), and the block is given up
+//! where an error was said (`Judged::give_up`), or admitted by the rules,
+//! which freeze it and state the levels the check kept
+//! (`Judged::admit`); a refusal of the admission is LUS7001 at
 //! the member refused. The check writes a site on each sort and on each
 //! mention of a block that has a level, and none on a mention of a block
 //! with none. A cycle of levels is LUS2006 at the place the site that
@@ -200,31 +201,41 @@ pub fn elaborate<'s>(
     crate::termination::block_ends(&mut check);
     crate::actions::settle(&mut check);
     crate::roles::rows_told(&mut check);
-    let end = check.check.block_ends();
-    block_end_said(&mut check, &end, statements);
+    // A message names a number operation by its operator once read,
+    // which reads the roles of the run: read here, as the check ends.
+    crate::operators::read_number_operations(&mut check);
+    let Elaborator {
+        check: block_check,
+        elaboration,
+    } = check;
+    let mut ended = Elaborator {
+        check: block_check.block_ends(),
+        elaboration,
+    };
+    block_end_said(&mut ended, statements);
     // A block that said an error does not stand, whichever stage said it,
     // and one that mentions a name with no type: what mentions it rests
     // on that.
-    let said = check
+    let said = ended
         .elaboration
         .logs
         .diagnostics
         .iter()
         .any(|diagnostic| diagnostic.code.severity() == luminus_diagnostics::Severity::Error);
-    let given_up = said || !check.elaboration.logs.not_checked.is_empty();
-    let sites_made = check.take_sites();
+    let given_up = said || !ended.elaboration.logs.not_checked.is_empty();
+    let sites_made = luminus_rules::Reads::sites_made(&ended.check).to_vec();
     // Each `type` that nothing binds, with its constructors, is set apart
     // in a block of its own where it mentions no other member, and is
     // that shape's block of the run (`Check::shape_apart`).
-    let shapes = std::mem::take(&mut check.elaboration.shapes);
+    let shapes = std::mem::take(&mut ended.elaboration.shapes);
     let Elaborator {
-        check: block_check,
+        check: judged,
         elaboration,
-    } = check;
+    } = ended;
     let mut run = elaboration;
     let (frozen, region) = match given_up {
-        true => block_check.end_given_up(&shapes),
-        false => block_check.admit(end, run.admissions, &shapes),
+        true => judged.give_up(&shapes),
+        false => judged.admit(run.admissions, &shapes),
     };
     let set_apart: Vec<(Arc<Block>, Vec<Member>)> = frozen
         .as_ref()
@@ -2452,10 +2463,10 @@ fn stated_parameters(check: &Elaborator<'_>, parameters: &[Node], constructors: 
 /// (LUS5004) or that holds a value of its thread (LUS4025) where it is
 /// written, and the copies the block demands.
 fn block_end_said<'s>(
-    check: &mut Elaborator<'s>,
-    end: &luminus_rules::BlockEnd,
+    check: &mut Elaborator<'s, luminus_rules::Judged<'s>>,
     statements: &'s [Statement<'s>],
 ) {
+    let end = check.end().clone();
     let root = check.elaboration.statement.root();
     crate::usage::said(check, end.owed.clone(), at_node(root));
     for (former, refusal) in &end.formers {
@@ -2473,7 +2484,8 @@ fn block_end_said<'s>(
             blame(check, (*refusal).into(), name);
         }
     }
-    let stuck = |check: &mut Elaborator<'s>, refusal: &luminus_rules::Refusal| match refusal {
+    let stuck = |check: &mut Elaborator<'s, luminus_rules::Judged<'s>>,
+                 refusal: &luminus_rules::Refusal| match refusal {
         // What a field waits on was said where it was written.
         luminus_rules::Refusal::Stuck(_) => {}
         luminus_rules::Refusal::Wrong(wrong) | luminus_rules::Refusal::Differs(wrong, _) => {
@@ -2516,7 +2528,7 @@ fn block_end_said<'s>(
 
 /// Where a field of a constructor is written, or its result where no
 /// field is named.
-fn field_place(check: &mut Elaborator<'_>, constructor: Member, field: Option<u32>) -> Place {
+fn field_place<C>(check: &mut Elaborator<'_, C>, constructor: Member, field: Option<u32>) -> Place {
     let run = &mut check.elaboration;
     let (statement, at) = match run.fields.get(&constructor) {
         Some(written) => {
