@@ -338,7 +338,19 @@ pub fn elaborate<'s>(
             // block states of its levels, with the ranks found
             // here, and admits it or says why not.
             let (block, admitted) = if whole {
-                let shown = run.kernel.admit_elaborated(block, levels.take(), &sites);
+                let shown = if std::env::var("LVCMP").is_ok() {
+                    let rows = names.rows_in_force(program);
+                    run.kernel.admit_compared(
+                        block,
+                        levels.take(),
+                        &sites,
+                        rows,
+                        luminus_kernel::LeastRanks::new(limits),
+                        &format!("{} {:?}", names.header.name, source.statements.first()),
+                    )
+                } else {
+                    run.kernel.admit_elaborated(block, levels.take(), &sites)
+                };
                 match shown.admitted {
                     Ok(admitted) => (shown.block, Some(admitted)),
                     Err(refused) => {

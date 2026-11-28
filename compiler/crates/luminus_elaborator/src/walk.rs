@@ -480,7 +480,7 @@ fn solved_meanwhile(
     let found = check.value(&typed)?;
     check.given_up(typed);
     let expected = check.evaluate(solution, environment)?;
-    let answer = match check.conversion(found, expected)? {
+    let answer = match check.conversion_asked(found, expected)? {
         Conversion::Blocked(blocked) => {
             crate::unify::undecided(check, blocked, Some(Comparison { found, expected }))?
         }

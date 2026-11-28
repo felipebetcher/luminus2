@@ -867,9 +867,39 @@ impl Recorded {
             None => Some(None),
             Some(sites) => path(sites).map(Some),
         };
+        // A level no term of the block writes, as the level of a type a
+        // hole stood for, is between the levels it was compared with:
+        // each fact into it with each fact out of it is a fact of the
+        // block, which is exact for facts of this form (Fourier and
+        // Motzkin). O(the facts into it times those out of it).
+        let gone = |end: &Path| end.as_ref().is_some_and(|sites| site(sites[0]).is_none());
+        let mut edges = self.edges;
+        while let Some(level) = edges
+            .iter()
+            .find_map(|(lower, _, upper)| [lower, upper].into_iter().find(|end| gone(end)).cloned())
+        {
+            let (mut into, mut out, mut rest) = (Vec::new(), Vec::new(), Vec::new());
+            for (lower, steps, upper) in edges {
+                match (lower == level, upper == level) {
+                    (true, true) => {}
+                    (false, true) => into.push((lower, steps)),
+                    (true, false) => out.push((steps, upper)),
+                    (false, false) => rest.push((lower, steps, upper)),
+                }
+            }
+            for (lower, first) in &into {
+                for (second, upper) in &out {
+                    if lower != upper || first + second > 0 {
+                        rest.push((lower.clone(), first + second, upper.clone()));
+                    }
+                }
+            }
+            rest.sort_unstable();
+            rest.dedup();
+            edges = rest;
+        }
         Self {
-            edges: self
-                .edges
+            edges: edges
                 .into_iter()
                 .filter_map(|(lower, steps, upper)| Some((end(lower)?, steps, end(upper)?)))
                 .collect(),

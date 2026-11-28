@@ -578,7 +578,9 @@ impl Elaborator<'_> {
     /// part of a loop's head the answer would rest on
     /// (`compared_where_it_stands`).
     pub(crate) fn converts_as_it_stands(&mut self, left: Value, right: Value) -> Elab<bool> {
-        compared_where_it_stands(self, |check| check.check.compared_as_it_stands(left, right))
+        compared_where_it_stands(self, |check| {
+            check.check.compared_as_it_stands_asked(left, right)
+        })
     }
 
     /// `converts_as_it_stands` with their levels aside: whether they are
@@ -595,7 +597,7 @@ impl Elaborator<'_> {
     /// becomes. Only those ask it (`luminus_cli/tests/structure.rs`,
     /// `DECIDERS`).
     pub(crate) fn converts_with_parts_open(&mut self, left: Value, right: Value) -> Elab<bool> {
-        Ok(self.check.compared_as_it_stands(left, right)? == AsItStands::Equal)
+        Ok(self.check.compared_as_it_stands_asked(left, right)? == AsItStands::Equal)
     }
 }
 

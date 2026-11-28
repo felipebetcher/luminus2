@@ -202,7 +202,29 @@ impl Region {
     }
 }
 
+thread_local! {
+    static UNSITED: std::cell::RefCell<std::collections::HashMap<String, String>> = std::cell::RefCell::new(std::collections::HashMap::new());
+}
+
 impl<'s> State<'s> {
+    pub(crate) fn unsited_made(&self, mut instance: Instance) -> String {
+        loop {
+            match self.region.instances[instance.0].under {
+                Some((under, None)) => {
+                    let _ = under;
+                    return UNSITED.with(|map| {
+                        map.borrow()
+                            .get(&format!("{instance:?}"))
+                            .cloned()
+                            .unwrap_or_default()
+                    });
+                }
+                Some((under, Some(_))) => instance = under,
+                None => return String::new(),
+            }
+        }
+    }
+
     /// The instance under a mention: one for each instance and site, and
     /// for a mention with no site one for each block. `Malformed` where
     /// one site names two blocks.
@@ -228,6 +250,14 @@ impl<'s> State<'s> {
             source,
             under: Some((at, site)),
         }));
+        if site.is_none() && std::env::var("LVDBG").is_ok() {
+            UNSITED.with(|map| {
+                map.borrow_mut().insert(
+                    format!("{instance:?}"),
+                    format!("{}", std::backtrace::Backtrace::force_capture()),
+                )
+            });
+        }
         self.region.instance_keys.insert(key, instance);
         Ok(instance)
     }
@@ -405,17 +435,65 @@ impl<'s> Check<'s> {
         if !self.keeps_facts() {
             return Ok(true);
         }
+        let (lower_level, upper_level) = (lower, upper);
         let sites = |level: Option<Level>| match level {
             None => Some(None),
             Some(level) => self.level_sites(level).map(Some),
         };
         let (Some(lower), Some(upper)) = (sites(lower), sites(upper)) else {
+            if std::env::var("LVDBG").is_ok() {
+                for level in [lower_level, upper_level].into_iter().flatten() {
+                    let node = self.state.region.levels[level.0];
+                    eprintln!("LVMADE {}\nLVEND", self.state.unsited_made(node.instance));
+                }
+                eprintln!("LV fact with no name -> false");
+                eprintln!("LVBT {}", std::backtrace::Backtrace::force_capture());
+            }
             return Ok(false);
         };
         self.path_named(lower.as_deref().unwrap_or(&[]));
         self.path_named(upper.as_deref().unwrap_or(&[]));
         match self.kept() {
-            Some(kept) => kept.fact(lower.as_deref(), steps, upper.as_deref()),
+            Some(kept) => {
+                let answer = kept.fact(lower.as_deref(), steps, upper.as_deref());
+                if std::env::var("LVALL").is_ok() {
+                    let bt = format!("{}", std::backtrace::Backtrace::force_capture());
+                    let frames: Vec<&str> = bt
+                        .lines()
+                        .filter(|line| {
+                            line.contains("luminus_")
+                                && !line.contains(" at ")
+                                && !line.contains("::fact")
+                                && !line.contains("levels_at_most")
+                                && !line.contains("closure")
+                        })
+                        .take(40)
+                        .map(|line| {
+                            let mut parts = line.trim().rsplit("::");
+                            let last = parts.next().unwrap_or(line);
+                            if last.len() == 17 && last.starts_with('h') {
+                                parts.next().unwrap_or(last)
+                            } else {
+                                last
+                            }
+                        })
+                        .collect();
+                    eprintln!(
+                        "LVALL fact {lower:?} +{steps} <= {upper:?} -> {answer:?} | {}",
+                        frames.join(" < ")
+                    );
+                    if std::env::var("LVFULL")
+                        .is_ok_and(|want| format!("{upper:?}").contains(&want))
+                    {
+                        eprintln!("LVFULL {bt}\nLVEND");
+                    }
+                }
+                if std::env::var("LVDBG").is_ok() && !matches!(answer, Ok(true)) {
+                    eprintln!("LV fact {lower:?} +{steps} <= {upper:?} -> {answer:?}");
+                    eprintln!("LVBT {}", std::backtrace::Backtrace::force_capture());
+                }
+                answer
+            }
             None => Ok(true),
         }
     }
@@ -440,12 +518,50 @@ impl<'s> Check<'s> {
         }
         let (Some(left), Some(right)) = (self.instance_sites(left), self.instance_sites(right))
         else {
+            if std::env::var("LVDBG").is_ok() {
+                eprintln!("LV one with no name -> false member {member:?}");
+                eprintln!("LVBT {}", std::backtrace::Backtrace::force_capture());
+            }
             return Ok(false);
         };
         self.path_named(&left);
         self.path_named(&right);
         match self.kept() {
-            Some(kept) => kept.one(&left, &right, kind, member),
+            Some(kept) => {
+                let answer = kept.one(&left, &right, kind, member);
+                if std::env::var("LVALL").is_ok() {
+                    let bt = format!("{}", std::backtrace::Backtrace::force_capture());
+                    let frames: Vec<&str> = bt
+                        .lines()
+                        .filter(|line| {
+                            line.contains("luminus_")
+                                && !line.contains(" at ")
+                                && !line.contains("instances_one")
+                                && !line.contains("mentions_one")
+                                && !line.contains("closure")
+                        })
+                        .take(40)
+                        .map(|line| {
+                            let mut parts = line.trim().rsplit("::");
+                            let last = parts.next().unwrap_or(line);
+                            if last.len() == 17 && last.starts_with('h') {
+                                parts.next().unwrap_or(last)
+                            } else {
+                                last
+                            }
+                        })
+                        .collect();
+                    eprintln!(
+                        "LVALL one {left:?} {kind:?} {right:?} -> {answer:?} | {}",
+                        frames.join(" < ")
+                    );
+                }
+                if std::env::var("LVDBG").is_ok() && !matches!(answer, Ok(true)) {
+                    eprintln!("LV one {left:?} {right:?} {kind:?} -> {answer:?}");
+                    eprintln!("LVBT {}", std::backtrace::Backtrace::force_capture());
+                }
+                answer
+            }
             None => Ok(true),
         }
     }
@@ -618,6 +734,20 @@ impl<'s> Check<'s> {
         self.state.levels_aside += 1;
         let answer = inside(self);
         self.state.levels_aside -= 1;
+        answer
+    }
+
+    /// Runs a question whoever drives the rules asks for its answer
+    /// alone: each fact about levels asked inside is answered as it can
+    /// stand with those kept, and none is kept. What a block states of
+    /// its levels is what the typing of its terms asks, and a question
+    /// asked on the way to a term is none of it. O(the facts taken back).
+    pub(crate) fn levels_asked<T>(&mut self, inside: impl FnOnce(&mut Self) -> T) -> T {
+        let mark = self.kept().map(|kept| kept.mark());
+        let answer = inside(self);
+        if let (Some(kept), Some(mark)) = (self.kept(), mark) {
+            kept.back(mark);
+        }
         answer
     }
 

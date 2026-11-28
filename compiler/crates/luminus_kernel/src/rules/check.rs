@@ -335,6 +335,15 @@ impl<'s> Check<'s> {
         }
     }
 
+    /// Gives up what was done since a checkpoint as `rollback` does, but
+    /// for the facts about levels kept since, which stay: for a term read
+    /// aside that stands in the block, whose levels are those its reading
+    /// asked (`Check::shown`).
+    pub(crate) fn rollback_keeping_levels(&mut self, mut checkpoint: Checkpoint<'s>) {
+        checkpoint.facts = None;
+        self.rollback(checkpoint);
+    }
+
     /// Keeps what was done since a checkpoint.
     pub fn commit(&mut self, _checkpoint: Checkpoint<'s>) {
         self.attempts -= 1;

@@ -602,8 +602,19 @@ impl<'s> Check<'s> {
     /// # Errors
     ///
     /// At the bound of the check, and for a value no typed term has.
-    pub fn conversion(&mut self, left: Value, right: Value) -> Result<Conversion, Wrong> {
+    pub(crate) fn conversion(&mut self, left: Value, right: Value) -> Result<Conversion, Wrong> {
         self.compare(left, right, Mode::Lazy)
+    }
+
+    /// `conversion`, asked by whoever drives the rules for its answer
+    /// alone: the facts about levels it asks are answered and none is
+    /// kept (`Check::levels_asked`).
+    ///
+    /// # Errors
+    ///
+    /// As `conversion`.
+    pub fn conversion_asked(&mut self, left: Value, right: Value) -> Result<Conversion, Wrong> {
+        self.levels_asked(|check| check.conversion(left, right))
     }
 
     /// Whether two values convert as they stand: an unknown one of them
@@ -626,7 +637,21 @@ impl<'s> Check<'s> {
     /// # Errors
     ///
     /// At the bound of the check, and for a value no typed term has.
-    pub fn compared_as_it_stands(
+    pub fn compared_as_it_stands_asked(
+        &mut self,
+        left: Value,
+        right: Value,
+    ) -> Result<AsItStands, Wrong> {
+        self.levels_asked(|check| check.compared_as_it_stands(left, right))
+    }
+
+    /// `compared_as_it_stands_asked`, for a rule: the facts about levels
+    /// of two values that are one are kept.
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check, and for a value no typed term has.
+    pub(crate) fn compared_as_it_stands(
         &mut self,
         left: Value,
         right: Value,

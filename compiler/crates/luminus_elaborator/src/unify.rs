@@ -319,7 +319,7 @@ pub(crate) fn converted(
     left: Value,
     right: Value,
 ) -> Result<Conversion, Wrong> {
-    match check.conversion(left, right)? {
+    match check.conversion_asked(left, right)? {
         Conversion::Blocked(blocked) => undecided(check, blocked, None),
         answer => Ok(answer),
     }

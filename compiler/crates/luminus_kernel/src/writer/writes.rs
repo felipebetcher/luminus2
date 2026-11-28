@@ -316,7 +316,7 @@ impl<'s> Check<'s> {
     /// # Errors
     ///
     /// `Malformed` where `naming` gives no local for such a level.
-    fn environment_naming(
+    pub(crate) fn environment_naming(
         &mut self,
         naming: &[(crate::rules::value::Local, u32)],
     ) -> Result<Environment, Wrong> {
@@ -421,7 +421,12 @@ impl<'s> Check<'s> {
     ///
     /// None yet: making an unknown refuses nothing.
     pub fn type_hole(&mut self) -> Result<(Unknown, Typed), Refusal> {
-        let any = self.expected(Value::sort(None));
+        // Some type is a type at some level: a level of its own, which
+        // the type it is given raises, and no term writes.
+        let site = self.new_site()?;
+        let root = self.state.root;
+        let level = self.state.sort_level(&self.work, root, site)?;
+        let any = self.expected(Value::Sort(None, level));
         self.hole(any)
     }
 

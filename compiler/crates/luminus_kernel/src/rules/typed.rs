@@ -794,6 +794,29 @@ impl<'s> Check<'s> {
     /// `Malformed` for a run that writes nothing.
     pub(crate) fn new_site(&mut self) -> Result<Site, Wrong> {
         let site = self.work.site().ok_or(Wrong::Malformed)?;
+        if std::env::var("LVALL").is_ok() {
+            let bt = format!("{}", std::backtrace::Backtrace::force_capture());
+            let frames: Vec<&str> = bt
+                .lines()
+                .filter(|line| {
+                    line.contains("luminus_")
+                        && !line.contains(" at ")
+                        && !line.contains("closure")
+                        && !line.contains("new_site")
+                })
+                .take(12)
+                .map(|line| {
+                    let mut parts = line.trim().rsplit("::");
+                    let last = parts.next().unwrap_or(line);
+                    if last.len() == 17 && last.starts_with('h') {
+                        parts.next().unwrap_or(last)
+                    } else {
+                        last
+                    }
+                })
+                .collect();
+            eprintln!("LVSITE {} {}", site.index(), frames.join(" < "));
+        }
         self.sites_made.push((site, self.standing));
         Ok(site)
     }
@@ -857,7 +880,33 @@ impl<'s> Check<'s> {
         if !self.writes() {
             return Err(Wrong::Malformed.into());
         }
-        self.stated_value(value, type_, naming)
+        let term = self.stated_value(value, type_, naming)?;
+        self.levels_of_written(term, naming);
+        Ok(term)
+    }
+
+    /// Reads a term a rule wrote back for the facts about levels its
+    /// typing asks, where the check keeps them: the rule computed the
+    /// value and typed no term, and the mentions quote wrote are read at
+    /// sites of their own, whose levels are what the typing of the term
+    /// asks of them. Read aside: what the reading made and logged is
+    /// taken back, and the facts stay. A term whose reading waits or is
+    /// refused keeps none. O(the term).
+    fn levels_of_written(&mut self, term: Term, naming: &[(crate::rules::value::Local, u32)]) {
+        if !self.keeps_facts() {
+            return;
+        }
+        let Ok(environment) = self.environment_naming(naming) else {
+            return;
+        };
+        let trial = self.checkpoint();
+        let reading = std::mem::replace(&mut self.reading_back, false);
+        let read = self.read_at(term, environment, crate::rules::entries::ReadAs::Inferred);
+        self.reading_back = reading;
+        match read {
+            Ok(_) => self.rollback_keeping_levels(trial),
+            Err(_) => self.rollback(trial),
+        }
     }
 
     /// The node of a term the kernel's driver reads.

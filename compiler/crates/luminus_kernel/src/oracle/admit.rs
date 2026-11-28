@@ -951,6 +951,99 @@ impl Kernel {
         }
     }
 
+    /// Debug: admits as `admit_elaborated`, then walks the block as `admit`
+    /// does and says where the two tables of levels differ.
+    pub fn admit_compared(
+        &mut self,
+        mut block: Block,
+        levels: Option<crate::rules::facts::LevelsKept>,
+        sites: &[Option<luminus_terms::Site>],
+        rows: RowsInForce<'_>,
+        ranks: impl Ranks + 'static,
+        name: &str,
+    ) -> Shown {
+        let summary = |block: &Block| {
+            let levels = block.levels();
+            let path = |site: Option<luminus_terms::Site>| {
+                site.map(|site| {
+                    crate::rules::level::sites_of(block, site)
+                        .unwrap_or_default()
+                        .into_iter()
+                        .map(luminus_terms::Site::index)
+                        .collect::<Vec<_>>()
+                })
+            };
+            let mut edges: Vec<_> = levels
+                .edges()
+                .iter()
+                .map(|edge| (path(edge.lower), edge.steps, path(edge.upper)))
+                .collect();
+            edges.sort();
+            let mut ranks: Vec<_> = levels
+                .ranks()
+                .iter()
+                .map(|(site, rank)| (path(Some(*site)), *rank))
+                .collect();
+            ranks.sort();
+            let mut links: Vec<_> = levels
+                .links()
+                .iter()
+                .map(|link| {
+                    (
+                        path(Some(link.from)),
+                        path(Some(link.to)),
+                        format!("{:?}", link.kind),
+                        link.forward,
+                    )
+                })
+                .collect();
+            links.sort();
+            format!(
+                "has {} edges {edges:?} ranks {ranks:?} links {links:?}",
+                levels.has_levels()
+            )
+        };
+        let frozen_site = |site: luminus_terms::Site| sites.get(site.index()).copied().flatten();
+        let mut open = String::from("none");
+        if std::env::var("LVALL").is_ok() {
+            eprintln!(
+                "LVMAP {name} {:?}",
+                sites
+                    .iter()
+                    .map(|site| site.map(luminus_terms::Site::index))
+                    .collect::<Vec<_>>()
+            );
+        }
+        if let Some(kept) = levels {
+            match kept.recorded {
+                Ok(recorded) => {
+                    recorded.renumbered(sites).state(&mut block);
+                    open = format!("{} table {:?}", summary(&block), check_table(&block));
+                }
+                Err((reason, site)) => {
+                    open = format!("refused {reason:?} at {:?}", site.and_then(frozen_site))
+                }
+            }
+        }
+        let shown = self.admit(block, rows, ranks);
+        if std::env::var("LVALL").is_ok() {
+            eprintln!("LVDONE");
+        }
+        let closed = format!(
+            "{} admitted {:?}",
+            summary(&shown.block),
+            shown
+                .admitted
+                .as_ref()
+                .map(|_| ())
+                .map_err(|refused| refused.reason)
+        );
+        if !closed.starts_with(open.split(" table ").next().unwrap_or("")) {
+            eprintln!("LVCMP {name}\n  open   {open}\n  closed {closed}");
+        }
+        shown
+    }
+
     /// Admits a block as `admit` does, and tries each pair of a term of
     /// the block and an alternative of it, a term of the block that its
     /// members do not reach, where the walk first reaches the term

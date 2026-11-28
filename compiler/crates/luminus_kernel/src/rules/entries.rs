@@ -736,7 +736,12 @@ impl<'s> Check<'s> {
         let reading = std::mem::replace(&mut self.reading_back, false);
         let read = self.read_at(value, environment, ReadAs::Checked(type_));
         self.reading_back = reading;
-        self.rollback(trial);
+        // A term that stands is a term of the block: the facts about
+        // levels its reading asked are the block's.
+        match read {
+            Ok(_) => self.rollback_keeping_levels(trial),
+            Err(_) => self.rollback(trial),
+        }
         match read.map_err(Refusal::bare) {
             Ok(_) => Ok(()),
             Err(refusal) if refusal.is_mismatch() => Err(Wrong::Given(Given::Type).into()),
