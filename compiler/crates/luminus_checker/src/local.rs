@@ -61,6 +61,7 @@
 //! closed over.
 
 use luminus_diagnostics::{Code, Message};
+use luminus_rules::Check;
 use luminus_rules::{Fresh, Local, Subject, Typed, Value};
 use luminus_syntax::{Children, Expression, Node, Token};
 use luminus_terms::Member;
@@ -358,7 +359,7 @@ fn function_member<'s>(
         crate::definition::decide_by_type(check, member, type_);
         Ok(())
     };
-    let written = check.definition_walked(|check| {
+    let written = Check::definition_walk(check, |check| {
         let signature = signature.over_locals(check, prefix, declared)?;
         crate::functions::function_read(
             check,
@@ -636,7 +637,7 @@ fn callee_at_locals<'s>(
 ) -> Elab<Typed> {
     let mut operands: Vec<Operand> = Vec::new();
     for &local in closed {
-        let part = check.walked_apart(|check| check.variable(Fresh::NEW, local))?;
+        let part = Check::part_apart(check, |check| check.variable(Fresh::NEW, local))?;
         operands.push(Operand::Walked { node, part });
     }
     let entries = entries.filter(|entries| entries.into_iter().next().is_some());
@@ -733,7 +734,7 @@ pub(crate) fn member_at<'s>(
         let Value::Local(local) = check.elaboration.scope[level as usize].local else {
             return Err(luminus_rules::Wrong::Malformed.into());
         };
-        let part = check.walked_apart(|check| check.variable(Fresh::NEW, local))?;
+        let part = Check::part_apart(check, |check| check.variable(Fresh::NEW, local))?;
         operands.push(Operand::Walked { node, part });
     }
     let function = own(check, former)?;

@@ -68,7 +68,7 @@
 
 use crate::rules::check::Check;
 use crate::rules::convert::No;
-use crate::rules::count::{Bracket, Opened};
+use crate::rules::count::Driver;
 use crate::rules::run::{Conversion, Refusal, Wrong};
 use crate::rules::value::Value;
 use luminus_terms::Read as _;
@@ -392,34 +392,20 @@ pub trait GoesOn: sealed::Sealed {
     }
 }
 
-/// A question asked at last (`Check::at_last_begins`): whether the one
-/// around was. Only `Check::at_last_ends` takes it.
-#[derive(Debug)]
-#[must_use]
-pub struct AtLast(bool, Opened);
-
-/// What is asked of a pair as it was asked (`Check::as_asked_begins`):
-/// whether levels were set aside for it. Only `Check::as_asked_ends`
-/// takes it.
-#[derive(Debug)]
-#[must_use]
-pub struct AsAsked(bool, Opened);
-
 impl<'s> Check<'s> {
-    /// Opens a question asked at last, as the end of a definition asks
-    /// the comparisons still waiting, and the pairs it leaves blocked
-    /// gone on from at last too: two calls of one definition that wait
-    /// are compared by their arguments until `at_last_ends`. O(1).
-    pub fn at_last_begins(&mut self) -> AtLast {
-        let around = std::mem::replace(&mut self.state.at_last, true);
-        AtLast(around, self.bracket_opens(Bracket::AtLast))
-    }
-
-    /// Closes the question `at_last_begins` opened, with what it
-    /// answered. O(1).
-    pub fn at_last_ends<T>(&mut self, at_last: AtLast, answer: T) -> T {
-        if self.bracket_closes(Bracket::AtLast, at_last.1) {
-            self.state.at_last = at_last.0;
+    /// Asks a question at last, the driver's `inside`, as the end of a
+    /// definition asks the comparisons still waiting, and the pairs it
+    /// leaves blocked gone on from at last too: two calls of one
+    /// definition that wait are compared by their arguments inside it.
+    /// O(1) beside `inside`.
+    pub fn at_last<D: Driver<'s>, T>(driver: &mut D, inside: impl FnOnce(&mut D) -> T) -> T {
+        let check = driver.check();
+        let around = std::mem::replace(&mut check.state.at_last, true);
+        let opened = check.bracket_opens();
+        let answer = inside(driver);
+        let check = driver.check();
+        if check.bracket_closes(opened) {
+            check.state.at_last = around;
         }
         answer
     }
@@ -431,28 +417,31 @@ impl<'s> Check<'s> {
     ///
     /// At the bound of the check, and for a value no typed term has.
     pub fn asked_again(&mut self, pair: &Undecided) -> Result<Conversion, Wrong> {
-        let asked = self.as_asked_begins(pair);
-        let answer = if pair.fit {
-            self.conversion_fit(pair.left, pair.right)
-        } else {
-            self.conversion(pair.left, pair.right)
-        };
-        self.as_asked_ends(asked, answer)
+        Self::as_asked(self, pair, |check| {
+            if pair.fit {
+                check.conversion_fit(pair.left, pair.right)
+            } else {
+                check.conversion(pair.left, pair.right)
+            }
+        })
     }
 
-    /// Opens what is asked of a pair as it was asked: with levels set
-    /// aside where they were, until `as_asked_ends`. O(1).
-    pub fn as_asked_begins(&mut self, pair: &Undecided) -> AsAsked {
+    /// Asks of a pair as it was asked, the driver's `inside`: with levels
+    /// set aside where they were. O(1) beside `inside`.
+    pub fn as_asked<D: Driver<'s>, T>(
+        driver: &mut D,
+        pair: &Undecided,
+        inside: impl FnOnce(&mut D) -> T,
+    ) -> T {
+        let check = driver.check();
         if pair.levels_aside {
-            self.state.levels_aside += 1;
+            check.state.levels_aside += 1;
         }
-        AsAsked(pair.levels_aside, self.bracket_opens(Bracket::AsAsked))
-    }
-
-    /// Closes what `as_asked_begins` opened, with what it answered. O(1).
-    pub fn as_asked_ends<T>(&mut self, asked: AsAsked, answer: T) -> T {
-        if self.bracket_closes(Bracket::AsAsked, asked.1) && asked.0 {
-            self.state.levels_aside -= 1;
+        let opened = check.bracket_opens();
+        let answer = inside(driver);
+        let check = driver.check();
+        if check.bracket_closes(opened) && pair.levels_aside {
+            check.state.levels_aside -= 1;
         }
         answer
     }

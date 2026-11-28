@@ -8,7 +8,7 @@
 //! read, built from the view and from nothing else. What it holds:
 //!
 //! - each use of a local, with the event it stands at: its own, or for
-//!   a part walked later (`Check::resume_begins`), the `Part` that stands for
+//!   a part walked later (`Check::resumed`), the `Part` that stands for
 //!   that part where it was marked;
 //! - each local a pattern bound as a field of another, with the event of
 //!   the binding: a use of the other through that field since is a use of

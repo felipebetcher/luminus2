@@ -84,7 +84,6 @@
 use luminus_terms::{Class, Declaration, Kind, Known};
 
 use crate::rules::check::Check;
-use crate::rules::count::{Bracket, Opened};
 use crate::rules::run::{Refusal, Wrong};
 use crate::rules::value::{Arguments, Global, Head, Holding, Local, Origin, RigidNode, Value};
 use crate::rules::walk::{Asked, Kept, Part as WalkPart, Property, Shape};
@@ -338,43 +337,19 @@ impl<T> Answered<T> {
 /// A binder of a function type: its position, and its type.
 pub type BinderAt = (usize, Value);
 
-/// A question whose answer is told with whether it is final
-/// (`Check::answered_begins`). Only `Check::answered_ends` takes it.
-#[derive(Debug)]
-#[must_use]
-pub(crate) struct Answering(bool, Opened);
-
 impl<'s> Check<'s> {
-    /// Opens a question whose answer is told with whether it is final
-    /// (`answered_ends`). What is read around it is told nothing of it.
-    /// O(1).
-    pub(crate) fn answered_begins(&mut self) -> Answering {
+    /// What `walk`, a question of the rules' own, answers, and whether
+    /// that is final: whether no class it read was found from a `type`
+    /// that lacks constructors or from a kind that is the least so far.
+    /// What is read around it is told nothing of it. O(1) beside `walk`.
+    pub(crate) fn answered<T>(&mut self, walk: impl FnOnce(&mut Self) -> T) -> Answered<T> {
         let before = std::mem::replace(&mut self.walking.unwhole, false);
-        Answering(before, self.bracket_opens(Bracket::Answered))
-    }
-
-    /// Closes the question `answered_begins` opened: what it answered,
-    /// and whether that is final, whether no class it read was found from
-    /// a `type` that lacks constructors or from a kind that is the least
-    /// so far. O(1).
-    pub(crate) fn answered_ends<T>(&mut self, answering: Answering, value: T) -> Answered<T> {
-        let Answering(before, opened) = answering;
-        if !self.bracket_closes(Bracket::Answered, opened) {
-            return Answered::NotFinal(value);
-        }
+        let value = walk(self);
         if std::mem::replace(&mut self.walking.unwhole, before) {
             Answered::NotFinal(value)
         } else {
             Answered::Final(value)
         }
-    }
-
-    /// What `walk`, a question of the rules' own, answers, as
-    /// `answered_begins` and `answered_ends` tell it.
-    pub(crate) fn answered<T>(&mut self, walk: impl FnOnce(&mut Self) -> T) -> Answered<T> {
-        let answering = self.answered_begins();
-        let value = walk(self);
-        self.answered_ends(answering, value)
     }
 
     /// Whether two binders of one type, marked `left` and `right`, are

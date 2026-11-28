@@ -75,7 +75,7 @@
 //! name stands, as the rules walk the term there.
 //!
 //! **Where the scrutinee is counted.** The scrutinee, and the value a
-//! pattern opens, is walked as a part of its own (`Check::part_begins`), and the rows
+//! pattern opens, is walked as a part of its own (`Check::part`), and the rows
 //! keep it so (`scrutinee_apart`): its uses count where it stands in the
 //! term written, in the subject of the split that looks at it or as the
 //! value of the binding of the name a row gives it, by the rule of a
@@ -101,6 +101,7 @@
 //! rows of the splits on the way.
 
 use luminus_diagnostics::{Code, Message};
+use luminus_rules::Check;
 use luminus_rules::{
     Arm, BinderPart, BranchPart, DefaultPart, Equation, Exclusion, Expected, Fresh, Hypothesis,
     MatchEnds, Motive, Next, Offer, Refusal, RestStep, Shape, SplitKind, SplitStep, Stated,
@@ -1277,7 +1278,7 @@ impl Rows {
             else {
                 return Err(Wrong::Malformed.into());
             };
-            let part = check.walked_apart(|check| self.placed(check, place))?;
+            let part = Check::part_apart(check, |check| self.placed(check, place))?;
             operands.push(Operand::Walked { node: body, part });
         }
         for &origin in carried {

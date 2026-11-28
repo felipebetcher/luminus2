@@ -47,6 +47,7 @@
 //! written back. Space: one statement for each part bound.
 
 use luminus_diagnostics::{Code, Message};
+use luminus_rules::Check;
 use luminus_rules::{
     Began, Expected, Fresh, Refusal, RestStep, SplitStep, Standing, StatementDepth, Typed, Value,
     Verdict,
@@ -108,19 +109,15 @@ pub(crate) fn closed<'s, T>(
 }
 
 /// Writes a statement in front of the statement in work, which began at
-/// `depth` (`Check::front_opens`): `write` is the driver's own, between
-/// the mark and its close, and the close is owed whatever it answers, so
-/// a failure leaves no front open. O(1) beside `write`.
+/// `depth` (`Check::in_front`), by `write`, given `part`. O(1) beside
+/// `write`.
 pub(crate) fn write_in_front<'s, P, T>(
     check: &mut Elaborator<'s>,
     depth: StatementDepth,
     part: P,
     write: impl FnOnce(&mut Elaborator<'s>, P) -> T,
 ) -> T {
-    let front = check.front_opens(depth);
-    let written = write(check, part);
-    check.front_closes(front);
-    written
+    Check::in_front(check, depth, |check| write(check, part))
 }
 
 /// Takes the sequence of the innermost front, to add a statement to it.
@@ -230,7 +227,7 @@ pub(crate) fn named_in_front(
     check.bound_since(mark);
     stand_at(check, at_node(node));
     // The name stands as the part did: apart, where a rule takes it.
-    let name = check.walked_apart(|check| check.variable(Fresh::NEW, local))?;
+    let name = Check::part_apart(check, |check| check.variable(Fresh::NEW, local))?;
     Ok((name, true))
 }
 

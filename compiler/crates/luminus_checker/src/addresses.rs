@@ -77,6 +77,7 @@
 //! answer, at most eight decided goals of order over two numbers; a class
 //! is O(the links of its locals), each a lookup.
 
+use luminus_rules::Check;
 use luminus_rules::{AddressStep, Local, Value};
 use luminus_syntax::Node;
 
@@ -347,7 +348,9 @@ pub(crate) fn relation(
     for place in 0..common {
         // What the decisions log stands nowhere: only the answer is read.
         let (asked_step, held_step) = (asked.steps[place], held.steps[place]);
-        match check.aside(|check| step_relation(check, node, asked_step, held_step))? {
+        match Check::aside(check, |check| {
+            step_relation(check, node, asked_step, held_step)
+        })? {
             Relation::Same => {}
             Relation::Equal => proved = true,
             Relation::Inside(mut first) => {

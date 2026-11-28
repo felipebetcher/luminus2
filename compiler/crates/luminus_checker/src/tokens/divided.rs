@@ -21,6 +21,7 @@
 //! Space: the pieces.
 
 use super::*;
+use luminus_rules::Check;
 use luminus_rules::{CutPart, MendPart};
 
 /// The token of a former with an instance of `Divisible`, cut by field
@@ -203,7 +204,7 @@ fn piece_types(
     let [of, at, _] = pieces.whole;
     let [type_place, address_place, _] = pieces.places;
     // Only the values are read: what writing them walks stands nowhere.
-    check.aside(|check| {
+    Check::aside(check, |check| {
         let mut types = Vec::with_capacity(pieces.fields.len());
         for &(field, cell) in &pieces.fields {
             // A field that mentions others is at its cell, a some-type.

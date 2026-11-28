@@ -582,9 +582,6 @@ impl<'s> Check<'s> {
         if self.count.part_dropped() {
             return Err(Wrong::PartDropped);
         }
-        if self.bracket_open() {
-            return Err(Wrong::LeftOpen);
-        }
         if self.count.placed_early_elsewhere {
             return Err(Wrong::Misplaced);
         }

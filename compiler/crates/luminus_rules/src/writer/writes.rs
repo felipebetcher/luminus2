@@ -654,7 +654,7 @@ impl<'s> Check<'s> {
     /// the driver of a finished term only checks, a function or a tuple, is checked
     /// against `expected`, as it stands in the finished term; any other is
     /// inferred, and the rule that takes it compares the type. A part
-    /// walked apart (`Check::part_apart_begins`) holds the events.
+    /// walked apart (`Check::part_apart`) holds the events.
     /// O(the term written).
     ///
     /// # Errors
@@ -812,7 +812,7 @@ impl<'s> Check<'s> {
     /// source, to the part, of the type the rule found for it, which the
     /// statement states. The answer is the binding; the name's binder is
     /// open in the writer, and the scope stands inside it. A `constant`
-    /// is a part the checker computed (`Check::computed_begins`). `began` is
+    /// is a part the checker computed (`Check::computed`). `began` is
     /// where the walk of the part began: the name is closed where what
     /// was walked since is, as the rules read the statement.
     ///

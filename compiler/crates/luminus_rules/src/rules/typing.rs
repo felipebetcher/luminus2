@@ -2180,13 +2180,13 @@ impl<'s> Check<'s> {
 
     /// The type of a term of the block in work, in an environment whose
     /// values are variables. The part carries the record of its walk,
-    /// which the rule that takes it places (`Check::part_begins`).
+    /// which the rule that takes it places (`Check::part`).
     ///
     /// # Errors
     ///
     /// What the rules refuse, and the unknown a rule waits on.
     pub fn infer(&mut self, term: Term, environment: Environment) -> Rule<Typed> {
-        self.walked(|check| check.walk_inferred(term, environment, None))
+        Self::part(self, |check| check.walk_inferred(term, environment, None))
     }
 
     /// `infer` of the declared type `signature` awaits, a function type
@@ -2207,7 +2207,9 @@ impl<'s> Check<'s> {
             Form::FunctionType { .. } => Some(signature),
             _ => None,
         };
-        self.walked(|check| check.walk_inferred(term, environment, signature))
+        Self::part(self, |check| {
+            check.walk_inferred(term, environment, signature)
+        })
     }
 
     fn walk_inferred(
@@ -3384,7 +3386,9 @@ impl<'s> Check<'s> {
         environment: Environment,
         expected: Value,
     ) -> Rule<Typed> {
-        self.walked(|check| check.walk_checked(term, environment, expected, None))
+        Self::part(self, |check| {
+            check.walk_checked(term, environment, expected, None)
+        })
     }
 
     /// `check` of the function that is the body `body` awaits: its rule
@@ -3403,7 +3407,9 @@ impl<'s> Check<'s> {
         if !matches!(self.work.form(term), Form::Function { .. }) {
             return Err(Wrong::Malformed.into());
         }
-        self.walked(|check| check.walk_checked(term, environment, expected, Some(body)))
+        Self::part(self, |check| {
+            check.walk_checked(term, environment, expected, Some(body))
+        })
     }
 
     fn walk_checked(

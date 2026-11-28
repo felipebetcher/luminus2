@@ -36,10 +36,10 @@
 //! whose block in work is the `Writer`, and the `Elaboration`, side by
 //! side, as Lean's `MetaM` holds its state over `CoreM`'s. A function of
 //! the checker is given both; a function of the rules the check
-//! alone. The rules run no code of the checker: what the check does
-//! around code of the checker is a bracket, a method of `Elaborator`
-//! here that opens it, runs the code and closes it with what the code
-//! answered, as `MetaM` closes `withNewMCtxDepth` in a `finally`.
+//! alone. The rules run code of the checker only inside a bracket, one
+//! function of the rules given the `Elaborator` (`Driver`) and the code,
+//! which it opens, runs and closes with what the code answered, as
+//! `MetaM` closes `withNewMCtxDepth` in a `finally`.
 //!
 //! **Unknowns.** An unknown belongs to the scope it was made in, which
 //! is the rules': the environment of its entry (`luminus_rules`,
@@ -79,10 +79,9 @@ use luminus_structures::Map;
 /// `elaborate` (`definition.rs`) makes, walks the block with and takes
 /// apart to freeze the check once the walk is done. A function of the
 /// checker is given both; a function of the rules is given the check
-/// alone (`Deref`), and reaches nothing of the checker by its type. A bracket of the rules that the
-/// checker runs code of its own inside is a method here, which opens
-/// it, runs the code and closes it with what the code answered, so it is
-/// closed on every path.
+/// alone (`Deref`), and reaches nothing of the checker by its type. A
+/// bracket of the rules is given it whole (`Driver`), and gives it back
+/// to the checker's code inside.
 ///
 /// Once the block's check ended, the walk is done and the checker holds
 /// the check that ended in its place (`Judged`), which it reads to say
@@ -108,114 +107,27 @@ impl<C> std::ops::DerefMut for Elaborator<'_, C> {
     }
 }
 
+/// The checker lends the rules its check around code of its own
+/// (`Driver`): the code is given the check and the elaboration both.
+impl<'s> luminus_rules::Driver<'s> for Elaborator<'s> {
+    fn check(&mut self) -> &mut Check<'s> {
+        &mut self.check
+    }
+}
+
 impl<'s> Elaborator<'s> {
-    /// Walks a part where the rule that takes it asked it
-    /// (`Check::part_begins`).
-    pub(crate) fn walked<E>(
-        &mut self,
-        walk: impl FnOnce(&mut Self) -> Result<Typed, E>,
-    ) -> Result<Typed, E> {
-        let part = self.check.part_begins();
-        let walked = walk(self);
-        self.check.part_ends(part, walked)
-    }
-
-    /// Walks a part whose place a later rule decides
-    /// (`Check::part_apart_begins`).
-    pub(crate) fn walked_apart<E>(
-        &mut self,
-        walk: impl FnOnce(&mut Self) -> Result<Typed, E>,
-    ) -> Result<Typed, E> {
-        let part = self.check.part_apart_begins();
-        let walked = walk(self);
-        self.check.part_ends(part, walked)
-    }
-
-    /// Walks what stands nowhere, a question a search asks
-    /// (`Check::aside_begins`).
-    pub(crate) fn aside<T>(&mut self, walk: impl FnOnce(&mut Self) -> T) -> T {
-        let aside = self.check.aside_begins();
-        let answer = walk(self);
-        self.check.aside_ends(aside, answer)
-    }
-
-    /// Walks a part the checker computes (`Check::computed_begins`).
-    pub(crate) fn computed<E>(
-        &mut self,
-        walk: impl FnOnce(&mut Self) -> Result<Typed, E>,
-    ) -> Result<Typed, E> {
-        let computing = self.check.computed_begins();
-        let walked = walk(self);
-        self.check.computed_ends(computing, walked)
-    }
-
     /// The value of a part the checker computes, walked for its value
-    /// alone: the part is given up once its value is read, so no record
-    /// of its walk is left for no rule to place, wherever it is asked.
+    /// alone (`Check::computed`): the part is given up once its value is
+    /// read, so no record of its walk is left for no rule to place,
+    /// wherever it is asked.
     pub(crate) fn computed_value<E: From<luminus_rules::Wrong>>(
         &mut self,
         walk: impl FnOnce(&mut Self) -> Result<Typed, E>,
     ) -> Result<Value, E> {
-        let typed = self.computed(walk)?;
+        let typed = Check::computed(self, walk)?;
         let value = self.check.value(&typed);
         self.check.given_up(typed);
         Ok(value?)
-    }
-
-    /// Walks the value of a definition at the top level
-    /// (`Check::definition_walk_begins`).
-    pub(crate) fn definition_walked<T>(&mut self, walk: impl FnOnce(&mut Self) -> T) -> T {
-        let definition = self.check.definition_walk_begins();
-        let answer = walk(self);
-        self.check.definition_walk_ends(definition, answer)
-    }
-
-    /// Walks a part given to a name of `type_`
-    /// (`Check::given_to_name_begins`).
-    ///
-    /// # Errors
-    ///
-    /// What the class of the type refuses, before anything is walked.
-    pub(crate) fn given_to_name<T>(
-        &mut self,
-        type_: Value,
-        walk: impl FnOnce(&mut Self) -> T,
-    ) -> Result<T, Wrong> {
-        let given = self.check.given_to_name_begins(type_)?;
-        let answer = walk(self);
-        Ok(self.check.given_to_name_ends(given, answer))
-    }
-
-    /// Walks a part where `later` marked it, with what was kept with it
-    /// (`Check::resume_begins`): what the walk answers, and whether a call
-    /// that is no term was typed in it.
-    pub(crate) fn resume<K, T>(
-        &mut self,
-        later: &luminus_rules::Later,
-        kept: K,
-        walk: impl FnOnce(&mut Self, K) -> T,
-    ) -> (T, luminus_rules::Verdict) {
-        let resuming = self.check.resume_begins(later);
-        let answer = walk(self, kept);
-        self.check.resume_ends(resuming, answer)
-    }
-
-    /// Asks a question at last (`Check::at_last_begins`).
-    pub(crate) fn at_last<T>(&mut self, inside: impl FnOnce(&mut Self) -> T) -> T {
-        let at_last = self.check.at_last_begins();
-        let answer = inside(self);
-        self.check.at_last_ends(at_last, answer)
-    }
-
-    /// Asks of a pair as it was asked (`Check::as_asked_begins`).
-    pub(crate) fn as_asked<T>(
-        &mut self,
-        pair: &luminus_rules::Undecided,
-        inside: impl FnOnce(&mut Self) -> T,
-    ) -> T {
-        let asked = self.check.as_asked_begins(pair);
-        let answer = inside(self);
-        self.check.as_asked_ends(asked, answer)
     }
 
     /// The head of a goal, read a step at a time (`Check::goal_reading`):

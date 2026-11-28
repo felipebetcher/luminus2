@@ -17,9 +17,9 @@ use crate::writer::builder::Writer;
 use luminus_levels::{Keeping, LevelsKept, Ranks};
 
 /// The rules, run over a block in work. A checker makes one for the
-/// block it writes, and holds its own state beside it: the check calls
-/// no code of whoever drives it, which opens brackets around its own
-/// (`count.rs`, `Bracket`).
+/// block it writes, and holds its own state beside it: the check runs
+/// code of whoever drives it only inside a bracket (`count.rs`,
+/// `Driver`).
 pub struct Check<'s> {
     /// The block in work: the writer of a block with unknowns.
     pub(crate) work: Writer<'s>,

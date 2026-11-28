@@ -94,11 +94,12 @@ pub enum Wrong {
     /// (`count.rs`, `part_dropped`). A fault of whoever drives the rules:
     /// no term is wrong.
     PartDropped,
-    /// A bracket a driver opened around code of its own, a statement in
-    /// front or a part walked among them, still open where the member is
-    /// settled: the events logged since stand where nothing placed them
-    /// (`count.rs`, `Bracket`). A fault of whoever drives the rules: no
-    /// term is wrong.
+    /// A member settled while a bracket is open (`count.rs`, `Driver`):
+    /// by the driver's code inside it, which is given the check, or after
+    /// an attempt given up opened again one closed since, where a
+    /// checkpoint made inside the bracket was taken back outside it. The
+    /// events logged inside stand where nothing placed them yet. A fault
+    /// of whoever drives the rules: no term is wrong.
     LeftOpen,
     /// A constant of the definition, which each copy is given
     /// (`Check::is_constant`), that the replay finds no closed binder

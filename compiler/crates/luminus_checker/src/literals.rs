@@ -70,6 +70,7 @@
 //! constructors of the lanes.
 
 use luminus_diagnostics::{Code, Message, Value as Named};
+use luminus_rules::Check;
 use luminus_rules::{Expected, Fresh, Numeric, Standing, Typed, Value, enumerations};
 use luminus_structures::natural;
 use luminus_syntax::{Children, Node, Token};
@@ -162,7 +163,7 @@ fn converted(
     let word = reading.answer(check, word)?;
     let word = check.written_typed(word)?;
     let at_word = check.as_expected(&word)?;
-    let number = check.walked_apart(|check| {
+    let number = Check::part_apart(check, |check| {
         Ok::<_, Stop>(check.number(Fresh::NEW, at_word, negative, words)?)
     })?;
     let function = library(check, node, Role::Convert, form)?;
@@ -504,8 +505,9 @@ fn fraction_of(check: &mut Elaborator<'_>, node: Node, fraction: Role) -> Elab<T
     let function = crate::literals::library(check, node, fraction, form)?;
     let natural = library(check, node, Role::Natural, form)?;
     let natural = check.as_expected(&natural)?;
-    let one = check
-        .walked_apart(|check| Ok::<_, Stop>(check.number(Fresh::NEW, natural, false, &[1])?))?;
+    let one = Check::part_apart(check, |check| {
+        Ok::<_, Stop>(check.number(Fresh::NEW, natural, false, &[1])?)
+    })?;
     call_written(
         check,
         node,
@@ -596,7 +598,7 @@ pub(crate) fn vector(
             let natural = library(check, node, Role::Natural, form)?;
             let natural = check.as_expected(&natural)?;
             // The count is read for its value, which the type holds.
-            let length = check.aside(|check| {
+            let length = Check::aside(check, |check| {
                 let length = check_against(check, count, natural)?;
                 Ok::<_, Stop>(check.value(&length)?)
             })?;
@@ -642,11 +644,11 @@ pub(crate) fn vector(
         .ok_or(luminus_rules::Wrong::Malformed)?;
     let lanes_type = check.written_typed(lanes_type)?;
     let lanes_type = check.as_expected(&lanes_type)?;
-    let lanes = check.walked_apart(|check| {
+    let lanes = Check::part_apart(check, |check| {
         Ok::<_, Stop>(crate::unify::written_back(check, lanes, lanes_type)?)
     })?;
     let splat = library(check, node, Role::Splat, form)?;
-    let mut vector = check.walked_apart(|check| {
+    let mut vector = Check::part_apart(check, |check| {
         let built = call_written(
             check,
             node,
@@ -667,12 +669,12 @@ pub(crate) fn vector(
         let at_word = check.as_expected(&word)?;
         for (lane, &item) in rest.iter().enumerate() {
             let index = natural::from_word(lane as u64 + 1);
-            let index = check.walked_apart(|check| {
+            let index = Check::part_apart(check, |check| {
                 Ok::<_, Stop>(check.number(Fresh::NEW, at_word, false, &index)?)
             })?;
             let insert = library(check, item, Role::Insert, form)?;
             let before = vector;
-            vector = check.walked_apart(|check| {
+            vector = Check::part_apart(check, |check| {
                 let built = call_written(
                     check,
                     item,
@@ -727,7 +729,7 @@ pub(crate) fn string<'s>(
     let function = crate::cells::role(check, node, name)?.clone_walked(check)?;
     let telescope = check.telescope(function.type_())?;
     let list = check.parameter(&telescope)?;
-    let part = check.walked_apart(|check| {
+    let part = Check::part_apart(check, |check| {
         let written = check.written_typed(list)?;
         let expected = check.as_expected(&written)?;
         let count = bytes.len();

@@ -24,6 +24,7 @@
 //! O(log statements) for each name found while the block is elaborated.
 
 use luminus_diagnostics::{Code, Message};
+use luminus_rules::Check;
 
 use luminus_rules::{Expected, Fresh, Refusal, Sequence, Shape, Standing, Typed, Value};
 use luminus_syntax::{Children, Expression, Node, Pattern, StatementForm, Token};
@@ -55,7 +56,7 @@ pub(crate) struct Writing<'s> {
     /// sequence does, to whatever it stands in.
     pub(crate) holds: luminus_rules::Holds,
     /// Where the statement in work began: what is bound in front of it
-    /// stands there (`Check::front_opens`).
+    /// stands there (`Check::in_front`).
     pub(crate) statement: luminus_rules::StatementDepth,
     /// Which sequence of the definition it is: a statement reserved in
     /// front in it is settled once its part is walked (`front::settle`).
@@ -838,7 +839,7 @@ pub(crate) fn statement<'s>(check: &mut Elaborator<'s>, item: Node) -> Elab<()> 
                     let since = Since::begin(check);
                     // A tuple pattern on an operator names its result
                     // and its equation.
-                    let walked = check.walked_apart(|check| {
+                    let walked = Check::part_apart(check, |check| {
                         match (source.pattern(pattern), source.expression(value)) {
                             (Pattern::Tuple { .. }, Expression::Operation { operands, .. }) => {
                                 stand_at(check, at_node(value));

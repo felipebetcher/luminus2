@@ -25,6 +25,7 @@
 //! O(the words of their numbers). Space: the arguments of the call.
 
 use super::*;
+use luminus_rules::Check;
 
 /// The instance of a trait of the moves at the former of a token
 /// (`language/tokens.md`, The moves): the member the table holds at the
@@ -391,7 +392,7 @@ pub(super) fn part_compared(
         Same::Waits(on) => Some(on),
         Same::Apart | Same::Doubt(_) => None,
     };
-    let below = check.aside(|check| {
+    let below = Check::aside(check, |check| {
         let Some(goal) = memory_value(check, Role::PartLess, &[wanted, has])? else {
             return Ok::<_, Stop>(Parts::Short);
         };
@@ -693,7 +694,7 @@ pub(super) fn token_operand(check: &mut Elaborator<'_>, node: Node, held: &Held)
 /// front that takes it does, as a move takes its tokens.
 pub(crate) fn token_walked(check: &mut Elaborator<'_>, held: &Held) -> Elab<Typed> {
     let held = held.clone();
-    check.walked_apart(|check| written(check, &held))
+    Check::part_apart(check, |check| written(check, &held))
 }
 
 /// A value as the operand of a move, written back and counted where the
@@ -704,7 +705,9 @@ pub(crate) fn value_operand(check: &mut Elaborator<'_>, node: Node, value: Value
     if matches!(check.force(value)?, Value::Function(_) | Value::Tuple(_)) {
         return Ok(Operand::Value { node, value });
     }
-    let part = check.walked_apart(|check| Ok::<_, Stop>(check.written_operand(value, None)?))?;
+    let part = Check::part_apart(check, |check| {
+        Ok::<_, Stop>(check.written_operand(value, None)?)
+    })?;
     Ok(Operand::Walked { node, part })
 }
 

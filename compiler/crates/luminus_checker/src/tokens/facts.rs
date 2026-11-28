@@ -16,6 +16,7 @@
 //! answer.
 
 use super::*;
+use luminus_rules::Check;
 
 /// Whether a type is a fact the search answers: a fact of the kernel
 /// (`Check::is_fact`) whose head no decider answers, as the judgments
@@ -127,7 +128,8 @@ pub(super) fn fact_found(
         // A fact is written back where nothing is counted, apart, and
         // stands where the cast takes it.
         &move |check| {
-            let fact = check.walked_apart(|check| Ok::<_, Stop>(check.written_typed(value)?))?;
+            let fact =
+                Check::part_apart(check, |check| Ok::<_, Stop>(check.written_typed(value)?))?;
             Ok(fact)
         },
         target,

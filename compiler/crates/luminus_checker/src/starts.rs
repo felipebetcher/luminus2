@@ -33,6 +33,7 @@
 //! Time: O(the entries of the write), each field one write.
 
 use luminus_diagnostics::{Code, Message};
+use luminus_rules::Check;
 use luminus_rules::{Typed, Value};
 use luminus_syntax::{Expression, Node, Postfix, Statement, Token};
 
@@ -146,7 +147,9 @@ pub(crate) fn binding(
     if mark.is_some() || constant {
         return Ok(false);
     }
-    let typed = check.walked_apart(|check| crate::expression::written_type(check, type_node))?;
+    let typed = Check::part_apart(check, |check| {
+        crate::expression::written_type(check, type_node)
+    })?;
     let held = check.value(&typed)?;
     check.given_up(typed);
     if check.class_of(held)?.in_program != luminus_rules::Answer::Yes {

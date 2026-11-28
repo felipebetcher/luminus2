@@ -26,6 +26,7 @@
 //! seen as an array.
 
 use luminus_diagnostics::{Code, Message};
+use luminus_rules::Check;
 use luminus_rules::{Expected, Fresh, SizedPart, Standing, Typed, Value};
 use luminus_structures::natural;
 use luminus_syntax::{Children, Node};
@@ -185,7 +186,7 @@ fn natural_expected(check: &mut Elaborator<'_>, node: Node) -> Elab<Expected> {
 pub(crate) fn natural_value(check: &mut Elaborator<'_>, node: Node, words: &[u32]) -> Elab<Value> {
     let expected = natural_expected(check, node)?;
     let words = words.to_vec();
-    let number = check.walked_apart(move |check| {
+    let number = Check::part_apart(check, move |check| {
         Ok::<_, Stop>(check.number(Fresh::NEW, expected, false, &words)?)
     })?;
     Ok(check.value(&number)?)
@@ -227,7 +228,7 @@ pub(crate) fn repeated(
     if erased_here(check) {
         let cells = cells_type(check, node, array.held)?;
         let asked = expected_of(check, cells)?;
-        let walked = check.walked_apart(|check| {
+        let walked = Check::part_apart(check, |check| {
             let typed = crate::literals::repeated(check, node, item, count)?;
             crate::expression::checked(check, node, typed, asked)
         })?;
@@ -236,7 +237,7 @@ pub(crate) fn repeated(
     let natural = natural_expected(check, node)?;
     // The count is read for its value, which the type of the array
     // holds: its walk stands in no term that runs.
-    let length = check.aside(|check| {
+    let length = Check::aside(check, |check| {
         let length = check_against(check, count, natural)?;
         Ok::<_, Stop>(check.value(&length)?)
     })?;
@@ -305,7 +306,7 @@ fn literal<'s>(
     let cells = cells_type(check, node, array.held)?;
     let typed = if erased_here(check) && !repeated {
         let list = expected_of(check, cells)?;
-        let walked = check.walked_apart(|check| {
+        let walked = Check::part_apart(check, |check| {
             let step = check.list(Fresh::NEW, list, items)?;
             crate::parts::driven(check, step, |check, position, expected| {
                 walk(check, position, crate::parts::asked(expected)?)

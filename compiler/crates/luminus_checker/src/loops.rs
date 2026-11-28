@@ -58,6 +58,7 @@
 //! Space: one entry for each loop in work.
 
 use luminus_diagnostics::{Code, Message};
+use luminus_rules::Check;
 use luminus_rules::{BinderPart, DefaultPart, Expected, Fresh, Held, Standing, Typed, Value};
 use luminus_syntax::{Children, Expression, Node, NodeKind, Postfix, Token};
 
@@ -146,7 +147,9 @@ pub(crate) fn current_standing<'s>(
     origin: luminus_rules::Local,
 ) -> Elab<Typed> {
     let local = standing_for(check, origin)?;
-    Ok(check.walked_apart(|check| check.variable(Fresh::NEW, local))?)
+    Ok(Check::part_apart(check, |check| {
+        check.variable(Fresh::NEW, local)
+    })?)
 }
 
 /// The node a node of the statement in work stands in; none for its
@@ -1619,7 +1622,7 @@ fn handed_operands<'s>(
     for (index, &handed) in carried.iter().enumerate() {
         let operand = match answered.iter().find(|(at, _, _)| *at == index) {
             Some((_, held, steps)) => {
-                let part = check.walked_apart(|check| {
+                let part = Check::part_apart(check, |check| {
                     let token = crate::tokens::written(check, held)?;
                     crate::casts::cast_along(check, node, token, steps)
                 })?;
@@ -1669,7 +1672,7 @@ fn call_loop_at_entry<'s>(
         operands.insert(written.len(), opened_operand(check, node, head, None));
     }
     for &invariant in entry {
-        let part = check.walked_apart(|check| check.variable(Fresh::NEW, invariant))?;
+        let part = Check::part_apart(check, |check| check.variable(Fresh::NEW, invariant))?;
         operands.push(Operand::Walked { node, part });
     }
     let subject = check.subject();
@@ -2132,7 +2135,7 @@ pub(crate) fn local_recursion<'s>(
         let Value::Local(local) = *parameter else {
             return Err(luminus_rules::Wrong::Malformed.into());
         };
-        let part = check.walked_apart(|check| check.variable(Fresh::NEW, local))?;
+        let part = Check::part_apart(check, |check| check.variable(Fresh::NEW, local))?;
         operands.push(Operand::Walked { node, part });
     }
     let called = call_with(check, node, function, subject, operands, None)?;

@@ -13,6 +13,7 @@
 //! Time: forming one costs the binders of its former, and packing and
 //! going through cost the fields of the tuple.
 
+use luminus_rules::Check;
 use luminus_rules::{Asked, BinderPart, DefaultPart, Expected, Fresh, Shape, Typed, Value};
 use luminus_syntax::{Children, Expression, Node, Postfix};
 use luminus_terms::Class;
@@ -337,7 +338,7 @@ pub(crate) fn viewed(
     for _ in 1..count {
         let binder = check.view_binder(some, &values)?;
         let asked = check.as_type(binder)?;
-        let value = check.aside(|check| {
+        let value = Check::aside(check, |check| {
             let (_, typed) = unknown_at(check, asked, at_node(node), Purpose::Made)?;
             let value = check.value(&typed)?;
             check.given_up(typed);

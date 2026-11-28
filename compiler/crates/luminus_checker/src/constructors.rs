@@ -8,6 +8,7 @@
 //! Time: O(the fields and the parameters of the type).
 
 use luminus_diagnostics::{Code, Message, Value as Named};
+use luminus_rules::Check;
 
 use luminus_rules::{Expected, Fresh, Shape, Typed, Value};
 use luminus_syntax::{Children, Node, Token};
@@ -238,7 +239,7 @@ pub(crate) fn record_of(
             return Err(luminus_rules::Wrong::Malformed.into());
         };
         let value = check.argument_at(parameters, position)?;
-        let part = check.walked_apart(|check| Ok::<_, Stop>(check.written_typed(value)?))?;
+        let part = Check::part_apart(check, |check| Ok::<_, Stop>(check.written_typed(value)?))?;
         operands.push(Operand::Walked { node, part });
     }
     operands.extend(parts);

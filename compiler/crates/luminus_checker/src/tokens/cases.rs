@@ -58,6 +58,7 @@
 //! probe, and one `match` for an argument that differs. Space: the
 //! tokens chosen, one field each, and their arguments in each case.
 
+use luminus_rules::Check;
 use luminus_rules::{Arm, BranchPart, Expected, Fresh, MatchEnds, OfMatch, SplitStep, Step, Typed};
 
 use super::*;
@@ -409,8 +410,8 @@ fn one_value(
         return Ok(one);
     }
     // The `match` stands in a type: its value alone is read.
-    check.aside(|check| {
-        let typed = check.walked(|check| {
+    Check::aside(check, |check| {
+        let typed = Check::part(check, |check| {
             let motive = check.written_typed(of)?;
             let motive = check.as_expected(&motive)?;
             matched(
@@ -503,29 +504,28 @@ fn written_in_front(
             )?
         };
         let motive = check.as_expected(&motive)?;
-        let typed = check.walked_apart(|check| {
-            check
-                .given_to_name(motive.type_(), |check| {
-                    matched(
-                        check,
-                        node,
-                        scrutinee,
-                        motive,
-                        &mut |check, case, expected| {
-                            let tokens = &fields[case];
-                            if count == 1 {
-                                let token = written(check, &live[tokens[0]])?;
-                                return crate::expression::checked(check, node, token, expected);
-                            }
-                            crate::call::tupled(check, expected, count, |check, parameter| {
-                                let token = written(check, &live[tokens[parameter.position]])?;
-                                crate::expression::checked(check, node, token, parameter.expected)
-                            })
-                        },
-                    )
-                })
-                .map_err(Stop::from)
-                .and_then(|typed| typed)
+        let typed = Check::part_apart(check, |check| {
+            Check::given_to_name(check, motive.type_(), |check| {
+                matched(
+                    check,
+                    node,
+                    scrutinee,
+                    motive,
+                    &mut |check, case, expected| {
+                        let tokens = &fields[case];
+                        if count == 1 {
+                            let token = written(check, &live[tokens[0]])?;
+                            return crate::expression::checked(check, node, token, expected);
+                        }
+                        crate::call::tupled(check, expected, count, |check, parameter| {
+                            let token = written(check, &live[tokens[parameter.position]])?;
+                            crate::expression::checked(check, node, token, parameter.expected)
+                        })
+                    },
+                )
+            })
+            .map_err(Stop::from)
+            .and_then(|typed| typed)
         })?;
         crate::front::opened(check, node, &began, typed, count)
     })?;

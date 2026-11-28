@@ -45,6 +45,7 @@
 //! of types and numbers. Space: the pieces.
 
 use super::*;
+use luminus_rules::Check;
 
 /// A token read off its type: the cell's type, address, content and
 /// part.
@@ -379,7 +380,7 @@ fn proof_of(
     goal: Value,
     (code, said, said_why): (Code, &'static str, &'static str),
 ) -> Elab<Value> {
-    let proved = check.aside(|check| {
+    let proved = Check::aside(check, |check| {
         Ok::<_, Stop>(match prove(check, node, goal)? {
             Proved::Yes(proof) => Ok(proof),
             Proved::Stopped(spent) => return Err(budget(check, node, spent)),

@@ -71,6 +71,7 @@
 //! statements of a block follow one another.
 
 use luminus_diagnostics::{Code, Message, Value as Named};
+use luminus_rules::Check;
 
 use luminus_rules::{
     Asked, Expected, Fresh, Refusal, Shape, Sign, Standing, Subject, Typed, Value,
@@ -168,8 +169,7 @@ pub(crate) fn stand_at(check: &mut Elaborator<'_>, at: crate::names::At) {
 /// An expression, typed.
 pub(crate) fn infer<'s>(check: &mut Elaborator<'s>, node: Node) -> Elab<Typed> {
     stand_at(check, at_node(node));
-    check
-        .walked(|check| check.nested(|check| infer_form(check, node)))
+    Check::part(check, |check| check.nested(|check| infer_form(check, node)))
         .map_err(|stop| blame(check, stop, at_node(node)))
 }
 
@@ -181,14 +181,13 @@ pub(crate) fn infer_function<'s>(
     signature: crate::functions::Signature,
 ) -> Elab<Typed> {
     stand_at(check, at_node(node));
-    check
-        .walked(|check| {
-            check.nested(|check| {
-                crate::functions::function_read(check, node, (Before::Nothing, None), signature)
-                    .map(|written| written.typed)
-            })
+    Check::part(check, |check| {
+        check.nested(|check| {
+            crate::functions::function_read(check, node, (Before::Nothing, None), signature)
+                .map(|written| written.typed)
         })
-        .map_err(|stop| blame(check, stop, at_node(node)))
+    })
+    .map_err(|stop| blame(check, stop, at_node(node)))
 }
 
 /// An expression typed at the type expected.
@@ -198,9 +197,10 @@ pub(crate) fn check_against<'s>(
     expected: Expected,
 ) -> Elab<Typed> {
     stand_at(check, at_node(node));
-    check
-        .walked(|check| check.nested(|check| check_form(check, node, expected)))
-        .map_err(|stop| blame(check, stop, at_node(node)))
+    Check::part(check, |check| {
+        check.nested(|check| check_form(check, node, expected))
+    })
+    .map_err(|stop| blame(check, stop, at_node(node)))
 }
 
 /// The term of an expression that stands where a type is written, and the
@@ -474,22 +474,21 @@ pub(crate) fn own_signature(
     awaited: AwaitedSignature,
 ) -> Elab<Typed> {
     stand_at(check, at_node(value));
-    check
-        .walked(|check| {
-            check.nested(|check| {
-                let kind = match marking(check.elaboration.statement, value) {
-                    Marking::Kind(kind, _) => Some(kind),
-                    _ => None,
-                };
-                let awaited = Awaited {
-                    body: None,
-                    signature: Some(awaited),
-                };
-                self::function(check, function, kind, Before::Nothing, awaited)
-                    .map(|written| written.typed)
-            })
+    Check::part(check, |check| {
+        check.nested(|check| {
+            let kind = match marking(check.elaboration.statement, value) {
+                Marking::Kind(kind, _) => Some(kind),
+                _ => None,
+            };
+            let awaited = Awaited {
+                body: None,
+                signature: Some(awaited),
+            };
+            self::function(check, function, kind, Before::Nothing, awaited)
+                .map(|written| written.typed)
         })
-        .map_err(|stop| blame(check, stop, at_node(value)))
+    })
+    .map_err(|stop| blame(check, stop, at_node(value)))
 }
 
 pub(crate) fn own_body<'s>(
@@ -499,33 +498,31 @@ pub(crate) fn own_body<'s>(
     awaited: Awaited,
 ) -> Elab<Typed> {
     stand_at(check, at_node(value));
-    check
-        .walked(|check| {
-            check.nested(|check| {
-                let statement = check.elaboration.statement;
-                match (marking(statement, value), statement.expression(function)) {
-                    // As `infer_other` walks a function under its kind.
-                    (Marking::Kind(kind, _), _) => {
-                        let kind = Some(kind);
-                        let written =
-                            self::function(check, function, kind, Before::Nothing, awaited)?;
-                        checked(check, value, written.typed, expected)
-                    }
-                    // A lambda writes no signature.
-                    (_, Expression::Lambda { parameters, body }) => {
-                        lambda(check, function, (parameters, body), expected, awaited.body)
-                    }
-                    (_, Expression::Function { body: Some(_), .. }) => {
-                        let kind = expected_kind(check, expected)?;
-                        let before = Before::Expected(expected.type_());
-                        let written = self::function(check, function, kind, before, awaited)?;
-                        checked(check, value, written.typed, expected)
-                    }
-                    _ => Err(luminus_rules::Wrong::Malformed.into()),
+    Check::part(check, |check| {
+        check.nested(|check| {
+            let statement = check.elaboration.statement;
+            match (marking(statement, value), statement.expression(function)) {
+                // As `infer_other` walks a function under its kind.
+                (Marking::Kind(kind, _), _) => {
+                    let kind = Some(kind);
+                    let written = self::function(check, function, kind, Before::Nothing, awaited)?;
+                    checked(check, value, written.typed, expected)
                 }
-            })
+                // A lambda writes no signature.
+                (_, Expression::Lambda { parameters, body }) => {
+                    lambda(check, function, (parameters, body), expected, awaited.body)
+                }
+                (_, Expression::Function { body: Some(_), .. }) => {
+                    let kind = expected_kind(check, expected)?;
+                    let before = Before::Expected(expected.type_());
+                    let written = self::function(check, function, kind, before, awaited)?;
+                    checked(check, value, written.typed, expected)
+                }
+                _ => Err(luminus_rules::Wrong::Malformed.into()),
+            }
         })
-        .map_err(|stop| blame(check, stop, at_node(value)))
+    })
+    .map_err(|stop| blame(check, stop, at_node(value)))
 }
 
 fn check_form<'s>(check: &mut Elaborator<'s>, node: Node, expected: Expected) -> Elab<Typed> {
@@ -857,7 +854,7 @@ pub(crate) fn unapplied<'s>(
                     let Value::Local(local) = local else {
                         return Err(luminus_rules::Wrong::Malformed.into());
                     };
-                    let part = check.walked_apart(|check| check.variable(Fresh::NEW, local))?;
+                    let part = Check::part_apart(check, |check| check.variable(Fresh::NEW, local))?;
                     operands.push((None, Operand::Walked { node, part }));
                 }
                 let called = call_written(check, node, function, operands)?;
@@ -890,7 +887,7 @@ fn computed(
         Standing::Erased | Standing::Constant { .. }
     ) && check.elaboration.context.any::<crate::front::Front>();
     let typed = if runs {
-        check.computed(walk)?
+        Check::computed(check, walk)?
     } else {
         walk(check)?
     };
@@ -932,7 +929,7 @@ fn check_inferred(check: &mut Elaborator<'_>, node: Node, expected: Expected) ->
             Ok(luminus_rules::Numeric::Natural | luminus_rules::Numeric::Integer)
         );
     let typed = if read {
-        let walked = check.walked_apart(|check| infer(check, node))?;
+        let walked = Check::part_apart(check, |check| infer(check, node))?;
         if crate::some::packs(check, walked.type_(), wanted)? {
             // A value of the full type where some value of the type
             // is expected.
@@ -1154,7 +1151,7 @@ fn initialized(check: &mut Elaborator<'_>, node: Node, expected: Expected) -> El
     ) {
         return Ok(None);
     }
-    let part = check.walked_apart(|check| infer(check, node))?;
+    let part = Check::part_apart(check, |check| infer(check, node))?;
     if let Some((of, _)) =
         crate::shapes::called(check, crate::shapes::Stands::AsItStands, part.type_())?
         && is_content(of)
@@ -1876,7 +1873,8 @@ pub(crate) fn with_its_type(
     match typed.standing_anywhere() {
         Ok(walked) => {
             let began = *began;
-            let block = check.walked_apart(move |check| bound_with_type(check, walked, &began))?;
+            let block =
+                Check::part_apart(check, move |check| bound_with_type(check, walked, &began))?;
             Ok(block)
         }
         Err(typed) => bound_with_type(check, typed, began),
@@ -2232,7 +2230,7 @@ fn met_in_one_binder(
                 below_zero |= crate::operators::below_zero(check, entry);
                 continue;
             }
-            let part = check.walked_apart(|check| infer(check, entry))?;
+            let part = Check::part_apart(check, |check| infer(check, entry))?;
             let type_ = part.type_();
             walked.push((position, entry, part));
             if check.waits_on(type_)?.is_some() {
@@ -2346,7 +2344,7 @@ impl Operand {
 /// Walks a part apart, to find its type before the call it is an
 /// operand of is known.
 pub(crate) fn walked(check: &mut Elaborator<'_>, node: Node) -> Elab<Operand> {
-    let part = check.walked_apart(|check| infer(check, node))?;
+    let part = Check::part_apart(check, |check| infer(check, node))?;
     Ok(Operand::Walked { node, part })
 }
 
@@ -2526,8 +2524,9 @@ fn operand_answer(
         Some(Operand::Value { node: at, value }) => {
             stand_at(check, at_node(at));
             let type_ = parameter.expected.type_();
-            let part = check
-                .walked_apart(|check| Ok::<_, Stop>(check.written_operand(value, Some(type_))?))?;
+            let part = Check::part_apart(check, |check| {
+                Ok::<_, Stop>(check.written_operand(value, Some(type_))?)
+            })?;
             checked(check, at, part, parameter.expected).map(Answer::from)
         }
         Some(Operand::Values { node: at, values }) => {
@@ -2651,7 +2650,7 @@ fn given_back(
         ) {
             continue;
         }
-        let part = check.walked_apart(|check| check.variable(Fresh::NEW, local))?;
+        let part = Check::part_apart(check, |check| check.variable(Fresh::NEW, local))?;
         operands.push((name, Operand::Walked { node, part }));
     }
     tuple_written(check, node, operands, result)
@@ -2702,7 +2701,7 @@ fn match_<'s>(
     // name binds it, and the default branch is given it back. So it is
     // walked apart, and its uses count where the rows take it.
     let began = check.began();
-    let walked = check.walked_apart(|check| match path {
+    let walked = Check::part_apart(check, |check| match path {
         Some(field) => Ok::<_, Stop>(check.variable(Fresh::NEW, field)?),
         None => infer(check, scrutinee),
     })?;

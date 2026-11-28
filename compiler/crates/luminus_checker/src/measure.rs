@@ -78,6 +78,7 @@
 //! is walked twice. Space: one entry for each call, and the table.
 
 use luminus_diagnostics::{Code, Message, Value as Named};
+use luminus_rules::Check;
 use luminus_rules::{
     BinderPart, Budget, DefaultPart, DefaultShape, Local, Parameter, Passed, Typed, Value,
 };
@@ -488,7 +489,7 @@ fn operand(
     let tried = crate::elaboration::attempt(check, |check| {
         // The operand is read for its value, which the measure writes:
         // its walk stands in no term.
-        let read = check.aside(|check| {
+        let read = Check::aside(check, |check| {
             let typed = match type_ {
                 Some(type_) => {
                     let written = check.written_typed(type_)?;
@@ -1806,7 +1807,7 @@ fn walk_fueled<'s>(
     let names = &again.names;
     let count = again.position + 1;
     let walked = expected.map_err(Into::into).and_then(|expected| {
-        check.definition_walked(|check| {
+        Check::definition_walk(check, |check| {
             crate::functions::function_driven(
                 check,
                 (expected, Some(awaited)),

@@ -56,14 +56,15 @@ written (`search.rs`). The block in work is the check's writer
   and the telescope (`typing.rs`), the rule of a call and of a tuple
   (`call.rs`), the rules that bind binders (`binders.rs`), and the rules
   of a declaration (`declarations.rs`). Each is written once, over one type of
-  value. The check runs no code of whoever drives it: around code of
-  its driver it gives the mark of a bracket, and the function the mark
-  is given back to closes it with what the code answered, so the path
-  that failed is closed as the other (`count.rs`, `Bracket`); brackets
-  nest, and one left open where the member is settled, or closed out of
-  turn, is refused in every build (`Wrong::LeftOpen`). A public function
-  that takes code is listed with its reason
-  (`luminus_cli/tests/structure.rs`, `HANDED_CODE`). The check holds the block in work (`Writer`), whose
+  value. The check runs code of whoever drives it only inside a
+  bracket: one function, given the driver (`Driver`) and its code, that
+  opens the bracket, runs the code and closes the bracket with what the
+  code answered, so the path that failed is closed as the other
+  (`count.rs`, `Driver`). Brackets nest by the scopes of their
+  functions; a member settled inside the code of one is refused in
+  every build (`Wrong::LeftOpen`). Any other public function that takes
+  code is listed with its reason (`luminus_cli/tests/structure.rs`,
+  `HANDED_CODE`). The check holds the block in work (`Writer`), whose
   terms hold the value of each unknown given one (`Read::solution`); who
   runs the rules is
   handed no comparison to solve, and what a rule tells is kept on the
@@ -103,7 +104,7 @@ written (`search.rs`). The block in work is the check's writer
   answer (`Fitted`), which comes only from `Fitted::answered`, told what
   came of each: the asker goes on from the pairs as a driver does from
   a step that waits. Conversion alone (`Check::conversion`, and
-  `Check::at_last_begins` around it) is what an asker that solves from the
+  `Check::at_last` around it) is what an asker that solves from the
   pairs itself asks, and the whole of a question that solves nothing,
   as the unification of indices, a walk that asks whether it met a type
   again, the lookup of a copy walked before, whether a lemma states a
@@ -146,8 +147,8 @@ written (`search.rs`). The block in work is the check's writer
 - `typed.rs` is what crosses between a rule and its driver. A part is a
   `Typed`, which only a rule makes: its term, its type, the environment
   and the binders it was made under, and what the count holds of its
-  walk. Each driver walks every part between `Check::part_begins` and
-  `part_ends` (the rules' `infer` and `check`, the checker's
+  walk. Each driver walks every part inside `Check::part` or
+  `Check::part_apart` (the rules' `infer` and `check`, the checker's
   `infer` and `check_against`), so a part carries the record of the events of its
   walk, which the rule that takes it places where it stands
   (`Check::stands`), once, wherever and whenever the part was walked,
@@ -158,7 +159,7 @@ written (`search.rs`). The block in work is the check's writer
   (`Check::take`, `Misplaced`), and a part stands twice only where
   nothing is counted (`again`). A part no rule takes is given up
   (`given_up`), and a question a search asks for its answer alone is
-  walked aside (`aside_begins`): a record no rule placed is read nowhere. A part read
+  walked aside (`Check::aside`): a record no rule placed is read nowhere. A part read
   and never taken would leave its events counted nowhere while its term
   stands, a fault of the driver, so the replay refuses, in every build,
   a record that holds events and was neither placed nor given up, nor
@@ -436,11 +437,10 @@ written (`search.rs`). The block in work is the check's writer
   over the member, at its end. It answers what it refuses. Both runs
   write the same log and replay it by the same code, so the rules take
   no count on trust. A part a later rule places is walked from
-  `Check::part_apart_begins`, and nothing inside it is read before it is
+  `Check::part_apart`, and nothing inside it is read before it is
   taken. A driver that
   walks a part later than where it stands marks the place
-  (`Check::later`) and walks it between `Check::resume_begins` and
-  `resume_ends`: its events are
+  (`Check::later`) and walks it inside `Check::resumed`: its events are
   replayed where the part stands. The rules keep nothing of a search:
   whoever searches what a path has left reads the log through a view
   that writes nothing (`writer/logged.rs`), and each event has a stamp
@@ -641,11 +641,10 @@ written (`search.rs`). The block in work is the check's writer
   marks where that statement began (`Check::statement_depth`), with the
   erased positions around it, so that a part where nothing runs is bound
   in front only of a statement where nothing runs and from no type of it
-  (`Check::erased_in_front_of`), and writes the one in front between `Check::front_opens` and the
-  close of the mark it gives (`front_closes`): the replay stands its
-  events where the statement began, as the rules walk it among the
-  statements of its sequence (`Event::Front`). The mark is a bracket of
-  the count's, as every other (`Bracket`).
+  (`Check::erased_in_front_of`), and writes the one in front inside
+  `Check::in_front`: the replay stands its events where the statement
+  began, as the rules walk it among the statements of its sequence
+  (`Event::Front`). It is a bracket, as every other (`Driver`).
   A statement reserved in front (`Check::reserve`, `writer/writes.rs`)
   binds its name before its part is walked: its value is an unknown of
   the scope where it stands, and the name's value is a second unknown,

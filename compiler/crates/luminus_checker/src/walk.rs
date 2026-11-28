@@ -64,6 +64,7 @@
 //! open around that one. Space: one entry for each walk kept.
 
 use luminus_diagnostics::{Code, Message};
+use luminus_rules::Check;
 use luminus_rules::{Comparison, Conversion, Expected, Later, Subject, Typed, Value};
 use luminus_syntax::{Children, Expression, Node, Token};
 use luminus_terms::{Read as _, Unknown};
@@ -388,7 +389,7 @@ fn take_up_alone(check: &mut Elaborator<'_>, kept: u32, chosen: Option<Choice>) 
     let (outcome, raised) = crate::elaboration::elsewhere(check, there, |check| {
         let under = crate::elaboration::stand_under(check, refined);
         let later = &walk.later;
-        let resumed = check.resume(later, walk.step, |check, step| {
+        let resumed = Check::resumed(check, later, walk.step, |check, step| {
             let around = check.raised();
             // Moves are found where their request stood: the search
             // reads the path to there.

@@ -94,19 +94,22 @@ writer, over one type of value, and a node it is given may exist
 already, a term written before (`Fresh`), which the rule reads where a
 new node would be written.
 
-The rules run no code of whoever drives them. What the check does around
-code of the driver is a bracket (`luminus_rules`, `count.rs`,
-`Bracket`): a part walked in a record of its own, a question aside, a
-statement in front, a walk taken up where it stood. The rules give a
-mark where the bracket opens, the driver runs its code, and the function
-the mark is given back to closes it, taking what the code answered, so
-the path that failed is closed as the one that did not. This is how
-Lean's `MetaM` holds a bracket over `CoreM` (`withNewMCtxDepth`, a
-`try` and `finally` in the checker's monad) and Idris 2's `Core` a
-`Ref` (`wrapRef`), with the difference that a Rust error is an answer:
-the close takes it. Brackets nest, and one left open where the member is
-settled, or closed out of turn, is refused in every build
-(`Wrong::LeftOpen`). A question the rules ask in the middle of a rule
+The rules run code of whoever drives them only inside a bracket
+(`luminus_rules`, `count.rs`, `Driver`): a part walked in a record of
+its own, a question aside, a statement in front, a walk taken up where
+it stood. A bracket is one function of the rules, given the driver and
+its code: it opens the bracket, runs the code with the driver, and
+closes it, taking what the code answered, so the path that failed is
+closed as the one that did not. The driver lends its check to the code
+through `Driver`, so the code has its own state beside the check, and
+the rules take of what it answers a `Typed`, which only a rule makes,
+or nothing. This is how Lean's `MetaM` holds a bracket over `CoreM`
+(`withNewMCtxDepth`, a `try` and `finally` in the checker's monad) and
+Idris 2's `Core` a `Ref` (`wrapRef`), with the difference that a Rust
+error is an answer: the close takes it. Brackets nest by the scopes of
+their functions, so none is left open or closed out of turn; a member
+settled inside the code of one, where it is still open, is refused in
+every build (`Wrong::LeftOpen`). A question the rules ask in the middle of a rule
 is a step the driver advances (the reading of a goal's head,
 `Check::goal_read`) or data the driver gives (the defaults no rule finds,
 the members a verdict leans on, the facts of the walk of a judgment,
@@ -195,7 +198,7 @@ text.
 What crosses between a rule and a driver is made by a rule
 (`luminus_rules`, `typed.rs`). A part is a `Typed`: its term, its type,
 and what the count holds of its walk, which no driver can write. Each
-driver walks every part between `Check::part_begins` and `part_ends`, so a part carries the
+driver walks every part inside `Check::part` or `Check::part_apart`, so a part carries the
 record of the events of its walk, and the rule that takes it places the
 record where it stands, once, wherever the part was walked: where
 nothing is counted, for what its walk owes alone. A part no rule takes

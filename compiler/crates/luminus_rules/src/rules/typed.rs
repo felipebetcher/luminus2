@@ -18,7 +18,7 @@
 //! a statement since opens one more, and the rule that writes the node
 //! raises the part over it (`Check::here`), so nobody has to remember to.
 //! And what the count of uses holds of its walk: a part a driver walks
-//! between `Check::part_begins` and `part_ends`, as each driver walks every part, carries the
+//! inside `Check::part`, as each driver walks every part, carries the
 //! record of the events of its walk, and the rule that takes it places
 //! the record where it stands, wherever and whenever the part was walked.
 //! A part a rule made with no walk of its own is taken only in the
@@ -127,7 +127,7 @@ pub(crate) struct Made {
     /// The position of the count of uses it was made in.
     pub(crate) position: Position,
     /// The events of its walk, where a driver walked it as a part
-    /// (`Check::part_begins`): the rule that takes it places them.
+    /// (`Check::part`): the rule that takes it places them.
     pub(crate) logged: Option<Logged>,
     /// Whether it is a local that holds the mark of a cell in the frame,
     /// which only `end_cell` and the statement that opens what `cell`
@@ -180,7 +180,7 @@ impl Typed {
     }
 
     /// The part, where a rule may take it anywhere: its walk has a
-    /// record of its own (`Check::part_begins`), or logged nothing. A part a
+    /// record of its own (`Check::part`), or logged nothing. A part a
     /// rule made in a counted position with no walk of its own is given
     /// back: its events stand where it was made.
     ///

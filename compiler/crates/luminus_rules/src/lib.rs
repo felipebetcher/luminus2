@@ -26,8 +26,8 @@ pub use rules::copies::{
     Copied, Copies, CopiesWalked, Copy, CopyFails, CopyStopped, Crossed, Cycles, Demanded, Stopped,
 };
 pub use rules::count::{
-    Aside, Began, Computing, DefinitionWalk, Fault, FaultKind, Faults, GivenToName, Holds, InFront,
-    Later, Logged, PartWalk, Raised, Resuming, Spot, Standing, StatementDepth, StuckAt, Subject,
+    Began, Driver, Fault, FaultKind, Faults, Holds, Later, Logged, Raised, Spot, Standing,
+    StatementDepth, StuckAt, Subject,
 };
 pub use rules::crossing::{CType, Crossing, CrossingRefused, Place, Prototype};
 pub use rules::decided::{Decided, Goal};
@@ -78,9 +78,7 @@ pub use rules::typing::{
     BinderPart, Binding, DeclaringBinding, DefaultPart, Fields, ReadingType, Sequence,
     SequenceEnds, Telescope, Valued,
 };
-pub use rules::undecided::{
-    AsAsked, AtLast, Blocked, Comparison, Fitted, GoesOn, Next, Undecided, Waiting,
-};
+pub use rules::undecided::{Blocked, Comparison, Fitted, GoesOn, Next, Undecided, Waiting};
 pub use rules::unify::Equation;
 pub use rules::value::{
     Arguments, Closure, Environment, Flexible, Instance, Local, Neutral, ReadUnder, ReadingStart,

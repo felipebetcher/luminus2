@@ -100,7 +100,7 @@
 //!
 //! A definition whose body is not written yet does not open: two calls of
 //! it are compared by their arguments, and it differs from anything else.
-//! Asked at last (`Check::at_last_begins`), as a checker asks when a
+//! Asked at last (`Check::at_last`), as a checker asks when a
 //! definition ends, two calls of one definition whose opened forms wait on
 //! an unknown are compared by their arguments, which may solve it
 //! (`language/syntax.md`, Unification). Whoever asks it gives the

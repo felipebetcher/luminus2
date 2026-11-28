@@ -66,6 +66,7 @@
 //! array of many cells is a tuple a cell deep, which the rules type
 //! nesting once a cell: its stack bounds it, and refuses past that bound.
 
+use luminus_rules::Check;
 use luminus_rules::{LayoutNode, LiteralShape, ProofStep, ScalarKind, Shape, Value};
 use luminus_terms::Target;
 
@@ -1241,7 +1242,7 @@ fn number_of(check: &mut Elaborator<'_>, of: Value, number: u64) -> Elab<Option<
     let written = check.written_typed(of)?;
     let expected = check.as_expected(&written)?;
     let magnitude = words(number);
-    let made = check.walked_apart(move |check| {
+    let made = Check::part_apart(check, move |check| {
         Ok::<_, crate::elaboration::Stop>(check.number(
             luminus_rules::Fresh::NEW,
             expected,

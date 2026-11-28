@@ -110,7 +110,10 @@ pub(crate) fn statement_ends(
         Ok(ended) => ended,
         Err(stop) => {
             check.elaboration.logs.known_owed.clear();
-            check.check.statement_fails();
+            let stop = match check.check.statement_fails() {
+                Ok(()) => stop,
+                Err(wrong) => Stop::from(wrong),
+            };
             let root = check.elaboration.statement.root();
             blame(check, stop, at_node(root));
             debug_assert!(
@@ -1994,20 +1997,19 @@ fn definition_of<'s>(
             signature: Some(check.signature_first()),
         };
         let subject = check.subject();
-        let written = check
-            .definition_walked(|check| {
-                function(
-                    check,
-                    form,
-                    kind,
-                    crate::functions::Before::Declare(&mut declare),
-                    awaited,
-                )
-            })
-            .and_then(|written| {
-                check.defined(&subject, &written.typed)?;
-                finish(check, first).map(|()| written)
-            });
+        let written = Check::definition_walk(check, |check| {
+            function(
+                check,
+                form,
+                kind,
+                crate::functions::Before::Declare(&mut declare),
+                awaited,
+            )
+        })
+        .and_then(|written| {
+            check.defined(&subject, &written.typed)?;
+            finish(check, first).map(|()| written)
+        });
         check.caller_ends();
         let written = written?;
         if member.is_none() || written.signature.is_none() {
@@ -2025,22 +2027,20 @@ fn definition_of<'s>(
     }
     let subject = check.subject();
     check.caller_begins(reserved);
-    let walked = check
-        .definition_walked(|check| infer(check, value))
-        .and_then(|typed| {
-            check.defined(&subject, &typed)?;
-            finish(check, first)?;
-            // The type found is the declared type of the member.
-            let found = typed.type_();
-            let signature = match check.weak_head(found)? {
-                Value::FunctionType(_) => {
-                    let awaited = check.signature_first();
-                    check.written_signature(found, awaited)?
-                }
-                _ => check.written_typed(found)?,
-            };
-            Ok((typed, found, signature))
-        });
+    let walked = Check::definition_walk(check, |check| infer(check, value)).and_then(|typed| {
+        check.defined(&subject, &typed)?;
+        finish(check, first)?;
+        // The type found is the declared type of the member.
+        let found = typed.type_();
+        let signature = match check.weak_head(found)? {
+            Value::FunctionType(_) => {
+                let awaited = check.signature_first();
+                check.written_signature(found, awaited)?
+            }
+            _ => check.written_typed(found)?,
+        };
+        Ok((typed, found, signature))
+    });
     check.caller_ends();
     let (typed, found, signature) = walked?;
     let (run, writer) = (&mut check.elaboration, &mut check.check);

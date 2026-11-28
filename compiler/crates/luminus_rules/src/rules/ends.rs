@@ -226,8 +226,10 @@ impl<'s> Check<'s> {
     /// # Errors
     ///
     /// `Malformed` where a body is of a member the statement did not
-    /// reserve or declare ahead, and nothing of the statement is ended.
+    /// reserve or declare ahead, and `LeftOpen` where a bracket is open
+    /// (`ends_outside_brackets`); nothing of the statement is ended then.
     pub fn statement_ends(&mut self, bodies: &[(Member, Typed)]) -> Result<StatementEnded, Wrong> {
+        self.ends_outside_brackets()?;
         let typing = self.ended.typing;
         let before = self.ended.members_before;
         let mut rewritten = Vec::new();
@@ -278,7 +280,13 @@ impl<'s> Check<'s> {
     /// and each member it reserved that has no body is one a statement
     /// that failed left, of the tuple type of no field, which is closed:
     /// nothing mentions it.
-    pub fn statement_fails(&mut self) {
+    ///
+    /// # Errors
+    ///
+    /// `LeftOpen` where a bracket is open (`ends_outside_brackets`), and
+    /// nothing of the statement is ended.
+    pub fn statement_fails(&mut self) -> Result<(), Wrong> {
+        self.ends_outside_brackets()?;
         self.discard_count();
         self.take_reasons();
         self.take_not_ending();
@@ -299,6 +307,26 @@ impl<'s> Check<'s> {
             self.work.fail(member, true);
         }
         self.statement_closes();
+        Ok(())
+    }
+
+    /// Whether a statement may end here: outside every bracket of a
+    /// driver (`count.rs`, `Driver`). A bracket is one function of the
+    /// rules, which the driver cannot leave open; but its code is given
+    /// the check whole, and can end a statement inside it, and an attempt
+    /// given up can open again one closed since, where a checkpoint made
+    /// inside the bracket is taken back outside it. A statement ended
+    /// then would place its events while a record is still being
+    /// written. O(1).
+    ///
+    /// # Errors
+    ///
+    /// `LeftOpen`.
+    fn ends_outside_brackets(&self) -> Result<(), Wrong> {
+        match self.bracket_open() {
+            true => Err(Wrong::LeftOpen),
+            false => Ok(()),
+        }
     }
 
     /// What every statement owes where it ends, stood or failed: each

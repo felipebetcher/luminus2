@@ -17,6 +17,7 @@
 //! whole after writes.
 
 use luminus_diagnostics::{Code, Message};
+use luminus_rules::Check;
 use luminus_rules::{Fresh, Local, Typed, Value};
 use luminus_syntax::{Node, Token};
 
@@ -240,9 +241,9 @@ fn rebuilt(
     for field in 0..record.count as u32 {
         let field_type = check.parameter(&telescope)?;
         let part = if field as usize != position {
-            check.walked_apart(|check| along(check, field))?
+            Check::part_apart(check, |check| along(check, field))?
         } else if rest.is_empty() {
-            check.walked_apart(|check| {
+            Check::part_apart(check, |check| {
                 let type_ = check.written_typed(field_type)?;
                 let expected = check.as_expected(&type_)?;
                 crate::expression::check_against(check, value, expected)
@@ -251,7 +252,7 @@ fn rebuilt(
             let mut inner = path.to_vec();
             inner.push(field);
             // One level of the thread's stack for each field of the path.
-            check.walked_apart(|check| {
+            Check::part_apart(check, |check| {
                 check.nested(|check| rebuilt(check, node, (base, &inner), field_type, rest, value))
             })?
         };
@@ -314,14 +315,14 @@ pub(crate) fn whole<'s>(
         let as_it_was = check.field_of(Value::Local(local), field)?;
         let (part, value) = match written.iter().rev().find(|&&(at, _)| at == field) {
             Some(&(_, held)) => (
-                check.walked_apart(|check| check.variable(Fresh::NEW, held))?,
+                Check::part_apart(check, |check| check.variable(Fresh::NEW, held))?,
                 Value::Local(held),
             ),
             None => {
                 let mark = signs.get(field as usize).and_then(|sign| sign.mark);
                 match crate::pieces::unwritten(check, mark, type_now, Some(type_was))? {
                     crate::pieces::Unwritten::AsItWas => (
-                        check.walked_apart(|check| {
+                        Check::part_apart(check, |check| {
                             let whole = check.variable(Fresh::NEW, local)?;
                             crate::expression::field_written(check, whole, field)
                         })?,
@@ -330,7 +331,7 @@ pub(crate) fn whole<'s>(
                     // A hole the end of the statement decides, as one the
                     // source writes, blamed at the whole use.
                     crate::pieces::Unwritten::Decided => {
-                        let part = check.walked_apart(|check| {
+                        let part = Check::part_apart(check, |check| {
                             let typed = check.written_typed(type_now)?;
                             let expected = check.as_expected(&typed)?;
                             let role = crate::unknowns::Purpose::Hole { owed: None };

@@ -5,8 +5,9 @@
   writes, whose unknowns are open entries of the check, and the check
   that writes a block is the one check of it: what the rules typed
   (`Typed`) and the blocks that stood (`Admitted`) only the rules make.
-  The rules run no code of whoever drives them. The checker searches
-  and proposes; a rule decides.
+  The rules run code of whoever drives them only inside a bracket, one
+  function that closes it on every path and takes back only what a rule
+  made. The checker searches and proposes; a rule decides.
 - A type that holds an invariant has no public field and no public
   constructor. Only the functions that keep the invariant make a value of
   it.

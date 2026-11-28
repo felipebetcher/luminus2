@@ -133,6 +133,7 @@
 //! its call (`literals.rs`, `fit_holes`) still says its own error.
 
 use luminus_diagnostics::{Code, Message, Value as Named};
+use luminus_rules::Check;
 use luminus_rules::{
     Blocked, Comparison, Conversion, EliminationShape, Environment, Fitted, GoesOn, HeadShape,
     Held, Next, Refusal, Shape, Undecided, Value, Waiting as KernelWaiting, Wrong,
@@ -185,15 +186,18 @@ pub(crate) fn undecided(
             }
             let Some((unknown, flexible, other)) = pair.headed() else {
                 if let Some((unknown, flexible, word)) = under_number(check, &pair)?
-                    && let Solving::Solved = check
-                        .as_asked(&pair, |check| solved_with(check, unknown, flexible, word))?
+                    && let Solving::Solved = Check::as_asked(check, &pair, |check| {
+                        solved_with(check, unknown, flexible, word)
+                    })?
                 {
                     continue;
                 }
                 waiting.push(pair);
                 continue;
             };
-            match check.as_asked(&pair, |check| solved_pair(check, unknown, flexible, other))? {
+            match Check::as_asked(check, &pair, |check| {
+                solved_pair(check, unknown, flexible, other)
+            })? {
                 Solving::Solved => {}
                 Solving::Waits(on) => waiting.push(check.waiting_on(pair, on)),
                 Solving::Inverts => {
@@ -325,7 +329,7 @@ pub(crate) fn converted(
     }
 }
 
-/// `converted` at last (`Check::at_last_begins`): two calls of one definition
+/// `converted` at last (`Check::at_last`): two calls of one definition
 /// that wait are one where their arguments are, and the pairs are gone on
 /// from so too.
 ///
@@ -337,7 +341,7 @@ pub(crate) fn converted_at_last(
     left: Value,
     right: Value,
 ) -> Result<Conversion, Wrong> {
-    check.at_last(|check| converted(check, left, right))
+    Check::at_last(check, |check| converted(check, left, right))
 }
 
 /// The proposer's application of values (`Check::applied`), what it left
@@ -518,7 +522,7 @@ fn under_number(
         let Ok(expected) = check.as_type(type_) else {
             continue;
         };
-        let made = check.walked_apart(move |check| {
+        let made = Check::part_apart(check, move |check| {
             Ok::<_, Stop>(check.number(luminus_rules::Fresh::NEW, expected, false, &words)?)
         });
         let Ok(literal) = made else {
@@ -1571,7 +1575,7 @@ fn token(check: &mut Elaborator<'_>, open: &Open, ending: Ending) -> Elab<Staged
                 return Ok(Staged::NotMine);
             }
             let expected = check.as_type(type_)?;
-            let (built, _) = check.resume(later, (), |check, ()| {
+            let (built, _) = Check::resumed(check, later, (), |check, ()| {
                 crate::statements::block_value(check, node, None, Some(expected))
             });
             let fitted = check.fill_unknown(unknown, built?)?;
@@ -1616,7 +1620,7 @@ fn token(check: &mut Elaborator<'_>, open: &Open, ending: Ending) -> Elab<Staged
         let Some((local, path)) = path else {
             return Ok(Staged::Solved);
         };
-        let (used, _) = check.resume(later, (), |check, ()| {
+        let (used, _) = Check::resumed(check, later, (), |check, ()| {
             let subjects: Vec<luminus_rules::Subject> =
                 path.iter().map(|_| check.subject()).collect();
             let mut part = check.variable(luminus_rules::Fresh::NEW, local)?;

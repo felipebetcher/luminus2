@@ -363,7 +363,7 @@ impl<'s> Check<'s> {
             for group in parameters {
                 let mut binders = Vec::with_capacity(group.len());
                 for &(local, type_, mark) in group {
-                    let type_ = self.part(unknown, &ProofPart::Value(type_), &naming, &[])?;
+                    let type_ = self.proof_part(unknown, &ProofPart::Value(type_), &naming, &[])?;
                     let variable = self.work.builder.bind();
                     let level = self.work.builder.depth() - 1;
                     naming.push((local, level));
@@ -408,8 +408,8 @@ impl<'s> Check<'s> {
         let mut variables = Vec::with_capacity(steps.len());
         let mut naming = naming.to_vec();
         for step in steps {
-            let type_ = self.part(unknown, &step.type_, &naming, &variables)?;
-            let value = self.part(unknown, &step.value, &naming, &variables)?;
+            let type_ = self.proof_part(unknown, &step.type_, &naming, &variables)?;
+            let value = self.proof_part(unknown, &step.value, &naming, &variables)?;
             let variable = self.work.builder.bind();
             if let Some(local) = step.names {
                 let level = self.work.builder.depth() - 1;
@@ -424,7 +424,7 @@ impl<'s> Check<'s> {
                 value,
             });
         }
-        let result = self.part(unknown, result, &naming, &variables)?;
+        let result = self.proof_part(unknown, result, &naming, &variables)?;
         let builder = &mut self.work.builder;
         Ok(if steps.is_empty() {
             result
@@ -435,7 +435,7 @@ impl<'s> Check<'s> {
 
     /// A part written where the builder stands, each local of `naming`
     /// as the binder at the level beside it and each step as its name.
-    fn part(
+    fn proof_part(
         &mut self,
         unknown: Unknown,
         part: &ProofPart,
@@ -461,25 +461,25 @@ impl<'s> Check<'s> {
                 Ok(self.work.builder.variable(variable))
             }
             ProofPart::Apply(callee, arguments) => {
-                let callee = self.part(unknown, callee, naming, steps)?;
+                let callee = self.proof_part(unknown, callee, naming, steps)?;
                 let mut written = Vec::with_capacity(arguments.len());
                 for argument in arguments {
-                    written.push(self.part(unknown, argument, naming, steps)?);
+                    written.push(self.proof_part(unknown, argument, naming, steps)?);
                 }
                 Ok(self.work.builder.application(callee, &written))
             }
             ProofPart::Field(of, field) => {
-                let of = self.part(unknown, of, naming, steps)?;
+                let of = self.proof_part(unknown, of, naming, steps)?;
                 Ok(self.work.builder.projection(of, *field))
             }
             ProofPart::Function { binders, body } => {
                 let (binders, naming) = self.part_binders(unknown, binders, naming, steps)?;
-                let body = self.part(unknown, body, &naming, steps)?;
+                let body = self.proof_part(unknown, body, &naming, steps)?;
                 Ok(self.work.builder.function(Kind::Erased, &binders, body))
             }
             ProofPart::FunctionType { binders, result } => {
                 let (binders, naming) = self.part_binders(unknown, binders, naming, steps)?;
-                let result = self.part(unknown, result, &naming, steps)?;
+                let result = self.proof_part(unknown, result, &naming, steps)?;
                 Ok(self
                     .work
                     .builder
@@ -488,7 +488,7 @@ impl<'s> Check<'s> {
             ProofPart::Tuple(fields) => {
                 let mut written = Vec::with_capacity(fields.len());
                 for field in fields {
-                    written.push(self.part(unknown, field, naming, steps)?);
+                    written.push(self.proof_part(unknown, field, naming, steps)?);
                 }
                 Ok(self.work.builder.tuple(&written))
             }
@@ -509,14 +509,14 @@ impl<'s> Check<'s> {
                 over: None,
             } => {
                 let taken = *scrutinee;
-                let scrutinee = self.part(
+                let scrutinee = self.proof_part(
                     unknown,
                     &ProofPart::Value(Value::Local(taken)),
                     naming,
                     steps,
                 )?;
                 let variable = self.work.builder.bind();
-                let motive = self.part(unknown, motive, naming, steps)?;
+                let motive = self.proof_part(unknown, motive, naming, steps)?;
                 let motive = self.work.builder.branch(&[(variable, None)], motive);
                 let mut written = Vec::with_capacity(branches.len());
                 let type_ = self.local_type(taken);
@@ -555,16 +555,16 @@ impl<'s> Check<'s> {
                 proof,
                 value,
             } => {
-                let from = self.part(unknown, from, naming, steps)?;
-                let to = self.part(unknown, to, naming, steps)?;
-                let proof = self.part(unknown, proof, naming, steps)?;
-                let value = self.part(unknown, value, naming, steps)?;
+                let from = self.proof_part(unknown, from, naming, steps)?;
+                let to = self.proof_part(unknown, to, naming, steps)?;
+                let proof = self.proof_part(unknown, proof, naming, steps)?;
+                let value = self.proof_part(unknown, value, naming, steps)?;
                 Ok(self.work.builder.cast(from, to, proof, value))
             }
             ProofPart::NoBranch { scrutinee, motive } => {
-                let scrutinee = self.part(unknown, scrutinee, naming, steps)?;
+                let scrutinee = self.proof_part(unknown, scrutinee, naming, steps)?;
                 let variable = self.work.builder.bind();
-                let motive = self.part(unknown, motive, naming, steps)?;
+                let motive = self.proof_part(unknown, motive, naming, steps)?;
                 let builder = &mut self.work.builder;
                 let motive = builder.branch(&[(variable, None)], motive);
                 Ok(builder.match_(scrutinee, motive, &[], None))
@@ -585,7 +585,7 @@ impl<'s> Check<'s> {
         naming: &[(Local, u32)],
         steps: &[Variable],
     ) -> Result<Term, Escape> {
-        let scrutinee = self.part(unknown, &ProofPart::Value(over.value), naming, steps)?;
+        let scrutinee = self.proof_part(unknown, &ProofPart::Value(over.value), naming, steps)?;
         // The motive: at the variable of the rule, the function type of the
         // binders to the motive of the cases.
         let variable = self.work.builder.bind();
@@ -593,7 +593,7 @@ impl<'s> Check<'s> {
         let mut inside = naming.to_vec();
         inside.push((taken, level));
         let (binders, inside) = self.part_binders(unknown, &over.binders, &inside, steps)?;
-        let result = self.part(unknown, motive, &inside, steps)?;
+        let result = self.proof_part(unknown, motive, &inside, steps)?;
         let builder = &mut self.work.builder;
         let function_type = builder.function_type(Kind::Erased, &binders, result);
         let motive = builder.branch(&[(variable, None)], function_type);
@@ -635,7 +635,7 @@ impl<'s> Check<'s> {
                 // fields: the variable's, at the constructor.
                 let equation_type = check.local_type(over.equation);
                 let equation_type =
-                    check.part(unknown, &ProofPart::Value(equation_type), &naming, steps)?;
+                    check.proof_part(unknown, &ProofPart::Value(equation_type), &naming, steps)?;
                 let solved = if stated {
                     let equation = check.work.builder.bind();
                     let level = check.work.builder.depth() - 1;
@@ -644,8 +644,12 @@ impl<'s> Check<'s> {
                     types.push(equation_type);
                     None
                 } else {
-                    let reflexivity =
-                        check.part(unknown, &ProofPart::Value(over.reflexivity), &naming, steps)?;
+                    let reflexivity = check.proof_part(
+                        unknown,
+                        &ProofPart::Value(over.reflexivity),
+                        &naming,
+                        steps,
+                    )?;
                     let equation = check.work.builder.bind();
                     let level = check.work.builder.depth() - 1;
                     naming.push((over.equation, level));
@@ -673,7 +677,7 @@ impl<'s> Check<'s> {
         }
         let mut arguments = Vec::with_capacity(over.arguments.len());
         for argument in &over.arguments {
-            arguments.push(self.part(unknown, argument, naming, steps)?);
+            arguments.push(self.proof_part(unknown, argument, naming, steps)?);
         }
         let builder = &mut self.work.builder;
         let matched = builder.match_(scrutinee, motive, &written, None);
@@ -717,7 +721,7 @@ impl<'s> Check<'s> {
         let mut types = Vec::with_capacity(case.hypotheses.len());
         for &hypothesis in &case.hypotheses {
             let type_ = self.local_type(hypothesis);
-            types.push(self.part(unknown, &ProofPart::Value(type_), naming, steps)?);
+            types.push(self.proof_part(unknown, &ProofPart::Value(type_), naming, steps)?);
             let variable = self.work.builder.bind();
             let level = self.work.builder.depth() - 1;
             naming.push((hypothesis, level));
@@ -739,7 +743,7 @@ impl<'s> Check<'s> {
         let mut naming = naming.to_vec();
         let mut written = Vec::with_capacity(binders.len());
         for (local, type_, mark) in binders {
-            let type_ = self.part(unknown, type_, &naming, steps)?;
+            let type_ = self.proof_part(unknown, type_, &naming, steps)?;
             let variable = self.work.builder.bind();
             let level = self.work.builder.depth() - 1;
             naming.push((*local, level));

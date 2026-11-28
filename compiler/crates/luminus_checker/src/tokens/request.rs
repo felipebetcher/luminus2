@@ -20,6 +20,7 @@
 //! an address, only the candidates the address chose compare the rest.
 
 use super::*;
+use luminus_rules::Check;
 
 /// A token type read at its weak head: its head, the value of the head
 /// where it is no former, and the arguments of its last call.
@@ -796,7 +797,9 @@ fn compared_same(
     if computed(check, theirs)? && computed(check, asked)? {
         return Ok(Same::Apart);
     }
-    check.aside(|check| decided(check, node, of, theirs, asked, apart))
+    Check::aside(check, |check| {
+        decided(check, node, of, theirs, asked, apart)
+    })
 }
 
 /// Whether two parts where paths meet are one, as every meeting compares

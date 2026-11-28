@@ -780,7 +780,7 @@ const DECIDERS: &[Decider] = &[
     // its value alone gives it up there (`computed_value`); any other
     // caller hands it to the statement that binds it.
     (
-        ".computed(",
+        "Check::computed(",
         "luminus_checker/",
         &[
             (
@@ -957,7 +957,7 @@ const DECIDERS: &[Decider] = &[
         )],
     ),
     (
-        ".resume(",
+        "Check::resumed(",
         "luminus_checker/",
         &[
             (
@@ -2551,9 +2551,10 @@ fn the_decider_of_valid_names_its_roles() {
 }
 
 /// The functions of the rules and of the levels they keep a driver may
-/// hand code of its own, each with why it may. Everywhere else the rules answer and calls nothing
-/// of whoever drives it, which runs its own code between the two ends of
-/// a bracket (`count.rs`, `Bracket`), advances a step, or gives data, as
+/// hand code of its own, beside the brackets, each with why it may.
+/// Everywhere else the rules answer and call nothing of whoever drives
+/// them, which runs its own code inside a bracket (`count.rs`,
+/// `Driver`), advances a step, or gives data, as
 /// the facts of a judgment are given (`judgment.rs`). What is listed is
 /// whoever finds the ranks, the one call of the rules, and a search of
 /// the proposer's own in `writer/`, which the rules never run.
@@ -2575,9 +2576,13 @@ const RANKS: &str = "whoever finds the ranks, asked as each fact about levels co
     at the end";
 
 /// No public function of the rules takes code of whoever drives it but
-/// those of `HANDED_CODE`: a closure, a function, or a name of one.
+/// those of `HANDED_CODE`, a closure, a function, or a name of one, and
+/// the brackets: a function generic over the driver (`Driver`), whose
+/// code is given the driver alone (`FnOnce(&mut D`), so it is closed on
+/// every path and the code reaches nothing of the rules but what the
+/// driver lends (`count.rs`, `Driver`).
 #[test]
-fn the_rules_run_no_code_of_whoever_drives_them() {
+fn the_rules_run_code_of_whoever_drives_them_only_in_a_bracket() {
     let markers = [
         "impl Fn", "dyn Fn", "FnMut", "FnOnce", "Opens<", "Stops<", "Ranks",
     ];
@@ -2597,7 +2602,13 @@ fn the_rules_run_no_code_of_whoever_drives_them() {
                 .chars()
                 .take_while(|c| c.is_alphanumeric() || *c == '_')
                 .collect();
-            if markers.iter().any(|marker| signature.contains(marker)) {
+            let bracket = signature.contains("D: Driver<'s>")
+                && signature.matches("FnOnce(").count() == 1
+                && signature.matches("FnOnce(&mut D").count() == 1
+                && !["impl Fn(", "dyn Fn", "FnMut", "Opens<", "Stops<", "Ranks"]
+                    .iter()
+                    .any(|marker| signature.contains(marker));
+            if markers.iter().any(|marker| signature.contains(marker)) && !bracket {
                 found.push(format!("{name} {function}"));
             }
             rest = &rest[at + "pub fn ".len()..];
