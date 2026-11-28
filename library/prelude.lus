@@ -2976,6 +2976,140 @@ public update_keeps_other_indices = function (
     }
 };
 
+// The pieces of a content one cell of which changed, as the mend of an array
+// reads them (memory.md, At an index): what lies before the cell is what
+// lay there, what lies after it too, and the cell is shifted with what
+// holds it. Each is a rule with a condition, read by the decided procedures.
+public take_before_update_is_take = function (
+    T: Type = _,
+    c: List(Content(T)),
+    i: Natural,
+    k: Natural,
+    value: Content(T),
+    before: k <= i,
+) -> Computes(take(k, update(c, i, value)), take(k, c)) {
+    match k {
+        .Zero { .Reflexivity }
+        .Successor(k1) {
+            match c {
+                .Nil { .Reflexivity }
+                .Prepend(head, tail) {
+                    match i {
+                        .Zero { match before { } }
+                        .Successor(i1) {
+                            equal_tails_give_equal_appends(front = [head], same = self(tail, i1, k1, value, before))
+                        }
+                    }
+                }
+            }
+        }
+    }
+};
+
+public take_past_update_keeps_it = function (
+    T: Type = _,
+    c: List(Content(T)),
+    i: Natural,
+    k: Natural,
+    value: Content(T),
+    past: i < k,
+) -> Computes(take(k, update(c, i, value)), update(take(k, c), i, value)) {
+    match k {
+        .Zero { match past { } }
+        .Successor(k1) {
+            match c {
+                .Nil { .Reflexivity }
+                .Prepend(head, tail) {
+                    match i {
+                        .Zero { .Reflexivity }
+                        .Successor(i1) {
+                            equal_tails_give_equal_appends(front = [head], same = self(tail, i1, k1, value, past))
+                        }
+                    }
+                }
+            }
+        }
+    }
+};
+
+public drop_past_update_is_drop = function (
+    T: Type = _,
+    c: List(Content(T)),
+    i: Natural,
+    k: Natural,
+    value: Content(T),
+    past: i < k,
+) -> Computes(drop(k, update(c, i, value)), drop(k, c)) {
+    match k {
+        .Zero { match past { } }
+        .Successor(k1) {
+            match c {
+                .Nil { .Reflexivity }
+                .Prepend(head, tail) {
+                    match i {
+                        .Zero { .Reflexivity }
+                        .Successor(i1) { self(tail, i1, k1, value, past) }
+                    }
+                }
+            }
+        }
+    }
+};
+
+public drop_before_update_shifts_it = function (
+    T: Type = _,
+    c: List(Content(T)),
+    i: Natural,
+    k: Natural,
+    value: Content(T),
+    before: k <= i,
+) -> Computes(drop(k, update(c, i, value)), update(drop(k, c), truncated_difference(i, k), value)) {
+    match k {
+        .Zero { .Reflexivity }
+        .Successor(k1) {
+            match c {
+                .Nil { .Reflexivity }
+                .Prepend(head, tail) {
+                    match i {
+                        .Zero { match before { } }
+                        .Successor(i1) { self(tail, i1, k1, value, before) }
+                    }
+                }
+            }
+        }
+    }
+};
+
+// A cell written twice holds what was written last.
+public update_of_update_at_one_index = function (T: Type = _, c: List(Content(T)), i: Natural, first: Content(T), second: Content(T))
+    -> update(update(c, i, first), i, second) == update(c, i, second) {
+    match c {
+        .Nil { .Reflexivity }
+        .Prepend(head, tail) {
+            match i {
+                .Zero { .Reflexivity }
+                .Successor(i1) {
+                    equal_tails_give_equal_appends(front = [head], same = self(tail, i1, first, second))
+                }
+            }
+        }
+    }
+};
+
+public update_of_update_keeps_the_last = function (
+    T: Type = _,
+    c: List(Content(T)),
+    i: Natural,
+    j: Natural,
+    first: Content(T),
+    second: Content(T),
+    same: i == j,
+) -> Computes(update(update(c, i, first), j, second), update(c, j, second)) {
+    match same {
+        .Reflexivity { update_of_update_at_one_index(c, i, first, second) }
+    }
+};
+
 public append_keeps_left_contents = function (
     T: Type = _,
     left: List(Content(T)),
@@ -3429,6 +3563,43 @@ public content_of_filled_cells_is_full = function (
                 }
             }
         }
+    }
+};
+
+// The cell just written with a filled value is full, whatever the cells
+// around it hold: what a read owes of a cell the program wrote at an index
+// (lang.md 3.1).
+public written_cell_is_full_at_its_index = function (
+    T: Type = _,
+    cells: List(Content(T)),
+    at: Natural,
+    value: T,
+    inside: at < length(cells),
+    here: Filled(value),
+) -> Full(content_at(update(cells, at, .Initialized(value)), at)) {
+    match cells {
+        .Nil { match inside { } }
+        .Prepend(cell, rest) {
+            match at {
+                .Zero { .(here) }
+                .Successor(at1) { self(rest, at1, value, inside, here) }
+            }
+        }
+    }
+};
+
+public written_cell_is_full = function (
+    T: Type = _,
+    cells: List(Content(T)),
+    at: Natural,
+    index: Natural,
+    value: T,
+    same: at == index,
+    inside: at < length(cells),
+    here: Filled(value),
+) -> Gives(Full(content_at(update(cells, at, .Initialized(value)), index))) {
+    match same {
+        .Reflexivity { written_cell_is_full_at_its_index(cells, at, value, inside, here) }
     }
 };
 
