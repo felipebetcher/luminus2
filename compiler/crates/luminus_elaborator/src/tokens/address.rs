@@ -812,8 +812,9 @@ pub(crate) fn access_holding(
     if access_parts(check, type_)?.is_none() {
         return Ok(None);
     }
-    let weak = check.weak_head(type_)?;
-    let (Shape::Rigid(_, Some(arguments)), _) = check.shape(weak)? else {
+    let Some((_, Some(arguments))) =
+        crate::shapes::called(check, crate::shapes::Stands::WhereTheStepStands, type_)?
+    else {
         return Ok(None);
     };
     let mut values = Vec::with_capacity(arguments.count());

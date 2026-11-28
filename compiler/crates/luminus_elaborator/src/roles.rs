@@ -1103,16 +1103,37 @@ pub(crate) fn rows_told(check: &mut Elaborator<'_>) {
 }
 
 /// The arguments of a value that is a call of the member that plays one
-/// of `roles`, read through its bindings as every reader that steps a
-/// value is (`Check::read_through`): a call of a declared member is rigid
-/// and a call of a definition waits, and both are read. None for any
-/// other value. O(the bindings on the way and the roles).
+/// of `roles`, read where `stands` says (`shapes.rs`): through its
+/// bindings, as every reader that steps a value is
+/// (`Check::read_through`), where a call of a declared member is rigid
+/// and a call of a definition waits, and both are read. A reader of a
+/// former's role through a definition that names it gives the weak head.
+/// None for any other value. The one reader of whether a value is a call
+/// of a role's member (`luminus_cli/tests/structure.rs`, `DECIDERS`).
+/// O(the bindings on the way and the roles).
 pub(crate) fn library_call(
+    check: &mut Elaborator<'_>,
+    stands: crate::shapes::Stands,
+    value: Value,
+    roles: &[Role],
+) -> Elab<Option<Vec<Value>>> {
+    let read = |check: &mut Elaborator<'_>| {
+        let through = check.read_through(value)?;
+        played_call(check, through, roles)
+    };
+    match stands {
+        crate::shapes::Stands::AsItStands => read(check),
+        crate::shapes::Stands::WhereTheStepStands => crate::heads::where_it_stands(check, read),
+    }
+}
+
+/// The arguments of `value`, read through, where it is a call of the
+/// member that plays one of `roles`, rigid or waiting.
+fn played_call(
     check: &mut Elaborator<'_>,
     value: Value,
     roles: &[Role],
 ) -> Elab<Option<Vec<Value>>> {
-    let value = check.read_through(value)?;
     let (block, member, arguments) = match (value, check.shape(value)?.0) {
         (_, luminus_kernel::Shape::Rigid(mentioned, Some(arguments))) => {
             (mentioned.block, mentioned.member, arguments)

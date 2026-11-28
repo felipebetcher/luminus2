@@ -1964,14 +1964,7 @@ pub(crate) fn head_of(check: &mut Elaborator<'_>, type_: Value) -> Elab<Option<(
     ) {
         return Ok(None);
     }
-    let weak = check.weak_head(type_)?;
-    Ok(match check.shape(weak)? {
-        (Shape::Rigid(mentioned, _), _) => Some((
-            crate::constructors::address(mentioned.block).unwrap_or(0),
-            mentioned.member.index() as u32,
-        )),
-        _ => None,
-    })
+    crate::cases::former_of(check, type_)
 }
 
 /// Enters the hypotheses of the binders of the scope that are not
@@ -2310,8 +2303,9 @@ fn address_link(check: &mut Elaborator<'_>, type_: Value) -> Elab<Option<crate::
     if !matches!(check.known_head(type_)?, Some(Known::Equal { .. })) {
         return Ok(None);
     }
-    let weak = check.weak_head(type_)?;
-    let (Shape::Rigid(_, Some(arguments)), _) = check.shape(weak)? else {
+    let Some((_, Some(arguments))) =
+        crate::shapes::called(check, crate::shapes::Stands::AsItStands, type_)?
+    else {
         return Ok(None);
     };
     if arguments.count() != 3 {
@@ -2668,8 +2662,9 @@ pub(crate) fn named_field(
 /// Whether a type is a `type` of another module that does not export a
 /// constructor of it: the search opens and builds no value of it.
 pub(crate) fn private_constructor(check: &mut Elaborator<'_>, type_: Value) -> Elab<bool> {
-    let weak = check.weak_head(type_)?;
-    let (Shape::Rigid(mentioned, _), _) = check.shape(weak)? else {
+    let Some((mentioned, _)) =
+        crate::shapes::called(check, crate::shapes::Stands::AsItStands, type_)?
+    else {
         return Ok(false);
     };
     let run = &check.elaboration;

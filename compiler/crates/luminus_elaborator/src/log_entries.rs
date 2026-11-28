@@ -224,8 +224,9 @@ pub(crate) struct Log {
 /// for a type that is no former applied. O(the logs, and the binders
 /// before each).
 pub(crate) fn logs_of(check: &mut Elaborator<'_>, type_: Value) -> Elab<Vec<Log>> {
-    let weak = check.weak_head(type_)?;
-    let (luminus_kernel::Shape::Rigid(of, Some(arguments)), _) = check.shape(weak)? else {
+    let Some((of, Some(arguments))) =
+        crate::shapes::called(check, crate::shapes::Stands::AsItStands, type_)?
+    else {
         return Ok(Vec::new());
     };
     let (block, member) = (of.block, of.member);

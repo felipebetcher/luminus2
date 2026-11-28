@@ -601,11 +601,7 @@ fn closed(check: &mut Elaborator<'_>, index: &Operand) -> Elab<bool> {
         return Ok(false);
     };
     let value = check.value(part)?;
-    let value = check.weak_head(value)?;
-    Ok(matches!(
-        check.shape(value)?.0,
-        luminus_kernel::Shape::Literal(_)
-    ))
+    crate::shapes::literal(check, crate::shapes::Stands::WhereTheStepStands, value)
 }
 
 /// `at_cell(at, natural(i))`, the address of an element in a type.
@@ -769,9 +765,9 @@ fn operand(check: &mut Elaborator<'_>, node: Node, at: &Typed) -> Elab<Operand> 
     crate::tokens::value_operand(check, node, value)
 }
 
-/// That a part is an address (`operators::is_pointer`).
+/// That a part is an address (`addresses::is_address_type`).
 fn pointer(check: &mut Elaborator<'_>, node: Node, at: &Typed) -> Elab<()> {
-    if crate::operators::is_pointer(check, at.type_())? {
+    if crate::addresses::is_address_type(check, at.type_())? {
         Ok(())
     } else {
         Err(no_array(check, node))

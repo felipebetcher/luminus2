@@ -153,7 +153,9 @@ fn field_instance(
     (trait_block, trait_member): (&std::sync::Arc<luminus_terms::Block>, luminus_terms::Member),
 ) -> Elab<Option<(Value, u32)>> {
     use luminus_kernel::{EliminationShape, HeadShape};
-    let (Shape::Neutral(neutral), _) = check.shape(function)? else {
+    let Some(neutral) =
+        crate::shapes::stuck(check, crate::shapes::Stands::WhereTheStepStands, function)?
+    else {
         return Ok(None);
     };
     let shape = check.neutral(neutral);
@@ -191,8 +193,9 @@ fn field_instance(
                     }
                     type_ = check.result(&telescope)?;
                 }
-                let weak = check.weak_head(type_)?;
-                let (Shape::Rigid(trait_, Some(arguments)), _) = check.shape(weak)? else {
+                let Some((trait_, Some(arguments))) =
+                    crate::shapes::called(check, crate::shapes::Stands::WhereTheStepStands, type_)?
+                else {
                     return Ok(false);
                 };
                 let is_trait = trait_.member == trait_member
@@ -621,8 +624,12 @@ pub(super) fn pointed(check: &mut Elaborator<'_>, asked: &Asked) -> Elab<Option<
     let Some(at) = asked.roles.address else {
         return Ok(None);
     };
-    let weak = check.weak_head(asked.types[at])?;
-    let (Shape::Rigid(_, Some(arguments)), _) = check.shape(weak)? else {
+    let Some((_, Some(arguments))) = crate::shapes::called(
+        check,
+        crate::shapes::Stands::WhereTheStepStands,
+        asked.types[at],
+    )?
+    else {
         return Ok(None);
     };
     Ok(Some(check.argument_at(arguments, 0)?))

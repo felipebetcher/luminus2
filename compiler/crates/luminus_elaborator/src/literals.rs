@@ -444,13 +444,13 @@ fn float_at(
         let bits = bits.map_err(|_| Stop::from(luminus_kernel::Wrong::Malformed))?;
         Ok(natural::from_word(bits))
     };
-    let weak = check.weak_head(expected.type_())?;
-    let precision = match check.shape(weak)?.0 {
-        luminus_kernel::Shape::Rigid(_, Some(arguments)) if arguments.count() == 1 => {
-            check.argument_at(arguments, 0)?
-        }
-        _ => return Err(Stop::from(luminus_kernel::Wrong::Malformed)),
-    };
+    let precision =
+        match crate::shapes::called(check, crate::shapes::Stands::AsItStands, expected.type_())? {
+            Some((_, Some(arguments))) if arguments.count() == 1 => {
+                check.argument_at(arguments, 0)?
+            }
+            _ => return Err(Stop::from(luminus_kernel::Wrong::Malformed)),
+        };
     let subject = check.subject();
     // At a precision that is a key, one literal for each of its values.
     let Some(double) = double else {

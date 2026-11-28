@@ -52,6 +52,7 @@ mod resolve;
 mod roles;
 mod root_module;
 mod rows;
+mod shapes;
 mod signatures;
 mod some;
 mod starts;

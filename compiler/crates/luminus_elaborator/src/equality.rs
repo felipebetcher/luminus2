@@ -1014,8 +1014,9 @@ fn is_member(check: &mut Elaborator<'_>, value: Value, name: Role) -> Elab<bool>
     let Some((block, member)) = check.elaboration.role(name) else {
         return Ok(false);
     };
-    let weak = check.weak_head(value)?;
-    let (Shape::Rigid(mentioned, None), _) = check.shape(weak)? else {
+    let Some((mentioned, None)) =
+        crate::shapes::called(check, crate::shapes::Stands::AsItStands, value)?
+    else {
         return Ok(false);
     };
     Ok(mentioned.member == member
@@ -1793,8 +1794,9 @@ fn exclusion(check: &mut Elaborator<'_>, type_: Value) -> Elab<Option<[Value; 3]
         return Ok(None);
     }
     // The constructor at its parameters, then at the fields in order.
-    let weak = check.weak_head(call)?;
-    let (Shape::Rigid(_, Some(arguments)), _) = check.shape(weak)? else {
+    let Some((_, Some(arguments))) =
+        crate::shapes::called(check, crate::shapes::Stands::AsItStands, call)?
+    else {
         return Ok(None);
     };
     let Some(parameters) = arguments.count().checked_sub(fields.len()) else {
@@ -2250,7 +2252,7 @@ fn same_stuck(check: &Elaborator<'_>, before: Value, after: Value) -> bool {
 /// The member and the arguments of a call of a definition, where a
 /// neutral is one.
 pub(crate) fn called<'s>(
-    check: &Elaborator<'s>,
+    check: &luminus_kernel::Check<'s>,
     neutral: luminus_kernel::Neutral,
 ) -> Option<Call<'s>> {
     let shape = check.neutral(neutral);
@@ -2314,8 +2316,8 @@ fn eta<'s>(
         }
         return Ok(Some(node));
     }
-    let weak = check.weak_head(type_)?;
-    let (Shape::Rigid(former, _), _) = check.shape(weak)? else {
+    let Some((former, _)) = crate::shapes::called(check, crate::shapes::Stands::AsItStands, type_)?
+    else {
         return Ok(None);
     };
     let key = (
@@ -3476,9 +3478,10 @@ fn refutation(
     // A type met again on the way down holds itself, as `Chain = type {
     // (next: Self) }`: never built, and refuted by no `match` of finite
     // depth.
-    let weak = check.weak_head(type_)?;
     let mut met = false;
-    if let (Shape::Rigid(mentioned, _), _) = check.shape(weak)? {
+    if let Some((mentioned, _)) =
+        crate::shapes::called(check, crate::shapes::Stands::AsItStands, type_)?
+    {
         let former = (
             mentioned
                 .block
@@ -3531,8 +3534,8 @@ fn refutation_at(
             return Ok(None);
         }
         let weak = check.weak_head(type_)?;
-        let count = match check.shape(weak)? {
-            (Shape::Rigid(mentioned, _), _) => check
+        let count = match crate::shapes::called(check, crate::shapes::Stands::AsItStands, weak)? {
+            Some((mentioned, _)) => check
                 .elaboration
                 .constructors(mentioned.block, mentioned.member)
                 .map_or(0, <[_]>::len),
@@ -3599,6 +3602,7 @@ fn refutation_at(
             scrutinee: variable,
             motive: Box::new(Part::Value(motive)),
             branches,
+            over: None,
         }))
     })
 }
