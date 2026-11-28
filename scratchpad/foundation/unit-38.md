@@ -178,6 +178,12 @@ On `main` (`8143d464c`) and on the branch `unit/38-a-variant-in-a-cell-2`:
   one lookup; and an end of a meeting reads whether its value ended the
   path once the value is walked (`meetings::met`, `ended_since`).
   Program: `tests/tokens/contradiction.lus`, `read_nowhere`.
+- A `tracked` field given in a start is bound with no name as an erased
+  one is, and the mend takes it as the piece of its field: a piece is
+  named by its field (`Piece::field`), and `pieces::mend` derives the
+  pieces of the new content in the kernel's order and asks its caller for
+  each by the piece (`tokens/mend.rs`, `mended_at`). Program:
+  `tests/memory/variant_starts.lus`, `key_given`.
 - A cell of an array started (a4.35): the write of a start to
   `p.dereference[i]` starts the cell at the element's address
   (`places::element_written`); what is at an address is read through the
@@ -192,27 +198,6 @@ On `main` (`8143d464c`) and on the branch `unit/38-a-variant-in-a-cell-2`:
 
 ## What is left
 
-- A `tracked` field given in a start, `.D(token = t, value =
-  .Uninitialized)`: LUS9004 today (`starts.rs`, `started`). What I found:
-  the cut of a start is of an empty content, so `cut_pieces` gives no
-  token piece for the field, while the mend's new content is full and
-  gives one (`tokens/mend.rs`, `mended_at`, where `new` is zipped with
-  `found` by position, so the two fall out of step). Next: bind `t` with
-  no name as an erased field is (`Logs::started`), and in `mended_at`
-  walk `new`, taking a cell from `found` in order and, for a token piece
-  `old` has not, the one the start bound; the record takes it as the
-  field's value (`changed`). The kernel's mend to another content than
-  the shell's takes the tokens as pieces at the whole. Program:
-  ```lus
-  external Key: tracked Type;
-  external no_mask_of_key: NoMask(Key);
-  Slot = type { Held(key: tracked Key, value: u64), Empty0 };
-  given = function (p: Pointer(Slot), k: Key, held: Access(p, .Uninitialized)) -> (held: Access(p, _)) {
-      mutable p.dereference = .Held(key = k, value = .Uninitialized);
-      mutable p.value = 1;
-      (held = _)
-  };
-  ```
 - a5.17, a scrutinee that is no variable: `language/tokens.md`, An
   address that is a `match`, says "A scrutinee that is no local with no
   definition is first bound with no name", so LUS4008 there is a case not
