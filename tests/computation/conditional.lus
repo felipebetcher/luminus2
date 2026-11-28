@@ -57,3 +57,12 @@ external weight: function (items: List(u8)) -> Natural;
 external weight_of_take_proved: function (items: List(u8), c: Natural, within: c <= length(items)) -> Equal(weight(take(c, items)), c);
 weight_of_take = function (items: List(u8), c: Natural, within: c <= length(items)) -> Computes(weight(take(c, items)), c) { weight_of_take_proved(items, c, within) };
 taken = function (items: List(u8), long: 2 <= length(items)) -> weight(take(2, items)) == 2 { _ };
+// A rule on a call that opens by computation is met where the goal or a
+// hypothesis writes the call: the closure reads the value as it computes,
+// and the call as written too, one class with it.
+external code: function (n: Natural) -> Natural;
+pair_of = function (n: Natural) -> List(Natural) { [n, n] };
+external pair_of_code_proved: function (n: Natural, small: n < 5) -> Equal(pair_of(code(n)), [0, 0]);
+pair_of_code = function (n: Natural, small: n < 5) -> Computes(pair_of(code(n)), [0, 0]) { pair_of_code_proved(n, small) };
+paired = function (n: Natural, small: n < 5) -> pair_of(code(n)) == [0, 0] { _ };
+through = function (n: Natural, small: n < 5, list: List(Natural), same: Equal(list, pair_of(code(n)))) -> Equal(list, [0, 0]) { _ };

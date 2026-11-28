@@ -92,8 +92,8 @@ trusted parts are:
   ([What a type is made of](theory.md#what-a-type-is-made-of));
 - of bytes: `layout` of the prelude, which the backend compares with its own,
   its law `layout_apart`, and `rep` ([Layout](memory.md#layout),
-  [`Valid`](proofs.md#valid)); `low_byte`, `address_as` and `from_to_bytes`
-  of `bytes.lus` with their laws, and `bytes_from_numbers`, the law of the
+  [`Valid`](proofs.md#valid)); `low_byte` and `from_to_bytes` of `bytes.lus`
+  and `address_as` of `memory.lus`, with their laws, and `bytes_from_numbers`, the law of the
   definition `from_numbers` ([`Valid`](proofs.md#valid));
   `held` and `held_bounded` ([Arrays](memory.md#arrays),
   [`Valid`](proofs.md#valid)); the order of bytes; what LLVM says of `load`,

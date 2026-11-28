@@ -132,6 +132,7 @@ impl Part {
             | Edit::Double { .. }
             | Edit::DropArgument(_)
             | Edit::Collapse(_)
+            | Edit::Unheld
             | Edit::OtherWay
             | Edit::Negative
             | Edit::Lambda
@@ -235,6 +236,12 @@ pub enum Operator {
     /// A variable of a type used once, counted, is given a second time
     /// in place of another argument of the same closed type.
     Double,
+    /// The value a call of a member stated `Held` (`held`, `held_bounded`)
+    /// stands on, its last argument, is `arbitrary` of the type its first
+    /// gives: a call of a member with no body, which names no value the
+    /// program holds, so what the call states of a value in hand does not
+    /// hold of it (`language/memory.md`, Arrays; `NotInHand`).
+    Unheld,
     /// A counted variable of a type used once stands where another of the
     /// same closed type was: the first is used once less on its path and
     /// the second once more.
@@ -950,6 +957,13 @@ fn occurrence(block: &Block, seen: &Seen<'_>, found: &mut Vec<Mutant>, members: 
                         );
                     }
                 }
+            }
+            if arguments.len() == 2
+                && matches!(block.form(function), Form::Mention(target, _)
+                    if resolve(block, target)
+                        .is_some_and(|(other, member)| other.known(member) == Some(Known::Held)))
+            {
+                term(found, block, Operator::Unheld, seen, Edit::Unheld);
             }
             if !arguments.is_empty() {
                 term(

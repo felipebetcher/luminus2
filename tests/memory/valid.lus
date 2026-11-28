@@ -3,8 +3,8 @@
 // `T`, and a proof of each field, by computation or by a lemma of
 // `bytes.lus`.
 
-(Valid, Kept, to_bytes, number, piece, numbers) = std.bytes;
-(Pointer, size) = std.memory;
+(Valid, Kept, Bounded, to_bytes, number, piece, numbers) = std.bytes;
+(Pointer, size, address, address_as) = std.memory;
 
 Pair = type { (left: u8, right: u16) };
 Choice = type { First(x: u8), Second(y: u8) };
@@ -69,3 +69,27 @@ exact = function (x: u32) -> Kept(u32, to_bytes(x), 1/2) { _ };
 shared_word: Kept(u16, [.Initialized(number(n = 1)), .Initialized(number(n = 0))], 1/2) = _;
 // Below part 1 a byte the layout leaves free is the value's: empty.
 padded: Kept(Pair, [.Initialized(number(n = 1)), .Initialized(number(n = 9)), .Initialized(number(n = 2)), .Initialized(number(n = 0))], 1/2) = _; //~ ERROR LUS3005
+
+// An array in hand at its own type is a value: a value in hand holds no
+// empty cell (proofs.md, The bytes of an array). A function whose result is
+// a proof holds its binders `ghost` (theory.md, Three kinds of function), no
+// value in hand, so there the cells may be empty and the bytes are no value;
+// with the cells stated filled and bounded they are.
+own_array = function (cells: Array(u8, 4)) -> u8 {
+    valid: Valid(Array(u8, 4), to_bytes(cells)) = _;
+    0
+};
+own_array_erased = function (cells: Array(u8, 4)) -> Valid(Array(u8, 4), to_bytes(cells)) { _ }; //~ ERROR LUS3005
+own_array_stated = function (cells: Array(u8, 4), full: Filled(cells), bound: Bounded(cells)) -> Valid(Array(u8, 4), to_bytes(cells)) { _ };
+// An address read at a type no larger keeps the bound of the address it was
+// read from (proofs.md, The bound of an address): in hand, by its own bound;
+// not in hand, its two bounds are goals of decided arithmetic, which facts
+// in scope give.
+retyped = function (at: Pointer(u64)) -> u8 {
+    valid: Valid(Pointer(u32), to_bytes(address_as(T = u32, of = at))) = _;
+    0
+};
+retyped_erased = function (at: Pointer(u64)) -> Valid(Pointer(u32), to_bytes(address_as(T = u32, of = at))) { _ }; //~ ERROR LUS3005
+retyped_bounds = function (at: Pointer(u64), low: 0 < natural(address(at = at)), high: address(at = at) + 8 < power_of_two(64))
+    -> Valid(Pointer(u32), to_bytes(address_as(T = u32, of = at))) { _ };
+retyped_bounded = function (at: Pointer(u64), bound: Bounded(at)) -> Valid(Pointer(u32), to_bytes(address_as(T = u32, of = at))) { _ };

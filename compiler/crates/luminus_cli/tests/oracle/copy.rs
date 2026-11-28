@@ -46,6 +46,8 @@ pub enum Other {
     /// `step`, an external function of no binder that runs and gives a
     /// `Poison`.
     Step,
+    /// `arbitrary`, an erased external from a type to a value of it.
+    Arbitrary,
 }
 
 /// A change at one occurrence of a term.
@@ -97,6 +99,8 @@ pub enum Edit {
     DropArgument(usize),
     /// A call is one of its arguments alone.
     Collapse(usize),
+    /// The last argument of a call is `arbitrary` of its first.
+    Unheld,
     /// A move of a view made the other way.
     OtherWay,
     /// A mention, in a field of a constructor, of the former of the
@@ -242,6 +246,7 @@ pub struct Others {
     pub of_its_thread: (Arc<Block>, Member),
     pub unshared: (Arc<Block>, Member),
     pub step: (Arc<Block>, Member),
+    pub arbitrary: (Arc<Block>, Member),
     pub unit: Option<(Arc<Block>, Member)>,
     /// The one value of `Unit`, its constructor.
     pub unit_value: Option<(Arc<Block>, Member)>,
@@ -840,6 +845,7 @@ impl<'b> Copy<'b> {
             Other::OfItsThread => &self.others.of_its_thread,
             Other::Unshared => &self.others.unshared,
             Other::Step => &self.others.step,
+            Other::Arbitrary => &self.others.arbitrary,
         };
         self.mention_of(member)
     }
@@ -1236,6 +1242,13 @@ impl<'b> Copy<'b> {
                         written.remove(dropped);
                     }
                     Some(Edit::Collapse(kept)) => return written[kept],
+                    Some(Edit::Unheld) => {
+                        let arbitrary = self.other(Other::Arbitrary);
+                        let made = self.builder.application(arbitrary, &[written[0]]);
+                        if let Some(last) = written.last_mut() {
+                            *last = made;
+                        }
+                    }
                     _ => {}
                 }
                 self.builder.application(function, &written)

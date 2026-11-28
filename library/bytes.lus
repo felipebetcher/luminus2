@@ -28,7 +28,7 @@
 // target, what LLVM says of `load`, `store`, `memcpy` and `freeze`, and
 // IEEE-754.
 
-(Pointer, Part, Access, size, align, Aligned, address, retype, retype_same, retype_retype, address_retype, at_offset, offset_zero_is_retype, address_offset) = std.memory;
+(Pointer, Part, Access, size, align, Aligned, address, retype, retype_same, retype_retype, address_retype, at_offset, offset_zero_is_retype, address_offset, address_as, address_as_number) = std.memory;
 
 // ---- A byte ----------------------------------------------------------------
 // Byte, one byte of memory, is declared in prelude.lus: a scalar seen through
@@ -304,7 +304,6 @@ public to_bytes = function (T: Type = _, item: T) -> List(Content(Byte)) {
     fit(size(T), serialize(layout(T), rep(item), 0))
 };
 
-#[role(length_of_bytes_is_size)]
 public length_of_bytes_is_size = function (T: Type = _, item: T) -> length(to_bytes(item)) == size(T) {
     length_of_fit_is_count(serialize(layout(T), rep(item), 0))
 };
@@ -500,14 +499,6 @@ public Reads = function (layout: Layout, value: Rep(layout), bytes: List(Content
         }
     }
 };
-
-// A tag that is the number of a variable is read one constructor at a
-// time, from the first (lang.md 3.5): where it is not `i` and is at least
-// `i`, it is at least `i + 1`, and once it is at least the count of the
-// constructors, or past the last byte, it names none.
-public tag_after = function (t: u8, i: u8, j: u8, above: i <= t, other: t != i, next: i + 1 == j) -> j <= t { _ };
-public tag_past = function (t: u8, count: u8, above: count <= t, below: t < count) -> Empty { absurd() };
-public tag_past_last = function (t: u8, above: 255 <= t, other: t != 255) -> Empty { absurd() };
 
 // Valid(T, bytes) says that `bytes` are a value of T: it holds the value,
 // which is filled and has every address bounded, and the bytes read as it by
@@ -1282,10 +1273,23 @@ public external layout_apart: function (T: Type = _, value: T, whole: whole(layo
     -> laid_apart(layout(T), rep(value)) == .Yes;
 
 // The bytes of a value of a whole type are read back by its layout.
-#[role(to_bytes_reads_back)]
 public to_bytes_reads_back = function (T: Type = _, item: T, whole: whole(layout(T)) == .Yes)
     -> Reads(layout(T), rep(item), to_bytes(item), 0) {
     serialized_value_reads_back(layout(T), rep(item), layout_apart(item, whole))
+};
+
+// The bytes of a value at its own type are a value of it: a hole of
+// `Valid(T, to_bytes(item))` is proved by this rule, its conditions asked as
+// goals (lang.md 3.5). `item` read back is `item`, and its bytes are as many
+// as a cell of T holds.
+public valid_bytes_of_value = function (
+    T: Type = _,
+    item: T,
+    whole: whole(layout(T)) == .Yes,
+    filled: Filled(item),
+    bounded: Bounded(item),
+) -> Gives(Valid(T, to_bytes(item))) {
+    .(item, whole, length_of_bytes_is_size(item), filled, bounded, to_bytes_reads_back(item, whole))
 };
 
 // ---- Bytes that are the bytes of a value -----------------------------------
@@ -1836,16 +1840,15 @@ public read_and_padded_bytes_are_to_bytes = function (
     read_and_padded_bytes_are_serialize(layout(T), rep(item), layout_apart(item, whole), long, read, pads)
 };
 
-// The bytes of the value valid bytes are, are those bytes, where the layout
-// leaves no byte free: a narrower cell read and not written gives back the
-// bytes it was read from (lang.md 2.10). `pads` holds by computation at a
-// type with no padding, an integer among them.
-#[role(bytes_of_valid_value)]
+// The bytes of the value valid bytes are, are those bytes, where every byte
+// the layout leaves free is .Uninitialized: a narrower cell read and not
+// written gives back the bytes it was read from (lang.md 2.10). `pads` holds
+// by computation at a type with no padding, an integer among them.
 public bytes_of_valid_value = function (
     T: Type = _,
     bytes: List(Content(Byte)) = _,
     valid: Valid(T, bytes),
-    pads: Pads(layout(T), rep(valid.value), bytes, 0) = _,
+    pads: Pads(layout(T), rep(valid.value), bytes, 0),
 ) -> to_bytes(from_bytes(valid)) == bytes {
     read_and_padded_bytes_are_to_bytes(valid.value, bytes, valid.whole, valid.long, valid.read, pads)
 };
@@ -2124,20 +2127,86 @@ public external bytes_from_numbers: function (
     long: length(values) == natural_total_quotient(bits(width), 8),
 ) -> fixed_integer_bytes(from_numbers(sign, width = width, values)) == numbers(values);
 
-// The address `of` at another type: the same word. It is erased: it names
-// the address bytes are read as, and owes no bound, which `Valid` asks.
-#[role(address_as)]
-public external address_as: ghost function (U: Type = _, T: Type, of: Pointer(U)) -> Pointer(T);
-
-public external address_as_number: function (U: Type = _, T: Type, of: Pointer(U))
-    -> natural(address(at = address_as(T, of))) == natural(address(at = of));
-
 public external address_as_pieces: function (U: Type = _, T: Type, of: Pointer(U))
     -> pieces(address_as(T, of)) == pieces(of);
 
 // ---- Reading bytes as a value -----------------------------------------------
-// The steps a proof of `Valid` the checker writes is made of (lang.md 3.5):
-// each says that the bytes at the place of one scalar are its bytes.
+// What the hole of `Valid` reads the bytes of a scalar by (lang.md 3.5),
+// each a rule the decided procedures read: a window of numbers is the
+// numbers of that window of values, numbers of the count of a width are the
+// bytes of the integer they make, and a piece of an address at another type
+// is that piece of the address.
+
+public numbers_are_integer_bytes = function (
+    sign: Sign,
+    width: Width,
+    values: List(u8),
+    long: length(numbers(values)) == natural_total_quotient(bits(width), 8),
+) -> Computes(fixed_integer_bytes(from_numbers(sign, width = width, values)), numbers(values)) {
+    bytes_from_numbers(sign, width, values, transitivity(symmetry(length_of_numbers_is_length(values)), long))
+};
+
+// The byte at `k` of a list, or `otherwise` past its end.
+public byte_at = ghost function (bytes: List(Byte), k: Natural, otherwise: Byte) -> Byte {
+    match drop(k, bytes) {
+        .Nil { otherwise }
+        .Prepend(byte, _) { byte }
+    }
+};
+
+public piece_of_address_as = function (U: Type = _, T: Type, of: Pointer(U), k: Natural, below: k < 8)
+    -> Computes(piece(address_as(T, of), k), piece(of, k)) {
+    each = congruence(function (bytes) { byte_at(bytes, k, otherwise = piece(of, k)) }, address_as_pieces(T, of));
+    match k {
+        .Zero { each }
+        .Successor(k1) {
+            match k1 {
+                .Zero { each }
+                .Successor(k2) {
+                    match k2 {
+                        .Zero { each }
+                        .Successor(k3) {
+                            match k3 {
+                                .Zero { each }
+                                .Successor(k4) {
+                                    match k4 {
+                                        .Zero { each }
+                                        .Successor(k5) {
+                                            match k5 {
+                                                .Zero { each }
+                                                .Successor(k6) {
+                                                    match k6 {
+                                                        .Zero { each }
+                                                        .Successor(k7) {
+                                                            match k7 {
+                                                                .Zero { each }
+                                                                .Successor(_) { match below { } }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+};
+
+// A list of cells of the count of an array, seen as the array: what the hole
+// of `Valid` reads an array off bytes as, cell by cell.
+#[role(cells_as_array)]
+public cells_as_array = ghost function (T: linear Type = _, n: Natural = _, cells: List(Content(T)), long: length(cells) == n)
+    -> Array(T, n) {
+    cells
+};
+
+// The steps the proofs of `Plain` below are made of.
 
 // The first `count` of the numbers of `values` are the numbers of the first
 // `count` of them.
@@ -2171,7 +2240,6 @@ public slice_commutes_with_numbers = function (values: List(u8), at: Natural, co
 };
 
 // Numbers written out, read as an integer.
-#[role(numbers_read_as_integer)]
 public numbers_read_as_integer = function (sign: Sign, width: Width, values: List(u8), long: length(values) == natural_total_quotient(bits(width), 8))
     -> contents(numbers(values)) == contents(fixed_integer_bytes(from_numbers(sign, width = width, values))) {
     congruence(function (bytes) { contents(bytes) }, symmetry(bytes_from_numbers(sign, width, values, long)))
@@ -2220,41 +2288,6 @@ public number_at_reads_as_byte = function (values: List(u8), at: Natural, inside
             }
         }
     }
-};
-
-// The pieces of an address, read as the address at another type.
-#[role(pieces_of_retyped_address_are_same)]
-public pieces_of_retyped_address_are_same = function (U: Type = _, T: Type, of: Pointer(U))
-    -> contents(pieces(of)) == contents(pieces(address_as(T, of))) {
-    congruence(function (bytes) { contents(bytes) }, symmetry(address_as_pieces(T, of)))
-};
-
-// An address read at another type is bounded where a cell of that type at
-// its number is.
-#[role(retyped_address_is_bounded)]
-public retyped_address_is_bounded = function (
-    U: Type = _,
-    T: Type,
-    of: Pointer(U),
-    low: 0 < natural(address(at = of)),
-    high: address(at = of) + size(T) < power_of_two(64),
-) -> BoundedScalar(.Address, address_rep(address_as(T, of))) {
-    same = address_as_number(T, of);
-    (_, _)
-};
-
-// An address read at a type no larger than the one it points to keeps its
-// bound.
-#[role(retyped_smaller_address_keeps_bound)]
-public retyped_smaller_address_keeps_bound = function (
-    U: Type = _,
-    T: Type,
-    of: Pointer(U),
-    bound: BoundedScalar(.Address, address_rep(of)),
-    fits: size(T) <= size(U),
-) -> BoundedScalar(.Address, address_rep(address_as(T, of))) {
-    same = address_as_number(T, of);
-    (_, _)
 };
 
 // What a load, a `freeze` and a store leave of `cells`: the number of each
@@ -2889,7 +2922,6 @@ public array_of_whole_is_whole = function (
 
 // The bytes of an array are a value of it where they are its cells read
 // one by one from them.
-#[role(read_cells_make_valid_array)]
 public read_cells_make_valid_array = function (
     T: linear Type = _,
     n: Natural = _,

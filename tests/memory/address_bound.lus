@@ -14,7 +14,13 @@ read_as_numbers = function (p: Pointer(u64)) -> u64 {
 };
 // Where nothing runs, a `Pointer` may be one `at_offset` named at any
 // number, so its bound is not known of it: a proof that needs it takes it.
-erased = function (p: Pointer(u64)) -> Bounded(p) { _ }; //~ ERROR LUS3001
+// A function whose result is a proof holds its binders `ghost`, no value in
+// hand, and a hole of `Bounded` that fails is LUS3005 (proofs.md, The bound
+// of an address).
+erased = function (p: Pointer(u64)) -> Bounded(p) { _ }; //~ ERROR LUS3005
+// An address not in hand has its two bounds as goals of decided arithmetic.
+stated = function (p: Pointer(u64), low: 0 < natural(address(at = p)), high: address(at = p) + 8 < power_of_two(64)) -> Bounded(p) { _ };
+taken = function (p: Pointer(u64), bound: Bounded(p)) -> Bounded(p) { _ };
 above_zero = function (p: Pointer(u64), bound: Bounded(p)) -> 0 < natural(address(at = p)) { _ };
 given = function (p: Pointer(u64)) -> (p: Pointer(u64), fact: 0 < natural(address(at = p))) {
     (p = p, fact = above_zero(p = p))

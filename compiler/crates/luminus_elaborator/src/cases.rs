@@ -144,6 +144,7 @@ pub(crate) fn split(
                     taken,
                     bounded,
                     decided,
+                    in_case: true,
                 };
                 let split = Split {
                     variable,
@@ -161,6 +162,7 @@ pub(crate) fn split(
                     taken: taken.clone(),
                     bounded,
                     decided: decided.clone(),
+                    in_case: true,
                 };
                 if let Some(answer) = split_decision(check, goal, when, base, condition)? {
                     return Ok(Some(answer));
@@ -206,6 +208,7 @@ pub(crate) fn split(
             taken,
             bounded,
             decided,
+            in_case: true,
         };
         let split = Split {
             variable,
@@ -257,6 +260,7 @@ pub(crate) fn split(
             taken: taken.clone(),
             bounded,
             decided: decided.clone(),
+            in_case: true,
         };
         if let Some(answer) =
             generalized(check, goal, when, base, (scrutinee, type_, count, former))?
@@ -280,6 +284,7 @@ pub(crate) fn split(
             taken: taken.clone(),
             bounded,
             decided: decided.clone(),
+            in_case: true,
         };
         if let Some(answer) = split_decision(check, goal, when, base, equation)? {
             return Ok(Some(answer));
@@ -577,6 +582,7 @@ fn split_variable(
             taken: base.taken.clone(),
             bounded: base.bounded,
             decided: base.decided.clone(),
+            in_case: true,
         };
         let answer = check.nested(|check| {
             let (at_head, decider) = deciders::at_head(check, motive)?;
@@ -723,6 +729,7 @@ fn split_decision(
             taken: base.taken.clone(),
             bounded: base.bounded,
             decided,
+            in_case: true,
         };
         let answer = check.nested(|check| {
             let (at_head, decider) = deciders::at_head(check, goal.type_())?;
@@ -934,6 +941,7 @@ fn generalized(
         taken,
         bounded: base.bounded,
         decided: base.decided,
+        in_case: true,
     };
     let split = Split {
         variable,
