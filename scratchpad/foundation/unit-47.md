@@ -150,14 +150,19 @@ Open. On the branch, pushed (`unit/47-bytes`):
 - The net over every program passed (450), and the meetings with every
   pair on the fixes and the step (54,618 checks); the last fix, of
   `.Reflexivity`, passed the net over every program and `net=meetings`.
-- Landed with `./land.sh` as a part whole in itself; the unit stays
-  open for what follows.
+- Landed on `main` at `e9cb6fb41`, a part whole in itself; the unit
+  stays open for what follows. The landing found one more defect, in
+  the oracle: its `ghost` mutant counted a field of a constructor of a
+  `ghost type` and a term inside an argument of an erased call as
+  places where code runs (`6d38cc5ae`).
+- Counts after the part landed: 380 externals, 49 rows owed, as
+  before (`sh model/rows.sh --count`).
 
 What is left, in order:
 
 1. The narrower cell's way back into the wider cell: the mend of the
-   range of its bytes with the rest, unit 34's mend by range. Fetch
-   `origin/main` first; with the mend there, `mended` in
+   range of its bytes with the rest, unit 34's mend by range, not on
+   `main` on November 28. Fetch `origin/main` first; with the mend there, `mended` in
    `reinterpreted.rs` takes the narrower token to its bytes, mends them
    with the rest, then `as_value` at the wide type. Without it, the row
    stays open here.
