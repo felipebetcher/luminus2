@@ -38,6 +38,13 @@
 //! given back to the closure. A member with no body, as `natural` of a
 //! fixed integer, is a head as a call that does not unfold is.
 //!
+//! **A list seen as an array** is the list under a head of its own, one
+//! for each array type, whose congruence is the prelude's
+//! `equal_contents_give_equal_arrays` (`seen_node`): an equation at
+//! `List(Content(T))` is then one of the arrays the lists are, and the
+//! node writes back the array as written. A variable of an array type
+//! is still a leaf of its own beside the list it is.
+//!
 //! **A call meets a constructor.** A call whose argument's class holds a
 //! constructor or a closed number is equal to what the call computes to
 //! at it (`reduced`), its proof a congruence the kernel reads by

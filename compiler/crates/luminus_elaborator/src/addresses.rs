@@ -11,8 +11,9 @@
 //!   decided arithmetic over its start and its count, conversion first,
 //!   as VeriFast decides which chunk of an array a request falls in and
 //!   Viper's quantified permissions leave containment to the solver;
-//! - its cut (`tokens/address.rs`, `cut_down`), and
-//! - its mend (`tokens/mend.rs`).
+//! - its cut (`tokens/address.rs`, `cut_down`; a range and a cell in
+//!   `tokens/sliced.rs`), and
+//! - its mend (`tokens/mend.rs`; a range and a cell have none yet).
 //!
 //! A field step is cut and mended by a rule of the kernel, since the
 //! pieces are the record's fields, a tuple no declaration states for
@@ -20,10 +21,15 @@
 //! through its former's instance of `Divisible`. A range and a cell are
 //! moves of the library, calls through the instance of a trait at the
 //! token's former (`tokens/moves.rs`, `moved_through`), whose types a
-//! declaration states; they are built with the moves of arrays.
+//! declaration states: the instance of `Sliceable`.
 //!
 //! **The root.** An address is read through what it is bound to, then its
-//! steps are taken off one at a time; what is left is its root. A root
+//! steps are taken off one at a time; what is left is its root. A root an
+//! equation of the scope gives as an address with steps below another
+//! root, as `index` gives `Equal(cell, at_cell(at, i))`, is read on as
+//! that address (`read`), so a request at the cell is inside the access
+//! to the array; the key a token is kept under is its root as written
+//! (`root`). A root
 //! that is a local may be defined by an equation of the scope: an
 //! equation of two addresses links the locals they start from, so
 //! `Equal(cell, at_cell(at, i))`, which `index` gives, links `cell` and
