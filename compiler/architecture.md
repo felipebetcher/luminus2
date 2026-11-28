@@ -615,12 +615,16 @@ not end reaches the bound of a check, which refuses.
 
 A rule with a condition is in a tree of its own on its head, which
 conversion never reads, and no block states one. The two decided
-procedures read it (`luminus_elaborator`, `conditional.rs`): the tree
-proposes the values of the parameters its left side names
-(`Check::conditional_matches`), each condition is a part of the goal
+procedures read it (`luminus_elaborator`, `conditional.rs`) over the
+nodes of a congruence closure: the tree proposes the values of the
+parameters its left side names, reading at each position it names a
+call every member of the class there (`Check::conditional_matches`
+with `Classes`, E-matching), each condition is a part of the goal
 asked of the driver, and the instance is the lemma at those values and
-at the proofs, a hypothesis the kernel types as any call. A condition
-neither proved nor refuted is split on its decision (`cases.rs`).
+at the proofs, a hypothesis the kernel types as any call, given to the
+closure as an equation. Each instance is tried once for its rule and
+the classes it binds, in rounds until none is new. A condition neither
+proved nor refuted is split on its decision (`cases.rs`).
 
 ## Numbers
 

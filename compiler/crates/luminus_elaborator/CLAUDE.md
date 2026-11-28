@@ -51,8 +51,10 @@ it is for, the rule it runs, its cost and what it does not read yet.
 - `cells`: a binder with an address, and a value in no place that is
   indexed, as a cell in the frame.
 - `conditional`: the rules of computation with a condition, read by the
-  two decided procedures: matched by the kernel's tree, each condition a
-  part of the goal, each instance a hypothesis; and the rules of a goal
+  two decided procedures: matched by the kernel's tree modulo the
+  classes of a congruence closure, each instance tried once for its rule
+  and the classes it binds, each condition a part of the goal, each
+  instance an equation given to the closure; and the rules of a goal
   (`Gives`), each proving a goal of its head under its conditions
   (`by_rules`), which the driver asks where the decider of the head does
   not prove it.
