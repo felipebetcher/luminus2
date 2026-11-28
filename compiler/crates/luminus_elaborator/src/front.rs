@@ -296,6 +296,38 @@ pub(crate) fn opened(
     if !tuple {
         return Ok(Some(vec![local]));
     }
+    let Some(bindings) = opened_local(check, local, count)? else {
+        return Ok(None);
+    };
+    check.bound_since(began.raised());
+    stand_at(check, at_node(node));
+    let mut locals = Vec::with_capacity(bindings.len());
+    for binding in bindings {
+        let Value::Local(local) = binding else {
+            return Err(luminus_kernel::Wrong::Malformed.into());
+        };
+        locals.push(local);
+    }
+    Ok(Some(locals))
+}
+
+/// Opens, in front of the statement in work, a local of a record or a
+/// tuple into `count` names with none written (`Check::open_statement`):
+/// a local with no value is then defined as the constructor of its names,
+/// so a path of it reads the name of its field, a variable a `match` then
+/// refines as it stands (`language/syntax.md`, Refinement). The names;
+/// none where no sequence stands to take the statement, and where the walk
+/// is in a type or an erased part of a statement that runs, which has no
+/// statement in front (`erased_statement_here`): there the local may be a
+/// binder of that type, which stands nowhere in front. O(the fields).
+pub(crate) fn opened_local(
+    check: &mut Elaborator<'_>,
+    local: luminus_kernel::Local,
+    count: usize,
+) -> Elab<Option<Vec<Value>>> {
+    if matches!(check.standing(), Standing::Erased) && !erased_statement_here(check) {
+        return Ok(None);
+    }
     let Some(mut writing) = take(check) else {
         return Ok(None);
     };
@@ -314,16 +346,7 @@ pub(crate) fn opened(
     }
     put(check, writing);
     outcome?;
-    check.bound_since(began.raised());
-    stand_at(check, at_node(node));
-    let mut locals = Vec::with_capacity(bindings.len());
-    for binding in bindings {
-        let Value::Local(local) = binding else {
-            return Err(luminus_kernel::Wrong::Malformed.into());
-        };
-        locals.push(local);
-    }
-    Ok(Some(locals))
+    Ok(Some(bindings))
 }
 
 /// Takes apart, in front of the statement in work, a local of a `type`
