@@ -469,8 +469,8 @@ fn cell_asked_empty(check: &mut Elaborator<'_>, type_: Value) -> Elab<Option<(Va
         if !matches!(crate::heads::content_value(check, empty)?, Some(None)) {
             continue;
         }
-        if let Some(call) = crate::contents::library_call(check, read, &[Role::ContentAt])?
-            && let [_, cells, index] = call.arguments[..]
+        if let Some(call) = crate::roles::library_call(check, read, &[Role::ContentAt])?
+            && let [_, cells, index] = call[..]
         {
             return Ok(Some((cells, index)));
         }

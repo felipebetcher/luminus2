@@ -48,7 +48,8 @@ pub(super) fn thawed(
         (Role::TextAddress, Role::TextFrozen),
         (Role::ConstantAddress, Role::ConstantFrozen),
     ] {
-        if let Some(arguments) = memory_call(check, asked_address.root, address_of)?
+        if let Some(arguments) =
+            crate::roles::library_call(check, asked_address.root, &[address_of])?
             && let Some(fact) = memory_value(check, frozen_of, &arguments)?
         {
             let type_ = check

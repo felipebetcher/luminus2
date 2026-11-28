@@ -535,12 +535,11 @@ fn content_mended(check: &mut Elaborator<'_>, lists: &Lists, order: &[Piece]) ->
         let mut at = *content;
         loop {
             let inner = if let Some(call) =
-                crate::contents::library_call(check, at, &[Role::Take, Role::Drop])?
+                crate::roles::library_call(check, at, &[Role::Take, Role::Drop])?
             {
-                call.arguments.get(2).copied()
-            } else if let Some(call) = crate::contents::library_call(check, at, &[Role::ContentAt])?
-            {
-                call.arguments.get(1).copied()
+                call.get(2).copied()
+            } else if let Some(call) = crate::roles::library_call(check, at, &[Role::ContentAt])? {
+                call.get(1).copied()
             } else {
                 None
             };

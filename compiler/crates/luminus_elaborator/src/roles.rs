@@ -1101,3 +1101,40 @@ pub(crate) fn rows_told(check: &mut Elaborator<'_>) {
         run.role_rested_on(role);
     }
 }
+
+/// The arguments of a value that is a call of the member that plays one
+/// of `roles`, read through its bindings as every reader that steps a
+/// value is (`Check::read_through`): a call of a declared member is rigid
+/// and a call of a definition waits, and both are read. None for any
+/// other value. O(the bindings on the way and the roles).
+pub(crate) fn library_call(
+    check: &mut Elaborator<'_>,
+    value: Value,
+    roles: &[Role],
+) -> Elab<Option<Vec<Value>>> {
+    let value = check.read_through(value)?;
+    let (block, member, arguments) = match (value, check.shape(value)?.0) {
+        (_, luminus_kernel::Shape::Rigid(mentioned, Some(arguments))) => {
+            (mentioned.block, mentioned.member, arguments)
+        }
+        (Value::Neutral(neutral), _) => match crate::equality::called(check, neutral) {
+            Some(call) => call,
+            None => return Ok(None),
+        },
+        _ => return Ok(None),
+    };
+    let Some(block) = block else {
+        return Ok(None);
+    };
+    if !roles
+        .iter()
+        .any(|&role| crate::operators::plays(check, block, member, role))
+    {
+        return Ok(None);
+    }
+    let mut values = Vec::with_capacity(arguments.count());
+    for position in 0..arguments.count() {
+        values.push(check.argument_at(arguments, position)?);
+    }
+    Ok(Some(values))
+}

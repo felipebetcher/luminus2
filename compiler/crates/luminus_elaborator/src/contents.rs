@@ -105,10 +105,10 @@ pub(crate) fn full(check: &mut Elaborator<'_>, goal: &Goal<'_>) -> Elab<Answer> 
 /// type, a type that holds no array, the cells of an array, a value in
 /// hand.
 pub(crate) fn filled_goal(check: &mut Elaborator<'_>, goal: &Goal<'_>) -> Elab<Answer> {
-    let Some(read) = library_call(check, goal.type_(), &[Role::Filled])? else {
+    let Some(read) = crate::roles::library_call(check, goal.type_(), &[Role::Filled])? else {
         return Ok(Answer::NotMine);
     };
-    let [held, value] = read.arguments[..] else {
+    let [held, value] = read[..] else {
         return Ok(Answer::NotMine);
     };
     for part in [held, value] {
@@ -162,10 +162,10 @@ pub(crate) fn filled_goal(check: &mut Elaborator<'_>, goal: &Goal<'_>) -> Elab<A
 /// The decider of `FilledCells(cells)` (`deciders.rs`): a fact, the cells
 /// of an array in hand, a list written out.
 pub(crate) fn filled_cells(check: &mut Elaborator<'_>, goal: &Goal<'_>) -> Elab<Answer> {
-    let Some(read) = library_call(check, goal.type_(), &[Role::FilledCells])? else {
+    let Some(read) = crate::roles::library_call(check, goal.type_(), &[Role::FilledCells])? else {
         return Ok(Answer::NotMine);
     };
-    let [held, cells] = read.arguments[..] else {
+    let [held, cells] = read[..] else {
         return Ok(Answer::NotMine);
     };
     for part in [held, cells] {
@@ -457,10 +457,10 @@ pub(crate) fn length_steps(
 /// The equation that steps `length(list)` of a list that is an array,
 /// `array_length`.
 fn length_step(check: &mut Elaborator<'_>, atom: Value) -> Elab<Option<(Value, Value)>> {
-    let Some(length) = library_call(check, atom, &[Role::Length])? else {
+    let Some(length) = crate::roles::library_call(check, atom, &[Role::Length])? else {
         return Ok(None);
     };
-    let [_, list] = length.arguments[..] else {
+    let [_, list] = length[..] else {
         return Ok(None);
     };
     let list = check.force(list)?;
@@ -469,44 +469,6 @@ fn length_step(check: &mut Elaborator<'_>, atom: Value) -> Elab<Option<(Value, V
         && let Some(array) = crate::arrays::array_type(check, type_)?
     {
         return lemma(check, Role::ArrayLength, &[array.held, array.length, list]);
-    }
-    Ok(None)
-}
-
-/// A call of one of the members of the library named, as it stands.
-pub(crate) struct LibraryCall {
-    pub(crate) arguments: Vec<Value>,
-}
-
-/// The member of the library among `names` a value is a call of, with
-/// its arguments; none for any other value.
-pub(crate) fn library_call(
-    check: &mut Elaborator<'_>,
-    value: Value,
-    names: &[Role],
-) -> Elab<Option<LibraryCall>> {
-    let value = check.read_through(value)?;
-    let Value::Neutral(neutral) = value else {
-        return Ok(None);
-    };
-    let Some((block, member, arguments)) = crate::equality::called(check, neutral) else {
-        return Ok(None);
-    };
-    let Some(block) = block else {
-        return Ok(None);
-    };
-    for &name in names {
-        let Some((home, named)) = check.elaboration.role(name) else {
-            continue;
-        };
-        if named != member || !std::sync::Arc::ptr_eq(home, block) {
-            continue;
-        }
-        let mut values = Vec::with_capacity(arguments.count());
-        for position in 0..arguments.count() {
-            values.push(check.argument_at(arguments, position)?);
-        }
-        return Ok(Some(LibraryCall { arguments: values }));
     }
     Ok(None)
 }
