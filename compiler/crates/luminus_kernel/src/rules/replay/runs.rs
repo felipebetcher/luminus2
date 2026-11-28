@@ -13,10 +13,13 @@
 //!
 //! **What a `match` looks at.** A `match` that runs takes apart a value
 //! the program holds, with a tag where several constructors fit
-//! (`taken`). One on a value out of the program where a value nothing
-//! keeps flows runs where its branches run: it is kept until they end,
-//! and refused where something in them runs (`runs_here`). A `match` on
-//! a constant is decided in each copy.
+//! (`taken`). One on a value out of the program whose own value is out
+//! of the program too, a value nothing keeps or a token, runs where its
+//! branches run: it is kept until they end, and refused where something
+//! in them runs, a value in the program used once or a new value
+//! (`runs_here`). So a `match` the search for tokens writes, whose
+//! branches give tokens, is read as any other. A `match` on a constant
+//! is decided in each copy.
 //!
 //! Time: O(1) for each event, beside the constructors that fit a subject,
 //! asked once where the answer matters. Space: the members around, and
@@ -35,8 +38,8 @@ use luminus_structures::Set;
 pub(super) struct Runs {
     /// The members whose functions stand around this point.
     members: Vec<Member>,
-    /// A `match` on a value out of the program where a value nothing
-    /// keeps flows, until its branches end: how many `match`es stood
+    /// A `match` on a value out of the program where a value out of the
+    /// program flows, until its branches end: how many `match`es stood
     /// around it, and where it stands. It runs nothing where its
     /// branches run nothing, and is refused where one runs.
     ghost_match: Option<(usize, Spot)>,
@@ -55,8 +58,9 @@ impl Runs {
     }
 
     /// Says that what stands here runs: a `match` on a value out of the
-    /// program around it, where a value nothing keeps flows, looks at a
-    /// value that is not there. The answer is where that `match` stands.
+    /// program around it, where a value out of the program flows, looks
+    /// at a value that is not there. The answer is where that `match`
+    /// stands.
     fn runs_here(&mut self, paths: &Paths) -> Option<Spot> {
         match self.ghost_match {
             Some((depth, place)) if paths.matches.len() > depth => {
@@ -89,8 +93,9 @@ impl<'s> Analysis<'s> for Runs {
         _events: &[Event],
         using: &Using,
     ) -> Rule<()> {
-        // A value used once used here runs.
-        if paths.binders[using.binder as usize].held.once()
+        // A value in the program used once used here runs; a token used
+        // here runs nothing.
+        if paths.binders[using.binder as usize].held == Held::Linear
             && let Some(at) = self.runs_here(paths)
         {
             check.count.place = at;
@@ -248,9 +253,9 @@ impl Runs {
             }
             Ok(())
         };
-        // One on a value out of the program runs where its branches do,
-        // which is known when they are read.
-        if let (At::Unheld, Held::Ghost, false) = (paths.flow(), own, paths.tracked()) {
+        // One on a value out of the program whose value is out of it too
+        // runs where its branches do, which is known when they are read.
+        if paths.flow().out_of_program() && own == Held::Ghost && !paths.tracked() {
             count(check, &mut constructors)?;
             if constructors > 1 {
                 self.ghost_match = Some((paths.matches.len(), place));
