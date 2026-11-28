@@ -27,7 +27,7 @@
 //! table of paths.
 //!
 //! Nothing trusts it: the ranks are checked against the facts kept and
-//! the links (`table.rs`, `check_table`). A wrong
+//! the links (`check.rs`, `check_table`). A wrong
 //! answer refuses a block that stands or lets the walk go on to a table
 //! the check refuses; it admits nothing.
 //!

@@ -36,7 +36,7 @@
 //! walk and is never trusted: a fact answered yes is kept, one answered
 //! no is not, and a walk that goes another way asks other facts. The
 //! ranks given at the end are checked against every fact kept, by
-//! lookups (`table.rs`, `check_table`). Who finds the ranks reads the
+//! lookups (`check.rs`, `check_table`). Who finds the ranks reads the
 //! facts and writes none: it is handed them by a shared reference, each
 //! level by its path, with the edges that leave a path (`Facts::kept`,
 //! `linked`, `read`) and the rank the blocks read give it
@@ -49,7 +49,7 @@
 //! under them that is not irrelevant: the same path under the other, by
 //! variance. It is kept once, as a link between the two mentions, and
 //! read where a level under one is read (`Facts::linked`), as the check
-//! of the table and a block that reads this one read it (`table.rs`,
+//! of the table and a block that reads this one read it (`check.rs`,
 //! `leaving`). No fact of the family is kept a level at a time: it would
 //! be a second copy of the link, and the levels it is kept at would be
 //! those someone happened to name.
@@ -75,17 +75,14 @@ use std::sync::Arc;
 use luminus_structures::{GrowingStack, Map, deeper};
 use luminus_terms::{Block, Member, OneKind, Site};
 
+use crate::check::leaving;
 use crate::recorded::{LevelsKept, Recorded};
-use crate::table::{block_at, leaving, raised_under_first, rank_at, read_whole};
+use crate::table::{Edge, block_at, raised_under_first, rank_at, read_whole};
 use crate::variance::{Relation, relation, variance};
 use crate::{Wrong, up};
 
 /// A level, or a mention on the way to one, named by a rule.
 type Node = u32;
-
-/// An edge that leaves a level: the path it goes to, none for the lowest
-/// level, and its steps.
-pub type Edge = (Option<Vec<Site>>, u32);
 
 /// Who finds the ranks that show the facts of a block stand together.
 /// Whoever proposes a block hands one to the check that writes it
@@ -464,7 +461,7 @@ impl<'s> Facts<'s> {
     /// for the lowest level, and its steps. With the links (`linked`) and
     /// the edges of the blocks read (`read`), these are every edge the
     /// check of the table reads from the path once the block states its
-    /// levels (`table.rs`, `leaving`). O(depth) lookups, and O(1) for each
+    /// levels (`check.rs`, `leaving`). O(depth) lookups, and O(1) for each
     /// edge.
     #[must_use]
     pub fn kept(&self, sites: &[Site]) -> Vec<Edge> {
@@ -555,7 +552,7 @@ impl<'s> Facts<'s> {
     }
 
     /// Gives each edge that leaves the rest of a path in the blocks read
-    /// under its first site (`table.rs`, `leaving`).
+    /// under its first site (`check.rs`, `leaving`).
     ///
     /// # Errors
     ///

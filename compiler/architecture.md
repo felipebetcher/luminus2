@@ -1092,7 +1092,7 @@ one link, kept once and read wherever a level under one is read as the
 same path under the other; no fact is kept for it a level at a time.
 When the block is admitted the ranks are checked against every fact the
 check kept, and each path the block raised against each edge and link
-that leaves it; each is a lookup (`luminus_levels`, `table.rs`,
+that leaves it; each is a lookup (`luminus_levels`, `check.rs`,
 `check_table`, whose top says why that misses no cycle). A table is
 stated only where it is checked (`LevelsKept::state`). So the admission
 keeps no graph and makes no search, and no step of it passes by

@@ -8,7 +8,7 @@
 //! frozen block writes is eliminated between the facts into it and those
 //! out of it, which is exact for facts of this form (Fourier and
 //! Motzkin). The table stated is then checked against the ranks found
-//! (`table.rs`, `check_table`): nothing stated here is trusted.
+//! (`check.rs`, `check_table`): nothing stated here is trusted.
 //!
 //! Time: O(what is recorded) to renumber and to state, with O(the facts
 //! into a level times those out of it) for each level eliminated, what
@@ -18,7 +18,7 @@
 use luminus_terms::{Atom, Block, Edge as StatedEdge, Levels, Member, One, OneKind, Site};
 
 use crate::Wrong;
-use crate::table::check_table;
+use crate::check::check_table;
 use crate::variance::places;
 
 /// The path of a level; none for the lowest level.

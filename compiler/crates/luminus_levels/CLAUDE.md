@@ -16,6 +16,22 @@ the blocks read through what they state (`luminus_terms`, `Levels`).
 No field is public: what holds the facts is changed only by the
 functions of `Keeping`.
 
+- `table.rs` reads what frozen blocks state, by path: the block a
+  mention reads, the path a site is, the rank of a path, the levels the
+  sort of a `type` comes to, and the levels under a mention a block on
+  the way raised.
+- `variance.rs` is where each site of a block stands, by one walk of its
+  terms (`places`), and the variance of a path, which says how the
+  levels at a path under two mentions made one compare (`relation`).
+- `check.rs` is the edges that leave a path in a frozen block
+  (`leaving`), and `check_table`, which checks the ranks a block states
+  against its edges and links by lookups, with no graph and no search;
+  its top says why that misses no cycle.
+- `recorded.rs` is what was kept (`LevelsKept`) and how a frozen block
+  states it, by the sites the frozen block keeps: a level no term of it
+  writes is eliminated between the facts into it and those out of it.
+  `LevelsKept::state` states the table and checks it, so no table is
+  stated unchecked.
 - `facts.rs` is the facts a check keeps while it writes a block: the
   graph of the facts `lower + steps <= upper`, the links of two mentions
   made one, and the sort of each `type` as the `max` of its fields.
@@ -29,18 +45,8 @@ functions of `Keeping`.
   rank of each level, raised as the facts come along every edge and link
   that leaves a level raised, with the fact that closes a cycle answered
   no. It is trusted for nothing.
-- `recorded.rs` is what was kept (`LevelsKept`) and how a frozen block
-  states it, by the sites the frozen block keeps: a level no term of it
-  writes is eliminated between the facts into it and those out of it.
-  `LevelsKept::state` states the table and checks it, so no table is
-  stated unchecked.
-- `table.rs` reads what frozen blocks state: the block a mention reads,
-  the path a site is, the rank of a path, the edges that leave a path,
-  and `check_table`, which checks the ranks a block states against its
-  edges and links by lookups, with no graph and no search.
-- `variance.rs` is where each site of a block stands, by one walk of its
-  terms (`places`), and the variance of a path, which says how the
-  levels at a path under two mentions made one compare (`relation`).
+
+Each module uses only those listed above it.
 
 Every sum of steps goes through `up`, and the steps and the stack it may
 take are given by whoever makes a `Keeping`; past them it says `Steps`

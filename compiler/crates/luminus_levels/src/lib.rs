@@ -5,15 +5,17 @@
 //!
 //! Time and space are those of each module. `up` is O(1).
 
+mod check;
 mod facts;
 mod ranks;
 mod recorded;
 mod table;
 mod variance;
 
-pub use facts::{Edge, Facts, Keeping, Mark, Ranks};
+pub use facts::{Facts, Keeping, Mark, Ranks};
 pub use ranks::LeastRanks;
 pub use recorded::LevelsKept;
+pub use table::Edge;
 
 /// Why the levels refuse.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
