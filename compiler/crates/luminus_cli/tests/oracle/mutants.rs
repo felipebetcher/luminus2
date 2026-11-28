@@ -143,6 +143,8 @@ impl Part {
             | Edit::TakeType { .. }
             | Edit::JoinOrder { .. }
             | Edit::JoinKey { .. }
+            | Edit::JoinSuccessor { .. }
+            | Edit::Successor { .. }
             | Edit::NumberType
             | Edit::Huge
             | Edit::Inline
@@ -361,6 +363,16 @@ pub enum Operator {
     /// each round of the program passes on, so the checker cannot fix
     /// it, and a constant there is on a path it does not decide.
     JoinKey,
+    /// A binder of a join point whose type calls a declared former on a
+    /// field of the `Natural` of an earlier binder held `ghost` and of a
+    /// tuple type, the parts a loop's head opened (`luminus_elaborator`,
+    /// `heads.rs`), calls it on `.Successor` of that field, in its type
+    /// and in its function alike. A join point of a loop is called where
+    /// its statement stands, with the token at the former called on the
+    /// field's value there; a former is called on one value as on
+    /// another only where they are one, and no natural is its own
+    /// successor.
+    JoinSuccessor,
     /// A place a definition holds what may not end at is stated not to
     /// hold it: the places stated are the least that cover what its body
     /// holds, each covering a place the body logs that no other covers.
@@ -601,6 +613,56 @@ struct Members {
     /// The occurrence of the declared type of the constructor in work,
     /// whose binders are the parameters of its former and its fields.
     constructor_type: Option<usize>,
+}
+
+/// The first binder of a join point's telescope, after a binder held
+/// `ghost` of a tuple type (the opened parts of a loop's head), whose
+/// type calls a declared former, an argument of that call whose binder the
+/// former declares of the `Natural`, and the former's target
+/// (`Operator::JoinSuccessor`).
+fn opened_natural(
+    block: &Block,
+    binders: luminus_terms::Binders<'_>,
+) -> Option<(usize, usize, Target)> {
+    let opened = (0..binders.len()).find(|&binder| {
+        let tuple = binders.get(binder);
+        tuple.mark == Some(Class::Ghost)
+            && matches!(block.form(tuple.type_), Form::TupleType { .. })
+    })?;
+    for binder in opened + 1..binders.len() {
+        let Form::Application { function, .. } = block.form(binders.get(binder).type_) else {
+            continue;
+        };
+        let Form::Mention(former, _) = block.form(function) else {
+            continue;
+        };
+        let Some((other, member)) = resolve(block, former) else {
+            continue;
+        };
+        let type_ = match other.declaration(member) {
+            Some(Declaration::Former { type_, .. } | Declaration::External { type_, .. }) => type_,
+            _ => continue,
+        };
+        let Form::FunctionType {
+            binders: declared, ..
+        } = other.form(type_)
+        else {
+            continue;
+        };
+        for argument in 0..declared.len() {
+            let Form::Mention(natural, _) = other.form(declared.get(argument).type_) else {
+                continue;
+            };
+            let Some((at, of)) = resolve(other, natural) else {
+                continue;
+            };
+            if !matches!(at.known(of), Some(Known::Natural)) {
+                continue;
+            }
+            return Some((binder, argument, former));
+        }
+    }
+    None
 }
 
 fn term(found: &mut Vec<Mutant>, block: &Block, operator: Operator, seen: &Seen<'_>, edit: Edit) {
@@ -930,6 +992,23 @@ fn occurrence(block: &Block, seen: &Seen<'_>, found: &mut Vec<Mutant>, members: 
                                 Operator::JoinKey,
                                 seen,
                                 Edit::JoinKey { statement, binder },
+                            );
+                        }
+                        if !matches!(ends, luminus_terms::Ends::Rest(_))
+                            && let Form::FunctionType { binders, .. } = block.form(type_)
+                            && let Some((binder, argument, former)) = opened_natural(block, binders)
+                        {
+                            term(
+                                found,
+                                block,
+                                Operator::JoinSuccessor,
+                                seen,
+                                Edit::JoinSuccessor {
+                                    statement,
+                                    binder,
+                                    argument,
+                                    former,
+                                },
                             );
                         }
                     }
