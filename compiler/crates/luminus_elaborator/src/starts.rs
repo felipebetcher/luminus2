@@ -16,8 +16,10 @@
 //! gives its binder a cell, made empty and started the same way
 //! (`binding`).
 //!
-//! Not written yet: a field given `.Uninitialized` at a depth below the
-//! fields of `.D`, an erased or `tracked` field given a value in the
+//! A field written a start, `.D(f = .E(g = .Uninitialized))`, is started
+//! in its own cell, as a write of that cell would start it.
+//!
+//! Not written yet: an erased or `tracked` field given a value in the
 //! write, and a cell of an array started so.
 //!
 //! Time: O(the entries of the write), each field one write.
@@ -49,7 +51,9 @@ pub(crate) fn started(
             return Ok(false);
         };
         let uninitialized = is_uninitialized(check, entry.value);
-        empty |= uninitialized;
+        // A field written a start is started in its own cell
+        // (`places::write_cell`).
+        empty |= uninitialized || is_start(check, entry.value);
         given.push((field, entry.value, uninitialized));
     }
     if !empty {
@@ -87,14 +91,24 @@ pub(crate) fn started(
 }
 
 /// Whether a value written is a start: a constructor called with an entry
-/// written `.Uninitialized`.
+/// written `.Uninitialized`, or with an entry that is a start itself, at
+/// any depth. A loop over the entries, each read once.
 pub(crate) fn is_start(check: &Elaborator<'_>, value: Node) -> bool {
     let statement = check.elaboration.statement;
-    constructor_entries(check, value).is_some_and(|(_, entries)| {
-        entries
-            .into_iter()
-            .any(|entry| is_uninitialized(check, statement.entry(entry).value))
-    })
+    let mut values = vec![value];
+    while let Some(value) = values.pop() {
+        let Some((_, entries)) = constructor_entries(check, value) else {
+            continue;
+        };
+        for entry in entries {
+            let entry = statement.entry(entry).value;
+            if is_uninitialized(check, entry) {
+                return true;
+            }
+            values.push(entry);
+        }
+    }
+    false
 }
 
 /// The binding of a start, `m: T = .D(f = .Uninitialized, ...);`: the

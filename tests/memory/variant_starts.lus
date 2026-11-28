@@ -48,3 +48,13 @@ local_half_full = function () -> u64 {
     m: Pair = .Both(left = 1, right = .Uninitialized);
     0
 };
+
+// A field written a start is started in its own cell: the program fills
+// what is left at any depth.
+Inner = type { (low: u64, high: u64) };
+Outer = type { Wide(inner: Inner, tag: u64), Narrow };
+nested = function (p: Pointer(Outer), held: Access(p, .Uninitialized)) -> (held: Access(p, Outer.Wide(inner = .(low = 1, high = 2), tag = 3))) {
+    mutable p.dereference = .Wide(inner = .(low = 1, high = .Uninitialized), tag = 3);
+    mutable p.inner.high = 2;
+    (held = _)
+};
