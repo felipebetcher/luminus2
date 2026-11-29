@@ -3272,7 +3272,7 @@ impl<'s> Converting<'s> {
         let of = self.evaluating(|machine, work| machine.force(work, of))?;
         let content = if self.state().flexible(of).is_some() {
             match self.library_applied(
-                luminus_work::stated::StatedRow::Content,
+                luminus_work::stated::StatedRow::Alone(Known::Content),
                 Known::Content,
                 &[held],
             )? {
@@ -4079,11 +4079,11 @@ impl<'s> Converting<'s> {
             .value(given.start())
             .ok_or(Wrong::Malformed)?;
         if let Some(content) = self.library_applied(
-            luminus_work::stated::StatedRow::Content,
+            luminus_work::stated::StatedRow::Alone(Known::Content),
             Known::Content,
             &[held],
         )? && let Some(cells) = self.library_applied(
-            luminus_work::stated::StatedRow::List,
+            luminus_work::stated::StatedRow::Alone(Known::List),
             Known::List,
             &[content],
         )? {

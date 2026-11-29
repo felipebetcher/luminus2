@@ -631,6 +631,16 @@ pub enum Known {
     /// An `Array(T, n)` fits a `List` of it (`language/memory.md`,
     /// Arrays).
     Content,
+    /// `Effects(done)`: the token of effects, a `type` of one parameter,
+    /// the events done (`language/library.md`, `main`).
+    Effects,
+    /// `Event`: an event of the trace, a `type` of no parameter.
+    Event,
+    /// `Exited`: what a program that ends by `exit` gives, a `type` of no
+    /// parameter.
+    Exited,
+    /// `Result(T, E)`: a `type` of two parameters.
+    Result,
     /// `replicate(T, count, item)`, a definition of a type, a `Natural`
     /// and a `T` to a `List(T)`: the list of `count` copies of `item`,
     /// which an array that repeats an item a count that is no closed
@@ -891,6 +901,10 @@ impl Known {
             | Self::Natural
             | Self::List
             | Self::Content
+            | Self::Effects
+            | Self::Event
+            | Self::Exited
+            | Self::Result
             | Self::ArrayLength
             | Self::Replicate
             | Self::StaticCell

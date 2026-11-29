@@ -529,6 +529,10 @@ impl Out<'_> {
             Known::Divisible => self.word(47),
             Known::Shelled => self.word(48),
             Known::StaticCell => self.word(50),
+            Known::Effects => self.word(51),
+            Known::Event => self.word(52),
+            Known::Exited => self.word(53),
+            Known::Result => self.word(54),
             Known::Frame => self.word(27),
             Known::EndCell => self.word(28),
             Known::Held => self.word(29),
@@ -1065,6 +1069,10 @@ impl In<'_> {
             47 => Known::Divisible,
             48 => Known::Shelled,
             50 => Known::StaticCell,
+            51 => Known::Effects,
+            52 => Known::Event,
+            53 => Known::Exited,
+            54 => Known::Result,
             _ => return Err(Unreadable),
         })
     }

@@ -45,10 +45,9 @@ pub enum StatedRow {
     /// The member stated `stating` of the member named, none where the
     /// role names no member (`Known::stating`).
     Stating(Stating, Option<Symbol>),
-    /// The member stated `Known::Content`.
-    Content,
-    /// The member stated `Known::List`.
-    List,
+    /// The member stated a known name that names no other member, as
+    /// `Known::Content`, `Known::List` and the types of `main`.
+    Alone(luminus_terms::Known),
 }
 
 impl StatedRow {

@@ -56,8 +56,9 @@ every crate are named below by their file. This crate holds:
 - the check whole (`check.rs`, `Check`), the end of a statement and of
   a block (`ends.rs`), admission (`admitted.rs`), positivity, copies,
   crossing to C, the cycles of termination (`termination.rs`), what a
-  block states it knows (`known.rs`), and what whoever proposes states
-  through the check (`declaring.rs`);
+  block states it knows (`known.rs`), the type of `main`
+  (`main_type.rs`), and what whoever proposes states through the check
+  (`declaring.rs`);
 - what the checker and the other crates use of the rules, given from
   the crates below (`lib.rs`), and what they read of terms (`terms`),
   which holds no builder: whoever drives the rules depends on this
@@ -1276,6 +1277,12 @@ The block in work is the check's writer (`Check::work`).
   arguments; `Check::alone` (`matching.rs`) is the one constructor a type
   leaves by its indices that can be built, which an empty body and the
   search build and the search opens.
+- `main_type.rs` is the type of `main` (`language/library.md`, `main`):
+  a function that runs, of one binder `Effects(.Nil)`, to `(effects:
+  Effects(_))`, `Exited` or a `Result` of the two, each read by the
+  known name the library states of it (`Known::Effects`, `Event`,
+  `Exited`, `Result`, `List`), which `known.rs` checks where it is
+  stated, the row of each a name alone (`StatedRow::Alone`).
 - `crossing.rs` is the C boundary: the prototype of a declared function
   that runs (`Check::crossing`), read by the walk of `layout.rs` as it
   lays each binder out (`Words::crossing`), so a C type is the layout

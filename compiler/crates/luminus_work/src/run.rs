@@ -228,6 +228,8 @@ pub enum Wrong {
     /// A content asked forgotten in its cell is not of class `free`: a
     /// value used once, or none of the program, cannot die in its cell.
     NotForgettable,
+    /// The type of `main` is none of the three a program may run.
+    WrongMain,
     /// A local bound where it is counted is written where nothing is
     /// counted: nothing runs there, so the write changes nothing after it.
     ErasedWriteToOuter,

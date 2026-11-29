@@ -1450,6 +1450,10 @@ fn state_role(
         Role::StaticCell => Some(Known::StaticCell),
         Role::Obligations => companion(Role::List).map(|list| Known::Obligations { list }),
         Role::Content => Some(Known::Content),
+        Role::Effects => Some(Known::Effects),
+        Role::Event => Some(Known::Event),
+        Role::Exited => Some(Known::Exited),
+        Role::Result => Some(Known::Result),
         Role::ArrayLength => Some(Known::ArrayLength),
         Role::Replicate => Some(Known::Replicate),
         Role::Frame => Some(Known::Frame),
@@ -1726,9 +1730,6 @@ fn state_role(
         | Role::NamedPiece
         | Role::Frozen
         | Role::Option
-        | Role::Effects
-        | Role::Event
-        | Role::Exited
         | Role::LaneCount
         | Role::Bool
         | Role::Precision
@@ -1738,8 +1739,7 @@ fn state_role(
         | Role::TokensApart
         | Role::TokensAgree
         | Role::BelowFrozen
-        | Role::Placed
-        | Role::Result => None,
+        | Role::Placed => None,
     };
     if let Some(missing) = missing {
         return Err(luminus_checker_state::roles::not_played(

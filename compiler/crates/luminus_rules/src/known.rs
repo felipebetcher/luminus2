@@ -540,6 +540,9 @@ impl<'s> Check<'s> {
             }
             Known::List => self.is_list(global)?,
             Known::Content => self.is_content(global)?,
+            Known::Effects => self.is_effects(global)?,
+            Known::Event | Known::Exited => self.is_former_of(global, 0)?,
+            Known::Result => self.is_former_of(global, 2)?,
             Known::ArrayLength => self.is_array_length(global)?,
             Known::Replicate => self.is_replicate(global)?,
             Known::Frame => self.is_frame(global)?,
@@ -1432,6 +1435,35 @@ impl<'s> Check<'s> {
         Ok(self.is_bare(types[0], sign)?
             && self.is_bare(types[1], width)?
             && matches!(self.weak_head(result)?, Value::Sort(..)))
+    }
+
+    /// `Effects(done)`: a member, a `type` or one declared, whose type is a
+    /// function of one binder, a `List` of `Event`, to a sort, as the rule
+    /// of `main` reads its argument (`main_type.rs`).
+    fn is_effects(&mut self, global: Global) -> Rule<bool> {
+        let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
+        let Some((types, _, result)) = self.opened_binders(type_, 1)? else {
+            return Ok(false);
+        };
+        if !matches!(self.weak_head(result)?, Value::Sort(..)) {
+            return Ok(false);
+        }
+        let Some((Known::List, item)) = self.known_applied(types[0])? else {
+            return Ok(false);
+        };
+        Ok(match item[..] {
+            [item] => {
+                matches!(self.known_applied(item)?, Some((Known::Event, ref none)) if none.is_empty())
+            }
+            _ => false,
+        })
+    }
+
+    /// A `type` of `parameters` parameters: what the rule of `main`
+    /// reads of `Effects`, `Event`, `Exited` and `Result`, each applied
+    /// to its parameters and compared (`main.rs`).
+    fn is_former_of(&mut self, global: Global, parameters: u32) -> Rule<bool> {
+        Ok(matches!(self.former_type(global)?, Some((_, count)) if count == parameters))
     }
 
     fn former_type(&mut self, global: Global) -> Rule<Option<(Value, u32)>> {

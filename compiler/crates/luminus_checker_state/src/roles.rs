@@ -320,8 +320,15 @@ pub fn rows_told(check: &mut Checker<'_>) -> Vec<luminus_rules::StatedRow> {
                 continue;
             }
             StatedRow::Stating(Stating::View, Some(_)) => Role::View,
-            StatedRow::Content => Role::Content,
-            StatedRow::List => Role::List,
+            StatedRow::Alone(known) => match known {
+                luminus_rules::terms::Known::Content => Role::Content,
+                luminus_rules::terms::Known::List => Role::List,
+                luminus_rules::terms::Known::Effects => Role::Effects,
+                luminus_rules::terms::Known::Event => Role::Event,
+                luminus_rules::terms::Known::Exited => Role::Exited,
+                luminus_rules::terms::Known::Result => Role::Result,
+                _ => continue,
+            },
             StatedRow::Stating(..) => {
                 let Some((block, member)) = run.rows_in_force().member(row) else {
                     continue;

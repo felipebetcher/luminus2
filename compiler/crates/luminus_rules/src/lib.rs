@@ -7,6 +7,7 @@ mod crossing;
 mod declaring;
 mod ends;
 mod known;
+mod main_type;
 mod positive;
 mod termination;
 

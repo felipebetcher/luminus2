@@ -202,6 +202,7 @@ pub fn blame<'s, C: crate::printer::Says<'s>>(
             Wrong::DoesNotFit => (Code::IntegerLiteralDoesNotFit, "values.md#literals", ""),
             Wrong::PartNotAboveZero => (Code::PartWrittenWithZero, "values.md#literals", ""),
             Wrong::ErasedWriteToOuter => (Code::ErasedWriteToOuterLocal, "syntax.md#blocks", ""),
+            Wrong::WrongMain => (Code::WrongMain, "library.md#main", ""),
             Wrong::NotForgettable => (
                 Code::CellCannotDie,
                 "memory.md",
