@@ -134,8 +134,8 @@ main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) {
         .No { puts(text = "convert to a narrower type is wrong"); }
     };
     match checked_convert(sign = .Unsigned, width = .Bits8, x = longs[2]) {
-        .Some { puts(text = "convert_checked is wrong"); }
-        .None { }
+        .Ok { puts(text = "convert_checked is wrong"); }
+        .Error { }
     };
 
     // Between two signs. 7 is a value of both types. -7 is none of a u8, and
@@ -145,8 +145,8 @@ main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) {
         .No { puts(text = "convert to another sign is wrong"); }
     };
     match checked_convert(sign = .Unsigned, width = .Bits8, x = odd[0]) {
-        .Some { puts(text = "convert_checked of a value below zero is wrong"); }
-        .None { }
+        .Ok { puts(text = "convert_checked of a value below zero is wrong"); }
+        .Error { }
     };
     (to = cut) = wrapping_convert(sign = .Unsigned, width = .Bits8, x = odd[0]);
     match cut == 249 {

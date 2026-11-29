@@ -1206,7 +1206,13 @@ The block in work is the check's writer (`Check::work`).
   `retype`, the first bytes of the cell seen at another type
   (`AddressStep::Retype`); the search reads an
   address through it (`luminus_checker_asking`, `addresses.rs`), and a step
-  added is a variant of `AddressStep` there. A
+  added is a variant of `AddressStep` there. `Check::allocation` reads
+  what an address is of off its root below its steps, a cell of the
+  frame or a value in read-only static data, and
+  `Check::of_two_allocations` is the one rule that tells two addresses
+  apart by what they are of, whatever their types; the search reads it
+  where two roots do not convert (`luminus_checker_tokens`,
+  `relation.rs`). A
   variant in a cell is the record of the constructor its content states:
   the frame of a cell type is read at a constructor
   (`frame_of_constructor`), the cut of a content at its value's, and the

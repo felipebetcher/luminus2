@@ -220,8 +220,8 @@ what the compiler says, and where the defect is judged to be. Run one with
 
 Every file of `library/` and `examples/` is a program of the suite
 (`tests/CLAUDE.md`, The library and the examples), named by its folder,
-`library/mutex.lus`; an example is built. Of 49, 29 fail: 118 errors and
-warnings stand in their own files, 33 in 19 examples and 85 in 10 files
+`library/mutex.lus`; an example is built. Of 49, 26 fail: 114 errors and
+warnings stand in their own files, 29 in 16 examples and 85 in 10 files
 of the library. A program also says the errors of a module it reaches:
 the 20 of `logical.lus` at `arc`, `mutex`, `arc_shared`, `mutex_counter`
 and `slots`, and those of `rounding.lus` at `error`. Each error was read
@@ -229,7 +229,9 @@ against its passage, and each the files said against the text is fixed:
 the order of the binders of a thread's run in three examples, the entries
 of `system.lus` with no name, `May` without its thread in `stream.lus`
 and the default of an invariant there, a `Family` stated into `ghost
-Type`, and a proof of `bytes.lus` that asked the closure to compute.
+Type`, a proof of `bytes.lus` that asked the closure to compute, and
+`.Some` and `.None` of the `Result` `checked_convert` gives in
+`widths.lus`.
 What is left is the compiler's, by class, largest first; "at a read"
 marks an error judged from its line and the class's program, not reduced
 on its own. A class names the program that shows it alone.
@@ -254,15 +256,6 @@ on its own. A class names the program that shows it alone.
 - **9. `alloca` is not built** (`memory/alloca.lus`, above): `system.lus`
   660, 664, 766, 771, 772, 773, 1366, 1389, 1478, LUS4001 of the access the
   `external` gives, a token the paths do not agree on.
-- **7. Two allocations of two types are not apart, LUS4008.**
-  `binary_search.lus` 174, `bits.lus` 174, `exposed.lus` 35, `lend.lus`
-  29, `table.lus` 76, `widths.lus` 92, and `words.lus` 32 at a read: a
-  string literal read by `puts` beside a cell of the frame. memory.md,
-  Addresses: two cells with a size, of two allocations, are at two
-  addresses. `memory/allocations_of_two_types.lus`.
-  `luminus_checker_tokens`, `request.rs`, `decided`: apartness is read
-  only from `Not(Equal(p, q))`, which two types cannot state, and never
-  from the allocations the two addresses are of.
 - **6. A request that waited cannot write its move, LUS2002.**
   `halves.lus` 81, `slots.lus` 406, `arc.lus` 766, `mutex.lus` 246,
   `stream.lus` 254, 387: "found only by a move the checker cannot write
@@ -383,6 +376,10 @@ Where the search runs; a small program passes), 420 (LUS4001, `nodes`
 left out of a pattern), 608 (LUS4020); `logical.lus` 2158 (LUS2001: after
 `.Reflexivity` on `Equal(keys.at(key), at)`, `at` is solved and the
 expected type reads `keys.at(key)`, syntax.md, `match`, Unification).
+Behind LUS4008: `binary_search.lus` 161 (LUS3001 at the last `.Step` of
+`Sorted(Less, ...)`), `lend.lus` 39 (LUS4018 at `trade.use()`), and
+`widths.lus` 167 (LUS4018 at the last `puts`, its `Effects` said to have
+gone to a `puts` in a branch at 101).
 
 **What each budget passed was read to cost.** The budget passed is
 `unfoldings` at `rounding.lus` 497 and 4492, `splits` at `lanes.lus`

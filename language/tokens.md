@@ -99,7 +99,9 @@ with no name ([Blocks](syntax.md#blocks)).
 chooses the candidate. The rest is found from it. An address the request
 leaves open chooses nothing: it is found as any argument left open, from
 the candidates whose other arguments answer, which must stand at one
-address, or it is LUS4020. For each candidate the
+address, or it is LUS4020. A candidate at an address of another allocation
+than the one asked is apart from it, whatever its type
+([Addresses](memory.md#addresses)). For each other candidate the
 checker asks whether its address is the same as the one asked or apart from it
 ([Decided equality](proofs.md#decided-equality)):
 

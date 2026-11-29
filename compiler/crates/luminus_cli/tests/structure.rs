@@ -287,6 +287,10 @@ const DECIDERS: &[Decider] = &[
                 "luminus_typing/src/cells.rs method frame_of_record",
                 "a binding of a record type, no spine",
             ),
+            (
+                "luminus_conversion/src/addresses.rs method allocation",
+                "the root of an address below its steps, each read by `address_step`, no spine",
+            ),
         ],
     ),
     (

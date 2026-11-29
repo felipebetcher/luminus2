@@ -3,7 +3,25 @@
 //! array, a `retype`, and the address of a field computed where a rule
 //! that compares opens the call.
 //!
-//! Time: O(the fields of the record read). Space: none.
+//! **The allocation.** An address is an allocation and an offset
+//! (`language/memory.md`, Addresses), and every step stays inside the
+//! allocation it starts from. So what an address is of is read off its
+//! root, below its steps (`Check::allocation`), and two addresses of two
+//! allocations are apart whatever their types (`Check::of_two_allocations`):
+//! the one place that tells two addresses apart by what they are of, as
+//! Rust's and CompCert's memory models tell two blocks apart by their
+//! provenance, before any offset is compared. The rules read two kinds
+//! off a root: a cell of the frame, the address field of the value `cell`
+//! of `memory.lus` gave, whose type holds its mark `Frame(at)`, which no
+//! other value holds (each such value one allocation); and a value in
+//! read-only static data, a call of `text_address` or `constant_address`,
+//! where two constants of equal values may share an address, so two of
+//! them are not told apart by this. Any other root, a parameter or what a
+//! call gave, is of an allocation the rules do not know.
+//!
+//! Time: O(the fields of the record read); an allocation O(the steps of
+//! the address and the fields of the value its root is a field of).
+//! Space: none.
 
 use crate::layer::Converting;
 use crate::value::RigidNode;
@@ -124,6 +142,79 @@ impl<'s> Converting<'s> {
         }
     }
 
+    /// What an address is of (**The allocation**): its root below its
+    /// steps, read through, as a cell of the frame or a value in
+    /// read-only static data; none for a root of an allocation the rules
+    /// do not know. O(the steps, and the fields of the value the root is
+    /// a field of).
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check.
+    pub fn allocation(&mut self, address: Value) -> Result<Option<Allocation>, Wrong> {
+        let mut at = address;
+        while let Some((of, _)) = self.address_step(at)? {
+            at = of;
+        }
+        let root = self.read_through(at)?;
+        if let Value::Rigid(rigid) = self.weak_head(root)?
+            && self.known_name(self.state().region()[rigid].global()) == Some(Known::StaticAddress)
+        {
+            return Ok(Some(Allocation::ReadOnly));
+        }
+        let Value::Local(local) = root else {
+            return Ok(None);
+        };
+        let Some(from) = self.state().region()[local].origin().taken_from() else {
+            return Ok(None);
+        };
+        // The value `cell` gave, a local of its statement: a tuple one of
+        // whose fields is the mark `Frame(at)` of the field the root is.
+        let Value::Local(of) = from else {
+            return Ok(None);
+        };
+        let type_ = self.state().region()[of].type_();
+        let Value::TupleType(closure) = self.weak_head(type_)? else {
+            return Ok(None);
+        };
+        let mut telescope = self.telescope_of(closure)?;
+        for field in 0..telescope.count() {
+            let field_type = self.parameter(&telescope)?;
+            if self.known_head(field_type)? == Some(Known::Frame)
+                && let Value::Rigid(rigid) = self.weak_head(field_type)?
+                && let Some(arguments) = self.state().region()[rigid].arguments()
+                && let Some(marked) = arguments
+                    .count()
+                    .checked_sub(1)
+                    .and_then(|last| self.state().region().value(arguments.start() + last))
+                && self.converts_as_it_stands(marked, root)?
+            {
+                return Ok(Some(Allocation::Frame(of)));
+            }
+            let value = self.evaluating(|machine, work| machine.project(work, from, field))?;
+            self.give(&mut telescope, value)?;
+        }
+        Ok(None)
+    }
+
+    /// Whether two addresses are of two allocations (**The
+    /// allocation**): two cells of the frame that two statements of `cell`
+    /// bound, or a cell of the frame and a value in read-only static
+    /// data. Such two are apart, whatever their types and their steps.
+    /// O(two allocations read).
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check.
+    pub fn of_two_allocations(&mut self, one: Value, other: Value) -> Result<bool, Wrong> {
+        Ok(match (self.allocation(one)?, self.allocation(other)?) {
+            (Some(Allocation::Frame(one)), Some(Allocation::Frame(other))) => one != other,
+            (Some(Allocation::Frame(_)), Some(Allocation::ReadOnly))
+            | (Some(Allocation::ReadOnly), Some(Allocation::Frame(_))) => true,
+            _ => false,
+        })
+    }
+
     /// A call of `at_offset` or of `retype`, read through, with its
     /// arguments; none for any other value. O(the arguments).
     fn address_call(&mut self, at: Value) -> Result<Option<(Known, Vec<Value>)>, Wrong> {
@@ -150,6 +241,17 @@ impl<'s> Converting<'s> {
         }
         Ok(Some((known, values)))
     }
+}
+
+/// What an address is of, read off its root (`Check::allocation`).
+#[derive(Clone, Copy, Debug)]
+pub enum Allocation {
+    /// A cell of the frame: the local of the statement that bound what
+    /// `cell` of `memory.lus` gave, of which the address is a field. Each
+    /// is one allocation.
+    Frame(crate::value::Local),
+    /// A value in read-only static data.
+    ReadOnly,
 }
 
 /// A step of an address (`Check::address_step`).

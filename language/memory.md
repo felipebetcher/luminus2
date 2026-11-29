@@ -19,6 +19,18 @@ Two cells with a size, of two allocations, are at two addresses. A cell of no
 size is at any address, so what an access tells of its address (`bounded`,
 `apart`, `expose`) asks `sized: 0 < size(T)`.
 
+Every step of an address, a field, a cell, a range, a view or a `retype`,
+stays inside the allocation it starts from, so what an address is of is read
+off its root below its steps. The cell of a local with an address is an
+allocation of its own, and a value in read-only static data is in one; two
+addresses of two such allocations are apart whatever their types, as the
+address of a local and a string literal are. Two constants with equal values
+may share an address ([Constants and keys](values.md#constants-and-keys)), so
+two addresses in read-only static data are not apart by their allocations. Of
+any other root, a parameter or what a call gave, the allocation is not known,
+and two addresses are told apart as
+[The search for tokens](tokens.md#the-search-for-tokens), The address, says.
+
 An address outlives its cell. Once the cell ends, no access is at the address,
 and its number may be the number of a cell made since.
 

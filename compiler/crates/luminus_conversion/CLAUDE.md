@@ -36,7 +36,7 @@ which holds this layer beneath its own.
   `floats.rs`, `numbers.rs`, `calls.rs`: the steps a comparison opens and
   what they read: a declared function by its equation, a cast, a row of
   `Equal`, a `match` on a proof, a call the checker runs, a step of an
-  address, a layout, `rep`, floats, what a type is to a number, the type
+  address and the allocation it is of, a layout, `rep`, floats, what a type is to a number, the type
   of a call.
 - `reading.rs`, `arithmetic.rs`: the one reader of numbers and the
   layers of a number.
