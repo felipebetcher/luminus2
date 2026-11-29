@@ -245,7 +245,10 @@ impl<'s> Check<'s> {
     /// The count of uses of what the statement walked is settled, and
     /// what it logged is kept for the end of the block, under the member
     /// the rules began first. Each member it declared that gives a proof
-    /// at any arguments is stated so.
+    /// at any arguments is stated so. A call bound nowhere that leans on
+    /// a member not decided yet is owed where the driver stands, and the
+    /// end of the block refuses it where that member is an action
+    /// (`take_leans`).
     ///
     /// # Errors
     ///
@@ -267,6 +270,11 @@ impl<'s> Check<'s> {
         if new_values {
             return Err(Wrong::NewValueInsideExpression);
         }
+        // A call that leans on a member not decided yet, bound nowhere,
+        // is owed where the statement stands: the end of the block
+        // refuses it where that member is an action.
+        let spot = self.driver_spot();
+        self.statement_leans(spot);
         // A `type` it declared ends whole and judged.
         if !self.state().former_whole_all() || self.judging().is_some() {
             return Err(Wrong::Malformed);

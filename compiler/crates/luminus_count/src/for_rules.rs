@@ -422,6 +422,9 @@ pub trait CountingForRules<'s> {
     fn settle_owed(&mut self) -> Result<Faults<'s>, Wrong> {
         CountingForRules::layer_for_rules_mut(self).settle_owed()
     }
+    fn statement_leans(&mut self, spot: Spot) {
+        CountingForRules::layer_for_rules_mut(self).statement_leans(spot)
+    }
     fn discard_count(&mut self) {
         CountingForRules::layer_for_rules_mut(self).discard_count()
     }

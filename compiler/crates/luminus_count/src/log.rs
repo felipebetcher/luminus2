@@ -1751,6 +1751,17 @@ impl<'s> Counting<'s> {
         Ok(())
     }
 
+    /// The calls typed in a statement that ends and bound nowhere that
+    /// lean on members not decided yet stand where the statement does:
+    /// each member is leaned on at `spot`, refused where the end of the
+    /// block finds it an action, as a call that is no term is refused
+    /// where the statement ends. O(those members).
+    pub(crate) fn statement_leans(&mut self, spot: Spot) {
+        for leaned in std::mem::take(&mut self.count.undecided) {
+            self.lean(leaned, spot);
+        }
+    }
+
     /// Refuses a subject that gives a new value: a value a rule looks at
     /// has a name (`language/syntax.md`, Blocks).
     pub(crate) fn names_its_value(&self, subject: &Subject) -> Result<(), Wrong> {
