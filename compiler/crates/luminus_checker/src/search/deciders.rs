@@ -76,8 +76,8 @@ use std::rc::Rc;
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_rules::terms::Unknown;
 use luminus_rules::{
-    Budget, DecidedPart, Escape, Expected, GoalHead, HeadShape, Local, Numeric, ProofPart,
-    ProofStep, Refusal, Shape, Value,
+    Budget, DecidedPart, Escape, Expected, GoalHead, Local, Numeric, ProofPart, ProofStep, Refusal,
+    Value,
 };
 
 use crate::asking::unify::{Fact, Own, in_own_scope};
@@ -1414,36 +1414,23 @@ fn opened<'g>(
     ))
 }
 
-/// The role a member plays and its decider, where the table has one.
-/// O(the table).
-fn played(
-    check: &mut Checker<'_>,
-    mentioned: luminus_rules::Mentioned<'_>,
-) -> Option<(Role, Decider)> {
-    let block = mentioned.block?;
-    TABLE.iter().find_map(|&(role, decider)| {
-        let (played, member) = check.state.role(role)?;
-        (member == mentioned.member && std::sync::Arc::ptr_eq(played, block))
-            .then_some((role, decider))
-    })
-}
-
-/// Whether a decider reads a goal of this head (`played_at`).
-pub(crate) fn decided_head(check: &mut Checker<'_>, head: Value) -> Stopping<bool> {
-    Ok(played_at(check, head)?.is_some())
-}
+/// The roles of the table of deciders, which the askers read to see a
+/// head a decider answers (`Lent`, `asking/unify.rs`, `answers`).
+pub(crate) const DECIDED: [Role; TABLE.len()] = {
+    let mut roles = [TABLE[0].0; TABLE.len()];
+    let mut at = 0;
+    while at < TABLE.len() {
+        roles[at] = TABLE[at].0;
+        at += 1;
+    }
+    roles
+};
 
 /// The role and decider of a head a goal is read to: a member, or a call
 /// of a definition, that plays a role with a decider.
 pub(crate) fn played_at(check: &mut Checker<'_>, head: Value) -> Stopping<Option<(Role, Decider)>> {
-    Ok(match check.shape(head)?.0 {
-        Shape::Rigid(mentioned, _) => played(check, mentioned),
-        Shape::Neutral(neutral) => match check.neutral(neutral).head {
-            HeadShape::Definition(mentioned) => played(check, mentioned),
-            _ => None,
-        },
-        _ => None,
-    })
+    Ok(crate::asking::unify::role_at(check, head, &DECIDED)?
+        .and_then(|role| TABLE.iter().find(|(of, _)| *of == role).copied()))
 }
 
 /// The answer of the decider of the head, or where there is none, of the

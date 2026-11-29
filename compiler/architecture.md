@@ -302,9 +302,14 @@ a layer below needs of the walk or of the search the walk hands down
 where it makes the checker (`state/checker.rs`, `Lent`): how a walk
 and the stages are taken up, the value of a type with every entry left
 out, a part met at its type, the rule of a call over operands that may
-be parts of the source, and whether a decider reads a goal's head. So
-the search for tokens proposes a call and the walk writes it, as an
-event loop runs the handlers its owner registered. How two addresses
+be parts of the source, and, as data, the roles the deciders of the
+search answer. So the search for tokens proposes a call and the walk
+writes it, as rustc's `Providers` and Lean's pending synthesis keep
+their parts in order. It is a table and not the rules' `Driver`: a
+driver lends the rules the check across the boundary of the rules,
+and a bracket opens and closes around its code; here the lower layers
+of one crate call the walk with the one `Checker` they hold, and
+nothing opens or closes around the call. How two addresses
 stand to each other is the search for tokens' (`tokens/relation.rs`).
 
 A type is still named in a folder below the one that writes it: the

@@ -2328,7 +2328,7 @@ pub(crate) fn unknown_at(
 /// kept by the head of its result (`asking/unify.rs`, `Hypotheses`). O(the steps
 /// of the head).
 pub(crate) fn answers(check: &mut Checker<'_>, type_: Value, opens: bool) -> Stopping<bool> {
-    let decided_head = check.state.lent.decided_head;
+    let decided = check.state.lent.decided;
     let read = check.goal_head(
         type_,
         &mut |check, function| {
@@ -2341,9 +2341,34 @@ pub(crate) fn answers(check: &mut Checker<'_>, type_: Value, opens: bool) -> Sto
             }
             Ok(Some(check.result(&telescope)?))
         },
-        &mut |check, head| Ok(decided_head(check, head)?.then_some(())),
+        &mut |check, head| role_at(check, head, decided),
     )?;
     Ok(matches!(read, GoalHead::Stopped(..)))
+}
+
+/// The role of `roles` a head a goal is read to plays: a member, or a
+/// call of a definition, that plays it. O(the roles).
+pub(crate) fn role_at(
+    check: &mut Checker<'_>,
+    head: Value,
+    roles: &[luminus_names::role_table::Role],
+) -> Stopping<Option<luminus_names::role_table::Role>> {
+    let mentioned = match check.shape(head)?.0 {
+        Shape::Rigid(mentioned, _) => mentioned,
+        Shape::Neutral(neutral) => match check.neutral(neutral).head {
+            HeadShape::Definition(mentioned) => mentioned,
+            _ => return Ok(None),
+        },
+        _ => return Ok(None),
+    };
+    let Some(block) = mentioned.block else {
+        return Ok(None);
+    };
+    Ok(roles.iter().copied().find(|&role| {
+        check.state.role(role).is_some_and(|(played, member)| {
+            member == mentioned.member && std::sync::Arc::ptr_eq(played, block)
+        })
+    }))
 }
 
 /// Whether a type is a fact the search answers: a fact of the kernel

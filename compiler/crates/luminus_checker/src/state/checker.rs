@@ -525,9 +525,9 @@ pub(crate) struct Lent {
     /// writes where an operand is a part of the source
     /// (`walk/expression.rs`, `call_written`).
     pub(crate) call_written: CallWritten,
-    /// Whether a decider of the search reads a goal of this head
-    /// (`search/deciders.rs`, `played_at`).
-    pub(crate) decided_head: for<'s> fn(&mut Checker<'s>, Value) -> Stopping<bool>,
+    /// The roles a decider of the search answers a goal of, data the
+    /// search registers (`search/deciders.rs`, `DECIDED`).
+    pub(crate) decided: &'static [luminus_names::role_table::Role],
 }
 
 pub(crate) struct CheckerState<'s> {

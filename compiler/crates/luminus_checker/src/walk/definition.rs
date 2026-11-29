@@ -184,7 +184,7 @@ pub fn check_block<'s>(
                 },
                 meets: crate::walk::expression::met,
                 call_written: crate::walk::expression::call_written,
-                decided_head: crate::search::deciders::decided_head,
+                decided: &crate::search::deciders::DECIDED,
             },
         ),
     };

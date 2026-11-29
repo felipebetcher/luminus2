@@ -1633,7 +1633,7 @@ const DECIDERS: &[Decider] = &[
                 "the stop of `goal_head`, which waited on an unknown before",
             ),
             (
-                "luminus_checker/src/search/deciders.rs free played_at",
+                "luminus_checker/src/asking/unify.rs free role_at",
                 "the stop of `goal_head`, which waited on an unknown before",
             ),
             (
