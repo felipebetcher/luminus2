@@ -11,4 +11,5 @@ pub mod levels;
 pub mod limits;
 pub mod numbers;
 pub mod reads;
+pub mod shape;
 pub mod value;

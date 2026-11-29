@@ -53,7 +53,8 @@ function's type calls through it are the rules' tables.
 Each module uses only `value.rs`, `limits.rs`, `answers.rs` and those
 listed beside it in its header, but `evaluate.rs` and the reading
 `impl`s of `State` in `levels.rs`, `numbers.rs`, `floats.rs`,
-`holds.rs` and `reads.rs`, which are one machine and call one another.
+`holds.rs`, `reads.rs` and `shape.rs`, which are one machine and call
+one another.
 
 - Evaluation is one machine with its stack in the heap (`evaluate.rs`,
   `Pending`): what waits for a value is an entry of at most 40 bytes,
@@ -198,6 +199,9 @@ listed beside it in its header, but `evaluate.rs` and the reading
   its equations in `stated_computed` (`luminus_rules`, `known.rs`), its step in
   `operate`, and its role in `state_role` (`luminus_checker`,
   `definition.rs`).
+- `shape.rs` is the shape of a value as it stands, each node numbered
+  once in a table, so that two values of one shape are found as one;
+  the reading of numbers finds a value and an atom by it.
 - `enumerations.rs` is the types of the library whose constructors no
   shape tells apart and a rule reads by their place: `Sign`, `Width`,
   `Precision`, `Bool`, the `Integer` and `Result`, each an enum of one

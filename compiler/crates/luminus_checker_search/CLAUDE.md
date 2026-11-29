@@ -59,7 +59,13 @@ What is written about a module is in the `//!` header of its file.
   goals, as `Or` and `Lexicographic`.
 - `equality`: decided equality, and its explanation written as a proof;
   the equalities of the terms it and the arithmetic share, until
-  nothing is new (`Exchange`).
+  nothing is new (`Exchange`), each pair of numbers asked of the problem
+  the question holds (`held`).
+- `held`: the problem of decided arithmetic one question holds: its
+  hypotheses read once, what the checker states of each atom read
+  once, each goal stated after a mark and taken back, and the pairs of
+  numbers the closure asks of looked at in a solution of the problem
+  first (model-based theory combination).
 - `judgment`: the decider of the judgments read off a type, `Objective`,
   `Splits`, `Capturable`, `NoSize`, `Plain`, `NoMask` and `OneValue`: the walk
   of a finished term with the facts of the scope as data, and each premise of an

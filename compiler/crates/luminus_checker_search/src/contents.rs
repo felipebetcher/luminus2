@@ -39,7 +39,7 @@
 //! and of the content; a list written out, O(its cells) parts in a loop;
 //! a step of a length, O(1) beside the reading of `array_length`.
 
-use luminus_rules::{ProofPart, ProofStep, Reading, StandsFor, Value};
+use luminus_rules::{ProofPart, ProofStep, StandsFor, Value};
 
 use luminus_diagnostics::{Code, Message};
 
@@ -451,11 +451,11 @@ pub(crate) fn fact(
 /// skipping the atoms of `done`, which it adds them to.
 pub(crate) fn length_steps(
     check: &mut Searching<'_>,
-    reading: &Reading,
+    unknowns: &[StandsFor],
     done: &mut Vec<Value>,
 ) -> Stopping<Vec<(Value, Value)>> {
     let mut made = Vec::new();
-    for stands in &reading.unknowns {
+    for stands in unknowns {
         let (StandsFor::Natural(atom) | StandsFor::Above(atom)) = stands else {
             continue;
         };

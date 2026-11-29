@@ -260,10 +260,10 @@ fn said(judgment: Judgment) -> (Code, &'static str, &'static str) {
 pub(crate) fn depth_bounds(
     check: &mut Searching<'_>,
     goal: &crate::deciders::Goal<'_>,
-    reading: &luminus_rules::Reading,
+    unknowns: &[luminus_rules::StandsFor],
 ) -> Stopping<Vec<Held>> {
     let mut parts = Vec::new();
-    for stands in &reading.unknowns {
+    for stands in unknowns {
         let luminus_rules::StandsFor::Natural(atom) = stands else {
             continue;
         };

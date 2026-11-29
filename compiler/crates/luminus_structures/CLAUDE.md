@@ -36,7 +36,9 @@ uses it. Nothing here knows a term or a rule.
   places, the design of the `indexmap` crate. An answer that follows the
   order of a map follows the work that filled it, never the hash of a
   key, which for a key that holds an address changes from one run to the
-  next. `clippy.toml` refuses the standard map and set.
+  next. A map truncated to a length holds what it held at that length,
+  where only new keys were inserted since. `clippy.toml` refuses the
+  standard map and set.
 - `strongly_connected`: the strongly connected parts of a graph, each
   after those it reaches, with a stack of its own.
 - `GrowingStack` and `deeper`: a recursion that goes on to a new stack

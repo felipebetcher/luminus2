@@ -1184,6 +1184,18 @@ impl<'s> State<'s> {
         left.term == right.term && self.same_block(source(left), source(right))
     }
 
+    /// What tells the block of a source apart from every other block:
+    /// two sources of one block have one key, as `same_block` has it.
+    /// The key is the place of the block and orders nothing; zero for the
+    /// block in work. O(1).
+    #[inline]
+    pub(crate) fn block_key(&self, source: Source) -> usize {
+        match self.sources[source.0 as usize].block {
+            None => 0,
+            Some(block) => Arc::as_ptr(block) as usize,
+        }
+    }
+
     #[inline]
     pub(crate) fn same_block(&self, left: Source, right: Source) -> bool {
         match (

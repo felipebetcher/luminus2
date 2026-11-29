@@ -895,9 +895,17 @@ step reads. The searcher cuts its certificate to the steps the rules'
 check reads (`luminus_rules`, `reach`; `luminus_decide`, `cut`), so the
 rule that checks a certificate is the one that trims it.
 The checker runs the reading to search and the rule of a decided term
-runs it to check, so nothing of a reading is stored and the two cannot read two
-problems. A closed number is read as what it computes to, whatever was
-computed before, for the same reason.
+runs it to check, so nothing of a reading is stored in a term and the
+two cannot read two problems. A closed number is read as what it
+computes to, whatever was computed before, for the same reason. To
+search, a question holds one reading open (`luminus_checker_search`,
+`held.rs`): each hypothesis read once, what the checker states of each
+atom read once, and each goal, and each pair of numbers the closure asks
+of, stated after a mark and taken back, as an incremental solver pushes
+and pops; a pair is first looked at in a solution of the problem kept
+while the problem does not change. The certificate of a goal refuted is
+then found again over the hypotheses it names, read alone, which is the
+reading the rule makes.
 
 The hole is a `decided` term, closed, applied at its site: its goal is
 a function type of a binder for each local it reads and one for each

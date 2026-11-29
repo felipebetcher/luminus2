@@ -828,6 +828,21 @@ impl<'s> Converting<'s> {
         self.compare(left, right, Mode::AsWritten)
     }
 
+    /// Whether two values are one as written, solving nothing: what the
+    /// comparison kept goes where it does not show them one.
+    pub(crate) fn one_as_written(&mut self, left: Value, right: Value) -> Answer<bool> {
+        if left == right {
+            return Ok(true);
+        }
+        let trial = self.trial();
+        let answer: Answer<Conversion> = self.compare(left, right, Mode::AsWritten);
+        let one = matches!(answer, Ok(Conversion::Equal));
+        if !one {
+            self.give_up(trial);
+        }
+        answer.map(|_| one)
+    }
+
     /// Whether two types are one as written, their levels aside: what a
     /// comparison tried keeps goes where it does not show them one.
     pub(crate) fn one_shape_as_written(&mut self, left: Value, right: Value) -> Answer<bool> {

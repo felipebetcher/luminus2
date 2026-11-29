@@ -42,9 +42,13 @@
 //! closure solves, or, where its explanation reads an instance of a rule
 //! with a condition, a step after the conditions (`stated_equal`). Where two calls would be one but for two
 //! numbers (`Closure::numbers_asked`, the care graph of cvc5), the
-//! arithmetic is asked of the two, quietly, with the hypotheses in scope
-//! and what was stated (`decided.rs`), and an equation it decides is
-//! given back to the closure. A member with no body, as `natural` of a
+//! arithmetic is asked of the two, of the one problem the question holds
+//! with the hypotheses in scope and what was stated (`held.rs`): a
+//! solution of it that gives the two other values says they are not
+//! one, one that gives them one value that they are not apart, and only
+//! what it leaves open is searched. An equation it decides is proved,
+//! quietly, as a goal of its own (`decided.rs`), and given back to the
+//! closure. A member with no body, as `natural` of a
 //! fixed integer, is a head as a call that does not unfold is.
 //!
 //! **A list seen as an array** is the list under a head of its own, one
@@ -371,12 +375,13 @@ pub(crate) fn of_atoms(
     check: &mut Searching<'_>,
     goal: &deciders::Goal<'_>,
     (atoms, fractions, calls): ReadAtoms<'_>,
-    hypotheses: &[(Value, Value)],
+    held: &mut crate::held::Held,
     stepping: &mut crate::conditional::Stepping,
 ) -> Stopping<Of> {
     if (atoms.is_empty() && fractions.is_empty() && calls.is_empty()) || check.closing {
         return Ok(Of::default());
     }
+    let hypotheses = &held.hypotheses().to_vec();
     let mut equations = Vec::new();
     for &(proof, type_) in hypotheses {
         if !check.holds_unknown(type_)? && check.equal_sides(type_)?.is_some() {
@@ -440,10 +445,10 @@ pub(crate) fn of_atoms(
             check,
             reader,
             &lemmas,
-            hypotheses,
+            (hypotheses, &mut *held),
             exchange,
             None,
-            Some((goal, &mut *matching))
+            (goal, Some(&mut *matching))
         )?,
         Closed::Consistent
     ) || matching.steps.stopped.is_some()
@@ -451,7 +456,14 @@ pub(crate) fn of_atoms(
         return Ok(Of::default());
     }
     shared(check, reader, &lemmas, exchange)?;
-    let splits = splits_named(check, reader, &lemmas, hypotheses, exchange, &nodes)?;
+    let splits = splits_named(
+        check,
+        reader,
+        &lemmas,
+        (hypotheses, held, goal),
+        exchange,
+        &nodes,
+    )?;
     let mut made = exchange.shared_from(shared_before).to_vec();
     matching.steps.place(exchange.take_steps());
     // Last, a product, a quotient or a remainder with an operand the
@@ -1115,14 +1127,16 @@ fn search(
     let mut exchange = Exchange::default();
     exchange.hypotheses_given(check, &reader, 0);
     let (asked, matching) = rules;
+    // The arithmetic the pairs are asked of, read where one is.
+    let mut held = crate::held::Held::new();
     let closed = exchanged(
         check,
         &mut reader,
         lemmas,
-        hypotheses,
+        (hypotheses, &mut held),
         &mut exchange,
         goal,
-        Some((asked, &mut *matching)),
+        (asked, Some(&mut *matching)),
     )?;
     if let Some(budget) = matching.steps.stopped {
         return Ok(Searched::Stopped(budget));
@@ -1171,7 +1185,7 @@ fn search(
                 check,
                 &reader,
                 lemmas,
-                hypotheses,
+                (hypotheses, &mut held, asked),
                 &exchange,
                 &[left, right],
             )?;
@@ -1192,7 +1206,14 @@ fn search(
             for place in 0..reader.exclusions.len() as u32 {
                 roots.push(reader.closure.exclusion_given(place));
             }
-            let splits = splits_named(check, &reader, lemmas, hypotheses, &exchange, &roots)?;
+            let splits = splits_named(
+                check,
+                &reader,
+                lemmas,
+                (hypotheses, &mut held, asked),
+                &exchange,
+                &roots,
+            )?;
             let read = calls_read(&reader);
             return Ok(Searched::Unproved(Place(None), read, splits));
         }
@@ -1410,12 +1431,14 @@ fn exchanged(
     check: &mut Searching<'_>,
     reader: &mut Reader,
     lemmas: &Lemmas,
-    hypotheses: &[(Value, Value)],
+    (hypotheses, held): (&[(Value, Value)], &mut crate::held::Held),
     exchange: &mut Exchange,
     goal: Option<(Node, Node)>,
-    rules: Option<(&deciders::Goal<'_>, &mut crate::conditional::Matching)>,
+    (asked, mut matching): (
+        &deciders::Goal<'_>,
+        Option<&mut crate::conditional::Matching>,
+    ),
 ) -> Stopping<Closed> {
-    let mut rules = rules;
     loop {
         match reader.closure.close(check.limits().merges) {
             Closed::Consistent => {}
@@ -1438,16 +1461,18 @@ fn exchanged(
             }
             shared(check, reader, lemmas, exchange)?;
         }
-        let mut known: Option<Vec<(Value, Value)>> = None;
         for (left, right) in numbers_asked {
             if exchange.asked.get(&(left, right)) == Some(&exchange.shared.len()) {
                 continue;
             }
             exchange.asked.insert((left, right), exchange.shared.len());
-            let known = known.get_or_insert_with(|| {
-                hypotheses.iter().chain(&exchange.shared).copied().collect()
-            });
-            if let Some(proof) = numbers_equal(check, reader, lemmas, known, left, right)? {
+            let pair = Pair {
+                held: &mut *held,
+                asked,
+                hypotheses,
+                shared: &exchange.shared,
+            };
+            if let Some(proof) = numbers_equal(check, reader, lemmas, pair, left, right)? {
                 exchange.know(left, right);
                 let place = reader.closure.equation(left, right);
                 debug_assert_eq!(place as usize, reader.equations.len());
@@ -1471,7 +1496,7 @@ fn exchanged(
         }
         // The rules with a condition, matched modulo the classes as they
         // stand; each instance an equation given.
-        if let Some((asked, matching)) = rules.as_mut() {
+        if let Some(matching) = matching.as_deref_mut() {
             if crate::conditional::instances(check, asked, reader, matching)? {
                 new = true;
             }
@@ -1541,7 +1566,11 @@ fn splits_named(
     check: &mut Searching<'_>,
     reader: &Reader,
     lemmas: &Lemmas,
-    hypotheses: &[(Value, Value)],
+    (hypotheses, held, asked): (
+        &[(Value, Value)],
+        &mut crate::held::Held,
+        &deciders::Goal<'_>,
+    ),
     exchange: &Exchange,
     roots: &[Node],
 ) -> Stopping<Vec<Split>> {
@@ -1572,9 +1601,13 @@ fn splits_named(
             continue;
         }
         // Two numbers the arithmetic proves apart need no split.
-        let known: Vec<(Value, Value)> =
-            hypotheses.iter().chain(&exchange.shared).copied().collect();
-        if numbers_apart(check, reader, lemmas, &known, left, right)? {
+        let pair = Pair {
+            held: &mut *held,
+            asked,
+            hypotheses,
+            shared: &exchange.shared,
+        };
+        if numbers_apart(check, reader, lemmas, pair, left, right)? {
             continue;
         }
         let (of, left, right) = (
@@ -2821,13 +2854,27 @@ fn arguments_cast(
     Ok(Some(casts))
 }
 
+/// What a pair of numbers is asked under: the problem the question
+/// holds, the goal of the question, its hypotheses and the equations the
+/// closure shared with the arithmetic.
+struct Pair<'p, 'g> {
+    held: &'p mut crate::held::Held,
+    asked: &'p deciders::Goal<'g>,
+    hypotheses: &'p [(Value, Value)],
+    shared: &'p [(Value, Value)],
+}
+
 /// A proof that two numbers are equal, which the arithmetic decides,
-/// quietly, from the hypotheses: none where it does not.
+/// quietly, from the hypotheses: none where it does not. The problem the
+/// question holds is asked first (`held.rs`): where a solution of it
+/// gives the two other values, or it does not refute their difference,
+/// they are not proved one, and nothing more is asked; otherwise the
+/// goal is asked as one of its own, whose proof is the closure's.
 fn numbers_equal(
     check: &mut Searching<'_>,
     reader: &Reader,
     lemmas: &Lemmas,
-    hypotheses: &[(Value, Value)],
+    pair: Pair<'_, '_>,
     left: Node,
     right: Node,
 ) -> Stopping<Option<Given>> {
@@ -2844,10 +2891,25 @@ fn numbers_equal(
     .0;
     // The arithmetic alone: the closure in work asks it.
     let closing = std::mem::replace(&mut check.closing, true);
-    let decided = crate::decided::from_given(check, goal, hypotheses);
+    let decided = (|| {
+        let Pair {
+            held,
+            asked,
+            hypotheses,
+            shared,
+        } = pair;
+        held.given(check, asked, hypotheses, shared)?;
+        if held.pair(check, asked, of, (one, other))? == Some(false)
+            || !held.refutes(check, asked, goal)?
+        {
+            return Ok(None);
+        }
+        let known: Vec<(Value, Value)> = hypotheses.iter().chain(shared).copied().collect();
+        crate::decided::from_given(check, goal, &known).map(Some)
+    })();
     check.closing = closing;
     Ok(match decided? {
-        deciders::Quietly::Proved(proof) => Some(Given {
+        Some(deciders::Quietly::Proved(proof)) => Some(Given {
             proof,
             type_: goal,
             after_steps: false,
@@ -2857,12 +2919,14 @@ fn numbers_equal(
 }
 
 /// Whether the arithmetic decides, quietly, from the hypotheses, that two
-/// numbers differ.
+/// numbers differ: where a solution of the problem the question holds
+/// gives them one value they do not, and otherwise where the problem
+/// refutes their equation.
 fn numbers_apart(
     check: &mut Searching<'_>,
     reader: &Reader,
     lemmas: &Lemmas,
-    hypotheses: &[(Value, Value)],
+    pair: Pair<'_, '_>,
     left: Node,
     right: Node,
 ) -> Stopping<bool> {
@@ -2882,9 +2946,21 @@ fn numbers_apart(
         return Ok(false);
     };
     let closing = std::mem::replace(&mut check.closing, true);
-    let decided = crate::decided::from_given(check, goal, hypotheses);
+    let decided = (|| {
+        let Pair {
+            held,
+            asked,
+            hypotheses,
+            shared,
+        } = pair;
+        held.given(check, asked, hypotheses, shared)?;
+        if held.pair(check, asked, of, (one, other))? == Some(true) {
+            return Ok(false);
+        }
+        held.refutes(check, asked, goal)
+    })();
     check.closing = closing;
-    Ok(matches!(decided?, deciders::Quietly::Proved(_)))
+    decided
 }
 
 /// The steps written so far, and the place each step of the closure's

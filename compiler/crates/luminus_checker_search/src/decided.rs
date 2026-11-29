@@ -4,7 +4,9 @@
 //! ask first.
 //!
 //! The goal and every hypothesis in scope are read by the rules'
-//! reading (`luminus_rules`, `reading.rs`), the problem is searched
+//! reading (`luminus_rules`, `reading.rs`) into one problem the question
+//! holds (`held.rs`), the goal stated after its hypotheses and taken
+//! back, the problem is searched
 //! (`luminus_decide`), and where it is refuted the proof is the `decided`
 //! term of the goal, of the hypotheses the certificate names and of the
 //! certificate (`ProofPart::Decided`). The hypotheses it names are read
@@ -34,8 +36,9 @@
 //! equations of a closure kept for the goal, never hypotheses of the
 //! problem, and of each class that closure makes, each term it shares
 //! with the arithmetic, an atom read or a number the arithmetic
-//! interprets, is stated equal to the first of its class. The problem is
-//! read again with them until a reading brings no new one. Where that
+//! interprets, is stated equal to the first of its class. Each is read
+//! into the problem in turn, and stated of the atoms it brings, until
+//! none brings a new one. Where that
 //! does not refute it, the equations in scope are given to the same
 //! closure, since they only add facts: the closure and the arithmetic
 //! exchange equalities of the terms they share until neither finds more
@@ -43,7 +46,8 @@
 //! call it proves equal to a call on closed values or with a closed
 //! operand gives an equation; the products, quotients and remainders the
 //! reading read with an operand it proves closed are read among them,
-//! each a hole the closure solves. The problem is read once more. An
+//! each a hole the closure solves, read into the problem, and the goal
+//! asked again. An
 //! `Equal` between terms that are no numbers states no fact to the
 //! arithmetic, but through the numbers it makes equal.
 //!
@@ -66,15 +70,16 @@
 //! whose value holds an unknown not solved yet stands for itself in the
 //! term, a binder, as one with no value does.
 //!
-//! Time: the reading of the goal and of every hypothesis in scope, the
-//! search, then the reading and the search again over what was used.
-//! Space: the problem.
+//! Time: the reading of the goal and of every hypothesis in scope, each
+//! once (`held.rs`), the search, then the reading and the search again
+//! over what was used. Space: the problem.
 
 use crate::deciders::{Answer, Failure, Goal, Proof, Said};
+use crate::held::{Asked, Held, Solved};
 use luminus_decide::{Answer as Searched, decide};
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_rules::terms::Unknown;
-use luminus_rules::{Reading, StandsFor, Value};
+use luminus_rules::{StandsFor, Value};
 use luminus_structures::{Integer, Rational};
 
 use crate::layer::Searching;
@@ -100,7 +105,10 @@ pub(crate) fn arithmetic(check: &mut Searching<'_>, goal: &Goal<'_>) -> Stopping
     Ok(answer)
 }
 
-/// The arithmetic of a goal, from hypotheses, each a value and its type.
+/// The arithmetic of a goal, from hypotheses, each a value and its type:
+/// one problem held for the question (`held.rs`), the goal asked of it,
+/// and of the closure what it proves of the atoms where that does not
+/// refute it.
 fn from_hypotheses(
     check: &mut Searching<'_>,
     goal: &Goal<'_>,
@@ -113,8 +121,10 @@ fn from_hypotheses(
     let mut hypotheses = hypotheses;
     let of_values = through_views(check, &hypotheses)?;
     hypotheses.extend(of_values);
-    let types: Vec<Value> = hypotheses.iter().map(|(_, type_)| *type_).collect();
-    let Some(reading) = check.read_hole(&types, type_)? else {
+    let mut stepping = crate::conditional::Stepping::default();
+    let mut held = Held::new();
+    held.extend(check, goal, hypotheses, Some(&mut stepping))?;
+    let Some(opened) = held.terms(check, goal, type_, Some(&mut stepping))? else {
         // A goal read nothing of where it meets an unknown: it is read
         // once the unknown is solved.
         return Ok(match check.unknown_held(type_)? {
@@ -122,56 +132,21 @@ fn from_hypotheses(
             _ => Answer::NotMine,
         });
     };
-    // The facts the checker states of the atoms read, after those of the
-    // scope, and the problem read again with them. A step of a length
-    // brings atoms of its own, which are stepped in turn: each is a part
-    // of the list before it, so the steps end.
-    let mut made = ranges(check, &reading)?;
-    made.extend(in_hand_bounds(check, &reading)?);
-    made.extend(crate::token_facts::of_atoms(
-        check,
-        &reading,
-        &mut crate::token_facts::Facts::at(goal.at()),
-    )?);
-    made.extend(crate::judgment::depth_bounds(check, goal, &reading)?);
-    // The steps of the atoms: the length of a list seen as an array, and
-    // the rules with a condition (`conditional.rs`), whose right sides
-    // bring atoms of their own, read in turn.
-    let mut stepped = Vec::new();
-    let mut stepping = crate::conditional::Stepping::default();
-    let mut undecided = Vec::new();
-    let mut conditions = Vec::new();
-    let mut reading = reading;
-    loop {
-        made.extend(crate::contents::length_steps(
-            check,
-            &reading,
-            &mut stepped,
-        )?);
-        let roots = typed_atoms(check, &reading)?;
-        let mut rules = crate::conditional::steps(check, goal, &roots, &mut stepping)?;
-        if let Some(budget) = rules.stopped {
-            return Ok(Answer::Fails(Failure::Stopped(budget)));
-        }
-        made.append(&mut rules.shared);
-        undecided.append(&mut rules.undecided);
-        rules.proof_placed(&mut conditions);
-        if made.is_empty() {
-            break;
-        }
-        hypotheses.append(&mut made);
-        let types: Vec<Value> = hypotheses.iter().map(|(_, type_)| *type_).collect();
-        reading = match check.read_hole(&types, type_)? {
-            Some(reading) => reading,
-            None => return Ok(Answer::NotMine),
-        };
+    if let Some(budget) = held.stopped {
+        return Ok(Answer::Fails(Failure::Stopped(budget)));
     }
-    let mut answer = searched(check, goal, &reading.problem)?;
+    let Some(mut answer) = held.ask(check, goal, &opened)? else {
+        return Ok(match check.unknown_held(type_)? {
+            Some(on) if on != hole => Answer::Waits(on),
+            _ => Answer::NotMine,
+        });
+    };
     let mut splits = Vec::new();
     // What the closure of the equations proves of the atoms read, where
     // the problem is not refuted without it: it only adds facts, so it is
     // asked where it can change the answer (`equality.rs`, `of_atoms`).
-    if !matches!(answer, Searched::Refuted(_)) {
+    if !matches!(answer, Asked::Refuted(_)) {
+        let reading = held.reading();
         let atoms: Vec<(Value, bool)> = reading
             .unknowns
             .iter()
@@ -189,44 +164,37 @@ fn from_hypotheses(
                 _ => None,
             })
             .collect();
+        let calls = reading.calls.clone();
         let (of_closure, named) = crate::equality::of_atoms(
             check,
             goal,
-            (&atoms, &fractions, &reading.calls),
-            &hypotheses,
+            (&atoms, &fractions, &calls),
+            &mut held,
             &mut stepping,
         )?;
         let mut rules = stepping.take_steps();
         if let Some(budget) = rules.stopped {
             return Ok(Answer::Fails(Failure::Stopped(budget)));
         }
-        undecided.append(&mut rules.undecided);
-        rules.proof_placed(&mut conditions);
+        held.undecided.append(&mut rules.undecided);
+        rules.proof_placed(&mut held.conditions);
         splits = named;
         if !of_closure.is_empty() {
-            hypotheses.extend(of_closure);
-            let types: Vec<Value> = hypotheses.iter().map(|(_, type_)| *type_).collect();
-            if let Some(again) = check.read_hole(&types, type_)? {
-                answer = searched(check, goal, &again.problem)?;
-                reading = again;
+            held.extend(check, goal, of_closure, None)?;
+            if let Some(again) = held.ask(check, goal, &opened)? {
+                answer = again;
             }
         }
     }
-    let hypotheses = hypotheses.as_slice();
+    let hypotheses = held.hypotheses();
     match answer {
-        Searched::Refuted(certificate) => {
+        Asked::Refuted(named) => {
             // The hypotheses the certificate names, read alone and
             // searched again, until the certificate names each of them:
             // the term holds those and no other (`Reading::named`). Each
             // round only drops, so it ends.
-            let Ok(read) = luminus_rules::refutes(&reading.problem, &certificate) else {
-                return Err(fault(check, goal.at()));
-            };
-            let mut used: Vec<(Value, Value)> = reading
-                .named(&read)
-                .into_iter()
-                .map(|place| hypotheses[place])
-                .collect();
+            let mut used: Vec<(Value, Value)> =
+                named.into_iter().map(|place| hypotheses[place]).collect();
             let words = loop {
                 let types: Vec<Value> = used.iter().map(|&(_, type_)| type_).collect();
                 let Some(alone) = check.read_hole(&types, type_)? else {
@@ -253,6 +221,7 @@ fn from_hypotheses(
                 used = named.into_iter().map(|place| used[place]).collect();
             };
             let (values, types): (Vec<Value>, Vec<Value>) = used.into_iter().unzip();
+            let conditions = std::mem::take(&mut held.conditions);
             let named: Vec<luminus_rules::Local> =
                 conditions.iter().filter_map(|step| step.names).collect();
             let locals = read_locals(check, goal, &types, &named)?;
@@ -262,30 +231,23 @@ fn from_hypotheses(
             let result = Proof::decided(type_, (values, types), words, locals).placed(&mut steps);
             Ok(Answer::Proved(Proof { steps, result }))
         }
-        Searched::Holds(values) => {
-            let broken = products_broken(&reading, &values);
-            let template = if reading.depth && !broken {
+        Asked::Holds(solved) => {
+            let Solved {
+                unknowns,
+                values,
+                broken,
+                depth,
+                places,
+            } = *solved;
+            let template = if depth && !broken {
                 Template::Depth
             } else if broken {
                 Template::Product
             } else {
                 Template::Fails
             };
-            let read = atoms_read(&reading);
+            let read = atoms_of(&unknowns);
             // The types of the hypotheses the problem read, each once.
-            let mut places = Vec::new();
-            for source in reading
-                .facts
-                .iter()
-                .chain(&reading.differences)
-                .chain(&reading.guarded)
-            {
-                if let luminus_rules::Source::Hypothesis(place) = source
-                    && !places.contains(place)
-                {
-                    places.push(*place);
-                }
-            }
             let hypotheses_read = places
                 .into_iter()
                 .map(|place| hypotheses[place].1)
@@ -294,10 +256,11 @@ fn from_hypotheses(
                 template,
                 hole: goal.hole(),
                 goal: type_,
-                unknowns: reading.unknowns,
+                unknowns,
                 values,
                 hypotheses: hypotheses_read,
             };
+            let undecided = std::mem::take(&mut held.undecided);
             Ok(Answer::Fails(Failure::refuted_by(
                 template.code(),
                 template.section(),
@@ -310,16 +273,15 @@ fn from_hypotheses(
                     .collect(),
             )))
         }
-        Searched::Stopped => Ok(Answer::Fails(Failure::Stopped(
+        Asked::Stopped => Ok(Answer::Fails(Failure::Stopped(
             luminus_rules::Budget::Operations,
         ))),
     }
 }
 
-/// The atoms a reading read.
-fn atoms_read(reading: &Reading) -> Vec<Value> {
-    reading
-        .unknowns
+/// The atoms unknowns stand for.
+fn atoms_of(unknowns: &[StandsFor]) -> Vec<Value> {
+    unknowns
         .iter()
         .filter_map(|stands| match stands {
             StandsFor::Natural(atom)
@@ -333,9 +295,12 @@ fn atoms_read(reading: &Reading) -> Vec<Value> {
 
 /// The atoms of a reading, each with its type: the type it waits at,
 /// else the `Natural` or the `Integer` it stands for.
-fn typed_atoms(check: &mut Searching<'_>, reading: &Reading) -> Stopping<Vec<(Value, Value)>> {
+pub(crate) fn typed_atoms(
+    check: &mut Searching<'_>,
+    unknowns: &[StandsFor],
+) -> Stopping<Vec<(Value, Value)>> {
     let mut typed = Vec::new();
-    for stands in &reading.unknowns {
+    for stands in unknowns {
         let (atom, role) = match stands {
             StandsFor::Natural(atom) => (*atom, Some(luminus_names::role_table::Role::Natural)),
             StandsFor::Above(atom) | StandsFor::Below(atom) => {
@@ -384,9 +349,12 @@ pub(crate) fn from_given(
 /// (`language/proofs.md`, Decided arithmetic, Terms; `luminus_checker_asking`, `views.rs`,
 /// `range_of`): `in_range` of the view at the value the atom is called on,
 /// a hypothesis whose proof is that call. O(the atoms).
-fn ranges(check: &mut Searching<'_>, reading: &Reading) -> Stopping<Vec<(Value, Value)>> {
+pub(crate) fn ranges(
+    check: &mut Searching<'_>,
+    unknowns: &[StandsFor],
+) -> Stopping<Vec<(Value, Value)>> {
     let mut made = Vec::new();
-    for stands in &reading.unknowns {
+    for stands in unknowns {
         let (StandsFor::Natural(atom) | StandsFor::Above(atom)) = stands else {
             continue;
         };
@@ -401,11 +369,14 @@ fn ranges(check: &mut Searching<'_>, reading: &Reading) -> Stopping<Vec<(Value, 
 /// hand (`language/memory.md`, Addresses): `held_bounded` at it, a
 /// hypothesis whose type, `Bounded(at)`, the reading reads as numbers.
 /// The rules check that the value is in hand. O(the atoms).
-fn in_hand_bounds(check: &mut Searching<'_>, reading: &Reading) -> Stopping<Vec<(Value, Value)>> {
+pub(crate) fn in_hand_bounds(
+    check: &mut Searching<'_>,
+    unknowns: &[StandsFor],
+    bounded: &mut Vec<luminus_rules::Local>,
+) -> Stopping<Vec<(Value, Value)>> {
     use luminus_names::role_table::Role;
     let mut made = Vec::new();
-    let mut bounded = Vec::new();
-    for stands in &reading.unknowns {
+    for stands in unknowns {
         let (StandsFor::Natural(atom) | StandsFor::Above(atom)) = stands else {
             continue;
         };
@@ -610,25 +581,6 @@ pub(crate) fn read_locals(
         order.push(scope[binders[at]]);
     }
     Ok(order)
-}
-
-/// Whether values give a product of unknowns another value than the
-/// product of its factors.
-fn products_broken(reading: &Reading, values: &[Rational]) -> bool {
-    reading
-        .unknowns
-        .iter()
-        .enumerate()
-        .any(|(unknown, stands)| match stands {
-            StandsFor::Product(factors) => {
-                let mut product = Rational::whole(Integer::ONE);
-                for factor in factors {
-                    product = product.times(&values[*factor as usize]);
-                }
-                product != values[unknown]
-            }
-            _ => false,
-        })
 }
 
 /// Which message a counterexample says: the goal reads a `depth`
@@ -837,7 +789,7 @@ fn asked_by(check: &mut Searching<'_>, unknown: Unknown) -> String {
 
 /// The search refuted the problem of every hypothesis but not that of
 /// those its certificate named: a fault of the compiler.
-fn fault(check: &mut Searching<'_>, at: At) -> Stop {
+pub(crate) fn fault(check: &mut Searching<'_>, at: At) -> Stop {
     check.state.error(
         Code::CompilerFault,
         at,

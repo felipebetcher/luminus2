@@ -55,7 +55,9 @@ pub use luminus_conversion::layout::CType;
 pub use luminus_conversion::layout::TagBytes;
 pub use luminus_conversion::layout_node::{LayoutNode, ScalarKind};
 pub use luminus_conversion::numbers::Numeric;
-pub use luminus_conversion::reading::{Reading, Related, Relation, Source, StandsFor};
+pub use luminus_conversion::reading::{
+    HeldGoal, HeldMark, HeldReading, Reading, Related, Relation, Source, StandsFor,
+};
 pub use luminus_conversion::telescope::Telescope;
 pub use luminus_conversion::undecided::Conversion;
 pub use luminus_conversion::undecided::{Blocked, Comparison, Undecided};

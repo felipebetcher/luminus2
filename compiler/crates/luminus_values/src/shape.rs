@@ -1,0 +1,313 @@
+//! The shape of a value as it stands: what it is written as, its head,
+//! the member a call or a constructor names and the shapes of its
+//! arguments, a number by its words, each node numbered once in a table
+//! (`Shapes`), so that two values of one shape are one number however
+//! many times evaluation made them. Equal by its shape is the same
+//! object: an answer found for a shape serves wherever the shape is met.
+//!
+//! A shape looks into a local, a number, a constructor or a member that
+//! never unfolds at its arguments, a call of a definition or of a member
+//! with no body at its arguments, and a field of one of those. Any other
+//! value is its own shape (`Itself`): a function, a suspension not
+//! forced yet, a tuple. A table for the atoms of the arithmetic
+//! (`Shapes::of_atoms`) reads two things more, as conversion compares
+//! them: a mention by its member alone, its reading, the levels it is
+//! read at, told apart by whoever finds a value by its shape, with a
+//! comparison as written; and a `match` that waits by its term, what it
+//! waits on and what its term reads of its environment, each value it
+//! reads whole or at the field it reads (`reads.rs`), which is when two
+//! such `match`es of one term are one (`luminus_conversion`, `convert.rs`,
+//! `reads_begin`). So two values of one shape are one value up to
+//! conversion, and two of different shapes may still be one after
+//! computing, which a shape does not say. Nothing is computed but the
+//! field a `match` reads of a value.
+//!
+//! Its cost follows what is new: each value is read once in a table,
+//! its nodes taken from a stack of their own, so a value nested deep
+//! nests nothing here.
+//!
+//! Time: O(the nodes of the value not shaped before in the table), each
+//! O(its arguments, or what its term reads) and one lookup. Space: one
+//! entry for each value shaped and each shape.
+
+use luminus_structures::Map;
+
+use crate::evaluate::State;
+use crate::limits::Wrong;
+use crate::value::{Arguments, Elimination, Head, Instance, LiteralNode, Mention, Value};
+use luminus_terms::{Member, Term, TermBuilder};
+
+/// The shapes a reading met, each numbered once.
+#[derive(Default)]
+pub struct Shapes {
+    numbers: Map<Shape, u32>,
+    of: Map<Value, u32>,
+    /// What each `match` that waits reads, where the table reads it:
+    /// its term and block, and each value with the field it is read at.
+    matches: Map<Value, MatchRead>,
+    /// Whether the table is of atoms: two mentions of one member under
+    /// two readings are one shape, and a `match` is read by its term.
+    of_atoms: bool,
+}
+
+/// What a `match` that waits is read by: the block and the term, and
+/// each value the term reads with the field it is read at.
+type MatchRead = ((usize, Term), Vec<(Value, u32)>);
+
+/// One node of a shape, its parts by their numbers.
+#[derive(Clone, PartialEq, Eq, Hash)]
+enum Shape {
+    /// A value the shape does not look into.
+    Itself(Value),
+    /// A closed number, by its words.
+    Number(Vec<u32>),
+    /// A closed number more than a value.
+    Offset(Vec<u32>, u32),
+    /// A member that never unfolds, bare or at its arguments.
+    Rigid(MentionKey, Option<Vec<u32>>),
+    /// A definition or a member with no body, mentioned.
+    Mentioned(MentionKey),
+    /// A call of what a shape is, at its arguments.
+    Applied(u32, Vec<u32>),
+    /// A field of what a shape is.
+    Field(u32, u32),
+    /// A `match` of a term of a block that waits on what a shape is,
+    /// reading values of those shapes at those fields.
+    Matched((usize, Term), u32, Vec<(u32, u32)>),
+}
+
+/// What a mention is read by: its member in its block, and its reading
+/// where the table tells two readings apart.
+type MentionKey = (Option<Instance>, usize, Member);
+
+impl Shapes {
+    /// A table where two values of one shape are one value.
+    #[must_use]
+    pub fn exact() -> Self {
+        Self::default()
+    }
+
+    /// A table of the atoms of the arithmetic: two mentions of one member
+    /// are one shape whatever their readings, whose levels a comparison
+    /// as written tells apart, and a `match` that waits is read by its
+    /// term and what it reads.
+    #[must_use]
+    pub fn of_atoms() -> Self {
+        Self {
+            of_atoms: true,
+            ..Self::default()
+        }
+    }
+
+    fn number(&mut self, shape: Shape) -> u32 {
+        let next = self.numbers.len() as u32;
+        *self.numbers.entry(shape).or_insert(next)
+    }
+}
+
+impl<'s> State<'s> {
+    /// The number of the shape of a value in a table. O(the nodes of the
+    /// value not shaped before in it).
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check, where a field a `match` reads is taken.
+    pub fn shape_number(
+        &mut self,
+        work: &TermBuilder<'s>,
+        shapes: &mut Shapes,
+        value: Value,
+    ) -> Result<u32, Wrong> {
+        if let Some(&known) = shapes.of.get(&value) {
+            return Ok(known);
+        }
+        // Each value is shaped once its parts are: a value is pushed, its
+        // parts after it, and it is shaped when met again with them done.
+        let mut pending = vec![(value, false)];
+        while let Some((at, parts_done)) = pending.pop() {
+            if shapes.of.contains_key(&at) {
+                continue;
+            }
+            if !parts_done {
+                let parts = self.shaped_parts(work, shapes, at)?;
+                let missing: Vec<Value> = parts
+                    .into_iter()
+                    .filter(|part| !shapes.of.contains_key(part))
+                    .collect();
+                if !missing.is_empty() {
+                    pending.push((at, true));
+                    pending.extend(missing.into_iter().map(|part| (part, false)));
+                    continue;
+                }
+            }
+            let number = match at {
+                // A suspension forced is its value.
+                Value::Suspended(suspended) => match self.region.suspensions[suspended.0].forced {
+                    Some(forced) => shapes.of[&forced],
+                    None => shapes.number(Shape::Itself(at)),
+                },
+                _ => {
+                    let shape = self.shape_of(shapes, at);
+                    shapes.number(shape)
+                }
+            };
+            shapes.of.insert(at, number);
+        }
+        Ok(shapes.of[&value])
+    }
+
+    /// The values a shape of a value is made of.
+    fn shaped_parts(
+        &mut self,
+        work: &TermBuilder<'s>,
+        shapes: &mut Shapes,
+        value: Value,
+    ) -> Result<Vec<Value>, Wrong> {
+        let region = &self.region;
+        Ok(match value {
+            Value::Literal(literal) => match region.literals[literal.0] {
+                LiteralNode::Offset { rest, .. } => vec![rest],
+                _ => Vec::new(),
+            },
+            Value::Rigid(rigid) => match region.rigids[rigid.0].arguments {
+                Some(arguments) => self.run(arguments),
+                None => Vec::new(),
+            },
+            Value::Neutral(neutral) => {
+                let node = region.neutrals[neutral.0];
+                let mut parts = Vec::new();
+                match (node.head, node.of) {
+                    (Head::Member(rigid), None) => parts.push(Value::Rigid(rigid)),
+                    (_, Some(of)) => parts.push(Value::Neutral(of)),
+                    _ => {}
+                }
+                match node.elimination {
+                    Some(Elimination::Apply(arguments)) => parts.extend(self.run(arguments)),
+                    Some(Elimination::Match(closure)) if shapes.of_atoms => {
+                        if let Some(read) = self.match_reads(work, closure)? {
+                            parts.extend(read.1.iter().map(|&(read, _)| read));
+                            shapes.matches.insert(value, read);
+                        }
+                    }
+                    _ => {}
+                }
+                parts
+            }
+            Value::Suspended(suspended) => {
+                region.suspensions[suspended.0].forced.into_iter().collect()
+            }
+            _ => Vec::new(),
+        })
+    }
+
+    /// What a `match` that waits is compared at: its term and the block
+    /// of its term, and each value its term reads of its environment,
+    /// taken at the field it is read at. None where the term may read all
+    /// it sees.
+    fn match_reads(
+        &mut self,
+        work: &TermBuilder<'s>,
+        closure: crate::value::Closure,
+    ) -> Result<Option<MatchRead>, Wrong> {
+        let node = self.region.closures[closure.0];
+        if self.reads(work, node, true)?.is_none() {
+            return Ok(None);
+        }
+        let reads = self.term_reads(work, node, 0, true)?;
+        let mut read = Vec::with_capacity(reads.count() as usize);
+        for at in 0..reads.count() {
+            let (mut value, field) = self.read_at(reads, node.environment, at)?;
+            if field != crate::reads::WHOLE {
+                value = self.project(work, value, field)?;
+            }
+            read.push((value, field));
+        }
+        let block = self.block_key(self.region.instances[node.instance.0].source);
+        Ok(Some(((block, node.term), read)))
+    }
+
+    /// What a mention is read by in a table: its member in its block,
+    /// and its reading where the table tells two readings apart.
+    fn mention_key(&self, shapes: &Shapes, mention: Mention) -> MentionKey {
+        let global = mention.global();
+        (
+            (!shapes.of_atoms).then_some(mention.reading()),
+            self.block_key(global.source),
+            global.member,
+        )
+    }
+
+    /// The node of the shape of a value whose parts are shaped.
+    fn shape_of(&self, shapes: &mut Shapes, value: Value) -> Shape {
+        let of = |shapes: &Shapes, part: Value| shapes.of[&part];
+        let region = &self.region;
+        match value {
+            Value::Literal(literal) => match region.literals[literal.0] {
+                LiteralNode::Natural { magnitude, .. } => {
+                    Shape::Number(region.words(magnitude).to_vec())
+                }
+                LiteralNode::Offset { by, rest, .. } => {
+                    Shape::Offset(region.words(by).to_vec(), of(shapes, rest))
+                }
+                LiteralNode::Word { .. } | LiteralNode::List { .. } => Shape::Itself(value),
+            },
+            Value::Rigid(rigid) => {
+                let node = region.rigids[rigid.0];
+                let arguments = node.arguments.map(|arguments| {
+                    self.run(arguments)
+                        .iter()
+                        .map(|&part| of(shapes, part))
+                        .collect()
+                });
+                Shape::Rigid(self.mention_key(shapes, node.mention), arguments)
+            }
+            Value::Neutral(neutral) => {
+                let node = region.neutrals[neutral.0];
+                let below = match (node.head, node.of) {
+                    (_, Some(below)) => Some(of(shapes, Value::Neutral(below))),
+                    (Head::Definition(mention), None) => {
+                        let key = self.mention_key(shapes, mention);
+                        Some(shapes.number(Shape::Mentioned(key)))
+                    }
+                    (Head::Member(rigid), None) => Some(of(shapes, Value::Rigid(rigid))),
+                    (Head::Local(local), None) => {
+                        Some(shapes.number(Shape::Itself(Value::Local(local))))
+                    }
+                    _ => None,
+                };
+                match (below, node.elimination) {
+                    (Some(below), None) => Shape::Applied(below, Vec::new()),
+                    (Some(below), Some(Elimination::Apply(arguments))) => Shape::Applied(
+                        below,
+                        self.run(arguments)
+                            .iter()
+                            .map(|&part| of(shapes, part))
+                            .collect(),
+                    ),
+                    (Some(below), Some(Elimination::Project(field))) => Shape::Field(below, field),
+                    (Some(below), Some(Elimination::Match(_))) => {
+                        match shapes.matches.get(&value).cloned() {
+                            Some((term, read)) => Shape::Matched(
+                                term,
+                                below,
+                                read.into_iter()
+                                    .map(|(part, field)| (of(shapes, part), field))
+                                    .collect(),
+                            ),
+                            None => Shape::Itself(value),
+                        }
+                    }
+                    _ => Shape::Itself(value),
+                }
+            }
+            _ => Shape::Itself(value),
+        }
+    }
+
+    /// The values of a run of arguments.
+    fn run(&self, arguments: Arguments) -> Vec<Value> {
+        (0..arguments.count)
+            .filter_map(|position| self.region.value(arguments.start + position))
+            .collect()
+    }
+}

@@ -11,6 +11,7 @@ pub mod deciders;
 pub mod decisions;
 pub(crate) mod disjunction;
 pub(crate) mod equality;
+pub(crate) mod held;
 pub(crate) mod judgment;
 pub mod layer;
 pub(crate) mod token_facts;

@@ -23,6 +23,9 @@
 //! - a fact of two tokens among many, and a fact of one, each stated
 //!   of the tokens whose terms the hole reads, at a number of tokens and
 //!   at twice it, under one budget;
+//! - the pairs of numbers the closure asks the arithmetic of, each asked
+//!   of the one problem of the question, at a number of calls and at
+//!   twice it, within steps that grow as the pairs do;
 //! - two definitions of one cycle, one under a larger budget that grows
 //!   the stack and one refused for the stack, the same in either order.
 //!
@@ -457,5 +460,38 @@ fn a_fact_of_tokens_costs_the_tokens_its_hole_reads() {
             0,
             "{count}"
         );
+    }
+}
+
+#[test]
+fn the_pairs_the_closure_asks_are_asked_of_one_problem() {
+    // `g(a_i)` and `g(a_j)` would be one where `a_i` and `a_j` are, so
+    // the closure asks the arithmetic of each pair of the `a`s, and of
+    // each again where they are not one (`luminus_checker_search`,
+    // `equality.rs`, `exchanged`). Each is asked of the one problem the
+    // question holds, read once (`held.rs`): a solution of it tells the
+    // pairs apart, and a pair it does not is searched over that problem.
+    // So the steps grow as the pairs do, `n^2`: 14,000 at 8 calls and
+    // 47,000 at 16. A pair asked as a question of its own reads every
+    // hypothesis again, `n^3`, past a million steps at 16. The goal does
+    // not follow, and that is said.
+    for count in [8_u64, 16] {
+        let binders: Vec<String> = (0..count)
+            .map(|at| format!("a{at}: Natural"))
+            .chain((0..count).map(|at| format!("b{at}: Natural")))
+            .chain((0..count).map(|at| format!("e{at}: Equal(g(a{at}), b{at})")))
+            .chain((1..count).map(|at| format!("l{at}: a{} < a{at}", at - 1)))
+            .collect();
+        let text = format!(
+            "external g: function (x: Natural) -> Natural;\n\
+             pairs = function ({}) -> Equal(b0, b{}) {{ _ }};\n",
+            binders.join(", "),
+            count - 1
+        );
+        let limits = Limits {
+            steps: 400 * count * count,
+            ..Limits::default()
+        };
+        assert_eq!(diagnostics_within("pairs", &text, limits), 1, "{count}");
     }
 }

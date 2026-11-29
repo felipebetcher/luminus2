@@ -286,40 +286,49 @@ from the error and its line alone.
   `chain.lus` 162 (LUS2008 of a binder with no name);
   `arc_shared.lus` 37 (LUS2001 of an `Access`).
 
-**A budget passed, LUS9002.** `rounding.lus` 497, 2368, 2478, 4492, 6143,
+**A budget passed, LUS9002.** `rounding.lus` 497, 2478, 4492, 6143,
 6202, 6261, 6321; `system.lus` 360 (and so `stream.lus`, which reaches
 it); `floating.lus` 180; `lanes.lus` 124, 278. Each runs out the default
-budget, about a minute of checking, so `rounding.lus` alone takes five.
-These files, and `error.lus`, which reaches `rounding.lus`, are kept out
-of a run but the closing run (`tests/CLAUDE.md`, Kept out). The budget
-each passes: `unfoldings` at `rounding.lus` 497 and 4492, `splits` at
-`lanes.lus` 124, `steps` at every other. What was read of each, in
-counts; none is closed yet.
+budget, so `rounding.lus` alone takes minutes. These files, and
+`error.lus`, which reaches `rounding.lus`, are kept out of a run but the
+closing run (`tests/CLAUDE.md`, Kept out). The budget each passes:
+`operations` at `rounding.lus` 497 and 4492, `space` at 2478, `splits`
+at `lanes.lus` 124, `steps` at every other. What was read of each, in
+counts.
 
-- `rounding.lus` 2368, 2478, 6143, 6202, 6261, 6321 (`steps`): the
-  arithmetic reads the same hypotheses again and again, and each reading
-  compares each atom it meets with every atom met before it by
-  conversion (`luminus_conversion`, `reading.rs`, the end of
-  `read_number_once`, and `convert.rs`, `atoms_compared`). At 2^24
-  steps, the definition of 6143 makes 499 readings, 527 of the
-  definition around it, which spend 11.3 million of its 16.8 million
-  steps, 11.2 million of them in the questions the closure asks the
-  arithmetic of two numbers (`equality.rs`, `numbers_equal` and
-  `numbers_apart`, each a whole question from every hypothesis); its
-  readings compare 356,000 pairs of atoms, of 6,524 pairs, each pair
-  some 55 times. Conversion keeps a pair found one (`memos.rs`,
-  `pairs`) and nothing of a pair found apart, and an attempt given up
-  takes back what it kept, so no reading reuses another's comparisons;
-  and the hypotheses of the 527 readings are 211 lists, every
-  hypothesis read again for each goal. A memo of the pairs found apart,
-  kept across attempts, brings the comparisons' steps from 11.4 to 5.3
-  million and does not end the definition: the comparisons are
-  quadratic in the atoms of each reading. The definition does not end
-  within 2^32 steps either. What is owed: one reading of the hypotheses
-  of a scope, shared by the goals asked of it (the closure's pairs among
-  them, asked of one problem as an incremental SMT solver asks its
-  theory), and atoms found one by an index, not by a comparison with
-  each atom before them.
+- `rounding.lus` 2368, 2478, 6143, 6202, 6261, 6321 (`steps`), as they
+  were. Two causes, read in counts at 2^24 steps. Each hole read every
+  hypothesis again, and the closure asked the arithmetic of each pair of
+  numbers as a whole question: 6143 made 366 readings, 363 questions of
+  pairs and 356,000 comparisons of atoms. A question now holds one
+  problem (`luminus_checker_search`, `held.rs`), each hypothesis read
+  once and each pair looked at in a solution of it first; a program of
+  `n` calls whose pairs the closure asks costs 14,000 steps at 8 and
+  47,000 at 16, where it took 430,000 and 5.9 million
+  (`luminus_cli/tests/depth.rs`). And under a branch where `precision`
+  is closed, `2^23 * x` unfolded 2^23 times, the sum opening the
+  operand it does not take apart: a call now waits on the operand its
+  equations take apart (`luminus_values`, `numbers.rs`, `taken_apart`).
+  2368 ends, in some 350,000 steps. The others do not:
+  - 2478 passes `space`: a power of two the bytes of the check cannot
+    hold is made under a branch, at col 87. Not read further.
+  - 6143, 6202, 6261, 6321 pass `steps`. In 6143, at the default budget
+    before the pairs were read only where a search can still run: 17
+    problems, 190,000 pairs asked of them, 142,000 comparisons of atoms
+    by conversion. An atom met again is found by its shape
+    (`luminus_values`, `shape.rs`), but each atom new to a problem is
+    compared with each atom of its sort before it, 200 to 370 of them,
+    since two atoms that convert are one (`language/proofs.md`,
+    Decided arithmetic, Terms) and no shape says which do. Finding them
+    by shape alone refuses dozens of proofs of the library. Owed: an
+    atom in a form in which atoms that convert are one entry, as
+    `grind` puts a term in a canonical form before its e-graph finds it,
+    or the comparisons of a problem kept across the problems of a
+    scope; and the pairs a round asks bounded by a solution, which the
+    search of these problems does not find within `operations`.
+- `rounding.lus` 497 and 4492 (`operations`), which passed `unfoldings`
+  before the two causes above were closed: the search of the
+  arithmetic runs out its operations. Another cause; not read.
 - `floating.lus` 180 (`steps`): `widened: f64 = constant
   to_precision(precision = .Double, x = narrowed).result`, `narrowed`
   the `constant` of `tenth` narrowed. The constant stays as written

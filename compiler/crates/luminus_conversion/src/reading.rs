@@ -105,10 +105,37 @@
 //! the hypothesis that holds it states nothing (`Unread`), so what is
 //! read never waits.
 //!
-//! Time: O(the heads read), each atom compared with the atoms of its
-//! sort met before, a product O(the monomials of one times those of the
-//! other), a truncated difference O(the facts made), and a function read
-//! by cases at most four cases. Space: the problem and the atoms.
+//! **An atom found.** A value met as an atom is found among the atoms
+//! met before by its shape (`luminus_values`, `shape.rs`): its shape as
+//! met, then the shape of what it opens to, a `match` that waits read
+//! by its term and what the term reads, as conversion compares two of
+//! one term. A shape reads a mention by its member alone, so a value is
+//! one with an atom of its shape that a comparison as written shows one
+//! with it, which opens nothing (`ByShape`). A value whose shapes are
+//! new is opened as far as the steps above open it, and that form is
+//! compared, by conversion as it stands, with the opened form of each
+//! atom of its sort before it: two atoms that convert are one
+//! (`language/proofs.md`, Decided arithmetic, Terms), which no shape
+//! says of two values written apart, and opening keeps what converts. A
+//! value is read once a shape too (`Reader::read`): the same call
+//! written in two hypotheses is read once.
+//!
+//! **A reading kept open** (`HeldReading`): one question's hypotheses
+//! are read into one problem as they come, each once, and a goal is
+//! stated after a mark and taken back (`read_held_goal`, `back`). Every
+//! part of a reader only grows while it reads, so a mark is its lengths
+//! and taking back truncates them. What a reading reads of a value
+//! stays: a goal whose numbers were read first (`read_held_terms`) reads
+//! only its statement after the mark. `read_hole` is a reading kept
+//! open over its hypotheses and its goal, so the two read one problem.
+//!
+//! Time: O(the heads read); a value met again as an atom its shape and
+//! a comparison as written with each atom of that shape, a new atom one
+//! comparison of opened forms with each atom of its sort met before,
+//! once in a reading; a product O(the monomials of one times those of
+//! the other), a truncated difference O(the facts made), and a function
+//! read by cases at most four cases. Taking back is O(what was read
+//! since the mark). Space: the problem, the atoms and the shapes.
 
 use luminus_structures::{Integer, Rational};
 use luminus_terms::arithmetic::{Form, Guarded, Problem};
@@ -122,6 +149,7 @@ use crate::undecided::Conversion;
 use crate::value::{Elimination, Global, Head, Value};
 use luminus_structures::Map;
 use luminus_values::numbers::Computed;
+use luminus_values::shape::Shapes;
 use luminus_work::certificate::Read;
 use luminus_work::layer::Nesting;
 use luminus_work::run::Wrong;
@@ -197,6 +225,124 @@ impl Reading {
         named.sort_unstable();
         named.dedup();
         named
+    }
+}
+
+/// A reading kept open (`read_held_hypothesis`): the hypotheses of one
+/// question read into one problem as each comes, each once, and a goal
+/// stated over them and taken back (`mark`, `back`), as an incremental
+/// solver asserts and retracts (de Moura and Bjørner, "Z3: An Efficient
+/// SMT Solver", 2008, its push and pop). What a reading reads of a value
+/// stays read: an atom met, the unknown a call stands for and what it
+/// states of it, so a goal asked again meets them and reads only its
+/// statement. Read the same, in the same order, it is the problem
+/// `read_hole` reads, the one the rules check a certificate against.
+pub struct HeldReading {
+    reader: Reader,
+    /// The hypotheses read, the place of the next.
+    hypotheses: usize,
+}
+
+/// A goal opened once (`Converting::held_goal`): the binders of its
+/// function types, in order, and the goal under them.
+pub struct HeldGoal {
+    binders: Vec<Value>,
+    result: Value,
+}
+
+/// Where a reading kept open stood (`HeldReading::mark`): the length of
+/// each of its parts, every one of which only grows while it is read.
+#[derive(Clone, Copy, Debug)]
+pub struct HeldMark {
+    unknowns: u32,
+    facts: usize,
+    differences: usize,
+    guarded: usize,
+    products: usize,
+    calls: usize,
+    depth: bool,
+    atoms: usize,
+    atoms_met: usize,
+    read: usize,
+    products_read: usize,
+    made: usize,
+    fractions: usize,
+    positive: usize,
+    hypotheses: usize,
+}
+
+impl Default for HeldReading {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl HeldReading {
+    /// A reading of nothing yet.
+    #[must_use]
+    pub fn new() -> Self {
+        Self {
+            reader: Reader::new(None),
+            hypotheses: 0,
+        }
+    }
+
+    /// What it read so far. O(1).
+    #[must_use]
+    pub fn reading(&self) -> &Reading {
+        &self.reader.reading
+    }
+
+    /// Where it stands now. O(1).
+    #[must_use]
+    pub fn mark(&self) -> HeldMark {
+        let reader = &self.reader;
+        let reading = &reader.reading;
+        HeldMark {
+            unknowns: reading.problem.unknowns,
+            facts: reading.problem.facts.len(),
+            differences: reading.problem.differences.len(),
+            guarded: reading.problem.guarded.len(),
+            products: reading.problem.products.len(),
+            calls: reading.calls.len(),
+            depth: reading.depth,
+            atoms: reader.atoms.len(),
+            atoms_met: reader.atoms_met.len(),
+            read: reader.read.len(),
+            products_read: reader.products.len(),
+            made: reader.made.len(),
+            fractions: reader.fractions.len(),
+            positive: reader.positive.len(),
+            hypotheses: self.hypotheses,
+        }
+    }
+
+    /// Takes back what was read since a mark. O(what was read since).
+    pub fn back(&mut self, mark: HeldMark) {
+        let reader = &mut self.reader;
+        let reading = &mut reader.reading;
+        let problem = &mut reading.problem;
+        problem.unknowns = mark.unknowns;
+        problem.rational.truncate(mark.unknowns as usize);
+        problem.facts.truncate(mark.facts);
+        problem.strict.truncate(mark.facts);
+        problem.differences.truncate(mark.differences);
+        problem.guarded.truncate(mark.guarded);
+        problem.products.truncate(mark.products);
+        reading.unknowns.truncate(mark.unknowns as usize);
+        reading.facts.truncate(mark.facts);
+        reading.differences.truncate(mark.differences);
+        reading.guarded.truncate(mark.guarded);
+        reading.calls.truncate(mark.calls);
+        reading.depth = mark.depth;
+        reader.atoms.truncate(mark.atoms);
+        reader.atoms_met.truncate(mark.atoms_met);
+        reader.read.truncate(mark.read);
+        reader.products.truncate(mark.products_read);
+        reader.made.truncate(mark.made);
+        reader.fractions.truncate(mark.fractions);
+        reader.positive.truncate(mark.positive);
+        self.hypotheses = mark.hypotheses;
     }
 }
 
@@ -323,23 +469,31 @@ struct Opened {
 
 /// The state of one reading.
 struct Reader {
-    problem: Problem,
-    facts: Vec<Source>,
-    differences: Vec<Source>,
-    guarded: Vec<Source>,
-    unknowns: Vec<StandsFor>,
+    /// What it read so far.
+    reading: Reading,
     /// How much of a number it reads.
     extent: Extent,
-    /// The atoms met, each with its sort and its first unknown.
-    atoms: Vec<(Value, Sort, u32)>,
-    /// What each value met was read as, at a sort: a value met again,
-    /// as a term shared by two places of a sum, is read once.
-    read: Map<(Value, Sort), Result<Polynomial, Unread>>,
+    /// The atoms met, each with its sort, its first unknown, and its
+    /// form opened as far as the reading opens it, which a new atom is
+    /// compared with.
+    atoms: Vec<(Value, Sort, u32, Value)>,
+    /// Each value met as an atom, at its sort, and the first unknown of
+    /// the atom it is: a value met again is found here, by what it is,
+    /// and compared with no atom.
+    atoms_met: ByShape<u32>,
+    /// The shapes of the values met (`luminus_values`, `shape.rs`), by
+    /// which a value met again is found: exact, for what a value was
+    /// read as, and by member for the atoms, among which a value is found
+    /// by a comparison as written.
+    shapes: Shapes,
+    atom_shapes: Shapes,
+    /// What each value met was read as, by its shape, at a sort: a
+    /// value met again, as a term shared by two places of a sum or a
+    /// call written in two hypotheses, is read once.
+    read: ByShape<Result<Polynomial, Unread>>,
     products: Map<Vec<u32>, u32>,
     /// The calls read as unknowns: which call, and its operands.
     made: Map<(u8, Vec<Form>), u32>,
-    /// The calls read as a product, a quotient or a remainder.
-    calls: Vec<Value>,
     /// Where what is read now comes from.
     source: Source,
     /// A member that is not read by its rule: the one whose statement
@@ -353,30 +507,100 @@ struct Reader {
     /// The goal is read: an `Equal` of two fractions is read only where
     /// its one spelling is.
     goal: bool,
-    /// Whether the goal read the `depth` of a type.
-    depth: bool,
+}
+
+/// What a reading found of each value it met, by the shape of the value
+/// (`luminus_values`, `shape.rs`) and a sort: one shape may hold values
+/// two readings of a member tell apart, so a value is found among those
+/// of its shape by a comparison as written (`Converting::found_by_shape`). The
+/// entries only grow while a reading reads, each after the last of its
+/// shape, so taking back is truncating them and pointing each shape at
+/// the entry before. O(1) to add, and to take back an entry.
+struct ByShape<T> {
+    /// Each entry: its shape and sort, the value, what was found, and the
+    /// entry of the same shape and sort before it.
+    entries: Vec<ShapeEntry<T>>,
+    /// The last entry of each shape and sort.
+    last: Map<(u32, Sort), u32>,
+}
+
+/// An entry of `ByShape`: its shape and sort, the value, what was found
+/// of it, and the entry of the same shape and sort before it.
+type ShapeEntry<T> = ((u32, Sort), Value, T, Option<u32>);
+
+impl<T> Default for ByShape<T> {
+    fn default() -> Self {
+        Self {
+            entries: Vec::new(),
+            last: Map::default(),
+        }
+    }
+}
+
+impl<T: Clone> ByShape<T> {
+    fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    /// The values of a shape and sort, the last first, with what was
+    /// found of each.
+    fn of(&self, key: (u32, Sort)) -> Vec<(Value, T)> {
+        let mut found = Vec::new();
+        let mut at = self.last.get(&key).copied();
+        while let Some(place) = at {
+            let (_, value, held, before) = &self.entries[place as usize];
+            found.push((*value, held.clone()));
+            at = *before;
+        }
+        found
+    }
+
+    fn push(&mut self, key: (u32, Sort), value: Value, held: T) {
+        let before = self.last.get(&key).copied();
+        self.last.insert(key, self.entries.len() as u32);
+        self.entries.push((key, value, held, before));
+    }
+
+    fn truncate(&mut self, length: usize) {
+        while self.entries.len() > length {
+            let (key, _, _, before) = self.entries.pop().expect("an entry past the length");
+            match before {
+                Some(before) => {
+                    self.last.insert(key, before);
+                }
+                None => {
+                    self.last.remove(&key);
+                }
+            }
+        }
+    }
 }
 
 impl Reader {
     fn new(excluded: Option<Global>) -> Self {
         Self {
-            problem: Problem::default(),
-            facts: Vec::new(),
-            differences: Vec::new(),
-            guarded: Vec::new(),
-            unknowns: Vec::new(),
+            reading: Reading {
+                problem: Problem::default(),
+                facts: Vec::new(),
+                differences: Vec::new(),
+                guarded: Vec::new(),
+                unknowns: Vec::new(),
+                calls: Vec::new(),
+                depth: false,
+            },
             extent: Extent::Whole,
             atoms: Vec::new(),
-            read: Map::default(),
+            atoms_met: ByShape::default(),
+            shapes: Shapes::exact(),
+            atom_shapes: Shapes::of_atoms(),
+            read: ByShape::default(),
             products: Map::default(),
             made: Map::default(),
-            calls: Vec::new(),
             source: Source::Goal,
             excluded,
             fractions: Vec::new(),
             positive: Vec::new(),
             goal: false,
-            depth: false,
         }
     }
 }
@@ -384,50 +608,42 @@ impl Reader {
 impl Reader {
     /// What it read.
     fn reading(self) -> Reading {
-        Reading {
-            problem: self.problem,
-            facts: self.facts,
-            differences: self.differences,
-            guarded: self.guarded,
-            unknowns: self.unknowns,
-            calls: self.calls,
-            depth: self.depth,
-        }
+        self.reading
     }
 
     fn new_unknown(&mut self, stands_for: StandsFor) -> u32 {
-        let unknown = self.problem.unknowns;
-        self.problem.unknowns += 1;
-        self.unknowns.push(stands_for);
-        self.problem.rational.push(false);
+        let unknown = self.reading.problem.unknowns;
+        self.reading.problem.unknowns += 1;
+        self.reading.unknowns.push(stands_for);
+        self.reading.problem.rational.push(false);
         unknown
     }
 
     /// A new unknown of the rational sort.
     fn new_rational(&mut self, stands_for: StandsFor) -> u32 {
         let unknown = self.new_unknown(stands_for);
-        self.problem.rational[unknown as usize] = true;
+        self.reading.problem.rational[unknown as usize] = true;
         unknown
     }
 
     fn fact(&mut self, form: Form) {
-        self.problem.facts.push(form);
-        self.problem.strict.push(false);
-        self.facts.push(self.source);
+        self.reading.problem.facts.push(form);
+        self.reading.problem.strict.push(false);
+        self.reading.facts.push(self.source);
     }
 
     /// A fact of the rational sort above zero.
     fn strict_fact(&mut self, form: Form) {
-        self.problem.facts.push(form);
-        self.problem.strict.push(true);
-        self.facts.push(self.source);
+        self.reading.problem.facts.push(form);
+        self.reading.problem.strict.push(true);
+        self.reading.facts.push(self.source);
     }
 
     /// Where a fact of the rational sort does not hold: the opposite,
     /// above zero where it was at least zero and at least zero where it
     /// was above. Of the integer sort, `-f - 1 >= 0`.
     fn negated(&self, form: &Form, strict: bool) -> Said {
-        if self.problem.of_rationals(form) {
+        if self.reading.problem.of_rationals(form) {
             if strict {
                 Said::Facts(vec![form.negated()])
             } else {
@@ -456,8 +672,8 @@ impl Reader {
                     }
                 }
                 Said::Difference(form) => {
-                    self.problem.differences.push(form);
-                    self.differences.push(self.source);
+                    self.reading.problem.differences.push(form);
+                    self.reading.differences.push(self.source);
                 }
                 Said::Guarded(guarded) => self.guarded_fact(guarded),
                 Said::Empty => self.fact(Form::constant(Integer::from(-1))),
@@ -486,11 +702,11 @@ impl Reader {
             }
             return;
         }
-        self.problem.guarded.push(Guarded {
+        self.reading.problem.guarded.push(Guarded {
             guards,
             terms: guarded.terms,
         });
-        self.guarded.push(self.source);
+        self.reading.guarded.push(self.source);
     }
 
     /// The form of a polynomial: each product of two unknowns or more
@@ -528,14 +744,17 @@ impl Reader {
                         Some(unknown) => *unknown,
                         None => {
                             let unknown = self.new_unknown(StandsFor::Product(product.clone()));
-                            self.problem.products.push((unknown, product.clone()));
+                            self.reading
+                                .problem
+                                .products
+                                .push((unknown, product.clone()));
                             // A product of rationals is one, and above
                             // zero where each factor is.
                             if product
                                 .iter()
-                                .all(|factor| self.problem.is_rational(*factor))
+                                .all(|factor| self.reading.problem.is_rational(*factor))
                             {
-                                self.problem.rational[unknown as usize] = true;
+                                self.reading.problem.rational[unknown as usize] = true;
                                 if product.iter().all(|factor| self.positive.contains(factor)) {
                                     self.positive.push(unknown);
                                     let source = std::mem::replace(&mut self.source, Source::Made);
@@ -679,7 +898,7 @@ impl<'s> Converting<'s> {
         let lone =
             |check: &mut Self, reader: &Reader, value, read: &Polynomial| -> Result<bool, Wrong> {
                 let met = check.evaluating(|machine, work| machine.force(work, value))?;
-                Ok(reader.atoms.iter().any(|&(atom, of, unknown)| {
+                Ok(reader.atoms.iter().any(|&(atom, of, unknown, _)| {
                     atom == met && of == sort && *read == atom_polynomial(unknown, of)
                 }))
             };
@@ -819,7 +1038,9 @@ impl<'s> Converting<'s> {
             return Ok(false);
         };
         Ok(match reader.atoms.as_slice() {
-            [(_, _, unknown)] => read != atom_polynomial(*unknown, sort) || !reader.made.is_empty(),
+            [(_, _, unknown, _)] => {
+                read != atom_polynomial(*unknown, sort) || !reader.made.is_empty()
+            }
             _ => true,
         })
     }
@@ -953,31 +1174,118 @@ impl<'s> Converting<'s> {
         hypotheses: &[Value],
         goal: Value,
     ) -> Result<Option<Reading>, Wrong> {
-        let mut reader = Reader::new(None);
-        for (place, hypothesis) in hypotheses.iter().enumerate() {
-            reader.source = Source::Hypothesis(place);
-            let said = self.proposition(&mut reader, *hypothesis)?;
-            if let Ok(said) = said {
-                reader.say(said);
+        let mut held = HeldReading::new();
+        for hypothesis in hypotheses {
+            self.read_held_hypothesis(&mut held, *hypothesis)?;
+        }
+        let opened = self.held_goal(goal)?;
+        Ok(match self.read_held_goal(&mut held, &opened)? {
+            true => Some(held.reader.reading()),
+            false => None,
+        })
+    }
+
+    /// Reads one more hypothesis into a reading kept open, at the next
+    /// place: what it states, or nothing where it meets an unknown.
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check.
+    pub fn read_held_hypothesis(
+        &mut self,
+        held: &mut HeldReading,
+        hypothesis: Value,
+    ) -> Result<(), Wrong> {
+        let reader = &mut held.reader;
+        reader.source = Source::Hypothesis(held.hypotheses);
+        held.hypotheses += 1;
+        if let Ok(said) = self.proposition(reader, hypothesis)? {
+            reader.say(said);
+        }
+        Ok(())
+    }
+
+    /// A goal opened: the binders of each function type it is, each a new
+    /// variable, and the goal under them. A goal read twice into one
+    /// reading is opened once, so the second reading meets the values of
+    /// the first and reads nothing new of them (`Reader::read`).
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check.
+    pub fn held_goal(&mut self, goal: Value) -> Result<HeldGoal, Wrong> {
+        let mut binders = Vec::new();
+        let mut result = goal;
+        while let Some(Opened {
+            binders: more,
+            result: under,
+        }) = self.goal_function(result)?
+        {
+            binders.extend(more);
+            result = under;
+        }
+        Ok(HeldGoal { binders, result })
+    }
+
+    /// Reads the numbers of an opened goal into a reading kept open and
+    /// states nothing of it: what it reads stays, so a goal asked after
+    /// reads only its statement. False where it meets an unknown.
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check.
+    pub fn read_held_terms(
+        &mut self,
+        held: &mut HeldReading,
+        goal: &HeldGoal,
+    ) -> Result<bool, Wrong> {
+        let reader = &mut held.reader;
+        let source = std::mem::replace(&mut reader.source, Source::Goal);
+        let mut read = true;
+        for binder in &goal.binders {
+            if self.proposition(reader, *binder)?.is_err() {
+                read = false;
+                break;
             }
         }
+        if read {
+            reader.goal = true;
+            read = self.proposition(reader, goal.result)?.is_ok();
+            reader.goal = false;
+        }
+        reader.source = source;
+        Ok(read)
+    }
+
+    /// States an opened goal into a reading kept open: the binders of its
+    /// function types as hypotheses read after every other, and its
+    /// result negated. False where the goal is no goal form, or meets an
+    /// unknown; what it stated is then taken back by whoever marked the
+    /// reading before (`HeldReading::back`).
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check.
+    pub fn read_held_goal(
+        &mut self,
+        held: &mut HeldReading,
+        goal: &HeldGoal,
+    ) -> Result<bool, Wrong> {
+        let reader = &mut held.reader;
         reader.source = Source::Goal;
-        // The binders of a goal of function type are hypotheses read
-        // after every other, and its result is the goal.
-        let mut goal = goal;
-        while let Some(Opened { binders, result }) = self.goal_function(goal)? {
-            for binder in binders {
-                match self.proposition(&mut reader, binder)? {
-                    Ok(said) => reader.say(said),
-                    Err(Unread) => return Ok(None),
-                }
+        for binder in &goal.binders {
+            match self.proposition(reader, *binder)? {
+                Ok(said) => reader.say(said),
+                Err(Unread) => return Ok(false),
             }
-            goal = result;
         }
         reader.goal = true;
-        let said = match self.proposition(&mut reader, goal)? {
+        let said = match self.proposition(reader, goal.result)? {
             Ok(said) => facts_of(said),
-            Err(Unread) => return Ok(None),
+            Err(Unread) => {
+                reader.goal = false;
+                return Ok(false);
+            }
         };
         reader.goal = false;
         match said {
@@ -990,8 +1298,11 @@ impl<'s> Converting<'s> {
                     reader.say(Said::Difference(one.clone()))
                 }
                 // A guarded fact names the integer sort alone.
-                _ if forms.iter().any(|form| reader.problem.of_rationals(form)) => {
-                    return Ok(None);
+                _ if forms
+                    .iter()
+                    .any(|form| reader.reading.problem.of_rationals(form)) =>
+                {
+                    return Ok(false);
                 }
                 _ => reader.say(Said::Guarded(Guarded {
                     guards: forms,
@@ -1003,7 +1314,7 @@ impl<'s> Converting<'s> {
                     let negated = reader.negated(form, true);
                     reader.say(negated);
                 }
-                _ => return Ok(None),
+                _ => return Ok(false),
             },
             // Each reading of one proposition is negated.
             Said::Same(each) => {
@@ -1018,15 +1329,52 @@ impl<'s> Converting<'s> {
                     read = true;
                 }
                 if !read {
-                    return Ok(None);
+                    return Ok(false);
                 }
             }
             Said::Empty => {}
             Said::Difference(_) | Said::Guarded(_) | Said::All(_) | Said::Holds | Said::Nothing => {
-                return Ok(None);
+                return Ok(false);
             }
         }
-        Ok(Some(reader.reading()))
+        Ok(true)
+    }
+
+    /// A value of a number type as a form, read into a reading kept
+    /// open and stated nowhere, at the sort its type is read at as an
+    /// equation of the type reads it (a fraction type only where its one
+    /// spelling is). None where the type is no number type the reading
+    /// reads, or the value meets an unknown.
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check.
+    pub fn read_held_number(
+        &mut self,
+        held: &mut HeldReading,
+        of: Value,
+        value: Value,
+    ) -> Result<Option<Form>, Wrong> {
+        let reader = &mut held.reader;
+        let of = self.weak_head(of)?;
+        if self.state().flexible(of).is_some() {
+            return Ok(None);
+        }
+        let sort = match self.known_head(of)? {
+            Some(Known::Natural) => Sort::Natural,
+            Some(Known::Integer { .. }) => Sort::Integer,
+            _ => match self.fraction_sort(reader, of)? {
+                Some(sort) if reader.fractions[sort as usize].one_spelling => Sort::Fraction(sort),
+                _ => return Ok(None),
+            },
+        };
+        let source = std::mem::replace(&mut reader.source, Source::Goal);
+        let read = self.read_number(reader, value, sort);
+        reader.source = source;
+        Ok(match read? {
+            Ok(polynomial) => Some(reader.form(polynomial)),
+            Err(Unread) => None,
+        })
     }
 
     /// What one proposition says as a hypothesis of a hole, read alone:
@@ -1345,7 +1693,7 @@ impl<'s> Converting<'s> {
         // A guarded fact names the integer sort alone.
         if guards
             .iter()
-            .any(|guard| reader.problem.of_rationals(guard))
+            .any(|guard| reader.reading.problem.of_rationals(guard))
         {
             let result = self.result(&telescope)?;
             let said = match self.nested(|check| check.proposition(reader, result))? {
@@ -1384,7 +1732,9 @@ impl<'s> Converting<'s> {
                 (Said::Facts(terms), [], []) => Said::Facts(terms),
                 // A guarded fact names the integer sort alone.
                 (Said::Facts(terms), _, [])
-                    if terms.iter().any(|term| reader.problem.of_rationals(term)) =>
+                    if terms
+                        .iter()
+                        .any(|term| reader.reading.problem.of_rationals(term)) =>
                 {
                     Said::Nothing
                 }
@@ -1749,18 +2099,33 @@ impl<'s> Converting<'s> {
         sort: u32,
     ) -> Result<Result<Polynomial, Unread>, Wrong> {
         let fraction = reader.fractions[sort as usize];
-        for &(atom, of, unknown) in &reader.atoms {
+        let shape = self
+            .evaluating(|machine, work| machine.shape_number(work, &mut reader.atom_shapes, met))?;
+        if let Some(unknown) =
+            self.found_by_shape(&reader.atoms_met, (shape, Sort::Fraction(sort)), met)?
+        {
+            return Ok(Ok(single(unknown)));
+        }
+        for &(atom, of, unknown, _) in &reader.atoms {
             if of != Sort::Fraction(sort) {
                 continue;
             }
             match self.atoms_one(reader.extent, atom, met)? {
-                Atoms::One => return Ok(Ok(single(unknown))),
+                Atoms::One => {
+                    reader
+                        .atoms_met
+                        .push((shape, Sort::Fraction(sort)), met, unknown);
+                    return Ok(Ok(single(unknown)));
+                }
                 Atoms::Waits => return Ok(Err(Unread)),
                 Atoms::Two => {}
             }
         }
         let unknown = reader.new_rational(StandsFor::Fraction(met));
-        reader.atoms.push((met, Sort::Fraction(sort), unknown));
+        reader.atoms.push((met, Sort::Fraction(sort), unknown, met));
+        reader
+            .atoms_met
+            .push((shape, Sort::Fraction(sort)), met, unknown);
         if fraction.top_positive {
             reader.positive.push(unknown);
             let source = std::mem::replace(&mut reader.source, Source::Made);
@@ -2784,7 +3149,7 @@ impl<'s> Converting<'s> {
             Ok(Some(bounds)) => bounds,
             // A bound under a binder of `P`: an atom, and still a `depth`.
             Ok(None) => {
-                reader.depth = true;
+                reader.reading.depth = true;
                 return Ok(None);
             }
             Err(luminus_work::run::Refusal::Stuck(_)) => return Ok(Some(Err(Unread))),
@@ -2793,7 +3158,7 @@ impl<'s> Converting<'s> {
                 | luminus_work::run::Refusal::Differs(wrong, _),
             ) => return Err(wrong),
         };
-        reader.depth = true;
+        reader.reading.depth = true;
         let mut largest: Option<Form> = None;
         for bound in bounds {
             let read = match bound {
@@ -2826,6 +3191,24 @@ impl<'s> Converting<'s> {
         })))
     }
 
+    /// What was found of a value met before, among the values of its
+    /// shape: the value itself, or one the comparison as written shows
+    /// one with it. O(the values of the shape), each a comparison that
+    /// opens nothing.
+    fn found_by_shape<T: Clone>(
+        &mut self,
+        by_shape: &ByShape<T>,
+        key: (u32, Sort),
+        value: Value,
+    ) -> Result<Option<T>, Wrong> {
+        for (before, held) in by_shape.of(key) {
+            if self.one_as_written(before, value)? {
+                return Ok(Some(held));
+            }
+        }
+        Ok(None)
+    }
+
     /// A number read at a sort, or what it was read as where it was met
     /// before (`Reader::read`).
     fn read_number(
@@ -2834,11 +3217,14 @@ impl<'s> Converting<'s> {
         value: Value,
         sort: Sort,
     ) -> Result<Result<Polynomial, Unread>, Wrong> {
-        if let Some(read) = reader.read.get(&(value, sort)) {
-            return Ok(read.clone());
+        let met = self.evaluating(|machine, work| machine.force(work, value))?;
+        let shape =
+            self.evaluating(|machine, work| machine.shape_number(work, &mut reader.shapes, met))?;
+        if let Some((_, read)) = reader.read.of((shape, sort)).into_iter().next() {
+            return Ok(read);
         }
-        let read = self.read_number_once(reader, value, sort)?;
-        reader.read.insert((value, sort), read.clone());
+        let read = self.read_number_once(reader, met, sort)?;
+        reader.read.push((shape, sort), met, read.clone());
         Ok(read)
     }
 
@@ -2971,7 +3357,7 @@ impl<'s> Converting<'s> {
                                 None => break,
                             }
                         }
-                        reader.calls.push(value);
+                        reader.reading.calls.push(value);
                         return Ok(Ok(multiplied(&left, &right)));
                     }
                     // On closed numbers each is the number it computes
@@ -3047,7 +3433,7 @@ impl<'s> Converting<'s> {
                             | Operation::Modulo
                     )
                 {
-                    reader.calls.push(value);
+                    reader.reading.calls.push(value);
                 }
                 let mut read = Vec::with_capacity(operands.len());
                 let sorts = sorts(operation, system).unwrap_or_default();
@@ -3101,13 +3487,31 @@ impl<'s> Converting<'s> {
                 None => break,
             }
         }
-        // An atom: the value as it was met, or as a rule gave it.
-        let mut found = None;
-        for &(atom, of, unknown) in &reader.atoms {
+        // An atom: the value as it was met, or as a rule gave it, found by
+        // its shape as met, then by the shape of what it opens to.
+        let met_shape = self
+            .evaluating(|machine, work| machine.shape_number(work, &mut reader.atom_shapes, met))?;
+        let mut by_shape = self.found_by_shape(&reader.atoms_met, (met_shape, sort), met)?;
+        let shape = match (by_shape, met == value) {
+            (None, false) => {
+                let shape = self.evaluating(|machine, work| {
+                    machine.shape_number(work, &mut reader.atom_shapes, value)
+                })?;
+                by_shape = self.found_by_shape(&reader.atoms_met, (shape, sort), value)?;
+                Some(shape)
+            }
+            _ => None,
+        };
+        let mut found = by_shape;
+        let compared = match found {
+            Some(_) => &[][..],
+            None => &reader.atoms[..],
+        };
+        for &(_, of, unknown, opened) in compared {
             if of != sort {
                 continue;
             }
-            match self.atoms_one(reader.extent, atom, met)? {
+            match self.atoms_one(reader.extent, opened, value)? {
                 Atoms::One => {
                     found = Some(unknown);
                     break;
@@ -3129,10 +3533,16 @@ impl<'s> Converting<'s> {
                         above
                     }
                 };
-                reader.atoms.push((met, sort, first));
+                reader.atoms.push((met, sort, first, value));
                 first
             }
         };
+        if by_shape.is_none() {
+            reader.atoms_met.push((met_shape, sort), met, first);
+            if let Some(shape) = shape {
+                reader.atoms_met.push((shape, sort), value, first);
+            }
+        }
         Ok(Ok(match sort {
             Sort::Natural | Sort::Fraction(_) => single(first),
             Sort::Integer => {
@@ -3391,7 +3801,7 @@ fn always_negative(form: &Form) -> bool {
 fn polynomial_of(reader: &Reader, form: &Form) -> Polynomial {
     let mut polynomial = constant(form.constant.clone());
     for (unknown, coefficient) in &form.terms {
-        let monomial = match &reader.unknowns[*unknown as usize] {
+        let monomial = match &reader.reading.unknowns[*unknown as usize] {
             StandsFor::Product(factors) => factors.clone(),
             _ => vec![*unknown],
         };
@@ -3715,10 +4125,11 @@ fn negation(form: &Form) -> Form {
 fn truncated(reader: &mut Reader, a: Form, b: Form) -> Form {
     let difference = a.plus(&b.negated());
     let stated = reader
+        .reading
         .problem
         .facts
         .iter()
-        .zip(&reader.facts)
+        .zip(&reader.reading.facts)
         .any(|(fact, source)| {
             *source == Source::Made
                 && fact.terms == difference.terms

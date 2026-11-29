@@ -194,6 +194,18 @@ impl<K, V> Map<K, V> {
         (bucket.key, bucket.value)
     }
 
+    /// Drops the entries inserted after the first `length`, the last
+    /// first: what a map held at a length it comes back to, where only
+    /// new keys were inserted since. O(the entries dropped).
+    pub fn truncate(&mut self, length: usize) {
+        while self.entries.len() > length {
+            let index = self.entries.len() - 1;
+            let slot = self.slot_of(self.entries[index].hash, index);
+            self.free(slot);
+            self.entries.pop();
+        }
+    }
+
     /// Keeps the entries `keep` says, in their order.
     pub fn retain(&mut self, mut keep: impl FnMut(&K, &mut V) -> bool) {
         let before = self.entries.len();
@@ -764,5 +776,24 @@ mod tests {
             assert_eq!(map.get(&key), standard.get(&key));
         }
         assert_eq!(map.keys().copied().collect::<Vec<_>>(), order);
+    }
+
+    /// A map truncated to a length holds the keys it held at that length
+    /// and finds them, and none of those inserted after.
+    #[test]
+    fn truncated_holds_what_it_held_at_that_length() {
+        let mut map = Map::new();
+        for key in 0..300_u32 {
+            map.insert(key.wrapping_mul(2_654_435_761) % 1000, key);
+        }
+        let kept: Vec<u32> = map.keys().copied().take(120).collect();
+        map.truncate(120);
+        assert_eq!(map.len(), 120);
+        assert_eq!(map.keys().copied().collect::<Vec<_>>(), kept);
+        for key in 0..1000_u32 {
+            assert_eq!(map.get(&key).is_some(), kept.contains(&key));
+        }
+        map.insert(5000, 7);
+        assert_eq!(map.get(&5000), Some(&7));
     }
 }

@@ -305,11 +305,11 @@ fn two(
 /// tried once across the readings of one goal (`facts`).
 pub(crate) fn of_atoms(
     check: &mut Searching<'_>,
-    reading: &luminus_rules::Reading,
+    unknowns: &[luminus_rules::StandsFor],
     facts: &mut Facts,
 ) -> Stopping<Vec<Fact>> {
     let mut made = Vec::new();
-    for stands in &reading.unknowns {
+    for stands in unknowns {
         match *stands {
             luminus_rules::StandsFor::Fraction(atom) => {
                 made.extend(of_term(check, facts, atom, Spoken::Part)?);
