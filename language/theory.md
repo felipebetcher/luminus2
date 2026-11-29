@@ -677,7 +677,7 @@ injective ([Equal types](proofs.md#equal-types)).
 | `Type`: two tuple types, a some-type among them ([Tuple types](syntax.md#tuple-types)) | the equality of each field type, under the earlier fields cast; `Empty` for different lengths |
 | `Type`: two function types of two kinds | `Empty` |
 | `Type`: two different formers, or a former and a function type, neither a proposition | `Empty` |
-| `Type`: two applications of one former but `Quotient` | a proposition whose projections give, for each constructor, the equality of the types of its fields |
+| `Type`: two applications of one former, no quotient and with no index | a proposition whose projections give, for each constructor, the equality of the types of its fields |
 
 Each field of these tuples is named by the field it is the equality of, so
 `same.predecessor` of `same: Equal(.Successor(a), .Successor(b))` is
@@ -716,6 +716,17 @@ equality of two applications of a `type` that holds itself holds itself: the
 two are compared one level at a time, and two equalities that are being
 compared are one where they are met again inside what they stand for.
 
+The types of the fields say what the values of a `type` are only where
+nothing else does. A quotient's relation says which classes are one, and a
+constructor that fixes an index holds the equation of its index
+(**Indexed types**), which no field type states. So the equality of two
+quotient types, or of two applications of a former with an index, has no
+row: it holds where the two convert, and nothing takes it apart. Read by its
+fields alone, `Equal(IsZero(0), IsZero(1))` would hold of `IsZero = type
+(n: Natural) { Yes: Self(0) }` and cast `.Yes` to a type no constructor
+fits, and the classes of two values one relation joins would be one at a
+relation that keeps them apart: either proves `Empty`.
+
 `.Reflexivity` proves `Equal(a, a)`. Two proofs of one equality are one, which
 the K rule of [`match`](syntax.md#match) rests on. Function and propositional
 extensionality are proofs, not externals: `same: Equal(f, g) = function (x) {
@@ -731,12 +742,6 @@ eta, path or index unification reads it, and two equal classes say nothing
 more of their values ([Decided equality](proofs.md#decided-equality)). Only a
 `match` reads the value, and its result is one for related values
 ([`match`](syntax.md#match)).
-
-Two quotients are not equal by the type of their field alone: their
-relations say which classes are one, so the classes of two values one
-relation joins would be one at the other relation too, and `Empty` would
-follow where it keeps them apart. The equality of two quotient types has
-no row: it holds where the two convert, and nothing takes it apart.
 
 **Cast.** `cast(A, B, e, x)`, with `e: Equal(A, B)` and `x: A`, is a
 primitive value of `B` that computes on the types and the value: between
