@@ -198,8 +198,8 @@ what the compiler says, and where the defect is judged to be. Run one with
 
 Every file of `library/` and `examples/` is a program of the suite
 (`tests/CLAUDE.md`, The library and the examples), named by its folder,
-`library/mutex.lus`; an example is built. Of 49, 25 fail: 103 errors and
-warnings stand in their own files, 25 in 15 examples and 78 in 10 files
+`library/mutex.lus`; an example is built. Of 49, 25 fail: 96 errors and
+warnings stand in their own files, 25 in 15 examples and 71 in 10 files
 of the library. A program also says the errors of a module it reaches:
 the 20 of `logical.lus` at `arc`, `mutex`, `arc_shared`, `mutex_counter`
 and `slots`, and those of `rounding.lus` at `error`. Each error was read
@@ -224,13 +224,6 @@ on its own. A class names the program that shows it alone.
   other arguments, which the rule of capture refuses at a type no
   judgment decides; it must take them as `held` of `congruence_with`, or
   be checked as the family of an `ap`, a type position.
-- **13. A budget passed, LUS9002.** `rounding.lus` 497, 2368, 2478, 4492,
-  6143, 6202, 6261, 6321; `system.lus` 360; `stream.lus` 312, `splits`
-  at the call of a loop, behind LUS9004; `floating.lus` 180; `lanes.lus`
-  124, 278. Each runs out the default budget, about a minute
-  of checking, so these files, and `error.lus` and `stream.lus`, which
-  reach them, are kept out of every run (`tests/CLAUDE.md`,
-  Kept out). What each was read to cost is below.
 - **7. What the end of a path writes is not written at an exit by
   `else`.** `files.lus` 37, 38, `system.lus` 664, 771, 836, 838, 1317,
   LUS4001: a binding with `else`, or a `match` that ends the body, whose
@@ -241,6 +234,12 @@ on its own. A class names the program that shows it alone.
   memory.md, A local with an address. `tokens/moves_at_an_exit_by_else.lus`.
   `luminus_checker` (`refreezing.rs`, and the end of a cell where a jump
   leaves its scope): the path of the `else` is closed without them.
+- **6. A budget passed, LUS9002.** `rounding.lus` 2478; `system.lus`
+  360; `stream.lus` 312, `splits` at the call of a loop, behind LUS9004;
+  `floating.lus` 180; `lanes.lus` 124, 278. Each runs out the default
+  budget, about a minute of checking, so these files, and `error.lus`
+  and `stream.lus`, which reach them, are kept out of every run
+  (`tests/CLAUDE.md`, Kept out). What each was read to cost is below.
 - **5. A name standing unapplied at a state used once.** `arc_shared.lus`
   79, `flag.lus` 156, `mutex_counter.lus` 93 (LUS2001, `ThreadId`, found
   `Signal`), `halves.lus` 87 (LUS7001) and 93 (LUS2057): a run given to
@@ -363,43 +362,54 @@ Behind LUS4008: `binary_search.lus` 161 (LUS3001 at the last `.Step` of
 gone to a `puts` in a branch at 101).
 
 **What each budget passed was read to cost.** The budget passed is
-`operations` at `rounding.lus` 497 and 4492, `space` at 2478, `splits`
-at `lanes.lus` 124, `steps` at every other. What was read of each, in
-counts; `rounding.lus` 2368 ends now, and no other is closed yet.
+`space` at `rounding.lus` 2478, `splits` at `lanes.lus` 124, `steps` at
+every other. What was read of each, in counts. Every other place of
+`rounding.lus` ends now: the whole file checks in some 60 million steps
+where it passed four budgets of 2^28 each, in 21 seconds where it took
+258.
 
-- `rounding.lus` 2368, 2478, 6143, 6202, 6261, 6321 (`steps`), as they
-  were. Two causes, read in counts at 2^24 steps. Each hole read every
-  hypothesis again, and the closure asked the arithmetic of each pair of
-  numbers as a whole question: 6143 made 366 readings, 363 questions of
-  pairs and 356,000 comparisons of atoms. A question now holds one
-  problem (`luminus_checker_search`, `held.rs`), each hypothesis read
-  once and each pair looked at in a solution of it first; a program of
-  `n` calls whose pairs the closure asks costs 14,000 steps at 8 and
-  47,000 at 16, where it took 430,000 and 5.9 million
-  (`luminus_cli/tests/depth.rs`). And under a branch where `precision`
-  is closed, `2^23 * x` unfolded 2^23 times, the sum opening the
-  operand it does not take apart: a call now waits on the operand its
-  equations take apart (`luminus_values`, `numbers.rs`, `taken_apart`).
-  2368 ends, in some 350,000 steps. The others do not:
-  - 2478 passes `space`: a power of two the bytes of the check cannot
-    hold is made under a branch, at col 87. Not read further.
-  - 6143, 6202, 6261, 6321 pass `steps`. In 6143, at the default budget
-    before the pairs were read only where a search can still run: 17
-    problems, 190,000 pairs asked of them, 142,000 comparisons of atoms
-    by conversion. An atom met again is found by its shape
-    (`luminus_values`, `shape.rs`), but each atom new to a problem is
-    compared with each atom of its sort before it, 200 to 370 of them,
-    since two atoms that convert are one (`language/proofs.md`,
-    Decided arithmetic, Terms) and no shape says which do. Finding them
-    by shape alone refuses dozens of proofs of the library. Owed: an
-    atom in a form in which atoms that convert are one entry, as
-    `grind` puts a term in a canonical form before its e-graph finds it,
-    or the comparisons of a problem kept across the problems of a
-    scope; and the pairs a round asks bounded by a solution, which the
-    search of these problems does not find within `operations`.
-- `rounding.lus` 497 and 4492 (`operations`), which passed `unfoldings`
-  before the two causes above were closed: the search of the
-  arithmetic runs out its operations. Another cause; not read.
+- `rounding.lus` 2368, 6143, 6202, 6261, 6321 (`steps`) and 497, 4492
+  (`operations`), closed. Four causes, read in counts.
+  - Each hole read every hypothesis again, and the closure asked the
+    arithmetic of each pair of numbers as a whole question: a question
+    now holds one problem (`luminus_checker_search`, `held.rs`), each
+    pair looked at in a solution of it first (`luminus_cli/tests/
+    depth.rs`, the pairs). Under a branch where `precision` is closed,
+    `2^23 * x` unfolded 2^23 times: a call waits on the operand its
+    equations take apart (`luminus_values`, `numbers.rs`, `taken_apart`).
+  - Each atom new to a reading was compared by conversion with each atom
+    of its sort before it, 200 to 370 of them: in 6143, 392,000
+    comparisons in the readings of decided arithmetic. An atom now has a
+    key, which two atoms that convert share, and is compared with the
+    atoms of its key alone (`luminus_conversion`, `atom_keys.rs`): 2,400
+    in the same definition, 1,990 of them in the definitions before it.
+    Conversion's own readings, 1.3 million comparisons, each the
+    abstraction of a `match`'s scrutinee comparing a sum with it, now
+    read the two sums of coefficients first and compare no atom where
+    they differ (`reading.rs`, Two forms that differ by their sums).
+  - The search of the arithmetic took both branches of every split,
+    chronologically: at 6143 a problem of 48 unknowns and 34 guarded
+    facts spent the question's 2^26 operations, and the cases that
+    followed, each with none left, spent the steps. It now goes back to
+    the split a conflict read (`luminus_decide`, `search.rs`): the same
+    problem is refuted in 29 million operations.
+  - A pivot found each term it added by a walk of the row: 58 of the 67
+    million operations of the search at 6261, and of each at 497 and
+    4492. Each row added to is now read once into the place of each
+    term (`simplex.rs`, `places`): 11.7 million at 6261.
+- `rounding.lus` 2478 (`space`): the facts of products of a goal of 47
+  unknowns are a problem of 470 unknowns and 719 facts, and the values
+  it finds are not whole with none bounded above, so branch and bound
+  asks the reduction's cone (`luminus_decide`, `bounded.rs`) over its
+  1,069 bounds. Each round of the cone finds a direction that shows a
+  few of them no equality, at 100,000 to 1.2 million operations a
+  round, and the question's 2^26 operations are spent in about 170
+  rounds of the first cone. The cases split after it, each with no
+  operation left, and the values their abstraction makes fill the bytes
+  of the check. A wrong algorithm: the implicit equalities of the cone
+  found a few at a time, over a tableau made anew at each node. Owed:
+  the equalities of the cone found in fewer rounds, or kept from one
+  node of the search to the next.
 - `floating.lus` 180 (`steps`): `widened: f64 = constant
   to_precision(precision = .Double, x = narrowed).result`, `narrowed`
   the `constant` of `tenth` narrowed. The constant stays as written
@@ -429,8 +439,7 @@ counts; `rounding.lus` 2368 ends now, and no other is closed yet.
   failed at once (the variant check of tabled resolution) brings it to
   between 64 and 100. Owed: that check, and the rules of a goal matched
   at what the goal computes to before the rule of the call as written.
-- `rounding.lus` 497, 4492 (`unfoldings`), `system.lus` 360 and
-  `lanes.lus` 278 (`steps`): not read.
+- `system.lus` 360 and `lanes.lus` 278 (`steps`): not read.
 
 ## The library, and what stays unverified
 

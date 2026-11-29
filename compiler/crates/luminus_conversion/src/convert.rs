@@ -3550,7 +3550,7 @@ impl<'s> Converting<'s> {
     /// the walk would read every field of every record the comparison
     /// meets, and a chain of records through values to the bound of the
     /// stack. O(1) past the class and the instance.
-    fn single_type(&mut self, type_: Value) -> Result<bool, Refusal> {
+    pub(crate) fn single_type(&mut self, type_: Value) -> Result<bool, Refusal> {
         let (type_, shape) = self.shape_of(type_)?;
         match shape {
             Shape::Unknown(unknown) => Err(Refusal::Stuck(unknown)),

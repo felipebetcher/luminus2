@@ -1189,7 +1189,7 @@ impl<'s> State<'s> {
     /// The key is the place of the block and orders nothing; zero for the
     /// block in work. O(1).
     #[inline]
-    pub(crate) fn block_key(&self, source: Source) -> usize {
+    pub fn block_key(&self, source: Source) -> usize {
         match self.sources[source.0 as usize].block {
             None => 0,
             Some(block) => Arc::as_ptr(block) as usize,

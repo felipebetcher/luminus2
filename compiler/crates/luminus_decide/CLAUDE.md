@@ -19,9 +19,13 @@ into the problem and checks the certificate (`luminus_terms`,
   rounding.
 - `search`: the branches above it, a loop over a stack. It splits
   lazily on a difference or a guard that the values break, and writes
-  the certificate in preorder as it goes. Then `cut` drops the steps
-  the rules do not read (`luminus_rules`, `reach`), which it would
-  refuse, and numbers again the facts and the products kept.
+  the certificate in preorder as it goes. Each fact derived keeps the
+  splits it rests on, and a branch that ends at a conflict reading no
+  fact of the innermost split takes the search back past it, its other
+  branch never taken (conflict-directed backjumping). Then `unsplit`
+  makes each such split its one branch, and `cut` drops the steps the
+  rules do not read (`luminus_rules`, `reach`), which it would refuse,
+  and numbers again the facts and the products kept.
 - `products`: where the values found give a product another value than
   that of its factors, the facts of products, read off the problem, are
   derived at the root as `Multiply` steps after `Product` steps that name

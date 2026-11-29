@@ -26,6 +26,12 @@
 //! - the pairs of numbers the closure asks the arithmetic of, each asked
 //!   of the one problem of the question, at a number of calls and at
 //!   twice it, within steps that grow as the pairs do;
+//! - a chain of facts over as many atoms, each found among the atoms of
+//!   its key and compared with none, at a number of atoms and at twice
+//!   it, within steps that grow as the atoms do;
+//! - as many guarded facts the goal does not read, each split on once,
+//!   at a number of them and at twice it, within operations that grow
+//!   as they do;
 //! - two definitions of one cycle, one under a larger budget that grows
 //!   the stack and one refused for the stack, the same in either order.
 //!
@@ -493,5 +499,63 @@ fn the_pairs_the_closure_asks_are_asked_of_one_problem() {
             ..Limits::default()
         };
         assert_eq!(diagnostics_within("pairs", &text, limits), 1, "{count}");
+    }
+}
+
+#[test]
+fn the_atoms_of_a_problem_are_found_by_their_keys() {
+    // `g(a_i)` and `g(a_j)` are two atoms whose keys differ, the call at
+    // two variables (`luminus_conversion`, `atom_keys.rs`), so each new
+    // atom is compared by conversion with none: the steps grow as the
+    // atoms do, under 80,000 at 64 and 120,000 at 128. Compared with every
+    // atom of its sort before it, in each reading of the hypotheses, the
+    // atoms cost `n^2`, past 168,000 steps at 128.
+    for count in [64_u64, 128] {
+        let binders: Vec<String> = (0..count)
+            .map(|at| format!("a{at}: Natural"))
+            .chain((1..count).map(|at| format!("l{at}: g(a{}) < g(a{at})", at - 1)))
+            .collect();
+        let text = format!(
+            "external g: function (x: Natural) -> Natural;\n\
+             atoms = function ({}) -> g(a0) < g(a{}) {{ _ }};\n",
+            binders.join(", "),
+            count - 1
+        );
+        let limits = Limits {
+            steps: 1_000 * count + 40_000,
+            ..Limits::default()
+        };
+        assert_eq!(diagnostics_within("atoms", &text, limits), 0, "{count}");
+    }
+}
+
+#[test]
+fn a_split_no_conflict_reads_is_taken_once() {
+    // Each `e_i` holds for `c_i < d_i` and for `c_i >= d_i`, so the search
+    // splits on the guard of each and finds both sides possible; only `r`
+    // and the goal refute. No conflict reads a split on an `e_i`, so its
+    // second branch is never taken (`luminus_decide`, `search.rs`, Back to
+    // the split the conflict read): the operations grow as the guards
+    // do, under 64 at 16 and 128 at 32. Taken, the branches are `2^n`.
+    for count in [16_u64, 32] {
+        let mut binders = vec!["x: Natural".to_owned(), "y: Natural".to_owned()];
+        for at in 0..count {
+            binders.push(format!("c{at}: Natural"));
+            binders.push(format!("d{at}: Natural"));
+            binders.push(format!(
+                "e{at}: truncated_difference(c{at}, d{at}) + truncated_difference(d{at}, c{at}) == 1"
+            ));
+        }
+        binders.push("r: truncated_difference(x, y) == 0".to_owned());
+        let text = format!(
+            "guards = function ({}) -> x <= y {{ _ }};\n",
+            binders.join(", ")
+        );
+        let limits = Limits {
+            operations: 4 * count,
+            splits: 0,
+            ..Limits::default()
+        };
+        assert_eq!(diagnostics_within("guards", &text, limits), 0, "{count}");
     }
 }

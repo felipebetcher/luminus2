@@ -112,13 +112,26 @@
 //! one term. A shape reads a mention by its member alone, so a value is
 //! one with an atom of its shape that a comparison as written shows one
 //! with it, which opens nothing (`ByShape`). A value whose shapes are
-//! new is opened as far as the steps above open it, and that form is
-//! compared, by conversion as it stands, with the opened form of each
-//! atom of its sort before it: two atoms that convert are one
-//! (`language/proofs.md`, Decided arithmetic, Terms), which no shape
-//! says of two values written apart, and opening keeps what converts. A
-//! value is read once a shape too (`Reader::read`): the same call
-//! written in two hypotheses is read once.
+//! new is opened as far as the steps above open it, and two atoms that
+//! convert are one (`language/proofs.md`, Decided arithmetic, Terms),
+//! which no shape says of two values written apart: at the extent of
+//! decided arithmetic it is given its key (`atom_keys.rs`), which two
+//! atoms that convert share, and its opened form is compared, by
+//! conversion as it stands, with the atoms of its key alone, and with
+//! each whose key met an unknown, in the order they were met. At the
+//! extent of conversion, whose readings hold a few atoms, it is
+//! compared with each atom of its sort. A value is read once a shape
+//! too (`Reader::read`): the same call written in two hypotheses is
+//! read once.
+//!
+//! **Two forms that differ by their sums.** Atoms made one add their
+//! coefficients, so the constant of a linear form and the sum of the
+//! coefficients of its atoms do not depend on which atoms are one.
+//! `linear_one` reads both values first with no atom compared
+//! (`Reader::identifies`), and two whose sums differ are not one form:
+//! a value compared with a variable, as a `match` abstracts its
+//! scrutinee (`luminus_typing`, `quote_abstracting`), reads its atoms
+//! and compares none.
 //!
 //! **A reading kept open** (`HeldReading`): one question's hypotheses
 //! are read into one problem as they come, each once, and a goal is
@@ -130,18 +143,23 @@
 //! open over its hypotheses and its goal, so the two read one problem.
 //!
 //! Time: O(the heads read); a value met again as an atom its shape and
-//! a comparison as written with each atom of that shape, a new atom one
-//! comparison of opened forms with each atom of its sort met before,
-//! once in a reading; a product O(the monomials of one times those of
-//! the other), a truncated difference O(the facts made), and a function
-//! read by cases at most four cases. Taking back is O(what was read
-//! since the mark). Space: the problem, the atoms and the shapes.
+//! a comparison as written with each atom of that shape; a new atom, at
+//! the extent of decided arithmetic, its key and one comparison of
+//! opened forms with each atom of its key and each whose key met an
+//! unknown, and at the extent of conversion one with each atom of its
+//! sort met before, once in a reading; a product O(the monomials of
+//! one times those of the other), a truncated difference O(the facts
+//! made), and a function read by cases at most four cases. `linear_one`
+//! reads each value twice where their sums agree. Taking back is O(what
+//! was read since the mark). Space: the problem, the atoms, the shapes
+//! and the keys.
 
 use luminus_structures::{Integer, Rational};
 use luminus_terms::arithmetic::{Form, Guarded, Problem};
 use luminus_terms::{FractionLaw, Known, LawKind, Operation, Stating};
 use luminus_work::for_rules::WorkForRules;
 
+use crate::atom_keys::{AtomKey, AtomKeys};
 use crate::goals::GoalHead;
 use crate::judgment::Bound;
 use crate::layer::{Aside, Converting};
@@ -263,6 +281,8 @@ pub struct HeldMark {
     depth: bool,
     atoms: usize,
     atoms_met: usize,
+    keyed: usize,
+    unkeyed: usize,
     read: usize,
     products_read: usize,
     made: usize,
@@ -308,6 +328,8 @@ impl HeldReading {
             depth: reading.depth,
             atoms: reader.atoms.len(),
             atoms_met: reader.atoms_met.len(),
+            keyed: reader.keyed.len(),
+            unkeyed: reader.unkeyed.len(),
             read: reader.read.len(),
             products_read: reader.products.len(),
             made: reader.made.len(),
@@ -337,6 +359,8 @@ impl HeldReading {
         reading.depth = mark.depth;
         reader.atoms.truncate(mark.atoms);
         reader.atoms_met.truncate(mark.atoms_met);
+        reader.keyed.truncate(mark.keyed);
+        reader.unkeyed.truncate(mark.unkeyed);
         reader.read.truncate(mark.read);
         reader.products.truncate(mark.products_read);
         reader.made.truncate(mark.made);
@@ -507,6 +531,16 @@ struct Reader {
     /// The goal is read: an `Equal` of two fractions is read only where
     /// its one spelling is.
     goal: bool,
+    /// Whether an atom met is compared with those before it: a reading
+    /// that does not makes each atom met an unknown of its own.
+    identifies: bool,
+    /// The key of each value a key was asked of (`atom_keys.rs`).
+    keys: Box<AtomKeys>,
+    /// The places in `atoms` of the atoms of each key and sort, in the
+    /// order they were met; and those whose key met an unknown, which
+    /// every new atom of their sort is compared with.
+    keyed: ByShape<u32>,
+    unkeyed: Vec<u32>,
 }
 
 /// What a reading found of each value it met, by the shape of the value
@@ -601,11 +635,88 @@ impl Reader {
             fractions: Vec::new(),
             positive: Vec::new(),
             goal: false,
+            identifies: true,
+            keys: Box::default(),
+            keyed: ByShape::default(),
+            unkeyed: Vec::new(),
         }
     }
 }
 
 impl Reader {
+    /// The constant of a polynomial and the sum of the coefficients of
+    /// its atoms, each atom of the `Integer` by its part above zero: what
+    /// making atoms one does not change. None where it has a product or
+    /// an unknown a call stands for.
+    fn sums(&self, polynomial: &Polynomial) -> Option<(Rational, Rational)> {
+        let mut constant = Rational::ZERO;
+        let mut sum = Rational::ZERO;
+        for (monomial, coefficient) in polynomial {
+            match monomial.as_slice() {
+                [] => constant = coefficient.clone(),
+                [unknown] => match self.reading.unknowns.get(*unknown as usize)? {
+                    StandsFor::Natural(_) | StandsFor::Above(_) | StandsFor::Fraction(_) => {
+                        sum = sum.plus(coefficient);
+                    }
+                    StandsFor::Below(_) => {}
+                    StandsFor::Made | StandsFor::Product(_) => return None,
+                },
+                _ => return None,
+            }
+        }
+        Some((constant, sum))
+    }
+
+    /// The places in `atoms` of the atoms of a sort a new atom of a key
+    /// is compared with, in the order they were met: those of its key and
+    /// those whose key met an unknown, or, where its own met one or it
+    /// has none, every atom of its sort. O(those places).
+    fn candidates(&self, key: Option<AtomKey>, sort: Sort) -> Vec<usize> {
+        let Some(AtomKey::Of(key)) = key else {
+            return (0..self.atoms.len())
+                .filter(|&place| self.atoms[place].1 == sort)
+                .collect();
+        };
+        let mut places: Vec<usize> = self
+            .keyed
+            .of((key, sort))
+            .into_iter()
+            .map(|(_, place)| place as usize)
+            .chain(
+                self.unkeyed
+                    .iter()
+                    .map(|&place| place as usize)
+                    .filter(|&place| self.atoms[place].1 == sort),
+            )
+            .collect();
+        places.sort_unstable();
+        places
+    }
+
+    /// The unknowns of a new atom of a sort: one, or two for an atom of
+    /// the `Integer`, `u - v`; the first.
+    fn new_atom(&mut self, met: Value, sort: Sort) -> u32 {
+        match sort {
+            Sort::Natural | Sort::Fraction(_) => self.new_unknown(StandsFor::Natural(met)),
+            Sort::Integer => {
+                let above = self.new_unknown(StandsFor::Above(met));
+                self.new_unknown(StandsFor::Below(met));
+                above
+            }
+        }
+    }
+
+    /// A new atom, with its key where the reading keys its atoms.
+    fn push_atom(&mut self, atom: (Value, Sort, u32, Value), key: Option<AtomKey>) {
+        let place = self.atoms.len() as u32;
+        self.atoms.push(atom);
+        match key {
+            Some(AtomKey::Of(key)) => self.keyed.push((key, atom.1), atom.0, place),
+            Some(AtomKey::MetAnUnknown) => self.unkeyed.push(place),
+            None => {}
+        }
+    }
+
     /// What it read.
     fn reading(self) -> Reading {
         self.reading
@@ -902,6 +1013,25 @@ impl<'s> Converting<'s> {
                     atom == met && of == sort && *read == atom_polynomial(unknown, of)
                 }))
             };
+        // Atoms made one add their coefficients, so the constant of a
+        // form and the sum of the coefficients of its atoms are the same
+        // whichever atoms are one: each value is read first with no atom
+        // compared, and two whose sums differ are not one form.
+        let mut unmatched = Box::new(Reader::new(None));
+        unmatched.extent = reader.extent;
+        unmatched.identifies = false;
+        unmatched.fractions.clone_from(&reader.fractions);
+        let (Ok(one), Ok(other)) = (
+            self.read_number(&mut unmatched, left, sort)?,
+            self.read_number(&mut unmatched, right, sort)?,
+        ) else {
+            return Ok(None);
+        };
+        if let (Some(one), Some(other)) = (unmatched.sums(&one), unmatched.sums(&other))
+            && one != other
+        {
+            return Ok(Some(false));
+        }
         let Ok(one) = self.read_number(&mut reader, left, sort)? else {
             return Ok(None);
         };
@@ -2101,15 +2231,23 @@ impl<'s> Converting<'s> {
         let fraction = reader.fractions[sort as usize];
         let shape = self
             .evaluating(|machine, work| machine.shape_number(work, &mut reader.atom_shapes, met))?;
-        if let Some(unknown) =
-            self.found_by_shape(&reader.atoms_met, (shape, Sort::Fraction(sort)), met)?
+        if reader.identifies
+            && let Some(unknown) =
+                self.found_by_shape(&reader.atoms_met, (shape, Sort::Fraction(sort)), met)?
         {
             return Ok(Ok(single(unknown)));
         }
-        for &(atom, of, unknown, _) in &reader.atoms {
-            if of != Sort::Fraction(sort) {
-                continue;
-            }
+        let key = match reader.extent {
+            Extent::Whole => Some(self.atom_key(&mut reader.keys, met)?),
+            Extent::Linear { .. } => None,
+        };
+        let candidates = if reader.identifies {
+            reader.candidates(key, Sort::Fraction(sort))
+        } else {
+            Vec::new()
+        };
+        for place in candidates {
+            let (atom, _, unknown, _) = reader.atoms[place];
             match self.atoms_one(reader.extent, atom, met)? {
                 Atoms::One => {
                     reader
@@ -2122,7 +2260,7 @@ impl<'s> Converting<'s> {
             }
         }
         let unknown = reader.new_rational(StandsFor::Fraction(met));
-        reader.atoms.push((met, Sort::Fraction(sort), unknown, met));
+        reader.push_atom((met, Sort::Fraction(sort), unknown, met), key);
         reader
             .atoms_met
             .push((shape, Sort::Fraction(sort)), met, unknown);
@@ -3489,6 +3627,10 @@ impl<'s> Converting<'s> {
         }
         // An atom: the value as it was met, or as a rule gave it, found by
         // its shape as met, then by the shape of what it opens to.
+        if !reader.identifies {
+            let first = reader.new_atom(met, sort);
+            return Ok(Ok(atom_polynomial(first, sort)));
+        }
         let met_shape = self
             .evaluating(|machine, work| machine.shape_number(work, &mut reader.atom_shapes, met))?;
         let mut by_shape = self.found_by_shape(&reader.atoms_met, (met_shape, sort), met)?;
@@ -3503,37 +3645,30 @@ impl<'s> Converting<'s> {
             _ => None,
         };
         let mut found = by_shape;
-        let compared = match found {
-            Some(_) => &[][..],
-            None => &reader.atoms[..],
+        // A value new by its shape is compared by conversion with the
+        // atoms of its key (`atom_keys.rs`).
+        let key = match (found, reader.extent) {
+            (None, Extent::Whole) => Some(self.atom_key(&mut reader.keys, value)?),
+            _ => None,
         };
-        for &(_, of, unknown, opened) in compared {
-            if of != sort {
-                continue;
-            }
-            match self.atoms_one(reader.extent, opened, value)? {
-                Atoms::One => {
-                    found = Some(unknown);
-                    break;
+        if found.is_none() {
+            for place in reader.candidates(key, sort) {
+                let (_, _, unknown, opened) = reader.atoms[place];
+                match self.atoms_one(reader.extent, opened, value)? {
+                    Atoms::One => {
+                        found = Some(unknown);
+                        break;
+                    }
+                    Atoms::Waits => return Ok(Err(Unread)),
+                    Atoms::Two => {}
                 }
-                Atoms::Waits => return Ok(Err(Unread)),
-                Atoms::Two => {}
             }
         }
         let first = match found {
             Some(first) => first,
             None => {
-                let first = match sort {
-                    Sort::Natural | Sort::Fraction(_) => {
-                        reader.new_unknown(StandsFor::Natural(met))
-                    }
-                    Sort::Integer => {
-                        let above = reader.new_unknown(StandsFor::Above(met));
-                        reader.new_unknown(StandsFor::Below(met));
-                        above
-                    }
-                };
-                reader.atoms.push((met, sort, first, value));
+                let first = reader.new_atom(met, sort);
+                reader.push_atom((met, sort, first, value), key);
                 first
             }
         };
@@ -3543,14 +3678,7 @@ impl<'s> Converting<'s> {
                 reader.atoms_met.push((shape, sort), value, first);
             }
         }
-        Ok(Ok(match sort {
-            Sort::Natural | Sort::Fraction(_) => single(first),
-            Sort::Integer => {
-                let mut difference = single(first);
-                add(&mut difference, single(first + 1), &Integer::from(-1));
-                difference
-            }
-        }))
+        Ok(Ok(atom_polynomial(first, sort)))
     }
 }
 
@@ -4176,4 +4304,64 @@ fn half(reader: &mut Reader, whole: Form) -> u32 {
     );
     reader.source = source;
     unknown
+}
+
+impl<'s> Converting<'s> {
+    /// The key of a value a head of a number system reads
+    /// (`atom_keys.rs`): its linear form, read as conversion reads it
+    /// (`linear_one`), over the keys of its atoms, each atom by its key
+    /// and the part of it read. One atom alone is its own key; a form the
+    /// linear reading does not make of atoms alone, as a product of two
+    /// atoms, is the one key `Arithmetic`. None where the reading or a
+    /// key meets an unknown. O(what the reading reads) beside the keys of
+    /// the atoms.
+    pub(crate) fn linear_key(
+        &mut self,
+        keys: &mut AtomKeys,
+        value: Value,
+    ) -> Result<Option<u32>, Wrong> {
+        let mut reader = Reader::new(None);
+        reader.extent = Extent::Linear { opens: true };
+        let Some(sort) = self.linear_sort(&mut reader, value)? else {
+            return Ok(Some(keys.arithmetic()));
+        };
+        let Ok(polynomial) = self.read_number(&mut reader, value, sort)? else {
+            return Ok(None);
+        };
+        // Each unknown the part of an atom it reads: the whole, or the
+        // part above or below zero of an integer.
+        let mut parts: Map<u32, (Value, u8)> = Map::default();
+        for &(_, of, first, opened) in &reader.atoms {
+            if let Sort::Integer = of {
+                parts.insert(first, (opened, 1));
+                parts.insert(first + 1, (opened, 2));
+            } else {
+                parts.insert(first, (opened, 0));
+            }
+        }
+        let mut constant = Rational::ZERO;
+        let mut terms: Vec<(u32, u8, Rational)> = Vec::with_capacity(polynomial.len());
+        for (monomial, coefficient) in &polynomial {
+            match monomial.as_slice() {
+                [] => constant = coefficient.clone(),
+                [unknown] => {
+                    let Some(&(atom, part)) = parts.get(unknown) else {
+                        return Ok(Some(keys.arithmetic()));
+                    };
+                    // An atom the reading reads as a number of its own,
+                    // as a product of two atoms, is no key of its own.
+                    let atom = self.evaluating(|machine, work| machine.force(work, atom))?;
+                    if self.is_arithmetic(atom) {
+                        return Ok(Some(keys.arithmetic()));
+                    }
+                    let Some(key) = self.nested(|check| check.key_of(keys, atom))? else {
+                        return Ok(None);
+                    };
+                    terms.push((key, part, coefficient.clone()));
+                }
+                _ => return Ok(Some(keys.arithmetic())),
+            }
+        }
+        Ok(Some(keys.linear(terms, constant)))
+    }
 }

@@ -64,7 +64,7 @@ pub fn beside(program: &str) -> bool {
 pub const KEPT_OUT: [(&str, &str); 6] = [
     (
         "library/rounding.lus",
-        "four places pass `steps`: each atom new to a problem of arithmetic is compared by conversion with each before it; one passes `space` and two `operations`, not read",
+        "line 2478 passes `space`: the cone of the facts of products, 1,069 bounds over 470 unknowns, shows a few bounds no equality a round and spends the question's operations; the cases after it fill the bytes of the check",
     ),
     ("examples/error.lus", "reaches `library/rounding.lus`"),
     ("library/system.lus", "line 360 passes `steps`, not read"),

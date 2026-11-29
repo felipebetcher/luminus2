@@ -897,7 +897,11 @@ rule that checks a certificate is the one that trims it.
 The checker runs the reading to search and the rule of a decided term
 runs it to check, so nothing of a reading is stored in a term and the
 two cannot read two problems. A closed number is read as what it
-computes to, whatever was computed before, for the same reason. To
+computes to, whatever was computed before, for the same reason. Two
+atoms that convert are one unknown: a reading finds a new atom by its
+shape, then compares it by conversion with the atoms of its key alone
+(`luminus_conversion`, `atom_keys.rs`), a number two atoms that convert
+share, so the problem is the one a comparison with every atom gives. To
 search, a question holds one reading open (`luminus_checker_search`,
 `held.rs`): each hypothesis read once, what the checker states of each
 atom read once, and each goal, and each pair of numbers the closure asks

@@ -25,12 +25,13 @@
 //! Rocq's `lia` reads its atoms into a table the same way as `omega`.
 //! Here an atom is found by its shape (`luminus_conversion`,
 //! `reading.rs`, An atom found; `luminus_values`, `shape.rs`), as
-//! `grind` finds a term, and a value whose shape is new is still
-//! compared by conversion with the atoms of its sort before it, once in
-//! a problem, which `language/proofs.md` asks ("Two atoms of one type
-//! are one unknown when they convert") and no shape says. The problem
-//! is held, so that comparison is made once for the question and not
-//! again for each goal and pair it asks.
+//! `grind` finds a term, and a value whose shape is new by its key
+//! (`luminus_conversion`, `atom_keys.rs`), which two atoms that convert
+//! share, and is compared by conversion with the atoms of its key alone,
+//! once in a problem, which `language/proofs.md` asks ("Two atoms of one
+//! type are one unknown when they convert") and no shape says. The
+//! problem is held, so that comparison is made once for the question
+//! and not again for each goal and pair it asks.
 //!
 //! **The algorithm.** A problem is a reading kept open (`HeldReading`)
 //! and the hypotheses it read, by their place. Each hypothesis given is
@@ -56,8 +57,8 @@
 //! the certificate the rules check (`decided.rs`).
 //!
 //! Time: each hypothesis read once, the reading of a value O(its heads),
-//! each new atom compared by conversion with the atoms of its sort before
-//! it, once in the problem; each goal and each pair asked its own
+//! each new atom keyed and compared by conversion with the atoms of its
+//! key, once in the problem; each goal and each pair asked its own
 //! statement and one search; a pair whose numbers the kept solution
 //! tells apart or one, two lookups and no search; a search of the
 //! problem with no goal each time the problem grew and a pair is asked.

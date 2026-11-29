@@ -11,6 +11,7 @@
 
 pub mod addresses;
 pub mod arithmetic;
+pub mod atom_keys;
 pub mod built;
 pub mod calls;
 pub mod cast;

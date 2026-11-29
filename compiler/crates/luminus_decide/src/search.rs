@@ -15,18 +15,40 @@
 //! and the tableau is shared by all of them: a branch takes back only
 //! the bounds it set.
 //!
+//! **Back to the split the conflict read** (conflict-directed
+//! backjumping: Prosser, "Hybrid algorithms for the constraint
+//! satisfaction problem", Computational Intelligence 1993; the
+//! non-chronological backtracking of GRASP, Marques-Silva and Sakallah
+//! 1999, which every SMT solver's DPLL(T) takes from SAT). Each fact
+//! derived on the path keeps the splits it rests on, the fact a branch
+//! begins with resting on its own split; a conflict reads the splits of
+//! the facts its sum takes. Where a branch ends at a conflict that reads
+//! no fact of the innermost split, the other branch of that split is not
+//! taken: the same sum refutes it. So a split on a guard or a direction
+//! that the conflicts below it never read costs one branch and not two,
+//! and splits the values made on what the goal does not read cost what
+//! they are and not their product. Where both branches ended, what the
+//! two read is what the split reads; where the second read nothing of
+//! its own fact, the second alone.
+//!
 //! The certificate is written as the search goes, in preorder: a split
 //! where it is made, and at the end of a branch the steps that divide
-//! the facts its sum needs divided, the sum and its end. Then the steps
-//! no end reads are cut (`cut`).
+//! the facts its sum needs divided, the sum and its end. A split one of
+//! whose branches alone refutes what is above it is then that branch,
+//! the steps that read the split's fact going with it (`unsplit`), and
+//! the steps no end reads are cut (`cut`).
 //!
 //! Time: each node of the tree is a `check` of the simplex; the nodes are
-//! at most two for each difference and guard on a path, times the
-//! branches on directions that are not whole, finite since each is
-//! bounded, and the cuts of the equalities, at most one for each bound
-//! and set of equalities on a path, each with one side refuted at once. `budget` bounds the operations of the simplex,
-//! and passing it is `Stopped`, never an answer. Space: the tableau, the
-//! facts derived on the path and the certificate.
+//! at most two for each difference and guard on a path that a conflict
+//! below it reads, and one for each other, times the branches on
+//! directions that are not whole, finite since each is bounded, and the
+//! cuts of the equalities, at most one for each bound and set of
+//! equalities on a path, each with one side refuted at once; at each
+//! conflict the union of the splits its facts read, O(the facts times
+//! the depth). `budget` bounds the operations of the simplex, and
+//! passing it is `Stopped`, never an answer. Space: the tableau, the
+//! facts derived on the path with the splits each rests on, and the
+//! certificate.
 
 use luminus_structures::{Integer, Rational};
 use luminus_terms::arithmetic::{Certificate, FactRef, Form, Problem, Step};
@@ -46,15 +68,22 @@ pub enum Answer {
     Stopped,
 }
 
-/// A split whose second branch is still to take.
+/// A split on the path: where its step stands, and its second branch
+/// while it is still to take.
 struct Open {
     /// The bounds as they stood before the split.
     mark: usize,
-    /// The facts derived on the path before the split.
+    /// The facts derived on the path before the split: the fact each
+    /// branch begins with is the next.
     derived: usize,
+    /// The place of its step among the steps.
+    step: usize,
     /// The fact the second branch begins with, and whether it is
-    /// strict.
-    second: (Form, bool),
+    /// strict; none once it is taken.
+    second: Option<(Form, bool)>,
+    /// The splits above it whose facts the end of its first branch read,
+    /// once that branch ended.
+    first_read: Vec<u32>,
 }
 
 /// What the search does next where the bounds hold.
@@ -120,6 +149,9 @@ fn searched(problem: &Problem, budget: u64, guards: &[u32]) -> (Answer, u64) {
         problem,
         tableau: Tableau::new(problem.unknowns, &problem.rational),
         derived: Vec::new(),
+        reads: Vec::new(),
+        unsplit: Vec::new(),
+        second_alone: Vec::new(),
         steps: Vec::new(),
         open: Vec::new(),
         budget,
@@ -158,20 +190,53 @@ fn run(search: &mut Search<'_>, budget: u64) -> Answer {
                 },
             },
         };
+        let mut read = search.reads_of(&conflict);
         search.end(&conflict);
-        // The second branch of the innermost split still open.
-        let Some(open) = search.open.pop() else {
-            return Answer::Refuted(cut(
-                problem,
-                Certificate {
-                    steps: std::mem::take(&mut search.steps),
-                },
-            ));
-        };
-        search.tableau.back_to(open.mark);
-        search.derived.truncate(open.derived);
-        pending = search.derive(open.second);
+        // Back to the innermost split whose fact the branches below it
+        // read: a split no end below it reads is not needed, and its
+        // second branch is not taken (conflict-directed backjumping).
+        loop {
+            let depth = search.open.len().saturating_sub(1) as u32;
+            let Some(mut open) = search.open.pop() else {
+                let steps = std::mem::take(&mut search.steps);
+                let steps = unsplit(problem, steps, &search.unsplit, &search.second_alone);
+                return Answer::Refuted(cut(problem, Certificate { steps }));
+            };
+            let reads_it = read.binary_search(&depth).is_ok();
+            match open.second.take() {
+                Some(second) if reads_it => {
+                    read.retain(|&split| split != depth);
+                    open.first_read = std::mem::take(&mut read);
+                    search.tableau.back_to(open.mark);
+                    search.derived.truncate(open.derived);
+                    search.reads.truncate(open.derived);
+                    search.open.push(open);
+                    pending = search.derive(second, vec![depth]);
+                    break;
+                }
+                // The first branch refutes what is above the split alone:
+                // the split goes, and its branch stands in its place
+                // (`unsplit`).
+                Some(_) => search.unsplit.push(open.step),
+                // Both branches ended: what the two read, but the split;
+                // where the second did not read its fact, the second
+                // alone.
+                None if reads_it => {
+                    read.retain(|&split| split != depth);
+                    read = united(&read, &open.first_read);
+                }
+                None => search.second_alone.push(open.step),
+            }
+        }
     }
+}
+
+/// The union of two sorted sets of splits.
+fn united(one: &[u32], other: &[u32]) -> Vec<u32> {
+    let mut all: Vec<u32> = one.iter().chain(other).copied().collect();
+    all.sort_unstable();
+    all.dedup();
+    all
 }
 
 struct Search<'p> {
@@ -181,6 +246,13 @@ struct Search<'p> {
     tableau: Tableau,
     /// The facts derived on the path, as the certificate numbers them.
     derived: Vec<Form>,
+    /// The splits on the path whose facts each derived fact rests on,
+    /// by their depth, sorted.
+    reads: Vec<Vec<u32>>,
+    /// The places of the splits whose second branch was not taken, and
+    /// of those whose second branch did not read the fact it begins with.
+    unsplit: Vec<usize>,
+    second_alone: Vec<usize>,
     steps: Vec<Step>,
     open: Vec<Open>,
     /// The operations the search may make, and those the cone of
@@ -251,12 +323,15 @@ impl Search<'_> {
             ) {
                 return self.guard_times(*fact, &guarded.guards[0], divisor, term);
             }
+            let read = self.reads_of_facts(&given);
             self.steps.push(Step::Use {
                 guarded: index as u32,
                 guards: given,
             });
             let first = self.derived.len();
             self.derived.extend(guarded.terms.iter().cloned());
+            self.reads
+                .extend(std::iter::repeat_n(read, guarded.terms.len()));
             for (offset, term) in guarded.terms.iter().enumerate() {
                 let reason = FactRef::Derived((first + offset) as u32);
                 if let Some(conflict) = self.tableau.assert(term, reason, false, false) {
@@ -350,13 +425,16 @@ impl Search<'_> {
             right: FactRef::NonNegative(divisor),
         });
         let multiplied = term.plus(&Form::unknown(divisor).times(&below.negated()));
+        let read = self.reads_of_facts(&[fact]);
         self.derived.push(multiplied);
+        self.reads.push(read.clone());
         if below.is_positive() {
             let at = FactRef::Derived(self.derived.len() as u32 - 1);
             self.steps.push(Step::Add {
                 parts: vec![(at, Integer::ONE), (FactRef::NonNegative(divisor), below)],
             });
             self.derived.push(term.clone());
+            self.reads.push(read);
         }
         let reason = FactRef::Derived(self.derived.len() as u32 - 1);
         match self.tableau.assert(term, reason, false, false) {
@@ -402,24 +480,54 @@ impl Search<'_> {
     /// Opens two branches, and enters the first: each a fact derived,
     /// strict or not.
     fn branch(&mut self, first: (Form, bool), second: (Form, bool)) -> Next {
+        let depth = self.open.len() as u32;
         self.open.push(Open {
             mark: self.tableau.mark(),
             derived: self.derived.len(),
-            second,
+            step: self.steps.len() - 1,
+            second: Some(second),
+            first_read: Vec::new(),
         });
-        match self.derive(first) {
+        match self.derive(first, vec![depth]) {
             Some(conflict) => Next::Conflict(conflict),
             None => Next::Made,
         }
     }
 
-    /// A fact derived on the path, and whether it is strict, asserted.
-    fn derive(&mut self, (fact, strict): (Form, bool)) -> Option<Vec<(Reason, Rational)>> {
+    /// A fact derived on the path, and whether it is strict, asserted,
+    /// with the splits it rests on.
+    fn derive(
+        &mut self,
+        (fact, strict): (Form, bool),
+        read: Vec<u32>,
+    ) -> Option<Vec<(Reason, Rational)>> {
         let reason = FactRef::Derived(self.derived.len() as u32);
         let rational = self.problem.of_rationals(&fact);
         let conflict = self.tableau.assert(&fact, reason, rational, strict);
         self.derived.push(fact);
+        self.reads.push(read);
         conflict
+    }
+
+    /// The splits facts rest on, sorted.
+    fn reads_of_facts(&self, facts: &[FactRef]) -> Vec<u32> {
+        let mut read = Vec::new();
+        for fact in facts {
+            if let FactRef::Derived(index) = fact
+                && let Some(rests) = self.reads.get(*index as usize)
+            {
+                read.extend_from_slice(rests);
+            }
+        }
+        read.sort_unstable();
+        read.dedup();
+        read
+    }
+
+    /// The splits the facts of a conflict rest on, sorted.
+    fn reads_of(&self, conflict: &[(Reason, Rational)]) -> Vec<u32> {
+        let facts: Vec<FactRef> = conflict.iter().map(|(reason, _)| reason.fact).collect();
+        self.reads_of_facts(&facts)
     }
 
     /// Ends a branch at the sum of the facts of a conflict.
@@ -463,6 +571,7 @@ impl Search<'_> {
                         by: by.clone(),
                     });
                     self.derived.push(Form::default());
+                    self.reads.push(Vec::new());
                     FactRef::Derived(self.derived.len() as u32 - 1)
                 }
             };
@@ -474,6 +583,7 @@ impl Search<'_> {
         }
         self.steps.push(Step::Add { parts });
         self.derived.push(Form::default());
+        self.reads.push(Vec::new());
         self.steps.push(Step::End {
             fact: FactRef::Derived(self.derived.len() as u32 - 1),
         });
@@ -519,6 +629,139 @@ fn derives(problem: &Problem, step: &Step) -> usize {
             .map_or(0, |guarded| guarded.terms.len()),
         Step::Split { .. } | Step::Differ { .. } | Step::End { .. } | Step::Product { .. } => 0,
     }
+}
+
+/// The steps of a search with each split one of whose branches alone
+/// refutes what is above it made that branch: its first where the
+/// search did not take its second (`unsplit`), its second where the
+/// second did not read the fact it begins with (`second_alone`). The
+/// split's fact is then no fact, and a step that reads it, which no end
+/// reads, goes with what it derives. Each fact on a path is numbered
+/// again. A loop over the steps with a stack of the second branches
+/// still to read. O(the steps). Steps that do not stand are given back
+/// as they are, for the rules to refuse.
+fn unsplit(
+    problem: &Problem,
+    steps: Vec<Step>,
+    unsplit: &[usize],
+    second_alone: &[usize],
+) -> Vec<Step> {
+    if unsplit.is_empty() && second_alone.is_empty() {
+        return steps;
+    }
+    // How many branches follow each split as written: one where its
+    // second was not taken.
+    let mut first_alone = vec![false; steps.len()];
+    for &at in unsplit {
+        first_alone[at] = true;
+    }
+    let mut last_alone = vec![false; steps.len()];
+    for &at in second_alone {
+        last_alone[at] = true;
+    }
+    // Past the end of the first branch of a split as written.
+    let first_branch_end = |from: usize| -> usize {
+        let mut branches = 1usize;
+        let mut at = from + 1;
+        while at < steps.len() {
+            match steps[at] {
+                Step::Split { .. } | Step::Differ { .. } if !first_alone[at] => branches += 1,
+                Step::End { .. } => {
+                    branches -= 1;
+                    if branches == 0 {
+                        return at + 1;
+                    }
+                }
+                _ => {}
+            }
+            at += 1;
+        }
+        steps.len()
+    };
+    let mut kept = Vec::with_capacity(steps.len());
+    // The new number of each fact on the path, none for one that goes.
+    let mut facts: Vec<Option<u32>> = Vec::new();
+    let mut count = 0u32;
+    // The second branches still to read: the path and the count before
+    // their split.
+    let mut waiting: Vec<(usize, u32)> = Vec::new();
+    let renamed = |facts: &[Option<u32>], fact: FactRef| -> Option<FactRef> {
+        Some(match fact {
+            FactRef::Derived(index) => FactRef::Derived((*facts.get(index as usize)?)?),
+            other => other,
+        })
+    };
+    let mut at = 0;
+    while at < steps.len() {
+        let step = &steps[at];
+        match step {
+            Step::Split { .. } | Step::Differ { .. } if first_alone[at] => facts.push(None),
+            Step::Split { .. } | Step::Differ { .. } if last_alone[at] => {
+                facts.push(None);
+                at = first_branch_end(at);
+                continue;
+            }
+            Step::Split { .. } | Step::Differ { .. } => {
+                kept.push(step.clone());
+                waiting.push((facts.len(), count));
+                facts.push(Some(count));
+                count += 1;
+            }
+            Step::End { fact } => {
+                let Some(fact) = renamed(&facts, *fact) else {
+                    return steps;
+                };
+                kept.push(Step::End { fact });
+                if let Some((length, before)) = waiting.pop() {
+                    facts.truncate(length);
+                    count = before;
+                    facts.push(Some(count));
+                    count += 1;
+                }
+            }
+            Step::Product { .. } => kept.push(step.clone()),
+            _ => {
+                let rename = |fact: &FactRef| renamed(&facts, *fact);
+                let read = match step {
+                    Step::Add { parts } => parts
+                        .iter()
+                        .map(|(fact, multiplier)| Some((rename(fact)?, multiplier.clone())))
+                        .collect::<Option<_>>()
+                        .map(|parts| Step::Add { parts }),
+                    Step::Divide { fact, by } => rename(fact).map(|fact| Step::Divide {
+                        fact,
+                        by: by.clone(),
+                    }),
+                    Step::Use { guarded, guards } => guards
+                        .iter()
+                        .map(rename)
+                        .collect::<Option<_>>()
+                        .map(|guards| Step::Use {
+                            guarded: *guarded,
+                            guards,
+                        }),
+                    Step::Multiply { left, right } => match (rename(left), rename(right)) {
+                        (Some(left), Some(right)) => Some(Step::Multiply { left, right }),
+                        _ => None,
+                    },
+                    other => Some(other.clone()),
+                };
+                let made = derives(problem, step);
+                match read {
+                    Some(step) => {
+                        kept.push(step);
+                        for _ in 0..made {
+                            facts.push(Some(count));
+                            count += 1;
+                        }
+                    }
+                    None => facts.extend(std::iter::repeat_n(None, made)),
+                }
+            }
+        }
+        at += 1;
+    }
+    kept
 }
 
 /// Where the subtree that begins at each step ends.

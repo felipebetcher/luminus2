@@ -356,6 +356,10 @@ const DECIDERS: &[Decider] = &[
                 "whether the type of a value that waits has one value",
             ),
             (
+                "luminus_conversion/src/atom_keys.rs method waited_kind",
+                "what the value a `match` waits on is to its key, by its type",
+            ),
+            (
                 "luminus_conversion/src/class.rs method selected_class",
                 "the sort of a type that waits",
             ),
@@ -484,6 +488,10 @@ const DECIDERS: &[Decider] = &[
             (
                 "luminus_conversion/src/convert.rs method opened_side",
                 "a side of a comparison opened: conversion's own step",
+            ),
+            (
+                "luminus_conversion/src/atom_keys.rs method opened_for_key",
+                "a value opened as conversion opens it, for its key",
             ),
             (
                 "luminus_conversion/src/computation.rs method match_node",

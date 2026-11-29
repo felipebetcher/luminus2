@@ -18,9 +18,13 @@
 //! variables of its row, each times its coefficient, sum to a constant
 //! below zero, which is a Farkas combination of those facts.
 //!
-//! Time: a pivot is O(the rows times the terms of a row), each an
-//! operation on rationals; `check` makes pivots by Bland's rule, which
-//! ends. Space: the tableau, a row for each basic variable.
+//! Time: a pivot is O(the terms of each row that holds the entering
+//! variable, and the terms of its own row for each), each an operation
+//! on rationals: a row added to is read once into the place of each of
+//! its terms (`Tableau::places`), so each term added finds its own in
+//! one look; `check` makes pivots by Bland's rule, which ends. A new
+//! slack's row is made the same way. Space: the tableau, a row for each
+//! basic variable, and one place for each variable.
 
 use luminus_structures::Map;
 use luminus_structures::{Integer, Rational};
@@ -158,11 +162,14 @@ pub(crate) struct Tableau {
     row_of: Vec<Option<usize>>,
     rows: Vec<Row>,
     trail: Vec<Trail>,
-    /// The operations the pivots made, each term a pivot touches costing
-    /// the product of the words of its two numbers and the terms of the
-    /// row it is added to: what a pivot costs grows with the numbers and
-    /// the rows, so this, and not the count of pivots, is what a budget
-    /// bounds.
+    /// The place of each variable among the terms of the row a pivot
+    /// adds to, while it adds: none for one the row does not hold.
+    places: Vec<Option<u32>>,
+    /// The operations the pivots made: each row a pivot adds to costs its
+    /// terms, read once into `places`, and each term added the product of
+    /// the words of its two numbers. What a pivot costs grows with the
+    /// numbers and the rows, so this, and not the count of pivots, is
+    /// what a budget bounds.
     pub(crate) operations: u64,
 }
 
@@ -182,6 +189,7 @@ impl Tableau {
             row_of: vec![None; count],
             rows: Vec::new(),
             trail: Vec::new(),
+            places: Vec::new(),
             operations: 0,
         };
         for unknown in 0..unknowns {
@@ -293,6 +301,9 @@ impl Tableau {
         // A new slack, basic, its row the form over the nonbasic
         // variables.
         let variable = self.values.len();
+        if self.places.len() < variable {
+            self.places.resize(variable, None);
+        }
         let mut row: Vec<(usize, Rational)> = Vec::new();
         let mut value = Delta::ZERO;
         for (unknown, coefficient) in &normal {
@@ -301,13 +312,19 @@ impl Tableau {
             value = value.plus(&self.values[unknown].times(&coefficient));
             match self.row_of[unknown] {
                 Some(at) => {
-                    for (other, of_other) in self.rows[at].terms.clone() {
-                        add_term(&mut row, other, &coefficient.times(&of_other));
+                    for (other, of_other) in &self.rows[at].terms {
+                        added(
+                            &mut row,
+                            &mut self.places,
+                            *other,
+                            coefficient.times(of_other),
+                        );
                     }
                 }
-                None => add_term(&mut row, unknown, &coefficient),
+                None => added(&mut row, &mut self.places, unknown, coefficient),
             }
         }
+        unplaced(&mut row, &mut self.places);
         self.slacks.insert(normal.clone(), variable);
         self.slack_forms.push(normal);
         self.lower.push(None);
@@ -628,6 +645,9 @@ impl Tableau {
         };
         self.row_of[basic] = None;
         self.row_of[entering] = Some(at);
+        if self.places.len() < self.values.len() {
+            self.places.resize(self.values.len(), None);
+        }
         for other in 0..self.rows.len() {
             if other == at {
                 continue;
@@ -639,32 +659,47 @@ impl Tableau {
             else {
                 continue;
             };
-            let (_, of) = self.rows[other].terms.swap_remove(place);
-            for (variable, by) in &terms {
-                let row = &mut self.rows[other].terms;
-                self.operations += (of.words() * by.words() + row.len()) as u64;
-                add_term(row, *variable, &of.times(by));
+            let row = &mut self.rows[other].terms;
+            let (_, of) = row.swap_remove(place);
+            // Each term of the row by its variable, so each term added
+            // finds its own in one look.
+            self.operations += row.len() as u64;
+            for (place, (variable, _)) in row.iter().enumerate() {
+                self.places[*variable] = Some(place as u32);
             }
+            for (variable, by) in &terms {
+                self.operations += (of.words() * by.words()) as u64;
+                added(row, &mut self.places, *variable, of.times(by));
+            }
+            unplaced(row, &mut self.places);
         }
     }
 }
 
-/// Adds a coefficient to a term of a row, dropping a term that comes to
-/// zero.
-fn add_term(row: &mut Vec<(usize, Rational)>, variable: usize, coefficient: &Rational) {
-    match row.iter().position(|(of, _)| *of == variable) {
+/// Adds a coefficient to the term of a variable in a row whose terms
+/// `places` holds the place of: the term is found in one look.
+fn added(
+    row: &mut Vec<(usize, Rational)>,
+    places: &mut [Option<u32>],
+    variable: usize,
+    coefficient: Rational,
+) {
+    match places[variable] {
         Some(place) => {
-            let sum = row[place].1.plus(coefficient);
-            if sum.is_zero() {
-                row.swap_remove(place);
-            } else {
-                row[place].1 = sum;
-            }
+            let term = &mut row[place as usize].1;
+            *term = term.plus(&coefficient);
         }
         None => {
-            if !coefficient.is_zero() {
-                row.push((variable, coefficient.clone()));
-            }
+            places[variable] = Some(row.len() as u32);
+            row.push((variable, coefficient));
         }
     }
+}
+
+/// Clears `places` of a row's terms and drops those that came to zero.
+fn unplaced(row: &mut Vec<(usize, Rational)>, places: &mut [Option<u32>]) {
+    row.retain(|(variable, coefficient)| {
+        places[*variable] = None;
+        !coefficient.is_zero()
+    });
 }

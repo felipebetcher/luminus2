@@ -38,8 +38,10 @@ which holds this layer beneath its own.
   `Equal`, a `match` on a proof, a call the checker runs, a step of an
   address and the allocation it is of, a layout, `rep`, floats, what a type is to a number, the type
   of a call.
-- `reading.rs`, `arithmetic.rs`: the one reader of numbers and the
-  layers of a number.
+- `reading.rs`, `arithmetic.rs`, `atom_keys.rs`: the one reader of
+  numbers, the layers of a number, and the key of an atom, which two
+  atoms that convert share, so a new atom of decided arithmetic is
+  compared by conversion with the atoms of its key alone.
 - `telescope.rs`, `walk.rs`, `class.rs`, `built.rs`, `judgment.rs`,
   `constructors.rs`, `kinds.rs`, `level.rs`, `mentions.rs`, `unify.rs`,
   `known.rs`, `goals.rs`, `sites.rs`, `values_of.rs`: what conversion
