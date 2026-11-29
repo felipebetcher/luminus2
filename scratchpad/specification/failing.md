@@ -381,8 +381,9 @@ where it passed four budgets of 2^28 each, in 21 seconds where it took
     of its sort before it, 200 to 370 of them: in 6143, 392,000
     comparisons in the readings of decided arithmetic. An atom now has a
     key, which two atoms that convert share, and is compared with the
-    atoms of its key alone (`luminus_conversion`, `atom_keys.rs`): 2,400
-    in the same definition, 1,990 of them in the definitions before it.
+    atoms of its key alone (`luminus_conversion`, `atom_keys.rs`): 372
+    in the same definition, to the same point, for its problems of 48
+    to 65 unknowns.
     Conversion's own readings, 1.3 million comparisons, each the
     abstraction of a `match`'s scrutinee comparing a sum with it, now
     read the two sums of coefficients first and compare no atom where
