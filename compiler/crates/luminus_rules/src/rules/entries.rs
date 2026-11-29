@@ -148,6 +148,8 @@ pub(crate) struct Entries {
     rows: Vec<Entry>,
     /// How many rows are of a type and given no value.
     open: usize,
+    /// How many rows stand for a kind not found yet.
+    kinds_open: usize,
     /// The entries given a value while a checkpoint is open, in the
     /// order given: giving it up takes each value back.
     given: Vec<Unknown>,
@@ -222,6 +224,7 @@ impl Entries {
         Self {
             rows: Vec::new(),
             open: 0,
+            kinds_open: 0,
             given: Vec::new(),
             told: Vec::new(),
             kinds_found: Vec::new(),
@@ -238,8 +241,10 @@ impl Entries {
         if self.rows.len() <= at {
             self.rows.resize(at + 1, Entry::GivenUp);
         }
-        if matches!(entry, Entry::Of { .. }) {
-            self.open += 1;
+        match entry {
+            Entry::Of { .. } => self.open += 1,
+            Entry::Kind { .. } => self.kinds_open += 1,
+            Entry::GivenUp => {}
         }
         self.rows[at] = entry;
     }
@@ -316,6 +321,11 @@ impl Entries {
         self.told.truncate(mark.told);
         self.kinds_waiting.truncate(mark.kinds_waiting);
         for (unknown, before) in self.kinds_found.drain(mark.kinds_found..).rev() {
+            if before.is_none()
+                && matches!(self.rows.get(unknown.number()), Some(Entry::Kind { .. }))
+            {
+                self.kinds_open += 1;
+            }
             work.find_kind(unknown, before.map(|(kind, _)| kind));
             if let Some(Entry::Kind { last }) = self.rows.get_mut(unknown.number()) {
                 *last = before.is_some_and(|(_, last)| last);
@@ -327,9 +337,12 @@ impl Entries {
             self.open += 1;
         }
         let made = mark.rows.min(self.rows.len());
+        // A kind made since was found, if at all, since: it is open.
         for row in &mut self.rows[made..] {
-            if matches!(row, Entry::Of { .. }) {
-                self.open -= 1;
+            match row {
+                Entry::Of { .. } => self.open -= 1,
+                Entry::Kind { .. } => self.kinds_open -= 1,
+                Entry::GivenUp => {}
             }
             *row = Entry::GivenUp;
         }
@@ -412,6 +425,10 @@ impl<'s> Check<'s> {
         let before = self.kind_standing(unknown);
         if before == Some((kind, last)) {
             return;
+        }
+        let row = self.entries.row(unknown);
+        if before.is_none() && matches!(row, Entry::Kind { .. }) {
+            self.entries.kinds_open -= 1;
         }
         self.work.find_kind(unknown, Some(kind));
         if let Some(Entry::Kind { last: row }) = self.entries.rows.get_mut(unknown.number()) {
@@ -521,6 +538,12 @@ impl<'s> Check<'s> {
     /// no value. O(1).
     pub fn entries_open(&self) -> usize {
         self.entries.open
+    }
+
+    /// Whether every entry made so far is given a value, or its kind
+    /// found, or given up. O(1).
+    pub(crate) fn all_found(&self) -> bool {
+        self.entries.open == 0 && self.entries.kinds_open == 0
     }
 
     /// Gives up an open entry that no term holds, a question asked of a

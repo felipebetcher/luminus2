@@ -291,9 +291,10 @@ pub(crate) fn block<'s>(
 /// `Check::count_finished`), where the replay reads it as the replay of
 /// the whole definition would: where its block is a part of no statement
 /// of another, so the parts being walked around it stand where they are
-/// walked, and every unknown made so far is solved, so no class it reads
-/// waits. Else it is replayed with a later statement, or where the
-/// definition is whole. O(the sequences open), beside the replay.
+/// walked; the rules replay it only where every unknown made so far is
+/// found, so no class it reads waits. Else it is replayed with a later
+/// statement, or where the definition is whole. O(the sequences open),
+/// beside the replay.
 fn count_finished(check: &mut Elaborator<'_>) {
     if check.limits().tuning.replayed != luminus_rules::Replayed::AtEachStatement {
         return;
@@ -307,9 +308,7 @@ fn count_finished(check: &mut Elaborator<'_>) {
     if sequences != 1 {
         return;
     }
-    let seen = crate::elaboration::solved_so_far(check);
-    let solved = seen.is_some_and(|seen| crate::elaboration::unknowns(check).seen_solved_to(seen));
-    check.count_finished(solved);
+    check.count_finished();
 }
 
 /// A block's statements, then its value: where it is an end of a part in

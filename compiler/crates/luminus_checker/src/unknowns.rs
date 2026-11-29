@@ -52,8 +52,7 @@
 //! made can be reached again. Nothing is put on the trail outside an
 //! attempt.
 
-use luminus_rules::{Comparison, KindQuestion, Owed, Refinement, Value, Woken, Writer};
-use luminus_terms::Read as _;
+use luminus_rules::{Comparison, KindQuestion, Owed, Refinement, Value, Woken};
 use luminus_terms::{Class, Unknown};
 
 use crate::elaboration::Elaborator;
@@ -242,9 +241,6 @@ pub(crate) struct Unknowns<'s> {
     /// A statement ends, so what is woken is taken up even where the run
     /// holds it to the end (`Woken::AtStatementEnd`).
     ending: bool,
-    /// How many unknowns were found solved, or given up, outside every
-    /// attempt: none of them is open again (`solved_so_far`).
-    seen_solved: usize,
 }
 
 impl<'s> Unknowns<'s> {
@@ -259,46 +255,6 @@ impl<'s> Unknowns<'s> {
         self.attempts = 0;
         self.floor = Floor::default();
         self.ending = false;
-        self.seen_solved = self.entries.len();
-    }
-
-    /// Whether every unknown the statement in work made so far is solved,
-    /// a kind found, or given up (`given_up`, the rules' table), where
-    /// no attempt is open: the count of a statement is replayed as it is
-    /// finished only then (`statements.rs`, `count_finished`), so no
-    /// class it reads waits. An unknown found so stays so, since only an
-    /// attempt given up takes a solution back: each is looked at until it
-    /// is, O(1) for each beside the first still open. The answer is how
-    /// far they are, which `seen_solved_to` keeps.
-    pub(crate) fn solved_so_far(
-        &self,
-        writer: &Writer<'_>,
-        given_up: impl Fn(Unknown) -> bool,
-    ) -> Option<usize> {
-        if self.attempts > 0 {
-            return None;
-        }
-        let mut seen = self.seen_solved;
-        while let Some(entry) = self.entries.get(seen) {
-            let entry = &entry.entry;
-            let solved = given_up(entry.unknown)
-                || match entry.role {
-                    Purpose::Kind => writer.kind_found(entry.unknown).is_some(),
-                    _ => writer.solution(entry.unknown).is_some(),
-                };
-            if !solved {
-                break;
-            }
-            seen += 1;
-        }
-        Some(seen)
-    }
-
-    /// Keeps how far the unknowns are found solved (`solved_so_far`),
-    /// and says whether that is all of them.
-    pub(crate) fn seen_solved_to(&mut self, seen: usize) -> bool {
-        self.seen_solved = seen;
-        seen == self.entries.len()
     }
 
     /// Whether what is woken waits for the end of the statement around

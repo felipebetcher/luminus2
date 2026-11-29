@@ -241,15 +241,6 @@ pub(crate) fn start<'s>(check: &mut Elaborator<'s>, statement: Statement<'s>, in
     check.elaboration.start(statement, index);
 }
 
-/// How far the unknowns are solved, read beside the check
-/// (`Unknowns::solved_so_far`), the entries the rules made taken first.
-pub(crate) fn solved_so_far(check: &mut Elaborator<'_>) -> Option<usize> {
-    unknowns(check);
-    let (run, writer) = (&check.elaboration, check.writer());
-    run.unknowns
-        .solved_so_far(writer, |unknown| check.entry_given_up(unknown))
-}
-
 /// Where an unknown stands: the scope of its entry, which is the
 /// rules' (`Check::entry_environment`), named by the innermost binder
 /// of it the walk entered, and where it was made in its statement.

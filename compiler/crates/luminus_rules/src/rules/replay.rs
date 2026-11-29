@@ -607,9 +607,9 @@ impl<'s> Check<'s> {
     }
 
     /// Runs the engine over the statements finished so far, where it can
-    /// read them as the replay of the whole member would: where whoever
-    /// runs the rules has solved every unknown so far (`solved`), no
-    /// attempt is open, and each part being walked around was walked
+    /// read them as the replay of the whole member would: where every
+    /// entry made so far is given a value, its kind found or given up
+    /// (`all_found`), no attempt is open, and each part being walked around was walked
     /// where its rule asked it (`Count::place_early`). It reads each
     /// event once, and stops at the end of a record whose walk is in
     /// work or waits to be taken up, and at a subject no rule took yet,
@@ -617,8 +617,8 @@ impl<'s> Check<'s> {
     /// a later statement, or where the member is whole (`settle`). What the walk
     /// reads is as it was: where the rules blame, and the refinements in
     /// force, which the engine keeps its own of. O(the events read).
-    pub fn count_finished(&mut self, solved: bool) {
-        if !solved || self.attempts > 0 || !self.count.place_early() {
+    pub fn count_finished(&mut self) {
+        if !self.all_found() || self.attempts > 0 || !self.count.place_early() {
             return;
         }
         let mut engine = self
