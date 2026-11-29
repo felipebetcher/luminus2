@@ -240,10 +240,68 @@ from the error and its line alone.
 **A budget passed, LUS9002.** `rounding.lus` 497, 2368, 2478, 4492, 6143,
 6202, 6261, 6321; `system.lus` 360 (and so `stream.lus`, which reaches
 it); `floating.lus` 180; `lanes.lus` 124, 278. Each runs out the default
-budget, about a minute of checking, so `rounding.lus` alone takes five:
-the count is the finding, its cause not read. These files, and
-`error.lus`, which reaches `rounding.lus`, are kept out of a run but the
-closing run (`tests/CLAUDE.md`, Kept out).
+budget, about a minute of checking, so `rounding.lus` alone takes five.
+These files, and `error.lus`, which reaches `rounding.lus`, are kept out
+of a run but the closing run (`tests/CLAUDE.md`, Kept out). The budget
+each passes: `unfoldings` at `rounding.lus` 497 and 4492, `splits` at
+`lanes.lus` 124, `steps` at every other. What was read of each, in
+counts; none is closed yet.
+
+- `rounding.lus` 2368, 2478, 6143, 6202, 6261, 6321 (`steps`): the
+  arithmetic reads the same hypotheses again and again, and each reading
+  compares each atom it meets with every atom met before it by
+  conversion (`luminus_conversion`, `reading.rs`, the end of
+  `read_number_once`, and `convert.rs`, `atoms_compared`). At 2^24
+  steps, the definition of 6143 makes 499 readings, 527 of the
+  definition around it, which spend 11.3 million of its 16.8 million
+  steps, 11.2 million of them in the questions the closure asks the
+  arithmetic of two numbers (`equality.rs`, `numbers_equal` and
+  `numbers_apart`, each a whole question from every hypothesis); its
+  readings compare 356,000 pairs of atoms, of 6,524 pairs, each pair
+  some 55 times. Conversion keeps a pair found one (`memos.rs`,
+  `pairs`) and nothing of a pair found apart, and an attempt given up
+  takes back what it kept, so no reading reuses another's comparisons;
+  and the hypotheses of the 527 readings are 211 lists, every
+  hypothesis read again for each goal. A memo of the pairs found apart,
+  kept across attempts, brings the comparisons' steps from 11.4 to 5.3
+  million and does not end the definition: the comparisons are
+  quadratic in the atoms of each reading. The definition does not end
+  within 2^32 steps either. What is owed: one reading of the hypotheses
+  of a scope, shared by the goals asked of it (the closure's pairs among
+  them, asked of one problem as an incremental SMT solver asks its
+  theory), and atoms found one by an index, not by a comparison with
+  each atom before them.
+- `floating.lus` 180 (`steps`): `widened: f64 = constant
+  to_precision(precision = .Double, x = narrowed).result`, `narrowed`
+  the `constant` of `tenth` narrowed. The constant stays as written
+  (`luminus_count`, `constant.rs`, The part stays as written), so its
+  bits are the declared call read by its equation (`luminus_conversion`,
+  `equation.rs`); evaluation alone does not open that call, so each use
+  of the bits in `value_top` and the functions under it is a value that
+  waits, and the functions computed in binary on it fall to their
+  definitions, in unary: `natural_product(c, x)` with `c` closed and `x`
+  waiting unfolds `c` times, each `natural_sum` opening its second
+  operand though it goes down on the first, which waits; with that
+  operand not opened, `quotient_count` still runs in unary, some 58,000
+  turns of each of two loops in 2^24 steps. Cut: `x: f32` the constant
+  of an `f64`, then `value_top(.Single, bits_of(x)) == ... = _`, which
+  runs out where `x: f32 = 0.1` takes 2 seconds and a narrowed value
+  whose bits are `2` takes 4. Of class (a): what is computed once is
+  computed again at each use, in unary.
+- `lanes.lus` 124 (`splits`): `load_lanes` after `store_lanes` asks
+  `Filled(take(4, drop(4, append(take(4, cells), append(written,
+  drop(8, cells))))))`. The rule of the goal on `drop` is tried before
+  the goal is read at what it computes to, `append(written, drop(8,
+  cells))`, and its condition comes back to a goal that converts with
+  the goal asked (`conditional.rs`, `asked_under`), which then fails and
+  is split by cases on `written`, again under each rule tried: some 130
+  questions of cases where the proof needs none. A goal that is the
+  goal of a rule being decided further out, under the same hypotheses,
+  failed at once (the variant check of tabled resolution) brings it to
+  between 64 and 100. Owed: that check, and the rules of a goal matched
+  at what the goal computes to before the rule of the call as written.
+- `rounding.lus` 497, 4492 (`unfoldings`), `system.lus` 360 and
+  `lanes.lus` 278 (`steps`): not read.
 
 **A proof not found.** `arc.lus` 1253 and `memory.lus` 2330 (LUS3001),
 `bytes.lus` 2344 (LUS3002), `logical.lus` 2158 (LUS2001): the search or

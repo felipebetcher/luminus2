@@ -64,15 +64,18 @@ pub fn beside(program: &str) -> bool {
 pub const KEPT_OUT: [(&str, &str); 6] = [
     (
         "library/rounding.lus",
-        "eight places pass `steps` or `unfoldings`: proofs of arithmetic over `power_of_two` and `field_of`",
+        "six places pass `steps`: each hole reads every hypothesis again and compares each atom with each before it; two pass `unfoldings`, not read",
     ),
     ("examples/error.lus", "reaches `library/rounding.lus`"),
-    ("library/system.lus", "line 360 passes `steps`"),
+    ("library/system.lus", "line 360 passes `steps`, not read"),
     ("library/stream.lus", "reaches `library/system.lus`"),
-    ("examples/floating.lus", "line 180 passes `steps`"),
+    (
+        "examples/floating.lus",
+        "line 180 passes `steps`: a constant's bits wait, and the functions computed on them fall to unary",
+    ),
     (
         "examples/lanes.lus",
-        "line 124 passes `splits` (a rule of a goal not matched at what its goal computes to) and line 278 `steps`",
+        "line 124 passes `splits`: a rule of a goal comes back to its goal, which cases split; line 278 passes `steps`, not read",
     ),
 ];
 
