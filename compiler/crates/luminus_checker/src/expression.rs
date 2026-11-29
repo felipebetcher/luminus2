@@ -72,6 +72,7 @@
 
 use luminus_checker_asking::operands::Operand;
 use luminus_diagnostics::{Code, Message, Value as Named};
+use luminus_rules::Nesting;
 
 use luminus_rules::terms::{Kind, Member, Read, Target};
 use luminus_rules::{
@@ -93,7 +94,6 @@ use crate::tuples::{tuple, tuple_of_its_fields, tuple_type};
 use luminus_checker_report::blame::{blame, text};
 use luminus_checker_report::printer::{constructor_field_signs, field_signs};
 use luminus_checker_state::checker::{Stop, Stopping, node as at_node, token as at_token};
-use luminus_checker_state::layer::Layer;
 use luminus_checker_state::resolve::{Resolved, bare, close_in_scope, resolve, untyped};
 use luminus_checker_state::roles::own;
 use luminus_checker_tokens::called::Which;

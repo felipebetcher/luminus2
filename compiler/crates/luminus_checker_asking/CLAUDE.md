@@ -36,7 +36,7 @@ What is written about a module is in the `//!` header of its file.
   the paths, kept, following a written variable or opened, and the calls
   are made; a step that cannot wait reads through one door
   (`where_it_stands`), which keeps each part the reading rests on; a
-  comparison as it stands is that door (`Checker::converts_as_it_stands`,
+  comparison as it stands is that door (`Asking::converts_where_it_stands`,
   over the rules' three answers, `AsItStands`), and one where a part
   that differs opens is `converts_with_parts_open`; a reading that
   refused for an unknown rested on it (`refusing_where_it_stands`), and

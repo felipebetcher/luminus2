@@ -69,7 +69,7 @@ pub(super) fn facts_answering(
         }
         // One that says what another says is the same fact again.
         for &(_, other, _) in &answering {
-            if check.converts_as_it_stands(other, held)? {
+            if check.converts_where_it_stands(other, held)? {
                 continue 'facts;
             }
         }
@@ -78,7 +78,7 @@ pub(super) fn facts_answering(
     // Where some fact converts, those answer, as tokens do (`answering`).
     let mut converting = Vec::with_capacity(answering.len());
     for &(value, held, target) in &answering {
-        if check.converts_as_it_stands(held, target)? {
+        if check.converts_where_it_stands(held, target)? {
             converting.push((value, held, target));
         }
     }
@@ -111,7 +111,7 @@ pub(super) fn fact_found(
     let Some((value, held, target)) = answering_fact(check, node, asked)? else {
         return Ok(Found::Missing(None));
     };
-    if check.converts_as_it_stands(held, target)? {
+    if check.converts_where_it_stands(held, target)? {
         return Ok(Found::Fact(value));
     }
     if !moves {
@@ -151,7 +151,7 @@ pub(crate) fn fact(
     let Some((value, held, target)) = answering_fact(check, node, &asked)? else {
         return Ok(false);
     };
-    if !check.converts_as_it_stands(held, target)? {
+    if !check.converts_where_it_stands(held, target)? {
         return Ok(false);
     }
     let tried = luminus_checker_state::checker::attempt(check, |check| {

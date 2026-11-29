@@ -74,6 +74,7 @@
 //! solution wakes is what waited on it, with no scan of what sleeps.
 
 use luminus_diagnostics::{Code, Message, Value as Named};
+use luminus_rules::Nesting;
 use luminus_rules::terms::{Class, Known, Read as _, Unknown};
 use luminus_rules::{
     Blocked, Conversion, EliminationShape, Environment, Escape, Expected, Fitted, GoalHead, GoesOn,
@@ -84,7 +85,7 @@ use luminus_rules::{
 use crate::layer::Asking;
 use luminus_checker_report::blame::{blame, open_message, open_section};
 use luminus_checker_state::checker::{Stop, Stopping};
-use luminus_checker_state::layer::Layer;
+use luminus_checker_state::layer::CheckerLayer;
 use luminus_checker_state::unknowns::{Purpose, Waiting, Waits};
 use luminus_names::names::{At, Place};
 use luminus_structures::Map;
@@ -2302,7 +2303,7 @@ pub fn unknown_at(
 /// of the head).
 pub fn answers(check: &mut Asking<'_>, type_: Value, opens: bool) -> Stopping<bool> {
     let decided = check.state.decided();
-    let read = check.goal_head(
+    let read = check.read_goal_head(
         type_,
         &mut |check, function| {
             if !opens {

@@ -7,12 +7,19 @@
 //!
 //! **Code of a layer above.** A function below that runs code of a layer
 //! above, as an attempt, a walk elsewhere or a level that nests, is
-//! generic over the layer it is given (`Layer`), and hands the code that
-//! layer back; it reaches the bottom through `Layer::checker`. So a layer
+//! generic over the layer it is given (`CheckerLayer`), and hands the code that
+//! layer back; it reaches the bottom through `CheckerLayer::checker`. So a layer
 //! below names no layer above, and code above is run with all it holds.
 //!
+//! **One name for each.** A call on a layer takes the first method of its
+//! name it can see down the chain of dereference, past one private to a
+//! crate it is not in. So what every layer says of its own fields is one
+//! trait (`OwnFields`), which `layer!` chains with the layer below, and
+//! no layer has a method of the name of another's
+//! (`luminus_cli/tests/structure.rs`, `CHAIN`).
+//!
 //! **An attempt.** Each layer marks, keeps and takes back its own fields
-//! (`Layer::mark`), naming each field and how it comes back, so a field
+//! (`OwnFields::mark_own`, chained by `CheckerLayer::mark`), naming each field and how it comes back, so a field
 //! added does not compile until its layer says; the mark of a layer is
 //! its own with the mark of the layer below. An attempt marks the layer
 //! it is given, which is all its code can change. O(the fields of the
@@ -37,12 +44,22 @@ impl<L> Reaches<L> for L {
 
 /// A layer of the checker: it drives the rules, holds the `Checker` at
 /// its bottom, and marks its own state with that of the layers below.
-pub trait Layer<'s>: luminus_rules::Driver<'s> + Sized {
+/// It is a layer of the rules' too (`luminus_rules::Layer`), so a walk
+/// that nests runs on the one stack of the check (`Nesting::nested`).
+pub trait CheckerLayer<'s>: luminus_rules::Driver<'s> + luminus_rules::Layer<'s> + Sized {
     /// Where the layer and those below stood as an attempt began.
     type Mark;
 
     /// The bottom layer.
     fn checker(&mut self) -> &mut Checker<'s>;
+
+    /// The bottom layer, once the walk is done.
+    fn into_checker(self) -> Checker<'s>;
+
+    /// Starts a statement with nothing in scope and nothing waiting: the
+    /// layers below first, then what lives for one statement in this
+    /// one (`OwnFields::statement_starts_own`).
+    fn start_statement(&mut self, statement: luminus_syntax::Statement<'s>, index: u32);
 
     fn mark(&mut self) -> Self::Mark;
 
@@ -64,9 +81,6 @@ pub trait Layer<'s>: luminus_rules::Driver<'s> + Sized {
 
     /// Brings back what was set aside.
     fn bring_back(&mut self, aside: Self::Aside);
-
-    /// The stack the walks of the check grow.
-    fn growing_stack(&mut self) -> &mut luminus_structures::GrowingStack;
 
     /// The value of a part the checker computes, walked for its value
     /// alone (`Check::computed`): the part is given up once its value is
@@ -92,7 +106,7 @@ pub trait Layer<'s>: luminus_rules::Driver<'s> + Sized {
     /// # Errors
     ///
     /// What `open` and `stop` refuse, and the bound of the check.
-    fn goal_head<T, E: From<Wrong>>(
+    fn read_goal_head<T, E: From<Wrong>>(
         &mut self,
         goal: Value,
         open: &mut luminus_rules::Opens<'_, Self, E>,
@@ -116,34 +130,37 @@ pub trait Layer<'s>: luminus_rules::Driver<'s> + Sized {
             }
         }
     }
+}
 
-    /// One level of a walk that nests once for each level of what it
-    /// reads, run on the stack the walks of the check grow
-    /// (`Check::stack`), so one bound holds over the walk of a finished
-    /// term and the checker's: `Limits::stack`.
-    ///
-    /// # Errors
-    ///
-    /// `Bound` where the stack may grow no more, and what `inside`
-    /// refuses.
-    fn nested<T, E: From<Wrong>>(
-        &mut self,
-        inside: impl FnOnce(&mut Self) -> Result<T, E>,
-    ) -> Result<T, E> {
-        luminus_structures::deeper(self, Self::growing_stack, inside)
-            .unwrap_or_else(|| Err(Wrong::Bound(luminus_rules::Budget::Stack).into()))
-    }
+/// The fields a layer above the bottom holds of its own: it marks them
+/// as an attempt begins, keeps or takes them back by that mark, sets
+/// aside and brings back its parts in work, and makes anew what lives for
+/// one statement. `layer!` chains each with the layer below, so every
+/// layer says these by one trait and no method of a layer is taken for
+/// another's of the same name.
+pub trait OwnFields<'s> {
+    /// Where the fields of this layer stood as an attempt began.
+    type OwnMark;
+    /// The parts in work of this layer, set aside.
+    type OwnAside;
+
+    fn mark_own(&mut self) -> Self::OwnMark;
+    fn keep_own(&mut self, mark: Self::OwnMark);
+    fn back_own(&mut self, mark: Self::OwnMark);
+    fn set_aside_own(&mut self, parts: crate::checker::Parts) -> Self::OwnAside;
+    fn bring_back_own(&mut self, aside: Self::OwnAside);
+    /// What lives for one statement made anew, once the layers below
+    /// started it.
+    fn statement_starts_own(&mut self);
 }
 
 /// The parts of a layer above the bottom: the layer below it, which it
-/// reaches by dereference, drives the rules through and marks its own
-/// fields with (`mark_own`, `keep_own`, `back_own`, by its mark), and its
-/// parts in work, set aside and brought back (`set_aside_own`,
-/// `bring_back_own`): `layer!(Upper, below: Lower, Mark, Aside, [the
-/// layers further down])`.
+/// reaches by dereference, drives the rules through and chains each
+/// method of `CheckerLayer` with, and its own fields (`OwnFields`):
+/// `layer!(Upper, below: Lower, [the layers further down])`.
 #[macro_export]
 macro_rules! layer {
-    ($upper:ident, $below:ident: $lower:ident, $mark:ty, $aside:ty, [$($further:ident),*]) => {
+    ($upper:ident, $below:ident: $lower:ident, [$($further:ident),*]) => {
         impl<'s> std::ops::Deref for $upper<'s> {
             type Target = $lower<'s>;
 
@@ -176,42 +193,63 @@ macro_rules! layer {
             }
         }
 
-        impl<'s> $crate::layer::Layer<'s> for $upper<'s> {
-            type Mark = ($mark, <$lower<'s> as $crate::layer::Layer<'s>>::Mark);
+        impl<'s> luminus_rules::Layer<'s> for $upper<'s> {
+            fn work_layer(&mut self) -> &mut luminus_rules::Work<'s> {
+                luminus_rules::Layer::work_layer(&mut self.$below)
+            }
+
+            fn walk_stack(&mut self) -> &mut luminus_structures::GrowingStack {
+                luminus_rules::Layer::walk_stack(&mut self.$below)
+            }
+        }
+
+        impl<'s> $crate::layer::CheckerLayer<'s> for $upper<'s> {
+            type Mark = (
+                <$upper<'s> as $crate::layer::OwnFields<'s>>::OwnMark,
+                <$lower<'s> as $crate::layer::CheckerLayer<'s>>::Mark,
+            );
+
+            fn checker(&mut self) -> &mut $crate::checker::Checker<'s> {
+                self.$below.checker()
+            }
+
+            fn into_checker(self) -> $crate::checker::Checker<'s> {
+                self.$below.into_checker()
+            }
+
+            fn start_statement(&mut self, statement: luminus_syntax::Statement<'s>, index: u32) {
+                self.$below.start_statement(statement, index);
+                $crate::layer::OwnFields::statement_starts_own(self);
+            }
 
             fn mark(&mut self) -> Self::Mark {
-                let own = self.mark_own();
+                let own = $crate::layer::OwnFields::mark_own(self);
                 (own, self.$below.mark())
             }
 
             fn keep(&mut self, (own, below): Self::Mark) {
-                self.keep_own(own);
+                $crate::layer::OwnFields::keep_own(self, own);
                 self.$below.keep(below);
             }
 
             fn back(&mut self, (own, below): Self::Mark) {
-                self.back_own(own);
+                $crate::layer::OwnFields::back_own(self, own);
                 self.$below.back(below);
             }
 
-            type Aside = ($aside, <$lower<'s> as $crate::layer::Layer<'s>>::Aside);
+            type Aside = (
+                <$upper<'s> as $crate::layer::OwnFields<'s>>::OwnAside,
+                <$lower<'s> as $crate::layer::CheckerLayer<'s>>::Aside,
+            );
 
             fn set_aside(&mut self, parts: $crate::checker::Parts) -> Self::Aside {
-                let own = self.set_aside_own(parts);
+                let own = $crate::layer::OwnFields::set_aside_own(self, parts);
                 (own, self.$below.set_aside(parts))
             }
 
             fn bring_back(&mut self, (own, below): Self::Aside) {
-                self.bring_back_own(own);
+                $crate::layer::OwnFields::bring_back_own(self, own);
                 self.$below.bring_back(below);
-            }
-
-            fn growing_stack(&mut self) -> &mut luminus_structures::GrowingStack {
-                self.$below.growing_stack()
-            }
-
-            fn checker(&mut self) -> &mut $crate::checker::Checker<'s> {
-                self.$below.checker()
             }
         }
     };

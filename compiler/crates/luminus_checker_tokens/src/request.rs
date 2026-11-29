@@ -92,7 +92,7 @@ fn same_head(
         let Some(theirs) = headed(check, token.type_)?.and_then(|headed| headed.function) else {
             continue;
         };
-        if check.converts_as_it_stands(theirs, function)? {
+        if check.converts_where_it_stands(theirs, function)? {
             kept.push(token);
         }
     }
@@ -212,7 +212,7 @@ pub(super) fn by_arguments(
         let address = argument_of(check, first.held.type_, at)?;
         for fit in rest {
             let theirs = argument_of(check, fit.held.type_, at)?;
-            if !check.converts_as_it_stands(theirs, address)? {
+            if !check.converts_where_it_stands(theirs, address)? {
                 return Err(several(check, node, fitting.iter().map(|fit| &fit.held)));
             }
         }

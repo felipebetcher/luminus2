@@ -11,7 +11,6 @@
 use luminus_rules::Value;
 use luminus_rules::terms::Unknown;
 use luminus_structures::TrailedMap;
-use luminus_syntax::Statement;
 
 use luminus_checker_asking::layer::Asking;
 use luminus_checker_state::checker::Checker;
@@ -38,7 +37,7 @@ pub struct Searching<'s> {
     pub(crate) logs: Logs,
 }
 
-luminus_checker_state::layer!(Searching, below: Asking, Mark, (), [Checker]);
+luminus_checker_state::layer!(Searching, below: Asking, [Checker]);
 
 /// A layer at or above the search, which code of the search is handed
 /// where it runs code of a layer above.
@@ -103,27 +102,20 @@ impl<'s> Searching<'s> {
         }
     }
 
-    /// The layer below, where the walk is done.
-    pub fn into_below(self) -> Checker<'s> {
-        self.below.into_below()
-    }
-
-    /// Starts a statement with nothing in scope and nothing waiting
-    /// (`luminus_checker_state`, `checker.rs`, `start`): no hole of the one before waits.
-    pub fn start(&mut self, statement: Statement<'s>, index: u32) {
-        self.below.start(statement, index);
-        self.logs.kept_decisions.clear();
-    }
-
     /// A hole a part left to the stages says the part's own error where
     /// it fails (`deciders.rs`, `Failing`).
     pub fn fails_saying(&mut self, hole: Unknown, failing: crate::deciders::Failing) {
         self.logs.hole_fails.insert(hole, failing);
     }
+}
+
+impl<'s> luminus_checker_state::layer::OwnFields<'s> for Searching<'s> {
+    type OwnMark = Mark;
+    type OwnAside = ();
 
     /// Marks every field of this layer as an attempt begins, each named
     /// with how it comes back. O(the fields).
-    fn mark_own(&mut self) -> Mark {
+    fn mark_own(&mut self) -> Self::OwnMark {
         let Self {
             below: _,
             closing,
@@ -139,8 +131,15 @@ impl<'s> Searching<'s> {
         }
     }
 
-    fn keep_own(&mut self, mark: Mark) {
+    fn keep_own(&mut self, mark: Self::OwnMark) {
         self.logs.keep(mark.logs);
+    }
+
+    fn back_own(&mut self, mark: Self::OwnMark) {
+        self.closing = mark.closing;
+        self.question_budget = mark.question_budget;
+        self.conditions_asked.truncate(mark.conditions_asked);
+        self.logs.truncate(mark.logs);
     }
 
     /// The search keeps no part in work.
@@ -148,10 +147,9 @@ impl<'s> Searching<'s> {
 
     fn bring_back_own(&mut self, (): ()) {}
 
-    fn back_own(&mut self, mark: Mark) {
-        self.closing = mark.closing;
-        self.question_budget = mark.question_budget;
-        self.conditions_asked.truncate(mark.conditions_asked);
-        self.logs.truncate(mark.logs);
+    /// Starts a statement with nothing in scope and nothing waiting
+    /// (`CheckerLayer::start_statement`): no hole of the one before waits.
+    fn statement_starts_own(&mut self) {
+        self.logs.kept_decisions.clear();
     }
 }

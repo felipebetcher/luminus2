@@ -77,6 +77,7 @@
 //! size of the entries the layer adds.
 
 use luminus_diagnostics::Value as Named;
+use luminus_rules::Nesting;
 use luminus_rules::terms::{Kind, Member, Read as _, Target};
 use luminus_rules::{BinderPart, DefaultPart, Step, Typed, Value};
 use luminus_syntax::Node;
@@ -84,7 +85,7 @@ use luminus_syntax::Node;
 use crate::layer::Asking;
 use crate::shapes::Stands;
 use luminus_checker_state::checker::{Stop, Stopping};
-use luminus_checker_state::layer::Layer;
+use luminus_checker_state::layer::CheckerLayer;
 use luminus_names::role_table::Role;
 
 /// The type of a log's monoid, typed by the rule of a function type: the
@@ -371,7 +372,7 @@ pub fn taken_off(
 fn converts(check: &mut Asking<'_>, stands: Stands, left: Value, right: Value) -> Stopping<bool> {
     match stands {
         Stands::AsItStands => check.converts_with_parts_open(left, right),
-        Stands::WhereTheStepStands => check.converts_as_it_stands(left, right),
+        Stands::WhereTheStepStands => check.converts_where_it_stands(left, right),
     }
 }
 

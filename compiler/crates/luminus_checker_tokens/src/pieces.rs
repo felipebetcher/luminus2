@@ -46,7 +46,7 @@ use crate::layer::Tokens;
 use crate::{held_local, memory_value, token_walked};
 use luminus_checker_asking::token_requests::Held;
 use luminus_checker_state::checker::{Stop, Stopping};
-use luminus_checker_state::layer::Layer;
+use luminus_checker_state::layer::CheckerLayer;
 use luminus_names::role_table::Role;
 
 /// A member of the library by name, imported, at its arguments.
@@ -571,7 +571,7 @@ pub fn unwritten(
         return Ok(Unwritten::AsItWas);
     }
     if let Some(was) = was
-        && check.converts_as_it_stands(now, was)?
+        && check.converts_where_it_stands(now, was)?
     {
         return Ok(Unwritten::AsItWas);
     }

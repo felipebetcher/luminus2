@@ -64,6 +64,7 @@
 //! open around that one. Space: one entry for each walk kept.
 
 use luminus_diagnostics::{Code, Message};
+use luminus_rules::Nesting;
 use luminus_rules::terms::{Read as _, Unknown};
 use luminus_rules::{Expected, Refusal, Subject, Typed, Value};
 use luminus_syntax::{Children, Expression, Node, Token};
@@ -73,7 +74,6 @@ use crate::layer::Walking;
 use crate::tuples::tuple_of_its_fields;
 use luminus_checker_report::blame::blame;
 use luminus_checker_state::checker::{Stop, Stopping};
-use luminus_checker_state::layer::Layer;
 use luminus_checker_state::unknowns::{Waiting, Waits};
 use luminus_checker_tokens::checked::checked;
 use luminus_checker_tokens::layer::ReachesTokens;
@@ -160,7 +160,7 @@ pub(crate) fn postpone<'s>(
     let (typed, postponed) =
         luminus_checker_tokens::waiting::postponed(check, (step, in_front), type_, at)?;
     let place = check.state.place(at);
-    let index = check.keep_postponed(postponed);
+    let index = check.keep_walk(postponed);
     luminus_checker_state::checker::unknowns(check)
         .wait_walk(on, Waiting::new(Waits::Walk(index), place));
     Ok(typed)
@@ -270,12 +270,10 @@ fn take_up_alone(check: &mut Walking<'_>, kept: u32, chosen: Option<Choice>) -> 
     };
     waiting.what = Waits::Done;
     let walk = match what {
-        Waits::Walk(index) => check
-            .take_postponed(index)
-            .map(|kept| kept.map(Taken::Walk)),
+        Waits::Walk(index) => check.take_walk(index).map(|kept| kept.map(Taken::Walk)),
         Waits::Tokens(index) => check
             .tokens()
-            .take_postponed(index)
+            .take_step(index)
             .map(|kept| kept.map(Taken::Tokens)),
         _ => None,
     };
@@ -531,7 +529,7 @@ pub(crate) fn chooses(check: &mut Walking<'_>, kept: u32) -> Stopping<Option<Cho
     let Waits::Walk(index) = luminus_checker_state::checker::step(check, kept).what else {
         return Ok(None);
     };
-    let Some(&Step::Check { node, expected }) = check.postponed(index).map(|walk| &walk.step)
+    let Some(&Step::Check { node, expected }) = check.walk_kept(index).map(|walk| &walk.step)
     else {
         return Ok(None);
     };
@@ -552,7 +550,7 @@ pub(crate) fn decided(check: &Walking<'_>, kept: u32) -> Option<Chosen> {
     let Waits::Walk(index) = luminus_checker_state::checker::step(check, kept).what else {
         return None;
     };
-    let choice = match &check.postponed(index)?.step {
+    let choice = match &check.walk_kept(index)?.step {
         Step::Check { node, .. } => match check.state.statement().expression(*node) {
             Expression::Number(_) => Choice::Number,
             _ => return None,

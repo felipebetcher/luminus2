@@ -1944,7 +1944,7 @@ impl<'s> Typing<'s> {
                     // whole number: the `.Successor`s it stands for write
                     // no fields to place it under, and a place nearer the
                     // root only refuses more.
-                    let mut rest = self.check(rest, environment, type_)?;
+                    let mut rest = self.check_term(rest, environment, type_)?;
                     let holding = rest.holding_taken();
                     return Ok(self.found(term, environment, type_, holding));
                 }
@@ -2284,7 +2284,7 @@ impl<'s> Typing<'s> {
             step = match step {
                 CallStep::Asks(asking) => {
                     let parameter = asking.parameter();
-                    let part = self.check(
+                    let part = self.check_term(
                         arguments[parameter.position],
                         environment,
                         parameter.expected.type_(),
@@ -2293,7 +2293,7 @@ impl<'s> Typing<'s> {
                 }
                 CallStep::AsksAgain(asking) => {
                     let parameter = asking.parameter();
-                    let part = self.check(
+                    let part = self.check_term(
                         arguments[parameter.position],
                         environment,
                         parameter.expected.type_(),
@@ -2355,7 +2355,7 @@ impl<'s> Typing<'s> {
         expected: Option<Expected>,
     ) -> Rule<Typed> {
         match expected {
-            Some(expected) => self.check(term, environment, expected.type_()),
+            Some(expected) => self.check_term(term, environment, expected.type_()),
             None => self.infer(term, environment),
         }
     }
@@ -2563,7 +2563,7 @@ impl<'s> Typing<'s> {
         let body = form.body;
         Ok(BranchPart {
             names: Vec::new(),
-            body: self.check(body, offer.inside, offer.expected.type_())?,
+            body: self.check_term(body, offer.inside, offer.expected.type_())?,
         })
     }
 
@@ -2784,7 +2784,7 @@ impl<'s> Typing<'s> {
                     let binding = declaring.answer(self, Some(written))?;
                     let declared = binding.declared().ok_or(Wrong::Malformed)?;
                     let inside = sequence.inside();
-                    let value = self.check(value, inside, declared)?;
+                    let value = self.check_term(value, inside, declared)?;
                     let valued = binding.answer(self, value)?;
                     let valued = self.went_on(valued)?;
                     valued.bound(self, &mut sequence, None)?;
@@ -2813,7 +2813,7 @@ impl<'s> Typing<'s> {
                     let typed = self.went_on(typed)?;
                     let binding = typed.bound(self, &mut sequence)?;
                     let inside = sequence.inside();
-                    let entry = self.check(entry, inside, binding.expected().type_())?;
+                    let entry = self.check_term(entry, inside, binding.expected().type_())?;
                     let entry = binding.entry(self, entry)?;
                     let entry = self.went_on(entry)?;
                     let names = vec![None; entry.parameters()];
@@ -2893,7 +2893,7 @@ impl<'s> Typing<'s> {
             Default::Written => DefaultPart::Written,
             Default::Found => DefaultPart::Found,
             Default::Given(default) => {
-                DefaultPart::Given(self.check(default, inside, asked.type_())?)
+                DefaultPart::Given(self.check_term(default, inside, asked.type_())?)
             }
         })
     }
@@ -2905,7 +2905,7 @@ impl<'s> Typing<'s> {
     /// # Errors
     ///
     /// What the rules refuse, and the unknown a rule waits on.
-    pub(crate) fn check(
+    pub(crate) fn check_term(
         &mut self,
         term: Term,
         environment: Environment,
@@ -3004,7 +3004,8 @@ impl<'s> Typing<'s> {
                     asking.answer(self, default)?
                 }
                 FunctionStep::Body(asking) => {
-                    let walked = self.check(body, asking.inside(), asking.expected().type_())?;
+                    let walked =
+                        self.check_term(body, asking.inside(), asking.expected().type_())?;
                     asking.answer(self, walked)?
                 }
                 FunctionStep::Waits(waiting) => self.waited(*waiting)?,
@@ -3041,7 +3042,7 @@ impl<'s> Typing<'s> {
         let asked = self.expected(expected);
         let (sequence, result) = self.statements(term, environment, Some(asked))?;
         let inside = sequence.inside();
-        let checked = self.check(result, inside, expected);
+        let checked = self.check_term(result, inside, expected);
         let result = match checked {
             Ok(result) => result,
             Err(refused) => {

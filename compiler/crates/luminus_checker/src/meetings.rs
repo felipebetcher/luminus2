@@ -114,6 +114,7 @@
 
 use luminus_checker_asking::heads::Most;
 use luminus_diagnostics::{Code, Message};
+use luminus_rules::Nesting;
 use luminus_rules::terms::{Read as _, Unknown};
 use luminus_rules::{BinderPart, DefaultPart, Expected, Fresh, Typed, Value};
 use luminus_syntax::Node;
@@ -122,7 +123,6 @@ use crate::layer::Walking;
 use luminus_checker_asking::heads::{argument_types, arguments, covering, differing, most};
 use luminus_checker_asking::token_requests::Held;
 use luminus_checker_state::checker::{Stop, Stopping, Tried, node as at_node};
-use luminus_checker_state::layer::Layer;
 
 /// A `match` whose ends meet, in work or decided.
 pub(crate) struct Meeting<'s> {

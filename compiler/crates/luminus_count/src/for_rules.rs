@@ -12,7 +12,6 @@
 
 use crate::action::{FunctionMark, Ran, Reason};
 use crate::layer::Counting;
-use crate::layer::CountingMark;
 use crate::log::Apart;
 use crate::log::Began;
 use crate::log::CountResumed;
@@ -51,247 +50,238 @@ use luminus_work::run::Wrong;
 /// What the layer of the count offers the layers above it.
 pub trait CountingForRules<'s> {
     /// The layer itself, read.
-    fn layer_for_rules(&self) -> &Counting<'s>;
+    fn counting_for_rules(&self) -> &Counting<'s>;
     /// The layer itself.
-    fn layer_for_rules_mut(&mut self) -> &mut Counting<'s>;
+    fn counting_for_rules_mut(&mut self) -> &mut Counting<'s>;
 
     // action.rs
     fn acts_of(&mut self, global: Global) -> Rule<Option<bool>> {
-        CountingForRules::layer_for_rules_mut(self).acts_of(global)
+        CountingForRules::counting_for_rules_mut(self).acts_of(global)
     }
     fn known(&mut self, value: Value, members: &mut Vec<Leaned>) -> Rule<Verdict> {
-        CountingForRules::layer_for_rules_mut(self).known(value, members)
+        CountingForRules::counting_for_rules_mut(self).known(value, members)
     }
     fn holds_code(&mut self, type_: Value) -> Rule<bool> {
-        CountingForRules::layer_for_rules_mut(self).holds_code(type_)
+        CountingForRules::counting_for_rules_mut(self).holds_code(type_)
     }
 
     // constant.rs
     fn stuck_at(&mut self, value: Value, type_: Option<Value>) -> Rule<Option<StuckAt>> {
-        CountingForRules::layer_for_rules_mut(self).stuck_at(value, type_)
+        CountingForRules::counting_for_rules_mut(self).stuck_at(value, type_)
     }
 
     // entries.rs
     fn made_as(&mut self, unknown: Unknown, as_: MadeAs) {
-        CountingForRules::layer_for_rules_mut(self).made_as(unknown, as_)
+        CountingForRules::counting_for_rules_mut(self).made_as(unknown, as_)
     }
     fn leaned_decided(
         &self,
         leaned: Leaned,
         acts: impl Fn(luminus_terms::Member) -> Option<bool>,
     ) -> Option<bool> {
-        CountingForRules::layer_for_rules(self).leaned_decided(leaned, acts)
+        CountingForRules::counting_for_rules(self).leaned_decided(leaned, acts)
     }
 
     // frames.rs
     fn holds_frame(&mut self, type_: Value) -> Rule<bool> {
-        CountingForRules::layer_for_rules_mut(self).holds_frame(type_)
+        CountingForRules::counting_for_rules_mut(self).holds_frame(type_)
     }
 
     // layer.rs
     fn new(below: Converting<'s>) -> Self
     where
         Self: Sized;
-    fn mark(&mut self) -> CountingMark<'s> {
-        CountingForRules::layer_for_rules_mut(self).mark()
-    }
-    fn back(&mut self, mark: CountingMark<'s>, keep_levels: bool) {
-        CountingForRules::layer_for_rules_mut(self).back(mark, keep_levels)
-    }
     fn lean(&mut self, leaned: Leaned, spot: Spot) {
-        CountingForRules::layer_for_rules_mut(self).lean(leaned, spot)
+        CountingForRules::counting_for_rules_mut(self).lean(leaned, spot)
     }
     fn count_place(&self) -> Spot {
-        CountingForRules::layer_for_rules(self).count_place()
+        CountingForRules::counting_for_rules(self).count_place()
     }
     fn logged_at<T>(&mut self, place: Spot, log: impl FnOnce(&mut Counting<'s>) -> T) -> T {
-        CountingForRules::layer_for_rules_mut(self).logged_at(place, log)
+        CountingForRules::counting_for_rules_mut(self).logged_at(place, log)
     }
     fn in_erased(&self) -> bool {
-        CountingForRules::layer_for_rules(self).in_erased()
+        CountingForRules::counting_for_rules(self).in_erased()
     }
     fn nothing_runs_here(&self) -> bool {
-        CountingForRules::layer_for_rules(self).nothing_runs_here()
+        CountingForRules::counting_for_rules(self).nothing_runs_here()
     }
     fn declares(&mut self, declaring: bool) {
-        CountingForRules::layer_for_rules_mut(self).declares(declaring)
+        CountingForRules::counting_for_rules_mut(self).declares(declaring)
     }
     fn holding_and_new(&self) -> (bool, bool) {
-        CountingForRules::layer_for_rules(self).holding_and_new()
+        CountingForRules::counting_for_rules(self).holding_and_new()
     }
     fn sequence_holds(&mut self, begins: bool) {
-        CountingForRules::layer_for_rules_mut(self).sequence_holds(begins)
+        CountingForRules::counting_for_rules_mut(self).sequence_holds(begins)
     }
     fn reading_back(&mut self, begins: bool) {
-        CountingForRules::layer_for_rules_mut(self).reading_back(begins)
+        CountingForRules::counting_for_rules_mut(self).reading_back(begins)
     }
     fn take_demanded(&mut self) -> Vec<crate::replay::compiled::Demanded> {
-        CountingForRules::layer_for_rules_mut(self).take_demanded()
+        CountingForRules::counting_for_rules_mut(self).take_demanded()
     }
     fn forget_begun(&mut self) {
-        CountingForRules::layer_for_rules_mut(self).forget_begun()
+        CountingForRules::counting_for_rules_mut(self).forget_begun()
     }
     fn mark_replaced(&mut self) {
-        CountingForRules::layer_for_rules_mut(self).mark_replaced()
+        CountingForRules::counting_for_rules_mut(self).mark_replaced()
     }
     fn definition_value_begins(&mut self) -> Option<(usize, u32)> {
-        CountingForRules::layer_for_rules_mut(self).definition_value_begins()
+        CountingForRules::counting_for_rules_mut(self).definition_value_begins()
     }
     fn definition_value_ends(&mut self, around: Option<(usize, u32)>) {
-        CountingForRules::layer_for_rules_mut(self).definition_value_ends(around)
+        CountingForRules::counting_for_rules_mut(self).definition_value_ends(around)
     }
     fn front_begins(&mut self, began: Option<u32>) -> Option<u32> {
-        CountingForRules::layer_for_rules_mut(self).front_begins(began)
+        CountingForRules::counting_for_rules_mut(self).front_begins(began)
     }
     fn front_ends(&mut self) {
-        CountingForRules::layer_for_rules_mut(self).front_ends()
+        CountingForRules::counting_for_rules_mut(self).front_ends()
     }
     fn member_inside_begins(&mut self, member: luminus_terms::Member, whole: bool) {
-        CountingForRules::layer_for_rules_mut(self).member_inside_begins(member, whole)
+        CountingForRules::counting_for_rules_mut(self).member_inside_begins(member, whole)
     }
     fn member_inside_ends(&mut self) {
-        CountingForRules::layer_for_rules_mut(self).member_inside_ends()
+        CountingForRules::counting_for_rules_mut(self).member_inside_ends()
     }
     fn holding_slot(&mut self) -> Option<u32> {
-        CountingForRules::layer_for_rules_mut(self).holding_slot()
+        CountingForRules::counting_for_rules_mut(self).holding_slot()
     }
     fn fill_holding_slot(&mut self, slot: u32, place: Option<Spot>) {
-        CountingForRules::layer_for_rules_mut(self).fill_holding_slot(slot, place)
+        CountingForRules::counting_for_rules_mut(self).fill_holding_slot(slot, place)
     }
     fn keep_ran(&mut self, function: luminus_terms::Term, ran: crate::action::Ran) {
-        CountingForRules::layer_for_rules_mut(self).keep_ran(function, ran)
+        CountingForRules::counting_for_rules_mut(self).keep_ran(function, ran)
     }
     fn call_through(&mut self, local: crate::value::Local) {
-        CountingForRules::layer_for_rules_mut(self).call_through(local)
+        CountingForRules::counting_for_rules_mut(self).call_through(local)
     }
     fn leans_on(&mut self, leaned: Leaned) {
-        CountingForRules::layer_for_rules_mut(self).leans_on(leaned)
+        CountingForRules::counting_for_rules_mut(self).leans_on(leaned)
     }
-    fn finish(self) -> Converting<'s>
-    where
-        Self: Sized;
 
     // log.rs
     fn count_stood(&mut self) -> CountStood {
-        CountingForRules::layer_for_rules_mut(self).count_stood()
+        CountingForRules::counting_for_rules_mut(self).count_stood()
     }
     fn count_resumes(&mut self, stood: &CountStood) -> CountResumed {
-        CountingForRules::layer_for_rules_mut(self).count_resumes(stood)
+        CountingForRules::counting_for_rules_mut(self).count_resumes(stood)
     }
     fn count_resumed(&mut self, resumed: CountResumed) {
-        CountingForRules::layer_for_rules_mut(self).count_resumed(resumed)
+        CountingForRules::counting_for_rules_mut(self).count_resumed(resumed)
     }
     #[must_use]
     fn undecided_since<'a>(&'a self, mark: Raised) -> &'a [Leaned]
     where
         's: 'a,
     {
-        CountingForRules::layer_for_rules(self).undecided_since(mark)
+        CountingForRules::counting_for_rules(self).undecided_since(mark)
     }
     fn bound_since(&mut self, mark: Raised) {
-        CountingForRules::layer_for_rules_mut(self).bound_since(mark)
+        CountingForRules::counting_for_rules_mut(self).bound_since(mark)
     }
     fn names_its_value(&self, subject: &Subject) -> Result<(), Wrong> {
-        CountingForRules::layer_for_rules(self).names_its_value(subject)
+        CountingForRules::counting_for_rules(self).names_its_value(subject)
     }
     fn fault(&mut self, kind: FaultKind, local: Option<Local>, other: Option<Spot>) {
-        CountingForRules::layer_for_rules_mut(self).fault(kind, local, other)
+        CountingForRules::counting_for_rules_mut(self).fault(kind, local, other)
     }
     fn take_subject(&mut self, subject: &Subject, kind: SubjectKind) -> Option<u32> {
-        CountingForRules::layer_for_rules_mut(self).take_subject(subject, kind)
+        CountingForRules::counting_for_rules_mut(self).take_subject(subject, kind)
     }
     fn definition_begins(&mut self, type_: Value) -> DefinitionBegun {
-        CountingForRules::layer_for_rules_mut(self).definition_begins(type_)
+        CountingForRules::counting_for_rules_mut(self).definition_begins(type_)
     }
     fn bracket_opens(&mut self) -> Opened {
-        CountingForRules::layer_for_rules_mut(self).bracket_opens()
+        CountingForRules::counting_for_rules_mut(self).bracket_opens()
     }
     fn bracket_closes(&mut self, opened: Opened) -> bool {
-        CountingForRules::layer_for_rules_mut(self).bracket_closes(opened)
+        CountingForRules::counting_for_rules_mut(self).bracket_closes(opened)
     }
     fn bracket_open(&self) -> bool {
-        CountingForRules::layer_for_rules(self).bracket_open()
+        CountingForRules::counting_for_rules(self).bracket_open()
     }
     fn at_value_of_definition(&self) -> bool {
-        CountingForRules::layer_for_rules(self).at_value_of_definition()
+        CountingForRules::counting_for_rules(self).at_value_of_definition()
     }
     fn held_here(&self) -> bool {
-        CountingForRules::layer_for_rules(self).held_here()
+        CountingForRules::counting_for_rules(self).held_here()
     }
     fn positions_entered(&self) -> u32 {
-        CountingForRules::layer_for_rules(self).positions_entered()
+        CountingForRules::counting_for_rules(self).positions_entered()
     }
     fn hold_here(&mut self, mark: u32) {
-        CountingForRules::layer_for_rules_mut(self).hold_here(mark)
+        CountingForRules::counting_for_rules_mut(self).hold_here(mark)
     }
     fn nothing_runs_since(&mut self, mark: Raised) {
-        CountingForRules::layer_for_rules_mut(self).nothing_runs_since(mark)
+        CountingForRules::counting_for_rules_mut(self).nothing_runs_since(mark)
     }
     fn enter_erased(&mut self) {
-        CountingForRules::layer_for_rules_mut(self).enter_erased()
+        CountingForRules::counting_for_rules_mut(self).enter_erased()
     }
     fn enter_type(&mut self) {
-        CountingForRules::layer_for_rules_mut(self).enter_type()
+        CountingForRules::counting_for_rules_mut(self).enter_type()
     }
     fn captured(&mut self, local: Local, environment: crate::value::Environment) {
-        CountingForRules::layer_for_rules_mut(self).captured(local, environment)
+        CountingForRules::counting_for_rules_mut(self).captured(local, environment)
     }
     fn lambda_result(&mut self, result: Value) {
-        CountingForRules::layer_for_rules_mut(self).lambda_result(result)
+        CountingForRules::counting_for_rules_mut(self).lambda_result(result)
     }
     fn enter_held(&mut self, type_: Value, mark: Option<Class>, to: Given) -> Result<(), Wrong> {
-        CountingForRules::layer_for_rules_mut(self).enter_held(type_, mark, to)
+        CountingForRules::counting_for_rules_mut(self).enter_held(type_, mark, to)
     }
     fn enter_result(&mut self, type_: Value) {
-        CountingForRules::layer_for_rules_mut(self).enter_result(type_)
+        CountingForRules::counting_for_rules_mut(self).enter_result(type_)
     }
     fn position(&self) -> Position {
-        CountingForRules::layer_for_rules(self).position()
+        CountingForRules::counting_for_rules(self).position()
     }
     fn enter_untyped(&mut self) -> bool {
-        CountingForRules::layer_for_rules_mut(self).enter_untyped()
+        CountingForRules::counting_for_rules_mut(self).enter_untyped()
     }
     fn leave_untyped(&mut self, counted: bool) {
-        CountingForRules::layer_for_rules_mut(self).leave_untyped(counted)
+        CountingForRules::counting_for_rules_mut(self).leave_untyped(counted)
     }
     fn apart_begins(&mut self, where_asked: bool) -> Apart {
-        CountingForRules::layer_for_rules_mut(self).apart_begins(where_asked)
+        CountingForRules::counting_for_rules_mut(self).apart_begins(where_asked)
     }
     fn apart_ends(&mut self, apart: Apart) -> Option<Logged> {
-        CountingForRules::layer_for_rules_mut(self).apart_ends(apart)
+        CountingForRules::counting_for_rules_mut(self).apart_ends(apart)
     }
     fn stands(&mut self, logged: Logged) {
-        CountingForRules::layer_for_rules_mut(self).stands(logged)
+        CountingForRules::counting_for_rules_mut(self).stands(logged)
     }
     fn placed_nowhere(&mut self, logged: Logged) {
-        CountingForRules::layer_for_rules_mut(self).placed_nowhere(logged)
+        CountingForRules::counting_for_rules_mut(self).placed_nowhere(logged)
     }
     fn gives(&mut self, holds: &Holds) {
-        CountingForRules::layer_for_rules_mut(self).gives(holds)
+        CountingForRules::counting_for_rules_mut(self).gives(holds)
     }
     fn leave(&mut self) {
-        CountingForRules::layer_for_rules_mut(self).leave()
+        CountingForRules::counting_for_rules_mut(self).leave()
     }
     fn bound_to(&mut self, local: Value, mark: Option<Class>, entered: Entry) {
-        CountingForRules::layer_for_rules_mut(self).bound_to(local, mark, entered)
+        CountingForRules::counting_for_rules_mut(self).bound_to(local, mark, entered)
     }
     fn bound_constant(&mut self, local: Value) {
-        CountingForRules::layer_for_rules_mut(self).bound_constant(local)
+        CountingForRules::counting_for_rules_mut(self).bound_constant(local)
     }
     fn entry(&self) -> Entry {
-        CountingForRules::layer_for_rules(self).entry()
+        CountingForRules::counting_for_rules(self).entry()
     }
     fn began_taken(&mut self, began: &Began) -> Result<(), Wrong> {
-        CountingForRules::layer_for_rules_mut(self).began_taken(began)
+        CountingForRules::counting_for_rules_mut(self).began_taken(began)
     }
     fn enter_constant(&mut self, type_: Value, computes: Computes) -> Entry {
-        CountingForRules::layer_for_rules_mut(self).enter_constant(type_, computes)
+        CountingForRules::counting_for_rules_mut(self).enter_constant(type_, computes)
     }
     fn constant_ends(&mut self, entry: Entry, value: Value, type_: Value) {
-        CountingForRules::layer_for_rules_mut(self).constant_ends(entry, value, type_)
+        CountingForRules::counting_for_rules_mut(self).constant_ends(entry, value, type_)
     }
     fn branch_fields_begin(&mut self, count: usize) {
-        CountingForRules::layer_for_rules_mut(self).branch_fields_begin(count)
+        CountingForRules::counting_for_rules_mut(self).branch_fields_begin(count)
     }
     fn bound_out_of(
         &mut self,
@@ -300,19 +290,24 @@ pub trait CountingForRules<'s> {
         (inside, field): (Option<u32>, u32),
         from: Value,
     ) {
-        CountingForRules::layer_for_rules_mut(self).bound_out_of(local, mark, (inside, field), from)
+        CountingForRules::counting_for_rules_mut(self).bound_out_of(
+            local,
+            mark,
+            (inside, field),
+            from,
+        )
     }
     fn may_not_end_here(&mut self) {
-        CountingForRules::layer_for_rules_mut(self).may_not_end_here()
+        CountingForRules::counting_for_rules_mut(self).may_not_end_here()
     }
     fn static_mentioned(&mut self) {
-        CountingForRules::layer_for_rules_mut(self).static_mentioned()
+        CountingForRules::counting_for_rules_mut(self).static_mentioned()
     }
     fn unbounded_owes(&mut self) {
-        CountingForRules::layer_for_rules_mut(self).unbounded_owes()
+        CountingForRules::counting_for_rules_mut(self).unbounded_owes()
     }
     fn mention_local(&mut self, local: Local) -> Value {
-        CountingForRules::layer_for_rules_mut(self).mention_local(local)
+        CountingForRules::counting_for_rules_mut(self).mention_local(local)
     }
     fn copy_called(
         &mut self,
@@ -320,13 +315,13 @@ pub trait CountingForRules<'s> {
         arguments: crate::value::Arguments,
         member: Option<luminus_terms::Member>,
     ) {
-        CountingForRules::layer_for_rules_mut(self).copy_called(function, arguments, member)
+        CountingForRules::counting_for_rules_mut(self).copy_called(function, arguments, member)
     }
     fn erased_mention(&mut self) {
-        CountingForRules::layer_for_rules_mut(self).erased_mention()
+        CountingForRules::counting_for_rules_mut(self).erased_mention()
     }
     fn look(&mut self, tokens: Vec<Value>, runs: bool) {
-        CountingForRules::layer_for_rules_mut(self).look(tokens, runs)
+        CountingForRules::counting_for_rules_mut(self).look(tokens, runs)
     }
     fn called(
         &mut self,
@@ -337,7 +332,7 @@ pub trait CountingForRules<'s> {
         (runs_action, runs): (bool, bool),
         instruction: Option<Instructed>,
     ) {
-        CountingForRules::layer_for_rules_mut(self).called(
+        CountingForRules::counting_for_rules_mut(self).called(
             place,
             kind,
             verdict,
@@ -347,103 +342,103 @@ pub trait CountingForRules<'s> {
         )
     }
     fn reason(&mut self, reason: Reason, decided: Option<bool>) {
-        CountingForRules::layer_for_rules_mut(self).reason(reason, decided)
+        CountingForRules::counting_for_rules_mut(self).reason(reason, decided)
     }
     fn given_starts(&mut self, built: bool) {
-        CountingForRules::layer_for_rules_mut(self).given_starts(built)
+        CountingForRules::counting_for_rules_mut(self).given_starts(built)
     }
     fn lean_here(&mut self, leaned: Leaned) {
-        CountingForRules::layer_for_rules_mut(self).lean_here(leaned)
+        CountingForRules::counting_for_rules_mut(self).lean_here(leaned)
     }
     fn called_through_not_known(&mut self) {
-        CountingForRules::layer_for_rules_mut(self).called_through_not_known()
+        CountingForRules::counting_for_rules_mut(self).called_through_not_known()
     }
     fn called_through_may_not_end(&mut self) {
-        CountingForRules::layer_for_rules_mut(self).called_through_may_not_end()
+        CountingForRules::counting_for_rules_mut(self).called_through_may_not_end()
     }
     fn compiled_here(&self) -> bool {
-        CountingForRules::layer_for_rules(self).compiled_here()
+        CountingForRules::counting_for_rules(self).compiled_here()
     }
     fn function_begins(&mut self, kind: Kinded<Unknown>, framed: Framed) -> FunctionMark {
-        CountingForRules::layer_for_rules_mut(self).function_begins(kind, framed)
+        CountingForRules::counting_for_rules_mut(self).function_begins(kind, framed)
     }
     fn function_ends(&mut self, kind: Kinded<Unknown>, begun: FunctionMark) -> Ran {
-        CountingForRules::layer_for_rules_mut(self).function_ends(kind, begun)
+        CountingForRules::counting_for_rules_mut(self).function_ends(kind, begun)
     }
     fn rest_ends(&mut self, kind: Kinded<Unknown>, begun: FunctionMark) {
-        CountingForRules::layer_for_rules_mut(self).rest_ends(kind, begun)
+        CountingForRules::counting_for_rules_mut(self).rest_ends(kind, begun)
     }
     fn branches_begin(&mut self) {
-        CountingForRules::layer_for_rules_mut(self).branches_begin()
+        CountingForRules::counting_for_rules_mut(self).branches_begin()
     }
     fn branch_begins(&mut self) {
-        CountingForRules::layer_for_rules_mut(self).branch_begins()
+        CountingForRules::counting_for_rules_mut(self).branch_begins()
     }
     fn join_function_ends(&mut self, local: Local) {
-        CountingForRules::layer_for_rules_mut(self).join_function_ends(local)
+        CountingForRules::counting_for_rules_mut(self).join_function_ends(local)
     }
     fn join_point_called(&mut self, local: Local) {
-        CountingForRules::layer_for_rules_mut(self).join_point_called(local)
+        CountingForRules::counting_for_rules_mut(self).join_point_called(local)
     }
     fn value_ends_path(&mut self, type_: Value) {
-        CountingForRules::layer_for_rules_mut(self).value_ends_path(type_)
+        CountingForRules::counting_for_rules_mut(self).value_ends_path(type_)
     }
     fn unreached_branch_begins(&mut self) {
-        CountingForRules::layer_for_rules_mut(self).unreached_branch_begins()
+        CountingForRules::counting_for_rules_mut(self).unreached_branch_begins()
     }
     fn refined(&mut self, local: Local, value: Value) {
-        CountingForRules::layer_for_rules_mut(self).refined(local, value)
+        CountingForRules::counting_for_rules_mut(self).refined(local, value)
     }
     fn subject_fits(&mut self, subject: Option<u32>, fitting: u32) {
-        CountingForRules::layer_for_rules_mut(self).subject_fits(subject, fitting)
+        CountingForRules::counting_for_rules_mut(self).subject_fits(subject, fitting)
     }
     fn default_begins(&mut self, subject: Option<u32>) {
-        CountingForRules::layer_for_rules_mut(self).default_begins(subject)
+        CountingForRules::counting_for_rules_mut(self).default_begins(subject)
     }
     fn branch_ends(&mut self) {
-        CountingForRules::layer_for_rules_mut(self).branch_ends()
+        CountingForRules::counting_for_rules_mut(self).branch_ends()
     }
     fn branches_end(&mut self) {
-        CountingForRules::layer_for_rules_mut(self).branches_end()
+        CountingForRules::counting_for_rules_mut(self).branches_end()
     }
     fn oblige(&mut self, obligation: Obligation) -> Result<(), Wrong> {
-        CountingForRules::layer_for_rules_mut(self).oblige(obligation)
+        CountingForRules::counting_for_rules_mut(self).oblige(obligation)
     }
     fn kind_of(
         &mut self,
         binders: Vec<(Option<Class>, Value)>,
         result: Value,
     ) -> Rule<Kinded<Unknown>> {
-        CountingForRules::layer_for_rules_mut(self).kind_of(binders, result)
+        CountingForRules::counting_for_rules_mut(self).kind_of(binders, result)
     }
     fn kind_value(&mut self, kind: Kinded<Unknown>) -> Rule<Kind> {
-        CountingForRules::layer_for_rules_mut(self).kind_value(kind)
+        CountingForRules::counting_for_rules_mut(self).kind_value(kind)
     }
     fn kind_written(&self, telescope: &Telescope) -> Result<Kinded<Unknown>, Wrong> {
-        CountingForRules::layer_for_rules(self).kind_written(telescope)
+        CountingForRules::counting_for_rules(self).kind_written(telescope)
     }
     fn kinds_owed(&mut self) -> Rule<()> {
-        CountingForRules::layer_for_rules_mut(self).kinds_owed()
+        CountingForRules::counting_for_rules_mut(self).kinds_owed()
     }
     fn settle_owed(&mut self) -> Result<Faults<'s>, Wrong> {
-        CountingForRules::layer_for_rules_mut(self).settle_owed()
+        CountingForRules::counting_for_rules_mut(self).settle_owed()
     }
     fn walk_gave(&self, verdict: Verdict, members: Vec<Leaned>) -> crate::log::WalkGave {
-        CountingForRules::layer_for_rules(self).walk_gave(verdict, members)
+        CountingForRules::counting_for_rules(self).walk_gave(verdict, members)
     }
     fn statement_leans(&mut self, spot: Spot) {
-        CountingForRules::layer_for_rules_mut(self).statement_leans(spot)
+        CountingForRules::counting_for_rules_mut(self).statement_leans(spot)
     }
     fn discard_count(&mut self) {
-        CountingForRules::layer_for_rules_mut(self).discard_count()
+        CountingForRules::counting_for_rules_mut(self).discard_count()
     }
     fn take_reasons(&mut self) -> Vec<(Option<Member>, Reason)> {
-        CountingForRules::layer_for_rules_mut(self).take_reasons()
+        CountingForRules::counting_for_rules_mut(self).take_reasons()
     }
 
     // looks.rs
     fn looks(&mut self, function_type: Value, arguments: &[Value]) -> Rule<Option<Vec<usize>>> {
-        CountingForRules::layer_for_rules_mut(self).looks(function_type, arguments)
+        CountingForRules::counting_for_rules_mut(self).looks(function_type, arguments)
     }
 
     // records.rs
@@ -452,15 +447,15 @@ pub trait CountingForRules<'s> {
         type_: Value,
         value: Option<Value>,
     ) -> Rule<Option<(Record, u32)>> {
-        CountingForRules::layer_for_rules_mut(self).record_by_constructor(type_, value)
+        CountingForRules::counting_for_rules_mut(self).record_by_constructor(type_, value)
     }
     fn record_told(&mut self, type_: Value, told: Told) -> Rule<Option<(Record, u32)>> {
-        CountingForRules::layer_for_rules_mut(self).record_told(type_, told)
+        CountingForRules::counting_for_rules_mut(self).record_told(type_, told)
     }
 
     // replay.rs
     fn settle(&mut self) -> Result<Faults<'s>, Wrong> {
-        CountingForRules::layer_for_rules_mut(self).settle()
+        CountingForRules::counting_for_rules_mut(self).settle()
     }
 
     // replay::compiled.rs
@@ -469,36 +464,30 @@ pub trait CountingForRules<'s> {
         function: Value,
         arguments: &[Value],
     ) -> Result<Option<crate::replay::compiled::Copy>, Wrong> {
-        CountingForRules::layer_for_rules_mut(self).demanded(function, arguments)
+        CountingForRules::counting_for_rules_mut(self).demanded(function, arguments)
     }
     fn definition_named(&mut self, function: Value) -> Result<Option<Mention>, Wrong> {
-        CountingForRules::layer_for_rules_mut(self).definition_named(function)
+        CountingForRules::counting_for_rules_mut(self).definition_named(function)
     }
     fn runs(&mut self, mention: Mention) -> Result<Option<Term>, Wrong> {
-        CountingForRules::layer_for_rules_mut(self).runs(mention)
+        CountingForRules::counting_for_rules_mut(self).runs(mention)
     }
     fn has_layout(&mut self, layout: RigidNode, type_: Value) -> Result<bool, Wrong> {
-        CountingForRules::layer_for_rules_mut(self).has_layout(layout, type_)
-    }
-    fn commit(&mut self, mark: &CountingMark<'s>) {
-        CountingForRules::layer_for_rules_mut(self).commit(mark)
+        CountingForRules::counting_for_rules_mut(self).has_layout(layout, type_)
     }
     fn bound(&mut self, local: Value, mark: Option<Class>, inside: Option<u32>, field: u32) {
-        CountingForRules::layer_for_rules_mut(self).bound(local, mark, inside, field)
+        CountingForRules::counting_for_rules_mut(self).bound(local, mark, inside, field)
     }
 }
 
 impl<'s> CountingForRules<'s> for Counting<'s> {
-    fn layer_for_rules(&self) -> &Counting<'s> {
+    fn counting_for_rules(&self) -> &Counting<'s> {
         self
     }
-    fn layer_for_rules_mut(&mut self) -> &mut Counting<'s> {
+    fn counting_for_rules_mut(&mut self) -> &mut Counting<'s> {
         self
     }
     fn new(below: Converting<'s>) -> Self {
         Counting::new(below)
-    }
-    fn finish(self) -> Converting<'s> {
-        Counting::finish(self)
     }
 }

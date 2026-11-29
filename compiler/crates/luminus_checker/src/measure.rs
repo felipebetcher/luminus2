@@ -77,6 +77,7 @@
 //! order; the columns at most `MOST_COLUMNS`. A definition of the block
 //! is walked twice. Space: one entry for each call, and the table.
 
+use luminus_checker_state::layer::CheckerLayer;
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_rules::terms::{Member, Read as _, Unknown};
 use luminus_rules::{BinderPart, Budget, DefaultPart, DefaultShape, Local, Passed, Typed, Value};
@@ -1088,7 +1089,7 @@ fn step_at(check: &mut Walking<'_>, binder: Local, call: &Call, measure: Value) 
         return Err(luminus_rules::Wrong::Malformed.into());
     };
     let smaller_measure = measure_of(check, asked)?;
-    if check.converts_as_it_stands(smaller_measure, measure)? {
+    if check.converts_where_it_stands(smaller_measure, measure)? {
         return Ok(Step::Stays);
     }
     let goal = below_goal(check, binder, smaller_measure)?;
@@ -1346,7 +1347,7 @@ fn again_part<'s>(
         sources.push(source);
     }
     let first = sources[0].statement;
-    check.start(statements[first as usize], first);
+    check.start_statement(statements[first as usize], first);
     let limits = check.state.admissions().limits();
     check.within(limits);
     let run = &mut check.below.state;
@@ -1560,7 +1561,7 @@ fn rewritten<'s>(
     maker: Value,
 ) {
     let index = again.source.statement;
-    check.start(statements[index as usize], index);
+    check.start_statement(statements[index as usize], index);
     let limits = check.state.admissions().limits();
     check.within(limits);
     let run = &mut check.below.state;

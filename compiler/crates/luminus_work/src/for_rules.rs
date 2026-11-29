@@ -15,7 +15,6 @@ use crate::entries::Entries;
 use crate::evaluate::State;
 use crate::layer::Identity;
 use crate::layer::Work;
-use crate::layer::WorkMark;
 use crate::run::{Limits, Spot, Wrong};
 use crate::stated::{RowsInForce, StatedRow};
 use crate::value::Region;
@@ -24,51 +23,51 @@ use luminus_terms::Site;
 /// What the layer of work offers the layers above it.
 pub trait WorkForRules<'s> {
     /// The layer itself, read.
-    fn layer_for_rules(&self) -> &Work<'s>;
+    fn work_for_rules(&self) -> &Work<'s>;
     /// The layer itself.
-    fn layer_for_rules_mut(&mut self) -> &mut Work<'s>;
+    fn work_for_rules_mut(&mut self) -> &mut Work<'s>;
 
     /// The writer of the block in work, read.
     fn work<'a>(&'a self) -> &'a Writer<'s>
     where
         's: 'a,
     {
-        &WorkForRules::layer_for_rules(self).work
+        &WorkForRules::work_for_rules(self).work
     }
     /// The writer of the block in work.
     fn work_mut<'a>(&'a mut self) -> &'a mut Writer<'s>
     where
         's: 'a,
     {
-        &mut WorkForRules::layer_for_rules_mut(self).work
+        &mut WorkForRules::work_for_rules_mut(self).work
     }
     /// The machine of evaluation and the region, read.
     fn state<'a>(&'a self) -> &'a State<'s>
     where
         's: 'a,
     {
-        &WorkForRules::layer_for_rules(self).state
+        &WorkForRules::work_for_rules(self).state
     }
     /// The machine of evaluation and the region.
     fn state_mut<'a>(&'a mut self) -> &'a mut State<'s>
     where
         's: 'a,
     {
-        &mut WorkForRules::layer_for_rules_mut(self).state
+        &mut WorkForRules::work_for_rules_mut(self).state
     }
     /// The open entries of the block in work, read.
     fn entries<'a>(&'a self) -> &'a Entries
     where
         's: 'a,
     {
-        &WorkForRules::layer_for_rules(self).entries
+        &WorkForRules::work_for_rules(self).entries
     }
     /// The open entries of the block in work.
     fn entries_mut<'a>(&'a mut self) -> &'a mut Entries
     where
         's: 'a,
     {
-        &mut WorkForRules::layer_for_rules_mut(self).entries
+        &mut WorkForRules::work_for_rules_mut(self).entries
     }
     /// The writer of the block in work, read, beside the machine of
     /// evaluation, for a question of the machine that reads the block.
@@ -76,7 +75,7 @@ pub trait WorkForRules<'s> {
     where
         's: 'a,
     {
-        let layer = WorkForRules::layer_for_rules_mut(self);
+        let layer = WorkForRules::work_for_rules_mut(self);
         (&mut layer.state, &layer.work)
     }
 
@@ -87,26 +86,17 @@ pub trait WorkForRules<'s> {
     fn over(builder: luminus_terms::TermBuilder<'s>, region: Region, limits: Limits) -> Self
     where
         Self: Sized;
-    fn mark(&mut self) -> WorkMark<'s> {
-        WorkForRules::layer_for_rules_mut(self).mark()
-    }
-    fn back(&mut self, mark: WorkMark<'s>) {
-        WorkForRules::layer_for_rules_mut(self).back(mark)
-    }
     fn attempts(&self) -> u32 {
-        WorkForRules::layer_for_rules(self).attempts()
+        WorkForRules::work_for_rules(self).attempts()
     }
     fn attempt_now(&self) -> u32 {
-        WorkForRules::layer_for_rules(self).attempt_now()
+        WorkForRules::work_for_rules(self).attempt_now()
     }
     fn identity(&self) -> Identity {
-        WorkForRules::layer_for_rules(self).identity()
+        WorkForRules::work_for_rules(self).identity()
     }
-    fn finish(self) -> (Writer<'s>, Region)
-    where
-        Self: Sized;
     fn alive(&self, serial: u32) -> Result<(), Wrong> {
-        WorkForRules::layer_for_rules(self).alive(serial)
+        WorkForRules::work_for_rules(self).alive(serial)
     }
     fn stated_row(
         &mut self,
@@ -115,36 +105,33 @@ pub trait WorkForRules<'s> {
         &'s std::sync::Arc<luminus_terms::Block>,
         luminus_terms::Member,
     )> {
-        WorkForRules::layer_for_rules_mut(self).stated_row(row)
+        WorkForRules::work_for_rules_mut(self).stated_row(row)
     }
     fn rows_asked_since(&mut self) -> Vec<StatedRow> {
-        WorkForRules::layer_for_rules_mut(self).rows_asked_since()
+        WorkForRules::work_for_rules_mut(self).rows_asked_since()
     }
     fn rows_stated(&self) -> &RowsInForce<'s> {
-        WorkForRules::layer_for_rules(self).rows_stated()
+        WorkForRules::work_for_rules(self).rows_stated()
     }
     fn evaluating<T>(&mut self, ask: impl FnOnce(&mut State<'s>, &Writer<'s>) -> T) -> T {
-        WorkForRules::layer_for_rules_mut(self).evaluating(ask)
+        WorkForRules::work_for_rules_mut(self).evaluating(ask)
     }
     fn driver_spot(&self) -> Spot {
-        WorkForRules::layer_for_rules(self).driver_spot()
+        WorkForRules::work_for_rules(self).driver_spot()
     }
     fn stand_at(&mut self, spot: Spot) {
-        WorkForRules::layer_for_rules_mut(self).stand_at(spot)
+        WorkForRules::work_for_rules_mut(self).stand_at(spot)
     }
     fn site_made(&mut self, site: Site) {
-        WorkForRules::layer_for_rules_mut(self).site_made(site)
-    }
-    fn commit(&mut self, mark: &WorkMark<'s>) {
-        WorkForRules::layer_for_rules_mut(self).commit(mark)
+        WorkForRules::work_for_rules_mut(self).site_made(site)
     }
 }
 
 impl<'s> WorkForRules<'s> for Work<'s> {
-    fn layer_for_rules(&self) -> &Work<'s> {
+    fn work_for_rules(&self) -> &Work<'s> {
         self
     }
-    fn layer_for_rules_mut(&mut self) -> &mut Work<'s> {
+    fn work_for_rules_mut(&mut self) -> &mut Work<'s> {
         self
     }
     fn new(region: Region, limits: Limits) -> Self {
@@ -152,8 +139,5 @@ impl<'s> WorkForRules<'s> for Work<'s> {
     }
     fn over(builder: luminus_terms::TermBuilder<'s>, region: Region, limits: Limits) -> Self {
         Work::over(builder, region, limits)
-    }
-    fn finish(self) -> (Writer<'s>, Region) {
-        Work::finish(self)
     }
 }

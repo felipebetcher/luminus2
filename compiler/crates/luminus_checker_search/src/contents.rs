@@ -363,7 +363,9 @@ fn held_value(
     let Some((proof, filled)) = lemma(check, Role::Held, &[type_, value])? else {
         return Ok(None);
     };
-    Ok(check.converts_as_it_stands(filled, asked)?.then_some(proof))
+    Ok(check
+        .converts_where_it_stands(filled, asked)?
+        .then_some(proof))
 }
 
 /// The value of a content written `.Initialized(v)`; none for any other.
@@ -438,7 +440,7 @@ pub(crate) fn fact(
     asked: Value,
 ) -> Stopping<Option<Value>> {
     for (value, type_) in goal.hypotheses(check)?.into_iter().rev() {
-        if check.converts_as_it_stands(type_, asked)? {
+        if check.converts_where_it_stands(type_, asked)? {
             return Ok(Some(value));
         }
     }
@@ -459,7 +461,7 @@ pub(crate) fn length_steps(
         };
         let mut seen = false;
         for before in done.iter() {
-            if check.converts_as_it_stands(*before, *atom)? {
+            if check.converts_where_it_stands(*before, *atom)? {
                 seen = true;
                 break;
             }

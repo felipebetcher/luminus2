@@ -4,7 +4,7 @@ The bottom layer of the checker over one block: the rules' check and
 the checker's own state side by side (`Checker`: `rules` and `state`),
 the scope, the unknowns and what waits on them, the logs, and the
 lookups of names, roles and instances; and what every layer is made
-with: the trait of a layer and its brackets (`Layer`, `layer!`), the
+with: the trait of a layer and its brackets (`CheckerLayer`, `layer!`), the
 logs of a layer (`logs!`) and its parts in work (`Context`,
 `frames!`). The crates above read the state by a method each and change
 it by one method each; its fields are private to this crate.
@@ -21,7 +21,7 @@ What is written about a module is in the `//!` header of its file.
   the fronts, the statements open, the fuels, the calls and the
   lambdas' environments (`luminus_checker_tokens`), and the ends, loops, functions that
   call themselves, labelled `type`s and bodies (`luminus_checker`); each kind
-  found in O(1), and every layer's set aside together (`Layer::set_aside`).
+  found in O(1), and every layer's set aside together (`CheckerLayer::set_aside`).
 - `checker`: the bottom layer, the rules' check and the checker's own
   state side by side (`Checker`: `rules` and `state`), the attempt, the
   scope as a tree, and the walk from one scope to another. The fields
@@ -31,9 +31,13 @@ What is written about a module is in the `//!` header of its file.
 - `dependents`: the locals of the scope by the locals their types
   name, entered when first asked for (`Dependents`).
 - `layer`: the layers: each crate a struct that holds the one below
-  and reaches it by dereference, and marks its own fields; the brackets
-  that run code of a layer above, generic over the layer given
-  (`Layer`: an attempt, a level that nests, a value computed).
+  and reaches it by dereference, and says its own fields through one
+  trait (`OwnFields`: marked, kept, taken back, set aside and made anew
+  as a statement starts), which `layer!` chains with the layer below;
+  the brackets that run code of a layer above, generic over the layer
+  given (`CheckerLayer`: an attempt, a statement started, a value
+  computed). A layer of the checker is a layer of the rules' too, so a
+  level that nests is `Nesting::nested`.
 - `kept`: what an answer kept across steps of the walk read, the
   deepest refinement its reading read (`Stamp`), and where it still
   holds; nothing kept is read again where the run takes no shortcut.

@@ -181,7 +181,7 @@ of the rules is given the check alone, and reaches nothing of the
 checker by its type. Each layer of the checker drives the rules
 (`Driver`), so a bracket of the rules hands its code the layer that
 opened it; a level of the checker's walk that nests runs on the stack
-the check grows (`Layer::nested`, `Work::stack`), so one bound holds
+the check grows (`Nesting::nested`, `Work::stack`), so one bound holds
 over the walks of the rules and the checker's.
 
 Evaluation is no rule, and lives below the rules (`luminus_values`):
@@ -318,8 +318,12 @@ fields of each are private to its crate: the layers above read and
 change them by its methods. A function is given its own layer and calls
 those below through the dereference; one below that runs code of a
 layer above, an attempt or a level that nests, is generic over the
-layer given (`Layer`) and hands the code that layer back. Each layer
-marks its own fields, and an attempt marks the layer it is given. A
+layer given (`CheckerLayer`) and hands the code that layer back. Each layer
+marks its own fields (`OwnFields`), and an attempt marks the layer it
+is given. The checker's layers and the rules' are one chain of
+dereference, on which a call takes the first method of its name it can
+see: so a name is one method along it, or one trait's on several
+layers, and the structure test refuses another (`CHAIN`). A
 step woken is taken up by the layer it is a step of, which drains its
 own and those below and never one above (`luminus_checker_state`,
 `unknowns.rs`, `TakenUpBy`): a comparison or a kind by the askers
@@ -352,7 +356,7 @@ back with its layer. The parts in work around the walk are a stack of
 frames for each layer that keeps them (`luminus_checker_state`,
 `context.rs`): a part kept by several layers pushes a frame on each, and
 a walk that goes elsewhere sets aside what each layer does not stand in
-there (`Layer::set_aside`). What the walk stands under in its statement,
+there (`CheckerLayer::set_aside`). What the walk stands under in its statement,
 the names bound to modules and what `self` and `Self` name, is a
 version of its own for each change, and an unknown holds where it was
 made by that version (`luminus_checker_state`, `checker.rs`,
@@ -652,7 +656,7 @@ compares with it, so an address no step reads stays open to the
 decision. A
 comparison as it stands is the door itself: the rules answer equal,
 apart, or the unknowns it waits on (`AsItStands`), and the checker's
-`converts_as_it_stands` keeps a part those reach and compares again, so
+`converts_where_it_stands` keeps a part those reach and compares again, so
 no step takes a part not decided for one apart; a meeting, a head's
 decision and the reading of a goal, where a part that differs opens or
 proves less, ask `converts_with_parts_open`. A part

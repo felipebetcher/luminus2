@@ -11,12 +11,11 @@
 use luminus_rules::Value;
 use luminus_rules::terms::Unknown;
 use luminus_structures::{TrailMark, TrailedMap};
-use luminus_syntax::Statement;
 
 use crate::heads::Heads;
 use luminus_checker_state::checker::{Checker, Parts};
 use luminus_checker_state::context::Context;
-use luminus_checker_state::layer::{Layer, Reaches};
+use luminus_checker_state::layer::{CheckerLayer, Reaches};
 use luminus_checker_state::logs::Appended;
 
 /// The readers and askers of the rules at work over one block.
@@ -37,7 +36,7 @@ pub struct Asking<'s> {
     frames: Context<'s, AskingFrame>,
 }
 
-luminus_checker_state::layer!(Asking, below: Checker, Mark, Option<Context<'s, AskingFrame>>, []);
+luminus_checker_state::layer!(Asking, below: Checker, []);
 
 luminus_checker_state::frames! { AskingFrame;
     0 Call(GivenLast),
@@ -55,11 +54,11 @@ pub(crate) struct GivenLast {
 
 /// A layer at or above the askers, which code of this layer is handed
 /// where it runs code of a layer above.
-pub trait ReachesAsking<'s>: Layer<'s> {
+pub trait ReachesAsking<'s>: CheckerLayer<'s> {
     fn asking(&mut self) -> &mut Asking<'s>;
 }
 
-impl<'s, L: Layer<'s> + Reaches<Asking<'s>>> ReachesAsking<'s> for L {
+impl<'s, L: CheckerLayer<'s> + Reaches<Asking<'s>>> ReachesAsking<'s> for L {
     fn asking(&mut self) -> &mut Asking<'s> {
         self.reach()
     }
@@ -96,18 +95,6 @@ impl<'s> Asking<'s> {
             logs: Logs::default(),
             frames: Context::default(),
         }
-    }
-
-    /// The layer below, where the walk is done.
-    pub fn into_below(self) -> Checker<'s> {
-        self.below
-    }
-
-    /// Starts a statement with nothing in scope and nothing waiting
-    /// (`luminus_checker_state`, `checker.rs`, `start`).
-    pub fn start(&mut self, statement: Statement<'s>, index: u32) {
-        luminus_checker_state::checker::start(&mut self.below, statement, index);
-        self.frames = Context::default();
     }
 
     /// The heads of the loops in work (`heads.rs`).
@@ -189,20 +176,15 @@ impl<'s> Asking<'s> {
             .iter::<GivenLast>()
             .flat_map(|(_, call)| call.standing.iter().map(|&(_, variable)| variable))
     }
+}
 
-    fn set_aside_own(&mut self, parts: Parts) -> Option<Context<'s, AskingFrame>> {
-        matches!(parts, Parts::Apart).then(|| std::mem::take(&mut self.frames))
-    }
-
-    fn bring_back_own(&mut self, frames: Option<Context<'s, AskingFrame>>) {
-        if let Some(frames) = frames {
-            self.frames = frames;
-        }
-    }
+impl<'s> luminus_checker_state::layer::OwnFields<'s> for Asking<'s> {
+    type OwnMark = Mark;
+    type OwnAside = Option<Context<'s, AskingFrame>>;
 
     /// Marks every field of this layer as an attempt begins, each named
     /// with how it comes back. O(the fields).
-    fn mark_own(&mut self) -> Mark {
+    fn mark_own(&mut self) -> Self::OwnMark {
         let Self {
             below: _,
             heads,
@@ -218,17 +200,33 @@ impl<'s> Asking<'s> {
         }
     }
 
-    fn keep_own(&mut self, mark: Mark) {
+    fn keep_own(&mut self, mark: Self::OwnMark) {
         self.frames.keep(mark.frames);
         self.heads.commit();
         self.premises.commit();
         self.logs.keep(mark.logs);
     }
 
-    fn back_own(&mut self, mark: Mark) {
+    fn back_own(&mut self, mark: Self::OwnMark) {
         self.frames.back(mark.frames);
         self.heads.back(mark.heads);
         self.premises.back(mark.premises);
         self.logs.truncate(mark.logs);
+    }
+
+    fn set_aside_own(&mut self, parts: Parts) -> Option<Context<'s, AskingFrame>> {
+        matches!(parts, Parts::Apart).then(|| std::mem::take(&mut self.frames))
+    }
+
+    fn bring_back_own(&mut self, frames: Option<Context<'s, AskingFrame>>) {
+        if let Some(frames) = frames {
+            self.frames = frames;
+        }
+    }
+
+    /// Starts a statement with nothing in scope and nothing waiting
+    /// (`CheckerLayer::start_statement`).
+    fn statement_starts_own(&mut self) {
+        self.frames = Context::default();
     }
 }

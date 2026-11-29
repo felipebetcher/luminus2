@@ -10,7 +10,7 @@
 
 use crate::layer::Asking;
 use luminus_checker_state::checker::Stopping;
-use luminus_checker_state::layer::Layer;
+use luminus_rules::Nesting;
 use luminus_rules::terms::Unknown;
 use luminus_rules::{Local, Shape, Value};
 
@@ -323,7 +323,7 @@ pub(crate) fn matched_all(
 /// Two values a pattern compares, by conversion: two closed values that
 /// compute to a form and differ cannot be one.
 pub(crate) fn compared(check: &mut Asking<'_>, one: Value, other: Value) -> Stopping<Matched> {
-    Ok(if check.converts_as_it_stands(one, other)? {
+    Ok(if check.converts_where_it_stands(one, other)? {
         Matched::Yes
     } else if computed(check, one)? && computed(check, other)? {
         Matched::No

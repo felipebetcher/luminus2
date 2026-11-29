@@ -17,13 +17,13 @@
 //! whole after writes.
 
 use luminus_diagnostics::{Code, Message};
+use luminus_rules::Nesting;
 use luminus_rules::{Fresh, Local, Typed, Value};
 use luminus_syntax::{Node, Token};
 
 use crate::layer::Walking;
 use luminus_checker_asking::operands::Operand;
 use luminus_checker_state::checker::{Stopping, node as at_node, token as at_token};
-use luminus_checker_state::layer::Layer;
 
 /// A field of a local written since it was bound: the local, the field
 /// by its number, and the local that holds what was written with its

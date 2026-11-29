@@ -49,7 +49,7 @@ pub(super) fn into_view(
         Some(Some(packed)) => {
             for (position, &given) in values.iter().enumerate() {
                 let field = check.field_of(packed, position as u32)?;
-                if !check.converts_as_it_stands(field, given)? {
+                if !check.converts_where_it_stands(field, given)? {
                     return Ok(None);
                 }
             }

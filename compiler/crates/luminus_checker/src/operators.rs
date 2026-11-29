@@ -65,6 +65,7 @@
 
 use luminus_checker_state::operations::Domain;
 use luminus_diagnostics::{Code, Message, Value as Named};
+use luminus_rules::Nesting;
 use luminus_rules::{Expected, Numeric, Standing, Typed, Value};
 use luminus_syntax::{Expression, Node, Operands, TokenKind};
 
@@ -76,7 +77,6 @@ use luminus_checker_asking::library::library;
 use luminus_checker_asking::operands::Operand;
 use luminus_checker_search::decisions::{Decides, Field, decision_at, held};
 use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
-use luminus_checker_state::layer::Layer;
 use luminus_checker_state::operations::{Spelling, form};
 use luminus_checker_tokens::checked::{checked, field_written};
 use luminus_names::operations::{Held, Operation, Relation};

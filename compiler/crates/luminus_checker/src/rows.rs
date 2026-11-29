@@ -101,6 +101,7 @@
 //! rows of the splits on the way.
 
 use luminus_diagnostics::{Code, Message};
+use luminus_rules::Nesting;
 use luminus_rules::{
     Arm, BinderPart, BranchPart, DefaultPart, Equation, Expected, Fresh, MatchEnds, Next, Offer,
     Refusal, RestStep, Shape, SplitKind, SplitStep, Subject, Typed, Value, Wrong,
@@ -115,7 +116,6 @@ use luminus_checker_asking::operands::Operand;
 use luminus_checker_report::blame::text;
 use luminus_checker_report::printer::field_signs;
 use luminus_checker_state::checker::{Stop, Stopping, node as at_node, token as at_token};
-use luminus_checker_state::layer::Layer;
 use luminus_checker_tokens::called::unknown_constructor;
 use luminus_checker_tokens::checked::stand_at;
 use luminus_checker_tokens::in_front::Front;
@@ -2284,7 +2284,7 @@ fn respected(
             continue;
         };
         let type_ = check.local_type(local);
-        if check.converts_as_it_stands(type_, goal)? {
+        if check.converts_where_it_stands(type_, goal)? {
             return Ok(check.variable(Fresh::NEW, local)?);
         }
         if !matches!(check.weak_head(type_)?, Value::FunctionType(_)) {
@@ -2300,7 +2300,7 @@ fn respected(
                 return Err(Wrong::Malformed.into());
             };
             let (asked, has) = (check.parameter(&telescope)?, check.local_type(given));
-            if !check.converts_as_it_stands(asked, has)? {
+            if !check.converts_where_it_stands(asked, has)? {
                 fits = false;
                 break;
             }
@@ -2310,7 +2310,7 @@ fn respected(
             continue;
         }
         let result = check.result(&telescope)?;
-        if check.converts_as_it_stands(result, goal)? {
+        if check.converts_where_it_stands(result, goal)? {
             let subject = check.subject();
             let function = check.variable(Fresh::NEW, local)?;
             return luminus_checker_tokens::checked::called(

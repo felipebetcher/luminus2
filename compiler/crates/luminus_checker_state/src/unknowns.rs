@@ -180,10 +180,10 @@ pub enum Waits {
     /// (`Check::where_asked`).
     Owed(Owed),
     /// A part of the source whose walk goes on once a type is known,
-    /// kept by the walk at this index (`luminus_checker`, `layer.rs`, `Walking::keep_postponed`).
+    /// kept by the walk at this index (`luminus_checker`, `layer.rs`, `Walking::keep_walk`).
     Walk(u32),
     /// A step of the search for tokens that goes on once a type is known,
-    /// kept by that layer at this index (`luminus_checker_tokens`, `layer.rs`, `Tokens::keep_postponed`)
+    /// kept by that layer at this index (`luminus_checker_tokens`, `layer.rs`, `Tokens::keep_step`)
     /// and taken up by the walk in turn with the walks.
     Tokens(u32),
     /// The kind of a function type, asked again once a class it reads

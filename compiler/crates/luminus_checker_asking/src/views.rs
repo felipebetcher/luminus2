@@ -133,7 +133,7 @@ pub fn range_of(check: &mut Asking<'_>, atom: Value) -> Stopping<Option<(Value, 
     };
     let number =
         crate::unify::applied(check, luminus_rules::Callee::Field(view.view, 0), &[value])?.0;
-    if !check.converts_as_it_stands(number, weak)? {
+    if !check.converts_where_it_stands(number, weak)? {
         return Ok(None);
     }
     // Its type is written over the atom as the reading met it, so the

@@ -331,7 +331,7 @@ impl<'s> Writing<'s> {
         // makes of it, as a congruence to a call that computes to a value.
         // It stands where the hole does, so it is taken where it is read,
         // as a term read back is (`read_back`).
-        let read = TypingForRules::check(&mut **self, term, home, goal);
+        let read = TypingForRules::check_term(&mut **self, term, home, goal);
         if let Ok(read) = &read {
             self.stands_inside(read);
         }

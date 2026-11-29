@@ -381,7 +381,7 @@ pub(super) fn blocking(
         if let Some(function) = asked.function
             && !theirs.function.is_some_and(|other| {
                 check
-                    .converts_as_it_stands(other, function)
+                    .converts_where_it_stands(other, function)
                     .unwrap_or(false)
             })
         {
@@ -511,7 +511,7 @@ pub fn pressed_once(
 }
 
 /// A step of the search for tokens that waits on an unknown, kept by
-/// this layer (`Tokens::keep_postponed`) and taken up by the walk in turn with the
+/// this layer (`Tokens::keep_step`) and taken up by the walk in turn with the
 /// walks that wait (`luminus_checker`, `steps.rs`, `take_up_alone`).
 pub enum TokensStep {
     /// A token of the scope around a lambda, read through its
@@ -657,7 +657,7 @@ pub(crate) fn postpone(
 /// Keeps a step of this layer on `on`. O(1).
 fn keep(check: &mut Tokens<'_>, postponed: Postponed<TokensStep>, on: Unknown, at: At) {
     let place = check.state.place(at);
-    let index = check.keep_postponed(postponed);
+    let index = check.keep_step(postponed);
     luminus_checker_state::checker::unknowns(check)
         .wait_walk(on, Waiting::new(Waits::Tokens(index), place));
 }

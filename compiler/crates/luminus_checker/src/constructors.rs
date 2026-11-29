@@ -7,6 +7,7 @@
 //!
 //! Time: O(the fields and the parameters of the type).
 
+use luminus_rules::Nesting;
 use luminus_rules::terms::Class;
 use luminus_rules::{Expected, Fresh, Typed, Value};
 use luminus_syntax::{Children, Node};
@@ -16,7 +17,6 @@ use crate::expression::{builds, call_with};
 use crate::layer::Walking;
 use luminus_checker_asking::operands::Operand;
 use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
-use luminus_checker_state::layer::Layer;
 use luminus_checker_tokens::called::entries_left_out;
 use luminus_checker_tokens::called::{Constructing, Which, constructing};
 use luminus_checker_tokens::checked::Answer;

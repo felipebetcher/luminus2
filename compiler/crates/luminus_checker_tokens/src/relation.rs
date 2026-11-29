@@ -101,7 +101,7 @@ pub(crate) fn relation(
     asked: &Address,
     held: &Address,
 ) -> Stopping<Relation> {
-    if !check.converts_as_it_stands(asked.root, held.root)? {
+    if !check.converts_where_it_stands(asked.root, held.root)? {
         return Ok(Relation::Other);
     }
     let common = asked.steps.len().min(held.steps.len());
@@ -274,7 +274,7 @@ fn view_relation(
     for position in 0..asked.count() {
         let one = check.argument_at(asked, position)?;
         let other = check.argument_at(held, position)?;
-        if !check.converts_as_it_stands(one, other)? {
+        if !check.converts_where_it_stands(one, other)? {
             return Ok(Relation::Doubt(
                 "one cell viewed at other values".to_string(),
             ));
@@ -295,7 +295,7 @@ fn retype_relation(check: &mut Tokens<'_>, asked: Value, held: Step) -> Stopping
             "a cell seen at another type and a step inside it".to_string(),
         ));
     };
-    if check.converts_as_it_stands(asked, held)? {
+    if check.converts_where_it_stands(asked, held)? {
         return Ok(Relation::Same);
     }
     Ok(
@@ -320,7 +320,7 @@ impl Numbers<'_, '_> {
     /// Whether two numbers are the same: by conversion, `Some(true)`;
     /// proved by decided equality, `Some(false)`; none where not proved.
     fn same(&mut self, one: Value, other: Value) -> Stopping<Option<bool>> {
-        if self.check.converts_as_it_stands(one, other)? {
+        if self.check.converts_where_it_stands(one, other)? {
             return Ok(Some(true));
         }
         if self.closed_order(one, other)?.is_some() {
@@ -345,7 +345,7 @@ impl Numbers<'_, '_> {
 
     /// Whether `low <= high` is proved.
     fn at_most(&mut self, low: Value, high: Value) -> Stopping<bool> {
-        if self.check.converts_as_it_stands(low, high)? {
+        if self.check.converts_where_it_stands(low, high)? {
             return Ok(true);
         }
         if let Some(order) = self.closed_order(low, high)? {
@@ -431,7 +431,7 @@ impl Numbers<'_, '_> {
     /// `high` less `low`: 0 where the two convert, so that a token cut
     /// down to its own start is cut at no offset.
     fn difference(&mut self, high: Value, low: Value) -> Stopping<Value> {
-        if self.check.converts_as_it_stands(high, low)? {
+        if self.check.converts_where_it_stands(high, low)? {
             return luminus_checker_asking::library::natural_value(self.check, self.node, &[]);
         }
         luminus_checker_asking::library::library_value(

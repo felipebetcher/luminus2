@@ -399,7 +399,7 @@ pub(super) fn part_compared(
 ) -> Stopping<Parts> {
     let wanted = asked.arguments[position];
     let has = argument_of(check, held.type_, position)?;
-    if is_open(check, wanted)? || check.converts_as_it_stands(wanted, has)? {
+    if is_open(check, wanted)? || check.converts_where_it_stands(wanted, has)? {
         return Ok(Parts::Holds);
     }
     let same_waits = match same_argument(check, node, asked.types[position], has, wanted, false)? {
@@ -543,7 +543,7 @@ pub(super) fn content_taken(
             false => forgotten(check, node, held, moves),
         };
     }
-    if check.converts_as_it_stands(wanted, has)? || is_empty(check, has)? {
+    if check.converts_where_it_stands(wanted, has)? || is_empty(check, has)? {
         return Ok(held);
     }
     if is_empty(check, wanted)? {

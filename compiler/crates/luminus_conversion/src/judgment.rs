@@ -383,7 +383,7 @@ impl<'s> Converting<'s> {
     ///
     /// The unknown a part waits on, `NotAType` for what is no type, and
     /// the bound of the check.
-    pub(crate) fn reach(&mut self, type_: Value) -> Rule<Option<Vec<Bound>>> {
+    pub(crate) fn reach_of(&mut self, type_: Value) -> Rule<Option<Vec<Bound>>> {
         let mut read = Vec::new();
         let mut judging = Judging {
             judgment: Judgment::Depth,

@@ -278,15 +278,15 @@ fn defined_below(
             check.argument_at(arguments, 1)?,
             check.argument_at(arguments, 2)?,
         );
-        let other = if check.converts_as_it_stands(left, root)? {
+        let other = if check.converts_where_it_stands(left, root)? {
             right
-        } else if check.converts_as_it_stands(right, root)? {
+        } else if check.converts_where_it_stands(right, root)? {
             left
         } else {
             continue;
         };
         let read = steps_off(check, other)?;
-        if !read.steps.is_empty() && !check.converts_as_it_stands(read.root, root)? {
+        if !read.steps.is_empty() && !check.converts_where_it_stands(read.root, root)? {
             return Ok(Some(other));
         }
     }

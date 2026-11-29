@@ -39,7 +39,7 @@ use luminus_checker_asking::library::equation_goal;
 use luminus_checker_asking::parts::asked;
 use luminus_checker_asking::woken::fits;
 use luminus_checker_state::checker::{Stop, Stopping, Tried, attempt, escaped, node as at_node};
-use luminus_checker_state::layer::Layer;
+use luminus_rules::Nesting;
 use luminus_rules::terms::Kind;
 use luminus_rules::{
     ApPart, BinderPart, CastPart, Conversion, DefaultPart, Expected, Fresh, Step, Typed, Value,
@@ -190,13 +190,13 @@ pub(crate) fn equation_in_scope(
             continue;
         };
         if let Some(of) = of
-            && !check.converts_as_it_stands(stated, of)?
+            && !check.converts_where_it_stands(stated, of)?
         {
             continue;
         }
         for (first, second) in [(left, right), (right, left)] {
-            if check.converts_as_it_stands(first, one)?
-                && check.converts_as_it_stands(second, other)?
+            if check.converts_where_it_stands(first, one)?
+                && check.converts_where_it_stands(second, other)?
             {
                 return Ok(Some([proof, stated]));
             }
@@ -274,7 +274,7 @@ pub(crate) fn differing(
     path: &mut Vec<Step>,
     pairs: &mut Vec<Pair>,
 ) -> Stopping<bool> {
-    if check.converts_as_it_stands(found, expected)? {
+    if check.converts_where_it_stands(found, expected)? {
         return Ok(true);
     }
     if let Some([proof, of]) = equation_in_scope(check, (found, expected), of)? {
@@ -323,7 +323,7 @@ pub(crate) fn heads_differ(check: &mut Tokens<'_>, (one, other): (Value, Value))
     else {
         return Ok(true);
     };
-    Ok(!check.converts_as_it_stands(function, asked)?)
+    Ok(!check.converts_where_it_stands(function, asked)?)
 }
 
 /// Whether a type is a sort, or a function type to one at any depth:
@@ -371,7 +371,7 @@ pub(crate) fn arguments(
     // stated, and the family over one of their arguments would be typed
     // by the other's binder.
     if let Some(found_type) = check.type_of_value(function)?
-        && !check.converts_levels_aside(found_type, type_)?
+        && !check.converts_levels_aside_where_it_stands(found_type, type_)?
     {
         return Ok(false);
     }
@@ -408,7 +408,7 @@ pub(crate) fn arguments(
     }
     let result = check.result(&open)?;
     for (position, (&one, &other)) in given.iter().zip(&asked).enumerate() {
-        if check.converts_as_it_stands(one, other)? {
+        if check.converts_where_it_stands(one, other)? {
             continue;
         }
         let binder = [binders[position]];
@@ -478,7 +478,7 @@ pub(crate) fn cast_where_equal(
     for (path, proof, of) in pairs {
         let from_side = check.at_path(current, &path)?;
         let to_side = check.at_path(expected, &path)?;
-        if check.converts_as_it_stands(from_side, to_side)? {
+        if check.converts_where_it_stands(from_side, to_side)? {
             continue;
         }
         // Where the two differ holds no unknown conversion reads: what is
@@ -495,7 +495,7 @@ pub(crate) fn cast_where_equal(
         planned.push((of, (from_side, to_side), family, proof, current));
         current = next;
     }
-    if !check.converts_as_it_stands(current, expected)? {
+    if !check.converts_where_it_stands(current, expected)? {
         return Ok(Err(typed));
     }
     let mut casts = Vec::with_capacity(planned.len());

@@ -5,15 +5,11 @@
 //!
 //! Time: a check is made in O(1). Space: what its layers keep.
 
-use luminus_conversion::for_rules::ConvertingForRules;
-use luminus_count::for_rules::CountingForRules;
-use luminus_levels::{Keeping, LevelsKept, Ranks};
-use luminus_typing::for_rules::TypingForRules;
+use luminus_levels::{Keeping, Ranks};
 use luminus_work::for_rules::WorkForRules;
 use luminus_writer::for_rules::WritingForRules;
 
 use crate::value::Region;
-use luminus_conversion::layer::Converting;
 use luminus_typing::layer::Typing;
 use luminus_work::builder::Writer;
 use luminus_work::layer::{Layer, Work};
@@ -58,14 +54,13 @@ impl<'s> Check<'s> {
     /// for the next check. The rules' own: the writer leaves a check
     /// only frozen (`Check::freeze`).
     pub(crate) fn finish(self) -> (Writer<'s>, Region) {
-        self.below.finish().finish().finish().finish().finish()
-    }
-
-    /// What was kept of the levels, once the walk ended; none where the
-    /// check kept none (`asking`).
-    pub(crate) fn take_levels(&mut self) -> Option<LevelsKept> {
-        let converting: &mut Converting<'s> = self;
-        converting.take_levels()
+        use luminus_work::layer::Ends;
+        self.below
+            .into_beneath()
+            .into_beneath()
+            .into_beneath()
+            .into_beneath()
+            .into_beneath()
     }
 
     /// The rows the rules asked since this was last asked, each once, in

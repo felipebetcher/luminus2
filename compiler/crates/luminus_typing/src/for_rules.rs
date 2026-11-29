@@ -54,39 +54,39 @@ use luminus_work::run::Wrong;
 /// What the layer of typing offers the layers above it.
 pub trait TypingForRules<'s> {
     /// The layer itself, read.
-    fn layer_for_rules(&self) -> &Typing<'s>;
+    fn typing_for_rules(&self) -> &Typing<'s>;
     /// The layer itself.
-    fn layer_for_rules_mut(&mut self) -> &mut Typing<'s>;
+    fn typing_for_rules_mut(&mut self) -> &mut Typing<'s>;
 
     // layer.rs
     fn checkpoints_given_up(&mut self) {
-        TypingForRules::layer_for_rules_mut(self).checkpoints_given_up()
+        TypingForRules::typing_for_rules_mut(self).checkpoints_given_up()
     }
     #[must_use]
     fn checkpoint_open(&self) -> bool {
-        TypingForRules::layer_for_rules(self).checkpoint_open()
+        TypingForRules::typing_for_rules(self).checkpoint_open()
     }
 
     // in_attempt.rs
     fn opened<'a, S>(&self, step: &'a mut InAttempt<S>) -> Result<&'a mut S, Wrong> {
-        step.open(TypingForRules::layer_for_rules(self))
+        step.open(TypingForRules::typing_for_rules(self))
     }
 
     // brackets.rs
 
     // cells.rs
     fn frame(&mut self, of: Value) -> Rule<Option<crate::cells::Frame>> {
-        TypingForRules::layer_for_rules_mut(self).frame(of)
+        TypingForRules::typing_for_rules_mut(self).frame(of)
     }
 
     // decided.rs
     fn decided(&mut self, node: Fresh, locals: u32, certificate: Vec<u32>) -> PartStep<Decided> {
-        TypingForRules::layer_for_rules_mut(self).decided(node, locals, certificate)
+        TypingForRules::typing_for_rules_mut(self).decided(node, locals, certificate)
     }
 
     // declarations.rs
     fn stated_class_fits(&mut self, former: Member) -> Result<(), Refusal> {
-        TypingForRules::layer_for_rules_mut(self).stated_class_fits(former)
+        TypingForRules::typing_for_rules_mut(self).stated_class_fits(former)
     }
 
     // entries.rs
@@ -96,16 +96,20 @@ pub trait TypingForRules<'s> {
         type_: Value,
         (environment, refined): (Environment, Option<Refinement>),
     ) -> Result<(), Wrong> {
-        TypingForRules::layer_for_rules_mut(self).entry_made(unknown, type_, (environment, refined))
+        TypingForRules::typing_for_rules_mut(self).entry_made(
+            unknown,
+            type_,
+            (environment, refined),
+        )
     }
     fn reserved_gave(&mut self, reserved: Unknown, verdict: Verdict, members: &[Leaned]) {
-        TypingForRules::layer_for_rules_mut(self).reserved_gave(reserved, verdict, members)
+        TypingForRules::typing_for_rules_mut(self).reserved_gave(reserved, verdict, members)
     }
     fn take_made(&mut self) -> Vec<Made> {
-        TypingForRules::layer_for_rules_mut(self).take_made()
+        TypingForRules::typing_for_rules_mut(self).take_made()
     }
     fn entries_open(&self) -> usize {
-        TypingForRules::layer_for_rules(self).entries_open()
+        TypingForRules::typing_for_rules(self).entries_open()
     }
     fn give_entry(
         &mut self,
@@ -113,7 +117,7 @@ pub trait TypingForRules<'s> {
         value: Term,
         showing: Showing<'_>,
     ) -> Result<(), Refusal> {
-        TypingForRules::layer_for_rules_mut(self).give_entry(unknown, value, showing)
+        TypingForRules::typing_for_rules_mut(self).give_entry(unknown, value, showing)
     }
     fn read_at(
         &mut self,
@@ -122,7 +126,7 @@ pub trait TypingForRules<'s> {
         read: ReadAs,
         written_back: bool,
     ) -> Result<crate::typed::Typed, Refusal> {
-        TypingForRules::layer_for_rules_mut(self).read_at(term, environment, read, written_back)
+        TypingForRules::typing_for_rules_mut(self).read_at(term, environment, read, written_back)
     }
     fn operand_read(
         &mut self,
@@ -130,10 +134,10 @@ pub trait TypingForRules<'s> {
         environment: Environment,
         expected: Option<Value>,
     ) -> Result<crate::typed::Typed, Refusal> {
-        TypingForRules::layer_for_rules_mut(self).operand_read(term, environment, expected)
+        TypingForRules::typing_for_rules_mut(self).operand_read(term, environment, expected)
     }
     fn give_part(&mut self, unknown: Unknown, term: Term, type_: Value, environment: Environment) {
-        TypingForRules::layer_for_rules_mut(self).give_part(unknown, term, type_, environment)
+        TypingForRules::typing_for_rules_mut(self).give_part(unknown, term, type_, environment)
     }
 
     // forms.rs
@@ -143,16 +147,16 @@ pub trait TypingForRules<'s> {
         expected: Value,
         value: impl FnOnce(&mut Typing<'s>) -> Result<Value, E>,
     ) -> Result<Compared, E> {
-        TypingForRules::layer_for_rules_mut(self).has_type_or_waits(found, expected, value)
+        TypingForRules::typing_for_rules_mut(self).has_type_or_waits(found, expected, value)
     }
     fn is_sort(&mut self, type_: Value) -> Rule<Found> {
-        TypingForRules::layer_for_rules_mut(self).is_sort(type_)
+        TypingForRules::typing_for_rules_mut(self).is_sort(type_)
     }
     fn mention_type(&mut self, target: Target, site: Option<Site>) -> Result<Value, Wrong> {
-        TypingForRules::layer_for_rules_mut(self).mention_type(target, site)
+        TypingForRules::typing_for_rules_mut(self).mention_type(target, site)
     }
     fn give_value(&mut self, sequence: &mut Names, value: Value) -> Result<(), Wrong> {
-        TypingForRules::layer_for_rules_mut(self).give_value(sequence, value)
+        TypingForRules::typing_for_rules_mut(self).give_value(sequence, value)
     }
     fn statement_part(
         &mut self,
@@ -160,7 +164,7 @@ pub trait TypingForRules<'s> {
         under: u32,
         typed: &Typed,
     ) -> Result<luminus_terms::Term, Wrong> {
-        TypingForRules::layer_for_rules_mut(self).statement_part(at, under, typed)
+        TypingForRules::typing_for_rules_mut(self).statement_part(at, under, typed)
     }
     fn statement_written(
         &mut self,
@@ -168,10 +172,10 @@ pub trait TypingForRules<'s> {
         term: luminus_terms::Term,
         type_: Value,
     ) -> Result<luminus_terms::Term, Wrong> {
-        TypingForRules::layer_for_rules_mut(self).statement_written(at, term, type_)
+        TypingForRules::typing_for_rules_mut(self).statement_written(at, term, type_)
     }
     fn named_in(&mut self, sequence: &mut Sequence, name: Option<Name>) {
-        TypingForRules::layer_for_rules_mut(self).named_in(sequence, name)
+        TypingForRules::typing_for_rules_mut(self).named_in(sequence, name)
     }
     fn name_value(
         &mut self,
@@ -182,7 +186,7 @@ pub trait TypingForRules<'s> {
         verdict: Verdict,
         members: &[luminus_work::entries::Leaned],
     ) -> Result<Value, Wrong> {
-        TypingForRules::layer_for_rules_mut(self).name_value(
+        TypingForRules::typing_for_rules_mut(self).name_value(
             sequence,
             (mark, constant, entry),
             type_,
@@ -192,10 +196,10 @@ pub trait TypingForRules<'s> {
         )
     }
     fn inferable_term(&self, term: Term) -> bool {
-        TypingForRules::layer_for_rules(self).inferable_term(term)
+        TypingForRules::typing_for_rules(self).inferable_term(term)
     }
-    fn check(&mut self, term: Term, environment: Environment, expected: Value) -> Rule<Typed> {
-        TypingForRules::layer_for_rules_mut(self).check(term, environment, expected)
+    fn check_term(&mut self, term: Term, environment: Environment, expected: Value) -> Rule<Typed> {
+        TypingForRules::typing_for_rules_mut(self).check_term(term, environment, expected)
     }
     fn under(
         &mut self,
@@ -203,7 +207,7 @@ pub trait TypingForRules<'s> {
         environment: Environment,
         value: Value,
     ) -> Result<Value, Wrong> {
-        TypingForRules::layer_for_rules_mut(self).under(term, environment, value)
+        TypingForRules::typing_for_rules_mut(self).under(term, environment, value)
     }
 
     // holds.rs
@@ -212,16 +216,16 @@ pub trait TypingForRules<'s> {
         unknown: Unknown,
         holding: Option<Box<Holding>>,
     ) -> Result<(), Wrong> {
-        TypingForRules::layer_for_rules_mut(self).pending_given(unknown, holding)
+        TypingForRules::typing_for_rules_mut(self).pending_given(unknown, holding)
     }
     fn walk_not_given(&self) -> Option<Unknown> {
-        TypingForRules::layer_for_rules(self).walk_not_given()
+        TypingForRules::typing_for_rules(self).walk_not_given()
     }
     fn stated_holds(&mut self, member: Member, logged: &[(Member, Holds)]) -> Result<(), Wrong> {
-        TypingForRules::layer_for_rules_mut(self).stated_holds(member, logged)
+        TypingForRules::typing_for_rules_mut(self).stated_holds(member, logged)
     }
     fn local_holds(&mut self, local: Value, holding: Option<Box<Holding>>) {
-        TypingForRules::layer_for_rules_mut(self).local_holds(local, holding)
+        TypingForRules::typing_for_rules_mut(self).local_holds(local, holding)
     }
 
     // layer.rs
@@ -229,51 +233,48 @@ pub trait TypingForRules<'s> {
     where
         Self: Sized;
     fn judging(&self) -> Option<luminus_terms::Member> {
-        TypingForRules::layer_for_rules(self).judging()
+        TypingForRules::typing_for_rules(self).judging()
     }
     fn take_formers_owed(&mut self) -> Vec<luminus_terms::Member> {
-        TypingForRules::layer_for_rules_mut(self).take_formers_owed()
+        TypingForRules::typing_for_rules_mut(self).take_formers_owed()
     }
     fn judging_ended(&mut self) {
-        TypingForRules::layer_for_rules_mut(self).judging_ended()
+        TypingForRules::typing_for_rules_mut(self).judging_ended()
     }
     fn first_body(&self) -> Option<luminus_terms::Member> {
-        TypingForRules::layer_for_rules(self).first_body()
+        TypingForRules::typing_for_rules(self).first_body()
     }
     fn take_first_body(&mut self) -> Option<luminus_terms::Member> {
-        TypingForRules::layer_for_rules_mut(self).take_first_body()
+        TypingForRules::typing_for_rules_mut(self).take_first_body()
     }
     fn own_written(&self) -> u64 {
-        TypingForRules::layer_for_rules(self).own_written()
+        TypingForRules::typing_for_rules(self).own_written()
     }
     fn walk_waits_for(&mut self, unknown: luminus_terms::Unknown) {
-        TypingForRules::layer_for_rules_mut(self).walk_waits_for(unknown)
+        TypingForRules::typing_for_rules_mut(self).walk_waits_for(unknown)
     }
     fn lean_binding(
         &mut self,
         local: crate::value::Local,
         members: &[luminus_work::entries::Leaned],
     ) {
-        TypingForRules::layer_for_rules_mut(self).lean_binding(local, members)
+        TypingForRules::typing_for_rules_mut(self).lean_binding(local, members)
     }
     fn take_leaned(
         &mut self,
         local: crate::value::Local,
     ) -> Option<Vec<luminus_work::entries::Leaned>> {
-        TypingForRules::layer_for_rules_mut(self).take_leaned(local)
+        TypingForRules::typing_for_rules_mut(self).take_leaned(local)
     }
-    fn finish(self) -> Counting<'s>
-    where
-        Self: Sized;
 
     // owed.rs
     fn owed_at_end(&mut self) -> Result<(), Unmet> {
-        TypingForRules::layer_for_rules_mut(self).owed_at_end()
+        TypingForRules::typing_for_rules_mut(self).owed_at_end()
     }
 
     // proposition.rs
     fn proposition_holds(&mut self, former: Member) -> Rule<()> {
-        TypingForRules::layer_for_rules_mut(self).proposition_holds(former)
+        TypingForRules::typing_for_rules_mut(self).proposition_holds(former)
     }
 
     // search.rs
@@ -284,15 +285,15 @@ pub trait TypingForRules<'s> {
         number: u32,
         environment: Environment,
     ) -> Result<Option<Probe>, Refusal> {
-        TypingForRules::layer_for_rules_mut(self).probe(type_, value, number, environment)
+        TypingForRules::typing_for_rules_mut(self).probe(type_, value, number, environment)
     }
     fn unprobe(&mut self, probe: Probe) {
-        TypingForRules::layer_for_rules_mut(self).unprobe(probe)
+        TypingForRules::typing_for_rules_mut(self).unprobe(probe)
     }
 
     // shape.rs
     fn telescope_names(&self, telescope: &Telescope) -> Result<Vec<Option<String>>, Wrong> {
-        TypingForRules::layer_for_rules(self).telescope_names(telescope)
+        TypingForRules::typing_for_rules(self).telescope_names(telescope)
     }
     fn branch_body(
         &mut self,
@@ -300,35 +301,35 @@ pub trait TypingForRules<'s> {
         arm: Arm,
         values: &[Value],
     ) -> Result<BranchBody, Wrong> {
-        TypingForRules::layer_for_rules_mut(self).branch_body(closure, arm, values)
+        TypingForRules::typing_for_rules_mut(self).branch_body(closure, arm, values)
     }
     fn new_variable(&mut self, type_: Value) -> Value {
-        TypingForRules::layer_for_rules_mut(self).new_variable(type_)
+        TypingForRules::typing_for_rules_mut(self).new_variable(type_)
     }
 
     // termination.rs
     fn take_mentions(&mut self) -> Result<Vec<CycleMention>, Wrong> {
-        TypingForRules::layer_for_rules_mut(self).take_mentions()
+        TypingForRules::typing_for_rules_mut(self).take_mentions()
     }
     fn take_not_ending(&mut self) -> Vec<(Member, luminus_terms::Holds)> {
-        TypingForRules::layer_for_rules_mut(self).take_not_ending()
+        TypingForRules::typing_for_rules_mut(self).take_not_ending()
     }
     fn take_asked(&mut self) -> Vec<crate::holds::HoldsQuestion> {
-        TypingForRules::layer_for_rules_mut(self).take_asked()
+        TypingForRules::typing_for_rules_mut(self).take_asked()
     }
 
     // typed.rs
     fn take(&mut self, part: &Typed) -> Result<(), Wrong> {
-        TypingForRules::layer_for_rules_mut(self).take(part)
+        TypingForRules::typing_for_rules_mut(self).take(part)
     }
     fn stands_inside(&mut self, part: &Typed) {
-        TypingForRules::layer_for_rules_mut(self).stands_inside(part)
+        TypingForRules::typing_for_rules_mut(self).stands_inside(part)
     }
     fn write_declared(&mut self, member: Member, type_: &Typed) {
-        TypingForRules::layer_for_rules_mut(self).write_declared(member, type_)
+        TypingForRules::typing_for_rules_mut(self).write_declared(member, type_)
     }
     fn write_defined(&mut self, member: Member, body: &Typed) {
-        TypingForRules::layer_for_rules_mut(self).write_defined(member, body)
+        TypingForRules::typing_for_rules_mut(self).write_defined(member, body)
     }
     fn write_external(
         &mut self,
@@ -338,7 +339,7 @@ pub trait TypingForRules<'s> {
         variadic: Option<u32>,
         (polarities, depth): (luminus_terms::Polarities, Option<u8>),
     ) {
-        TypingForRules::layer_for_rules_mut(self).write_external(
+        TypingForRules::typing_for_rules_mut(self).write_external(
             member,
             type_,
             mark,
@@ -349,7 +350,7 @@ pub trait TypingForRules<'s> {
 
     // verdict.rs
     fn stated_action(&mut self, member: Member, reasons: &[Reason]) -> Result<(), Wrong> {
-        TypingForRules::layer_for_rules_mut(self).stated_action(member, reasons)
+        TypingForRules::typing_for_rules_mut(self).stated_action(member, reasons)
     }
 
     // writes.rs
@@ -359,16 +360,16 @@ pub trait TypingForRules<'s> {
         type_: Value,
         naming: &[(crate::value::Local, luminus_terms::BinderLevel)],
     ) -> Result<Term, Refusal> {
-        TypingForRules::layer_for_rules_mut(self).stated_value(value, type_, naming)
+        TypingForRules::typing_for_rules_mut(self).stated_value(value, type_, naming)
     }
     fn member_site(&mut self, target: Import) -> Result<Option<luminus_terms::Site>, Wrong> {
-        TypingForRules::layer_for_rules_mut(self).member_site(target)
+        TypingForRules::typing_for_rules_mut(self).member_site(target)
     }
     fn unknown_here(&mut self, type_: Value) -> Result<(Unknown, Term), Wrong> {
-        TypingForRules::layer_for_rules_mut(self).unknown_here(type_)
+        TypingForRules::typing_for_rules_mut(self).unknown_here(type_)
     }
     fn written_read(&mut self, term: Term, environment: Environment) -> Result<(), Wrong> {
-        TypingForRules::layer_for_rules_mut(self).written_read(term, environment)
+        TypingForRules::typing_for_rules_mut(self).written_read(term, environment)
     }
     fn type_fitted(
         &mut self,
@@ -377,21 +378,18 @@ pub trait TypingForRules<'s> {
         binder: Value,
         waits: &mut Waits,
     ) -> Result<(), Refusal> {
-        TypingForRules::layer_for_rules_mut(self).type_fitted(value, found, binder, waits)
+        TypingForRules::typing_for_rules_mut(self).type_fitted(value, found, binder, waits)
     }
 }
 
 impl<'s> TypingForRules<'s> for Typing<'s> {
-    fn layer_for_rules(&self) -> &Typing<'s> {
+    fn typing_for_rules(&self) -> &Typing<'s> {
         self
     }
-    fn layer_for_rules_mut(&mut self) -> &mut Typing<'s> {
+    fn typing_for_rules_mut(&mut self) -> &mut Typing<'s> {
         self
     }
     fn new(below: Counting<'s>) -> Self {
         Typing::new(below)
-    }
-    fn finish(self) -> Counting<'s> {
-        Typing::finish(self)
     }
 }

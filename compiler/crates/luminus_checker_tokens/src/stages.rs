@@ -25,10 +25,11 @@ use luminus_checker_asking::unify::{
 use luminus_checker_report::blame::blame;
 use luminus_checker_search::deciders::{Decision, When};
 use luminus_checker_state::checker::{Stop, Stopping};
-use luminus_checker_state::layer::Layer;
+use luminus_checker_state::layer::CheckerLayer;
 use luminus_checker_state::unknowns::{Purpose, TakenUpBy, Waiting, Waits};
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_names::names::At;
+use luminus_rules::Nesting;
 use luminus_rules::terms::{Read as _, Unknown};
 use luminus_rules::{Held, Refusal, Value, Wrong};
 use value_open::ValueOpen;
@@ -364,7 +365,7 @@ pub(crate) fn hypothesis(
         return Ok(false);
     }
     for (value, held) in candidates(check, own, type_)? {
-        if check.converts_as_it_stands(held, type_)?
+        if check.converts_where_it_stands(held, type_)?
             && check.solve_to(unknown, value, None)?.is_ok()
         {
             return Ok(true);
@@ -431,7 +432,9 @@ pub(crate) fn answer_all<'s>(check: &mut Tokens<'s>, open: &[(Unknown, Value)]) 
     struct Choice<'s> {
         found: Vec<(Value, Value)>,
         next: usize,
-        trial: Option<luminus_checker_state::checker::Attempt<'s, <Tokens<'s> as Layer<'s>>::Mark>>,
+        trial: Option<
+            luminus_checker_state::checker::Attempt<'s, <Tokens<'s> as CheckerLayer<'s>>::Mark>,
+        >,
     }
     let mut choices: Vec<Choice<'s>> = Vec::with_capacity(open.len());
     loop {

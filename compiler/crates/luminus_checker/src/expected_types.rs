@@ -88,7 +88,7 @@ pub(crate) fn part_fits(
     // two fit.
     let tried = luminus_checker_state::checker::attempt(check, |check| {
         let walk_of_statement = std::mem::take(&mut check.of_statement);
-        let parts = luminus_checker_state::layer::Layer::set_aside(check, Parts::Apart);
+        let parts = luminus_checker_state::layer::CheckerLayer::set_aside(check, Parts::Apart);
         let run = &mut check.below.state;
         let statement = run.replace_statement(statement);
         let of_statement = run.replace_of_statement(Default::default());
@@ -116,7 +116,7 @@ pub(crate) fn part_fits(
         run.replace_statement(statement);
         run.replace_of_statement(of_statement);
         run.stand_in(surrounding);
-        luminus_checker_state::layer::Layer::bring_back(check, parts);
+        luminus_checker_state::layer::CheckerLayer::bring_back(check, parts);
         Ok(luminus_checker_state::checker::Tried::<(), _>::GivenUp((
             fits, missing,
         )))

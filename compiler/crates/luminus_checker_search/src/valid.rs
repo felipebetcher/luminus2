@@ -66,6 +66,7 @@
 //! array of many cells is a tuple a cell deep, which the rules type
 //! nesting once a cell: its stack bounds it, and refuses past that bound.
 
+use luminus_rules::Nesting;
 use luminus_rules::terms::Target;
 use luminus_rules::{LayoutNode, LiteralShape, ProofStep, ScalarKind, Shape, Value};
 
@@ -75,7 +76,6 @@ use crate::contents;
 use crate::deciders::{Answer, Failure, Goal, Proof, Said, Split};
 use crate::layer::Searching;
 use luminus_checker_state::checker::Stopping;
-use luminus_checker_state::layer::Layer;
 use luminus_names::role_table::Role;
 
 /// The decider of `Valid(T, bytes)` (`deciders.rs`).
@@ -117,7 +117,7 @@ fn own_bytes(check: &mut Searching<'_>, held: Value, bytes: Value) -> Stopping<b
     let [of, _] = call[..] else {
         return Ok(false);
     };
-    check.converts_as_it_stands(of, held)
+    check.converts_where_it_stands(of, held)
 }
 
 /// Why a hole is not proved: a reason, and the splits that may prove it.
@@ -500,7 +500,7 @@ fn alone_proved(
     let Some([of, left, right]) = check.equal_sides(alone_goal)? else {
         return Ok(None);
     };
-    if !check.converts_as_it_stands(left, right)? {
+    if !check.converts_where_it_stands(left, right)? {
         return Ok(None);
     }
     let Some((alone, _)) = contents::reflexive(check, of, left, right)? else {
@@ -615,7 +615,7 @@ fn held_bounded(
         return Ok(None);
     };
     Ok(check
-        .converts_as_it_stands(bounded, asked)?
+        .converts_where_it_stands(bounded, asked)?
         .then_some(proof))
 }
 
@@ -1273,7 +1273,7 @@ fn digit_of_scope(
         }
         let mut split_before = false;
         for &before in &decided {
-            if check.converts_as_it_stands(before, equation)? {
+            if check.converts_where_it_stands(before, equation)? {
                 split_before = true;
                 break;
             }
@@ -1560,7 +1560,7 @@ fn address(check: &mut Searching<'_>, held: Value, window: &Window) -> Stopping<
         match of {
             None => of = Some((pointed, address)),
             Some((_, first)) => {
-                if !check.converts_as_it_stands(first, address)? {
+                if !check.converts_where_it_stands(first, address)? {
                     return Ok(None);
                 }
             }
@@ -1642,7 +1642,7 @@ fn array(
     };
     // The count is closed and the cells are written out, so the two sides
     // convert.
-    if !check.converts_as_it_stands(left, right)? {
+    if !check.converts_where_it_stands(left, right)? {
         return Ok(Err(Unread::Because(NOT_READ)));
     }
     let Some((long, _)) = contents::reflexive(check, of, left, right)? else {

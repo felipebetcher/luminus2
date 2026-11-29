@@ -12,7 +12,7 @@
 
 use crate::layer::Asking;
 use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
-use luminus_checker_state::layer::Layer;
+use luminus_checker_state::layer::CheckerLayer;
 use luminus_checker_state::roles::{played_call, role_mention};
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_names::names::At;
@@ -185,7 +185,7 @@ pub fn equation_goal(
 ) -> Stopping<Option<Value>> {
     for side in [one, other] {
         if let Some(type_) = check.type_of_value(side)?
-            && !check.converts_levels_aside(type_, of)?
+            && !check.converts_levels_aside_where_it_stands(type_, of)?
         {
             return Ok(None);
         }

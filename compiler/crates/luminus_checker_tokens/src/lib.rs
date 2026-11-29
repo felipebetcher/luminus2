@@ -153,6 +153,7 @@
 //! is one call.
 
 use luminus_diagnostics::{Code, Message, Value as Named};
+use luminus_rules::Nesting;
 use luminus_rules::terms::Unknown;
 use luminus_rules::{Budget, Fresh, Local, Typed, Value};
 use luminus_syntax::Node;
@@ -164,7 +165,6 @@ use luminus_checker_asking::token_requests::{Head, given_last_in};
 use luminus_checker_asking::token_requests::{address_of, is_open, matching, token_head};
 use luminus_checker_asking::unify::is_fact;
 use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
-use luminus_checker_state::layer::Layer;
 use luminus_checker_state::unknowns::Purpose;
 use luminus_names::role_table::Role;
 
@@ -618,7 +618,7 @@ fn emptied_first(
             else {
                 continue;
             };
-            if !check.converts_as_it_stands(theirs, cells)? {
+            if !check.converts_where_it_stands(theirs, cells)? {
                 continue;
             }
             if let Some(emptied) = sliced::forgotten_at(check, node, held, index)? {

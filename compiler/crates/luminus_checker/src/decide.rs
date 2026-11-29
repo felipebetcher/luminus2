@@ -20,6 +20,7 @@
 //! `P`, and one application for each decision.
 
 use luminus_diagnostics::{Code, Message, Value as Named};
+use luminus_rules::Nesting;
 use luminus_rules::{Expected, Typed, Value};
 use luminus_syntax::Node;
 
@@ -28,7 +29,6 @@ use luminus_checker_asking::operands::Operand;
 use luminus_checker_search::decisions::Head;
 use luminus_checker_search::decisions::{decision_value, head};
 use luminus_checker_state::checker::{Stopping, node as at_node};
-use luminus_checker_state::layer::Layer;
 use luminus_names::role_table::Role;
 
 /// `decide(P)` at `node`, `P` written at `proposition`.

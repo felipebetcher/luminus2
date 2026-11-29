@@ -67,7 +67,7 @@ pub(super) fn by_address(
         // The piece is at the address asked, written as the cut writes
         // it: cast where the two do not convert.
         let theirs = argument_of(check, piece.type_, at)?;
-        let piece = match check.converts_as_it_stands(theirs, address)? {
+        let piece = match check.converts_where_it_stands(theirs, address)? {
             true => piece,
             false => cast_to(check, node, piece, asked, &[at])?,
         };
@@ -138,7 +138,7 @@ pub(super) fn by_address(
         let went = spent.into_iter().find_map(|(held, place)| {
             let theirs = argument_of(check, held.type_, at).ok()?;
             check
-                .converts_as_it_stands(theirs, address)
+                .converts_where_it_stands(theirs, address)
                 .ok()?
                 .then_some(place)
                 .flatten()

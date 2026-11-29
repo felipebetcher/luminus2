@@ -12,7 +12,6 @@
 use luminus_rules::terms::Unknown;
 use luminus_rules::{Local, Value};
 use luminus_structures::{TrailMark, TrailedMap};
-use luminus_syntax::Statement;
 
 use crate::waiting::{Claim, Postponed, TokensStep};
 use luminus_checker_asking::layer::Asking;
@@ -53,7 +52,7 @@ pub struct Tokens<'s> {
     pub(crate) frames: Context<'s, TokenFrame<'s>>,
 }
 
-luminus_checker_state::layer!(Tokens, below: Searching, Mark, Option<Context<'s, TokenFrame<'s>>>, [Asking, Checker]);
+luminus_checker_state::layer!(Tokens, below: Searching, [Asking, Checker]);
 
 luminus_checker_state::frames! { TokenFrame<'s>;
     0 Front(crate::in_front::Front<'s>),
@@ -122,23 +121,6 @@ impl<'s> Tokens<'s> {
             claims: Vec::new(),
             frames: Context::default(),
         }
-    }
-
-    /// The layer below, where the walk is done.
-    pub fn into_below(self) -> Checker<'s> {
-        self.below.into_below()
-    }
-
-    /// Starts a statement with nothing in scope and nothing waiting
-    /// (`luminus_checker_state`, `checker.rs`, `start`): no join point of the one before
-    /// has a fuel.
-    pub fn start(&mut self, statement: Statement<'s>, index: u32) {
-        self.below.start(statement, index);
-        self.logs.fueled.clear();
-        self.logs.fuel_makers.clear();
-        self.kept.clear();
-        self.claims.clear();
-        self.frames = Context::default();
     }
 
     /// The tokens of the scope around read through the environments of
@@ -234,16 +216,6 @@ impl<'s> Tokens<'s> {
         self.frames.change_last(change)
     }
 
-    fn set_aside_own(&mut self, parts: Parts) -> Option<Context<'s, TokenFrame<'s>>> {
-        matches!(parts, Parts::Apart).then(|| std::mem::take(&mut self.frames))
-    }
-
-    fn bring_back_own(&mut self, frames: Option<Context<'s, TokenFrame<'s>>>) {
-        if let Some(frames) = frames {
-            self.frames = frames;
-        }
-    }
-
     /// Claims a token for a request that waits.
     pub(crate) fn claim(&mut self, claim: Claim) {
         self.claims.push(claim);
@@ -255,20 +227,25 @@ impl<'s> Tokens<'s> {
     }
 
     /// Keeps a step that waits; its index. O(1).
-    pub(crate) fn keep_postponed(&mut self, postponed: Postponed<TokensStep>) -> u32 {
+    pub(crate) fn keep_step(&mut self, postponed: Postponed<TokensStep>) -> u32 {
         self.kept.push(Some(postponed));
         (self.kept.len() - 1) as u32
     }
 
     /// Takes a step kept, to take it up: a step is taken up once, and an
     /// attempt given up does not give it back (`Unknowns::settle`).
-    pub fn take_postponed(&mut self, index: u32) -> Option<Postponed<TokensStep>> {
+    pub fn take_step(&mut self, index: u32) -> Option<Postponed<TokensStep>> {
         self.kept.get_mut(index as usize).and_then(Option::take)
     }
+}
+
+impl<'s> luminus_checker_state::layer::OwnFields<'s> for Tokens<'s> {
+    type OwnMark = Mark;
+    type OwnAside = Option<Context<'s, TokenFrame<'s>>>;
 
     /// Marks every field of this layer as an attempt begins, each named
     /// with how it comes back. O(the fields).
-    fn mark_own(&mut self) -> Mark {
+    fn mark_own(&mut self) -> Self::OwnMark {
         let Self {
             below: _,
             // A numbering of the sequences, which no answer reads as made
@@ -291,18 +268,39 @@ impl<'s> Tokens<'s> {
         }
     }
 
-    fn keep_own(&mut self, mark: Mark) {
+    fn keep_own(&mut self, mark: Self::OwnMark) {
         self.frames.keep(mark.frames);
         self.reservations_open.commit();
         self.logs.keep(mark.logs);
     }
 
-    fn back_own(&mut self, mark: Mark) {
+    fn back_own(&mut self, mark: Self::OwnMark) {
         self.frames.back(mark.frames);
         self.reservations_open.back(mark.reservations_open);
         self.unreached = mark.unreached;
         self.logs.truncate(mark.logs);
         self.kept.truncate(mark.kept);
         self.claims.truncate(mark.claims);
+    }
+
+    fn set_aside_own(&mut self, parts: Parts) -> Option<Context<'s, TokenFrame<'s>>> {
+        matches!(parts, Parts::Apart).then(|| std::mem::take(&mut self.frames))
+    }
+
+    fn bring_back_own(&mut self, frames: Option<Context<'s, TokenFrame<'s>>>) {
+        if let Some(frames) = frames {
+            self.frames = frames;
+        }
+    }
+
+    /// Starts a statement with nothing in scope and nothing waiting
+    /// (`CheckerLayer::start_statement`): no join point of the one before
+    /// has a fuel.
+    fn statement_starts_own(&mut self) {
+        self.logs.fueled.clear();
+        self.logs.fuel_makers.clear();
+        self.kept.clear();
+        self.claims.clear();
+        self.frames = Context::default();
     }
 }

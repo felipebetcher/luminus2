@@ -130,7 +130,7 @@ for. This crate shows the command what it calls and no more:
   (`Logs::started`), and a local bound so given a cell made empty.
 - `statements`: a block and its statements, written as one sequence.
 - `steps`: a step of the walk that reads a type not known yet, kept by
-  the walk (`Walking::keep_postponed`) on the unknown it waits on, the
+  the walk (`Walking::keep_walk`) on the unknown it waits on, the
   one drain that takes up a walk woken, and a step the search for
   tokens kept in turn with them (`drain`, `part_ends`), and what one
   chooses for itself where its statement or its definition ends

@@ -90,6 +90,7 @@
 
 use luminus_checker_asking::shapes::ConstructorHead;
 use luminus_checker_asking::shapes::Former;
+use luminus_rules::Nesting;
 use std::rc::Rc;
 
 use luminus_rules::{
@@ -100,7 +101,6 @@ use crate::deciders::{self, Answer, Failure, Goal, Proof, When, Within};
 use crate::layer::Searching;
 use luminus_checker_asking::shapes::{constructor_head, former_of};
 use luminus_checker_state::checker::Stopping;
-use luminus_checker_state::layer::Layer;
 use luminus_names::role_table::Role;
 use luminus_structures::Set;
 
@@ -243,7 +243,7 @@ pub(crate) fn split(
         };
         let mut seen = false;
         for &before in &taken {
-            if check.converts_as_it_stands(before, scrutinee)? {
+            if check.converts_where_it_stands(before, scrutinee)? {
                 seen = true;
                 break;
             }
@@ -743,7 +743,7 @@ fn split_decision(
     proposition: Value,
 ) -> Stopping<Option<Answer>> {
     for &before in &base.decided {
-        if check.converts_as_it_stands(before, proposition)? {
+        if check.converts_where_it_stands(before, proposition)? {
             return Ok(None);
         }
     }
@@ -954,7 +954,7 @@ fn generalized(
     // the proof is the function of the variable, its equation and the
     // hypotheses, called on the value, `.Reflexivity` and their proofs.
     let own_type = match check.type_of_value(scrutinee)? {
-        Some(of) => check.converts_as_it_stands(of, type_)?,
+        Some(of) => check.converts_where_it_stands(of, type_)?,
         None => true,
     };
     if !own_type {

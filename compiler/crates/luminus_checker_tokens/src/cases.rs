@@ -58,6 +58,7 @@
 //! probe, and one `match` for an argument that differs. Space: the
 //! tokens chosen, one field each, and their arguments in each case.
 
+use luminus_rules::Nesting;
 use luminus_rules::{Arm, BranchPart, Expected, Fresh, MatchEnds, OfMatch, SplitStep, Step, Typed};
 
 use super::*;
@@ -155,7 +156,7 @@ pub(super) fn under_each_case(
                 let mut one = false;
                 for value in in_case(check, &scrutinee, addresses[index])? {
                     for &asked_value in &asked_values {
-                        if check.converts_as_it_stands(value, asked_value)? {
+                        if check.converts_where_it_stands(value, asked_value)? {
                             one = true;
                         }
                     }
@@ -330,7 +331,7 @@ fn in_case(check: &mut Tokens<'_>, scrutinee: &Scrutinee, value: Value) -> Stopp
         for new in met {
             let mut seen = false;
             for &old in &values {
-                if check.converts_as_it_stands(old, new)? {
+                if check.converts_where_it_stands(old, new)? {
                     seen = true;
                     break;
                 }
@@ -351,9 +352,9 @@ fn sides(check: &mut Tokens<'_>, value: Value) -> Stopping<Vec<Value>> {
         let Some([_, left, right]) = check.equal_sides(type_)? else {
             continue;
         };
-        if check.converts_as_it_stands(left, value)? {
+        if check.converts_where_it_stands(left, value)? {
             read.push(right);
-        } else if check.converts_as_it_stands(right, value)? {
+        } else if check.converts_where_it_stands(right, value)? {
             read.push(left);
         }
     }
@@ -447,7 +448,7 @@ fn alike(
 ) -> Stopping<Option<Value>> {
     let mut alike = true;
     for &value in &values[1..] {
-        if !check.converts_as_it_stands(value, values[0])? {
+        if !check.converts_where_it_stands(value, values[0])? {
             alike = false;
             break;
         }
@@ -463,7 +464,7 @@ fn alike(
         for (other, &number) in scrutinee.numbers.iter().enumerate() {
             let value = values[other];
             if !under(check, scrutinee, number, |check| {
-                check.converts_as_it_stands(candidate, value)
+                check.converts_where_it_stands(candidate, value)
             })? {
                 every = false;
                 break;

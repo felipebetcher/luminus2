@@ -31,7 +31,7 @@
 use crate::layer::Searching;
 use luminus_checker_asking::instances::{is_former, key_of, role_key};
 use luminus_checker_state::checker::{Stop, Stopping};
-use luminus_checker_state::layer::Layer;
+use luminus_checker_state::layer::CheckerLayer;
 use luminus_checker_state::resolve::InTable;
 use luminus_checker_state::roles::plays;
 use luminus_names::names::{At, Key};
@@ -50,7 +50,7 @@ pub(crate) fn field_member<'s>(
     let declared = check.declared_type_of(target)?;
     let mut arguments = Vec::new();
     // Past the binders of each function type to the trait it gives.
-    let read = check.goal_head(
+    let read = check.read_goal_head(
         declared,
         &mut |check, function| {
             let mut telescope = check.telescope(function)?;
@@ -494,7 +494,7 @@ pub(crate) fn negated_equality<'s>(
 /// `Not`, or a head the table decides (`decisions.rs`,
 /// `decision_by_head`). A loop over the steps. O(the steps).
 pub fn head<'s>(check: &mut Searching<'s>, proposition: Value) -> Stopping<Head<'s>> {
-    let read = check.goal_head(
+    let read = check.read_goal_head(
         proposition,
         &mut |_, _| Ok::<_, luminus_checker_state::checker::Stop>(None),
         &mut |check, value| at_head(check, value),

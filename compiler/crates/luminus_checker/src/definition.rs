@@ -75,7 +75,7 @@ use luminus_checker_report::blame::blame;
 use luminus_checker_state::checker::{
     Checker, CheckerState, Own, Stop, Stopping, Written, node as at_node, token as at_token,
 };
-use luminus_checker_state::layer::Layer;
+use luminus_checker_state::layer::CheckerLayer;
 use luminus_checker_state::resolve::{no_field, stands_for};
 use luminus_checker_state::roles::own;
 use luminus_names::blocks::BlockSource;
@@ -191,7 +191,7 @@ pub fn check_block<'s>(
     crate::operators::read_number_operations(&mut check);
     let mut exports = Vec::new();
     for &index in &source.statements {
-        check.start(statements[index as usize], index);
+        check.start_statement(statements[index as usize], index);
         // No reading is open between two top-level statements.
         check.forget_met();
         // Each statement spends within the budgets of the run, and its
@@ -1221,7 +1221,7 @@ fn state_instance(
     let declared = check.declared_type_of(luminus_rules::terms::Target::Own(member))?;
     // Read past the binders of each function type to the judgment or the
     // trait it gives.
-    let read = check.goal_head(
+    let read = check.read_goal_head(
         declared,
         &mut |check, function| {
             let mut telescope = check.telescope(function)?;

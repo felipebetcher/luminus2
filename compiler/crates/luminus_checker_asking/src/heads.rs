@@ -64,7 +64,7 @@
 //! whatever it reads. A comparison as it stands is the door itself: the
 //! rules answer it equal, apart, or with the unknowns it waits on
 //! (`AsItStands`), and the checker's one reader of that answer,
-//! `Checker::converts_as_it_stands`, keeps each part those unknowns
+//! `Asking::converts_where_it_stands`, keeps each part those unknowns
 //! reach and compares again (`compared_where_it_stands`). So no step
 //! takes "not decided yet" for "apart": the two-valued comparison is the
 //! rules' own (`pub(crate)`), and the one that counts a part as
@@ -97,6 +97,7 @@
 //! comparison where a step stands: one, and one more for each part it
 //! keeps.
 
+use luminus_rules::Nesting;
 use luminus_rules::terms::{Read as _, Unknown};
 use luminus_rules::{AsItStands, Shape, Step, Typed, Value};
 use luminus_syntax::Node;
@@ -104,7 +105,6 @@ use luminus_syntax::Node;
 use crate::layer::Asking;
 use crate::token_requests::Held;
 use luminus_checker_state::checker::{Parts, Stop, Stopping, node as at_node};
-use luminus_checker_state::layer::Layer;
 
 /// The head of a loop in work or decided, by its place among
 /// `CheckerState::heads`.
@@ -476,15 +476,19 @@ impl Asking<'_> {
     /// the one comparison as they stand of the checker, which keeps a
     /// part of a loop's head the answer would rest on
     /// (`compared_where_it_stands`).
-    pub fn converts_as_it_stands(&mut self, left: Value, right: Value) -> Stopping<bool> {
+    pub fn converts_where_it_stands(&mut self, left: Value, right: Value) -> Stopping<bool> {
         compared_where_it_stands(self, |check| {
             check.rules.compared_as_it_stands_asked(left, right)
         })
     }
 
-    /// `converts_as_it_stands` with their levels aside: whether they are
+    /// `converts_where_it_stands` with their levels aside: whether they are
     /// one shape, as the sides of an equation are read.
-    pub fn converts_levels_aside(&mut self, left: Value, right: Value) -> Stopping<bool> {
+    pub fn converts_levels_aside_where_it_stands(
+        &mut self,
+        left: Value,
+        right: Value,
+    ) -> Stopping<bool> {
         compared_where_it_stands(self, |check| check.rules.compared_levels_aside(left, right))
     }
 

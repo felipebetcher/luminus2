@@ -74,7 +74,7 @@ pub(crate) struct Walking<'s> {
     pub(crate) frames: Context<'s, WalkFrame<'s>>,
 }
 
-luminus_checker_state::layer!(Walking, below: Tokens, Mark, (Option<Context<'s, WalkFrame<'s>>>, Option<usize>), [Searching, Asking, Checker]);
+luminus_checker_state::layer!(Walking, below: Tokens, [Searching, Asking, Checker]);
 
 luminus_checker_state::frames! { WalkFrame<'s>;
     0 Ends(crate::writes::Ends<'s>),
@@ -116,7 +116,7 @@ pub(crate) struct Walked {
     pub(crate) fields: TrailedMap<Member, Written>,
 }
 
-/// What lives for the statement in work, of the walk: `start` makes it
+/// What lives for the statement in work, of the walk: `statement_starts_own` makes it
 /// anew, so nothing of it outlives its statement.
 #[derive(Default)]
 pub(crate) struct OfStatement<'s> {
@@ -218,7 +218,7 @@ impl<'s> Walking<'s> {
             ..
         } = self;
         (
-            below.into_below(),
+            luminus_checker_state::layer::CheckerLayer::into_checker(below),
             Walked {
                 shapes,
                 logs,
@@ -227,53 +227,20 @@ impl<'s> Walking<'s> {
         )
     }
 
-    /// Starts a statement with nothing in scope and nothing waiting
-    /// (`luminus_checker_state`, `checker.rs`, `start`): what lives for the one before is
-    /// gone.
-    pub(crate) fn start(&mut self, statement: Statement<'s>, index: u32) {
-        self.below.start(statement, index);
-        self.of_statement = OfStatement::default();
-        self.kept.clear();
-        self.frames = Context::default();
-    }
-
-    /// The parts in work where they are `Apart`, and always where the
-    /// binders of the result written next start, which no part walked
-    /// elsewhere is.
-    fn set_aside_own(
-        &mut self,
-        parts: Parts,
-    ) -> (Option<Context<'s, WalkFrame<'s>>>, Option<usize>) {
-        (
-            matches!(parts, Parts::Apart).then(|| std::mem::take(&mut self.frames)),
-            self.of_statement.result_parameters.take(),
-        )
-    }
-
-    fn bring_back_own(
-        &mut self,
-        (frames, result_parameters): (Option<Context<'s, WalkFrame<'s>>>, Option<usize>),
-    ) {
-        if let Some(frames) = frames {
-            self.frames = frames;
-        }
-        self.of_statement.result_parameters = result_parameters;
-    }
-
     /// Keeps a walk that waits; its index. O(1).
-    pub(crate) fn keep_postponed(&mut self, postponed: Postponed<Step<'s>>) -> u32 {
+    pub(crate) fn keep_walk(&mut self, postponed: Postponed<Step<'s>>) -> u32 {
         self.kept.push(Some(postponed));
         (self.kept.len() - 1) as u32
     }
 
     /// The walk kept at an index, until it is taken up.
-    pub(crate) fn postponed(&self, index: u32) -> Option<&Postponed<Step<'s>>> {
+    pub(crate) fn walk_kept(&self, index: u32) -> Option<&Postponed<Step<'s>>> {
         self.kept.get(index as usize).and_then(Option::as_ref)
     }
 
     /// Takes a walk kept, to take it up: a walk is taken up once, and an
     /// attempt given up does not give it back (`Unknowns::settle`).
-    pub(crate) fn take_postponed(&mut self, index: u32) -> Option<Postponed<Step<'s>>> {
+    pub(crate) fn take_walk(&mut self, index: u32) -> Option<Postponed<Step<'s>>> {
         self.kept.get_mut(index as usize).and_then(Option::take)
     }
 
@@ -283,10 +250,15 @@ impl<'s> Walking<'s> {
         self.changes
             .record(|| Change::ClosedLevel { index, before });
     }
+}
+
+impl<'s> luminus_checker_state::layer::OwnFields<'s> for Walking<'s> {
+    type OwnMark = Mark;
+    type OwnAside = (Option<Context<'s, WalkFrame<'s>>>, Option<usize>);
 
     /// Marks every field of the walk as an attempt begins, each named
     /// with how it comes back. O(the fields).
-    fn mark_own(&mut self) -> Mark {
+    fn mark_own(&mut self) -> Self::OwnMark {
         let Self {
             below: _,
             // Unchanged inside an attempt, or a numbering no answer reads
@@ -339,7 +311,7 @@ impl<'s> Walking<'s> {
         }
     }
 
-    fn keep_own(&mut self, mark: Mark) {
+    fn keep_own(&mut self, mark: Self::OwnMark) {
         self.frames.keep(mark.frames);
         self.fields.commit();
         self.meetings.commit();
@@ -348,7 +320,7 @@ impl<'s> Walking<'s> {
         self.changes.commit();
     }
 
-    fn back_own(&mut self, mark: Mark) {
+    fn back_own(&mut self, mark: Self::OwnMark) {
         self.frames.back(mark.frames);
         self.fields.back(mark.fields);
         self.meetings.back(mark.meetings);
@@ -373,5 +345,37 @@ impl<'s> Walking<'s> {
         self.of_statement.body = mark.body;
         self.of_statement.defining = mark.defining;
         self.of_statement.result_parameters = mark.result_parameters;
+    }
+
+    /// The parts in work where they are `Apart`, and always where the
+    /// binders of the result written next start, which no part walked
+    /// elsewhere is.
+    fn set_aside_own(
+        &mut self,
+        parts: Parts,
+    ) -> (Option<Context<'s, WalkFrame<'s>>>, Option<usize>) {
+        (
+            matches!(parts, Parts::Apart).then(|| std::mem::take(&mut self.frames)),
+            self.of_statement.result_parameters.take(),
+        )
+    }
+
+    fn bring_back_own(
+        &mut self,
+        (frames, result_parameters): (Option<Context<'s, WalkFrame<'s>>>, Option<usize>),
+    ) {
+        if let Some(frames) = frames {
+            self.frames = frames;
+        }
+        self.of_statement.result_parameters = result_parameters;
+    }
+
+    /// Starts a statement with nothing in scope and nothing waiting
+    /// (`CheckerLayer::start_statement`): what lives for the one before is
+    /// gone.
+    fn statement_starts_own(&mut self) {
+        self.of_statement = OfStatement::default();
+        self.kept.clear();
+        self.frames = Context::default();
     }
 }

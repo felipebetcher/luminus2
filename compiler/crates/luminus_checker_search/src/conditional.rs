@@ -517,7 +517,7 @@ pub(crate) fn by_rules(
         check.conditions_asked.pop();
         match made? {
             Applied::Lemma(lemma, stated) => {
-                if check.converts_as_it_stands(stated, value)? {
+                if check.converts_where_it_stands(stated, value)? {
                     return Ok(Ok(Proof {
                         steps,
                         result: ProofPart::Value(lemma),
@@ -561,7 +561,7 @@ fn decided(
 fn asked_under(check: &mut Searching<'_>, call: Value) -> Stopping<bool> {
     let asked = check.conditions_asked.clone();
     for before in asked {
-        if before == call || check.converts_as_it_stands(before, call)? {
+        if before == call || check.converts_where_it_stands(before, call)? {
             return Ok(true);
         }
     }

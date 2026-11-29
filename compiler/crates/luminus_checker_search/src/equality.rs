@@ -125,6 +125,7 @@ use luminus_decide::closure::{
     By, Closed, Closure, Conflict, Constructor, Head, HeadForm, Node, Position, Step,
 };
 use luminus_diagnostics::{Code, Message};
+use luminus_rules::Nesting;
 use luminus_rules::terms::{Member, Read as _, Target as Import};
 use luminus_rules::{
     Budget, EliminationShape, HeadShape, Local, Numeric, ProofCase, ProofPart as Part, ProofStep,
@@ -134,7 +135,6 @@ use luminus_rules::{
 use crate::deciders::{self, Answer, Failure, Proof, Split};
 use crate::layer::Searching;
 use luminus_checker_state::checker::Stopping;
-use luminus_checker_state::layer::Layer;
 use luminus_checker_state::roles::Call;
 use luminus_checker_state::roles::called;
 use luminus_names::role_table::Role;

@@ -121,7 +121,7 @@ pub(super) fn cut_by(
     let Some(rest) = array(check, &held)? else {
         return Err(luminus_rules::Wrong::Malformed.into());
     };
-    if !check.converts_as_it_stands(count, rest.count)? {
+    if !check.converts_where_it_stands(count, rest.count)? {
         let [left, _] = cut(check, node, &instance, &held, count)?;
         held = left;
     }
@@ -133,7 +133,7 @@ pub(super) fn cut_by(
 
 fn is_zero(check: &mut Tokens<'_>, node: Node, number: Value) -> Stopping<bool> {
     let zero = luminus_checker_asking::library::natural_value(check, node, &[])?;
-    check.converts_as_it_stands(number, zero)
+    check.converts_where_it_stands(number, zero)
 }
 
 /// The operands every move of an array takes: the element, the count,
@@ -385,7 +385,7 @@ pub(super) fn mended(
         let their_part = argument_of(check, held.type_, part_position)?;
         match part {
             None => part = Some(their_part),
-            Some(part) if check.converts_as_it_stands(part, their_part)? => {}
+            Some(part) if check.converts_where_it_stands(part, their_part)? => {}
             Some(_) => return Ok(None),
         }
         pieces.push(Piece {
@@ -410,7 +410,7 @@ pub(super) fn mended(
     while !pieces.is_empty() {
         let mut next = None;
         for (index, piece) in pieces.iter().enumerate() {
-            if check.converts_as_it_stands(piece.start, position)? {
+            if check.converts_where_it_stands(piece.start, position)? {
                 next = Some(index);
                 break;
             }
@@ -514,7 +514,7 @@ pub(super) fn mended(
         // One piece that is all of what is asked, at another address as
         // written.
         let theirs = argument_of(check, mended.type_, at)?;
-        if !check.converts_as_it_stands(theirs, asked.arguments[at])? {
+        if !check.converts_where_it_stands(theirs, asked.arguments[at])? {
             mended = cast_to(check, node, mended, asked, &[at])?;
         }
     }
@@ -703,11 +703,12 @@ fn unchanged_pieces(
             true => {
                 let first = lists.take(check, one, rest)?;
                 let cell = lists.content_at(check, first, zero)?;
-                check.converts_as_it_stands(content, cell)?
+                check.converts_where_it_stands(content, cell)?
             }
             false => {
-                check.converts_as_it_stands(content, cut)?
-                    || (index + 1 == order.len() && check.converts_as_it_stands(content, rest)?)
+                check.converts_where_it_stands(content, cut)?
+                    || (index + 1 == order.len()
+                        && check.converts_where_it_stands(content, rest)?)
             }
         };
         unchanged.push(same);

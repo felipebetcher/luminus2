@@ -31,12 +31,12 @@
 //! for each field of the last case. Space: the proof.
 
 use luminus_diagnostics::{Code, Message};
+use luminus_rules::Nesting;
 use luminus_rules::{Local, ProofCase, ProofPart, ProofStep, Value};
 
 use crate::deciders::{Answer, Failure, Goal, Proof};
 use crate::layer::Searching;
 use luminus_checker_state::checker::Stopping;
-use luminus_checker_state::layer::Layer;
 
 /// A case of the disjunction: its number, and its fields, each a new
 /// variable and its type.

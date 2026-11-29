@@ -1714,7 +1714,7 @@ fn with_cells<'s>(
             let local = standing(check, handed)?;
             let type_ = check.local_type(local);
             if let Some(address) = luminus_checker_tokens::address::access_address(check, type_)?
-                && check.converts_as_it_stands(address, Value::Local(at))?
+                && check.converts_where_it_stands(address, Value::Local(at))?
             {
                 found = Some(index);
                 break;

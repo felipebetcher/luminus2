@@ -149,7 +149,7 @@ pub(crate) fn instances(
                 continue;
             }
             new.extend(apart(check, facts, left, right)?);
-            if check.converts_as_it_stands(left.parts[1], right.parts[1])? {
+            if check.converts_where_it_stands(left.parts[1], right.parts[1])? {
                 new.extend(agree(check, facts, left, right)?);
             }
         }
@@ -226,7 +226,7 @@ fn apart(
     right: &Found,
 ) -> Stopping<Vec<Fact>> {
     let ([type_, a, x, p], [other_type, b, y, q]) = (left.parts, right.parts);
-    if !check.converts_as_it_stands(type_, other_type)? {
+    if !check.converts_where_it_stands(type_, other_type)? {
         return Ok(Vec::new());
     }
     let Some([left_access, right_access]) = two(check, facts, Role::TokensApart, left, right)?
@@ -252,7 +252,7 @@ fn agree(
     right: &Found,
 ) -> Stopping<Vec<Fact>> {
     let ([type_, at, x, p], [other_type, _, y, q]) = (left.parts, right.parts);
-    if !check.converts_as_it_stands(type_, other_type)? {
+    if !check.converts_where_it_stands(type_, other_type)? {
         return Ok(Vec::new());
     }
     let Some([left_access, right_access]) = two(check, facts, Role::TokensAgree, left, right)?
@@ -358,7 +358,7 @@ fn of_term(
             .flatten()
             .unwrap_or(content),
         };
-        if !check.converts_as_it_stands(term, value)? {
+        if !check.converts_where_it_stands(term, value)? {
             continue;
         }
         let token = Held {
@@ -406,7 +406,7 @@ fn at_address(
         let Some(parts) = check.access_parts(token.type_)? else {
             continue;
         };
-        if check.converts_as_it_stands(parts[1], at)? {
+        if check.converts_where_it_stands(parts[1], at)? {
             let token = Held {
                 local: token.local,
                 path: token.path,
@@ -522,7 +522,7 @@ fn frozen_at(check: &mut Searching<'_>, at: Value) -> Stopping<Vec<Fact>> {
         let [_, frozen_at, _] = arguments[..] else {
             continue;
         };
-        if check.converts_as_it_stands(frozen_at, at)? {
+        if check.converts_where_it_stands(frozen_at, at)? {
             found.push((fact, type_));
         }
     }

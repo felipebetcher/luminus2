@@ -26,7 +26,7 @@
 use crate::layer::Asking;
 use crate::operands::Operand;
 use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
-use luminus_checker_state::layer::Layer;
+use luminus_checker_state::layer::CheckerLayer;
 use luminus_checker_state::operations::Domain;
 use luminus_checker_state::operations::Spelling;
 use luminus_checker_state::resolve::InTable;
@@ -251,7 +251,7 @@ pub(crate) fn applied(
     // Each function type is one call, up to the judgment or the trait it
     // gives: a judgment defined as a function type, as `Plain`, is the
     // instance's result and no binder of it.
-    let read = check.goal_head(
+    let read = check.read_goal_head(
         type_,
         &mut |check, function| {
             let mut telescope = check.telescope(function)?;

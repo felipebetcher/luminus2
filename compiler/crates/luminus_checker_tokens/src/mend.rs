@@ -89,7 +89,7 @@ pub(super) fn mended_at(
                 all_empty &= matches!(now, Some(None));
                 match (now, value) {
                     (Some(None), None) => {}
-                    (Some(Some(now)), Some(was)) if check.converts_as_it_stands(now, was)? => {}
+                    (Some(Some(now)), Some(was)) if check.converts_where_it_stands(now, was)? => {}
                     (Some(Some(now)), _) => {
                         same_content = false;
                         // A cell of a some-type holds the field packed
@@ -192,7 +192,7 @@ pub(super) fn mended_at(
             crate::pieces::content(check, of, Some(record))?
         }
     };
-    if !check.converts_as_it_stands(content, held_content)? && !whole {
+    if !check.converts_where_it_stands(content, held_content)? && !whole {
         return Err(check.state.error_found_by(
             Code::AccessNotWhole,
             "memory.md",
@@ -325,7 +325,7 @@ pub(super) fn token_of_type(check: &mut Tokens<'_>, type_: Value) -> Stopping<Op
     };
     let (live, _) = candidates(check, asked.key())?;
     for held in live {
-        if check.converts_as_it_stands(held.type_, type_)? {
+        if check.converts_where_it_stands(held.type_, type_)? {
             return Ok(Some(held));
         }
     }

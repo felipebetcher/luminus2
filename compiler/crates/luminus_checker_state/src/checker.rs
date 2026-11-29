@@ -79,7 +79,7 @@ use luminus_rules::{
 use luminus_structures::{Map, PersistentMap, Trail, TrailMark, TrailedMap};
 use luminus_syntax::{Node, Statement, Token};
 
-use crate::layer::Layer;
+use crate::layer::CheckerLayer;
 use crate::logs::Logs;
 use crate::unknowns::{Purpose, UnknownEntry, Unknowns};
 use luminus_names::names::{At, Constructor, Failure, Module, Names, Place, Program, Stands};
@@ -133,7 +133,7 @@ impl<'s, C> Checker<'s, C> {
 }
 
 /// The bottom layer: its mark is the state's (`CheckerState::mark`).
-impl<'s> crate::layer::Layer<'s> for Checker<'s> {
+impl<'s> crate::layer::CheckerLayer<'s> for Checker<'s> {
     type Mark = Mark<'s>;
 
     fn mark(&mut self) -> Mark<'s> {
@@ -155,12 +155,27 @@ impl<'s> crate::layer::Layer<'s> for Checker<'s> {
 
     fn bring_back(&mut self, (): ()) {}
 
-    fn growing_stack(&mut self) -> &mut luminus_structures::GrowingStack {
-        self.rules.stack()
-    }
-
     fn checker(&mut self) -> &mut Checker<'s> {
         self
+    }
+
+    fn into_checker(self) -> Checker<'s> {
+        self
+    }
+
+    fn start_statement(&mut self, statement: Statement<'s>, index: u32) {
+        start(self, statement, index);
+    }
+}
+
+/// The bottom layer is a layer of the rules': its stack is the check's.
+impl<'s> luminus_rules::Layer<'s> for Checker<'s> {
+    fn work_layer(&mut self) -> &mut luminus_rules::Work<'s> {
+        luminus_rules::Layer::work_layer(&mut self.rules)
+    }
+
+    fn walk_stack(&mut self) -> &mut luminus_structures::GrowingStack {
+        luminus_rules::Layer::walk_stack(&mut self.rules)
     }
 }
 
@@ -220,7 +235,7 @@ pub fn step<'c, 's>(check: &'c Checker<'s>, kept: u32) -> &'c crate::unknowns::W
 
 /// Starts a statement with nothing in scope and nothing waiting: what
 /// the rules made before is an entry of the statement before.
-pub fn start<'s>(check: &mut Checker<'s>, statement: Statement<'s>, index: u32) {
+fn start<'s>(check: &mut Checker<'s>, statement: Statement<'s>, index: u32) {
     unknowns(check);
     // The binders a failed statement left open are given up.
     check.rules.statement_starts();
@@ -342,7 +357,7 @@ pub enum Parts {
 /// answers. It moves what the checker holds of where it stands; it is
 /// run inside the bracket of the rules that moves the writer there
 /// (`Surroundings`). O(the binders between the two scopes).
-pub fn elsewhere<'s, L: Layer<'s>, T>(
+pub fn elsewhere<'s, L: CheckerLayer<'s>, T>(
     check: &mut L,
     to: Surroundings,
     walk: impl FnOnce(&mut L) -> T,
@@ -366,7 +381,7 @@ pub fn elsewhere<'s, L: Layer<'s>, T>(
 /// refinement and the scope of the entry (`Check::in_scope_of`), and
 /// what the checker holds of where it stood (`elsewhere`), the parts in
 /// work as `parts` says.
-pub fn where_entry_stands<'s, L: Layer<'s>, T>(
+pub fn where_entry_stands<'s, L: CheckerLayer<'s>, T>(
     check: &mut L,
     (unknown, parts): (Unknown, Parts),
     walk: impl FnOnce(&mut L) -> T,
@@ -1210,7 +1225,7 @@ impl<'s> CheckerState<'s> {
 /// `finish`): what is still open there is open for good, so a rule that
 /// refuses for an unknown says it cannot be inferred
 /// (`luminus_checker_report`, `blame.rs`), and not past it.
-pub fn finishing<'s, L: Layer<'s>, T>(check: &mut L, end: impl FnOnce(&mut L) -> T) -> T {
+pub fn finishing<'s, L: CheckerLayer<'s>, T>(check: &mut L, end: impl FnOnce(&mut L) -> T) -> T {
     check.checker().state.finishing = true;
     let answer = end(check);
     check.checker().state.finishing = false;
@@ -1685,7 +1700,7 @@ impl<T: Leaves, E: Leaves> Leaves for Result<T, E> {
 /// it up (`stopped`). The one way the checker tries something it may
 /// take back, but for the places `structure.rs` lists, which hold an
 /// attempt open across a loop.
-pub fn attempt<'s, Y: Layer<'s>, T, L: Leaves>(
+pub fn attempt<'s, Y: CheckerLayer<'s>, T, L: Leaves>(
     check: &mut Y,
     body: impl FnOnce(&mut Y) -> Stopping<Tried<T, L>>,
 ) -> Stopping<Tried<T, L>> {
@@ -1706,7 +1721,7 @@ pub fn attempt<'s, Y: Layer<'s>, T, L: Leaves>(
 /// Marks the state of the check, which holds where the writer stands
 /// (`Check::checkpoint`), of the unknowns and of the logs, to come back
 /// to.
-pub fn begin_attempt<'s, L: Layer<'s>>(check: &mut L) -> Attempt<'s, L::Mark> {
+pub fn begin_attempt<'s, L: CheckerLayer<'s>>(check: &mut L) -> Attempt<'s, L::Mark> {
     // What was given before the attempt wakes outside it.
     crate::unknowns::told(check.checker());
     let checkpoint = check.checker().checkpoint();
@@ -1717,7 +1732,7 @@ pub fn begin_attempt<'s, L: Layer<'s>>(check: &mut L) -> Attempt<'s, L::Mark> {
 }
 
 /// Keeps what was done since an attempt started.
-pub fn keep<'s, L: Layer<'s>>(check: &mut L, attempt: Attempt<'s, L::Mark>) {
+pub fn keep<'s, L: CheckerLayer<'s>>(check: &mut L, attempt: Attempt<'s, L::Mark>) {
     // What the attempt made is an entry made inside it.
     unknowns(check.checker());
     check.checker().commit(attempt.check);
@@ -1730,7 +1745,7 @@ pub fn keep<'s, L: Layer<'s>>(check: &mut L, attempt: Attempt<'s, L::Mark>) {
 /// driver that stopped dropped between two steps, leaves nothing open
 /// past the attempt, as a statement that failed leaves nothing past
 /// itself (`CheckerState::start`).
-pub fn give_up<'s, L: Layer<'s>>(check: &mut L, attempt: Attempt<'s, L::Mark>) {
+pub fn give_up<'s, L: CheckerLayer<'s>>(check: &mut L, attempt: Attempt<'s, L::Mark>) {
     // What the attempt made is an entry made inside it, given up with it.
     unknowns(check.checker());
     check.back(attempt.state);
@@ -1749,7 +1764,7 @@ pub fn give_up<'s, L: Layer<'s>>(check: &mut L, attempt: Attempt<'s, L::Mark>) {
 /// Ends an attempt that a stop ended: one that reported its error is
 /// kept, so the report stays with the definition that fails; one a rule
 /// refused, which no place was blamed for yet, is given up. The stop.
-pub(crate) fn stopped<'s, L: Layer<'s>>(
+pub(crate) fn stopped<'s, L: CheckerLayer<'s>>(
     check: &mut L,
     attempt: Attempt<'s, L::Mark>,
     stop: Stop,

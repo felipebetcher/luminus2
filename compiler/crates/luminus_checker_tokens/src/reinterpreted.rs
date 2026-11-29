@@ -104,7 +104,7 @@ pub(super) fn cut_by(
     let count = luminus_checker_asking::library::bytes_count(check, bytes.of)?
         .ok_or(luminus_rules::Wrong::Malformed)?;
     let size = luminus_checker_search::valid::size(check, to)?;
-    if !check.converts_as_it_stands(count, size)? {
+    if !check.converts_where_it_stands(count, size)? {
         let zero = luminus_checker_asking::library::natural_value(check, node, &[])?;
         let first = luminus_checker_asking::addresses::Step::Range {
             from: zero,
@@ -198,7 +198,7 @@ pub(super) fn mended(
         if luminus_checker_asking::library::bytes_count(check, to)?.is_none() {
             held = to_bytes(check, node, &instance, &held)?;
         }
-        if !check.converts_as_it_stands(size, whole)? {
+        if !check.converts_where_it_stands(size, whole)? {
             held = narrower_mended(check, node, held, (asked, at), (of, size, whole))?;
         }
     }
@@ -447,7 +447,7 @@ fn all_empty(check: &mut Tokens<'_>, cells: Value, of: Value) -> Stopping<bool> 
     let array = luminus_checker_asking::library::array_type(check, of)?
         .ok_or(luminus_rules::Wrong::Malformed)?;
     let empty = luminus_checker_asking::library::empty_cells(check, array.held, array.length)?;
-    check.converts_as_it_stands(cells, empty)
+    check.converts_where_it_stands(cells, empty)
 }
 
 /// The token cast to the same token at `address`, along the proof
@@ -478,7 +478,7 @@ fn is_bytes_of(check: &mut Tokens<'_>, bytes: Value, of: Value) -> Stopping<bool
         return Ok(false);
     };
     let size = luminus_checker_search::valid::size(check, of)?;
-    check.converts_as_it_stands(count, size)
+    check.converts_where_it_stands(count, size)
 }
 
 /// A token below part 1 whose content is not known to be a value has no

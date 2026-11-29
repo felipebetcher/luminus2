@@ -2776,7 +2776,7 @@ impl<'s> Converting<'s> {
             .region()
             .value(arguments.start())
             .ok_or(Wrong::Malformed)?;
-        let bounds = match self.reach(of) {
+        let bounds = match self.reach_of(of) {
             Ok(Some(bounds)) => bounds,
             // A bound under a binder of `P`: an atom, and still a `depth`.
             Ok(None) => {

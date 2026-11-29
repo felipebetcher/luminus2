@@ -21,10 +21,10 @@
 //! checkpoint, a rollback O(1) for each cell, answer and value made
 //! since, and a commit O(1). Space: what the layers keep.
 
-use luminus_count::for_rules::CountingForRules;
 use luminus_structures::Map;
 use luminus_terms::Term;
 use luminus_work::for_rules::WorkForRules;
+use luminus_work::layer::CheckpointPart;
 
 use crate::memos::{TypingMemos, TypingMemosMark};
 use crate::owed::{Owing, OwingMark};
@@ -106,7 +106,7 @@ impl<'s> Typing<'s> {
     /// not compile until it says how it comes back. O(the depth of the
     /// walk), and what the region's checkpoint costs.
     pub fn checkpoint(&mut self) -> Checkpoint<'s> {
-        let below = self.below.mark();
+        let below = self.below.checkpoint_mark();
         let serial = self.attempt_now();
         let Self {
             below: _,
@@ -178,7 +178,7 @@ impl<'s> Typing<'s> {
     /// the rest of the check is as it was. The steps spent stay spent.
     pub fn rollback(&mut self, checkpoint: Checkpoint<'s>) {
         for marks in self.ended(checkpoint) {
-            self.back(marks, false);
+            self.rolled_back(marks, false);
         }
     }
 
@@ -188,11 +188,11 @@ impl<'s> Typing<'s> {
     /// asked (`Check::shown`).
     pub(crate) fn rollback_keeping_levels(&mut self, checkpoint: Checkpoint<'s>) {
         for marks in self.ended(checkpoint) {
-            self.back(marks, true);
+            self.rolled_back(marks, true);
         }
     }
 
-    fn back(&mut self, marks: Marks<'s>, keep_levels: bool) {
+    fn rolled_back(&mut self, marks: Marks<'s>, keep_levels: bool) {
         let Marks {
             serial: _,
             below,
@@ -203,7 +203,7 @@ impl<'s> Typing<'s> {
         self.typing_memos.back(memos);
         self.recursion.back(recursion);
         self.owing.back(owing);
-        self.below.back(below, keep_levels);
+        self.below.checkpoint_back(below, keep_levels);
         if self.attempts() == 0 {
             self.owing.settled();
         }
@@ -212,7 +212,7 @@ impl<'s> Typing<'s> {
     /// Keeps what was done since a checkpoint.
     pub fn commit(&mut self, checkpoint: Checkpoint<'s>) {
         for marks in self.ended(checkpoint) {
-            self.below.commit(&marks.below);
+            self.below.checkpoint_kept(&marks.below);
             self.typing_memos.commit();
             if self.attempts() == 0 {
                 self.owing.settled();
@@ -285,11 +285,6 @@ impl<'s> Typing<'s> {
     ) -> Option<Vec<luminus_work::entries::Leaned>> {
         self.typing_memos.take_leaned(local)
     }
-
-    /// Ends the check and gives back the layer of the count.
-    pub(crate) fn finish(self) -> Counting<'s> {
-        self.below
-    }
 }
 
 impl<'s> std::ops::Deref for Typing<'s> {
@@ -319,5 +314,14 @@ impl<'s> Layer<'s> for Typing<'s> {
 impl<'s> luminus_conversion::layer::ConvertingLayer<'s> for Typing<'s> {
     fn converting(&mut self) -> &mut luminus_conversion::layer::Converting<'s> {
         self
+    }
+}
+
+impl<'s> luminus_work::layer::Ends<'s> for Typing<'s> {
+    type Beneath = Counting<'s>;
+
+    /// Ends the check and gives back the layer of the count.
+    fn into_beneath(self) -> Counting<'s> {
+        self.below
     }
 }

@@ -81,7 +81,7 @@ pub struct Aside(());
 /// Fills a memo aside from the reading in work: what `fill` meets is
 /// taken back from the rules' record of what that reading rests on
 /// (the top of this module). O(1) beside `fill`.
-pub fn aside<'s, L: crate::layer::Layer<'s>, T>(
+pub fn aside<'s, L: crate::layer::CheckerLayer<'s>, T>(
     check: &mut L,
     fill: impl FnOnce(&mut L, &Aside) -> T,
 ) -> T {

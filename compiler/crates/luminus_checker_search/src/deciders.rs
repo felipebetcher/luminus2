@@ -7,7 +7,7 @@
 //! on (`Answer`). It solves no unknown, reports no error and keeps no
 //! wait: the driver does each of those once, for every decider.
 //!
-//! **The head.** The goal is read a step at a time (`Check::goal_head`,
+//! **The head.** The goal is read a step at a time (`Check::read_goal_head`,
 //! the one reader of a goal's head, which `decide`, the table of
 //! instances and the rules' judgments and arithmetic read through): a
 //! function type is opened, its binders new variables that are
@@ -71,6 +71,7 @@
 //! and cases only where the goal is not proved. Space: the hypotheses and
 //! the proof.
 
+use luminus_rules::Nesting;
 use std::rc::Rc;
 
 use luminus_diagnostics::{Code, Message, Value as Named};
@@ -84,7 +85,7 @@ use crate::layer::Searching;
 use luminus_checker_asking::unify::{Fact, Own, in_own_scope};
 use luminus_checker_report::blame::blame;
 use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
-use luminus_checker_state::layer::Layer;
+use luminus_checker_state::layer::CheckerLayer;
 use luminus_names::names::At;
 use luminus_names::role_table::Role;
 use luminus_structures::natural;
@@ -1355,7 +1356,7 @@ pub(crate) fn at_head(
 }
 
 fn head_of_goal(check: &mut Searching<'_>, type_: Value) -> Stopping<(Value, Option<Played>)> {
-    let read = check.goal_head(type_, &mut |_, _| Ok::<_, Stop>(None), &mut played_at)?;
+    let read = check.read_goal_head(type_, &mut |_, _| Ok::<_, Stop>(None), &mut played_at)?;
     Ok(match read {
         GoalHead::Stopped(decider, forced) => (forced, Some(decider)),
         GoalHead::Waits(_) | GoalHead::Result(_) => (type_, None),
@@ -1400,7 +1401,7 @@ fn opened<'g>(
 ) -> Stopping<Opened<'g>> {
     let mut parameters = Vec::new();
     let mut result = whole;
-    let read = check.goal_head(
+    let read = check.read_goal_head(
         whole,
         &mut |check, function| {
             let mut telescope = check.telescope(function)?;
@@ -1653,7 +1654,7 @@ fn one_constructor_built<'s>(
         luminus_rules::Callee::Member(target),
         &given,
     )?;
-    if check.converts_as_it_stands(built, type_)? {
+    if check.converts_where_it_stands(built, type_)? {
         return Ok(Ok(Proof {
             steps,
             result: ProofPart::Value(value),
