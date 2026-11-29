@@ -84,14 +84,13 @@ use luminus_terms::{
 };
 
 use crate::check::Check;
-use crate::typing::forms::Telescope;
-use crate::typing::parts::{PartAt, PartStep, Parts};
-use crate::typing::typed::{Fresh, Typed};
+use crate::conversion::telescope::Telescope;
+use crate::conversion::undecided::Conversion;
 use crate::value::{Arguments, Environment, Global, Head, LiteralNode, RigidNode, RowNode, Value};
-use crate::work::run::{Conversion, Refusal, Wrong};
+use crate::work::run::Rule;
+use crate::work::run::{Refusal, Wrong};
 
 type Answer<T> = Result<T, Wrong>;
-type Rule<T> = Result<T, Refusal>;
 
 /// A side of an equality at a record, read by its fields.
 #[derive(Clone, Copy, Debug)]
@@ -695,7 +694,7 @@ impl<'s> Check<'s> {
             return Ok(None);
         };
         let signed = match self.numeric(of) {
-            Ok(crate::typing::numbers::Numeric::Fixed {
+            Ok(crate::conversion::numbers::Numeric::Fixed {
                 signed: Some(false),
                 ..
             }) => false,
@@ -810,7 +809,8 @@ impl<'s> Check<'s> {
         let system = self.argument_at(arguments, 1)?;
         if !matches!(
             self.numeric(system),
-            Ok(crate::typing::numbers::Numeric::Natural | crate::typing::numbers::Numeric::Integer)
+            Ok(crate::conversion::numbers::Numeric::Natural
+                | crate::conversion::numbers::Numeric::Integer)
         ) {
             return Ok(None);
         }
@@ -1089,22 +1089,9 @@ impl<'s> Check<'s> {
         run
     }
 
-    /// The rule of a `cast`: `from` and `to` are types, the proof is of
-    /// an `Equal` of the two, and the value is of `from`. The cast is of
-    /// `to`. The three first stand where nothing is counted, and the
-    /// value where the cast stands: a cast compiles to its value. Its
-    /// first step asks `from` (`Cast`, `parts.rs`).
-    ///
-    /// The levels of the equality add no fact: the proof is read for its
-    /// two sides, in either order, at whatever sort it states them.
-    pub fn cast(&mut self, node: Fresh) -> PartStep<Cast> {
-        self.enter_type();
-        PartStep::asks(self, Box::new(Cast::From { node }), PartAt::Any)
-    }
-
     /// Refuses unless a type is an `Equal` of two given sides, in either
     /// order, levels aside.
-    fn proves_equal(&mut self, proved: Value, left: Value, right: Value) -> Rule<()> {
+    pub(crate) fn proves_equal(&mut self, proved: Value, left: Value, right: Value) -> Rule<()> {
         if let Some(unknown) = self.waits_on(proved)? {
             return Err(Refusal::Stuck(unknown));
         }
@@ -1129,279 +1116,6 @@ impl<'s> Check<'s> {
         match first {
             Some(unknown) => Err(Refusal::Stuck(unknown)),
             None => Err(Wrong::Mismatch.into()),
-        }
-    }
-
-    /// The rule of an `ap`: `family` is a function of one binder to a
-    /// sort, `left` and `right` are of the type of that binder, and the
-    /// proof is of the `Equal` of the two. The `ap` proves the `Equal`,
-    /// at that sort, of the family at the one and at the other. Every
-    /// part stands where nothing is counted. It states no level of its
-    /// own: its type is made here and not typed. Its first step asks the
-    /// family (`Ap`, `parts.rs`).
-    pub fn ap(&mut self, node: Fresh) -> PartStep<Ap> {
-        self.enter_erased();
-        PartStep::asks(self, Box::new(Ap::Family { node }), PartAt::Any)
-    }
-}
-
-/// Which part the rule of a `cast` asks.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum CastPart {
-    /// The type it casts from, where nothing is counted.
-    From,
-    /// The type it casts to, where nothing is counted.
-    To,
-    /// The proof that the two are equal, where nothing is counted.
-    Proof,
-    /// The value, at the type it casts from, where the cast stands.
-    Value,
-}
-
-/// The rule of a `cast` in work, each step with the parts given before
-/// it.
-pub enum Cast {
-    From {
-        node: Fresh,
-    },
-    To {
-        node: Fresh,
-        from: Typed,
-    },
-    Proof {
-        node: Fresh,
-        from: Typed,
-        to: Typed,
-    },
-    Value {
-        node: Fresh,
-        parts: [Typed; 3],
-        to_type: Value,
-    },
-}
-
-impl crate::conversion::undecided::sealed::Sealed for Cast {}
-
-impl Parts for Cast {
-    type Part = CastPart;
-    type Read = ();
-
-    fn asked(&self) -> CastPart {
-        match self {
-            Self::From { .. } => CastPart::From,
-            Self::To { .. } => CastPart::To,
-            Self::Proof { .. } => CastPart::Proof,
-            Self::Value { .. } => CastPart::Value,
-        }
-    }
-
-    fn reads<'s>(&self, _check: &mut Check<'s>, _part: &Typed) -> Rule<()> {
-        Ok(())
-    }
-
-    /// # Errors
-    ///
-    /// `NotAType`, `Misplaced`, `Mismatch` where the proof is of another
-    /// equality, and the unknown a type waits on.
-    fn taken<'s>(
-        self: Box<Self>,
-        check: &mut Check<'s>,
-        part: Typed,
-        (): (),
-    ) -> Rule<PartStep<Self>> {
-        match *self {
-            Self::From { node } => {
-                check.take(&part)?;
-                check.is_sort(part.type_())?;
-                let next = Self::To { node, from: part };
-                Ok(PartStep::asks(check, Box::new(next), PartAt::Any))
-            }
-            Self::To { node, from } => {
-                check.take(&part)?;
-                check.is_sort(part.type_())?;
-                let next = Self::Proof {
-                    node,
-                    from,
-                    to: part,
-                };
-                Ok(PartStep::asks(check, Box::new(next), PartAt::Any))
-            }
-            Self::Proof { node, from, to } => {
-                check.take(&part)?;
-                let sides = (check.value(&from)?, check.value(&to)?);
-                check.proves_equal(part.type_(), sides.0, sides.1)?;
-                check.leave();
-                let asked = check.expected(sides.0);
-                let next = Self::Value {
-                    node,
-                    parts: [from, to, part],
-                    to_type: sides.1,
-                };
-                Ok(PartStep::asks(check, Box::new(next), PartAt::Type(asked)))
-            }
-            Self::Value {
-                node,
-                parts,
-                to_type,
-            } => {
-                check.take(&part)?;
-                let [from, to, proof] = parts.each_ref().map(|part| check.here(part));
-                let value = check.here(&part);
-                Ok(PartStep::Typed(check.typed(
-                    node,
-                    to_type,
-                    None,
-                    |builder| builder.cast(from, to, proof, value),
-                )))
-            }
-        }
-    }
-}
-
-/// Which part the rule of an `ap` asks; each stands where nothing is
-/// counted.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum ApPart {
-    /// The family, a function of one binder to a sort.
-    Family,
-    /// The one side, at the type of the binder.
-    Left,
-    /// The other side, at the type of the binder.
-    Right,
-    /// The proof that the two sides are equal.
-    Proof,
-}
-
-/// The rule of an `ap` in work, each step with the parts given before
-/// it and what the rule read of them.
-pub enum Ap {
-    Family {
-        node: Fresh,
-    },
-    Left {
-        node: Fresh,
-        family: Typed,
-        telescope: Telescope,
-    },
-    Right {
-        node: Fresh,
-        family: Typed,
-        telescope: Telescope,
-        left: Typed,
-    },
-    Proof {
-        node: Fresh,
-        parts: [Typed; 3],
-        sides: [Value; 2],
-        sort: Value,
-    },
-}
-
-impl crate::conversion::undecided::sealed::Sealed for Ap {}
-
-impl Parts for Ap {
-    type Part = ApPart;
-    type Read = ();
-
-    fn asked(&self) -> ApPart {
-        match self {
-            Self::Family { .. } => ApPart::Family,
-            Self::Left { .. } => ApPart::Left,
-            Self::Right { .. } => ApPart::Right,
-            Self::Proof { .. } => ApPart::Proof,
-        }
-    }
-
-    fn reads<'s>(&self, _check: &mut Check<'s>, _part: &Typed) -> Rule<()> {
-        Ok(())
-    }
-
-    /// # Errors
-    ///
-    /// `NotAFunction`, `ArgumentCount`, `NotAType`, `Misplaced`,
-    /// `Mismatch`, and the unknown a type waits on.
-    fn taken<'s>(
-        self: Box<Self>,
-        check: &mut Check<'s>,
-        part: Typed,
-        (): (),
-    ) -> Rule<PartStep<Self>> {
-        match *self {
-            Self::Family { node } => {
-                check.take(&part)?;
-                let telescope = check.telescope(part.type_())?;
-                if telescope.count() != 1 {
-                    return Err(Wrong::ArgumentCount.into());
-                }
-                let binder = check.parameter(&telescope)?;
-                let asked = check.expected(binder);
-                let next = Self::Left {
-                    node,
-                    family: part,
-                    telescope,
-                };
-                Ok(PartStep::asks(check, Box::new(next), PartAt::Type(asked)))
-            }
-            Self::Left {
-                node,
-                family,
-                telescope,
-            } => {
-                check.take(&part)?;
-                let binder = check.parameter(&telescope)?;
-                let asked = check.expected(binder);
-                let next = Self::Right {
-                    node,
-                    family,
-                    telescope,
-                    left: part,
-                };
-                Ok(PartStep::asks(check, Box::new(next), PartAt::Type(asked)))
-            }
-            Self::Right {
-                node,
-                family,
-                mut telescope,
-                left,
-            } => {
-                check.take(&part)?;
-                let (one, other) = (check.value(&left)?, check.value(&part)?);
-                check.give(&mut telescope, one)?;
-                let sort = check.result(&telescope)?;
-                check.is_sort(sort)?;
-                let next = Self::Proof {
-                    node,
-                    parts: [family, left, part],
-                    sides: [one, other],
-                    sort,
-                };
-                Ok(PartStep::asks(check, Box::new(next), PartAt::Any))
-            }
-            Self::Proof {
-                node,
-                parts,
-                sides: [one, other],
-                sort,
-            } => {
-                check.take(&part)?;
-                check.proves_equal(part.type_(), one, other)?;
-                let Some(equality) = check.equality(part.type_())? else {
-                    return Err(Wrong::Mismatch.into());
-                };
-                let applied = check.value(&parts[0])?;
-                let mut at = |value| {
-                    let given = check.values(&[value]);
-                    check.state.applied(&check.work, applied, given)
-                };
-                let (at_one, at_other) = (at(one)?, at(other)?);
-                let type_ = check.equal_at(equality.former, sort, at_one, at_other);
-                check.leave();
-                let [family, left, right] = parts.each_ref().map(|part| check.here(part));
-                let proof = check.here(&part);
-                Ok(PartStep::Typed(check.typed(node, type_, None, |builder| {
-                    builder.ap(family, left, right, proof)
-                })))
-            }
         }
     }
 }

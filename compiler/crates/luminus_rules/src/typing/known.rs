@@ -1,0 +1,76 @@
+//! The families of tokens a cut reads through a known instance
+//! (`Divisible`, `Shelled`), and whether a call is one instruction.
+//!
+//! Time: O(the binders of the former). Space: none.
+
+use crate::check::Check;
+use crate::value::Value;
+use crate::work::run::Wrong;
+use luminus_terms::Instruction;
+use luminus_terms::Known;
+
+impl<'s> Check<'s> {
+    /// The family of a type `Divisible(family)`, where its head is stated
+    /// `Known::Divisible`. O(1) past its weak head.
+    pub(crate) fn divisible_family(&mut self, type_: Value) -> Result<Option<Value>, Wrong> {
+        let Value::Rigid(rigid) = self.weak_head(type_)? else {
+            return Ok(None);
+        };
+        let node = self.state.region()[rigid];
+        if self.known_name(node.global()) != Some(Known::Divisible) {
+            return Ok(None);
+        }
+        let arguments = node.arguments().unwrap_or(crate::value::Arguments::NONE);
+        if arguments.count() != 1 {
+            return Ok(None);
+        }
+        Ok(Some(self.argument_at(arguments, 0)?))
+    }
+
+    /// The family of a type `Shelled(family)`, where its head is stated
+    /// `Known::Shelled`. O(1) past its weak head.
+    ///
+    /// # Errors
+    ///
+    /// The bound of the check.
+    pub fn shelled_family(&mut self, type_: Value) -> Result<Option<Value>, Wrong> {
+        let Value::Rigid(rigid) = self.weak_head(type_)? else {
+            return Ok(None);
+        };
+        let node = self.state.region()[rigid];
+        if self.known_name(node.global()) != Some(Known::Shelled) {
+            return Ok(None);
+        }
+        let arguments = node.arguments().unwrap_or(crate::value::Arguments::NONE);
+        if arguments.count() != 1 {
+            return Ok(None);
+        }
+        Ok(Some(self.argument_at(arguments, 0)?))
+    }
+
+    /// The instruction of the target a callee is, where it is one, with
+    /// the address a sequential one is given (`Known::Instruction`). O(1).
+    pub(crate) fn instruction(
+        &mut self,
+        function: Value,
+        telescope: &crate::conversion::telescope::Telescope,
+    ) -> Result<Option<crate::count::log::Instructed>, Wrong> {
+        let Value::Rigid(rigid) = self.state.force(&self.work, function)? else {
+            return Ok(None);
+        };
+        let global = self.state.region()[rigid].global();
+        let Some(Known::Instruction(instruction)) = self.known_name(global) else {
+            return Ok(None);
+        };
+        let at = match instruction {
+            Instruction::Sequential { at } => {
+                let given = self.given(telescope);
+                (u32::from(at) < given.count())
+                    .then(|| self.state.region().value(given.start() + u32::from(at)))
+                    .flatten()
+            }
+            Instruction::Value | Instruction::Atomic => None,
+        };
+        Ok(Some((instruction, at)))
+    }
+}

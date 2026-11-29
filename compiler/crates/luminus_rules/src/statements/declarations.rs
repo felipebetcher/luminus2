@@ -13,9 +13,10 @@ use luminus_terms::{Class, Declaration, Member, Read, Target, Term};
 
 use crate::check::Check;
 use crate::conversion::class::{Answer, Held};
-use crate::count::log::{FaultKind, Obligation};
+use crate::count::log::Obligation;
 use crate::typing::typed::{Expected, Typed};
 use crate::value::{Environment, Global, Value};
+use crate::work::run::FaultKind;
 use crate::work::run::{Refusal, Wrong};
 
 impl<'s> Check<'s> {

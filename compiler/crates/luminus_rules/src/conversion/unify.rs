@@ -57,10 +57,12 @@ use luminus_terms::Declaration;
 use crate::check::Check;
 use crate::conversion::arithmetic::Cancelled;
 use crate::conversion::mentions::{Mentions, Met, Walk};
-use crate::typing::forms::Telescope;
-use crate::work::run::{Conversion, Refusal, Wrong};
+use crate::conversion::telescope::Telescope;
+use crate::conversion::undecided::Conversion;
+use crate::work::run::{Refusal, Wrong};
 
 use crate::value::{Arguments, Local, Value};
+use crate::work::run::Rule;
 
 /// Two values a branch takes to be one, each with its type.
 #[derive(Clone, Copy, Debug)]
@@ -93,8 +95,6 @@ enum Step {
     Split(Vec<Equation>),
     Never,
 }
-
-type Rule<T> = Result<T, Refusal>;
 
 impl<'s> Check<'s> {
     /// Unifies a list of equations. `defined` is told each variable

@@ -1,0 +1,101 @@
+//! What the count keeps of the open entries: the kinds of function types
+//! not found yet, how each entry was made, and the statements decided
+//! late that a verdict leaned on.
+//!
+//! Time: O(1) for each entry. Space: one row for each.
+
+use crate::check::Check;
+use crate::work::entries::Entry;
+use crate::work::entries::KindWaits;
+use crate::work::entries::Leaned;
+use crate::work::entries::Made;
+use crate::work::entries::MadeAs;
+use crate::work::entries::Numbered;
+use crate::work::entries::Verdict;
+use luminus_terms::Kind;
+use luminus_terms::Unknown;
+
+impl<'s> Check<'s> {
+    /// Makes the row of an entry that stands for the kind of a function
+    /// type not found yet. O(1).
+    pub(crate) fn kind_entry_made(&mut self, unknown: Unknown) {
+        self.entries.make(unknown, Entry::Kind { last: false });
+        self.made_as(unknown, MadeAs::Kind);
+    }
+
+    /// Tells the driver of an entry made, with where it stands and the
+    /// refinement in force. O(1).
+    pub(crate) fn made_as(&mut self, unknown: Unknown, as_: MadeAs) {
+        let made = Made {
+            unknown,
+            as_,
+            spot: self.standing,
+            refined: self.refinement(),
+        };
+        self.entries.made.push(made);
+    }
+
+    /// Says the kind an entry stands for, the least so far or the last:
+    /// what waits on it is told, as for an entry given a value
+    /// (`take_given`), where it changed. A checkpoint given up writes
+    /// back what it stood for. O(1).
+    pub(crate) fn kind_stands(&mut self, unknown: Unknown, kind: Kind, last: bool) {
+        let before = self.kind_standing(unknown);
+        if before == Some((kind, last)) {
+            return;
+        }
+        let row = self.entries.row(unknown);
+        if before.is_none() && matches!(row, Entry::Kind { .. }) {
+            self.entries.kinds_open -= 1;
+        }
+        self.work.find_kind(unknown, Some(kind));
+        if let Some(Entry::Kind { last: row }) = self.entries.rows.get_mut(unknown.number()) {
+            *row = last;
+        }
+        if self.attempts > 0 {
+            self.entries.kinds_found.push((unknown, before));
+        }
+        self.entries.told.push(unknown);
+    }
+
+    /// Keeps a question of a kind that waits on an open entry, for the
+    /// driver to ask again once that one is given (`take_kinds_waiting`).
+    pub(crate) fn kind_waits_on(&mut self, question: crate::work::run::KindQuestion, on: Unknown) {
+        self.entries.kinds_waiting.push(KindWaits { question, on });
+    }
+
+    /// Whether what a verdict leaned on makes the call a new value, where
+    /// each member is as `acts` says: none where something is not decided
+    /// yet. A statement reserved in front is what its part gave, which may
+    /// lean on others in turn: a walk of those, O(what it reaches).
+    pub(crate) fn leaned_decided(
+        &self,
+        leaned: Leaned,
+        acts: impl Fn(luminus_terms::Member) -> Option<bool>,
+    ) -> Option<bool> {
+        let mut open = false;
+        let mut next = vec![leaned];
+        while let Some(leaned) = next.pop() {
+            match leaned {
+                Leaned::Member(member) => match acts(member) {
+                    Some(true) => return Some(true),
+                    Some(false) => {}
+                    None => open = true,
+                },
+                Leaned::Reserved(unknown) => match self.entries.verdicts.get(&unknown) {
+                    Some((Verdict::NoTerm, _)) => return Some(true),
+                    Some((Verdict::Term, _)) => {}
+                    Some((Verdict::Undecided, members)) => next.extend_from_slice(members),
+                    None => open = true,
+                },
+            }
+        }
+        (!open).then_some(false)
+    }
+
+    /// Whether every entry made so far is given a value, or its kind
+    /// found, or given up. O(1).
+    pub(crate) fn all_found(&self) -> bool {
+        self.entries.open == 0 && self.entries.kinds_open == 0
+    }
+}

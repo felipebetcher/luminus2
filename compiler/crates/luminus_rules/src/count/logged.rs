@@ -24,7 +24,7 @@ use crate::check::Check;
 use crate::count::log::{Event, NONE, SubjectKind};
 use crate::value::{Local, Origin, Value};
 
-use crate::count::log::Spot;
+use crate::work::run::Spot;
 
 /// What a reader outside the rules read of an event.
 #[derive(Clone, Copy, Debug)]

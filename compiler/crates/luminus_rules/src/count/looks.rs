@@ -46,8 +46,7 @@ use crate::check::Check;
 use crate::conversion::class::Held;
 use crate::value::{Elimination, Head, Holding, Local, Origin, Value};
 use crate::work::run::Refusal;
-
-type Rule<T> = Result<T, Refusal>;
+use crate::work::run::Rule;
 
 /// A token's place: the variable, and the fields read of it, each with
 /// its type and the mark of its binder, the first read first.

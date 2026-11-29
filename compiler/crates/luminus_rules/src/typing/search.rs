@@ -10,7 +10,8 @@
 use crate::check::Check;
 use crate::conversion::unify::Equation;
 use crate::count::log::Driver;
-use crate::value::{Closure, Environment, Refinement, Value};
+use crate::value::Closure;
+use crate::value::{Environment, Refinement, Value};
 use crate::work::run::{Refusal, Wrong};
 
 /// A constructor that fits a value, asked before a split is written
@@ -122,7 +123,9 @@ impl<'s> Check<'s> {
             .region_mut()
             .restore(probe.before, &mut self.memos);
     }
+}
 
+impl<'s> Check<'s> {
     /// How many hypotheses the branch of a constructor binds where a
     /// `match` on a value is written on a new variable of its type in its
     /// place, as quote writes the scrutinee of a motive abstracted: the

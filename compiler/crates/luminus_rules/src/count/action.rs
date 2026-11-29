@@ -49,8 +49,7 @@
 //! the call stands where nothing runs. A block that stood decides every
 //! member, so a mention of another block reaches none of this.
 
-use luminus_terms::Unknown;
-use luminus_terms::{Acts, Among, Declaration, Form, Inside, Kind, Member, Read, Term};
+use luminus_terms::{Acts, Declaration, Member, Read, Term};
 
 use crate::check::Check;
 use crate::conversion::class::Held;
@@ -58,29 +57,10 @@ use crate::count::log::Raised;
 use crate::value::{
     Closure, Elimination, Global, Head, Holding, LiteralNode, Local, Neutral, Origin, Value,
 };
+use crate::work::entries::Leaned;
+use crate::work::entries::Verdict;
+use crate::work::run::Rule;
 use crate::work::run::{Refusal, Wrong};
-use luminus_structures::Set;
-
-/// What the rule of a call answers of the call.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
-pub enum Verdict {
-    /// It is a function of its arguments.
-    Term,
-    /// It is a term where the members it leans on are no actions.
-    Undecided,
-    /// It gives a new value.
-    NoTerm,
-}
-
-/// What a verdict not decided yet leans on: a member of the block in
-/// work whose answer is not known yet, or a statement reserved in front
-/// whose part is not walked yet (`Check::reserve`), which gives a new
-/// value or a term once it is.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub enum Leaned {
-    Member(Member),
-    Reserved(Unknown),
-}
 
 /// A reason for the member in work to be an action.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -120,8 +100,6 @@ pub enum Ran {
     },
 }
 
-type Rule<T> = Result<T, Refusal>;
-
 impl<'s> Check<'s> {
     /// Whether a member is an action; none where it is not decided yet.
     /// A declared function is one by its type alone. O(1), and O(the
@@ -151,82 +129,6 @@ impl<'s> Check<'s> {
             }
             _ => Ok(Some(false)),
         }
-    }
-
-    /// The reason a mention of a member gives the member in work, where
-    /// the mention may run: a member of the block in work by its name, and
-    /// any other where it is an action.
-    pub(crate) fn mention_runs(&mut self, global: Global) -> Rule<()> {
-        if self.count.erased > 0 || self.count.tracked > 0 || self.given_whole() {
-            return Ok(());
-        }
-        let acts = self.acts_of(global)?;
-        let defined = matches!(
-            self.state.declaration(&self.work, global),
-            Some(Declaration::Definition { .. } | Declaration::Declared { .. })
-        );
-        if defined && self.state.block_of(global).is_none() {
-            self.reason(Reason::Member(global.member()), acts);
-        } else if acts == Some(true) {
-            self.reason(Reason::Own, acts);
-        }
-        Ok(())
-    }
-
-    /// Keeps what the body of a function of the block in work ran, for a
-    /// call through that function. A driver says so once the function is
-    /// written, with what its rule answered.
-    pub(crate) fn function_ran(&mut self, function: Term, ran: Ran) {
-        if ran != Ran::Nothing {
-            self.memos.keep_ran(function, ran);
-        }
-    }
-
-    /// The verdict of a call by its callee alone: `function` of type
-    /// `function_type`, which is a function type of kind `kind`; `looks`
-    /// says the call is of a tracked function where nothing runs, which
-    /// is a look or refused (`looks.rs`). The
-    /// second answer is whether the callee is an action that runs. The
-    /// members it leans on are added to `members`.
-    pub(crate) fn callee_verdict(
-        &mut self,
-        function: Value,
-        function_type: Value,
-        kind: Kind,
-        looks: bool,
-        members: &mut Vec<Leaned>,
-    ) -> Rule<(Verdict, bool)> {
-        match kind {
-            // An erased function runs nothing: its call is what it
-            // computes.
-            Kind::Erased => return Ok((Verdict::Term, false)),
-            // A function the checker runs gives a value the checker
-            // computes at each call, whatever its body runs.
-            Kind::Checked => return Ok((Verdict::Term, false)),
-            // A look where nothing runs takes none of its tokens and
-            // changes none: it is a term (`looks.rs`); the rule of the call
-            // refuses one that is no look once its arguments are given.
-            // Any other call of a tracked function moves tokens.
-            Kind::Tracked if looks => return Ok((Verdict::Term, false)),
-            Kind::Tracked => return Ok((Verdict::NoTerm, false)),
-            Kind::Runs => {}
-        }
-        if self.takes_or_gives_used_once(function_type)? {
-            // A call through a function value of such a type mentions an
-            // action, whatever the value.
-            self.reason(Reason::Own, Some(true));
-            return Ok((Verdict::NoTerm, true));
-        }
-        let verdict = self.known(function, members)?;
-        let callee = self.state.force(&self.work, function)?;
-        let named = match callee {
-            Value::Neutral(neutral) => {
-                let node = self.state.region()[neutral];
-                matches!(node.head(), Head::Definition { .. }) && node.elimination().is_none()
-            }
-            _ => false,
-        };
-        Ok((verdict, verdict == Verdict::NoTerm && named))
     }
 
     /// Whether a value is closed and holds no action as it computes
@@ -456,110 +358,5 @@ impl<'s> Check<'s> {
     /// the walk of a type (`walk.rs`, `HoldsCode`).
     pub(crate) fn holds_code(&mut self, type_: Value) -> Rule<bool> {
         self.walk(&mut crate::conversion::walk::HoldsCode, type_)
-    }
-
-    /// The binders that the type of a function calls through: a later
-    /// binder's type, or the result, holds a call whose callee is that
-    /// binder (`language/theory.md`, rule 6 of Rules). It is read off the
-    /// text of the type, once for each function type: O(the type), and
-    /// O(1) after.
-    pub(crate) fn called_through(&mut self, closure: Closure) -> Result<Vec<u32>, Wrong> {
-        let node = self.state.region()[closure];
-        let source = self.state.region()[node.instance()].source();
-        let key = (source, node.term());
-        if self.limits.tuning.shortcuts.kept
-            && let Some(&(start, end)) = self.memos.called.get(&key)
-        {
-            return Ok(self.memos.called_positions[start as usize..end as usize].to_vec());
-        }
-        let mut called = Vec::new();
-        match self.state.block_at(source) {
-            None => calls_through(&self.work, node.term(), &mut called),
-            Some(block) => calls_through(&**block, node.term(), &mut called),
-        }
-        called.sort_unstable();
-        called.dedup();
-        let positions = &mut self.memos.called_positions;
-        let start = positions.len() as u32;
-        positions.extend_from_slice(&called);
-        let end = positions.len() as u32;
-        self.memos.called.insert(key, (start, end));
-        Ok(called)
-    }
-
-    /// Checks what is stated of a member of the block in work against the
-    /// reasons its typing found (`take_reasons`): closed, and least.
-    ///
-    /// # Errors
-    ///
-    /// `ActionNotStated` where a reason holds and the member is stated no
-    /// action; `ActionNotWitnessed` where it is stated an action and no
-    /// reason shows it at its rank.
-    pub(crate) fn stated_action(
-        &mut self,
-        member: Member,
-        reasons: &[Reason],
-    ) -> Result<(), Wrong> {
-        let of = |other: Member| self.work.acts(other).unwrap_or_default();
-        let stated = of(member);
-        match stated {
-            Acts::No => {
-                let holds = reasons.iter().any(|reason| match reason {
-                    Reason::Own => true,
-                    Reason::Member(other) => of(*other).is_action(),
-                });
-                if holds {
-                    return Err(Wrong::ActionNotStated);
-                }
-            }
-            Acts::Yes { rank } => {
-                let witnessed = reasons.iter().any(|reason| match reason {
-                    Reason::Own => true,
-                    Reason::Member(other) => {
-                        matches!(of(*other), Acts::Yes { rank: below } if below < rank)
-                    }
-                });
-                if !witnessed {
-                    return Err(Wrong::ActionNotWitnessed);
-                }
-            }
-        }
-        Ok(())
-    }
-}
-
-/// The binders of a function type that a later binder's type or the
-/// result calls through, by their positions.
-fn calls_through<T: Read>(reader: &T, type_: Term, called: &mut Vec<u32>) {
-    let Form::FunctionType {
-        binders, result, ..
-    } = reader.form(type_)
-    else {
-        return;
-    };
-    // A term, how many binders of the type stand before it, and where it
-    // stands inside it.
-    let mut work: Vec<(Term, u32, Inside)> = Vec::new();
-    for position in 1..binders.len() {
-        work.push((binders.get(position).type_, position as u32, Inside::ROOT));
-    }
-    work.push((result, binders.len() as u32, Inside::ROOT));
-    let mut seen = Set::default();
-    while let Some((term, before, inside)) = work.pop() {
-        // A term that sees no binder of the type calls through none.
-        if !inside.reaches_outside(reader.free_range(term)) || !seen.insert((term, before, inside))
-        {
-            continue;
-        }
-        let form = reader.form(term);
-        if let Form::Application { function, .. } = form
-            && let Form::Variable(index) = reader.form(function)
-            && let Some(out) = inside.outside(index)
-            && let Among::Binder(position) = out.among(before)
-        {
-            called.push(position);
-        }
-        let mut part = |term: Term, more: u32| work.push((term, before, inside.under(more)));
-        form.parts(|branch| reader.branch_form(branch), &mut part);
     }
 }

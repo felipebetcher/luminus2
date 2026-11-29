@@ -4,6 +4,7 @@
 
 pub(crate) mod builder;
 pub(crate) mod certificate;
+pub(crate) mod entries;
 pub(crate) mod memos;
 pub(crate) mod rules_in_force;
 pub(crate) mod run;

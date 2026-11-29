@@ -40,11 +40,11 @@
 //! O(the arguments of its former).
 
 use crate::check::Check;
-use crate::typing::cells::{AddressStep, FieldAt, FieldCell};
+use crate::conversion::addresses::AddressStep;
+use crate::typing::cells::{FieldAt, FieldCell};
 use crate::value::Value;
-use crate::work::run::{Refusal, Wrong};
-
-type Rule<T> = Result<T, Refusal>;
+use crate::work::run::Rule;
+use crate::work::run::Wrong;
 
 /// What a family of tokens tells: the family, a function of `N`
 /// binders to a former applied, the former, and the place of each binder

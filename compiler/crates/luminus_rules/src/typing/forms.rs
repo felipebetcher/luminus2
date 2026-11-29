@@ -76,34 +76,45 @@
 
 use luminus_terms::Unknown;
 use luminus_terms::{
-    Binder, Bound, Class, Declaration, Default, Form, Kind, Kinded, Known, Name, Primitive, Read,
+    Binder, Bound, Class, Declaration, Default, Form, Kind, Known, Name, Primitive, Read,
     SequenceStatement, Site, StatementCursor, Target, Term, Variable,
 };
 
 use crate::check::Check;
 use crate::conversion::class::Held;
-use crate::conversion::computation::OnTheWay;
-use crate::conversion::equality::{ApPart, CastPart};
 use crate::conversion::level::Found;
-use crate::conversion::undecided::{Compared, Comparison, Fitted, GoesOn, Next, Waiting};
-use crate::count::action::Verdict;
+use crate::conversion::numbers::Numeric;
+use crate::conversion::telescope::Record;
+use crate::conversion::telescope::Telescope;
+use crate::conversion::undecided::Comparison;
+use crate::conversion::undecided::Conversion;
 use crate::count::log::{Given, Obligation, Raised, Subject, SubjectKind};
+use crate::count::records::Told;
 use crate::evaluate::Arm;
 use crate::typing::asked::Asked;
 use crate::typing::binders::{BindersStep, Closing, FunctionStep};
 use crate::typing::call::CallStep;
 use crate::typing::cell_views::{ViewPart, ViewedPart};
 use crate::typing::cells::{CutPart, MendPart, SizedPart};
+use crate::typing::equality::ApPart;
+use crate::typing::equality::CastPart;
 use crate::typing::holds::Holding;
 use crate::typing::matching::{
     BranchPart, Hypothesis, MatchEnds, Motive, Offer, RestStep, SplitKind, SplitStep, Taking,
 };
-use crate::typing::numbers::Numeric;
 use crate::typing::parts::{PartStep, Parts};
 use crate::typing::termination::{AwaitedBody, AwaitedSignature};
-use crate::typing::typed::{Expected, Fresh, Typed};
-use crate::value::{Arguments, Closure, Environment, Frame, Global, RigidNode, Value};
-use crate::work::run::{Conversion, Differ, Refusal, Wrong};
+use crate::typing::typed::{Expected, Typed};
+use crate::typing::waiting::Compared;
+use crate::typing::waiting::Fitted;
+use crate::typing::waiting::GoesOn;
+use crate::typing::waiting::Next;
+use crate::typing::waiting::Waiting;
+use crate::value::{Environment, Frame, Value};
+use crate::work::builder::Fresh;
+use crate::work::entries::Verdict;
+use crate::work::run::Rule;
+use crate::work::run::{Refusal, Wrong};
 
 /// How the term of the type of a literal is written.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -111,48 +122,6 @@ enum Written {
     Mention,
     Applied,
     Other,
-}
-
-/// The binders of a function type, or of a function, some given.
-#[derive(Debug)]
-pub struct Telescope {
-    closure: Closure,
-    outside: Environment,
-    /// The kind, where it is found; none where it waits, or is the
-    /// least so far, and is then asked where a rule reads it
-    /// (`Check::telescope_kind`).
-    kind: Option<Kind>,
-    frame: Frame,
-    given: u32,
-    count: u32,
-    /// Where the telescope shows the row of an `Equal`: what the row
-    /// adds to the binders (`equality.rs`).
-    row: Option<crate::value::Over>,
-}
-
-impl Telescope {
-    /// How many binders there are.
-    #[must_use]
-    pub fn count(&self) -> u32 {
-        self.count
-    }
-
-    /// How many binders have a value.
-    #[must_use]
-    pub fn given(&self) -> u32 {
-        self.given
-    }
-
-    /// The kind of the function or of the function type, where it is
-    /// found.
-    #[must_use]
-    pub fn kind(&self) -> Option<Kind> {
-        self.kind
-    }
-
-    pub(crate) fn closure(&self) -> Closure {
-        self.closure
-    }
 }
 
 /// The names of a sequence, some bound: one frame that its statements
@@ -234,8 +203,8 @@ impl Sequence {
     /// Says that the sequence leans on what may be a call that is no
     /// term, not decided yet: it holds more than it may, which only
     /// refuses more.
-    pub fn leans_on(&mut self, check: &mut Check<'_>, leaned: crate::count::action::Leaned) {
-        self.hold(check, crate::count::action::Verdict::Undecided, &[leaned]);
+    pub fn leans_on(&mut self, check: &mut Check<'_>, leaned: crate::work::entries::Leaned) {
+        self.hold(check, crate::work::entries::Verdict::Undecided, &[leaned]);
     }
 
     /// Joins what one more part bound in front holds; one that is not a
@@ -245,10 +214,10 @@ impl Sequence {
     pub(crate) fn hold(
         &mut self,
         check: &mut Check<'_>,
-        verdict: crate::count::action::Verdict,
-        members: &[crate::count::action::Leaned],
+        verdict: crate::work::entries::Verdict,
+        members: &[crate::work::entries::Leaned],
     ) {
-        if verdict != crate::count::action::Verdict::Term && !self.holding {
+        if verdict != crate::work::entries::Verdict::Term && !self.holding {
             self.holding = true;
             check.count.sequences_holding += 1;
         }
@@ -561,7 +530,7 @@ impl GoesOn for Valued {
     }
 }
 
-impl crate::conversion::undecided::sealed::Sealed for Valued {}
+impl crate::typing::waiting::sealed::Sealed for Valued {}
 
 /// The first step of the rule of a type read for its value alone
 /// (`Check::read_type`): its position is entered.
@@ -681,7 +650,7 @@ impl GoesOn for SequenceEnds {
     }
 }
 
-impl crate::conversion::undecided::sealed::Sealed for SequenceEnds {}
+impl crate::typing::waiting::sealed::Sealed for SequenceEnds {}
 
 /// The fields of a record type, for whoever reads their names.
 #[derive(Debug)]
@@ -696,39 +665,6 @@ pub struct Fields {
     /// The number of the constructor among those of its `type`; 0 for a
     /// tuple type.
     pub constructor: u32,
-}
-
-/// What tells the constructor a record is read at
-/// (`Check::record_told`).
-#[derive(Clone, Copy)]
-enum Told {
-    /// A value, whose constructor at its weak head tells it, or else the
-    /// one its type leaves alone; none, the one its type leaves.
-    Value(Option<Value>),
-    /// The constructor of that number.
-    Constructor(u32),
-}
-
-/// The fields of a record type: a tuple type, or a `type` of one
-/// constructor at its parameters.
-#[derive(Debug)]
-pub(crate) struct Record {
-    /// The binders of the constructor or of the tuple type, the
-    /// parameters given; none for a constructor with no binder.
-    pub(crate) telescope: Option<Telescope>,
-    pub(crate) parameters: u32,
-    /// The constructor, read where the former it was found from is
-    /// (`State::constructor_mentions`), at its parameters; none for a
-    /// tuple type.
-    pub(crate) constructor: Option<RigidNode>,
-}
-
-impl Record {
-    pub(crate) fn fields(&self) -> u32 {
-        self.telescope
-            .as_ref()
-            .map_or(0, |telescope| telescope.count - self.parameters)
-    }
 }
 
 /// What a driver answers for a binder of a function type or of a tuple
@@ -784,212 +720,12 @@ enum Statement {
     },
 }
 
-type Rule<T> = Result<T, Refusal>;
-
 /// A refusal of a rule, as the error of whoever drives it.
 pub(crate) fn refusal<E: From<Refusal>>(wrong: Wrong) -> E {
     Refusal::Wrong(wrong).into()
 }
 
 impl<'s> Check<'s> {
-    /// The value with definitions opened until its head is none, and a
-    /// call that is then stuck read by a rule of computation.
-    ///
-    /// # Errors
-    ///
-    /// At the bound of the check, and for a value no typed term has.
-    pub fn weak_head(&mut self, value: Value) -> Result<Value, Wrong> {
-        let mut from = value;
-        loop {
-            // What the neutral is found whole by rests on all that is read
-            // from here (`spine.rs`, Whole).
-            let start = self.reading_starts();
-            let mut value = self.state.weak_head(&self.work, from)?;
-            // A call opened on the way that a rule reads
-            // (`computation.rs`), and whether the rules were asked of the
-            // value it waits as.
-            let mut asked = true;
-            if self.in_force.any() && self.is_stuck(value) {
-                match self.nested(|check| check.read_on_the_way(from, value))? {
-                    OnTheWay::Read(read) => {
-                        from = read;
-                        continue;
-                    }
-                    OnTheWay::Reached => {}
-                    OnTheWay::Ended(_) => asked = false,
-                }
-            }
-            // A cast at the head, a `match` on a proof and a call of a
-            // declared function whose result names its value are opened
-            // by rules that compare (`Check::compared_step`).
-            let neutral = match value {
-                Value::Neutral(neutral) => neutral,
-                // A call of a declared function used whole is a rigid
-                // value, opened by the same rule.
-                Value::Rigid(rigid) => match self.nested(|check| check.declared_value(rigid))? {
-                    Some(computed) => {
-                        from = computed;
-                        continue;
-                    }
-                    None => return Ok(value),
-                },
-                _ => return Ok(value),
-            };
-            // A neutral found to open by nothing is told so again while
-            // nothing it read changed (`Region::stuck`).
-            if self.state.waits_on_its_head(&self.work, neutral)
-                || self.state.waits(&self.work, neutral, true)
-            {
-                return Ok(value);
-            }
-            let stepped = self.compared_step(neutral)?;
-            match stepped {
-                Some(stepped) => from = stepped,
-                None => {
-                    // Nothing opens it where the rules were asked of it,
-                    // or none is in force on its head.
-                    if asked || !self.rules_on_head(neutral) {
-                        self.waits_whole(neutral, start);
-                    }
-                    value = Value::Neutral(neutral);
-                    return Ok(value);
-                }
-            }
-        }
-    }
-
-    /// The unknown a value waits on, where its head, with definitions
-    /// opened, is one: what a driver asks before a rule that reads the
-    /// head of a type.
-    ///
-    /// # Errors
-    ///
-    /// At the bound of the check, and for a value no typed term has.
-    pub fn waits_on(&mut self, value: Value) -> Result<Option<Unknown>, Wrong> {
-        let start = self.reading_starts();
-        let weak = self.weak_head(value)?;
-        // A rule that would read the head once an unknown is solved.
-        Ok(self.state.flexible(weak).or(self.rests_on(start).unknown))
-    }
-
-    /// Why a value is not what a rule asks: it waits on the unknown at its
-    /// head, or it is wrong.
-    pub(crate) fn refuse(&self, value: Value, wrong: Wrong) -> Refusal {
-        match self.state.flexible(value) {
-            Some(unknown) => Refusal::Stuck(unknown),
-            None => Refusal::Wrong(wrong),
-        }
-    }
-
-    /// The telescope of a function type, with no binder given.
-    ///
-    /// # Errors
-    ///
-    /// `NotAFunction` where the type is no function type, and where it
-    /// waits on an unknown, that unknown.
-    pub fn telescope(&mut self, type_: Value) -> Rule<Telescope> {
-        self.telescope_or(type_, Wrong::NotAFunction)
-    }
-
-    pub(crate) fn telescope_or(&mut self, type_: Value, wrong: Wrong) -> Rule<Telescope> {
-        match self.weak_head(type_)? {
-            Value::FunctionType(closure) => Ok(self.telescope_of(closure)?),
-            Value::Over(over) => Ok(self.over_telescope(over)?),
-            other => match self.row_of_type(other)? {
-                // A proof of an equality of two functions is called.
-                Some(crate::conversion::equality::Row::Pointwise(telescope)) => Ok(telescope),
-                Some(crate::conversion::equality::Row::Type(type_)) => {
-                    self.nested(|check| check.telescope_or(type_, wrong))
-                }
-                _ => Err(self.refuse(other, wrong)),
-            },
-        }
-    }
-
-    /// The fields of a type, where it is a record: a tuple type, or a
-    /// `type` of one constructor applied to its parameters.
-    pub(crate) fn record(&mut self, type_: Value) -> Result<Option<Record>, Wrong> {
-        let former = match self.weak_head(type_)? {
-            Value::TupleType(closure) => {
-                return Ok(Some(Record {
-                    telescope: Some(self.telescope_of(closure)?),
-                    parameters: 0,
-                    constructor: None,
-                }));
-            }
-            Value::Rigid(rigid) => self.state.region()[rigid],
-            _ => return Ok(None),
-        };
-        // A class of a quotient is no record: only a `match` reads its
-        // value.
-        if self.is_known(former.global(), |known| {
-            matches!(known, luminus_terms::Known::Quotient { .. })
-        }) {
-            return Ok(None);
-        }
-        // A proof of an equality is read by the fields of what the
-        // equality stands for.
-        if let Some(equality) = self.equality_of(former) {
-            return match self.row(equality)? {
-                Some(crate::conversion::equality::Row::Fields(telescope, parameters)) => {
-                    Ok(Some(Record {
-                        telescope: Some(telescope),
-                        parameters,
-                        constructor: None,
-                    }))
-                }
-                Some(crate::conversion::equality::Row::Type(type_)) => {
-                    self.nested(|check| check.record(type_))
-                }
-                _ => Ok(None),
-            };
-        }
-        let Some(Declaration::Former { parameters, .. }) =
-            self.state.declaration(&self.work, former.global())
-        else {
-            return Ok(None);
-        };
-        // A `type` with an index has no eta: which constructor a value
-        // is of says what its indices are.
-        if former.arguments().map_or(0, |given| given.count()) != parameters {
-            return Ok(None);
-        }
-        let [mention] = self
-            .state
-            .constructor_mentions(&self.work, former.mention())[..]
-        else {
-            return Ok(None);
-        };
-        let constructor = RigidNode::new(mention, former.arguments());
-        let (telescope, _) = self.fields_of(former, mention)?;
-        Ok(Some(Record {
-            telescope,
-            parameters,
-            constructor: Some(constructor),
-        }))
-    }
-
-    /// The fields of a value of a type, read off its constructor
-    /// (`language/memory.md`, Records), with the number of the
-    /// constructor: those of the record (`record`), else of the
-    /// constructor `value` is at its weak head, as a branch that refined
-    /// it knows, else of the one constructor its type leaves by its
-    /// indices and can be built (`alone`). None where nothing tells the
-    /// constructor. A field is read through it, by a projection or in a
-    /// cell; only a record has eta. O(1) beside `record`, and `alone`
-    /// where the value tells nothing.
-    ///
-    /// # Errors
-    ///
-    /// The unknown the type or an index waits on, and the bound.
-    pub(crate) fn record_by_constructor(
-        &mut self,
-        type_: Value,
-        value: Option<Value>,
-    ) -> Rule<Option<(Record, u32)>> {
-        self.record_told(type_, Told::Value(value))
-    }
-
     /// The fields of the constructor of that number of a type: a field of
     /// a variant in a cell is a field of the constructor its address
     /// names (`language/memory.md`, A variant in a cell). A record has
@@ -1009,73 +745,6 @@ impl<'s> Check<'s> {
             .map(|(record, _)| record))
     }
 
-    /// The fields of a value of a type by the constructor told: of the
-    /// record, of the one a value is at or else the one its type leaves
-    /// alone, or of the one named.
-    fn record_told(&mut self, type_: Value, told: Told) -> Rule<Option<(Record, u32)>> {
-        if let Some(record) = self.record(type_)? {
-            return Ok(match told {
-                Told::Constructor(number) if number != 0 => None,
-                _ => Some((record, 0)),
-            });
-        }
-        let Value::Rigid(rigid) = self.weak_head(type_)? else {
-            return Ok(None);
-        };
-        let former = self.state.region()[rigid];
-        // A class of a quotient has no field: only a `match` reads it.
-        if self.is_known(former.global(), |known| {
-            matches!(known, luminus_terms::Known::Quotient { .. })
-        }) {
-            return Ok(None);
-        }
-        let Some(Declaration::Former { parameters, .. }) =
-            self.state.declaration(&self.work, former.global())
-        else {
-            return Ok(None);
-        };
-        let named = matches!(told, Told::Constructor(_));
-        let told = match told {
-            Told::Value(Some(value)) => {
-                let weak = self.weak_head(value)?;
-                self.state
-                    .constructor_of(&self.work, weak)?
-                    .map(|(_, number)| number)
-            }
-            Told::Value(None) => None,
-            Told::Constructor(number) => Some(number),
-        };
-        let number = match told {
-            Some(number) => number,
-            None => match self.alone(type_)? {
-                Some(number) => number,
-                None => return Ok(None),
-            },
-        };
-        let Some(&mention) = self
-            .state
-            .constructor_mentions(&self.work, former.mention())
-            .get(number as usize)
-        else {
-            // A number named past the constructors is no field.
-            return match named {
-                true => Ok(None),
-                false => Err(Wrong::Malformed.into()),
-            };
-        };
-        let (telescope, _) = self.fields_of(former, mention)?;
-        // The constructor at the parameters of the type, its indices left.
-        let arguments = former.arguments().map(|given| given.first(parameters));
-        Ok(Some((
-            Record {
-                telescope,
-                parameters,
-                constructor: Some(RigidNode::new(mention, arguments)),
-            },
-            number,
-        )))
-    }
-
     /// The fields of a type that must be a record.
     pub(crate) fn record_or_refuse(&mut self, type_: Value) -> Rule<Record> {
         match self.record(type_)? {
@@ -1085,148 +754,6 @@ impl<'s> Check<'s> {
                 Err(self.refuse(weak, Wrong::NotARecord))
             }
         }
-    }
-
-    pub(crate) fn telescope_of(&mut self, closure: Closure) -> Result<Telescope, Wrong> {
-        let node = self.state.region()[closure];
-        let (kind, count, _) = self.state.shape(&self.work, node)?;
-        Ok(Telescope {
-            closure,
-            outside: node.environment(),
-            kind: match kind {
-                Kinded::Is(kind) => Some(kind),
-                Kinded::Waits(_) => None,
-            },
-            frame: self.state.region_mut().frame(node.environment(), count),
-            given: 0,
-            count: count as u32,
-            row: None,
-        })
-    }
-
-    /// A telescope that shows a row of an `Equal` over its binders.
-    pub(crate) fn telescope_with_row(
-        &mut self,
-        mut telescope: Telescope,
-        row: crate::value::RowNode,
-    ) -> Telescope {
-        if matches!(row, crate::value::RowNode::Pointwise { .. }) {
-            // A proof of an equality of two functions is erased.
-            telescope.kind = Some(Kind::Erased);
-        }
-        telescope.row = Some(self.state.region_mut().row(row));
-        telescope
-    }
-
-    /// The binders of one of the two types a row type is over, anew: those
-    /// of a function type or of a tuple type, or the fields of a
-    /// constructor of a `type` applied, its parameters given. The answer
-    /// holds how many are given.
-    fn side_telescope(
-        &mut self,
-        type_: Value,
-        constructor: Option<u32>,
-    ) -> Result<(Telescope, u32), Wrong> {
-        match (self.weak_head(type_)?, constructor) {
-            (Value::FunctionType(closure) | Value::TupleType(closure), None) => {
-                Ok((self.telescope_of(closure)?, 0))
-            }
-            (Value::Rigid(rigid), Some(number)) => {
-                let node = self.state.region()[rigid];
-                let constructor = self
-                    .state
-                    .constructor_mention(&self.work, node.mention(), number as usize)
-                    .ok_or(Wrong::Malformed)?;
-                let telescope = self.fields_of(node, constructor)?.0;
-                let telescope = telescope.ok_or(Wrong::Malformed)?;
-                let given = telescope.given;
-                Ok((telescope, given))
-            }
-            _ => Err(Wrong::Malformed),
-        }
-    }
-
-    /// The binders a row type is over: the first of its first type. A
-    /// proof of it is erased.
-    pub(crate) fn over_telescope(&mut self, over: crate::value::Over) -> Result<Telescope, Wrong> {
-        let crate::value::RowNode::Over {
-            left,
-            constructor,
-            upto,
-            ..
-        } = self.state.region()[over]
-        else {
-            return Err(Wrong::Malformed);
-        };
-        let (mut telescope, given) = self.side_telescope(left, constructor)?;
-        telescope.count = given + upto;
-        telescope.kind = Some(Kind::Erased);
-        telescope.row = Some(over);
-        Ok(telescope)
-    }
-
-    /// What a row type gives once its binders have values: the `Equal`
-    /// of the type of the next binder of its first type and of that of
-    /// its second, whose binders before are given the values cast, or of
-    /// the two results past the last binder. O(the binders).
-    fn over_result(
-        &mut self,
-        telescope: &Telescope,
-        node: crate::value::RowNode,
-    ) -> Result<Value, Wrong> {
-        let crate::value::RowNode::Over {
-            former,
-            sort,
-            left,
-            right,
-            constructor,
-            ..
-        } = node
-        else {
-            return Err(Wrong::Malformed);
-        };
-        let (mut one, given) = self.side_telescope(left, constructor)?;
-        let (mut other, _) = self.side_telescope(right, constructor)?;
-        let values = self.given(telescope);
-        for position in given..values.count() {
-            let value = self.state.region().value(values.start() + position);
-            let value = value.ok_or(Wrong::Malformed)?;
-            let (before, after) = (self.parameter(&one)?, self.parameter(&other)?);
-            let seen = self.cast_value(before, after, value);
-            self.give(&mut one, value)?;
-            self.give(&mut other, seen)?;
-        }
-        let (of_one, of_other) = if one.given < one.count {
-            (self.parameter(&one)?, self.parameter(&other)?)
-        } else {
-            (
-                self.nested(|check| check.result(&one))?,
-                self.nested(|check| check.result(&other))?,
-            )
-        };
-        Ok(self.equal_at(former, sort, of_one, of_other))
-    }
-
-    fn row_of(&self, telescope: &Telescope) -> Option<crate::value::RowNode> {
-        Some(self.state.region()[telescope.row?])
-    }
-
-    pub(crate) fn next_binder(&self, telescope: &Telescope) -> Result<Binder, Wrong> {
-        let node = self.state.region()[telescope.closure];
-        self.state
-            .binder(&self.work, node, telescope.given as usize)
-            .map_err(|_| Wrong::ArgumentCount)
-    }
-
-    /// The values given to the binders of a telescope so far.
-    pub(crate) fn given(&self, telescope: &Telescope) -> Arguments {
-        self.state
-            .region()
-            .frame_values(telescope.frame, telescope.given)
-    }
-
-    pub(crate) fn inside(telescope: &Telescope) -> Environment {
-        Environment::of(telescope.outside, telescope.frame, telescope.given)
     }
 
     /// A telescope over the binders of another, with a frame of its own,
@@ -1281,95 +808,6 @@ impl<'s> Check<'s> {
         Ok(self.expected(parameter))
     }
 
-    /// The type of the next binder, under the values given so far.
-    ///
-    /// # Errors
-    ///
-    /// `ArgumentCount` where every binder has a value.
-    pub fn parameter(&mut self, telescope: &Telescope) -> Result<Value, Wrong> {
-        if let Some(crate::value::RowNode::Fields { types, parameters }) = self.row_of(telescope) {
-            let field = telescope
-                .given
-                .checked_sub(parameters)
-                .filter(|field| *field < types.count())
-                .ok_or(Wrong::ArgumentCount)?;
-            return self
-                .state
-                .region()
-                .value(types.start() + field)
-                .ok_or(Wrong::Malformed);
-        }
-        let binder = self.next_binder(telescope)?;
-        let instance = self.state.region()[telescope.closure].instance();
-        Ok(self
-            .state
-            .evaluate(&self.work, instance, binder.type_, Self::inside(telescope))?)
-    }
-
-    /// Gives the next binder its value, which a rule found of its type: a
-    /// proposer gives a value it made by `give_fitted`
-    /// (`writer/applied.rs`).
-    ///
-    /// # Errors
-    ///
-    /// `ArgumentCount` where every binder has a value.
-    pub(crate) fn give(&mut self, telescope: &mut Telescope, value: Value) -> Result<(), Wrong> {
-        if telescope.given == telescope.count {
-            return Err(Wrong::ArgumentCount);
-        }
-        let start = self.state.region()[telescope.frame].start();
-        self.state.region_mut().give(start + telescope.given, value);
-        telescope.given += 1;
-        Ok(())
-    }
-
-    /// Gives the next binder a new variable of its type.
-    ///
-    /// # Errors
-    ///
-    /// `ArgumentCount` where every binder has a value.
-    pub fn bind(&mut self, telescope: &mut Telescope) -> Result<Value, Wrong> {
-        let type_ = self.parameter(telescope)?;
-        let local = self.state.region_mut().local(type_);
-        self.give(telescope, local)?;
-        Ok(local)
-    }
-
-    /// The result type, or the body of a function, once every binder has a
-    /// value.
-    ///
-    /// # Errors
-    ///
-    /// `ArgumentCount` where a binder has none.
-    pub fn result(&mut self, telescope: &Telescope) -> Result<Value, Wrong> {
-        if telescope.given != telescope.count {
-            return Err(Wrong::ArgumentCount);
-        }
-        if let Some(row @ crate::value::RowNode::Over { .. }) = self.row_of(telescope) {
-            return self.over_result(telescope, row);
-        }
-        let node = self.state.region()[telescope.closure];
-        let (_, _, Some(result)) = self.state.shape(&self.work, node)? else {
-            return Err(Wrong::Malformed);
-        };
-        let result =
-            self.state
-                .evaluate(&self.work, node.instance(), result, Self::inside(telescope))?;
-        match self.row_of(telescope) {
-            Some(crate::value::RowNode::Pointwise {
-                former,
-                left,
-                right,
-            }) => {
-                let given = self.given(telescope);
-                let left = self.state.applied(&self.work, left, given)?;
-                let right = self.state.applied(&self.work, right, given)?;
-                Ok(self.equal_at(former, result, left, right))
-            }
-            _ => Ok(result),
-        }
-    }
-
     /// Whether a type found fits the type expected: it is that type at
     /// levels as low or lower, a function type by its result
     /// (`language/theory.md`, Universes). A question whose asker takes its
@@ -1401,28 +839,6 @@ impl<'s> Check<'s> {
                 self.fitted_after(comparison, answer)?;
                 Ok(Compared::Holds)
             }
-        }
-    }
-
-    /// What a comparison of a type found with a type expected answers:
-    /// the one place a fit refuses, with the two types where they differ.
-    ///
-    /// # Errors
-    ///
-    /// `Mismatch`, `Level` where a fact about levels refused, and the
-    /// unknown a blocked answer waits on.
-    pub(crate) fn fitted_after(&mut self, comparison: Comparison, answer: Conversion) -> Rule<()> {
-        let (found, expected) = (comparison.found(), comparison.expected());
-        match answer {
-            Conversion::Equal => Ok(()),
-            // A comparison that a fact about levels refused is refused
-            // over the levels.
-            Conversion::Apart(_) if self.level_refused => Err(Wrong::Level.into()),
-            Conversion::Apart(_) => Err(Refusal::Differs(
-                Wrong::Mismatch,
-                Differ { found, expected },
-            )),
-            Conversion::Blocked(blocked) => Err(self.refusal_of(blocked)),
         }
     }
 
@@ -1605,7 +1021,7 @@ impl<'s> Check<'s> {
         let (mark, type_) = self.field_type(value_type, whole, field)?;
         // A field of a proof is read only where it is a proposition.
         if self.is_proposition(value_type)? && !self.is_proposition(type_)? {
-            return Err(Wrong::Fault(crate::count::log::FaultKind::DataOutOfProof).into());
+            return Err(Wrong::Fault(crate::work::run::FaultKind::DataOutOfProof).into());
         }
         self.names_its_value(subject)?;
         self.take_subject(
@@ -1623,108 +1039,6 @@ impl<'s> Check<'s> {
             builder.projection(part, field)
         });
         Ok(typed)
-    }
-
-    /// The mark and the type of a field of a value, under the fields
-    /// before it, read off its constructor (`record_by_constructor`). O(the
-    /// fields before it).
-    ///
-    /// # Errors
-    ///
-    /// `NotARecord`, `FieldCount`, and the unknown the type waits on.
-    pub fn field_type(
-        &mut self,
-        value_type: Value,
-        whole: Value,
-        field: u32,
-    ) -> Rule<(Option<Class>, Value)> {
-        let Some((record, _)) = self.record_by_constructor(value_type, Some(whole))? else {
-            let weak = self.weak_head(value_type)?;
-            return Err(self.refuse(weak, Wrong::NotARecord));
-        };
-        let fields = record.fields();
-        let (Some(mut telescope), true) = (record.telescope, field < fields) else {
-            return Err(Wrong::FieldCount.into());
-        };
-        for before in 0..field {
-            let projected = self.state.project(&self.work, whole, before)?;
-            self.give(&mut telescope, projected)?;
-        }
-        let mark = self.next_binder(&telescope)?.mark;
-        Ok((mark, self.parameter(&telescope)?))
-    }
-
-    /// The value of a type that has one value, built: a tuple type or a
-    /// `type` of one constructor, each field of which is built so. None
-    /// for any other type: a proposition and a token have one value and
-    /// no term that builds it, and so has a function type into such a
-    /// type, which has no body to build here. Whether a type has one value
-    /// is `OneValue` (`convert.rs`). O(the fields, at every depth).
-    ///
-    /// # Errors
-    ///
-    /// The unknown the type or the type of a field waits on.
-    pub fn one_value(&mut self, type_: Value) -> Rule<Option<Value>> {
-        self.one_value_inside(type_, &mut Vec::new())
-    }
-
-    fn one_value_inside(&mut self, type_: Value, inside: &mut Vec<Global>) -> Rule<Option<Value>> {
-        let type_ = self.weak_head(type_)?;
-        if let Some(unknown) = self.state.flexible(type_) {
-            return Err(Refusal::Stuck(unknown));
-        }
-        let Some(mut record) = self.record(type_)? else {
-            return Ok(None);
-        };
-        // A record met again inside its own fields has no value built
-        // this way.
-        if let Some(constructor) = record.constructor {
-            if inside
-                .iter()
-                .any(|other| self.state.same_global(*other, constructor.global()))
-            {
-                return Ok(None);
-            }
-            inside.push(constructor.global());
-        }
-        // A tuple holds its fields alone: what its telescope was given
-        // before them (the frames of the row of an `Equal`) is no field.
-        let before = record
-            .telescope
-            .as_ref()
-            .map_or(0, |telescope| telescope.given);
-        let mut whole = true;
-        for _ in 0..record.fields() {
-            let Some(telescope) = &mut record.telescope else {
-                return Err(Wrong::Malformed.into());
-            };
-            let field = self.parameter(telescope)?;
-            let Some(value) = self.nested(|check| check.one_value_inside(field, inside))? else {
-                whole = false;
-                break;
-            };
-            let Some(telescope) = &mut record.telescope else {
-                return Err(Wrong::Malformed.into());
-            };
-            self.give(telescope, value)?;
-        }
-        if record.constructor.is_some() {
-            inside.pop();
-        }
-        if !whole {
-            return Ok(None);
-        }
-        let given = record.telescope.map(|telescope| self.given(&telescope));
-        Ok(Some(match record.constructor {
-            Some(constructor) => self
-                .state
-                .region_mut()
-                .rigid(constructor.at(given.filter(|given| given.count() > 0))),
-            None => self
-                .state
-                .region_mut()
-                .tuple(given.map_or(Arguments::NONE, |given| given.skipping(before))),
-        }))
     }
 
     /// Opens the frame of a sequence that binds `slots` names, inside an
@@ -1899,7 +1213,7 @@ impl<'s> Check<'s> {
         };
         if let Some(unknown) = unknown {
             self.give_part(unknown, written, type_, environment);
-            self.made_as(unknown, crate::typing::entries::MadeAs::Raised);
+            self.made_as(unknown, crate::work::entries::MadeAs::Raised);
         }
         Ok(term)
     }
@@ -1942,7 +1256,7 @@ impl<'s> Check<'s> {
         type_: Value,
         value: Value,
         verdict: Verdict,
-        members: &[crate::count::action::Leaned],
+        members: &[crate::work::entries::Leaned],
     ) -> Result<Value, Wrong> {
         let name = match verdict {
             Verdict::NoTerm => {
@@ -2051,7 +1365,7 @@ impl<'s> Check<'s> {
             let type_ = self.parameter(telescope)?;
             if of_proof && (into_data || expected.is_none()) && !self.is_proposition(type_)? {
                 if into_data {
-                    return Err(Wrong::Fault(crate::count::log::FaultKind::DataOutOfProof).into());
+                    return Err(Wrong::Fault(crate::work::run::FaultKind::DataOutOfProof).into());
                 }
                 sequence.owes = true;
             }
@@ -2157,7 +1471,7 @@ impl<'s> Check<'s> {
         if self.is_proposition(type_)? {
             Ok(())
         } else {
-            Err(Wrong::Fault(crate::count::log::FaultKind::DataOutOfProof).into())
+            Err(Wrong::Fault(crate::work::run::FaultKind::DataOutOfProof).into())
         }
     }
 
@@ -3113,7 +2427,7 @@ impl<'s> Check<'s> {
             ..
         } = self.work.form(term)
         else {
-            return Err(Wrong::Fault(crate::count::log::FaultKind::QuotientRead).into());
+            return Err(Wrong::Fault(crate::work::run::FaultKind::QuotientRead).into());
         };
         let form = self.work.branch_form(proof);
         if form.names.len() != 3 || !form.hypotheses.is_empty() {
@@ -3640,5 +2954,34 @@ fn missing(arm: Arm) -> Wrong {
     match arm {
         Arm::Constructor(number) => Wrong::MissingBranch(number),
         Arm::Default | Arm::Motive | Arm::Respects => Wrong::Malformed,
+    }
+}
+
+impl<'s> Check<'s> {
+    /// Says that what was typed since `mark` stands in the sequence and no
+    /// longer in the statement in work: the entry of a label, whose calls
+    /// give the value of the sequence from there. The sequence holds it
+    /// (`sequence_ends`). O(the members leaned on since).
+    ///
+    /// # Errors
+    ///
+    /// `Misplaced` where the mark was made in an attempt given up, or
+    /// before the sequence was opened: the calls it would move were not
+    /// typed in the sequence.
+    pub fn held_by_sequence(
+        &mut self,
+        sequence: &mut crate::typing::forms::Sequence,
+        mark: Raised,
+    ) -> Result<(), Wrong> {
+        self.alive(mark.attempt)?;
+        let opened = sequence.opened_at;
+        if mark.new < opened.new || mark.undecided < opened.undecided {
+            return Err(Wrong::Misplaced);
+        }
+        let verdict = self.verdict_since(mark);
+        let members = self.undecided_since(mark).to_vec();
+        sequence.hold(self, verdict, &members);
+        self.bound_since(mark);
+        Ok(())
     }
 }

@@ -13,10 +13,10 @@
 use luminus_terms::{Binder, BinderLevel, Bound, Class, Default, Kind, Term, Unknown, Variable};
 
 use crate::check::Check;
+use crate::typing::quote::{Escape, Target, quote, quote_abstracting, quote_within};
 use crate::typing::search::Probe;
 use crate::value::{Environment, Local, Value};
 use crate::work::run::{Refusal, Wrong};
-use crate::writer::quote::{Escape, Target, quote, quote_abstracting, quote_within};
 
 /// A part of a step of a proof.
 #[derive(Clone, Debug)]

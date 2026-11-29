@@ -33,11 +33,11 @@ use luminus_terms::{Primitive, Read};
 use crate::check::Check;
 use crate::conversion::layout::TagBytes;
 use crate::typing::parts::{PartAt, PartStep, Parts};
-use crate::typing::typed::{Fresh, Typed};
+use crate::typing::typed::Typed;
 use crate::value::Value;
-use crate::work::run::{Refusal, Wrong};
-
-type Rule<T> = Result<T, Refusal>;
+use crate::work::builder::Fresh;
+use crate::work::run::Rule;
+use crate::work::run::Wrong;
 
 impl<'s> Check<'s> {
     /// The rule of the value in a cell read for its tag: it asks the type
@@ -111,7 +111,7 @@ pub struct Tag {
     token: Option<(Typed, Value)>,
 }
 
-impl crate::conversion::undecided::sealed::Sealed for Tag {}
+impl crate::typing::waiting::sealed::Sealed for Tag {}
 
 impl Parts for Tag {
     type Part = TagPart;

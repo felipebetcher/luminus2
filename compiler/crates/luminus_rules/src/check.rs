@@ -8,11 +8,12 @@
 use luminus_structures::deeper;
 use luminus_terms::Term;
 
-use crate::count::log::{Count, CountMark, Spot};
+use crate::count::log::{Count, CountMark};
 use crate::evaluate::{State, StateMark};
 use crate::typing::termination::{Recursion, RecursionMark};
 use crate::value::{Environment, Region, RegionMark, Value};
 use crate::work::builder::Writer;
+use crate::work::run::Spot;
 use crate::work::run::{Limits, Wrong};
 use luminus_levels::{Keeping, LevelsKept, Ranks};
 
@@ -36,7 +37,7 @@ pub struct Check<'s> {
     /// there an allocation never fails (`equation.rs`, `allocated_call`).
     pub(crate) checker: bool,
     /// The open entries of the block in work (`entries.rs`).
-    pub(crate) entries: crate::typing::entries::Entries,
+    pub(crate) entries: crate::work::entries::Entries,
     /// The log of the count of uses of the member in work.
     pub(crate) count: Count,
     /// Whether a `type` that lacks constructors is read at the least
@@ -71,7 +72,7 @@ pub struct Check<'s> {
     /// Where what stands is refused where a member not decided yet, or a
     /// statement reserved in front, turns out an action: a call of it
     /// where nothing runs, in the order the rules told it (`lean`).
-    pub(crate) leans_at: Vec<(crate::count::action::Leaned, Spot)>,
+    pub(crate) leans_at: Vec<(crate::work::entries::Leaned, Spot)>,
     /// The spot the driver stands at (`Check::at`): where a walk taken
     /// up stands, which is not the spot its count blames.
     pub(crate) standing: Spot,
@@ -205,7 +206,7 @@ pub struct Checkpoint<'s> {
     checker: bool,
     state: StateMark<'s>,
     count: CountMark,
-    entries: crate::typing::entries::EntriesMark,
+    entries: crate::work::entries::EntriesMark,
     class_least: bool,
     walking: crate::conversion::walk::Walking,
     level_refused: bool,
@@ -246,7 +247,7 @@ impl<'s> Check<'s> {
             memos: crate::work::memos::Memos::new(),
             comparisons: crate::conversion::convert::Comparisons::default(),
             checker: false,
-            entries: crate::typing::entries::Entries::new(),
+            entries: crate::work::entries::Entries::new(),
             count: Count::new(),
             frame_taken: false,
             layout_stuck: None,
@@ -513,13 +514,13 @@ impl<'s> Check<'s> {
 
     /// Notes that what stands at a spot is refused where what it leaned
     /// on turns out an action: a call of it where nothing runs.
-    pub fn lean(&mut self, leaned: crate::count::action::Leaned, spot: Spot) {
+    pub fn lean(&mut self, leaned: crate::work::entries::Leaned, spot: Spot) {
         self.leans_at.push((leaned, spot));
     }
 
     /// The spots noted since this was last asked, each with what it
     /// leaned on, in the order they were noted (`lean`).
-    pub fn take_leans(&mut self) -> Vec<(crate::count::action::Leaned, Spot)> {
+    pub fn take_leans(&mut self) -> Vec<(crate::work::entries::Leaned, Spot)> {
         std::mem::take(&mut self.leans_at)
     }
 

@@ -81,6 +81,7 @@ use crate::value::{
     Arguments, ClosureNode, Elimination, Environment, Global, Head, Local, Mention, Neutral,
     RigidNode, Value,
 };
+use crate::work::run::Rule;
 use crate::work::run::{Refusal, Wrong};
 use luminus_structures::Map;
 
@@ -114,8 +115,6 @@ struct Reading {
     /// holds a type of the block only strictly positively.
     bodies: Map<(crate::value::Source, Member), bool>,
 }
-
-type Rule<T> = Result<T, Refusal>;
 
 impl<'s> Check<'s> {
     /// Checks the formers of the block in work, which are all declared
@@ -175,27 +174,6 @@ impl<'s> Check<'s> {
             }
         }
         Ok(None)
-    }
-
-    /// A former at new variables for its parameters, and the variables.
-    pub(crate) fn at_variables(&mut self, former: Mention) -> Rule<(RigidNode, Vec<Local>)> {
-        let parameters = self.state.parameters(&self.work, former.global())?;
-        let declared = self.state.declared_type(&self.work, former)?;
-        let mut variables = Vec::with_capacity(parameters as usize);
-        let arguments = match self.weak_head(declared)? {
-            Value::FunctionType(closure) => {
-                let mut telescope = self.telescope_of(closure)?;
-                for _ in 0..parameters {
-                    if let Value::Local(local) = self.bind(&mut telescope)? {
-                        variables.push(local);
-                    }
-                }
-                Some(self.given(&telescope)).filter(|given| given.count() > 0)
-            }
-            _ => None,
-        };
-        let node = RigidNode::new(former, arguments);
-        Ok((node, variables))
     }
 
     /// Whether a value holds what is looked for. `choosing` asks it of

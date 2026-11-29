@@ -34,6 +34,13 @@
 //!   in the same expression (`found_by`, `error_found_by`). One that names
 //!   none fails here in the commit that writes it, whether or not a
 //!   program reaches it.
+//! - The rules are six layers, each a tree of modules of `luminus_rules`
+//!   (`compiler/architecture.md`, Who runs the rules): `work`,
+//!   `conversion`, `count`, `typing`, `writer`, `statements`, in that
+//!   order. A path from one tree to a later one fails here
+//!   (`LAYERS`, `UPWARD` lists each one left with what removes it). A
+//!   method of `Check` is called by no path, so until the check is split
+//!   by layer this holds of types, free functions and modules alone.
 //! - A limit only refuses (`CLAUDE.md`). `CONSTANTS` lists each integer
 //!   constant of the sources, with whether it is a bound and what it
 //!   refuses, or why it changes no answer. A constant that would stand
@@ -54,6 +61,46 @@
 use luminus_structures::Map;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+
+/// The layers of the rules, lowest first: the trees of `luminus_rules`.
+const LAYERS: &[&str] = &[
+    "work",
+    "conversion",
+    "count",
+    "typing",
+    "writer",
+    "statements",
+];
+
+/// Each path from a layer of the rules to a later one, by its file and
+/// the path, with what removes it.
+const UPWARD: &[(&str, &str, &str)] = &[
+    (
+        "luminus_rules/src/work/memos.rs",
+        "crate::count::action::Ran",
+        "the memos split by the layer that owns each table",
+    ),
+    (
+        "luminus_rules/src/work/memos.rs",
+        "crate::typing::holds::Holding",
+        "the memos split by the layer that owns each table",
+    ),
+    (
+        "luminus_rules/src/work/memos.rs",
+        "crate::conversion::undecided::BlockedNode",
+        "the memos split by the layer that owns each table",
+    ),
+    (
+        "luminus_rules/src/work/memos.rs",
+        "crate::conversion::walk::Asked",
+        "the memos split by the layer that owns each table",
+    ),
+    (
+        "luminus_rules/src/work/memos.rs",
+        "crate::conversion::walk::Kept",
+        "the memos split by the layer that owns each table",
+    ),
+];
 
 /// Each function on a cycle of calls that passes no guard, by the crate
 /// and the file, and what bounds the depth of the recursion.
@@ -224,7 +271,7 @@ const DECIDERS: &[Decider] = &[
                 "the variable a piece is made of, the head of its spine",
             ),
             (
-                "luminus_rules/src/statements/copies.rs method waits_on_constant",
+                "luminus_rules/src/count/replay/compiled.rs method waits_on_constant",
                 "whether the head of a value a copy computes is a constant",
             ),
             (
@@ -320,11 +367,11 @@ const DECIDERS: &[Decider] = &[
                 "the type of what a projection reads a field of",
             ),
             (
-                "luminus_rules/src/typing/call.rs method outer_result",
+                "luminus_rules/src/conversion/calls.rs method outer_result",
                 "the type of a record whose field an address names",
             ),
             (
-                "luminus_rules/src/writer/applied.rs method type_of_value",
+                "luminus_rules/src/typing/writes.rs method type_of_value",
                 "the type of a value a proposer applies or fits to a binder",
             ),
         ],
@@ -419,7 +466,7 @@ const DECIDERS: &[Decider] = &[
         "luminus_rules/src/",
         &[
             (
-                "luminus_rules/src/writer/shape.rs method goal_read",
+                "luminus_rules/src/conversion/goals.rs method goal_read",
                 "the one reader of a goal's head, a step at a time",
             ),
             (
@@ -669,7 +716,7 @@ const DECIDERS: &[Decider] = &[
                 "the former of a constructor as a mention, read where the constructor is",
             ),
             (
-                "luminus_rules/src/typing/numbers.rs method numeric",
+                "luminus_rules/src/conversion/numbers.rs method numeric",
                 "the Sign and the Width of a fixed type, by the number of their constructors",
             ),
             (
@@ -725,7 +772,7 @@ const DECIDERS: &[Decider] = &[
                 "a call or a field of a proof is a proof",
             ),
             (
-                "luminus_rules/src/typing/proposition.rs method match_step",
+                "luminus_rules/src/conversion/proposition.rs method match_step",
                 "a neutral that holds no match has no match to take by its indices",
             ),
             (
@@ -1349,7 +1396,7 @@ const DECIDERS: &[Decider] = &[
                 "the hole the checker read in the block in work",
             ),
             (
-                "luminus_rules/src/writer/quote.rs method of_neutral",
+                "luminus_rules/src/typing/quote.rs method of_neutral",
                 "a decided value written back, read again by `decided_reads`",
             ),
         ],
@@ -1842,11 +1889,11 @@ const DECIDERS: &[Decider] = &[
                 "a proof by cases on a value, its hypotheses those of the probe of the value",
             ),
             (
-                "luminus_rules/src/writer/quote.rs method match_written",
+                "luminus_rules/src/typing/quote.rs method match_written",
                 "a `match` written back, what it states, as many as the probe of a variable gives where its scrutinee is the variable of a motive",
             ),
             (
-                "luminus_rules/src/writer/quote.rs method sequence",
+                "luminus_rules/src/typing/quote.rs method sequence",
                 "a statement that takes a value apart written back, what it states",
             ),
         ],
@@ -1943,7 +1990,7 @@ const CONSTANTS: &[(&str, &[&str], &str)] = &[
         "a mark: the kind of a frame, and how many kinds there are",
     ),
     (
-        "luminus_rules/src/typing/cells.rs",
+        "luminus_rules/src/conversion/addresses.rs",
         &[
             "AT_OFFSET_BINDERS",
             "AT_OFFSET_ELEMENT",
@@ -2801,6 +2848,56 @@ fn every_module_states_its_cost() {
     assert!(
         unlisted.is_empty() && gone.is_empty(),
         "a module that states no cost: {unlisted:#?}\nlisted and stating one: {gone:#?}"
+    );
+}
+
+/// A layer of the rules names nothing of a later layer: each
+/// `crate::<tree>::` path in a file of a tree is to the same tree, an
+/// earlier one, or the root, or is listed in `UPWARD`.
+#[test]
+fn a_layer_of_the_rules_names_nothing_above_it() {
+    let mut found = Vec::new();
+    for file in sources() {
+        let name = name_of(&file);
+        let Some(inside) = name.strip_prefix("luminus_rules/src/") else {
+            continue;
+        };
+        let Some(layer) = LAYERS
+            .iter()
+            .position(|tree| inside.starts_with(&format!("{tree}/")))
+        else {
+            continue;
+        };
+        let text = std::fs::read_to_string(&file).expect("a source is read");
+        for line in text.lines() {
+            let code = line.split("//").next().unwrap_or_default();
+            let mut rest = code;
+            while let Some(at) = rest.find("crate::") {
+                let path: String = rest[at..]
+                    .chars()
+                    .take_while(|c| c.is_alphanumeric() || *c == '_' || *c == ':')
+                    .collect();
+                rest = &rest[at + "crate::".len()..];
+                let tree = path["crate::".len()..]
+                    .split("::")
+                    .next()
+                    .unwrap_or_default();
+                let Some(above) = LAYERS.iter().position(|other| *other == tree) else {
+                    continue;
+                };
+                if above > layer
+                    && !UPWARD
+                        .iter()
+                        .any(|(listed, upward, _)| *listed == name && path.starts_with(upward))
+                {
+                    found.push(format!("{name}: {path}"));
+                }
+            }
+        }
+    }
+    assert!(
+        found.is_empty(),
+        "a layer of the rules names one above it: {found:#?}"
     );
 }
 

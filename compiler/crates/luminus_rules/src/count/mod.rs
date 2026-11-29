@@ -5,7 +5,11 @@
 
 pub(crate) mod action;
 pub(crate) mod constant;
+pub(crate) mod entries;
+pub(crate) mod frames;
 pub(crate) mod log;
 pub(crate) mod logged;
 pub(crate) mod looks;
+pub(crate) mod matching;
+pub(crate) mod records;
 pub(crate) mod replay;

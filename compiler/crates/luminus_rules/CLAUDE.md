@@ -42,15 +42,48 @@ another, so no rule on mentions could stand here.
 
 ## How it is laid out
 
-The crate is two modules. `rules/` is the rules, with the questions
-they ask about levels, the rules of a declaration (`declarations.rs`)
-and the blocks of a run that stood (`admitted.rs`); `writer/` is the
-`Writer` of the block in work, the rules that write a term beside the
-node of a rule (`writes.rs`), quote, and what a proposer searches for,
-whether a lemma states a rule (`rule_stands.rs`), the log of the count
-as a reader outside the rules read it (`logged.rs`), and what a search asks of a `match` before it is
-written (`search.rs`). The block in work is the check's writer
-(`Check::work`).
+The crate is six layers, each a tree of modules, lowest first; a
+module names nothing of a tree after its own (`luminus_cli`,
+`tests/structure.rs`, `LAYERS`). The composed check (`check.rs`) is
+at the root.
+
+- `work/`: the block in work and what every rule shares: the `Writer`
+  (`builder.rs`), its open entries (`entries.rs`), the rows and the
+  rules of computation in force (`stated.rs`, `rules_in_force.rs`),
+  what a rule answers and refuses (`run.rs`), the memos, and the check
+  of a certificate.
+- `conversion/`: weak head (`weak_head.rs`), conversion and what it
+  leaves blocked (`convert.rs`, `undecided.rs`), the rules of
+  computation (`computation.rs`), the steps a comparison opens
+  (`spine.rs`, `equation.rs`, `cast.rs`, rows of `Equal` in
+  `equality.rs`, `layout.rs`, `rep.rs`, `floats.rs`, `checked.rs`,
+  `addresses.rs`, `proposition.rs`), the reading of numbers
+  (`reading.rs`, `arithmetic.rs`), and what conversion asks of a type:
+  the telescope, the walk, the class, what can be built, the
+  judgments, levels, the names the rules know (`known.rs`), and the
+  constructors of a `type` (`constructors.rs`). It is one knot: each
+  calls weak head or conversion back.
+- `count/`: the log of the count of uses (`log.rs`), its one replay and
+  the analyses it calls (`replay.rs`, `replay/`), the reasons of a
+  verdict (`action.rs`), what is constant (`constant.rs`), looks, and
+  the log as a reader outside the rules reads it (`logged.rs`).
+- `typing/`: what crosses between a rule and its driver (`typed.rs`,
+  `waiting.rs`, `brackets.rs`), every rule of a form, the driver of a
+  finished term (`forms.rs`), the open entries a rule makes and gives
+  (`entries.rs`), what may not end, the mentions termination logs,
+  comparisons owed, and quote with the reading of a value one level
+  deep it uses (`quote.rs`, `shape.rs`).
+- `writer/`: what writes for whoever proposes: the solution of an
+  unknown (`writes.rs`), a proof (`proof.rs`), the call of the rules
+  over values (`applied.rs`), and whether a lemma states a rule
+  (`rule_stands.rs`).
+- `statements/`: the end of a statement and of a block (`ends.rs`),
+  admission, the rules of a declaration, positivity, copies, crossing
+  to C, the cycles of termination, and what a block states it knows
+  (`known.rs`); and what whoever proposes states through the check
+  (`declaring.rs`).
+
+The block in work is the check's writer (`Check::work`).
 
 - The rules are the methods of `Check`, which is not generic over who
   runs them: conversion (`convert.rs`), typing

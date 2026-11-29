@@ -29,10 +29,13 @@ use luminus_terms::Unknown;
 use luminus_terms::{Declaration, Form, Inside, Term};
 
 use crate::check::Check;
+use crate::value::Mention;
+use crate::value::RigidNode;
 use crate::value::{
     Arguments, ClosureNode, Elimination, Environment, Global, Head, Instance, LiteralNode, Local,
     Value,
 };
+use crate::work::run::Rule;
 use crate::work::run::Wrong;
 use luminus_structures::Set;
 
@@ -575,5 +578,28 @@ impl<'s> Check<'s> {
             }
         }
         Ok(mentions)
+    }
+}
+
+impl<'s> Check<'s> {
+    /// A former at new variables for its parameters, and the variables.
+    pub(crate) fn at_variables(&mut self, former: Mention) -> Rule<(RigidNode, Vec<Local>)> {
+        let parameters = self.state.parameters(&self.work, former.global())?;
+        let declared = self.state.declared_type(&self.work, former)?;
+        let mut variables = Vec::with_capacity(parameters as usize);
+        let arguments = match self.weak_head(declared)? {
+            Value::FunctionType(closure) => {
+                let mut telescope = self.telescope_of(closure)?;
+                for _ in 0..parameters {
+                    if let Value::Local(local) = self.bind(&mut telescope)? {
+                        variables.push(local);
+                    }
+                }
+                Some(self.given(&telescope)).filter(|given| given.count() > 0)
+            }
+            _ => None,
+        };
+        let node = RigidNode::new(former, arguments);
+        Ok((node, variables))
     }
 }

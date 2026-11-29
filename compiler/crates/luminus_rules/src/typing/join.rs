@@ -63,13 +63,17 @@ use luminus_terms::Unknown;
 use luminus_terms::{JoinEnds, Kind, Kinded, Measure, Name};
 
 use crate::check::Check;
-use crate::conversion::undecided::{Compared, GoesOn, Next, Waiting};
 use crate::count::action::FunctionMark;
 use crate::count::log::Given;
 use crate::typing::forms::{Opened, Sequence, StatementAt};
 use crate::typing::termination::{AwaitedBody, goes_down};
-use crate::typing::typed::{Fresh, Typed};
+use crate::typing::typed::Typed;
+use crate::typing::waiting::Compared;
+use crate::typing::waiting::GoesOn;
+use crate::typing::waiting::Next;
+use crate::typing::waiting::Waiting;
 use crate::value::{Environment, Local, Origin, Value};
+use crate::work::builder::Fresh;
 use crate::work::run::{Refusal, Wrong};
 
 /// The first half of a statement that binds a join point: its name, and
@@ -383,7 +387,7 @@ impl GoesOn for JoinFunction {
     }
 }
 
-impl crate::conversion::undecided::sealed::Sealed for JoinFunction {}
+impl crate::typing::waiting::sealed::Sealed for JoinFunction {}
 
 /// A label whose type was found to give the type of its sequence: what
 /// is left is to bind its name in the sequence.
@@ -454,7 +458,7 @@ impl GoesOn for LabelTyped {
     }
 }
 
-impl crate::conversion::undecided::sealed::Sealed for LabelTyped {}
+impl crate::typing::waiting::sealed::Sealed for LabelTyped {}
 
 /// A label whose entry was compared with the type of its sequence, and
 /// not taken yet.
@@ -571,7 +575,7 @@ impl GoesOn for LabelEntry {
     }
 }
 
-impl crate::conversion::undecided::sealed::Sealed for LabelEntry {}
+impl crate::typing::waiting::sealed::Sealed for LabelEntry {}
 
 impl<'s> Check<'s> {
     /// The rule of a statement that binds a join point: its type is a

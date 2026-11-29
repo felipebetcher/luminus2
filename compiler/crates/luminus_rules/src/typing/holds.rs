@@ -56,9 +56,9 @@ use luminus_terms::{Declaration, Holds, Member, Read, Target, Unknown};
 pub use luminus_values::holds::{Below, Candidates};
 
 use crate::check::Check;
-use crate::count::log::Spot;
 use crate::typing::typed::Typed;
 use crate::value::{Global, Value};
+use crate::work::run::Spot;
 use crate::work::run::Wrong;
 
 /// What a value holds that may not end: places of its fields, each
@@ -742,7 +742,7 @@ impl<'s> Check<'s> {
             None => self.may_not_end_here(),
             Some(_) if taken.ends => {
                 let place = std::mem::replace(&mut self.count.place, taken.place);
-                self.fault(crate::count::log::FaultKind::MayNotEndErased, None, None);
+                self.fault(crate::work::run::FaultKind::MayNotEndErased, None, None);
                 self.count.place = place;
             }
             Some(slot) => {

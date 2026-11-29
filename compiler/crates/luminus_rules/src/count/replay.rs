@@ -78,7 +78,7 @@
 
 mod captured;
 mod closed;
-mod compiled;
+pub(crate) mod compiled;
 mod region;
 mod runs;
 mod uses;
@@ -87,19 +87,19 @@ use luminus_terms::{Class, Kind};
 
 use crate::check::Check;
 use crate::conversion::class::Held;
-use crate::count::log::Spot;
-use crate::count::log::{Computes, Event, FaultKind, Faults, Framed, Given, SubjectKind};
+use crate::count::log::{Computes, Event, Faults, Framed, Given, SubjectKind};
 use crate::value::{Local, Origin, Refinement, Value};
+use crate::work::run::FaultKind;
+use crate::work::run::Spot;
 use crate::work::run::{Refusal, Wrong};
 
+use crate::work::run::Rule;
 use closed::Closed;
 use compiled::Compiled;
 use luminus_structures::{Map, Set};
 use region::Region;
 use runs::Runs;
 use uses::Uses;
-
-type Rule<T> = Result<T, Refusal>;
 
 /// Where a use stands, at the replay.
 #[derive(Clone, Copy, Debug)]

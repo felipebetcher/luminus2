@@ -74,8 +74,8 @@
 use luminus_terms::{Declaration, Known, NumberOf, Operation};
 
 use crate::check::Check;
+use crate::conversion::numbers::Numeric;
 use crate::conversion::spine::{Spine, Stepped};
-use crate::typing::numbers::Numeric;
 use crate::value::{Elimination, Head, LiteralNode, Value};
 use crate::work::run::Wrong;
 

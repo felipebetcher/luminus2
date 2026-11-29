@@ -6,50 +6,7 @@ pub use luminus_values::limits::Budget;
 use luminus_values::limits::{Bounds, Shortcut};
 use std::fmt::Debug;
 
-use crate::conversion::convert::No;
-use crate::conversion::undecided::{Blocked, Difference};
-use crate::count::log::FaultKind;
 use crate::value::Value;
-
-/// What comparing two values answers. "Not yet" and "no" are two
-/// answers: `Apart` holds only where nothing the comparison read waits on
-/// an unknown, so it stays true whatever is solved later.
-///
-/// `A` is what an answer that they differ holds. Conversion's holds
-/// nothing but that they differ (`No`); the question of where two types
-/// differ holds the pairs blocked beside (`undecided.rs`, `Beside`).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Conversion<A = No> {
-    Equal,
-    /// They differ, whatever is solved later: made only by
-    /// `Check::different`, which gives `Blocked` where what was read
-    /// met an unknown not solved yet.
-    Apart(A),
-    /// Not known until what the pairs wait on is solved: the two convert
-    /// exactly where every pair does (`undecided.rs`).
-    Blocked(Blocked),
-}
-
-impl<A> Conversion<A> {
-    /// Whether the two differ, whatever is solved later.
-    pub fn differs(&self) -> bool {
-        matches!(self, Self::Apart(_))
-    }
-
-    /// Whether the two are one.
-    pub(crate) fn is_equal(&self) -> bool {
-        matches!(self, Self::Equal)
-    }
-}
-
-impl<A: Difference> Conversion<A> {
-    /// Whether a comparison of several pairs that must all hold ends at
-    /// this answer: at a pair apart, but where the question goes on past
-    /// every pair apart (`Difference::GOES_ON`).
-    pub(crate) fn ends(&self) -> bool {
-        !A::GOES_ON && self.differs()
-    }
-}
 
 /// The question of the kind of a function type that states none
 /// (`log.rs`, `kind_of`), kept while the classes it reads wait: the
@@ -182,7 +139,7 @@ pub enum Wrong {
     /// give at its values (`copies.rs`): a constant stuck, a binder with
     /// no layout, a binder erased that a declared function takes, or what
     /// does not cross to C.
-    CopyFails(crate::statements::copies::CopyStopped),
+    CopyFails(crate::work::run::CopyStopped),
     /// An instance binder of a cycle of the block is given an argument
     /// that grows from a binder it reaches again (`copies.rs`,
     /// `Cycles`): the cycle would make copies without end.
@@ -672,4 +629,172 @@ impl Limits {
         .with(Shortcut::Stuck, shortcuts.stuck)
         .with(Shortcut::Computing, shortcuts.computing)
     }
+}
+
+/// What a rule answers: its result, or why it refuses.
+pub(crate) type Rule<T> = Result<T, Refusal>;
+
+/// Why the classes or the count refuse.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum FaultKind {
+    /// A value used once is used again; `other` is the first use.
+    UsedTwice,
+    /// A value used once is not used on the path that ends at `other`.
+    NeverUsed,
+    /// A value used once is used by a branch and not by the one that ends
+    /// at `other`.
+    BranchesDisagree,
+    /// A value used once flows into a binder held `free`.
+    Copied,
+    /// A field is read of a value that has no name, whose other fields
+    /// are used once and are left with it.
+    PartLeft,
+    /// An erased value is used where a value must exist.
+    ErasedUsed,
+    /// A token is given where a value must exist in the program.
+    TokenWhereValueRuns,
+    /// A lambda that runs mentions a variable of the program around it.
+    Captured,
+    /// A lambda captures a local whose type `Capturable` refutes or does
+    /// not decide: a fact of one thread (`replay/captured.rs`).
+    CaptureOfFactNotObjective,
+    /// An erased function is mentioned where it would run.
+    ErasedFunctionRuns,
+    /// A `match` that runs looks at a value that is not in the program,
+    /// whose type has several constructors.
+    NothingToLookAt,
+    /// A call that is no term stands where nothing runs: in an erased
+    /// position, at the top level, or, for an action that runs, in a
+    /// tracked function.
+    NoTermWhereNothingRuns,
+    /// A binder its function's type calls through is given a function
+    /// value that is not known, or one that runs an action.
+    CalledThroughNotKnown,
+    /// A binder its function's type calls through is given what may not
+    /// end (`holds.rs`): the type would run it.
+    CalledThroughMayNotEnd,
+    /// A mark the type cannot have.
+    MarkDoesNotFit,
+    /// A mark written inside a type, or at the head of a result, that
+    /// changes its class (`Check::mark_inside`). It leaves no trace in
+    /// the term, so only a checker finds it.
+    MarkInsideChangesClass,
+    /// A field of a constructor of a proposition is no proposition, is
+    /// not fixed by the indices, and is of no type known to be objective
+    /// (`proposition.rs`).
+    FieldNotObjective,
+    /// Data is taken out of a proof: a `match` whose type is no
+    /// proposition on a proof that more than its indices tell apart, or a
+    /// field of a proof read that is no proposition.
+    DataOutOfProof,
+    /// A `match` whose type is no proposition reads the value of a class
+    /// of a quotient.
+    QuotientRead,
+    /// `tracked` on a type known to be `free`, which means `ghost`.
+    TrackedOnFree,
+    /// A binder of a `ghost function` of a type known to be used once
+    /// that writes no mark: the call does not take it.
+    CountedInGhostFunction,
+    /// A type does not belong to the marked sort asked of it.
+    ClassDoesNotBelong,
+    /// A declared type writes bare `Type`.
+    BareType,
+    /// A value at the top level of a class used once.
+    DeclaredValueNothingGives,
+    /// A default on a binder that runs, or a default given for a token.
+    DefaultWhereItRuns,
+    /// A class waits on an unknown.
+    Waits,
+    /// A part the checker computes, the argument of a key or the value of
+    /// a constant, mentions a variable of the program
+    /// (`language/values.md`, What is closed); `local` is the variable.
+    NotClosed,
+    /// A part the checker computes does not come to a value form
+    /// (`language/values.md`, Computing); `stuck` says what stopped it.
+    Stuck,
+    /// A value the checker computes holds an address or a token of its
+    /// memory, which stands only in what the checker runs
+    /// (`language/values.md`, The checker's memory).
+    CheckerMemoryEscapes,
+    /// A constant written on a path the checker does not decide: in a
+    /// branch on a value of the program, or in the body of a loop that
+    /// runs (`language/values.md`, Constants that change).
+    UndecidedPath,
+    /// A binder in the program, or a result, holds a function type with
+    /// a key or a binder chosen at compile time, which has no value in
+    /// the program (`language/values.md`, What is chosen at compile
+    /// time).
+    ChosenInProgram,
+    /// The function of a join point uses a value used once of the scope
+    /// around it, which goes in as an argument (`join.rs`).
+    JoinCaptured,
+    /// The name of a join point stands where code runs as no function
+    /// of a call: it is no value (`language/values.md`, `loop`).
+    JoinNotCalled,
+    /// What may not end, an `unbounded` loop or a mention of a
+    /// definition that may not end, stands where nothing runs or in a
+    /// tracked function (`language/syntax.md`, Termination).
+    MayNotEndErased,
+    /// A value that holds the mark of a cell in the frame is taken where
+    /// it is no mark of `end_cell` and no value a statement opens: the
+    /// mark would leave the frame (`language/memory.md`, A local with an
+    /// address).
+    FrameMarkOutOfPlace,
+    /// `held` or `held_bounded` stands on a value that is not in hand: the
+    /// value is not known filled, nor its addresses bounded
+    /// (`language/memory.md`, Arrays, in hand).
+    NotInHand,
+    /// A token a look takes (`looks.rs`) is no variable held in the
+    /// program, nor a field of one held so: a binder held `ghost`, or a
+    /// value made where the look stands (`language/tokens.md`, A look).
+    LookedNotHeld,
+    /// One token stands at two binders of one look: a look takes tokens
+    /// held together, each once (`language/tokens.md`, A look).
+    LookedTwice,
+    /// While the `Opened` of an invariant that is not `.Local` is held,
+    /// something runs that is no instruction on values and no one
+    /// atomic instruction: another call that runs, a second instruction,
+    /// a loop; or a call that runs takes one (`language/concurrency.md`,
+    /// Invariants). `other` is where the `Opened` was given.
+    StepWhereOpened,
+    /// A function type that runs takes or gives an `Opened`: only tracked
+    /// functions pass one on.
+    OpenedPassed,
+    /// While the `Opened` of a `.Sequential(cells)` invariant is held, an
+    /// instruction on memory is not a sequential one at one of `cells`.
+    InstructionNotAdmitted,
+    /// A binder that runs, held `linear` or `free`, has a type with no
+    /// layout, stuck at more than the constants of the definition
+    /// (`language/compilation.md`, Layout).
+    NoLayout,
+}
+
+impl FaultKind {
+    /// Whether the fault is told and the program stands.
+    #[must_use]
+    pub fn is_warning(self) -> bool {
+        matches!(self, Self::TrackedOnFree | Self::CountedInGhostFunction)
+    }
+}
+
+pub(crate) fn refusal<E: From<Refusal>>(wrong: Wrong) -> E {
+    Refusal::Wrong(wrong).into()
+}
+
+/// Where the driver stands in what it walks, a number it gives
+/// (`Check::at`): the count keeps it with what it logs, and gives it back
+/// with each fault, lean and site. What the number names is the driver's:
+/// the checker's packs a place of the source, and the driver of
+/// a finished term gives none, zero.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
+pub struct Spot(pub u64);
+
+/// What stops a copy, as a reason of a refusal names it
+/// (`Wrong::CopyFails`): each is its own error (LUS2029, LUS6002,
+/// LUS6008).
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+pub enum CopyStopped {
+    Stuck,
+    NoLayout,
+    Erases,
 }

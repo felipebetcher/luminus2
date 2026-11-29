@@ -34,14 +34,14 @@
 use luminus_terms::{Class, Primitive};
 
 use crate::check::Check;
-use crate::count::log::Spot;
-use crate::typing::cells::AddressStep;
+use crate::conversion::addresses::AddressStep;
 use crate::typing::parts::{PartAt, PartStep, Parts};
-use crate::typing::typed::{Fresh, Typed};
+use crate::typing::typed::Typed;
 use crate::value::Value;
-use crate::work::run::{Refusal, Wrong};
-
-type Rule<T> = Result<T, Refusal>;
+use crate::work::builder::Fresh;
+use crate::work::run::Rule;
+use crate::work::run::Spot;
+use crate::work::run::Wrong;
 
 impl<'s> Check<'s> {
     /// The rule of the address of a view: `at`, an address of a
@@ -204,7 +204,7 @@ pub enum ViewPart {
     Type,
 }
 
-impl crate::conversion::undecided::sealed::Sealed for View {}
+impl crate::typing::waiting::sealed::Sealed for View {}
 
 impl Parts for View {
     type Part = ViewPart;
@@ -286,7 +286,7 @@ pub struct Viewed {
     stated: Option<(Typed, Value)>,
 }
 
-impl crate::conversion::undecided::sealed::Sealed for Viewed {}
+impl crate::typing::waiting::sealed::Sealed for Viewed {}
 
 impl Parts for Viewed {
     type Part = ViewedPart;

@@ -1,0 +1,274 @@
+//! What whoever proposes a block states through the check: a name, an
+//! import, a member reserved, a declaration, whether a definition is an
+//! action, how a cycle ends, a budget, a name the rules know; and the
+//! freeze of the block in work once every entry is given.
+//!
+//! Time: O(1) for each statement but the freeze, which costs the block.
+//! Space: what is stated, once.
+
+use crate::typing::typed::Typed;
+use crate::value::Environment;
+use crate::work::builder::Fresh;
+use crate::work::builder::NotFrozen;
+use crate::work::builder::Writer;
+use crate::work::run::Wrong;
+use luminus_terms::Block;
+use luminus_terms::Depth;
+use luminus_terms::Known;
+use luminus_terms::Member;
+use luminus_terms::Name;
+use luminus_terms::Read;
+use luminus_terms::Target;
+use luminus_terms::Unknown;
+use std::sync::Arc;
+
+impl<'s> crate::check::Check<'s> {
+    /// The writer of the block in work, read: what it declares and
+    /// states, and where it stands. Whoever runs the rules writes
+    /// through them alone.
+    pub fn writer(&self) -> &Writer<'s> {
+        &self.work
+    }
+
+    /// A name of the block in work, which the terms its rules write
+    /// read: no statement of the theory.
+    pub fn name(&mut self, text: &str) -> Name {
+        self.work.name(text)
+    }
+
+    /// A new member of the block in work, with no declaration: no
+    /// statement until a rule declares it, and the block freezes only
+    /// with each member declared.
+    pub fn reserve_member(&mut self) -> Member {
+        self.work.reserve()
+    }
+
+    /// A mention of a member of another block, through the table of
+    /// imports of the block in work: whether that block stood is held
+    /// where the block is admitted (`Admissions`).
+    pub fn import(&mut self, block: &'s Arc<Block>, member: Member) -> Target {
+        self.work.import(block, member)
+    }
+
+    /// Starts a statement of the block: the binders a statement that
+    /// failed left open are given up, and the writer stands at the top,
+    /// with no refinement in force. Inside a bracket, where a rule is in
+    /// work, it gives up nothing, and the check stands in a bracket from
+    /// then on, so it ends no statement and is admitted nowhere
+    /// (`bracket_open`). O(the refinements in force).
+    pub fn statement_starts(&mut self) {
+        if self.bracket_open() {
+            self.replaced = true;
+            return;
+        }
+        // What a statement that failed left open is given up with it.
+        self.count.begun.clear();
+        drop(self.work.detach(Depth::OUTERMOST));
+        self.work.stand_in(Fresh::NEW, Environment::EMPTY);
+        self.refine_to(None);
+    }
+
+    /// Declares a member reserved ahead of its body, of a type a rule
+    /// typed.
+    ///
+    /// # Errors
+    ///
+    /// `Malformed` where the member is declared already, or the part is
+    /// no type.
+    pub fn declare(&mut self, member: Member, type_: &Typed) -> Result<(), Wrong> {
+        self.is_type_of_member(member, type_)?;
+        self.work.declare(member, type_);
+        Ok(())
+    }
+
+    /// Declares a member with no body, of a type a rule typed, held as a
+    /// mark says (`Declaration::External`): what it states is trusted,
+    /// as `extern` is the trust boundary.
+    ///
+    /// # Errors
+    ///
+    /// `Malformed` where the member is declared already, or the part is
+    /// no type.
+    pub fn declare_external(
+        &mut self,
+        member: Member,
+        type_: &Typed,
+        mark: Option<luminus_terms::Class>,
+        variadic: Option<u32>,
+        polarities: (luminus_terms::Polarities, Option<u8>),
+    ) -> Result<(), Wrong> {
+        self.is_type_of_member(member, type_)?;
+        self.work
+            .external(member, type_, mark, variadic, polarities);
+        Ok(())
+    }
+
+    /// Whether a part can be the type of a member declared now: the
+    /// member has no declaration, and the part is of a sort. O(1).
+    fn is_type_of_member(&mut self, member: Member, type_: &Typed) -> Result<(), Wrong> {
+        if self.work.declaration(member).is_some() {
+            return Err(Wrong::Malformed);
+        }
+        self.alive(type_.made.attempt)?;
+        // A type made under a refinement is a type there alone.
+        if !self.in_force(type_.made.refined) {
+            return Err(Wrong::Misplaced);
+        }
+        match self.weak_head(type_.type_())? {
+            crate::value::Value::Sort(..) => Ok(()),
+            _ => Err(Wrong::Malformed),
+        }
+    }
+
+    /// A member a statement that failed left (`Writer::fail`): it stays
+    /// with its type, or of a closed type, so that what mentions it is
+    /// still checked, and the block is not admitted.
+    pub fn failed(&mut self, member: Member) {
+        self.work.fail(member, false);
+    }
+
+    /// States whether a definition is an action, as the driver found it
+    /// from the reasons the rules logged: held, where the block ends,
+    /// against those reasons (`ends.rs`, `stated_action`).
+    pub fn state_acts(&mut self, member: Member, acts: luminus_terms::Acts) {
+        self.work.set_acts(member, acts);
+    }
+
+    /// States that a cycle of calls is whole and how each of its
+    /// definitions ends, as the driver found it: from here on each
+    /// unfolds. Held, where the block ends, against the mentions and the
+    /// places the rules logged (`ends.rs`, `stated_termination`,
+    /// `stated_holds`). What was found while its definitions did not
+    /// unfold may be found otherwise now: the rules stand at another
+    /// position (`position_moved`).
+    pub fn close_cycle(&mut self, cycle: &[luminus_terms::Ending<'_>]) {
+        self.work.close_cycle(cycle);
+        self.position_moved();
+    }
+
+    /// States the `n` of `budget(n)` a member is checked within: a
+    /// limit, which only refuses.
+    pub fn state_budget(&mut self, member: Member, budget: std::num::NonZeroU64) {
+        self.work.state_budget(member, budget);
+    }
+
+    /// States that a definition unfolds only where its arguments are
+    /// closed (`#[unfolds_only_when_closed]`): it unfolds in fewer places,
+    /// and conversion decides less, never otherwise.
+    pub fn state_only_when_closed(&mut self, member: Member) {
+        self.work.state_only_when_closed(member);
+    }
+
+    /// States that a former declares a log at a binder
+    /// (`TermBuilder::state_log`), which whoever searches for a proof
+    /// reads: no statement a rule reads.
+    pub fn state_log(&mut self, former: Member, log: luminus_terms::Log) {
+        self.work.state_log(former, log);
+    }
+
+    /// States that a member is a name the rules know, or none, and holds
+    /// it at once (`stated_known`): one refused is stated none.
+    ///
+    /// # Errors
+    ///
+    /// What `stated_known` refuses.
+    pub fn state_known(
+        &mut self,
+        member: Member,
+        known: Option<Known>,
+    ) -> Result<(), crate::work::run::Refusal> {
+        self.work.state_known(member, known);
+        let held = self.stated_known(member);
+        if held.is_err() {
+            self.work.state_known(member, None);
+        }
+        held
+    }
+
+    /// Gives up every entry still open, for a block that failed: nothing
+    /// will give one a value, and no term the block keeps holds one, so
+    /// the block freezes (`freeze`). O(the unknowns of the block).
+    pub(crate) fn give_up_open(&mut self) {
+        let open: Vec<Unknown> = self
+            .work
+            .builder
+            .unsolved()
+            .filter(|&unknown| {
+                matches!(
+                    self.entries.row(unknown),
+                    crate::work::entries::Entry::Of { .. }
+                )
+            })
+            .collect();
+        for unknown in open {
+            self.entries.give_up(unknown);
+        }
+    }
+
+    /// Ends the check and freezes the block in work, with groups of
+    /// members set apart in blocks of their own
+    /// (`TermBuilder::freeze_apart`): the value of each entry is written
+    /// where the entry stood. `apart` holds each group that may be set
+    /// apart with the block that is it, shared already; the answer says
+    /// which were, by their place there, in the order set apart. Gives
+    /// back the region, for the next check. This is the one way the
+    /// writer leaves a check.
+    ///
+    /// # Errors
+    ///
+    /// `NotFrozen::Open` where an entry is still open, which a block that
+    /// stands may not leave and a block that failed gives up first
+    /// (`give_up_open`), and what the builder refuses.
+    pub(crate) fn freeze(
+        self,
+        apart: &[(Vec<Member>, Arc<Block>)],
+    ) -> (
+        Result<(luminus_terms::Apart, Vec<usize>), NotFrozen>,
+        crate::value::Region,
+    ) {
+        let open = self.entries_open();
+        let (writer, region) = self.finish();
+        let groups: Vec<Vec<Member>> = apart.iter().map(|(group, _)| group.clone()).collect();
+        let mut set_apart = Vec::new();
+        let frozen = match open {
+            0 => writer
+                .builder
+                .freeze_apart(&groups, |group, _, _| {
+                    let at = apart
+                        .iter()
+                        .position(|(members, _)| members.as_slice() == group)
+                        .expect("a group set apart is one of those given");
+                    set_apart.push(at);
+                    Arc::clone(&apart[at].1)
+                })
+                .map_err(NotFrozen::Refused),
+            _ => Err(NotFrozen::Open),
+        };
+        (frozen.map(|frozen| (frozen, set_apart)), region)
+    }
+
+    /// Makes the row of an unknown of a block written by hand, which the
+    /// builder made before the check: an open entry of `type_`, a value
+    /// of the scope of no binder. Every unknown the check's writer makes
+    /// has its row from its maker (`unknown_here`, `unknown_beside`, the
+    /// raise). O(1).
+    ///
+    /// # Errors
+    ///
+    /// `Malformed` where the unknown has a row already or was made under
+    /// a binder.
+    pub fn declare_entry(
+        &mut self,
+        unknown: Unknown,
+        type_: crate::value::Value,
+    ) -> Result<(), crate::work::run::Wrong> {
+        let made = self.entries.row(unknown);
+        if !matches!(made, crate::work::entries::Entry::GivenUp)
+            || self.work.builder.unknown_depth(unknown) != Depth::OUTERMOST
+            || unknown.index() < self.entries.len()
+        {
+            return Err(crate::work::run::Wrong::Malformed);
+        }
+        self.entry_made(unknown, type_, (Environment::EMPTY, None))
+    }
+}

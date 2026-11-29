@@ -49,19 +49,16 @@
 //! Space: two words and a tag a row.
 
 use luminus_terms::Unknown;
-use luminus_terms::{BinderLevel, Depth, Kind, Read as _, Term};
+use luminus_terms::{BinderLevel, Depth, Read as _, Term};
 
 use crate::check::Check;
-use crate::count::action::{Leaned, Verdict};
 use crate::value::{Environment, Refinement, Value};
-use crate::work::builder::Writer;
+use crate::work::entries::Entry;
+use crate::work::entries::KindWaits;
+use crate::work::entries::Leaned;
+use crate::work::entries::Made;
+use crate::work::entries::Verdict;
 use crate::work::run::{Given, Refusal, Wrong};
-
-/// What indexes the table: an unknown of the writer.
-pub trait Numbered: Copy {
-    /// Its place among the unknowns of the block in work.
-    fn number(self) -> usize;
-}
 
 /// How a term written back is read (`Check::read_at`).
 pub(crate) enum ReadAs {
@@ -71,39 +68,6 @@ pub(crate) enum ReadAs {
     Checked(Value),
     /// Found, as the declared type of the member in work.
     Signature(crate::typing::termination::AwaitedSignature),
-}
-
-impl Numbered for luminus_terms::Unknown {
-    fn number(self) -> usize {
-        self.index()
-    }
-}
-
-impl Numbered for luminus_terms::Never {
-    fn number(self) -> usize {
-        match self {}
-    }
-}
-
-/// A row of the table.
-#[derive(Clone, Copy, Debug)]
-pub(crate) enum Entry {
-    /// An entry of a type, of the scope whose environment this is,
-    /// under the refinement in force where it was made: what fills it
-    /// holds there, so it is checked under that refinement alone.
-    Of {
-        type_: Value,
-        environment: Environment,
-        refined: Option<Refinement>,
-    },
-    /// The kind of a function type not found yet (`log.rs`, `kind_of`):
-    /// the kind found so far is the builder's (`Work::kind_found`),
-    /// and `last` says it is final, not the least so far of a function
-    /// type that reads a `type` of the block that lacks constructors.
-    Kind { last: bool },
-    /// Made in an attempt given up: its type was a value of the attempt,
-    /// released with it.
-    GivenUp,
 }
 
 /// What shows that a term given to an entry is of the entry's type
@@ -142,220 +106,6 @@ impl<'a> Showing<'a> {
     }
 }
 
-/// The open entries of the block in work, and those given a value since
-/// the outermost checkpoint open.
-pub(crate) struct Entries {
-    rows: Vec<Entry>,
-    /// How many rows are of a type and given no value.
-    open: usize,
-    /// How many rows stand for a kind not found yet.
-    kinds_open: usize,
-    /// The entries given a value while a checkpoint is open, in the
-    /// order given: giving it up takes each value back.
-    given: Vec<Unknown>,
-    /// The entries given a value since the driver last took them, in the
-    /// order given (`Check::take_given`): what waits on each wakes.
-    told: Vec<Unknown>,
-    /// The kinds found while a checkpoint is open, each with what it
-    /// stood for before: giving it up writes each back.
-    kinds_found: Vec<(Unknown, Option<(Kind, bool)>)>,
-    /// The questions of a kind that wait on an open entry since the
-    /// driver last took them, in the order asked (`Check::take_kinds_waiting`).
-    kinds_waiting: Vec<KindWaits>,
-    /// What the part of each statement reserved in front gave, by the
-    /// entry that stands for the statement's value, given with that value
-    /// (`settle_reserved`) and taken back with it.
-    verdicts: luminus_structures::Map<Unknown, (Verdict, Vec<Leaned>)>,
-    /// The entries made since the driver last took them, in the order
-    /// made (`Check::take_made`). No checkpoint takes one back: an entry
-    /// an attempt gave up keeps its number.
-    made: Vec<Made>,
-}
-
-/// An entry the rules made, told to the driver (`Check::take_made`):
-/// how, where the driver stood (`Check::at`), and the refinement in
-/// force there.
-#[derive(Clone, Copy, Debug)]
-pub struct Made {
-    pub unknown: Unknown,
-    pub as_: MadeAs,
-    pub spot: crate::count::log::Spot,
-    pub refined: Option<crate::value::Refinement>,
-}
-
-/// Why the rules made an entry.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum MadeAs {
-    /// In the scope now, for a node a rule writes: what the end of its
-    /// statement must see given.
-    Here,
-    /// In the scope of another entry, at the type of one of a deeper
-    /// scope (quote's restriction).
-    Beside(Unknown),
-    /// To stand for a part written under fewer binders, given its value
-    /// at once (the raise).
-    Raised,
-    /// For the kind of a function type not found yet.
-    Kind,
-}
-
-/// A question of the kind of a function type that waits on an open
-/// entry: asked again once that one is given its value
-/// (`Check::kind_asked`), under the refinement it was asked under, which
-/// the question holds.
-#[derive(Clone, Debug)]
-pub struct KindWaits {
-    pub question: crate::work::run::KindQuestion,
-    pub on: Unknown,
-}
-
-/// Where the table stood at a checkpoint.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct EntriesMark {
-    rows: usize,
-    given: usize,
-    told: usize,
-    kinds_found: usize,
-    kinds_waiting: usize,
-}
-
-impl Entries {
-    pub(crate) fn new() -> Self {
-        Self {
-            rows: Vec::new(),
-            open: 0,
-            kinds_open: 0,
-            given: Vec::new(),
-            told: Vec::new(),
-            kinds_found: Vec::new(),
-            kinds_waiting: Vec::new(),
-            verdicts: luminus_structures::Map::new(),
-            made: Vec::new(),
-        }
-    }
-
-    /// Makes the row of an entry. A number the writer gave no row is
-    /// none: no open entry. O(1), amortized.
-    pub(crate) fn make(&mut self, unknown: Unknown, entry: Entry) {
-        let at = unknown.number();
-        if self.rows.len() <= at {
-            self.rows.resize(at + 1, Entry::GivenUp);
-        }
-        match entry {
-            Entry::Of { .. } => self.open += 1,
-            Entry::Kind { .. } => self.kinds_open += 1,
-            Entry::GivenUp => {}
-        }
-        self.rows[at] = entry;
-    }
-
-    /// How many rows the table holds: one past the last entry made.
-    pub(crate) fn len(&self) -> usize {
-        self.rows.len()
-    }
-
-    /// The row of an entry; given up where the table made none. O(1).
-    pub(crate) fn row(&self, unknown: Unknown) -> Entry {
-        self.rows
-            .get(unknown.number())
-            .copied()
-            .unwrap_or(Entry::GivenUp)
-    }
-
-    /// The type of an entry of a type. O(1).
-    pub(crate) fn type_of(&self, unknown: Unknown) -> Option<Value> {
-        match self.row(unknown) {
-            Entry::Of { type_, .. } => Some(type_),
-            Entry::Kind { .. } | Entry::GivenUp => None,
-        }
-    }
-
-    /// The environment of the scope of an entry of a type. O(1).
-    pub(crate) fn environment(&self, unknown: Unknown) -> Option<Environment> {
-        match self.row(unknown) {
-            Entry::Of { environment, .. } => Some(environment),
-            Entry::Kind { .. } | Entry::GivenUp => None,
-        }
-    }
-
-    /// The refinement an entry of a type was made under. O(1).
-    pub(crate) fn refinement(&self, unknown: Unknown) -> Option<Option<Refinement>> {
-        match self.row(unknown) {
-            Entry::Of { refined, .. } => Some(refined),
-            Entry::Kind { .. } | Entry::GivenUp => None,
-        }
-    }
-
-    /// Gives up an open entry: nothing will give it a value. O(1).
-    pub(crate) fn give_up(&mut self, unknown: Unknown) {
-        self.open -= 1;
-        self.rows[unknown.number()] = Entry::GivenUp;
-    }
-
-    /// Notes an entry given a value, for a checkpoint open to take back
-    /// and for the driver to take.
-    pub(crate) fn note_given(&mut self, unknown: Unknown, attempts: u32) {
-        self.open -= 1;
-        if attempts > 0 {
-            self.given.push(unknown);
-        }
-        self.told.push(unknown);
-    }
-
-    pub(crate) fn mark(&self) -> EntriesMark {
-        EntriesMark {
-            rows: self.rows.len(),
-            given: self.given.len(),
-            told: self.told.len(),
-            kinds_found: self.kinds_found.len(),
-            kinds_waiting: self.kinds_waiting.len(),
-        }
-    }
-
-    /// Gives back, newest first, the entries given since a mark, whose
-    /// values `take_back` takes, and gives up the rows made since: one
-    /// made and given since is open no more either way. What the driver
-    /// was not told of them it is never told; what it took inside the
-    /// attempt it takes back itself.
-    pub(crate) fn back<'s>(&mut self, mark: EntriesMark, work: &mut Writer<'s>) {
-        self.told.truncate(mark.told);
-        self.kinds_waiting.truncate(mark.kinds_waiting);
-        for (unknown, before) in self.kinds_found.drain(mark.kinds_found..).rev() {
-            if before.is_none()
-                && matches!(self.rows.get(unknown.number()), Some(Entry::Kind { .. }))
-            {
-                self.kinds_open += 1;
-            }
-            work.find_kind(unknown, before.map(|(kind, _)| kind));
-            if let Some(Entry::Kind { last }) = self.rows.get_mut(unknown.number()) {
-                *last = before.is_some_and(|(_, last)| last);
-            }
-        }
-        for unknown in self.given.drain(mark.given..).rev() {
-            work.take_back(unknown);
-            self.verdicts.remove(&unknown);
-            self.open += 1;
-        }
-        let made = mark.rows.min(self.rows.len());
-        // A kind made since was found, if at all, since: it is open.
-        for row in &mut self.rows[made..] {
-            match row {
-                Entry::Of { .. } => self.open -= 1,
-                Entry::Kind { .. } => self.kinds_open -= 1,
-                Entry::GivenUp => {}
-            }
-            *row = Entry::GivenUp;
-        }
-    }
-
-    /// Forgets the entries given once no checkpoint is open: no attempt
-    /// can take them back.
-    pub(crate) fn settled(&mut self) {
-        self.given.clear();
-        self.kinds_found.clear();
-    }
-}
-
 impl<'s> Check<'s> {
     /// Makes the row of an open entry of a type, in the scope whose
     /// environment is given. Only the writer makes an unknown, and each
@@ -386,64 +136,6 @@ impl<'s> Check<'s> {
             },
         );
         Ok(())
-    }
-
-    /// Makes the row of an entry that stands for the kind of a function
-    /// type not found yet. O(1).
-    pub(crate) fn kind_entry_made(&mut self, unknown: Unknown) {
-        self.entries.make(unknown, Entry::Kind { last: false });
-        self.made_as(unknown, MadeAs::Kind);
-    }
-
-    /// Tells the driver of an entry made, with where it stands and the
-    /// refinement in force. O(1).
-    pub(crate) fn made_as(&mut self, unknown: Unknown, as_: MadeAs) {
-        let made = Made {
-            unknown,
-            as_,
-            spot: self.standing,
-            refined: self.refinement(),
-        };
-        self.entries.made.push(made);
-    }
-
-    /// The kind an entry stands for, and whether it is final: none while
-    /// the classes it rests on wait on an open entry. O(1).
-    pub(crate) fn kind_standing(&mut self, unknown: Unknown) -> Option<(Kind, bool)> {
-        let Entry::Kind { last } = self.entries.row(unknown) else {
-            return None;
-        };
-        let kind = self.work.kind_found(unknown)?;
-        Some((kind, last))
-    }
-
-    /// Says the kind an entry stands for, the least so far or the last:
-    /// what waits on it is told, as for an entry given a value
-    /// (`take_given`), where it changed. A checkpoint given up writes
-    /// back what it stood for. O(1).
-    pub(crate) fn kind_stands(&mut self, unknown: Unknown, kind: Kind, last: bool) {
-        let before = self.kind_standing(unknown);
-        if before == Some((kind, last)) {
-            return;
-        }
-        let row = self.entries.row(unknown);
-        if before.is_none() && matches!(row, Entry::Kind { .. }) {
-            self.entries.kinds_open -= 1;
-        }
-        self.work.find_kind(unknown, Some(kind));
-        if let Some(Entry::Kind { last: row }) = self.entries.rows.get_mut(unknown.number()) {
-            *row = last;
-        }
-        if self.attempts > 0 {
-            self.entries.kinds_found.push((unknown, before));
-        }
-        self.entries.told.push(unknown);
-    }
-
-    /// Keeps a question of a kind that waits on an open entry, for the
-    /// driver to ask again once that one is given (`take_kinds_waiting`).
-    pub(crate) fn kind_waits_on(&mut self, question: crate::work::run::KindQuestion, on: Unknown) {
-        self.entries.kinds_waiting.push(KindWaits { question, on });
     }
 
     /// Owes the comparison of a value a node states that waits on an
@@ -483,35 +175,6 @@ impl<'s> Check<'s> {
             .unwrap_or(false)
     }
 
-    /// Whether what a verdict leaned on makes the call a new value, where
-    /// each member is as `acts` says: none where something is not decided
-    /// yet. A statement reserved in front is what its part gave, which may
-    /// lean on others in turn: a walk of those, O(what it reaches).
-    pub(crate) fn leaned_decided(
-        &self,
-        leaned: Leaned,
-        acts: impl Fn(luminus_terms::Member) -> Option<bool>,
-    ) -> Option<bool> {
-        let mut open = false;
-        let mut next = vec![leaned];
-        while let Some(leaned) = next.pop() {
-            match leaned {
-                Leaned::Member(member) => match acts(member) {
-                    Some(true) => return Some(true),
-                    Some(false) => {}
-                    None => open = true,
-                },
-                Leaned::Reserved(unknown) => match self.entries.verdicts.get(&unknown) {
-                    Some((Verdict::NoTerm, _)) => return Some(true),
-                    Some((Verdict::Term, _)) => {}
-                    Some((Verdict::Undecided, members)) => next.extend_from_slice(members),
-                    None => open = true,
-                },
-            }
-        }
-        (!open).then_some(false)
-    }
-
     /// The entries the rules made since this was last asked, in the
     /// order made, given up or not: whoever drives keeps what it knows of
     /// each by its number. O(1) beside the list.
@@ -540,12 +203,6 @@ impl<'s> Check<'s> {
         self.entries.open
     }
 
-    /// Whether every entry made so far is given a value, or its kind
-    /// found, or given up. O(1).
-    pub(crate) fn all_found(&self) -> bool {
-        self.entries.open == 0 && self.entries.kinds_open == 0
-    }
-
     /// Gives up an open entry that no term holds, a question asked of a
     /// hole made to be asked and then dropped: nothing may give it a
     /// value then, whatever comes of an attempt around, and a block may
@@ -571,12 +228,6 @@ impl<'s> Check<'s> {
     /// it a value, and no stage answers for it. O(1).
     pub fn entry_given_up(&self, unknown: Unknown) -> bool {
         matches!(self.entries.row(unknown), Entry::GivenUp)
-    }
-
-    /// The type of an open entry; none for one of a kind, or given up.
-    /// O(1).
-    pub fn entry_type(&self, unknown: Unknown) -> Option<Value> {
-        self.entries.type_of(unknown)
     }
 
     /// The level of the binder of a local, where the local is in an

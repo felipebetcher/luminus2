@@ -43,10 +43,13 @@
 use luminus_terms::Unknown;
 
 use crate::check::Check;
-use crate::conversion::undecided::{Compared, Comparison, Fitted};
-use crate::count::log::Spot;
+use crate::conversion::undecided::Comparison;
+use crate::conversion::undecided::Conversion;
+use crate::typing::waiting::Compared;
+use crate::typing::waiting::Fitted;
 use crate::value::Value;
-use crate::work::run::{Conversion, Refusal, Wrong};
+use crate::work::run::Spot;
+use crate::work::run::{Refusal, Wrong};
 
 /// The rows a check owes (the top of the module).
 #[derive(Default)]

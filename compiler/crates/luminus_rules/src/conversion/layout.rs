@@ -70,10 +70,9 @@ use crate::check::Check;
 use crate::conversion::built::Built;
 use crate::conversion::class::Answer;
 use crate::conversion::layout_node::{LayoutField, LayoutNode, ScalarField, ScalarKind, flag};
+use crate::conversion::numbers::Numeric;
 use crate::conversion::reading::{Relation, StandsFor};
-use crate::statements::crossing::CType;
-use crate::typing::forms::Telescope;
-use crate::typing::numbers::Numeric;
+use crate::conversion::telescope::Telescope;
 use crate::value::{Arguments, Elimination, Global, LiteralNode, Rigid, RigidNode, Value};
 use crate::work::run::{Refusal, Wrong};
 
@@ -1546,4 +1545,106 @@ fn shaped<K: PartialEq>(shapes: &[&[K]], kind: K) -> Option<(usize, u32)> {
         let field = fields.iter().position(|each| *each == kind)?;
         Some((constructor, field as u32))
     })
+}
+
+impl<'s> Check<'s> {
+    /// The member `layout` the block states it read (`Stating::Layout`),
+    /// as the call of no type; none where it states none.
+    ///
+    /// # Errors
+    ///
+    /// `NoRule` where what is stated is no `layout`, and the bound of the
+    /// check.
+    pub(crate) fn layout_member(&mut self) -> Result<Option<RigidNode>, Wrong> {
+        let Some((_, value)) = self.stated_mention(luminus_terms::Stating::Layout, None)? else {
+            return Ok(None);
+        };
+        Ok(match self.weak_head(value)? {
+            Value::Rigid(rigid) => Some(RigidNode::new(self.state.region()[rigid].mention(), None)),
+            _ => None,
+        })
+    }
+}
+
+/// How a value crosses to C.
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+pub enum CType {
+    /// `uintN_t` or `intN_t`, of its bytes.
+    Number { bytes: u8, signed: bool },
+    /// `unsigned char`.
+    Byte,
+    /// `float` or `double`, of its bytes.
+    Float { bytes: u8 },
+    /// A vector of `count` integers of `lane_bytes` each, as the C of
+    /// the target passes one of its size: `uint32x4_t` on arm64,
+    /// `__m128i` on x86-64.
+    Vector {
+        lane_bytes: u8,
+        count: u64,
+        signed: bool,
+    },
+    /// A pointer, to data or to a function, null or not.
+    Address,
+    /// `count` of an element in a row, which crosses only inside a struct.
+    Array(Box<CType>, u64),
+    /// A field at alignment 1, in a packed struct.
+    Unaligned(Box<CType>),
+    /// A struct of these fields, at the offsets their alignments give.
+    Record(Vec<CType>),
+    /// The C struct of the layout of a value of several constructors:
+    /// the record of each, its bytes, its alignment and the bytes of its
+    /// tag, none in the niche shape and with no tag.
+    Variant {
+        records: Vec<CType>,
+        size: u64,
+        align: u64,
+        tag: u8,
+    },
+}
+
+impl CType {
+    /// Whether C promotes a value of it given after `...`: an integer
+    /// narrower than an `int`, a `Byte` or a `float`; a struct, the C of
+    /// a record, a tuple or a variant, is passed as it is
+    /// (`language/compilation.md`, Declared functions).
+    #[must_use]
+    pub(crate) fn promoted(&self) -> bool {
+        match self {
+            Self::Number { bytes, .. } => *bytes < 4,
+            Self::Byte => true,
+            Self::Float { bytes } => *bytes == 4,
+            Self::Address
+            | Self::Vector { .. }
+            | Self::Array(..)
+            | Self::Unaligned(_)
+            | Self::Record(_)
+            | Self::Variant { .. } => false,
+        }
+    }
+
+    /// Whether it holds, alone or at any depth of a struct, a vector of
+    /// other than 8 or 16 bytes, which no target passes as it passes
+    /// those: System V puts one of 32 bytes in memory without AVX and in
+    /// registers with it, and AAPCS64 has short vectors of 8 and 16 bytes
+    /// alone (`language/compilation.md`, Declared functions).
+    #[must_use]
+    pub(crate) fn holds_vector_that_does_not_cross(&self) -> bool {
+        let mut work = vec![self];
+        while let Some(c) = work.pop() {
+            match c {
+                Self::Vector {
+                    lane_bytes, count, ..
+                } => {
+                    if !matches!(u64::from(*lane_bytes) * count, 8 | 16) {
+                        return true;
+                    }
+                }
+                Self::Array(element, _) | Self::Unaligned(element) => work.push(element),
+                Self::Record(fields) => work.extend(fields),
+                Self::Variant { records, .. } => work.extend(records),
+                Self::Number { .. } | Self::Byte | Self::Float { .. } | Self::Address => {}
+            }
+        }
+        false
+    }
 }

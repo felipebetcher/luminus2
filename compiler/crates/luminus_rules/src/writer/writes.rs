@@ -4,24 +4,25 @@
 //!
 //! Time: each is O(1) beside the quote of the value it writes back.
 
-use crate::count::action::Leaned;
+use crate::work::entries::Leaned;
 
-use luminus_terms::{Bound, Target as Import, Term, Unknown};
+use luminus_terms::{Bound, Term, Unknown};
 
 use crate::check::Check;
-use crate::conversion::undecided::Fitted;
-use crate::count::action::Verdict;
+use crate::conversion::undecided::Conversion;
 use crate::typing::entries::ReadAs;
 use crate::typing::entries::Showing;
 use crate::typing::forms::Sequence;
+use crate::typing::quote::{
+    ClosedBinder, Escape, Renaming, Target, quote, quote_closed, quote_over_locals, quote_renamed,
+    quote_within,
+};
 use crate::typing::termination::AwaitedSignature;
 use crate::typing::typed::{Expected, Typed};
+use crate::typing::waiting::Fitted;
 use crate::value::{Environment, Value};
-use crate::work::run::{Conversion, Refusal, Wrong};
-use crate::writer::quote::{
-    ClosedBinder, Escape, Renaming, Target, quote, quote_closed, quote_naming, quote_over_locals,
-    quote_renamed, quote_within,
-};
+use crate::work::entries::Verdict;
+use crate::work::run::{Refusal, Wrong};
 
 /// A constructor of a `type` at its arguments: the types of its fields
 /// asked, and its value where every field was given.
@@ -36,25 +37,6 @@ impl<'s> Check<'s> {
     pub(crate) fn written_here(&mut self, term: Term, type_: Value) -> Typed {
         let environment = self.work.environment_now();
         self.part_now(term, type_, environment)
-    }
-
-    /// A new unknown of the scope of another, of a type. O(1).
-    pub(crate) fn unknown_beside(
-        &mut self,
-        other: Unknown,
-        type_: Value,
-    ) -> Result<Unknown, Wrong> {
-        let builder = &mut self.work.builder;
-        let depth = builder.unknown_depth(other);
-        let detached = builder.detach(depth);
-        let (unknown, _) = builder.unknown();
-        builder.attach(detached);
-        // It stands in the other's scope, under the other's refinement.
-        let environment = self.entry_environment(other).unwrap_or(Environment::EMPTY);
-        let refined = self.entries.refinement(other).flatten();
-        self.entry_made(unknown, type_, (environment, refined))?;
-        self.made_as(unknown, crate::typing::entries::MadeAs::Beside(other));
-        Ok(unknown)
     }
 
     /// The rule of a solution: an unknown is the value a comparison found
@@ -98,10 +80,10 @@ impl<'s> Check<'s> {
         type_: Value,
         spine: &[crate::value::Local],
         value: Value,
-        restricts: crate::writer::quote::Restricts,
+        restricts: crate::typing::quote::Restricts,
     ) -> Result<Result<(), Escape>, Wrong> {
         self.solve_written(unknown, |check| {
-            crate::writer::quote::quote_over_spine(check, value, unknown, type_, spine, restricts)
+            crate::typing::quote::quote_over_spine(check, value, unknown, type_, spine, restricts)
         })
     }
 
@@ -288,56 +270,6 @@ impl<'s> Check<'s> {
         self.unknown_in(type_, environment)
     }
 
-    /// A new unknown of a type where the writer stands, whose scope is
-    /// `environment`: a value at each level the writer has a binder
-    /// (`Check::entry_made`). O(1).
-    fn unknown_in(
-        &mut self,
-        type_: Value,
-        environment: Environment,
-    ) -> Result<(Unknown, Term), Wrong> {
-        let (unknown, term) = self.work.builder.unknown();
-        let refined = self.refinement();
-        self.entry_made(unknown, type_, (environment, refined))?;
-        self.made_as(unknown, crate::typing::entries::MadeAs::Here);
-        Ok((unknown, term))
-    }
-
-    /// The scope where the writer stands under binders a rule bound and
-    /// whoever runs the rules has not entered yet (`naming`, each local
-    /// with the level of its binder): the environment now, with each
-    /// level from its depth to the writer's holding the local `naming`
-    /// gives it. So an unknown made there holds the rule's locals in its
-    /// scope, and a solution that names one is written over its binder.
-    /// O(the binders named).
-    ///
-    /// # Errors
-    ///
-    /// `Malformed` where `naming` gives no local for such a level.
-    pub(crate) fn environment_naming(
-        &mut self,
-        naming: &[(crate::value::Local, luminus_terms::BinderLevel)],
-    ) -> Result<Environment, Wrong> {
-        let now = self.work.environment_now();
-        let (outside, depth) = (self.state.region().depth(now), self.work.depth());
-        let Some(count) = depth.binders_since(outside).filter(|count| *count > 0) else {
-            return Ok(now);
-        };
-        let start = self.state.region_mut().reserve(count as usize).start();
-        let opened = depth.binders().filter(|level| !outside.sees(*level));
-        for (position, level) in opened.enumerate() {
-            let &(local, _) = naming
-                .iter()
-                .find(|&&(_, at)| at == level)
-                .ok_or(Wrong::Malformed)?;
-            self.state
-                .region_mut()
-                .give(start + position as u32, Value::Local(local));
-        }
-        let frame = self.state.region_mut().frame_over(now, start);
-        Ok(Environment::of(now, frame, count))
-    }
-
     /// The value of an unknown made in the scope now, read here: what a
     /// comparison that would solve it compares. O(1).
     ///
@@ -348,50 +280,6 @@ impl<'s> Check<'s> {
         let term = self.work.builder.unknown_mention(unknown);
         let environment = self.work.environment_now();
         self.evaluate(term, environment)
-    }
-
-    /// A value a node states, written back in the scope now: the type of
-    /// a statement, a motive, the type of a hypothesis. Where the value
-    /// holds an unknown that is not written yet, an entry stands for it,
-    /// and the two are kept for the driver to make one once what the
-    /// value waits on is given, owed (`Check::take_owed`).
-    ///
-    /// # Errors
-    ///
-    /// What writing the value back refuses.
-    #[doc(hidden)]
-    pub(crate) fn stated_value(
-        &mut self,
-        value: Value,
-        type_: Value,
-        naming: &[(crate::value::Local, luminus_terms::BinderLevel)],
-    ) -> Result<Term, Refusal> {
-        match quote_naming(self, value, Target::Here, naming, &mut Vec::new()) {
-            Ok(term) => Ok(term),
-            Err(Escape::Waits(on)) => {
-                // The entry stands where the writer does, under the
-                // rule's binders, which its scope holds; its value is
-                // read there, so the pair kept compares it with the value
-                // stated over the same locals.
-                let environment = self.environment_naming(naming)?;
-                // A type that waits is of some sort, at a level of its
-                // own: the type the entry is given raises it.
-                let type_ = match type_ {
-                    Value::Sort(None, level)
-                        if level == crate::conversion::level::Found::LOWEST =>
-                    {
-                        self.some_sort()?
-                    }
-                    other => other,
-                };
-                let (entry, term) = self.unknown_in(type_, environment)?;
-                let written = self.evaluate(term, environment)?;
-                self.stated_waits_on(entry, written, value, on);
-                Ok(term)
-            }
-            Err(Escape::Wrong(wrong)) => Err(wrong.into()),
-            Err(Escape::OutOfScope | Escape::Occurs) => Err(Wrong::Malformed.into()),
-        }
     }
 
     /// The rule of a hole: a new unknown of the scope now, a term of the
@@ -445,37 +333,6 @@ impl<'s> Check<'s> {
         let any = self.some_sort()?;
         let any = self.expected(any);
         self.hole(any)
-    }
-
-    /// A sort at a level of its own, which no term writes: the sort of
-    /// some type not known yet, which the type found raises. A level no
-    /// term writes is eliminated where the block states its levels
-    /// (`luminus_levels`, `recorded.rs`). O(1).
-    fn some_sort(&mut self) -> Result<Value, Wrong> {
-        let site = self.new_site()?;
-        let root = self.state.root();
-        let level = self.state.sort_level(&self.work, root, site)?;
-        Ok(Value::Sort(None, level))
-    }
-
-    /// The site a mention of a member of another block is read at, where
-    /// its block has levels: no term is written for the mention, so the
-    /// block is told what its site mentions, and a value read through it
-    /// is written back by the path of the site.
-    pub(crate) fn member_site(
-        &mut self,
-        target: Import,
-    ) -> Result<Option<luminus_terms::Site>, Wrong> {
-        let Import::Imported(import) = target else {
-            return Ok(None);
-        };
-        let (block, _) = luminus_terms::Imports::imported(&self.work, import);
-        if !block.has_levels() {
-            return Ok(None);
-        }
-        let site = self.new_site()?;
-        self.work.builder.mention_read_at(site, import);
-        Ok(Some(site))
     }
 
     /// The constructors of the `type` a value is of at its arguments, where
@@ -622,8 +479,8 @@ impl<'s> Check<'s> {
             match self.has_type_or_waits(part.type_(), type_, |check| {
                 check.value(&part).map_err(Refusal::from)
             })? {
-                crate::conversion::undecided::Compared::Holds => Vec::new(),
-                crate::conversion::undecided::Compared::Waits(blocked, comparison) => {
+                crate::typing::waiting::Compared::Holds => Vec::new(),
+                crate::typing::waiting::Compared::Waits(blocked, comparison) => {
                     vec![(blocked, comparison)]
                 }
             }
@@ -1049,7 +906,7 @@ impl<'s> Check<'s> {
                 if let Some(made) = made {
                     let type_ = self.state.region()[local].type_();
                     self.give_part(made, reserved.part, type_, reserved.environment);
-                    self.made_as(made, crate::typing::entries::MadeAs::Raised);
+                    self.made_as(made, crate::work::entries::MadeAs::Raised);
                 }
                 Some(term)
             }

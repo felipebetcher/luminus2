@@ -16,7 +16,8 @@ use luminus_terms::{Member, Term};
 use luminus_values::answers::{Answers, AnswersMark, Stable, Waiting};
 use luminus_values::value::{Environment, Follows, Neutral, Pair, Source, Value};
 
-use crate::count::action::{Leaned, Ran};
+use crate::count::action::Ran;
+use crate::work::entries::Leaned;
 
 /// The answers and the tables the rules keep for one check.
 pub(crate) struct Memos {

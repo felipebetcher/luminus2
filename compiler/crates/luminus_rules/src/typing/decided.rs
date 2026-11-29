@@ -37,8 +37,9 @@ use crate::check::Check;
 use crate::conversion::judgment::{Fact, FactRead, JudgedFacts, Judgment, Premises};
 use crate::typing::asked::Asked;
 use crate::typing::parts::{PartAt, PartStep, Parts};
-use crate::typing::typed::{Fresh, Typed};
+use crate::typing::typed::Typed;
 use crate::value::Value;
+use crate::work::builder::Fresh;
 use crate::work::certificate::refutes;
 use crate::work::run::{Refusal, Wrong};
 
@@ -187,7 +188,7 @@ pub struct Decided {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Goal;
 
-impl crate::conversion::undecided::sealed::Sealed for Decided {}
+impl crate::typing::waiting::sealed::Sealed for Decided {}
 
 impl Parts for Decided {
     type Part = Goal;

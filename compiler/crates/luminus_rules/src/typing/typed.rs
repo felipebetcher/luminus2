@@ -58,37 +58,23 @@
 //! fifty bytes, held on the stack of the walk; taking a part is O(the
 //! refinements in force), and raising it O(1).
 
-use luminus_terms::{Form, Read, Site, Term, TermBuilder, Unknown};
+use luminus_terms::{Form, Read, Term, TermBuilder, Unknown};
 
 use crate::check::Check;
-use crate::conversion::undecided::{Compared, GoesOn, Next, Waiting};
 use crate::count::log::{Logged, Position};
 use crate::typing::holds::Holding;
+use crate::typing::waiting::Compared;
+use crate::typing::waiting::GoesOn;
+use crate::typing::waiting::Next;
+use crate::typing::waiting::Waiting;
 use crate::value::{Environment, Value};
+use crate::work::builder::Fresh;
+use crate::work::builder::Writer;
 use crate::work::run::Refusal;
 use crate::work::run::Wrong;
-
-/// The node of a rule: one to write where the writer stands now
-/// (`Fresh::NEW`), or the term the driver of a finished term read and its
-/// environment.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct Fresh(Option<(Term, Environment)>);
-
-impl Fresh {
-    /// A node to write, in the environment the writer stands in.
-    pub const NEW: Self = Self(None);
-
-    /// The node of a term the driver of a finished term read.
-    pub(crate) fn read(term: Term, environment: Environment) -> Self {
-        Self(Some((term, environment)))
-    }
-
-    /// The term and the environment of a node that exists, as the
-    /// driver of a finished term read it; none for a node to write.
-    pub(crate) fn existing(self) -> Option<(Term, Environment)> {
-        self.0
-    }
-}
+use luminus_terms::Class;
+use luminus_terms::Declaration;
+use luminus_terms::Member;
 
 /// What may not end a part holds, carried to the part that stands for it.
 #[derive(Clone, Debug)]
@@ -301,7 +287,7 @@ impl GoesOn for CheckedWaits {
     }
 }
 
-impl crate::conversion::undecided::sealed::Sealed for CheckedWaits {}
+impl crate::typing::waiting::sealed::Sealed for CheckedWaits {}
 
 /// The type a rule asks a part at. Only a rule makes one, so a driver
 /// hands down the type the rule wanted there and no other. It holds the
@@ -329,18 +315,6 @@ impl Expected {
 }
 
 impl<'s> Check<'s> {
-    /// A new site of the block in work, kept with the spot the driver
-    /// stands at, in the order made (`Check::sites_made`).
-    ///
-    /// # Errors
-    ///
-    /// None.
-    pub(crate) fn new_site(&mut self) -> Result<Site, Wrong> {
-        let site = self.work.site();
-        self.sites_made.push((site, self.standing));
-        Ok(site)
-    }
-
     /// A value a node states: the type of a number or of a list, of a
     /// statement, of a hypothesis, a motive. Where the rule writes its
     /// node it is written back (`Check::write_back`); where it reads one,
@@ -511,7 +485,7 @@ impl<'s> Check<'s> {
         // where what `cell` gave is opened: nothing else holds one.
         if part.made.frame && !self.frame_taken {
             return Err(Wrong::Fault(
-                crate::count::log::FaultKind::FrameMarkOutOfPlace,
+                crate::work::run::FaultKind::FrameMarkOutOfPlace,
             ));
         }
         match part.made.logged {
@@ -563,7 +537,7 @@ impl<'s> Check<'s> {
         let (term, made) = self.work.raise(typed.term, typed.made.depth);
         if let Some(unknown) = made {
             self.give_part(unknown, typed.term, typed.type_, typed.made.environment);
-            self.made_as(unknown, crate::typing::entries::MadeAs::Raised);
+            self.made_as(unknown, crate::work::entries::MadeAs::Raised);
         }
         term
     }
@@ -731,5 +705,53 @@ impl<'s> Check<'s> {
             value: std::cell::Cell::new(None),
             holding: None,
         }
+    }
+}
+
+impl<'s> Writer<'s> {
+    /// Declares a member ahead of its body, of a type a rule typed.
+    pub(crate) fn declare(&mut self, member: Member, type_: &Typed) {
+        self.builder.declare_ahead(member, type_.term);
+    }
+
+    /// The body of a member declared ahead, a term a rule typed; or the
+    /// new body of a definition, at its type (`TermBuilder::rewrite_body`).
+    pub(crate) fn define(&mut self, member: Member, body: &Typed) {
+        match self.builder.declaration(member) {
+            Some(Declaration::Declared { type_ }) => self.builder.define(member, type_, body.term),
+            _ => self.builder.rewrite_body(member, body.term),
+        }
+    }
+
+    /// A member declared with no body, of a type a rule typed, held as a
+    /// mark says, with the polarity of each binder and the binder of its
+    /// depth where it is a former.
+    pub(crate) fn external(
+        &mut self,
+        member: Member,
+        type_: &Typed,
+        mark: Option<Class>,
+        variadic: Option<u32>,
+        (polarities, depth): (luminus_terms::Polarities, Option<u8>),
+    ) {
+        self.builder
+            .external_held(member, type_.term, mark, variadic, polarities, depth);
+    }
+
+    /// A former, of a type a rule typed, with `parameters` parameters
+    /// and the bytes of the tag an attribute fixes.
+    pub(crate) fn former(
+        &mut self,
+        member: Member,
+        type_: &Typed,
+        parameters: u32,
+        tag: Option<luminus_terms::TagWidth>,
+    ) {
+        self.builder.former(member, type_.term, parameters, tag);
+    }
+
+    /// A constructor of a former, of a type a rule typed.
+    pub(crate) fn constructor(&mut self, member: Member, former: Member, type_: &Typed) {
+        self.builder.constructor(member, former, type_.term);
     }
 }

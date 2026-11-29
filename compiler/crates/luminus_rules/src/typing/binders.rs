@@ -69,16 +69,19 @@ use luminus_terms::{Binder, Class, Default, Form, Kind, Kinded, Name, Read, Vari
 use crate::check::Check;
 use crate::conversion::class::Held;
 use crate::conversion::level::Found;
-use crate::conversion::undecided::{Compared, GoesOn, Waiting};
+use crate::conversion::telescope::Telescope;
 use crate::count::action::FunctionMark;
 use crate::count::log::{Framed, Obligation};
-use crate::typing::forms::{BinderPart, DefaultPart, Telescope};
+use crate::typing::forms::{BinderPart, DefaultPart};
 use crate::typing::termination::{AwaitedBody, AwaitedSignature};
-use crate::typing::typed::{Expected, Fresh, Typed};
+use crate::typing::typed::{Expected, Typed};
+use crate::typing::waiting::Compared;
+use crate::typing::waiting::GoesOn;
+use crate::typing::waiting::Waiting;
 use crate::value::{Environment, Frame, Local, Value};
+use crate::work::builder::Fresh;
+use crate::work::run::Rule;
 use crate::work::run::{Refusal, Wrong};
-
-type Rule<T> = Result<T, Refusal>;
 
 /// The mark and the type of a binder that writes a default, and whether
 /// it gives one.
@@ -99,7 +102,7 @@ pub(crate) fn written_binders(written: &[(Option<Variable>, Binder)]) -> Vec<(Va
 
 /// What a telescope of binders ends with, once every binder is bound: a
 /// function type asks its result, a tuple type is typed. Sealed.
-pub trait Closing: crate::conversion::undecided::sealed::Sealed + Sized {
+pub trait Closing: crate::typing::waiting::sealed::Sealed + Sized {
     /// The step after the last binder.
     type Closed;
 
@@ -395,9 +398,9 @@ impl<E: Closing> GoesOn for BindersWaits<E> {
     }
 }
 
-impl<E> crate::conversion::undecided::sealed::Sealed for BindersWaits<E> {}
-impl crate::conversion::undecided::sealed::Sealed for OfFunctionType {}
-impl crate::conversion::undecided::sealed::Sealed for OfTupleType {}
+impl<E> crate::typing::waiting::sealed::Sealed for BindersWaits<E> {}
+impl crate::typing::waiting::sealed::Sealed for OfFunctionType {}
+impl crate::typing::waiting::sealed::Sealed for OfTupleType {}
 
 impl Closing for OfFunctionType {
     type Closed = AskingResult;
@@ -772,7 +775,7 @@ impl<'s> Function {
         // A constant a loop writes is a binder of its join point: a write
         // on a path the checker does not decide.
         if constant && self.of_caller == Some(true) {
-            return Err(Wrong::Fault(crate::count::log::FaultKind::UndecidedPath).into());
+            return Err(Wrong::Fault(crate::work::run::FaultKind::UndecidedPath).into());
         }
         // What is chosen at compile time belongs to a definition: a key,
         // or a binder whose type is a sort or a family of types, of a
@@ -1056,7 +1059,7 @@ impl GoesOn for FunctionWaits {
     }
 }
 
-impl crate::conversion::undecided::sealed::Sealed for FunctionWaits {}
+impl crate::typing::waiting::sealed::Sealed for FunctionWaits {}
 
 impl<'s> Check<'s> {
     /// The rule of a function (the top of this module): its first step.

@@ -55,12 +55,12 @@ use luminus_terms::{
 
 use crate::check::Check;
 use crate::evaluate::Arm;
-use crate::value::{Arguments, Closure, Environment, Instance, Local, Neutral, Seen, Value};
-use crate::work::run::{Refusal, Wrong};
-use crate::writer::shape::{
+use crate::typing::shape::{
     Body, BodyShape, DefaultShape, EliminationShape, HeadShape, LiteralShape, Mentioned,
     SequenceReader, Shape, StatementShape,
 };
+use crate::value::{Arguments, Closure, Environment, Instance, Local, Neutral, Seen, Value};
+use crate::work::run::{Refusal, Wrong};
 use luminus_structures::Set;
 
 /// Where the term of a quote stands.

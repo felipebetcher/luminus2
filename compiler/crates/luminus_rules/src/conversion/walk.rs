@@ -82,9 +82,8 @@ use crate::evaluate::Arm;
 use crate::value::{
     Arguments, Closure, ClosureNode, Elimination, Global, Local, Neutral, RigidNode, Value,
 };
+use crate::work::run::Rule;
 use crate::work::run::{Refusal, Wrong};
-
-type Rule<T> = Result<T, Refusal>;
 
 /// A type at its weak head and its shape.
 type Shaped = (Value, Shape);
@@ -498,7 +497,7 @@ impl<'s> Check<'s> {
     /// its place.
     pub(crate) fn each_field(
         &mut self,
-        telescope: crate::typing::forms::Telescope,
+        telescope: crate::conversion::telescope::Telescope,
         of: Option<(Global, u32)>,
         each: &mut EachPart<'_, 's>,
     ) -> Rule<bool> {
@@ -511,7 +510,7 @@ impl<'s> Check<'s> {
     /// `each_field`, each variable kept chosen as it is made.
     fn each_field_chosen(
         &mut self,
-        mut telescope: crate::typing::forms::Telescope,
+        mut telescope: crate::conversion::telescope::Telescope,
         of: Option<(Global, u32)>,
         each: &mut EachPart<'_, 's>,
     ) -> Rule<bool> {

@@ -31,8 +31,9 @@ use luminus_terms::Member;
 use super::{Analysis, At, Entered, Match, Paths, Rule, Using};
 use crate::check::Check;
 use crate::conversion::class::Held;
-use crate::count::log::Spot;
-use crate::count::log::{Event, FaultKind, SubjectKind};
+use crate::count::log::{Event, SubjectKind};
+use crate::work::run::FaultKind;
+use crate::work::run::Spot;
 use crate::work::run::Wrong;
 use luminus_structures::Set;
 

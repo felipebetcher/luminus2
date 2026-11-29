@@ -115,13 +115,14 @@ use luminus_terms::arithmetic::{Form, Guarded, Problem};
 use luminus_terms::{FractionLaw, Known, LawKind, Operation, Stating};
 
 use crate::check::Check;
+use crate::conversion::goals::GoalHead;
 use crate::conversion::judgment::Bound;
-use crate::typing::numbers::Computed;
+use crate::conversion::undecided::Conversion;
 use crate::value::{Elimination, Global, Head, Value};
 use crate::work::certificate::Read;
-use crate::work::run::{Conversion, Wrong};
-use crate::writer::shape::GoalHead;
+use crate::work::run::Wrong;
 use luminus_structures::Map;
+use luminus_values::numbers::Computed;
 
 /// What each unknown of the problem stands for.
 #[derive(Clone, Debug)]
@@ -1233,7 +1234,7 @@ impl<'s> Check<'s> {
     fn read_fields(
         &mut self,
         reader: &mut Reader,
-        telescope: &mut crate::typing::forms::Telescope,
+        telescope: &mut crate::conversion::telescope::Telescope,
     ) -> Result<Result<Said, Unread>, Wrong> {
         let mut each = Vec::new();
         while telescope.given() < telescope.count() {

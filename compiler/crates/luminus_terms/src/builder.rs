@@ -368,7 +368,7 @@ impl<'s> TermBuilder<'s> {
         );
     }
 
-    fn declare(&mut self, member: Member, declaration: Declaration) {
+    pub(crate) fn declare(&mut self, member: Member, declaration: Declaration) {
         let entry = &mut self.store.members[member.index()];
         let ahead = matches!(
             entry,

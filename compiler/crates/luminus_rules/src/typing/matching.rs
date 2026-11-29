@@ -91,15 +91,24 @@
 use luminus_terms::{Branch, Class, Declaration, Known, Name, Term, Variable};
 
 use crate::check::Check;
+use crate::conversion::constructors::Fitted;
 use crate::conversion::mentions::{Mentions, Met, Walk};
-use crate::conversion::undecided::{Compared, GoesOn, Next, Waiting};
-use crate::conversion::unify::{Equation, Fit};
+use crate::conversion::telescope::Telescope;
+use crate::conversion::undecided::Conversion;
+use crate::conversion::unify::Equation;
 use crate::count::log::{Subject, SubjectKind};
 use crate::evaluate::Arm;
-use crate::typing::forms::{StatementAt, Telescope};
-use crate::typing::typed::{Expected, Fresh, Typed};
-use crate::value::{Arguments, Environment, Frame, Global, Mention, Refinement, RigidNode, Value};
-use crate::work::run::{Conversion, Refusal, Wrong};
+use crate::typing::forms::StatementAt;
+use crate::typing::typed::{Expected, Typed};
+use crate::typing::waiting::Compared;
+use crate::typing::waiting::GoesOn;
+use crate::typing::waiting::Next;
+use crate::typing::waiting::Waiting;
+use crate::value::{Arguments, Environment, Frame, Mention, Refinement, RigidNode, Value};
+use crate::work::builder::Fresh;
+use crate::work::run::Rule;
+use crate::work::run::refusal;
+use crate::work::run::{Refusal, Wrong};
 
 /// A branch a rule asks its driver to check.
 #[derive(Debug)]
@@ -327,7 +336,7 @@ impl Says {
 
 /// A rule whose branches a `Split` asks: a `match`, or a statement that
 /// takes a value apart. Sealed.
-pub trait SplitKind: crate::conversion::undecided::sealed::Sealed + Sized {
+pub trait SplitKind: crate::typing::waiting::sealed::Sealed + Sized {
     /// What the rule answers once each branch is checked.
     type Ends;
 
@@ -510,42 +519,6 @@ struct BindingRest {
     bound: Vec<Value>,
     equations: Vec<Equation>,
     names: Vec<Option<Name>>,
-}
-
-/// A constructor that fits the type of a scrutinee.
-pub(crate) struct Fitted {
-    pub(crate) constructed: Constructed,
-    /// The equations left, in order.
-    left: Vec<Equation>,
-    /// The variables the unification defined, which are in force.
-    defined: Vec<(crate::value::Local, Value)>,
-    /// Whether the constructor is known to have the type of the
-    /// scrutinee: no equation of their indices is left.
-    typed: bool,
-}
-
-/// A constructor over variables for its fields.
-pub(crate) struct Constructed {
-    pub(crate) value: Value,
-    /// The type the constructor gives there.
-    pub(crate) type_: Value,
-    /// The fields inside the environment given.
-    pub(crate) inside: Environment,
-    /// The variables, each with the mark of its field.
-    pub(crate) fields: Vec<(Value, Option<Class>)>,
-}
-
-type Rule<T> = Result<T, Refusal>;
-
-fn refusal<E: From<Refusal>>(wrong: Wrong) -> E {
-    Refusal::Wrong(wrong).into()
-}
-
-impl Fitted {
-    /// The equations its unification left, in order.
-    pub(crate) fn left(&self) -> &[Equation] {
-        &self.left
-    }
 }
 
 impl<'s> Check<'s> {
@@ -1022,101 +995,6 @@ impl<'s> Check<'s> {
         Ok((former, constructors))
     }
 
-    /// How many constructors of a type fit it, by the unification of its
-    /// indices, and can be built (`built.rs`): what rule 5 asks of a
-    /// `match` that runs on a value with no tag. Nothing stays defined.
-    /// O(the constructors), each one unification, and the walk of their
-    /// fields.
-    pub(crate) fn fitting(
-        &mut self,
-        type_: Value,
-        environment: Environment,
-    ) -> Result<u32, Refusal> {
-        let Value::Rigid(rigid) = self.weak_head(type_)? else {
-            return Err(Wrong::NotAnInductive.into());
-        };
-        let former = self.state.region()[rigid];
-        let built = self.constructors_built(former)?;
-        let mut fitting = 0;
-        let constructors = self
-            .state
-            .constructor_mentions(&self.work, former.mention());
-        for (constructor, built) in constructors.into_iter().zip(built) {
-            if built == crate::conversion::built::Built::Never {
-                continue;
-            }
-            let before = self.state.region().refined();
-            let scrutinee = self.state.region_mut().local(type_);
-            let fits = self.fit::<Refusal>(former, constructor, type_, scrutinee, environment);
-            self.state.region_mut().restore(before, &mut self.memos);
-            fitting += u32::from(fits?.is_some());
-        }
-        Ok(fitting)
-    }
-
-    /// The constructor of a `type` that a value of a type is of, where it
-    /// is told by the type alone: the one it has where it can be built,
-    /// or the one of several that fits by the unification of its indices
-    /// and can be built (rule 5 of Rules, `built.rs`). None for any other type. Nothing
-    /// stays defined. O(the constructors), each one unification and the
-    /// walk of its fields.
-    ///
-    /// # Errors
-    ///
-    /// The unknown the type, an index or a field waits on.
-    pub fn alone(&mut self, type_: Value) -> Result<Option<u32>, Refusal> {
-        let Value::Rigid(rigid) = self.weak_head(type_)? else {
-            return Ok(None);
-        };
-        let former = self.state.region()[rigid];
-        if !matches!(
-            self.state.declaration(&self.work, former.global()),
-            Some(Declaration::Former { .. })
-        ) {
-            return Ok(None);
-        }
-        let constructors = self
-            .state
-            .constructor_mentions(&self.work, former.mention());
-        if let [constructor] = constructors[..] {
-            let built = self.constructor_built(former, 0, constructor)?;
-            return Ok((built != crate::conversion::built::Built::Never).then_some(0));
-        }
-        let mut alone = None;
-        for (number, constructor) in constructors.into_iter().enumerate() {
-            let number = number as u32;
-            if self.constructor_built(former, number, constructor)?
-                == crate::conversion::built::Built::Never
-            {
-                continue;
-            }
-            let before = self.state.region().refined();
-            let scrutinee = self.state.region_mut().local(type_);
-            let fits =
-                self.fit::<Refusal>(former, constructor, type_, scrutinee, Environment::EMPTY);
-            self.state.region_mut().restore(before, &mut self.memos);
-            if fits?.is_some() {
-                if alone.is_some() {
-                    return Ok(None);
-                }
-                alone = Some(number);
-            }
-        }
-        Ok(alone)
-    }
-
-    /// Whether the constructors of a `type` are told apart by a tag: its
-    /// indices leave several at some instance (`needs_tag`). One laid out
-    /// alone has none either, and a `match` on it has one constructor that
-    /// fits and can be built (`fitting`).
-    pub(crate) fn tagged(&mut self, type_: Value) -> Result<bool, Refusal> {
-        let Value::Rigid(rigid) = self.weak_head(type_)? else {
-            return Ok(false);
-        };
-        let former = self.state.region()[rigid];
-        self.needs_tag(former.global())
-    }
-
     /// Whether the rule of a `match` on a value of `type_` reads the
     /// class of its motive before it asks a branch: a proof that gives
     /// data only to a proposition, and a class of a quotient, which owes
@@ -1135,111 +1013,6 @@ impl<'s> Check<'s> {
         Ok(self.motive_matters(former, type_)?.is_some())
     }
 
-    /// Whether a constructor fits the type of a scrutinee. None where it
-    /// does not; otherwise what its branch is checked with, the variables
-    /// defined being in force.
-    pub(crate) fn fit<E: From<Refusal>>(
-        &mut self,
-        former: RigidNode,
-        constructor: Mention,
-        scrutinee_type: Value,
-        scrutinee: Value,
-        environment: Environment,
-    ) -> Result<Option<Fitted>, E> {
-        let before = self.state.region().refined();
-        let constructed = self
-            .constructed(former, constructor, environment)
-            .map_err(refusal)?;
-        let indices = self
-            .index_equations(former, constructed.type_)
-            .map_err(refusal)?;
-        let mut defined = Vec::new();
-        let Fit::Fits { mut left } =
-            self.unify_indices(indices, |_, local, value| defined.push((local, value)))?
-        else {
-            return Ok(None);
-        };
-        // Where the indices are one, the constructor has the type of the
-        // scrutinee, and the two are compared; where an equation of them
-        // is left, the two are of two types.
-        let typed = left.is_empty();
-        if typed {
-            let whole = vec![Equation {
-                left: scrutinee,
-                right: constructed.value,
-                left_type: scrutinee_type,
-                right_type: constructed.type_,
-            }];
-            match self.unify_indices(whole, |_, local, value| defined.push((local, value))) {
-                Ok(Fit::Fits { left: of_value }) => left = of_value,
-                Ok(Fit::Never) => {
-                    self.state.region_mut().restore(before, &mut self.memos);
-                    return Ok(None);
-                }
-                Err(refusal) => {
-                    self.state.region_mut().restore(before, &mut self.memos);
-                    return Err(refusal.into());
-                }
-            }
-        }
-        Ok(Some(Fitted {
-            constructed,
-            left,
-            defined,
-            typed,
-        }))
-    }
-
-    /// The equations of the indices of a `type` applied, the type of a
-    /// scrutinee, with those of the type a constructor gives: each at the
-    /// type its index has under the indices before it, on its own side.
-    fn index_equations(
-        &mut self,
-        former: RigidNode,
-        constructed_type: Value,
-    ) -> Result<Vec<Equation>, Wrong> {
-        let parameters = self.state.parameters(&self.work, former.global())?;
-        let given = former.arguments().unwrap_or(Arguments::NONE);
-        if given.count() == parameters {
-            return Ok(Vec::new());
-        }
-        let Value::Rigid(other) = self.weak_head(constructed_type)? else {
-            return Err(Wrong::ConstructorResult);
-        };
-        let other = self.state.region()[other]
-            .arguments()
-            .unwrap_or(Arguments::NONE);
-        if other.count() != given.count() {
-            return Err(Wrong::ConstructorResult);
-        }
-        let declared = self.state.declared_type(&self.work, former.mention())?;
-        let Value::FunctionType(closure) = self.weak_head(declared)? else {
-            return Err(Wrong::FormerType);
-        };
-        let (mut left_types, mut right_types) =
-            (self.telescope_of(closure)?, self.telescope_of(closure)?);
-        let mut equations = Vec::with_capacity((given.count() - parameters) as usize);
-        for position in 0..given.count() {
-            let left = self.state.region().value(given.start() + position);
-            let right = self.state.region().value(other.start() + position);
-            let (left, right) = (
-                left.ok_or(Wrong::Malformed)?,
-                right.ok_or(Wrong::Malformed)?,
-            );
-            if position >= parameters {
-                equations.push(Equation {
-                    left,
-                    right,
-                    left_type: self.parameter(&left_types)?,
-                    right_type: self.parameter(&right_types)?,
-                });
-            }
-            self.give(&mut left_types, left)?;
-            self.give(&mut right_types, right)?;
-        }
-        Ok(equations)
-    }
-
     /// Whether a `type` of the block in work needs a tag (`needs_tag`).
     ///
     /// # Errors
@@ -1251,70 +1024,6 @@ impl<'s> Check<'s> {
             .state
             .resolve(&self.work, root, luminus_terms::Target::Own(former));
         self.needs_tag(global)
-    }
-
-    /// Whether a `type` needs a tag: two of its constructors may meet
-    /// (`language/proofs.md`, No size). A `type` with no index needs one
-    /// where it has two constructors. With indices, the types two
-    /// constructors give are unified with the parameters and the fields
-    /// of both as variables, and an equation left counts as meeting.
-    ///
-    /// Time: O(1) with no index; otherwise one unification for each pair
-    /// of constructors until a pair meets, so O(constructors squared)
-    /// for a family whose constructors never meet. A table of the
-    /// constructors by the head of their first index would ask only the
-    /// pairs that share one. Kept for each former of a check.
-    pub(crate) fn needs_tag(&mut self, former: Global) -> Result<bool, Refusal> {
-        if self.state.constructors(&self.work, former).len() < 2 {
-            return Ok(false);
-        }
-        let key = (former.source(), former.member());
-        if self.limits.tuning.shortcuts.kept
-            && let Some(known) = self.memos.tags.get(&key)
-        {
-            return Ok(*known);
-        }
-        let mention = self.state.by_rule(former)?;
-        let parameters = self.state.parameters(&self.work, former)?;
-        let declared = self.state.declared_type(&self.work, mention)?;
-        let indexed = match self.weak_head(declared)? {
-            Value::FunctionType(closure) => {
-                let mut telescope = self.telescope_of(closure)?;
-                let indexed = telescope.count() > parameters;
-                for _ in 0..parameters {
-                    self.bind(&mut telescope)?;
-                }
-                indexed.then(|| self.given(&telescope))
-            }
-            _ => None,
-        };
-        let Some(arguments) = indexed else {
-            self.memos.tags.insert(key, true);
-            return Ok(true);
-        };
-        let node = RigidNode::new(mention, Some(arguments));
-        let constructors = self.state.constructor_mentions(&self.work, mention);
-        let mut meet = false;
-        'pairs: for (number, &one) in constructors.iter().enumerate() {
-            for &other in &constructors[number + 1..] {
-                let before = self.state.region().refined();
-                let one = self.constructed(node, one, crate::value::Environment::EMPTY)?;
-                let other = self.constructed(node, other, crate::value::Environment::EMPTY)?;
-                let Value::Rigid(left) = self.weak_head(one.type_)? else {
-                    return Err(Wrong::ConstructorResult.into());
-                };
-                let left = node.at(self.state.region()[left].arguments());
-                let equations = self.index_equations(left, other.type_)?;
-                let fit = self.unify_indices(equations, |_, _, _| {})?;
-                self.state.region_mut().restore(before, &mut self.memos);
-                if let Fit::Fits { .. } = fit {
-                    meet = true;
-                    break 'pairs;
-                }
-            }
-        }
-        self.memos.tags.insert(key, meet);
-        Ok(meet)
     }
 
     /// Whether a type is a `type` applied: one whose values have
@@ -1388,136 +1097,6 @@ impl<'s> Check<'s> {
             return Ok(None);
         };
         Ok(self.fields_of(former, constructor)?.0)
-    }
-
-    /// The binders of a constructor of a `type` applied, the parameters
-    /// of the type given: its fields are those left. None for a
-    /// constructor with no binder.
-    pub(crate) fn fields_of(
-        &mut self,
-        former: RigidNode,
-        constructor: Mention,
-    ) -> Result<(Option<Telescope>, Value), Wrong> {
-        let parameters = self.state.parameters(&self.work, former.global())?;
-        let given = former.arguments().unwrap_or(Arguments::NONE);
-        if given.count() < parameters {
-            return Err(Wrong::FieldCount);
-        }
-        let declared = self.state.declared_type(&self.work, constructor)?;
-        let telescope = match self.weak_head(declared)? {
-            Value::FunctionType(closure) => {
-                let mut telescope = self.telescope_of(closure)?;
-                for position in 0..parameters {
-                    let value = self.state.region().value(given.start() + position);
-                    self.give(&mut telescope, value.ok_or(Wrong::Malformed)?)
-                        .map_err(|_| Wrong::FieldCount)?;
-                }
-                Some(telescope)
-            }
-            _ if parameters == 0 => None,
-            _ => return Err(Wrong::FieldCount),
-        };
-        Ok((telescope, declared))
-    }
-
-    /// A constructor of the type of a scrutinee over new variables for
-    /// its fields, inside an environment.
-    pub(crate) fn constructed(
-        &mut self,
-        former: RigidNode,
-        constructor: Mention,
-        environment: Environment,
-    ) -> Result<Constructed, Wrong> {
-        let parameters = self.state.parameters(&self.work, former.global())?;
-        let of_type = former.arguments().unwrap_or(Arguments::NONE);
-        let (mut telescope, declared) = self.fields_of(former, constructor)?;
-        let fields = telescope
-            .as_ref()
-            .map_or(0, |telescope| telescope.count() - parameters);
-        let given = self
-            .state
-            .region_mut()
-            .reserve((parameters + fields) as usize);
-        let frame = self
-            .state
-            .region_mut()
-            .frame_over(environment, given.start() + parameters);
-        let inside = Environment::of(environment, frame, fields);
-        let mut bound = Vec::with_capacity(fields as usize);
-        for position in 0..given.count() {
-            let value = if position < parameters {
-                let value = self.state.region().value(of_type.start() + position);
-                value.ok_or(Wrong::Malformed)?
-            } else {
-                let Some(telescope) = &mut telescope else {
-                    return Err(Wrong::Malformed);
-                };
-                let mark = self.next_binder(telescope)?.mark;
-                let variable = self.bind(telescope)?;
-                bound.push((variable, mark));
-                variable
-            };
-            self.state
-                .region_mut()
-                .give(given.start() + position, value);
-        }
-        let type_ = match &telescope {
-            Some(telescope) => self.result(telescope)?,
-            None => declared,
-        };
-        let value = self.state.region_mut().rigid(RigidNode::new(
-            constructor,
-            (given.count() > 0).then_some(given),
-        ));
-        Ok(Constructed {
-            value,
-            type_,
-            inside,
-            fields: bound,
-        })
-    }
-
-    /// The refinement in force, the innermost: what the branches around
-    /// what is checked now learned. What is kept to be taken up later
-    /// keeps it, as the rules made it, and the one function of the rules
-    /// that takes it up stands under it again (`refined_as`).
-    #[must_use]
-    pub fn refinement(&self) -> Option<Refinement> {
-        self.state.region().refined()
-    }
-
-    /// Whether what was learned under a refinement still holds: it is
-    /// among those in force, or is none. O(the refinements in force).
-    #[must_use]
-    pub fn in_force(&self, refinement: Option<Refinement>) -> bool {
-        self.state.region().in_force(refinement)
-    }
-
-    /// Makes the refinements in force those a `refinement` named: the
-    /// rules' own, where a branch ends or where kept work is taken up
-    /// (`refined_as`). A driver names none, so no branch's facts hold outside
-    /// it.
-    pub(crate) fn refine_to(&mut self, to: Option<Refinement>) {
-        self.state.region_mut().restore(to, &mut self.memos);
-    }
-
-    /// Runs `inside` under the refinement `to`, and comes back to the one
-    /// in force before: the refinement something kept was made under,
-    /// which the rules read off what they kept. O(the refinements between
-    /// the two, both ways) beside `inside`.
-    pub(crate) fn refined_as<T>(
-        &mut self,
-        to: Option<Refinement>,
-        inside: impl FnOnce(&mut Self) -> T,
-    ) -> T {
-        let from = self.refinement();
-        if from == to {
-            return inside(self);
-        }
-        self.refine_to(to);
-        let answer = inside(self);
-        self.refine_to(from);
-        answer
     }
 
     /// Whether a value mentions a variable that a refinement in force,
@@ -1910,7 +1489,7 @@ impl<'s> Split<Stating> {
         // The rest of a block is no branch that could show it gives one
         // value for related values: a class is read by a `match`.
         if check.match_reads(self.former, self.scrutinee_type, self.kind.expected)? {
-            return Err(Wrong::Fault(crate::count::log::FaultKind::QuotientRead).into());
+            return Err(Wrong::Fault(crate::work::run::FaultKind::QuotientRead).into());
         }
         check.names_its_value(&self.kind.subject)?;
         let taken = check.take_subject(
@@ -1943,7 +1522,7 @@ impl GoesOn for StatedWaits {
     }
 }
 
-impl crate::conversion::undecided::sealed::Sealed for StatedWaits {}
+impl crate::typing::waiting::sealed::Sealed for StatedWaits {}
 
 impl<K> Split<K> {
     /// The same split, for the rule as it stands now.
@@ -2324,9 +1903,9 @@ impl<K: SplitKind> GoesOn for BranchWaits<K> {
     }
 }
 
-impl<K> crate::conversion::undecided::sealed::Sealed for BranchWaits<K> {}
+impl<K> crate::typing::waiting::sealed::Sealed for BranchWaits<K> {}
 
-impl crate::conversion::undecided::sealed::Sealed for OfMatch {}
+impl crate::typing::waiting::sealed::Sealed for OfMatch {}
 
 impl SplitKind for OfMatch {
     type Ends = MatchEnds;
@@ -2560,7 +2139,7 @@ impl<'s> AskingRespects {
     }
 }
 
-impl crate::conversion::undecided::sealed::Sealed for OfTake {}
+impl crate::typing::waiting::sealed::Sealed for OfTake {}
 
 impl SplitKind for OfTake {
     type Ends = Rest;

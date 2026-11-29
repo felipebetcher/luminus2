@@ -85,13 +85,14 @@ use luminus_terms::{Among, Block, Declaration, Form, Inside, Member, Read, Term}
 use luminus_structures::{GrowingStack, deeper, natural};
 
 use crate::check::Check;
+use crate::conversion::undecided::Conversion;
 use crate::value::{Environment, Instance, Local, Region, Value};
 use crate::work::builder::Writer;
 use crate::work::rules_in_force::{
     Assignment, InForce, Key, Rule, Rules, RulesByBlock, Status, Symbol, Written,
     list_constructors, named,
 };
-use crate::work::run::{Conversion, Limits, Refusal, Wrong};
+use crate::work::run::{Limits, Refusal, Wrong};
 use luminus_structures::Map;
 
 /// Why a lemma that states a rule is no rule.

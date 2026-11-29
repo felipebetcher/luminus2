@@ -44,13 +44,14 @@
 //! Space: the parts given, in the box.
 
 use crate::check::Check;
-use crate::conversion::undecided::{Compared, GoesOn, Waiting};
 use crate::typing::typed::{Expected, Typed};
+use crate::typing::waiting::Compared;
+use crate::typing::waiting::GoesOn;
+use crate::typing::waiting::Waiting;
 use crate::value::Value;
 use crate::work::run::Refusal;
+use crate::work::run::Rule;
 use luminus_terms::Unknown;
-
-type Rule<T> = Result<T, Refusal>;
 
 /// What a rule asks of the type of the part it asks for.
 #[derive(Clone, Copy, Debug)]
@@ -82,7 +83,7 @@ pub enum PartStep<P: Parts> {
 /// The state of a rule whose premises are parts: which part it asks
 /// next, and what it does with the part once its type is the one asked.
 /// Sealed: each such rule has one, in its module.
-pub trait Parts: crate::conversion::undecided::sealed::Sealed + Sized {
+pub trait Parts: crate::typing::waiting::sealed::Sealed + Sized {
     /// Which part the rule asks, for its driver.
     type Part: Copy;
 
@@ -255,7 +256,7 @@ impl<P: Parts> GoesOn for PartWaits<P> {
     }
 }
 
-impl<P: Parts> crate::conversion::undecided::sealed::Sealed for PartWaits<P> {}
+impl<P: Parts> crate::typing::waiting::sealed::Sealed for PartWaits<P> {}
 
 impl<'s> Check<'s> {
     /// Refuses unless a type fits another, by conversion alone: what a

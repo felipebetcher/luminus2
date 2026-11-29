@@ -219,10 +219,11 @@ use luminus_terms::{Declaration, Kinded, Known, OneKind, Term};
 use crate::check::Check;
 use crate::conversion::arithmetic::Cancelled;
 use crate::conversion::spine::{DefinitionCalled, Spine, Stepped};
+use crate::conversion::undecided::Conversion;
 use crate::conversion::undecided::{Beside, Blocked, Difference, Side, Undecided};
 use crate::conversion::walk::Shape;
 use crate::evaluate::Arm;
-use crate::work::run::{Conversion, Refusal, Wrong};
+use crate::work::run::{Refusal, Wrong};
 
 use crate::value::{
     Arguments, Closure, Elimination, Environment, Global, Head, LiteralNode, Neutral, Value,
@@ -502,8 +503,8 @@ struct BindersRest<A> {
 }
 
 struct TelescopesRest<A> {
-    left: crate::typing::forms::Telescope,
-    right: crate::typing::forms::Telescope,
+    pub(crate) left: crate::conversion::telescope::Telescope,
+    pub(crate) right: crate::conversion::telescope::Telescope,
     results: bool,
     /// The type of the binder in work, on the left; none once the
     /// results are in work.
@@ -1566,8 +1567,8 @@ impl<'s> Check<'s> {
     fn telescopes_begin<A: Difference>(
         &mut self,
         rests: &mut Vec<Rest<A>>,
-        left: crate::typing::forms::Telescope,
-        right: crate::typing::forms::Telescope,
+        left: crate::conversion::telescope::Telescope,
+        right: crate::conversion::telescope::Telescope,
         results: bool,
         mode: Mode,
     ) -> Answer<Step<A>> {
@@ -3369,7 +3370,7 @@ impl<'s> Check<'s> {
     /// rests on. As `forget_met`, a wrong `made` changes only what the
     /// driver's own readings rest on.
     pub fn keep_met_made_before(&mut self, made: usize) {
-        use crate::typing::entries::Numbered as _;
+        use crate::work::entries::Numbered as _;
         self.state
             .region_mut()
             .keep_met(|unknown| unknown.number() < made);
@@ -3567,7 +3568,10 @@ impl<'s> Check<'s> {
 
     /// The binders of a type that is read as a function type: a function
     /// type, or a row type.
-    fn binders_of(&mut self, type_: Value) -> Answer<Option<crate::typing::forms::Telescope>> {
+    pub(crate) fn binders_of(
+        &mut self,
+        type_: Value,
+    ) -> Answer<Option<crate::conversion::telescope::Telescope>> {
         Ok(match type_ {
             Value::FunctionType(closure) => Some(self.telescope_of(closure)?),
             Value::Over(over) => Some(self.over_telescope(over)?),
@@ -3951,7 +3955,7 @@ impl<'s> Check<'s> {
     pub(crate) fn record_of(
         &mut self,
         waiting: Value,
-    ) -> Answer<Option<crate::typing::forms::Record>> {
+    ) -> Answer<Option<crate::conversion::telescope::Record>> {
         match self.type_of_waiting(waiting)? {
             Some(type_) => self.record(type_),
             None => Ok(None),

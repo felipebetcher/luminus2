@@ -15,18 +15,20 @@ use luminus_terms::Unknown;
 use std::sync::Arc;
 
 use luminus_terms::{
-    Among, Block, Class, Default, Form, Index, Inside, Member, SequenceStatement, Site,
-    StatementCursor, Target,
+    Among, Block, Class, Form, Index, Inside, Member, SequenceStatement, Site, StatementCursor,
+    Target,
 };
 
 use crate::check::Check;
+use crate::conversion::telescope::Telescope;
 use crate::evaluate::Arm;
-use crate::typing::forms::{Names, Telescope};
+use crate::typing::forms::Names;
 use crate::value::{
-    Arguments, Closure, ClosureNode, Elimination, Environment, Flexible, Head, Instance, Literal,
+    Arguments, Closure, ClosureNode, Elimination, Environment, Head, Instance, Literal,
     LiteralNode, Local, Neutral, Value,
 };
 use crate::work::run::{Refusal, Wrong};
+use luminus_terms::Default;
 
 /// A member as a mention reads it: its block and the reading of that
 /// block (`value.rs`, `Mention`).
@@ -95,70 +97,6 @@ pub enum LiteralShape {
 
 /// A shape and the value it is of, forced.
 pub type Shaped<'s> = (Shape<'s>, Value);
-
-/// What opens a function type on the way to a goal's head: its result,
-/// or none to leave it as the result (`Check::goal_head`).
-pub type Opens<'f, C, E> = dyn FnMut(&mut C, Value) -> Result<Option<Value>, E> + 'f;
-
-/// What a reader of a goal says of a head it stops at, or none to open it
-/// a step (`Check::goal_head`).
-pub type Stops<'f, C, T, E> = dyn FnMut(&mut C, Value) -> Result<Option<T>, E> + 'f;
-
-/// The reading of a goal's head in work (`Check::goal_reading`): the
-/// value to read next, the result so far, and the value met that its
-/// reader has not said it stops at.
-#[derive(Clone, Copy, Debug)]
-pub struct GoalReading {
-    value: Value,
-    result: Value,
-    met: Option<Value>,
-}
-
-impl GoalReading {
-    /// Goes on from the result of the function type met, which its
-    /// reader opened.
-    pub fn goes_on(&mut self, opened: Value) {
-        self.value = opened;
-        self.result = opened;
-    }
-
-    /// The result of the last function type opened, or the goal itself
-    /// where none was.
-    #[must_use]
-    pub fn result(&self) -> Value {
-        self.result
-    }
-}
-
-/// A step of the reading of a goal's head (`Check::goal_read`).
-#[derive(Clone, Copy, Debug)]
-pub enum GoalRead {
-    /// A value met on the way, forced: its reader stops at it, or reads
-    /// on.
-    Meets(Value),
-    /// A function type its reader did not stop at: it opens it and goes
-    /// on from its result (`GoalReading::goes_on`), or leaves it as the
-    /// result.
-    FunctionType(Value),
-    /// The unknown of whoever runs the rules that the head waits on.
-    Waits(Unknown),
-    /// No head its reader stopped at: the result of the last function
-    /// type opened, or the goal itself where none was.
-    Result(Value),
-}
-
-/// What the reading of a goal's head met (`Check::goal_head`).
-#[derive(Clone, Copy, Debug)]
-pub enum GoalHead<T> {
-    /// A head the reader stopped at, with what it said of it, and the goal
-    /// there.
-    Stopped(T, Value),
-    /// An unknown of whoever runs the rules that the head waits on.
-    Waits(Unknown),
-    /// No head it stopped at: the result of the last function type
-    /// opened, or the goal itself where none was.
-    Result(Value),
-}
 
 /// A function and the arguments it is applied to (`Check::application`).
 pub type Application = (Value, Vec<Value>);
@@ -330,15 +268,6 @@ pub struct Arms {
     inside: Environment,
 }
 
-/// A binder at which two environments of one scope differ.
-#[derive(Clone, Copy, Debug)]
-pub struct Differs {
-    /// The binder.
-    pub level: luminus_terms::BinderLevel,
-    pub home: Value,
-    pub read: Value,
-}
-
 /// What a binder says beside its type.
 #[derive(Clone, Debug)]
 pub struct BinderShape {
@@ -346,25 +275,6 @@ pub struct BinderShape {
     pub mark: Option<Class>,
     pub constant: bool,
     pub default: DefaultShape,
-}
-
-/// What a binder writes beside its type.
-#[derive(Clone, Debug)]
-pub struct Sign {
-    pub name: Option<String>,
-    pub mark: Option<Class>,
-    pub asked: Asked,
-}
-
-/// What a binder asks of a call: an entry, or nothing where it writes a
-/// default, which makes it implicit (`language/syntax.md`, Application).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Asked {
-    Written,
-    /// `= _`.
-    Found,
-    /// `= e`.
-    Given,
 }
 
 /// What a call that leaves a binder out gets for it, a given default as
@@ -411,100 +321,6 @@ impl<'s> Check<'s> {
             }
             _ => None,
         })
-    }
-
-    pub(crate) fn flexible_shape(&self, flexible: Flexible) -> (Unknown, Environment) {
-        let node = self.state.region()[flexible];
-        (node.unknown(), node.environment())
-    }
-
-    /// The value with what is suspended computed and a solved unknown at
-    /// its head replaced. No definition is opened.
-    ///
-    /// # Errors
-    ///
-    /// At the bound of the check, and for a value no typed term has.
-    pub fn force(&mut self, value: Value) -> Result<Value, Wrong> {
-        Ok(self.state.force(&self.work, value)?)
-    }
-
-    /// The reading of the head of a goal, a step at a time
-    /// (`goal_read`): each value met on the way is shown first to whoever
-    /// reads, which says what it is where the reading stops there; a
-    /// function type it does not stop at is opened by the reader, which
-    /// gives its result or leaves it as the result; a member at its
-    /// arguments or a value that waits is opened one step as a rule that
-    /// compares opens it (`opened_value`). So a definition that plays a
-    /// role is met before it unfolds to what it stands for: the one
-    /// reader of a goal's head, for the rule of a judgment, the driver of
-    /// the deciders, the table of instances and what decided arithmetic
-    /// reads of a proposition. This is how Lean reads the head constant
-    /// of a goal under reducible unfolding. O(1).
-    #[must_use]
-    pub fn goal_reading(&self, goal: Value) -> GoalReading {
-        GoalReading {
-            value: goal,
-            result: goal,
-            met: None,
-        }
-    }
-
-    /// The next step of the reading of a goal's head. O(the steps to the
-    /// next value met).
-    ///
-    /// # Errors
-    ///
-    /// The bound of the check.
-    pub fn goal_read(&mut self, reading: &mut GoalReading) -> Result<GoalRead, Wrong> {
-        loop {
-            let Some(forced) = reading.met.take() else {
-                let forced = self.force(reading.value)?;
-                if let Some(unknown) = self.state.flexible(forced) {
-                    return Ok(GoalRead::Waits(unknown));
-                }
-                reading.met = Some(forced);
-                return Ok(GoalRead::Meets(forced));
-            };
-            match forced {
-                Value::FunctionType(_) => return Ok(GoalRead::FunctionType(forced)),
-                // One step, as a rule that compares takes it: a
-                // definition, a rule of computation, a cast, a local a
-                // refinement defined.
-                Value::Rigid(_) | Value::Neutral(_) | Value::Local(_) => {
-                    match self.opened_value(forced)? {
-                        Some(next) => reading.value = next,
-                        None => return Ok(GoalRead::Result(reading.result)),
-                    }
-                }
-                _ => return Ok(GoalRead::Result(reading.result)),
-            }
-        }
-    }
-
-    /// The head of a goal read to its end by the rules' own readers,
-    /// with `stop` and `open` as `goal_reading` says.
-    pub(crate) fn goal_head<T, E: From<Wrong>>(
-        &mut self,
-        goal: Value,
-        open: &mut Opens<'_, Self, E>,
-        stop: &mut Stops<'_, Self, T, E>,
-    ) -> Result<GoalHead<T>, E> {
-        let mut reading = self.goal_reading(goal);
-        loop {
-            match self.goal_read(&mut reading)? {
-                GoalRead::Waits(unknown) => return Ok(GoalHead::Waits(unknown)),
-                GoalRead::Result(result) => return Ok(GoalHead::Result(result)),
-                GoalRead::Meets(forced) => {
-                    if let Some(said) = stop(self, forced)? {
-                        return Ok(GoalHead::Stopped(said, forced));
-                    }
-                }
-                GoalRead::FunctionType(function) => match open(self, function)? {
-                    Some(opened) => reading.goes_on(opened),
-                    None => return Ok(GoalHead::Result(reading.result())),
-                },
-            }
-        }
     }
 
     /// A value one level deep, and the value forced, which is the one the
@@ -555,31 +371,6 @@ impl<'s> Check<'s> {
     ) -> Result<Option<Value>, crate::work::run::Wrong> {
         let value = self.force(value)?;
         Ok(self.state.sized_cells(value))
-    }
-
-    /// A value as a reader that steps what is written reads it: forced, a
-    /// binding opened to what it is bound to, and a list of cells seen as
-    /// an array (`Primitive::Sized`) as that list. Each reader that steps a
-    /// value written in a type, a list among them, reads through this, so
-    /// none reads a binding or a cast of its own as an atom. O(the
-    /// bindings and the arrays on the way).
-    ///
-    /// # Errors
-    ///
-    /// At the bound of the check.
-    pub fn read_through(&mut self, value: Value) -> Result<Value, crate::work::run::Wrong> {
-        let mut value = self.force(value)?;
-        loop {
-            if let Some(cells) = self.state.sized_cells(value) {
-                value = self.force(cells)?;
-            } else if let Value::Local(local) = value
-                && let Some(bound) = self.state.opened_local(local)
-            {
-                value = self.force(bound)?;
-            } else {
-                return Ok(value);
-            }
-        }
     }
 
     /// A value at its weak head, a literal as the constructor it stands
@@ -737,64 +528,6 @@ impl<'s> Check<'s> {
         )))
     }
 
-    /// One value of a run of arguments.
-    ///
-    /// # Errors
-    ///
-    /// `Malformed` where the run has no such value.
-    pub fn argument_at(&self, arguments: Arguments, position: u32) -> Result<Value, Wrong> {
-        if position >= arguments.count() {
-            return Err(Wrong::Malformed);
-        }
-        self.state
-            .region()
-            .value(arguments.start() + position)
-            .ok_or(Wrong::Malformed)
-    }
-
-    /// The binders at which two environments of one scope of `depth`
-    /// binders hold different values, innermost first: the level of the
-    /// binder, its value in `home` and its value in `read`. None where
-    /// one of them does not hold that many values. The walk stops at the
-    /// first frame the two share, so it costs the binders from the
-    /// innermost to the last that differs, and nothing in the scope
-    /// outside them.
-    #[must_use]
-    pub fn differing(
-        &self,
-        mut home: Environment,
-        mut read: Environment,
-        depth: luminus_terms::Depth,
-    ) -> Option<Vec<Differs>> {
-        let mut differ = Vec::new();
-        let mut binders = depth.binders();
-        while home != read {
-            let level = binders.next_back()?;
-            let (at_home, in_read) = (self.innermost(&mut home)?, self.innermost(&mut read)?);
-            if at_home != in_read {
-                differ.push(Differs {
-                    level,
-                    home: at_home,
-                    read: in_read,
-                });
-            }
-        }
-        Some(differ)
-    }
-
-    /// The innermost value of an environment, which is left as the
-    /// environment outside that value.
-    fn innermost(&self, environment: &mut Environment) -> Option<Value> {
-        let frame = environment.frame()?;
-        let node = self.state.region()[frame];
-        let value = self
-            .state
-            .region()
-            .value(node.start() + environment.visible() - 1)?;
-        *environment = Environment::of(node.parent(), frame, environment.visible() - 1);
-        Some(value)
-    }
-
     /// The mention the reading of a block stands under; none for the
     /// block in work.
     #[must_use]
@@ -817,17 +550,6 @@ impl<'s> Check<'s> {
             self.state.region()[local].origin(),
             crate::value::Origin::Join { .. }
         )
-    }
-
-    /// What a binding is bound to; none for a variable.
-    #[must_use]
-    pub fn local_value(&mut self, local: Local) -> Option<Value> {
-        self.state.opened_local(local)
-    }
-
-    /// A new variable of a type.
-    pub(crate) fn new_variable(&mut self, type_: Value) -> Value {
-        self.state.region_mut().local(type_)
     }
 
     /// The binders of a function type, of a function or of a tuple type,
@@ -868,23 +590,6 @@ impl<'s> Check<'s> {
         })
     }
 
-    /// What a call that leaves the next binder of a telescope out gets
-    /// for it: a given default is its value under the values given so
-    /// far, computed when first asked. O(1).
-    pub(crate) fn default_of(&mut self, telescope: &Telescope) -> Result<DefaultShape, Wrong> {
-        let closure = self.closure_of(telescope);
-        Ok(match self.next_binder(telescope)?.default {
-            Default::Written => DefaultShape::Written,
-            Default::Found => DefaultShape::Found,
-            Default::Given(term) => DefaultShape::Given(self.state.argument(
-                &self.work,
-                closure.instance(),
-                term,
-                Self::inside(telescope),
-            )?),
-        })
-    }
-
     /// The type a member is declared at, read before the member is
     /// mentioned, with nothing counted, for whoever weighs how to write a
     /// mention. A check that keeps the levels of the block it writes
@@ -906,33 +611,6 @@ impl<'s> Check<'s> {
         let root = self.state.root();
         let global = self.state.resolve(&self.work, root, target);
         Ok(self.state.type_by_rule(&self.work, global)?)
-    }
-
-    /// What each binder of a telescope, given or not, writes beside its
-    /// type, in order: what whoever reads the entries of a call arranges
-    /// them by. O(the binders).
-    ///
-    /// # Errors
-    ///
-    /// `Malformed` for a telescope of no function type.
-    pub fn signature(&self, telescope: &Telescope) -> Result<Vec<Sign>, Wrong> {
-        let closure = self.closure_of(telescope);
-        (0..telescope.count() as usize)
-            .map(|position| {
-                let binder = self.state.binder(&self.work, closure, position)?;
-                Ok(Sign {
-                    name: binder
-                        .name
-                        .map(|name| self.state.text(&self.work, closure, name).to_owned()),
-                    mark: binder.mark,
-                    asked: match binder.default {
-                        Default::Written => Asked::Written,
-                        Default::Found => Asked::Found,
-                        Default::Given(_) => Asked::Given,
-                    },
-                })
-            })
-            .collect()
     }
 
     /// The first binder not given of a telescope whose type is, at its
@@ -1127,25 +805,6 @@ impl<'s> Check<'s> {
         *at = self.nested(|check| check.replaced(*at, rest, new))?;
         let arguments = self.values(&arguments);
         Ok(self.state.applied(&self.work, function, arguments)?)
-    }
-
-    /// The value of a branch of the block in work at values for its
-    /// fields: what a driver answers where a rule asks a branch at a
-    /// value.
-    ///
-    /// # Errors
-    ///
-    /// `Malformed` where the branch binds another number of fields, and
-    /// at the bound of the check.
-    pub(crate) fn branch_at(
-        &mut self,
-        branch: luminus_terms::Branch,
-        environment: Environment,
-        fields: &[Value],
-    ) -> Result<Value, Wrong> {
-        Ok(self
-            .state
-            .branch_at(&self.work, branch, environment, fields)?)
     }
 
     /// Where the `match` of an elimination takes apart a variable of its
@@ -1869,13 +1528,52 @@ impl<'s> Check<'s> {
 }
 
 impl<'s> Check<'s> {
-    pub(crate) fn closure_of(&self, telescope: &Telescope) -> ClosureNode {
-        self.state.region()[telescope.closure()]
-    }
-
     /// Whether a reading is that of the block in work.
     #[must_use]
     pub(crate) fn is_root(&self, instance: Instance) -> bool {
         instance == self.state.root()
+    }
+}
+
+impl<'s> Check<'s> {
+    /// A new variable of a type.
+    pub(crate) fn new_variable(&mut self, type_: Value) -> Value {
+        self.state.region_mut().local(type_)
+    }
+
+    /// What a call that leaves the next binder of a telescope out gets
+    /// for it: a given default is its value under the values given so
+    /// far, computed when first asked. O(1).
+    pub(crate) fn default_of(&mut self, telescope: &Telescope) -> Result<DefaultShape, Wrong> {
+        let closure = self.closure_of(telescope);
+        Ok(match self.next_binder(telescope)?.default {
+            Default::Written => DefaultShape::Written,
+            Default::Found => DefaultShape::Found,
+            Default::Given(term) => DefaultShape::Given(self.state.argument(
+                &self.work,
+                closure.instance(),
+                term,
+                Self::inside(telescope),
+            )?),
+        })
+    }
+
+    /// The value of a branch of the block in work at values for its
+    /// fields: what a driver answers where a rule asks a branch at a
+    /// value.
+    ///
+    /// # Errors
+    ///
+    /// `Malformed` where the branch binds another number of fields, and
+    /// at the bound of the check.
+    pub(crate) fn branch_at(
+        &mut self,
+        branch: luminus_terms::Branch,
+        environment: Environment,
+        fields: &[Value],
+    ) -> Result<Value, Wrong> {
+        Ok(self
+            .state
+            .branch_at(&self.work, branch, environment, fields)?)
     }
 }

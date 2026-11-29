@@ -12,34 +12,46 @@ pub use luminus_values::enumerations;
 pub(crate) use luminus_values::{answers, evaluate, reads, value};
 
 pub use check::{Check, Checkpoint};
+pub use conversion::addresses::AddressStep;
 pub use conversion::built::Built;
 pub use conversion::class::{Answer, Answered, Held, TypeClass};
 pub use conversion::computation::{Classes, Matched};
 pub use conversion::convert::{AsItStands, No, RestsOn};
-pub use conversion::equality::{Ap, ApPart, Cast, CastPart};
+pub use conversion::goals::Asked;
+pub use conversion::goals::Differs;
+pub use conversion::goals::GoalHead;
+pub use conversion::goals::GoalRead;
+pub use conversion::goals::GoalReading;
+pub use conversion::goals::Opens;
+pub use conversion::goals::Sign;
+pub use conversion::goals::Stops;
 pub use conversion::judgment::{
     Bound as Reached, DepthBinder, Fact, FactRead, JudgedFacts, Judgment, Premises,
 };
+pub use conversion::layout::CType;
 pub use conversion::layout::TagBytes;
 pub use conversion::layout_node::{LayoutNode, ScalarKind};
+pub use conversion::numbers::Numeric;
 pub use conversion::reading::{Reading, Related, Relation, Source, StandsFor};
-pub use conversion::undecided::{Blocked, Comparison, Fitted, GoesOn, Next, Undecided, Waiting};
+pub use conversion::telescope::Telescope;
+pub use conversion::undecided::Conversion;
+pub use conversion::undecided::{Blocked, Comparison, Undecided};
 pub use conversion::unify::Equation;
-pub use count::action::{Leaned, Ran, Reason, Verdict};
+pub use count::action::{Ran, Reason};
 pub use count::log::{
-    Began, Driver, Fault, FaultKind, Faults, Later, Logged, Raised, Spot, Standing, StatementDepth,
-    StuckAt, Subject, WalkGave,
+    Began, Driver, Fault, Faults, Logged, Raised, Standing, StatementDepth, StuckAt, Subject,
+    WalkGave,
 };
 pub use count::logged::LoggedEvent;
+pub use count::replay::compiled::Copy;
+pub use count::replay::compiled::Demanded;
 pub use evaluate::Arm;
 pub use luminus_structures::Stacks;
 pub use luminus_values::levels::{Found, Level};
 pub use luminus_values::numbers::integer_spelling;
 pub use statements::admitted::{Admissions, Admitted, AdmittedBlocks, Refused, Shown};
-pub use statements::copies::{
-    Copied, Copies, CopiesWalked, Copy, CopyFails, CopyStopped, Crossed, Cycles, Demanded, Stopped,
-};
-pub use statements::crossing::{CType, Crossing, CrossingRefused, Place, Prototype};
+pub use statements::copies::{Copied, Copies, CopiesWalked, CopyFails, Crossed, Cycles, Stopped};
+pub use statements::crossing::{Crossing, CrossingRefused, Place, Prototype};
 pub use statements::declarations::{Declared, DeclaringType, DefiningBody, Formed, Forming};
 pub use statements::ends::{BlockEnd, Frozen, Judged, Reads, StatementEnded};
 pub use typing::binders::{
@@ -47,18 +59,23 @@ pub use typing::binders::{
     AskingResult, Binders, BindersStep, BindersWaits, Closing, Entered, Function, FunctionStep,
     FunctionTypeStep, FunctionTyped, FunctionWaits, OfFunctionType, OfTupleType, TupleTypeStep,
 };
+pub use typing::brackets::Later;
 pub use typing::call::{
     Asking, AskingAgain, CallStep, CallWaits, GivenLast, OthersWalked, Parameter,
 };
 pub use typing::cell_views::{ViewPart, ViewedPart};
-pub use typing::cells::{AddressStep, CutPart, FieldAt, FieldCell, MendPart, Piece, SizedPart};
+pub use typing::cells::{CutPart, FieldAt, FieldCell, MendPart, Piece, SizedPart};
 pub use typing::decided::{Decided, Goal};
 pub use typing::divided::DividedPieces;
-pub use typing::entries::{Made, MadeAs, Numbered, Showing};
+pub use typing::entries::Showing;
+pub use typing::equality::Ap;
+pub use typing::equality::ApPart;
+pub use typing::equality::Cast;
+pub use typing::equality::CastPart;
 pub use typing::forms::Statements;
 pub use typing::forms::{
     BinderPart, Binding, DeclaringBinding, DefaultPart, Fields, ReadingType, Sequence,
-    SequenceEnds, Telescope, Valued,
+    SequenceEnds, Valued,
 };
 pub use typing::holds::{Below, Candidates, HeldWhere, HoldsQuestion};
 pub use typing::join::{
@@ -69,39 +86,50 @@ pub use typing::matching::{
     AskingStated, BranchPart, BranchWaits, Exclusion, Hypothesis, MatchEnds, Motive, OfMatch,
     OfTake, Offer, Rest, RestStep, SplitKind, SplitStep, Stated, StatedWaits, Taking,
 };
-pub use typing::numbers::Numeric;
 pub use typing::owed::{Owed, OwedMade, Unmet};
 pub use typing::parts::{PartAsking, PartAt, PartRests, PartStep, PartWaits, Parts};
+pub use typing::quote::{
+    Abstracted, ClosedBinder, Escape, Renaming, Restricts, Target as QuoteTarget, quote,
+    quote_abstracting, quote_naming, quote_settled,
+};
 pub use typing::search::Probe;
+pub use typing::shape::{
+    Application, Arms, BinderShape, Body, BodyShape, DefaultShape, EliminationShape, HeadShape,
+    LiteralShape, Mentioned, NeutralShape, SequenceReader, Shape, Shaped, StatementShape, Step,
+};
 pub use typing::tags::{Tag, TagPart};
 pub use typing::termination::{
     AwaitedBody, AwaitedSignature, CycleMention, Handed, Passed, goes_down,
 };
-pub use typing::typed::{Checked, CheckedWaits, Expected, Fresh, HoldsWhat, Mismatched, Typed};
+pub use typing::typed::{Checked, CheckedWaits, Expected, HoldsWhat, Mismatched, Typed};
+pub use typing::waiting::Fitted;
+pub use typing::waiting::GoesOn;
+pub use typing::waiting::Next;
+pub use typing::waiting::Waiting;
 pub use value::{
     Arguments, Closure, Environment, Flexible, Instance, Local, Neutral, ReadUnder, ReadingStart,
     Refinement, Region, Rigid, Suspended, Tuple, Value,
 };
+pub use work::builder::Fresh;
 pub use work::builder::{NotFrozen, Writer};
 pub use work::certificate::{Reach, Read, Unrefuted, reach, refutes};
+pub use work::entries::Leaned;
+pub use work::entries::Made;
+pub use work::entries::MadeAs;
+pub use work::entries::Numbered;
+pub use work::entries::Verdict;
 pub use work::rules_in_force::{Assignment, InForce, Rule, Rules, RulesByBlock, Status, Symbol};
+pub use work::run::CopyStopped;
+pub use work::run::FaultKind;
+pub use work::run::Spot;
 pub use work::run::{
-    Budget, Collection, Conversion, Differ, Given, KindQuestion, Limits, Refusal, Replayed,
-    Shortcuts, Tuning, Woken, Wrong,
+    Budget, Collection, Differ, Given, KindQuestion, Limits, Refusal, Replayed, Shortcuts, Tuning,
+    Woken, Wrong,
 };
 pub use work::stated::{RowsByBlock, RowsInForce, StatedRow, StatedRows};
 pub use writer::applied::Callee;
 pub use writer::proof::{
     DecidedPart, PartBinder, ProofBinder, ProofCase, ProofPart, ProofStep, TakenOver,
 };
-pub use writer::quote::{
-    Abstracted, ClosedBinder, Escape, Renaming, Restricts, Target as QuoteTarget, quote,
-    quote_abstracting, quote_naming, quote_settled,
-};
 pub use writer::rule_stands::{Rank, RuleRefused, Stood, rule_stands};
-pub use writer::shape::{
-    Application, Arms, Asked, BinderShape, Body, BodyShape, DefaultShape, Differs,
-    EliminationShape, GoalHead, GoalRead, GoalReading, HeadShape, LiteralShape, Mentioned,
-    NeutralShape, Opens, SequenceReader, Shape, Shaped, Sign, StatementShape, Step, Stops,
-};
 pub use writer::writes::{ConstructorAt, Late, Reserved};

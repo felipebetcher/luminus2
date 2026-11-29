@@ -75,8 +75,8 @@
 use luminus_terms::{Declaration, Measure, Member, Read};
 
 use crate::check::Check;
-use crate::count::log::{Driver, Spot};
 use crate::value::{Arguments, Elimination, Global, Head, Local, Neutral, Value};
+use crate::work::run::Spot;
 use crate::work::run::Wrong;
 
 /// What an argument of a call is of the parameters of the definition
@@ -120,7 +120,7 @@ pub struct Handed {
 /// What an argument of a call is: read where the call stands, or, for
 /// an unknown that the end of its statement fills, read then.
 #[derive(Clone, Copy, Debug)]
-enum Argument {
+pub(crate) enum Argument {
     Read(Passed),
     Later(Value),
 }
@@ -136,7 +136,7 @@ pub(crate) type Instances = Box<[(u32, Value)]>;
 
 /// What a body in work is the body of.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Body {
+pub(crate) enum Body {
     /// A definition of the block in work.
     Member(Member),
     /// A join point of a sequence (`join.rs`): its name, which a call of
@@ -146,7 +146,7 @@ enum Body {
 
 /// A body in work.
 #[derive(Clone)]
-struct Caller {
+pub(crate) struct Caller {
     body: Body,
     /// Where its parameters are, in `Recursion::parameters`.
     parameters: usize,
@@ -166,7 +166,7 @@ struct Caller {
 /// the body of, where its parameters were last, and the body it was
 /// begun inside.
 #[derive(Clone, Copy)]
-struct BodyBegun {
+pub(crate) struct BodyBegun {
     body: Body,
     parameters: usize,
     around: Option<u64>,
@@ -224,7 +224,7 @@ pub(crate) struct SetAside {
 #[must_use]
 #[derive(Debug)]
 pub struct AwaitedBody {
-    serial: u64,
+    pub(crate) serial: u64,
 }
 
 /// The declared type of the member whose body is in work, a function
@@ -238,30 +238,30 @@ pub struct AwaitedBody {
 #[must_use]
 #[derive(Debug)]
 pub struct AwaitedSignature {
-    serial: u64,
+    pub(crate) serial: u64,
 }
 
 /// The arguments of a call of a label, in the order of its parameters.
 type LabelCall = Box<[Value]>;
 
 pub(crate) struct Recursion {
-    callers: Vec<Caller>,
+    pub(crate) callers: Vec<Caller>,
     /// How many bodies were begun: the serial of the next.
-    begun: u64,
+    pub(crate) begun: u64,
     /// Each body begun since the mentions were last taken, by its serial
     /// less `bodies_from`, for a walk taken up to stand in again.
-    begun_bodies: Vec<BodyBegun>,
-    bodies_from: u64,
+    pub(crate) begun_bodies: Vec<BodyBegun>,
+    pub(crate) bodies_from: u64,
     /// Each entry of a label begun since the mentions were last taken,
     /// by its serial: the label, and the entry it was begun inside.
-    begun_labels: Vec<(Local, Option<u32>)>,
+    pub(crate) begun_labels: Vec<(Local, Option<u32>)>,
     /// The binders of each body begun since the mentions were last
     /// taken, which what an argument is is read against.
-    parameters: Vec<Vec<Local>>,
-    mentions: Vec<CycleMention>,
-    calls: Vec<MentionCall>,
+    pub(crate) parameters: Vec<Vec<Local>>,
+    pub(crate) mentions: Vec<CycleMention>,
+    pub(crate) calls: Vec<MentionCall>,
     /// The mention typed last, which the call typed next may be of.
-    callee: Option<usize>,
+    pub(crate) callee: Option<usize>,
     /// Each place a body holds what may not end, with its definition
     /// (`holds.rs`), once for each such part.
     pub(crate) not_ending: Vec<(Member, luminus_terms::Holds)>,
@@ -295,10 +295,10 @@ pub(crate) struct Recursion {
     /// Each parameter of a label or of a join point, with what each call
     /// of it gave it: what it is of the binders of a body is the least of
     /// those.
-    stands_for: Vec<(Local, Vec<Value>)>,
+    pub(crate) stands_for: Vec<(Local, Vec<Value>)>,
     /// Each join point whose function was walked, with its binders: a
     /// call of it after gives each binder a value it stands for.
-    joins_walked: Vec<(Local, Vec<Local>)>,
+    pub(crate) joins_walked: Vec<(Local, Vec<Local>)>,
 }
 
 /// What `Recursion::mark` keeps, to come back to.
@@ -428,37 +428,9 @@ where {
 }
 
 impl<'s> Check<'s> {
-    /// Walks the body of a definition of the block in work, the
-    /// driver's `walk` (`log.rs`, `Driver`): the calls in it are of
-    /// `member`. Where the body is a function, the rule of that one
-    /// function is given the `AwaitedBody`, and its binders are then the
-    /// parameters its calls are compared with; where the walk begins
-    /// with the declared type of the member, a function type as written,
-    /// the rule of that one function type is given the
-    /// `AwaitedSignature`. What is not given is dropped, and no rule
-    /// takes it. O(1) beside `walk`.
-    pub fn definition_body<D: Driver<'s>, T>(
-        driver: &mut D,
-        member: Member,
-        walk: impl FnOnce(&mut D, AwaitedBody, AwaitedSignature) -> T,
-    ) -> T {
-        let check = driver.check();
-        let body = check.body_begins(Body::Member(member));
-        let signature = AwaitedSignature {
-            serial: body.serial,
-        };
-        let opened = check.bracket_opens();
-        let answer = walk(driver, body, signature);
-        let check = driver.check();
-        if check.bracket_closes(opened) {
-            check.body_ends();
-        }
-        answer
-    }
-
     /// The body in work ends: it is in work no more, and where its
     /// parameters were last stays for a walk taken up that stood in it.
-    fn body_ends(&mut self) -> Option<Caller> {
+    pub(crate) fn body_ends(&mut self) -> Option<Caller> {
         let recursion = &mut self.recursion;
         let caller = recursion.callers.pop()?;
         if let Some(begun) = caller
@@ -471,7 +443,7 @@ impl<'s> Check<'s> {
         Some(caller)
     }
 
-    fn body_begins(&mut self, body: Body) -> AwaitedBody {
+    pub(crate) fn body_begins(&mut self, body: Body) -> AwaitedBody {
         // The member whose body the rules begin first in a statement is
         // the one its logs are kept under (`ends.rs`).
         if let (true, Body::Member(member)) = (self.recursion.callers.is_empty(), body) {
@@ -641,7 +613,7 @@ impl<'s> Check<'s> {
     }
 
     /// What each argument is, those left to be read read now.
-    fn read_later(
+    pub(crate) fn read_later(
         &mut self,
         arguments: &[Argument],
         parameters: &[Local],
@@ -653,43 +625,6 @@ impl<'s> Check<'s> {
                 Argument::Later(value) => self.passed(value, parameters),
             })
             .collect()
-    }
-
-    /// Says that the rules stand at another position of the block than
-    /// before: a cycle of calls was closed, or a type or a body written
-    /// elsewhere is taken up. What was kept of a read of a member of the
-    /// block in work is forgotten, since its declaration and whether it
-    /// unfolds may not be the same (`answers.rs`).
-    pub(crate) fn position_moved(&mut self) {
-        self.state.region_mut().position_moved(&mut self.memos);
-    }
-
-    /// The mentions logged since they were last taken, in the order
-    /// typed. No body is in work after.
-    ///
-    /// # Errors
-    ///
-    /// At the bound of the check.
-    pub(crate) fn take_mentions(&mut self) -> Result<Vec<CycleMention>, Wrong> {
-        self.recursion.callers.clear();
-        self.recursion.callee = None;
-        // What an argument is of the parameters is read now, when what
-        // the statement left open is filled: an argument a call leaves
-        // out is an unknown where the call is typed.
-        for (mention, parameters, arguments, instances) in std::mem::take(&mut self.recursion.calls)
-        {
-            let parameters = self.recursion.parameters[parameters].clone();
-            let passed = self.read_later(&arguments, &parameters)?;
-            self.recursion.mentions[mention].call = Some(passed);
-            self.recursion.mentions[mention].handed = self.handed(&instances, &parameters)?;
-        }
-        self.recursion.parameters.clear();
-        self.recursion.stands_for.clear();
-        self.recursion.joins_walked.clear();
-        self.recursion.begun_bodies.clear();
-        self.recursion.bodies_from = self.recursion.begun;
-        self.recursion.begun_labels.clear();
-        Ok(std::mem::take(&mut self.recursion.mentions))
     }
 
     /// The function whose rule starts is the body `awaited`, which must
@@ -751,18 +686,6 @@ impl<'s> Check<'s> {
             ));
         }
         self.may_not_end_here();
-    }
-
-    /// The places the bodies held what may not end, each with its
-    /// definition, since they were last taken.
-    pub(crate) fn take_not_ending(&mut self) -> Vec<(Member, luminus_terms::Holds)> {
-        std::mem::take(&mut self.recursion.not_ending)
-    }
-
-    /// What the bodies held of definitions whose places were not stated
-    /// yet, since they were last taken.
-    pub(crate) fn take_asked(&mut self) -> Vec<crate::typing::holds::HoldsQuestion> {
-        std::mem::take(&mut self.recursion.asked)
     }
 
     /// The innermost body in work of a definition.
@@ -1010,55 +933,12 @@ impl<'s> Check<'s> {
             .collect()
     }
 
-    /// Each instance binder among `parameters` that the argument of an
-    /// instance binder names, read when the mentions are taken: the
-    /// argument is that binder itself, a binding opening to its value, or
-    /// a piece of it, which do not grow; or it grows from it
-    /// (`language/values.md`, Keys). O(each argument).
-    fn handed(
-        &mut self,
-        instances: &[(u32, Value)],
-        parameters: &[Local],
-    ) -> Result<Box<[Handed]>, Wrong> {
-        let mut handed = Vec::new();
-        for &(to, value) in instances {
-            // A piece of a binder is smaller than it: a cycle that hands
-            // pieces on makes as many copies as the value has levels.
-            if let Passed::Piece(from) = self.passed(value, parameters)?
-                && self.is_constant(parameters[from as usize])
-            {
-                handed.push(Handed {
-                    from,
-                    to,
-                    grows: false,
-                });
-                continue;
-            }
-            let mut itself = self.state.force(&self.work, value)?;
-            while let Value::Local(local) = itself
-                && let Some(bound) = self.state.opened_local(local)
-            {
-                itself = self.state.force(&self.work, bound)?;
-            }
-            for local in self.locals_named(value)? {
-                let Some(from) = parameters.iter().position(|parameter| *parameter == local) else {
-                    continue;
-                };
-                if !self.is_constant(local) {
-                    continue;
-                }
-                handed.push(Handed {
-                    from: from as u32,
-                    to,
-                    grows: !matches!(itself, Value::Local(named) if named == local),
-                });
-            }
-        }
-        Ok(handed.into())
-    }
-
     /// What a value is of `parameters`. O(the depth of the piece).
-    fn passed(&mut self, mut value: Value, parameters: &[Local]) -> Result<Passed, Wrong> {
+    pub(crate) fn passed(
+        &mut self,
+        mut value: Value,
+        parameters: &[Local],
+    ) -> Result<Passed, Wrong> {
         // Whether the value is below what the walk stands at, and
         // whether it is so only if what the walk stands at is a piece:
         // it was reached by applying it.
@@ -1152,52 +1032,6 @@ impl<'s> Check<'s> {
             Some(Elimination::Project(_))
         );
         Some((local, projected))
-    }
-
-    /// Checks the mentions logged for a member of the block in work
-    /// against the lists the block states.
-    ///
-    /// # Errors
-    ///
-    /// `Recursion` where a mention goes to a definition whose cycle was
-    /// whole later, or to one of its own cycle and is no call that is
-    /// smaller (a mention of what is no definition where the block ends
-    /// asks nothing); `Position` where the member's body was not written
-    /// before its cycle was whole.
-    pub(crate) fn stated_termination(
-        &self,
-        member: Member,
-        mentions: &[CycleMention],
-    ) -> Result<(), Wrong> {
-        let root = &self.work;
-        let Some(Declaration::Definition { .. }) = root.declaration(member) else {
-            return Ok(());
-        };
-        let own = root.termination(member).ok_or(Wrong::Position)?;
-        let written = root.written(member).ok_or(Wrong::Position)?;
-        if written.defined >= own.closed {
-            return Err(Wrong::Position);
-        }
-        for mention in mentions.iter().filter(|mention| mention.caller == member) {
-            // A member declared ahead that is written a `type`, or left
-            // with no body, never unfolds, and closes no cycle.
-            let Some(Declaration::Definition { .. }) = root.declaration(mention.callee) else {
-                continue;
-            };
-            let other = root.termination(mention.callee).ok_or(Wrong::Recursion)?;
-            if other.closed < own.closed {
-                continue;
-            }
-            let smaller = other.closed == own.closed
-                && mention
-                    .call
-                    .as_deref()
-                    .is_some_and(|passed| goes_down(&own.order, &other.order, passed));
-            if !smaller {
-                return Err(Wrong::Recursion);
-            }
-        }
-        Ok(())
     }
 }
 

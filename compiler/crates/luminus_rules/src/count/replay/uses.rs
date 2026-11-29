@@ -54,9 +54,10 @@
 use super::{Analysis, At, Entered, Match, Paths, Rule, Using};
 use crate::check::Check;
 use crate::conversion::class::Held;
-use crate::count::log::Spot;
-use crate::count::log::{Event, Fault, FaultKind, SubjectKind};
+use crate::count::log::{Event, Fault, SubjectKind};
 use crate::value::{Local, Origin, Value};
+use crate::work::run::FaultKind;
+use crate::work::run::Spot;
 use crate::work::run::Wrong;
 use luminus_structures::Map;
 

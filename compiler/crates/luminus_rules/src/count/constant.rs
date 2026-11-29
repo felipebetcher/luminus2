@@ -71,12 +71,10 @@ use luminus_terms::{Declaration, Known};
 
 use crate::check::Check;
 use crate::conversion::class::Held;
-use crate::conversion::spine::{DefinitionCalled, Spine, Stepped};
 use crate::count::log::StuckAt;
 use crate::value::{Elimination, Head, LiteralNode, Origin, Value};
-use crate::work::run::{Refusal, Wrong};
-
-type Rule<T> = Result<T, Refusal>;
+use crate::work::run::Rule;
+use crate::work::run::Wrong;
 
 /// A value to read, and its type where it is known.
 type Walked = (Value, Option<Value>);
@@ -237,96 +235,6 @@ impl<'s> Check<'s> {
         Ok(None)
     }
 
-    /// A call of a function the checker runs, at every argument, opened
-    /// with the checker's memory (`language/values.md`, Functions the
-    /// checker runs): its body, applied to the arguments, read to a value
-    /// form part by part while the checker runs, so that what its body
-    /// runs (an allocation, a read) is computed there and nowhere else.
-    /// What waits on the call is eliminated again. None where the neutral
-    /// is no such call. The value is one neutral's cell, so a check
-    /// computes it once. O(the steps of the run, and the nodes of the
-    /// value).
-    pub(crate) fn checked_call(&mut self, spine: &Spine) -> Result<Option<Stepped>, Wrong> {
-        let Some(DefinitionCalled {
-            at,
-            mention,
-            arguments,
-            ..
-        }) = self.definition_called(spine)
-        else {
-            return Ok(None);
-        };
-        if !self.state.runs_in_checker(&self.work, mention) {
-            return Ok(None);
-        }
-        let Some(Declaration::Definition { body, .. }) =
-            self.state.declaration(&self.work, mention.global())
-        else {
-            return Ok(None);
-        };
-        let outer = std::mem::replace(&mut self.checker, true);
-        let ran = (|| {
-            let function = self.state.evaluate(
-                &self.work,
-                mention.reading(),
-                body,
-                crate::value::Environment::EMPTY,
-            )?;
-            let value =
-                self.state
-                    .eliminate_value(&self.work, function, Elimination::Apply(arguments))?;
-            self.value_form(value)
-        })();
-        self.checker = outer;
-        Ok(Some(Stepped::given(at + 1, ran?)))
-    }
-
-    /// A value read to its weak head and each part it holds again, while
-    /// the checker runs: a constructor, a tuple and a list of value
-    /// forms. What stops stays as it is, for whoever reads it to say
-    /// where. O(the nodes of the value), nesting with it.
-    fn value_form(&mut self, value: Value) -> Result<Value, Wrong> {
-        self.nested(|check| check.value_form_here(value))
-    }
-
-    fn value_form_here(&mut self, value: Value) -> Result<Value, Wrong> {
-        self.state.step()?;
-        let value = self.weak_head(value)?;
-        let parts = |check: &mut Self, given: crate::value::Arguments| {
-            let mut parts = Vec::with_capacity(given.count() as usize);
-            for position in 0..given.count() {
-                let part = check
-                    .state
-                    .region()
-                    .value(given.start() + position)
-                    .ok_or(Wrong::Malformed)?;
-                parts.push(check.value_form(part)?);
-            }
-            Ok::<_, Wrong>(check.state.run_of(&parts))
-        };
-        Ok(match value {
-            Value::Rigid(rigid) => {
-                let node = self.state.region()[rigid];
-                match node.arguments() {
-                    Some(given) => {
-                        let arguments = parts(self, given)?;
-                        self.state.region_mut().rigid(crate::value::RigidNode::new(
-                            node.mention(),
-                            Some(arguments),
-                        ))
-                    }
-                    None => value,
-                }
-            }
-            Value::Tuple(tuple) => {
-                let fields = self.state.region()[tuple].fields();
-                let fields = parts(self, fields)?;
-                self.state.region_mut().tuple(fields)
-            }
-            _ => value,
-        })
-    }
-
     /// Pushes the parts a value holds in the program: each argument
     /// before `parameters`, which are types, and each field after them
     /// that is not held `ghost` by its binder, read off `telescope` where
@@ -335,7 +243,7 @@ impl<'s> Check<'s> {
         &mut self,
         work: &mut Vec<Walked>,
         parts: crate::value::Arguments,
-        mut telescope: Option<crate::typing::forms::Telescope>,
+        mut telescope: Option<crate::conversion::telescope::Telescope>,
         parameters: u32,
     ) -> Rule<()> {
         for at in 0..parts.count() {
@@ -517,93 +425,11 @@ impl<'s> Check<'s> {
 }
 
 impl<'s> Check<'s> {
-    /// Whether a binder of a type is chosen where a definition is
-    /// compiled with no `constant` written: its type is a sort, or a
-    /// family of types, a function type whose result is a sort
-    /// (`language/values.md`, Keys). O(the binders of the family).
-    pub(crate) fn chosen_at_compile_time(&mut self, type_: Value) -> Result<bool, Wrong> {
-        match self.weak_head(type_)? {
-            Value::Sort(..) => Ok(true),
-            Value::FunctionType(_) => {
-                let mut telescope = match self.telescope(type_) {
-                    Ok(telescope) => telescope,
-                    Err(Refusal::Stuck(_)) => return Ok(false),
-                    Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => return Err(wrong),
-                };
-                while telescope.given() < telescope.count() {
-                    self.bind(&mut telescope)?;
-                }
-                let result = self.result(&telescope)?;
-                Ok(matches!(self.weak_head(result)?, Value::Sort(..)))
-            }
-            _ => Ok(false),
-        }
-    }
-
-    /// Whether a function type of the closure has what is chosen at
-    /// compile time: a key, or a binder whose type is a sort or a family
-    /// of types. O(the binders, and those of each family).
-    pub(crate) fn chooses_at_compile_time(&mut self, closure: crate::value::Closure) -> Rule<bool> {
-        let mut telescope = self.telescope_of(closure)?;
-        while telescope.given() < telescope.count() {
-            if self.next_binder(&telescope)?.constant {
-                return Ok(true);
-            }
-            let type_ = self.parameter(&telescope)?;
-            if self.chosen_at_compile_time(type_)? {
-                return Ok(true);
-            }
-            self.bind(&mut telescope)?;
-        }
-        Ok(false)
-    }
-
-    /// Whether a type is a function type with what is chosen at compile
-    /// time (`chooses_at_compile_time`), for a driver that decides where
-    /// a function is compiled. O(the binders, and those of each family).
-    ///
-    /// # Errors
-    ///
-    /// At the bound of the check, or where the type cannot be read.
-    pub fn type_chooses_at_compile_time(&mut self, type_: Value) -> Result<bool, Wrong> {
-        match self.weak_head(type_)? {
-            Value::FunctionType(closure) => match self.chooses_at_compile_time(closure) {
-                Ok(chooses) => Ok(chooses),
-                Err(Refusal::Stuck(_)) => Ok(false),
-                Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => Err(wrong),
-            },
-            _ => Ok(false),
-        }
-    }
-
     /// Whether a value of a type holds a function type with what is
     /// chosen at compile time: the property of the walk of a type
     /// (`walk.rs`, `HoldsChosen`).
     pub(crate) fn holds_chosen(&mut self, type_: Value) -> Rule<bool> {
         self.walk(&mut crate::conversion::walk::HoldsChosen, type_)
-    }
-
-    /// Whether a value names one of the variables, as written; one that
-    /// waits on an unknown is not known to.
-    ///
-    /// # Errors
-    ///
-    /// At the bound of the check.
-    pub fn names_any(
-        &mut self,
-        value: Value,
-        locals: &[crate::value::Local],
-    ) -> Result<bool, Wrong> {
-        if locals.is_empty() {
-            return Ok(false);
-        }
-        let mut sought = |found: crate::conversion::mentions::Met| matches!(found, crate::conversion::mentions::Met::Local(met) if locals.contains(&met));
-        let mut walk = crate::conversion::mentions::Walk::new(&mut sought);
-        Ok(matches!(
-            self.mentions(&mut walk, value, false)?,
-            crate::conversion::mentions::Mentions::Somewhere
-                | crate::conversion::mentions::Mentions::UnderConstructors
-        ))
     }
 
     /// The variables a value names, as written, each once, in the order
@@ -626,27 +452,5 @@ impl<'s> Check<'s> {
         let mut walk = crate::conversion::mentions::Walk::new(&mut sought);
         self.mentions(&mut walk, value, false)?;
         Ok(named)
-    }
-}
-
-impl<'s> Check<'s> {
-    /// The positions of the keys among the binders of a telescope not
-    /// given yet, counted from the first of them. O(the binders).
-    pub(crate) fn keys(
-        &self,
-        telescope: &crate::typing::forms::Telescope,
-    ) -> Result<Vec<u32>, Wrong> {
-        let node = self.state.region()[telescope.closure()];
-        let mut keys = Vec::new();
-        for position in telescope.given()..telescope.count() {
-            if self
-                .state
-                .binder(&self.work, node, position as usize)?
-                .constant
-            {
-                keys.push(position - telescope.given());
-            }
-        }
-        Ok(keys)
     }
 }

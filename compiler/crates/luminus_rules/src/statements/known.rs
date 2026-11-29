@@ -20,16 +20,13 @@ use crate::enumerations::IntegerForm;
 use std::sync::Arc;
 
 use luminus_terms::{
-    Block, Class, Declaration, Instruction, Judgment, Known, Member, Memory, NumberOf, Operation,
-    Read, Stating, Table, Target, Term,
+    Class, Declaration, Instruction, Judgment, Known, Member, Memory, NumberOf, Operation, Read,
+    Stating, Table, Target, Term,
 };
 
 use crate::check::Check;
 use crate::conversion::class::Held;
 use crate::conversion::layout_node::{LayoutField, LayoutNode, ScalarKind};
-
-/// A known name applied: the name, and its arguments.
-pub type KnownApplied = (Known, Vec<Value>);
 
 /// The mention a block states it read beside its terms, by the role a
 /// rule asks for and the member that role names (`Known::stating`), the
@@ -39,33 +36,11 @@ pub(crate) type StatedReads = luminus_structures::Map<
     (Stating, Option<crate::work::rules_in_force::Symbol>),
     (Term, crate::work::rules_in_force::Symbol),
 >;
-use crate::value::{Arguments, Environment, Global, Head, Instance, RigidNode, Value};
+use crate::value::{Arguments, Global, RigidNode, Value};
+use crate::work::run::Rule;
 use crate::work::run::{Refusal, Wrong};
 
-type Rule<T> = Result<T, Refusal>;
-
-/// A member the block in work states it read, and its mention evaluated
-/// (`Check::stated_mention`).
-type StatedMention = (Global, Value);
-
-/// The premises of an instance at a former's arguments, in order.
-pub(crate) type Premises = Vec<Premise>;
-
-/// A premise of an instance of a judgment at its arguments: a judgment at
-/// a type, which the walk asks there, or any other proposition, a fact
-/// whoever runs the walk holds (`judgment.rs`, `FactAsked`).
-#[derive(Clone, Copy, Debug)]
-pub(crate) enum Premise {
-    Judged(Judgment, Value),
-    Fact(Value),
-}
-
 impl<'s> Check<'s> {
-    /// The known name a member is stated to be. O(1).
-    pub(crate) fn known_name(&self, global: Global) -> Option<Known> {
-        self.state.known(&self.work, global)
-    }
-
     /// Whether a type is the `Unit` the rules know: what a function with
     /// no `->` gives, and the type of a block with no value where
     /// nothing is expected of it (`language/syntax.md`, Functions,
@@ -85,22 +60,6 @@ impl<'s> Check<'s> {
                 None => Ok(false),
             },
         }
-    }
-
-    /// The name the rules know that the former at the head of a type is
-    /// stated to be; none for any other type. O(1) past the head.
-    ///
-    /// # Errors
-    ///
-    /// At the bound of the check.
-    pub fn known_head(&mut self, type_: Value) -> Result<Option<Known>, Wrong> {
-        Ok(match self.weak_head(type_)? {
-            Value::Rigid(rigid) => {
-                let node = self.state.region()[rigid];
-                self.known_name(node.global())
-            }
-            _ => None,
-        })
     }
 
     /// Whether a member is an instance of `judgment` at `former`
@@ -242,28 +201,6 @@ impl<'s> Check<'s> {
         Ok(true)
     }
 
-    /// The place of the part of a former, and its type: its first binder
-    /// of the known `Part`, which the search reads as the part of a token
-    /// too. O(the binders).
-    ///
-    /// # Errors
-    ///
-    /// The bound of the check.
-    pub(crate) fn part_binder(&mut self, declared: Value) -> Rule<Option<(u32, Value)>> {
-        if !matches!(self.weak_head(declared)?, Value::FunctionType(_)) {
-            return Ok(None);
-        }
-        let mut telescope = self.telescope(declared)?;
-        while telescope.given() < telescope.count() {
-            let binder = self.parameter(&telescope)?;
-            if self.known_head(binder)? == Some(Known::Part) {
-                return Ok(Some((telescope.given(), binder)));
-            }
-            self.bind(&mut telescope)?;
-        }
-        Ok(None)
-    }
-
     /// The family of a type `Fractional(family)`, where its head is stated
     /// `Known::Fractional`. O(1) past its weak head.
     fn fractional_family(&mut self, type_: Value) -> Result<Option<Value>, Wrong> {
@@ -272,44 +209,6 @@ impl<'s> Check<'s> {
         };
         let node = self.state.region()[rigid];
         if self.known_name(node.global()) != Some(Known::Fractional) {
-            return Ok(None);
-        }
-        let arguments = node.arguments().unwrap_or(crate::value::Arguments::NONE);
-        if arguments.count() != 1 {
-            return Ok(None);
-        }
-        Ok(Some(self.argument_at(arguments, 0)?))
-    }
-
-    /// The family of a type `Divisible(family)`, where its head is stated
-    /// `Known::Divisible`. O(1) past its weak head.
-    pub(crate) fn divisible_family(&mut self, type_: Value) -> Result<Option<Value>, Wrong> {
-        let Value::Rigid(rigid) = self.weak_head(type_)? else {
-            return Ok(None);
-        };
-        let node = self.state.region()[rigid];
-        if self.known_name(node.global()) != Some(Known::Divisible) {
-            return Ok(None);
-        }
-        let arguments = node.arguments().unwrap_or(crate::value::Arguments::NONE);
-        if arguments.count() != 1 {
-            return Ok(None);
-        }
-        Ok(Some(self.argument_at(arguments, 0)?))
-    }
-
-    /// The family of a type `Shelled(family)`, where its head is stated
-    /// `Known::Shelled`. O(1) past its weak head.
-    ///
-    /// # Errors
-    ///
-    /// The bound of the check.
-    pub fn shelled_family(&mut self, type_: Value) -> Result<Option<Value>, Wrong> {
-        let Value::Rigid(rigid) = self.weak_head(type_)? else {
-            return Ok(None);
-        };
-        let node = self.state.region()[rigid];
-        if self.known_name(node.global()) != Some(Known::Shelled) {
             return Ok(None);
         }
         let arguments = node.arguments().unwrap_or(crate::value::Arguments::NONE);
@@ -494,239 +393,6 @@ impl<'s> Check<'s> {
         Ok(true)
     }
 
-    /// The premises of the instance of `judgment` at the declared former a
-    /// type is, at its arguments: each judgment its instance asks, and
-    /// the type it asks it of (`Known::Instance`, whose shape gives the
-    /// former's binders first, so the instance is applied to the
-    /// arguments as they stand). None where the block states no instance:
-    /// the former does not have the property. A former of the block in
-    /// work has none, since no block before it can declare one. O(the
-    /// binders of the instance), past evaluating its mention.
-    ///
-    /// # Errors
-    ///
-    /// `NoRule` where the block states another member, `Malformed` where
-    /// the instance is not of that shape, and the bound of the check.
-    pub(crate) fn instance_premises(
-        &mut self,
-        judgment: Judgment,
-        node: RigidNode,
-    ) -> Rule<Option<Premises>> {
-        let former = node.global();
-        let Some(block) = self.state.block_of(former) else {
-            return Ok(None);
-        };
-        let Some((_, instance)) =
-            self.stated_mention(Stating::Instance(judgment), Some((block, former.member())))?
-        else {
-            return Ok(None);
-        };
-        // Its type at the reading the block states it read it under.
-        let mention = match instance {
-            Value::Rigid(rigid) => self.state.region()[rigid].mention(),
-            Value::Neutral(neutral) => match self.state.region()[neutral].head() {
-                Head::Member(rigid) => self.state.region()[rigid].mention(),
-                Head::Definition(mention) => mention,
-                _ => return Err(Wrong::Malformed.into()),
-            },
-            _ => return Err(Wrong::Malformed.into()),
-        };
-        let type_ = self.state.declared_type(&self.work, mention)?;
-        let arguments = node.arguments().unwrap_or(crate::value::Arguments::NONE);
-        // The instance of `Splits` is of `Fractional`, over the former's
-        // binders but its part (`is_instance`).
-        let part = match judgment {
-            Judgment::Splits => {
-                let declared = self.state.type_by_rule(&self.work, former)?;
-                self.part_binder(declared)?
-                    .map(|(position, _)| position as usize)
-            }
-            _ => None,
-        };
-        let mut premises = Vec::new();
-        if self.judgment_goal(type_)?.is_none()
-            && let Value::FunctionType(_) = self.weak_head(type_)?
-        {
-            let mut telescope = self.telescope(type_)?;
-            for position in 0..arguments.count() {
-                if Some(position as usize) == part {
-                    continue;
-                }
-                let argument = self.argument_at(arguments, position)?;
-                self.give(&mut telescope, argument)?;
-            }
-            while telescope.given() < telescope.count() {
-                let premise = self.parameter(&telescope)?;
-                premises.push(match self.judgment_goal(premise)? {
-                    Some((judgment, part)) => Premise::Judged(judgment, part),
-                    None => Premise::Fact(premise),
-                });
-                self.bind(&mut telescope)?;
-            }
-        } else if arguments.count() > u32::from(part.is_some()) {
-            return Err(Wrong::Malformed.into());
-        }
-        Ok(Some(premises))
-    }
-
-    /// Whether a member is stated to be `known`, companions aside.
-    pub(crate) fn is_known(&self, global: Global, known: fn(Known) -> bool) -> bool {
-        self.known_name(global).is_some_and(known)
-    }
-
-    /// The operation of a number system a member is stated to be, and
-    /// the name its system is stated to be. O(1).
-    ///
-    /// # Errors
-    ///
-    /// Where the block names its system wrongly.
-    pub(crate) fn operation_of(
-        &mut self,
-        global: Global,
-    ) -> Result<Option<(Operation, Option<Known>)>, Wrong> {
-        let Some(Known::Operation { operation, of }) = self.known_name(global) else {
-            return Ok(None);
-        };
-        let of = self.companion(global, of)?;
-        Ok(Some((operation, self.known_name(of))))
-    }
-
-    /// The member a known name names beside itself: `target` is written
-    /// in the block of `of`.
-    pub(crate) fn companion(&mut self, of: Global, target: Target) -> Result<Global, Wrong> {
-        Ok(self.state.companion(&self.work, of, target)?)
-    }
-
-    /// The member the block in work states it read beside its terms in
-    /// the role `stating` of the member `member` of `block`, and its
-    /// mention evaluated, checked to be stated that role of that member,
-    /// so whoever gave it is taken on trust in nothing. None where there
-    /// is no such mention. O(1) past evaluating the
-    /// mention.
-    ///
-    /// # Errors
-    ///
-    /// `NoRule` where the mention is of a member of another role or that
-    /// names another member, and the bound of the check.
-    pub(crate) fn stated_mention(
-        &mut self,
-        stating: Stating,
-        named: Option<(&'s Arc<Block>, Member)>,
-    ) -> Result<Option<StatedMention>, Wrong> {
-        let value = match self.stated_read(stating, named)? {
-            None => return Ok(None),
-            Some(mention) => self.evaluate(mention, Environment::EMPTY)?,
-        };
-        // A member alone: a definition waits as its head until opened.
-        let found = match value {
-            Value::Rigid(rigid) => self.state.region()[rigid].global(),
-            Value::Neutral(neutral) => {
-                let node = self.state.region()[neutral];
-                match (node.head(), node.elimination(), node.of()) {
-                    (Head::Member(rigid), None, _) => self.state.region()[rigid].global(),
-                    (Head::Definition(mention), None, None) => mention.global(),
-                    _ => return Err(Wrong::NoRule),
-                }
-            }
-            _ => return Err(Wrong::NoRule),
-        };
-        let names = match stating {
-            Stating::Rule => Some(found),
-            _ => match self.known_name(found).and_then(Known::stating) {
-                Some((stated, Some(target))) if stated == stating => {
-                    Some(self.companion(found, target)?)
-                }
-                Some((stated, None)) if stated == stating => None,
-                _ => return Err(Wrong::NoRule),
-            },
-        };
-        let same = match (names, named) {
-            (Some(names), Some((block, member))) => {
-                self.state
-                    .block_of(names)
-                    .is_some_and(|of| Arc::ptr_eq(of, block))
-                    && names.member() == member
-            }
-            (None, None) => true,
-            _ => false,
-        };
-        if !same {
-            return Err(Wrong::NoRule);
-        }
-        Ok(Some((found, value)))
-    }
-
-    /// The member the block in work read in the role `stating` of
-    /// `named`. It is the one its row answers (`stated.rs`), from the rows
-    /// the driver gives; a rule's lemma names itself. The mention is
-    /// written once a member, at a site of its own where its block has
-    /// levels, and the admission refuses a block that states another
-    /// member than a row it asked answers (`Admissions::admit_block`).
-    /// O(1) expected.
-    fn stated_read(
-        &mut self,
-        stating: Stating,
-        named: Option<(&'s Arc<Block>, Member)>,
-    ) -> Result<Option<Term>, Wrong> {
-        let member = match (stating, named) {
-            (Stating::Rule, named) => named,
-            _ => self.stated_row(crate::work::stated::StatedRow::stating(stating, named)),
-        };
-        let Some((block, member)) = member else {
-            return Ok(None);
-        };
-        if let Some(mention) = self.work.stated_read(block, member) {
-            return Ok(Some(mention));
-        }
-        let site = match block.has_levels() {
-            true => Some(self.new_site()?),
-            false => None,
-        };
-        Ok(Some(self.work.state_read(block, member, site)))
-    }
-
-    /// The member a row answers, a known name alone, applied to values,
-    /// for a run that writes: `Content(held)` and `List(content)`, the
-    /// type of the cells of an array of an unknown, which the run writes
-    /// into terms, so the mention has a site of its own where its block
-    /// has levels. The member is checked to be stated `known`. None
-    /// where no member answers. The binders these
-    /// take are types, so the application is the raw one, as the rules
-    /// apply what they built. O(the values), past evaluating the mention.
-    ///
-    /// # Errors
-    ///
-    /// `NoRule` where the member answers the row and is not stated
-    /// `known`, and the bound of the check.
-    pub(crate) fn library_applied(
-        &mut self,
-        row: crate::work::stated::StatedRow,
-        known: Known,
-        values: &[Value],
-    ) -> Result<Option<Value>, Wrong> {
-        let Some((block, member)) = self.stated_row(row) else {
-            return Ok(None);
-        };
-        if block.known(member) != Some(known) {
-            return Err(Wrong::NoRule);
-        }
-        let site = match block.has_levels() {
-            true => Some(self.new_site()?),
-            false => None,
-        };
-        let target = self.work.import_at(block, member, site);
-        let root = self.state.root();
-        let mention = self.state.mention(&self.work, root, target, site)?;
-        Ok(Some(self.applied_to(mention, values)?))
-    }
-
-    /// A known former alone, as a value: the mention of it by a rule,
-    /// read under the reading `at` (`State::unsited`).
-    pub(crate) fn known_value(&mut self, global: Global, at: Instance) -> Result<Value, Wrong> {
-        let mention = self.state.unsited(global, at)?;
-        Ok(Value::Rigid(self.state.rigid_member(mention)))
-    }
-
     /// Checks that a member of the block in work has the shape of the
     /// known name it is stated to be; a member that states none stands.
     ///
@@ -815,10 +481,10 @@ impl<'s> Check<'s> {
             Known::Allocates => self.is_allocator(global)?,
             Known::StaticAddress => self.is_static_address(global)?,
             Known::AtOffset => {
-                self.is_address_at_offset(global, crate::typing::cells::AT_OFFSET_BINDERS)?
+                self.is_address_at_offset(global, crate::conversion::addresses::AT_OFFSET_BINDERS)?
             }
             Known::Retype => {
-                self.is_address_at_offset(global, crate::typing::cells::RETYPE_BINDERS)?
+                self.is_address_at_offset(global, crate::conversion::addresses::RETYPE_BINDERS)?
             }
             Known::Outer => self.is_outer(global)?,
             Known::Packing { packs, unaligned } => {
@@ -926,7 +592,7 @@ impl<'s> Check<'s> {
     fn stated_operation(&mut self, global: Global, operation: Operation, of: Global) -> Rule<bool> {
         Ok(match self.known_name(of) {
             Some(Known::Natural)
-                if crate::typing::numbers::computed_operands(operation).is_some() =>
+                if luminus_values::numbers::computed_operands(operation).is_some() =>
             {
                 // The definition alone answers for its equations.
                 let computing = self.state.compute(false);
@@ -1039,7 +705,7 @@ impl<'s> Check<'s> {
         ) {
             return Ok(false);
         }
-        let Some((_, operands)) = crate::typing::numbers::computed_operands(operation) else {
+        let Some((_, operands)) = luminus_values::numbers::computed_operands(operation) else {
             return Ok(false);
         };
         let Some((types, _, result)) = self.opened_binders(type_, operands)? else {
@@ -1554,73 +1220,6 @@ impl<'s> Check<'s> {
             }
         }
         Ok(marks == 1 && self.known_head(result)? == Some(Known::Unit))
-    }
-
-    /// Whether a type holds the mark of a cell in the frame: the property
-    /// of the walk of a type (`walk.rs`, `Holds`).
-    pub(crate) fn holds_frame(&mut self, type_: Value) -> Rule<bool> {
-        self.walk(
-            &mut crate::conversion::walk::Holds(crate::conversion::walk::Sought::Frame),
-            type_,
-        )
-    }
-
-    /// The instruction of the target a callee is, where it is one, with
-    /// the address a sequential one is given (`Known::Instruction`). O(1).
-    pub(crate) fn instruction(
-        &mut self,
-        function: Value,
-        telescope: &crate::typing::forms::Telescope,
-    ) -> Result<Option<crate::count::log::Instructed>, Wrong> {
-        let Value::Rigid(rigid) = self.state.force(&self.work, function)? else {
-            return Ok(None);
-        };
-        let global = self.state.region()[rigid].global();
-        let Some(Known::Instruction(instruction)) = self.known_name(global) else {
-            return Ok(None);
-        };
-        let at = match instruction {
-            Instruction::Sequential { at } => {
-                let given = self.given(telescope);
-                (u32::from(at) < given.count())
-                    .then(|| self.state.region().value(given.start() + u32::from(at)))
-                    .flatten()
-            }
-            Instruction::Value | Instruction::Atomic => None,
-        };
-        Ok(Some((instruction, at)))
-    }
-
-    /// Whether a type holds the token of an invariant that is open, which
-    /// only tracked functions pass on (`walk.rs`, `Holds`).
-    pub(crate) fn holds_opened(&mut self, type_: Value) -> Rule<bool> {
-        self.walk(
-            &mut crate::conversion::walk::Holds(crate::conversion::walk::Sought::Opened),
-            type_,
-        )
-    }
-
-    /// The known name at the weak head of a value, with its arguments;
-    /// none for a value that is no known name applied.
-    pub fn known_applied(&mut self, value: Value) -> Result<Option<KnownApplied>, Wrong> {
-        let Value::Rigid(rigid) = self.weak_head(value)? else {
-            return Ok(None);
-        };
-        let rigid = self.state.region()[rigid];
-        let Some(known) = self.known_name(rigid.global()) else {
-            return Ok(None);
-        };
-        let given = rigid.arguments().unwrap_or(crate::value::Arguments::NONE);
-        let mut arguments = Vec::with_capacity(given.count() as usize);
-        for position in 0..given.count() {
-            arguments.push(
-                self.state
-                    .region()
-                    .value(given.start() + position)
-                    .ok_or(Wrong::Malformed)?,
-            );
-        }
-        Ok(Some((known, arguments)))
     }
 
     /// A `type` of no binder whose constructors, that many, have no
@@ -2160,39 +1759,6 @@ impl<'s> Check<'s> {
             Some(table) => self.is_in_table(global, table, &binders),
             None => Ok(true),
         }
-    }
-
-    /// Whether a type is a `type` of two constructors, the first of no
-    /// field and the second of one `Natural`: the bound of a mask.
-    pub(crate) fn is_bound(&mut self, type_: Value) -> Rule<bool> {
-        let Value::Rigid(rigid) = self.weak_head(type_)? else {
-            return Ok(false);
-        };
-        let node = self.state.region()[rigid];
-        if !matches!(
-            self.state.declaration(&self.work, node.global()),
-            Some(Declaration::Former { .. })
-        ) {
-            return Ok(false);
-        }
-        let constructors = self.state.constructor_mentions(&self.work, node.mention());
-        let [above, at] = constructors[..] else {
-            return Ok(false);
-        };
-        let (above, _) = self.fields_of(node, above)?;
-        if above.is_some_and(|telescope| telescope.given() < telescope.count()) {
-            return Ok(false);
-        }
-        let (Some(mut at), _) = self.fields_of(node, at)? else {
-            return Ok(false);
-        };
-        if at.count() - at.given() != 1 {
-            return Ok(false);
-        }
-        let field = self.parameter(&at)?;
-        let natural = self.known_head(field)? == Some(Known::Natural);
-        self.bind(&mut at)?;
-        Ok(natural)
     }
 
     /// Whether a member is a declared function of a type and a value of

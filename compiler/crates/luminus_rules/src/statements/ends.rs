@@ -46,21 +46,23 @@ use luminus_terms::{Block, Class, Declaration, Holds, Member, Read, Site, Term, 
 
 use crate::check::Check;
 use crate::conversion::class::TypeClass;
+use crate::conversion::telescope::Telescope;
 use crate::count::action::Reason;
-use crate::count::log::{Fault, Spot};
+use crate::count::log::Fault;
 use crate::statements::admitted::{Admissions, Refused, Shown};
 use crate::statements::copies::{CopiesWalked, Cycles};
-use crate::typing::entries::Made;
-use crate::typing::forms::{Fields, Telescope};
+use crate::typing::forms::Fields;
 use crate::typing::holds::HoldsQuestion;
 use crate::typing::owed::Unmet;
+use crate::typing::quote::{Escape, Target};
 use crate::typing::termination::CycleMention;
 use crate::typing::typed::Typed;
 use crate::value::{Environment, Local, Region, Value};
 use crate::work::builder::{NotFrozen, Writer};
+use crate::work::entries::Made;
+use crate::work::run::Spot;
 use crate::work::run::{Refusal, Wrong};
 use crate::work::stated::StatedRow;
-use crate::writer::quote::{Escape, Target};
 
 /// What the statements that ended logged, kept until the block ends.
 #[derive(Default)]
@@ -844,7 +846,7 @@ macro_rules! reads_of {
         }
         fn quote_settled(&mut self, value: Value, target: Target) -> Result<Term, Escape> {
             let $check = self;
-            crate::writer::quote::quote_settled($unique, value, target)
+            crate::typing::quote::quote_settled($unique, value, target)
         }
         fn class_of(&mut self, type_: Value) -> Result<TypeClass, Refusal> {
             let $check = self;

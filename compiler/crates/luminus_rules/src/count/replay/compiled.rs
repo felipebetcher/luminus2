@@ -38,9 +38,19 @@
 use super::{Analysis, At, Entered, Paths, Rule};
 use crate::check::Check;
 use crate::conversion::class::Held;
-use crate::count::log::{Event, FaultKind};
+use crate::count::log::Event;
+use crate::value::Head;
+use crate::value::Mention;
 use crate::value::{Origin, RigidNode, Value};
+use crate::work::run::FaultKind;
+use crate::work::run::Refusal;
+use crate::work::run::Spot;
 use crate::work::run::Wrong;
+use luminus_terms::Declaration;
+use luminus_terms::Form;
+use luminus_terms::Kind;
+use luminus_terms::Kinded;
+use luminus_terms::Term;
 
 pub(super) struct Compiled {
     /// The member `layout`, once asked: none where the run has none, and
@@ -57,9 +67,9 @@ enum Owed {
     Layout {
         type_: Value,
         local: Option<crate::value::Local>,
-        place: crate::count::log::Spot,
+        place: crate::work::run::Spot,
     },
-    Copy(crate::statements::copies::Demanded),
+    Copy(crate::count::replay::compiled::Demanded),
 }
 
 impl Compiled {
@@ -143,7 +153,7 @@ impl<'s> Analysis<'s> for Compiled {
         check: &mut Check<'s>,
         paths: &Paths,
         type_: Value,
-        place: crate::count::log::Spot,
+        place: crate::work::run::Spot,
     ) -> Rule<()> {
         if !paths.runs() || paths.tracked() || paths.checked() {
             return Ok(());
@@ -225,4 +235,181 @@ impl<'s> Analysis<'s> for Compiled {
         }
         Ok(())
     }
+}
+
+impl<'s> Check<'s> {
+    /// The copy a call demands: its callee a definition whose function
+    /// runs and has instance binders, and each argument of an instance
+    /// binder a value form. None for any other call.
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check, and for a value no typed term has.
+    pub(crate) fn demanded(
+        &mut self,
+        function: Value,
+        arguments: &[Value],
+    ) -> Result<Option<Copy>, Wrong> {
+        let mention = match self.definition_named(function)? {
+            Some(mention) => mention,
+            // A declared function crosses at the values it is given.
+            None => match self.state.force(&self.work, function)? {
+                Value::Rigid(rigid)
+                    if self.state.region()[rigid].arguments().is_none()
+                        && matches!(
+                            self.state
+                                .declaration(&self.work, self.state.region()[rigid].global()),
+                            Some(Declaration::External { .. })
+                        ) =>
+                {
+                    self.state.region()[rigid].mention()
+                }
+                _ => return Ok(None),
+            },
+        };
+        let external = matches!(
+            self.state.declaration(&self.work, mention.global()),
+            Some(Declaration::External { .. })
+        );
+        if !external && self.runs(mention)?.is_none() {
+            return Ok(None);
+        }
+        let type_ = self.state.declared_type(&self.work, mention)?;
+        let Value::FunctionType(closure) = self.weak_head(type_)? else {
+            return Ok(None);
+        };
+        let mut telescope = self.telescope_of(closure)?;
+        let mut values = Vec::with_capacity(arguments.len());
+        let mut any = false;
+        for &argument in arguments {
+            if telescope.given() >= telescope.count() {
+                return Ok(None);
+            }
+            let binder = self.next_binder(&telescope)?;
+            let type_ = self.parameter(&telescope)?;
+            if binder.constant || self.chosen_at_compile_time(type_)? {
+                match self.stuck_at(argument, Some(type_)) {
+                    Ok(None) if !self.names_a_constant(argument)? => {}
+                    Ok(_) => return Ok(None),
+                    Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => return Err(wrong),
+                    Err(Refusal::Stuck(_)) => return Ok(None),
+                }
+                values.push(Some(argument));
+                any = true;
+            } else {
+                values.push(None);
+            }
+            self.give(&mut telescope, argument)?;
+        }
+        Ok(any.then_some(Copy { mention, values }))
+    }
+
+    /// The definition a function value names, with no argument given.
+    pub(crate) fn definition_named(&mut self, function: Value) -> Result<Option<Mention>, Wrong> {
+        // As written: its head opened would be the function it is.
+        Ok(match self.state.force(&self.work, function)? {
+            Value::Neutral(neutral) => {
+                let node = self.state.region()[neutral];
+                match (node.head(), node.elimination()) {
+                    (Head::Definition(mention), None) => Some(mention),
+                    _ => None,
+                }
+            }
+            _ => None,
+        })
+    }
+
+    /// The body of a definition whose value is a function that runs.
+    pub(crate) fn runs(&mut self, mention: Mention) -> Result<Option<Term>, Wrong> {
+        let Some(Declaration::Definition { body, .. }) =
+            self.state.declaration(&self.work, mention.global())
+        else {
+            return Ok(None);
+        };
+        Ok(matches!(
+            self.state.form(&self.work, mention.reading(), body),
+            Form::Function {
+                kind: Kinded::Is(Kind::Runs),
+                ..
+            }
+        )
+        .then_some(body))
+    }
+
+    /// Whether a type that a binder in the program holds has a layout:
+    /// laid out, or stuck only at constants of the definition in work,
+    /// which each copy gives values (`language/compilation.md`, Layout).
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check.
+    pub(crate) fn has_layout(&mut self, layout: RigidNode, type_: Value) -> Result<bool, Wrong> {
+        let Some(words) = self.layout_words(layout)? else {
+            return Ok(true);
+        };
+        let outer = self
+            .layout_stuck
+            .replace(crate::conversion::layout::Stuck::default());
+        let laid = self.laid(words, type_, &mut Vec::new());
+        let stuck = std::mem::replace(&mut self.layout_stuck, outer).unwrap_or_default();
+        if laid?.is_some() {
+            return Ok(true);
+        }
+        // Stuck only where what it read waits on a constant.
+        if stuck.at.is_empty() {
+            return Ok(false);
+        }
+        for value in stuck.at {
+            if !self.waits_on_constant(value)? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    /// Whether a value that is not known waits on a constant of the
+    /// definition in work, which each copy gives a value: it is one, or
+    /// its head is one (a call through a key, a `match` on one), or it is
+    /// a call that does not unfold, a former or a tuple type, and names
+    /// one. O(the value).
+    fn waits_on_constant(&mut self, value: Value) -> Result<bool, Wrong> {
+        Ok(match self.weak_head(value)? {
+            Value::Local(local) => self.is_constant(local),
+            Value::Neutral(neutral) => {
+                let mut at = neutral;
+                while let Some(of) = self.state.region()[at].of() {
+                    at = of;
+                }
+                match self.state.region()[at].head() {
+                    Head::Local(local) => self.is_constant(local),
+                    Head::Definition(_) | Head::Member(_) => self.names_a_constant(value)?,
+                    _ => false,
+                }
+            }
+            // A former at arguments that are not known, as a fixed
+            // integer of a sign that is a key, and a tuple type whose
+            // fields are.
+            Value::Rigid(_) | Value::TupleType(_) => self.names_a_constant(value)?,
+            _ => false,
+        })
+    }
+
+    /// Whether a value names a constant of the definition in work, which
+    /// only a copy of it gives a value.
+    fn names_a_constant(&mut self, value: Value) -> Result<bool, Wrong> {
+        let named = self.locals_named(value)?;
+        Ok(named.into_iter().any(|local| self.is_constant(local)))
+    }
+}
+
+/// A copy a call demanded: the copy, the member whose body holds the
+/// call, and the place of the call.
+pub type Demanded = (Copy, Option<luminus_terms::Member>, Spot);
+
+/// A copy: a definition that runs, and the value of each of its instance
+/// binders, by position; none for a binder that is not one.
+#[derive(Clone, Debug)]
+pub struct Copy {
+    pub(crate) mention: Mention,
+    pub(crate) values: Vec<Option<Value>>,
 }

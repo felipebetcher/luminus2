@@ -14,9 +14,9 @@ use luminus_structures::natural;
 use luminus_terms::{Declaration, Known};
 
 use crate::check::Check;
-use crate::typing::numbers::Layer;
 use crate::value::{LiteralNode, Value};
 use crate::work::run::Wrong;
+use luminus_values::numbers::Layer;
 
 /// Two numbers read as natural forms (`natural_form`) once the lesser
 /// of their closed parts is dropped from both, which is injectivity of

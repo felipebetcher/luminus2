@@ -1,0 +1,28 @@
+//! Whether a type holds the mark of a cell (`Frame`) or an opened value,
+//! as properties of the walk of a type.
+//!
+//! Time: what the walk costs (`conversion/walk.rs`). Space: its memo.
+
+use crate::check::Check;
+use crate::value::Value;
+use crate::work::run::Rule;
+
+impl<'s> Check<'s> {
+    /// Whether a type holds the mark of a cell in the frame: the property
+    /// of the walk of a type (`walk.rs`, `Holds`).
+    pub(crate) fn holds_frame(&mut self, type_: Value) -> Rule<bool> {
+        self.walk(
+            &mut crate::conversion::walk::Holds(crate::conversion::walk::Sought::Frame),
+            type_,
+        )
+    }
+
+    /// Whether a type holds the token of an invariant that is open, which
+    /// only tracked functions pass on (`walk.rs`, `Holds`).
+    pub(crate) fn holds_opened(&mut self, type_: Value) -> Rule<bool> {
+        self.walk(
+            &mut crate::conversion::walk::Holds(crate::conversion::walk::Sought::Opened),
+            type_,
+        )
+    }
+}

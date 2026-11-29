@@ -31,9 +31,8 @@ use crate::check::Check;
 use crate::conversion::walk::{Asked, Kept, Part, Property, Shape};
 use crate::value::{Mention, RigidNode, Value};
 use crate::work::run::Refusal;
+use crate::work::run::Rule;
 use luminus_terms::Polarity;
-
-type Rule<T> = Result<T, Refusal>;
 
 /// Whether a value of a type can be built.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]

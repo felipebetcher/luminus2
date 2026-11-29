@@ -24,10 +24,9 @@ use luminus_terms::Kind;
 
 use crate::check::Check;
 use crate::conversion::judgment::{JudgedFacts, Judgment, Premises};
-use crate::count::log::{Capture, FaultKind};
-use crate::work::run::Refusal;
-
-type Rule<T> = Result<T, Refusal>;
+use crate::count::log::Capture;
+use crate::work::run::FaultKind;
+use crate::work::run::Rule;
 
 impl<'s> Check<'s> {
     /// Judges what the lambdas of the member captured, each a fault where

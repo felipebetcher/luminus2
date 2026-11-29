@@ -152,20 +152,23 @@ use luminus_terms::{Binder, Class, Declaration, Kind, Known, Term};
 
 use crate::check::Check;
 use crate::conversion::class::Held;
-use crate::conversion::undecided::{Compared, GoesOn, Waiting};
-use crate::count::action::{Leaned, Verdict};
-use crate::count::log::Spot;
-use crate::count::log::{
-    Computes, Entry, FaultKind, Given, Obligation, Raised, Subject, SubjectKind,
-};
-use crate::typing::forms::{Record, Telescope};
+use crate::conversion::telescope::Record;
+use crate::conversion::telescope::Telescope;
+use crate::count::log::{Computes, Entry, Given, Obligation, Raised, Subject, SubjectKind};
 use crate::typing::holds::Holding;
-use crate::typing::typed::{Expected, Fresh, Typed};
+use crate::typing::shape::DefaultShape;
+use crate::typing::typed::{Expected, Typed};
+use crate::typing::waiting::Compared;
+use crate::typing::waiting::GoesOn;
+use crate::typing::waiting::Waiting;
 use crate::value::Value;
+use crate::work::builder::Fresh;
+use crate::work::entries::Leaned;
+use crate::work::entries::Verdict;
+use crate::work::run::FaultKind;
+use crate::work::run::Rule;
+use crate::work::run::Spot;
 use crate::work::run::{Refusal, Wrong};
-use crate::writer::shape::DefaultShape;
-
-type Rule<T> = Result<T, Refusal>;
 
 /// A binder of a call, of a constructor or of a tuple, as its rule asks
 /// the driver for its argument.
@@ -551,7 +554,7 @@ impl GoesOn for CallWaits {
     }
 }
 
-impl crate::conversion::undecided::sealed::Sealed for CallWaits {}
+impl crate::typing::waiting::sealed::Sealed for CallWaits {}
 
 impl<'s> Call {
     /// The rule over the binders of a telescope that have no value, from
@@ -855,7 +858,8 @@ impl<'s> Function {
             && check.chooses_at_compile_time(telescope.closure())?
         {
             let arguments = check.given(telescope);
-            check.copy_called(function, arguments);
+            let member = check.member_in_work().map(|(member, _)| member);
+            check.copy_called(function, arguments, member);
         }
         if let Some(mention) = in_cycle {
             let arguments = check.given(telescope);
@@ -1166,54 +1170,6 @@ impl<'s> Check<'s> {
         Ok(instances.into())
     }
 
-    /// The type of a call of `function` whose binders `telescope` was
-    /// given: its result, or the address of the record for `outer`. The
-    /// rule of a call and whoever reads the type of a call that waits
-    /// (`type_of_waiting`) read it here.
-    ///
-    /// # Errors
-    ///
-    /// `NotAFieldAddress` where `outer` is given no address of a field.
-    pub(crate) fn call_result(&mut self, function: Value, telescope: &Telescope) -> Rule<Value> {
-        match self.outer_result(function, telescope)? {
-            Some(result) => Ok(result),
-            None => Ok(self.result(telescope)?),
-        }
-    }
-
-    /// The type of a call of the member stated `outer`
-    /// (`language/memory.md`, The record of a field): the type of the
-    /// address `r` whose field its `field` is, in normal form, a `Pointer`
-    /// of the record; none for a call of any other member. O(1) beside
-    /// reading `field` to its weak head.
-    ///
-    /// # Errors
-    ///
-    /// `NotAFieldAddress` where `field` is no address of a field.
-    fn outer_result(&mut self, function: Value, telescope: &Telescope) -> Rule<Option<Value>> {
-        let Value::Rigid(rigid) = self.state.force(&self.work, function)? else {
-            return Ok(None);
-        };
-        let global = self.state.region()[rigid].global();
-        if self.known_name(global) != Some(Known::Outer) {
-            return Ok(None);
-        }
-        let given = self.given(telescope);
-        let field = self
-            .state
-            .region()
-            .value(given.start() + 2)
-            .ok_or(Wrong::Malformed)?;
-        let field = self.weak_head(field)?;
-        let Some((record, _)) = self.address_of_field(field)? else {
-            return Err(Wrong::NotAFieldAddress.into());
-        };
-        match self.type_of_waiting(record)? {
-            Some(type_) => Ok(Some(type_)),
-            None => Err(Wrong::NotAFieldAddress.into()),
-        }
-    }
-
     /// Whether what is applied is a constructor or a former: its
     /// application is no call.
     /// What a callee builds a value with, where it does.
@@ -1263,7 +1219,7 @@ impl<'s> Check<'s> {
         if in_hand {
             Ok(())
         } else {
-            Err(Wrong::Fault(crate::count::log::FaultKind::NotInHand))
+            Err(Wrong::Fault(crate::work::run::FaultKind::NotInHand))
         }
     }
 

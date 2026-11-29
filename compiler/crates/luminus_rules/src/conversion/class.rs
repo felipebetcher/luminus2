@@ -86,6 +86,7 @@ use luminus_terms::{Class, Declaration, Kind, Known};
 use crate::check::Check;
 use crate::conversion::walk::{Asked, Kept, Part as WalkPart, Property, Shape};
 use crate::value::{Arguments, Global, Head, Holding, Local, Origin, RigidNode, Value};
+use crate::work::run::Rule;
 use crate::work::run::{Refusal, Wrong};
 
 /// One answer of a class.
@@ -215,15 +216,15 @@ impl TypeClass {
         (marked.in_program, marked.used_once) != (self.in_program, self.used_once)
             || matches!(
                 self.refuses(mark),
-                Some(crate::count::log::FaultKind::MarkDoesNotFit)
+                Some(crate::work::run::FaultKind::MarkDoesNotFit)
             )
     }
 
     /// Why a mark does not stand on a type of this class; none where it
     /// does.
     #[must_use]
-    pub(crate) fn refuses(self, mark: Class) -> Option<crate::count::log::FaultKind> {
-        use crate::count::log::FaultKind;
+    pub(crate) fn refuses(self, mark: Class) -> Option<crate::work::run::FaultKind> {
+        use crate::work::run::FaultKind;
         let known_free = self.in_program == Answer::Yes && self.used_once == Answer::No;
         match mark {
             Class::Free if !known_free => Some(FaultKind::MarkDoesNotFit),
@@ -285,15 +286,13 @@ impl Held {
     }
 }
 
-type Rule<T> = Result<T, Refusal>;
-
 /// Whether two marks hold a value of a type of this class alike at every
 /// instance, at each class an answer not known may come to, and the type
 /// can have both.
 fn held_alike(left: Option<Class>, right: Option<Class>, class: TypeClass) -> bool {
     let fits = |mark: Option<Class>| {
         mark.and_then(|mark| class.refuses(mark))
-            != Some(crate::count::log::FaultKind::MarkDoesNotFit)
+            != Some(crate::work::run::FaultKind::MarkDoesNotFit)
     };
     if !fits(left) || !fits(right) {
         return false;
@@ -531,7 +530,7 @@ impl<'s> Check<'s> {
     pub(crate) fn fields_used_once(
         &mut self,
         former: Global,
-        parameters: Option<&crate::typing::forms::Telescope>,
+        parameters: Option<&crate::conversion::telescope::Telescope>,
     ) -> Rule<bool> {
         let mention = self.state.by_rule(former)?;
         let arguments = parameters.map(|telescope| self.given(telescope));
@@ -735,7 +734,7 @@ impl<'s> Check<'s> {
         let mut none = Vec::new();
         for (position, &(variable, type_)) in binders.iter().enumerate() {
             let sign = &signs[given + position];
-            if sign.asked != crate::writer::shape::Asked::Found {
+            if sign.asked != crate::conversion::goals::Asked::Found {
                 continue;
             }
             // A binder that runs takes no default, and a token is found

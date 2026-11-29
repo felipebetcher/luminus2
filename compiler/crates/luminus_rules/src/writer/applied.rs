@@ -34,10 +34,12 @@
 use luminus_terms::Target as Import;
 
 use crate::check::Check;
-use crate::conversion::undecided::{Blocked, Compared, Comparison, Fitted};
-use crate::typing::forms::Telescope;
+use crate::conversion::telescope::Telescope;
+use crate::conversion::undecided::{Blocked, Comparison};
 use crate::typing::typed::Expected;
-use crate::value::{Elimination, Head, LiteralNode, Value};
+use crate::typing::waiting::Compared;
+use crate::typing::waiting::Fitted;
+use crate::value::Value;
 use crate::work::run::{Differ, Refusal, Wrong};
 
 /// What a value is applied to: a member of a block, mentioned where the
@@ -305,96 +307,6 @@ impl<'s> Check<'s> {
             Wrong::Unfitted,
             Differ { found, expected },
         ))
-    }
-
-    /// The type of a value, read off its head: a variable's, a neutral's
-    /// and what a declared member gives (`type_of_waiting`), a member or
-    /// a constructor at its arguments, an unknown's, a literal's and a
-    /// sort's. None for a form whose type is not on its head: a function,
-    /// a tuple, a function type, a tuple type. O(the arguments of the
-    /// head).
-    ///
-    /// # Errors
-    ///
-    /// What reading the declared type refuses.
-    pub fn type_of_value(&mut self, value: Value) -> Result<Option<Value>, Refusal> {
-        // A mention of a definition is read before it is forced, which
-        // opens it to its body: a function, whose type is not on its head.
-        if let Some(type_) = self.type_of_waiting(value)? {
-            return Ok(Some(type_));
-        }
-        let forced = self.force(value)?;
-        if let Some(type_) = self.type_of_waiting(forced)? {
-            return Ok(Some(type_));
-        }
-        Ok(match forced {
-            Value::Sort(_, level) => {
-                Some(Value::Sort(None, self.state.region_mut().raised(level, 1)?))
-            }
-            Value::Rigid(rigid) => {
-                let node = self.state.region()[rigid];
-                let declared = self.state.declared_type(&self.work, node.mention())?;
-                match node.arguments() {
-                    None => Some(declared),
-                    Some(given) => {
-                        let Value::FunctionType(closure) = self.weak_head(declared)? else {
-                            return Err(Wrong::Malformed.into());
-                        };
-                        let mut telescope = self.telescope_of(closure)?;
-                        for position in 0..given.count() {
-                            let argument = self
-                                .state
-                                .region()
-                                .value(given.start() + position)
-                                .ok_or(Wrong::Malformed)?;
-                            self.give(&mut telescope, argument)?;
-                        }
-                        Some(self.call_result(Value::Rigid(rigid), &telescope)?)
-                    }
-                }
-            }
-            Value::Unknown(flexible) => {
-                let unknown = self.state.region()[flexible].unknown();
-                self.entries.type_of(unknown)
-            }
-            // An unknown applied to values: the result of its type, a
-            // function type, at them.
-            Value::Neutral(neutral) => {
-                let node = self.state.region()[neutral];
-                let (Head::Unknown(flexible), None, Some(Elimination::Apply(given))) =
-                    (node.head(), node.of(), node.elimination())
-                else {
-                    return Ok(None);
-                };
-                let unknown = self.state.region()[flexible].unknown();
-                let Some(type_) = self.entries.type_of(unknown) else {
-                    return Ok(None);
-                };
-                let Value::FunctionType(closure) = self.weak_head(type_)? else {
-                    return Ok(None);
-                };
-                let mut telescope = self.telescope_of(closure)?;
-                for position in 0..given.count() {
-                    let argument = self
-                        .state
-                        .region()
-                        .value(given.start() + position)
-                        .ok_or(Wrong::Malformed)?;
-                    self.give(&mut telescope, argument)?;
-                }
-                Some(self.result(&telescope)?)
-            }
-            Value::Literal(literal) => Some(match self.state.region()[literal] {
-                LiteralNode::Natural { of, .. }
-                | LiteralNode::Offset { of, .. }
-                | LiteralNode::List { of, .. } => Value::Rigid(of),
-                LiteralNode::Word { of, .. } => of,
-            }),
-            // A function, a tuple, a function type or a tuple type: its
-            // type is not on its head. A function is checked against a
-            // type, never inferred (`fitted`).
-            _ => None,
-        })
     }
 
     /// A member of another block and its declared type, mentioned at a

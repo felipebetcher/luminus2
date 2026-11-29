@@ -137,14 +137,13 @@ use crate::conversion::built::Built;
 use crate::conversion::class::Answer;
 
 use crate::check::Check;
+use crate::conversion::goals::GoalHead;
+use crate::conversion::known::Premise;
 use crate::conversion::walk::{Kept, Part, Property, Shape};
-use crate::statements::known::Premise;
 use crate::value::{Arguments, Elimination, Environment, Head, Local, Neutral, RigidNode, Value};
 use crate::work::run::{Refusal, Wrong};
-use crate::writer::shape::GoalHead;
 
-type Rule<T> = Result<T, Refusal>;
-
+use crate::work::run::Rule;
 pub use luminus_terms::Judgment;
 
 /// A goal of a judgment: the judgment, and the type it is asked of.
