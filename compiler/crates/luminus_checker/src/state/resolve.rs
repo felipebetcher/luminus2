@@ -485,3 +485,22 @@ impl<'s> crate::state::checker::CheckerState<'s> {
         }
     }
 }
+
+impl<'s> crate::state::checker::CheckerState<'s> {
+    /// The instance at a slot, as whoever reads the table outside this
+    /// module takes it: the member, of a block admitted or of the block in
+    /// work, or none where the table holds none. An instance whose
+    /// declaration failed may be the one, so what asked rests on it, and
+    /// that is its error (`resolve::untyped`): no reader takes a failed
+    /// instance for none, since `instance` is this module's.
+    pub(crate) fn instance_told(
+        &mut self,
+        slot: Slot,
+    ) -> Result<Option<Instanced<'s>>, crate::state::checker::Stop> {
+        match self.instance(slot) {
+            InTable::Declared(block, member) => Ok(Some((block, member))),
+            InTable::Absent => Ok(None),
+            InTable::RestsOn(name, failure) => Err(untyped(self, name, failure)),
+        }
+    }
+}

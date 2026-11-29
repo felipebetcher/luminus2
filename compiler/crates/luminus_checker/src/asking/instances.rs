@@ -29,7 +29,7 @@ use crate::state::checker::{Stop, Stopping, node as at_node};
 use crate::state::layer::Layer;
 use crate::state::operations::Domain;
 use crate::state::operations::Spelling;
-use crate::state::resolve::{InTable, Instanced};
+use crate::state::resolve::InTable;
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_names::names::{Key, Slot};
 use luminus_names::operations::{HELD, Held, Operation};
@@ -37,27 +37,6 @@ use luminus_names::role_table::Role;
 use luminus_rules::Value;
 use luminus_rules::terms::Unknown;
 use luminus_syntax::Node;
-
-impl<'s> crate::state::checker::CheckerState<'s> {
-    /// The instance at a slot, as whoever reads the table outside this
-    /// module takes it: the member, of a block admitted or of the block in
-    /// work, or none where the table holds none. An instance whose
-    /// declaration failed may be the one, so what asked rests on it, and
-    /// that is its error (`resolve::untyped`): no reader takes a failed
-    /// instance for none, since `instance` is this module's.
-    pub(crate) fn instance_told(
-        &mut self,
-        slot: Slot,
-    ) -> Result<Option<Instanced<'s>>, crate::state::checker::Stop> {
-        match self.instance(slot) {
-            InTable::Declared(block, member) => Ok(Some((block, member))),
-            InTable::Absent => Ok(None),
-            InTable::RestsOn(name, failure) => {
-                Err(crate::state::resolve::untyped(self, name, failure))
-            }
-        }
-    }
-}
 
 /// The key of a member a rigid head mentions: its block, zero for the
 /// block in work, and its number.
