@@ -101,10 +101,7 @@ impl<'s> Check<'s> {
     /// is stuck only at a constant of the definition in work.
     pub(crate) fn stuck_at(&mut self, value: Value, type_: Option<Value>) -> Rule<Option<StuckAt>> {
         // What the checker computes runs with its memory.
-        let outer = std::mem::replace(&mut self.checker, true);
-        let stuck = self.stuck_in_checker(value, type_);
-        self.checker = outer;
-        stuck
+        self.in_checker(|check| check.stuck_in_checker(value, type_))
     }
 
     fn stuck_in_checker(&mut self, value: Value, type_: Option<Value>) -> Rule<Option<StuckAt>> {

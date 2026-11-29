@@ -125,6 +125,31 @@ pub(crate) struct Stuck {
     pub(crate) at: Vec<Value>,
 }
 
+/// What a walk of a layout carries: the `type`s whose layout asks the one
+/// in work, and what the walk stopped at, where whoever asks keeps it.
+pub(crate) struct Laying {
+    pub(crate) in_work: Vec<Global>,
+    pub(crate) stuck: Option<Stuck>,
+}
+
+impl Laying {
+    /// A walk that keeps nothing of where it stops.
+    pub(crate) fn new() -> Self {
+        Self {
+            in_work: Vec::new(),
+            stuck: None,
+        }
+    }
+
+    /// A walk that keeps each value it stops at.
+    pub(crate) fn keeping_stuck() -> Self {
+        Self {
+            in_work: Vec::new(),
+            stuck: Some(Stuck::default()),
+        }
+    }
+}
+
 /// The values the facts among the fields of a record leave an unsigned
 /// field of `width` bytes: those from `lowest` to `highest`, but those
 /// in `out`.
@@ -298,7 +323,7 @@ impl<'s> Check<'s> {
         let Some(words) = self.layout_words(node)? else {
             return Ok(None);
         };
-        Ok(Some(self.laid(words, type_, &mut Vec::new())?.is_some()))
+        Ok(Some(self.laid(words, type_, &mut Laying::new())?.is_some()))
     }
 
     /// A call of `layout` at one type, computed; none where it is stuck
@@ -358,10 +383,8 @@ impl<'s> Check<'s> {
                 _ => {}
             }
         }
-        let mut in_work = Vec::new();
-        Ok(self
-            .laid(words, type_, &mut in_work)?
-            .map(|laid| laid.value))
+        let mut laying = Laying::new();
+        Ok(self.laid(words, type_, &mut laying)?.map(|laid| laid.value))
     }
 
     /// Where the layout of a type keeps its tag: where no field is (a
@@ -379,7 +402,7 @@ impl<'s> Check<'s> {
         let Some(words) = self.layout_words(member)? else {
             return Ok(TagBytes::Unknown);
         };
-        let Some(laid) = self.laid(words, of, &mut Vec::new())? else {
+        let Some(laid) = self.laid(words, of, &mut Laying::new())? else {
             return Ok(TagBytes::Unknown);
         };
         Ok(match self.layout_node(laid.value)? {
@@ -570,22 +593,22 @@ impl<'s> Check<'s> {
     }
 
     /// The layout of a type, with its size, alignment and niche; none
-    /// where it is stuck. `in_work` holds the `type`s whose layout asks
-    /// this one.
+    /// where it is stuck. `laying` holds the `type`s whose layout asks
+    /// this one, and what it stopped at where that is kept.
     pub(crate) fn laid(
         &mut self,
         words: Words,
         type_: Value,
-        in_work: &mut Vec<Global>,
+        laying: &mut Laying,
     ) -> Result<Option<Laid>, Wrong> {
-        self.nested(|check| check.laid_here(words, type_, in_work))
+        self.nested(|check| check.laid_here(words, type_, laying))
     }
 
     fn laid_here(
         &mut self,
         words: Words,
         type_: Value,
-        in_work: &mut Vec<Global>,
+        laying: &mut Laying,
     ) -> Result<Option<Laid>, Wrong> {
         self.state.step()?;
         let type_ = self.weak_head(type_)?;
@@ -593,7 +616,7 @@ impl<'s> Check<'s> {
             return self.laid_empty(words, true).map(Some);
         }
         match self.in_program(type_)? {
-            None | Some(Answer::Maybe) => return Ok(self.stuck_on(type_)),
+            None | Some(Answer::Maybe) => return Ok(Self::stuck_on(laying, type_)),
             Some(Answer::No) => return self.laid_empty(words, true).map(Some),
             Some(Answer::Yes) => {}
         }
@@ -618,10 +641,10 @@ impl<'s> Check<'s> {
             }
             Value::TupleType(closure) => {
                 let telescope = self.telescope_of(closure)?;
-                self.laid_record(words, telescope, None, in_work)
+                self.laid_record(words, telescope, None, laying)
             }
-            Value::Rigid(rigid) => self.laid_former(words, type_, rigid, in_work),
-            _ => Ok(self.stuck_on(type_)),
+            Value::Rigid(rigid) => self.laid_former(words, type_, rigid, laying),
+            _ => Ok(Self::stuck_on(laying, type_)),
         }
     }
 
@@ -774,8 +797,8 @@ impl<'s> Check<'s> {
 
     /// A layout stopped at a value that is not known: kept for whoever
     /// asks what it waits on (`copies.rs`, `has_layout`).
-    fn stuck_on(&mut self, value: Value) -> Option<Laid> {
-        if let Some(stuck) = &mut self.layout_stuck {
+    fn stuck_on(laying: &mut Laying, value: Value) -> Option<Laid> {
+        if let Some(stuck) = &mut laying.stuck {
             stuck.at.push(value);
         }
         None
@@ -787,7 +810,7 @@ impl<'s> Check<'s> {
         words: Words,
         type_: Value,
         rigid: Rigid,
-        in_work: &mut Vec<Global>,
+        laying: &mut Laying,
     ) -> Result<Option<Laid>, Wrong> {
         let node = self.state.region()[rigid];
         let global = node.global();
@@ -822,7 +845,7 @@ impl<'s> Check<'s> {
                     }
                     Err(Refusal::Stuck(_)) => Ok(None),
                     Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => Err(wrong),
-                    Ok(_) => Ok(self.stuck_on(type_)),
+                    Ok(_) => Ok(Self::stuck_on(laying, type_)),
                 };
             }
             Some(Known::Former { table, .. }) => {
@@ -852,12 +875,12 @@ impl<'s> Check<'s> {
                     (Table::Array, 2) => {
                         let count = argument(self, 1)?;
                         let Some((false, magnitude)) = self.closed_integer(count)? else {
-                            return Ok(self.stuck_on(count));
+                            return Ok(Self::stuck_on(laying, count));
                         };
                         let Some(count_word) = natural::to_word(&magnitude) else {
                             return Ok(None);
                         };
-                        let Some(element) = self.laid(words, argument(self, 0)?, in_work)? else {
+                        let Some(element) = self.laid(words, argument(self, 0)?, laying)? else {
                             return Ok(None);
                         };
                         let Some(size) = element.size.checked_mul(count_word) else {
@@ -882,7 +905,7 @@ impl<'s> Check<'s> {
                         }))
                     }
                     (Table::Unaligned, 1) => {
-                        let Some(inner) = self.laid(words, argument(self, 0)?, in_work)? else {
+                        let Some(inner) = self.laid(words, argument(self, 0)?, laying)? else {
                             return Ok(None);
                         };
                         let value =
@@ -901,7 +924,7 @@ impl<'s> Check<'s> {
                         let Some(precision) = read.and_then(|(_, number)| {
                             crate::enumerations::Precision::of_number(number)
                         }) else {
-                            return Ok(self.stuck_on(precision));
+                            return Ok(Self::stuck_on(laying, precision));
                         };
                         let bytes = precision.bytes();
                         let c = CType::Float { bytes: bytes as u8 };
@@ -917,7 +940,7 @@ impl<'s> Check<'s> {
                     (Table::Vector { count }, 3) => {
                         let shape = match self.vector_shape(node, count)? {
                             Ok(shape) => shape,
-                            Err(stuck) => return Ok(self.stuck_on(stuck)),
+                            Err(stuck) => return Ok(Self::stuck_on(laying, stuck)),
                         };
                         // The unsigned number its bytes spell, as a
                         // float is, at the lesser of its size and 16.
@@ -948,9 +971,9 @@ impl<'s> Check<'s> {
             // A declared type the table does not hold.
             return Ok(None);
         }
-        in_work.push(global);
-        let laid = self.laid_type(words, node, in_work);
-        in_work.pop();
+        laying.in_work.push(global);
+        let laid = self.laid_type(words, node, laying);
+        laying.in_work.pop();
         laid
     }
 
@@ -959,14 +982,14 @@ impl<'s> Check<'s> {
         &mut self,
         words: Words,
         node: RigidNode,
-        in_work: &mut Vec<Global>,
+        laying: &mut Laying,
     ) -> Result<Option<Laid>, Wrong> {
         let global = node.global();
         let constructors = self.state.constructor_mentions(&self.work, node.mention());
         let declared = self.declared_former(global)?;
         match constructors[..] {
             [] => return self.laid_empty(words, false).map(Some),
-            [_] => return self.laid_constructor_record(words, node, declared, 0, in_work),
+            [_] => return self.laid_constructor_record(words, node, declared, 0, laying),
             _ => {}
         }
         let built = match self.constructors_built(node) {
@@ -981,7 +1004,7 @@ impl<'s> Check<'s> {
         // decision of what waits: a constructor whose building waits on a
         // variable may be built there, and is laid out (`copies.rs`,
         // `has_layout`).
-        let (yes, waits) = match self.layout_stuck {
+        let (yes, waits) = match laying.stuck {
             Some(_) => (count(Built::Yes) + count(Built::Waits), 0),
             None => (count(Built::Yes), count(Built::Waits)),
         };
@@ -990,20 +1013,20 @@ impl<'s> Check<'s> {
             (1, 0) => {
                 let alone = built.iter().position(|&each| each != Built::Never);
                 let alone = alone.ok_or(Wrong::Malformed)?;
-                return self.laid_constructor_record(words, node, declared, alone, in_work);
+                return self.laid_constructor_record(words, node, declared, alone, laying);
             }
             (2.., _) => {}
             _ => {
-                if self.layout_stuck.is_some() {
+                if laying.stuck.is_some() {
                     let type_ = self.state.region_mut().rigid(node);
-                    self.stuck_on(type_);
+                    Self::stuck_on(laying, type_);
                 }
                 return Ok(None);
             }
         }
         let mut records = Vec::with_capacity(constructors.len());
         for number in 0..constructors.len() {
-            match self.laid_constructor_record(words, node, declared, number, in_work)? {
+            match self.laid_constructor_record(words, node, declared, number, laying)? {
                 Some(record) => records.push(record),
                 None => return Ok(None),
             }
@@ -1338,7 +1361,7 @@ impl<'s> Check<'s> {
         node: RigidNode,
         declared: RigidNode,
         number: usize,
-        in_work: &mut Vec<Global>,
+        laying: &mut Laying,
     ) -> Result<Option<Laid>, Wrong> {
         let constructors = self.state.constructor_mentions(&self.work, node.mention());
         let constructor = *constructors.get(number).ok_or(Wrong::Malformed)?;
@@ -1350,7 +1373,7 @@ impl<'s> Check<'s> {
             .constructor_mentions(&self.work, declared.mention());
         let generic = *generic.get(number).ok_or(Wrong::Malformed)?;
         let (declared, _) = self.fields_of(declared, generic)?;
-        self.laid_record(words, telescope, declared, in_work)
+        self.laid_record(words, telescope, declared, laying)
     }
 
     /// The record of the fields of a telescope, each erased where it is
@@ -1361,7 +1384,7 @@ impl<'s> Check<'s> {
         words: Words,
         mut telescope: Telescope,
         mut declared: Option<Telescope>,
-        in_work: &mut Vec<Global>,
+        laying: &mut Laying,
     ) -> Result<Option<Laid>, Wrong> {
         let mut fields: Vec<Option<Laid>> = Vec::new();
         // The variable of each field, the types of those with no byte,
@@ -1377,7 +1400,7 @@ impl<'s> Check<'s> {
                 Some(declared) => self.parameter(declared)?,
                 None => type_,
             };
-            if declared.is_some() && self.holds_in_work(class_type, in_work)? {
+            if declared.is_some() && self.holds_in_work(class_type, &laying.in_work)? {
                 return Ok(None);
             }
             let held_erased = matches!(binder.mark, Some(Class::Ghost | Class::Tracked));
@@ -1387,14 +1410,14 @@ impl<'s> Check<'s> {
                     Some(_) => false,
                     // Whether the field is in the program waits on what
                     // its type reads, as the class of a whole type does.
-                    None => return Ok(self.stuck_on(class_type)),
+                    None => return Ok(Self::stuck_on(laying, class_type)),
                 };
             if erased {
                 fields.push(None);
                 facts.push(type_);
                 unsigned.push(None);
             } else {
-                match self.laid(words, type_, in_work)? {
+                match self.laid(words, type_, laying)? {
                     Some(laid) => fields.push(Some(laid)),
                     None => return Ok(None),
                 }
@@ -1420,7 +1443,7 @@ impl<'s> Check<'s> {
                 .collect();
             for fact in facts {
                 if !self.narrowed(fact, &variables, &mut values)? {
-                    return Ok(self.stuck_on(fact));
+                    return Ok(Self::stuck_on(laying, fact));
                 }
             }
             for (field, values) in fields.iter_mut().zip(values) {

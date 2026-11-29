@@ -278,8 +278,19 @@ impl<'s> Check<'s> {
     }
 
     fn level_refused(&mut self) -> Result<bool, Wrong> {
-        self.level_refused = true;
+        self.levels_refused += 1;
         Ok(false)
+    }
+
+    /// Where the count of facts about levels refused stands, to ask later
+    /// whether one was refused since. O(1).
+    pub(crate) fn levels_mark(&self) -> u32 {
+        self.levels_refused
+    }
+
+    /// Whether a fact about levels was refused since a mark. O(1).
+    pub(crate) fn levels_refused_since(&self, mark: u32) -> bool {
+        self.levels_refused > mark
     }
 
     pub(crate) fn levels_equal(&mut self, left: Found, right: Found) -> Result<bool, Wrong> {

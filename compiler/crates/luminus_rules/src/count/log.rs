@@ -3099,9 +3099,7 @@ impl<'s> Check<'s> {
         binders: &[(Option<Class>, Value)],
         result: Value,
     ) -> (Rule<Kind>, bool) {
-        let least = std::mem::replace(&mut self.class_least, true);
-        let found = self.answered(|check| check.kind_found(binders, result));
-        self.class_least = least;
+        let found = self.answered(|check| check.kind_found(binders, result, true));
         let unwhole = !found.is_final();
         (found.value(), unwhole)
     }
@@ -3200,7 +3198,8 @@ impl<'s> Check<'s> {
             for _ in 0..=owed.len() {
                 let mut rose = false;
                 for kind in &mut owed {
-                    let found = check.kind_found(&kind.question.binders, kind.question.result)?;
+                    let found =
+                        check.kind_found(&kind.question.binders, kind.question.result, false)?;
                     if found != kind.now {
                         kind.now = found;
                         check.kind_stands(kind.question.unknown, found, false);

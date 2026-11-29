@@ -392,9 +392,7 @@ impl<'s> Check<'s> {
         let trial = self.checkpoint();
         // A value given is checked here, and a comparison that waits says
         // what it waits on: none is handed back.
-        let reading = std::mem::replace(&mut self.reading_back, false);
-        let read = self.read_at(value, environment, ReadAs::Checked(type_));
-        self.reading_back = reading;
+        let read = self.read_at(value, environment, ReadAs::Checked(type_), false);
         // A term that stands is a term of the block: the facts about
         // levels its reading asked are the block's.
         match read {
@@ -451,12 +449,20 @@ impl<'s> Check<'s> {
     /// (`Count::read_back`). The term stands in the block where it is
     /// written, so it is taken where it is read: nothing of it is
     /// counted, and what its walk owes is judged there. O(the term).
+    ///
+    /// `written_back` says whether the term was written back from values
+    /// rules made, which compared their parts already: a comparison its
+    /// reading leaves blocked is then handed back (`Waiting::handed_back`),
+    /// and otherwise it says what it waits on. The driver keeps it for the
+    /// walk it runs, and this and `operand_read` alone set it.
     pub(crate) fn read_at(
         &mut self,
         term: Term,
         environment: Environment,
         read: ReadAs,
+        written_back: bool,
     ) -> Result<crate::typing::typed::Typed, Refusal> {
+        let around = std::mem::replace(&mut self.reading_back, written_back);
         self.enter_erased();
         self.count.read_back += 1;
         let typed = match read {
@@ -469,6 +475,25 @@ impl<'s> Check<'s> {
         }
         self.count.read_back -= 1;
         self.leave();
+        self.reading_back = around;
+        typed
+    }
+
+    /// Reads a value written back as an operand where the part stands, at
+    /// the type expected where one is and the term is not inferable: what
+    /// its comparisons leave blocked is handed back, as `read_at` says.
+    pub(crate) fn operand_read(
+        &mut self,
+        term: Term,
+        environment: Environment,
+        expected: Option<Value>,
+    ) -> Result<crate::typing::typed::Typed, Refusal> {
+        let around = std::mem::replace(&mut self.reading_back, true);
+        let typed = match expected {
+            Some(expected) if !self.inferable_term(term) => self.check(term, environment, expected),
+            _ => self.infer(term, environment),
+        };
+        self.reading_back = around;
         typed
     }
 

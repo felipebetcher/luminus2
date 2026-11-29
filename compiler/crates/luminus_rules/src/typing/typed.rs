@@ -384,9 +384,12 @@ impl<'s> Check<'s> {
             return;
         };
         let trial = self.checkpoint();
-        let reading = std::mem::replace(&mut self.reading_back, false);
-        let read = self.read_at(term, environment, crate::typing::entries::ReadAs::Inferred);
-        self.reading_back = reading;
+        let read = self.read_at(
+            term,
+            environment,
+            crate::typing::entries::ReadAs::Inferred,
+            false,
+        );
         match read {
             Ok(_) => self.rollback_keeping_levels(trial),
             Err(_) => self.rollback(trial),
@@ -453,7 +456,19 @@ impl<'s> Check<'s> {
     ///
     /// `Misplaced` where it was walked in another position.
     pub(crate) fn take(&mut self, part: &Typed) -> Result<(), Wrong> {
-        self.take_place(part)?;
+        self.take_frame(part, false)
+    }
+
+    /// A part a rule takes as `take` does, where `takes_frame` says
+    /// whether the rule is one that takes the mark of a cell: `end_cell`
+    /// at its mark, or a statement that opens a value (`Made::frame`).
+    ///
+    /// # Errors
+    ///
+    /// As `take`, and `FrameMarkOutOfPlace` for a part that holds a mark
+    /// taken by a rule that takes none.
+    pub(crate) fn take_frame(&mut self, part: &Typed, takes_frame: bool) -> Result<(), Wrong> {
+        self.take_place_frame(part, takes_frame)?;
         // What may not end it holds stands where it is taken.
         self.part_holds_taken(part)
     }
@@ -467,6 +482,10 @@ impl<'s> Check<'s> {
     }
 
     pub(crate) fn take_place(&mut self, part: &Typed) -> Result<(), Wrong> {
+        self.take_place_frame(part, false)
+    }
+
+    fn take_place_frame(&mut self, part: &Typed, takes_frame: bool) -> Result<(), Wrong> {
         if part.made.check != self.identity {
             return Err(Wrong::Misplaced);
         }
@@ -483,7 +502,7 @@ impl<'s> Check<'s> {
         }
         // The mark of a cell in the frame is taken where its cell ends, or
         // where what `cell` gave is opened: nothing else holds one.
-        if part.made.frame && !self.frame_taken {
+        if part.made.frame && !takes_frame {
             return Err(Wrong::Fault(
                 crate::work::run::FaultKind::FrameMarkOutOfPlace,
             ));

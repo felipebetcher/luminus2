@@ -238,6 +238,7 @@ impl<'s> Check<'s> {
                 abstracted,
                 over_environment,
                 crate::typing::entries::ReadAs::Inferred,
+                false,
             )
             .and_then(|typed| self.is_sort(typed.type_()));
         match typed {

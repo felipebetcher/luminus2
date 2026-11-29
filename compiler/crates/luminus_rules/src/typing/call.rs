@@ -427,10 +427,7 @@ impl<'s> Asking {
             Some(_) => part.holding_taken(),
             None => None,
         };
-        check.frame_taken = call.frame_binder == Some(call.first + position);
-        let taken = check.take(&part);
-        check.frame_taken = false;
-        taken?;
+        check.take_frame(&part, call.frame_binder == Some(call.first + position))?;
         let value = check.value(&part)?;
         if let Some(Builds::Constructor { .. }) = call.builds {
             call.held.push(holding);

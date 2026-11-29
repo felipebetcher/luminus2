@@ -254,7 +254,7 @@ impl<'s> Check<'s> {
         term: Term,
         environment: Environment,
     ) -> Result<(), Wrong> {
-        let read = self.read_at(term, environment, ReadAs::Inferred);
+        let read = self.read_at(term, environment, ReadAs::Inferred, false);
         match read {
             Ok(_) | Err(Refusal::Stuck(_)) => Ok(()),
             Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => Err(wrong),
@@ -528,12 +528,13 @@ impl<'s> Check<'s> {
         self.pending_given(unknown, holding)?;
         self.given_up(part);
         let expected = self.evaluate(solution, environment)?;
-        self.level_refused = false;
+        let levels = self.levels_mark();
         let comparison = crate::conversion::undecided::Comparison::exact(self, found, expected);
         let waiting = match self.conversion(found, expected)? {
             Conversion::Blocked(blocked) => vec![(blocked, comparison)],
             answer => {
-                self.fitted_after(comparison, answer)?;
+                let refused = self.levels_refused_since(levels);
+                self.fitted_after(comparison, answer, refused)?;
                 Vec::new()
             }
         };
@@ -605,13 +606,7 @@ impl<'s> Check<'s> {
     ) -> Result<Typed, Refusal> {
         let term = self.stated_value(value, Value::sort(None), &[])?;
         let environment = self.work.environment_now();
-        let reading = std::mem::replace(&mut self.reading_back, true);
-        let typed = match expected {
-            Some(expected) if !self.inferable_term(term) => self.check(term, environment, expected),
-            _ => self.infer(term, environment),
-        };
-        self.reading_back = reading;
-        let typed = typed?;
+        let typed = self.operand_read(term, environment, expected)?;
         self.stands_inside(&typed);
         Ok(typed)
     }
@@ -638,10 +633,7 @@ impl<'s> Check<'s> {
     /// handed back (`Check::reading_back`).
     fn written_read_back(&mut self, term: Term, read: ReadAs) -> Result<Typed, Refusal> {
         let environment = self.work.environment_now();
-        let reading = std::mem::replace(&mut self.reading_back, true);
-        let read = self.read_at(term, environment, read);
-        self.reading_back = reading;
-        read
+        self.read_at(term, environment, read, true)
     }
 
     /// A type written back as `written_typed` does, where each local of

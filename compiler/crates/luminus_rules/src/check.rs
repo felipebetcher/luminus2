@@ -40,31 +40,25 @@ pub struct Check<'s> {
     pub(crate) comparisons: crate::conversion::convert::Comparisons,
     /// Whether the rules run what the checker computes, with its memory:
     /// there an allocation never fails (`equation.rs`, `allocated_call`).
+    /// Set by `Check::in_checker` alone (`checked.rs`), for what it runs.
     pub(crate) checker: bool,
     /// The open entries of the block in work (`entries.rs`).
     pub(crate) entries: crate::work::entries::Entries,
     /// The log of the count of uses of the member in work.
     pub(crate) count: Count,
-    /// Whether a `type` that lacks constructors is read at the least
-    /// class, for a kind found from below (`log.rs`, `kind_of`).
-    pub(crate) class_least: bool,
     /// What the walks of a type are reading (`walk.rs`).
     pub(crate) walking: crate::conversion::walk::Walking,
-    /// Whether a fact about levels was refused since this was last
-    /// lowered (`level.rs`).
-    pub(crate) level_refused: bool,
+    /// How many facts about levels were refused, counted by `level.rs`
+    /// alone: whoever compares marks it, and asks after whether one was
+    /// refused since (`levels_refused_since`). A rollback takes back those
+    /// counted since its checkpoint.
+    pub(crate) levels_refused: u32,
     /// The mentions, in the bodies in work, of definitions whose cycle
     /// of calls is not whole (`termination.rs`).
     pub(crate) recursion: Recursion,
     /// The reading of the turn of conversion in work, which a difference
     /// found in it rests on (`convert.rs`, `different`).
     pub(crate) comparing: Option<crate::conversion::convert::Comparing>,
-    /// Whether the rule that takes a part now is one that takes a frame
-    /// mark: `end_cell` at its mark, a statement that opens a value.
-    pub(crate) frame_taken: bool,
-    /// While a layout is asked by `has_layout`, what it stopped at
-    /// (`layout.rs`, `stuck_on`).
-    pub(crate) layout_stuck: Option<crate::conversion::layout::Stuck>,
     /// How many checkpoints are open: the engine of the replay runs only
     /// where none is (`count_finished`), so none has to take it back.
     pub(crate) attempts: u32,
@@ -214,13 +208,10 @@ pub struct Checkpoint<'s> {
     state: StateMark<'s>,
     count: CountMark,
     entries: crate::work::entries::EntriesMark,
-    class_least: bool,
     walking: crate::conversion::walk::Walking,
-    level_refused: bool,
+    levels_refused: u32,
     recursion: RecursionMark,
     comparing: Option<crate::conversion::convert::Comparing>,
-    frame_taken: bool,
-    layout_stuck: Option<crate::conversion::layout::Stuck>,
     leans_at: usize,
     owing: crate::typing::owed::OwingMark,
     facts: Option<luminus_levels::Mark>,
@@ -258,13 +249,10 @@ impl<'s> Check<'s> {
             checker: false,
             entries: crate::work::entries::Entries::new(),
             count: Count::new(),
-            frame_taken: false,
-            layout_stuck: None,
             attempts: 0,
             serials: Attempts::default(),
-            class_least: false,
             walking: crate::conversion::walk::Walking::new(),
-            level_refused: false,
+            levels_refused: 0,
             recursion: Recursion::new(),
             comparing: None,
             in_force: crate::work::rules_in_force::InForce::default(),
@@ -364,13 +352,10 @@ impl<'s> Check<'s> {
             checker,
             entries,
             count,
-            class_least,
             walking,
-            level_refused,
+            levels_refused,
             recursion,
             comparing,
-            frame_taken,
-            layout_stuck,
             attempts,
             serials,
             // The driver gives it, between its attempts.
@@ -412,13 +397,10 @@ impl<'s> Check<'s> {
             state: state.mark(),
             count: count.mark(),
             entries: entries.mark(),
-            class_least: *class_least,
             walking: walking.clone(),
-            level_refused: *level_refused,
+            levels_refused: *levels_refused,
             recursion: recursion.mark(),
             comparing: *comparing,
-            frame_taken: *frame_taken,
-            layout_stuck: layout_stuck.clone(),
             leans_at: leans_at.len(),
             owing: owing.mark(),
             facts: keeping.as_deref().map(Keeping::mark),
@@ -447,13 +429,10 @@ impl<'s> Check<'s> {
             state,
             count,
             entries,
-            class_least,
             walking,
-            level_refused,
+            levels_refused,
             recursion,
             comparing,
-            frame_taken,
-            layout_stuck,
             leans_at,
             owing,
             facts,
@@ -471,13 +450,10 @@ impl<'s> Check<'s> {
         self.state.back(state);
         self.count.back(count);
         self.entries.back(entries, &mut self.work);
-        self.class_least = class_least;
         self.walking = walking;
-        self.level_refused = level_refused;
+        self.levels_refused = levels_refused;
         self.recursion.back(recursion);
         self.comparing = comparing;
-        self.frame_taken = frame_taken;
-        self.layout_stuck = layout_stuck;
         self.leans_at.truncate(leans_at);
         self.owing.back(owing);
         if let (Some(keeping), Some(facts)) = (self.keeping.as_deref_mut(), facts) {

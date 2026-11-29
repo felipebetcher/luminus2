@@ -431,13 +431,18 @@ impl<'s> Check<'s> {
     ///
     /// `Mismatch`, `Level` where a fact about levels refused, and the
     /// unknown a blocked answer waits on.
-    pub(crate) fn fitted_after(&mut self, comparison: Comparison, answer: Conversion) -> Rule<()> {
+    pub(crate) fn fitted_after(
+        &mut self,
+        comparison: Comparison,
+        answer: Conversion,
+        levels_refused: bool,
+    ) -> Rule<()> {
         let (found, expected) = (comparison.found(), comparison.expected());
         match answer {
             Conversion::Equal => Ok(()),
             // A comparison that a fact about levels refused is refused
             // over the levels.
-            Conversion::Apart(_) if self.level_refused => Err(Wrong::Level.into()),
+            Conversion::Apart(_) if levels_refused => Err(Wrong::Level.into()),
             Conversion::Apart(_) => Err(Refusal::Differs(
                 Wrong::Mismatch,
                 Differ { found, expected },

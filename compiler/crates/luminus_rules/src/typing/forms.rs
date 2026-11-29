@@ -832,12 +832,13 @@ impl<'s> Check<'s> {
     /// comparison is not blocked; where it is, the pairs and the two
     /// types, for whoever goes on from them (`fitted_after`).
     pub(crate) fn fit_or_waits(&mut self, found: Value, expected: Value) -> Rule<Compared> {
-        self.level_refused = false;
+        let levels = self.levels_mark();
         let comparison = Comparison::new(self, found, expected);
         match self.conversion_fit(found, expected)? {
             Conversion::Blocked(blocked) => Ok(Compared::Waits(blocked, comparison)),
             answer => {
-                self.fitted_after(comparison, answer)?;
+                let refused = self.levels_refused_since(levels);
+                self.fitted_after(comparison, answer, refused)?;
                 Ok(Compared::Holds)
             }
         }
@@ -1305,10 +1306,7 @@ impl<'s> Check<'s> {
         let count = names.len();
         // A statement that opens a value takes what holds a frame mark:
         // its names are the mark and what goes with it.
-        self.frame_taken = true;
-        let taken = self.take(&value);
-        self.frame_taken = false;
-        taken?;
+        self.take_frame(&value, true)?;
         let value_type = value.type_();
         let whole = self.value(&value)?;
         let mut record = self.record_or_refuse(value_type)?;

@@ -408,7 +408,7 @@ impl<'s> Check<'s> {
     /// The unknown the type waits on, `NotAType` for what is no type, and
     /// the bound of the check.
     pub fn class_of(&mut self, type_: Value) -> Rule<TypeClass> {
-        self.walk(&mut ClassOf, type_)
+        self.walk(&mut ClassOf { least: false }, type_)
     }
 
     /// The class of an `Array(T, n)`, which is that of `T`, and `free` at
@@ -497,7 +497,7 @@ impl<'s> Check<'s> {
     /// The class the fields of a `type` give it, at its arguments,
     /// whatever class it states.
     fn class_by_fields(&mut self, node: RigidNode) -> Rule<TypeClass> {
-        self.walk_former(&mut ClassOf, node)
+        self.walk_former(&mut ClassOf { least: false }, node)
     }
 
     /// Whether the first `count` arguments of two runs convert.
@@ -659,15 +659,17 @@ impl<'s> Check<'s> {
     /// once. A function type has them by its kind, in O(1): whether it
     /// is a proposition too is read off its last result, which costs
     /// its nesting, so a walk that asks at each level of a nest of
-    /// function types asks only this.
+    /// function types asks only this. `least` says whether a `type` that
+    /// lacks constructors is read at the least class, as a kind found from
+    /// below reads it (`log.rs`, `kind_judged`).
     ///
     /// # Errors
     ///
     /// As `class_of`.
-    pub(crate) fn counted_class(&mut self, type_: Value) -> Rule<TypeClass> {
+    pub(crate) fn counted_class(&mut self, type_: Value, least: bool) -> Rule<TypeClass> {
         let type_ = self.weak_head(type_)?;
         let Value::FunctionType(closure) = type_ else {
-            return self.class_of(type_);
+            return self.walk(&mut ClassOf { least }, type_);
         };
         let node = self.state.region()[closure];
         Ok(kind_class(self.kind_of_class(node)?))
@@ -677,22 +679,29 @@ impl<'s> Check<'s> {
     /// result is a type, or is `ghost` with no binder declared of a type
     /// known to be used once, and one that runs otherwise. A function
     /// with no `->` states that it runs.
+    ///
+    /// `least` says whether a `type` that lacks constructors is read at
+    /// the least class (`counted_class`).
     pub(crate) fn kind_found(
         &mut self,
         binders: &[(Option<Class>, Value)],
         result: Value,
+        least: bool,
     ) -> Rule<Kind> {
         let result = self.weak_head(result)?;
         if let Value::Sort(..) = result {
             return Ok(Kind::Erased);
         }
-        let class = self.counted_class(result)?;
+        let class = self.counted_class(result, least)?;
         if class.in_program != Answer::No || class.used_once != Answer::No {
             return Ok(Kind::Runs);
         }
         for &(mark, type_) in binders {
             if mark == Some(Class::Tracked)
-                || self.counted_class(type_)?.marked(mark).known_used_once()
+                || self
+                    .counted_class(type_, least)?
+                    .marked(mark)
+                    .known_used_once()
             {
                 return Ok(Kind::Runs);
             }
@@ -820,7 +829,11 @@ fn kind_class(kind: Kind) -> TypeClass {
 
 /// The class of a type, read by the walk of a type (`walk.rs`): the
 /// least the parts allow, a field read as its mark holds it.
-pub(crate) struct ClassOf;
+pub(crate) struct ClassOf {
+    /// Whether a `type` that lacks constructors is read at the least
+    /// class, for a kind found from below.
+    least: bool,
+}
 
 impl<'s> Property<'s> for ClassOf {
     type Answer = TypeClass;
@@ -894,7 +907,7 @@ impl<'s> Property<'s> for ClassOf {
                     _ => {
                         let own = check.state.own(node.global());
                         check.walking.unwhole |= own;
-                        Ok(Some(if own && check.class_least {
+                        Ok(Some(if own && self.least {
                             TypeClass::GHOST
                         } else {
                             TypeClass::selected(None)

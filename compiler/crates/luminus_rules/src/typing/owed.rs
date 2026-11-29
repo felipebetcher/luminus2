@@ -249,12 +249,13 @@ impl<'s> Check<'s> {
         let compared = match comparison.fit() {
             true => self.fit_or_waits(found, expected)?,
             false => {
-                self.level_refused = false;
+                let levels = self.levels_mark();
                 let asked = Comparison::exact(self, found, expected);
                 match self.conversion(found, expected)? {
                     Conversion::Blocked(blocked) => Compared::Waits(blocked, asked),
                     answer => {
-                        self.fitted_after(asked, answer)?;
+                        let refused = self.levels_refused_since(levels);
+                        self.fitted_after(asked, answer, refused)?;
                         Compared::Holds
                     }
                 }
@@ -301,7 +302,7 @@ impl<'s> Check<'s> {
             let (comparison, spot) = (row.comparison, row.spot);
             let (found, expected) = (comparison.found(), comparison.expected());
             let around = std::mem::replace(&mut self.comparisons.at_last, true);
-            self.level_refused = false;
+            let levels = self.levels_mark();
             let answer = self.refined_as(comparison.refined(), |check| match comparison.fit() {
                 true => check.conversion_fit(found, expected),
                 false => check.conversion(found, expected),
@@ -309,7 +310,7 @@ impl<'s> Check<'s> {
             self.comparisons.at_last = around;
             let reason = match answer {
                 Ok(Conversion::Equal) => continue,
-                Ok(Conversion::Apart(_)) if self.level_refused => Wrong::Level,
+                Ok(Conversion::Apart(_)) if self.levels_refused_since(levels) => Wrong::Level,
                 Ok(_) => Wrong::Mismatch,
                 Err(wrong) => wrong,
             };

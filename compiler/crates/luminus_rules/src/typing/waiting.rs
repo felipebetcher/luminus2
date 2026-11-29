@@ -67,6 +67,7 @@ impl<S> Waiting<S> {
         S: GoesOn,
     {
         check.answered_where_asked(&self.comparison)?;
+        let levels = check.levels_mark();
         match check.pairs_again(self.blocked)? {
             Conversion::Equal => Ok((self.rule.go_on(check)?, None)),
             Conversion::Blocked(left) => {
@@ -75,7 +76,8 @@ impl<S> Waiting<S> {
                 Ok((self.rule.go_on(check)?, Some(owed)))
             }
             apart @ Conversion::Apart(_) => {
-                let refusal = match check.fitted_after(self.comparison, apart) {
+                let refused = check.levels_refused_since(levels);
+                let refusal = match check.fitted_after(self.comparison, apart, refused) {
                     Err(refusal) => refusal,
                     Ok(()) => Wrong::Malformed.into(),
                 };
@@ -202,6 +204,7 @@ impl<T> Fitted<T> {
         let mut owed = Vec::with_capacity(self.waiting.len());
         for ((blocked, comparison), row) in self.waiting.into_iter().zip(self.owed) {
             check.answered_where_asked(&comparison)?;
+            let levels = check.levels_mark();
             match check.pairs_again(blocked)? {
                 Conversion::Equal => {
                     if let Some(row) = row {
@@ -218,7 +221,8 @@ impl<T> Fitted<T> {
                     owed.push(Some(handle));
                 }
                 apart @ Conversion::Apart(_) => {
-                    return Err(Self::refused(check, comparison, apart, of_values));
+                    let refused = check.levels_refused_since(levels);
+                    return Err(Self::refused(check, comparison, apart, of_values, refused));
                 }
             }
         }
@@ -236,6 +240,7 @@ impl<T> Fitted<T> {
         let of_values = self.of_values;
         for ((blocked, comparison), row) in self.waiting.into_iter().zip(self.owed) {
             check.answered_where_asked(&comparison)?;
+            let levels = check.levels_mark();
             match check.pairs_again(blocked)? {
                 Conversion::Equal => {
                     if let Some(row) = row {
@@ -244,7 +249,8 @@ impl<T> Fitted<T> {
                 }
                 Conversion::Blocked(left) => return Err(check.refusal_of(left)),
                 apart @ Conversion::Apart(_) => {
-                    return Err(Self::refused(check, comparison, apart, of_values));
+                    let refused = check.levels_refused_since(levels);
+                    return Err(Self::refused(check, comparison, apart, of_values, refused));
                 }
             }
         }
@@ -258,8 +264,9 @@ impl<T> Fitted<T> {
         comparison: Comparison,
         apart: Conversion,
         of_values: bool,
+        levels_refused: bool,
     ) -> Refusal {
-        match check.fitted_after(comparison, apart) {
+        match check.fitted_after(comparison, apart, levels_refused) {
             Err(refusal) if of_values && refusal.is_mismatch() => refusal.unfitted(),
             Err(refusal) => refusal,
             Ok(()) => Wrong::Malformed.into(),
@@ -348,7 +355,6 @@ impl<'s> Check<'s> {
     ///
     /// At the bound of the check, and for a value no typed term has.
     pub(crate) fn pairs_again(&mut self, blocked: Blocked) -> Result<Conversion, Wrong> {
-        self.level_refused = false;
         let mut answer = Conversion::Equal;
         for pair in self.blocked_pairs(blocked) {
             let again = self.asked_again(&pair)?;

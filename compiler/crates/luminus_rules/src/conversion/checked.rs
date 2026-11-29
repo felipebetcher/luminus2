@@ -45,21 +45,32 @@ impl<'s> Check<'s> {
         else {
             return Ok(None);
         };
-        let outer = std::mem::replace(&mut self.checker, true);
-        let ran = (|| {
-            let function = self.state.evaluate(
-                &self.work,
+        let ran = self.in_checker(|check| {
+            let function = check.state.evaluate(
+                &check.work,
                 mention.reading(),
                 body,
                 crate::value::Environment::EMPTY,
             )?;
-            let value =
-                self.state
-                    .eliminate_value(&self.work, function, Elimination::Apply(arguments))?;
-            self.value_form(value)
-        })();
-        self.checker = outer;
+            let value = check.state.eliminate_value(
+                &check.work,
+                function,
+                Elimination::Apply(arguments),
+            )?;
+            check.value_form(value)
+        });
         Ok(Some(Stepped::given(at + 1, ran?)))
+    }
+
+    /// Runs `run` as the checker runs what it computes, with its memory:
+    /// there an allocation never fails (`equation.rs`, `allocated_call`).
+    /// The one place that says so, for what `run` computes and nothing
+    /// after.
+    pub(crate) fn in_checker<T>(&mut self, run: impl FnOnce(&mut Self) -> T) -> T {
+        let outer = std::mem::replace(&mut self.checker, true);
+        let ran = run(self);
+        self.checker = outer;
+        ran
     }
 
     /// A value read to its weak head and each part it holds again, while

@@ -157,7 +157,7 @@ impl<'s> Check<'s> {
         let mut parameters = Vec::new();
         let mut binders = Vec::new();
         let mut before = None;
-        let mut in_work = Vec::new();
+        let mut laying = crate::conversion::layout::Laying::new();
         let mut position = 0;
         while telescope.given() < telescope.count() {
             if variadic == Some(position) {
@@ -168,7 +168,7 @@ impl<'s> Check<'s> {
             if !matches!(held, Some(Class::Ghost | Class::Tracked))
                 && self.in_program(type_)? != Some(Answer::No)
             {
-                let Some(laid) = self.laid(words, type_, &mut in_work)? else {
+                let Some(laid) = self.laid(words, type_, &mut laying)? else {
                     return Ok(None);
                 };
                 if laid.size > 0 {
@@ -188,7 +188,7 @@ impl<'s> Check<'s> {
             before = Some(parameters.len());
         }
         let result = self.result(&telescope)?;
-        let Some(laid) = self.laid(words, result, &mut in_work)? else {
+        let Some(laid) = self.laid(words, result, &mut laying)? else {
             return Ok(None);
         };
         let result = match laid.size {
