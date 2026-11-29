@@ -638,7 +638,7 @@ pub(crate) fn admission_refused(
             ),
         ),
         reason => Diagnostic::new(
-            Code::KernelRefuses,
+            Code::AdmissionRefused,
             place,
             Message::new("the rules do not admit the block where it ends: {reason}")
                 .with("reason", Named::Text(format!("{reason:?}"))),

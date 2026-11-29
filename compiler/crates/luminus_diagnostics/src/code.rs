@@ -162,7 +162,7 @@ codes! {
     PromotedArgument = 6013, Error, "a C function with `...` is given what C promotes there", ["compilation.md"];
     DeclaredFunctionAsValue = 6014, Error, "a declared C function is used as a function value", ["compilation.md"];
     VectorCrosses = 6015, Error, "a vector of other than 8 or 16 bytes crosses to C", ["compilation.md"];
-    KernelRefuses = 7001, Error, "the kernel refuses a definition the checker accepted, a defect of the compiler", ["README.md#principle", "README.md#what-is-trusted", "errors.md#limits"];
+    AdmissionRefused = 7001, Error, "the rules refuse to admit a block whose definitions they accepted as each was written, a defect of the compiler", ["README.md#principle", "README.md#what-is-trusted", "errors.md#limits"];
     BudgetPassed = 9002, Error, "a budget of the run is passed", ["errors.md#limits", "errors.md"];
     CompilerFault = 9003, Error, "a fault of the compiler", ["errors.md#errors"];
     NotBuiltYet = 9004, Error, "a form the compiler does not build yet", ["errors.md#errors"];
