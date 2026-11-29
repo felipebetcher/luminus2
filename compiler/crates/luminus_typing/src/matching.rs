@@ -1841,11 +1841,16 @@ impl<'s, K: SplitKind> InAttempt<AskingHypothesis<K>> {
 impl<'s, K: SplitKind> InAttempt<AskingBranch<K>> {
     /// The branch asked: the driver walks it under the refinement of its
     /// constructor, in force until the next step. The scrutinee given
-    /// back to the default branch is in the first offer alone; it is a
-    /// part, which carries the attempt it was made in.
-    pub fn offer(&mut self) -> Offer<'_> {
-        let offered = &mut *self.held_mut().offered;
-        Offer {
+    /// back to the default branch is in the first offer alone.
+    ///
+    /// # Errors
+    ///
+    /// `Misplaced` where the attempt the step was made in was given up:
+    /// the environment and the fields offered name values of that
+    /// attempt, which no longer are.
+    pub fn offer<'a>(&'a mut self, check: &Typing<'s>) -> Result<Offer<'a>, Wrong> {
+        let offered = &mut *self.open(check)?.offered;
+        Ok(Offer {
             arm: offered.entering.arm,
             inside: offered.entering.inside,
             fields: &offered.entering.fields,
@@ -1853,7 +1858,7 @@ impl<'s, K: SplitKind> InAttempt<AskingBranch<K>> {
             expected: offered.expected,
             dead: offered.entering.dead,
             given_back: offered.given_back.take(),
-        }
+        })
     }
 
     /// The branch: the names of its fields, and its body, of the type the

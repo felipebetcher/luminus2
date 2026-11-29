@@ -16,8 +16,7 @@
 //! by `open`, to add to a sequence, or by `read`, and each refuses it
 //! where its attempt was given up (`Misplaced`). Reading it through
 //! `Deref` makes nothing, and is all a driver can do besides answering
-//! it; the one exception, `held_mut`, moves out a part, which carries its
-//! own attempt. No rule remembers to ask
+//! it. No rule remembers to ask
 //! whether the attempt is alive: the step's fields cannot be named
 //! without asking. This is the check a typed term makes of the attempt it
 //! was made in (`typed.rs`), held once for every step.
@@ -76,13 +75,6 @@ impl<S> InAttempt<S> {
     pub(crate) fn read(&self, check: &Typing<'_>) -> Result<&S, Wrong> {
         check.alive(self.attempt)?;
         Ok(&self.rule)
-    }
-
-    /// What the rule holds, for a reading of its driver that moves out
-    /// a part, which carries the attempt it was made in: no rule goes on
-    /// from it, so nothing of an attempt given up is done.
-    pub(crate) fn held_mut(&mut self) -> &mut S {
-        &mut self.rule
     }
 
     /// The attempt it was made in (`Attempts`). O(1).

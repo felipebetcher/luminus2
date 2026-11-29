@@ -130,8 +130,11 @@ a default method (`Nesting`, `Aside`). Each layer marks and takes back
 its own fields, and the checkpoint of the whole check is `Typing`'s:
 the layers above keep nothing an attempt takes back. The check keeps
 the marks of each checkpoint open, and ending one ends those opened
-inside it with the same answer, as the end of a statement ends those
-still open, so no driver can leave an attempt open by returning early. A check holds
+inside it with the same answer, as the end of a statement that fails
+ends those still open, so no driver can leave an attempt open by
+returning early; a statement that stands with one open is refused
+(`LeftOpen`), since a checkpoint keeps what its attempt did only where
+its driver commits it. A check holds
 the block in work: the writer of the block being written, whose
 unknowns are open entries of the check. Every rule writes through that
 writer, over one type of value, and a node it is given may exist

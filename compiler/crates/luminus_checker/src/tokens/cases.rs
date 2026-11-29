@@ -596,7 +596,7 @@ fn matched(
             }
             SplitStep::AsksBranch(mut asking) => {
                 let depth = check.state.scope.len();
-                let offer = asking.offer();
+                let offer = asking.offer(check)?;
                 let Arm::Constructor(number) = offer.arm else {
                     return Err(luminus_rules::Wrong::Malformed.into());
                 };

@@ -12,9 +12,10 @@
 //! its driver did not end, with the same answer, innermost first: a
 //! rollback takes them back with it and a commit keeps them, so a driver
 //! that returns early past one, as by `?`, leaves no layer counting an
-//! attempt open. The end of a statement ends each one still open: it
-//! keeps them where the statement stands and takes them back where it
-//! fails. A token whose checkpoint an enclosing end ended ends nothing.
+//! attempt open. A statement that fails takes back each one still open;
+//! one that stands refuses one still open (`Check::statement_ends`), since
+//! a checkpoint keeps what its attempt did only where its driver commits
+//! it. A token whose checkpoint an enclosing end ended ends nothing.
 //!
 //! Time: a checkpoint costs the depth of the walk and the region's
 //! checkpoint, a rollback O(1) for each cell, answer and value made
@@ -149,9 +150,14 @@ impl<'s> Typing<'s> {
         }
     }
 
-    /// Ends each checkpoint still open where a statement ends: kept where
-    /// it stands, taken back where it fails (the top of this module).
-    pub(crate) fn checkpoints_end(&mut self, stands: bool) {
+    /// Whether a checkpoint is open. O(1).
+    pub(crate) fn checkpoint_open(&self) -> bool {
+        !self.checkpoints.is_empty()
+    }
+
+    /// Takes back each checkpoint still open where a statement fails (the
+    /// top of this module).
+    pub(crate) fn checkpoints_given_up(&mut self) {
         let Some(outermost) = self.checkpoints.first() else {
             return;
         };
@@ -159,10 +165,7 @@ impl<'s> Typing<'s> {
             serial: outermost.serial,
             of: std::marker::PhantomData,
         };
-        match stands {
-            true => self.commit(checkpoint),
-            false => self.rollback(checkpoint),
-        }
+        self.rollback(checkpoint);
     }
 
     /// Gives up what was done since a checkpoint, whatever ended it, a

@@ -2361,7 +2361,8 @@ impl<'s> Typing<'s> {
                     asking.answer(self, stated)?
                 }
                 SplitStep::AsksBranch(mut asking) => {
-                    let branch = self.branch(term, statement, &asking.offer())?;
+                    let offer = asking.offer(self)?;
+                    let branch = self.branch(term, statement, &offer)?;
                     asking.answer(self, branch)?
                 }
                 SplitStep::Waits(waiting) => self.waited(*waiting)?,
