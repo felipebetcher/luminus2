@@ -34,7 +34,7 @@ impl<'s> Typing<'s> {
     /// the mention may run: a member of the block in work by its name, and
     /// any other where it is an action.
     pub(crate) fn mention_runs(&mut self, global: Global) -> Rule<()> {
-        if self.count.erased > 0 || self.count.tracked > 0 || self.given_whole() {
+        if self.nothing_runs_here() || self.given_whole() {
             return Ok(());
         }
         let acts = self.acts_of(global)?;
@@ -55,7 +55,7 @@ impl<'s> Typing<'s> {
     /// written, with what its rule answered.
     pub(crate) fn function_ran(&mut self, function: Term, ran: Ran) {
         if ran != Ran::Nothing {
-            self.count_memos.keep_ran(function, ran);
+            self.keep_ran(function, ran);
         }
     }
 

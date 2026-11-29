@@ -466,7 +466,7 @@ impl<'s> Typing<'s> {
     ) -> Result<crate::typing::typed::Typed, Refusal> {
         let around = std::mem::replace(&mut self.reading_back, written_back);
         self.enter_erased();
-        self.count.read_back += 1;
+        self.reading_back(true);
         let typed = match read {
             ReadAs::Checked(expected) => self.check(term, environment, expected),
             ReadAs::Inferred => self.infer(term, environment),
@@ -475,7 +475,7 @@ impl<'s> Typing<'s> {
         if let Ok(typed) = &typed {
             self.stands_inside(typed);
         }
-        self.count.read_back -= 1;
+        self.reading_back(false);
         self.leave();
         self.reading_back = around;
         typed

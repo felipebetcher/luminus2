@@ -24,24 +24,24 @@ use crate::work::layer::{Layer, Work};
 pub struct Typing<'s> {
     below: Counting<'s>,
     /// What the rules of typing keep beside the values (`memos.rs`).
-    pub(crate) typing_memos: TypingMemos,
+    pub(in crate::typing) typing_memos: TypingMemos,
     /// The bodies in work and the mentions, in them, of definitions whose
     /// cycle of calls is not whole (`termination.rs`).
-    pub(crate) recursion: Recursion,
+    pub(in crate::typing) recursion: Recursion,
     /// The comparisons the walk went on past while conversion left them
     /// blocked (`owed.rs`).
-    pub(crate) owing: Owing,
+    pub(in crate::typing) owing: Owing,
     /// The level of the sort of each binder of each type of a constructor
     /// a rule typed for a block being written, by its term: the rule of
     /// the constructor reads it where the constructor is declared
     /// (`declare_constructor`).
-    pub(crate) field_levels: Map<Term, Vec<Found>>,
+    pub(in crate::typing) field_levels: Map<Term, Vec<Found>>,
     /// Whether the driver of a finished term reads a term written back
     /// from values, whose parts the rules that made the values compared
     /// already: a comparison it leaves blocked is owed, and told to
     /// whoever runs the rules (`Waiting::handed_back`). Set by `read_at`
     /// and `operand_read` alone, for the walk they run.
-    pub(crate) reading_back: bool,
+    pub(in crate::typing) reading_back: bool,
 }
 
 /// The state of a check to come back to (`Typing::checkpoint`).
@@ -133,6 +133,54 @@ impl<'s> Typing<'s> {
         if self.attempts() == 0 {
             self.owing.settled();
         }
+    }
+
+    /// The member whose body the rules began first in the statement in
+    /// work. O(1).
+    pub(crate) fn first_body(&self) -> Option<luminus_terms::Member> {
+        self.recursion.first_body
+    }
+
+    /// The statement in work ended: no body was begun in the next yet.
+    pub(crate) fn take_first_body(&mut self) -> Option<luminus_terms::Member> {
+        self.recursion.first_body.take()
+    }
+
+    /// The level of the sort of each binder of a type of a constructor a
+    /// rule typed, by its term (`field_levels`). O(1) expected.
+    pub(crate) fn field_levels_of(&self, term: Term) -> Vec<Found> {
+        self.field_levels.get(&term).cloned().unwrap_or_default()
+    }
+
+    /// How many mentions of members of the block in work the values
+    /// written back so far wrote (`quote.rs`): no rule wrote those, so
+    /// whoever hands such a value to a rule has it read
+    /// (`Check::written_back`). O(1).
+    pub(crate) fn own_written(&self) -> u64 {
+        self.recursion.own_written
+    }
+
+    /// An unknown that stands for a part whose walk waits: its walk gives
+    /// the part before the block ends, or the block is refused. O(1).
+    pub(crate) fn walk_waits_for(&mut self, unknown: luminus_terms::Unknown) {
+        self.recursion.walks_waiting.push(unknown);
+    }
+
+    /// Keeps the members a provisional binding leans on (`memos.rs`).
+    pub(crate) fn lean_binding(
+        &mut self,
+        local: crate::value::Local,
+        members: &[crate::work::entries::Leaned],
+    ) {
+        self.typing_memos.lean(local, members);
+    }
+
+    /// The members a provisional binding leans on, taken (`memos.rs`).
+    pub(crate) fn take_leaned(
+        &mut self,
+        local: crate::value::Local,
+    ) -> Option<Vec<crate::work::entries::Leaned>> {
+        self.typing_memos.take_leaned(local)
     }
 
     /// Ends the check and gives back the layer of the count.

@@ -29,7 +29,7 @@ impl<'s> Counting<'s> {
         let made = Made {
             unknown,
             as_,
-            spot: self.standing,
+            spot: self.driver_spot(),
             refined: self.refinement(),
         };
         self.entries.made.push(made);

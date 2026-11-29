@@ -220,7 +220,7 @@ impl Sequence {
     ) {
         if verdict != crate::work::entries::Verdict::Term && !self.holding {
             self.holding = true;
-            check.count.sequences_holding += 1;
+            check.sequence_holds(true);
         }
         self.holds.join(verdict, members);
     }
@@ -966,7 +966,7 @@ impl<'s> Typing<'s> {
             self.evaluating(|machine, work| machine.mention_of(work, root, target, site))?;
         let global = mention.global();
         let type_ = self.evaluating(|machine, work| machine.declared_type(work, mention))?;
-        if self.count.erased == 0
+        if !self.in_erased()
             && let Value::FunctionType(closure) = self.weak_head(type_)?
         {
             let node = self.state.region()[closure];
@@ -980,7 +980,7 @@ impl<'s> Typing<'s> {
         }
         // A declared value whose name holds it erased is mentioned where
         // nothing runs.
-        if self.count.erased == 0
+        if !self.in_erased()
             && let Some(Declaration::External {
                 mark: Some(mark), ..
             }) = self.state.declaration(&self.work, global)
@@ -1424,7 +1424,7 @@ impl<'s> Typing<'s> {
         // those parts hold.
         self.gives(&sequence.holds);
         if sequence.holding {
-            self.count.sequences_holding -= 1;
+            self.sequence_holds(false);
         }
         let ends = SequenceEnds {
             node,
@@ -1593,7 +1593,7 @@ impl<'s> Typing<'s> {
         // found for it elsewhere says nothing of its uses here.
         // A signature's rule is walked, since it binds the parameters.
         if signature.is_none()
-            && self.count.erased > 0
+            && self.in_erased()
             && self.limits().tuning.shortcuts.types
             && let Some(kept) = {
                 let (memos, work) = self.memos_and_writer();
@@ -1619,7 +1619,7 @@ impl<'s> Typing<'s> {
         // which a type found elsewhere would not.
         if typed.holding().is_none() {
             let reads = self.reads_since(start);
-            self.conversion_memos.types.keep(key, typed.type_(), reads);
+            self.keep_type(key, typed.type_(), reads);
         }
         Ok(typed)
     }

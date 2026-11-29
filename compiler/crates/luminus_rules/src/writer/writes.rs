@@ -97,7 +97,7 @@ impl<'s> Writing<'s> {
         write: impl FnOnce(&mut Self) -> Result<Term, Escape>,
     ) -> Result<Result<(), Escape>, Wrong> {
         let trial = self.checkpoint();
-        let mentions = self.recursion.own_written;
+        let mentions = self.own_written();
         let given = write(self).and_then(|term| self.give_written(unknown, term, mentions));
         match given {
             Ok(()) => {
@@ -125,7 +125,7 @@ impl<'s> Writing<'s> {
         // No rule walked the solution where the unknown stands: what it
         // mentions of the block in work is logged as the driver of a finished term
         // logs it there.
-        if self.recursion.own_written != mentions {
+        if self.own_written() != mentions {
             let home = self.entry_environment(unknown).ok_or(Wrong::Malformed)?;
             self.written_read(term, home)?;
         }
@@ -306,7 +306,7 @@ impl<'s> Writing<'s> {
     /// None yet: making an unknown refuses nothing.
     pub fn walk_waits(&mut self, expected: Expected) -> Result<(Unknown, Typed), Refusal> {
         let (unknown, typed) = self.hole(expected)?;
-        self.recursion.walks_waiting.push(unknown);
+        self.walk_waits_for(unknown);
         Ok((unknown, typed.standing_for_walk(unknown)))
     }
 
@@ -719,13 +719,13 @@ impl<'s> Writing<'s> {
         self.asked_at(expected)?;
         let mut waits = Vec::new();
         self.fitted_by_its_type(value, expected.type_(), &mut waits)?;
-        let mentions = self.recursion.own_written;
+        let mentions = self.own_written();
         let term = self.stated_value(value, expected.type_(), &[])?;
         // Where nothing is counted, the driver of a finished term reads the part
         // there, and logs what it mentions of the block in work; so does
         // this, as no rule walked it. Where code runs, the value is one a
         // rule walked where it stood.
-        if self.recursion.own_written != mentions && self.count.erased > 0 {
+        if self.own_written() != mentions && self.in_erased() {
             let environment = self.work.environment_now();
             self.written_read(term, environment)?;
         }
@@ -854,7 +854,7 @@ impl<'s> Writing<'s> {
         // A function whose body holds the statement leans on it until it
         // is settled: a call through the function asks then whether the
         // part gave a new value (`Check::leaned_decided`).
-        self.count.leans.push(Leaned::Reserved(value));
+        self.leans_on(Leaned::Reserved(value));
         Ok((
             binding,
             Reserved {
@@ -906,7 +906,7 @@ impl<'s> Writing<'s> {
         self.work.builder.attach(detached);
         let term = term.ok_or(Wrong::Misplaced)?;
         if verdict == Verdict::Undecided {
-            self.typing_memos.lean(local, members);
+            self.lean_binding(local, members);
         }
         // The name and the part are each of the type of the name, at
         // which `reserve` made the entry: the statement shows it.
@@ -937,7 +937,7 @@ impl<'s> Writing<'s> {
         let Some(value) = node.value() else {
             return Ok(None);
         };
-        let Some(members) = self.typing_memos.take_leaned(local) else {
+        let Some(members) = self.take_leaned(local) else {
             return Ok(None);
         };
         // The value as a term, and the name, of the scope inside it, where

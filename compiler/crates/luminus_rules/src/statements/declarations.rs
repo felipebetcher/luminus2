@@ -203,7 +203,7 @@ impl<'s> Check<'s> {
     /// only defers a question, so whoever drives may say it early; the
     /// end of the statement says it no more (`ends.rs`).
     pub fn declares_types(&mut self) {
-        self.count.declaring = true;
+        self.declares(true);
     }
 
     /// The rule of a former of a block being written, of a type a rule
@@ -225,7 +225,7 @@ impl<'s> Check<'s> {
     ) -> Result<Forming, Refusal> {
         self.work.former(member, type_, parameters, tag);
         self.former(type_.term, parameters)?;
-        self.count.declaring = true;
+        self.declares(true);
         self.state.forming(Some(member));
         Ok(Forming { former: member })
     }
@@ -387,11 +387,7 @@ impl Forming {
         type_: &Typed,
     ) -> Result<(), Refusal> {
         check.work.constructor(member, self.former, type_);
-        let levels = check
-            .field_levels
-            .get(&type_.term)
-            .cloned()
-            .unwrap_or_default();
+        let levels = check.field_levels_of(type_.term);
         check.constructor(type_.term, self.former, &levels)
     }
 

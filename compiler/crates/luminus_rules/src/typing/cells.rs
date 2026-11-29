@@ -1158,7 +1158,7 @@ impl<'s> Typing<'s> {
     /// instance after the type, where nothing is counted, then the token.
     pub fn cut(&mut self, node: Fresh, through: bool) -> PartStep<Cut> {
         // What it moves stands where it begins, not where its parts end.
-        let place = self.count.place;
+        let place = self.count_place();
         self.enter_type();
         PartStep::asks(
             self,
@@ -1321,7 +1321,7 @@ impl<'s> Typing<'s> {
     /// nothing is counted, in the place of the shell (`divided.rs`).
     pub fn mend(&mut self, node: Fresh, count: usize, through: bool) -> PartStep<Mend> {
         // What it moves stands where it begins, not where its parts end.
-        let place = self.count.place;
+        let place = self.count_place();
         self.enter_type();
         PartStep::asks(
             self,

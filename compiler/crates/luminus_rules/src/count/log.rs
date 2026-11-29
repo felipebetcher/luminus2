@@ -1547,6 +1547,107 @@ pub(crate) enum Framed {
 /// What a replay refuses, for whoever runs the rules.
 pub type Faults<'s> = Vec<Fault>;
 
+/// Where the count stood at a part walked later (`Typing::later`): the
+/// record its walk is spliced into, none where it is erased; the erased,
+/// tracked and checked positions open; the serial of the position it
+/// stood in, so that a part kept with it is taken where it was walked;
+/// and the innermost lambda open and the type position around it, so
+/// that a mention the walk taken up makes is a capture of the lambdas it
+/// stood in and of no other.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct CountStood {
+    splice: Option<(u32, u32)>,
+    erased: u32,
+    tracked: u32,
+    checked: u32,
+    serial: u32,
+    standing: Standing,
+    place: Spot,
+    lambda: Option<u32>,
+    types: Option<u32>,
+}
+
+impl CountStood {
+    /// The `Part` event that stands for the part in the log, none where
+    /// it is erased.
+    pub(crate) fn stands_at(&self) -> Option<u32> {
+        self.splice.map(|(part, _)| part)
+    }
+}
+
+/// What the count stood in before a walk taken up later, to stand in
+/// again once it ends (`Counting::count_resumes`).
+pub(crate) struct CountResumed {
+    erased: u32,
+    tracked: u32,
+    checked: u32,
+    flows: Vec<(Standing, u32)>,
+    place: Spot,
+    lambda: Option<u32>,
+    types: Option<u32>,
+    splice: Option<(u32, u32)>,
+}
+
+impl<'s> Counting<'s> {
+    /// Where the count stands, for a part walked later: its record is
+    /// opened here where it is not erased. O(1).
+    pub(crate) fn count_stood(&mut self) -> CountStood {
+        let splice = (self.count.erased == 0).then(|| {
+            let record = self.count.new_record(true);
+            (self.count.place(record, false), record)
+        });
+        CountStood {
+            splice,
+            erased: self.count.erased,
+            tracked: self.count.tracked,
+            checked: self.count.checked,
+            serial: self.count.flows.last().map_or(0, |(_, serial)| *serial),
+            standing: self.standing(),
+            place: self.count.place,
+            lambda: self.count.lambda,
+            types: self.count.types,
+        }
+    }
+
+    /// Stands the count where a part walked later stood, the events of
+    /// its walk written into its record. O(1).
+    pub(crate) fn count_resumes(&mut self, stood: &CountStood) -> CountResumed {
+        let count = &mut self.count;
+        let resumed = CountResumed {
+            erased: std::mem::replace(&mut count.erased, stood.erased),
+            tracked: std::mem::replace(&mut count.tracked, stood.tracked),
+            checked: std::mem::replace(&mut count.checked, stood.checked),
+            flows: std::mem::replace(&mut count.flows, vec![(stood.standing, stood.serial)]),
+            place: std::mem::replace(&mut count.place, stood.place),
+            lambda: std::mem::replace(&mut count.lambda, stood.lambda),
+            types: std::mem::replace(&mut count.types, stood.types),
+            splice: stood.splice,
+        };
+        if let Some((_, record)) = stood.splice {
+            count.writing.push(record);
+        }
+        resumed
+    }
+
+    /// Closes the record of a walk taken up later and stands the count
+    /// where it stood before. O(1) beside the parts it closes.
+    pub(crate) fn count_resumed(&mut self, resumed: CountResumed) {
+        if let Some((_, record)) = resumed.splice {
+            self.count.writing.pop();
+            self.parts_closed();
+            self.count.close(record);
+        }
+        let count = &mut self.count;
+        count.erased = resumed.erased;
+        count.tracked = resumed.tracked;
+        count.checked = resumed.checked;
+        count.flows = resumed.flows;
+        count.place = resumed.place;
+        count.lambda = resumed.lambda;
+        count.types = resumed.types;
+    }
+}
+
 impl<'s> Counting<'s> {
     /// Says where what the driver walks next stands in the source: the
     /// place a use, a binder or the end of a path is blamed at.
@@ -1565,7 +1666,7 @@ impl<'s> Counting<'s> {
     /// here on, and where a site made from here on was made.
     pub fn at(&mut self, place: Spot) {
         self.count.place = place;
-        self.standing = place;
+        self.stand_at(place);
     }
 
     /// Announces a part that a rule will be given once it is walked: the

@@ -969,7 +969,7 @@ impl<'s> Writing<'s> {
         let mut pairs: Vec<(&'s Arc<Rule>, usize, &'s Arc<Rule>)> = Vec::new();
         // The rule as the term read: each rule on its head at its root,
         // and each rule on the head of a call it holds, there.
-        let in_force = self.in_force;
+        let in_force = self.rules_of_computation();
         let on = |symbol| {
             in_force
                 .on(symbol)

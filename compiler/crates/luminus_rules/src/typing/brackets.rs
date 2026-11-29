@@ -14,10 +14,8 @@ use crate::conversion::undecided::Undecided;
 use crate::count::log::Apart;
 use crate::count::log::Computes;
 use crate::count::log::DefinitionBegun;
-use crate::count::log::Event;
 use crate::count::log::Opened;
 use crate::count::log::Raised;
-use crate::count::log::Standing;
 use crate::count::log::StatementDepth;
 use crate::count::log::Subject;
 use crate::count::log::SubjectKind;
@@ -31,7 +29,6 @@ use crate::value::Environment;
 use crate::value::Value;
 use crate::work::builder::Fresh;
 use crate::work::entries::Verdict;
-use crate::work::run::Spot;
 use crate::work::run::Wrong;
 use luminus_terms::Depth;
 use luminus_terms::Member;
@@ -125,7 +122,7 @@ impl<'s> Typing<'s> {
             around,
             type_,
         } = begun;
-        self.count.definition = around;
+        self.definition_value_ends(around);
         let taken = self.take_place(value);
         if taken.is_ok()
             && let Ok(computed) = self.value(value)
@@ -142,13 +139,12 @@ impl<'s> Typing<'s> {
     /// What is chosen at compile time). O(1) beside `walk`.
     pub fn definition_walk<D: Driver<'s>, T>(driver: &mut D, walk: impl FnOnce(&mut D) -> T) -> T {
         let check = driver.check();
-        let standing = (check.count.flows.len(), check.count.erased);
-        let around = check.count.definition.replace(standing);
+        let around = check.definition_value_begins();
         let opened = check.bracket_opens();
         let answer = walk(driver);
         let check = driver.check();
         if check.bracket_closes(opened) {
-            check.count.definition = around;
+            check.definition_value_ends(around);
         }
         answer
     }
@@ -192,22 +188,10 @@ impl<'s> Typing<'s> {
 
     /// Marks where a part stands that is walked later. O(1).
     pub fn later(&mut self) -> Later {
-        let splice = (self.count.erased == 0).then(|| {
-            let record = self.count.new_record(true);
-            (self.count.place(record, false), record)
-        });
         Later {
-            splice,
-            erased: self.count.erased,
-            tracked: self.count.tracked,
-            checked: self.count.checked,
-            serial: self.count.flows.last().map_or(0, |(_, serial)| *serial),
-            standing: self.standing(),
-            place: self.count.place,
+            count: self.count_stood(),
             stood: self.stood(),
             refined: self.refinement(),
-            lambda: self.count.lambda,
-            types: self.count.types,
             attempt: self.attempt_now(),
         }
     }
@@ -242,46 +226,23 @@ impl<'s> Typing<'s> {
         let aside = self.stand_where(later.stood)?;
         let refined = self.refinement();
         self.refine_to(later.refined);
-        let erased = std::mem::replace(&mut self.count.erased, later.erased);
-        let tracked = std::mem::replace(&mut self.count.tracked, later.tracked);
-        let checked = std::mem::replace(&mut self.count.checked, later.checked);
-        let flows = std::mem::replace(&mut self.count.flows, vec![(later.standing, later.serial)]);
-        let place = std::mem::replace(&mut self.count.place, later.place);
-        let lambda = std::mem::replace(&mut self.count.lambda, later.lambda);
-        let types = std::mem::replace(&mut self.count.types, later.types);
+        let count = self.count_resumes(&later.count);
         let around = self.raised();
-        if let Some((_, record)) = later.splice {
-            self.count.writing.push(record);
-        }
         Ok(Resuming {
-            erased,
-            tracked,
-            checked,
-            flows,
-            place,
+            count,
             around,
-            splice: later.splice,
             aside,
             refined,
-            lambda,
-            types,
             opened: self.bracket_opens(),
         })
     }
 
     fn resume_ends<T>(&mut self, resuming: Resuming, answer: T) -> (T, WalkGave) {
         let Resuming {
-            erased,
-            tracked,
-            checked,
-            flows,
-            place,
+            count,
             around,
-            splice,
             aside,
             refined,
-            lambda,
-            types,
             opened,
         } = resuming;
         if !self.bracket_closes(opened) {
@@ -292,20 +253,9 @@ impl<'s> Typing<'s> {
             };
             return (answer, gave);
         }
-        if let Some((_, record)) = splice {
-            self.count.writing.pop();
-            self.parts_closed();
-            self.count.close(record);
-        }
+        self.count_resumed(count);
         self.stand_back(aside);
         self.refine_to(refined);
-        self.count.erased = erased;
-        self.count.tracked = tracked;
-        self.count.checked = checked;
-        self.count.flows = flows;
-        self.count.place = place;
-        self.count.lambda = lambda;
-        self.count.types = types;
         let gave = WalkGave {
             verdict: self.verdict_since(around),
             members: self.undecided_since(around).to_vec(),
@@ -419,18 +369,12 @@ impl<'s> Typing<'s> {
         write: impl FnOnce(&mut D) -> T,
     ) -> T {
         let check = driver.check();
-        let front = depth.0.filter(|_| check.count.erased == 0).map(|began| {
-            check.count.push(Event::Front { began });
-            let front = check.count.events.len() as u32 - 1;
-            check.count.fronts.push((began, front));
-            front
-        });
+        let front = check.front_begins(depth.0);
         let opened = check.bracket_opens();
         let written = write(driver);
         let check = driver.check();
         if check.bracket_closes(opened) && front.is_some() {
-            check.count.push(Event::EndFront);
-            check.count.fronts.pop();
+            check.front_ends();
         }
         written
     }
@@ -452,16 +396,12 @@ impl<'s> Typing<'s> {
     ) -> T {
         let check = driver.check();
         let whole = check.given_whole();
-        check.count.whole_around.push(whole);
-        check.log(Event::Member(member));
+        check.member_inside_begins(member, whole);
         let opened = check.bracket_opens();
         let answer = Self::definition_body(driver, member, walk);
         let check = driver.check();
         if check.bracket_closes(opened) {
-            check.log(Event::EndMember);
-            if check.count.whole_around.pop() == Some(true) {
-                check.count.built_at = Some(check.count.events.len());
-            }
+            check.member_inside_ends();
         }
         answer
     }
@@ -503,13 +443,13 @@ impl<'s> Typing<'s> {
     ) -> T {
         let check = driver.check();
         if pair.levels_aside {
-            check.comparisons.levels_aside += 1;
+            check.comparisons_levels_aside(true);
         }
         let opened = check.bracket_opens();
         let answer = inside(driver);
         let check = driver.check();
         if check.bracket_closes(opened) && pair.levels_aside {
-            check.comparisons.levels_aside -= 1;
+            check.comparisons_levels_aside(false);
         }
         answer
     }
@@ -521,12 +461,12 @@ impl<'s> Typing<'s> {
     /// O(1) beside `inside`.
     pub fn at_last<D: Driver<'s>, T>(driver: &mut D, inside: impl FnOnce(&mut D) -> T) -> T {
         let check = driver.check();
-        let around = std::mem::replace(&mut check.comparisons.at_last, true);
+        let around = check.comparing_at_last(true);
         let opened = check.bracket_opens();
         let answer = inside(driver);
         let check = driver.check();
         if check.bracket_closes(opened) {
-            check.comparisons.at_last = around;
+            check.comparing_at_last(around);
         }
         answer
     }
@@ -563,17 +503,10 @@ impl<'s> Typing<'s> {
 /// A walk taken up where `later` marked it (`Check::resumed`): what the
 /// count stood at around it.
 pub(crate) struct Resuming {
-    pub(crate) erased: u32,
-    pub(crate) tracked: u32,
-    pub(crate) checked: u32,
-    pub(crate) flows: Vec<(Standing, u32)>,
-    pub(crate) place: Spot,
+    pub(crate) count: crate::count::log::CountResumed,
     pub(crate) around: Raised,
-    pub(crate) splice: Option<(u32, u32)>,
     pub(crate) aside: crate::typing::termination::SetAside,
     pub(crate) refined: Option<crate::value::Refinement>,
-    pub(crate) lambda: Option<u32>,
-    pub(crate) types: Option<u32>,
     pub(crate) opened: Opened,
 }
 
@@ -589,26 +522,12 @@ pub(crate) struct Resuming {
 #[derive(Clone, Copy, Debug)]
 #[must_use]
 pub struct Later {
-    /// The `Part` event that stands for the part, and the record of its
-    /// walk; none where it is erased.
-    pub(crate) splice: Option<(u32, u32)>,
-    pub(crate) erased: u32,
-    pub(crate) tracked: u32,
-    pub(crate) checked: u32,
-    /// The serial of the position it stood in, so that a part kept with
-    /// it is taken where it was walked.
-    pub(crate) serial: u32,
-    pub(crate) standing: Standing,
-    pub(crate) place: Spot,
+    /// Where the count stood at the part (`CountStood`).
+    pub(crate) count: crate::count::log::CountStood,
     pub(crate) stood: crate::typing::termination::Stood,
     /// What the branches around it had learned: the walk taken up learns
     /// it again, and no more.
     pub(crate) refined: Option<crate::value::Refinement>,
-    /// The innermost lambda open where it stood, and the type position
-    /// around it: a mention the walk taken up makes is a capture of the
-    /// lambdas it stood in, and of no other.
-    pub(crate) lambda: Option<u32>,
-    pub(crate) types: Option<u32>,
     /// The attempt it was made in (`Attempts`): taken up nowhere where
     /// that attempt was given up.
     pub(crate) attempt: u32,
@@ -619,11 +538,9 @@ impl Later {
     /// it is erased: what the path to it read is the log before it.
     #[must_use]
     pub fn stands_at(&self) -> Option<u32> {
-        self.splice.map(|(part, _)| part)
+        self.count.stands_at()
     }
 }
-
-impl Later {}
 
 impl<'s> Typing<'s> {
     /// Closes the record of a part, with what its walk answered: the

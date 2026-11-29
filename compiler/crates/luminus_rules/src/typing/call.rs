@@ -1003,7 +1003,7 @@ impl<'s> Typing<'s> {
         count: usize,
     ) -> Rule<CallStep> {
         // The call stands where it begins, not where its arguments end.
-        let place = self.count.place;
+        let place = self.count_place();
         let holding = self.take_passing(&function)?;
         let function_type = function.type_();
         let called = self.value(&function)?;
@@ -1030,7 +1030,7 @@ impl<'s> Typing<'s> {
                 let mut members = Vec::new();
                 // A tracked call where nothing runs is a look, or no term:
                 // which, its arguments say (`Function::ends`).
-                let looks = kind == Kind::Tracked && self.count.erased > 0;
+                let looks = kind == Kind::Tracked && self.in_erased();
                 let (verdict, runs_action) =
                     self.callee_verdict(called, function_type, kind, looks, &mut members)?;
                 // A key is called through as a binder its type calls

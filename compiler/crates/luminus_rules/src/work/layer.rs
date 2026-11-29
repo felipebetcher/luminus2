@@ -42,10 +42,10 @@ pub struct Work<'s> {
     serials: Attempts,
     /// The spot the driver stands at (`Check::at`): where a walk taken
     /// up stands, which is not the spot its count blames.
-    pub(crate) standing: Spot,
+    pub(in crate::work) standing: Spot,
     /// Each site of the block in work the rules made, with the spot the
     /// driver stood at, in the order made (`new_site`).
-    pub(crate) sites_made: Vec<(Site, Spot)>,
+    pub(in crate::work) sites_made: Vec<(Site, Spot)>,
     /// The members the library answers rows with (`stated.rs`): given by
     /// the driver.
     stated: RowsInForce<'s>,
@@ -342,6 +342,16 @@ impl<'s> Work<'s> {
         ask: impl FnOnce(&mut State<'s>, &Writer<'s>) -> T,
     ) -> T {
         ask(&mut self.state, &self.work)
+    }
+
+    /// The spot the driver stands at. O(1).
+    pub(crate) fn driver_spot(&self) -> Spot {
+        self.standing
+    }
+
+    /// The driver stands at `spot` from here (`Check::at`). O(1).
+    pub(crate) fn stand_at(&mut self, spot: Spot) {
+        self.standing = spot;
     }
 
     /// Notes a site of the block in work a rule made, with the spot the

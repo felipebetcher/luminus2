@@ -25,7 +25,7 @@ pub struct Check<'s> {
     /// What the statements that ended logged, held against what the
     /// block states where it ends (`ends.rs`). Kept where a statement
     /// ends, which no attempt cuts.
-    pub(crate) ended: crate::statements::ends::Ended,
+    pub(in crate::statements) ended: crate::statements::ends::Ended,
 }
 
 impl<'s> Check<'s> {

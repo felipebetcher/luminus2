@@ -253,16 +253,13 @@ impl<'s> Typing<'s> {
     /// step here; `later` keeps a slot of the log for what may not end
     /// here, said once a walk taken up later gives the part.
     fn taken_here(&mut self, later: bool) -> TakenAt {
-        let ends = self.count.erased > 0 || self.count.tracked > 0;
-        let slot = (later && self.count.erased == 0).then(|| {
-            self.count.push(crate::count::log::Event::Holding);
-            self.count.events.len() as u32 - 1
-        });
+        let ends = self.nothing_runs_here();
+        let slot = if later { self.holding_slot() } else { None };
         TakenAt {
             member: self.member_in_work().map(|(member, _)| member),
             held: self.held_here(),
             ends,
-            place: self.count.place,
+            place: self.count_place(),
             later: later.then_some(slot),
         }
     }
@@ -575,20 +572,15 @@ impl<'s> Typing<'s> {
         match (holding, how) {
             (Some(holding), Taking::Taken(of)) => self.holding_taken_at(*holding, of, &at)?,
             (Some(_), Taking::CalledThrough) => {
-                let place = std::mem::replace(&mut self.count.place, at.place);
-                self.called_through_may_not_end();
-                self.count.place = place;
+                self.logged_at(at.place, |check| check.called_through_may_not_end());
             }
             (None, _) => {}
         }
         // A slot where nothing may not end is said nothing, and the
         // replay reads past it.
         for taken in slots {
-            if let Some(Some(slot)) = taken.later
-                && let Some(event) = self.count.events.get_mut(slot as usize)
-                && matches!(event, crate::count::log::Event::Holding)
-            {
-                *event = crate::count::log::Event::HoldsNothing;
+            if let Some(Some(slot)) = taken.later {
+                self.fill_holding_slot(slot, None);
             }
         }
         Ok(())
@@ -736,15 +728,13 @@ impl<'s> Typing<'s> {
         match taken.later {
             None => self.may_not_end_here(),
             Some(_) if taken.ends => {
-                let place = std::mem::replace(&mut self.count.place, taken.place);
-                self.fault(crate::work::run::FaultKind::MayNotEndErased, None, None);
-                self.count.place = place;
+                self.logged_at(taken.place, |check| {
+                    check.fault(crate::work::run::FaultKind::MayNotEndErased, None, None);
+                });
             }
             Some(slot) => {
-                if let Some(slot) = slot
-                    && let Some(event) = self.count.events.get_mut(slot as usize)
-                {
-                    *event = crate::count::log::Event::MayNotEnd { place: taken.place };
+                if let Some(slot) = slot {
+                    self.fill_holding_slot(slot, Some(taken.place));
                 }
             }
         }

@@ -26,16 +26,16 @@ pub struct Converting<'s> {
     below: Work<'s>,
     /// The answers conversion and the walk keep beside the values
     /// (`memos.rs`).
-    pub(crate) conversion_memos: ConversionMemos,
+    pub(in crate::conversion) conversion_memos: ConversionMemos,
     /// What the comparisons in work stand inside of (`convert.rs`).
-    pub(crate) comparisons: Comparisons,
+    pub(in crate::conversion) comparisons: Comparisons,
     /// The reading of the turn of conversion in work, which a difference
     /// found in it rests on (`convert.rs`, `different`).
-    pub(crate) comparing: Option<Comparing>,
+    pub(in crate::conversion) comparing: Option<Comparing>,
     /// What the walks of a type are reading (`walk.rs`).
-    pub(crate) walking: Walking,
+    pub(in crate::conversion) walking: Walking,
     /// The rules of computation in force for the block in work.
-    pub(crate) in_force: InForce<'s>,
+    pub(in crate::conversion) in_force: InForce<'s>,
     /// The facts about levels the rules ask, which a check that writes a
     /// block keeps (`Check::new`, `luminus_levels`); none for a check that
     /// asks (`Check::asking`).
@@ -44,11 +44,11 @@ pub struct Converting<'s> {
     /// alone: whoever compares marks it, and asks after whether one was
     /// refused since (`levels_refused_since`). A rollback takes back
     /// those counted since its checkpoint.
-    pub(crate) levels_refused: u32,
+    pub(in crate::conversion) levels_refused: u32,
     /// Whether the rules run what the checker computes, with its memory:
     /// there an allocation never fails (`equation.rs`, `allocated_call`).
     /// Set by `in_checker` alone (`checked.rs`), for what it runs.
-    pub(crate) checker: bool,
+    pub(in crate::conversion) checker: bool,
 }
 
 /// What a checkpoint holds of the layer of conversion.
@@ -229,6 +229,39 @@ impl<'s> Converting<'s> {
         &mut self,
     ) -> (&mut ConversionMemos, &crate::work::builder::Writer<'s>) {
         (&mut self.conversion_memos, &self.below.work)
+    }
+
+    /// Says whether two calls of one definition that wait are compared
+    /// by their arguments (`Check::at_last`), and gives what was said
+    /// before. O(1).
+    pub(crate) fn comparing_at_last(&mut self, at_last: bool) -> bool {
+        std::mem::replace(&mut self.comparisons.at_last, at_last)
+    }
+
+    /// A comparison that reads shapes and no level begins or ends: the
+    /// one the driver asks again of a pair blocked under such a
+    /// comparison (`Check::as_asked`). O(1).
+    pub(crate) fn comparisons_levels_aside(&mut self, begins: bool) {
+        match begins {
+            true => self.comparisons.levels_aside += 1,
+            false => self.comparisons.levels_aside -= 1,
+        }
+    }
+
+    /// Keeps the type found for a term in an environment, with what its
+    /// reading read (`memos.rs`).
+    pub(crate) fn keep_type(
+        &mut self,
+        key: (luminus_terms::Term, crate::value::Environment),
+        type_: crate::value::Value,
+        reads: Option<luminus_values::answers::Reads>,
+    ) {
+        self.conversion_memos.types.keep(key, type_, reads);
+    }
+
+    /// The rules of computation in force for the block in work.
+    pub(crate) fn rules_of_computation(&self) -> InForce<'s> {
+        self.in_force
     }
 
     /// Gives the rules of computation in force for the block in work,

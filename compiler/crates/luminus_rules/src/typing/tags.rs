@@ -159,7 +159,7 @@ impl Parts for Tag {
                 // in hand there (`looks.rs`); where nothing runs the tag
                 // is the value the token's type names, and nothing of the
                 // token is read.
-                if check.count.erased == 0 {
+                if !check.in_erased() {
                     let token = check.value(&part)?;
                     check.look(vec![token], true);
                 }

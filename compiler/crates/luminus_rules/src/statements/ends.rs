@@ -261,19 +261,20 @@ impl<'s> Check<'s> {
         self.ends_outside_brackets()?;
         // What a sequence holds is given where it ends: one that holds a
         // call and did not end leaves it nowhere.
-        if self.count.sequences_holding > 0 {
+        let (holding, new_values) = self.holding_and_new();
+        if holding {
             return Err(Wrong::LeftOpen);
         }
         // A call that gives a new value has a name where the statement
         // ends: nothing bound it in front, and nothing runs around it.
-        if self.count.new_values > 0 {
+        if new_values {
             return Err(Wrong::NewValueInsideExpression);
         }
         // A `type` it declared ends whole and judged.
         if !self.state.former_whole_all() || self.ended.judging.is_some() {
             return Err(Wrong::Malformed);
         }
-        let typing = self.recursion.first_body;
+        let typing = self.first_body();
         let before = self.ended.members_before;
         let mut rewritten = Vec::new();
         for (member, _) in bodies {
@@ -396,8 +397,8 @@ impl<'s> Check<'s> {
             }
         }
         self.ended.members_before += members.len();
-        self.recursion.first_body = None;
-        self.count.declaring = false;
+        self.take_first_body();
+        self.declares(false);
     }
 
     /// Asks of a `type` that has its last constructor what its stated

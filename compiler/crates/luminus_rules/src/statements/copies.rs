@@ -58,7 +58,6 @@ use crate::conversion::class::Held;
 use crate::conversion::undecided::Conversion;
 use crate::count::log::StuckAt;
 use crate::count::replay::compiled::Copy;
-use crate::count::replay::compiled::Demanded;
 use crate::statements::check::Check;
 use crate::statements::crossing::Prototype;
 use crate::value::{ClosureNode, Environment, Instance, Mention, RigidNode, Value};
@@ -182,13 +181,6 @@ struct Sequence<'a> {
 }
 
 impl<'s> Check<'s> {
-    /// The copies the replays of the block demanded since they were last
-    /// taken, each with the member whose body demanded it and the place
-    /// of its call.
-    pub(crate) fn take_demanded(&mut self) -> Vec<Demanded> {
-        std::mem::take(&mut self.count.demanded)
-    }
-
     /// Walks each copy the block demanded, and the copies they demand,
     /// each once: what stops the first that stops, with the member that
     /// demanded it and the place of its call; and each declared function

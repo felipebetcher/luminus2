@@ -169,7 +169,7 @@ impl<'s> Typing<'s> {
     /// then the token it takes (`Viewed`).
     pub fn viewed(&mut self, node: Fresh, into: bool) -> PartStep<Viewed> {
         // What it moves stands where it begins, not where its parts end.
-        let place = self.count.place;
+        let place = self.count_place();
         self.enter_type();
         PartStep::asks(
             self,

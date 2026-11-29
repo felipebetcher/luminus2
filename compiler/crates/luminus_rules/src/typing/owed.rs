@@ -162,7 +162,7 @@ impl<'s> Typing<'s> {
     /// Owes a comparison, whose pairs left blocked first wait on
     /// `waits_on`. O(1).
     pub(crate) fn owe(&mut self, comparison: Comparison, waits_on: Option<Unknown>) -> Owed {
-        let spot = self.standing;
+        let spot = self.driver_spot();
         let owing = &mut self.owing;
         let index = u32::try_from(owing.rows.len()).unwrap_or(u32::MAX);
         owing.rows.push(Row {
@@ -303,13 +303,13 @@ impl<'s> Typing<'s> {
             }
             let (comparison, spot) = (row.comparison, row.spot);
             let (found, expected) = (comparison.found(), comparison.expected());
-            let around = std::mem::replace(&mut self.comparisons.at_last, true);
+            let around = self.comparing_at_last(true);
             let levels = self.levels_mark();
             let answer = self.refined_as(comparison.refined(), |check| match comparison.fit() {
                 true => check.conversion_fit(found, expected),
                 false => check.conversion(found, expected),
             });
-            self.comparisons.at_last = around;
+            self.comparing_at_last(around);
             let reason = match answer {
                 Ok(Conversion::Equal) => continue,
                 Ok(Conversion::Apart(_)) if self.levels_refused_since(levels) => Wrong::Level,

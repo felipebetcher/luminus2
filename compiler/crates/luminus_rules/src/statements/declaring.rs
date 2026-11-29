@@ -58,11 +58,11 @@ impl<'s> crate::statements::check::Check<'s> {
     /// (`bracket_open`). O(the refinements in force).
     pub fn statement_starts(&mut self) {
         if self.bracket_open() {
-            self.replaced = true;
+            self.mark_replaced();
             return;
         }
         // What a statement that failed left open is given up with it.
-        self.count.begun.clear();
+        self.forget_begun();
         drop(self.work.detach(Depth::OUTERMOST));
         self.work.stand_in(Fresh::NEW, Environment::EMPTY);
         self.refine_to(None);
