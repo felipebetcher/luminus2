@@ -29,8 +29,9 @@ use luminus_rules::terms::Class;
 use luminus_rules::{Expected, Fresh, Refusal, Sequence, Shape, Standing, Typed, Value};
 use luminus_syntax::{Children, Expression, Node, Pattern, StatementForm, Token};
 
+use crate::blame::blame;
 use crate::constructors::{Which, construct, marked_type};
-use crate::elaboration::{Elab, Elaborator, Stop, blame, node as at_node, token as at_token};
+use crate::elaboration::{Elab, Elaborator, Stop, node as at_node, token as at_token};
 use crate::expression::{
     check_against, checked, infer, not_built, operand, role_mention, stand_at, text, unknown_at,
     written_type,

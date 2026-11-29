@@ -66,9 +66,10 @@ use luminus_rules::{
 };
 use luminus_syntax::{BinderForm, Expression, Node, Postfix, Statement, StatementForm, Token};
 
+use crate::blame::blame;
 use crate::blocks::BlockSource;
 use crate::elaboration::{
-    Elab, Elaboration, Elaborator, Own, Stop, Written, blame, node as at_node, token as at_token,
+    Elab, Elaboration, Elaborator, Own, Stop, Written, node as at_node, token as at_token,
 };
 use crate::expression::{check_against, infer, not_built, own};
 use crate::functions::function;

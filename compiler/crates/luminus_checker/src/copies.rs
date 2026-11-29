@@ -26,7 +26,7 @@ pub(crate) fn said<'s, C: crate::printer::Says<'s>>(
         Ok(walked) => (walked.stopped.clone(), walked.crossed.clone()),
         Err(wrong) => {
             let at = check.elaboration.statement.root();
-            crate::elaboration::blame(check, (*wrong).into(), crate::elaboration::node(at));
+            crate::blame::blame(check, (*wrong).into(), crate::elaboration::node(at));
             return;
         }
     };

@@ -32,12 +32,11 @@
 use std::num::NonZeroU32;
 
 use luminus_diagnostics::{Code, Diagnostic, Message};
-use luminus_rules::Reason;
 use luminus_rules::terms::{Acts, Declaration, Member, Read};
+use luminus_rules::{Reason, Wrong};
 
-use luminus_rules::Wrong;
-
-use crate::elaboration::{Elaborator, Stop, blame};
+use crate::blame::blame;
+use crate::elaboration::{Elaborator, Stop};
 use crate::names::Place;
 
 /// States on each definition of the block whether it is an action, from

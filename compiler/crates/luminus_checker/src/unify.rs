@@ -138,20 +138,19 @@
 //! its call (`literals.rs`, `fit_holes`) still says its own error.
 
 use luminus_diagnostics::{Code, Message, Value as Named};
-use luminus_rules::terms::Read as _;
-use luminus_rules::terms::{Class, Known, Unknown};
+use luminus_rules::terms::{Class, Known, Read as _, Unknown};
 use luminus_rules::{
-    Blocked, Conversion, EliminationShape, Environment, Fitted, GoesOn, HeadShape, Held, Next,
-    Refusal, Shape, Undecided, Value, Waiting as KernelWaiting, Wrong,
+    Blocked, Conversion, EliminationShape, Environment, Escape, Fitted, GoesOn, HeadShape, Held,
+    Next, Owed, Refusal, Renaming, Shape, Undecided, Value, Waiting as KernelWaiting, Wrong,
 };
 use luminus_syntax::Expression;
 
+use crate::blame::{blame, open_message, open_section};
 use crate::deciders::{Decision, When};
-use crate::elaboration::{Elab, Elaborator, Stop, blame};
+use crate::elaboration::{Elab, Elaborator, Stop};
 use crate::names::{At, Place};
 use crate::unknowns::{Purpose, Waiting, Waits};
 use crate::walk::take_up_chosen;
-use luminus_rules::{Escape, Owed, Renaming};
 use luminus_structures::Map;
 
 /// Goes on from what conversion left blocked: each
@@ -3524,47 +3523,4 @@ fn hole_runs(check: &mut Elaborator<'_>, unknown: Unknown, at: At) -> Stop {
     check
         .elaboration
         .error(Code::HoleInRuntimePosition, at, message)
-}
-
-/// What LUS2002 says of an unknown nothing fixed, by what it stands for
-/// (`language/syntax.md`, Application): a binder a call leaves out and a
-/// token by name, with the entry that fixes it.
-/// The section whose rule an unknown left open breaks: a token's is the
-/// search for tokens, and every other is found as a binder a call leaves
-/// out is.
-pub(crate) fn open_section(role: &Purpose) -> &'static str {
-    match role {
-        Purpose::Token { .. } => "tokens.md#the-search-for-tokens",
-        Purpose::Binder { .. }
-        | Purpose::Hole { .. }
-        | Purpose::Late
-        | Purpose::Kind
-        | Purpose::Made
-        | Purpose::Part => "syntax.md#application",
-    }
-}
-
-pub(crate) fn open_message(role: &Purpose) -> Message {
-    match role {
-        Purpose::Binder {
-            name: Some(name), ..
-        }
-        | Purpose::Token {
-            name: Some(name), ..
-        } => Message::new("cannot infer `{name}`; write `{name} = ...`")
-            .with("name", Named::Text(name.clone())),
-        Purpose::Binder { name: None, .. } | Purpose::Token { name: None, .. } => {
-            Message::new("cannot infer a binder this call leaves out: write the entry")
-        }
-        Purpose::Hole { .. } => Message::new("nothing fixes the value of this `_`: write it"),
-        Purpose::Late => {
-            Message::new("this reads a value the end of the block decides, which is not found yet")
-        }
-        Purpose::Kind => Message::new(
-            "nothing fixes whether this function runs: write the type its result is left to be",
-        ),
-        Purpose::Made | Purpose::Part => {
-            Message::new("nothing fixes the type this reads: write it")
-        }
-    }
 }

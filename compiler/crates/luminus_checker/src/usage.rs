@@ -354,7 +354,7 @@ pub(crate) fn said<'s, C: Says<'s>>(
             report(check, faults, whole);
         }
         Err(wrong) => {
-            crate::elaboration::blame(check, wrong.into(), whole);
+            crate::blame::blame(check, wrong.into(), whole);
         }
     }
 }

@@ -27,6 +27,7 @@
 //! judgment's head in scope, and a search for each premise owed. Space:
 //! the instances used.
 
+use crate::blame::blame;
 use luminus_diagnostics::{Code, Message};
 use luminus_rules::terms::Read as _;
 use luminus_rules::{FactRead, JudgedFacts, Judgment, Premises, Refusal, Value};
@@ -43,7 +44,7 @@ const JUDGED: [Judgment; 7] = [
 ];
 
 use crate::deciders::{Answer, Failure, Goal, Proof, Said};
-use crate::elaboration::{Elab, Elaborator, Stop, blame};
+use crate::elaboration::{Elab, Elaborator, Stop};
 
 use crate::unify::Fact;
 

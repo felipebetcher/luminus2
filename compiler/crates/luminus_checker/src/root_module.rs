@@ -40,7 +40,7 @@ pub(crate) fn defined(check: &mut Elaborator<'_>) {
     };
     let at = crate::elaboration::token(name);
     if let Err(stop) = typed(check, member, at) {
-        crate::elaboration::blame(check, stop, at);
+        crate::blame::blame(check, stop, at);
     }
 }
 

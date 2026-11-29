@@ -5,6 +5,7 @@ mod actions;
 mod addresses;
 mod arrays;
 mod attributes;
+mod blame;
 mod blocks;
 mod call;
 mod cases;

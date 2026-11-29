@@ -29,7 +29,7 @@
 //! An unknown that is no part of a head is answered "none" by either:
 //! the step that could wait on it asks before its rule begins
 //! (`Check::waits_on`), and a refusal that leaves a rule's walk is a
-//! fault of the compiler (`elaboration.rs`, `blame`), not a wait.
+//! fault of the compiler (`blame.rs`), not a wait.
 //!
 //! The questions, each with its one reader: the former, constructor or
 //! declared member a value is at its weak head, with its arguments

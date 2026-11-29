@@ -74,14 +74,16 @@ use luminus_diagnostics::{Code, Message, Value as Named};
 
 use luminus_rules::terms::{Class, Kind, Member, Read, Target, Unknown};
 use luminus_rules::{
-    Asked, Expected, Fresh, Refusal, Shape, Sign, Standing, Subject, Typed, Value,
+    Asked, AwaitedBody, AwaitedSignature, Escape, Expected, Fresh, Refusal, Shape, Sign, Standing,
+    Subject, Typed, Value,
 };
 use luminus_syntax::{Children, Expression, Node, Postfix, Token};
 
+use crate::blame::blame;
 use crate::call::{Answer, Callee, Entries, One, argument, hole, read_entries};
 use crate::casts::{cast_where_equal, transport};
 use crate::constructors::{Which, construct, construct_numbered, former_applied};
-use crate::elaboration::{Elab, Elaborator, Stop, blame, node as at_node, token as at_token};
+use crate::elaboration::{Elab, Elaborator, Stop, node as at_node, token as at_token};
 use crate::front::{self, named};
 use crate::functions::{Awaited, Before, function, lambda};
 use crate::marks::{Marking, marking};
@@ -94,8 +96,6 @@ use crate::tuples::{tuple, tuple_of_its_fields, tuple_type};
 use crate::unify::fits;
 use crate::unknowns::Purpose;
 use crate::walk::{Step, postpone};
-use luminus_rules::Escape;
-use luminus_rules::{AwaitedBody, AwaitedSignature};
 
 pub(crate) fn text(name: &str) -> Named {
     Named::Text(name.to_owned())

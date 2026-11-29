@@ -68,7 +68,8 @@ use luminus_rules::terms::{Read as _, Unknown};
 use luminus_rules::{Expected, Later, Refusal, Subject, Typed, Value};
 use luminus_syntax::{Children, Expression, Node, Token};
 
-use crate::elaboration::{Elab, Elaborator, Stop, blame};
+use crate::blame::blame;
+use crate::elaboration::{Elab, Elaborator, Stop};
 use crate::expression::{call, check_against, checked, match_on, project};
 use crate::names::At;
 use crate::tuples::tuple_of_its_fields;

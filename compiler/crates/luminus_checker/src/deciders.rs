@@ -80,7 +80,8 @@ use luminus_rules::{
     Refusal, Shape, Value,
 };
 
-use crate::elaboration::{Elab, Elaborator, Stop, blame};
+use crate::blame::blame;
+use crate::elaboration::{Elab, Elaborator, Stop};
 use crate::names::At;
 use crate::roles::Role;
 use crate::unify::{Fact, Own, in_own_scope};

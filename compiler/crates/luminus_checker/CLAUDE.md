@@ -41,6 +41,8 @@ it is for, the rule it runs, its cost and what it does not read yet.
   cells seen as an array.
 - `attributes`: the attributes of a top-level statement, read against
   one table of their arguments and places.
+- `blame`: a refusal said as an error, its code, section and message at
+  the place blamed, and what LUS2002 says of an unknown nothing fixed.
 - `blocks`: the statements of a file grouped into blocks, and the paths a
   file writes from a root.
 - `call`: the entries of a call, a constructor, a tuple, a lambda and a
