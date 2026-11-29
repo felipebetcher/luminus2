@@ -35,9 +35,10 @@
 //!   none fails here in the commit that writes it, whether or not a
 //!   program reaches it.
 //! - The rules are layers (`compiler/architecture.md`, Who runs the
-//!   rules): the crates `luminus_work` and `luminus_conversion`, whose
-//!   boundaries keep them below, then the trees `count`, `typing`,
-//!   `writer` and `statements` of `luminus_rules`, in that order. A path from one tree
+//!   rules): the crates `luminus_work`, `luminus_conversion` and
+//!   `luminus_count`, whose boundaries keep them below, then the trees
+//!   `typing`, `writer` and `statements` of `luminus_rules`, in that
+//!   order. A path from one tree
 //!   to a later one fails here (`LAYERS`, `UPWARD` lists each one left
 //!   with what removes it). Each layer's check is a struct of its tree
 //!   whose fields only the tree reads, and the methods of a tree are its
@@ -145,7 +146,7 @@ const RECURSIONS: &[(&str, &str)] = &[
         "two levels: a value of a message is a list of texts at most",
     ),
     (
-        "luminus_rules/src/count/log.rs judge",
+        "luminus_count/src/log.rs judge",
         "one level: a field defaulted is judged as one binder defaulted",
     ),
     (
@@ -239,7 +240,7 @@ const DECIDERS: &[Decider] = &[
                 "the variable a piece is made of, the head of its spine",
             ),
             (
-                "luminus_rules/src/count/replay/compiled.rs method waits_on_constant",
+                "luminus_count/src/replay/compiled.rs method waits_on_constant",
                 "whether the head of a value a copy computes is a constant",
             ),
             (
@@ -265,15 +266,15 @@ const DECIDERS: &[Decider] = &[
         "luminus_",
         &[
             (
-                "luminus_rules/src/count/action.rs method field_held_ghost",
+                "luminus_count/src/action.rs method field_held_ghost",
                 "whether a field on the way is held ghost, at each node",
             ),
             (
-                "luminus_rules/src/count/constant.rs method fields_of_address",
+                "luminus_count/src/constant.rs method fields_of_address",
                 "whether every elimination on the way is the address of a field",
             ),
             (
-                "luminus_rules/src/count/constant.rs method lowest_branch",
+                "luminus_count/src/constant.rs method lowest_branch",
                 "the subject of the lowest `match` on the way, for what stops a constant",
             ),
             (
@@ -300,7 +301,7 @@ const DECIDERS: &[Decider] = &[
     // value that waits for another question, said beside it.
     (
         "type_of_waiting(",
-        "luminus_rules/|luminus_work/|luminus_conversion/|luminus_values/",
+        "luminus_rules/|luminus_work/|luminus_conversion/|luminus_count/|luminus_values/",
         &[
             (
                 "luminus_conversion/src/convert.rs the module",
@@ -331,7 +332,7 @@ const DECIDERS: &[Decider] = &[
                 "the type of a callee, for the telescope of its call",
             ),
             (
-                "luminus_rules/src/count/log.rs method in_hand_value",
+                "luminus_count/src/log.rs method in_hand_value",
                 "the type of what a projection reads a field of",
             ),
             (
@@ -431,7 +432,7 @@ const DECIDERS: &[Decider] = &[
     ),
     (
         ".opened_value(",
-        "luminus_rules/src/|luminus_work/src/|luminus_conversion/src/",
+        "luminus_rules/src/|luminus_work/src/|luminus_conversion/src/|luminus_count/src/",
         &[
             (
                 "luminus_conversion/src/goals.rs method goal_read",
@@ -475,7 +476,7 @@ const DECIDERS: &[Decider] = &[
     // back (`FactRead::Owed`).
     (
         "FactAsked::",
-        "luminus_rules/|luminus_work/|luminus_conversion/|luminus_values/",
+        "luminus_rules/|luminus_work/|luminus_conversion/|luminus_count/|luminus_values/",
         &[
             (
                 "luminus_conversion/src/judgment.rs method fact_answering",
@@ -498,7 +499,7 @@ const DECIDERS: &[Decider] = &[
     // rules name the judgment.
     (
         "Judgment::OneValue",
-        "luminus_rules/|luminus_work/|luminus_conversion/|luminus_values/",
+        "luminus_rules/|luminus_work/|luminus_conversion/|luminus_count/|luminus_values/",
         &[
             (
                 "luminus_conversion/src/judgment.rs method one_value_walk",
@@ -539,7 +540,7 @@ const DECIDERS: &[Decider] = &[
     // beside the block of another.
     (
         "Global {",
-        "luminus_rules/|luminus_work/|luminus_conversion/|luminus_values/",
+        "luminus_rules/|luminus_work/|luminus_conversion/|luminus_count/|luminus_values/",
         &[
             (
                 "luminus_values/src/evaluate.rs method resolve_in",
@@ -653,7 +654,7 @@ const DECIDERS: &[Decider] = &[
     ),
     (
         "Declaration::Constructor",
-        "luminus_rules/|luminus_work/|luminus_conversion/|luminus_values/",
+        "luminus_rules/|luminus_work/|luminus_conversion/|luminus_count/|luminus_values/",
         &[
             (
                 "luminus_values/src/evaluate.rs method taken",
@@ -692,7 +693,7 @@ const DECIDERS: &[Decider] = &[
                 "what a name before a dot builds: a declaration, not a value",
             ),
             (
-                "luminus_rules/src/count/constant.rs method stuck_in_checker",
+                "luminus_count/src/constant.rs method stuck_in_checker",
                 "a normal form is a value form: a constructor at its head",
             ),
             (
@@ -721,7 +722,7 @@ const DECIDERS: &[Decider] = &[
     ),
     (
         ".plain",
-        "luminus_rules/|luminus_work/|luminus_conversion/|luminus_values/",
+        "luminus_rules/|luminus_work/|luminus_conversion/|luminus_count/|luminus_values/",
         &[
             (
                 "luminus_values/src/value.rs method neutral",
@@ -956,18 +957,18 @@ const DECIDERS: &[Decider] = &[
     // alone took a `match` on such a name for one that runs.
     (
         "Origin::Constant",
-        "luminus_rules/|luminus_work/|luminus_conversion/|luminus_values/",
+        "luminus_rules/|luminus_work/|luminus_conversion/|luminus_count/|luminus_values/",
         &[
             (
-                "luminus_rules/src/count/constant.rs method is_constant",
+                "luminus_count/src/constant.rs method is_constant",
                 "the one answer",
             ),
             (
-                "luminus_rules/src/count/log.rs method bound_constant",
+                "luminus_count/src/log.rs method bound_constant",
                 "the maker: a binder the checker computes",
             ),
             (
-                "luminus_rules/src/count/action.rs method variable_known",
+                "luminus_count/src/action.rs method variable_known",
                 "how a variable is held, for the verdict of a call through it",
             ),
             (
@@ -975,19 +976,19 @@ const DECIDERS: &[Decider] = &[
                 "the class a local is held at",
             ),
             (
-                "luminus_rules/src/count/replay.rs method replay",
+                "luminus_count/src/replay.rs method replay",
                 "a mention of a key is made again, and counts no use",
             ),
             (
-                "luminus_rules/src/count/replay/closed.rs method bound",
+                "luminus_count/src/replay/closed.rs method bound",
                 "a constant is judged once, where its value is computed",
             ),
             (
-                "luminus_rules/src/count/replay/closed.rs free closed_by_origin",
+                "luminus_count/src/replay/closed.rs free closed_by_origin",
                 "closed by the origin alone, a wider question than a constant; a field and a name are followed by their events, and a constant not found closed is refused (`Wrong::ConstantNotClosed`)",
             ),
             (
-                "luminus_rules/src/count/replay/compiled.rs method bound",
+                "luminus_count/src/replay/compiled.rs method bound",
                 "a key has no cell in the frame, so no layout is asked of it",
             ),
         ],
@@ -1023,7 +1024,7 @@ const DECIDERS: &[Decider] = &[
     // sequence says it stands (`Check::statement_part`).
     (
         ".statements.push(",
-        "luminus_rules/src/|luminus_work/src/|luminus_conversion/src/",
+        "luminus_rules/src/|luminus_work/src/|luminus_conversion/src/|luminus_count/src/",
         &[(
             "luminus_rules/src/typing/forms.rs method push_written",
             "the one writer of a statement of a sequence a rule writes",
@@ -1132,7 +1133,7 @@ const DECIDERS: &[Decider] = &[
     // met an unknown not solved yet (`convert.rs`, `No`).
     (
         "No { made",
-        "luminus_rules/|luminus_work/|luminus_conversion/|luminus_values/",
+        "luminus_rules/|luminus_work/|luminus_conversion/|luminus_count/|luminus_values/",
         &[(
             "luminus_conversion/src/convert.rs method different_after",
             "the one maker of a difference, from the reading that found it",
@@ -1842,7 +1843,7 @@ const DECIDERS: &[Decider] = &[
     // checked states.
     (
         ".branch_with(",
-        "luminus_rules/|luminus_work/|luminus_conversion/|luminus_values/",
+        "luminus_rules/|luminus_work/|luminus_conversion/|luminus_count/|luminus_values/",
         &[
             (
                 "luminus_work/src/builder.rs method write_branch",
@@ -1868,7 +1869,7 @@ const DECIDERS: &[Decider] = &[
     ),
     (
         "bound_equations(",
-        "luminus_rules/|luminus_work/|luminus_conversion/|luminus_values/",
+        "luminus_rules/|luminus_work/|luminus_conversion/|luminus_count/|luminus_values/",
         &[
             (
                 "luminus_rules/src/typing/matching.rs the module",
@@ -1973,7 +1974,7 @@ const CONSTANTS: &[(&str, &[&str], &str)] = &[
          of each the step of an address reads",
     ),
     (
-        "luminus_rules/src/count/log.rs",
+        "luminus_count/src/log.rs",
         &["NONE"],
         "a mark: no event, at the end or the start of a record of the log",
     ),
@@ -2743,10 +2744,7 @@ const COSTLESS: &[(&str, &str)] = &[
         "the modules of a layer of the rules",
     ),
     ("luminus_conversion/src/lib.rs", "the modules of the crate"),
-    (
-        "luminus_rules/src/count/mod.rs",
-        "the modules of a layer of the rules",
-    ),
+    ("luminus_count/src/lib.rs", "the modules of the crate"),
     (
         "luminus_rules/src/typing/mod.rs",
         "the modules of a layer of the rules",

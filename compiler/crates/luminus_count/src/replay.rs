@@ -78,15 +78,15 @@
 
 mod captured;
 mod closed;
-pub(crate) mod compiled;
+pub mod compiled;
 mod region;
 mod runs;
 mod uses;
 
 use luminus_terms::{Class, Kind};
 
-use crate::count::layer::Counting;
-use crate::count::log::{Computes, Event, Faults, Framed, Given, SubjectKind};
+use crate::layer::Counting;
+use crate::log::{Computes, Event, Faults, Framed, Given, SubjectKind};
 use crate::value::{Local, Origin, Refinement, Value};
 use luminus_conversion::class::Held;
 use luminus_work::run::FaultKind;
@@ -485,7 +485,7 @@ struct Replay {
 /// between its runs: each statement is read once, where it is finished
 /// (`Check::count_finished`), and what is left where the member is whole
 /// (`Check::settle`).
-pub(crate) struct Engine {
+pub struct Engine {
     replay: Replay,
     /// The record it reads, and the event it read last there: none yet
     /// where it is `u32::MAX`.
@@ -583,7 +583,7 @@ impl<'s> Counting<'s> {
     /// # Errors
     ///
     /// The bound of the check, and a type no typed term has.
-    pub(crate) fn settle(&mut self) -> Result<Faults<'s>, Wrong> {
+    pub fn settle(&mut self) -> Result<Faults<'s>, Wrong> {
         if self.count.part_dropped() {
             return Err(Wrong::PartDropped);
         }

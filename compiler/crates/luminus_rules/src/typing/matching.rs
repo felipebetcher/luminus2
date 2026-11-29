@@ -90,7 +90,6 @@
 
 use luminus_terms::{Branch, Class, Declaration, Known, Name, Term, Variable};
 
-use crate::count::log::{Subject, SubjectKind};
 use crate::evaluate::Arm;
 use crate::typing::forms::StatementAt;
 use crate::typing::layer::Typing;
@@ -106,6 +105,7 @@ use luminus_conversion::mentions::{Mentions, Met, Walk};
 use luminus_conversion::telescope::Telescope;
 use luminus_conversion::undecided::Conversion;
 use luminus_conversion::unify::Equation;
+use luminus_count::log::{Subject, SubjectKind};
 use luminus_work::builder::Fresh;
 use luminus_work::run::Rule;
 use luminus_work::run::refusal;

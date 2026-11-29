@@ -150,7 +150,6 @@
 
 use luminus_terms::{Binder, Class, Declaration, Kind, Known, Term};
 
-use crate::count::log::{Computes, Entry, Given, Obligation, Raised, Subject, SubjectKind};
 use crate::typing::holds::Holding;
 use crate::typing::layer::Typing;
 use crate::typing::shape::DefaultShape;
@@ -162,6 +161,7 @@ use crate::value::Value;
 use luminus_conversion::class::Held;
 use luminus_conversion::telescope::Record;
 use luminus_conversion::telescope::Telescope;
+use luminus_count::log::{Computes, Entry, Given, Obligation, Raised, Subject, SubjectKind};
 use luminus_work::builder::Fresh;
 use luminus_work::entries::Leaned;
 use luminus_work::entries::Verdict;

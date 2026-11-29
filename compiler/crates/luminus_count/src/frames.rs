@@ -3,14 +3,14 @@
 //!
 //! Time: what the walk costs (`conversion/walk.rs`). Space: its memo.
 
-use crate::count::layer::Counting;
+use crate::layer::Counting;
 use crate::value::Value;
 use luminus_work::run::Rule;
 
 impl<'s> Counting<'s> {
     /// Whether a type holds the mark of a cell in the frame: the property
     /// of the walk of a type (`walk.rs`, `Holds`).
-    pub(crate) fn holds_frame(&mut self, type_: Value) -> Rule<bool> {
+    pub fn holds_frame(&mut self, type_: Value) -> Rule<bool> {
         self.walk(
             &mut luminus_conversion::walk::Holds(luminus_conversion::walk::Sought::Frame),
             type_,
@@ -19,7 +19,7 @@ impl<'s> Counting<'s> {
 
     /// Whether a type holds the token of an invariant that is open, which
     /// only tracked functions pass on (`walk.rs`, `Holds`).
-    pub(crate) fn holds_opened(&mut self, type_: Value) -> Rule<bool> {
+    pub fn holds_opened(&mut self, type_: Value) -> Rule<bool> {
         self.walk(
             &mut luminus_conversion::walk::Holds(luminus_conversion::walk::Sought::Opened),
             type_,

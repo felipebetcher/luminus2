@@ -16,29 +16,35 @@ use luminus_structures::Map;
 use luminus_terms::{Member, Term};
 use luminus_values::value::{Local, Source};
 
-use crate::count::action::Ran;
+use crate::action::Ran;
 use luminus_work::trailed::{TrailMark, TrailedMap};
 
 /// What the count keeps of the bodies it read, for one check.
-pub(crate) struct CountMemos {
+pub struct CountMemos {
     /// What the body of each function of the block in work ran
     /// (`action.rs`).
-    pub(crate) ran: TrailedMap<Term, Ran>,
+    pub ran: TrailedMap<Term, Ran>,
     /// The binders that the type of their function calls through.
     called_through: TrailedMap<Local, ()>,
     /// Whether a declared function is an action by its type, by its block
     /// and its member.
-    pub(crate) by_type: Map<(Source, Member), bool>,
+    pub by_type: Map<(Source, Member), bool>,
 }
 
 /// What was kept at a checkpoint (`CountMemos::mark`).
-pub(crate) struct CountMemosMark {
+pub struct CountMemosMark {
     ran: TrailMark,
     called_through: TrailMark,
 }
 
+impl Default for CountMemos {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl CountMemos {
-    pub(crate) fn new() -> Self {
+    pub fn new() -> Self {
         Self {
             ran: TrailedMap::new(),
             called_through: TrailedMap::new(),
@@ -47,23 +53,23 @@ impl CountMemos {
     }
 
     /// Keeps what the body of a function ran.
-    pub(crate) fn keep_ran(&mut self, function: Term, ran: Ran) {
+    pub fn keep_ran(&mut self, function: Term, ran: Ran) {
         self.ran.insert(function, ran);
     }
 
     /// Says that the type of its function calls through a binder.
-    pub(crate) fn call_through(&mut self, local: Local) {
+    pub fn call_through(&mut self, local: Local) {
         self.called_through.insert(local, ());
     }
 
     /// Whether the type of its function calls through a binder.
-    pub(crate) fn called_through(&self, local: Local) -> bool {
+    pub fn called_through(&self, local: Local) -> bool {
         self.called_through.get(&local).is_some()
     }
 
     /// From here to the matching `back` or `commit`, what is kept is
     /// trailed. O(1).
-    pub(crate) fn mark(&mut self) -> CountMemosMark {
+    pub fn mark(&mut self) -> CountMemosMark {
         CountMemosMark {
             ran: self.ran.mark(),
             called_through: self.called_through.mark(),
@@ -71,13 +77,13 @@ impl CountMemos {
     }
 
     /// Takes back what was kept since a mark. O(what was kept since).
-    pub(crate) fn back(&mut self, mark: CountMemosMark) {
+    pub fn back(&mut self, mark: CountMemosMark) {
         self.ran.back(mark.ran);
         self.called_through.back(mark.called_through);
     }
 
     /// Keeps what was kept since a mark.
-    pub(crate) fn commit(&mut self) {
+    pub fn commit(&mut self) {
         self.ran.commit();
         self.called_through.commit();
     }

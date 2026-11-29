@@ -7,13 +7,13 @@
 //! Time: O(the arguments of the call) for a verdict, O(the reasons
 //! logged) for what a body ran. Space: none beyond the log.
 
-use crate::count::action::Ran;
-use crate::count::action::Reason;
 use crate::typing::layer::Typing;
 use crate::value::Closure;
 use crate::value::Global;
 use crate::value::Head;
 use crate::value::Value;
+use luminus_count::action::Ran;
+use luminus_count::action::Reason;
 use luminus_structures::Set;
 use luminus_terms::Acts;
 use luminus_terms::Among;

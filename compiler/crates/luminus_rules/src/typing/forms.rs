@@ -80,8 +80,6 @@ use luminus_terms::{
     SequenceStatement, Site, StatementCursor, Target, Term, Variable,
 };
 
-use crate::count::log::{Given, Obligation, Raised, Subject, SubjectKind};
-use crate::count::records::Told;
 use crate::evaluate::Arm;
 use crate::typing::asked::Asked;
 use crate::typing::binders::{BindersStep, Closing, FunctionStep};
@@ -111,6 +109,8 @@ use luminus_conversion::telescope::Record;
 use luminus_conversion::telescope::Telescope;
 use luminus_conversion::undecided::Comparison;
 use luminus_conversion::undecided::Conversion;
+use luminus_count::log::{Given, Obligation, Raised, Subject, SubjectKind};
+use luminus_count::records::Told;
 use luminus_work::builder::Fresh;
 use luminus_work::entries::Verdict;
 use luminus_work::layer::Nesting;
@@ -173,14 +173,14 @@ pub struct Sequence {
     /// What the calls bound in front of its statements hold: the rules
     /// join each where they bind it (`bind_in_front`, `held_by_sequence`),
     /// and the sequence gives it where it ends (`sequence_ends`).
-    holds: crate::count::log::Holds,
+    holds: luminus_count::log::Holds,
     /// Whether it holds a call that is no term or leans on a member not
     /// decided yet, counted by the check until it ends
     /// (`Count::sequences_holding`).
     holding: bool,
     /// The calls typed and not bound where it was opened: a driver's mark
     /// moves into it only calls typed since (`held_by_sequence`).
-    pub(crate) opened_at: crate::count::log::Raised,
+    pub(crate) opened_at: luminus_count::log::Raised,
 }
 
 /// What a statement of a sequence leaves open to the end of the sequence.
@@ -197,7 +197,7 @@ impl Sequence {
     /// Says that the sequence holds what a walk taken up typed in a
     /// statement reserved in it (`Check::settle_reserved`), settled after
     /// the statement it stood in ended.
-    pub fn holds_walk(&mut self, check: &mut Typing<'_>, gave: &crate::count::log::WalkGave) {
+    pub fn holds_walk(&mut self, check: &mut Typing<'_>, gave: &luminus_count::log::WalkGave) {
         self.hold(check, gave.verdict(), gave.members());
     }
 
@@ -283,7 +283,7 @@ pub struct Binding {
     /// checker computes.
     constant: bool,
     /// Where the position of the value was entered.
-    entry: crate::count::log::Entry,
+    entry: luminus_count::log::Entry,
     declared: Option<Expected>,
     /// The type the statement writes, typed.
     written: Option<Typed>,
@@ -397,7 +397,7 @@ impl DeclaringBinding {
         let untyped = match (constant, declared) {
             (true, type_) => {
                 let type_ = type_.unwrap_or(Value::sort(None));
-                let entry = check.enter_constant(type_, crate::count::log::Computes::Always);
+                let entry = check.enter_constant(type_, luminus_count::log::Computes::Always);
                 return Ok(Binding {
                     mark,
                     constant,
@@ -1111,7 +1111,7 @@ impl<'s> Typing<'s> {
             written: Statements::default(),
             opened: Vec::new(),
             depth: self.work.depth(),
-            holds: crate::count::log::Holds::default(),
+            holds: luminus_count::log::Holds::default(),
             holding: false,
             opened_at: self.raised(),
         }
@@ -1253,7 +1253,7 @@ impl<'s> Typing<'s> {
     pub(crate) fn name_value(
         &mut self,
         sequence: &mut Names,
-        (mark, constant, entry): (Option<Class>, bool, crate::count::log::Entry),
+        (mark, constant, entry): (Option<Class>, bool, luminus_count::log::Entry),
         type_: Value,
         value: Value,
         verdict: Verdict,

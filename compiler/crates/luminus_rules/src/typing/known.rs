@@ -54,7 +54,7 @@ impl<'s> Typing<'s> {
         &mut self,
         function: Value,
         telescope: &luminus_conversion::telescope::Telescope,
-    ) -> Result<Option<crate::count::log::Instructed>, Wrong> {
+    ) -> Result<Option<luminus_count::log::Instructed>, Wrong> {
         let Value::Rigid(rigid) = self.evaluating(|machine, work| machine.force(work, function))?
         else {
             return Ok(None);

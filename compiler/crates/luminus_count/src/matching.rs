@@ -4,7 +4,7 @@
 //!
 //! Time: O(the constructors). Space: none.
 
-use crate::count::layer::Counting;
+use crate::layer::Counting;
 use crate::value::Environment;
 use crate::value::Value;
 use luminus_work::run::Refusal;
@@ -16,11 +16,7 @@ impl<'s> Counting<'s> {
     /// `match` that runs on a value with no tag. Nothing stays defined.
     /// O(the constructors), each one unification, and the walk of their
     /// fields.
-    pub(crate) fn fitting(
-        &mut self,
-        type_: Value,
-        environment: Environment,
-    ) -> Result<u32, Refusal> {
+    pub fn fitting(&mut self, type_: Value, environment: Environment) -> Result<u32, Refusal> {
         let Value::Rigid(rigid) = self.weak_head(type_)? else {
             return Err(Wrong::NotAnInductive.into());
         };
@@ -47,7 +43,7 @@ impl<'s> Counting<'s> {
     /// indices leave several at some instance (`needs_tag`). One laid out
     /// alone has none either, and a `match` on it has one constructor that
     /// fits and can be built (`fitting`).
-    pub(crate) fn tagged(&mut self, type_: Value) -> Result<bool, Refusal> {
+    pub fn tagged(&mut self, type_: Value) -> Result<bool, Refusal> {
         let Value::Rigid(rigid) = self.weak_head(type_)? else {
             return Ok(false);
         };

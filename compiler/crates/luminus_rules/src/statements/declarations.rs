@@ -11,11 +11,11 @@
 
 use luminus_terms::{Class, Declaration, Member, Read, Target, Term};
 
-use crate::count::log::Obligation;
 use crate::statements::check::Check;
 use crate::typing::typed::{Expected, Typed};
 use crate::value::{Environment, Global, Value};
 use luminus_conversion::class::{Answer, Held};
+use luminus_count::log::Obligation;
 use luminus_work::run::FaultKind;
 use luminus_work::run::{Refusal, Wrong};
 
@@ -53,7 +53,7 @@ impl<'s> Check<'s> {
         mark: Option<Class>,
     ) -> Result<Declared, Refusal> {
         if let Some(mark) = mark {
-            self.oblige(crate::count::log::Obligation::Fits { mark, type_ })?;
+            self.oblige(luminus_count::log::Obligation::Fits { mark, type_ })?;
         }
         let mut result = self.weak_head(type_)?;
         let mut kind = None;
@@ -476,7 +476,7 @@ impl DeclaringType {
 #[must_use]
 pub struct DefiningBody {
     expected: Expected,
-    begun: crate::count::log::DefinitionBegun,
+    begun: luminus_count::log::DefinitionBegun,
 }
 
 impl DefiningBody {

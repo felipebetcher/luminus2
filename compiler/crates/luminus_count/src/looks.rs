@@ -42,7 +42,7 @@
 
 use luminus_terms::{Class, Kind};
 
-use crate::count::layer::Counting;
+use crate::layer::Counting;
 use crate::value::{Elimination, Head, Holding, Local, Origin, Value};
 use luminus_conversion::class::Held;
 use luminus_work::run::Refusal;
@@ -50,7 +50,7 @@ use luminus_work::run::Rule;
 
 /// A token's place: the variable, and the fields read of it, each with
 /// its type and the mark of its binder, the first read first.
-pub(crate) type Place = (Local, Vec<(u32, Value, Option<Class>)>);
+pub type Place = (Local, Vec<(u32, Value, Option<Class>)>);
 
 impl Counting<'_> {
     /// The positions of the binders at which a call of a function type
@@ -60,11 +60,7 @@ impl Counting<'_> {
     /// other. The binders are read at the arguments, so that a binder of
     /// a type that a parameter makes counted or not is read as the call
     /// makes it.
-    pub(crate) fn looks(
-        &mut self,
-        function_type: Value,
-        arguments: &[Value],
-    ) -> Rule<Option<Vec<usize>>> {
+    pub fn looks(&mut self, function_type: Value, arguments: &[Value]) -> Rule<Option<Vec<usize>>> {
         let mut telescope = self.telescope(function_type)?;
         if self.telescope_kind(&telescope)? != Kind::Tracked
             || arguments.len() != (telescope.count() - telescope.given()) as usize
@@ -168,7 +164,7 @@ impl Counting<'_> {
 
     /// The place of a token a look takes: a variable, or a field at any
     /// depth of one. None for any other value. O(the fields).
-    pub(crate) fn looked_place(&mut self, value: Value) -> Rule<Option<Place>> {
+    pub fn looked_place(&mut self, value: Value) -> Rule<Option<Place>> {
         let mut read = Vec::new();
         let mut at = self.evaluating(|machine, work| machine.force(work, value))?;
         let local = loop {

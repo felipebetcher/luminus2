@@ -60,7 +60,6 @@
 
 use luminus_terms::{Form, Read, Term, TermBuilder, Unknown};
 
-use crate::count::log::{Logged, Position};
 use crate::typing::holds::Holding;
 use crate::typing::layer::Typing;
 use crate::typing::waiting::Compared;
@@ -68,6 +67,7 @@ use crate::typing::waiting::GoesOn;
 use crate::typing::waiting::Next;
 use crate::typing::waiting::Waiting;
 use crate::value::{Environment, Value};
+use luminus_count::log::{Logged, Position};
 use luminus_terms::Class;
 use luminus_terms::Declaration;
 use luminus_terms::Member;

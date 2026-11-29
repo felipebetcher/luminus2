@@ -51,8 +51,8 @@
 
 use luminus_terms::{Acts, Declaration, Member, Read, Term};
 
-use crate::count::layer::Counting;
-use crate::count::log::Raised;
+use crate::layer::Counting;
+use crate::log::Raised;
 use crate::value::{
     Closure, Elimination, Global, Head, Holding, LiteralNode, Local, Neutral, Origin, Value,
 };
@@ -77,15 +77,15 @@ pub enum Reason {
 
 /// Where a function began among what its body may run.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct FunctionMark {
-    pub(crate) surely: u32,
-    pub(crate) leans: u32,
-    pub(crate) raised: Raised,
+pub struct FunctionMark {
+    pub surely: u32,
+    pub leans: u32,
+    pub raised: Raised,
     /// Whether the function is a lambda, which captures.
-    pub(crate) lambda: bool,
+    pub lambda: bool,
     /// The erased positions around a function whose body is counted
     /// wherever it stands, given back where it ends.
-    pub(crate) erased: u32,
+    pub erased: u32,
 }
 
 /// What the body of a function ran, where it runs.
@@ -105,7 +105,7 @@ impl<'s> Counting<'s> {
     /// Whether a member is an action; none where it is not decided yet.
     /// A declared function is one by its type alone. O(1), and O(the
     /// binders) the first time for a declared function.
-    pub(crate) fn acts_of(&mut self, global: Global) -> Rule<Option<bool>> {
+    pub fn acts_of(&mut self, global: Global) -> Rule<Option<bool>> {
         match self.state.declaration(&self.work, global) {
             Some(Declaration::Definition { .. } | Declaration::Declared { .. }) => {
                 Ok(match self.state.block_of(global) {
@@ -138,7 +138,7 @@ impl<'s> Counting<'s> {
     /// is no action, or a declared function. A variable of the program is
     /// not known, and neither is what waits on one. O(the parts of the
     /// value down to its functions).
-    pub(crate) fn known(&mut self, value: Value, members: &mut Vec<Leaned>) -> Rule<Verdict> {
+    pub fn known(&mut self, value: Value, members: &mut Vec<Leaned>) -> Rule<Verdict> {
         let mut value = self.evaluating(|machine, work| machine.force(work, value))?;
         loop {
             match value {
@@ -360,7 +360,7 @@ impl<'s> Counting<'s> {
 
     /// Whether a value of a type may hold a code address: the property of
     /// the walk of a type (`walk.rs`, `HoldsCode`).
-    pub(crate) fn holds_code(&mut self, type_: Value) -> Rule<bool> {
+    pub fn holds_code(&mut self, type_: Value) -> Rule<bool> {
         self.walk(&mut luminus_conversion::walk::HoldsCode, type_)
     }
 }

@@ -759,7 +759,7 @@ impl<'s> Writing<'s> {
     pub fn bind_in_front(
         &mut self,
         sequence: &mut Sequence,
-        (mut part, began): (Typed, crate::count::log::Began),
+        (mut part, began): (Typed, luminus_count::log::Began),
         name: Option<&str>,
         constant: bool,
     ) -> Result<Value, Refusal> {
@@ -821,7 +821,7 @@ impl<'s> Writing<'s> {
         &mut self,
         sequence: &mut Sequence,
         part: &Typed,
-        began: crate::count::log::Began,
+        began: luminus_count::log::Began,
         name: Option<&str>,
     ) -> Result<(Value, Reserved), Refusal> {
         self.began_taken(&began)?;
@@ -877,7 +877,7 @@ impl<'s> Writing<'s> {
     pub fn settle_reserved(
         &mut self,
         reserved: Reserved,
-        gave: &crate::count::log::WalkGave,
+        gave: &luminus_count::log::WalkGave,
     ) -> Result<(), Refusal> {
         self.alive(gave.attempt())?;
         let (verdict, members) = (gave.verdict(), gave.members());

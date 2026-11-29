@@ -1,6 +1,5 @@
 //! The rules of the language, once, and the blocks of a run that stood.
 
-mod count;
 mod statements;
 mod typing;
 mod writer;
@@ -8,14 +7,6 @@ mod writer;
 pub use luminus_values::enumerations;
 pub(crate) use luminus_values::{evaluate, value};
 
-pub use count::action::{Ran, Reason};
-pub use count::layer::Counting;
-pub use count::log::{
-    Began, Fault, Faults, Logged, Raised, Standing, StatementDepth, StuckAt, Subject, WalkGave,
-};
-pub use count::logged::LoggedEvent;
-pub use count::replay::compiled::Copy;
-pub use count::replay::compiled::Demanded;
 pub use evaluate::Arm;
 pub use luminus_conversion::addresses::AddressStep;
 pub use luminus_conversion::built::Built;
@@ -43,6 +34,14 @@ pub use luminus_conversion::telescope::Telescope;
 pub use luminus_conversion::undecided::Conversion;
 pub use luminus_conversion::undecided::{Blocked, Comparison, Undecided};
 pub use luminus_conversion::unify::Equation;
+pub use luminus_count::action::{Ran, Reason};
+pub use luminus_count::layer::Counting;
+pub use luminus_count::log::{
+    Began, Fault, Faults, Logged, Raised, Standing, StatementDepth, StuckAt, Subject, WalkGave,
+};
+pub use luminus_count::logged::LoggedEvent;
+pub use luminus_count::replay::compiled::Copy;
+pub use luminus_count::replay::compiled::Demanded;
 pub use luminus_structures::Stacks;
 pub use luminus_values::levels::{Found, Level};
 pub use luminus_values::numbers::integer_spelling;

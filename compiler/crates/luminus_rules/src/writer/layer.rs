@@ -38,7 +38,7 @@ impl<'s> Writing<'s> {
     ) -> Self {
         let work = Work::new(work, region, limits);
         let converting = luminus_conversion::layer::Converting::new(work, keeping);
-        let counting = crate::count::layer::Counting::new(converting);
+        let counting = luminus_count::layer::Counting::new(converting);
         Self::new(Typing::new(counting))
     }
 

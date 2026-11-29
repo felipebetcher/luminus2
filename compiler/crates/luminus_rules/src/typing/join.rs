@@ -62,8 +62,6 @@
 use luminus_terms::Unknown;
 use luminus_terms::{JoinEnds, Kind, Kinded, Measure, Name};
 
-use crate::count::action::FunctionMark;
-use crate::count::log::Given;
 use crate::typing::forms::{Opened, Sequence, StatementAt};
 use crate::typing::layer::Typing;
 use crate::typing::termination::{AwaitedBody, goes_down};
@@ -73,6 +71,8 @@ use crate::typing::waiting::GoesOn;
 use crate::typing::waiting::Next;
 use crate::typing::waiting::Waiting;
 use crate::value::{Environment, Local, Origin, Value};
+use luminus_count::action::FunctionMark;
+use luminus_count::log::Given;
 use luminus_work::builder::Fresh;
 use luminus_work::run::{Refusal, Wrong};
 
@@ -542,7 +542,7 @@ impl LabelEntry {
         // The rest of the sequence is the body of the label.
         let body = check.join_body_begins(binding.local);
         check.function_of_caller(body)?;
-        let begun = check.function_begins(Kinded::Is(kind), crate::count::log::Framed::Label);
+        let begun = check.function_begins(Kinded::Is(kind), luminus_count::log::Framed::Label);
         if kind == Kind::Erased {
             check.enter_erased();
         }

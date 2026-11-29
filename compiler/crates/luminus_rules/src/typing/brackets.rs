@@ -9,15 +9,6 @@
 //! Time: O(1) to open and to close a bracket, beside what the code costs.
 //! Space: one mark for each bracket open.
 
-use crate::count::log::Apart;
-use crate::count::log::Computes;
-use crate::count::log::DefinitionBegun;
-use crate::count::log::Opened;
-use crate::count::log::Raised;
-use crate::count::log::StatementDepth;
-use crate::count::log::Subject;
-use crate::count::log::SubjectKind;
-use crate::count::log::WalkGave;
 use crate::typing::layer::Typing;
 use crate::typing::termination::AwaitedBody;
 use crate::typing::termination::AwaitedSignature;
@@ -27,6 +18,15 @@ use crate::value::Environment;
 use crate::value::Value;
 use luminus_conversion::undecided::Comparison;
 use luminus_conversion::undecided::Undecided;
+use luminus_count::log::Apart;
+use luminus_count::log::Computes;
+use luminus_count::log::DefinitionBegun;
+use luminus_count::log::Opened;
+use luminus_count::log::Raised;
+use luminus_count::log::StatementDepth;
+use luminus_count::log::Subject;
+use luminus_count::log::SubjectKind;
+use luminus_count::log::WalkGave;
 use luminus_terms::Depth;
 use luminus_terms::Member;
 use luminus_terms::Unknown;
@@ -176,7 +176,7 @@ impl<'s> Typing<'s> {
         walk: impl FnOnce(&mut D) -> T,
     ) -> Result<T, Wrong> {
         let check = driver.check();
-        check.enter_held(type_, None, crate::count::log::Given::name())?;
+        check.enter_held(type_, None, luminus_count::log::Given::name())?;
         let opened = check.bracket_opens();
         let answer = walk(driver);
         let check = driver.check();
@@ -503,7 +503,7 @@ impl<'s> Typing<'s> {
 /// A walk taken up where `later` marked it (`Check::resumed`): what the
 /// count stood at around it.
 pub(crate) struct Resuming {
-    pub(crate) count: crate::count::log::CountResumed,
+    pub(crate) count: luminus_count::log::CountResumed,
     pub(crate) around: Raised,
     pub(crate) aside: crate::typing::termination::SetAside,
     pub(crate) refined: Option<crate::value::Refinement>,
@@ -523,7 +523,7 @@ pub(crate) struct Resuming {
 #[must_use]
 pub struct Later {
     /// Where the count stood at the part (`CountStood`).
-    pub(crate) count: crate::count::log::CountStood,
+    pub(crate) count: luminus_count::log::CountStood,
     pub(crate) stood: crate::typing::termination::Stood,
     /// What the branches around it had learned: the walk taken up learns
     /// it again, and no more.

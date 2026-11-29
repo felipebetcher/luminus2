@@ -4,7 +4,7 @@
 //!
 //! Time: O(1) for each entry. Space: one row for each.
 
-use crate::count::layer::Counting;
+use crate::layer::Counting;
 use luminus_terms::Kind;
 use luminus_terms::Unknown;
 use luminus_work::entries::Entry;
@@ -18,14 +18,14 @@ use luminus_work::entries::Verdict;
 impl<'s> Counting<'s> {
     /// Makes the row of an entry that stands for the kind of a function
     /// type not found yet. O(1).
-    pub(crate) fn kind_entry_made(&mut self, unknown: Unknown) {
+    pub fn kind_entry_made(&mut self, unknown: Unknown) {
         self.entries.make(unknown, Entry::Kind { last: false });
         self.made_as(unknown, MadeAs::Kind);
     }
 
     /// Tells the driver of an entry made, with where it stands and the
     /// refinement in force. O(1).
-    pub(crate) fn made_as(&mut self, unknown: Unknown, as_: MadeAs) {
+    pub fn made_as(&mut self, unknown: Unknown, as_: MadeAs) {
         let made = Made {
             unknown,
             as_,
@@ -39,7 +39,7 @@ impl<'s> Counting<'s> {
     /// what waits on it is told, as for an entry given a value
     /// (`take_given`), where it changed. A checkpoint given up writes
     /// back what it stood for. O(1).
-    pub(crate) fn kind_stands(&mut self, unknown: Unknown, kind: Kind, last: bool) {
+    pub fn kind_stands(&mut self, unknown: Unknown, kind: Kind, last: bool) {
         let before = self.kind_standing(unknown);
         if before == Some((kind, last)) {
             return;
@@ -60,7 +60,7 @@ impl<'s> Counting<'s> {
 
     /// Keeps a question of a kind that waits on an open entry, for the
     /// driver to ask again once that one is given (`take_kinds_waiting`).
-    pub(crate) fn kind_waits_on(&mut self, question: luminus_work::run::KindQuestion, on: Unknown) {
+    pub fn kind_waits_on(&mut self, question: luminus_work::run::KindQuestion, on: Unknown) {
         self.entries.kinds_waiting.push(KindWaits { question, on });
     }
 
@@ -68,7 +68,7 @@ impl<'s> Counting<'s> {
     /// each member is as `acts` says: none where something is not decided
     /// yet. A statement reserved in front is what its part gave, which may
     /// lean on others in turn: a walk of those, O(what it reaches).
-    pub(crate) fn leaned_decided(
+    pub fn leaned_decided(
         &self,
         leaned: Leaned,
         acts: impl Fn(luminus_terms::Member) -> Option<bool>,
@@ -95,7 +95,7 @@ impl<'s> Counting<'s> {
 
     /// Whether every entry made so far is given a value, or its kind
     /// found, or given up. O(1).
-    pub(crate) fn all_found(&self) -> bool {
+    pub fn all_found(&self) -> bool {
         self.entries.open == 0 && self.entries.kinds_open == 0
     }
 }

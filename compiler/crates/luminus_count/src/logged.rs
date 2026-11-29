@@ -20,8 +20,8 @@
 //! Time: each read O(1), `kept_through` O(log of the events). Space:
 //! nothing beside the log but its stamps, four bytes an event.
 
-use crate::count::layer::Counting;
-use crate::count::log::{Event, NONE, SubjectKind};
+use crate::layer::Counting;
+use crate::log::{Event, NONE, SubjectKind};
 use crate::value::{Local, Origin, Value};
 
 use luminus_work::run::Spot;

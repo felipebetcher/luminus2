@@ -66,8 +66,6 @@
 use luminus_terms::Unknown;
 use luminus_terms::{Binder, Class, Default, Form, Kind, Kinded, Name, Read, Variable};
 
-use crate::count::action::FunctionMark;
-use crate::count::log::{Framed, Obligation};
 use crate::typing::forms::{BinderPart, DefaultPart};
 use crate::typing::layer::Typing;
 use crate::typing::termination::{AwaitedBody, AwaitedSignature};
@@ -79,6 +77,8 @@ use crate::value::{Environment, Frame, Local, Value};
 use luminus_conversion::class::Held;
 use luminus_conversion::level::Found;
 use luminus_conversion::telescope::Telescope;
+use luminus_count::action::FunctionMark;
+use luminus_count::log::{Framed, Obligation};
 use luminus_work::builder::Fresh;
 use luminus_work::run::Rule;
 use luminus_work::run::{Refusal, Wrong};

@@ -43,9 +43,10 @@ another, so no rule on mentions could stand here.
 ## How it is laid out
 
 The rules are layers, lowest first (`compiler/architecture.md`, Who
-runs the rules). The two lowest are crates: the block in work,
-`luminus_work`, and conversion, `luminus_conversion`, whose modules are
-named below by their file as before; the others are trees of this crate, and a module names
+runs the rules). The three lowest are crates: the block in work,
+`luminus_work`, conversion, `luminus_conversion`, and the count of
+uses, `luminus_count`, whose modules are named below by their file as
+before; the others are trees of this crate, and a module names
 nothing of a tree after its own (`luminus_cli`, `tests/structure.rs`,
 `LAYERS`). Each tree holds the check at its layer (`layer.rs`: the
 struct that holds the layer beneath, its own fields, private to the
@@ -61,7 +62,7 @@ tree, and its mark), and its rules are that struct's methods.
   judgments, levels, the names the rules know (`known.rs`), and the
   constructors of a `type` (`constructors.rs`). It is one knot: each
   calls weak head or conversion back.
-- `count/`: the log of the count of uses (`log.rs`), its one replay and
+- `luminus_count`: the log of the count of uses (`log.rs`), its one replay and
   the analyses it calls (`replay.rs`, `replay/`), the reasons of a
   verdict (`action.rs`), what is constant (`constant.rs`), looks, and
   the log as a reader outside the rules reads it (`logged.rs`).

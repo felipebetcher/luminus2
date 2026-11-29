@@ -69,8 +69,8 @@
 
 use luminus_terms::{Declaration, Known};
 
-use crate::count::layer::Counting;
-use crate::count::log::StuckAt;
+use crate::layer::Counting;
+use crate::log::StuckAt;
 use crate::value::{Elimination, Head, LiteralNode, Origin, Value};
 use luminus_conversion::class::Held;
 use luminus_conversion::layer::Aside;
@@ -100,7 +100,7 @@ impl<'s> Counting<'s> {
     /// What stops a part the checker computes from coming to a value
     /// form, of a type where it is known; none where it does, or where it
     /// is stuck only at a constant of the definition in work.
-    pub(crate) fn stuck_at(&mut self, value: Value, type_: Option<Value>) -> Rule<Option<StuckAt>> {
+    pub fn stuck_at(&mut self, value: Value, type_: Option<Value>) -> Rule<Option<StuckAt>> {
         // What the checker computes runs with its memory.
         self.in_checker(|check| check.stuck_in_checker(value, type_))
     }
@@ -432,7 +432,7 @@ impl<'s> Counting<'s> {
     /// Whether a value of a type holds a function type with what is
     /// chosen at compile time: the property of the walk of a type
     /// (`walk.rs`, `HoldsChosen`).
-    pub(crate) fn holds_chosen(&mut self, type_: Value) -> Rule<bool> {
+    pub fn holds_chosen(&mut self, type_: Value) -> Rule<bool> {
         self.walk(&mut luminus_conversion::walk::HoldsChosen, type_)
     }
 

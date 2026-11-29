@@ -44,8 +44,6 @@ use std::sync::Arc;
 use luminus_structures::Set;
 use luminus_terms::{Block, Class, Declaration, Holds, Member, Read, Site, Term, Unknown};
 
-use crate::count::action::Reason;
-use crate::count::log::Fault;
 use crate::statements::admitted::{Admissions, Refused, Shown};
 use crate::statements::check::Check;
 use crate::statements::copies::{CopiesWalked, Cycles};
@@ -59,6 +57,8 @@ use crate::value::{Environment, Local, Region, Value};
 use luminus_conversion::class::TypeClass;
 use luminus_conversion::layer::Aside;
 use luminus_conversion::telescope::Telescope;
+use luminus_count::action::Reason;
+use luminus_count::log::Fault;
 use luminus_work::builder::{NotFrozen, Writer};
 use luminus_work::entries::Made;
 use luminus_work::run::Spot;
@@ -862,7 +862,7 @@ macro_rules! reads_of {
             field: u32,
         ) -> Result<(Option<Class>, Value), Refusal> {
             let $check = self;
-            crate::count::layer::Counting::field_type($unique, value_type, whole, field)
+            luminus_count::layer::Counting::field_type($unique, value_type, whole, field)
         }
         fn field_of(&mut self, value: Value, field: u32) -> Result<Value, Wrong> {
             let $check = self;

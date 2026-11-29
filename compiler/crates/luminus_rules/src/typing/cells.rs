@@ -43,12 +43,12 @@
 
 use luminus_terms::{Class, Form, Known, Memory, Operation, Primitive, Read, Term};
 
-use crate::count::log::{Given, Obligation};
 use crate::typing::divided::{Divided, Shelled, Whole};
 use crate::typing::layer::Typing;
 use crate::typing::parts::{PartAt, PartStep, Parts};
 use crate::typing::typed::{Expected, Typed};
 use crate::value::{RigidNode, Value};
+use luminus_count::log::{Given, Obligation};
 use luminus_work::builder::Fresh;
 use luminus_work::run::Spot;
 use luminus_work::run::{Refusal, Wrong};
@@ -1286,7 +1286,7 @@ impl<'s> Typing<'s> {
     /// type of the class it is held at. The position is left where the
     /// token is taken.
     pub(crate) fn token_begins(&mut self, holder: Value) -> Rule<()> {
-        Ok(self.enter_held(holder, None, crate::count::log::Given::binder())?)
+        Ok(self.enter_held(holder, None, luminus_count::log::Given::binder())?)
     }
 
     /// A move gives a new value, and emits no code: it moves tokens, as a
@@ -2054,7 +2054,7 @@ pub struct Items {
     count: usize,
     items: Vec<Typed>,
     /// Where the count stood before the item asked.
-    raised: Option<crate::count::log::Raised>,
+    raised: Option<luminus_count::log::Raised>,
 }
 
 impl crate::typing::waiting::sealed::Sealed for Items {}

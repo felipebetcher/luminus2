@@ -54,13 +54,13 @@
 
 use luminus_terms::{Class, Declaration, Form, Kind, Kinded, Primitive, SequenceStatement, Term};
 
-use crate::count::log::StuckAt;
-use crate::count::replay::compiled::Copy;
 use crate::statements::check::Check;
 use crate::statements::crossing::Prototype;
 use crate::value::{ClosureNode, Environment, Instance, Mention, RigidNode, Value};
 use luminus_conversion::class::Held;
 use luminus_conversion::undecided::Conversion;
+use luminus_count::log::StuckAt;
+use luminus_count::replay::compiled::Copy;
 use luminus_structures::Map;
 use luminus_work::run::CopyStopped;
 use luminus_work::run::Spot;

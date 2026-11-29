@@ -3,7 +3,7 @@
 //!
 //! Time: O(the fields before it). Space: none.
 
-use crate::count::layer::Counting;
+use crate::layer::Counting;
 use crate::value::RigidNode;
 use crate::value::Value;
 use luminus_conversion::telescope::Record;
@@ -26,7 +26,7 @@ impl<'s> Counting<'s> {
     /// # Errors
     ///
     /// The unknown the type or an index waits on, and the bound.
-    pub(crate) fn record_by_constructor(
+    pub fn record_by_constructor(
         &mut self,
         type_: Value,
         value: Option<Value>,
@@ -37,7 +37,7 @@ impl<'s> Counting<'s> {
     /// The fields of a value of a type by the constructor told: of the
     /// record, of the one a value is at or else the one its type leaves
     /// alone, or of the one named.
-    pub(crate) fn record_told(&mut self, type_: Value, told: Told) -> Rule<Option<(Record, u32)>> {
+    pub fn record_told(&mut self, type_: Value, told: Told) -> Rule<Option<(Record, u32)>> {
         if let Some(record) = self.record(type_)? {
             return Ok(match told {
                 Told::Constructor(number) if number != 0 => None,
@@ -134,7 +134,7 @@ impl<'s> Counting<'s> {
 /// What tells the constructor a record is read at
 /// (`Check::record_told`).
 #[derive(Clone, Copy)]
-pub(crate) enum Told {
+pub enum Told {
     /// A value, whose constructor at its weak head tells it, or else the
     /// one its type leaves alone; none, the one its type leaves.
     Value(Option<Value>),

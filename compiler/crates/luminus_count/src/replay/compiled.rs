@@ -36,8 +36,8 @@
 //! the functions beside a standing in work owe.
 
 use super::{Analysis, At, Entered, Paths, Rule};
-use crate::count::layer::Counting;
-use crate::count::log::Event;
+use crate::layer::Counting;
+use crate::log::Event;
 use crate::value::Head;
 use crate::value::Mention;
 use crate::value::{Origin, RigidNode, Value};
@@ -69,7 +69,7 @@ enum Owed {
         local: Option<crate::value::Local>,
         place: luminus_work::run::Spot,
     },
-    Copy(crate::count::replay::compiled::Demanded),
+    Copy(crate::replay::compiled::Demanded),
 }
 
 impl Compiled {
@@ -245,7 +245,7 @@ impl<'s> Counting<'s> {
     /// # Errors
     ///
     /// At the bound of the check, and for a value no typed term has.
-    pub(crate) fn demanded(
+    pub fn demanded(
         &mut self,
         function: Value,
         arguments: &[Value],
@@ -305,7 +305,7 @@ impl<'s> Counting<'s> {
     }
 
     /// The definition a function value names, with no argument given.
-    pub(crate) fn definition_named(&mut self, function: Value) -> Result<Option<Mention>, Wrong> {
+    pub fn definition_named(&mut self, function: Value) -> Result<Option<Mention>, Wrong> {
         // As written: its head opened would be the function it is.
         Ok(
             match self.evaluating(|machine, work| machine.force(work, function))? {
@@ -322,7 +322,7 @@ impl<'s> Counting<'s> {
     }
 
     /// The body of a definition whose value is a function that runs.
-    pub(crate) fn runs(&mut self, mention: Mention) -> Result<Option<Term>, Wrong> {
+    pub fn runs(&mut self, mention: Mention) -> Result<Option<Term>, Wrong> {
         let Some(Declaration::Definition { body, .. }) =
             self.state.declaration(&self.work, mention.global())
         else {
@@ -345,7 +345,7 @@ impl<'s> Counting<'s> {
     /// # Errors
     ///
     /// At the bound of the check.
-    pub(crate) fn has_layout(&mut self, layout: RigidNode, type_: Value) -> Result<bool, Wrong> {
+    pub fn has_layout(&mut self, layout: RigidNode, type_: Value) -> Result<bool, Wrong> {
         let Some(words) = self.layout_words(layout)? else {
             return Ok(true);
         };
@@ -410,6 +410,6 @@ pub type Demanded = (Copy, Option<luminus_terms::Member>, Spot);
 /// binders, by position; none for a binder that is not one.
 #[derive(Clone, Debug)]
 pub struct Copy {
-    pub(crate) mention: Mention,
-    pub(crate) values: Vec<Option<Value>>,
+    pub mention: Mention,
+    pub values: Vec<Option<Value>>,
 }
