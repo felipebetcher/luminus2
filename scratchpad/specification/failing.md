@@ -153,6 +153,18 @@ what the compiler says, and where the defect is judged to be. Run one with
   hole `full` is decided. The checker must decide the holes the read owes
   before it takes `same` apart, or say the hole that fails.
 
+- `memory/field_address_after_the_tag.lus`, `after`. memory.md, A variant
+  in a cell: `p.guest.pointer` names the field of `.Taken` whatever the
+  cell holds, and a read through it needs an access cut at `.Taken`
+  (LUS4018 where none is). After `mutable p.dereference = .Empty;` the
+  whole access states `.Empty`, and the read faults, LUS9003 "the checker
+  wrote a term its own rules refuse: Malformed": the search for tokens
+  proposes the cut of the access at `.Taken` though its content is
+  another constructor, and the rules answer that no rule writes it.
+  Defect: the checker (`luminus_checker_tokens`, where a request at the
+  address of a field cuts the access to its variant), which must cut
+  only at the constructor the content states and say LUS4018 otherwise.
+
 - `memory/padding_read.lus`. tokens.md, Bytes, and proofs.md, The bytes of
   a value: the bytes of a `Packed` cell read whole and read back at its
   type are its value again, `v` (accepted); the bytes of a `Padded` cell
