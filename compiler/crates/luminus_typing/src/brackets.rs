@@ -137,12 +137,19 @@ impl<'s> Typing<'s> {
         if taken.is_ok()
             && let Ok(computed) = self.value(value)
         {
-            self.definition_computed(computed);
-            // A cell of static memory: the checker computes the content
-            // it starts with (`language/values.md`, `memory.static`).
-            match self.static_called(computed) {
-                Ok(Some((held, content))) => self.content_ends(entry, content, held),
-                _ => self.constant_ends(entry, computed, type_),
+            // A cell of static memory: the checker computes the content it
+            // starts with (`language/values.md`, `memory.static`). The
+            // value is read for it only where a mention of the static
+            // cell stood at it.
+            let stood = self.static_at_value_since(entry.event());
+            self.definition_computed(computed, stood);
+            let cell = match stood {
+                true => self.static_called(computed).ok().flatten(),
+                false => None,
+            };
+            match cell {
+                Some((held, content)) => self.content_ends(entry, content, held),
+                None => self.constant_ends(entry, computed, type_),
             }
         }
         self.leave();
@@ -173,9 +180,18 @@ impl<'s> Typing<'s> {
         let type_ = typed.type_();
         let value = self.value(typed).ok();
         // A cell of static memory: the checker computes the content it
-        // starts with (`language/values.md`, `memory.static`).
-        let kind = match value.map(|value| self.static_called(value)) {
-            Some(Ok(Some((held, content)))) => SubjectKind::Computed {
+        // starts with (`language/values.md`, `memory.static`). The value is
+        // read for it only where a mention of the static cell stood at it.
+        let stood = self.static_at_value_since(subject.0);
+        let cell = match (stood, value) {
+            (true, Some(value)) => {
+                self.definition_computed(value, true);
+                self.static_called(value).ok().flatten()
+            }
+            _ => None,
+        };
+        let kind = match cell {
+            Some((held, content)) => SubjectKind::Computed {
                 type_: held,
                 value: Some(content),
                 content: true,

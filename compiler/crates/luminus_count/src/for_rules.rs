@@ -316,8 +316,14 @@ pub trait CountingForRules<'s> {
     fn static_mentioned(&mut self) {
         CountingForRules::counting_for_rules_mut(self).static_mentioned()
     }
-    fn definition_computed(&mut self, value: Value) {
-        CountingForRules::counting_for_rules_mut(self).definition_computed(value)
+    fn definition_computed(&mut self, value: Value, stood: bool) {
+        CountingForRules::counting_for_rules_mut(self).definition_computed(value, stood)
+    }
+    fn static_at_value_since(&self, start: Option<u32>) -> bool {
+        CountingForRules::counting_for_rules(self).static_at_value_since(start)
+    }
+    fn static_at_value(&self) -> bool {
+        CountingForRules::counting_for_rules(self).static_at_value()
     }
     fn unbounded_owes(&mut self) {
         CountingForRules::counting_for_rules_mut(self).unbounded_owes()

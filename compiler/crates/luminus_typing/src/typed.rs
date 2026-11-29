@@ -744,10 +744,13 @@ impl<'s> Typing<'s> {
     /// top level is one: the count refuses a mention of the static cell
     /// anywhere else (`static_mentioned`).
     pub(crate) fn write_defined(&mut self, member: Member, body: &Typed) {
-        let static_cell = match self.value(body) {
-            Ok(value) => matches!(self.static_called(value), Ok(Some(_))),
-            Err(_) => false,
-        };
+        // Read only where a mention of the static cell stood at the value
+        // of a definition of the statement.
+        let static_cell = self.static_at_value()
+            && match self.value(body) {
+                Ok(value) => matches!(self.static_called(value), Ok(Some(_))),
+                Err(_) => false,
+            };
         match self.work().builder.declaration(member) {
             Some(Declaration::Declared { type_ }) if static_cell => self
                 .work_mut()
