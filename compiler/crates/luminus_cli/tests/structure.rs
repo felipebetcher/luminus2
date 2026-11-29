@@ -612,6 +612,10 @@ const DECIDERS: &[Decider] = &[
                 "the member a value is a call of at its weak head, rigid or waiting",
             ),
             (
+                "luminus_checker_asking/src/unify.rs free result_called",
+                "the member the result of a function type is a call of as it stands, the key of the facts that end in it",
+            ),
+            (
                 "luminus_checker_asking/src/unify.rs free side_of",
                 "the head a side of an equation is kept under, whatever member it is",
             ),
@@ -3433,6 +3437,10 @@ const TABLES: &[(&str, &str)] = &[
         "an answer read again, as `by_head`",
     ),
     (
+        "luminus_checker_asking/src/unify.rs Hypotheses by_proposition_result",
+        "an answer read again, as `by_head`",
+    ),
+    (
         "luminus_checker_asking/src/unify.rs Hypotheses by_token_head",
         "an answer read again, as `by_head`",
     ),
@@ -3453,8 +3461,8 @@ const TABLES: &[(&str, &str)] = &[
         "an answer read again, as `by_head`",
     ),
     (
-        "luminus_checker_state/src/dependents.rs Dependents of",
-        "an answer read again: the locals whose types name a local, read off the mentions as written, which no refinement gives; read while its binder stands (`indexed`)",
+        "luminus_checker_state/src/dependents.rs ByLocalNamed of",
+        "an answer read again: the locals whose types, or values, name a local, read off the mentions as written, which no refinement gives; read while its binder stands (`indexed`), and a local whose type or value holds an unknown not solved yet kept apart (`open`)",
     ),
 ];
 
@@ -3530,7 +3538,7 @@ fn every_table_of_the_checker_is_listed() {
             ("Walking", "struct Walking<'s>"),
             ("Logs", "logs! "),
             ("Hypotheses", "struct Hypotheses"),
-            ("Dependents", "struct Dependents"),
+            ("ByLocalNamed", "struct ByLocalNamed"),
             ("Surrounding", "struct Surrounding<'s>"),
         ] {
             if let Some(body) = body_of(&text, opening) {

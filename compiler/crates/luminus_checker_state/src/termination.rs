@@ -220,7 +220,7 @@ fn close_part(check: &mut Checker<'_>, members: &[Member]) {
                 }),
                 None => {
                     failed = true;
-                    run.logs.diagnostics.push(Diagnostic::new(
+                    run.say(Diagnostic::new(
                         Code::RecursionNotStructural,
                         place,
                         Message::new(
@@ -255,7 +255,7 @@ fn close_part(check: &mut Checker<'_>, members: &[Member]) {
                 return;
             }
             Err(left) => {
-                run.logs.diagnostics.push(not_smaller(&calls, &left));
+                run.say(not_smaller(&calls, &left));
                 None
             }
         }
@@ -271,7 +271,7 @@ fn close_part(check: &mut Checker<'_>, members: &[Member]) {
                 .collect();
             writer.close_cycle(&cycle);
             for place in ends {
-                run.logs.diagnostics.push(Diagnostic::new(
+                run.say(Diagnostic::new(
                     Code::MayNotEndInErasedPosition,
                     place,
                     Message::new(

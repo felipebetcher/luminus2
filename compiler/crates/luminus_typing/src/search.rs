@@ -126,6 +126,88 @@ impl<'s> Typing<'s> {
     }
 }
 
+/// The driver's code under probes asked one inside another, which
+/// `Typing::probing_in_turn` runs as a loop: each probe opens inside the
+/// one before, and they close in turn, the innermost first.
+pub trait ProbesInTurn<D> {
+    type Error: From<Refusal>;
+
+    /// Under the probe just opened, the innermost: the probe to ask next
+    /// inside it, or none.
+    ///
+    /// # Errors
+    ///
+    /// What the driver's code refuses; no probe opens after it.
+    fn under(&mut self, driver: &mut D, probe: &Probe) -> Result<Option<ProbeAsked>, Self::Error>;
+
+    /// The probe asked last does not fit: none opens for it.
+    ///
+    /// # Errors
+    ///
+    /// What the driver's code refuses.
+    fn unfit(&mut self, driver: &mut D) -> Result<(), Self::Error>;
+
+    /// Under each probe before it closes, the innermost first.
+    ///
+    /// # Errors
+    ///
+    /// What the driver's code refuses; the probes still close.
+    fn closing(&mut self, driver: &mut D, probe: &Probe) -> Result<(), Self::Error>;
+}
+
+/// A probe asked: the type, the value, the number of the constructor and
+/// the environment (`Typing::probe`).
+pub type ProbeAsked = (Value, Value, u32, Environment);
+
+impl<'s> Typing<'s> {
+    /// Probes asked one inside another, as many as the driver asks, run
+    /// as a loop and not a nesting: each opens inside the one before
+    /// while `under` asks one more, and they close in turn, the innermost
+    /// first, each after `closing` ran under it. What each defined holds
+    /// while it is open, as in `probing`, and every probe opened closes
+    /// on every path. O(one unification for each probe) beside the
+    /// driver's code; no level of the stack for each.
+    ///
+    /// # Errors
+    ///
+    /// What a probe refuses and what the driver's code refuses, once
+    /// every probe opened closed.
+    pub fn probing_in_turn<D: Driver<'s>, P: ProbesInTurn<D>>(
+        driver: &mut D,
+        first: ProbeAsked,
+        probes: &mut P,
+    ) -> Result<(), P::Error> {
+        let mut open: Vec<(Probe, luminus_count::log::Opened)> = Vec::new();
+        let mut outcome = Ok(());
+        let mut asked = Some(first);
+        while let Some((type_, value, number, environment)) = asked.take() {
+            let check = driver.check();
+            match check.probe(type_, value, number, environment) {
+                Ok(Some(probe)) => {
+                    let opened = check.bracket_opens();
+                    open.push((probe, opened));
+                    let (probe, _) = &open[open.len() - 1];
+                    match probes.under(driver, probe) {
+                        Ok(next) => asked = next,
+                        Err(error) => outcome = Err(error),
+                    }
+                }
+                Ok(None) => outcome = probes.unfit(driver),
+                Err(refusal) => outcome = Err(refusal.into()),
+            }
+        }
+        while let Some((probe, opened)) = open.pop() {
+            if outcome.is_ok() {
+                outcome = probes.closing(driver, &probe);
+            }
+            let check = driver.check();
+            check.bracket_closes(opened);
+            check.unprobe(probe);
+        }
+        outcome
+    }
+}
+
 impl<'s> Typing<'s> {
     /// How many hypotheses the branch of a constructor binds where a
     /// `match` on a value is written on a new variable of its type in its

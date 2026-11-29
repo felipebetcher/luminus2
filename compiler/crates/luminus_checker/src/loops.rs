@@ -1877,7 +1877,14 @@ pub(crate) fn handed_locals<'s>(
     let mut next = 0;
     while let Some(&(_, _, of)) = handed.get(next) {
         next += 1;
-        for (position, dependent) in luminus_checker_state::dependents::dependents_of(check, of)? {
+        for (position, dependent) in luminus_checker_state::dependents::dependents_of(
+            check,
+            of,
+            (
+                luminus_checker_state::dependents::Through::Type,
+                luminus_checker_state::dependents::Named::AsItStands,
+            ),
+        )? {
             if handed.iter().any(|&(_, _, local)| local == dependent)
                 || (!read_locals.contains(&dependent) && used_once(check, dependent))
             {

@@ -28,7 +28,9 @@
 //! function type, applied to their proofs.
 //!
 //! Time: a part of the goal for each field of each case alone, then one
-//! for each field of the last case. Space: the proof.
+//! for each field of the last case, and one probe for each branch of the
+//! chain of decisions, asked in turn as a loop (`chain`). Space: the
+//! proof, and one level of the chain for each case decided.
 
 use luminus_diagnostics::{Code, Message};
 use luminus_rules::Nesting;
@@ -232,7 +234,12 @@ fn fields_proved(
 
 /// The `match` on the decision of the first case of `decided`: its
 /// `.Yes` that case, its `.No` the rest with the refutation among the
-/// hypotheses, and the last case where none is left.
+/// hypotheses, and the last case where none is left. The `.No` of each
+/// case is decided under the probe of the `.No` before it, so the probes
+/// nest as the proof does; they are asked in turn, as a loop
+/// (`Typing::probing_in_turn`), and the proof is made innermost first as
+/// they close. O(the cases), each a `.Yes` probed beside, with no level
+/// of the stack for each.
 fn chain(
     check: &mut Searching<'_>,
     goal: &Goal<'_>,
@@ -241,87 +248,222 @@ fn chain(
     last: &Case,
     more: Vec<(Value, Value)>,
 ) -> Stopping<Result<Proof, Answer>> {
-    let Some(((case, (decision, decision_type)), rest)) = decided.split_first() else {
-        return fields_proved(check, goal, type_, last, &more);
+    let mut chain = Chain {
+        goal,
+        type_,
+        decided,
+        last,
+        more,
+        levels: Vec::new(),
+        inner: None,
     };
-    let variable = check.proof_binder(*decision_type);
-    let environment = check.writer().environment_now();
-    let mut branches = Vec::with_capacity(2);
-    for number in 0..2u32 {
-        let asked = (*decision_type, Value::Local(variable), number, environment);
-        let Some(probed) = luminus_rules::Typing::probing(check, asked, |check, probe| {
-            let bound = match crate::cases::case_bound(check, probe)? {
-                Some(bound) if bound.fields.len() == 1 && bound.hypotheses.is_empty() => bound,
-                _ => return Ok(None),
+    if let Some(first) = chain.begin(check)? {
+        luminus_rules::Typing::probing_in_turn(check, first, &mut chain)?;
+    }
+    chain
+        .inner
+        .ok_or_else(|| luminus_rules::Wrong::Malformed.into())
+}
+
+/// The cases of a chain in work: those whose `.No` is open, outermost
+/// first, the hypotheses the rest is decided with, and the proof of the
+/// innermost level that ended.
+struct Chain<'g, 'c> {
+    goal: &'g Goal<'g>,
+    type_: Value,
+    decided: &'c [(&'c Case, Decision)],
+    last: &'c Case,
+    more: Vec<(Value, Value)>,
+    levels: Vec<Level>,
+    inner: Option<Result<Proof, Answer>>,
+}
+
+/// A case of the chain: the variable its decision is matched on, the
+/// decision and its type, the branches made, and what its `.No` binds;
+/// `ended` where its `.No` bound what no branch can be written with, so
+/// what the level answers is the innermost proof as it is.
+struct Level {
+    variable: Local,
+    decision: Decision,
+    branches: Vec<ProofCase>,
+    no: Option<crate::cases::CaseBound>,
+    ended: bool,
+}
+
+impl Chain<'_, '_> {
+    /// The next case, under the probes open: its `.Yes` probed and made,
+    /// and the `.No` to probe; or none where no case is left, the last
+    /// case proved, or the case ended.
+    fn begin(&mut self, check: &mut Searching<'_>) -> Stopping<Option<luminus_rules::ProbeAsked>> {
+        let Some(&(case, decision)) = self.decided.get(self.levels.len()) else {
+            self.inner = Some(fields_proved(
+                check, self.goal, self.type_, self.last, &self.more,
+            )?);
+            return Ok(None);
+        };
+        let (_, decision_type) = decision;
+        let variable = check.proof_binder(decision_type);
+        let environment = check.writer().environment_now();
+        let type_ = self.type_;
+        let asked = (decision_type, Value::Local(variable), 0, environment);
+        let probed = luminus_rules::Typing::probing(check, asked, |check, probe| {
+            let Some(bound) = single_field(check, probe)? else {
+                return Ok(None);
             };
-            let field = bound.fields[0];
-            let branch = match number {
-                // `.Yes(p)`: the case at `p`.
-                0 => luminus_checker_asking::unify::constructor_fields(
-                    check,
-                    type_,
-                    case.number,
-                    &[Value::Local(field)],
-                )
-                .map(|at| {
-                    at.and_then(|at| at.value)
-                        .map(Proof::value)
-                        .ok_or(Answer::NotMine)
-                })
-                .map_err(Into::into),
-                // `.No(n)`: the rest, with `n`.
-                _ => {
-                    let mut more = more.clone();
-                    more.push((Value::Local(field), check.local_type(field)));
-                    check.nested(|check| chain(check, goal, type_, rest, last, more))
-                }
-            };
+            // `.Yes(p)`: the case at `p`.
+            let branch = luminus_checker_asking::unify::constructor_fields(
+                check,
+                type_,
+                case.number,
+                &[Value::Local(bound.fields[0])],
+            )
+            .map(|at| {
+                at.and_then(|at| at.value)
+                    .map(Proof::value)
+                    .ok_or(Answer::NotMine)
+            });
             // A failure says the case as the probe refined it.
             let branch = match branch {
                 Ok(Err(answer)) => Ok(Err(answer.said_here(check))),
                 other => other,
             };
             Ok::<_, luminus_checker_state::checker::Stop>(Some((bound, branch)))
-        })?
-        else {
-            continue;
+        })?;
+        let mut branches = Vec::with_capacity(2);
+        match probed {
+            None => {}
+            Some(probed) => {
+                let Some((bound, branch)) = probed? else {
+                    self.inner = Some(Err(Answer::NotMine));
+                    return Ok(None);
+                };
+                match branch? {
+                    Ok(proof) => branches.push(ProofCase {
+                        number: 0,
+                        fields: bound.fields,
+                        hypotheses: bound.hypotheses,
+                        steps: proof.steps,
+                        result: proof.result,
+                    }),
+                    Err(answer) => {
+                        self.inner = Some(Err(answer));
+                        return Ok(None);
+                    }
+                }
+            }
+        }
+        self.levels.push(Level {
+            variable,
+            decision,
+            branches,
+            no: None,
+            ended: false,
+        });
+        Ok(Some((
+            decision_type,
+            Value::Local(variable),
+            1,
+            environment,
+        )))
+    }
+
+    /// The proof of a level whose branches are made: the `match` on its
+    /// decision.
+    fn made(&self, level: Level) -> Proof {
+        let (decision, decision_type) = level.decision;
+        let cases = ProofPart::Cases {
+            scrutinee: level.variable,
+            motive: Box::new(ProofPart::Value(self.goal.type_())),
+            branches: level.branches,
+            over: None,
         };
-        let Some((bound, branch)) = probed? else {
-            return Ok(Err(Answer::NotMine));
-        };
-        match branch? {
-            Ok(proof) => branches.push(ProofCase {
-                number,
-                fields: bound.fields,
-                hypotheses: bound.hypotheses,
-                steps: proof.steps,
-                result: proof.result,
-            }),
-            Err(answer) => return Ok(Err(answer)),
+        let binders = vec![(level.variable, ProofPart::Value(decision_type), None)];
+        Proof {
+            steps: vec![ProofStep {
+                type_: ProofPart::FunctionType {
+                    binders: binders.clone(),
+                    result: Box::new(ProofPart::Value(self.goal.type_())),
+                },
+                value: ProofPart::Function {
+                    binders,
+                    body: Box::new(cases),
+                },
+                names: None,
+            }],
+            result: ProofPart::Apply(
+                Box::new(ProofPart::Step(0)),
+                vec![ProofPart::Value(decision)],
+            ),
         }
     }
-    let cases = ProofPart::Cases {
-        scrutinee: variable,
-        motive: Box::new(ProofPart::Value(goal.type_())),
-        branches,
-        over: None,
-    };
-    let binders = vec![(variable, ProofPart::Value(*decision_type), None)];
-    Ok(Ok(Proof {
-        steps: vec![ProofStep {
-            type_: ProofPart::FunctionType {
-                binders: binders.clone(),
-                result: Box::new(ProofPart::Value(goal.type_())),
-            },
-            value: ProofPart::Function {
-                binders,
-                body: Box::new(cases),
-            },
-            names: None,
-        }],
-        result: ProofPart::Apply(
-            Box::new(ProofPart::Step(0)),
-            vec![ProofPart::Value(*decision)],
-        ),
-    }))
+}
+
+impl<'s> luminus_rules::ProbesInTurn<Searching<'s>> for Chain<'_, '_> {
+    type Error = luminus_checker_state::checker::Stop;
+
+    /// Under the `.No(n)` of the innermost case: `n` among the hypotheses,
+    /// and the next case begun.
+    fn under(
+        &mut self,
+        check: &mut Searching<'s>,
+        probe: &luminus_rules::Probe,
+    ) -> Stopping<Option<luminus_rules::ProbeAsked>> {
+        let Some(bound) = single_field(check, probe)? else {
+            if let Some(level) = self.levels.last_mut() {
+                level.ended = true;
+            }
+            self.inner = Some(Err(Answer::NotMine));
+            return Ok(None);
+        };
+        let field = bound.fields[0];
+        self.more
+            .push((Value::Local(field), check.local_type(field)));
+        if let Some(level) = self.levels.last_mut() {
+            level.no = Some(bound);
+        }
+        self.begin(check)
+    }
+
+    /// The `.No` of the innermost case fits no value: its `.Yes` alone.
+    fn unfit(&mut self, _: &mut Searching<'s>) -> Stopping<()> {
+        let level = self.levels.pop().ok_or(luminus_rules::Wrong::Malformed)?;
+        self.inner = Some(Ok(self.made(level)));
+        Ok(())
+    }
+
+    /// The innermost case, as its `.No` closes: the rest made its branch.
+    fn closing(&mut self, check: &mut Searching<'s>, _: &luminus_rules::Probe) -> Stopping<()> {
+        let mut level = self.levels.pop().ok_or(luminus_rules::Wrong::Malformed)?;
+        if level.ended {
+            return Ok(());
+        }
+        let branch = self.inner.take().ok_or(luminus_rules::Wrong::Malformed)?;
+        // A failure says the case as the probe refined it.
+        let branch = branch.map_err(|answer| answer.said_here(check));
+        self.inner = Some(match (branch, level.no.take()) {
+            (Ok(proof), Some(bound)) => {
+                level.branches.push(ProofCase {
+                    number: 1,
+                    fields: bound.fields,
+                    hypotheses: bound.hypotheses,
+                    steps: proof.steps,
+                    result: proof.result,
+                });
+                Ok(self.made(level))
+            }
+            (Ok(_), None) => return Err(luminus_rules::Wrong::Malformed.into()),
+            (Err(answer), _) => Err(answer),
+        });
+        Ok(())
+    }
+}
+
+/// What the branch of a probe binds, where it binds one field and no
+/// hypothesis, as a branch of a decision does; none for any other.
+fn single_field(
+    check: &mut Searching<'_>,
+    probe: &luminus_rules::Probe,
+) -> Stopping<Option<crate::cases::CaseBound>> {
+    Ok(crate::cases::case_bound(check, probe)?
+        .filter(|bound| bound.fields.len() == 1 && bound.hypotheses.is_empty()))
 }

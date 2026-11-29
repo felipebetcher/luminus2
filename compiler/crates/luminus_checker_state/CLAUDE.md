@@ -29,7 +29,9 @@ What is written about a module is in the `//!` header of its file.
   by a method each and change them by one method each, the logs and
   the cycles of calls too.
 - `dependents`: the locals of the scope by the locals their types
-  name, entered when first asked for (`Dependents`).
+  name, and apart by those their values name, each entered when first
+  asked for, and a local whose type or value holds an unknown not solved
+  yet kept apart until it is (`Dependents`).
 - `layer`: the layers: each crate a struct that holds the one below
   and reaches it by dereference, and says its own fields through one
   trait (`OwnFields`: marked, kept, taken back, set aside and made anew
