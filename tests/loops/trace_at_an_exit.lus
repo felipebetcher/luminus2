@@ -1,0 +1,23 @@
+// syntax.md, Where paths meet, Logs, and values.md, `loop`: a loop whose
+// turns do effects and whose exit gives the result of the function around
+// it. At the head the trace is the one at the entry joined with what the
+// turns added, a part the head decides once its body is walked; the exit,
+// walked before or after the call, reads the trace as the turn left it,
+// and leaves the part to the head.
+(ThreadId) = std.invariant;
+(Obligations) = std.threads;
+(Event, Effects, puts) = std.effects;
+call_first = function (n: u64, done: List(Event) = _, effects: Effects(done) = _, thread: ThreadId = _, may: Obligations(thread, .Nil) = _) //~ RULE syntax.md#where-paths-meet/logs
+    -> (effects: Effects(append(_, done)) = _, may = _, result: u64) {
+    loop again unbounded {
+        puts(text = "a");
+        match n == 0 { .Yes { again() } .No { (result = 1) } }
+    }
+};
+exit_first = function (n: u64, done: List(Event) = _, effects: Effects(done) = _, thread: ThreadId = _, may: Obligations(thread, .Nil) = _)
+    -> (effects: Effects(append(_, done)) = _, may = _, result: u64) {
+    loop again unbounded {
+        puts(text = "a");
+        match n == 0 { .No { (result = 1) } .Yes { again() } }
+    }
+};

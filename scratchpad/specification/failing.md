@@ -151,6 +151,23 @@ what the compiler says, and where the defect is judged to be. Run one with
   does not write the call as a cell, or `memory.lus`, whose declaration
   says otherwise.
 
+- `loops/trace_at_an_exit.lus`. syntax.md, Where paths meet, Logs: a loop
+  whose turns do effects and whose exit gives the result of the function
+  around it is accepted. The compiler says LUS2001 at the call of the
+  loop: the exit, a step that cannot wait, reads the trace through the
+  one door (`luminus_checker_asking`, `heads.rs`, `where_it_stands`),
+  which keeps every part of the head the reading met unsolved, the parts
+  a probe that failed met included: taking `done` off
+  `.Prepend(.Put(..), join(done, part))` first compares the whole with
+  `done` (`log_entries.rs`, `layer`), meets the part, and keeps it at
+  its value at the entry, though the join then takes `done` off with the
+  part open; and a cast of the token met (`proof_casts.rs`,
+  `cast_where_equal`) does the same. Defect: the door keeps what a
+  reading met, not what its answer rests on. A reading whose answer holds
+  with every part left open (`Stands::AsItStands`) needs none kept; the
+  door must try that first and keep only where it fails, which asks each
+  of its readers (some hundred, by `where_it_stands` and
+  `converts_where_it_stands`) to say how it reads as it stands.
 - `memory/padding_read.lus`. tokens.md, Bytes, and proofs.md, The bytes of
   a value: the bytes of a `Packed` cell read whole and read back at its
   type are its value again, `v` (accepted); the bytes of a `Padded` cell
@@ -185,7 +202,23 @@ checker does not ask yet, and so stays unverified:
   entry). Not reached in this round.
 - A turn that waits (values.md, How it ends, 3) and a server loop (4) are
   not read: `loops/server.lus`, `serve`, is LUS5005 where the text accepts
-  it. Defect: the checker (`walk/loops.rs` and the measure).
+  it. Neither has a verdict in the rules: a join point ends by an order of
+  its binders or is `unbounded` (`luminus_typing`, `join.rs`,
+  `InAttempt<JoinFunction>::ends`, `JoinEnds` of `luminus_terms`). What a
+  server loop asks of each call, that the turn's `did` holds an event
+  `Observable` holds of, is a fact of two traces, the one at the head of
+  the turn and the one the call passes, and the call's arguments name only
+  the second: a binder of the join point cannot name the caller's. The
+  rule must read it at each call, as `goes_down` reads a structural
+  descent, from evidence the checker states with the block (a proof of
+  progress for each call, over the head's binder and the call's argument
+  of the trace, whose type names the role `Observable`, which no
+  declaration plays yet), and its ending kind is a third `JoinEnds`, which
+  carries the `Obligations` as `unbounded` does and makes nothing around
+  it one that may not end. A turn that waits asks the same of a signal
+  observed unset in the atomic step that read the turn's decision, and a
+  measure bounded by the entry's. Not written in this round, and so
+  `library/mutex.lus`'s `lock` still spins `unbounded`.
 - `Below` at a wait is a hole the arithmetic decides as written; whether
   `join` is the only wait that asks it is not checked of `mutex.lus`.
 - `examples/mutex_counter.lus`: a thread `spawn` makes owes its end until
