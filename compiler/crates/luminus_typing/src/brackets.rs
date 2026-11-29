@@ -247,6 +247,13 @@ impl<'s> Typing<'s> {
         })
     }
 
+    /// The end of a walk taken up, in the reverse order of its beginning
+    /// (`resume_begins`): the record of the count, opened last, closes
+    /// first, while the bodies in work and the refinement of the walk
+    /// still stand, so the record closes where it was opened; then the
+    /// bodies around and the refinement around come back. Where the
+    /// bracket does not close, the check is refused where the statement
+    /// ends (`ends_outside_brackets`), and nothing is restored.
     fn resume_ends<T>(&mut self, resuming: Resuming, answer: T) -> (T, WalkGave) {
         let Resuming {
             count,

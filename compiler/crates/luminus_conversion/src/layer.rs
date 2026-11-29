@@ -44,7 +44,12 @@ pub struct Converting<'s> {
     /// How many facts about levels were refused, counted by `level.rs`
     /// alone: whoever compares marks it, and asks after whether one was
     /// refused since (`levels_refused_since`). A rollback takes back
-    /// those counted since its checkpoint.
+    /// those counted since its checkpoint, as it takes back the facts
+    /// (`Keeping::back`): a refusal is counted on the path that stands
+    /// exactly where the fact it refused was asked on that path, so the
+    /// count never says a fact taken back was refused. What it decides is
+    /// which of two refusals blames a comparison apart (`Level` or a
+    /// mismatch), never whether it is apart.
     pub(crate) levels_refused: u32,
     /// Whether the rules run what the checker computes, with its memory:
     /// there an allocation never fails (`equation.rs`, `allocated_call`).

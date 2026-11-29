@@ -4,6 +4,16 @@
 //! trail of a Prolog machine does (Warren, 1983). With no checkpoint open
 //! nothing is trailed.
 //!
+//! **What it guarantees.** After `back(mark)` the map holds what it held
+//! at `mark`, and after `commit` what it holds now, at any nesting of
+//! marks, each ended once, the innermost first, as the check ends its
+//! checkpoints (`luminus_typing`, `layer.rs`). The map is changed only
+//! by `insert` and `remove`, which trail what the key held where a mark
+//! is open, and lends no value to change in place, so no change escapes
+//! the trail: the holdings of a binding, the members a binding leans on
+//! and the binders a function calls through, each kept in one, come back
+//! with the attempt that changed them (`tests/trailed.rs`).
+//!
 //! Time: O(1) expected to read and to change; a rollback O(the changes
 //! made since its mark). Space: one entry for each key, and one on the
 //! trail for each change made under a checkpoint.
