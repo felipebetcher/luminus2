@@ -9,7 +9,7 @@
 //! where the driver stood (`Check::at`). A comparison the rules keep for
 //! themselves is owed the same way: a value a node states that waits on
 //! an entry (`Check::stated_value`), and one the driver of a finished
-//! term leaves blocked reading a term written back (`reading_back`).
+//! term leaves blocked reading a term written back (`read_at`, `written_back`).
 //!
 //! A row is discharged in one way: the rules ask the comparison again and
 //! conversion answers equal (`Check::owed_asked`, `Fitted::answered`). An

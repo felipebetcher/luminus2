@@ -630,7 +630,7 @@ impl<'s> Check<'s> {
 
     /// Reads a type written back where the writer stands: the values were
     /// made by rules that compared their parts, so what stays blocked is
-    /// handed back (`Check::reading_back`).
+    /// handed back (`Check::read_at`).
     fn written_read_back(&mut self, term: Term, read: ReadAs) -> Result<Typed, Refusal> {
         let environment = self.work.environment_now();
         self.read_at(term, environment, read, true)
