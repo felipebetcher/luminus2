@@ -6,8 +6,14 @@ Natural = type {
 };
 
 // A field that is no proposition, that no index fixes and that has no
-// `Objective`.
-Holds = proposition type { //~ ERROR LUS2047
+// `Objective`: a value of a parameter no other parameter says is objective.
+Holds = proposition type (T: Type) { //~ ERROR LUS2047
+    Held(value: T),
+};
+
+// A field of an objective type, as `Natural` is: two proofs that hold two
+// numbers are one, and the number is read only where a proof is expected.
+Witness = proposition type { //~ RULE theory.md#rules
     Number(n: Natural),
 };
 

@@ -182,7 +182,7 @@ fn moved(part: &mut ProofPart, offset: usize) {
                 work.extend(arguments.iter_mut());
             }
             ProofPart::Field(of, _) => work.push(of),
-            ProofPart::Function { binders, body } => {
+            ProofPart::Function { binders, body, .. } => {
                 work.extend(binders.iter_mut().map(|(_, type_, _)| type_));
                 work.push(body);
             }
@@ -695,6 +695,7 @@ impl Goal<'_> {
         mut within: Within,
     ) -> Stopping<Answer> {
         let mut telescope = check.telescope(type_)?;
+        let kind = check.telescope_kind(&telescope)?;
         let signs = check.signature(&telescope)?;
         let mut binders = Vec::with_capacity(telescope.count() as usize);
         for position in 0..telescope.count() as usize {
@@ -712,6 +713,7 @@ impl Goal<'_> {
             Answer::Proved(proof) => Answer::Proved(Proof {
                 steps: Vec::new(),
                 result: ProofPart::Function {
+                    kind,
                     binders,
                     body: Box::new(ProofPart::Sequence {
                         steps: proof.steps,
@@ -1820,7 +1822,7 @@ fn mentioned(part: &ProofPart, values: &mut Vec<Value>) {
                 work.extend(arguments);
             }
             ProofPart::Field(of, _) => work.push(of),
-            ProofPart::Function { binders, body } => {
+            ProofPart::Function { binders, body, .. } => {
                 work.extend(binders.iter().map(|(_, type_, _)| type_));
                 work.push(body);
             }

@@ -1,0 +1,15 @@
+// memory.md, A cell and its content: reading a content that is not full is
+// LUS4005, whether the read is a call of `read_at` or a path. A path reads
+// through `read_at` and takes its equation apart where the value is bound.
+(Pointer, Access, read_at) = std.memory;
+
+called = function (at: Pointer(Array(u64, 4)), held: Access(at, [.Uninitialized; 4])) -> (v: u64, held: Access(at, _)) {
+    mutable at[0] = 1;
+    (got, same, access) = read_at(at = at, i = 3); //~ ERROR LUS4005
+    (v = got, held = access)
+};
+by_path = function (at: Pointer(Array(u64, 4)), held: Access(at, [.Uninitialized; 4])) -> (v: u64, held: Access(at, _)) {
+    mutable at[0] = 1;
+    x = at[3]; //~ ERROR LUS4005
+    (v = x)
+};

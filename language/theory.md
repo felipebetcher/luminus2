@@ -459,7 +459,14 @@ The class of a type is found after substitution, on the type as applied:
   move of tokens. A function type to a proposition that does not run is a
   proposition (rule 4 of [Rules](#rules)). One that runs takes a value used
   once and uses it by what it runs, as closing a file and proving it closed
-  does, so it is code, `free`, whatever its result. A function type carries
+  does, so it is code, `free`, whatever its result. A tracked one is a
+  proposition: it gives back no token, and each value of it uses the
+  tokens it is given exactly once, since the body of a lambda for it is
+  counted wherever the lambda stands and a hole of it is such a lambda
+  ([Decided holes](proofs.md#decided-holes)). So a copy of it spends no
+  token twice, since each call is given its own, and two of its values,
+  which differ only in how they spend what they are given, are one. A
+  function type carries
   the marks of its binders, and two are one binder for binder, mark for
   mark, of one kind;
 - `Type` is `ghost`;
@@ -670,7 +677,7 @@ injective ([Equal types](proofs.md#equal-types)).
 | `Type`: two tuple types, a some-type among them ([Tuple types](syntax.md#tuple-types)) | the equality of each field type, under the earlier fields cast; `Empty` for different lengths |
 | `Type`: two function types of two kinds | `Empty` |
 | `Type`: two different formers, or a former and a function type, neither a proposition | `Empty` |
-| `Type`: two applications of one former | a proposition whose projections give, for each constructor, the equality of the types of its fields |
+| `Type`: two applications of one former, no quotient and with no index | a proposition whose projections give, for each constructor, the equality of the types of its fields |
 
 Each field of these tuples is named by the field it is the equality of, so
 `same.predecessor` of `same: Equal(.Successor(a), .Successor(b))` is
@@ -708,6 +715,17 @@ it. Two applications of a declared former are compared by their arguments
 equality of two applications of a `type` that holds itself holds itself: the
 two are compared one level at a time, and two equalities that are being
 compared are one where they are met again inside what they stand for.
+
+The types of the fields say what the values of a `type` are only where
+nothing else does. A quotient's relation says which classes are one, and a
+constructor that fixes an index holds the equation of its index
+(**Indexed types**), which no field type states. So the equality of two
+quotient types, or of two applications of a former with an index, has no
+row: it holds where the two convert, and nothing takes it apart. Read by its
+fields alone, `Equal(IsZero(0), IsZero(1))` would hold of `IsZero = type
+(n: Natural) { Yes: Self(0) }` and cast `.Yes` to a type no constructor
+fits, and the classes of two values one relation joins would be one at a
+relation that keeps them apart: either proves `Empty`.
 
 `.Reflexivity` proves `Equal(a, a)`. Two proofs of one equality are one, which
 the K rule of [`match`](syntax.md#match) rests on. Function and propositional

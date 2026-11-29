@@ -2811,9 +2811,11 @@ impl<'s> Converting<'s> {
             };
             let mut variables = Vec::new();
             if let (Some(mut telescope), _) = self.fields_of(former, constructor)? {
-                while telescope.given() < telescope.count() {
-                    variables.push(self.bind(&mut telescope)?);
-                }
+                variables.extend(
+                    self.open_binders(&mut telescope)?
+                        .into_iter()
+                        .map(|(_, variable)| variable),
+                );
             }
             if variables.len() != fields {
                 return Err(Wrong::Malformed);

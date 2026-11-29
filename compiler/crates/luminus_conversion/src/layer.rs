@@ -16,9 +16,10 @@ use luminus_work::for_rules::WorkForRules;
 use crate::class::Answered;
 use crate::convert::{Comparing, Comparisons};
 use crate::memos::{ConversionMemos, ConversionMemosMark};
-use crate::value::RegionMark;
+use crate::value::{RegionMark, Value};
 use crate::walk::Walking;
 use luminus_work::layer::{Layer, Work, WorkMark};
+use luminus_work::run::Wrong;
 
 /// The check at the layer of conversion.
 pub struct Converting<'s> {
@@ -248,6 +249,52 @@ impl<'s> ConvertingLayer<'s> for Converting<'s> {
 /// that read no level, a question whose facts about levels are not kept,
 /// what the checker computes, and code under another refinement.
 pub trait Aside<'s>: ConvertingLayer<'s> {
+    /// The one walk over the binders of a telescope not given yet: each
+    /// is met at its type under the values given before it, and given
+    /// what `at` says of it, a new variable, a value of its own, or
+    /// nothing where the walk stops with an answer (`telescope.rs`).
+    /// O(the binders) beside `at`.
+    ///
+    /// # Errors
+    ///
+    /// What `at` refuses, and what a binder's type refuses to evaluate.
+    fn over_binders<T, E: From<Wrong>>(
+        &mut self,
+        telescope: &mut crate::telescope::Telescope,
+        mut at: impl FnMut(&mut Self, &crate::telescope::Telescope, Value) -> Result<Gives<T>, E>,
+    ) -> Result<Option<T>, E> {
+        while telescope.given() < telescope.count() {
+            let type_ = self.converting().parameter(telescope)?;
+            let value = match at(self, telescope, type_)? {
+                Gives::Variable => self.converting().state_mut().values().local(type_),
+                Gives::Value(value) => value,
+                Gives::Stops(answer) => return Ok(Some(answer)),
+            };
+            self.converting().give(telescope, value)?;
+        }
+        Ok(None)
+    }
+
+    /// Gives each binder of a telescope not given yet a new variable of
+    /// its type, for the result after them: each type with its
+    /// variable, in order. O(the binders).
+    ///
+    /// # Errors
+    ///
+    /// What a binder's type refuses to evaluate.
+    fn open_binders(
+        &mut self,
+        telescope: &mut crate::telescope::Telescope,
+    ) -> Result<Vec<(Value, Value)>, Wrong> {
+        let mut opened = Vec::new();
+        self.over_binders(telescope, |check, _, type_| {
+            let variable = check.converting().state_mut().values().local(type_);
+            opened.push((type_, variable));
+            Ok::<_, Wrong>(Gives::<()>::Value(variable))
+        })?;
+        Ok(opened)
+    }
+
     /// Runs a walk and says whether what it answers is final: not where
     /// it read a `type` of the block in work that lacks constructors.
     fn answered<T>(&mut self, walk: impl FnOnce(&mut Self) -> T) -> Answered<T> {
@@ -316,6 +363,17 @@ pub trait Aside<'s>: ConvertingLayer<'s> {
         self.converting().refine_to(from);
         answer
     }
+}
+
+/// What a walk over the binders of a telescope gives the one it meets
+/// (`Aside::over_binders`).
+pub enum Gives<T> {
+    /// A new variable of its type.
+    Variable,
+    /// A value a rule found of its type.
+    Value(Value),
+    /// Nothing: the walk stops there with this answer.
+    Stops(T),
 }
 
 impl<'s, L: ConvertingLayer<'s>> Aside<'s> for L {}

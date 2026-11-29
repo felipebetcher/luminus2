@@ -356,9 +356,11 @@ impl<'s> Check<'s> {
             if telescope.count() != arity {
                 return Ok(false);
             }
-            while telescope.given() < telescope.count() {
-                parameters.push(self.bind(&mut telescope)?);
-            }
+            parameters.extend(
+                self.open_binders(&mut telescope)?
+                    .into_iter()
+                    .map(|(_, variable)| variable),
+            );
             type_ = self.result(&telescope)?;
         }
         if parameters.len() != arity as usize {
@@ -1855,10 +1857,11 @@ impl<'s> Check<'s> {
         let mut binders = Vec::new();
         if matches!(self.weak_head(type_)?, Value::FunctionType(_)) {
             let mut telescope = self.telescope(type_)?;
-            while telescope.given() < telescope.count() {
-                binders.push(self.parameter(&telescope)?);
-                self.bind(&mut telescope)?;
-            }
+            binders.extend(
+                self.open_binders(&mut telescope)?
+                    .into_iter()
+                    .map(|(type_, _)| type_),
+            );
             type_ = self.result(&telescope)?;
         }
         if !matches!(self.weak_head(type_)?, Value::Sort(..)) {
@@ -2011,10 +2014,11 @@ impl<'s> Check<'s> {
         }
         let mut telescope = self.telescope(type_)?;
         let mut types = Vec::new();
-        while telescope.given() < telescope.count() {
-            types.push(self.parameter(&telescope)?);
-            self.bind(&mut telescope)?;
-        }
+        types.extend(
+            self.open_binders(&mut telescope)?
+                .into_iter()
+                .map(|(type_, _)| type_),
+        );
         let result = self.result(&telescope)?;
         let [.., vector, index] = types[..] else {
             return Ok(false);
@@ -2038,9 +2042,7 @@ impl<'s> Check<'s> {
             return Ok(false);
         }
         let mut telescope = self.telescope(type_)?;
-        while telescope.given() < telescope.count() {
-            self.bind(&mut telescope)?;
-        }
+        self.open_binders(&mut telescope)?;
         let result = self.result(&telescope)?;
         let Value::TupleType(closure) = self.weak_head(result)? else {
             return Ok(false);
@@ -2338,9 +2340,7 @@ impl<'s> Check<'s> {
         if telescope.count() != binders {
             return Ok(false);
         }
-        while telescope.given() < telescope.count() {
-            self.bind(&mut telescope)?;
-        }
+        self.open_binders(&mut telescope)?;
         let result = self.result(&telescope)?;
         Ok(matches!(
             self.known_head(result)?,
@@ -2435,9 +2435,7 @@ impl<'s> Check<'s> {
         let mut type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
         if matches!(self.weak_head(type_)?, Value::FunctionType(_)) {
             let mut telescope = self.telescope(type_)?;
-            while telescope.given() < telescope.count() {
-                self.bind(&mut telescope)?;
-            }
+            self.open_binders(&mut telescope)?;
             type_ = self.result(&telescope)?;
         }
         let Value::TupleType(closure) = self.weak_head(type_)? else {

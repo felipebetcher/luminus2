@@ -5,8 +5,9 @@
 //! a value is must never decide data. Three checks keep it so:
 //!
 //! - a field of a constructor of a `proposition type` is a proposition, a
-//!   value the indices of the result fix, or a value of a parameter `T`
-//!   whose type has a parameter of type `Objective(T)`;
+//!   value the indices of the result fix, or a value of an objective type
+//!   (`language/proofs.md`, `Objective`), a parameter `T` where another
+//!   parameter is `Objective(T)`;
 //! - a `match` on a proof whose type is no proposition is allowed only
 //!   where the proposition has at most one constructor, whose fields are
 //!   propositions or fixed by the indices, none naming the proposition:
@@ -24,6 +25,8 @@
 //! Time: O(the fields of the constructors) for each check.
 
 use luminus_conversion::for_rules::ConvertingForRules;
+use luminus_conversion::judgment::{Fact, JudgedFacts, Judgment, Premises};
+use luminus_conversion::layer::Aside;
 use luminus_terms::{Declaration, Known, Member, Read, Target};
 use luminus_work::for_rules::WorkForRules;
 
@@ -69,9 +72,7 @@ impl<'s> Typing<'s> {
         let mut sort = self.weak_head(declared)?;
         if let Value::FunctionType(_) = sort {
             let mut telescope = self.telescope(declared)?;
-            while telescope.given() < telescope.count() {
-                self.bind(&mut telescope)?;
-            }
+            self.open_binders(&mut telescope)?;
             let result = self.result(&telescope)?;
             sort = self.weak_head(result)?;
         }
@@ -90,8 +91,8 @@ impl<'s> Typing<'s> {
     }
 
     /// Whether each field of a constructor is a proposition, fixed by
-    /// the indices of the result, or, with no `itself`, of a parameter
-    /// that has its `Objective`. With `itself`, the type the constructor
+    /// the indices of the result, or, with no `itself`, of an objective
+    /// type. With `itself`, the type the constructor
     /// is of, no field names that type: the fields are those a `match`
     /// into data may bind.
     fn fields_of_a_proof(
@@ -106,10 +107,11 @@ impl<'s> Typing<'s> {
         }
         let mut telescope = self.telescope(declared)?;
         let mut binders = Vec::new();
-        while telescope.given() < telescope.count() {
-            let type_ = self.parameter(&telescope)?;
-            binders.push((self.bind(&mut telescope)?, type_));
-        }
+        binders.extend(
+            self.open_binders(&mut telescope)?
+                .into_iter()
+                .map(|(type_, variable)| (variable, type_)),
+        );
         let result = self.result(&telescope)?;
         let indices = match self.weak_head(result)? {
             Value::Rigid(rigid) => self.state().region()[rigid]
@@ -163,35 +165,26 @@ impl<'s> Typing<'s> {
         Ok(false)
     }
 
-    /// Whether a type is a parameter of which another parameter is the
-    /// `Objective`.
-    fn has_objective(&mut self, type_: Value, parameters: &[Bound]) -> Result<bool, Wrong> {
-        let type_ = self.weak_head(type_)?;
-        if !parameters.iter().any(|(parameter, _)| *parameter == type_) {
-            return Ok(false);
-        }
-        for &(_, of) in parameters {
-            let Value::Rigid(rigid) = self.weak_head(of)? else {
-                continue;
-            };
-            let node = self.state().region()[rigid];
-            let (global, arguments) = (node.global(), node.arguments());
-            let (true, Some(given)) = (
-                self.is_known(global, |known| {
-                    known == Known::Judged(luminus_conversion::judgment::Judgment::Objective)
-                }),
-                arguments,
-            ) else {
-                continue;
-            };
-            let Some(about) = self.state().region().value(given.start()) else {
-                continue;
-            };
-            if self.weak_head(about)? == type_ {
-                return Ok(true);
-            }
-        }
-        Ok(false)
+    /// Whether a field's type is objective (`language/proofs.md`,
+    /// `Objective`): the walk of the judgment, with the types of the
+    /// parameters as its facts, so a parameter `T` is objective where
+    /// another is `Objective(T)`. A premise that is no judgment fails:
+    /// the rules search nothing. O(the walk of the type).
+    fn has_objective(&mut self, type_: Value, parameters: &[Bound]) -> Rule<bool> {
+        let facts: Vec<Fact> = parameters
+            .iter()
+            .map(|&(_, type_)| Fact { type_, over: false })
+            .collect();
+        let mut read = Vec::new();
+        Ok(self
+            .judge_type(
+                Judgment::Objective,
+                type_,
+                &mut JudgedFacts::Given(&facts),
+                Premises::Fail,
+                &mut read,
+            )?
+            .is_none())
     }
 
     /// What rule 4 asks of a `match`: `former` is the type of the

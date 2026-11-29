@@ -26,7 +26,7 @@
 //! | a sort, two function types or two tuple types whose binders hold their values otherwise, both classes known (`Check::marks_apart`) | `Empty` |
 //! | a sort, two function types of one kind and one count | a tuple: for each binder and for the result, the equality of the two types |
 //! | a sort, two tuple types of one length | a tuple: for each field, the equality of the two types |
-//! | a sort, one `type` at two runs of arguments | a tuple: for each field of each constructor, the equality of the two types |
+//! | a sort, one `type` at two runs of arguments, no quotient and no index | a tuple: for each field of each constructor, the equality of the two types |
 //!
 //! A field is equal to a field at the type it has under the fields of
 //! the second side: the field of the first side is cast there, and the
@@ -77,6 +77,7 @@
 //! equalities at the types of the parts of `T`, or of the fields of a
 //! side that is written.
 
+use crate::layer::Gives;
 use luminus_work::for_rules::WorkForRules;
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -401,8 +402,9 @@ impl<'s> Converting<'s> {
     /// of two function types and for their results, for each field of two
     /// tuple types, for each field of each constructor of one `type` at
     /// two runs of arguments, the equality of the two types. None for
-    /// two applications of a declared former, and where a class of two
-    /// function types is not known yet.
+    /// two applications of a declared former, of the quotient or of a
+    /// former with an index, and where a class of two function types is
+    /// not known yet.
     fn row_of_one_shape(&mut self, equality: Equality) -> Answer<Option<Row>> {
         let (left, right) = (
             self.weak_head(equality.left)?,
@@ -426,6 +428,21 @@ impl<'s> Converting<'s> {
                     self.state().declaration(self.work(), node.global()),
                     Some(Declaration::Former { .. })
                 ) {
+                    return Ok(None);
+                }
+                // Two quotients are not one by the type of their field
+                // alone: their relations say which values are one, and
+                // two classes equal at one relation would be equal at
+                // the other. Nor are two applications of a former with
+                // an index: a constructor holds the equation of its index
+                // too, which no field type says, so `IsZero(0)` would be
+                // `IsZero(1)`. Their equality stays as written.
+                let parameters = self.state().parameters(self.work(), node.global())?;
+                let indexed = node
+                    .arguments()
+                    .is_some_and(|arguments| arguments.count() > parameters);
+                if indexed || matches!(self.known_name(node.global()), Some(Known::Quotient { .. }))
+                {
                     return Ok(None);
                 }
                 let constructors = self
@@ -952,14 +969,13 @@ impl<'s> Converting<'s> {
             return Ok(false);
         };
         let mut telescope = self.telescope_of(closure)?;
-        while telescope.given() < telescope.count() {
-            let binder = self.parameter(&telescope)?;
-            if !matches!(self.weak_head(binder)?, Value::Sort(..)) {
-                return Ok(true);
-            }
-            self.bind(&mut telescope)?;
-        }
-        Ok(false)
+        let stopped = self.over_binders(&mut telescope, |check, _, binder| {
+            Ok::<_, Wrong>(match matches!(check.weak_head(binder)?, Value::Sort(..)) {
+                true => Gives::Variable,
+                false => Gives::Stops(()),
+            })
+        })?;
+        Ok(stopped.is_some())
     }
 
     /// Whether a value of a type left out of a call is looked for among
@@ -1013,14 +1029,13 @@ impl<'s> Converting<'s> {
             return Ok(false);
         };
         let mut telescope = self.telescope_of(closure)?;
-        while telescope.given() < telescope.count() {
-            let binder = self.parameter(&telescope)?;
-            if !matches!(self.weak_head(binder)?, Value::Sort(..)) {
-                return Ok(true);
-            }
-            self.bind(&mut telescope)?;
-        }
-        Ok(false)
+        let stopped = self.over_binders(&mut telescope, |check, _, binder| {
+            Ok::<_, Wrong>(match matches!(check.weak_head(binder)?, Value::Sort(..)) {
+                true => Gives::Variable,
+                false => Gives::Stops(()),
+            })
+        })?;
+        Ok(stopped.is_some())
     }
 
     /// The type of the two sides of an equality and the two sides, where

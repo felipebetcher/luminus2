@@ -12,3 +12,16 @@ use = function (ops: Ops, x: u64) -> (v: u64, same: Equal(v, ops.forge(n = x))) 
 called = function (x: u64) -> u64 {
     use(ops = Ops.(forge = waits, size = 1), x).v //~ ERROR LUS5003
 };
+// A field at any depth: `nested.ops.forge` is called through `nested`.
+Nested = free type { (ops: Ops, k: u64) };
+deep = function (nested: Nested, x: u64) -> (v: u64, same: Equal(v, nested.ops.forge(n = x))) {
+    v = nested.ops.forge(n = x);
+    (v)
+};
+next = function (n: u64) -> u64 { n };
+ends = function (x: u64) -> u64 {
+    deep(nested = Nested.(ops = Ops.(forge = next, size = 1), k = 2), x).v
+};
+never = function (x: u64) -> u64 {
+    deep(nested = Nested.(ops = Ops.(forge = waits, size = 1), k = 2), x).v //~ ERROR LUS5003
+};

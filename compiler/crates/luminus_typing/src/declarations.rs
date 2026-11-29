@@ -150,9 +150,7 @@ impl<'s> Typing<'s> {
         let mut result = self.weak_head(type_)?;
         if let Value::FunctionType(_) = result {
             let mut binders = self.telescope(result)?;
-            while binders.given() < binders.count() {
-                self.bind(&mut binders)?;
-            }
+            self.open_binders(&mut binders)?;
             let under = self.result(&binders)?;
             result = self.weak_head(under)?;
             telescope = Some(binders);
@@ -245,9 +243,7 @@ impl<'s> Typing<'s> {
                 if telescope.count() < parameters {
                     return Err(Wrong::FormerType.into());
                 }
-                while telescope.given() < telescope.count() {
-                    self.bind(&mut telescope)?;
-                }
+                self.open_binders(&mut telescope)?;
                 self.result(&telescope)?
             }
             other if parameters == 0 => other,
@@ -306,9 +302,7 @@ impl<'s> Typing<'s> {
                     self.give(of_former, variable)?;
                     parameters.push(variable);
                 }
-                while own.given() < own.count() {
-                    self.bind(&mut own)?;
-                }
+                self.open_binders(&mut own)?;
                 self.result(&own)?
             }
             other if stated == 0 => other,
@@ -320,9 +314,7 @@ impl<'s> Typing<'s> {
         }
         let sort = match &mut of_former {
             Some(of_former) => {
-                while of_former.given() < of_former.count() {
-                    self.bind(of_former)?;
-                }
+                self.open_binders(of_former)?;
                 self.result(of_former)?
             }
             None => former_type,

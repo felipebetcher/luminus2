@@ -11,7 +11,7 @@ what the compiler says, and where the defect is judged to be. Run one with
   written with a type that failed keeps its type. Two wrong bindings of one
   body are two LUS2001, and `b: u64 = a` after a failed `a: Word = n` is a
   second LUS2001. The compiler stops at the first error of a definition
-  (`walk/definition.rs`: "a definition that fails gives one error"); usage and
+  (`luminus_checker/definition.rs`: "a definition that fails gives one error"); usage and
   action errors are already gathered, type errors are not.
 - `traits/errors.lus`, `smallest`. errors.md, What a run reports (the
   binders of a call are checked in the order of the declaration, and one
@@ -22,20 +22,6 @@ what the compiler says, and where the defect is judged to be. Run one with
   `usage/class_errors.lus`, `l`, is the same: `once(T = Token, value =
   token)` is LUS2019 at `T`, and the compiler also says LUS4001 of `value`,
   whose type reads `T`.
-- `literals/nan_in_a_constant.lus`. memory.md, Floats: an operation on
-  literals whose outcome is `.Nan` is stuck in a `constant`, LUS2029. The
-  compiler says nothing. The replay is given the value of the `constant`
-  (`brackets.rs`, `computed`), and its weak head is the call
-  `float_quotient(p, 0.0, 0.0)`, which does not unfold, as the text asks.
-  `stuck_only_at_constants` (`luminus_count`, `constant.rs`) then excuses
-  it as computed in each copy, since every local it names is a constant:
-  it names one, the binding of the precision key the operator found, of
-  origin `Constant`, which the region holds as a variable with no value
-  (`opened_local` gives none). A constant bound to a value form in the
-  definition does not vary between copies; only a key or a binder chosen
-  at compile time does. Defect: the rules, which must read a constant
-  binding through its value (the sequence's `name_value` binds it as a
-  variable) and excuse a call only where it names what varies.
 - `tokens/opened_not_full.lus`. tokens.md, Cutting and mending: a step
   inside a cell whose content is a variable is opened where `Full` of it
   holds (`known`, accepted) and is LUS4005 where nothing says so
@@ -49,44 +35,34 @@ what the compiler says, and where the defect is judged to be. Run one with
   and `Equal(f(x = 1), f(x = 1))` are LUS4021. Here the hole `_` of the
   same statement is decided first and fails, LUS3001, which stops the
   definition before its faults are said, though it rests on them.
-  Defect: the checker (`walk/definition.rs`): a statement that stops
+  Defect: the checker (`luminus_checker`, `definition.rs`): a statement that stops
   says the faults the count logged in it first, and an error that came
   after one of them rests on it (errors.md, What a run reports).
-- `termination/record_given_to_a_binder.lus`, `use` and `called`. theory.md,
-  Rules 6, third kind (a call through a field of a binder whose type calls
-  through it): `v = ops.forge(n = x)` gives that call, so `same` holds, and
-  `waits` in the field given there is LUS5003. The compiler reads the call
-  in the type as an atom apart from `v` (LUS3001 in `use`) and says nothing
-  at `called`.
-  Not reached in this round: the verdict of a call through a field of a
-  binder its type calls through (`luminus_typing`, `verdict.rs`,
-  `callee_verdict` and `known`), and what a record given there holds
-  (`holds.rs`), are where to look.
 - `elaboration/nothing_fixes.lus`, `inner`. syntax.md, Tuple types, A
-  loop's type: every exit names `k`, bound inside the loop, so LUS2002.
-  The compiler accepts: `k: u64 = 1` has a value, and the solution of the
-  loop's type is written with it unfolded, `(same: Equal(1, 1))`, as a
-  solution of any unknown may unfold a local with a value out of its
-  scope (Lean's `checkAssignment` does the same). Whether "names" in A
-  loop's type is read before that unfolding is for the text to say.
-  With a local that has no value outside the loop the compiler accepts
-  too, and wrongly: `k = make()` (a new value), `h: k == k = _;
-  l.break((coin = k, same = h))` gives `v` a type that reads `k` out of
-  its scope (`v.same` is then compared at a type of type `Coin`). And
-  with an invariant `w` named in the exit's type the checker faults,
-  LUS9003. Defect: where the type of a loop with no expected type is
-  solved by an exit (`walk/loops.rs`, `loop_`, and `walk/meetings.rs`,
-  `decide`): not found in this round.
+  loop's type: the one exit names `k`, a field a `match` binds inside the
+  loop, which has no value, so LUS2002. The compiler faults, LUS9003,
+  "this reads what is not known yet". The rules are not reached: the
+  type of a loop with no expected type is what the checker takes from an
+  exit (`luminus_checker`, `loops.rs`, `loop_`, and `meetings.rs`,
+  `decide`). The checker must take it from the first exit whose type
+  names no local bound inside the loop with no value, and say LUS2002
+  where every exit names one; a local with a value is its value there
+  (`valued`, accepted). Read with no `match`, `k = f()` of a call that is
+  no term, the compiler accepts and gives the loop a type that reads `k`
+  out of its scope.
 - `inductive/self_under_a_stuck_match.lus`, `Bad`. syntax.md, Inductive
-  types, Under a `match` that does not reduce: `Bad`, whose scrutinee
-  `choose(Self)` holds `Self`, is LUS5004. The compiler says LUS2019 at
-  the branch `Self`: a `match` in a field's type, where no sort is
-  expected, is checked against the class of its first branch (`Unit`),
-  so a branch of another class is refused before positivity is asked.
-  syntax.md, `match` and The class: a `match` that does not reduce has
-  the class its branches share, and counts as `linear` where they
-  differ. Defect: the rules of a `match` whose type is a sort
-  (`luminus_typing`, `matching.rs`), not positivity (`Fine` passes).
+  types, Under a `match` that does not reduce: `Bad` is LUS5004, which
+  the compiler says, and then LUS2019 at the branch `Self` too. The
+  checker walks a type written with no type expected (`luminus_checker`,
+  `expression.rs`, `written_type` and `type_form`), so a `match` there
+  takes the sort of its first branch (`Unit`, `proposition Type`) for
+  its type, and a branch of another sort does not fit it. The text
+  expects a sort where a type is written, and a `match` checked against
+  a sort takes each branch against it (theory.md, The class): the
+  checker must walk a type written at the unmarked sort, `Type` at a
+  level to find, where the rules check it (`matching.rs`, a constant
+  motive). `function (x: ghost match pick(n) { .A { Unit } .B { u64 } })`
+  is refused the same way.
 - `operators/unapplied_with_a_proposition.lus`, `summed`. values.md, A name
   standing unapplied: a proposition among the binders that nothing fills is
   LUS2001. The compiler asks `fits` as a hole at the lambda's binders and
@@ -96,7 +72,7 @@ what the compiler says, and where the defect is judged to be. Run one with
   allowed, and is nothing at run time (compilation.md, Values). The
   compiler says LUS2024 at `.Uninitialized`: where code runs the checker
   writes `[e; n]` at an array as the rules' array of items, each a `T`
-  (`walk/arrays.rs`, `repeated`, `Check::array`), which is right of
+  (`luminus_checker/arrays.rs`, `repeated`, `Check::array`), which is right of
   values. An item that is a content, `.Uninitialized`, is a list of
   cells seen as the array (`sized`), as the checker writes it where
   nothing runs. Defect: the checker, which must take that path for an
@@ -175,6 +151,16 @@ what the compiler says, and where the defect is judged to be. Run one with
   door must try that first and keep only where it fails, which asks each
   of its readers (some hundred, by `where_it_stands` and
   `converts_where_it_stands`) to say how it reads as it stands.
+- `memory/path_read_not_full.lus`, `by_path`. memory.md, A cell and its
+  content: reading a content that is not full is LUS4005, which a call of
+  `read_at` says (`called`). A path, `x = at[3]`, says LUS2001, "no value
+  of this type is of the constructor the pattern names": the checker binds
+  the read in front and takes its equation `same` apart at once
+  (`luminus_checker/places.rs`, `taken_apart` after `read_at`), and
+  `.Initialized(got) == .Uninitialized` has no `.Reflexivity`, before the
+  hole `full` is decided. The checker must decide the holes the read owes
+  before it takes `same` apart, or say the hole that fails.
+
 - `memory/padding_read.lus`. tokens.md, Bytes, and proofs.md, The bytes of
   a value: the bytes of a `Packed` cell read whole and read back at its
   type are its value again, `v` (accepted); the bytes of a `Padded` cell
@@ -243,8 +229,8 @@ LUS6011, LUS6014 and LUS9005 are deleted from the table
 crossings and makes every budget passed LUS9002.
 
 - LUS2016 for "no statement stands here to bind it in front"
-  (`luminus_checker`: `walk/operators.rs`, `walk/places.rs`,
-  `walk/records.rs`, `walk/cells.rs`): values.md names no such position,
+  (`luminus_checker`: `luminus_checker/operators.rs`, `luminus_checker/places.rs`,
+  `luminus_checker/records.rs`, `luminus_checker/cells.rs`): values.md names no such position,
   since every expression that runs is in a statement (Hoisting). No
   program reaching it was found.
 
@@ -261,26 +247,25 @@ others that lacked one. What is left:
 Each is a maker in `luminus_checker` that names the section after the
 arrow; the text states the rule in the section before it.
 
-- concurrency.md#atomics LUS3001, `concurrency/orders.lus` → proofs.md#decided-arithmetic (`search/decided.rs`).
-- memory.md#a-variant-in-a-cell LUS3002, `memory/variant_mend.lus` → tokens.md#the-search-for-tokens (`tokens/`).
-- memory.md#the-length-of-a-content LUS3001, `memory/length_of_a_list.lus` → proofs.md#decided-arithmetic (`search/decided.rs`).
-- memory.md#a-cell-and-its-content LUS2024, `memory/uninitialized_as_a_value.lus`, `listed` → syntax.md#application (`walk/constructors.rs`).
-- proofs.md#valid LUS3002, `memory/bytes.lus`, `keep_empty` → proofs.md#decided-equality (`search/`).
-- proofs.md#the-classical-module LUS2029, `propositions/classical_module.lus` → values.md#constants-and-keys (`walk/expression.rs`).
-- syntax.md#definitions LUS2001, `elaboration/declared_type_converts.lus`; syntax.md#blocks LUS2001, `elaboration/rebound_local.lus`; theory.md#where-marks-are-written LUS2001, `usage/kind_marks.lus` → theory.md#conversion-and-equality (`walk/definition.rs`, `walk/expression.rs`, `report/blame.rs`).
-- values.md#loop LUS2001, `loops/kept_and_written.lus` → proofs.md#equal-types (`search/deciders.rs`), and `loops/telescope.lus` → theory.md#conversion-and-equality.
-- values.md#loop LUS2012, `loops/break_with_no_value.lus` → syntax.md#blocks (`walk/statements.rs`).
-- syntax.md#inductive-types LUS2018, `inductive/free_type_used_once.lus` → theory.md#where-marks-are-written (`report/usage.rs`, `section`).
-- theory.md#where-marks-are-written LUS2019, `usage/class_errors.lus` → theory.md#the-class (`report/usage.rs`, `section`).
-- syntax.md#functions LUS2014, `elaboration/lambda_patterns.lus` → syntax.md#match (`walk/rows.rs`).
-- syntax.md#tuple-types LUS2059, `elaboration/entries_of_tuples.lus` → syntax.md#application (`walk/call.rs`, `Entries::section`: a tuple value is read as `Values`).
-- tokens.md#the-search-for-tokens LUS2002, `tokens/a_request_waits.lus`, `never` → syntax.md#application (`walk/`).
-- LUS4001 of library.md#main (`memory/main_token_left`), syntax.md#functions and syntax.md#match (`usage/count_errors.lus`, `matching/default.lus`), syntax.md#where-paths-meet, theory.md#where-marks-are-written, values.md#literals (`literals/repeated.lus`) and values.md#loop (`loops/carried_on_a_turn.lus`) → theory.md#classes: `report/usage.rs`, `section`, names Classes for every count that fails, whatever rule the count was asked by.
+- concurrency.md#atomics LUS3001, `concurrency/orders.lus` → proofs.md#decided-arithmetic (`luminus_checker_search/decided.rs`).
+- memory.md#a-variant-in-a-cell LUS3002, `memory/variant_mend.lus` → tokens.md#the-search-for-tokens (`luminus_checker_tokens`).
+- memory.md#the-length-of-a-content LUS3001, `memory/length_of_a_list.lus` → proofs.md#decided-arithmetic (`luminus_checker_search/decided.rs`).
+- memory.md#a-cell-and-its-content LUS2024, `memory/uninitialized_as_a_value.lus`, `listed` → syntax.md#application (`luminus_checker/constructors.rs`).
+- proofs.md#valid LUS3002, `memory/bytes.lus`, `keep_empty` → proofs.md#decided-equality (`luminus_checker_search`).
+- proofs.md#the-classical-module LUS2029, `propositions/classical_module.lus` → values.md#constants-and-keys (`luminus_checker/expression.rs`).
+- syntax.md#definitions LUS2001, `elaboration/declared_type_converts.lus`; syntax.md#blocks LUS2001, `elaboration/rebound_local.lus`; theory.md#where-marks-are-written LUS2001, `usage/kind_marks.lus` → theory.md#conversion-and-equality (`luminus_checker/definition.rs`, `luminus_checker/expression.rs`, `luminus_checker_report/blame.rs`).
+- values.md#loop LUS2001, `loops/kept_and_written.lus` → proofs.md#equal-types (`luminus_checker_search/deciders.rs`), and `loops/telescope.lus` → theory.md#conversion-and-equality.
+- values.md#loop LUS2012, `loops/break_with_no_value.lus` → syntax.md#blocks (`luminus_checker/statements.rs`).
+- syntax.md#inductive-types LUS2018, `inductive/free_type_used_once.lus` → theory.md#where-marks-are-written (`luminus_checker_report/usage.rs`, `section`).
+- theory.md#where-marks-are-written LUS2019, `usage/class_errors.lus` → theory.md#the-class (`luminus_checker_report/usage.rs`, `section`).
+- syntax.md#functions LUS2014, `elaboration/lambda_patterns.lus` → syntax.md#match (`luminus_checker/rows.rs`).
+- syntax.md#tuple-types LUS2059, `elaboration/entries_of_tuples.lus` → syntax.md#application (`luminus_checker/call.rs`, `Entries::section`: a tuple value is read as `Values`).
+- tokens.md#the-search-for-tokens LUS2002, `tokens/a_request_waits.lus`, `never` → syntax.md#application (`luminus_checker`).
+- LUS4001 of library.md#main (`memory/main_token_left`), syntax.md#functions and syntax.md#match (`usage/count_errors.lus`, `matching/default.lus`), syntax.md#where-paths-meet, theory.md#where-marks-are-written, values.md#literals (`literals/repeated.lus`) and values.md#loop (`loops/carried_on_a_turn.lus`) → theory.md#classes: `luminus_checker_report/usage.rs`, `section`, names Classes for every count that fails, whatever rule the count was asked by.
 
 **The refusal is written, and the compiler does not give it** (each is an
 entry above): library.md#main LUS4006 and library.md#the-stack LUS4006
-(`static` and `alloca` are not built), memory.md#floats LUS2029 (`literals/nan_in_a_constant.lus`: the
-compiler computes `0.0 / 0.0` in a `constant`; `luminus_values`),
+(`static` and `alloca` are not built),
 tokens.md#the-search-for-tokens LUS4005 (`tokens/opened_not_full.lus`: the compiler faults, LUS9003 "Cut", on the
 cut of an access whose content is a variable).
 

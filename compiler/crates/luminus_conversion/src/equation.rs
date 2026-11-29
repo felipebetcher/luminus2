@@ -71,6 +71,7 @@
 //! Time: the binders of the declared type, and the steps that read the
 //! equation. Space: the values those make.
 
+use crate::layer::{Aside as _, Gives};
 use luminus_terms::{Declaration, Known, NumberOf, Operation};
 use luminus_work::for_rules::WorkForRules;
 
@@ -928,14 +929,13 @@ impl<'s> Converting<'s> {
             }
             Value::TupleType(closure) => {
                 let mut telescope = self.telescope_of(closure)?;
-                while telescope.given() < telescope.count() {
-                    let field = self.parameter(&telescope)?;
-                    if !self.proved_closed(field)? {
-                        return Ok(false);
-                    }
-                    self.bind(&mut telescope)?;
-                }
-                return Ok(true);
+                let unproved = self.over_binders(&mut telescope, |check, _, field| {
+                    Ok::<_, Wrong>(match check.proved_closed(field)? {
+                        true => Gives::Variable,
+                        false => Gives::Stops(()),
+                    })
+                })?;
+                return Ok(unproved.is_none());
             }
             // `Not(P)`: a function of one binder to `Empty`.
             Value::FunctionType(closure) => {
@@ -992,12 +992,14 @@ impl<'s> Converting<'s> {
             }
             Value::TupleType(closure) => {
                 let mut telescope = self.telescope_of(closure)?;
-                while telescope.given() < telescope.count() {
-                    let field = self.parameter(&telescope)?;
-                    if self.refuted_closed(field)? {
-                        return Ok(true);
-                    }
-                    self.bind(&mut telescope)?;
+                let stopped = self.over_binders(&mut telescope, |check, _, field| {
+                    Ok::<_, Wrong>(match check.refuted_closed(field)? {
+                        true => Gives::Stops(()),
+                        false => Gives::Variable,
+                    })
+                })?;
+                if stopped.is_some() {
+                    return Ok(true);
                 }
                 return Ok(false);
             }

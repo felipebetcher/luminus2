@@ -5,6 +5,7 @@
 //! Time: O(1) expected for each read. Space: none.
 
 use crate::layer::Converting;
+use crate::layer::{Aside as _, Gives};
 use crate::value::Environment;
 use crate::value::Global;
 use crate::value::Head;
@@ -60,14 +61,13 @@ impl<'s> Converting<'s> {
             return Ok(None);
         }
         let mut telescope = self.telescope(declared)?;
-        while telescope.given() < telescope.count() {
-            let binder = self.parameter(&telescope)?;
-            if self.known_head(binder)? == Some(Known::Part) {
-                return Ok(Some((telescope.given(), binder)));
-            }
-            self.bind(&mut telescope)?;
-        }
-        Ok(None)
+        let part = self.over_binders(&mut telescope, |check, _, binder| {
+            Ok::<_, Wrong>(match check.known_head(binder)? == Some(Known::Part) {
+                true => Gives::Stops(binder),
+                false => Gives::Variable,
+            })
+        })?;
+        Ok(part.map(|binder| (telescope.given(), binder)))
     }
 
     /// The premises of the instance of `judgment` at the declared former a

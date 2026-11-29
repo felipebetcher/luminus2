@@ -825,6 +825,7 @@ fn split_decision(
                 result: Box::new(ProofPart::Value(goal.type_())),
             },
             value: ProofPart::Function {
+                kind: luminus_rules::terms::Kind::Erased,
                 binders,
                 body: Box::new(cases),
             },
@@ -970,6 +971,7 @@ fn generalized(
             result: Box::new(ProofPart::Value(motive)),
         };
         let function = ProofPart::Function {
+            kind: luminus_rules::terms::Kind::Erased,
             binders: all,
             body: Box::new(cases.result),
         };

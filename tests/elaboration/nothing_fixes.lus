@@ -8,11 +8,28 @@ unfixed = function () -> u64 {
     x = List.Nil; //~ ERROR LUS2002
     0
 };
-inner = function () -> u64 {
-    v = loop l {
+// A local with a value is that value in a type, and names nothing bound
+// inside the loop: the exit gives `(same: natural(1) == 1)`.
+valued = function () -> u64 {
+    v = loop l { //~ RULE syntax.md#tuple-types
         k: u64 = 1;
         h: natural(k) == 1 = _;
-        l.break((same = h)) //~ ERROR LUS2002
+        l.break((same = h))
+    };
+    0
+};
+// A field a `match` binds inside the loop has no value: every exit names
+// it.
+external pick: function (n: u64) -> Option(u64);
+inner = function (n: u64) -> u64 {
+    v = loop l {
+        match pick(n) {
+            .Some(value = k) {
+                h: k == k = _;
+                l.break((same = h)) //~ ERROR LUS2002
+            }
+            .None { l() }
+        }
     };
     0
 };

@@ -36,8 +36,12 @@ pub enum ProofPart {
     Field(Box<ProofPart>, u32),
     /// A function of the binders, each a new variable (`proof_binder`)
     /// of its type, which the values of the body and of the types after
-    /// it may mention.
+    /// it may mention, of the kind of the function type it is a value of:
+    /// a lambda has the kind of the type expected of it
+    /// (`language/theory.md`, Three kinds of function), so one for a
+    /// tracked function type counts its tokens.
     Function {
+        kind: Kind,
         binders: Vec<PartBinder>,
         body: Box<ProofPart>,
     },
@@ -294,8 +298,8 @@ impl<'s> Writing<'s> {
 
     /// Solves a hole by a proof: under the binders of `parameters`, each
     /// with its mark, where its type is a function type and they are its
-    /// binders, one function for each function type in turn, a function
-    /// type to a function type among them, the
+    /// binders, one function for each function type in turn, of the kind
+    /// of that type, a function type to a function type among them, the
     /// sequence of the steps whose value is `result`. The term is checked
     /// against the type of the hole where the hole stands, as the driver
     /// of a finished term checks it, and solves the hole where it has that type; what
@@ -363,6 +367,7 @@ impl<'s> Writing<'s> {
         steps: &[ProofStep],
         result: &ProofPart,
     ) -> Result<Term, Escape> {
+        let kinds = self.kinds_of_parameters(goal, parameters)?;
         let depth = self.work().builder.unknown_depth(unknown);
         let detached = self.work_mut().builder.detach(depth);
         let written = (|| -> Result<Term, Escape> {
@@ -387,11 +392,8 @@ impl<'s> Writing<'s> {
             }
             let mut body = self.proof_body(unknown, steps, result, &naming)?;
             // The innermost function first.
-            for binders in functions.iter().rev() {
-                body = self
-                    .work_mut()
-                    .builder
-                    .function(Kind::Erased, binders, body);
+            for (binders, kind) in functions.iter().zip(&kinds).rev() {
+                body = self.work_mut().builder.function(*kind, binders, body);
             }
             Ok(body)
         })();
@@ -402,6 +404,30 @@ impl<'s> Writing<'s> {
         }
         let type_term = quote(self, goal, Target::ScopeOf(unknown))?;
         Ok(self.bound_with_type(unknown, term, type_term))
+    }
+
+    /// The kind of each function type the groups of `parameters` are the
+    /// binders of, from the outermost: the type of the hole, and then the
+    /// result of each at the binders of its group. A lambda has the kind
+    /// of the type expected of it, so a proof of a tracked function type
+    /// is tracked and counts its tokens wherever it stands
+    /// (`language/theory.md`, Three kinds of function). O(the binders).
+    fn kinds_of_parameters(
+        &mut self,
+        goal: Value,
+        parameters: &[Vec<ProofBinder>],
+    ) -> Result<Vec<Kind>, Escape> {
+        let mut kinds = Vec::with_capacity(parameters.len());
+        let mut type_ = goal;
+        for group in parameters {
+            let mut telescope = self.telescope(type_)?;
+            kinds.push(self.telescope_kind(&telescope)?);
+            for &(local, _, _) in group {
+                self.give(&mut telescope, Value::Local(local))?;
+            }
+            type_ = self.result(&telescope)?;
+        }
+        Ok(kinds)
     }
 
     /// The steps of a proof, each a statement of one sequence, and its
@@ -483,13 +509,14 @@ impl<'s> Writing<'s> {
                 let of = self.proof_part(unknown, of, naming, steps)?;
                 Ok(self.work_mut().builder.projection(of, *field))
             }
-            ProofPart::Function { binders, body } => {
+            ProofPart::Function {
+                kind,
+                binders,
+                body,
+            } => {
                 let (binders, naming) = self.part_binders(unknown, binders, naming, steps)?;
                 let body = self.proof_part(unknown, body, &naming, steps)?;
-                Ok(self
-                    .work_mut()
-                    .builder
-                    .function(Kind::Erased, &binders, body))
+                Ok(self.work_mut().builder.function(*kind, &binders, body))
             }
             ProofPart::FunctionType { binders, result } => {
                 let (binders, naming) = self.part_binders(unknown, binders, naming, steps)?;
