@@ -15,6 +15,7 @@
 //! Time: the stages of each unknown, each once, beside what each
 //! solution wakes.
 
+use crate::asking::instances::ByStages;
 use crate::asking::layer::ReachesAsking;
 use crate::asking::unify::{
     AtLast, Own, Since, answered_by_search, at_an_end, candidates, compare, hole_runs,
@@ -885,11 +886,6 @@ impl Over {
         }
     }
 }
-
-/// That a stage is asked by the driver of stages: the table of
-/// instances, a hypothesis and the deciders each take one, and `staged`
-/// is its one maker, so no other place runs a stage of its own.
-pub(crate) struct ByStages(());
 
 /// LUS2021 for a `_` given to a binder whose mark says it runs, whatever
 /// a stage would give it.

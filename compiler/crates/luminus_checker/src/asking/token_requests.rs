@@ -11,8 +11,8 @@
 use crate::asking::layer::Asking;
 use crate::state::checker::Stopping;
 use crate::state::layer::Layer;
-use crate::tokens::request::{Bound, Headed, Matched, Variable};
-use crate::tokens::{Asked, CallInWork, Roles};
+use crate::tokens::CallInWork;
+use luminus_rules::terms::Unknown;
 use luminus_rules::{Local, Shape, Value};
 
 /// Reads the head of a token type (`Head`): a former called, a variable,
@@ -465,3 +465,73 @@ pub(crate) fn given_last_in(
 pub(crate) fn token_head(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<Head>> {
     Ok(headed(check, type_)?.map(|headed| headed.head))
 }
+
+/// The arguments of a token type the search reads by their type.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Roles {
+    pub(crate) address: Option<usize>,
+    pub(crate) part: Option<usize>,
+    pub(crate) content: Option<usize>,
+}
+
+/// A token type read by its former.
+pub(crate) struct Asked {
+    pub(crate) head: Head,
+    /// The value of a head that is no former, which a candidate's
+    /// converts with (`same_head`).
+    pub(crate) function: Option<Value>,
+    pub(crate) arguments: Vec<Value>,
+    pub(crate) roles: Roles,
+    /// The type of each argument, as the former's binder reads it under
+    /// the arguments before it: the type a comparison of it is decided at.
+    pub(crate) types: Vec<Value>,
+}
+
+impl Asked {
+    /// What its candidates are read by: its head, and the value of a head
+    /// that is no former.
+    pub(crate) fn key(&self) -> (&Head, Option<Value>) {
+        (&self.head, self.function)
+    }
+}
+
+/// A token in hand: the local and the fields read of it to reach it, and
+/// its type.
+#[derive(Clone)]
+pub(crate) struct Held {
+    pub(crate) local: Local,
+    pub(crate) path: Vec<u32>,
+    pub(crate) type_: Value,
+}
+
+/// A token type read at its weak head: its head, the value of the head
+/// where it is no former, and the arguments of its last call.
+pub(crate) struct Headed {
+    pub(crate) head: Head,
+    pub(crate) function: Option<Value>,
+    pub(crate) arguments: Option<luminus_rules::Arguments>,
+    pub(crate) forced: Value,
+}
+
+/// How an argument a request leaves open matches a candidate's.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Matched {
+    Yes,
+    /// The two cannot be one: the candidate does not answer.
+    No,
+    /// Outside the pattern, or a comparison that waits: the candidate is
+    /// counted among those that answer, and its equation waits as any
+    /// comparison does.
+    Doubt,
+}
+
+/// A variable of the pattern an open argument is: a binder of its call
+/// given last, or an unknown.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Variable {
+    Last(Local),
+    Unknown(Unknown),
+}
+
+/// What each variable of the pattern met so far was matched with.
+pub(crate) type Bound = Vec<(Variable, Value)>;

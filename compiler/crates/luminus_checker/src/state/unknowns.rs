@@ -233,7 +233,7 @@ pub(crate) struct Mark {
 /// fill, open while the claim holds.
 #[derive(Clone)]
 pub(crate) struct Claim {
-    pub(crate) token: Option<crate::tokens::Held>,
+    pub(crate) token: Option<crate::asking::token_requests::Held>,
     pub(crate) type_: Value,
     pub(crate) at: Option<u32>,
     pub(crate) until: Unknown,

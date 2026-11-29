@@ -24,8 +24,8 @@
 
 use crate::tokens::CallInWork;
 use crate::tokens::fuel::Fuel;
-use crate::walk::environment::EnvironmentInWork;
-use crate::walk::front::Front;
+use crate::tokens::in_front::EnvironmentInWork;
+use crate::tokens::in_front::Front;
 use crate::walk::local::TypeLabel;
 use crate::walk::loops::{FunctionBody, InWork, Recursive};
 use crate::walk::writes::Ends;

@@ -9,7 +9,6 @@
 
 use crate::asking::layer::Asking;
 use crate::state::checker::{Stop, Stopping};
-use crate::walk::signatures::Item;
 use luminus_rules::terms::{Kind, Kinded, Unknown};
 use luminus_rules::{
     AwaitedBody, AwaitedSignature, BinderPart, BindersStep, Closing, DefaultPart, Environment,
@@ -235,4 +234,27 @@ pub(crate) fn function_driven<'s, L: crate::asking::layer::ReachesAsking<'s>>(
         .and_then(|step| driven(check, step, name, entered, body));
     check.asking().state.leave(depth);
     typed
+}
+
+/// A binder of a list of the source, as its rule sees it.
+#[derive(Clone, Copy)]
+pub(crate) enum Item {
+    /// A binder the list writes.
+    Binder(Node),
+    /// A `_` in the place of an argument in the type of the binder that
+    /// follows: a binder with no name, found at each call
+    /// (`language/syntax.md`, `_` in a signature).
+    Hole(Node),
+    /// A local of the scope a member a block binds closes over, by its
+    /// place among `CheckerState::closed`, with the node of the member
+    /// (`walk/local.rs`).
+    Closed(u32, Node),
+}
+
+impl Item {
+    pub(crate) fn node(self) -> Node {
+        match self {
+            Self::Binder(node) | Self::Hole(node) | Self::Closed(_, node) => node,
+        }
+    }
 }

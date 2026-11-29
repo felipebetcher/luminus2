@@ -344,9 +344,13 @@ pub(crate) fn ended_at<'s>(
     depth: usize,
     of_statement: bool,
 ) -> Stopping<Vec<Local>> {
-    let lent = match check.state.context().last::<crate::walk::front::Front>() {
-        Some(crate::walk::front::Front::Writing(writing)) => writing.lent,
-        Some(crate::walk::front::Front::Body(_, _, _, lent)) => *lent,
+    let lent = match check
+        .state
+        .context()
+        .last::<crate::tokens::in_front::Front>()
+    {
+        Some(crate::tokens::in_front::Front::Writing(writing)) => writing.lent,
+        Some(crate::tokens::in_front::Front::Body(_, _, _, lent)) => *lent,
         _ => false,
     };
     let ending: Vec<(Local, Cell)> = check.state.scope()[depth..]

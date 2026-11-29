@@ -13,11 +13,10 @@ use crate::report::blame::text;
 use crate::state::checker::{Stop, Stopping, node as at_node, token as at_token};
 use crate::tokens::checked::stand_at;
 use crate::tokens::layer::Tokens;
-use crate::walk::environment::{EnvironmentInWork, Reached};
-use crate::walk::front::{Front, Reservation};
 use crate::walk::steps::Step;
 use luminus_diagnostics::{Code, Message};
 use luminus_rules::terms::Class;
+use luminus_rules::terms::Unknown;
 use luminus_rules::{
     Began, Expected, Fresh, Local, Refusal, RestStep, Sequence, SplitStep, Standing,
     StatementDepth, Typed, Value,
@@ -817,4 +816,50 @@ impl<'s> Writing<'s> {
     pub(crate) fn new_statement(&mut self) {
         self.in_statement.clear();
     }
+}
+
+/// A lambda whose environment is in work: its node, the binder its body
+/// reads the tokens of the scope around through, the unknown that binder
+/// is of, how many lambdas were open in its body, where its reaches
+/// begin in the log, and whether its type is solved.
+pub(crate) struct EnvironmentInWork {
+    pub(crate) node: luminus_syntax::Node,
+    pub(crate) binder: Local,
+    pub(crate) kept: Unknown,
+    pub(crate) lambdas: usize,
+    pub(crate) first: usize,
+    pub(crate) closed: bool,
+}
+
+/// A token of the scope around read through an environment: the
+/// unknown of the environment, the token, its type, and the name
+/// reserved for it with the place of that name in the scope.
+#[derive(Clone)]
+pub(crate) struct Reached {
+    pub(crate) kept: Unknown,
+    pub(crate) local: Local,
+    pub(crate) path: Vec<u32>,
+    pub(crate) type_: Value,
+    pub(crate) reserved: Option<(Local, usize)>,
+}
+
+/// Where a part that gives a new value is bound.
+pub(crate) enum Front<'s> {
+    /// A sequence being written.
+    Writing(Writing<'s>),
+    /// The body of a function or of a branch, which has bound no name
+    /// yet, the type expected of it, where it began, the part in work
+    /// whose end it is (`walk/writes.rs`, `hand_on`), and whether it is lent to
+    /// a block with no statement of its own (`Writing::lent`).
+    Body(Expected, StatementDepth, Option<usize>, bool),
+    /// Nothing is bound here: the sequence is in the hands of the
+    /// statement that is being added to it, or the part is one whose walk
+    /// was taken up late.
+    Closed,
+}
+
+/// A statement reserved in front, and the sequence it was reserved in.
+pub(crate) struct Reservation {
+    pub(crate) reserved: luminus_rules::Reserved,
+    pub(crate) serial: u32,
 }

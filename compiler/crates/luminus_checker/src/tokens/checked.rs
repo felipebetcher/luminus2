@@ -24,7 +24,6 @@ use crate::tokens::in_front::Writing;
 use crate::tokens::layer::Tokens;
 use crate::tokens::pieces::fields;
 use crate::tokens::proof_casts::cast_where_equal;
-use crate::walk::call::Answer;
 use luminus_diagnostics::Code;
 use luminus_diagnostics::Message;
 use luminus_names::names::At;
@@ -557,4 +556,18 @@ pub(crate) fn same_former(check: &mut Tokens<'_>, one: Value, other: Value) -> S
             _ => false,
         },
     )
+}
+
+/// What the checker answers for a binder the rule of a call asks:
+/// its part, or that it gives it last, with the node the search for it
+/// is blamed at.
+pub(crate) enum Answer {
+    Given(Typed),
+    Last(Node),
+}
+
+impl From<Typed> for Answer {
+    fn from(typed: Typed) -> Self {
+        Self::Given(typed)
+    }
 }

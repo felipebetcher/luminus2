@@ -51,6 +51,7 @@ use luminus_syntax::{Expression, Node, Pattern, Statement, Token};
 use crate::state::checker::{Stopping, node as at_node, token as at_token};
 use crate::state::unknowns::Purpose;
 use crate::tokens::called::{left_out, one_token};
+use crate::tokens::checked::Answer;
 use crate::walk::expression::check_against;
 use crate::walk::layer::Walking;
 use luminus_structures::Map;
@@ -337,20 +338,6 @@ fn out_of_order(
     }
     run.logs_mut().diagnostics.push(diagnostic);
     crate::state::checker::Stop::Reported
-}
-
-/// What the checker answers for a binder the rule of a call asks:
-/// its part, or that it gives it last, with the node the search for it
-/// is blamed at.
-pub(crate) enum Answer {
-    Given(Typed),
-    Last(Node),
-}
-
-impl From<Typed> for Answer {
-    fn from(typed: Typed) -> Self {
-        Self::Given(typed)
-    }
 }
 
 /// The argument of a binder of a call, a constructor or a tuple: its

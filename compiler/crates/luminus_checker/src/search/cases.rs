@@ -88,6 +88,8 @@
 //! read); then a probe and the driver's question at each node, the nodes
 //! at most the budget. Space: the proof, one branch for each node.
 
+use crate::asking::shapes::ConstructorHead;
+use crate::asking::shapes::Former;
 use std::rc::Rc;
 
 use luminus_rules::{
@@ -101,10 +103,6 @@ use crate::state::checker::Stopping;
 use crate::state::layer::Layer;
 use luminus_names::role_table::Role;
 use luminus_structures::Set;
-
-/// The former of a type, as the hypotheses are kept by head
-/// (`asking/unify.rs`, `head_of`).
-pub(crate) type Former = (usize, u32);
 
 /// What a value waits on by a `match`.
 #[derive(Clone, Copy)]
@@ -831,10 +829,6 @@ fn split_decision(
         ),
     })))
 }
-
-/// A constructor head: the block of its former, its former and its
-/// number.
-pub(crate) type ConstructorHead = (usize, luminus_rules::terms::Member, u32);
 
 /// Whether a call is inverted (`language/proofs.md`, Decided equality,
 /// Inversion): it waits on a `match` on a variable, and in every case

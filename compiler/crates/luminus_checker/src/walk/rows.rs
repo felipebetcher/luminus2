@@ -107,6 +107,7 @@ use luminus_rules::{
 };
 use luminus_syntax::{Children, Node, Pattern, Token};
 
+use crate::asking::heads::Handed;
 use crate::asking::operands::Operand;
 use crate::report::blame::text;
 use crate::report::printer::field_signs;
@@ -114,13 +115,12 @@ use crate::state::checker::{Stop, Stopping, node as at_node, token as at_token};
 use crate::state::layer::Layer;
 use crate::tokens::called::unknown_constructor;
 use crate::tokens::checked::stand_at;
+use crate::tokens::in_front::Front;
 use crate::tokens::in_front::Writing;
 use crate::tokens::motives::{abstracts, empty, equal_of, motive_read_off, stated};
 use crate::walk::call::{Entries, One, read_entries};
 use crate::walk::expression::{builds, call_with, check_against};
-use crate::walk::front::Front;
 use crate::walk::layer::Walking;
-use crate::walk::loops::Handed;
 use luminus_names::names::Constructor;
 use luminus_structures::Map;
 
@@ -1474,9 +1474,9 @@ impl Rows {
             crate::walk::meetings::decided_unless_carried(check, body, meeting, join)?;
         }
         check.state.enter(None, binding.name());
-        let level = crate::walk::writes::WriterLevel::now(check);
+        let level = crate::asking::heads::WriterLevel::now(check);
         let rebinding =
-            crate::walk::writes::Rebinding::standing_for(Self::stood_for(check, names, carried)?);
+            crate::asking::heads::Rebinding::standing_for(Self::stood_for(check, names, carried)?);
         let function = crate::asking::function_drivers::function_driven(
             check,
             (binding.expected(), Some(awaited)),
@@ -1566,7 +1566,7 @@ impl Rows {
             let mark = check.state.mark_of_local(local);
             given.push((handed.name, check.local_type(local), mark));
         }
-        let level = crate::walk::writes::WriterLevel::now(check);
+        let level = crate::asking::heads::WriterLevel::now(check);
         let naming =
             |open: usize| -> Vec<(luminus_rules::Local, luminus_rules::terms::BinderLevel)> {
                 stands_for[..open]
@@ -1631,7 +1631,7 @@ impl Rows {
                     let value = check.value(&typed)?;
                     let inner = check.waits_on(value)?.ok_or(Wrong::Malformed)?;
                     let rebinding =
-                        crate::walk::writes::Rebinding::standing_for(stands_for.clone());
+                        crate::asking::heads::Rebinding::standing_for(stands_for.clone());
                     crate::walk::meetings::read_under(
                         check,
                         meeting,

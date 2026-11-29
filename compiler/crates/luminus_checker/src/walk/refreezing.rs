@@ -5,10 +5,12 @@
 //!
 //! Time: one call written for each fact thawed.
 
+use crate::asking::token_requests::Asked;
 use crate::asking::token_requests::Head;
+use crate::asking::token_requests::Roles;
 use crate::state::checker::Stopping;
 use crate::tokens::moves::{Applied, instance_mentioned, instance_of};
-use crate::tokens::{Asked, Roles, value_operand};
+use crate::tokens::value_operand;
 use crate::walk::layer::Walking;
 use luminus_names::Role;
 use luminus_rules::{Typed, Value};

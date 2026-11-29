@@ -87,9 +87,10 @@ use crate::state::resolve::{Resolved, bare, close_in_scope, resolve, untyped};
 use crate::state::roles::own;
 use crate::tokens::called::Which;
 use crate::tokens::called::{entries_left_out, fill_and_call, operand_answer};
+use crate::tokens::checked::Answer;
 use crate::tokens::checked::{checked, sort, stand_at, unknown_type, with_its_type};
 use crate::tokens::waiting::postpone;
-use crate::walk::call::{Answer, Callee, Entries, One, argument, hole, read_entries};
+use crate::walk::call::{Callee, Entries, One, argument, hole, read_entries};
 use crate::walk::casts::transport;
 use crate::walk::constructors::{construct, construct_numbered, former_applied};
 use crate::walk::front::{self, named};
@@ -285,7 +286,9 @@ fn infer_form<'s>(check: &mut Walking<'s>, node: Node) -> Stopping<Typed> {
 
 /// The member `self` names inside a function a block binds that is a
 /// member of its own, with the binders it is applied to first.
-fn self_with_closed(check: &Walking<'_>) -> Stopping<(Member, Vec<crate::walk::signatures::Item>)> {
+fn self_with_closed(
+    check: &Walking<'_>,
+) -> Stopping<(Member, Vec<crate::asking::function_drivers::Item>)> {
     check
         .state
         .of_statement()
@@ -876,7 +879,10 @@ pub(crate) fn computed(
     let runs = !matches!(
         check.standing(),
         Standing::Erased | Standing::Constant { .. }
-    ) && check.state.context().any::<crate::walk::front::Front>();
+    ) && check
+        .state
+        .context()
+        .any::<crate::tokens::in_front::Front>();
     let typed = if runs {
         luminus_rules::Typing::computed(check, walk)?
     } else {
@@ -1528,7 +1534,7 @@ pub(crate) fn operand<'s>(
                 ) =>
         {
             let written = statement.token_text(name);
-            match crate::walk::writes::local_of(check, written) {
+            match crate::asking::heads::local_of(check, written) {
                 Some((Value::Local(local), _)) if check.is_constant(local) => {
                     Some(check.variable(Fresh::NEW, local)?)
                 }
@@ -1560,7 +1566,7 @@ pub(crate) fn operand<'s>(
                     )
                 ) =>
         {
-            match crate::walk::writes::local_of(check, statement.token_text(name)) {
+            match crate::asking::heads::local_of(check, statement.token_text(name)) {
                 Some((Value::Local(local), _)) => Some(local),
                 _ => None,
             }
@@ -2010,7 +2016,7 @@ fn met_in_one_binder(
         let form = "arguments that meet in one binder";
         let meet = crate::walk::operators::number_meet(kinds, below_zero);
         let system = match meet {
-            crate::walk::operators::Domain::Integer => Role::Integer,
+            crate::state::operations::Domain::Integer => Role::Integer,
             _ => Role::Natural,
         };
         let system = crate::asking::library::library(check, call, system, form)?;
@@ -2053,7 +2059,7 @@ pub(crate) fn entry(
     entry: Node,
     parameter: luminus_rules::Parameter,
     sign: &luminus_rules::Sign,
-) -> Stopping<crate::walk::call::Answer> {
+) -> Stopping<crate::tokens::checked::Answer> {
     argument(check, call, Some(entry), parameter, sign)
 }
 
@@ -2306,11 +2312,16 @@ fn refined_path<'s>(
             _ => return Ok(None),
         }
     }
-    if steps.is_empty() || !check.state.context().any::<crate::walk::front::Front>() {
+    if steps.is_empty()
+        || !check
+            .state
+            .context()
+            .any::<crate::tokens::in_front::Front>()
+    {
         return Ok(None);
     }
     let Some((Value::Local(mut at), _)) =
-        crate::walk::writes::local_of(check, statement.token_text(head))
+        crate::asking::heads::local_of(check, statement.token_text(head))
     else {
         return Ok(None);
     };

@@ -112,15 +112,16 @@
 //! opened parts squared times the ends) to share them. Space: for each
 //! end, one token for each that crosses, and the entries of each log.
 
+use crate::asking::heads::Most;
 use luminus_diagnostics::{Code, Message};
 use luminus_rules::terms::{Read as _, Unknown};
 use luminus_rules::{BinderPart, DefaultPart, Expected, Fresh, Typed, Value};
 use luminus_syntax::Node;
 
 use crate::asking::heads::{argument_types, arguments, covering, differing, most};
+use crate::asking::token_requests::Held;
 use crate::state::checker::{Stop, Stopping, Tried, node as at_node};
 use crate::state::layer::Layer;
-use crate::tokens::Held;
 use crate::walk::layer::Walking;
 
 /// A `match` whose ends meet, in work or decided.
@@ -135,7 +136,7 @@ pub(crate) struct Meeting<'s> {
     written: Vec<&'s str>,
     /// The values used once a loop carries that are read after it by a
     /// name and are no tokens: each comes back by that name.
-    handed: Vec<crate::walk::loops::Handed<'s>>,
+    handed: Vec<crate::asking::heads::Handed<'s>>,
     /// The type of its value, as the `match` was asked it.
     value: Expected,
     /// The tokens live where it began whose former declares a log: where
@@ -239,8 +240,8 @@ impl luminus_structures::Undo<Meeting<'_>> for Change {
 #[derive(Clone)]
 pub(crate) struct Inner {
     unknown: Unknown,
-    rebinding: crate::walk::writes::Rebinding,
-    level: crate::walk::writes::WriterLevel,
+    rebinding: crate::asking::heads::Rebinding,
+    level: crate::asking::heads::WriterLevel,
     open: usize,
 }
 
@@ -363,7 +364,7 @@ pub(crate) enum EndValue {
 pub(crate) fn begin<'s>(
     check: &mut Walking<'s>,
     node: Node,
-    (written, handed): (Vec<&'s str>, Vec<crate::walk::loops::Handed<'s>>),
+    (written, handed): (Vec<&'s str>, Vec<crate::asking::heads::Handed<'s>>),
     value: Expected,
 ) -> Stopping<(usize, Expected)> {
     let result = crate::walk::expression::unknown_expected(check, node)?;
@@ -706,7 +707,7 @@ fn met<'s>(
     // where a statement can stand in front.
     let written = check.meetings[meeting].written.clone();
     for name in written {
-        if let Some((Value::Local(local), _)) = crate::walk::writes::local_of(check, name) {
+        if let Some((Value::Local(local), _)) = crate::asking::heads::local_of(check, name) {
             crate::walk::records::whole(check, node, name, local)?;
         }
     }
@@ -1102,13 +1103,6 @@ fn kept_most(
             ),
         )),
     }
-}
-
-/// Which token keeps the most of a type.
-pub(crate) enum Most {
-    One(Held),
-    None,
-    Several,
 }
 
 /// The error of a token the first end leaves that this one has none of.
@@ -1555,8 +1549,8 @@ fn result_type(check: &mut Walking<'_>, meeting: usize) -> Stopping<Typed> {
     let depth = check.state.scope().len();
     // The fields are named by their levels in the writer
     // (`writes::WriterLevel`).
-    let level = crate::walk::writes::WriterLevel::now(check);
-    let rebinding = crate::walk::writes::Rebinding::of(check, &written, true, &handed)?;
+    let level = crate::asking::heads::WriterLevel::now(check);
+    let rebinding = crate::asking::heads::Rebinding::of(check, &written, true, &handed)?;
     // The opened parts are binders of the tuple type, entered in the scope
     // after the written names, the value and what is handed.
     let opened_from = depth + written.len() + 1 + handed.len();
@@ -1697,7 +1691,7 @@ pub(crate) fn give<'s>(
             opened_at(check, meeting, end, (*at, part))?;
         }
     }
-    let tokens: Vec<(Held, Vec<crate::walk::casts::Along>)> =
+    let tokens: Vec<(Held, Vec<crate::asking::heads::Along>)> =
         match &check.meetings[meeting].ends[end] {
             End::Reached(reached) => crosses
                 .iter()
@@ -1728,7 +1722,7 @@ pub(crate) fn give<'s>(
             crate::tokens::proof_casts::cast_along(check, node, token, steps)?
         };
         crate::tokens::checked::checked(check, node, part, parameter.expected)
-            .map(crate::walk::call::Answer::from)
+            .map(crate::tokens::checked::Answer::from)
     })
 }
 
@@ -1740,7 +1734,7 @@ fn entries_cast(
     reached: &Reached,
     opened: &[(usize, Opening)],
     at: usize,
-) -> Vec<crate::walk::casts::Along> {
+) -> Vec<crate::asking::heads::Along> {
     let mut steps = Vec::new();
     for (of, part) in opened {
         if let (true, Opening::Entries(log)) = (*of == at, part)
@@ -1769,13 +1763,13 @@ pub(crate) fn refuted(check: &mut Walking<'_>, node: Node, expected: Expected) -
 pub(crate) fn opened_fields<'s>(
     check: &Walking<'s>,
     meeting: usize,
-) -> Vec<Option<crate::walk::loops::Handed<'s>>> {
+) -> Vec<Option<crate::asking::heads::Handed<'s>>> {
     let run = &check.below.state;
     let meeting = &check.meetings[meeting];
     let Some(decided) = meeting.decided.as_ref() else {
         return Vec::new();
     };
-    let mut fields: Vec<Option<crate::walk::loops::Handed<'s>>> =
+    let mut fields: Vec<Option<crate::asking::heads::Handed<'s>>> =
         meeting.handed.iter().copied().map(Some).collect();
     fields.extend(vec![
         None;
@@ -1799,7 +1793,7 @@ pub(crate) fn opened_fields<'s>(
                         let name = run.scope().get(level)?.name?;
                         (run.find_depth(name) == Some(level)).then_some(name)
                     });
-                Some(crate::walk::loops::Handed {
+                Some(crate::asking::heads::Handed {
                     origin,
                     name,
                     token: true,
@@ -2121,8 +2115,8 @@ pub(crate) fn is_decided(check: &Walking<'_>, meeting: usize) -> bool {
 pub(crate) fn read_under(
     check: &mut Walking<'_>,
     meeting: usize,
-    (unknown, rebinding): (Unknown, crate::walk::writes::Rebinding),
-    (level, open): (crate::walk::writes::WriterLevel, usize),
+    (unknown, rebinding): (Unknown, crate::asking::heads::Rebinding),
+    (level, open): (crate::asking::heads::WriterLevel, usize),
 ) {
     let inner = Inner {
         unknown,

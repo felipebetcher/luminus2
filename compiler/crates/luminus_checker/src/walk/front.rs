@@ -46,29 +46,16 @@
 //! Time: O(1) for each part asked, and for one that is bound its type
 //! written back. Space: one statement for each part bound.
 
+use crate::tokens::in_front::Front;
+use crate::tokens::in_front::Reservation;
 use luminus_diagnostics::{Code, Message};
-use luminus_rules::{Began, Expected, Fresh, Standing, StatementDepth, Typed, Value, Verdict};
+use luminus_rules::{Began, Fresh, Standing, Typed, Value, Verdict};
 use luminus_syntax::Node;
 
 use crate::state::checker::{Stopping, node as at_node};
 use crate::tokens::checked::stand_at;
-use crate::tokens::in_front::{Writing, bind, decided_late, put, take};
+use crate::tokens::in_front::{bind, decided_late, put, take};
 use crate::walk::layer::Walking;
-
-/// Where a part that gives a new value is bound.
-pub(crate) enum Front<'s> {
-    /// A sequence being written.
-    Writing(Writing<'s>),
-    /// The body of a function or of a branch, which has bound no name
-    /// yet, the type expected of it, where it began, the part in work
-    /// whose end it is (`walk/writes.rs`, `hand_on`), and whether it is lent to
-    /// a block with no statement of its own (`Writing::lent`).
-    Body(Expected, StatementDepth, Option<usize>, bool),
-    /// Nothing is bound here: the sequence is in the hands of the
-    /// statement that is being added to it, or the part is one whose walk
-    /// was taken up late.
-    Closed,
-}
 
 /// Walks a part with no front around it: one whose walk is taken up
 /// late.
@@ -237,12 +224,6 @@ pub(crate) fn bound_constant<'s>(
     let bound = bind(check, &mut writing, (node, began, Some(name)), typed, true);
     put(check, writing);
     Ok(Some(bound?))
-}
-
-/// A statement reserved in front, and the sequence it was reserved in.
-pub(crate) struct Reservation {
-    pub(crate) reserved: luminus_rules::Reserved,
-    pub(crate) serial: u32,
 }
 
 /// Decides what a statement reserved in front binds, once its part was

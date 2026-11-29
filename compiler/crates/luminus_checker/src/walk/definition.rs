@@ -2156,7 +2156,7 @@ fn type_definition(
 pub(crate) fn type_in_block(
     check: &mut Walking<'_>,
     (name, class, node): (At, Option<luminus_rules::terms::Class>, Node),
-    closed: (&[crate::walk::signatures::Item], bool),
+    closed: (&[crate::asking::function_drivers::Item], bool),
 ) -> Stopping<Member> {
     let first = crate::state::checker::unknowns(check).len();
     let mut constructors = Vec::new();
@@ -2186,7 +2186,7 @@ fn type_over(
     first: usize,
     constructors: &mut Vec<Constructor>,
     ahead: Option<Member>,
-    closed: (&[crate::walk::signatures::Item], bool),
+    closed: (&[crate::asking::function_drivers::Item], bool),
     tag: Option<TagWidth>,
 ) -> Stopping<()> {
     let labelled = |check: &Walking<'_>| {
@@ -2213,7 +2213,7 @@ fn type_labelled(
     first: usize,
     constructors: &mut Vec<Constructor>,
     ahead: Option<Member>,
-    (closed, unbound): (&[crate::walk::signatures::Item], bool),
+    (closed, unbound): (&[crate::asking::function_drivers::Item], bool),
     tag: Option<TagWidth>,
 ) -> Stopping<()> {
     let statement = check.state.statement();

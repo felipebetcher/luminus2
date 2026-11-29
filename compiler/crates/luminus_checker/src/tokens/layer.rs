@@ -73,7 +73,7 @@ crate::state::logs::logs! {
     fueled: Appended<(Local, usize)>,
     /// Each use of a token of the scope around a lambda read through its
     /// environment (`walk/environment.rs`).
-    environments: Appended<crate::walk::environment::Reached>,
+    environments: Appended<crate::tokens::in_front::Reached>,
     /// What a statement reserved in front of a statement of a sequence
     /// gave once its part was walked, for the sequence to hold when it
     /// ends (`walk/front.rs`, `settle`).

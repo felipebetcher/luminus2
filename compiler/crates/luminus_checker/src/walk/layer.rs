@@ -121,10 +121,10 @@ pub(crate) struct OfStatement<'s> {
     pub(crate) self_label: Option<(&'s str, Member)>,
     /// The binders `Self` is applied to first, inside a `type` a block
     /// binds.
-    pub(crate) self_closed: Option<Vec<crate::walk::signatures::Item>>,
+    pub(crate) self_closed: Option<Vec<crate::asking::function_drivers::Item>>,
     /// The binders `self` and the label are applied to first, inside a
     /// function a block binds that is a member of its own (`walk/local.rs`).
-    pub(crate) self_value_closed: Option<Vec<crate::walk::signatures::Item>>,
+    pub(crate) self_value_closed: Option<Vec<crate::asking::function_drivers::Item>>,
     /// What the statement in work does with its locals (`luminus_names`, `blocks.rs`,
     /// `uses`), read when first asked.
     pub(crate) uses: Option<luminus_names::blocks::Uses<'s>>,

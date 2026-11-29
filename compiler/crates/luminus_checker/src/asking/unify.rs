@@ -1783,7 +1783,9 @@ pub(crate) fn live_tokens(check: &mut Asking<'_>) -> Stopping<Vec<(usize, luminu
 /// to here spent, each a local or a field at any depth of one, with its
 /// place in the scope, in the order of the scope: what a path leaves
 /// where paths meet (`walk/meetings.rs`). O(the tokens of the scope).
-pub(crate) fn live_held(check: &mut Asking<'_>) -> Stopping<Vec<(usize, crate::tokens::Held)>> {
+pub(crate) fn live_held(
+    check: &mut Asking<'_>,
+) -> Stopping<Vec<(usize, crate::asking::token_requests::Held)>> {
     enter_scope(check)?;
     let indexed = &check.logs.hypotheses.indexed;
     let mut found: Vec<Token> = check
@@ -1825,7 +1827,7 @@ pub(crate) fn live_held(check: &mut Asking<'_>) -> Stopping<Vec<(usize, crate::t
         }
         live.push((
             token.position as usize,
-            crate::tokens::Held {
+            crate::asking::token_requests::Held {
                 local: token.local,
                 path: token.path,
                 type_: token.type_,

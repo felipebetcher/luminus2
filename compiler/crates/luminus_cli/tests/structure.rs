@@ -1365,16 +1365,10 @@ const DECIDERS: &[Decider] = &[
     (
         "ByStages(())",
         "luminus_checker/",
-        &[
-            (
-                "luminus_checker/src/tokens/stages.rs free staged",
-                "the one maker: a stage asked by the driver of stages",
-            ),
-            (
-                "luminus_checker/src/tokens/stages.rs the module",
-                "the type declared",
-            ),
-        ],
+        &[(
+            "luminus_checker/src/tokens/stages.rs free staged",
+            "the one maker: a stage asked by the driver of stages",
+        )],
     ), // A decided term is read in the block it is written into: the rules
     // and the instances its reading reads are those the block states. So
     // a node is built by the rule that read it, by the writer of a hole

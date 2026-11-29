@@ -6,7 +6,7 @@
 //! written variables, what it carries, and its invariants: it carries the
 //! values used once around it that its body names and each local whose
 //! type names one of those, a hypothesis among them, each found by the
-//! local it stands for and not by its name (`Handed`), and the tokens the
+//! local it stands for and not by its name (`asking/heads.rs`, `Handed`), and the tokens the
 //! search could take inside; its result is the tuple of the written
 //! variables, its value and what it carries, which the statement in front
 //! opens. The entry is a path of the loop: its invariants are found in
@@ -21,8 +21,8 @@
 //!
 //! A join point, a loop and a label are handed the values used once that
 //! their body reads and every local whose type names one handed, with a
-//! name or with none, each found by the local it stands for (`Handed`,
-//! `CheckerState::standing_for`), the dependents by an index of the scope
+//! name or with none, each found by the local it stands for (`asking/heads.rs`,
+//! `Handed`; `CheckerState::standing_for`), the dependents by an index of the scope
 //! (`Dependents`). A loop's exits meet as the ends of a `match` do
 //! (`walk/meetings.rs`): its result is decided once its body is walked, the
 //! result of its join point an unknown under its binders that the meeting
@@ -57,10 +57,15 @@
 //! Time: for a loop, its body once, and O(its binders) at each call.
 //! Space: one entry for each loop in work.
 
+use crate::asking::heads::Handed;
 use luminus_diagnostics::{Code, Message};
 use luminus_rules::{BinderPart, DefaultPart, Expected, Fresh, Held, Standing, Typed, Value};
 use luminus_syntax::{Children, Expression, Node, NodeKind, Postfix, Token};
 
+use crate::asking::function_drivers::Item;
+use crate::asking::heads::Rebinding;
+use crate::asking::heads::WriterLevel;
+use crate::asking::heads::local_of;
 use crate::asking::heads::{standing, standing_for};
 use crate::asking::operands::Operand;
 use crate::state::checker::{Stop, Stopping, node as at_node};
@@ -68,11 +73,10 @@ use crate::tokens::checked::{stand_at, unknown_type};
 use crate::walk::expression::{call_with, check_against};
 use crate::walk::labels::label;
 use crate::walk::layer::Walking;
-use crate::walk::signatures::{Item, SourceBinders};
+use crate::walk::signatures::SourceBinders;
 use crate::walk::writes::{
-    Ends, Rebinding, WriterLevel, carried_operand, current, end_ends, ends_at, exit, hand_on,
-    handed_out, local_of, mark_of, opened, places_of, read_after, type_of, under_binders,
-    written_by, written_locals,
+    Ends, carried_operand, current, end_ends, ends_at, exit, hand_on, handed_out, mark_of, opened,
+    places_of, read_after, type_of, under_binders, written_by, written_locals,
 };
 
 /// A loop in work.
@@ -1532,7 +1536,7 @@ fn entry_invariants<'s>(
             if let Some(name) = written.get(position) {
                 let part = current(check, name)?;
                 return crate::tokens::checked::checked(check, node, part, parameter.expected)
-                    .map(crate::walk::call::Answer::from);
+                    .map(crate::tokens::checked::Answer::from);
             }
             crate::walk::call::argument(check, node, None, parameter, &signs[position])
         })
@@ -1654,7 +1658,7 @@ fn call_loop_at_entry<'s>(
             }
             let local = standing(check, handed)?;
             let type_ = check.local_type(local);
-            let held = crate::tokens::Held {
+            let held = crate::asking::token_requests::Held {
                 local,
                 path: Vec::new(),
                 type_,
@@ -1780,25 +1784,6 @@ pub(crate) fn carried<'s>(
         },
     );
     handed_locals(check, named, &[], written, true)
-}
-
-/// A local a part in work hands on, as a binder of its join point or
-/// its label and as a field of its result: the local it stands for,
-/// which finds what stands for it where the walk is
-/// (`CheckerState::standing_for`), and the name the source reads it by, where one
-/// does. A local with no name, or whose name a later binder hides, is
-/// handed as any other.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) struct Handed<'s> {
-    pub(crate) origin: luminus_rules::Local,
-    pub(crate) name: Option<&'s str>,
-    /// A token the search may take inside, read by a name or not, which
-    /// a call and an end ask of the search.
-    pub(crate) token: bool,
-    /// The value of the cell at the address `origin`, which a loop
-    /// writes: an erased binder with no name, which the access to the
-    /// cell, handed on after it, holds (`with_cells`).
-    pub(crate) cell: bool,
 }
 
 /// What a join point, a label or a loop is handed of the locals around

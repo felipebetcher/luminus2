@@ -210,21 +210,13 @@ pub(crate) use address::{
 };
 pub(crate) use facts::fact;
 pub(crate) use moves::{held_local, memory_value, token_walked, value_operand, written};
-pub(crate) use request::{Bound, Matched, Proved, prove, same_part};
+pub(crate) use request::{Proved, prove, same_part};
 pub(crate) use waiting::{Moves, moves_written, pressed_once, still_reserved};
 
 /// The head of the former that plays a role of the library.
 pub(crate) fn role_head(check: &mut Tokens<'_>, role: Role) -> Option<Head> {
     let (block, member) = check.state.role(role)?;
     Some(Head::former(Some(block), member))
-}
-
-/// The arguments of a token type the search reads by their type.
-#[derive(Clone, Copy, Default)]
-pub(crate) struct Roles {
-    pub(super) address: Option<usize>,
-    pub(super) part: Option<usize>,
-    pub(super) content: Option<usize>,
 }
 
 /// How a request is asked: whether moves may be written in front of its
@@ -246,36 +238,6 @@ impl HowAsked<'_> {
     pub(super) fn candidate(&self, held: &Held) -> bool {
         Some(held.local) != self.given && !self.taken.iter().any(|other| same_token(other, held))
     }
-}
-
-/// A token type read by its former.
-pub(crate) struct Asked {
-    pub(super) head: Head,
-    /// The value of a head that is no former, which a candidate's
-    /// converts with (`same_head`).
-    pub(super) function: Option<Value>,
-    pub(super) arguments: Vec<Value>,
-    pub(super) roles: Roles,
-    /// The type of each argument, as the former's binder reads it under
-    /// the arguments before it: the type a comparison of it is decided at.
-    pub(super) types: Vec<Value>,
-}
-
-impl Asked {
-    /// What its candidates are read by: its head, and the value of a head
-    /// that is no former.
-    pub(super) fn key(&self) -> (&Head, Option<Value>) {
-        (&self.head, self.function)
-    }
-}
-
-/// A token in hand: the local and the fields read of it to reach it, and
-/// its type.
-#[derive(Clone)]
-pub(crate) struct Held {
-    pub(crate) local: Local,
-    pub(crate) path: Vec<u32>,
-    pub(crate) type_: Value,
 }
 
 /// A token a use on the path spent, with where.

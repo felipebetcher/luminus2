@@ -98,16 +98,13 @@
 //! keeps.
 
 use luminus_rules::terms::{Read as _, Unknown};
-use luminus_rules::{AsItStands, Shape, Value};
+use luminus_rules::{AsItStands, Shape, Step, Typed, Value};
 use luminus_syntax::Node;
 
 use crate::asking::layer::Asking;
+use crate::asking::token_requests::Held;
 use crate::state::checker::{Parts, Stop, Stopping, node as at_node};
 use crate::state::layer::Layer;
-use crate::tokens::Held;
-use crate::walk::loops::Handed;
-use crate::walk::meetings::Most;
-use crate::walk::writes::{Rebinding, WriterLevel};
 
 /// The head of a loop in work or decided, by its place among
 /// `CheckerState::heads`.
@@ -215,7 +212,11 @@ pub(crate) struct Path {
 /// value's place, the token, and the casts along a log's laws that make
 /// its type the binder's (`log_entries::taken_off`), none where every step
 /// converts.
-pub(crate) type Answered = (usize, crate::tokens::Held, Vec<crate::walk::casts::Along>);
+pub(crate) type Answered = (
+    usize,
+    crate::asking::token_requests::Held,
+    Vec<crate::asking::heads::Along>,
+);
 
 /// What a part is.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -317,7 +318,7 @@ pub(crate) fn answers(check: &Asking<'_>, head: usize, path: usize) -> Vec<Answe
 pub(crate) fn entry_casts(
     check: &mut Asking<'_>,
     head: usize,
-) -> Stopping<Vec<(usize, Vec<crate::walk::casts::Along>)>> {
+) -> Stopping<Vec<(usize, Vec<crate::asking::heads::Along>)>> {
     let parts: Vec<(usize, u32, Option<LogStart>)> = check.heads[head]
         .parts
         .iter()
@@ -354,12 +355,12 @@ pub(crate) fn stands(check: &mut Asking<'_>, head: usize, path: usize, at: Unkno
 pub(crate) fn answering(
     check: &mut Asking<'_>,
     handed: Handed<'_>,
-    taken: &[crate::tokens::Held],
-) -> Stopping<Option<crate::tokens::Held>> {
+    taken: &[crate::asking::token_requests::Held],
+) -> Stopping<Option<crate::asking::token_requests::Held>> {
     let local = crate::asking::heads::standing(check, handed)?;
     let type_ = check.local_type(local);
     if crate::state::path_index::spent(check, local, &[]).is_none() {
-        return Ok(Some(crate::tokens::Held {
+        return Ok(Some(crate::asking::token_requests::Held {
             local,
             path: Vec::new(),
             type_,
@@ -1012,5 +1013,155 @@ pub(crate) fn standing_for(
     match check.state.standing_for(origin) {
         Some((_, local)) => Ok(local),
         None => Err(luminus_rules::Wrong::Malformed.into()),
+    }
+}
+
+/// A step of a cast a search found with its proof: the part at `path`
+/// of the type, of the type `of`, cast to `to` along `proof`, of the
+/// `Equal` of the two in either order.
+#[derive(Clone)]
+pub(crate) struct Along {
+    pub(crate) path: Vec<Step>,
+    pub(crate) of: Value,
+    pub(crate) to: Value,
+    pub(crate) proof: Value,
+}
+
+/// A local a part in work hands on, as a binder of its join point or
+/// its label and as a field of its result: the local it stands for,
+/// which finds what stands for it where the walk is
+/// (`CheckerState::standing_for`), and the name the source reads it by, where one
+/// does. A local with no name, or whose name a later binder hides, is
+/// handed as any other.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct Handed<'s> {
+    pub(crate) origin: luminus_rules::Local,
+    pub(crate) name: Option<&'s str>,
+    /// A token the search may take inside, read by a name or not, which
+    /// a call and an end ask of the search.
+    pub(crate) token: bool,
+    /// The value of the cell at the address `origin`, which a loop
+    /// writes: an erased binder with no name, which the access to the
+    /// cell, handed on after it, holds (`with_cells`).
+    pub(crate) cell: bool,
+}
+
+/// Which token keeps the most of a type.
+pub(crate) enum Most {
+    One(Held),
+    None,
+    Several,
+}
+
+/// The local a name is bound to where the walk stands, and how many
+/// binders stand outside it.
+pub(crate) fn local_of(check: &Asking<'_>, name: &str) -> Option<(Value, usize)> {
+    let run = &check.state;
+    let depth = run.find_depth(name)?;
+    let entry = run.find(name)?;
+    Some((run.binders()[entry.binder as usize].local, depth))
+}
+
+/// The locals that the binders of a join point, or the fields of a
+/// part's result, stand for, in their order: a type of the scope outside
+/// written under those binders names each binder in place of the local
+/// it stands for, as what is read under them does. It is the one writer
+/// of a join point's types, so that none is written over a local its
+/// binder rebinds: the body of a loop reads the binder, and a type over
+/// the local outside would be another type.
+#[derive(Clone)]
+pub(crate) struct Rebinding {
+    locals: Vec<Option<luminus_rules::Local>>,
+}
+
+/// A level of the writer: how many binders its builder had open, where a
+/// binder written next stands. It is the writer's, never the depth of the
+/// scope of the walk, which can stand a binder short of it, where a join
+/// point is bound in the writer and not entered in the scope yet. Only
+/// the writer gives one (`now`), so the one cannot be passed where the
+/// other is asked.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct WriterLevel(luminus_rules::terms::Depth);
+
+impl WriterLevel {
+    /// The level of the binder the writer opens next.
+    pub(crate) fn now(check: &Asking<'_>) -> Self {
+        Self(check.writer().depth())
+    }
+
+    /// The level `binders` binders further in.
+    pub(crate) fn after(self, binders: usize) -> Self {
+        Self(self.0.deeper(binders as u32))
+    }
+
+    /// The binder the writer opens at this level.
+    pub(crate) fn get(self) -> luminus_rules::terms::BinderLevel {
+        self.0.next_binder()
+    }
+}
+
+impl Rebinding {
+    /// The binders stand for these locals, in order, none where a binder
+    /// stands for no local.
+    pub(crate) fn standing_for(locals: Vec<Option<luminus_rules::Local>>) -> Self {
+        Self { locals }
+    }
+
+    /// The locals the names written are bound to where the walk
+    /// stands, then none for the value where `value`, then those that
+    /// stand for what is carried.
+    pub(crate) fn of(
+        check: &Asking<'_>,
+        written: &[&str],
+        value: bool,
+        carried: &[Handed<'_>],
+    ) -> Stopping<Self> {
+        let mut locals: Vec<Option<luminus_rules::Local>> = written
+            .iter()
+            .map(|name| match local_of(check, name) {
+                Some((Value::Local(local), _)) => Some(local),
+                _ => None,
+            })
+            .collect();
+        if value {
+            locals.push(None);
+        }
+        for &handed in carried {
+            locals.push(match handed.cell {
+                true => None,
+                false => Some(standing(check, handed)?),
+            });
+        }
+        Ok(Self { locals })
+    }
+
+    /// A type of the scope outside, written where the first `open`
+    /// binders are open, the first at `level` of the writer.
+    pub(crate) fn written(
+        &self,
+        check: &mut crate::state::checker::Checker<'_>,
+        type_: Value,
+        level: WriterLevel,
+        open: usize,
+    ) -> Stopping<Typed> {
+        let naming: Vec<(luminus_rules::Local, luminus_rules::terms::BinderLevel)> = self.locals
+            [..open.min(self.locals.len())]
+            .iter()
+            .enumerate()
+            .filter_map(|(position, local)| local.map(|local| (local, level.after(position).get())))
+            .collect();
+        Ok(check.written_typed_naming(type_, &naming)?)
+    }
+
+    /// A type of the scope outside as it reads where every binder is
+    /// open, the first at `level` of the writer.
+    pub(crate) fn read(
+        &self,
+        check: &mut Asking<'_>,
+        type_: Value,
+        level: WriterLevel,
+    ) -> Stopping<Value> {
+        let typed = self.written(check, type_, level, self.locals.len())?;
+        Ok(check.value(&typed)?)
     }
 }

@@ -35,11 +35,11 @@ use crate::state::roles::role_mention;
 use crate::state::unknowns::Purpose;
 use crate::tokens::called::{no_value, refuted_body};
 use crate::tokens::checked::{checked, stand_at};
+use crate::tokens::in_front::Front;
 use crate::tokens::in_front::Writing;
 use crate::walk::constructors::marked_type;
 use crate::walk::ends::settle_statement;
 use crate::walk::expression::{check_against, infer, not_built, operand, written_type};
-use crate::walk::front::Front;
 use crate::walk::layer::Walking;
 use crate::walk::paths::{Leaves, leave};
 use luminus_names::marks::{Marking, marking};
@@ -161,7 +161,11 @@ fn block_in<'s>(
     }
     // A statement that takes a value apart with other branches gave the
     // block the type those branches have.
-    let expected = match check.state.context().last::<crate::walk::front::Front>() {
+    let expected = match check
+        .state
+        .context()
+        .last::<crate::tokens::in_front::Front>()
+    {
         Some(Front::Writing(writing)) => writing.sequence.expected(),
         _ => None,
     };
@@ -403,7 +407,10 @@ fn bound_by_name(check: &mut Walking<'_>, value: Node) -> Stopping<ByName> {
         Marking::Type(_, operand) => operand,
         _ => value,
     };
-    let in_front = check.state.context().any::<crate::walk::front::Front>();
+    let in_front = check
+        .state
+        .context()
+        .any::<crate::tokens::in_front::Front>();
     if matches!(statement.expression(form), Expression::Type { .. }) {
         return Ok(match in_front {
             true => ByName::Type,

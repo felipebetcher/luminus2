@@ -8,15 +8,15 @@
 //!
 //! Time: as `tokens/proof_casts.rs`, beside the walk of the branch.
 
-use luminus_rules::{Expected, Step, Typed, Value};
+use luminus_rules::{Expected, Typed, Value};
 use luminus_syntax::{Node, Pattern};
 
 use crate::state::checker::Stopping;
 use crate::tokens::checked::checked;
+use crate::tokens::in_front::Front;
 use crate::tokens::in_front::Writing;
 use crate::tokens::proof_casts::cast_over;
 use crate::walk::expression::check_against;
-use crate::walk::front::Front;
 use crate::walk::layer::Walking;
 
 /// A `match` on a proof of `Equal(a, b)` whose type expected is no
@@ -122,36 +122,3 @@ pub(crate) fn transport<'s>(
     )?;
     checked(check, node, cast, asked).map(Some)
 }
-
-/// A proof that two values are equal and the type it says they are
-/// equal at.
-pub(crate) type Equation = [Value; 2];
-
-/// The proof of a pair: found, or to be decided by the stages, as a hole
-/// where the cast stands, since the deciders read an unknown not solved
-/// yet when they were asked (`Quietly::Blocked`).
-#[derive(Clone, Copy)]
-pub(crate) enum Proof {
-    Found(Value),
-    Waits,
-}
-
-/// A pair of two values that differ, at its path, with the proof that
-/// they are equal and the type they are equal at.
-pub(crate) type Pair = (Vec<Step>, Proof, Value);
-
-/// A step of a cast a search found with its proof: the part at `path`
-/// of the type, of the type `of`, cast to `to` along `proof`, of the
-/// `Equal` of the two in either order.
-#[derive(Clone)]
-pub(crate) struct Along {
-    pub(crate) path: Vec<Step>,
-    pub(crate) of: Value,
-    pub(crate) to: Value,
-    pub(crate) proof: Value,
-}
-
-/// A cast planned by `cast_where_equal`: the type of its sides, the
-/// sides, its family as a type with a variable at the place cast and
-/// that variable, its proof and the type its value has.
-pub(crate) type Cast = (Value, (Value, Value), (Value, Value), Value, Value);

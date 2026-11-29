@@ -32,6 +32,7 @@
 //! equation (`asking/unify.rs`, `equations_of_sides`), and decided equality only
 //! where the arguments of a pair do not come out.
 
+use crate::asking::heads::Along;
 use crate::asking::library::equation_goal;
 use crate::asking::parts::asked;
 use crate::asking::woken::fits;
@@ -39,7 +40,6 @@ use crate::state::checker::{Stop, Stopping, Tried, attempt, escaped, node as at_
 use crate::state::layer::Layer;
 use crate::tokens::checked::{checked, sort, with_its_type};
 use crate::tokens::layer::Tokens;
-use crate::walk::casts::{Along, Cast, Equation, Pair, Proof};
 use luminus_rules::terms::Kind;
 use luminus_rules::{
     ApPart, BinderPart, CastPart, Conversion, DefaultPart, Expected, Fresh, Step, Typed, Value,
@@ -610,3 +610,25 @@ pub(crate) fn casts_over(
         checked(check, node, inner, from)
     })
 }
+
+/// A proof that two values are equal and the type it says they are
+/// equal at.
+pub(crate) type Equation = [Value; 2];
+
+/// The proof of a pair: found, or to be decided by the stages, as a hole
+/// where the cast stands, since the deciders read an unknown not solved
+/// yet when they were asked (`Quietly::Blocked`).
+#[derive(Clone, Copy)]
+pub(crate) enum Proof {
+    Found(Value),
+    Waits,
+}
+
+/// A pair of two values that differ, at its path, with the proof that
+/// they are equal and the type they are equal at.
+pub(crate) type Pair = (Vec<Step>, Proof, Value);
+
+/// A cast planned by `cast_where_equal`: the type of its sides, the
+/// sides, its family as a type with a variable at the place cast and
+/// that variable, its proof and the type its value has.
+pub(crate) type Cast = (Value, (Value, Value), (Value, Value), Value, Value);

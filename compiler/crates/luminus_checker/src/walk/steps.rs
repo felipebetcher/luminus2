@@ -144,7 +144,7 @@ pub(crate) enum Step<'s> {
     Compare {
         node: Node,
         relation: crate::state::operations::Relation,
-        spelling: crate::walk::operators::Spelling<'s>,
+        spelling: crate::state::operations::Spelling<'s>,
         operands: [crate::asking::operands::Operand; 2],
         proposition: bool,
         expected: Expected,
@@ -166,17 +166,7 @@ pub(crate) struct Walk<'s> {
     pub(crate) statement: Option<u32>,
     /// The statement reserved in front of that one, which the step
     /// fills where it may give a new value (`in_front::reserved`).
-    pub(crate) reservation: Option<crate::walk::front::Reservation>,
-}
-
-/// The moves of a request kept until what it waits on is solved
-/// (`keep_moves`): the two names the statement reserved for them opens
-/// into, the token and what the moves leave; the unknown their part is;
-/// and the event of the log their part stands at.
-pub(crate) struct MovesKept {
-    pub(crate) names: [luminus_rules::Local; 2],
-    pub(crate) until: Unknown,
-    pub(crate) mark: Option<u32>,
+    pub(crate) reservation: Option<crate::tokens::in_front::Reservation>,
 }
 
 /// What a part that waits does for itself where its statement or its

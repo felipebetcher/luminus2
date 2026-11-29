@@ -603,7 +603,10 @@ fn element_address(
         return in_front(check, node, began, call, 2);
     }
     let runs = !matches!(check.standing(), Standing::Constant { .. })
-        && check.state.context().any::<crate::walk::front::Front>();
+        && check
+            .state
+            .context()
+            .any::<crate::tokens::in_front::Front>();
     let array = operand(check, node, &array)?;
     if !runs {
         return at_cell(check, node, array, index);
@@ -1043,7 +1046,7 @@ pub(crate) fn body_binders(check: &mut Walking<'_>, block: Node) -> Vec<Token> {
 pub(crate) fn binder_cells(check: &mut Walking<'_>, item: Node, names: &[Token]) -> Stopping<()> {
     for &name in names {
         let written = check.state.statement().token_text(name);
-        let Some((Value::Local(local), _)) = crate::walk::writes::local_of(check, written) else {
+        let Some((Value::Local(local), _)) = crate::asking::heads::local_of(check, written) else {
             continue;
         };
         if crate::walk::cells::cell_of(check, local).is_some() || !has_cell(check, name, local)? {

@@ -43,37 +43,13 @@
 //! reached so far through the environment); the tuple once, O(the
 //! tokens). Space: one entry of the log for each use.
 
+use crate::tokens::in_front::EnvironmentInWork;
 use luminus_rules::terms::{Class, Read as _, Unknown};
 use luminus_rules::{BinderPart, DefaultPart, Held as Holding, Local, Typed, Value};
 
 use crate::state::checker::{Stop, Stopping};
 use crate::tokens::in_front::{in_force, through};
 use crate::walk::layer::Walking;
-
-/// A lambda whose environment is in work: its node, the binder its body
-/// reads the tokens of the scope around through, the unknown that binder
-/// is of, how many lambdas were open in its body, where its reaches
-/// begin in the log, and whether its type is solved.
-pub(crate) struct EnvironmentInWork {
-    pub(crate) node: luminus_syntax::Node,
-    pub(crate) binder: Local,
-    pub(crate) kept: Unknown,
-    pub(crate) lambdas: usize,
-    pub(crate) first: usize,
-    pub(crate) closed: bool,
-}
-
-/// A token of the scope around read through an environment: the
-/// unknown of the environment, the token, its type, and the name
-/// reserved for it with the place of that name in the scope.
-#[derive(Clone)]
-pub(crate) struct Reached {
-    pub(crate) kept: Unknown,
-    pub(crate) local: Local,
-    pub(crate) path: Vec<u32>,
-    pub(crate) type_: Value,
-    pub(crate) reserved: Option<(Local, usize)>,
-}
 
 /// The binder of a lambda that is its environment, where the type expected
 /// has one: the first binder whose type is an unknown of a `tracked` sort.

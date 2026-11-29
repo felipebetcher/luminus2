@@ -27,9 +27,10 @@ use crate::asking::layer::Asking;
 use crate::asking::operands::Operand;
 use crate::state::checker::{Stop, Stopping, node as at_node};
 use crate::state::layer::Layer;
+use crate::state::operations::Domain;
+use crate::state::operations::Spelling;
 use crate::state::operations::{HELD, Held, Operation};
 use crate::state::resolve::{InTable, Instanced};
-use crate::walk::operators::{Domain, Spelling};
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_names::names::{Key, Slot};
 use luminus_names::role_table::Role;
@@ -156,7 +157,7 @@ pub(crate) fn of_the_table(check: &mut Asking<'_>, type_: Value) -> bool {
 /// its result type, and one for each ancestor of the goal.
 pub(crate) fn from_table(
     check: &mut Asking<'_>,
-    _: &crate::tokens::stages::ByStages,
+    _: &ByStages,
     unknown: Unknown,
     type_: Value,
 ) -> Stopping<bool> {
@@ -427,3 +428,8 @@ pub(crate) fn role_key(check: &mut Asking<'_>, role: Role) -> Option<Key> {
     }
     check.state.role_in_work(role).map(|member| (0, member))
 }
+
+/// That a stage is asked by the driver of stages: the table of
+/// instances, a hypothesis and the deciders each take one, and `staged`
+/// is its one maker, so no other place runs a stage of its own.
+pub(crate) struct ByStages(pub(crate) ());

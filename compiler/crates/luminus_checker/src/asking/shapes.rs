@@ -51,7 +51,6 @@ use luminus_rules::{Arguments, Check, Mentioned, Neutral, Shape, Value, Wrong};
 
 use crate::asking::layer::Asking;
 use crate::report::printer::called_as_it_stands;
-use crate::search::cases::{ConstructorHead, Former};
 use crate::state::checker::Stopping;
 use luminus_rules::terms::Read as _;
 
@@ -229,3 +228,11 @@ pub(crate) fn constructor_head(
         .map_or(0, |block| std::sync::Arc::as_ptr(block) as usize);
     Ok(Some((block, former, number)))
 }
+
+/// The former of a type, as the hypotheses are kept by head
+/// (`asking/unify.rs`, `head_of`).
+pub(crate) type Former = (usize, u32);
+
+/// A constructor head: the block of its former, its former and its
+/// number.
+pub(crate) type ConstructorHead = (usize, luminus_rules::terms::Member, u32);

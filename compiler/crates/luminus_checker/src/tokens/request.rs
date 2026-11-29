@@ -23,38 +23,6 @@ use super::*;
 use crate::asking::token_requests::{computed, headed, is_open, matching};
 use crate::tokens::layer::Tokens;
 
-/// A token type read at its weak head: its head, the value of the head
-/// where it is no former, and the arguments of its last call.
-pub(crate) struct Headed {
-    pub(crate) head: Head,
-    pub(crate) function: Option<Value>,
-    pub(crate) arguments: Option<luminus_rules::Arguments>,
-    pub(crate) forced: Value,
-}
-
-/// How an argument a request leaves open matches a candidate's.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Matched {
-    Yes,
-    /// The two cannot be one: the candidate does not answer.
-    No,
-    /// Outside the pattern, or a comparison that waits: the candidate is
-    /// counted among those that answer, and its equation waits as any
-    /// comparison does.
-    Doubt,
-}
-
-/// A variable of the pattern an open argument is: a binder of its call
-/// given last, or an unknown.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Variable {
-    Last(Local),
-    Unknown(Unknown),
-}
-
-/// What each variable of the pattern met so far was matched with.
-pub(crate) type Bound = Vec<(Variable, Value)>;
-
 /// The tokens of a head in scope, innermost first: those no use on the
 /// path to here spent, and those spent with where. `function`, the value
 /// of a head that is no former, is what each candidate's converts with.

@@ -59,9 +59,10 @@ layer, lowest first; a module calls only modules of its folder and of the folder
   that an attempt given up drops all of it.
 - `operations`: the operations of numbers the language reads by the
   traits of the prelude: what a field of an instance holds (`Held`,
-  `HELD`), what an operator stands for (`Operation`, `Relation`) and
-  the function of each (`FUNCTIONS`), data the walk, the search and
-  the printer read.
+  `HELD`), what an operator stands for (`Operation`, `Relation`), the
+  function of each (`FUNCTIONS`), the numbers an operation is at
+  (`Domain`) and how the source spells it (`Spelling`), data the walk,
+  the search and the printer read.
 - `path_index`: what the path to where the search stands used, read
   from an index of the rules' log of its own.
 - `resolve`: what a name and a path of the source stand for, and the
@@ -413,8 +414,8 @@ layer, lowest first; a module calls only modules of its folder and of the folder
   a catch-all name names the address.
 - `tuples`: a tuple type and a tuple value.
 - `writes`: a write to a local, a part that writes, the ends of a part
-  (`Ends`, `exit`, `hand_on`) and the rebinding of the scope over the
-  binders of a loop (`Rebinding`).
+  (`Ends`, `exit`, `hand_on`), and the scope rebound over the binders of
+  a loop, written by `Rebinding` (`asking/heads.rs`).
 
 ## Across modules
 

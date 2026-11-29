@@ -24,7 +24,7 @@
 //! The types of a loop, and the value of each part in work while its
 //! body is walked (`under_binders`), are written over its binders in
 //! place of the locals they stand for, as its body reads them
-//! (`Rebinding`).
+//! (`asking/heads.rs`, `Rebinding`).
 //!
 //! **An end** of a part is a block whose value is the part's. Which part
 //! a block ends is read from the walk by the block's node, never from the
@@ -47,10 +47,14 @@
 //! Time: for each part that writes, its tuple, and one statement in
 //! front. Space: one entry for each part in work.
 
+use crate::asking::heads::Rebinding;
+use crate::asking::heads::WriterLevel;
+use crate::asking::heads::local_of;
 use luminus_diagnostics::{Code, Message};
 use luminus_rules::{BinderPart, DefaultPart, Expected, Fresh, Standing, Subject, Typed, Value};
 use luminus_syntax::{Children, Node, NodeKind, Postfix, Token};
 
+use crate::asking::heads::Handed;
 use crate::asking::heads::standing;
 use crate::asking::operands::Operand;
 use crate::state::checker::{Stop, Stopping, node as at_node, token as at_token};
@@ -59,7 +63,7 @@ use crate::walk::expression::call_with;
 use crate::walk::front;
 use crate::walk::labels::{jumps_out, label};
 use crate::walk::layer::Walking;
-use crate::walk::loops::{Handed, InWork, current_standing, handed_type, of_a_cell, used_once};
+use crate::walk::loops::{InWork, current_standing, handed_type, of_a_cell, used_once};
 use luminus_structures::Map;
 
 /// A part in work whose ends give what it writes.
@@ -320,114 +324,6 @@ pub(crate) fn written_locals<'s>(check: &mut Walking<'s>, node: Node) -> Stoppin
         }
     }
     Ok(locals)
-}
-
-/// The local a name is bound to where the walk stands, and how many
-/// binders stand outside it.
-pub(crate) fn local_of(check: &Walking<'_>, name: &str) -> Option<(Value, usize)> {
-    let run = &check.below.state;
-    let depth = run.find_depth(name)?;
-    let entry = run.find(name)?;
-    Some((run.binders()[entry.binder as usize].local, depth))
-}
-
-/// The locals that the binders of a join point, or the fields of a
-/// part's result, stand for, in their order: a type of the scope outside
-/// written under those binders names each binder in place of the local
-/// it stands for, as what is read under them does. It is the one writer
-/// of a join point's types, so that none is written over a local its
-/// binder rebinds: the body of a loop reads the binder, and a type over
-/// the local outside would be another type.
-#[derive(Clone)]
-pub(crate) struct Rebinding {
-    locals: Vec<Option<luminus_rules::Local>>,
-}
-
-/// A level of the writer: how many binders its builder had open, where a
-/// binder written next stands. It is the writer's, never the depth of the
-/// scope of the walk, which can stand a binder short of it, where a join
-/// point is bound in the writer and not entered in the scope yet. Only
-/// the writer gives one (`now`), so the one cannot be passed where the
-/// other is asked.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct WriterLevel(luminus_rules::terms::Depth);
-
-impl WriterLevel {
-    /// The level of the binder the writer opens next.
-    pub(crate) fn now(check: &Walking<'_>) -> Self {
-        Self(check.writer().depth())
-    }
-
-    /// The level `binders` binders further in.
-    pub(crate) fn after(self, binders: usize) -> Self {
-        Self(self.0.deeper(binders as u32))
-    }
-
-    /// The binder the writer opens at this level.
-    pub(crate) fn get(self) -> luminus_rules::terms::BinderLevel {
-        self.0.next_binder()
-    }
-}
-
-impl Rebinding {
-    /// The binders stand for these locals, in order, none where a binder
-    /// stands for no local.
-    pub(crate) fn standing_for(locals: Vec<Option<luminus_rules::Local>>) -> Self {
-        Self { locals }
-    }
-
-    /// The locals the names written are bound to where the walk
-    /// stands, then none for the value where `value`, then those that
-    /// stand for what is carried.
-    pub(crate) fn of(
-        check: &Walking<'_>,
-        written: &[&str],
-        value: bool,
-        carried: &[Handed<'_>],
-    ) -> Stopping<Self> {
-        let mut locals: Vec<Option<luminus_rules::Local>> = written
-            .iter()
-            .map(|name| match local_of(check, name) {
-                Some((Value::Local(local), _)) => Some(local),
-                _ => None,
-            })
-            .collect();
-        if value {
-            locals.push(None);
-        }
-        for &handed in carried {
-            locals.push(match handed.cell {
-                true => None,
-                false => Some(standing(check, handed)?),
-            });
-        }
-        Ok(Self { locals })
-    }
-
-    /// A type of the scope outside, written where the first `open`
-    /// binders are open, the first at `level` of the writer.
-    pub(crate) fn written(
-        &self,
-        check: &mut crate::state::checker::Checker<'_>,
-        type_: Value,
-        level: WriterLevel,
-        open: usize,
-    ) -> Stopping<Typed> {
-        let naming: Vec<(luminus_rules::Local, luminus_rules::terms::BinderLevel)> = self.locals
-            [..open.min(self.locals.len())]
-            .iter()
-            .enumerate()
-            .filter_map(|(position, local)| local.map(|local| (local, level.after(position).get())))
-            .collect();
-        Ok(check.written_typed_naming(type_, &naming)?)
-    }
-
-    /// A type of the scope outside as it reads where every binder is
-    /// open, the first at `level` of the writer.
-    fn read(&self, check: &mut Walking<'_>, type_: Value, level: WriterLevel) -> Stopping<Value> {
-        let typed = self.written(check, type_, level, self.locals.len())?;
-        Ok(check.value(&typed)?)
-    }
 }
 
 /// The value a name has where the walk stands, typed apart, for a rule
@@ -705,14 +601,14 @@ pub(crate) fn exit<'s>(
             let Some(Value::Local(local)) = value else {
                 let asked = parameter.expected;
                 return crate::walk::statements::block_value(check, node, None, Some(asked))
-                    .map(crate::walk::call::Answer::from);
+                    .map(crate::tokens::checked::Answer::from);
             };
             check.variable(Fresh::NEW, local)?
         } else {
             current_standing(check, carried[position - written.len() - 1].origin)?
         };
         crate::tokens::checked::checked(check, node, part, parameter.expected)
-            .map(crate::walk::call::Answer::from)
+            .map(crate::tokens::checked::Answer::from)
     })
 }
 

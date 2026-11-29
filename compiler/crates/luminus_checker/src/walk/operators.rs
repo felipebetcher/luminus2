@@ -63,6 +63,7 @@
 //! an operation is three lookups of the table and, the first time in a
 //! run, one read of the instance's field; whatever the program holds.
 
+use crate::state::operations::Domain;
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_rules::{Expected, Numeric, Standing, Typed, Value};
 use luminus_syntax::{Expression, Node, Operands, TokenKind};
@@ -74,81 +75,12 @@ use crate::search::decisions::{Decides, Field, decision_at, held};
 use crate::state::checker::{Stop, Stopping, node as at_node};
 use crate::state::layer::Layer;
 use crate::state::operations::{Held, Operation, Relation};
+use crate::state::operations::{Spelling, form};
 use crate::tokens::checked::{checked, field_written};
 use crate::walk::constructors::construct_numbered;
 use crate::walk::expression::{call_written, check_against, not_built, walked};
 use crate::walk::layer::Walking;
 use luminus_names::role_table::Role;
-
-/// What the operands of an operation are: a number of the table. A
-/// number added to the language is one more variant, and each table
-/// below says what it gives there, matched with no catch-all.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Domain {
-    Natural,
-    Integer,
-    /// Two integers of one fixed type.
-    Machine,
-    /// Two parts.
-    Part,
-    /// Two rationals.
-    Rational,
-    /// Two floats of one type.
-    Float,
-}
-
-impl Domain {
-    /// Whether an operator here is an external of the machine, which
-    /// gives a tuple of its result and its equation.
-    fn gives_tuple(self) -> bool {
-        matches!(self, Self::Machine | Self::Float)
-    }
-}
-
-impl Domain {
-    /// The former of the numbers of the domain, the head of their type.
-    pub(crate) fn former(self) -> Role {
-        match self {
-            Self::Natural => Role::Natural,
-            Self::Integer => Role::Integer,
-            Self::Machine => Role::FixedInteger,
-            Self::Part => Role::Part,
-            Self::Rational => Role::Rational,
-            Self::Float => Role::Float,
-        }
-    }
-
-    /// What the field of the instance at the domain's former holds.
-    pub(crate) fn held<'s>(
-        self,
-        check: &mut crate::search::layer::Searching<'s>,
-        what: Held,
-    ) -> Stopping<
-        Option<(
-            &'s std::sync::Arc<luminus_rules::terms::Block>,
-            luminus_rules::terms::Member,
-        )>,
-    > {
-        let Some(former) = role_key(check, self.former()) else {
-            return Ok(None);
-        };
-        held(check, former, what)
-    }
-
-    /// The domain of a number of a type, where the type is one of the
-    /// table: `numeric` is what the type is to a number.
-    pub(crate) fn of(numeric: Numeric) -> Option<Self> {
-        match numeric {
-            Numeric::Natural => Some(Self::Natural),
-            Numeric::Integer => Some(Self::Integer),
-            Numeric::Fixed { .. } => Some(Self::Machine),
-            Numeric::Part => Some(Self::Part),
-            Numeric::Rational => Some(Self::Rational),
-            Numeric::Float { .. } => Some(Self::Float),
-            Numeric::Other => None,
-        }
-    }
-}
 
 /// How an operation is read where nothing is expected of it.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -185,18 +117,6 @@ pub(crate) fn at_number<'s>(
     }
     held(check, key_of(&former), Held::Operation(operation))
 }
-
-/// A member of a block admitted.
-pub(crate) type Admitted<'s> = (
-    &'s std::sync::Arc<luminus_rules::terms::Block>,
-    luminus_rules::terms::Member,
-);
-
-/// A member of a block, admitted or the block in work (none).
-pub(crate) type MemberOf<'s> = (
-    Option<&'s std::sync::Arc<luminus_rules::terms::Block>>,
-    luminus_rules::terms::Member,
-);
 
 /// What an operation is written as: a role of the library, where no
 /// instance says it (`Equal`, the orders of two floats), or the member a
@@ -287,12 +207,24 @@ fn related<'s>(
             false,
         )),
         (true, Relation::Less) => domain
-            .map(|domain| domain.held(check, Held::Operation(Operation::Less)))
+            .map(|domain| {
+                crate::search::decisions::domain_held(
+                    check,
+                    domain,
+                    Held::Operation(Operation::Less),
+                )
+            })
             .transpose()?
             .flatten()
             .map(|(block, member)| (Callee::Member(block, member), false)),
         (true, Relation::LessOrEqual) => domain
-            .map(|domain| domain.held(check, Held::Operation(Operation::LessOrEqual)))
+            .map(|domain| {
+                crate::search::decisions::domain_held(
+                    check,
+                    domain,
+                    Held::Operation(Operation::LessOrEqual),
+                )
+            })
             .transpose()?
             .flatten()
             .map(|(block, member)| (Callee::Member(block, member), false)),
@@ -309,43 +241,6 @@ fn related<'s>(
             })
         }
     })
-}
-
-/// How an operator is said in an error.
-fn form(operator: TokenKind) -> &'static str {
-    match operator {
-        TokenKind::Plus => "the operator `+`",
-        TokenKind::Minus => "the operator `-`",
-        TokenKind::Star => "the operator `*`",
-        TokenKind::Slash => "the operator `/`",
-        TokenKind::Percent => "the operator `%`",
-        TokenKind::Less | TokenKind::Greater => "the comparison `<`",
-        TokenKind::LessEqual | TokenKind::GreaterEqual => "the comparison `<=`",
-        TokenKind::EqualEqual => "the comparison `==`",
-        _ => "the comparison `!=`",
-    }
-}
-
-/// How an operation is written in the source: by its operator, or by the
-/// function of the prelude that reads an instance of its trait, a
-/// member of the library.
-#[derive(Clone, Copy)]
-pub(crate) enum Spelling<'s> {
-    Operator(TokenKind),
-    Function(
-        &'s std::sync::Arc<luminus_rules::terms::Block>,
-        luminus_rules::terms::Member,
-    ),
-}
-
-impl Spelling<'_> {
-    /// How it is said in an error.
-    pub(crate) fn form(self) -> &'static str {
-        match self {
-            Self::Operator(operator) => form(operator),
-            Self::Function(..) => "the function of an operation",
-        }
-    }
 }
 
 /// Whether a part has no type of its own, a number as written or a
@@ -638,7 +533,10 @@ fn arithmetic<'s>(
             ));
         }
     };
-    let name = match (domain.held(check, Held::Operation(operation))?, spelling) {
+    let name = match (
+        crate::search::decisions::domain_held(check, domain, Held::Operation(operation))?,
+        spelling,
+    ) {
         (Some((block, member)), _) => Callee::Member(block, member),
         // The table gives the number no instance of the trait: the
         // function over the instance its call is given.
@@ -679,7 +577,10 @@ fn machine_result(
         Standing::Constant { .. } => true,
         Standing::Erased => !crate::tokens::in_front::erased_statement_here(check),
         _ => false,
-    } || !check.state.context().any::<crate::walk::front::Front>();
+    } || !check
+        .state
+        .context()
+        .any::<crate::tokens::in_front::Front>();
     let typed = if in_place {
         check.began_unused(began)?;
         typed
@@ -1369,7 +1270,7 @@ pub(crate) fn read_number_operations(check: &mut crate::search::layer::Searching
     for domain in DOMAINS {
         for (_, _, what) in crate::state::operations::HELD {
             if let Held::Operation(_) = what {
-                let _ = domain.held(check, what);
+                let _ = crate::search::decisions::domain_held(check, domain, what);
             }
         }
     }

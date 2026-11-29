@@ -99,7 +99,7 @@ use super::*;
 use crate::state::checker::Stopping;
 use crate::state::unknowns::{Claim, Waiting, Waits};
 use crate::tokens::layer::Tokens;
-use crate::walk::steps::{MovesKept, Step, Walk};
+use crate::walk::steps::{Step, Walk};
 use luminus_names::names::At;
 use luminus_rules::terms::{Read as _, Unknown};
 use luminus_rules::{Expected, Typed};
@@ -161,7 +161,7 @@ pub(super) fn deferred(
         expected,
         from,
     };
-    let Some(crate::walk::steps::MovesKept {
+    let Some(crate::tokens::waiting::MovesKept {
         names: [token_name, rest],
         until,
         mark,
@@ -651,4 +651,14 @@ pub(crate) fn keep_moves<'s>(
         until: placeholder,
         mark,
     }))
+}
+
+/// The moves of a request kept until what it waits on is solved
+/// (`keep_moves`): the two names the statement reserved for them opens
+/// into, the token and what the moves leave; the unknown their part is;
+/// and the event of the log their part stands at.
+pub(crate) struct MovesKept {
+    pub(crate) names: [luminus_rules::Local; 2],
+    pub(crate) until: Unknown,
+    pub(crate) mark: Option<u32>,
 }

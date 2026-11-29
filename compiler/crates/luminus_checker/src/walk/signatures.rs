@@ -7,6 +7,7 @@
 //!
 //! Time: O(the binders and the nodes of their types).
 
+use crate::asking::function_drivers::Item;
 use luminus_diagnostics::{Code, Message};
 
 use luminus_rules::terms::{Class, Kind, Kinded, Unknown};
@@ -20,29 +21,6 @@ use crate::tokens::checked::{stand_at, unknown_type};
 use crate::walk::constructors::marked_type;
 use crate::walk::expression::{check_against, not_built, written_type};
 use crate::walk::layer::Walking;
-
-/// A binder of a list of the source, as its rule sees it.
-#[derive(Clone, Copy)]
-pub(crate) enum Item {
-    /// A binder the list writes.
-    Binder(Node),
-    /// A `_` in the place of an argument in the type of the binder that
-    /// follows: a binder with no name, found at each call
-    /// (`language/syntax.md`, `_` in a signature).
-    Hole(Node),
-    /// A local of the scope a member a block binds closes over, by its
-    /// place among `CheckerState::closed`, with the node of the member
-    /// (`walk/local.rs`).
-    Closed(u32, Node),
-}
-
-impl Item {
-    pub(crate) fn node(self) -> Node {
-        match self {
-            Self::Binder(node) | Self::Hole(node) | Self::Closed(_, node) => node,
-        }
-    }
-}
 
 /// The binders of a list as they are written, with none added.
 pub(crate) fn as_written(binders: &[Node]) -> Vec<Item> {

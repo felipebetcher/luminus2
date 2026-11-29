@@ -24,6 +24,7 @@ use luminus_rules::{Expected, Typed, Value};
 use luminus_syntax::Node;
 
 use crate::asking::operands::Operand;
+use crate::search::decisions::Head;
 use crate::search::decisions::{decision_value, head};
 use crate::state::checker::{Stopping, node as at_node};
 use crate::state::layer::Layer;
@@ -64,17 +65,6 @@ fn decision_of(check: &mut Walking<'_>, node: Node, proposition: Value) -> Stopp
     };
     let type_ = check.written_typed(type_)?;
     Ok(check.as_expected(&type_)?)
-}
-
-/// What the head of a proposition is, read a step at a time.
-pub(crate) enum Head<'s> {
-    /// `Not(Q)`, and `Q`.
-    Not(Value),
-    /// A head the table decides: what decides it, and the proposition as
-    /// read.
-    Decided(crate::search::decisions::Decides<'s>, Value),
-    /// None the table decides, and it computes no further.
-    Undecided,
 }
 
 /// The decision of a proposition as a part, read by its head a step at a

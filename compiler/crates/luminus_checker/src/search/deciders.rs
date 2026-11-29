@@ -920,7 +920,7 @@ pub(crate) enum Decision {
 /// driver of stages alone (`ByStages`).
 pub(crate) fn decide(
     check: &mut Searching<'_>,
-    _: &crate::tokens::stages::ByStages,
+    _: &crate::asking::instances::ByStages,
     own: &Own,
     goal: Value,
     at: At,

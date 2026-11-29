@@ -172,7 +172,7 @@ fn names_a_local(check: &Walking<'_>, node: Node) -> Option<Token> {
         statement,
         node,
         &|name| {
-            crate::walk::writes::local_of(check, name).is_some()
+            crate::asking::heads::local_of(check, name).is_some()
                 || label(check, name).is_some_and(|label| label.closed.is_some())
         },
         &mut |name, _| {
@@ -194,7 +194,7 @@ fn mentioned<'s>(check: &mut Walking<'s>, node: Node) -> Stopping<Vec<Closed<'s>
         statement,
         node,
         &|name| {
-            crate::walk::writes::local_of(check, name).is_some()
+            crate::asking::heads::local_of(check, name).is_some()
                 || label(check, name).is_some_and(|label| label.closed.is_some())
         },
         &mut |name, _| {
@@ -207,7 +207,7 @@ fn mentioned<'s>(check: &mut Walking<'s>, node: Node) -> Stopping<Vec<Closed<'s>
     );
     let mut closed: Vec<(usize, Closed<'s>)> = Vec::new();
     for name in named {
-        let locals = match crate::walk::writes::local_of(check, name) {
+        let locals = match crate::asking::heads::local_of(check, name) {
             Some((Value::Local(local), depth)) => vec![(depth, name, local)],
             Some(_) => Vec::new(),
             None => label(check, name)
@@ -255,12 +255,12 @@ fn mentioned<'s>(check: &mut Walking<'s>, node: Node) -> Stopping<Vec<Closed<'s>
 /// the local it closes over, and the binder.
 fn standing_for<'s>(
     check: &Walking<'s>,
-    items: &[crate::walk::signatures::Item],
+    items: &[crate::asking::function_drivers::Item],
 ) -> Stopping<Vec<(usize, &'s str, Local)>> {
     let run = &check.below.state;
     let mut locals = Vec::new();
     for item in items {
-        let crate::walk::signatures::Item::Closed(index, _) = *item else {
+        let crate::asking::function_drivers::Item::Closed(index, _) = *item else {
             return Err(luminus_rules::Wrong::Malformed.into());
         };
         let closed = &check.closed[index as usize];
@@ -348,7 +348,7 @@ fn function_member<'s>(
     check: &mut Walking<'s>,
     member: Member,
     node: Node,
-    prefix: Vec<crate::walk::signatures::Item>,
+    prefix: Vec<crate::asking::function_drivers::Item>,
     signature: Signature,
 ) -> Stopping<Member> {
     // The signature is the member's declared type before the body is
@@ -520,7 +520,7 @@ fn former_over_locals(
 fn over_locals<'s>(
     check: &mut Walking<'s>,
     (name, node, former): (Option<Token>, Node, bool),
-    write: impl FnOnce(&mut Walking<'s>, Vec<crate::walk::signatures::Item>) -> Stopping<Member>,
+    write: impl FnOnce(&mut Walking<'s>, Vec<crate::asking::function_drivers::Item>) -> Stopping<Member>,
 ) -> Stopping<(Member, Vec<Local>)> {
     let mut closed = mentioned(check, node)?;
     for closed in &mut closed {
@@ -531,8 +531,8 @@ fn over_locals<'s>(
     let first = check.closed.len();
     check.closed.extend(closed);
     let count = check.closed.len() - first;
-    let prefix: Vec<crate::walk::signatures::Item> = (first..first + count)
-        .map(|index| crate::walk::signatures::Item::Closed(index as u32, node))
+    let prefix: Vec<crate::asking::function_drivers::Item> = (first..first + count)
+        .map(|index| crate::asking::function_drivers::Item::Closed(index as u32, node))
         .collect();
     // The member stands at the top of the block: no local of the body
     // is in scope, nothing is bound in front, and no loop is in work.
@@ -563,14 +563,17 @@ fn over_locals<'s>(
             labels.push(label);
             continue;
         };
-        let inside: Option<Vec<crate::walk::signatures::Item>> = standing_for(check, items)?
-            .into_iter()
-            .map(|(_, _, local)| {
-                (first..first + count)
-                    .find(|&index| check.closed[index].local == local)
-                    .map(|index| crate::walk::signatures::Item::Closed(index as u32, node))
-            })
-            .collect();
+        let inside: Option<Vec<crate::asking::function_drivers::Item>> =
+            standing_for(check, items)?
+                .into_iter()
+                .map(|(_, _, local)| {
+                    (first..first + count)
+                        .find(|&index| check.closed[index].local == local)
+                        .map(|index| {
+                            crate::asking::function_drivers::Item::Closed(index as u32, node)
+                        })
+                })
+                .collect();
         if let Some(inside) = inside {
             labels.push(TypeLabel {
                 closed: Some(inside),
@@ -685,7 +688,7 @@ pub(crate) fn not_called(check: &mut Walking<'_>, name: Token) -> Stop {
 pub(crate) struct TypeLabel<'s> {
     pub(crate) name: &'s str,
     pub(crate) former: Member,
-    pub(crate) closed: Option<Vec<crate::walk::signatures::Item>>,
+    pub(crate) closed: Option<Vec<crate::asking::function_drivers::Item>>,
 }
 
 /// The label of a `type` being written that a name is, where no binder
@@ -726,14 +729,14 @@ pub(crate) fn self_called<'s>(
 pub(crate) fn member_at<'s>(
     check: &mut Walking<'s>,
     node: Node,
-    (former, closed): (Member, &[crate::walk::signatures::Item]),
+    (former, closed): (Member, &[crate::asking::function_drivers::Item]),
     entries: Option<Children<'s>>,
     subject: Subject,
 ) -> Stopping<Typed> {
     let run = &check.below.state;
     let mut levels = Vec::new();
     for item in closed {
-        let crate::walk::signatures::Item::Closed(index, _) = *item else {
+        let crate::asking::function_drivers::Item::Closed(index, _) = *item else {
             return Err(luminus_rules::Wrong::Malformed.into());
         };
         let level = check.closed[index as usize]

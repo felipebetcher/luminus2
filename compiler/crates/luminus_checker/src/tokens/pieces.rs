@@ -41,11 +41,12 @@ use luminus_rules::{
 };
 use luminus_syntax::Node;
 
+use crate::asking::token_requests::Held;
 use crate::state::checker::{Stop, Stopping};
 use crate::state::layer::Layer;
 use crate::tokens::errors::no_room;
 use crate::tokens::layer::Tokens;
-use crate::tokens::{Held, held_local, memory_value, token_walked};
+use crate::tokens::{held_local, memory_value, token_walked};
 use luminus_names::role_table::Role;
 
 /// A member of the library by name, imported, at its arguments.

@@ -35,6 +35,7 @@ use luminus_rules::terms::{Kind, Unknown};
 use luminus_rules::{Asked, AwaitedBody, AwaitedSignature, Expected, Fresh, Refusal, Typed, Value};
 use luminus_syntax::{BinderForm, Children, Expression, Node, Pattern};
 
+use crate::asking::function_drivers::Item;
 use crate::asking::function_drivers::{argument_holes, driven, of_signature};
 use crate::asking::unify::Since;
 use crate::report::blame::text;
@@ -44,7 +45,7 @@ use crate::walk::call::{Callee, Entries, One, read_entries};
 use crate::walk::ends::settle_statement;
 use crate::walk::expression::written_type;
 use crate::walk::layer::Walking;
-use crate::walk::signatures::{Item, binders_to};
+use crate::walk::signatures::binders_to;
 use crate::walk::statements::{unit_typed, writing};
 use luminus_names::marks::{Marking, marking};
 

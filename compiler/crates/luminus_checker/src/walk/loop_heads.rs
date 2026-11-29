@@ -7,12 +7,12 @@
 //! Time: for each round, O(the calls times the parts) comparisons, each
 //! in an attempt given up after.
 
+use crate::asking::heads::Handed;
 use crate::asking::heads::{
     Choice, LogStart, Path, answering, applied, grown, keeps, next, number, opens, waits,
 };
 use crate::state::checker::{Parts, Stop, Stopping, node as at_node};
 use crate::walk::layer::Walking;
-use crate::walk::loops::Handed;
 use luminus_rules::terms::{Read as _, Unknown};
 use luminus_syntax::Node;
 
@@ -31,8 +31,8 @@ pub(crate) fn path(check: &mut Walking<'_>, node: Node, head: usize) -> Stopping
         seen.dedup();
         seen.into_iter().map(|at| (at, head.carried[at])).collect()
     };
-    let mut answers: Vec<(usize, Option<crate::tokens::Held>)> = Vec::new();
-    let mut taken: Vec<crate::tokens::Held> = Vec::new();
+    let mut answers: Vec<(usize, Option<crate::asking::token_requests::Held>)> = Vec::new();
+    let mut taken: Vec<crate::asking::token_requests::Held> = Vec::new();
     for (index, handed) in carried {
         let held = answering(check, handed, &taken)?;
         if let Some(held) = &held {
@@ -47,7 +47,7 @@ pub(crate) fn path(check: &mut Walking<'_>, node: Node, head: usize) -> Stopping
         .collect();
     let mut values = Vec::with_capacity(parts.len());
     let mut types = Vec::with_capacity(parts.len());
-    let mut casts: Vec<(usize, Vec<crate::walk::casts::Along>)> = Vec::new();
+    let mut casts: Vec<(usize, Vec<crate::asking::heads::Along>)> = Vec::new();
     for (carried, argument, log) in parts {
         let held = answers
             .iter()

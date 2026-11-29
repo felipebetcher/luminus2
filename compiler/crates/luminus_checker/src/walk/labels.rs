@@ -22,15 +22,17 @@
 use luminus_rules::{BinderPart, DefaultPart, Expected, Fresh, Typed, Value};
 use luminus_syntax::{Expression, Node};
 
+use crate::asking::heads::Handed;
+use crate::asking::heads::Rebinding;
+use crate::asking::heads::WriterLevel;
 use crate::asking::heads::standing;
 use crate::state::checker::{Stop, Stopping, node as at_node};
 use crate::tokens::checked::{stand_at, unknown_type};
 use crate::walk::expression::check_against;
 use crate::walk::layer::Walking;
-use crate::walk::loops::{Handed, InWork, Recursive, calls_a_loop, handed_locals, not_a_jump};
+use crate::walk::loops::{InWork, Recursive, calls_a_loop, handed_locals, not_a_jump};
 use crate::walk::writes::{
-    Ends, Rebinding, WriterLevel, begin_ends, end_ends, places_of, read_after, type_of,
-    written_locals,
+    Ends, begin_ends, end_ends, places_of, read_after, type_of, written_locals,
 };
 
 /// The rule of a statement that binds a label, from its type to its name

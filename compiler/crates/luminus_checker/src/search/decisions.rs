@@ -35,8 +35,6 @@ use crate::state::layer::Layer;
 use crate::state::operations::{HELD, Held, Relation};
 use crate::state::resolve::InTable;
 use crate::state::roles::plays;
-use crate::walk::decide::Head;
-use crate::walk::operators::{Admitted, MemberOf};
 use luminus_names::names::{At, Key};
 use luminus_names::role_table::Role;
 use luminus_rules::{EliminationShape, HeadShape, Shape, Value};
@@ -613,4 +611,39 @@ pub(crate) fn decided_at(check: &mut Searching<'_>, read: Value) -> Stopping<Opt
     };
     keys.extend([a, b]);
     Ok(Some(keys))
+}
+
+/// What the head of a proposition is, read a step at a time.
+pub(crate) enum Head<'s> {
+    /// `Not(Q)`, and `Q`.
+    Not(Value),
+    /// A head the table decides: what decides it, and the proposition as
+    /// read.
+    Decided(crate::search::decisions::Decides<'s>, Value),
+    /// None the table decides, and it computes no further.
+    Undecided,
+}
+
+/// A member of a block admitted.
+pub(crate) type Admitted<'s> = (
+    &'s std::sync::Arc<luminus_rules::terms::Block>,
+    luminus_rules::terms::Member,
+);
+
+/// A member of a block, admitted or the block in work (none).
+pub(crate) type MemberOf<'s> = (
+    Option<&'s std::sync::Arc<luminus_rules::terms::Block>>,
+    luminus_rules::terms::Member,
+);
+
+/// What the field of the instance at the former of a domain holds.
+pub(crate) fn domain_held<'s>(
+    check: &mut Searching<'s>,
+    domain: crate::state::operations::Domain,
+    what: crate::state::operations::Held,
+) -> Stopping<Option<Admitted<'s>>> {
+    let Some(former) = crate::asking::instances::role_key(check, domain.former()) else {
+        return Ok(None);
+    };
+    held(check, former, what)
 }

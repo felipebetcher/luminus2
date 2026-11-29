@@ -284,7 +284,7 @@ pub(crate) fn logs_of(check: &mut Asking<'_>, type_: Value) -> Stopping<Vec<Log>
 /// show its index is the start joined with them.
 pub(crate) struct Taken {
     pub(crate) entry: Value,
-    pub(crate) steps: Vec<crate::walk::casts::Along>,
+    pub(crate) steps: Vec<crate::asking::heads::Along>,
 }
 
 /// `join(a, b)` of a log.
@@ -400,7 +400,7 @@ pub(crate) fn answers(
     check: &mut Asking<'_>,
     log: &Log,
     (asked, theirs): (Value, Value),
-    bound: &mut crate::tokens::Bound,
+    bound: &mut crate::asking::token_requests::Bound,
 ) -> Stopping<Answers> {
     let stands = Stands::WhereTheStepStands;
     let Some(((_, start), (at, rest))) = as_join(check, stands, log, asked)? else {
@@ -414,7 +414,7 @@ pub(crate) fn answers(
         return Ok(Answers::NotHeld(start));
     };
     if crate::asking::token_requests::matching(check, rest, taken.entry, bound)?
-        == crate::tokens::Matched::No
+        == crate::asking::token_requests::Matched::No
     {
         return Ok(Answers::Apart);
     }
@@ -451,7 +451,7 @@ fn layer(
     log: &Log,
     start: Value,
     (index, path): (Value, &[Step]),
-    steps: &mut Vec<crate::walk::casts::Along>,
+    steps: &mut Vec<crate::asking::heads::Along>,
 ) -> Stopping<Option<Value>> {
     // The start itself: nothing was added.
     if converts(check, stands, index, start)? {
@@ -462,7 +462,7 @@ fn layer(
                 luminus_rules::Callee::Value(log.unit_right),
                 &[start],
             )?;
-            steps.push(crate::walk::casts::Along {
+            steps.push(crate::asking::heads::Along {
                 path: path.to_vec(),
                 of: log.of,
                 to: whole,
@@ -496,7 +496,7 @@ fn layer(
             luminus_rules::Callee::Value(log.associative),
             &[start, entry, b],
         )?;
-        steps.push(crate::walk::casts::Along {
+        steps.push(crate::asking::heads::Along {
             path: path.to_vec(),
             of: log.of,
             to,
