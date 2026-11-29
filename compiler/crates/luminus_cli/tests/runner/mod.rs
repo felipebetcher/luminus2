@@ -68,7 +68,10 @@ pub const KEPT_OUT: [(&str, &str); 6] = [
     ),
     ("examples/error.lus", "reaches `library/rounding.lus`"),
     ("library/system.lus", "line 360 passes `steps`, not read"),
-    ("library/stream.lus", "reaches `library/system.lus`"),
+    (
+        "library/stream.lus",
+        "reaches `library/system.lus`; line 312 passes `splits`, not read",
+    ),
     (
         "examples/floating.lus",
         "line 180 passes `steps`: a constant's bits wait, and the functions computed on them fall to unary",

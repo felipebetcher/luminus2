@@ -15,12 +15,14 @@ use luminus_rules::terms::Unknown;
 use luminus_rules::{Local, Shape, Value};
 
 /// Reads the head of a token type (`Head`): a former called, a variable,
-/// or a spine of projections and calls that does not reduce, its last
-/// call taken off as the arguments. None for a type with no head: an
-/// unknown, which the request waits on; a `match` or a statement that
-/// waits, which the program names the token of; and a type that may
-/// convert with one of another head (`unify.rs`, `head_of`). O(the
-/// spine).
+/// or a spine that does not reduce, of projections, calls, and a `match`
+/// or a statement that waits on a variable, its last call taken off as
+/// the arguments; a type that opens to such a `match` through a call of
+/// a definition is read at that call (`definition_called`,
+/// `language/tokens.md`, The search). None for a type with no head: an
+/// unknown, and a `match` written in the type whose scrutinee is open,
+/// which the request waits on; and a type that may convert with one of
+/// another head (`unify.rs`, `head_of`). O(the spine).
 pub fn headed(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<Headed>> {
     use luminus_rules::{EliminationShape, HeadShape};
     if matches!(
@@ -92,13 +94,31 @@ pub fn headed(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<Headed>> 
         }
         _ => (forced, None, Some(neutral)),
     };
+    // A projection is a step of the key; a call, a `match` or a statement
+    // that waits on what is below it is no part of it, and is compared by
+    // conversion of `function`. A `match` or a statement waits on its
+    // scrutinee: where that is open, the request waits for it.
     let mut fields = Vec::new();
     while let Some(at) = below {
         let step = check.neutral(at);
         match step.elimination {
             Some(EliminationShape::Project(field)) => fields.push(field),
-            Some(EliminationShape::Apply(_)) | None => {}
-            Some(_) => return Ok(None),
+            Some(EliminationShape::Match(_) | EliminationShape::Take(..)) => {
+                if let Some(called) = definition_called(check, type_)? {
+                    return Ok(Some(called));
+                }
+                let scrutinee = match (step.of, root) {
+                    (Some(of), _) => Some(Value::Neutral(of)),
+                    (None, Rooted::Local(local)) => Some(Value::Local(local)),
+                    (None, Rooted::Member(_)) => None,
+                };
+                if let Some(scrutinee) = scrutinee
+                    && is_open(check, scrutinee)?
+                {
+                    return Ok(None);
+                }
+            }
+            _ => {}
         }
         below = step.of;
     }
@@ -109,6 +129,56 @@ pub fn headed(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<Headed>> 
         arguments,
         forced,
     }))
+}
+
+/// The call of a definition a type stuck on a `match` or a statement is
+/// read as, `May(waits, thread)`: the last call of a definition met as
+/// the type opens a step at a time (`read_goal_head`), the head of its
+/// request with the call's arguments, so an argument it leaves open is
+/// matched as any other (`matching`). This is how Lean keys a type in its
+/// discrimination trees: by the constant at its head under reducible
+/// unfolding, then `isDefEq`. None for a `match` written in the type
+/// itself. O(the steps of the head).
+fn definition_called(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<Headed>> {
+    use luminus_checker_state::layer::CheckerLayer as _;
+    let mut last = None;
+    check.read_goal_head(
+        type_,
+        &mut |_, _| Ok::<_, luminus_checker_state::checker::Stop>(None),
+        &mut |check, met| {
+            if called(check, met)?.is_some() {
+                last = Some(met);
+            }
+            Ok(None::<()>)
+        },
+    )?;
+    let Some(met) = last else {
+        return Ok(None);
+    };
+    let Some((of, arguments)) = called(check, met)? else {
+        return Ok(None);
+    };
+    Ok(Some(Headed {
+        head: Head::Former(of),
+        function: None,
+        arguments: Some(arguments),
+        forced: check.force(met)?,
+    }))
+}
+
+/// A value that is a definition called, `F(a, b)`, as it stands
+/// (`roles::called`): the key of the definition and the arguments.
+/// O(1).
+fn called(
+    check: &mut Asking<'_>,
+    value: Value,
+) -> Stopping<Option<(luminus_names::names::Key, luminus_rules::Arguments)>> {
+    let Some(neutral) = crate::shapes::stuck(check, crate::shapes::Stands::AsItStands, value)?
+    else {
+        return Ok(None);
+    };
+    Ok(luminus_checker_state::roles::called(check, neutral)
+        .map(|(block, member, arguments)| (member_key(block, member), arguments)))
 }
 
 /// A token type read by its head and its arguments, with the role of each
@@ -370,11 +440,12 @@ pub fn computed(check: &mut Asking<'_>, value: Value) -> Stopping<bool> {
 /// by: the head their type reduces to (`language/tokens.md`, The search).
 /// A declared former, or the former of a `type`, is its member. Any other
 /// head is a value that does not reduce, a variable `P` or a spine of
-/// projections and calls such as `A.Owned`, kept by the local or the
-/// member with no body it starts from and the fields projected on the
-/// way. Two spines of one key are one head where their values convert,
-/// which the search asks of each candidate (`request.rs`, `same_head`):
-/// a call inside a spine, `F(x).Owned`, is no part of its key.
+/// projections, calls and a `match` or a statement that waits, such as
+/// `A.Owned`, kept by the local or the member with no body it starts
+/// from and the fields projected on the way. Two spines of one key are
+/// one head where their values convert, which the search asks of each
+/// candidate (`request.rs`, `same_head`): a call inside a spine,
+/// `F(x).Owned`, and a `match`, are no part of its key.
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub enum Head {
     /// The former's key: the address of its block, zero for the block in

@@ -220,8 +220,8 @@ what the compiler says, and where the defect is judged to be. Run one with
 
 Every file of `library/` and `examples/` is a program of the suite
 (`tests/CLAUDE.md`, The library and the examples), named by its folder,
-`library/mutex.lus`; an example is built. Of 49, 29 fail: 125 errors and
-warnings stand in their own files, 33 in 19 examples and 92 in 10 files
+`library/mutex.lus`; an example is built. Of 49, 29 fail: 118 errors and
+warnings stand in their own files, 33 in 19 examples and 85 in 10 files
 of the library. A program also says the errors of a module it reaches:
 the 20 of `logical.lus` at `arc`, `mutex`, `arc_shared`, `mutex_counter`
 and `slots`, and those of `rounding.lus` at `error`. Each error was read
@@ -244,21 +244,15 @@ on its own. A class names the program that shows it alone.
   other arguments, which the rule of capture refuses at a type no
   judgment decides; it must take them as `held` of `congruence_with`, or
   be checked as the family of an `ap`, a type position.
-- **12. A budget passed, LUS9002.** `rounding.lus` 497, 2368, 2478, 4492,
-  6143, 6202, 6261, 6321; `system.lus` 360; `floating.lus` 180;
-  `lanes.lus` 124, 278. Each runs out the default budget, about a minute
+- **13. A budget passed, LUS9002.** `rounding.lus` 497, 2368, 2478, 4492,
+  6143, 6202, 6261, 6321; `system.lus` 360; `stream.lus` 312, `splits`
+  at the call of a loop, behind LUS9004; `floating.lus` 180; `lanes.lus`
+  124, 278. Each runs out the default budget, about a minute
   of checking, so these files, and `error.lus` and `stream.lus`, which
   reach them, are kept out of a run but the closing run (`tests/CLAUDE.md`,
   Kept out). What each was read to cost is below.
-- **11. A token whose type is a stuck call is not searched, LUS9004.**
-  `system.lus` 518, 549, 1471, 1569, 1730, 1745; `stream.lus` 105, 290,
-  327, 375, 451: `May(waits, thread)`, a `match` on `waits`. A request
-  converts with the token in scope (tokens.md, The search for tokens).
-  `tokens/a_token_of_a_stuck_type.lus`. `luminus_checker_tokens`: the
-  search says it does not build a request whose former is no declared
-  one.
-- **8. `alloca` is not built** (`memory/alloca.lus`, above): `system.lus`
-  660, 664, 766, 771, 772, 773, 1366, 1389, LUS4001 of the access the
+- **9. `alloca` is not built** (`memory/alloca.lus`, above): `system.lus`
+  660, 664, 766, 771, 772, 773, 1366, 1389, 1478, LUS4001 of the access the
   `external` gives, a token the paths do not agree on.
 - **7. Two allocations of two types are not apart, LUS4008.**
   `binary_search.lus` 174, `bits.lus` 174, `exposed.lus` 35, `lend.lus`
@@ -269,9 +263,10 @@ on its own. A class names the program that shows it alone.
   `luminus_checker_tokens`, `request.rs`, `decided`: apartness is read
   only from `Not(Equal(p, q))`, which two types cannot state, and never
   from the allocations the two addresses are of.
-- **5. A request that waited cannot write its move, LUS2002.**
+- **6. A request that waited cannot write its move, LUS2002.**
   `halves.lus` 81, `slots.lus` 406, `arc.lus` 766, `mutex.lus` 246,
-  `stream.lus` 254: "found only by a move the checker cannot write here".
+  `stream.lus` 254, 387: "found only by a move the checker cannot write
+  here".
   tokens.md, A request that waits: its moves stand in front of its
   statement, whatever was written after it. No program alone yet.
   `luminus_checker_tokens` (`cases.rs`, `address.rs`, `facts.rs`,
@@ -372,7 +367,8 @@ branch, `arc.lus` 414, `linked_list.lus` 498, 643 (the message of
 `elaboration/nothing_fixes.lus`); "Malformed", `array_list.lus` 671 (the
 mend of `clear`) and `lanes.lus` 260; "an unknown given a value it may
 not hold", `system.lus` 477, 1538; "a value whose argument is not of the
-type of its binder", `array_list.lus` 797; "a certificate that does not
+type of its binder", `array_list.lus` 797, and `stream.lus` 462 at the
+exit of a loop, behind LUS9004; "a certificate that does not
 refute what it reads", `error.lus` 83.
 
 **Not read to one cause.** `arc.lus` 723 (LUS4001, a token used twice

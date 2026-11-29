@@ -645,6 +645,10 @@ const DECIDERS: &[Decider] = &[
                 "the member the result of a function type is a call of as it stands, the key of the facts that end in it",
             ),
             (
+                "luminus_checker_asking/src/token_requests.rs free called",
+                "the definition a token type that waits on a `match` is a call of as it stands, the key of its request",
+            ),
+            (
                 "luminus_checker_asking/src/unify.rs free side_of",
                 "the head a side of an equation is kept under, whatever member it is",
             ),
