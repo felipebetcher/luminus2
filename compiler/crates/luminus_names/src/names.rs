@@ -24,7 +24,7 @@
 //! a file reads nothing of a module of its run it does not reach, so its
 //! module is a fact of its text, its name and the modules below it. The
 //! `Header` also says whether the file is under the root `std`, whose
-//! declarations may play roles (`luminus_checker`, `state/roles.rs`). A module is ordered among the modules by its
+//! declarations may play roles (`luminus_checker_state`, `roles.rs`). A module is ordered among the modules by its
 //! height and its name (`Module::order`), the same in every run, for the
 //! rank of a definition (LUS2051).
 //!
@@ -33,10 +33,10 @@
 //! on a head of another module are that module's, which the program keeps
 //! by the address of each of its blocks (`Program::rules`). A
 //! lemma whose type states `Computes` is asked `rule_stands` once its
-//! block is frozen (`luminus_checker`, `walk/definition.rs`), LUS2051 where it is none or where
+//! block is frozen (`luminus_checker`, `definition.rs`), LUS2051 where it is none or where
 //! the head of its left side is of another module, and a rule a comparison
 //! reads is stated in the block as a mention of its lemma
-//! (`luminus_checker`, `state/checker.rs`, `stated`).
+//! (`luminus_checker_state`, `checker.rs`, `stated`).
 //!
 //! Visibility is checked here and nowhere else: a name of another module
 //! is found through `Module::field`, which answers LUS1005 for one that
@@ -233,12 +233,12 @@ pub struct CheckedBlock {
     /// The rules of computation its lemmas state, each asked what
     /// LUS2051 asks: they are in force in the blocks after this one.
     pub rules: Vec<luminus_rules::Stood>,
-    /// The roles its members play (`luminus_checker`, `state/roles.rs`).
+    /// The roles its members play (`luminus_checker_state`, `roles.rs`).
     pub roles: Vec<(Role, Member)>,
     /// The roles it read of other modules, each once: a block that did
     /// not stand rests on their declarations.
     pub roles_read: Vec<Role>,
-    /// The instances its members are, each by its slot (`luminus_checker`, `asking/instances.rs`,
+    /// The instances its members are, each by its slot (`luminus_checker_asking`, `instances.rs`,
     /// The table of instances), a former of the block itself at the
     /// address zero.
     pub instances: Vec<(Slot, Member)>,
@@ -314,7 +314,7 @@ pub struct Header {
     /// runs that hold two modules order them alike (`Module::order`).
     pub height: u32,
     /// Whether it is a module of the root `std`: its declarations may
-    /// play roles (`luminus_checker`, `state/roles.rs`), and its declared functions are
+    /// play roles (`luminus_checker_state`, `roles.rs`), and its declared functions are
     /// instructions of the backend, no symbols of C.
     pub library: bool,
     /// Its number among the modules of roles of the run, where it is one
@@ -463,10 +463,10 @@ pub struct Names {
     pub(crate) rows: Arc<StatedRows>,
     /// The symbol of each declared function of the blocks added, by the
     /// address of its block and its member, for a copy that calls it
-    /// (`luminus_checker`, `report/copies.rs`).
+    /// (`luminus_checker_report`, `copies.rs`).
     pub(crate) external_symbols: Map<(usize, Member), Vec<u8>>,
     /// The instances the blocks added declare, by their slot: the table of
-    /// instances of the file (`luminus_checker`, `walk/operators.rs`).
+    /// instances of the file (`luminus_checker`, `operators.rs`).
     pub(crate) instances: Map<Slot, (Arc<Block>, Member)>,
     /// The instances whose type failed, which have no slot.
     pub(crate) instances_failed: Vec<(String, Failure)>,
@@ -970,7 +970,7 @@ pub struct Program {
     /// a rule asks by row, by the address of the block (`luminus_rules`,
     /// `RowsInForce`).
     rows: RowsByBlock,
-    /// The one declaration of each role (`luminus_checker`, `state/roles.rs`).
+    /// The one declaration of each role (`luminus_checker_state`, `roles.rs`).
     pub roles: Arc<Roles>,
     /// The operations of numbers the modules of the run read
     /// (`NumberOperation`), and the operation each member is, by the

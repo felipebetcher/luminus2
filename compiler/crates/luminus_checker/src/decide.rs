@@ -1,0 +1,116 @@
+//! `decide(P)` (`language/values.md`, Deciding a proposition): the
+//! decision the table gives for the head of `P`, written where no
+//! `decide` is in scope.
+//!
+//! `P` is read where a sort is expected, and its head is read before each
+//! step of computing it: `Not(Q)` is `decide_not` of the decision of `Q`,
+//! but `Not(Equal(a, b))` at an integer type, the decision of its `!=`;
+//! the order of a number and `Equal` at a number are the decision the
+//! table gives there (`luminus_checker_search`, `decisions.rs`, `decision_by_head`); any other head
+//! is computed one step and read again. The decision found is applied to
+//! the arguments of the head read, its keys and its operands, as the
+//! expected type of each decision's role fixes, so no unknown is made and
+//! a decider that writes a proof of values reads it as well
+//! (`decision_value`; `luminus_checker_search`, `disjunction.rs`). The value is of type
+//! `Decision(P)` with `P` as written, which converts with the one found,
+//! since each step of computing it does. A head that reaches no decision
+//! is LUS2001.
+//!
+//! Time: one step of computing for each head read, beside the walk of
+//! `P`, and one application for each decision.
+
+use luminus_diagnostics::{Code, Message, Value as Named};
+use luminus_rules::{Expected, Typed, Value};
+use luminus_syntax::Node;
+
+use crate::layer::Walking;
+use luminus_checker_asking::operands::Operand;
+use luminus_checker_search::decisions::Head;
+use luminus_checker_search::decisions::{decision_value, head};
+use luminus_checker_state::checker::{Stopping, node as at_node};
+use luminus_checker_state::layer::Layer;
+use luminus_names::role_table::Role;
+
+/// `decide(P)` at `node`, `P` written at `proposition`.
+pub(crate) fn decided(check: &mut Walking<'_>, node: Node, proposition: Node) -> Stopping<Typed> {
+    let reading = check.read_type();
+    let proposition = crate::expression::type_form(check, proposition)?;
+    let proposition = reading.answer(check, proposition)?;
+    let Some(decision) = decision(check, node, proposition)? else {
+        let printed = luminus_checker_report::printer::printed(check, proposition);
+        return Err(check.state.error_found_by(
+            Code::TypeMismatch,
+            "values.md#operators",
+            at_node(node),
+            Message::new(
+                "the table gives no decision for `{proposition}`: its head has none, and it computes to none",
+            )
+            .with("proposition", Named::Text(printed)),
+        ));
+    };
+    let expected = decision_of(check, node, proposition)?;
+    luminus_checker_tokens::checked::checked(check, node, decision, expected)
+}
+
+/// `Decision(P)`, as the type a part is asked at.
+fn decision_of(check: &mut Walking<'_>, node: Node, proposition: Value) -> Stopping<Expected> {
+    let Some(type_) =
+        luminus_checker_asking::library::library_value(check, Role::Decision, &[proposition])?
+    else {
+        return Err(luminus_checker_asking::library::missing(
+            check,
+            node,
+            Role::Decision,
+            "`decide`",
+        ));
+    };
+    let type_ = check.written_typed(type_)?;
+    Ok(check.as_expected(&type_)?)
+}
+
+/// The decision of a proposition as a part, read by its head a step at a
+/// time; none where no head the table decides is reached, and the caller
+/// says LUS2001. The part is of `Decision` of the head read; `decide(P)`
+/// checks it against what it asks. A `Not` nests once for each `Not`
+/// written, its decision a part of the call of `decide_not`, as `!=`
+/// writes it (`operators.rs`).
+pub(crate) fn decision(
+    check: &mut Walking<'_>,
+    node: Node,
+    proposition: Value,
+) -> Stopping<Option<Typed>> {
+    if let Some((value, type_)) = decision_value(check, at_node(node), proposition)? {
+        let type_ = check.written_typed(type_)?;
+        let expected = check.as_expected(&type_)?;
+        return Ok(Some(luminus_checker_asking::unify::written_back(
+            check, value, expected,
+        )?));
+    }
+    let Head::Not(inner) = head(check, proposition)? else {
+        return Ok(None);
+    };
+    let mut found = true;
+    let part = luminus_rules::Typing::part_apart(check, |check| {
+        match check.nested(|check| decision(check, node, inner))? {
+            Some(typed) => Ok(typed),
+            None => {
+                found = false;
+                Err(luminus_checker_state::checker::Stop::Reported)
+            }
+        }
+    });
+    let part = match part {
+        Ok(part) => part,
+        Err(_) if !found => return Ok(None),
+        Err(stop) => return Err(stop),
+    };
+    let function =
+        luminus_checker_asking::library::library(check, node, Role::DecideNot, "`decide`")?;
+    let decided = Operand::Walked { node, part };
+    Ok(Some(crate::expression::call_written(
+        check,
+        node,
+        function,
+        vec![(Some("decided"), decided)],
+    )?))
+}

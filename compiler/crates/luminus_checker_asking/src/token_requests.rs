@@ -1,0 +1,531 @@
+//! What a request of the search for tokens reads (`luminus_checker_tokens`, `request.rs`):
+//! the head of a type asked (`headed`, `read`), whether a request is
+//! still open (`is_open`, `holds_unknown`), whether a token matches it
+//! (`matching`, `matched`, `matched_all`, `compared`), and the address a
+//! request names (`address_of`). The asking layer reads them, so they
+//! stand below the search.
+//!
+//! Time: O(the arguments of the head) for each reading, each compared as
+//! it stands.
+
+use crate::layer::Asking;
+use luminus_checker_state::checker::Stopping;
+use luminus_checker_state::layer::Layer;
+use luminus_rules::terms::Unknown;
+use luminus_rules::{Local, Shape, Value};
+
+/// Reads the head of a token type (`Head`): a former called, a variable,
+/// or a spine of projections and calls that does not reduce, its last
+/// call taken off as the arguments. None for a type with no head: an
+/// unknown, which the request waits on; a `match` or a statement that
+/// waits, which the program names the token of; and a type that may
+/// convert with one of another head (`unify.rs`, `head_of`). O(the
+/// spine).
+pub fn headed(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<Headed>> {
+    use luminus_rules::{EliminationShape, HeadShape};
+    if matches!(
+        check.known_head(type_)?,
+        Some(
+            luminus_rules::terms::Known::Equal { .. }
+                | luminus_rules::terms::Known::Unit
+                | luminus_rules::terms::Known::Empty
+        )
+    ) {
+        return Ok(None);
+    }
+    let weak = check.weak_head(type_)?;
+    let (shape, forced) = check.shape(weak)?;
+    let neutral = match shape {
+        Shape::Rigid(of, arguments) => {
+            return Ok(Some(Headed {
+                head: Head::former(of.block, of.member),
+                function: None,
+                arguments,
+                forced,
+            }));
+        }
+        Shape::Local(local) => {
+            return Ok(Some(Headed {
+                head: Head::Spine {
+                    root: Rooted::Local(local),
+                    fields: Vec::new(),
+                },
+                function: Some(forced),
+                arguments: None,
+                forced,
+            }));
+        }
+        Shape::Neutral(neutral) => neutral,
+        _ => return Ok(None),
+    };
+    let shape = check.neutral(neutral);
+    // A call of a definition that does not unfold is the former of a type.
+    if let (HeadShape::Definition(of), Some(EliminationShape::Apply(arguments)), None) =
+        (shape.head, shape.elimination, shape.of)
+    {
+        return Ok(Some(Headed {
+            head: Head::former(of.block, of.member),
+            function: None,
+            arguments: Some(arguments),
+            forced,
+        }));
+    }
+    let root = match shape.head {
+        HeadShape::Local(local) => Rooted::Local(local),
+        HeadShape::Definition(of) => Rooted::member(of.block, of.member),
+        HeadShape::Member(member) => match check.shape(member)? {
+            (Shape::Rigid(of, _), _) => Rooted::member(of.block, of.member),
+            _ => return Ok(None),
+        },
+        _ => return Ok(None),
+    };
+    // The value under the last call, and the spine below it.
+    let (function, arguments, mut below) = match shape.elimination {
+        Some(EliminationShape::Apply(arguments)) => {
+            let function = match (shape.of, shape.head) {
+                (Some(of), _) => Value::Neutral(of),
+                (None, HeadShape::Local(local)) => Value::Local(local),
+                (None, HeadShape::Member(member)) => member,
+                _ => return Ok(None),
+            };
+            (function, Some(arguments), shape.of)
+        }
+        _ => (forced, None, Some(neutral)),
+    };
+    let mut fields = Vec::new();
+    while let Some(at) = below {
+        let step = check.neutral(at);
+        match step.elimination {
+            Some(EliminationShape::Project(field)) => fields.push(field),
+            Some(EliminationShape::Apply(_)) | None => {}
+            Some(_) => return Ok(None),
+        }
+        below = step.of;
+    }
+    fields.reverse();
+    Ok(Some(Headed {
+        head: Head::Spine { root, fields },
+        function: Some(function),
+        arguments,
+        forced,
+    }))
+}
+
+/// A token type read by its head and its arguments, with the role of each
+/// the search reads; none where the type is not known yet to have a head.
+/// The roles are read off the type of the head: a former's declared type,
+/// or the type of the value of a spine, `A.Owned`, whose binders say the
+/// same as a former's.
+pub fn read(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<Asked>> {
+    let Some(Headed {
+        head,
+        function,
+        arguments,
+        forced,
+    }) = headed(check, type_)?
+    else {
+        return Ok(None);
+    };
+    let mut values = Vec::new();
+    if let Some(arguments) = arguments {
+        for position in 0..arguments.count() {
+            values.push(check.argument_at(arguments, position)?);
+        }
+    }
+    let mut roles = Roles::default();
+    let mut types = Vec::with_capacity(values.len());
+    if values.is_empty() {
+        return Ok(Some(Asked {
+            head,
+            function,
+            arguments: values,
+            roles,
+            types,
+        }));
+    }
+    let declared = match function {
+        None => check.head_type(forced)?,
+        Some(function) => check.type_of_waiting(function)?,
+    };
+    let Some(declared) = declared else {
+        return Ok(None);
+    };
+    let mut telescope = check.telescope(declared)?;
+    for (position, &value) in values.iter().enumerate() {
+        if telescope.given() >= telescope.count() {
+            return Ok(None);
+        }
+        let binder = check.parameter(&telescope)?;
+        // Each read by what the rules know the binder's type to be.
+        use luminus_rules::terms::{Known, Memory};
+        match check.known_head(binder)? {
+            Some(Known::Former {
+                memory: Some(Memory::Pointer),
+                ..
+            }) if roles.address.is_none() => roles.address = Some(position),
+            Some(Known::Part) if roles.part.is_none() => roles.part = Some(position),
+            Some(Known::Content) if roles.content.is_none() => roles.content = Some(position),
+            _ => {}
+        }
+        types.push(binder);
+        crate::unify::give_fitted(check, &mut telescope, value)?;
+    }
+    Ok(Some(Asked {
+        head,
+        function,
+        arguments: values,
+        roles,
+        types,
+    }))
+}
+
+/// Whether an argument of a request is open, wholly or in part: it holds
+/// an unknown that is no proof, or a binder of its call given last stands
+/// in it, as `.Initialized(v)` with `v` given last, which the token found
+/// fixes. A proof left open, as the `fits` of `retype(U = u16, at = a)`,
+/// fixes nothing: two proofs of one proposition are one. The binders
+/// given last are those `given_last_in` finds. O(the unknowns held, and
+/// the nodes of the argument down to what stands for a binder).
+pub fn is_open(check: &mut Asking<'_>, value: Value) -> Stopping<bool> {
+    if holds_unknown(check, value)? {
+        return Ok(true);
+    }
+    let mut last = Vec::new();
+    crate::token_requests::given_last_in(check, value, &mut last)?;
+    Ok(!last.is_empty())
+}
+
+/// Whether a value holds an unknown that is no proof: an argument open
+/// otherwise than by a binder its call gives last. O(the unknowns held).
+pub fn holds_unknown(check: &mut Asking<'_>, value: Value) -> Stopping<bool> {
+    for unknown in check.unknowns_held(value)? {
+        let proof = match check.entry_type(unknown) {
+            Some(type_) => check.is_proposition(type_)?,
+            None => false,
+        };
+        if !proof {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// Matches an argument a request leaves open, wholly or in part, with the
+/// candidate's (`language/tokens.md`, The search): the argument is a
+/// pattern whose variables are the binders its call gives last and the
+/// unknowns in it. A variable met first matches anything, and met again
+/// what converts with what it matched first; a former or a constructor is
+/// matched argument by argument, and two of them that differ do not
+/// match; a tuple field by field; a part that holds nothing open is
+/// compared by conversion, and two closed values that differ do not
+/// match. Anything else is in doubt: a call that does not reduce met with
+/// another head, or an unknown that a later solution may open.
+///
+/// This is first-order matching modulo conversion, VeriFast's matching of
+/// a `?x` against a heap chunk, which is decidable and has one answer: the
+/// unknowns are those of Miller's patterns applied to nothing, and the
+/// candidate holds none of the request's. The search only chooses by it:
+/// the unifier fixes the values where the token found is written at its
+/// binder (`unify.rs`). An equation in doubt waits for its unknown, as
+/// Agda postpones one; first-order approximation, which Lean and Rocq try
+/// beyond the pattern, may pick a solution that is not the only one, and
+/// the search never guesses. The search chooses where it stands, so the
+/// candidate is read there (`heads::where_it_stands`). O(the nodes of the
+/// argument).
+pub fn matching(
+    check: &mut Asking<'_>,
+    asked: Value,
+    theirs: Value,
+    bound: &mut Bound,
+) -> Stopping<Matched> {
+    let before = bound.len();
+    crate::heads::where_it_stands(check, |check| {
+        bound.truncate(before);
+        matched(check, asked, theirs, bound)
+    })
+}
+
+/// `matching`, read as it stands.
+pub(crate) fn matched(
+    check: &mut Asking<'_>,
+    asked: Value,
+    theirs: Value,
+    bound: &mut Bound,
+) -> Stopping<Matched> {
+    let asked = check.force(asked)?;
+    let variable = match check.shape(asked)? {
+        (Shape::Unknown { unknown, .. }, _) => Some(Variable::Unknown(unknown)),
+        (Shape::Local(local), _) if crate::token_requests::stands_for_last(check, asked) => {
+            Some(Variable::Last(local))
+        }
+        _ => None,
+    };
+    if let Some(variable) = variable {
+        let Some(&(_, first)) = bound.iter().find(|(met, _)| *met == variable) else {
+            bound.push((variable, theirs));
+            return Ok(Matched::Yes);
+        };
+        return compared(check, first, theirs);
+    }
+    if !is_open(check, asked)? {
+        return compared(check, asked, theirs);
+    }
+    let theirs = check.weak_head(theirs)?;
+    match (check.shape(asked)?, check.shape(theirs)?) {
+        ((Shape::Rigid(one, ones), _), (Shape::Rigid(other, others), _)) => {
+            let same = crate::shapes::same_member(&one, &other);
+            if !same {
+                return Ok(
+                    if data_member(check, one.block, one.member)
+                        && data_member(check, other.block, other.member)
+                    {
+                        Matched::No
+                    } else {
+                        Matched::Doubt
+                    },
+                );
+            }
+            match (ones, others) {
+                (Some(ones), Some(others)) if ones.count() == others.count() => {
+                    matched_all(check, ones, others, bound)
+                }
+                _ => Ok(Matched::Doubt),
+            }
+        }
+        ((Shape::Tuple(ones), _), (Shape::Tuple(others), _)) if ones.count() == others.count() => {
+            matched_all(check, ones, others, bound)
+        }
+        _ => Ok(Matched::Doubt),
+    }
+}
+
+/// The arguments of two calls of one member, or the fields of two tuples,
+/// matched in order: no where one is no, else in doubt where one is.
+pub(crate) fn matched_all(
+    check: &mut Asking<'_>,
+    ones: luminus_rules::Arguments,
+    others: luminus_rules::Arguments,
+    bound: &mut Bound,
+) -> Stopping<Matched> {
+    let mut answer = Matched::Yes;
+    for position in 0..ones.count() {
+        let one = check.argument_at(ones, position)?;
+        let other = check.argument_at(others, position)?;
+        match check.nested(|check| matched(check, one, other, bound))? {
+            Matched::No => return Ok(Matched::No),
+            Matched::Doubt => answer = Matched::Doubt,
+            Matched::Yes => {}
+        }
+    }
+    Ok(answer)
+}
+
+/// Two values a pattern compares, by conversion: two closed values that
+/// compute to a form and differ cannot be one.
+pub(crate) fn compared(check: &mut Asking<'_>, one: Value, other: Value) -> Stopping<Matched> {
+    Ok(if check.converts_as_it_stands(one, other)? {
+        Matched::Yes
+    } else if computed(check, one)? && computed(check, other)? {
+        Matched::No
+    } else {
+        Matched::Doubt
+    })
+}
+
+/// Whether a member is a former or a constructor: two calls of two such
+/// are never one.
+pub(crate) fn data_member(
+    check: &mut Asking<'_>,
+    block: Option<&std::sync::Arc<luminus_rules::terms::Block>>,
+    member: luminus_rules::terms::Member,
+) -> bool {
+    use luminus_rules::terms::Read as _;
+    let declaration = match block {
+        Some(block) => block.declaration(member),
+        None => check.writer().declaration(member),
+    };
+    matches!(
+        declaration,
+        Some(
+            luminus_rules::terms::Declaration::Former { .. }
+                | luminus_rules::terms::Declaration::Constructor { .. }
+        )
+    )
+}
+
+/// The address of a token type, where its former has one.
+pub fn address_of(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<Value>> {
+    let Some(asked) = read(check, type_)? else {
+        return Ok(None);
+    };
+    Ok(asked.roles.address.map(|at| asked.arguments[at]))
+}
+
+/// Whether a value is closed and computes to a form at its head.
+pub fn computed(check: &mut Asking<'_>, value: Value) -> Stopping<bool> {
+    Ok(check.is_closed(value)? && !matches!(check.weak_head(value)?, Value::Neutral(_)))
+}
+
+/// What a request is answered by, and the tokens of the scope are kept
+/// by: the head their type reduces to (`language/tokens.md`, The search).
+/// A declared former, or the former of a `type`, is its member. Any other
+/// head is a value that does not reduce, a variable `P` or a spine of
+/// projections and calls such as `A.Owned`, kept by the local or the
+/// member with no body it starts from and the fields projected on the
+/// way. Two spines of one key are one head where their values convert,
+/// which the search asks of each candidate (`request.rs`, `same_head`):
+/// a call inside a spine, `F(x).Owned`, is no part of its key.
+#[derive(Clone, PartialEq, Eq, Hash)]
+pub enum Head {
+    /// The former's key: the address of its block, zero for the block in
+    /// work, and its member, as the table of instances keys it.
+    Former(luminus_names::names::Key),
+    Spine {
+        root: Rooted,
+        fields: Vec<u32>,
+    },
+}
+
+/// What a spine that does not reduce starts from.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Rooted {
+    Local(Local),
+    Member(luminus_names::names::Key),
+}
+
+/// The key of a member of a block: the address of the block, zero for the
+/// block in work, and the member.
+pub(crate) fn member_key(
+    block: Option<&std::sync::Arc<luminus_rules::terms::Block>>,
+    member: luminus_rules::terms::Member,
+) -> luminus_names::names::Key {
+    (
+        luminus_checker_state::checker::address(block).unwrap_or(0),
+        member,
+    )
+}
+
+impl Head {
+    /// The head of a declared former, a member of a block.
+    pub fn former(
+        block: Option<&std::sync::Arc<luminus_rules::terms::Block>>,
+        member: luminus_rules::terms::Member,
+    ) -> Self {
+        Self::Former(member_key(block, member))
+    }
+}
+
+impl Rooted {
+    /// A spine that starts from a member of a block.
+    pub(crate) fn member(
+        block: Option<&std::sync::Arc<luminus_rules::terms::Block>>,
+        member: luminus_rules::terms::Member,
+    ) -> Self {
+        Self::Member(member_key(block, member))
+    }
+}
+
+/// Whether a value is a variable that stands for a binder given last of
+/// a call in work, while its other arguments are walked: what the search
+/// reads there is open. O(the calls in work and what they give last).
+pub(crate) fn stands_for_last(check: &Asking<'_>, value: Value) -> bool {
+    check
+        .given_last_standing()
+        .any(|standing| standing == value)
+}
+
+/// The binders of the calls in work given last that stand in a value,
+/// through every application: a former, a constructor, and a call that
+/// does not reduce, as `append(d, done)` with `d` given last, which
+/// `is_open` reads too. O(the nodes of the value down to them).
+pub fn given_last_in(check: &mut Asking<'_>, value: Value, found: &mut Vec<Local>) -> Stopping<()> {
+    let forced = check.force(value)?;
+    if stands_for_last(check, forced) {
+        if let Value::Local(local) = forced {
+            found.push(local);
+        }
+        return Ok(());
+    }
+    let Some((_, arguments)) = check.application(forced)? else {
+        return Ok(());
+    };
+    for argument in arguments {
+        check.nested(|check| given_last_in(check, argument, found))?;
+    }
+    Ok(())
+}
+
+/// The head of a token type, as the search reads it.
+pub fn token_head(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<Head>> {
+    Ok(headed(check, type_)?.map(|headed| headed.head))
+}
+
+/// The arguments of a token type the search reads by their type.
+#[derive(Clone, Copy, Default)]
+pub struct Roles {
+    pub address: Option<usize>,
+    pub part: Option<usize>,
+    pub content: Option<usize>,
+}
+
+/// A token type read by its former.
+pub struct Asked {
+    pub head: Head,
+    /// The value of a head that is no former, which a candidate's
+    /// converts with (`same_head`).
+    pub function: Option<Value>,
+    pub arguments: Vec<Value>,
+    pub roles: Roles,
+    /// The type of each argument, as the former's binder reads it under
+    /// the arguments before it: the type a comparison of it is decided at.
+    pub types: Vec<Value>,
+}
+
+impl Asked {
+    /// What its candidates are read by: its head, and the value of a head
+    /// that is no former.
+    pub fn key(&self) -> (&Head, Option<Value>) {
+        (&self.head, self.function)
+    }
+}
+
+/// A token in hand: the local and the fields read of it to reach it, and
+/// its type.
+#[derive(Clone)]
+pub struct Held {
+    pub local: Local,
+    pub path: Vec<u32>,
+    pub type_: Value,
+}
+
+/// A token type read at its weak head: its head, the value of the head
+/// where it is no former, and the arguments of its last call.
+pub struct Headed {
+    pub(crate) head: Head,
+    pub function: Option<Value>,
+    pub arguments: Option<luminus_rules::Arguments>,
+    pub(crate) forced: Value,
+}
+
+/// How an argument a request leaves open matches a candidate's.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Matched {
+    Yes,
+    /// The two cannot be one: the candidate does not answer.
+    No,
+    /// Outside the pattern, or a comparison that waits: the candidate is
+    /// counted among those that answer, and its equation waits as any
+    /// comparison does.
+    Doubt,
+}
+
+/// A variable of the pattern an open argument is: a binder of its call
+/// given last, or an unknown.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Variable {
+    Last(Local),
+    Unknown(Unknown),
+}
+
+/// What each variable of the pattern met so far was matched with.
+pub type Bound = Vec<(Variable, Value)>;

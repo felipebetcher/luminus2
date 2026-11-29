@@ -1,0 +1,564 @@
+//! A part of the source whose walk waits on an unknown.
+//!
+//! Some steps of the walk read the head of a type: a lambda, a
+//! constructor and a tuple read the type expected of them, a field, a
+//! call and a `match` read the type of the value they take, and an order
+//! reads the type of its operands where none is known. Where that
+//! head is an unknown the step cannot go on, and nothing is wrong: a later
+//! argument, or the type expected of the call, may solve it. The step is
+//! then kept as a `Walk`, and an unknown stands for its term, so that
+//! everything after it goes on.
+//!
+//! A step waits before its rule begins, never inside it: a rule is a
+//! function on the thread's stack, and by the time it meets an unknown it
+//! cannot read it has written terms, counted uses and solved unknowns.
+//! So each step that can meet one asks first for the head it reads
+//! (`Check::waits_on`), as `match_on` asks the type of its scrutinee and
+//! the head of its value.
+//!
+//! A walk holds the step with the parts already walked, and where it
+//! stood: the scope, the environment, and the place in the log of the
+//! count of uses (`luminus_rules`, `log.rs`). Taking it up goes on from
+//! the step, so no part is walked twice and no use is counted twice; its
+//! term is the solution of the unknown that stood for it. A step that
+//! still waits when it is taken up is kept again, on the unknown it now
+//! waits on, and the first unknown is solved to the second. A comparison
+//! may have solved the unknown that stood for the term while the step
+//! waited: the term is then that value, so the two are compared, as
+//! Agda makes the term checked equal to the meta of the problem taken up
+//! and the zoo's `retryCheck` unifies them (`solved_meanwhile`).
+//!
+//! A walk hangs on the list of the unknown it waits on, as a comparison
+//! that waits does (`luminus_checker_asking`, `unify.rs`), so solving an unknown wakes what waits on
+//! it and nothing else. This is the blocked problem of Agda
+//! (`postponeTypeCheckingProblem` in `TypeChecking/MetaVars.hs`: a closure
+//! of the problem, a blocker, and an unknown for the term) and of
+//! Kovács's elaboration-zoo (`06-first-class-poly`, `retryCheck`), with
+//! the list of an attributed variable in place of a scan of what sleeps.
+//! Lean 4 keeps the syntax and checks it again from its start
+//! (`resumePostponed` in `Stopping/SyntheticMVars.lean`), which here would
+//! walk and count a part twice.
+//!
+//! A call or a `match` that waits where code runs may give a new value
+//! once it is walked, and terms are written around where it stood
+//! meanwhile. So a statement is reserved in front of the statement in
+//! work when it is kept (`in_front::reserved`, `Check::reserve`), and the
+//! part is the name of that statement: what the name is, a binding of
+//! the part or a new value, is decided when the walk is taken up, and
+//! nothing can have opened the value of an unknown that has none.
+//!
+//! A walk is taken up only between comparisons, never inside one that may
+//! be given up, so nothing undoes a walk.
+//!
+//! Where its statement ends a part that waits may choose for itself: a
+//! tuple makes its own type, and a lambda whose type is known at its head
+//! takes its binders with what is left open; where its definition ends a
+//! number is decided. What it chose is a value (`Chosen`), made once of
+//! the walk and walked by the rule of its form, which has no way to wait
+//! again on what it waited on: taken up so, a part never waits again, and
+//! the loop over the walks of a statement ends.
+//!
+//! Time: O(1) to keep a walk, O(1) to wake it, and to take it up the
+//! binders between the scope it stood in and the scope it is taken up
+//! from (`CheckerState::move_to`), nothing where it stood in a scope still
+//! open around that one. Space: one entry for each walk kept.
+
+use luminus_diagnostics::{Code, Message};
+use luminus_rules::terms::{Read as _, Unknown};
+use luminus_rules::{Expected, Refusal, Subject, Typed, Value};
+use luminus_syntax::{Children, Expression, Node, Token};
+
+use crate::expression::{call, check_against, match_on, project};
+use crate::layer::Walking;
+use crate::tuples::tuple_of_its_fields;
+use luminus_checker_report::blame::blame;
+use luminus_checker_state::checker::{Stop, Stopping};
+use luminus_checker_state::layer::Layer;
+use luminus_checker_state::unknowns::{Waiting, Waits};
+use luminus_checker_tokens::checked::checked;
+use luminus_checker_tokens::layer::ReachesTokens;
+use luminus_checker_tokens::waiting::TokensStep;
+use luminus_names::names::At;
+
+/// A step of the walk that reads the head of a type, with what it was
+/// given.
+pub(crate) enum Step<'s> {
+    /// An expression against the type expected of it.
+    Check { node: Node, expected: Expected },
+    /// A field of a value that is walked.
+    Project {
+        value: Typed,
+        subject: Subject,
+        name: Token,
+    },
+    /// A call of a function that is walked.
+    Call {
+        node: Node,
+        function: Typed,
+        subject: Subject,
+        entries: Children<'s>,
+    },
+    /// A `match` on a scrutinee that is walked: its term, its type and
+    /// its value.
+    Match {
+        node: Node,
+        scrutinee: Node,
+        branches: Children<'s>,
+        value: (Typed, Value),
+        expected: Expected,
+    },
+    /// An end of a `match` whose ends meet, which gives its value or its
+    /// tuple once the meeting is decided (`meetings.rs`).
+    Meet {
+        node: Node,
+        given: crate::meetings::Given,
+        expected: Expected,
+    },
+    /// A call of a loop, a path of its head, which is the call of the
+    /// loop's join point once the head is decided (`luminus_checker_asking`, `heads.rs`).
+    Turn {
+        node: Node,
+        head: usize,
+        path: usize,
+        entries: Children<'s>,
+        expected: Expected,
+    },
+    /// A comparison of two operands walked, one of a type that waits
+    /// (`operators.rs`, `compared`).
+    Compare {
+        node: Node,
+        relation: luminus_names::operations::Relation,
+        spelling: luminus_checker_state::operations::Spelling<'s>,
+        operands: [luminus_checker_asking::operands::Operand; 2],
+        proposition: bool,
+        expected: Expected,
+    },
+}
+
+/// A walk that waits on an unknown, kept by the walk (`Walking::keep`)
+/// and taken up where its placeholder was made: its step, a call or a
+/// `match` the name of a statement reserved in front of the one in work,
+/// since it may give a new value. O(1).
+pub(crate) fn postpone<'s>(
+    check: &mut Walking<'s>,
+    step: Step<'s>,
+    type_: Option<Expected>,
+    on: Unknown,
+    at: At,
+) -> Stopping<Typed> {
+    let in_front = match &step {
+        Step::Call { node, .. } | Step::Match { node, .. } => Some((
+            luminus_checker_tokens::in_front::as_written(check.state.statement(), *node),
+            Some(*node),
+        )),
+        Step::Check { .. }
+        | Step::Project { .. }
+        | Step::Meet { .. }
+        | Step::Turn { .. }
+        | Step::Compare { .. } => None,
+    };
+    let (typed, postponed) =
+        luminus_checker_tokens::waiting::postponed(check, (step, in_front), type_, at)?;
+    let place = check.state.place(at);
+    let index = check.keep_postponed(postponed);
+    luminus_checker_state::checker::unknowns(check)
+        .wait_walk(on, Waiting::new(Waits::Walk(index), place));
+    Ok(typed)
+}
+
+/// A step taken up: of the walk, or of the search for tokens, which the
+/// walk takes up in turn with its own (`Waits::Tokens`).
+enum Taken<'s> {
+    Walk(Step<'s>),
+    Tokens(TokensStep),
+}
+
+/// What a part that waits does for itself where its statement or its
+/// definition ends, decided once, by `chooses` or `decided`, of the walk
+/// it names, and taken up with that decision (`take_up_chosen`). Each
+/// choice is walked by the rule of its form itself, never by
+/// `check_against`, whose form may wait again: so a part taken up at an
+/// end cannot wait again on what it waited on, and the loop of the end of
+/// a statement, which takes up every walk that chooses, ends.
+pub(crate) struct Chosen {
+    kept: u32,
+    choice: Choice,
+}
+
+#[derive(Clone, Copy)]
+enum Choice {
+    /// A tuple whose type nothing gave makes its own.
+    OwnTuple,
+    /// A lambda whose type is known at its head by then: its binders are
+    /// of what is left open (`functions.rs`).
+    Lambda,
+    /// A number whose type nothing gave, where its definition ends.
+    Number,
+    /// A comparison of operands whose type nothing gave, where its
+    /// definition ends: they are numbers.
+    Compare,
+}
+
+/// Takes up a walk that chose for itself at an end, and then what that
+/// wakes (`drain`).
+pub(crate) fn take_up_chosen(check: &mut Walking<'_>, chosen: Chosen) -> Stopping<()> {
+    take_up_alone(check, chosen.kept, Some(chosen.choice))?;
+    drain(check)
+}
+
+/// Takes up what was woken, of every layer, until nothing is
+/// (`drain_since`).
+pub(crate) fn drain(check: &mut Walking<'_>) -> Stopping<()> {
+    drain_since(check, 0)
+}
+
+/// Takes up what was woken since `mark` (`Unknowns::woken_so_far`), and
+/// what that wakes, of every layer: a walk here, the rest by the layer
+/// below (`luminus_checker_tokens`, `stages.rs`, `taken_up`). Only the walk takes up a walk,
+/// at its own points: where a part is walked (`expression.rs`,
+/// `infer` and `check_against`) and where a statement, a block or a
+/// definition ends. What was woken before `mark` is left to whoever is
+/// taking it up further out. A walk taken up drains all that is woken
+/// once it is done (the mark goes back to the first woken), so from the
+/// first one on, the loop reads from the first woken: one loop, and no
+/// level of the stack for each walk taken up. Where the run holds what is
+/// woken to the end of the statement, nothing is taken up here.
+/// O(the steps taken up) beside what each costs.
+pub(crate) fn drain_since(check: &mut Walking<'_>, mark: usize) -> Stopping<()> {
+    let woken = check.limits().tuning.woken;
+    if luminus_checker_state::checker::unknowns(check).holds_woken(woken) {
+        return Ok(());
+    }
+    let mut mark = mark;
+    while let Some(kept) = luminus_checker_state::unknowns::next_ready(
+        check,
+        mark,
+        woken,
+        luminus_checker_state::unknowns::TakenUpBy::Walk,
+    ) {
+        match luminus_checker_state::checker::step(check, kept).what {
+            // A walk taken up may solve what wakes the next, which is
+            // taken up after it, before anything woken earlier.
+            Waits::Walk(_) | Waits::Tokens(_) => {
+                check.nested(|check| take_up_alone(check, kept, None))?;
+                mark = 0;
+            }
+            _ => luminus_checker_tokens::stages::taken_up(check, kept)?,
+        }
+    }
+    Ok(())
+}
+
+/// A part walked ends: what its walk woke since `mark` is taken up, held
+/// or not, as at the end of a statement, so whoever reads its value next
+/// reads no part of it still open that could go on. A `match` that read
+/// an operand still open would wait, and one taken up after the loop
+/// around it went on no longer stands in that loop.
+pub(crate) fn part_ends(check: &mut Walking<'_>, mark: usize) -> Stopping<()> {
+    luminus_checker_asking::unify::at_an_end(check, |check| drain_since(check, mark))
+}
+
+/// Takes up a walk: its step goes on where it stood, or what it chose at
+/// an end is walked, and its term solves the unknown that stood for it.
+fn take_up_alone(check: &mut Walking<'_>, kept: u32, chosen: Option<Choice>) -> Stopping<()> {
+    let waiting = luminus_checker_state::checker::unknowns(check).step_mut(kept);
+    let at = waiting.place.at;
+    let what = match waiting.what {
+        Waits::Walk(index) => Waits::Walk(index),
+        Waits::Tokens(index) => Waits::Tokens(index),
+        _ => return Ok(()),
+    };
+    waiting.what = Waits::Done;
+    let walk = match what {
+        Waits::Walk(index) => check
+            .take_postponed(index)
+            .map(|kept| kept.map(Taken::Walk)),
+        Waits::Tokens(index) => check
+            .tokens()
+            .take_postponed(index)
+            .map(|kept| kept.map(Taken::Tokens)),
+        _ => None,
+    };
+    let Some(walk) = walk else {
+        return Err(Stop::Refusal(luminus_rules::Wrong::Malformed.into()));
+    };
+    // A call of a loop ends its path: no statement binds what it gives.
+    let jump = matches!(walk.step, Taken::Walk(Step::Turn { .. }));
+
+    // Terms were written around where the walk stood: nothing is bound
+    // in front from it. What the branches around it learned is in force
+    // again, as the rules kept it with the placeholder and the walk.
+    let there = (
+        walk.placeholder,
+        luminus_checker_state::checker::Parts::Kept,
+    );
+    let resumed = luminus_checker_state::checker::where_entry_stands(check, there, |check| {
+        let later = &walk.later;
+        luminus_rules::Typing::resumed(check, later, walk.step, |check, step| {
+            // Moves are found where their request stood: the search
+            // reads the path to there.
+            let stood = matches!(step, Taken::Tokens(TokensStep::Moves(_)))
+                .then(|| luminus_checker_state::path_index::stand_at(check, Some(later)));
+            let outcome = crate::front::closed(check, |check| match chosen {
+                None => step.go_on(check),
+                Some(choice) => step.chosen(check, choice),
+            })
+            .map(|typed| check.taken_up(typed));
+            if let Some(stood) = stood {
+                luminus_checker_state::path_index::stand_back(check, stood);
+            }
+            outcome
+        })
+    });
+    let (outcome, gave) = match resumed.and_then(|resumed| resumed) {
+        Ok(resumed) => resumed,
+        Err(wrong) => return Err(blame(check, wrong.into(), at)),
+    };
+
+    let typed = outcome.map_err(|stop| blame(check, stop, at))?;
+    // What a statement reserved in front binds is decided now: its
+    // sequence, and the functions around it, leaned on it until then.
+    let reserved = walk.reservation.is_some();
+    let raised = gave.verdict();
+    let gave = match walk.reservation {
+        Some(reservation) => crate::front::settle(check, reservation, &gave).map(|()| None)?,
+        None => Some(gave),
+    };
+    if !reserved && !jump && raised != luminus_rules::Verdict::Term {
+        // The call gives a new value: the statement that binds it must
+        // know before its name is bound.
+        if walk.statement.is_some()
+            && check
+                .token_frames()
+                .last::<luminus_checker_tokens::in_front::OpenStatement>()
+                .map(|open| open.0)
+                == walk.statement
+        {
+            if let Some(gave) = gave {
+                check.walk_gives(gave)?;
+            }
+        } else if walk.statement.is_some() {
+            return Err(check.state.error_found_by(
+                Code::CannotInfer,
+                "syntax.md#application",
+                at,
+                Message::new(
+                    "the type of what is called here was not known when its statement ended, and the call takes or gives a value used once: write the type",
+                ),
+            ));
+        }
+    }
+    // The part is written where the walk stood, under what its branches
+    // learned: a function or a tuple is bound with its type, written
+    // there (`luminus_rules`, `fill_unknown`), and its type is fitted to
+    // the placeholder's, as the step that waited would have.
+    let filled = luminus_rules::Typing::in_scope_of(check, walk.placeholder, |check| {
+        if check.writer().solution(walk.placeholder).is_some() {
+            solved_meanwhile(check, walk.placeholder, typed, at)
+        } else {
+            check
+                .fill_unknown(walk.placeholder, typed)
+                .map_err(Stop::Refusal)
+                .and_then(|fitted| luminus_checker_asking::unify::fitted_at(check, fitted, at))
+        }
+    });
+    filled.map_err(|wrong| blame(check, wrong.into(), at))?
+}
+
+/// The part a walk gave, where a comparison solved the unknown that
+/// stood for it while the step waited: the part is of the unknown's type
+/// (`unify::fits`), and is its value, which the rules compare with the
+/// solution as they give the part up (`Check::given_for_solved`), what
+/// either comparison leaves blocked owed and kept to be asked again. The
+/// part's events stand where the walk stood (`Check::taken_up`), and its
+/// term is the unknown's value. O(the two comparisons).
+fn solved_meanwhile(
+    check: &mut Walking<'_>,
+    placeholder: Unknown,
+    typed: Typed,
+    at: At,
+) -> Stopping<()> {
+    let Some(type_) = check.entry_type(placeholder) else {
+        return Err(Stop::Refusal(luminus_rules::Wrong::Malformed.into()));
+    };
+    luminus_checker_asking::woken::fits(check, typed.type_(), type_, at)?;
+    match check.given_for_solved(placeholder, typed) {
+        Ok(fitted) => luminus_checker_asking::unify::fitted_at(check, fitted, at),
+        Err(Refusal::Differs(wrong, differ)) if Refusal::Wrong(wrong).is_mismatch() => {
+            Err(luminus_checker_report::printer::mismatch(
+                check,
+                differ.found,
+                differ.expected,
+                "theory.md#conversion-and-equality",
+                at,
+            ))
+        }
+        Err(refusal) => Err(blame(check, Stop::Refusal(refusal), at)),
+    }
+}
+
+impl<'s> Step<'s> {
+    /// Walks what the step chose at an end (`Chosen`): the rule of its
+    /// form, which does not wait on the type it waited on.
+    fn chosen(self, check: &mut Walking<'s>, choice: Choice) -> Stopping<Typed> {
+        let statement = check.state.statement();
+        match (self, choice) {
+            (Self::Check { node, expected }, Choice::OwnTuple) => {
+                let Expression::Tuple { entries } = statement.expression(node) else {
+                    return Err(luminus_rules::Wrong::Malformed.into());
+                };
+                let typed = tuple_of_its_fields(check, node, entries)?;
+                checked(check, node, typed, expected)
+            }
+            (Self::Check { node, expected }, Choice::Lambda) => {
+                let Expression::Lambda { parameters, body } = statement.expression(node) else {
+                    return Err(luminus_rules::Wrong::Malformed.into());
+                };
+                crate::expression::walked_lambda(check, node, parameters, body, expected)
+            }
+            (Self::Check { node, expected }, Choice::Number) => {
+                let Expression::Number(token) = statement.expression(node) else {
+                    return Err(luminus_rules::Wrong::Malformed.into());
+                };
+                crate::literals::number(check, node, token, Some(expected), true)
+            }
+            (
+                Self::Compare {
+                    node,
+                    relation,
+                    spelling,
+                    operands,
+                    proposition,
+                    expected,
+                },
+                Choice::Compare,
+            ) => {
+                let typed = crate::operators::compared(
+                    check,
+                    node,
+                    relation,
+                    spelling,
+                    operands,
+                    proposition,
+                    true,
+                )?;
+                checked(check, node, typed, expected)
+            }
+            _ => Err(luminus_rules::Wrong::Malformed.into()),
+        }
+    }
+
+    /// Goes on with the step: its part, of the type it finds where it
+    /// was given none.
+    fn go_on(self, check: &mut Walking<'s>) -> Stopping<Typed> {
+        match self {
+            Self::Check { node, expected } => check_against(check, node, expected),
+            Self::Project {
+                value,
+                subject,
+                name,
+            } => project(check, value, subject, name),
+            Self::Call {
+                node,
+                function,
+                subject,
+                entries,
+            } => call(check, node, function, subject, entries),
+            Self::Match {
+                node,
+                scrutinee,
+                branches,
+                value,
+                expected,
+            } => match_on(check, node, scrutinee, branches, value, expected),
+            Self::Meet {
+                node,
+                given,
+                expected,
+            } => crate::meetings::give(check, node, given, expected),
+            Self::Turn {
+                node,
+                head,
+                path,
+                entries,
+                expected,
+            } => crate::loops::turned(check, node, (head, path, Some(entries)), expected),
+            Self::Compare {
+                node,
+                relation,
+                spelling,
+                operands,
+                proposition,
+                expected,
+            } => {
+                let typed = crate::operators::compared(
+                    check,
+                    node,
+                    relation,
+                    spelling,
+                    operands,
+                    proposition,
+                    false,
+                )?;
+                checked(check, node, typed, expected)
+            }
+        }
+    }
+}
+
+impl<'s> Taken<'s> {
+    fn chosen(self, check: &mut Walking<'s>, choice: Choice) -> Stopping<Typed> {
+        match self {
+            Self::Walk(step) => step.chosen(check, choice),
+            Self::Tokens(_) => Err(luminus_rules::Wrong::Malformed.into()),
+        }
+    }
+
+    fn go_on(self, check: &mut Walking<'s>) -> Stopping<Typed> {
+        match self {
+            Self::Walk(step) => step.go_on(check),
+            Self::Tokens(step) => step.go_on(check),
+        }
+    }
+}
+
+/// What a part that waits chooses for itself where the end of its
+/// statement comes: a tuple whose type nothing gave makes its own, and a
+/// lambda whose type is known at its head by then, a function type,
+/// takes its binders from it with what is left open (`functions.rs`).
+/// Any other waits on.
+pub(crate) fn chooses(check: &mut Walking<'_>, kept: u32) -> Stopping<Option<Chosen>> {
+    let Waits::Walk(index) = luminus_checker_state::checker::step(check, kept).what else {
+        return Ok(None);
+    };
+    let Some(&Step::Check { node, expected }) = check.postponed(index).map(|walk| &walk.step)
+    else {
+        return Ok(None);
+    };
+    let waits = check.waits_on(expected.type_())?.is_some();
+    let choice = match check.state.statement().expression(node) {
+        Expression::Tuple { .. } if waits => Choice::OwnTuple,
+        Expression::Lambda { .. } if !waits => Choice::Lambda,
+        _ => return Ok(None),
+    };
+    Ok(Some(Chosen { kept, choice }))
+}
+
+/// What a part that waits chooses for itself where its definition ends: a
+/// number whose type nothing gave is decided, and so is a comparison of
+/// operands whose type nothing gave, which compares numbers
+/// (`language/values.md`, Literals).
+pub(crate) fn decided(check: &Walking<'_>, kept: u32) -> Option<Chosen> {
+    let Waits::Walk(index) = luminus_checker_state::checker::step(check, kept).what else {
+        return None;
+    };
+    let choice = match &check.postponed(index)?.step {
+        Step::Check { node, .. } => match check.state.statement().expression(*node) {
+            Expression::Number(_) => Choice::Number,
+            _ => return None,
+        },
+        Step::Compare { .. } => Choice::Compare,
+        _ => return None,
+    };
+    Some(Chosen { kept, choice })
+}

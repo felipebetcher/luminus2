@@ -9,6 +9,11 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+luminus_checker_state = { workspace = true }
+luminus_checker_report = { workspace = true }
+luminus_checker_asking = { workspace = true }
+luminus_checker_search = { workspace = true }
+luminus_checker_tokens = { workspace = true }
 luminus_names = { workspace = true }
 luminus_syntax = { workspace = true }
 luminus_levels = { workspace = true }

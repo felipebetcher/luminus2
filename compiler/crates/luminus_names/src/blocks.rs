@@ -187,7 +187,7 @@ pub struct Uses<'s> {
     /// take an address (`language/memory.md`, A local with an address):
     /// fields, then `.pointer` or an index. Whether one goes through a
     /// `Pointer`, and so takes no address of the binder, is told by the
-    /// types where the binder is bound (`luminus_checker`, `walk/places.rs`, `has_cell`).
+    /// types where the binder is bound (`luminus_checker`, `places.rs`, `has_cell`).
     pub addressed: Map<Token, Vec<Addressing>>,
 }
 

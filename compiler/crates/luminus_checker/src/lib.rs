@@ -1,14 +1,45 @@
 //! The source into terms: each block of a file checked_block by running the
 //! rules with unknowns, and admitted by what that check kept.
 
-mod asking;
-mod report;
-mod search;
-mod state;
-mod tokens;
-mod walk;
+pub(crate) mod arrays;
+pub(crate) mod call;
+pub(crate) mod casts;
+pub(crate) mod cells;
+pub(crate) mod constructors;
+pub(crate) mod decide;
+pub(crate) mod definition;
+pub(crate) mod ends;
+pub(crate) mod environment;
+pub(crate) mod expected_types;
+pub(crate) mod expression;
+pub(crate) mod front;
+pub(crate) mod functions;
+pub(crate) mod labels;
+pub(crate) mod layer;
+pub(crate) mod literals;
+pub(crate) mod local;
+pub(crate) mod logs_declared;
+pub(crate) mod loop_heads;
+pub(crate) mod loops;
+pub(crate) mod measure;
+pub(crate) mod meetings;
+pub(crate) mod operators;
+pub(crate) mod paths;
+pub(crate) mod places;
+pub(crate) mod records;
+pub(crate) mod refreezing;
+pub(crate) mod root_module;
+pub(crate) mod rows;
+pub(crate) mod signatures;
+pub(crate) mod some;
+pub(crate) mod starts;
+pub(crate) mod statements;
+pub(crate) mod steps;
+pub(crate) mod tags;
+pub(crate) mod tuples;
+pub(crate) mod writes;
 
-pub use report::printer::dump_core;
-pub use walk::definition::{check_block, shape_key_of};
-pub use walk::root_module::MAIN;
-pub use walk::starts::is_start;
+pub use definition::{check_block, shape_key_of};
+pub use luminus_checker_report::printer::dump_core;
+pub use root_module::MAIN;
+pub use starts::is_start;
