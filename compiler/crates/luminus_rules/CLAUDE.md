@@ -658,7 +658,7 @@ The block in work is the check's writer (`Check::work`).
   holds some gives a part that carries it (`Typed::holding`); a call,
   a field, a constructor, a tuple, the branches of a `match`, the other
   branches of a statement that takes a value apart, to the end of its
-  sequence (`take_ends`), and the end of a sequence pass it on, a binding passes on what is under a field
+  sequence (`take_ends`), and the end of a sequence pass it on, a binding passes on all the value holds
   and takes what the value is whole as a mention, and whoever takes the part
   says where it stood: the value of the definition logs the places, an
   argument of a former stands, and anywhere else it is a mention, which

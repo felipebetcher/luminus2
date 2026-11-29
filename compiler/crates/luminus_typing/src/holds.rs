@@ -15,9 +15,8 @@
 //! gives a part that carries it (`Holding`); a call of it gives its
 //! result, and a projection of a field narrows the path, or drops it
 //! where no path stated passes the field. A binding gives its name what
-//! the value holds under its fields, and what the value is whole, a
-//! function that may not end, is a mention where the binding stands
-//! (`holds_bound`). Whoever takes the part says
+//! the value holds, and what the value is whole, a function that may not
+//! end, is also a mention where the binding stands (`holds_bound`). Whoever takes the part says
 //! where it stands: a field of what the definition in work holds logs
 //! the path there through the definition mentioned; an argument of a
 //! former stands; anywhere else the part is a mention of all it holds,
@@ -129,10 +128,8 @@ enum Step {
     Field(u32, TakenAt),
     /// It was called.
     Called(TakenAt),
-    /// It was bound to a name, which holds what is under its fields.
-    Under,
     /// It was bound to a name: what it is whole is a mention where the
-    /// binding stands.
+    /// binding stands, and the name holds all it holds.
     Whole,
 }
 
@@ -581,8 +578,7 @@ impl<'s> Typing<'s> {
             holding = match step {
                 Step::Field(field, taken) => self.field_holds_at(holding, field, &taken)?,
                 Step::Called(taken) => self.call_holds_at(holding, &taken)?,
-                Step::Under => holding.and_then(|holding| self.split_bound(*holding).1),
-                Step::Whole => holding.and_then(|holding| self.split_bound(*holding).0),
+                Step::Whole => holding.and_then(|holding| self.whole_bound(*holding)),
             };
         }
         for field in pending.at.iter().rev() {
@@ -819,31 +815,31 @@ impl<'s> Typing<'s> {
 }
 
 impl<'s> Typing<'s> {
-    /// A part bound to a name. What it holds in its fields is the
-    /// name's, and stands where the name is taken, as the value of a
-    /// binding is read where its name is ("followed through the values
-    /// that hold it"). What it is whole, a function that may not end or
-    /// a value that does not end, is a mention where the binding stands:
-    /// a mention is enough, and a local holds no field it is under.
+    /// A part bound to a name. What it holds is the name's, and stands
+    /// where the name is taken, as the value of a binding is read where
+    /// its name is (`language/syntax.md`, In a record: a binding is
+    /// transparent). What it is whole, a function that may not end or a
+    /// value that does not end, is also a mention where the binding
+    /// stands: a mention is enough, so the binding of it is one, and the
+    /// name given where code has to end is one again.
     pub(crate) fn holds_bound(&mut self, part: &mut Typed) -> Result<Option<Box<Holding>>, Wrong> {
         let Some(holding) = part.holding_taken() else {
             return Ok(None);
         };
         let pending = holding.pending.iter().any(|pending| pending.at.is_empty());
         let taken = self.taken_here(pending);
-        let (whole, under) = self.split_bound(*holding);
-        if let Some(whole) = whole {
+        let name = holding.clone();
+        if let Some(whole) = self.whole_bound(*holding) {
             self.holding_taken_at(*whole, Taking::Taken(None), &taken)?;
         }
-        Ok(under)
+        Ok(Some(name))
     }
 
-    /// What a value bound to a name holds, as what it is whole, a mention
-    /// where the binding stands, and what is under its fields, the
-    /// name's. Of a part walked later, that is known once the walk gives
-    /// it, so each side keeps it with the step that takes its side.
-    fn split_bound(&mut self, holding: Holding) -> (Option<Box<Holding>>, Option<Box<Holding>>) {
-        let (mut whole, mut under) = (Holding::default(), Holding::default());
+    /// What a value bound to a name is whole, a mention where the binding
+    /// stands. Of a part walked later, that is known once the walk gives
+    /// it, so it is kept with the step that takes it (`Step::Whole`).
+    fn whole_bound(&mut self, holding: Holding) -> Option<Box<Holding>> {
+        let mut whole = Holding::default();
         for place in holding.places {
             let is_whole = place.at.is_empty()
                 && (!place.applied
@@ -851,24 +847,17 @@ impl<'s> Typing<'s> {
                         && self.evaluating(|machine, work| {
                             machine.below(work, (place.global, &place.path), &Candidates::default())
                         }) == Below::Whole));
-            match is_whole {
-                true => whole.places.push(place),
-                false => under.places.push(place),
+            if is_whole {
+                whole.places.push(place);
             }
         }
-        for pending in holding.pending {
+        for mut pending in holding.pending {
             if pending.at.is_empty() {
-                let mut wholly = pending.clone();
-                wholly.steps.push(Step::Whole);
-                whole.pending.push(wholly);
-                let mut partly = pending;
-                partly.steps.push(Step::Under);
-                under.pending.push(partly);
-            } else {
-                under.pending.push(pending);
+                pending.steps.push(Step::Whole);
+                whole.pending.push(pending);
             }
         }
-        (whole.boxed(), under.boxed())
+        whole.boxed()
     }
 
     /// Gives a binding what its value held.

@@ -1401,8 +1401,11 @@ what a call they give back holds.
   `make = function (x: u64) -> Ops { .Ops(forge = forge, size = x) }`,
   `make(x).size` stands there and `make(x).forge` does not.
 - Where it runs, a call through such a field is a call of what may not end.
-- A binding is transparent: a local bound to such a record holds what
-  the record holds, and is read as the record where it is mentioned.
+- A binding is transparent: a local bound to such a record, or to a
+  function that may not end, holds what the value holds, and is read as
+  the value where it is mentioned. So `f = wait;` is a mention where it
+  stands, and `f` given to a key or to a binder whose type calls through
+  it is LUS5003, as `wait` given there is.
 - A field declared of a function type that runs and takes or gives a value
   used once counts for none of this: a call through it is no term and never
   stands where code has to end. The type is read as the constructor
