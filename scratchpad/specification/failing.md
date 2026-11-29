@@ -24,8 +24,16 @@ what the compiler says, and where the defect is judged to be. Run one with
   whose type reads `T`.
 - `literals/nan_in_a_constant.lus`. memory.md, Floats: an operation on
   literals whose outcome is `.Nan` is stuck in a `constant`, LUS2029. The
-  compiler computes `constant 0.0 / 0.0`. Defect: `luminus_values`, the
-  floats the checker evaluates.
+  compiler says nothing. Nothing computes the quotient: `float_by_equation`
+  is never reached, and `float_of_bits` is the one maker of a float
+  literal. The constant is never judged: of the four constants entered at
+  the spots of `constant 0.0 / 0.0` (`enter_constant`, none erased), the
+  replay (`replay/closed.rs`, `constant_whole`) is given the precision key
+  of the instance (an unknown solved to `.Double`), the literal `0.0`, and
+  a function value, and never the value of the binding the checker writes,
+  `constant 0.0 / 0.0 = float_quotient(...)`. Defect: what is given to
+  `constant_ends` for that binding (`luminus_typing`, `forms.rs`,
+  `call.rs`, or the checker that gives it the part), not the floats.
 - `modules/tokens`, `vault_spent`. tokens.md, Opening: a value that holds
   tokens is opened for a request only where its constructor is visible;
   elsewhere the request is LUS4022. The compiler says LUS4018
