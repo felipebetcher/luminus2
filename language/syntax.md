@@ -1019,7 +1019,8 @@ branch, and the branches agree.
 
 A `match` with no branches agrees with any usage and any tokens: control
 never gets past it. A branch that ends in one is a path like any other up to
-there, and only what it leaves unused at that point is excused. A `match`
+there, and only what it leaves unused at that point is excused, what is left
+of a value that ended the path before it among it (below). A `match`
 whose every branch never returns excuses what all of them leave, and the
 tokens they took are owed to no one.
 
@@ -1033,7 +1034,10 @@ it asks that no token answers is owed to no one, and the values used once,
 tokens and cells of locals in scope there are excused. The end of a path is
 the last expression of a block, of a branch, of a branch after `else`, and an
 exit of a loop ([`loop`](values.md#loop)). Elsewhere such a value is held at
-its class: `exit(status = 1);` drops a value used once (LUS4001).
+its class: `exit(status = 1);` drops a value used once (LUS4001), and a
+record bound by a pattern that holds such a field is LUS4001 where the block
+ends with a field used once left unused. A `match` none of whose branches
+returns, after it, excuses what is left of it, as of any other value.
 
 **A `match` on an address.** `match p { ... }` with `p: Pointer(T)` takes
 apart the value in the cell at `p` where it lies. `T` is a `type` (LUS2013

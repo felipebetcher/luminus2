@@ -169,7 +169,8 @@ struct Binder {
     held: Held,
     /// Whether it ended the path it was bound on: its type has no
     /// constructor that can be built, and it is the one value the end of
-    /// that path does not excuse.
+    /// that path does not excuse, until a `match` none of whose branches
+    /// returns does (`Paths::excused`).
     ends: bool,
     /// How many functions stood around it.
     depth: u32,
@@ -236,6 +237,10 @@ struct Paths {
     match_number: u32,
     /// Whether control never gets past this point of the path.
     never_returns: bool,
+    /// The binders that ended the path they were bound on (`Binder::ends`),
+    /// in the order bound: a `match` none of whose branches returns
+    /// excuses those of its function.
+    ending: Vec<u32>,
     /// Whether no path of the function that ended last got to its end.
     function_never_returned: bool,
     /// The join points no path of whose function gets to its end.
@@ -261,6 +266,7 @@ impl Paths {
             matches: Vec::new(),
             match_number: 0,
             never_returns: false,
+            ending: Vec::new(),
             function_never_returned: false,
             never_ending: Set::default(),
             constant: None,
@@ -277,6 +283,22 @@ impl Paths {
             .map(|entered| entered.at)
             .find(|at| !matches!(at, At::Project { .. }))
             .unwrap_or(At::Once { tracked: false })
+    }
+
+    /// A `match` none of whose branches returns excuses what the path
+    /// leaves unused there (`language/syntax.md`, `match`, Usage): the
+    /// value that ended the path before it among it, whose class held it
+    /// till then. Each binder is excused once: O(1) amortized.
+    fn excused(&mut self) {
+        let depth = self.functions.len() as u32;
+        while let Some(&binder) = self.ending.last() {
+            let binder = &mut self.binders[binder as usize];
+            if binder.depth < depth {
+                break;
+            }
+            binder.ends = false;
+            self.ending.pop();
+        }
     }
 
     fn enter(&mut self, at: At, event: usize) {
@@ -900,6 +922,9 @@ impl<'s> Counting<'s> {
                 let ends = never && !paths.never_returns;
                 paths.never_returns |= never;
                 let binder = paths.binders.len() as u32;
+                if ends {
+                    paths.ending.push(binder);
+                }
                 paths.binders.push(Binder {
                     local,
                     held,
@@ -1079,6 +1104,9 @@ impl<'s> Counting<'s> {
                 let paths = &mut replay.paths;
                 let ended = paths.matches.pop().ok_or(Wrong::Malformed)?;
                 paths.never_returns = ended.returning == 0 || ended.never_returns;
+                if ended.returning == 0 {
+                    paths.excused();
+                }
                 each!(replay, branches_end(&ended));
             }
             Event::Oblige(obligation, place) => {

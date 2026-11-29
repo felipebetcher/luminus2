@@ -198,8 +198,8 @@ what the compiler says, and where the defect is judged to be. Run one with
 
 Every file of `library/` and `examples/` is a program of the suite
 (`tests/CLAUDE.md`, The library and the examples), named by its folder,
-`library/mutex.lus`; an example is built. Of 49, 24 fail: 96 errors and
-warnings stand in their own files, 23 in 14 examples and 73 in 10 files
+`library/mutex.lus`; an example is built. Of 49, 24 fail: 93 errors and
+warnings stand in their own files, 23 in 14 examples and 70 in 10 files
 of the library. A program also says the errors of a module it reaches:
 the 20 of `logical.lus` at `arc`, `mutex`, `arc_shared`, `mutex_counter`
 and `slots`, and those of `rounding.lus` at `error`. Each error was read
@@ -270,10 +270,6 @@ on its own. A class names the program that shows it alone.
   syntax.md, Functions, A lambda's environment.
   `concurrency/content_found_by_fill.lus`. `luminus_checker_tokens`, the
   `Kept` of a call: it is not made of the tokens the body's result finds.
-- **3. A `match` with no branch at the end of a branch leaves a token.**
-  `mutex.lus` 497, `arc.lus` 759 (behind LUS2002) and 1090, LUS4001:
-  syntax.md, `match`, a `match` with no branches agrees with any tokens.
-  The small programs written pass; not reduced.
 - **2. A field `Filled` of a field before it.** `stream.lus` 30, 142,
   LUS9003 "Malformed" at the declaration of `Stream` and `Held`.
   `memory/filled_in_a_field.lus`. `luminus_checker`, the declaration of a
