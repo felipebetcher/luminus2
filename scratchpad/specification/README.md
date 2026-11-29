@@ -43,3 +43,17 @@ writes the programs the map lacks.
   of uses, the arithmetic or termination, which the suite already
   crosses most.
 
+  Second round, on the two places the first round found its defects of
+  soundness. Its brief was then narrowed to them: the hunt in the rest
+  goes to a session of its own.
+
+  | Guarantee or part | Tried | Defect | What |
+  |---|---|---|---|
+  | Nothing proves `Empty`: two types of one former, quotients, unification | 12 | 1 | `Equal` of two types of one former whose sort is a `max` of two fields, `Pair(A, B)` or `Equivalent`, was LUS2006 (fixed, 241f4075c); the rows now hold indices and relations (9a07d620d) |
+  | No token lost or used twice: the checker's memory and constants | 14 | 4 | a tracked function gave the checker's `Heap` to code; a call through a checker function value the program holds was accepted though nothing computes it (both 6b4b80800); a key of a type used once, and a generic key at a used-once instance, copied the value into every call (20e5b7c6d, bd5e0df39) |
+
+  Of 26 programs, 5 showed a defect, 3 of them of soundness: one in
+  nine. All three where the checker's computation meets code that runs,
+  none in `Equal`, whose structure the first round's three had already
+  shown wrong and this round replaced.
+
