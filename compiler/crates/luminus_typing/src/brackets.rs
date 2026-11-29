@@ -137,6 +137,7 @@ impl<'s> Typing<'s> {
         if taken.is_ok()
             && let Ok(computed) = self.value(value)
         {
+            self.definition_computed(computed);
             self.constant_ends(entry, computed, type_);
         }
         self.leave();

@@ -300,8 +300,14 @@ pub trait CountingForRules<'s> {
     fn may_not_end_here(&mut self) {
         CountingForRules::counting_for_rules_mut(self).may_not_end_here()
     }
+    fn capture_narrowed(&mut self, since: crate::log::Raised, type_: Value) {
+        CountingForRules::counting_for_rules_mut(self).capture_narrowed(since, type_)
+    }
     fn static_mentioned(&mut self) {
         CountingForRules::counting_for_rules_mut(self).static_mentioned()
+    }
+    fn definition_computed(&mut self, value: Value) {
+        CountingForRules::counting_for_rules_mut(self).definition_computed(value)
     }
     fn unbounded_owes(&mut self) {
         CountingForRules::counting_for_rules_mut(self).unbounded_owes()

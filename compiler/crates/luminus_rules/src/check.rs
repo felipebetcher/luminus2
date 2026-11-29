@@ -34,8 +34,15 @@ impl<'s> Check<'s> {
     /// region, emptied first. It keeps each fact about levels the rules
     /// ask, with whoever finds the ranks, and the block states the
     /// levels it kept where it is admitted (`ends.rs`, `Judged::admit`).
-    pub fn new(region: Region, limits: Limits, ranks: impl Ranks + 'static) -> Self {
-        Self::over(Work::new(region, limits), ranks)
+    /// What is in force for the block, the rules of computation and the
+    /// rows the library answers, is part of every question it asks.
+    pub fn new(
+        region: Region,
+        limits: Limits,
+        ranks: impl Ranks + 'static,
+        in_force: luminus_work::rules_in_force::InForceForBlock<'s>,
+    ) -> Self {
+        Self::over(Work::new(region, limits, in_force), ranks)
     }
 
     /// A check of a block in work that only the rules make

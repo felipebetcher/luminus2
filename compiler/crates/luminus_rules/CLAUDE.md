@@ -1331,8 +1331,9 @@ The block in work is the check's writer (`Check::work`).
   left sides on it, with a tree of its own for the rules with a condition,
   which no conversion reads, and the statuses each rule of the file ends
   under (`Rules::statuses`). `InForce` is the rules in force for the
-  block in work, data its driver gives the check before a rule runs
-  (`Check::rules_in_force`): the rules of the file, and the rules of the
+  block in work, which the check is made with beside the rows the
+  library answers (`InForceForBlock`, `Check::new`), so no question is
+  asked without them: the rules of the file, and the rules of the
   module of each block of another file by the address of the block,
   since a rule is stated in the file of its head. `computation.rs` reads a stuck call
   by one: `Check::weak_head` and conversion share the step, which asks

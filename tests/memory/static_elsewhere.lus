@@ -1,6 +1,7 @@
 // values.md, `memory.static`: a cell of static memory stands only as the
 // whole value of a definition at the top level; anywhere else, called or
-// not, it is LUS2029, in a lambda as in a body.
+// not, it is LUS2029, in a lambda as in a body, once for each mention,
+// whether the checker computes it there or not.
 (Pointer, static) = std.memory;
 in_a_lambda = function (n: u8) -> u8 {
     make = function (m: u8) -> u8 {
@@ -13,3 +14,15 @@ named = function (n: u8) -> u8 {
     f: function (T: linear Type, value: constant T) -> constant Pointer(T) = static; //~ ERROR LUS2029
     n
 };
+// The checker computes a `constant`, and is stuck at the cell where the
+// mention is refused: the one cause is said once.
+in_a_constant = function (n: u8) -> u8 {
+    p = constant static(T = u8, value = 0); //~ ERROR LUS2029
+    n
+};
+// At the top level the checker runs the lambda it is given.
+apply = function (f: function (n: u8) -> constant Pointer(u8), n: u8) -> constant Pointer(u8) { f(n = n) };
+through_a_lambda = apply(f = function (n: u8) -> constant Pointer(u8) { static(T = u8, value = n) }, n = 0); //~ ERROR LUS2029
+under_a_constructor = Option(Pointer(u8)).Some(value = static(T = u8, value = 0)); //~ ERROR LUS2029
+typed_alias: function (T: linear Type, value: constant T) -> constant Pointer(T) = static; //~ ERROR LUS2029
+in_a_type: Equal(static(T = u8, value = 0), static(T = u8, value = 0)) = .Reflexivity; //~ ERROR LUS2029 //~ ERROR LUS2029

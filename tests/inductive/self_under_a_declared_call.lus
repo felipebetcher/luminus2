@@ -1,0 +1,9 @@
+// syntax.md, Inductive types, Under a `match` that does not reduce: a
+// `match` on what a declared function gives waits as one on a variable
+// does, so `Self` may stand in its branches where each is strictly
+// positive, under a function type's result too; in a binder's type it is
+// LUS5004.
+Kind = type { A, B };
+external pick: function (n: u64) -> Kind;
+Tree = type { (n: u64, next: function (k: u64) -> match pick(n) { .A { Self } .B { List(Self) } }) }; //~ RULE syntax.md#inductive-types/positivity
+Wrong = type { (n: u64, x: match pick(n) { .A { function (s: u64) -> u64 } .B { function (s: Self) -> u64 } }) }; //~ ERROR LUS5004

@@ -291,6 +291,18 @@ impl<'s> Counting<'s> {
             _ => return Ok(()),
         };
         if let Some(stuck) = self.stuck_at(value, Some(type_))? {
+            // A call of the static cell where a mention of it was refused
+            // rests on that refusal (`static_mentioned`).
+            if let StuckAt::Call(call) = stuck
+                && self.static_cell(call) == Some(true)
+                && self
+                    .count
+                    .faults
+                    .iter()
+                    .any(|fault| fault.kind == FaultKind::StaticElsewhere)
+            {
+                return Ok(());
+            }
             let (local, kind) = match stuck {
                 StuckAt::Local(local) => (Some(local), FaultKind::Stuck),
                 StuckAt::Path(_) => (None, FaultKind::UndecidedPath),

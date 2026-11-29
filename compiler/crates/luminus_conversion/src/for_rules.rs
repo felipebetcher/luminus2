@@ -53,7 +53,6 @@ use luminus_terms::{Member, Target};
 use luminus_values::levels::{Found, Level};
 use luminus_values::numbers::Layer;
 use luminus_work::layer::Work;
-use luminus_work::rules_in_force::InForce;
 use luminus_work::run::Refusal;
 use luminus_work::run::Rule;
 use luminus_work::run::Wrong;
@@ -366,9 +365,6 @@ pub trait ConvertingForRules<'s> {
         reads: Option<luminus_values::answers::Reads>,
     ) {
         ConvertingForRules::converting_for_rules_mut(self).keep_type(key, type_, reads)
-    }
-    fn rules_of_computation(&self) -> InForce<'s> {
-        ConvertingForRules::converting_for_rules(self).rules_of_computation()
     }
 
     // layout.rs

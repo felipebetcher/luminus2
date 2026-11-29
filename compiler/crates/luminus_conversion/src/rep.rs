@@ -33,7 +33,7 @@
 //! Time: O(the links of the layout read), each field a call of `rep`
 //! that waits until it is opened. Space: a value for each link.
 
-use crate::enumerations::ResultSide;
+use crate::enumerations::{ListForm, ResultSide};
 use luminus_terms::{Known, RepWord, Stating, Table};
 use luminus_work::for_rules::WorkForRules;
 
@@ -202,11 +202,21 @@ impl<'s> Converting<'s> {
                         };
                         let parameters = self.state_mut().run_of(&[byte]);
                         let nil = self.evaluating(|machine, work| {
-                            machine.constructed(work, list_rigid, 0, parameters)
+                            machine.constructed(
+                                work,
+                                list_rigid,
+                                ListForm::Nil.number() as usize,
+                                parameters,
+                            )
                         })?;
                         let fields = self.state_mut().run_of(&[byte, value, nil]);
                         Ok(Some(self.evaluating(|machine, work| {
-                            machine.constructed(work, list_rigid, 1, fields)
+                            machine.constructed(
+                                work,
+                                list_rigid,
+                                ListForm::Prepend.number() as usize,
+                                fields,
+                            )
                         })?))
                     }
                     (ScalarKind::Address {}, Some(Table::Address)) => {

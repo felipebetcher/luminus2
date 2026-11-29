@@ -14,6 +14,11 @@
 //! A count of lanes is read otherwise, by the library's `count`
 //! (`layout.rs`), and needs no name.
 //!
+//! `ListForm` is the `List` of the prelude, whose constructors also
+//! differ by their shape: its role checks the names here and the shape
+//! at these numbers (`luminus_rules`, `known.rs`, `is_list`), and every
+//! rule that builds or reads a list names its constructor through it.
+//!
 //! Time: O(1) for each reading.
 
 /// A type of constructors of no field read by their place: the enum,
@@ -137,5 +142,14 @@ enumeration! {
     ResultSide {
         0 Ok,
         1 Error,
+    }
+}
+
+enumeration! {
+    /// `List` of the prelude: the empty list, of no field, and an item
+    /// prepended to a list (`known.rs`, `is_list`).
+    ListForm {
+        0 Nil,
+        1 Prepend,
     }
 }

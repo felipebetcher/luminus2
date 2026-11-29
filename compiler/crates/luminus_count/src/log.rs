@@ -322,6 +322,9 @@ pub struct Raised {
     pub new: u32,
     pub undecided: u32,
     pub attempt: u32,
+    /// The captures noted before the mark: those after it were noted by
+    /// what was walked since (`capture_narrowed`).
+    pub captures: u32,
 }
 
 /// Where a part is walked: where nothing is counted, or in the counted
@@ -1050,6 +1053,10 @@ pub struct Lambda {
 #[derive(Clone, Copy, Debug)]
 pub struct Capture {
     pub local: Local,
+    /// The type of what is captured: the local's, or that of the field
+    /// of it a path names (`language/syntax.md`, What no lambda
+    /// captures: a capture is a path).
+    pub type_: Value,
     pub place: Spot,
     pub environment: crate::value::Environment,
     pub refinement: Option<crate::value::Refinement>,
@@ -1737,6 +1744,7 @@ impl<'s> Counting<'s> {
             new: self.count.new_values,
             undecided: self.count.undecided.len() as u32,
             attempt: self.attempt_now(),
+            captures: self.count.captures.len() as u32,
         }
     }
 
@@ -2194,14 +2202,27 @@ impl<'s> Counting<'s> {
         if self.count.types.is_some() || local.made_since(lambda.locals) {
             return;
         }
+        let type_ = self.state().region()[local].type_();
         self.count.captures.push(Capture {
             local,
+            type_,
             place: self.count.place,
             environment,
             refinement: self.state().region().refined(),
             kind: lambda.kind,
             result: lambda.result,
         });
+    }
+
+    /// A field read of a path walked since `since`: the captures its
+    /// walk noted, which are of the local the path starts at, are of that
+    /// field alone, of type `type_`, since a capture is a path. Whoever
+    /// asks knows the part walked is a path by its term. O(the captures
+    /// noted since).
+    pub(crate) fn capture_narrowed(&mut self, since: Raised, type_: Value) {
+        for capture in self.count.captures.iter_mut().skip(since.captures as usize) {
+            capture.type_ = type_;
+        }
     }
 
     /// Whether a mention of `local` where the walk stands would capture
@@ -2742,13 +2763,24 @@ impl<'s> Counting<'s> {
     }
 
     /// The static cell mentioned here, refused but as the whole value of
-    /// a definition at the top level. In the body of a function nothing
-    /// computes it where it stands, and it is refused here; outside every
-    /// function the checker computes the value of the definition, which
-    /// is the cell where it is the whole value and is stuck at it
-    /// anywhere else, and says so (`constant.rs`). O(1).
+    /// a definition at the top level, whatever computes it. This is the
+    /// one place it is refused: a value the checker computes that is
+    /// stuck at a call of the cell rests on the mention refused here, and
+    /// is not said again (`replay/closed.rs`). O(1).
     pub(crate) fn static_mentioned(&mut self) {
-        if self.count.lambda.is_some() {
+        if !self.at_value_of_definition() {
+            self.fault(FaultKind::StaticElsewhere, None, None);
+        }
+    }
+
+    /// The value of a definition at the top level, computed: the static
+    /// cell there is a cell only where it is called. Its name alone, `f
+    /// = static;`, would make cells wherever `f` is called, where no
+    /// mention of the cell is refused, and is refused here. O(1).
+    pub(crate) fn definition_computed(&mut self, value: Value) {
+        if let Ok(value) = self.weak_head(value)
+            && self.static_cell(value) == Some(false)
+        {
             self.fault(FaultKind::StaticElsewhere, None, None);
         }
     }

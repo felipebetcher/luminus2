@@ -327,6 +327,29 @@ impl<'s> Converting<'s> {
         Ok(Some((known, arguments)))
     }
 
+    /// The known former a value is a constructor of, with the number of
+    /// the constructor; none for a value that is no constructor of a
+    /// known former. A rule reads which constructor it is through the
+    /// table of that former (`luminus_values`, `enumerations.rs`).
+    pub fn known_constructed(&mut self, value: Value) -> Result<Option<(Known, u32)>, Wrong> {
+        let Some((constructor, number)) =
+            self.evaluating(|machine, work| machine.constructor_of(work, value))?
+        else {
+            return Ok(None);
+        };
+        let former = self
+            .evaluating(|machine, work| machine.former_of(work, constructor.global()))
+            .ok_or(Wrong::Malformed)?;
+        Ok(self.known_name(former).map(|known| (known, number)))
+    }
+
+    /// Whether a value is the empty list of the known `List`. O(1)
+    /// beside its weak head.
+    pub fn is_empty_list(&mut self, value: Value) -> Result<bool, Wrong> {
+        Ok(self.known_constructed(value)?
+            == Some((Known::List, crate::enumerations::ListForm::Nil.number())))
+    }
+
     /// Whether a type is a `type` of two constructors, the first of no
     /// field and the second of one `Natural`: the bound of a mask.
     pub(crate) fn is_bound(&mut self, type_: Value) -> Rule<bool> {

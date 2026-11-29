@@ -26,3 +26,11 @@ public Width = ghost type { public Bits16, public Bits8, public Bits32, public B
 // A constructor renamed in its place.
 #[role(Bool)] //~ ERROR LUS1015
 public Bool = ghost type { public True, public False };
+
+// The empty list renamed in its place: the rules read the constructors of
+// a list through the table that names them, and check their shape there.
+#[role(List)] //~ ERROR LUS1015
+public List = ghost type (T: Type) {
+    public Empty,
+    public Prepend(head: T, tail: Self(T)),
+};

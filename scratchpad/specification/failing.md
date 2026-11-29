@@ -47,27 +47,50 @@ what the compiler says, and where the defect is judged to be. Run one with
   term its own rules refuse: Cut".
 - `actions/local_with_an_address.lus`, `in_a_type`. theory.md, Rules 6: a
   definition whose body binds a local with an address is an action, and a
-  call of it in a type is LUS4021. The compiler takes `f(1)` as a term in
-  the type and says LUS3001 for the hole (`asking/actions.rs`; `twice`, two calls
-  are two values, passes).
+  call of it in a type is LUS4021. The rules refuse it: the call is no
+  term (the body's call of `cell` gives tokens), and where nothing runs
+  the count logs LUS4021 (`log.rs`, `called`); `g: ghost u64 = f(x = 1)`
+  and `Equal(f(x = 1), f(x = 1))` are LUS4021. Here the hole `_` of the
+  same statement is decided first and fails, LUS3001, which stops the
+  definition before its faults are said, though it rests on them.
+  Defect: the checker (`walk/definition.rs`): a statement that stops
+  says the faults the count logged in it first, and an error that came
+  after one of them rests on it (errors.md, What a run reports).
 - `termination/record_given_to_a_binder.lus`, `use` and `called`. theory.md,
   Rules 6, third kind (a call through a field of a binder whose type calls
   through it): `v = ops.forge(n = x)` gives that call, so `same` holds, and
   `waits` in the field given there is LUS5003. The compiler reads the call
   in the type as an atom apart from `v` (LUS3001 in `use`) and says nothing
   at `called`.
+  Not reached in this round: the verdict of a call through a field of a
+  binder its type calls through (`luminus_typing`, `verdict.rs`,
+  `callee_verdict` and `known`), and what a record given there holds
+  (`holds.rs`), are where to look.
 - `elaboration/nothing_fixes.lus`, `inner`. syntax.md, Tuple types, A
-  loop's type: every exit names `k`, bound inside the loop, so LUS2002. The
-  compiler accepts.
-- `judgments/capture_by_path.lus`, `by_path`. syntax.md, What no lambda
-  captures: a capture is a path, so `pair.n` captures `n` alone and the
-  lambda is accepted. The compiler takes `pair` whole: LUS4028.
-- `inductive/self_under_a_stuck_match.lus`. syntax.md, Inductive types,
-  Positivity and Under a `match` that does not reduce: `Fine`, whose
-  scrutinee `pick(n)` holds no type of the cycle and whose branch is
-  `Pointer(Self)` (`unused`), is accepted; the compiler says LUS5004.
-  `Bad`, whose scrutinee holds `Self`, is LUS5004; the compiler says
-  LUS2019 at the branch `Self`.
+  loop's type: every exit names `k`, bound inside the loop, so LUS2002.
+  The compiler accepts: `k: u64 = 1` has a value, and the solution of the
+  loop's type is written with it unfolded, `(same: Equal(1, 1))`, as a
+  solution of any unknown may unfold a local with a value out of its
+  scope (Lean's `checkAssignment` does the same). Whether "names" in A
+  loop's type is read before that unfolding is for the text to say.
+  With a local that has no value outside the loop the compiler accepts
+  too, and wrongly: `k = make()` (a new value), `h: k == k = _;
+  l.break((coin = k, same = h))` gives `v` a type that reads `k` out of
+  its scope (`v.same` is then compared at a type of type `Coin`). And
+  with an invariant `w` named in the exit's type the checker faults,
+  LUS9003. Defect: where the type of a loop with no expected type is
+  solved by an exit (`walk/loops.rs`, `loop_`, and `walk/meetings.rs`,
+  `decide`): not found in this round.
+- `inductive/self_under_a_stuck_match.lus`, `Bad`. syntax.md, Inductive
+  types, Under a `match` that does not reduce: `Bad`, whose scrutinee
+  `choose(Self)` holds `Self`, is LUS5004. The compiler says LUS2019 at
+  the branch `Self`: a `match` in a field's type, where no sort is
+  expected, is checked against the class of its first branch (`Unit`),
+  so a branch of another class is refused before positivity is asked.
+  syntax.md, `match` and The class: a `match` that does not reduce has
+  the class its branches share, and counts as `linear` where they
+  differ. Defect: the rules of a `match` whose type is a sort
+  (`luminus_typing`, `matching.rs`), not positivity (`Fine` passes).
 - `operators/unapplied_with_a_proposition.lus`, `summed`. values.md, A name
   standing unapplied: a proposition among the binders that nothing fills is
   LUS2001. The compiler asks `fits` as a hole at the lambda's binders and
@@ -75,7 +98,13 @@ what the compiler says, and where the defect is judged to be. Run one with
 - `memory/uninitialized_as_a_value.lus`, `empty`. values.md, Lists and
   arrays, and memory.md, A cell and its content: `[.Uninitialized; n]` is
   allowed, and is nothing at run time (compilation.md, Values). The
-  compiler says LUS2024 at `.Uninitialized`.
+  compiler says LUS2024 at `.Uninitialized`: where code runs the checker
+  writes `[e; n]` at an array as the rules' array of items, each a `T`
+  (`walk/arrays.rs`, `repeated`, `Check::array`), which is right of
+  values. An item that is a content, `.Uninitialized`, is a list of
+  cells seen as the array (`sized`), as the checker writes it where
+  nothing runs. Defect: the checker, which must take that path for an
+  item of `Content(T)`; the rules hold both.
 - `meetings/quotients.lus`, `ordered`. A `match` on a class in a function
   with a binder `Less(...)`: accepted by syntax.md, A `match` on a
   quotient. The compiler gives LUS9003, "the checker wrote a term its own
@@ -104,10 +133,11 @@ what the compiler says, and where the defect is judged to be. Run one with
   `spins`, is refused where the text accepts it, and so are the
   `unbounded` loops of `library/system.lus` (`wait_ever`),
   `library/mutex.lus` and `library/arc.lus`, which no program reaches.
-  Defect: the checker, `walk/loops.rs`, `loop_`: for an `unbounded` loop
-  the carried tokens must hold a request of `Obligations(_, .Nil)` (the
-  known name of the role `Obligations`, at the first constructor of its
-  `List`), answered by the search at the entry as a binder taken is, so
+  Defect: the checker, `luminus_checker`, `loops.rs`, `loop_`: for an
+  `unbounded` loop the carried tokens must hold a request of
+  `Obligations(_, .Nil)` (the known name of the role `Obligations`, at
+  the empty list the rules recognize, `is_empty_list`), answered by the
+  search at the entry as a binder taken is, so
   the join point's type has that binder and each call of its name passes
   it again; where the search finds none it writes the type without it
   and the rule's LUS4018 stands.
@@ -120,10 +150,13 @@ what the compiler says, and where the defect is judged to be. Run one with
   anywhere else it is LUS2029; a linear content left at `main`'s `}` is
   LUS4006. The compiler is stuck at `static` at the top level (LUS2029),
   refuses the write as one to a top-level definition (LUS2040). `static`
-  is not built. The rules refuse it in the body of a function
-  (`luminus_count`, `log.rs`, `static_mentioned`), but a binding with no
-  type of a name to it, `f = static;`, is an alias the checker binds
-  with no term (`walk/statements.rs`, `module_bound`), so no mention
+  is not built: the whole value of a definition is computed to the
+  call, stuck, where it must be a cell of its own whose name does not
+  unfold. The rules refuse every other mention once (`luminus_count`,
+  `log.rs`, `static_mentioned`, and `definition_computed` for the name
+  alone as the whole value), but a binding with no type of a name to it,
+  `f = static;`, is an alias the checker binds with no term
+  (`luminus_checker`, `statements.rs`, `module_bound`), so no mention
   reaches the rules: the checker must write such a binding of a member
   as a mention, as May not end counts one.
 - `memory/alloca.lus`. library.md, The stack: a call of `alloca` is the

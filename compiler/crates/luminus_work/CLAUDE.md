@@ -12,8 +12,10 @@ conversion, no count of uses, no `Typed`, no statement.
 
 - `layer.rs` is the check at this layer (`Work`): the writer of the
   block in work, the machine of evaluation, the open entries, the
-  attempts with their serials, the limits, the rows in force and the
-  identity of the check, all private to this crate; and the traits every
+  attempts with their serials, the limits, what is in force (the rows and the rules of
+  computation, made with the check) and the
+  identity of the check, all private to this crate; its mark and
+  rollback; and the traits every
   layer above implements, `Layer` (the layer of work beneath) and
   `Nesting` (a walk nested on the stack the check grows, a budget of
   steps aside), whose code is the upper layer's own, and those of the

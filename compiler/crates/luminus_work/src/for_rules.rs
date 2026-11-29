@@ -80,10 +80,19 @@ pub trait WorkForRules<'s> {
     }
 
     // layer.rs
-    fn new(region: Region, limits: Limits) -> Self
+    fn new(
+        region: Region,
+        limits: Limits,
+        in_force: crate::rules_in_force::InForceForBlock<'s>,
+    ) -> Self
     where
         Self: Sized;
-    fn over(builder: luminus_terms::TermBuilder<'s>, region: Region, limits: Limits) -> Self
+    fn over(
+        builder: luminus_terms::TermBuilder<'s>,
+        region: Region,
+        limits: Limits,
+        in_force: crate::rules_in_force::InForceForBlock<'s>,
+    ) -> Self
     where
         Self: Sized;
     fn attempts(&self) -> u32 {
@@ -113,6 +122,9 @@ pub trait WorkForRules<'s> {
     fn rows_stated(&self) -> &RowsInForce<'s> {
         WorkForRules::work_for_rules(self).rows_stated()
     }
+    fn rules_of_computation(&self) -> crate::rules_in_force::InForce<'s> {
+        WorkForRules::work_for_rules(self).rules_of_computation()
+    }
     fn evaluating<T>(&mut self, ask: impl FnOnce(&mut State<'s>, &Writer<'s>) -> T) -> T {
         WorkForRules::work_for_rules_mut(self).evaluating(ask)
     }
@@ -134,10 +146,19 @@ impl<'s> WorkForRules<'s> for Work<'s> {
     fn work_for_rules_mut(&mut self) -> &mut Work<'s> {
         self
     }
-    fn new(region: Region, limits: Limits) -> Self {
-        Work::new(region, limits)
+    fn new(
+        region: Region,
+        limits: Limits,
+        in_force: crate::rules_in_force::InForceForBlock<'s>,
+    ) -> Self {
+        Work::new(region, limits, in_force)
     }
-    fn over(builder: luminus_terms::TermBuilder<'s>, region: Region, limits: Limits) -> Self {
-        Work::over(builder, region, limits)
+    fn over(
+        builder: luminus_terms::TermBuilder<'s>,
+        region: Region,
+        limits: Limits,
+        in_force: crate::rules_in_force::InForceForBlock<'s>,
+    ) -> Self {
+        Work::over(builder, region, limits, in_force)
     }
 }
