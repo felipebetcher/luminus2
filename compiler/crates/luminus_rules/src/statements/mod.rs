@@ -3,6 +3,7 @@
 //! and the checks of what a block states it knows.
 
 pub(crate) mod admitted;
+pub(crate) mod check;
 pub(crate) mod copies;
 pub(crate) mod crossing;
 pub(crate) mod declarations;

@@ -37,7 +37,6 @@
 //! equation (`unify.rs`, `equations_of_sides`), and decided equality only
 //! where the arguments of a pair do not come out.
 
-use luminus_rules::Check;
 use luminus_rules::{
     ApPart, BinderPart, CastPart, Conversion, DefaultPart, Expected, Fresh, Refusal, Step, Typed,
     Value, Wrong,
@@ -331,7 +330,7 @@ fn decided_equation(
     let Some(of) = of else {
         return Ok(None);
     };
-    let decided = Check::aside(check, |check| {
+    let decided = luminus_rules::Typing::aside(check, |check| {
         let Some(goal) = equation_goal(check, at_node(node), [of, one, other])? else {
             return Ok(crate::deciders::Quietly::NoAnswer);
         };

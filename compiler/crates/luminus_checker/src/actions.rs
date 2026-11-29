@@ -97,7 +97,7 @@ pub(crate) fn settle(check: &mut Elaborator<'_>) {
     crate::unknowns::clear_ready(check);
     for kept in check.elaboration.logs.late_comparisons.take() {
         let owed = kept.owed;
-        let compared = luminus_rules::Check::where_asked(check, &owed.comparison(), |check| {
+        let compared = luminus_rules::Typing::where_asked(check, &owed.comparison(), |check| {
             crate::unify::owed_at_last(check, owed)
         })
         .and_then(|compared| compared);

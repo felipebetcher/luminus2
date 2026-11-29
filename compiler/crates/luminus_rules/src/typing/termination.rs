@@ -74,8 +74,9 @@
 
 use luminus_terms::{Declaration, Measure, Member, Read};
 
-use crate::check::Check;
+use crate::typing::layer::Typing;
 use crate::value::{Arguments, Elimination, Global, Head, Local, Neutral, Value};
+use crate::work::layer::Nesting;
 use crate::work::run::Spot;
 use crate::work::run::Wrong;
 
@@ -299,6 +300,10 @@ pub(crate) struct Recursion {
     /// Each join point whose function was walked, with its binders: a
     /// call of it after gives each binder a value it stands for.
     pub(crate) joins_walked: Vec<(Local, Vec<Local>)>,
+    /// The member whose body the rules began first in the statement in
+    /// work (`body_begins`): the end of the statement reads it, and no
+    /// attempt takes it back.
+    pub(crate) first_body: Option<Member>,
 }
 
 /// What `Recursion::mark` keeps, to come back to.
@@ -342,13 +347,13 @@ impl Recursion {
             own_written: 0,
             stands_for: Vec::new(),
             joins_walked: Vec::new(),
+            first_body: None,
         }
     }
 
     /// The state to come back to (`Check::checkpoint`): what is logged
     /// by its length, and the rest by a copy.
-    pub(crate) fn mark(&self) -> RecursionMark
-where {
+    pub(crate) fn mark(&self) -> RecursionMark {
         let Self {
             callers,
             // A body or an entry begun is told by its serial, which an
@@ -371,6 +376,8 @@ where {
             own_written,
             stands_for,
             joins_walked,
+            // Read where the statement ends, which no attempt cuts.
+            first_body: _,
         } = self;
         RecursionMark {
             callers: callers.clone(),
@@ -427,7 +434,7 @@ where {
     }
 }
 
-impl<'s> Check<'s> {
+impl<'s> Typing<'s> {
     /// The body in work ends: it is in work no more, and where its
     /// parameters were last stays for a walk taken up that stood in it.
     pub(crate) fn body_ends(&mut self) -> Option<Caller> {
@@ -447,7 +454,7 @@ impl<'s> Check<'s> {
         // The member whose body the rules begin first in a statement is
         // the one its logs are kept under (`ends.rs`).
         if let (true, Body::Member(member)) = (self.recursion.callers.is_empty(), body) {
-            self.ended.typing.get_or_insert(member);
+            self.recursion.first_body.get_or_insert(member);
         }
         let recursion = &mut self.recursion;
         recursion.parameters.push(Vec::new());
@@ -739,7 +746,9 @@ impl<'s> Check<'s> {
         let Some(mention) = self.recursion.callee.take() else {
             return Ok(None);
         };
-        let Value::Neutral(neutral) = self.state.force(&self.work, function)? else {
+        let Value::Neutral(neutral) =
+            self.evaluating(|machine, work| machine.force(work, function))?
+        else {
             return Ok(None);
         };
         let node = self.state.region()[neutral];
@@ -923,7 +932,7 @@ impl<'s> Check<'s> {
                     .region()
                     .value(arguments.start() + position)
                     .ok_or(Wrong::Malformed)?;
-                let forced = self.state.force(&self.work, value)?;
+                let forced = self.evaluating(|machine, work| machine.force(work, value))?;
                 Ok(if self.state.flexible(forced).is_some() {
                     Argument::Later(value)
                 } else {
@@ -945,7 +954,7 @@ impl<'s> Check<'s> {
         let (mut strict, mut applied) = (false, false);
         loop {
             self.state.step()?;
-            value = self.state.force(&self.work, value)?;
+            value = self.evaluating(|machine, work| machine.force(work, value))?;
             match value {
                 Value::Local(local) => {
                     if let Some(position) = parameters.iter().position(|own| *own == local) {
@@ -1000,7 +1009,9 @@ impl<'s> Check<'s> {
                     }
                 }
                 Value::Neutral(neutral) => {
-                    if let Some(opened) = self.state.unfolded(&self.work, neutral)? {
+                    if let Some(opened) =
+                        self.evaluating(|machine, work| machine.unfolded(work, neutral))?
+                    {
                         value = opened;
                     } else if let Some((local, projected)) = self.made_of(neutral) {
                         if projected {

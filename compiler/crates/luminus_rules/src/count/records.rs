@@ -3,8 +3,8 @@
 //!
 //! Time: O(the fields before it). Space: none.
 
-use crate::check::Check;
 use crate::conversion::telescope::Record;
+use crate::count::layer::Counting;
 use crate::value::RigidNode;
 use crate::value::Value;
 use crate::work::run::Rule;
@@ -12,7 +12,7 @@ use crate::work::run::Wrong;
 use luminus_terms::Class;
 use luminus_terms::Declaration;
 
-impl<'s> Check<'s> {
+impl<'s> Counting<'s> {
     /// The fields of a value of a type, read off its constructor
     /// (`language/memory.md`, Records), with the number of the
     /// constructor: those of the record (`record`), else of the
@@ -63,8 +63,7 @@ impl<'s> Check<'s> {
         let told = match told {
             Told::Value(Some(value)) => {
                 let weak = self.weak_head(value)?;
-                self.state
-                    .constructor_of(&self.work, weak)?
+                self.evaluating(|machine, work| machine.constructor_of(work, weak))?
                     .map(|(_, number)| number)
             }
             Told::Value(None) => None,
@@ -123,7 +122,8 @@ impl<'s> Check<'s> {
             return Err(Wrong::FieldCount.into());
         };
         for before in 0..field {
-            let projected = self.state.project(&self.work, whole, before)?;
+            let projected =
+                self.evaluating(|machine, work| machine.project(work, whole, before))?;
             self.give(&mut telescope, projected)?;
         }
         let mark = self.next_binder(&telescope)?.mark;

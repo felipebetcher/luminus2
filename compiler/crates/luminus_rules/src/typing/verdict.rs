@@ -7,9 +7,9 @@
 //! Time: O(the arguments of the call) for a verdict, O(the reasons
 //! logged) for what a body ran. Space: none beyond the log.
 
-use crate::check::Check;
 use crate::count::action::Ran;
 use crate::count::action::Reason;
+use crate::typing::layer::Typing;
 use crate::value::Closure;
 use crate::value::Global;
 use crate::value::Head;
@@ -29,7 +29,7 @@ use luminus_terms::Member;
 use luminus_terms::Read;
 use luminus_terms::Term;
 
-impl<'s> Check<'s> {
+impl<'s> Typing<'s> {
     /// The reason a mention of a member gives the member in work, where
     /// the mention may run: a member of the block in work by its name, and
     /// any other where it is an action.
@@ -95,7 +95,7 @@ impl<'s> Check<'s> {
             return Ok((Verdict::NoTerm, true));
         }
         let verdict = self.known(function, members)?;
-        let callee = self.state.force(&self.work, function)?;
+        let callee = self.evaluating(|machine, work| machine.force(work, function))?;
         let named = match callee {
             Value::Neutral(neutral) => {
                 let node = self.state.region()[neutral];
@@ -115,7 +115,7 @@ impl<'s> Check<'s> {
         let node = self.state.region()[closure];
         let source = self.state.region()[node.instance()].source();
         let key = (source, node.term());
-        if self.limits.tuning.shortcuts.kept
+        if self.limits().tuning.shortcuts.kept
             && let Some(&(start, end)) = self.typing_memos.called.get(&key)
         {
             return Ok(self.typing_memos.called_positions[start as usize..end as usize].to_vec());

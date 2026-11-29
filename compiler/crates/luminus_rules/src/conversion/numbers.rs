@@ -2,7 +2,7 @@
 //!
 //! Time: O(1). Space: none.
 
-use crate::check::Check;
+use crate::conversion::layer::Converting;
 use crate::value::Arguments;
 use crate::value::Value;
 use crate::work::run::Refusal;
@@ -11,7 +11,7 @@ use crate::work::run::Wrong;
 use luminus_terms::Declaration;
 use luminus_terms::Known;
 
-impl<'s> Check<'s> {
+impl<'s> Converting<'s> {
     /// What a type is to a number written at it
     /// (`language/values.md`, Literals). O(1) past the head of the type.
     ///
@@ -47,7 +47,9 @@ impl<'s> Check<'s> {
                         let written = self.state.region()[written];
                         if let Some(Declaration::Constructor { number, .. }) =
                             self.state.declaration(&self.work, written.global())
-                            && let Some(former) = self.state.former_of(&self.work, written.global())
+                            && let Some(former) = self.evaluating(|machine, work| {
+                                machine.former_of(work, written.global())
+                            })
                             && self.state.same_global(former, of)
                         {
                             numbers[position as usize] = Some(number);
@@ -75,8 +77,7 @@ impl<'s> Check<'s> {
                 let precision = self.weak_head(precision)?;
                 Numeric::Float {
                     double: self
-                        .state
-                        .constructor_of(&self.work, precision)?
+                        .evaluating(|machine, work| machine.constructor_of(work, precision))?
                         .and_then(|(_, number)| crate::enumerations::Precision::of_number(number))
                         .map(|precision| precision == crate::enumerations::Precision::Double),
                 }

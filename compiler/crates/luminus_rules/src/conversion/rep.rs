@@ -36,7 +36,8 @@
 use crate::enumerations::ResultSide;
 use luminus_terms::{Known, RepWord, Stating, Table};
 
-use crate::check::Check;
+use crate::conversion::layer::Aside;
+use crate::conversion::layer::Converting;
 use crate::conversion::layout_node::{LayoutNode, ScalarKind};
 use crate::value::{Arguments, Elimination, Mention, RigidNode, Value};
 use crate::work::run::Wrong;
@@ -60,7 +61,7 @@ enum Fields {
     },
 }
 
-impl<'s> Check<'s> {
+impl<'s> Converting<'s> {
     /// A call of `rep` at a type and a value, computed; none where it is
     /// stuck.
     ///
@@ -105,15 +106,16 @@ impl<'s> Check<'s> {
         let layout = self.companion(rep.global(), layout)?;
         let layout = Value::Rigid(self.state.bare(layout)?);
         let arguments = self.state.run_of(&[type_]);
-        let call = self
-            .state
-            .eliminate_value(&self.work, layout, Elimination::Apply(arguments))?;
+        let call = self.evaluating(|machine, work| {
+            machine.eliminate_value(work, layout, Elimination::Apply(arguments))
+        })?;
         self.weak_head(call).map(Some)
     }
 
     /// The type `rep` states at a type and a value: `Rep(layout(T))`.
     fn rep_type(&mut self, rep: RigidNode, type_: Value, value: Value) -> Result<Value, Wrong> {
-        let declared = self.state.declared_type(&self.work, rep.mention())?;
+        let declared =
+            self.evaluating(|machine, work| machine.declared_type(work, rep.mention()))?;
         let Value::FunctionType(closure) = self.weak_head(declared)? else {
             return Err(Wrong::Malformed);
         };
@@ -198,13 +200,13 @@ impl<'s> Check<'s> {
                             return Err(Wrong::Malformed);
                         };
                         let parameters = self.state.run_of(&[byte]);
-                        let nil = self
-                            .state
-                            .constructed(&self.work, list_rigid, 0, parameters)?;
+                        let nil = self.evaluating(|machine, work| {
+                            machine.constructed(work, list_rigid, 0, parameters)
+                        })?;
                         let fields = self.state.run_of(&[byte, value, nil]);
-                        Ok(Some(
-                            self.state.constructed(&self.work, list_rigid, 1, fields)?,
-                        ))
+                        Ok(Some(self.evaluating(|machine, work| {
+                            machine.constructed(work, list_rigid, 1, fields)
+                        })?))
                     }
                     (ScalarKind::Address {}, Some(Table::Address)) => {
                         let [pointed] = arguments[..] else {
@@ -242,11 +244,9 @@ impl<'s> Check<'s> {
                     return Ok(None);
                 };
                 let arguments = self.state.run_of(&[inner, unpacked]);
-                Ok(Some(self.state.eliminate_value(
-                    &self.work,
-                    rep,
-                    Elimination::Apply(arguments),
-                )?))
+                Ok(Some(self.evaluating(|machine, work| {
+                    machine.eliminate_value(work, rep, Elimination::Apply(arguments))
+                })?))
             }
             LayoutNode::Tagged { constructors, .. }
             | LayoutNode::Untagged { constructors, .. }
@@ -268,7 +268,9 @@ impl<'s> Check<'s> {
         value: Value,
     ) -> Result<ConstructedFields, Wrong> {
         let value = self.weak_head(value)?;
-        let Some((node, number)) = self.state.constructor_of(&self.work, value)? else {
+        let Some((node, number)) =
+            self.evaluating(|machine, work| machine.constructor_of(work, value))?
+        else {
             return Ok(None);
         };
         let parameters = self.state.parameters(&self.work, former.global())?;
@@ -357,9 +359,9 @@ impl<'s> Check<'s> {
             return Err(Wrong::Malformed);
         };
         let arguments = self.state.run_of(&[types[0], types[1], value]);
-        Ok(self
-            .state
-            .constructed(&self.work, sides, side.number() as usize, arguments)?)
+        Ok(self.evaluating(|machine, work| {
+            machine.constructed(work, sides, side.number() as usize, arguments)
+        })?)
     }
 
     /// The record of the constructor a value is, laid out as `record`
@@ -416,9 +418,9 @@ impl<'s> Check<'s> {
                     let Value::Rigid(unit) = self.state.values().rigid(unit) else {
                         return Err(Wrong::Malformed);
                     };
-                    break self
-                        .state
-                        .constructed(&self.work, unit, 0, Arguments::NONE)?;
+                    break self.evaluating(|machine, work| {
+                        machine.constructed(work, unit, 0, Arguments::NONE)
+                    })?;
                 }
                 Some(LayoutNode::Erased { rest }) => {
                     let Some(field) = self.field_at(fields, position)? else {
@@ -440,11 +442,9 @@ impl<'s> Check<'s> {
                     let field_type = self.parameter(telescope)?;
                     self.give(telescope, field)?;
                     let arguments = self.state.run_of(&[field_type, field]);
-                    let head = self.state.eliminate_value(
-                        &self.work,
-                        rep,
-                        Elimination::Apply(arguments),
-                    )?;
+                    let head = self.evaluating(|machine, work| {
+                        machine.eliminate_value(work, rep, Elimination::Apply(arguments))
+                    })?;
                     heads.push(head);
                     // `(head: Rep(layout), tail: Rep(rest))`.
                     let Value::TupleType(closure) = self.weak_head(result)? else {
@@ -470,11 +470,9 @@ impl<'s> Check<'s> {
     /// The field at `position` of a record.
     fn field_at(&mut self, fields: Fields, position: u32) -> Result<Option<Value>, Wrong> {
         match fields {
-            Fields::Projected(value) => Ok(Some(self.state.eliminate_value(
-                &self.work,
-                value,
-                Elimination::Project(position),
-            )?)),
+            Fields::Projected(value) => Ok(Some(self.evaluating(|machine, work| {
+                machine.eliminate_value(work, value, Elimination::Project(position))
+            })?)),
             Fields::Given {
                 arguments,
                 parameters,
@@ -505,7 +503,7 @@ impl<'s> Check<'s> {
             return Ok(None);
         };
         // Its type at these arguments is the type `rep` states, by shape.
-        let declared = self.state.type_by_rule(&self.work, read_global)?;
+        let declared = self.evaluating(|machine, work| machine.type_by_rule(work, read_global))?;
         let Value::FunctionType(closure) = self.weak_head(declared)? else {
             return Ok(None);
         };
@@ -523,10 +521,8 @@ impl<'s> Check<'s> {
             return Ok(None);
         }
         let run = self.state.run_of(arguments);
-        Ok(Some(self.state.eliminate_value(
-            &self.work,
-            read,
-            Elimination::Apply(run),
-        )?))
+        Ok(Some(self.evaluating(|machine, work| {
+            machine.eliminate_value(work, read, Elimination::Apply(run))
+        })?))
     }
 }

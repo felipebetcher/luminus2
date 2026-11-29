@@ -24,7 +24,6 @@
 //! O(log statements) for each name found while the block is elaborated.
 
 use luminus_diagnostics::{Code, Message};
-use luminus_rules::Check;
 
 use luminus_rules::{Expected, Fresh, Refusal, Sequence, Shape, Standing, Typed, Value};
 use luminus_syntax::{Children, Expression, Node, Pattern, StatementForm, Token};
@@ -840,7 +839,7 @@ pub(crate) fn statement<'s>(check: &mut Elaborator<'s>, item: Node) -> Elab<()> 
                     let since = Since::begin(check);
                     // A tuple pattern on an operator names its result
                     // and its equation.
-                    let walked = Check::part_apart(check, |check| {
+                    let walked = luminus_rules::Typing::part_apart(check, |check| {
                         match (source.pattern(pattern), source.expression(value)) {
                             (Pattern::Tuple { .. }, Expression::Operation { operands, .. }) => {
                                 stand_at(check, at_node(value));

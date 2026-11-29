@@ -8,7 +8,6 @@ use crate::work::entries::Leaned;
 
 use luminus_terms::{Bound, Term, Unknown};
 
-use crate::check::Check;
 use crate::conversion::undecided::Conversion;
 use crate::typing::entries::ReadAs;
 use crate::typing::entries::Showing;
@@ -23,6 +22,7 @@ use crate::typing::waiting::Fitted;
 use crate::value::{Environment, Value};
 use crate::work::entries::Verdict;
 use crate::work::run::{Refusal, Wrong};
+use crate::writer::layer::Writing;
 
 /// A constructor of a `type` at its arguments: the types of its fields
 /// asked, and its value where every field was given.
@@ -31,7 +31,7 @@ pub struct ConstructorAt {
     pub value: Option<Value>,
 }
 
-impl<'s> Check<'s> {
+impl<'s> Writing<'s> {
     /// A term a rule of the writer wrote at the scope now, at the type
     /// the rule gives it: an unknown, a value written back.
     pub(crate) fn written_here(&mut self, term: Term, type_: Value) -> Typed {
@@ -162,7 +162,7 @@ impl<'s> Check<'s> {
         } = decided;
         for local in locals {
             if let Some(value) = self.local_value(*local) {
-                let value = self.state.force(&self.work, value)?;
+                let value = self.evaluating(|machine, work| machine.force(work, value))?;
                 if self.state.flexible(value).is_some() {
                     return Err(Escape::Occurs);
                 }
@@ -262,7 +262,7 @@ impl<'s> Check<'s> {
     }
 }
 
-impl<'s> Check<'s> {
+impl<'s> Writing<'s> {
     /// A new unknown of a type in the scope now, as a term and its value;
     /// whoever runs the rules says what fills it.
     pub(crate) fn unknown_here(&mut self, type_: Value) -> Result<(Unknown, Term), Wrong> {
@@ -398,26 +398,26 @@ impl<'s> Check<'s> {
                 None => break,
             }
         }
-        let value = if fields.len() == count as usize {
-            let given = former.arguments().unwrap_or(crate::value::Arguments::NONE);
-            let mut arguments = Vec::with_capacity((parameters + count) as usize);
-            for position in 0..parameters {
-                arguments.push(
-                    self.state
-                        .region()
-                        .value(given.start() + position)
-                        .ok_or(Wrong::Malformed)?,
-                );
-            }
-            arguments.extend_from_slice(fields);
-            let arguments = self.state.run_of(&arguments);
-            Some(
-                self.state
-                    .constructed(&self.work, rigid, number, arguments)?,
-            )
-        } else {
-            None
-        };
+        let value =
+            if fields.len() == count as usize {
+                let given = former.arguments().unwrap_or(crate::value::Arguments::NONE);
+                let mut arguments = Vec::with_capacity((parameters + count) as usize);
+                for position in 0..parameters {
+                    arguments.push(
+                        self.state
+                            .region()
+                            .value(given.start() + position)
+                            .ok_or(Wrong::Malformed)?,
+                    );
+                }
+                arguments.extend_from_slice(fields);
+                let arguments = self.state.run_of(&arguments);
+                Some(self.evaluating(|machine, work| {
+                    machine.constructed(work, rigid, number, arguments)
+                })?)
+            } else {
+                None
+            };
         Ok(Some(ConstructorAt {
             fields: types,
             value,
@@ -917,7 +917,7 @@ impl<'s> Check<'s> {
     }
 }
 
-impl<'s> Check<'s> {
+impl<'s> Writing<'s> {
     /// A binding whose value is a call that is a term only where some
     /// members not decided yet are no actions (`Verdict::Undecided`): its
     /// value is set aside, and the name's value is an unknown of the scope

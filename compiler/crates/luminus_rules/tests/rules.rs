@@ -508,7 +508,9 @@ fn a_part_stands_twice_only_where_nothing_is_counted() {
     assert!(matches!(check.again(&counted), Err(Wrong::Misplaced)));
 
     // Walked as a part, its events stand where it is taken, once.
-    let apart = Check::part(&mut check, |check| check.sort(Fresh::NEW, None, false)).unwrap();
+    let apart =
+        luminus_rules::Typing::part(&mut check, |check| check.sort(Fresh::NEW, None, false))
+            .unwrap();
     assert!(matches!(check.again(&apart), Err(Wrong::Misplaced)));
 
     // Walked where nothing is counted, it has no events, and stands again.
@@ -524,7 +526,7 @@ fn a_part_stands_twice_only_where_nothing_is_counted() {
 #[test]
 fn a_part_walked_and_dropped_is_a_fault_of_the_driver() {
     let mut check = checked(Writer::default());
-    let dropped = Check::part(&mut check, |check| {
+    let dropped = luminus_rules::Typing::part(&mut check, |check| {
         // An event logged: a subject no rule takes stands as nothing.
         let _subject = check.subject();
         check.sort(Fresh::NEW, None, false)
@@ -538,7 +540,7 @@ fn a_part_walked_and_dropped_is_a_fault_of_the_driver() {
 fn a_part_walked_is_taken_or_given_up() {
     let mut check = checked(Writer::default());
     // Given up, they stand nowhere, said so.
-    let given_up = Check::part(&mut check, |check| {
+    let given_up = luminus_rules::Typing::part(&mut check, |check| {
         // An event logged: a subject no rule takes stands as nothing.
         let _subject = check.subject();
         check.sort(Fresh::NEW, None, false)
@@ -549,7 +551,7 @@ fn a_part_walked_is_taken_or_given_up() {
 
     // Walked aside, they stand nowhere at once, and the answer is the
     // walk's alone.
-    let sort = Check::aside(&mut check, |check| {
+    let sort = luminus_rules::Typing::aside(&mut check, |check| {
         // An event logged: a subject no rule takes stands as nothing.
         let _subject = check.subject();
         check
@@ -569,13 +571,13 @@ fn a_part_walked_is_taken_or_given_up() {
 fn a_member_settled_inside_a_bracket_is_a_fault_of_the_driver() {
     let new = || checked(Writer::default());
     let mut check = new();
-    let inside = Check::aside(&mut check, |check| settled(check));
+    let inside = luminus_rules::Typing::aside(&mut check, |check| settled(check));
     assert!(matches!(inside, Err(Wrong::LeftOpen)));
 
     // Closed in turn, whatever the code inside answered.
     let mut check = new();
-    let failed = Check::aside(&mut check, |check| {
-        Check::at_last(check, |_| Err::<(), _>(Wrong::Malformed))
+    let failed = luminus_rules::Typing::aside(&mut check, |check| {
+        luminus_rules::Typing::at_last(check, |_| Err::<(), _>(Wrong::Malformed))
     });
     assert!(failed.is_err());
     assert!(settled(&mut check).is_ok());

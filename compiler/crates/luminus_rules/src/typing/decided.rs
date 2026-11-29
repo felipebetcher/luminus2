@@ -33,9 +33,9 @@
 
 use luminus_terms::arithmetic::Certificate;
 
-use crate::check::Check;
 use crate::conversion::judgment::{Fact, FactRead, JudgedFacts, Judgment, Premises};
 use crate::typing::asked::Asked;
+use crate::typing::layer::Typing;
 use crate::typing::parts::{PartAt, PartStep, Parts};
 use crate::typing::typed::Typed;
 use crate::value::Value;
@@ -50,7 +50,7 @@ struct Closed {
     proved: Value,
 }
 
-impl<'s> Check<'s> {
+impl<'s> Typing<'s> {
     /// The rule of a decided hole: its one part is the goal, a function
     /// type whose first `locals` binders are locals and whose others are
     /// the hypotheses, typed where no local is visible and nothing runs
@@ -118,7 +118,9 @@ impl<'s> Check<'s> {
     /// The binders of a closed goal opened, each a new variable: the types
     /// of those past the first `locals`, the hypotheses, and the result.
     fn closed_binders(&mut self, goal: Value, locals: u32) -> Result<Closed, Wrong> {
-        let Value::FunctionType(closure) = self.state.force(&self.work, goal)? else {
+        let Value::FunctionType(closure) =
+            self.evaluating(|machine, work| machine.force(work, goal))?
+        else {
             return Err(Wrong::Malformed);
         };
         let mut telescope = self.telescope_of(closure)?;
@@ -198,7 +200,7 @@ impl Parts for Decided {
         Goal
     }
 
-    fn reads<'s>(&self, _check: &mut Check<'s>, _part: &Typed) -> Result<(), Refusal> {
+    fn reads<'s>(&self, _check: &mut Typing<'s>, _part: &Typed) -> Result<(), Refusal> {
         Ok(())
     }
 
@@ -212,7 +214,7 @@ impl Parts for Decided {
     /// a hypothesis is read by no step.
     fn taken<'s>(
         self: Box<Self>,
-        check: &mut Check<'s>,
+        check: &mut Typing<'s>,
         goal: Typed,
         (): (),
     ) -> Result<PartStep<Self>, Refusal> {

@@ -21,6 +21,7 @@ pub(crate) mod goals;
 pub(crate) mod judgment;
 pub(crate) mod kinds;
 pub(crate) mod known;
+pub(crate) mod layer;
 pub(crate) mod layout;
 pub(crate) mod layout_node;
 pub(crate) mod level;

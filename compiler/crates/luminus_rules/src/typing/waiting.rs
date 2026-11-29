@@ -6,11 +6,11 @@
 //! Time: O(the pairs blocked) to answer a step. Space: the pairs and the
 //! rule held.
 
-use crate::check::Check;
 use crate::conversion::undecided::Blocked;
 use crate::conversion::undecided::Comparison;
 use crate::conversion::undecided::Conversion;
 use crate::conversion::undecided::Undecided;
+use crate::typing::layer::Typing;
 use crate::work::run::Refusal;
 use crate::work::run::Wrong;
 
@@ -61,7 +61,7 @@ impl<S> Waiting<S> {
     /// was given up, and what the next step refuses.
     pub fn answered<'s>(
         self,
-        check: &mut Check<'s>,
+        check: &mut Typing<'s>,
     ) -> Result<(S::Step, Option<crate::typing::owed::Owed>), Refusal>
     where
         S: GoesOn,
@@ -90,7 +90,7 @@ impl<S> Waiting<S> {
     /// term: what conversion left blocked stays blocked, and the rule
     /// refuses on the unknown it waits on, or answers that refusal its
     /// own way (`GoesOn::refused`).
-    pub(crate) fn stays_blocked<'s>(self, check: &mut Check<'s>) -> Result<S::Step, Refusal>
+    pub(crate) fn stays_blocked<'s>(self, check: &mut Typing<'s>) -> Result<S::Step, Refusal>
     where
         S: GoesOn,
     {
@@ -102,7 +102,7 @@ impl<S> Waiting<S> {
     /// whoever runs them to ask again (`Check::take_owed`): for the driver
     /// of a finished term reading a term written back, whose parts the
     /// rules that made the values compared already.
-    pub(crate) fn handed_back<'s>(self, check: &mut Check<'s>) -> Result<S::Step, Refusal>
+    pub(crate) fn handed_back<'s>(self, check: &mut Typing<'s>) -> Result<S::Step, Refusal>
     where
         S: GoesOn,
     {
@@ -147,7 +147,7 @@ impl<T> Fitted<T> {
     /// value: each comparison it left blocked is owed at once, so one
     /// whose asker drops the answer stays owed. O(the comparisons).
     pub(crate) fn owed_now<'s>(
-        check: &mut Check<'s>,
+        check: &mut Typing<'s>,
         answer: T,
         waiting: Vec<(Blocked, Comparison)>,
     ) -> Self {
@@ -198,7 +198,7 @@ impl<T> Fitted<T> {
     /// not in force or its attempt was given up.
     pub fn answered<'s>(
         self,
-        check: &mut Check<'s>,
+        check: &mut Typing<'s>,
     ) -> Result<(T, Vec<Option<crate::typing::owed::Owed>>), Refusal> {
         let of_values = self.of_values;
         let mut owed = Vec::with_capacity(self.waiting.len());
@@ -236,7 +236,7 @@ impl<T> Fitted<T> {
     /// # Errors
     ///
     /// As `answered`, and the unknown a comparison still blocked waits on.
-    pub fn settled<'s>(self, check: &mut Check<'s>) -> Result<T, Refusal> {
+    pub fn settled<'s>(self, check: &mut Typing<'s>) -> Result<T, Refusal> {
         let of_values = self.of_values;
         for ((blocked, comparison), row) in self.waiting.into_iter().zip(self.owed) {
             check.answered_where_asked(&comparison)?;
@@ -260,7 +260,7 @@ impl<T> Fitted<T> {
     /// The refusal of a comparison apart, `Unfitted` for values given to
     /// binders.
     fn refused(
-        check: &mut Check<'_>,
+        check: &mut Typing<'_>,
         comparison: Comparison,
         apart: Conversion,
         of_values: bool,
@@ -297,7 +297,7 @@ pub trait GoesOn: sealed::Sealed {
     /// # Errors
     ///
     /// What the next step refuses.
-    fn go_on<'s>(self, check: &mut Check<'s>) -> Result<Self::Step, Refusal>;
+    fn go_on<'s>(self, check: &mut Typing<'s>) -> Result<Self::Step, Refusal>;
 
     /// What the rule answers where the comparison is refused once the
     /// driver answered: the refusal, as where conversion refuses at
@@ -307,7 +307,7 @@ pub trait GoesOn: sealed::Sealed {
     /// # Errors
     ///
     /// The refusal, or what the rule makes of it.
-    fn refused<'s>(self, check: &mut Check<'s>, refusal: Refusal) -> Result<Self::Step, Refusal>
+    fn refused<'s>(self, check: &mut Typing<'s>, refusal: Refusal) -> Result<Self::Step, Refusal>
     where
         Self: Sized,
     {
@@ -328,7 +328,7 @@ pub(crate) mod sealed {
     pub trait Sealed {}
 }
 
-impl<'s> Check<'s> {
+impl<'s> Typing<'s> {
     /// A pair asked again as it was asked first, once what it waited on
     /// is solved: by conversion alone.
     ///

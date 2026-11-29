@@ -9,13 +9,11 @@
 //! Time: O(1) to open and to close a bracket, beside what the code costs.
 //! Space: one mark for each bracket open.
 
-use crate::check::Check;
 use crate::conversion::undecided::Comparison;
 use crate::conversion::undecided::Undecided;
 use crate::count::log::Apart;
 use crate::count::log::Computes;
 use crate::count::log::DefinitionBegun;
-use crate::count::log::Driver;
 use crate::count::log::Event;
 use crate::count::log::Opened;
 use crate::count::log::Raised;
@@ -24,6 +22,7 @@ use crate::count::log::StatementDepth;
 use crate::count::log::Subject;
 use crate::count::log::SubjectKind;
 use crate::count::log::WalkGave;
+use crate::typing::layer::Typing;
 use crate::typing::termination::AwaitedBody;
 use crate::typing::termination::AwaitedSignature;
 use crate::typing::termination::Body;
@@ -38,7 +37,7 @@ use luminus_terms::Depth;
 use luminus_terms::Member;
 use luminus_terms::Unknown;
 
-impl<'s> crate::check::Check<'s> {
+impl<'s> Typing<'s> {
     /// Stands where an entry was made, the driver's `inside`: the writer
     /// in the entry's scope, under the binders open there and no other,
     /// and the refinement it was made under in force; then everything as
@@ -105,7 +104,7 @@ impl<'s> crate::check::Check<'s> {
     }
 }
 
-impl<'s> Check<'s> {
+impl<'s> Typing<'s> {
     /// The value of a definition, walked: it stands in the position
     /// entered for it, its events there where it was walked apart, and
     /// the checker computes it where the definition is of class `free`
@@ -143,10 +142,8 @@ impl<'s> Check<'s> {
     /// What is chosen at compile time). O(1) beside `walk`.
     pub fn definition_walk<D: Driver<'s>, T>(driver: &mut D, walk: impl FnOnce(&mut D) -> T) -> T {
         let check = driver.check();
-        let around = check
-            .count
-            .definition
-            .replace((check.count.flows.len(), check.count.erased));
+        let standing = (check.count.flows.len(), check.count.erased);
+        let around = check.count.definition.replace(standing);
         let opened = check.bracket_opens();
         let answer = walk(driver);
         let check = driver.check();
@@ -211,7 +208,7 @@ impl<'s> Check<'s> {
             refined: self.refinement(),
             lambda: self.count.lambda,
             types: self.count.types,
-            attempt: self.serials.now(),
+            attempt: self.attempt_now(),
         }
     }
 
@@ -291,7 +288,7 @@ impl<'s> Check<'s> {
             let gave = WalkGave {
                 verdict: Verdict::Term,
                 members: Vec::new(),
-                attempt: self.serials.now(),
+                attempt: self.attempt_now(),
             };
             return (answer, gave);
         }
@@ -312,7 +309,7 @@ impl<'s> Check<'s> {
         let gave = WalkGave {
             verdict: self.verdict_since(around),
             members: self.undecided_since(around).to_vec(),
-            attempt: self.serials.now(),
+            attempt: self.attempt_now(),
         };
         self.bound_since(around);
         (answer, gave)
@@ -628,7 +625,7 @@ impl Later {
 
 impl Later {}
 
-impl<'s> Check<'s> {
+impl<'s> Typing<'s> {
     /// Closes the record of a part, with what its walk answered: the
     /// part carries the record (`Check::part`).
     pub(crate) fn part_ends<E>(
@@ -647,5 +644,32 @@ impl<'s> Check<'s> {
             typed.made.logged = logged;
             typed
         })
+    }
+}
+
+/// Whoever drives the rules, which lends them its check around code of
+/// its own. What the check does around a driver's code is a bracket: a
+/// statement in front (`Check::in_front`), a part walked in a record of
+/// its own (`Check::part`, `Check::part_apart`, `Check::computed`), a
+/// question aside (`Check::aside`), the value of a definition
+/// (`Check::definition_walk`), a part given to a name
+/// (`Check::given_to_name`), a walk taken up where it stood
+/// (`Check::resumed`), and a question asked at last or as it was asked
+/// (`undecided.rs`). Each is one function of the rules, given the driver
+/// and its code: it opens the bracket, runs the code with the driver,
+/// and closes the bracket with what the code answered, on every path,
+/// a failure and a `?` included, as Lean's `MetaM` closes
+/// `withNewMCtxDepth` in a `finally`. The code is given the driver
+/// whole, the check with the driver's own state, and the rules take of
+/// what it answers only a `Typed`, which only a rule makes, or nothing.
+/// So a bracket is never left open or closed out of turn by its driver.
+pub trait Driver<'s> {
+    /// The check the driver drives.
+    fn check(&mut self) -> &mut Typing<'s>;
+}
+
+impl<'s> Driver<'s> for Typing<'s> {
+    fn check(&mut self) -> &mut Typing<'s> {
+        self
     }
 }

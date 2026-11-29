@@ -83,9 +83,10 @@
 
 use luminus_terms::{Class, Declaration, Kind, Known};
 
-use crate::check::Check;
+use crate::conversion::layer::Converting;
 use crate::conversion::walk::{Asked, Kept, Part as WalkPart, Property, Shape};
 use crate::value::{Arguments, Global, Head, Holding, Local, Origin, RigidNode, Value};
+use crate::work::layer::Nesting;
 use crate::work::run::Rule;
 use crate::work::run::{Refusal, Wrong};
 
@@ -336,21 +337,7 @@ impl<T> Answered<T> {
 /// A binder of a function type: its position, and its type.
 pub type BinderAt = (usize, Value);
 
-impl<'s> Check<'s> {
-    /// What `walk`, a question of the rules' own, answers, and whether
-    /// that is final: whether no class it read was found from a `type`
-    /// that lacks constructors or from a kind that is the least so far.
-    /// What is read around it is told nothing of it. O(1) beside `walk`.
-    pub(crate) fn answered<T>(&mut self, walk: impl FnOnce(&mut Self) -> T) -> Answered<T> {
-        let before = std::mem::replace(&mut self.walking.unwhole, false);
-        let value = walk(self);
-        if std::mem::replace(&mut self.walking.unwhole, before) {
-            Answered::NotFinal(value)
-        } else {
-            Answered::Final(value)
-        }
-    }
-
+impl<'s> Converting<'s> {
     /// Whether two binders of one type, marked `left` and `right`, are
     /// one binder (`language/theory.md`, The class: a function type
     /// carries the marks of its binders): the same mark, or two that hold
@@ -476,7 +463,8 @@ impl<'s> Check<'s> {
     /// The class the sort that ends the declared type of a member writes,
     /// where the member is applied to all it takes.
     pub(crate) fn stated_class(&mut self, node: RigidNode) -> Rule<Option<Class>> {
-        let declared = self.state.declared_type(&self.work, node.mention())?;
+        let declared =
+            self.evaluating(|machine, work| machine.declared_type(work, node.mention()))?;
         let result = match node.arguments() {
             None => declared,
             Some(arguments) => {
@@ -637,7 +625,8 @@ impl<'s> Check<'s> {
         let mut type_ = self.weak_head(type_)?;
         if let Value::Rigid(rigid) = type_ {
             let former = self.state.region()[rigid];
-            let declared = self.state.declared_type(&self.work, former.mention())?;
+            let declared =
+                self.evaluating(|machine, work| machine.declared_type(work, former.mention()))?;
             if let Value::FunctionType(closure) = self.weak_head(declared)? {
                 let mut telescope = self.telescope_of(closure)?;
                 while telescope.given() < telescope.count() {
@@ -859,7 +848,7 @@ impl<'s> Property<'s> for ClassOf {
 
     fn leaf(
         &mut self,
-        check: &mut Check<'s>,
+        check: &mut Converting<'s>,
         type_: Value,
         shape: Shape,
     ) -> Rule<Option<TypeClass>> {
@@ -928,7 +917,7 @@ impl<'s> Property<'s> for ClassOf {
 
     // A field held `tracked` reads a `ghost type` by its fields, as a
     // binder held so does (`held`).
-    fn part(&mut self, check: &mut Check<'s>, part: &WalkPart) -> Rule<TypeClass> {
+    fn part(&mut self, check: &mut Converting<'s>, part: &WalkPart) -> Rule<TypeClass> {
         let read = if part.mark == Some(Class::Tracked) {
             check.class_under_tracked(part.type_)?
         } else {
@@ -952,7 +941,7 @@ impl<'s> Property<'s> for ClassOf {
     // A `type` that is used once and needs a tag is in the program.
     fn of_former(
         &mut self,
-        check: &mut Check<'s>,
+        check: &mut Converting<'s>,
         node: RigidNode,
         mut class: TypeClass,
     ) -> Rule<TypeClass> {

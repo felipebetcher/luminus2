@@ -4,7 +4,7 @@
 //!
 //! Time: O(the mentions logged). Space: what is taken of the log.
 
-use crate::check::Check;
+use crate::statements::check::Check;
 use crate::typing::termination::CycleMention;
 use crate::typing::termination::Handed;
 use crate::typing::termination::Passed;
@@ -23,9 +23,7 @@ impl<'s> Check<'s> {
     /// block in work is forgotten, since its declaration and whether it
     /// unfolds may not be the same (`answers.rs`).
     pub(crate) fn position_moved(&mut self) {
-        self.state
-            .values()
-            .position_moved(&mut self.conversion_memos);
+        self.position_moved_here();
     }
 
     /// The mentions logged since they were last taken, in the order
@@ -92,11 +90,11 @@ impl<'s> Check<'s> {
                 });
                 continue;
             }
-            let mut itself = self.state.force(&self.work, value)?;
+            let mut itself = self.evaluating(|machine, work| machine.force(work, value))?;
             while let Value::Local(local) = itself
                 && let Some(bound) = self.state.opened_local(local)
             {
-                itself = self.state.force(&self.work, bound)?;
+                itself = self.evaluating(|machine, work| machine.force(work, bound))?;
             }
             for local in self.locals_named(value)? {
                 let Some(from) = parameters.iter().position(|parameter| *parameter == local) else {

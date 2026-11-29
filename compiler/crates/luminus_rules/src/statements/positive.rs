@@ -74,13 +74,14 @@
 
 use luminus_terms::{Declaration, Member, Polarity, Target};
 
-use crate::check::Check;
 use crate::conversion::mentions::{Mentions, Met, Walk};
 use crate::evaluate::Arm;
+use crate::statements::check::Check;
 use crate::value::{
     Arguments, ClosureNode, Elimination, Environment, Global, Head, Local, Mention, Neutral,
     RigidNode, Value,
 };
+use crate::work::layer::Nesting;
 use crate::work::run::Rule;
 use crate::work::run::{Refusal, Wrong};
 use luminus_structures::Map;
@@ -138,9 +139,9 @@ impl<'s> Check<'s> {
         };
         let root = self.state.root();
         for &former in formers {
-            let mention = self
-                .state
-                .mention_of(&self.work, root, Target::Own(former), None)?;
+            let mention = self.evaluating(|machine, work| {
+                machine.mention_of(work, root, Target::Own(former), None)
+            })?;
             let (node, parameters) = self.at_variables(mention)?;
             for of in self.state.constructor_mentions(&self.work, mention) {
                 let (mut telescope, declared) = self.fields_of(node, of)?;
@@ -221,7 +222,7 @@ impl<'s> Check<'s> {
     /// Whether a type holds what is looked for only strictly positively.
     fn strictly(&mut self, reading: &mut Reading, type_: Value) -> Rule<bool> {
         self.state.step()?;
-        let type_ = self.state.force(&self.work, type_)?;
+        let type_ = self.evaluating(|machine, work| machine.force(work, type_))?;
         self.nested(|check| match type_ {
             Value::Sort(..) => Ok(true),
             Value::Unknown(flexible) => {
@@ -378,7 +379,7 @@ impl<'s> Check<'s> {
                     }
                     return Ok(true);
                 }
-                match self.state.unfolded(&self.work, neutral)? {
+                match self.evaluating(|machine, work| machine.unfolded(work, neutral))? {
                     Some(opened) => {
                         reading.opened.push(global);
                         let stands = self.strictly(reading, opened);
@@ -400,7 +401,8 @@ impl<'s> Check<'s> {
             | Head::Unopened(_) => Ok(!self.occurs(reading, whole, false)?),
             Head::Local(local) => {
                 if self.state.region()[local].value().is_some()
-                    && let Some(opened) = self.state.unfolded(&self.work, neutral)?
+                    && let Some(opened) =
+                        self.evaluating(|machine, work| machine.unfolded(work, neutral))?
                 {
                     return self.strictly(reading, opened);
                 }
@@ -444,9 +446,9 @@ impl<'s> Check<'s> {
             },
             None => None,
         };
-        let motive = self
-            .state
-            .branch_body(&self.work, node, Arm::Motive, &[scrutinee])?;
+        let motive = self.evaluating(|machine, work| {
+            machine.branch_body(work, node, Arm::Motive, &[scrutinee])
+        })?;
         let chooses = self.occurs(reading, scrutinee, true)? || {
             let sought = reading.sought;
             let mut globals = Vec::new();
@@ -493,11 +495,12 @@ impl<'s> Check<'s> {
         reading.matches.push(node);
         let mut stands = Ok(true);
         for (arm, fields) in arms {
-            let mut branch = self.state.enter_branch(&self.work, node, arm, &fields)?;
+            let mut branch =
+                self.evaluating(|machine, work| machine.enter_branch(work, node, arm, &fields))?;
             for elimination in after {
-                branch = self
-                    .state
-                    .eliminate_value(&self.work, branch, *elimination)?;
+                branch = self.evaluating(|machine, work| {
+                    machine.eliminate_value(work, branch, *elimination)
+                })?;
             }
             stands = self.strictly(reading, branch);
             if !matches!(stands, Ok(true)) {
@@ -610,9 +613,9 @@ impl<'s> Check<'s> {
         else {
             return Ok(None);
         };
-        let function =
-            self.state
-                .evaluate(&self.work, mention.reading(), body, Environment::EMPTY)?;
+        let function = self.evaluating(|machine, work| {
+            machine.evaluate(work, mention.reading(), body, Environment::EMPTY)
+        })?;
         let Value::Function(closure) = self.weak_head(function)? else {
             return Ok(None);
         };

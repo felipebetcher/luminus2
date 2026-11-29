@@ -24,9 +24,9 @@ use luminus_terms::{
     Stating, Table, Target, Term,
 };
 
-use crate::check::Check;
 use crate::conversion::class::Held;
 use crate::conversion::layout_node::{LayoutField, LayoutNode, ScalarKind};
+use crate::statements::check::Check;
 
 /// The mention a block states it read beside its terms, by the role a
 /// rule asks for and the member that role names (`Known::stating`), the
@@ -36,6 +36,7 @@ pub(crate) type StatedReads = luminus_structures::Map<
     (Stating, Option<crate::work::rules_in_force::Symbol>),
     (Term, crate::work::rules_in_force::Symbol),
 >;
+use crate::conversion::layer::Aside;
 use crate::value::{Arguments, Global, RigidNode, Value};
 use crate::work::run::Rule;
 use crate::work::run::{Refusal, Wrong};
@@ -84,7 +85,7 @@ impl<'s> Check<'s> {
     /// predicate with its other arguments fixed (`bi/lib/fractional.v`).
     /// O(the binders).
     fn is_instance(&mut self, global: Global, judgment: Judgment, former: Global) -> Rule<bool> {
-        let declared = self.state.type_by_rule(&self.work, former)?;
+        let declared = self.evaluating(|machine, work| machine.type_by_rule(work, former))?;
         let arity = match self.weak_head(declared)? {
             Value::FunctionType(_) => self.telescope(declared)?.count(),
             _ => 0,
@@ -98,7 +99,7 @@ impl<'s> Check<'s> {
         };
         // The instance's own binders: the former's, but its part.
         let own = arity - u32::from(part.is_some());
-        let mut type_ = self.state.type_by_rule(&self.work, global)?;
+        let mut type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
         // The value each binder of the former is given: the instance's
         // binder, or at the part the variable the family is applied to.
         let mut given = Vec::with_capacity(arity as usize);
@@ -340,12 +341,12 @@ impl<'s> Check<'s> {
     /// any. So the row of `Equal` applies it to the arguments of the former
     /// as they stand. O(the binders).
     fn is_view_instance(&mut self, global: Global, view: Global, former: Global) -> Rule<bool> {
-        let declared = self.state.type_by_rule(&self.work, former)?;
+        let declared = self.evaluating(|machine, work| machine.type_by_rule(work, former))?;
         let arity = match self.weak_head(declared)? {
             Value::FunctionType(_) => self.telescope(declared)?.count(),
             _ => 0,
         };
-        let mut type_ = self.state.type_by_rule(&self.work, global)?;
+        let mut type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
         let mut parameters = Vec::with_capacity(arity as usize);
         if let Value::FunctionType(_) = self.weak_head(type_)? {
             let mut telescope = self.telescope(type_)?;
@@ -405,7 +406,8 @@ impl<'s> Check<'s> {
             return Ok(());
         };
         let root = self.state.root();
-        let global = self.state.resolve(&self.work, root, Target::Own(member));
+        let global =
+            self.evaluating(|machine, work| machine.resolve(work, root, Target::Own(member)));
         let holds = self.levels_aside(|check| check.known_holds(global, known))?;
         if holds {
             Ok(())
@@ -624,7 +626,7 @@ impl<'s> Check<'s> {
             }
             NumberOf::Natural { fixed } | NumberOf::Integer { fixed } => fixed,
         };
-        let type_ = self.state.type_by_rule(&self.work, global)?;
+        let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
         let signed = matches!(view, NumberOf::Integer { .. });
         {
             // Declared, from an integer of a fixed type to its number.
@@ -695,7 +697,7 @@ impl<'s> Check<'s> {
         operation: Operation,
         natural: Global,
     ) -> Rule<bool> {
-        let type_ = self.state.type_by_rule(&self.work, global)?;
+        let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
         if !matches!(
             self.state.declaration(&self.work, global),
             Some(Declaration::Definition { .. })
@@ -730,14 +732,15 @@ impl<'s> Check<'s> {
         let of = self.state.bare(natural)?;
         let type_ = Value::Rigid(of);
         let function = self.state.defined(global)?;
-        let zero = self.state.constructed(&self.work, of, 0, Arguments::NONE)?;
+        let zero =
+            self.evaluating(|machine, work| machine.constructed(work, of, 0, Arguments::NONE))?;
         let next = |check: &mut Self, value| {
             let arguments = check.state.run_of(&[value]);
-            check.state.constructed(&check.work, of, 1, arguments)
+            check.evaluating(|machine, work| machine.constructed(work, of, 1, arguments))
         };
         let at = |check: &mut Self, function, values: &[Value]| {
             let arguments = check.state.run_of(values);
-            check.state.applied(&check.work, function, arguments)
+            check.evaluating(|machine, work| machine.applied(work, function, arguments))
         };
         let [a, b, c, d] = [(); 4].map(|()| self.state.values().local(type_));
         let (after_a, after_b) = (next(self, a)?, next(self, b)?);
@@ -872,9 +875,9 @@ impl<'s> Check<'s> {
                 let integer = self.state.bare(integer)?;
                 let signed = |check: &mut Self, constructor, value| {
                     let arguments = check.state.run_of(&[value]);
-                    check
-                        .state
-                        .constructed(&check.work, integer, constructor, arguments)
+                    check.evaluating(|machine, work| {
+                        machine.constructed(work, integer, constructor, arguments)
+                    })
                 };
                 let non_negative = IntegerForm::NonNegative.number() as usize;
                 let negative = IntegerForm::Negative.number() as usize;
@@ -972,7 +975,7 @@ impl<'s> Check<'s> {
             })
         };
         for (member, signed) in [(top, signed), (bottom, false)] {
-            let type_ = self.state.type_by_rule(&self.work, member)?;
+            let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, member))?;
             let Some((types, _, result)) = self.opened_binders(type_, 1)? else {
                 return Ok(false);
             };
@@ -980,7 +983,7 @@ impl<'s> Check<'s> {
                 return Ok(false);
             }
         }
-        let type_ = self.state.type_by_rule(&self.work, fraction)?;
+        let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, fraction))?;
         let Some((types, _, result)) = self.opened_binders(type_, 2)? else {
             return Ok(false);
         };
@@ -1085,7 +1088,7 @@ impl<'s> Check<'s> {
         ) {
             return Ok(false);
         }
-        let type_ = self.state.type_by_rule(&self.work, global)?;
+        let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
         let Some((types, own, result)) = self.opened_binders(type_, 3)? else {
             return Ok(false);
         };
@@ -1129,7 +1132,7 @@ impl<'s> Check<'s> {
         ) {
             return Ok(false);
         }
-        let type_ = self.state.type_by_rule(&self.work, global)?;
+        let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
         let Some((types, own, result)) = self.opened_binders(type_, 3)? else {
             return Ok(false);
         };
@@ -1155,11 +1158,11 @@ impl<'s> Check<'s> {
         let function = self.state.defined(global)?;
         let at = |check: &mut Self, values: &[Value]| {
             let arguments = check.state.run_of(values);
-            check.state.applied(&check.work, function, arguments)
+            check.evaluating(|machine, work| machine.applied(work, function, arguments))
         };
         let built = |check: &mut Self, of, number, values: &[Value]| {
             let arguments = check.state.run_of(values);
-            check.state.constructed(&check.work, of, number, arguments)
+            check.evaluating(|machine, work| machine.constructed(work, of, number, arguments))
         };
         let zero = built(self, natural, 0, &[])?;
         let after = built(self, natural, 1, &[count])?;
@@ -1180,7 +1183,7 @@ impl<'s> Check<'s> {
         ) {
             return Ok(false);
         }
-        let type_ = self.state.type_by_rule(&self.work, global)?;
+        let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
         let Some((types, own, result)) = self.opened_binders(type_, 2)? else {
             return Ok(false);
         };
@@ -1206,7 +1209,7 @@ impl<'s> Check<'s> {
         ) {
             return Ok(false);
         }
-        let type_ = self.state.type_by_rule(&self.work, global)?;
+        let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
         let Some((types, _, result)) = self.opened_binders(type_, 4)? else {
             return Ok(false);
         };
@@ -1249,7 +1252,7 @@ impl<'s> Check<'s> {
         ) {
             return Ok(false);
         }
-        let type_ = self.state.type_by_rule(&self.work, global)?;
+        let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
         if !matches!(self.weak_head(type_)?, Value::FunctionType(_)) {
             return Ok(false);
         }
@@ -1305,7 +1308,7 @@ impl<'s> Check<'s> {
         ) {
             return Ok(false);
         }
-        let type_ = self.state.type_by_rule(&self.work, global)?;
+        let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
         let Value::FunctionType(closure) = self.weak_head(type_)? else {
             return Ok(false);
         };
@@ -1359,7 +1362,7 @@ impl<'s> Check<'s> {
         ) {
             return Ok(false);
         }
-        let type_ = self.state.type_by_rule(&self.work, global)?;
+        let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
         let Some((types, _, result)) = self.opened_binders(type_, 2)? else {
             return Ok(false);
         };
@@ -1374,7 +1377,7 @@ impl<'s> Check<'s> {
         else {
             return Ok(None);
         };
-        let type_ = self.state.type_by_rule(&self.work, global)?;
+        let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
         Ok(Some((type_, parameters)))
     }
 
@@ -1392,7 +1395,7 @@ impl<'s> Check<'s> {
     fn constructor_types(&mut self, former: Global) -> Rule<Vec<Value>> {
         let mut types = Vec::new();
         for constructor in self.state.constructor_globals(&self.work, former) {
-            types.push(self.state.type_by_rule(&self.work, constructor)?);
+            types.push(self.evaluating(|machine, work| machine.type_by_rule(work, constructor))?);
         }
         Ok(types)
     }
@@ -1427,7 +1430,7 @@ impl<'s> Check<'s> {
         else {
             return Ok(false);
         };
-        let type_ = self.state.type_by_rule(&self.work, global)?;
+        let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
         let Some((_, variables, result)) = self.opened_binders(type_, 3)? else {
             return Ok(false);
         };
@@ -1444,7 +1447,7 @@ impl<'s> Check<'s> {
                 .values()
                 .give(given.start() + position as u32, *variable);
         }
-        let at = self.state.applied(&self.work, function, given)?;
+        let at = self.evaluating(|machine, work| machine.applied(work, function, given))?;
         Ok(self.is_at(at, equal, &variables)?)
     }
 
@@ -1454,7 +1457,7 @@ impl<'s> Check<'s> {
         else {
             return Ok(false);
         };
-        let type_ = self.state.type_by_rule(&self.work, global)?;
+        let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
         let Some((binders, variables, result)) = self.opened_binders(type_, 1)? else {
             return Ok(false);
         };
@@ -1469,7 +1472,7 @@ impl<'s> Check<'s> {
         }
         let given = self.state.values().reserve(1);
         self.state.values().give(given.start(), variables[0]);
-        let at = self.state.applied(&self.work, function, given)?;
+        let at = self.evaluating(|machine, work| machine.applied(work, function, given))?;
         Ok(self.same(at, variables[0])?)
     }
 
@@ -1615,7 +1618,8 @@ impl<'s> Check<'s> {
                     let given = self.state.values().reserve(2);
                     self.state.values().give(given.start(), field(left));
                     self.state.values().give(given.start() + 1, field(right));
-                    let applied = self.state.applied(&self.work, own[1], given)?;
+                    let applied =
+                        self.evaluating(|machine, work| machine.applied(work, own[1], given))?;
                     self.same(type_, applied)?
                 } else {
                     let arguments = [
@@ -1663,7 +1667,8 @@ impl<'s> Check<'s> {
         }
         // The `objective` of the two formers is of one type, since a row
         // of `Equal` hands the one to the other.
-        let of_equivalent = self.state.type_by_rule(&self.work, equivalent)?;
+        let of_equivalent =
+            self.evaluating(|machine, work| machine.type_by_rule(work, equivalent))?;
         let mut telescope = self.telescope(of_equivalent)?;
         self.give(&mut telescope, variables[0])?;
         self.give(&mut telescope, variables[1])?;
@@ -1695,7 +1700,7 @@ impl<'s> Check<'s> {
             Some(Memory::Access) => 4,
             Some(Memory::Shell) => 7,
         };
-        let type_ = self.state.type_by_rule(&self.work, global)?;
+        let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
         let Some((types, own, result)) = self.opened_binders(type_, count)? else {
             return Ok(false);
         };
@@ -1737,7 +1742,7 @@ impl<'s> Check<'s> {
         ) {
             return Ok(false);
         }
-        let mut type_ = self.state.type_by_rule(&self.work, global)?;
+        let mut type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
         let mut binders = Vec::new();
         if matches!(self.weak_head(type_)?, Value::FunctionType(_)) {
             let mut telescope = self.telescope(type_)?;
@@ -1765,7 +1770,7 @@ impl<'s> Check<'s> {
         ) {
             return Ok(false);
         }
-        let type_ = self.state.type_by_rule(&self.work, global)?;
+        let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
         let Some((types, variables, result)) = self.opened_binders(type_, 2)? else {
             return Ok(false);
         };
@@ -1792,7 +1797,7 @@ impl<'s> Check<'s> {
         ) {
             return Ok(false);
         }
-        let type_ = self.state.type_by_rule(&self.work, global)?;
+        let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
         let Some((types, _, result)) = self.opened_binders(type_, 1)? else {
             return Ok(false);
         };
@@ -1824,7 +1829,7 @@ impl<'s> Check<'s> {
         if judgment == Judgment::Depth || external == defined {
             return Ok(false);
         }
-        let type_ = self.state.type_by_rule(&self.work, global)?;
+        let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
         let Some((types, _, result)) = self.opened_binders(type_, 1)? else {
             return Ok(false);
         };
@@ -1875,7 +1880,7 @@ impl<'s> Check<'s> {
         ) {
             return Ok(false);
         }
-        let type_ = self.state.type_by_rule(&self.work, count)?;
+        let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, count))?;
         let Some((types, _, result)) = self.opened_binders(type_, 1)? else {
             return Ok(false);
         };
@@ -1891,7 +1896,7 @@ impl<'s> Check<'s> {
         ) {
             return Ok(false);
         }
-        let type_ = self.state.type_by_rule(&self.work, global)?;
+        let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
         if !matches!(self.weak_head(type_)?, Value::FunctionType(_)) {
             return Ok(false);
         }
@@ -1919,7 +1924,7 @@ impl<'s> Check<'s> {
         ) {
             return Ok(false);
         }
-        let type_ = self.state.type_by_rule(&self.work, global)?;
+        let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
         if !matches!(self.weak_head(type_)?, Value::FunctionType(_)) {
             return Ok(false);
         }
@@ -1965,7 +1970,7 @@ impl<'s> Check<'s> {
         ) {
             return Ok(false);
         }
-        let type_ = self.state.type_by_rule(&self.work, global)?;
+        let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
         let Some((types, variables, _)) = self.opened_binders(type_, 2)? else {
             return Ok(false);
         };
@@ -1988,7 +1993,7 @@ impl<'s> Check<'s> {
             luminus_terms::RepWord::Integer => 3,
             luminus_terms::RepWord::Cells | luminus_terms::RepWord::Address => 2,
         };
-        let type_ = self.state.type_by_rule(&self.work, global)?;
+        let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
         Ok(self.opened_binders(type_, count)?.is_some())
     }
 
@@ -2003,7 +2008,7 @@ impl<'s> Check<'s> {
         ) {
             return Ok(false);
         }
-        let type_ = self.state.type_by_rule(&self.work, global)?;
+        let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
         let Some((types, _, result)) = self.opened_binders(type_, 1)? else {
             return Ok(false);
         };
@@ -2133,7 +2138,7 @@ impl<'s> Check<'s> {
         ) {
             return Ok(false);
         }
-        let type_ = self.state.type_by_rule(&self.work, global)?;
+        let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
         let Some((types, _, result)) = self.opened_binders(type_, 2)? else {
             return Ok(false);
         };
@@ -2160,7 +2165,7 @@ impl<'s> Check<'s> {
         ) {
             return Ok(false);
         }
-        let type_ = self.state.type_by_rule(&self.work, global)?;
+        let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
         let Some((types, _, result)) = self.opened_binders(type_, 2)? else {
             return Ok(false);
         };
@@ -2181,7 +2186,7 @@ impl<'s> Check<'s> {
         ) {
             return Ok(false);
         }
-        let type_ = self.state.type_by_rule(&self.work, global)?;
+        let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
         let Value::FunctionType(closure) = self.weak_head(type_)? else {
             return Ok(false);
         };
@@ -2216,7 +2221,7 @@ impl<'s> Check<'s> {
         ) {
             return Ok(false);
         }
-        let type_ = self.state.type_by_rule(&self.work, global)?;
+        let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
         if !matches!(self.weak_head(type_)?, Value::FunctionType(_)) {
             return Ok(false);
         }
@@ -2246,7 +2251,7 @@ impl<'s> Check<'s> {
         ) {
             return Ok(false);
         }
-        let type_ = self.state.type_by_rule(&self.work, global)?;
+        let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
         let Some((types, variables, result)) = self.opened_binders(type_, 4)? else {
             return Ok(false);
         };
@@ -2285,7 +2290,7 @@ impl<'s> Check<'s> {
         ) {
             return Ok(false);
         }
-        let type_ = self.state.type_by_rule(&self.work, global)?;
+        let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
         let Some((types, variables, result)) = self.opened_binders(type_, 2)? else {
             return Ok(false);
         };
@@ -2318,7 +2323,7 @@ impl<'s> Check<'s> {
         ) {
             return Ok(false);
         }
-        let mut type_ = self.state.type_by_rule(&self.work, global)?;
+        let mut type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
         if matches!(self.weak_head(type_)?, Value::FunctionType(_)) {
             let mut telescope = self.telescope(type_)?;
             while telescope.given() < telescope.count() {

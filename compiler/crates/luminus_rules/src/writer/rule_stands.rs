@@ -84,15 +84,16 @@ use luminus_terms::{Among, Block, Declaration, Form, Inside, Member, Read, Term}
 
 use luminus_structures::{GrowingStack, deeper, natural};
 
-use crate::check::Check;
 use crate::conversion::undecided::Conversion;
 use crate::value::{Environment, Instance, Local, Region, Value};
 use crate::work::builder::Writer;
+use crate::work::layer::Nesting;
 use crate::work::rules_in_force::{
     Assignment, InForce, Key, Rule, Rules, RulesByBlock, Status, Symbol, Written,
     list_constructors, named,
 };
 use crate::work::run::{Limits, Refusal, Wrong};
+use crate::writer::layer::Writing;
 use luminus_structures::Map;
 
 /// Why a lemma that states a rule is no rule.
@@ -166,7 +167,7 @@ pub fn rule_stands(
     // which mentions the lemma of each rule it reads. It keeps no level.
     // The rules in force are those of the file, the one asked about
     // among them, and those of the other modules.
-    let mut check = Check::asking(Writer::new(), Region::new(), limits);
+    let mut check = Writing::asking(Writer::new(), Region::new(), limits);
     check.rules_in_force(InForce::new(&with, Some(beyond)));
     // A rule with a condition is read by the decided procedures alone,
     // as an equation: nothing of conversion is asked of it.
@@ -760,14 +761,14 @@ enum Computed {
 
 type Asked<'s, T> = Result<T, Refusal>;
 
-impl<'s> Check<'s> {
+impl<'s> Writing<'s> {
     /// A rule at a new variable for each parameter of its lemma.
     fn rule_opened(&mut self, rule: &'s Arc<Rule>) -> Asked<'s, Opened> {
         let lemma = self.rule_lemma(rule)?.ok_or(Wrong::NoRule)?;
         let instance = lemma.reading();
         let mut variables = Vec::new();
         if rule.binders > 0 {
-            let type_ = self.state.declared_type(&self.work, lemma)?;
+            let type_ = self.evaluating(|machine, work| machine.declared_type(work, lemma))?;
             let mut telescope = self.telescope(type_)?;
             if telescope.count() != rule.binders {
                 return Err(Wrong::NoRule.into());
@@ -823,9 +824,8 @@ impl<'s> Check<'s> {
         environment: Environment,
         number: usize,
     ) -> Asked<'s, Value> {
-        let former = self
-            .state
-            .evaluate(&self.work, instance, type_, environment)?;
+        let former =
+            self.evaluating(|machine, work| machine.evaluate(work, instance, type_, environment))?;
         let Value::Rigid(former) = former else {
             return Err(Wrong::Malformed.into());
         };
@@ -885,17 +885,18 @@ impl<'s> Check<'s> {
         let mut value = match rule.terms[position] {
             Written::Term(term) => {
                 let Key::Applied { .. } = rule.keys[position] else {
-                    let value = self
-                        .state
-                        .evaluate(&self.work, instance, term, environment)?;
+                    let value = self.evaluating(|machine, work| {
+                        machine.evaluate(work, instance, term, environment)
+                    })?;
                     return Ok((value, position + 1));
                 };
                 let callee = match rule.lemma.form(term) {
                     Form::Application { function, .. } => function,
                     _ => term,
                 };
-                self.state
-                    .evaluate(&self.work, instance, callee, environment)?
+                self.evaluating(|machine, work| {
+                    machine.evaluate(work, instance, callee, environment)
+                })?
             }
             // A constructor of the list: `.Prepend` of the item and the
             // rest, or `.Nil`, read off the `List` the list is of.
@@ -922,13 +923,14 @@ impl<'s> Check<'s> {
                 self.state.values().give(given.start() + argument, built);
                 next = after;
             }
-            value = self.state.applied(&self.work, value, given)?;
+            value = self.evaluating(|machine, work| machine.applied(work, value, given))?;
         }
         let inside = *changed;
         *changed |= before;
         if let (Some(split), true, Value::Neutral(neutral)) = (opening, call, value)
             && splits.is_none()
-            && let Some(unfolded) = self.state.unfolded(&self.work, neutral)?
+            && let Some(unfolded) =
+                self.evaluating(|machine, work| machine.unfolded(work, neutral))?
         {
             // What it waits on, where that is a `match` on a parameter:
             // it is split. Where it waits on anything else and a call in
@@ -1045,17 +1047,13 @@ impl<'s> Check<'s> {
                     &mut changed,
                     &mut splits,
                 )?;
-                let value = self.state.less(&self.work, value, at.2)?;
-                self.state
-                    .values()
-                    .refine(local, value, &mut self.conversion_memos);
+                let value = self.evaluating(|machine, work| machine.less(work, value, at.2))?;
+                self.refine_local(local, value);
             }
-            let by_inner = self.state.evaluate(
-                &self.work,
-                sides[1].instance,
-                inner.right()?,
-                sides[1].environment,
-            )?;
+            let right = inner.right()?;
+            let by_inner = self.evaluating(|machine, work| {
+                machine.evaluate(work, sides[1].instance, right, sides[1].environment)
+            })?;
             let by_inner = if position == 0 {
                 by_inner
             } else {
@@ -1064,19 +1062,15 @@ impl<'s> Check<'s> {
                     _ => return Err(Wrong::Malformed.into()),
                 }
             };
-            let by_host = self.state.evaluate(
-                &self.work,
-                sides[0].instance,
-                host.right()?,
-                sides[0].environment,
-            )?;
+            let right = host.right()?;
+            let by_host = self.evaluating(|machine, work| {
+                machine.evaluate(work, sides[0].instance, right, sides[0].environment)
+            })?;
             // A lemma is asked once its statement ends, over types with
             // no unknown left: the join solves nothing.
             Ok(self.conversion(by_inner, by_host)? == Conversion::Equal)
         })();
-        self.state
-            .values()
-            .restore(before, &mut self.conversion_memos);
+        self.refine_to(before);
         joined
     }
 
@@ -1097,12 +1091,10 @@ impl<'s> Check<'s> {
         let local = match self.left_side(rule, opened, None, Some(split))? {
             Computed::Unchanged => return Ok(true),
             Computed::Value(computed) => {
-                let right = self.state.evaluate(
-                    &self.work,
-                    opened.instance,
-                    rule.right()?,
-                    opened.environment,
-                )?;
+                let right = rule.right()?;
+                let right = self.evaluating(|machine, work| {
+                    machine.evaluate(work, opened.instance, right, opened.environment)
+                })?;
                 return Ok(self.conversion(computed, right)? == Conversion::Equal);
             }
             Computed::Splits(local) => local,
@@ -1142,9 +1134,7 @@ impl<'s> Check<'s> {
                 Ok(None) => Ok(true),
                 Err(refusal) => Err(refusal),
             };
-            self.state
-                .values()
-                .restore(before, &mut self.conversion_memos);
+            self.refine_to(before);
             if !joined? {
                 joins = false;
                 break;

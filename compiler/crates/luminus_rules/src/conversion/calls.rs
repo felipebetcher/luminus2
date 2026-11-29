@@ -4,14 +4,14 @@
 //!
 //! Time: O(the binders of the callee). Space: the values of its result.
 
-use crate::check::Check;
+use crate::conversion::layer::Converting;
 use crate::conversion::telescope::Telescope;
 use crate::value::Value;
 use crate::work::run::Rule;
 use crate::work::run::Wrong;
 use luminus_terms::Known;
 
-impl<'s> Check<'s> {
+impl<'s> Converting<'s> {
     /// The type of a call of `function` whose binders `telescope` was
     /// given: its result, or the address of the record for `outer`. The
     /// rule of a call and whoever reads the type of a call that waits
@@ -37,7 +37,8 @@ impl<'s> Check<'s> {
     ///
     /// `NotAFieldAddress` where `field` is no address of a field.
     fn outer_result(&mut self, function: Value, telescope: &Telescope) -> Rule<Option<Value>> {
-        let Value::Rigid(rigid) = self.state.force(&self.work, function)? else {
+        let Value::Rigid(rigid) = self.evaluating(|machine, work| machine.force(work, function))?
+        else {
             return Ok(None);
         };
         let global = self.state.region()[rigid].global();

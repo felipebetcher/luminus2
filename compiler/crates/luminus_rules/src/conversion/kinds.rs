@@ -4,7 +4,7 @@
 //!
 //! Time: O(1) for each read. Space: none.
 
-use crate::check::Check;
+use crate::conversion::layer::Converting;
 use crate::conversion::telescope::Telescope;
 use crate::evaluate::Kinding;
 use crate::value::ClosureNode;
@@ -17,7 +17,7 @@ use luminus_terms::Kind;
 use luminus_terms::Kinded;
 use luminus_terms::Unknown;
 
-impl<'s> Check<'s> {
+impl<'s> Converting<'s> {
     /// The kind of a function or of a function type, as far as it is
     /// found. This is the one read of a kind: every rule that needs one
     /// comes through it (`kind_read`, `kind_of_class`, `kind_waits`).

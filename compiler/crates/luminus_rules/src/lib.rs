@@ -1,6 +1,5 @@
 //! The rules of the language, once, and the blocks of a run that stood.
 
-mod check;
 mod conversion;
 mod count;
 mod statements;
@@ -11,7 +10,6 @@ mod writer;
 pub use luminus_values::enumerations;
 pub(crate) use luminus_values::{answers, evaluate, reads, value};
 
-pub use check::{Check, Checkpoint};
 pub use conversion::addresses::AddressStep;
 pub use conversion::built::Built;
 pub use conversion::class::{Answer, Answered, Held, TypeClass};
@@ -28,6 +26,7 @@ pub use conversion::goals::Stops;
 pub use conversion::judgment::{
     Bound as Reached, DepthBinder, Fact, FactRead, JudgedFacts, Judgment, Premises,
 };
+pub use conversion::layer::Converting;
 pub use conversion::layout::CType;
 pub use conversion::layout::TagBytes;
 pub use conversion::layout_node::{LayoutNode, ScalarKind};
@@ -38,9 +37,9 @@ pub use conversion::undecided::Conversion;
 pub use conversion::undecided::{Blocked, Comparison, Undecided};
 pub use conversion::unify::Equation;
 pub use count::action::{Ran, Reason};
+pub use count::layer::Counting;
 pub use count::log::{
-    Began, Driver, Fault, Faults, Logged, Raised, Standing, StatementDepth, StuckAt, Subject,
-    WalkGave,
+    Began, Fault, Faults, Logged, Raised, Standing, StatementDepth, StuckAt, Subject, WalkGave,
 };
 pub use count::logged::LoggedEvent;
 pub use count::replay::compiled::Copy;
@@ -50,6 +49,7 @@ pub use luminus_structures::Stacks;
 pub use luminus_values::levels::{Found, Level};
 pub use luminus_values::numbers::integer_spelling;
 pub use statements::admitted::{Admissions, Admitted, AdmittedBlocks, Refused, Shown};
+pub use statements::check::Check;
 pub use statements::copies::{Copied, Copies, CopiesWalked, CopyFails, Crossed, Cycles, Stopped};
 pub use statements::crossing::{Crossing, CrossingRefused, Place, Prototype};
 pub use statements::declarations::{Declared, DeclaringType, DefiningBody, Formed, Forming};
@@ -59,6 +59,7 @@ pub use typing::binders::{
     AskingResult, Binders, BindersStep, BindersWaits, Closing, Entered, Function, FunctionStep,
     FunctionTypeStep, FunctionTyped, FunctionWaits, OfFunctionType, OfTupleType, TupleTypeStep,
 };
+pub use typing::brackets::Driver;
 pub use typing::brackets::Later;
 pub use typing::call::{
     Asking, AskingAgain, CallStep, CallWaits, GivenLast, OthersWalked, Parameter,
@@ -81,6 +82,7 @@ pub use typing::holds::{Below, Candidates, HeldWhere, HoldsQuestion};
 pub use typing::join::{
     DeclaringJoin, DeclaringLabel, JoinBinding, JoinFunction, LabelBinding, LabelEntry, LabelTyped,
 };
+pub use typing::layer::{Checkpoint, Typing};
 pub use typing::matching::{
     AskingBranch, AskingBranchAt, AskingHypothesis, AskingMotive, AskingRespects, AskingRest,
     AskingStated, BranchPart, BranchWaits, Exclusion, Hypothesis, MatchEnds, Motive, OfMatch,
@@ -118,6 +120,7 @@ pub use work::entries::Made;
 pub use work::entries::MadeAs;
 pub use work::entries::Numbered;
 pub use work::entries::Verdict;
+pub use work::layer::{Layer, Nesting, Work};
 pub use work::rules_in_force::{Assignment, InForce, Rule, Rules, RulesByBlock, Status, Symbol};
 pub use work::run::CopyStopped;
 pub use work::run::FaultKind;
@@ -128,6 +131,7 @@ pub use work::run::{
 };
 pub use work::stated::{RowsByBlock, RowsInForce, StatedRow, StatedRows};
 pub use writer::applied::Callee;
+pub use writer::layer::Writing;
 pub use writer::proof::{
     DecidedPart, PartBinder, ProofBinder, ProofCase, ProofPart, ProofStep, TakenOver,
 };

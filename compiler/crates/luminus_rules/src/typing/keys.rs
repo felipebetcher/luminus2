@@ -3,12 +3,12 @@
 //!
 //! Time: O(the binders). Space: one position for each key.
 
-use crate::check::Check;
+use crate::typing::layer::Typing;
 use crate::value::Value;
 use crate::work::run::Refusal;
 use crate::work::run::Wrong;
 
-impl<'s> Check<'s> {
+impl<'s> Typing<'s> {
     /// Whether a type is a function type with what is chosen at compile
     /// time (`chooses_at_compile_time`), for a driver that decides where
     /// a function is compiled. O(the binders, and those of each family).

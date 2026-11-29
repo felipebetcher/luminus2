@@ -11,9 +11,9 @@
 
 use luminus_terms::{Class, Declaration, Member, Read, Target, Term};
 
-use crate::check::Check;
 use crate::conversion::class::{Answer, Held};
 use crate::count::log::Obligation;
+use crate::statements::check::Check;
 use crate::typing::typed::{Expected, Typed};
 use crate::value::{Environment, Global, Value};
 use crate::work::run::FaultKind;
@@ -156,7 +156,8 @@ impl<'s> Check<'s> {
             return Ok(());
         }
         let root = self.state.root();
-        let global = self.state.resolve(&self.work, root, Target::Own(former));
+        let global =
+            self.evaluating(|machine, work| machine.resolve(work, root, Target::Own(former)));
         if self.fields_used_once(global, telescope.as_ref())? {
             return Err(Wrong::Fault(FaultKind::MarkDoesNotFit).into());
         }
@@ -271,9 +272,10 @@ impl<'s> Check<'s> {
         levels: &[crate::conversion::level::Found],
     ) -> Result<(), Refusal> {
         let root = self.state.root();
-        let former = self.state.resolve(&self.work, root, Target::Own(former));
+        let former =
+            self.evaluating(|machine, work| machine.resolve(work, root, Target::Own(former)));
         let stated = self.state.parameters(&self.work, former)?;
-        let former_type = self.state.type_by_rule(&self.work, former)?;
+        let former_type = self.evaluating(|machine, work| machine.type_by_rule(work, former))?;
         let type_ = self.evaluate(type_, Environment::EMPTY)?;
         let mut parameters = Vec::new();
         let mut of_former = match self.weak_head(former_type)? {
@@ -349,7 +351,7 @@ impl<'s> Check<'s> {
         for (position, parameter) in parameters.iter().enumerate() {
             let argument = self.state.region().value(start + position as u32);
             let argument = argument.ok_or(Wrong::Malformed)?;
-            if self.state.force(&self.work, argument)? != *parameter {
+            if self.evaluating(|machine, work| machine.force(work, argument))? != *parameter {
                 return Ok(false);
             }
         }

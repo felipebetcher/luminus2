@@ -153,7 +153,6 @@
 //! is one call.
 
 use luminus_diagnostics::{Code, Message, Value as Named};
-use luminus_rules::Check;
 use luminus_rules::{Budget, Fresh, Local, Parameter, Shape, Typed, Value};
 use luminus_syntax::Node;
 use luminus_terms::Unknown;
@@ -1314,7 +1313,7 @@ fn refuted_in_front(check: &mut Elaborator<'_>, node: Node) -> Elab<()> {
 /// the same by no more than decided equality (`address.rs`), or a token
 /// is at stake at the end of a meeting (`meetings.rs`, `reached`).
 pub(crate) fn contradicts(check: &mut Elaborator<'_>, node: Node) -> Elab<bool> {
-    Check::aside(check, |check| {
+    luminus_rules::Typing::aside(check, |check| {
         let Some(empty) = crate::contents::library_value(check, Role::Empty, &[])? else {
             return Ok::<_, Stop>(false);
         };

@@ -75,13 +75,14 @@ use luminus_terms::Read as _;
 use luminus_terms::Unknown;
 use luminus_terms::{Class, Declaration, Polarities, Polarity};
 
-use crate::check::Check;
 use crate::conversion::class::TypeClass;
+use crate::conversion::layer::Converting;
 use crate::conversion::mentions::{Met, Walk as MentionsWalk};
 use crate::evaluate::Arm;
 use crate::value::{
     Arguments, Closure, ClosureNode, Elimination, Global, Local, Neutral, RigidNode, Value,
 };
+use crate::work::layer::Nesting;
 use crate::work::run::Rule;
 use crate::work::run::{Refusal, Wrong};
 
@@ -89,7 +90,7 @@ use crate::work::run::{Refusal, Wrong};
 type Shaped = (Value, Shape);
 
 /// What reads each part of a type, and says whether the walk is done.
-type EachPart<'e, 's> = dyn FnMut(&mut Check<'s>, Part) -> Rule<bool> + 'e;
+type EachPart<'e, 's> = dyn FnMut(&mut Converting<'s>, Part) -> Rule<bool> + 'e;
 
 /// A variable the walk made, and the one made before at its field that it
 /// stands for.
@@ -234,7 +235,7 @@ pub(crate) trait Property<'s> {
     /// The answer of a `type` met again inside its own reading: by
     /// default the assumption, the identity of `join`. A property whose
     /// least answer is not that identity says it here.
-    fn cycle(&self, check: &mut Check<'s>, node: RigidNode) -> Self::Answer {
+    fn cycle(&self, check: &mut Converting<'s>, node: RigidNode) -> Self::Answer {
         let _ = (check, node);
         self.assumed()
     }
@@ -254,7 +255,7 @@ pub(crate) trait Property<'s> {
     /// What the rules it reads refuse.
     fn leaf(
         &mut self,
-        check: &mut Check<'s>,
+        check: &mut Converting<'s>,
         type_: Value,
         shape: Shape,
     ) -> Rule<Option<Self::Answer>>;
@@ -271,7 +272,7 @@ pub(crate) trait Property<'s> {
     /// What the rules it reads refuse.
     fn constructors_read(
         &mut self,
-        check: &mut Check<'s>,
+        check: &mut Converting<'s>,
         node: RigidNode,
     ) -> Rule<Option<Vec<bool>>> {
         let _ = (check, node);
@@ -284,7 +285,7 @@ pub(crate) trait Property<'s> {
     /// # Errors
     ///
     /// What the walk of the part refuses.
-    fn part(&mut self, check: &mut Check<'s>, part: &Part) -> Rule<Self::Answer>
+    fn part(&mut self, check: &mut Converting<'s>, part: &Part) -> Rule<Self::Answer>
     where
         Self: Sized,
     {
@@ -315,7 +316,7 @@ pub(crate) trait Property<'s> {
     /// What the rules it reads refuse.
     fn of_former(
         &mut self,
-        check: &mut Check<'s>,
+        check: &mut Converting<'s>,
         node: RigidNode,
         fields: Self::Answer,
     ) -> Rule<Self::Answer> {
@@ -350,7 +351,7 @@ pub(crate) trait Property<'s> {
     }
 }
 
-impl<'s> Check<'s> {
+impl<'s> Converting<'s> {
     /// The shape of a type at its weak head, and the type there.
     ///
     /// # Errors
@@ -453,7 +454,8 @@ impl<'s> Check<'s> {
                 if given.count() == 0 {
                     return Ok(false);
                 }
-                let declared = self.state.declared_type(&self.work, node.mention())?;
+                let declared =
+                    self.evaluating(|machine, work| machine.declared_type(work, node.mention()))?;
                 let mut telescope = self.telescope(declared)?;
                 for position in 0..given.count() {
                     let binder = self.parameter(&telescope)?;
@@ -600,10 +602,13 @@ impl<'s> Check<'s> {
         let asked = property.asked();
         let keeps = property.kept(property.assumed()).is_some();
         if keeps
-            && self.limits.tuning.shortcuts.walked
-            && let Some(kept) = self.conversion_memos.walked.get((asked, type_), |unknown| {
-                self.work.solution(unknown).is_none()
-            })
+            && self.limits().tuning.shortcuts.walked
+            && let Some(kept) = {
+                let (memos, work) = self.memos_and_writer();
+                memos
+                    .walked
+                    .get((asked, type_), |unknown| work.solution(unknown).is_none())
+            }
             && let Some(answer) = property.unkept(kept.answer(), type_)
         {
             self.state.values().answer(kept);
@@ -816,9 +821,7 @@ impl<'s> Check<'s> {
         for (arm, bound, value) in arms {
             let before = self.state.region().refined();
             if let (Some(local), Some(value)) = (variable, value) {
-                self.state
-                    .values()
-                    .refine(local, value, &mut self.conversion_memos);
+                self.refine_local(local, value);
             }
             // The pieces of a value chosen are chosen.
             let pieces = self.walking.chosen.len();
@@ -827,9 +830,7 @@ impl<'s> Check<'s> {
             }
             let branch = self.branch_answer(property, closure, arm, &bound);
             self.walking.chosen.truncate(pieces);
-            self.state
-                .values()
-                .restore(before, &mut self.conversion_memos);
+            self.refine_to(before);
             // A branch that is the same `match` again is, over a value
             // whoever builds the type chooses, a value further on, not the
             // same: it is what the walk assumes until it knows.
@@ -881,7 +882,8 @@ impl<'s> Check<'s> {
         arm: Arm,
         bound: &[Value],
     ) -> Rule<Option<P::Answer>> {
-        let branch = self.state.enter_branch(&self.work, closure, arm, bound)?;
+        let branch =
+            self.evaluating(|machine, work| machine.enter_branch(work, closure, arm, bound))?;
         let branch = self.weak_head(branch)?;
         if let Value::Neutral(neutral) = branch
             && let Some(Elimination::Match(inner)) = self.state.region()[neutral].elimination()
@@ -1029,9 +1031,7 @@ impl<'s> Check<'s> {
         }
         let outer = self.state.region().refined();
         for &(local, earlier) in &renamed {
-            self.state
-                .values()
-                .refine(local, earlier, &mut self.conversion_memos);
+            self.refine_local(local, earlier);
         }
         let alike = (|| {
             for &(local, earlier) in &renamed {
@@ -1046,9 +1046,7 @@ impl<'s> Check<'s> {
             }
             self.same_arguments(before, node.arguments(), parameters)
         })();
-        self.state
-            .values()
-            .restore(outer, &mut self.conversion_memos);
+        self.refine_to(outer);
         Ok(alike?)
     }
 
@@ -1131,7 +1129,7 @@ impl<'s> Property<'s> for HoldsCode {
         false
     }
 
-    fn leaf(&mut self, check: &mut Check<'s>, _: Value, shape: Shape) -> Rule<Option<bool>> {
+    fn leaf(&mut self, check: &mut Converting<'s>, _: Value, shape: Shape) -> Rule<Option<bool>> {
         Ok(match shape {
             Shape::Function(closure) => {
                 let node = check.state.region()[closure];
@@ -1197,7 +1195,12 @@ impl<'s> Property<'s> for Holds {
         false
     }
 
-    fn leaf(&mut self, check: &mut Check<'s>, type_: Value, shape: Shape) -> Rule<Option<bool>> {
+    fn leaf(
+        &mut self,
+        check: &mut Converting<'s>,
+        type_: Value,
+        shape: Shape,
+    ) -> Rule<Option<bool>> {
         Ok(match shape {
             Shape::Declared(..)
                 if check.known_head(type_)?
@@ -1263,7 +1266,7 @@ impl<'s> Property<'s> for HoldsChosen {
         false
     }
 
-    fn leaf(&mut self, check: &mut Check<'s>, _: Value, shape: Shape) -> Rule<Option<bool>> {
+    fn leaf(&mut self, check: &mut Converting<'s>, _: Value, shape: Shape) -> Rule<Option<bool>> {
         Ok(match shape {
             Shape::Function(closure) => {
                 let node = check.state.region()[closure];

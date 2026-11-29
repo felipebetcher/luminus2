@@ -33,8 +33,8 @@
 
 use luminus_terms::{Class, Primitive};
 
-use crate::check::Check;
 use crate::conversion::addresses::AddressStep;
+use crate::typing::layer::Typing;
 use crate::typing::parts::{PartAt, PartStep, Parts};
 use crate::typing::typed::Typed;
 use crate::value::Value;
@@ -43,7 +43,7 @@ use crate::work::run::Rule;
 use crate::work::run::Spot;
 use crate::work::run::Wrong;
 
-impl<'s> Check<'s> {
+impl<'s> Typing<'s> {
     /// The rule of the address of a view: `at`, an address of a
     /// some-type of `count` binders left out, is viewed at a value of
     /// each, then the type it states is asked (`View`). O(the binders).
@@ -217,7 +217,7 @@ impl Parts for View {
         }
     }
 
-    fn reads<'s>(&self, _check: &mut Check<'s>, _part: &Typed) -> Rule<()> {
+    fn reads<'s>(&self, _check: &mut Typing<'s>, _part: &Typed) -> Rule<()> {
         Ok(())
     }
 
@@ -228,7 +228,7 @@ impl Parts for View {
     /// stated is not the value's at them.
     fn taken<'s>(
         mut self: Box<Self>,
-        check: &mut Check<'s>,
+        check: &mut Typing<'s>,
         part: Typed,
         (): (),
     ) -> Rule<PartStep<Self>> {
@@ -299,7 +299,7 @@ impl Parts for Viewed {
         }
     }
 
-    fn reads<'s>(&self, _check: &mut Check<'s>, _part: &Typed) -> Rule<()> {
+    fn reads<'s>(&self, _check: &mut Typing<'s>, _part: &Typed) -> Rule<()> {
         Ok(())
     }
 
@@ -309,7 +309,7 @@ impl Parts for Viewed {
     /// view, and what comparing them refuses.
     fn taken<'s>(
         mut self: Box<Self>,
-        check: &mut Check<'s>,
+        check: &mut Typing<'s>,
         part: Typed,
         (): (),
     ) -> Rule<PartStep<Self>> {

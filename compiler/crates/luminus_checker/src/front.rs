@@ -47,7 +47,6 @@
 //! written back. Space: one statement for each part bound.
 
 use luminus_diagnostics::{Code, Message};
-use luminus_rules::Check;
 use luminus_rules::{
     Began, Expected, Fresh, Refusal, RestStep, SplitStep, Standing, StatementDepth, Typed, Value,
     Verdict,
@@ -117,7 +116,7 @@ pub(crate) fn write_in_front<'s, P, T>(
     part: P,
     write: impl FnOnce(&mut Elaborator<'s>, P) -> T,
 ) -> T {
-    Check::in_front(check, depth, |check| write(check, part))
+    luminus_rules::Typing::in_front(check, depth, |check| write(check, part))
 }
 
 /// Takes the sequence of the innermost front, to add a statement to it.
@@ -248,7 +247,7 @@ fn named_or_kept(
     let local = bound?;
     stand_at(check, at_node(node));
     // The name stands as the part did: apart, where a rule takes it.
-    let name = Check::part_apart(check, |check| check.variable(Fresh::NEW, local))?;
+    let name = luminus_rules::Typing::part_apart(check, |check| check.variable(Fresh::NEW, local))?;
     Ok((name, None))
 }
 
@@ -390,7 +389,7 @@ pub(crate) fn taken_apart(
     let environment = check.writer().environment_now();
     let probed = crate::heads::where_it_stands(check, |check| {
         let asked = (type_, Value::Local(proof), constructor, environment);
-        match Check::probing(check, asked, |_, _| ()) {
+        match luminus_rules::Typing::probing(check, asked, |_, _| ()) {
             Ok(_) | Err(Refusal::Wrong(_) | Refusal::Differs(..)) => {}
             Err(stuck @ Refusal::Stuck(_)) => return Err(stuck.into()),
         }

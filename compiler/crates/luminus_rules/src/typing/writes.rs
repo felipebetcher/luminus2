@@ -5,7 +5,7 @@
 //! Time: O(the binders named) beside what quote costs. Space: the terms
 //! written.
 
-use crate::check::Check;
+use crate::typing::layer::Typing;
 use crate::typing::quote::Escape;
 use crate::typing::quote::Target;
 use crate::typing::quote::quote_naming;
@@ -20,7 +20,7 @@ use luminus_terms::Target as Import;
 use luminus_terms::Term;
 use luminus_terms::Unknown;
 
-impl<'s> Check<'s> {
+impl<'s> Typing<'s> {
     /// A new unknown of a type where the writer stands, whose scope is
     /// `environment`: a value at each level the writer has a binder
     /// (`Check::entry_made`). O(1).
@@ -122,12 +122,12 @@ impl<'s> Check<'s> {
     pub(crate) fn some_sort(&mut self) -> Result<Value, Wrong> {
         let site = self.new_site()?;
         let root = self.state.root();
-        let level = self.state.sort_level(&self.work, root, site)?;
+        let level = self.evaluating(|machine, work| machine.sort_level(work, root, site))?;
         Ok(Value::Sort(None, level))
     }
 }
 
-impl<'s> Check<'s> {
+impl<'s> Typing<'s> {
     /// The type of a value, read off its head: a variable's, a neutral's
     /// and what a declared member gives (`type_of_waiting`), a member or
     /// a constructor at its arguments, an unknown's, a literal's and a
@@ -152,7 +152,8 @@ impl<'s> Check<'s> {
             Value::Sort(_, level) => Some(Value::Sort(None, self.state.values().raised(level, 1)?)),
             Value::Rigid(rigid) => {
                 let node = self.state.region()[rigid];
-                let declared = self.state.declared_type(&self.work, node.mention())?;
+                let declared =
+                    self.evaluating(|machine, work| machine.declared_type(work, node.mention()))?;
                 match node.arguments() {
                     None => Some(declared),
                     Some(given) => {

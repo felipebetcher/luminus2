@@ -55,7 +55,7 @@
 use luminus_terms::{Declaration, Holds, Member, Read, Target, Unknown};
 pub use luminus_values::holds::{Below, Candidates};
 
-use crate::check::Check;
+use crate::typing::layer::Typing;
 use crate::typing::typed::Typed;
 use crate::value::{Global, Value};
 use crate::work::run::Spot;
@@ -205,7 +205,7 @@ pub enum HeldWhere {
     Called { ends: bool },
 }
 
-impl<'s> Check<'s> {
+impl<'s> Typing<'s> {
     /// Whether the places a definition of the block in work holds are
     /// not stated yet: one of the cycle in work.
     fn places_unknown(&mut self, global: Global) -> bool {
@@ -220,11 +220,9 @@ impl<'s> Check<'s> {
     /// Whether a place holds anything, or may: one not stated yet.
     fn place_holds(&mut self, place: &Place) -> bool {
         self.places_unknown(place.global)
-            || self.state.below(
-                &self.work,
-                (place.global, &place.path),
-                &Candidates::default(),
-            ) != Below::Nothing
+            || self.evaluating(|machine, work| {
+                machine.below(work, (place.global, &place.path), &Candidates::default())
+            }) != Below::Nothing
     }
 
     /// What a mention of a member holds: what its value or the result of
@@ -303,11 +301,9 @@ impl<'s> Check<'s> {
             } else if self.places_unknown(place.global) {
                 self.ask(place.clone(), HeldWhere::Called { ends: taken.ends }, taken);
             } else {
-                ends &= self.state.below(
-                    &self.work,
-                    (place.global, &place.path),
-                    &Candidates::default(),
-                ) != Below::Whole;
+                ends &= self.evaluating(|machine, work| {
+                    machine.below(work, (place.global, &place.path), &Candidates::default())
+                }) != Below::Whole;
             }
         }
         if !ends {
@@ -649,10 +645,9 @@ impl<'s> Check<'s> {
     /// of those, first below the part, counts for nothing there.
     fn holds_past(&mut self, place: &Place, (count, never): &(u32, Vec<u32>)) -> bool {
         let candidates = Candidates::default();
-        match self
-            .state
-            .below(&self.work, (place.global, &place.path), &candidates)
-        {
+        match self.evaluating(|machine, work| {
+            machine.below(work, (place.global, &place.path), &candidates)
+        }) {
             Below::Nothing => false,
             Below::Whole => true,
             Below::Under => (0..*count)
@@ -660,9 +655,9 @@ impl<'s> Check<'s> {
                 .any(|field| {
                     let mut path = place.path.clone();
                     path.push(field);
-                    self.state
-                        .below(&self.work, (place.global, &path), &candidates)
-                        != Below::Nothing
+                    self.evaluating(|machine, work| {
+                        machine.below(work, (place.global, &path), &candidates)
+                    }) != Below::Nothing
                 }),
         }
     }
@@ -769,7 +764,7 @@ fn declared_function(reader: &impl Read, term: luminus_terms::Term, position: us
         )
 }
 
-impl<'s> Check<'s> {
+impl<'s> Typing<'s> {
     /// What a definition of the block in work states it holds against
     /// what its body logged: each place logged is covered by one stated,
     /// a prefix of its path with everything below, or the same path
@@ -817,18 +812,19 @@ impl<'s> Check<'s> {
     }
 }
 
-impl<'s> Check<'s> {
+impl<'s> Typing<'s> {
     /// What a member of the block in work holds below `path`, reading
     /// those not stated yet from `candidates`: for the run that writes
     /// the block, when a cycle closes.
     pub fn holds_below(&mut self, member: Member, path: &[u32], candidates: &Candidates) -> Below {
         let root = self.state.root();
-        let global = self.state.resolve(&self.work, root, Target::Own(member));
-        self.state.below(&self.work, (global, path), candidates)
+        let global =
+            self.evaluating(|machine, work| machine.resolve(work, root, Target::Own(member)));
+        self.evaluating(|machine, work| machine.below(work, (global, path), candidates))
     }
 }
 
-impl<'s> Check<'s> {
+impl<'s> Typing<'s> {
     /// A part bound to a name. What it holds in its fields is the
     /// name's, and stands where the name is taken, as the value of a
     /// binding is read where its name is ("followed through the values
@@ -858,11 +854,9 @@ impl<'s> Check<'s> {
             let is_whole = place.at.is_empty()
                 && (!place.applied
                     || (!self.places_unknown(place.global)
-                        && self.state.below(
-                            &self.work,
-                            (place.global, &place.path),
-                            &Candidates::default(),
-                        ) == Below::Whole));
+                        && self.evaluating(|machine, work| {
+                            machine.below(work, (place.global, &place.path), &Candidates::default())
+                        }) == Below::Whole));
             match is_whole {
                 true => whole.places.push(place),
                 false => under.places.push(place),

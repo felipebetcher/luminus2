@@ -68,8 +68,8 @@
 //! of one is O(its nodes). An attempt given up takes its nodes back with
 //! its values.
 
-use crate::check::Check;
 use crate::conversion::convert::No;
+use crate::conversion::layer::Converting;
 use crate::value::Value;
 use crate::work::run::Differ;
 use crate::work::run::Rule;
@@ -237,18 +237,18 @@ pub struct Comparison {
 }
 
 impl Comparison {
-    pub(crate) fn new(check: &Check<'_>, found: Value, expected: Value) -> Self {
+    pub(crate) fn new(check: &Converting<'_>, found: Value, expected: Value) -> Self {
         Self {
             found,
             expected,
             refined: check.refinement(),
-            attempt: check.serials.now(),
+            attempt: check.attempt_now(),
             fit: true,
         }
     }
 
     /// A comparison of two values that are to be one.
-    pub(crate) fn exact(check: &Check<'_>, found: Value, expected: Value) -> Self {
+    pub(crate) fn exact(check: &Converting<'_>, found: Value, expected: Value) -> Self {
         Self {
             fit: false,
             ..Self::new(check, found, expected)
@@ -280,7 +280,7 @@ impl Comparison {
     }
 }
 
-impl<'s> Check<'s> {
+impl<'s> Converting<'s> {
     /// Refuses to answer a comparison where the refinement it was asked
     /// under is not in force: what came of its pairs is known there
     /// alone.
@@ -423,7 +423,7 @@ impl<'s> Check<'s> {
     }
 }
 
-impl<'s> Check<'s> {
+impl<'s> Converting<'s> {
     /// What a comparison of a type found with a type expected answers:
     /// the one place a fit refuses, with the two types where they differ.
     ///

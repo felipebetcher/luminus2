@@ -69,8 +69,9 @@
 
 use luminus_terms::{Declaration, Known};
 
-use crate::check::Check;
 use crate::conversion::class::Held;
+use crate::conversion::layer::Aside;
+use crate::count::layer::Counting;
 use crate::count::log::StuckAt;
 use crate::value::{Elimination, Head, LiteralNode, Origin, Value};
 use crate::work::run::Rule;
@@ -95,7 +96,7 @@ enum Stops {
     At(StuckAt),
 }
 
-impl<'s> Check<'s> {
+impl<'s> Counting<'s> {
     /// What stops a part the checker computes from coming to a value
     /// form, of a type where it is known; none where it does, or where it
     /// is stuck only at a constant of the definition in work.
@@ -135,46 +136,51 @@ impl<'s> Check<'s> {
                     let Some(arguments) = node.arguments() else {
                         continue;
                     };
-                    let (telescope, parameters) =
-                        match self.state.declaration(&self.work, node.global()) {
-                            Some(Declaration::Constructor { .. }) => {
-                                let type_ = self.state.declared_type(&self.work, node.mention())?;
-                                let former = self
-                                    .state
-                                    .former_of(&self.work, node.global())
-                                    .ok_or(Wrong::Malformed)?;
-                                let parameters = match self.state.declaration(&self.work, former) {
-                                    Some(Declaration::Former { parameters, .. }) => parameters,
-                                    _ => return Err(Wrong::Malformed.into()),
-                                };
-                                (Some(self.telescope(type_)?), parameters)
-                            }
-                            // A static address is the symbol of the value
-                            // its keys give: a value form where they are.
-                            Some(Declaration::External { .. })
-                                if self.known_name(node.global())
-                                    == Some(luminus_terms::Known::StaticAddress) =>
-                            {
-                                (None, arguments.count())
-                            }
-                            // An address at a constant offset from one that is a
-                            // value form is one: its arguments in the program are.
-                            Some(Declaration::External { .. })
-                                if self.known_name(node.global()).is_some_and(|known| {
-                                    matches!(known, Known::AtOffset | Known::Retype)
-                                }) =>
-                            {
-                                let type_ = self.state.declared_type(&self.work, node.mention())?;
-                                (Some(self.telescope(type_)?), 0)
-                            }
-                            // A declared function that gives no type has no
-                            // equation there: what it gives is not known.
-                            Some(Declaration::External { .. }) if !self.gives_a_type(node)? => {
-                                return Ok(Some(StuckAt::Call(value)));
-                            }
-                            // A type is compared by its arguments.
-                            _ => (None, arguments.count()),
-                        };
+                    let (telescope, parameters) = match self
+                        .state
+                        .declaration(&self.work, node.global())
+                    {
+                        Some(Declaration::Constructor { .. }) => {
+                            let type_ = self.evaluating(|machine, work| {
+                                machine.declared_type(work, node.mention())
+                            })?;
+                            let former = self
+                                .evaluating(|machine, work| machine.former_of(work, node.global()))
+                                .ok_or(Wrong::Malformed)?;
+                            let parameters = match self.state.declaration(&self.work, former) {
+                                Some(Declaration::Former { parameters, .. }) => parameters,
+                                _ => return Err(Wrong::Malformed.into()),
+                            };
+                            (Some(self.telescope(type_)?), parameters)
+                        }
+                        // A static address is the symbol of the value
+                        // its keys give: a value form where they are.
+                        Some(Declaration::External { .. })
+                            if self.known_name(node.global())
+                                == Some(luminus_terms::Known::StaticAddress) =>
+                        {
+                            (None, arguments.count())
+                        }
+                        // An address at a constant offset from one that is a
+                        // value form is one: its arguments in the program are.
+                        Some(Declaration::External { .. })
+                            if self.known_name(node.global()).is_some_and(|known| {
+                                matches!(known, Known::AtOffset | Known::Retype)
+                            }) =>
+                        {
+                            let type_ = self.evaluating(|machine, work| {
+                                machine.declared_type(work, node.mention())
+                            })?;
+                            (Some(self.telescope(type_)?), 0)
+                        }
+                        // A declared function that gives no type has no
+                        // equation there: what it gives is not known.
+                        Some(Declaration::External { .. }) if !self.gives_a_type(node)? => {
+                            return Ok(Some(StuckAt::Call(value)));
+                        }
+                        // A type is compared by its arguments.
+                        _ => (None, arguments.count()),
+                    };
                     self.held_parts(&mut work, arguments, telescope, parameters)?;
                 }
                 Value::Local(local) => match self.state.opened_local(local) {
@@ -203,7 +209,8 @@ impl<'s> Check<'s> {
                             == Some(Known::VectorLiteral) =>
                 {
                     let mention = self.state.region()[rigid].mention();
-                    let type_ = self.state.declared_type(&self.work, mention)?;
+                    let type_ =
+                        self.evaluating(|machine, work| machine.declared_type(work, mention))?;
                     let telescope = self.telescope(type_)?;
                     self.held_parts(&mut work, arguments, Some(telescope), 0)?;
                 }
@@ -224,7 +231,7 @@ impl<'s> Check<'s> {
                 }
                 Value::Unknown(_) => return Ok(Some(StuckAt::Unknown)),
                 Value::Suspended(_) => {
-                    let forced = self.state.force(&self.work, value)?;
+                    let forced = self.evaluating(|machine, work| machine.force(work, value))?;
                     work.push((forced, type_));
                 }
             }
@@ -291,7 +298,7 @@ impl<'s> Check<'s> {
     /// Whether a declared member gives a type: the result of its type,
     /// under a variable for each binder, is a sort. O(the binders).
     fn gives_a_type(&mut self, node: crate::value::RigidNode) -> Rule<bool> {
-        let type_ = self.state.declared_type(&self.work, node.mention())?;
+        let type_ = self.evaluating(|machine, work| machine.declared_type(work, node.mention()))?;
         Ok(self.chosen_at_compile_time(type_)?
             && matches!(self.weak_head(type_)?, Value::FunctionType(_)))
     }
@@ -421,7 +428,7 @@ impl<'s> Check<'s> {
     }
 }
 
-impl<'s> Check<'s> {
+impl<'s> Counting<'s> {
     /// Whether a value of a type holds a function type with what is
     /// chosen at compile time: the property of the walk of a type
     /// (`walk.rs`, `HoldsChosen`).

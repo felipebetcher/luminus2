@@ -44,12 +44,13 @@ use std::sync::Arc;
 use luminus_structures::Set;
 use luminus_terms::{Block, Class, Declaration, Holds, Member, Read, Site, Term, Unknown};
 
-use crate::check::Check;
 use crate::conversion::class::TypeClass;
+use crate::conversion::layer::Aside;
 use crate::conversion::telescope::Telescope;
 use crate::count::action::Reason;
 use crate::count::log::Fault;
 use crate::statements::admitted::{Admissions, Refused, Shown};
+use crate::statements::check::Check;
 use crate::statements::copies::{CopiesWalked, Cycles};
 use crate::typing::forms::Fields;
 use crate::typing::holds::HoldsQuestion;
@@ -77,9 +78,6 @@ pub(crate) struct Ended {
     pub(crate) rows_asked: Set<StatedRow>,
     /// How many members the block had when the last statement ended.
     members_before: usize,
-    /// The member whose body the rules began first in the statement in
-    /// work (`termination.rs`, `body_begins`).
-    pub(crate) typing: Option<Member>,
     /// The `type` of the statement in work that has its last constructor
     /// and whose stated class is not asked yet (`Forming::ends`).
     pub(crate) judging: Option<Member>,
@@ -172,7 +170,7 @@ pub struct BlockEnd {
 pub struct Judged<'s> {
     check: Check<'s>,
     end: BlockEnd,
-    stood: crate::check::Checkpoint<'s>,
+    stood: crate::typing::layer::Checkpoint<'s>,
 }
 
 impl BlockEnd {
@@ -275,7 +273,7 @@ impl<'s> Check<'s> {
         if !self.state.former_whole_all() || self.ended.judging.is_some() {
             return Err(Wrong::Malformed);
         }
-        let typing = self.ended.typing;
+        let typing = self.recursion.first_body;
         let before = self.ended.members_before;
         let mut rewritten = Vec::new();
         for (member, _) in bodies {
@@ -398,7 +396,7 @@ impl<'s> Check<'s> {
             }
         }
         self.ended.members_before += members.len();
-        self.ended.typing = None;
+        self.recursion.first_body = None;
         self.count.declaring = false;
     }
 
@@ -527,7 +525,7 @@ impl<'s> Judged<'s> {
         let levels = check.take_levels();
         check.take_rows_asked();
         let asked: Vec<StatedRow> = check.ended.rows_asked.iter().copied().collect();
-        let rows = check.stated;
+        let rows = *check.rows_stated();
         if refused.is_some() || levels.is_none() {
             check.give_up_open();
         }
@@ -814,23 +812,23 @@ macro_rules! reads_of {
         }
         fn local_type(&self, local: Local) -> Value {
             let $check = self;
-            Check::local_type($shared, local)
+            crate::typing::layer::Typing::local_type($shared, local)
         }
         fn telescope_names(&self, telescope: &Telescope) -> Result<Vec<Option<String>>, Wrong> {
             let $check = self;
-            Check::telescope_names($shared, telescope)
+            crate::typing::layer::Typing::telescope_names($shared, telescope)
         }
         fn level_blamed(&self) -> Option<Site> {
             let $check = self;
-            Check::level_blamed($shared)
+            crate::conversion::layer::Converting::level_blamed($shared)
         }
         fn sites_made(&self) -> &[(Site, Spot)] {
             let $check = self;
-            Check::sites_made($shared)
+            crate::work::layer::Work::sites_made($shared)
         }
         fn scope_depth(&self, unknown: Unknown) -> Option<luminus_terms::Depth> {
             let $check = self;
-            Check::scope_depth($shared, unknown)
+            crate::typing::layer::Typing::scope_depth($shared, unknown)
         }
         fn scope_local(
             &self,
@@ -838,11 +836,11 @@ macro_rules! reads_of {
             level: luminus_terms::BinderLevel,
         ) -> Option<Local> {
             let $check = self;
-            Check::scope_local($shared, unknown, level)
+            crate::typing::layer::Typing::scope_local($shared, unknown, level)
         }
         fn take_made(&mut self) -> Vec<Made> {
             let $check = self;
-            Check::take_made($unique)
+            crate::typing::layer::Typing::take_made($unique)
         }
         fn quote_settled(&mut self, value: Value, target: Target) -> Result<Term, Escape> {
             let $check = self;
@@ -850,11 +848,11 @@ macro_rules! reads_of {
         }
         fn class_of(&mut self, type_: Value) -> Result<TypeClass, Refusal> {
             let $check = self;
-            Check::class_of($unique, type_)
+            crate::conversion::layer::Converting::class_of($unique, type_)
         }
         fn fields(&mut self, type_: Value) -> Result<Option<Fields>, Wrong> {
             let $check = self;
-            Check::fields($unique, type_)
+            crate::typing::layer::Typing::fields($unique, type_)
         }
         fn field_type(
             &mut self,
@@ -863,11 +861,11 @@ macro_rules! reads_of {
             field: u32,
         ) -> Result<(Option<Class>, Value), Refusal> {
             let $check = self;
-            Check::field_type($unique, value_type, whole, field)
+            crate::count::layer::Counting::field_type($unique, value_type, whole, field)
         }
         fn field_of(&mut self, value: Value, field: u32) -> Result<Value, Wrong> {
             let $check = self;
-            Check::field_of($unique, value, field)
+            crate::typing::layer::Typing::field_of($unique, value, field)
         }
     };
 }

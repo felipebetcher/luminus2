@@ -30,7 +30,6 @@
 //! Time: O(the binders) beside the walks of the signature and the body.
 
 use luminus_diagnostics::{Code, Message};
-use luminus_rules::Check;
 
 use luminus_rules::{
     Asked, AwaitedBody, AwaitedSignature, Environment, Expected, Fresh, FunctionStep, Refusal,
@@ -230,7 +229,7 @@ pub(crate) fn signature(
 ) -> Elab<Signature> {
     let since = Since::begin(check);
     let mut binders = Vec::new();
-    let typed = Check::part_apart(check, |check| {
+    let typed = luminus_rules::Typing::part_apart(check, |check| {
         let (typed, read) = signature_walked(check, node, kind, awaited)?;
         binders = read;
         Ok::<_, Stop>(typed)
@@ -607,8 +606,9 @@ pub(crate) fn lambda<'s>(
                         let Value::Local(binder) = local else {
                             return Err(luminus_rules::Wrong::Malformed.into());
                         };
-                        let typed =
-                            Check::part_apart(check, |check| check.variable(Fresh::NEW, binder))?;
+                        let typed = luminus_rules::Typing::part_apart(check, |check| {
+                            check.variable(Fresh::NEW, binder)
+                        })?;
                         let mut writing = writing(check)?;
                         writing.new_statement();
                         let bound = crate::rows::bind_rows(

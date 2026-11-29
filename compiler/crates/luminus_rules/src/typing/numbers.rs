@@ -8,15 +8,15 @@
 use luminus_terms::Unknown;
 use luminus_terms::{Form, Known};
 
-use crate::check::Check;
 use crate::conversion::numbers::Numeric;
+use crate::typing::layer::Typing;
 use crate::typing::typed::{Expected, Typed};
 use crate::value::{Arguments, Value};
 use crate::work::builder::Fresh;
 use crate::work::run::Rule;
 use crate::work::run::Wrong;
 
-impl<'s> Check<'s> {
+impl<'s> Typing<'s> {
     /// The unknown the sign or the width of an integer type waits on,
     /// where one does: a number written at the type waits with it.
     ///

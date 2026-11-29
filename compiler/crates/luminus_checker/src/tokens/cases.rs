@@ -58,7 +58,6 @@
 //! probe, and one `match` for an argument that differs. Space: the
 //! tokens chosen, one field each, and their arguments in each case.
 
-use luminus_rules::Check;
 use luminus_rules::{Arm, BranchPart, Expected, Fresh, MatchEnds, OfMatch, SplitStep, Step, Typed};
 
 use super::*;
@@ -372,7 +371,7 @@ fn under_fitting<T>(
         number,
         environment,
     );
-    match luminus_rules::Check::probing(check, asked, |check, _| check.nested(ask))? {
+    match luminus_rules::Typing::probing(check, asked, |check, _| check.nested(ask))? {
         Some(answer) => answer.map(Some),
         None => Ok(None),
     }
@@ -408,8 +407,8 @@ fn one_value(
         return Ok(one);
     }
     // The `match` stands in a type: its value alone is read.
-    Check::aside(check, |check| {
-        let typed = Check::part(check, |check| {
+    luminus_rules::Typing::aside(check, |check| {
+        let typed = luminus_rules::Typing::part(check, |check| {
             let motive = check.written_typed(of)?;
             let motive = check.as_expected(&motive)?;
             matched(
@@ -502,8 +501,8 @@ fn written_in_front(
             )?
         };
         let motive = check.as_expected(&motive)?;
-        let typed = Check::part_apart(check, |check| {
-            Check::given_to_name(check, motive.type_(), |check| {
+        let typed = luminus_rules::Typing::part_apart(check, |check| {
+            luminus_rules::Typing::given_to_name(check, motive.type_(), |check| {
                 matched(
                     check,
                     node,

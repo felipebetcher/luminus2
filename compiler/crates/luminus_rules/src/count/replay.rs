@@ -85,8 +85,8 @@ mod uses;
 
 use luminus_terms::{Class, Kind};
 
-use crate::check::Check;
 use crate::conversion::class::Held;
+use crate::count::layer::Counting;
 use crate::count::log::{Computes, Event, Faults, Framed, Given, SubjectKind};
 use crate::value::{Local, Origin, Refinement, Value};
 use crate::work::run::FaultKind;
@@ -356,14 +356,14 @@ type Use<'s> = Using;
 /// at its event; the default is to do nothing.
 trait Analysis<'s> {
     /// A position was entered at the event `index`.
-    fn entered(&mut self, _check: &mut Check<'s>, _paths: &Paths, _index: usize) -> Rule<()> {
+    fn entered(&mut self, _check: &mut Counting<'s>, _paths: &Paths, _index: usize) -> Rule<()> {
         Ok(())
     }
 
     /// A position was left.
     fn left(
         &mut self,
-        _check: &mut Check<'s>,
+        _check: &mut Counting<'s>,
         _paths: &Paths,
         _events: &[Event],
         _entered: Entered,
@@ -376,7 +376,7 @@ trait Analysis<'s> {
     /// fills, of the function at `place`.
     fn result_entered(
         &mut self,
-        _check: &mut Check<'s>,
+        _check: &mut Counting<'s>,
         _paths: &Paths,
         _type_: Value,
         _place: Spot,
@@ -387,7 +387,7 @@ trait Analysis<'s> {
     /// The last binder of the scope was bound at the event `index`.
     fn bound(
         &mut self,
-        _check: &mut Check<'s>,
+        _check: &mut Counting<'s>,
         _paths: &Paths,
         _events: &[Event],
         _index: usize,
@@ -397,7 +397,7 @@ trait Analysis<'s> {
 
     fn used(
         &mut self,
-        _check: &mut Check<'s>,
+        _check: &mut Counting<'s>,
         _paths: &Paths,
         _events: &[Event],
         _using: &Using,
@@ -410,7 +410,7 @@ trait Analysis<'s> {
     /// is the load of a tag where code runs.
     fn looked(
         &mut self,
-        _check: &mut Check<'s>,
+        _check: &mut Counting<'s>,
         _paths: &Paths,
         _tokens: &[Option<Using>],
         _runs: bool,
@@ -422,7 +422,7 @@ trait Analysis<'s> {
     /// A call stands at the event `index` (`Event::Call`).
     fn called(
         &mut self,
-        _check: &mut Check<'s>,
+        _check: &mut Counting<'s>,
         _paths: &Paths,
         _events: &[Event],
         _index: usize,
@@ -434,7 +434,12 @@ trait Analysis<'s> {
     fn function_begins(&mut self, _paths: &Paths) {}
 
     /// A function ends, at `place`: the engine still stands in it.
-    fn function_ends(&mut self, _check: &mut Check<'s>, _paths: &Paths, _place: Spot) -> Rule<()> {
+    fn function_ends(
+        &mut self,
+        _check: &mut Counting<'s>,
+        _paths: &Paths,
+        _place: Spot,
+    ) -> Rule<()> {
         Ok(())
     }
 
@@ -447,7 +452,7 @@ trait Analysis<'s> {
 
     /// The branch in work ends, at `place`: the engine still stands in it,
     /// and has counted it among those that return where it does.
-    fn branch_ends(&mut self, _check: &mut Check<'s>, _paths: &Paths, _place: Spot) -> Rule<()> {
+    fn branch_ends(&mut self, _check: &mut Counting<'s>, _paths: &Paths, _place: Spot) -> Rule<()> {
         Ok(())
     }
 
@@ -457,7 +462,7 @@ trait Analysis<'s> {
     /// An event the engine does not read.
     fn event(
         &mut self,
-        _check: &mut Check<'s>,
+        _check: &mut Counting<'s>,
         _paths: &Paths,
         _events: &[Event],
         _index: usize,
@@ -570,7 +575,7 @@ macro_rules! each_checked {
     }};
 }
 
-impl<'s> Check<'s> {
+impl<'s> Counting<'s> {
     /// Replays the log of the member in work: what the classes and the
     /// count of uses refuse of it, in the order of the log. The log is
     /// empty after.
@@ -618,7 +623,7 @@ impl<'s> Check<'s> {
     /// reads is as it was: where the rules blame, and the refinements in
     /// force, which the engine keeps its own of. O(the events read).
     pub fn count_finished(&mut self) {
-        if !self.all_found() || self.attempts > 0 || !self.count.place_early() {
+        if !self.all_found() || self.attempts() > 0 || !self.count.place_early() {
             return;
         }
         let mut engine = self
@@ -641,9 +646,7 @@ impl<'s> Check<'s> {
         let events = std::mem::take(&mut self.count.events);
         let place = self.count.place;
         let refined = self.state.region().refined();
-        self.state
-            .values()
-            .restore(engine.refined, &mut self.conversion_memos);
+        self.refine_to(engine.refined);
         // The records are read from the member's, each where its `Part`
         // stands: `returns` holds where to go on after each, and whether
         // what is read there is read for what it owes alone.
@@ -725,9 +728,7 @@ impl<'s> Check<'s> {
         }
         debug_assert!(self.count.events.is_empty(), "the replay logs no event");
         engine.refined = self.state.region().refined();
-        self.state
-            .values()
-            .restore(refined, &mut self.conversion_memos);
+        self.refine_to(refined);
         self.count.place = place;
         self.count.events = events;
     }
@@ -1048,9 +1049,7 @@ impl<'s> Check<'s> {
                 }
             }
             Event::Refine { local, value } => {
-                self.state
-                    .values()
-                    .refine(local, value, &mut self.conversion_memos);
+                self.refine_local(local, value);
             }
             Event::EndBranch { place } => {
                 let paths = &mut replay.paths;
@@ -1061,9 +1060,7 @@ impl<'s> Check<'s> {
                 }
                 let refined = branches.refined;
                 let ended = each_checked!(replay, self, branch_ends(place));
-                self.state
-                    .values()
-                    .restore(refined, &mut self.conversion_memos);
+                self.refine_to(refined);
                 ended?;
             }
             Event::EndBranches => {
@@ -1257,10 +1254,14 @@ impl<'s> Check<'s> {
             let (true, Some(value)) = (node.refined(), node.value()) else {
                 break;
             };
-            let Some((rigid, _)) = self.state.constructor_of(&self.work, value)? else {
+            let Some((rigid, _)) =
+                self.evaluating(|machine, work| machine.constructor_of(work, value))?
+            else {
                 break;
             };
-            let Some(former) = self.state.former_of(&self.work, rigid.global()) else {
+            let Some(former) =
+                self.evaluating(|machine, work| machine.former_of(work, rigid.global()))
+            else {
                 break;
             };
             let parameters = self.state.parameters(&self.work, former)?;

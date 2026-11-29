@@ -101,7 +101,6 @@
 //! rows of the splits on the way.
 
 use luminus_diagnostics::{Code, Message};
-use luminus_rules::Check;
 use luminus_rules::{
     Arm, BinderPart, BranchPart, DefaultPart, Equation, Exclusion, Expected, Fresh, Hypothesis,
     MatchEnds, Motive, Next, Offer, Refusal, RestStep, Shape, SplitKind, SplitStep, Stated,
@@ -1278,7 +1277,7 @@ impl Rows {
             else {
                 return Err(Wrong::Malformed.into());
             };
-            let part = Check::part_apart(check, |check| self.placed(check, place))?;
+            let part = luminus_rules::Typing::part_apart(check, |check| self.placed(check, place))?;
             operands.push(Operand::Walked { node: body, part });
         }
         for &origin in carried {
@@ -1731,7 +1730,7 @@ impl Rows {
                 for &number in &own {
                     let asked = (type_, value, number, environment);
                     let Some(counted) =
-                        luminus_rules::Check::probing(check, asked, |check, probe| {
+                        luminus_rules::Typing::probing(check, asked, |check, probe| {
                             let held = Self::held(&rows, &numbers, Arm::Constructor(number));
                             let signs = match check.fields_at(type_, number)? {
                                 Some(telescope) => {
@@ -1774,7 +1773,7 @@ impl Rows {
                         continue;
                     }
                     let asked = (type_, value, number, environment);
-                    if luminus_rules::Check::probing(check, asked, |_, _| ())?.is_some() {
+                    if luminus_rules::Typing::probing(check, asked, |_, _| ())?.is_some() {
                         let held = Self::held(&rows, &numbers, Arm::Default);
                         return check.nested(|check| self.reach(check, held, reached));
                     }

@@ -25,8 +25,8 @@
 
 use luminus_terms::{Declaration, Known, Member, Read, Target};
 
-use crate::check::Check;
 use crate::conversion::mentions::{Mentions, Met, Walk};
+use crate::typing::layer::Typing;
 use crate::value::{Arguments, Global, RigidNode, Value};
 use crate::work::run::FaultKind;
 use crate::work::run::Rule;
@@ -47,7 +47,7 @@ pub(crate) enum Owed {
 /// A binder as a variable, with its type.
 type Bound = (Value, Value);
 
-impl<'s> Check<'s> {
+impl<'s> Typing<'s> {
     /// Checks that each field of each constructor of a `proposition
     /// type` of the block in work is one a proposition may hold. A type
     /// that states no `proposition` stands. It is asked once every
@@ -61,8 +61,9 @@ impl<'s> Check<'s> {
             return Ok(());
         };
         let root = self.state.root();
-        let global = self.state.resolve(&self.work, root, Target::Own(former));
-        let declared = self.state.type_by_rule(&self.work, global)?;
+        let global =
+            self.evaluating(|machine, work| machine.resolve(work, root, Target::Own(former)));
+        let declared = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
         let mut sort = self.weak_head(declared)?;
         if let Value::FunctionType(_) = sort {
             let mut telescope = self.telescope(declared)?;
@@ -97,7 +98,7 @@ impl<'s> Check<'s> {
         parameters: u32,
         itself: Option<Global>,
     ) -> Rule<bool> {
-        let declared = self.state.type_by_rule(&self.work, constructor)?;
+        let declared = self.evaluating(|machine, work| machine.type_by_rule(work, constructor))?;
         if !matches!(self.weak_head(declared)?, Value::FunctionType(_)) {
             return Ok(true);
         }

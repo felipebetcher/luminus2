@@ -3554,7 +3554,7 @@ fn refutation_at(
         let mut branches = Vec::with_capacity(count);
         for number in 0..count as u32 {
             let asked = (weak, value, number, environment);
-            let Some(probed) = luminus_rules::Check::probing(check, asked, |check, probe| {
+            let Some(probed) = luminus_rules::Typing::probing(check, asked, |check, probe| {
                 let mut found = None;
                 for &field in &probe.fields {
                     let Value::Local(local) = field else {

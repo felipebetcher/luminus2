@@ -6,18 +6,20 @@
 //! Time: O(the steps of the call) within the bounds of the check. Space:
 //! the values it makes.
 
-use crate::check::Check;
+use crate::conversion::layer::Aside;
+use crate::conversion::layer::Converting;
 use crate::conversion::spine::DefinitionCalled;
 use crate::conversion::spine::Spine;
 use crate::conversion::spine::Stepped;
 use crate::value::Elimination;
 use crate::value::Value;
+use crate::work::layer::Nesting;
 use crate::work::run::Refusal;
 use crate::work::run::Rule;
 use crate::work::run::Wrong;
 use luminus_terms::Declaration;
 
-impl<'s> Check<'s> {
+impl<'s> Converting<'s> {
     /// A call of a function the checker runs, at every argument, opened
     /// with the checker's memory (`language/values.md`, Functions the
     /// checker runs): its body, applied to the arguments, read to a value
@@ -46,31 +48,20 @@ impl<'s> Check<'s> {
             return Ok(None);
         };
         let ran = self.in_checker(|check| {
-            let function = check.state.evaluate(
-                &check.work,
-                mention.reading(),
-                body,
-                crate::value::Environment::EMPTY,
-            )?;
-            let value = check.state.eliminate_value(
-                &check.work,
-                function,
-                Elimination::Apply(arguments),
-            )?;
+            let function = check.evaluating(|machine, work| {
+                machine.evaluate(
+                    work,
+                    mention.reading(),
+                    body,
+                    crate::value::Environment::EMPTY,
+                )
+            })?;
+            let value = check.evaluating(|machine, work| {
+                machine.eliminate_value(work, function, Elimination::Apply(arguments))
+            })?;
             check.value_form(value)
         });
         Ok(Some(Stepped::given(at + 1, ran?)))
-    }
-
-    /// Runs `run` as the checker runs what it computes, with its memory:
-    /// there an allocation never fails (`equation.rs`, `allocated_call`).
-    /// The one place that says so, for what `run` computes and nothing
-    /// after.
-    pub(crate) fn in_checker<T>(&mut self, run: impl FnOnce(&mut Self) -> T) -> T {
-        let outer = std::mem::replace(&mut self.checker, true);
-        let ran = run(self);
-        self.checker = outer;
-        ran
     }
 
     /// A value read to its weak head and each part it holds again, while

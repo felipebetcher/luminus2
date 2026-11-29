@@ -51,14 +51,15 @@
 
 use luminus_terms::{Acts, Declaration, Member, Read, Term};
 
-use crate::check::Check;
 use crate::conversion::class::Held;
+use crate::count::layer::Counting;
 use crate::count::log::Raised;
 use crate::value::{
     Closure, Elimination, Global, Head, Holding, LiteralNode, Local, Neutral, Origin, Value,
 };
 use crate::work::entries::Leaned;
 use crate::work::entries::Verdict;
+use crate::work::layer::Nesting;
 use crate::work::run::Rule;
 use crate::work::run::{Refusal, Wrong};
 
@@ -100,7 +101,7 @@ pub enum Ran {
     },
 }
 
-impl<'s> Check<'s> {
+impl<'s> Counting<'s> {
     /// Whether a member is an action; none where it is not decided yet.
     /// A declared function is one by its type alone. O(1), and O(the
     /// binders) the first time for a declared function.
@@ -114,12 +115,12 @@ impl<'s> Check<'s> {
             }
             Some(Declaration::External { .. }) => {
                 let key = (global.source(), global.member());
-                if self.limits.tuning.shortcuts.kept
+                if self.limits().tuning.shortcuts.kept
                     && let Some(known) = self.count_memos.by_type.get(&key)
                 {
                     return Ok(Some(*known));
                 }
-                let type_ = self.state.type_by_rule(&self.work, global)?;
+                let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
                 let acts = match self.weak_head(type_)? {
                     Value::FunctionType(_) => self.takes_or_gives_used_once(type_)?,
                     _ => false,
@@ -138,7 +139,7 @@ impl<'s> Check<'s> {
     /// not known, and neither is what waits on one. O(the parts of the
     /// value down to its functions).
     pub(crate) fn known(&mut self, value: Value, members: &mut Vec<Leaned>) -> Rule<Verdict> {
-        let mut value = self.state.force(&self.work, value)?;
+        let mut value = self.evaluating(|machine, work| machine.force(work, value))?;
         loop {
             match value {
                 Value::Function(closure) => return Ok(self.ran_by(closure, members)),
@@ -167,7 +168,7 @@ impl<'s> Check<'s> {
                 }
                 Value::Local(local) => match self.state.opened_local(local) {
                     Some(bound) => {
-                        value = self.state.force(&self.work, bound)?;
+                        value = self.evaluating(|machine, work| machine.force(work, bound))?;
                     }
                     None => return self.variable_known(local),
                 },
@@ -184,8 +185,10 @@ impl<'s> Check<'s> {
                             }
                         });
                     }
-                    match self.state.unfolded(&self.work, neutral)? {
-                        Some(opened) => value = self.state.force(&self.work, opened)?,
+                    match self.evaluating(|machine, work| machine.unfolded(work, neutral))? {
+                        Some(opened) => {
+                            value = self.evaluating(|machine, work| machine.force(work, opened))?
+                        }
                         None => {
                             return Ok(if self.field_held_ghost(neutral)? {
                                 Verdict::Term
@@ -338,7 +341,8 @@ impl<'s> Check<'s> {
                 return Ok(false);
             };
             for before in 0..field {
-                let projected = self.state.project(&self.work, value, before)?;
+                let projected =
+                    self.evaluating(|machine, work| machine.project(work, value, before))?;
                 self.give(&mut telescope, projected)?;
             }
             let mark = self.next_binder(&telescope)?.mark;
@@ -348,7 +352,7 @@ impl<'s> Check<'s> {
                 Ok(_) | Err(Refusal::Stuck(_)) => {}
                 Err(wrong) => return Err(wrong),
             }
-            value = self.state.project(&self.work, value, field)?;
+            value = self.evaluating(|machine, work| machine.project(work, value, field))?;
             type_ = field_type;
         }
         Ok(false)

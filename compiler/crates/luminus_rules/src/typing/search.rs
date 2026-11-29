@@ -7,9 +7,9 @@
 //! with the fields read of it) to tell what a path used. Space: none
 //! beside the log of the count.
 
-use crate::check::Check;
 use crate::conversion::unify::Equation;
-use crate::count::log::Driver;
+use crate::typing::brackets::Driver;
+use crate::typing::layer::Typing;
 use crate::value::Closure;
 use crate::value::{Environment, Refinement, Value};
 use crate::work::run::{Refusal, Wrong};
@@ -27,7 +27,7 @@ pub struct Probe {
     before: Option<Refinement>,
 }
 
-impl<'s> Check<'s> {
+impl<'s> Typing<'s> {
     /// What a driver asks of a split before it writes one: whether the
     /// constructor of a number fits a value of a type, by the unification
     /// of its indices and of the value with the constructor, as the rule
@@ -77,21 +77,15 @@ impl<'s> Check<'s> {
                 before,
             })),
             (Ok(Some(_)), Err(wrong)) => {
-                self.state
-                    .values()
-                    .restore(before, &mut self.conversion_memos);
+                self.refine_to(before);
                 Err(wrong.into())
             }
             (Ok(None), _) => {
-                self.state
-                    .values()
-                    .restore(before, &mut self.conversion_memos);
+                self.refine_to(before);
                 Ok(None)
             }
             (Err(refusal), _) => {
-                self.state
-                    .values()
-                    .restore(before, &mut self.conversion_memos);
+                self.refine_to(before);
                 Err(refusal)
             }
         }
@@ -125,13 +119,11 @@ impl<'s> Check<'s> {
 
     /// Ends what a probe defined.
     pub(crate) fn unprobe(&mut self, probe: Probe) {
-        self.state
-            .values()
-            .restore(probe.before, &mut self.conversion_memos);
+        self.refine_to(probe.before);
     }
 }
 
-impl<'s> Check<'s> {
+impl<'s> Typing<'s> {
     /// How many hypotheses the branch of a constructor binds where a
     /// `match` on a value is written on a new variable of its type in its
     /// place, as quote writes the scrutinee of a motive abstracted: the

@@ -22,7 +22,7 @@ use luminus_terms::Target;
 use luminus_terms::Unknown;
 use std::sync::Arc;
 
-impl<'s> crate::check::Check<'s> {
+impl<'s> crate::statements::check::Check<'s> {
     /// The writer of the block in work, read: what it declares and
     /// states, and where it stands. Whoever runs the rules writes
     /// through them alone.

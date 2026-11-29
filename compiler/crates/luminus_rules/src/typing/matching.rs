@@ -90,8 +90,8 @@
 
 use luminus_terms::{Branch, Class, Declaration, Known, Name, Term, Variable};
 
-use crate::check::Check;
 use crate::conversion::constructors::Fitted;
+use crate::conversion::layer::Aside;
 use crate::conversion::mentions::{Mentions, Met, Walk};
 use crate::conversion::telescope::Telescope;
 use crate::conversion::undecided::Conversion;
@@ -99,6 +99,7 @@ use crate::conversion::unify::Equation;
 use crate::count::log::{Subject, SubjectKind};
 use crate::evaluate::Arm;
 use crate::typing::forms::StatementAt;
+use crate::typing::layer::Typing;
 use crate::typing::typed::{Expected, Typed};
 use crate::typing::waiting::Compared;
 use crate::typing::waiting::GoesOn;
@@ -347,7 +348,7 @@ pub trait SplitKind: crate::typing::waiting::sealed::Sealed + Sized {
     /// What reading the motive refuses.
     fn branch_type<'s>(
         &self,
-        check: &mut Check<'s>,
+        check: &mut Typing<'s>,
         environment: Environment,
         at: Value,
     ) -> Rule<Value>;
@@ -357,7 +358,7 @@ pub trait SplitKind: crate::typing::waiting::sealed::Sealed + Sized {
     /// # Errors
     ///
     /// What the rule refuses there.
-    fn ends<'s>(split: Box<Split<Self>>, check: &mut Check<'s>) -> Rule<Self::Ends>;
+    fn ends<'s>(split: Box<Split<Self>>, check: &mut Typing<'s>) -> Rule<Self::Ends>;
 }
 
 /// A `match` whose motive is answered: the motive, the branch it is
@@ -521,7 +522,7 @@ struct BindingRest {
     names: Vec<Option<Name>>,
 }
 
-impl<'s> Check<'s> {
+impl<'s> Typing<'s> {
     /// Opens, in a writer, a binder for each field and each hypothesis of
     /// a branch, the type of each hypothesis written back first.
     fn open_branch<E: From<Refusal>>(
@@ -530,7 +531,7 @@ impl<'s> Check<'s> {
         fields: &[Value],
         hypotheses: &[Value],
     ) -> Result<Option<Opened>, E> {
-        if Check::<'s>::existing(node).is_some() {
+        if Typing::<'s>::existing(node).is_some() {
             return Ok(None);
         }
         let mut opened = Opened::default();
@@ -639,9 +640,7 @@ impl<'s> Check<'s> {
             return Ok(Entry::Branch(entering, equations));
         };
         if !has_branch {
-            self.state
-                .values()
-                .restore(before, &mut self.conversion_memos);
+            self.refine_to(before);
             return Ok(Entry::Missing);
         }
         // No value reaches the branch of a constructor that is never
@@ -850,7 +849,8 @@ impl<'s> Check<'s> {
             return Ok(None);
         }
         let former = exclusion.former;
-        let declared = self.state.declared_type(&self.work, former.mention())?;
+        let declared =
+            self.evaluating(|machine, work| machine.declared_type(work, former.mention()))?;
         let Value::FunctionType(closure) = self.weak_head(declared)? else {
             return Err(Wrong::Malformed);
         };
@@ -1019,9 +1019,9 @@ impl<'s> Check<'s> {
     /// What the unification of its indices refuses.
     pub fn own_needs_tag(&mut self, former: luminus_terms::Member) -> Result<bool, Refusal> {
         let root = self.state.root();
-        let global = self
-            .state
-            .resolve(&self.work, root, luminus_terms::Target::Own(former));
+        let global = self.evaluating(|machine, work| {
+            machine.resolve(work, root, luminus_terms::Target::Own(former))
+        });
         self.needs_tag(global)
     }
 
@@ -1133,9 +1133,7 @@ impl<'s> Check<'s> {
         &mut self,
         taking: Taking,
     ) -> Option<Box<crate::typing::holds::Holding>> {
-        self.state
-            .values()
-            .restore(taking.before, &mut self.conversion_memos);
+        self.refine_to(taking.before);
         self.branch_ends();
         self.branches_end();
         let held = self.recursion.branch_held.split_off(taking.held_before);
@@ -1167,7 +1165,7 @@ fn branches_stand(own: &[u32], but: Option<u32>, count: usize) -> Result<(), Wro
     Ok(())
 }
 
-impl<'s> Check<'s> {
+impl<'s> Typing<'s> {
     /// The rule of a `match`. The type of the scrutinee is a `type` that
     /// is no record. `own` holds the numbers of the constructors that
     /// have a branch, in order, and `default` says there is a branch for
@@ -1383,7 +1381,7 @@ impl<'s> AskingMotive {
     ///
     /// `Misplaced`, `NotAType`, what is read of the motive, and what the
     /// first branch refuses.
-    pub fn answer(self, check: &mut Check<'s>, motive: Motive) -> Rule<SplitStep<OfMatch>> {
+    pub fn answer(self, check: &mut Typing<'s>, motive: Motive) -> Rule<SplitStep<OfMatch>> {
         let Self {
             split,
             variable,
@@ -1463,7 +1461,7 @@ impl<'s> AskingStated {
     /// # Errors
     ///
     /// `Misplaced`, `NotAType`, `Mismatch`, and what comes after.
-    pub fn answer(self, check: &mut Check<'s>, stated: Typed) -> Rule<Next<StatedWaits>> {
+    pub fn answer(self, check: &mut Typing<'s>, stated: Typed) -> Rule<Next<StatedWaits>> {
         let split = self.split;
         check.take(&stated)?;
         check.leave();
@@ -1483,7 +1481,7 @@ impl<'s> AskingStated {
 impl<'s> Split<Stating> {
     /// The type a statement states fits the type expected: the statement
     /// takes its value apart, and its other branches are asked.
-    fn stated_holds(self, check: &mut Check<'s>, stated: Typed) -> Rule<SplitStep<OfTake>> {
+    fn stated_holds(self, check: &mut Typing<'s>, stated: Typed) -> Rule<SplitStep<OfTake>> {
         let type_term = check.statement_part(self.kind.at, 0, &stated)?;
         // The rest of a block is no branch that could show it gives one
         // value for related values: a class is read by a `match`.
@@ -1516,7 +1514,7 @@ impl<'s> Split<Stating> {
 impl GoesOn for StatedWaits {
     type Step = SplitStep<OfTake>;
 
-    fn go_on<'s>(self, check: &mut Check<'s>) -> Rule<Self::Step> {
+    fn go_on<'s>(self, check: &mut Typing<'s>) -> Rule<Self::Step> {
         (*self.split).stated_holds(check, self.stated)
     }
 }
@@ -1571,7 +1569,7 @@ impl<'s, K: SplitKind> Split<K> {
     /// The next branch: of the next constructor that fits and has one,
     /// then the default branch; once each is checked, what the rule ends
     /// with.
-    fn next_branch(mut self: Box<Self>, check: &mut Check<'s>) -> Rule<SplitStep<K>> {
+    fn next_branch(mut self: Box<Self>, check: &mut Typing<'s>) -> Rule<SplitStep<K>> {
         while let Some(&number) = self.numbers.get(self.next) {
             self.next += 1;
             if Some(number) == self.but {
@@ -1614,7 +1612,7 @@ impl<'s, K: SplitKind> Split<K> {
     /// where rule 5 needs the number (`fitting`). With none left the
     /// branch is no code. Its hypotheses exclude the constructors with a
     /// branch of their own and the one a statement takes.
-    fn default_branch(mut self: Box<Self>, check: &mut Check<'s>) -> Rule<SplitStep<K>> {
+    fn default_branch(mut self: Box<Self>, check: &mut Typing<'s>) -> Rule<SplitStep<K>> {
         let mut excluded = self.own.clone();
         if let Some(but) = self.but {
             let at = excluded.partition_point(|&number| number < but);
@@ -1648,7 +1646,7 @@ impl<'s, K: SplitKind> Split<K> {
     /// hypothesis.
     fn hypotheses(
         self: Box<Self>,
-        check: &mut Check<'s>,
+        check: &mut Typing<'s>,
         entering: Entering,
         says: Says,
     ) -> Rule<SplitStep<K>> {
@@ -1679,7 +1677,7 @@ impl<'s, K: SplitKind> Split<K> {
 
     fn asks_hypothesis(
         self: Box<Self>,
-        check: &mut Check<'s>,
+        check: &mut Typing<'s>,
         binding: Box<Binding>,
     ) -> Rule<SplitStep<K>> {
         check.enter_type();
@@ -1694,7 +1692,7 @@ impl<'s, K: SplitKind> Split<K> {
     /// answers, which stands in the environment of the branch. The
     /// default branch of a statement is written where the statement
     /// stands, as a `match`'s.
-    fn offers(self: Box<Self>, check: &mut Check<'s>, entering: Entering) -> Rule<SplitStep<K>> {
+    fn offers(self: Box<Self>, check: &mut Typing<'s>, entering: Entering) -> Rule<SplitStep<K>> {
         let expected = self
             .kind
             .branch_type(check, self.environment, entering.at)?;
@@ -1704,7 +1702,7 @@ impl<'s, K: SplitKind> Split<K> {
             .then(|| check.given_back(self.scrutinee_term, self.scrutinee_type, self.environment));
         let node = match self.node {
             Some(node) => Some(node),
-            None if default => Some(<Check<'s>>::read_node(
+            None if default => Some(<Typing<'s>>::read_node(
                 self.scrutinee_term,
                 self.environment,
             )),
@@ -1765,7 +1763,7 @@ impl<'s, K: SplitKind> AskingHypothesis<K> {
     ///
     /// `FieldCount` where the branch states none, `HypothesisType` where
     /// it states another, and what comes after.
-    pub fn answer(self, check: &mut Check<'s>, stated: Option<Value>) -> Rule<SplitStep<K>> {
+    pub fn answer(self, check: &mut Typing<'s>, stated: Option<Value>) -> Rule<SplitStep<K>> {
         let Self { split, mut binding } = self;
         check.leave();
         let position = binding.entering.hypotheses.len();
@@ -1836,7 +1834,7 @@ impl<'s, K: SplitKind> AskingBranch<K> {
     /// # Errors
     ///
     /// `Misplaced`, `Mismatch`, and what comes after.
-    pub fn answer(self, check: &mut Check<'s>, answered: BranchPart) -> Rule<SplitStep<K>> {
+    pub fn answer(self, check: &mut Typing<'s>, answered: BranchPart) -> Rule<SplitStep<K>> {
         let found = answered.body.type_();
         let expected = check.asked_at(self.offered.expected)?;
         if found != expected {
@@ -1858,7 +1856,7 @@ impl<'s, K: SplitKind> AskingBranch<K> {
 
     /// The branch, once its type is the one it has: taken, written, and
     /// its refinement ended.
-    fn taken(self, check: &mut Check<'s>, mut answered: BranchPart) -> Rule<SplitStep<K>> {
+    fn taken(self, check: &mut Typing<'s>, mut answered: BranchPart) -> Rule<SplitStep<K>> {
         let Self { mut split, offered } = self;
         let Offered {
             entering,
@@ -1894,7 +1892,7 @@ impl<'s, K: SplitKind> AskingBranch<K> {
 impl<K: SplitKind> GoesOn for BranchWaits<K> {
     type Step = SplitStep<K>;
 
-    fn go_on<'s>(self, check: &mut Check<'s>) -> Rule<Self::Step> {
+    fn go_on<'s>(self, check: &mut Typing<'s>) -> Rule<Self::Step> {
         self.asking.taken(check, self.answered)
     }
 }
@@ -1908,7 +1906,7 @@ impl SplitKind for OfMatch {
 
     fn branch_type<'s>(
         &self,
-        check: &mut Check<'s>,
+        check: &mut Typing<'s>,
         environment: Environment,
         at: Value,
     ) -> Rule<Value> {
@@ -1918,7 +1916,7 @@ impl SplitKind for OfMatch {
         }
     }
 
-    fn ends<'s>(split: Box<Split<Self>>, check: &mut Check<'s>) -> Rule<MatchEnds> {
+    fn ends<'s>(split: Box<Split<Self>>, check: &mut Typing<'s>) -> Rule<MatchEnds> {
         check.branches_end();
         check.subject_fits(split.taken, split.fitting as u32);
         if split.kind.owes {
@@ -1931,7 +1929,7 @@ impl SplitKind for OfMatch {
 impl<'s> Split<OfMatch> {
     /// The `match` typed, of the motive at the scrutinee, its node
     /// written with what a class of a quotient owes.
-    fn typed_match(self, check: &mut Check<'s>, respecting: Option<Branch>) -> Rule<Typed> {
+    fn typed_match(self, check: &mut Typing<'s>, respecting: Option<Branch>) -> Rule<Typed> {
         let type_ = self
             .kind
             .branch_type(check, self.environment, self.scrutinee)?;
@@ -1974,11 +1972,11 @@ impl<'s> Respecting {
     /// Where the type of the `match` does not depend on the class, the
     /// cast is between two types that convert and is its value, which
     /// gives the plain form of the rule.
-    fn begin(split: Box<Split<OfMatch>>, check: &mut Check<'s>) -> Rule<MatchEnds> {
+    fn begin(split: Box<Split<OfMatch>>, check: &mut Typing<'s>) -> Rule<MatchEnds> {
         let class = *split.constructors.first().ok_or(Wrong::Malformed)?;
         let first = split.written.first().map(|(_, branch)| *branch);
         let given = split.former.arguments().unwrap_or(Arguments::NONE);
-        let argument = |check: &Check<'s>, position| {
+        let argument = |check: &Typing<'s>, position| {
             check
                 .state
                 .region()
@@ -1995,7 +1993,7 @@ impl<'s> Respecting {
             check.state.values().local(of),
         );
         let pair = check.values(&[one, other]);
-        let related = check.state.applied(&check.work, related, pair)?;
+        let related = check.evaluating(|machine, work| machine.applied(work, related, pair))?;
         let proof = check.state.values().local(related);
         let names = [one, other, proof];
         let frame = check.state.values().frame(split.environment, 3);
@@ -2022,7 +2020,7 @@ impl<'s> Respecting {
 
     /// The branch at the next value, read where the rule wrote it and
     /// asked otherwise; once both are known, the proof is asked.
-    fn next_side(mut self: Box<Self>, check: &mut Check<'s>) -> Rule<MatchEnds> {
+    fn next_side(mut self: Box<Self>, check: &mut Typing<'s>) -> Rule<MatchEnds> {
         while self.sides.len() < 2 {
             let value = self.names[self.sides.len()];
             let mut arguments = self.parameters.clone();
@@ -2082,7 +2080,7 @@ impl<'s> AskingBranchAt {
     /// # Errors
     ///
     /// What comes after.
-    pub(crate) fn answer(self, check: &mut Check<'s>, branch: Value) -> Rule<MatchEnds> {
+    pub(crate) fn answer(self, check: &mut Typing<'s>, branch: Value) -> Rule<MatchEnds> {
         let mut respecting = self.respecting;
         respecting.sides.push((self.type_, branch));
         respecting.next_side(check)
@@ -2115,7 +2113,7 @@ impl<'s> AskingRespects {
     ///
     /// `Misplaced`, `HypothesisType` where it proves another equation,
     /// and the unknown its type waits on.
-    pub fn answer(self, check: &mut Check<'s>, proof: Typed) -> Rule<MatchEnds> {
+    pub fn answer(self, check: &mut Typing<'s>, proof: Typed) -> Rule<MatchEnds> {
         let Self {
             respecting,
             equation,
@@ -2137,11 +2135,11 @@ impl crate::typing::waiting::sealed::Sealed for OfTake {}
 impl SplitKind for OfTake {
     type Ends = Rest;
 
-    fn branch_type<'s>(&self, _: &mut Check<'s>, _: Environment, _: Value) -> Rule<Value> {
+    fn branch_type<'s>(&self, _: &mut Typing<'s>, _: Environment, _: Value) -> Rule<Value> {
         Ok(self.expected)
     }
 
-    fn ends<'s>(split: Box<Split<Self>>, _: &mut Check<'s>) -> Rule<Rest> {
+    fn ends<'s>(split: Box<Split<Self>>, _: &mut Typing<'s>) -> Rule<Rest> {
         Ok(Rest { split })
     }
 }
@@ -2158,7 +2156,7 @@ impl<'s> Rest {
     /// value, and the unknown its indices wait on.
     pub fn bind(
         self,
-        check: &mut Check<'s>,
+        check: &mut Typing<'s>,
         sequence: &mut crate::typing::forms::Sequence,
         names: Vec<Option<Name>>,
     ) -> Rule<RestStep> {
@@ -2224,7 +2222,7 @@ impl<'s> BindingRest {
     /// under the names before it.
     fn next(
         self: Box<Self>,
-        check: &mut Check<'s>,
+        check: &mut Typing<'s>,
         sequence: &mut crate::typing::forms::Sequence,
     ) -> Rule<RestStep> {
         if self.bound.len() < self.fields + self.equations.len() {
@@ -2316,7 +2314,7 @@ impl<'s> AskingRest {
     /// states another, and what comes after.
     pub fn answer(
         self,
-        check: &mut Check<'s>,
+        check: &mut Typing<'s>,
         sequence: &mut crate::typing::forms::Sequence,
         stated: Option<Value>,
     ) -> Rule<RestStep> {

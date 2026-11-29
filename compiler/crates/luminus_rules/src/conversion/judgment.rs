@@ -136,13 +136,14 @@ use luminus_terms::{AtDeclared, Class, Declaration, Kind, Known, Member, Polarit
 use crate::conversion::built::Built;
 use crate::conversion::class::Answer;
 
-use crate::check::Check;
 use crate::conversion::goals::GoalHead;
 use crate::conversion::known::Premise;
+use crate::conversion::layer::Converting;
 use crate::conversion::walk::{Kept, Part, Property, Shape};
 use crate::value::{Arguments, Elimination, Environment, Head, Local, Neutral, RigidNode, Value};
 use crate::work::run::{Refusal, Wrong};
 
+use crate::work::layer::Nesting;
 use crate::work::run::Rule;
 pub use luminus_terms::Judgment;
 
@@ -231,7 +232,7 @@ struct Judging<'a, 'f> {
     keeps: bool,
 }
 
-impl<'s> Check<'s> {
+impl<'s> Converting<'s> {
     /// The judgment of a goal: `J(X)` with `J` a known name of a
     /// judgment, and `X`. None for any other type. The goal is read a
     /// step at a time, so a call of a definition stated a judgment
@@ -714,9 +715,9 @@ impl<'s> Check<'s> {
     ) -> Rule<Option<(Member, u32)>> {
         let root = self.state.root();
         for &former in formers {
-            let mention = self
-                .state
-                .mention_of(&self.work, root, Target::Own(former), None)?;
+            let mention = self.evaluating(|machine, work| {
+                machine.mention_of(work, root, Target::Own(former), None)
+            })?;
             let (node, parameters) = self.at_variables(mention)?;
             for of in self.state.constructor_mentions(&self.work, mention) {
                 let (Some(mut telescope), _) = self.fields_of(node, of)? else {
@@ -754,7 +755,7 @@ impl<'s> Check<'s> {
     /// What applying the fact refuses.
     pub fn instance(&mut self, fact: Value, values: &[Value]) -> Result<Value, Wrong> {
         let arguments = self.values(values);
-        Ok(self.state.applied(&self.work, fact, arguments)?)
+        Ok(self.evaluating(|machine, work| machine.applied(work, fact, arguments))?)
     }
 }
 
@@ -773,7 +774,12 @@ impl<'s> Property<'s> for Judging<'_, '_> {
         None
     }
 
-    fn leaf(&mut self, check: &mut Check<'s>, type_: Value, shape: Shape) -> Rule<Option<Judged>> {
+    fn leaf(
+        &mut self,
+        check: &mut Converting<'s>,
+        type_: Value,
+        shape: Shape,
+    ) -> Rule<Option<Judged>> {
         let judgment = self.judgment;
         if let Shape::Unknown(unknown) = shape {
             return Err(Refusal::Stuck(unknown));
@@ -867,7 +873,7 @@ impl<'s> Property<'s> for Judging<'_, '_> {
 
     // A field held at `ghost` or `tracked` has no byte, and so is no
     // number; one held at `ghost` holds no token, so nothing of a thread.
-    fn part(&mut self, check: &mut Check<'s>, part: &Part) -> Rule<Judged> {
+    fn part(&mut self, check: &mut Converting<'s>, part: &Part) -> Rule<Judged> {
         let erased = matches!(part.mark, Some(Class::Ghost | Class::Tracked));
         match self.judgment {
             Judgment::NoSize if erased => Ok(None),
@@ -882,7 +888,7 @@ impl<'s> Property<'s> for Judging<'_, '_> {
     // which its `former` leaf asked for.
     fn constructors_read(
         &mut self,
-        check: &mut Check<'s>,
+        check: &mut Converting<'s>,
         node: RigidNode,
     ) -> Rule<Option<Vec<bool>>> {
         match self.judgment {
@@ -933,7 +939,7 @@ impl<'s> Property<'s> for Judging<'_, '_> {
 
     // A record met again inside its own fields has no value, and so not
     // one; every other judgment holds there, coinductively.
-    fn cycle(&self, check: &mut Check<'s>, node: RigidNode) -> Judged {
+    fn cycle(&self, check: &mut Converting<'s>, node: RigidNode) -> Judged {
         (self.judgment == Judgment::OneValue).then(|| check.state.values().rigid(node))
     }
 
@@ -953,7 +959,7 @@ impl<'s> Judging<'_, '_> {
     /// does not reduce hold only by a fact, but for `Splits` one whose
     /// sort is `free Type` or `ghost Type`; each reaches `depth` of
     /// itself.
-    fn waiting(&mut self, check: &mut Check<'s>, type_: Value) -> Rule<Option<Judged>> {
+    fn waiting(&mut self, check: &mut Converting<'s>, type_: Value) -> Rule<Option<Judged>> {
         if self.open {
             return Ok(Some(None));
         }
@@ -997,7 +1003,7 @@ impl<'s> Judging<'_, '_> {
     /// walk enters where it gives data, and otherwise by its class.
     fn declared(
         &mut self,
-        check: &mut Check<'s>,
+        check: &mut Converting<'s>,
         type_: Value,
         node: RigidNode,
     ) -> Rule<Option<Judged>> {
@@ -1036,7 +1042,12 @@ impl<'s> Judging<'_, '_> {
     /// not final (`Walking::owed`), whatever the facts, so both walks read
     /// the `type` again. None where it holds or is owed, and otherwise
     /// the part that fails.
-    fn premise(&mut self, check: &mut Check<'s>, premise: Value, type_: Value) -> Rule<Judged> {
+    fn premise(
+        &mut self,
+        check: &mut Converting<'s>,
+        premise: Value,
+        type_: Value,
+    ) -> Rule<Judged> {
         if check.walking.comparing {
             check.walking.owed = true;
             return Ok(None);
@@ -1066,7 +1077,7 @@ impl<'s> Judging<'_, '_> {
     /// does a type of no value, which no list of numbers is.
     fn former(
         &mut self,
-        check: &mut Check<'s>,
+        check: &mut Converting<'s>,
         type_: Value,
         node: RigidNode,
     ) -> Rule<Option<Judged>> {
@@ -1107,7 +1118,7 @@ impl<'s> Judging<'_, '_> {
     /// and hold no token, so no mask: an `Invariant` reaches nothing.
     fn reach_of_declared(
         &mut self,
-        check: &mut Check<'s>,
+        check: &mut Converting<'s>,
         node: RigidNode,
     ) -> Rule<Option<Judged>> {
         let facts = matches!(
@@ -1127,13 +1138,14 @@ impl<'s> Judging<'_, '_> {
             .map(|position| check.state.region().value(arguments.start() + position))
             .collect::<Option<_>>()
             .ok_or(Wrong::Malformed)?;
-        let declared = check.state.declared_type(&check.work, node.mention())?;
+        let declared =
+            check.evaluating(|machine, work| machine.declared_type(work, node.mention()))?;
         let bound = *values.get(usize::from(position)).ok_or(Wrong::Malformed)?;
         match check.depth_binder(declared, &values, position)? {
             DepthBinder::Natural => self.bounds.push(Bound::Number(bound)),
             DepthBinder::Bound => {
                 let bound = check.weak_head(bound)?;
-                match check.state.taken(&check.work, bound)? {
+                match check.evaluating(|machine, work| machine.taken(work, bound))? {
                     Some((0, _)) => self.bounds.push(Bound::Top),
                     Some((_, fields)) if fields.count() == 1 => {
                         let at = check
@@ -1166,7 +1178,7 @@ pub enum DepthBinder {
     Bound,
 }
 
-impl<'s> Check<'s> {
+impl<'s> Converting<'s> {
     /// What the binder at `position` of a former of type `declared` is
     /// of, given the arguments before it, or variables where there are
     /// none (admission). O(the binders before it).

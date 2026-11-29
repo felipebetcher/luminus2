@@ -36,8 +36,8 @@
 //! part left and each binder.
 
 use super::{Analysis, At, Entered, Paths, Rule, Using};
-use crate::check::Check;
 use crate::conversion::class::Held;
+use crate::count::layer::Counting;
 use crate::count::log::{Event, Fault, StuckAt, SubjectKind};
 use crate::value::Value;
 use crate::value::{Holding, Origin};
@@ -120,7 +120,7 @@ impl Closed {
 }
 
 impl<'s> Analysis<'s> for Closed {
-    fn entered(&mut self, check: &mut Check<'s>, paths: &Paths, index: usize) -> Rule<()> {
+    fn entered(&mut self, check: &mut Counting<'s>, paths: &Paths, index: usize) -> Rule<()> {
         if paths
             .constant
             .is_some_and(|computing| computing.event == index as u32)
@@ -136,7 +136,7 @@ impl<'s> Analysis<'s> for Closed {
 
     fn left(
         &mut self,
-        check: &mut Check<'s>,
+        check: &mut Counting<'s>,
         paths: &Paths,
         events: &[Event],
         entered: Entered,
@@ -163,7 +163,7 @@ impl<'s> Analysis<'s> for Closed {
 
     fn bound(
         &mut self,
-        check: &mut Check<'s>,
+        check: &mut Counting<'s>,
         paths: &Paths,
         events: &[Event],
         index: usize,
@@ -204,7 +204,7 @@ impl<'s> Analysis<'s> for Closed {
 
     fn used(
         &mut self,
-        check: &mut Check<'s>,
+        check: &mut Counting<'s>,
         paths: &Paths,
         _events: &[Event],
         using: &Using,
@@ -235,7 +235,7 @@ impl<'s> Analysis<'s> for Closed {
 
     fn called(
         &mut self,
-        _check: &mut Check<'s>,
+        _check: &mut Counting<'s>,
         _paths: &Paths,
         events: &[Event],
         index: usize,
@@ -256,13 +256,18 @@ impl<'s> Analysis<'s> for Closed {
         }
     }
 
-    fn function_ends(&mut self, _check: &mut Check<'s>, _paths: &Paths, _place: Spot) -> Rule<()> {
+    fn function_ends(
+        &mut self,
+        _check: &mut Counting<'s>,
+        _paths: &Paths,
+        _place: Spot,
+    ) -> Rule<()> {
         self.start = self.functions.pop().ok_or(Wrong::Malformed)?;
         Ok(())
     }
 }
 
-impl<'s> Check<'s> {
+impl<'s> Counting<'s> {
     /// The end of the outermost constant standing: what its part
     /// computes to is a value form, or it is `Stuck` (`constant.rs`).
     fn constant_whole(&mut self, events: &[Event], event: u32) -> Rule<()> {

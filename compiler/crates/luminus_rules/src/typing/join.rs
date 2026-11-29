@@ -62,10 +62,10 @@
 use luminus_terms::Unknown;
 use luminus_terms::{JoinEnds, Kind, Kinded, Measure, Name};
 
-use crate::check::Check;
 use crate::count::action::FunctionMark;
 use crate::count::log::Given;
 use crate::typing::forms::{Opened, Sequence, StatementAt};
+use crate::typing::layer::Typing;
 use crate::typing::termination::{AwaitedBody, goes_down};
 use crate::typing::typed::Typed;
 use crate::typing::waiting::Compared;
@@ -161,7 +161,7 @@ pub struct DeclaringLabel {
 
 /// The type of a join point or of a label, walked in the position its
 /// first step entered: taken there, and its value, which is a type.
-fn declared_taken<'s>(check: &mut Check<'s>, written: &Typed) -> Result<Value, Refusal> {
+fn declared_taken<'s>(check: &mut Typing<'s>, written: &Typed) -> Result<Value, Refusal> {
     let taken = check.take(written);
     check.leave();
     taken?;
@@ -187,7 +187,7 @@ impl DeclaringJoin {
     /// `Misplaced`, `NotAType`.
     pub fn answer<'s>(
         self,
-        check: &mut Check<'s>,
+        check: &mut Typing<'s>,
         sequence: &mut Sequence,
         written: Typed,
     ) -> Result<(JoinBinding, AwaitedBody), Refusal> {
@@ -240,7 +240,7 @@ impl DeclaringLabel {
     /// and the unknown the comparison waits on.
     pub fn answer<'s>(
         self,
-        check: &mut Check<'s>,
+        check: &mut Typing<'s>,
         written: Typed,
     ) -> Result<Next<LabelTyped>, Refusal> {
         let result = self.result;
@@ -287,7 +287,7 @@ impl JoinBinding {
     /// `Mismatch`, and the unknown the comparison waits on.
     pub fn function<'s>(
         self,
-        check: &mut Check<'s>,
+        check: &mut Typing<'s>,
         function: Typed,
     ) -> Result<Next<JoinFunction>, Refusal> {
         let type_ = check.asked_at(self.type_)?;
@@ -322,7 +322,7 @@ impl JoinFunction {
     /// `Misplaced`, `Recursion`.
     pub fn ends<'s>(
         self,
-        check: &mut Check<'s>,
+        check: &mut Typing<'s>,
         sequence: &mut Sequence,
         order: Option<&[u32]>,
     ) -> Result<Value, Refusal> {
@@ -365,7 +365,7 @@ impl JoinFunction {
 
     /// A refused comparison: the body of the join point ends, and the
     /// refusal is the answer.
-    fn refusing<'s>(self, check: &mut Check<'s>, refusal: Refusal) -> Refusal {
+    fn refusing<'s>(self, check: &mut Typing<'s>, refusal: Refusal) -> Refusal {
         check.join_function_ends(self.binding.local);
         check.leave();
         match check.join_body_calls(true) {
@@ -378,11 +378,11 @@ impl JoinFunction {
 impl GoesOn for JoinFunction {
     type Step = Self;
 
-    fn go_on<'s>(self, _: &mut Check<'s>) -> Result<Self, Refusal> {
+    fn go_on<'s>(self, _: &mut Typing<'s>) -> Result<Self, Refusal> {
         Ok(self)
     }
 
-    fn refused<'s>(self, check: &mut Check<'s>, refusal: Refusal) -> Result<Self, Refusal> {
+    fn refused<'s>(self, check: &mut Typing<'s>, refusal: Refusal) -> Result<Self, Refusal> {
         Err(self.refusing(check, refusal))
     }
 }
@@ -410,7 +410,7 @@ impl LabelTyped {
     /// `Misplaced`.
     pub fn bound<'s>(
         self,
-        check: &mut Check<'s>,
+        check: &mut Typing<'s>,
         sequence: &mut Sequence,
     ) -> Result<LabelBinding, Refusal> {
         let Self {
@@ -453,7 +453,7 @@ impl LabelTyped {
 impl GoesOn for LabelTyped {
     type Step = Self;
 
-    fn go_on<'s>(self, _: &mut Check<'s>) -> Result<Self, Refusal> {
+    fn go_on<'s>(self, _: &mut Typing<'s>) -> Result<Self, Refusal> {
         Ok(self)
     }
 }
@@ -477,7 +477,7 @@ impl LabelBinding {
     /// `Mismatch`, and the unknown the comparison waits on.
     pub fn entry<'s>(
         self,
-        check: &mut Check<'s>,
+        check: &mut Typing<'s>,
         entry: Typed,
     ) -> Result<Next<LabelEntry>, Refusal> {
         let result = check.asked_at(self.result)?;
@@ -520,7 +520,7 @@ impl LabelEntry {
     /// each parameter.
     pub fn ends<'s>(
         self,
-        check: &mut Check<'s>,
+        check: &mut Typing<'s>,
         sequence: &mut Sequence,
         names: &[Option<Name>],
     ) -> Result<Vec<Value>, Refusal> {
@@ -570,14 +570,14 @@ impl LabelEntry {
 impl GoesOn for LabelEntry {
     type Step = Self;
 
-    fn go_on<'s>(self, _: &mut Check<'s>) -> Result<Self, Refusal> {
+    fn go_on<'s>(self, _: &mut Typing<'s>) -> Result<Self, Refusal> {
         Ok(self)
     }
 }
 
 impl crate::typing::waiting::sealed::Sealed for LabelEntry {}
 
-impl<'s> Check<'s> {
+impl<'s> Typing<'s> {
     /// The rule of a statement that binds a join point: its type is a
     /// type, its name is bound from here on, its own function included,
     /// and the function is then walked against the type. Its steps: the

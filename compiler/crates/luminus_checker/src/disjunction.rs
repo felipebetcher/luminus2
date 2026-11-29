@@ -242,7 +242,7 @@ fn chain(
     let mut branches = Vec::with_capacity(2);
     for number in 0..2u32 {
         let asked = (*decision_type, Value::Local(variable), number, environment);
-        let Some(probed) = luminus_rules::Check::probing(check, asked, |check, probe| {
+        let Some(probed) = luminus_rules::Typing::probing(check, asked, |check, probe| {
             let bound = match crate::cases::case_bound(check, probe)? {
                 Some(bound) if bound.fields.len() == 1 && bound.hypotheses.is_empty() => bound,
                 _ => return Ok(None),

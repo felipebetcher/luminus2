@@ -20,7 +20,7 @@
 //! Time: each read O(1), `kept_through` O(log of the events). Space:
 //! nothing beside the log but its stamps, four bytes an event.
 
-use crate::check::Check;
+use crate::count::layer::Counting;
 use crate::count::log::{Event, NONE, SubjectKind};
 use crate::value::{Local, Origin, Value};
 
@@ -61,7 +61,7 @@ pub enum LoggedEvent {
     Other,
 }
 
-impl<'s> Check<'s> {
+impl<'s> Counting<'s> {
     /// How many events the log holds.
     #[must_use]
     pub fn log_length(&self) -> u32 {

@@ -12,7 +12,7 @@
 //! Time: O(the fields of the node), beside the weak head of the value.
 //! Space: the fields.
 
-use crate::check::Check;
+use crate::conversion::layer::Converting;
 use crate::value::{Arguments, Rigid, Value};
 use crate::work::run::Wrong;
 
@@ -122,7 +122,7 @@ pub(crate) fn flag(signed: bool) -> usize {
     crate::enumerations::Bool::of(signed).number() as usize
 }
 
-impl<'s> Check<'s> {
+impl<'s> Converting<'s> {
     /// The node a value of `Layout` is at its weak head; none where it
     /// is no constructor.
     ///
@@ -155,9 +155,7 @@ impl<'s> Check<'s> {
     ) -> Result<Value, Wrong> {
         let (number, fields) = node.parts();
         let arguments = self.state.run_of(&fields);
-        Ok(self
-            .state
-            .constructed(&self.work, layout, number, arguments)?)
+        Ok(self.evaluating(|machine, work| machine.constructed(work, layout, number, arguments))?)
     }
 
     /// The kind of a scalar, a value of its former `kind`.
@@ -168,16 +166,16 @@ impl<'s> Check<'s> {
     ) -> Result<Value, Wrong> {
         let (number, fields) = node.parts();
         let arguments = self.state.run_of(&fields);
-        Ok(self
-            .state
-            .constructed(&self.work, kind, number, arguments)?)
+        Ok(self.evaluating(|machine, work| machine.constructed(work, kind, number, arguments))?)
     }
 
     /// The number of the constructor a value of a `type` of no parameter
     /// is at its weak head, and its fields.
     fn constructor_and_fields(&mut self, value: Value) -> Result<Option<Numbered>, Wrong> {
         let value = self.weak_head(value)?;
-        let Some((node, number)) = self.state.constructor_of(&self.work, value)? else {
+        let Some((node, number)) =
+            self.evaluating(|machine, work| machine.constructor_of(work, value))?
+        else {
             return Ok(None);
         };
         let given = node.arguments().unwrap_or(Arguments::NONE);

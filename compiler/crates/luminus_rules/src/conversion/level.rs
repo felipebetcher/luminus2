@@ -31,14 +31,14 @@
 //! and what keeping it costs. Space: the levels a check reads, each
 //! once.
 
-use crate::check::Check;
+use crate::conversion::layer::Converting;
 use crate::value::{Instance, Mention, Value};
 use crate::work::run::{Refusal, Wrong};
 use luminus_levels::up;
 use luminus_terms::{Member, OneKind, Read, Site};
 pub(crate) use luminus_values::levels::*;
 
-impl<'s> Check<'s> {
+impl<'s> Converting<'s> {
     /// The path of a level: the sites of the mentions from the block in
     /// work, then the site of its sort. None where a mention on the way
     /// writes no site.
@@ -229,7 +229,8 @@ impl<'s> Check<'s> {
                 continue;
             }
             if let Some(level) = lower
-                && let Some(parts) = self.state.defined_parts(&self.work, level)?
+                && let Some(parts) =
+                    self.evaluating(|machine, work| machine.defined_parts(work, level))?
             {
                 for (part, more) in parts {
                     found.push((part, self::up(more, up).map_err(Wrong::of_levels)?));
@@ -262,14 +263,16 @@ impl<'s> Check<'s> {
         while let Some((part, up)) = work.pop() {
             self.state.step()?;
             match part {
-                Some(level) => match self.state.defined_parts(&self.work, level)? {
-                    Some(parts) => {
-                        for (part, more) in parts {
-                            work.push((part, self::up(more, up).map_err(Wrong::of_levels)?));
+                Some(level) => {
+                    match self.evaluating(|machine, work| machine.defined_parts(work, level))? {
+                        Some(parts) => {
+                            for (part, more) in parts {
+                                work.push((part, self::up(more, up).map_err(Wrong::of_levels)?));
+                            }
                         }
+                        None => whole.push((part, up)),
                     }
-                    None => whole.push((part, up)),
-                },
+                }
                 None if up > 0 => whole.push((None, up)),
                 None => {}
             }
@@ -297,33 +300,6 @@ impl<'s> Check<'s> {
         Ok(self.levels_at_most(left, 0, right)? && self.levels_at_most(right, 0, left)?)
     }
 
-    /// Runs comparisons that read the shape of two types and not their
-    /// levels: every fact about levels holds inside, none is kept, and no
-    /// pair found equal is kept. For what
-    /// states no level: the shape of a name the rules know, and the two
-    /// sides of the equality a `cast` is along, which is at every level
-    /// (`language/theory.md`, Universes).
-    pub(crate) fn levels_aside<T>(&mut self, inside: impl FnOnce(&mut Self) -> T) -> T {
-        self.comparisons.levels_aside += 1;
-        let answer = inside(self);
-        self.comparisons.levels_aside -= 1;
-        answer
-    }
-
-    /// Runs a question whoever drives the rules asks for its answer
-    /// alone: each fact about levels asked inside is answered as it can
-    /// stand with those kept, and none is kept. What a block states of
-    /// its levels is what the typing of its terms asks, and a question
-    /// asked on the way to a term is none of it. O(the facts taken back).
-    pub(crate) fn levels_asked<T>(&mut self, inside: impl FnOnce(&mut Self) -> T) -> T {
-        let mark = self.kept().map(|kept| kept.mark());
-        let answer = inside(self);
-        if let (Some(kept), Some(mark)) = (self.kept(), mark) {
-            kept.back(mark);
-        }
-        answer
-    }
-
     /// The type of a sort: a sort one level up.
     ///
     /// # Errors
@@ -332,7 +308,7 @@ impl<'s> Check<'s> {
     pub(crate) fn type_of_sort(&mut self, site: Option<Site>) -> Result<Value, Wrong> {
         let root = self.state.root();
         let found = match site {
-            Some(site) => self.state.sort_level(&self.work, root, site)?,
+            Some(site) => self.evaluating(|machine, work| machine.sort_level(work, root, site))?,
             None => Found::LOWEST,
         };
         Ok(Value::Sort(None, self.state.values().raised(found, 1)?))
@@ -381,7 +357,7 @@ impl<'s> Check<'s> {
             }
             return Ok(());
         };
-        let stated = self.state.defined_parts(&self.work, level)?;
+        let stated = self.evaluating(|machine, work| machine.defined_parts(work, level))?;
         for field in fields {
             for (part, up) in self.state.region().parts(*field) {
                 let within = stated.as_ref().is_some_and(|stated| {

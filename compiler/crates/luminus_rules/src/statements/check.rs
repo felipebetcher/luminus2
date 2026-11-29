@@ -1,0 +1,117 @@
+//! One check: the block in work and the rules run over it, the top of
+//! the layers (`Work`, `Converting`, `Counting`, `Typing`, `Writing`),
+//! with what the statements that ended logged, held against what the
+//! block states where it ends.
+//!
+//! Time: a check is made in O(1). Space: what its layers keep.
+
+use luminus_levels::{Keeping, LevelsKept, Ranks};
+
+use crate::conversion::layer::Converting;
+use crate::typing::layer::Typing;
+use crate::value::Region;
+use crate::work::builder::Writer;
+use crate::work::layer::{Layer, Work};
+use crate::work::run::Limits;
+use crate::work::stated::StatedRow;
+use crate::writer::layer::Writing;
+
+/// The rules, run over a block in work. A checker makes one for the
+/// block it writes, and holds its own state beside it: the check runs
+/// code of whoever drives it only inside a bracket
+/// (`typing/brackets.rs`, `Driver`).
+pub struct Check<'s> {
+    below: Writing<'s>,
+    /// What the statements that ended logged, held against what the
+    /// block states where it ends (`ends.rs`). Kept where a statement
+    /// ends, which no attempt cuts.
+    pub(crate) ended: crate::statements::ends::Ended,
+}
+
+impl<'s> Check<'s> {
+    /// A check of the block in work `work`, that uses the memory of a
+    /// region, emptied first. It keeps each fact about levels the rules
+    /// ask, with whoever finds the ranks, and the block states the
+    /// levels it kept where it is admitted (`ends.rs`, `Judged::admit`).
+    pub fn new(
+        work: Writer<'s>,
+        region: Region,
+        limits: Limits,
+        ranks: impl Ranks + 'static,
+    ) -> Self {
+        let stack = luminus_structures::GrowingStack::new(limits.stack, limits.tuning.stacks);
+        let keeping = Keeping::new(limits.steps, stack, Box::new(ranks));
+        Self::with(work, region, limits, Some(Box::new(keeping)))
+    }
+
+    fn with(
+        work: Writer<'s>,
+        region: Region,
+        limits: Limits,
+        keeping: Option<Box<Keeping<'s>>>,
+    ) -> Self {
+        Self {
+            below: Writing::with(work, region, limits, keeping),
+            ended: crate::statements::ends::Ended::default(),
+        }
+    }
+
+    /// Ends the check and gives back the block in work and the region,
+    /// for the next check. The rules' own: the writer leaves a check
+    /// only frozen (`Check::freeze`).
+    pub(crate) fn finish(self) -> (Writer<'s>, Region) {
+        self.below.finish().finish().finish().finish().finish()
+    }
+
+    /// What was kept of the levels, once the walk ended; none where the
+    /// check kept none (`asking`).
+    pub(crate) fn take_levels(&mut self) -> Option<LevelsKept> {
+        let converting: &mut Converting<'s> = self;
+        converting.take_levels()
+    }
+
+    /// The rows the rules asked since this was last asked, each once, in
+    /// the order first asked: whoever drives says what they rest on. The
+    /// check keeps them all for the admission of the block (`ends.rs`).
+    pub fn take_rows_asked(&mut self) -> Vec<StatedRow> {
+        let asked = self.rows_asked_since();
+        self.ended.rows_asked.extend(asked.iter().copied());
+        asked
+    }
+}
+
+impl<'s> std::ops::Deref for Check<'s> {
+    type Target = Writing<'s>;
+
+    fn deref(&self) -> &Writing<'s> {
+        &self.below
+    }
+}
+
+impl<'s> std::ops::DerefMut for Check<'s> {
+    fn deref_mut(&mut self) -> &mut Writing<'s> {
+        &mut self.below
+    }
+}
+
+impl<'s> Layer<'s> for Check<'s> {
+    fn work_layer(&mut self) -> &mut Work<'s> {
+        self.below.work_layer()
+    }
+
+    fn walk_stack(&mut self) -> &mut luminus_structures::GrowingStack {
+        self.work_layer().walk_stack()
+    }
+}
+
+impl<'s> crate::conversion::layer::ConvertingLayer<'s> for Check<'s> {
+    fn converting(&mut self) -> &mut crate::conversion::layer::Converting<'s> {
+        self
+    }
+}
+
+impl<'s> crate::typing::brackets::Driver<'s> for Check<'s> {
+    fn check(&mut self) -> &mut Typing<'s> {
+        self
+    }
+}

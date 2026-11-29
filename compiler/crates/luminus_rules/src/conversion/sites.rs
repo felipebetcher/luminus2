@@ -3,11 +3,11 @@
 //!
 //! Time: O(1). Space: one site and its spot.
 
-use crate::check::Check;
+use crate::conversion::layer::Converting;
 use crate::work::run::Wrong;
 use luminus_terms::Site;
 
-impl<'s> Check<'s> {
+impl<'s> Converting<'s> {
     /// A new site of the block in work, kept with the spot the driver
     /// stands at, in the order made (`Check::sites_made`).
     ///
@@ -16,7 +16,7 @@ impl<'s> Check<'s> {
     /// None.
     pub(crate) fn new_site(&mut self) -> Result<Site, Wrong> {
         let site = self.work.site();
-        self.sites_made.push((site, self.standing));
+        self.site_made(site);
         Ok(site)
     }
 }

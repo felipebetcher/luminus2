@@ -6,17 +6,17 @@
 
 use luminus_terms::{Declaration, Known, NumberOf, Stating};
 
-use crate::check::Check;
+use crate::conversion::layer::Converting;
 use crate::value::{Elimination, Global, Head, LiteralNode, RigidNode, Value};
 use crate::work::run::Wrong;
 
-impl<'s> Check<'s> {
+impl<'s> Converting<'s> {
     /// The float literal a value is, read at its weak head: `from_bits`
     /// at a precision and a closed word, projected to its float. None for
     /// any other value.
     pub(crate) fn float_literal(&mut self, value: Value) -> Result<Option<Vec<u32>>, Wrong> {
         let value = self.weak_head(value)?;
-        Ok(self.state.float_bits(&self.work, value))
+        Ok(self.evaluating(|machine, work| machine.float_bits(work, value)))
     }
 
     /// Whether a value is `bits_of` of a variable: the member stated
@@ -27,7 +27,9 @@ impl<'s> Check<'s> {
         value: Value,
         variable: Value,
     ) -> Result<Option<Global>, Wrong> {
-        let Value::Neutral(neutral) = self.state.force(&self.work, value)? else {
+        let Value::Neutral(neutral) =
+            self.evaluating(|machine, work| machine.force(work, value))?
+        else {
             return Ok(None);
         };
         let node = self.state.region()[neutral];
@@ -54,7 +56,7 @@ impl<'s> Check<'s> {
             .region()
             .value(arguments.start() + arguments.count() - 1)
             .ok_or(Wrong::Malformed)?;
-        if self.state.force(&self.work, read)? != variable {
+        if self.evaluating(|machine, work| machine.force(work, read))? != variable {
             return Ok(None);
         }
         let Some(of) = self.state.block_of(global) else {
@@ -80,7 +82,7 @@ impl<'s> Check<'s> {
             return Ok(None);
         }
         let mention = self.state.by_rule(from_bits)?;
-        let declared = self.state.declared_type(&self.work, mention)?;
+        let declared = self.evaluating(|machine, work| machine.declared_type(work, mention))?;
         let Value::FunctionType(closure) = self.weak_head(declared)? else {
             return Ok(None);
         };
@@ -110,14 +112,12 @@ impl<'s> Check<'s> {
         });
         let function = self.state.values().rigid(RigidNode::new(mention, None));
         let arguments = self.state.run_of(&[precision, word]);
-        let call =
-            self.state
-                .eliminate_value(&self.work, function, Elimination::Apply(arguments))?;
-        Ok(Some(self.state.eliminate_value(
-            &self.work,
-            call,
-            Elimination::Project(0),
-        )?))
+        let call = self.evaluating(|machine, work| {
+            machine.eliminate_value(work, function, Elimination::Apply(arguments))
+        })?;
+        Ok(Some(self.evaluating(|machine, work| {
+            machine.eliminate_value(work, call, Elimination::Project(0))
+        })?))
     }
 
     /// Whether two float literals are one value: their bits are. None

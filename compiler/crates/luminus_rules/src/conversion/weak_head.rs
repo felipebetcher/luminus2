@@ -5,13 +5,14 @@
 //! Time: O(the steps taken) within the bounds of the check. Space: the
 //! values made.
 
-use crate::check::Check;
 use crate::conversion::computation::OnTheWay;
+use crate::conversion::layer::Converting;
 use crate::value::Value;
+use crate::work::layer::Nesting;
 use crate::work::run::Wrong;
 use luminus_terms::Unknown;
 
-impl<'s> Check<'s> {
+impl<'s> Converting<'s> {
     /// The value with definitions opened until its head is none, and a
     /// call that is then stuck read by a rule of computation.
     ///
@@ -24,7 +25,7 @@ impl<'s> Check<'s> {
             // What the neutral is found whole by rests on all that is read
             // from here (`spine.rs`, Whole).
             let start = self.reading_starts();
-            let mut value = self.state.weak_head(&self.work, from)?;
+            let mut value = self.evaluating(|machine, work| machine.weak_head(work, from))?;
             // A call opened on the way that a rule reads
             // (`computation.rs`), and whether the rules were asked of the
             // value it waits as.
@@ -58,7 +59,7 @@ impl<'s> Check<'s> {
             // A neutral found to open by nothing is told so again while
             // nothing it read changed (`Region::stuck`).
             if self.state.waits_on_its_head(&self.work, neutral)
-                || self.state.waits(&self.work, neutral, true)
+                || self.evaluating(|machine, work| machine.waits(work, neutral, true))
             {
                 return Ok(value);
             }

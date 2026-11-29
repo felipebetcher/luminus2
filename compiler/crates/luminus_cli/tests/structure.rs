@@ -835,7 +835,7 @@ const DECIDERS: &[Decider] = &[
     // its value alone gives it up there (`computed_value`); any other
     // caller hands it to the statement that binds it.
     (
-        "Check::computed(",
+        "luminus_rules::Typing::computed(",
         "luminus_checker/",
         &[
             (
@@ -1012,7 +1012,7 @@ const DECIDERS: &[Decider] = &[
         )],
     ),
     (
-        "Check::resumed(",
+        "luminus_rules::Typing::resumed(",
         "luminus_checker/",
         &[
             (
@@ -2608,7 +2608,7 @@ fn the_decider_of_valid_names_its_roles() {
 /// whoever finds the ranks, the one call of the rules, and a search of
 /// the proposer's own in `writer/`, which the rules never run.
 const HANDED_CODE: &[(&str, &str)] = &[
-    ("luminus_rules/src/check.rs new", RANKS),
+    ("luminus_rules/src/statements/check.rs new", RANKS),
     ("luminus_levels/src/facts.rs new", RANKS),
     (
         "luminus_rules/src/writer/rule_stands.rs rule_stands",

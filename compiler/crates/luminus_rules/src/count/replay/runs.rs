@@ -29,8 +29,8 @@
 use luminus_terms::Member;
 
 use super::{Analysis, At, Entered, Match, Paths, Rule, Using};
-use crate::check::Check;
 use crate::conversion::class::Held;
+use crate::count::layer::Counting;
 use crate::count::log::{Event, SubjectKind};
 use crate::work::run::FaultKind;
 use crate::work::run::Spot;
@@ -77,7 +77,7 @@ impl Runs {
 impl<'s> Analysis<'s> for Runs {
     fn left(
         &mut self,
-        check: &mut Check<'s>,
+        check: &mut Counting<'s>,
         paths: &Paths,
         events: &[Event],
         entered: Entered,
@@ -90,7 +90,7 @@ impl<'s> Analysis<'s> for Runs {
 
     fn used(
         &mut self,
-        check: &mut Check<'s>,
+        check: &mut Counting<'s>,
         paths: &Paths,
         _events: &[Event],
         using: &Using,
@@ -116,7 +116,7 @@ impl<'s> Analysis<'s> for Runs {
 
     fn called(
         &mut self,
-        check: &mut Check<'s>,
+        check: &mut Counting<'s>,
         paths: &Paths,
         events: &[Event],
         index: usize,
@@ -176,7 +176,7 @@ impl<'s> Analysis<'s> for Runs {
 
     fn event(
         &mut self,
-        check: &mut Check<'s>,
+        check: &mut Counting<'s>,
         paths: &Paths,
         events: &[Event],
         index: usize,
@@ -230,7 +230,7 @@ impl Runs {
     /// and whether a `match` that runs may look at it.
     fn taken<'s>(
         &mut self,
-        check: &mut Check<'s>,
+        check: &mut Counting<'s>,
         paths: &Paths,
         events: &[Event],
         event: u32,
@@ -258,7 +258,7 @@ impl Runs {
         // stood for: where the answer matters, each is asked whether it
         // fits and can be built, once.
         let mut counted = false;
-        let mut count = |check: &mut Check<'s>, constructors: &mut u32| -> Rule<()> {
+        let mut count = |check: &mut Counting<'s>, constructors: &mut u32| -> Rule<()> {
             if let (false, true, Some(environment)) = (counted, *constructors > 1, environment) {
                 *constructors = check.fitting(type_, environment)?;
                 counted = true;

@@ -20,7 +20,6 @@
 //! `P`, and one application for each decision.
 
 use luminus_diagnostics::{Code, Message, Value as Named};
-use luminus_rules::Check;
 use luminus_rules::{EliminationShape, Expected, HeadShape, Shape, Typed, Value};
 use luminus_syntax::Node;
 
@@ -234,7 +233,7 @@ pub(crate) fn decision(
         return Ok(None);
     };
     let mut found = true;
-    let part = Check::part_apart(check, |check| {
+    let part = luminus_rules::Typing::part_apart(check, |check| {
         match check.nested(|check| decision(check, node, inner))? {
             Some(typed) => Ok(typed),
             None => {

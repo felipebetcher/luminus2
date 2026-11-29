@@ -216,8 +216,8 @@ use luminus_terms::Read as _;
 use luminus_terms::Unknown;
 use luminus_terms::{Declaration, Kinded, Known, OneKind, Term};
 
-use crate::check::Check;
 use crate::conversion::arithmetic::Cancelled;
+use crate::conversion::layer::Converting;
 use crate::conversion::spine::{DefinitionCalled, Spine, Stepped};
 use crate::conversion::undecided::Conversion;
 use crate::conversion::undecided::{Beside, Blocked, Difference, Side, Undecided};
@@ -225,9 +225,11 @@ use crate::conversion::walk::Shape;
 use crate::evaluate::Arm;
 use crate::work::run::{Refusal, Wrong};
 
+use crate::conversion::layer::Aside;
 use crate::value::{
     Arguments, Closure, Elimination, Environment, Global, Head, LiteralNode, Neutral, Value,
 };
+use crate::work::layer::Nesting;
 
 /// That two values differ whatever is solved later: only
 /// `Check::different_since` makes one.
@@ -611,7 +613,7 @@ struct EtaRest<A> {
 
 type Answer<T> = Result<T, Wrong>;
 
-impl<'s> Check<'s> {
+impl<'s> Converting<'s> {
     /// Whether two values convert: equal, apart, or blocked on what it
     /// could not decide, which no one is asked to solve: the asker goes on
     /// from the pairs.
@@ -758,7 +760,7 @@ impl<'s> Check<'s> {
             Value::Neutral(_) | Value::Local(_) => true,
             Value::Rigid(rigid) => {
                 let global = self.state.region()[rigid].global();
-                self.state.has_no_body(&self.work, global)
+                self.evaluating(|machine, work| machine.has_no_body(work, global))
             }
             _ => false,
         };
@@ -965,7 +967,7 @@ impl<'s> Check<'s> {
     /// the check (`Limits::space`), which no collection changes: a pair
     /// nested deeper than the bound allows is refused, never answered.
     fn holds<A>(&self, rests: &[Rest<A>]) -> Answer<()> {
-        if rests.len().saturating_mul(size_of::<Rest<A>>()) > self.limits.space {
+        if rests.len().saturating_mul(size_of::<Rest<A>>()) > self.limits().space {
             return Err(Wrong::Bound(crate::Budget::Space));
         }
         Ok(())
@@ -1017,13 +1019,13 @@ impl<'s> Check<'s> {
                 fit,
             });
             self.state.step()?;
-            left = self.state.force(&self.work, left)?;
-            right = self.state.force(&self.work, right)?;
+            left = self.evaluating(|machine, work| machine.force(work, left))?;
+            right = self.evaluating(|machine, work| machine.force(work, right))?;
             if left == right {
                 return Ok(Step::Answer(Conversion::Equal));
             }
             // Two values of a type of one value, before either is opened.
-            if self.limits.tuning.shortcuts.single {
+            if self.limits().tuning.shortcuts.single {
                 // It only ends the turn: where it does not, what it read
                 // is no part of the answer.
                 let met = self.state.region().met_length();
@@ -1058,11 +1060,13 @@ impl<'s> Check<'s> {
             let pair = (left, right, fit);
             let kept = left.has_node() && right.has_node();
             if kept
-                && self.limits.tuning.shortcuts.pairs
-                && let Some(kept) = self
-                    .conversion_memos
-                    .pairs
-                    .get(pair, |unknown| self.work.solution(unknown).is_none())
+                && self.limits().tuning.shortcuts.pairs
+                && let Some(kept) = {
+                    let (memos, work) = self.memos_and_writer();
+                    memos
+                        .pairs
+                        .get(pair, |unknown| work.solution(unknown).is_none())
+                }
             {
                 self.state.values().answer(kept);
                 return Ok(Step::Answer(Conversion::Equal));
@@ -1456,9 +1460,9 @@ impl<'s> Check<'s> {
             for (side, closure) in [rest.left, rest.right].into_iter().enumerate() {
                 let binder = self.state.binder(&self.work, closure, rest.position)?;
                 let inside = self.binders_inside(&rest, side, rest.position);
-                types[side] =
-                    self.state
-                        .evaluate(&self.work, closure.instance(), binder.type_, inside)?;
+                types[side] = self.evaluating(|machine, work| {
+                    machine.evaluate(work, closure.instance(), binder.type_, inside)
+                })?;
             }
             rest.type_ = types[0];
             let mode = rest.mode;
@@ -1484,9 +1488,9 @@ impl<'s> Check<'s> {
             .enumerate()
         {
             let inside = self.binders_inside(&rest, side, rest.count);
-            results[side] = self
-                .state
-                .evaluate(&self.work, closure.instance(), result, inside)?;
+            results[side] = self.evaluating(|machine, work| {
+                machine.evaluate(work, closure.instance(), result, inside)
+            })?;
         }
         let (mode, fit) = (rest.mode, rest.fit);
         rests.push(Rest::Binders(rest));
@@ -1530,30 +1534,36 @@ impl<'s> Check<'s> {
         let right_frame = self.state.values().frame(right.environment(), count);
         for position in 0..count {
             let binder = self.state.binder(&self.work, left, position)?;
-            let type_ = self.state.evaluate(
-                &self.work,
-                left.instance(),
-                binder.type_,
-                Environment::of(left.environment(), left_frame, position as u32),
-            )?;
+            let type_ = self.evaluating(|machine, work| {
+                machine.evaluate(
+                    work,
+                    left.instance(),
+                    binder.type_,
+                    Environment::of(left.environment(), left_frame, position as u32),
+                )
+            })?;
             let local = self.state.values().local(type_);
             for frame in [left_frame, right_frame] {
                 let start = self.state.region()[frame].start();
                 self.state.values().give(start + position as u32, local);
             }
         }
-        let left_body = self.state.evaluate(
-            &self.work,
-            left.instance(),
-            left_body,
-            Environment::of(left.environment(), left_frame, count as u32),
-        )?;
-        let right_body = self.state.evaluate(
-            &self.work,
-            right.instance(),
-            right_body,
-            Environment::of(right.environment(), right_frame, count as u32),
-        )?;
+        let left_body = self.evaluating(|machine, work| {
+            machine.evaluate(
+                work,
+                left.instance(),
+                left_body,
+                Environment::of(left.environment(), left_frame, count as u32),
+            )
+        })?;
+        let right_body = self.evaluating(|machine, work| {
+            machine.evaluate(
+                work,
+                right.instance(),
+                right_body,
+                Environment::of(right.environment(), right_frame, count as u32),
+            )
+        })?;
         Ok(Step::Ask {
             left: left_body,
             right: right_body,
@@ -2145,8 +2155,8 @@ impl<'s> Check<'s> {
                 }
                 return Ok(Step::Pair {
                     before: Conversion::Equal,
-                    left: self.state.applied(&self.work, left, given)?,
-                    right: self.state.applied(&self.work, right, given)?,
+                    left: self.evaluating(|machine, work| machine.applied(work, left, given))?,
+                    right: self.evaluating(|machine, work| machine.applied(work, right, given))?,
                     mode,
                     keeps: false,
                 });
@@ -2295,7 +2305,8 @@ impl<'s> Check<'s> {
                 .region()
                 .value(rest.fields.start() + rest.skipped + field)
                 .ok_or(Wrong::Malformed)?;
-            let projected = check.state.project(&check.work, rest.waiting, field)?;
+            let projected =
+                check.evaluating(|machine, work| machine.project(work, rest.waiting, field))?;
             Ok([written, projected])
         };
         if let Some(field) = rest.cursor.next() {
@@ -2335,7 +2346,7 @@ impl<'s> Check<'s> {
             self.state.values().give(given.start() + position, variable);
         }
         let body = self.result(&telescope)?;
-        let applied = self.state.applied(&self.work, waiting, given)?;
+        let applied = self.evaluating(|machine, work| machine.applied(work, waiting, given))?;
         Ok(Step::Pair {
             before: Conversion::Equal,
             left: body,
@@ -2607,8 +2618,7 @@ impl<'s> Check<'s> {
             };
         }
         let reads = self
-            .state
-            .term_reads(&self.work, left, inner, waited.is_some())?;
+            .evaluating(|machine, work| machine.term_reads(work, left, inner, waited.is_some()))?;
         let rest = ReadsRest {
             left,
             right,
@@ -2635,8 +2645,8 @@ impl<'s> Check<'s> {
             .state
             .read_at(rest.reads, rest.right.environment(), at)?;
         if field != crate::reads::WHOLE && one != other {
-            one = self.state.project(&self.work, one, field)?;
-            other = self.state.project(&self.work, other, field)?;
+            one = self.evaluating(|machine, work| machine.project(work, one, field))?;
+            other = self.evaluating(|machine, work| machine.project(work, other, field))?;
         }
         let mode = rest.mode;
         rests.push(Rest::Reads(rest));
@@ -2731,16 +2741,20 @@ impl<'s> Check<'s> {
             return Err(Wrong::Malformed);
         };
         let built = self.constructed(rest.former, constructor, Environment::EMPTY)?;
-        let one = self.state.eliminate_value(
-            &self.work,
-            built.value,
-            Elimination::Take(rest.left.0, rest.left.1),
-        )?;
-        let other = self.state.eliminate_value(
-            &self.work,
-            built.value,
-            Elimination::Take(rest.right.0, rest.right.1),
-        )?;
+        let one = self.evaluating(|machine, work| {
+            machine.eliminate_value(
+                work,
+                built.value,
+                Elimination::Take(rest.left.0, rest.left.1),
+            )
+        })?;
+        let other = self.evaluating(|machine, work| {
+            machine.eliminate_value(
+                work,
+                built.value,
+                Elimination::Take(rest.right.0, rest.right.1),
+            )
+        })?;
         let mode = rest.mode;
         rests.push(Rest::Takes(rest));
         Ok(Step::Ask {
@@ -2856,11 +2870,9 @@ impl<'s> Check<'s> {
         };
         let (arm, variables) = &rest.arms[at as usize];
         let one = self
-            .state
-            .enter_branch(&self.work, rest.left, *arm, variables)?;
+            .evaluating(|machine, work| machine.enter_branch(work, rest.left, *arm, variables))?;
         let other = self
-            .state
-            .enter_branch(&self.work, rest.right, *arm, variables)?;
+            .evaluating(|machine, work| machine.enter_branch(work, rest.right, *arm, variables))?;
         let mode = rest.mode;
         rests.push(Rest::Arms(rest));
         Ok(Step::Ask {
@@ -3161,14 +3173,20 @@ impl<'s> Check<'s> {
                     Some(self.compare_calls(rests, left_items, right_items, mode, None)?)
                 }
                 (Some(LiteralNode::List { .. }), Some(LiteralNode::List { .. })) => Some(pair(
-                    self.state.constructor_form(&self.work, left)?,
-                    self.state.constructor_form(&self.work, right)?,
+                    self.evaluating(|machine, work| machine.constructor_form(work, left))?,
+                    self.evaluating(|machine, work| machine.constructor_form(work, right))?,
                 )),
                 (Some(LiteralNode::List { .. }), None) if matches!(right, Value::Rigid(_)) => {
-                    Some(pair(self.state.constructor_form(&self.work, left)?, right))
+                    Some(pair(
+                        self.evaluating(|machine, work| machine.constructor_form(work, left))?,
+                        right,
+                    ))
                 }
                 (None, Some(LiteralNode::List { .. })) if matches!(left, Value::Rigid(_)) => {
-                    Some(pair(left, self.state.constructor_form(&self.work, right)?))
+                    Some(pair(
+                        left,
+                        self.evaluating(|machine, work| machine.constructor_form(work, right))?,
+                    ))
                 }
                 _ => None,
             });
@@ -3244,7 +3262,7 @@ impl<'s> Check<'s> {
             .region()
             .value(list_given.start())
             .ok_or(Wrong::Malformed)?;
-        let of = self.state.force(&self.work, of)?;
+        let of = self.evaluating(|machine, work| machine.force(work, of))?;
         let content = if self.state.flexible(of).is_some() {
             match self.library_applied(
                 crate::work::stated::StatedRow::Content,
@@ -3522,12 +3540,12 @@ impl<'s> Check<'s> {
     /// binders).
     fn skipped_positions(&mut self, global: Global, count: u32) -> Answer<Option<u32>> {
         let key = (global.source(), global.member());
-        if self.limits.tuning.shortcuts.kept
+        if self.limits().tuning.shortcuts.kept
             && let Some(&(start, length, any)) = self.conversion_memos.skipped.get(&key)
         {
             return Ok((any && length == count).then_some(start));
         }
-        let declared = self.state.type_by_rule(&self.work, global)?;
+        let declared = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
         let mut positions = Vec::new();
         if let Value::FunctionType(closure) = self.weak_head(declared)? {
             let mut telescope = self.telescope_of(closure)?;
@@ -3728,12 +3746,12 @@ impl<'s> Check<'s> {
                 }
             }
         }
-        let Some(function) = self.state.unfolded(&self.work, of)? else {
+        let Some(function) = self.evaluating(|machine, work| machine.unfolded(work, of))? else {
             return Ok(None);
         };
-        let value =
-            self.state
-                .eliminate_value(&self.work, function, Elimination::Apply(arguments))?;
+        let value = self.evaluating(|machine, work| {
+            machine.eliminate_value(work, function, Elimination::Apply(arguments))
+        })?;
         if anyway {
             return Ok(Some(Stepped::given(at + 1, value)));
         }
@@ -3750,10 +3768,13 @@ impl<'s> Check<'s> {
     /// operand opens to a number, a word or a float literal. Time: the
     /// operands.
     pub(crate) fn operands_step(&mut self, spine: &Spine) -> Result<Option<Stepped>, Wrong> {
-        let found =
-            spine.nodes().iter().enumerate().find_map(|(at, &node)| {
-                Some((at, node, self.state.computed_call(&self.work, node)?))
-            });
+        let found = spine.nodes().iter().enumerate().find_map(|(at, &node)| {
+            Some((
+                at,
+                node,
+                self.evaluating(|machine, work| machine.computed_call(work, node))?,
+            ))
+        });
         let Some((at, neutral, call)) = found else {
             return Ok(None);
         };
@@ -3765,9 +3786,12 @@ impl<'s> Check<'s> {
             if (call.first()..call.first() + call.operands()).contains(&position) {
                 let head = self.weak_head(value)?;
                 if !matches!(head, Value::Neutral(_))
-                    || self.state.float_bits(&self.work, head).is_some()
+                    || self
+                        .evaluating(|machine, work| machine.float_bits(work, head))
+                        .is_some()
                 {
-                    opened |= head != self.state.force(&self.work, value)?;
+                    opened |=
+                        head != self.evaluating(|machine, work| machine.force(work, value))?;
                     value = head;
                 }
             }
@@ -3801,7 +3825,8 @@ impl<'s> Check<'s> {
             return Ok(None);
         };
         let closure = self.state.region()[closure];
-        let Some(count) = self.state.repeated_count(&self.work, closure)? else {
+        let Some(count) = self.evaluating(|machine, work| machine.repeated_count(work, closure))?
+        else {
             return Ok(None);
         };
         let copies = match self.closed_natural(count)? {
@@ -3815,7 +3840,7 @@ impl<'s> Check<'s> {
                 crate::evaluate::Copies::Open { count, replicate }
             }
         };
-        match self.state.array_at(&self.work, closure, copies)? {
+        match self.evaluating(|machine, work| machine.array_at(work, closure, copies))? {
             Value::Neutral(neutral)
                 if matches!(self.state.region()[neutral].head(), Head::Unopened(_)) =>
             {
@@ -3837,7 +3862,7 @@ impl<'s> Check<'s> {
     /// square of the depth where each level walked.
     fn opened(&mut self, neutral: Neutral) -> Result<Option<Value>, Wrong> {
         if self.state.waits_on_its_head(&self.work, neutral)
-            || self.state.waits(&self.work, neutral, true)
+            || self.evaluating(|machine, work| machine.waits(work, neutral, true))
         {
             return Ok(None);
         }
@@ -3845,7 +3870,7 @@ impl<'s> Check<'s> {
         if let Some(read) = self.rule_step_where_stuck(neutral)? {
             return Ok(Some(read));
         }
-        if let Some(opened) = self.state.stepped(&self.work, neutral)? {
+        if let Some(opened) = self.evaluating(|machine, work| machine.stepped(work, neutral))? {
             return Ok(Some(opened));
         }
         let opened = self.compared_step(neutral)?;
@@ -3993,7 +4018,8 @@ impl<'s> Check<'s> {
     /// it is applied and its type is no function type.
     fn member_gives(&mut self, rigid: crate::value::Rigid) -> Answer<Option<Value>> {
         let member = self.state.region()[rigid];
-        let declared = self.state.declared_type(&self.work, member.mention())?;
+        let declared =
+            self.evaluating(|machine, work| machine.declared_type(work, member.mention()))?;
         let Some(given) = member.arguments() else {
             return Ok(Some(declared));
         };
@@ -4080,7 +4106,7 @@ impl<'s> Check<'s> {
                 .values()
                 .give(given.start() + position as u32, *value);
         }
-        Ok(self.state.applied(&self.work, function, given)?)
+        Ok(self.evaluating(|machine, work| machine.applied(work, function, given))?)
     }
 
     /// The head of a family of types: a function opened under a new
@@ -4119,23 +4145,27 @@ impl<'s> Check<'s> {
         let mut locals = Vec::with_capacity(count);
         for position in 0..count {
             let binder = self.state.binder(&self.work, closure, position)?;
-            let type_ = self.state.evaluate(
-                &self.work,
-                closure.instance(),
-                binder.type_,
-                Environment::of(closure.environment(), frame, position as u32),
-            )?;
+            let type_ = self.evaluating(|machine, work| {
+                machine.evaluate(
+                    work,
+                    closure.instance(),
+                    binder.type_,
+                    Environment::of(closure.environment(), frame, position as u32),
+                )
+            })?;
             let local = self.state.values().local(type_);
             let start = self.state.region()[frame].start();
             self.state.values().give(start + position as u32, local);
             locals.push(local);
         }
-        let body = self.state.evaluate(
-            &self.work,
-            closure.instance(),
-            body,
-            Environment::of(closure.environment(), frame, count as u32),
-        )?;
+        let body = self.evaluating(|machine, work| {
+            machine.evaluate(
+                work,
+                closure.instance(),
+                body,
+                Environment::of(closure.environment(), frame, count as u32),
+            )
+        })?;
         Ok(Some((locals, body)))
     }
 
@@ -4148,15 +4178,16 @@ impl<'s> Check<'s> {
     ///
     /// At the bound of the check.
     pub fn type_of_waiting(&mut self, waiting: Value) -> Answer<Option<Value>> {
-        let waiting = self.state.force(&self.work, waiting)?;
+        let waiting = self.evaluating(|machine, work| machine.force(work, waiting))?;
         let neutral = match waiting {
             Value::Local(local) => return Ok(Some(self.state.region()[local].type_())),
             Value::Neutral(neutral) => neutral,
             // What a declared member gives, with no elimination after it.
             Value::Rigid(rigid)
-                if self
-                    .state
-                    .has_no_body(&self.work, self.state.region()[rigid].global()) =>
+                if {
+                    let global = self.state.region()[rigid].global();
+                    self.evaluating(|machine, work| machine.has_no_body(work, global))
+                } =>
             {
                 return self.member_gives(rigid);
             }
@@ -4170,11 +4201,13 @@ impl<'s> Check<'s> {
         let mut at = Some(neutral);
         let mut type_ = None;
         while let Some(neutral) = at {
-            if self.limits.tuning.shortcuts.neutral_types
-                && let Some(kept) = self
-                    .conversion_memos
-                    .neutral_types
-                    .get(neutral, |unknown| self.work.solution(unknown).is_none())
+            if self.limits().tuning.shortcuts.neutral_types
+                && let Some(kept) = {
+                    let (memos, work) = self.memos_and_writer();
+                    memos
+                        .neutral_types
+                        .get(neutral, |unknown| work.solution(unknown).is_none())
+                }
             {
                 type_ = Some(self.state.values().answer(kept));
                 break;
@@ -4189,7 +4222,7 @@ impl<'s> Check<'s> {
                 _ => match node.head() {
                     Head::Local(local) => (self.state.region()[local].type_(), Value::Local(local)),
                     Head::Definition(mention) => (
-                        self.state.declared_type(&self.work, mention)?,
+                        self.evaluating(|machine, work| machine.declared_type(work, mention))?,
                         Value::Neutral(neutral),
                     ),
                     Head::Cast(cast) => (self.state.region()[cast].to(), Value::Neutral(neutral)),
@@ -4202,13 +4235,14 @@ impl<'s> Check<'s> {
                     }
                     Head::Join(sequence, cursor) => {
                         let node = self.state.region()[sequence];
-                        let (type_, _, _) = self.state.join_statement(&self.work, node, cursor)?;
-                        let type_ = self.state.evaluate(
-                            &self.work,
-                            node.instance(),
-                            type_,
-                            node.environment(),
-                        )?;
+                        let type_ = self.evaluating(|machine, work| {
+                            machine
+                                .join_statement(work, node, cursor)
+                                .map(|(type_, _, _)| type_)
+                        })?;
+                        let type_ = self.evaluating(|machine, work| {
+                            machine.evaluate(work, node.instance(), type_, node.environment())
+                        })?;
                         (type_, Value::Neutral(neutral))
                     }
                     // A decided hole is of its goal.
@@ -4219,12 +4253,9 @@ impl<'s> Check<'s> {
                         else {
                             return Err(Wrong::Malformed);
                         };
-                        let type_ = self.state.evaluate(
-                            &self.work,
-                            node.instance(),
-                            goal,
-                            node.environment(),
-                        )?;
+                        let type_ = self.evaluating(|machine, work| {
+                            machine.evaluate(work, node.instance(), goal, node.environment())
+                        })?;
                         (type_, Value::Neutral(neutral))
                     }
                     // A move, and an array that repeats an item a count
@@ -4244,12 +4275,9 @@ impl<'s> Check<'s> {
                             } => type_,
                             _ => return Err(Wrong::Malformed),
                         };
-                        let type_ = self.state.evaluate(
-                            &self.work,
-                            node.instance(),
-                            stated,
-                            node.environment(),
-                        )?;
+                        let type_ = self.evaluating(|machine, work| {
+                            machine.evaluate(work, node.instance(), stated, node.environment())
+                        })?;
                         (type_, Value::Neutral(neutral))
                     }
                     Head::Unknown(_) | Head::Ap(_) => return Ok(None),
@@ -4276,20 +4304,18 @@ impl<'s> Check<'s> {
                 }
                 Some(Elimination::Match(closure)) => {
                     let node = self.state.region()[closure];
-                    self.state
-                        .enter_branch(&self.work, node, Arm::Motive, &[eliminated])?
+                    self.evaluating(|machine, work| {
+                        machine.enter_branch(work, node, Arm::Motive, &[eliminated])
+                    })?
                 }
                 // A sequence that stopped holds no motive: its type is
                 // that expected of it, which the value does not say.
                 Some(Elimination::Take(..)) => return Ok(None),
                 Some(Elimination::Address(type_, _) | Elimination::View(type_, _)) => {
                     let node = self.state.region()[type_];
-                    self.state.evaluate(
-                        &self.work,
-                        node.instance(),
-                        node.term(),
-                        node.environment(),
-                    )?
+                    self.evaluating(|machine, work| {
+                        machine.evaluate(work, node.instance(), node.term(), node.environment())
+                    })?
                 }
                 Some(Elimination::Project(field)) => {
                     let Some(record) = self.record(before)? else {
@@ -4300,7 +4326,9 @@ impl<'s> Check<'s> {
                         return Ok(None);
                     };
                     for earlier in 0..field {
-                        let projected = self.state.project(&self.work, eliminated, earlier)?;
+                        let projected = self.evaluating(|machine, work| {
+                            machine.project(work, eliminated, earlier)
+                        })?;
                         self.give(&mut telescope, projected)?;
                     }
                     self.parameter(&telescope)?

@@ -138,7 +138,6 @@
 //! its call (`literals.rs`, `fit_holes`) still says its own error.
 
 use luminus_diagnostics::{Code, Message, Value as Named};
-use luminus_rules::Check;
 use luminus_rules::{
     Blocked, Conversion, EliminationShape, Environment, Fitted, GoesOn, HeadShape, Held, Next,
     Refusal, Shape, Undecided, Value, Waiting as KernelWaiting, Wrong,
@@ -188,16 +187,17 @@ pub(crate) fn undecided(check: &mut Elaborator<'_>, blocked: Blocked) -> Result<
             }
             let Some((unknown, flexible, other)) = pair.headed() else {
                 if let Some((unknown, flexible, word)) = under_number(check, &pair)?
-                    && let Solving::Solved = Check::as_asked(check, &pair, |check| {
-                        solved_with(check, unknown, flexible, word)
-                    })?
+                    && let Solving::Solved =
+                        luminus_rules::Typing::as_asked(check, &pair, |check| {
+                            solved_with(check, unknown, flexible, word)
+                        })?
                 {
                     continue;
                 }
                 waiting.push(pair);
                 continue;
             };
-            match Check::as_asked(check, &pair, |check| {
+            match luminus_rules::Typing::as_asked(check, &pair, |check| {
                 solved_pair(check, unknown, flexible, other)
             })? {
                 Solving::Solved => {}
@@ -392,7 +392,7 @@ pub(crate) fn converted_at_last(
     left: Value,
     right: Value,
 ) -> Result<Conversion, Wrong> {
-    Check::at_last(check, |check| converted(check, left, right))
+    luminus_rules::Typing::at_last(check, |check| converted(check, left, right))
 }
 
 /// The proposer's application of values (`Check::applied`), what it left
@@ -573,7 +573,7 @@ fn under_number(
         let Ok(expected) = check.as_type(type_) else {
             continue;
         };
-        let made = Check::part_apart(check, move |check| {
+        let made = luminus_rules::Typing::part_apart(check, move |check| {
             Ok::<_, Stop>(check.number(luminus_rules::Fresh::NEW, expected, false, &words)?)
         });
         let Ok(literal) = made else {
@@ -1048,7 +1048,7 @@ fn drain_since(check: &mut Elaborator<'_>, mark: usize) -> Elab<()> {
             Waits::Done => {}
             Waits::Owed(owed) => {
                 let place = waiting.place;
-                Check::where_asked(check, &owed.comparison(), |check| {
+                luminus_rules::Typing::where_asked(check, &owed.comparison(), |check| {
                     owed_compared(check, owed, place, kept)
                 })??;
             }
@@ -1657,7 +1657,7 @@ fn token(check: &mut Elaborator<'_>, open: &Open, ending: Ending) -> Elab<Staged
                 return Ok(Staged::NotMine);
             }
             let expected = check.as_type(type_)?;
-            let (built, _) = Check::resumed(check, later, (), |check, ()| {
+            let (built, _) = luminus_rules::Typing::resumed(check, later, (), |check, ()| {
                 crate::statements::block_value(check, node, None, Some(expected))
             })?;
             let fitted = check.fill_unknown(unknown, built?)?;
@@ -1702,7 +1702,7 @@ fn token(check: &mut Elaborator<'_>, open: &Open, ending: Ending) -> Elab<Staged
         let Some((local, path)) = path else {
             return Ok(Staged::Solved);
         };
-        let (used, _) = Check::resumed(check, later, (), |check, ()| {
+        let (used, _) = luminus_rules::Typing::resumed(check, later, (), |check, ()| {
             let subjects: Vec<luminus_rules::Subject> =
                 path.iter().map(|_| check.subject()).collect();
             let mut part = check.variable(luminus_rules::Fresh::NEW, local)?;
@@ -1724,7 +1724,7 @@ fn token(check: &mut Elaborator<'_>, open: &Open, ending: Ending) -> Elab<Staged
 /// refinement the unknown was made under: a branch that learned `a` is
 /// `.Zero` has ended by now, and `a <= b` has one value there alone.
 fn one_value(check: &mut Elaborator<'_>, open: ValueOpen<'_>) -> Elab<bool> {
-    let (only, solved) = Check::in_scope_of(check, open.unknown, |check| {
+    let (only, solved) = luminus_rules::Typing::in_scope_of(check, open.unknown, |check| {
         let only = check.one_value(open.type_);
         let solved = match only {
             Ok(Some(only)) => check
@@ -1825,7 +1825,7 @@ pub(crate) fn in_own_scope<'s, T>(
     {
         // The writer stands there already: the rules put the unknown's
         // refinement in force, and the parts in work are its own.
-        return Check::in_scope_of(check, unknown, |check| stage(check, &own));
+        return luminus_rules::Typing::in_scope_of(check, unknown, |check| stage(check, &own));
     }
     crate::elaboration::where_entry_stands(
         check,
@@ -3196,7 +3196,7 @@ fn ask_at_last(check: &mut Elaborator<'_>, kept: Vec<usize>, blames: bool) -> El
         // taken back.
         // An answer given up leaves what it waits on, or that the two are
         // apart, and none of its values.
-        let tried = Check::where_asked(check, &comparison, |check| {
+        let tried = luminus_rules::Typing::where_asked(check, &comparison, |check| {
             crate::elaboration::attempt(check, |check| {
                 Ok(match owed_at_last(check, owed) {
                     Ok(AtLast::Discharged) => crate::elaboration::Tried::Kept(()),
@@ -3242,7 +3242,7 @@ fn ask_at_last(check: &mut Elaborator<'_>, kept: Vec<usize>, blames: bool) -> El
             }
             Ok(AtLast::Apart) if !blames => {}
             Ok(AtLast::Apart) => {
-                let error = Check::where_asked(check, &comparison, |check| {
+                let error = luminus_rules::Typing::where_asked(check, &comparison, |check| {
                     crate::printer::mismatch(
                         check,
                         found,
@@ -3279,7 +3279,7 @@ pub(crate) enum AtLast {
 ///
 /// At the bound of the check, and for a value no typed term has.
 pub(crate) fn owed_at_last(check: &mut Elaborator<'_>, owed: Owed) -> Result<AtLast, Wrong> {
-    Check::at_last(check, |check| {
+    luminus_rules::Typing::at_last(check, |check| {
         let asked = check.owed_asked(owed);
         match asked.and_then(|fitted| answered_question(check, fitted)) {
             Ok(((), still)) => Ok(match still.first() {

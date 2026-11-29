@@ -8,7 +8,6 @@
 //! the candidates compared.
 
 use super::*;
-use luminus_rules::Check;
 
 /// The answer of a former with an address.
 pub(super) fn by_address(
@@ -660,8 +659,8 @@ pub(super) fn cast_in_front(
         let began = check.began();
         // Walked apart, as the value of the name, which stands where the
         // statement in front takes it.
-        let cast = Check::part_apart(check, |check| {
-            Check::given_to_name(check, expected, |check| {
+        let cast = luminus_rules::Typing::part_apart(check, |check| {
+            luminus_rules::Typing::given_to_name(check, expected, |check| {
                 let part = walk(check)?;
                 match crate::casts::cast_where_equal(check, node, part, expected)? {
                     Ok(cast) => Ok(cast),

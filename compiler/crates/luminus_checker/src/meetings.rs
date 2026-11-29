@@ -2115,7 +2115,7 @@ fn read_back(
     let mut branches = Vec::with_capacity(count);
     for number in 0..count as u32 {
         let asked = (of, Value::Local(variable), number, environment);
-        let Some(bound) = luminus_rules::Check::probing(check, asked, |check, probe| {
+        let Some(bound) = luminus_rules::Typing::probing(check, asked, |check, probe| {
             crate::cases::case_bound(check, probe)
         })?
         else {

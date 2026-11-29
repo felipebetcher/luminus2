@@ -3,13 +3,13 @@
 //!
 //! Time: O(the binders of the former). Space: none.
 
-use crate::check::Check;
+use crate::typing::layer::Typing;
 use crate::value::Value;
 use crate::work::run::Wrong;
 use luminus_terms::Instruction;
 use luminus_terms::Known;
 
-impl<'s> Check<'s> {
+impl<'s> Typing<'s> {
     /// The family of a type `Divisible(family)`, where its head is stated
     /// `Known::Divisible`. O(1) past its weak head.
     pub(crate) fn divisible_family(&mut self, type_: Value) -> Result<Option<Value>, Wrong> {
@@ -55,7 +55,8 @@ impl<'s> Check<'s> {
         function: Value,
         telescope: &crate::conversion::telescope::Telescope,
     ) -> Result<Option<crate::count::log::Instructed>, Wrong> {
-        let Value::Rigid(rigid) = self.state.force(&self.work, function)? else {
+        let Value::Rigid(rigid) = self.evaluating(|machine, work| machine.force(work, function))?
+        else {
             return Ok(None);
         };
         let global = self.state.region()[rigid].global();

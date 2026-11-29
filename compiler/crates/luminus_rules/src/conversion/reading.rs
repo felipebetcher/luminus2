@@ -114,12 +114,13 @@ use luminus_structures::{Integer, Rational};
 use luminus_terms::arithmetic::{Form, Guarded, Problem};
 use luminus_terms::{FractionLaw, Known, LawKind, Operation, Stating};
 
-use crate::check::Check;
 use crate::conversion::goals::GoalHead;
 use crate::conversion::judgment::Bound;
+use crate::conversion::layer::Converting;
 use crate::conversion::undecided::Conversion;
 use crate::value::{Elimination, Global, Head, Value};
 use crate::work::certificate::Read;
+use crate::work::layer::Nesting;
 use crate::work::run::Wrong;
 use luminus_structures::Map;
 use luminus_values::numbers::Computed;
@@ -639,7 +640,7 @@ const EXACT_QUOTIENT: u8 = 4;
 /// (`cases_tag`).
 const CASES: u8 = 5;
 
-impl<'s> Check<'s> {
+impl<'s> Converting<'s> {
     /// Whether two values are one linear form (`language/theory.md`,
     /// Arithmetic): each read by the one reader at `Extent::Linear`, at
     /// the sort a head of either gives, into one problem, and the two
@@ -676,7 +677,7 @@ impl<'s> Check<'s> {
         }
         let lone =
             |check: &mut Self, reader: &Reader, value, read: &Polynomial| -> Result<bool, Wrong> {
-                let met = check.state.force(&check.work, value)?;
+                let met = check.evaluating(|machine, work| machine.force(work, value))?;
                 Ok(reader.atoms.iter().any(|&(atom, of, unknown)| {
                     atom == met && of == sort && *read == atom_polynomial(unknown, of)
                 }))
@@ -710,7 +711,9 @@ impl<'s> Check<'s> {
         match value {
             Value::Literal(_) => self.is_natural_literal(value),
             Value::Rigid(_) => {
-                self.state.layer(&self.work, value).of().is_some()
+                self.evaluating(|machine, work| machine.layer(work, value))
+                    .of()
+                    .is_some()
                     || self.integer_constructor(value).is_some()
             }
             Value::Neutral(neutral) => matches!(self.linear_operation(neutral), Ok(Some(_))),
@@ -721,10 +724,15 @@ impl<'s> Check<'s> {
     /// The sort a value is read at by conversion, by its head; none where
     /// its head is none the reading reads linearly.
     fn linear_sort(&mut self, reader: &mut Reader, value: Value) -> Result<Option<Sort>, Wrong> {
-        let value = self.state.force(&self.work, value)?;
+        let value = self.evaluating(|machine, work| machine.force(work, value))?;
         Ok(match value {
             Value::Literal(_) if self.is_natural_literal(value) => Some(Sort::Natural),
-            Value::Rigid(_) if self.state.layer(&self.work, value).of().is_some() => {
+            Value::Rigid(_)
+                if self
+                    .evaluating(|machine, work| machine.layer(work, value))
+                    .of()
+                    .is_some() =>
+            {
                 Some(Sort::Natural)
             }
             Value::Rigid(_) if self.integer_constructor(value).is_some() => Some(Sort::Integer),
@@ -823,13 +831,16 @@ impl<'s> Check<'s> {
         &mut self,
         neutral: crate::value::Neutral,
     ) -> Result<Option<(Operation, Global)>, Wrong> {
-        if let Some(call) = self.state.computed_call(&self.work, neutral) {
+        if let Some(call) = self.evaluating(|machine, work| machine.computed_call(work, neutral)) {
             return Ok(match call.computed() {
                 Computed::Operation(
                     operation @ (Operation::Sum
                     | Operation::Product { .. }
                     | Operation::SignedDifference { .. }),
-                ) => Some((operation, self.state.call_system(&self.work, &call)?)),
+                ) => Some((
+                    operation,
+                    self.evaluating(|machine, work| machine.call_system(work, &call))?,
+                )),
                 _ => None,
             });
         }
@@ -1127,7 +1138,8 @@ impl<'s> Check<'s> {
     /// Whether a value, as it stands, has the head of a goal form.
     fn is_goal_form(&mut self, value: Value) -> Result<bool, Wrong> {
         if let Value::Neutral(neutral) = value
-            && let Some(call) = self.state.computed_call(&self.work, neutral)
+            && let Some(call) =
+                self.evaluating(|machine, work| machine.computed_call(work, neutral))
         {
             return Ok(matches!(
                 call.computed(),
@@ -1174,7 +1186,8 @@ impl<'s> Check<'s> {
                 if let Some(said) = self.fraction_order(reader, neutral)? {
                     return Ok(Some(said));
                 }
-                if let Some(call) = self.state.computed_call(&self.work, neutral)
+                if let Some(call) =
+                    self.evaluating(|machine, work| machine.computed_call(work, neutral))
                     && matches!(
                         call.computed(),
                         Computed::Operation(Operation::LessOrEqual { .. })
@@ -1574,7 +1587,7 @@ impl<'s> Check<'s> {
         // statement of the order shows to say the same.
         let crossed = match self.opened_value(Value::Neutral(neutral))? {
             Some(next) => {
-                let next = self.state.force(&self.work, next)?;
+                let next = self.evaluating(|machine, work| machine.force(work, next))?;
                 self.nested(|check| check.proposition(reader, next))?
             }
             None => Ok(Said::Nothing),
@@ -1599,7 +1612,7 @@ impl<'s> Check<'s> {
     ) -> Result<Result<Polynomial, Unread>, Wrong> {
         self.state.step()?;
         let fraction = reader.fractions[sort as usize];
-        let met = self.state.force(&self.work, value)?;
+        let met = self.evaluating(|machine, work| machine.force(work, value))?;
         if self.state.flexible(met).is_some() {
             return Ok(Err(Unread));
         }
@@ -1689,7 +1702,9 @@ impl<'s> Check<'s> {
 
         if fraction.bottom_positive
             && matches!(weak, Value::Rigid(_))
-            && self.state.constructor_of(&self.work, weak)?.is_some()
+            && self
+                .evaluating(|machine, work| machine.constructor_of(work, weak))?
+                .is_some()
         {
             let number = if fraction.signed {
                 Sort::Integer
@@ -1765,7 +1780,9 @@ impl<'s> Check<'s> {
         top: &Polynomial,
         bottom: &Polynomial,
     ) -> Result<Option<Polynomial>, Wrong> {
-        let Some((written, _)) = self.state.constructor_of(&self.work, value)? else {
+        let Some((written, _)) =
+            self.evaluating(|machine, work| machine.constructor_of(work, value))?
+        else {
             return Ok(None);
         };
         let former = self.state.bare(fraction.former)?;
@@ -1836,7 +1853,7 @@ impl<'s> Check<'s> {
     fn member_called(&mut self, member: Global, values: &[Value]) -> Result<Value, Wrong> {
         let function = self.state.defined(member)?;
         let arguments = self.state.run_of(values);
-        Ok(self.state.applied(&self.work, function, arguments)?)
+        Ok(self.evaluating(|machine, work| machine.applied(work, function, arguments))?)
     }
 
     /// Whether a member computes what a function read by its rule is: at
@@ -1890,9 +1907,9 @@ impl<'s> Check<'s> {
                         (former, self.state.run_of(&[variable]))
                     }
                 };
-                let value = self
-                    .state
-                    .constructed(&self.work, former, constructor, arguments)?;
+                let value = self.evaluating(|machine, work| {
+                    machine.constructed(work, former, constructor, arguments)
+                })?;
                 match self.read_number(&mut reader, value, *sort)? {
                     Ok(polynomial) => read.push(polynomial),
                     Err(Unread) => return Ok(false),
@@ -1901,7 +1918,7 @@ impl<'s> Check<'s> {
             }
             let member = self.state.defined(global)?;
             let arguments = self.state.run_of(&values);
-            let call = self.state.applied(&self.work, member, arguments)?;
+            let call = self.evaluating(|machine, work| machine.applied(work, member, arguments))?;
             let holds = match operation {
                 Operation::LessOrEqual { .. } => {
                     let mut fact = read[1].clone();
@@ -1976,7 +1993,7 @@ impl<'s> Check<'s> {
         };
         let number = if signed { Sort::Integer } else { Sort::Natural };
         let of_type = Value::Rigid(self.state.bare(former)?);
-        let type_ = self.state.type_by_rule(&self.work, global)?;
+        let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
         let Value::FunctionType(closure) = self.weak_head(type_)? else {
             return Ok(false);
         };
@@ -2124,7 +2141,7 @@ impl<'s> Check<'s> {
         };
         let number = if signed { Sort::Integer } else { Sort::Natural };
         let of_type = Value::Rigid(self.state.bare(former)?);
-        let type_ = self.state.type_by_rule(&self.work, global)?;
+        let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
         let Value::FunctionType(closure) = self.weak_head(type_)? else {
             return Ok(None);
         };
@@ -2162,7 +2179,7 @@ impl<'s> Check<'s> {
         let Some(opened) = self.opened_value(call)? else {
             return Ok(None);
         };
-        let opened = self.state.force(&self.work, opened)?;
+        let opened = self.evaluating(|machine, work| machine.force(work, opened))?;
         Ok(Some((values, parts, opened)))
     }
 
@@ -2274,7 +2291,7 @@ impl<'s> Check<'s> {
         global: Global,
         values: &[Value],
     ) -> Result<bool, Wrong> {
-        let type_ = self.state.type_by_rule(&self.work, global)?;
+        let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
         let Value::FunctionType(closure) = self.weak_head(type_)? else {
             return Ok(false);
         };
@@ -2396,7 +2413,9 @@ impl<'s> Check<'s> {
         is: fn(Operation) -> bool,
         of: Global,
     ) -> Result<Option<Vec<Value>>, Wrong> {
-        let Value::Neutral(neutral) = self.state.force(&self.work, value)? else {
+        let Value::Neutral(neutral) =
+            self.evaluating(|machine, work| machine.force(work, value))?
+        else {
             return Ok(None);
         };
         let Some((called, operands)) = self.defined_call(reader, neutral)? else {
@@ -2516,7 +2535,9 @@ impl<'s> Check<'s> {
                 .region()
                 .value(given.start())
                 .ok_or(Wrong::Malformed)?;
-            let Value::Neutral(neutral) = self.state.force(&self.work, inner)? else {
+            let Value::Neutral(neutral) =
+                self.evaluating(|machine, work| machine.force(work, inner))?
+            else {
                 return Ok(false);
             };
             let Some((called, operands)) = self.defined_call(&reader, neutral)? else {
@@ -2675,7 +2696,7 @@ impl<'s> Check<'s> {
             check.state.values().rigid(node.at(Some(run)))
         };
         // A closed number, or one more than a value, read in one step.
-        let layer = self.state.layer(&self.work, counted);
+        let layer = self.evaluating(|machine, work| machine.layer(work, counted));
         if layer.of().is_some() {
             let mut read = constant(Integer::from_natural(layer.closed()));
             let rest = match layer.rest() {
@@ -2691,7 +2712,9 @@ impl<'s> Check<'s> {
             add(&mut read, rest, &Integer::ONE);
             return Ok(Some(Ok(read)));
         }
-        let Some((number, fields)) = self.state.taken(&self.work, counted)? else {
+        let Some((number, fields)) =
+            self.evaluating(|machine, work| machine.taken(work, counted))?
+        else {
             return Ok(None);
         };
         let Value::Rigid(former) = self.weak_head(of)? else {
@@ -2821,7 +2844,7 @@ impl<'s> Check<'s> {
         if let Sort::Fraction(fraction) = sort {
             return self.read_fraction(reader, value, fraction);
         }
-        let mut met = self.state.force(&self.work, value)?;
+        let mut met = self.evaluating(|machine, work| machine.force(work, value))?;
         let mut value = met;
         let (linear, opens) = match reader.extent {
             Extent::Whole => (false, true),
@@ -2841,7 +2864,7 @@ impl<'s> Check<'s> {
                 return Ok(Err(Unread));
             }
             // A number of the `Natural`, or one more than a value.
-            let layer = self.state.layer(&self.work, value);
+            let layer = self.evaluating(|machine, work| machine.layer(work, value));
             if layer.of().is_some() {
                 let closed = constant(Integer::from_natural(layer.closed()));
                 return Ok(match layer.rest() {
@@ -2871,7 +2894,8 @@ impl<'s> Check<'s> {
                 return Ok(Ok(field));
             }
             if let Value::Neutral(neutral) = value
-                && let Some(call) = self.state.computed_call(&self.work, neutral)
+                && let Some(call) =
+                    self.evaluating(|machine, work| machine.computed_call(work, neutral))
             {
                 let operands: Vec<Value> = (0..call.operands())
                     .map(|position| self.state.operand(&call, position))
@@ -3050,7 +3074,7 @@ impl<'s> Check<'s> {
             if let Value::Neutral(neutral) = value
                 && let Some(read) = self.rule_step_where_stuck(neutral)?
             {
-                value = self.state.force(&self.work, read)?;
+                value = self.evaluating(|machine, work| machine.force(work, read))?;
                 met = value;
                 continue;
             }
@@ -3066,7 +3090,7 @@ impl<'s> Check<'s> {
                 },
             };
             match next {
-                Some(next) => value = self.state.force(&self.work, next)?,
+                Some(next) => value = self.evaluating(|machine, work| machine.force(work, next))?,
                 None => break,
             }
         }
@@ -3115,7 +3139,11 @@ impl<'s> Check<'s> {
 
 /// Whether a part `P` reaches is `P` itself, so that `depth(P)` is an
 /// atom.
-fn bounds_itself<'s>(check: &mut Check<'s>, of: Option<Value>, part: Value) -> Result<bool, Wrong> {
+fn bounds_itself<'s>(
+    check: &mut Converting<'s>,
+    of: Option<Value>,
+    part: Value,
+) -> Result<bool, Wrong> {
     let of = of.ok_or(Wrong::Malformed)?;
     let of = check.weak_head(of)?;
     check.converts_as_it_stands(of, part)
@@ -3183,8 +3211,8 @@ fn constant_of(polynomial: &Polynomial) -> Option<Rational> {
 
 /// How many binders the declared type of a member has; zero for one that
 /// is no function type.
-fn telescope_count<'s>(check: &mut Check<'s>, global: Global) -> Result<usize, Wrong> {
-    let type_ = check.state.type_by_rule(&check.work, global)?;
+fn telescope_count<'s>(check: &mut Converting<'s>, global: Global) -> Result<usize, Wrong> {
+    let type_ = check.evaluating(|machine, work| machine.type_by_rule(work, global))?;
     Ok(match check.weak_head(type_)? {
         Value::FunctionType(closure) => check.telescope_of(closure)?.count() as usize,
         _ => 0,

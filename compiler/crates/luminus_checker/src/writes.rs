@@ -48,7 +48,6 @@
 //! front. Space: one entry for each part in work.
 
 use luminus_diagnostics::{Code, Message};
-use luminus_rules::Check;
 use luminus_rules::{BinderPart, DefaultPart, Expected, Fresh, Standing, Subject, Typed, Value};
 use luminus_syntax::{Children, Node, NodeKind, Postfix, Token};
 
@@ -430,7 +429,7 @@ impl Rebinding {
 /// that places it.
 pub(crate) fn current<'s>(check: &mut Elaborator<'s>, name: &'s str) -> Elab<Typed> {
     let local = current_local(check, name)?;
-    Ok(Check::part_apart(check, |check| {
+    Ok(luminus_rules::Typing::part_apart(check, |check| {
         check.variable(Fresh::NEW, local)
     })?)
 }
@@ -643,13 +642,13 @@ pub(crate) fn exit<'s>(
         }
         let part = match value {
             Some(Value::Local(local)) => {
-                Check::part_apart(check, |check| check.variable(Fresh::NEW, local))?
+                luminus_rules::Typing::part_apart(check, |check| check.variable(Fresh::NEW, local))?
             }
             _ => {
                 let asked = check.elaboration.context.get::<Ends>(ends).value;
                 let asked = check.written_typed(asked)?;
                 let asked = check.as_expected(&asked)?;
-                Check::part_apart(check, |check| {
+                luminus_rules::Typing::part_apart(check, |check| {
                     crate::statements::block_value(check, node, None, Some(asked))
                 })?
             }
@@ -872,8 +871,8 @@ pub(crate) fn writing_part<'s>(
     // The part is bound in front of the statement, as the value of a
     // name of its tuple: it is walked apart, as that value, and stands
     // where the statement in front takes it.
-    let walked = Check::part_apart(check, |check| {
-        Check::given_to_name(check, asked.type_(), |check| walk(check, asked))
+    let walked = luminus_rules::Typing::part_apart(check, |check| {
+        luminus_rules::Typing::given_to_name(check, asked.type_(), |check| walk(check, asked))
             .map_err(Stop::from)
             .and_then(|walked| walked)
     });
@@ -894,7 +893,8 @@ pub(crate) fn writing_part<'s>(
             return Err(luminus_rules::Wrong::Malformed.into());
         };
         let began = check.began();
-        let part = Check::computed(check, |check| check.variable(Fresh::NEW, local))?;
+        let part =
+            luminus_rules::Typing::computed(check, |check| check.variable(Fresh::NEW, local))?;
         front::bound_constant(check, (node, name), began, part)?;
     }
     crate::expression::checked(check, node, opened, value).map(Some)

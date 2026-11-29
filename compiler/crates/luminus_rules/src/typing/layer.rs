@@ -1,0 +1,172 @@
+//! The check at the layer of typing: the layer of the count beneath, and
+//! what the rules of typing keep: what each binding holds that may not
+//! end and what it leans on, the bodies in work with the mentions
+//! termination logs, the comparisons owed, the levels of the fields of
+//! a constructor typed, and whether the driver of a finished term reads
+//! a term written back. A checkpoint of the whole check is made here:
+//! the layers above keep nothing an attempt takes back.
+//!
+//! Time: a checkpoint costs the depth of the walk and the region's
+//! checkpoint, a rollback O(1) for each cell, answer and value made
+//! since, and a commit O(1). Space: what the layers keep.
+
+use luminus_structures::Map;
+use luminus_terms::Term;
+
+use crate::conversion::level::Found;
+use crate::count::layer::{Counting, CountingMark};
+use crate::typing::memos::{TypingMemos, TypingMemosMark};
+use crate::typing::owed::{Owing, OwingMark};
+use crate::typing::termination::{Recursion, RecursionMark};
+use crate::work::layer::{Layer, Work};
+
+/// The check at the layer of typing.
+pub struct Typing<'s> {
+    below: Counting<'s>,
+    /// What the rules of typing keep beside the values (`memos.rs`).
+    pub(crate) typing_memos: TypingMemos,
+    /// The bodies in work and the mentions, in them, of definitions whose
+    /// cycle of calls is not whole (`termination.rs`).
+    pub(crate) recursion: Recursion,
+    /// The comparisons the walk went on past while conversion left them
+    /// blocked (`owed.rs`).
+    pub(crate) owing: Owing,
+    /// The level of the sort of each binder of each type of a constructor
+    /// a rule typed for a block being written, by its term: the rule of
+    /// the constructor reads it where the constructor is declared
+    /// (`declare_constructor`).
+    pub(crate) field_levels: Map<Term, Vec<Found>>,
+    /// Whether the driver of a finished term reads a term written back
+    /// from values, whose parts the rules that made the values compared
+    /// already: a comparison it leaves blocked is owed, and told to
+    /// whoever runs the rules (`Waiting::handed_back`). Set by `read_at`
+    /// and `operand_read` alone, for the walk they run.
+    pub(crate) reading_back: bool,
+}
+
+/// The state of a check to come back to (`Typing::checkpoint`).
+pub struct Checkpoint<'s> {
+    below: CountingMark<'s>,
+    memos: TypingMemosMark,
+    recursion: RecursionMark,
+    owing: OwingMark,
+}
+
+impl<'s> Typing<'s> {
+    pub(crate) fn new(below: Counting<'s>) -> Self {
+        Self {
+            below,
+            typing_memos: TypingMemos::new(),
+            recursion: Recursion::new(),
+            owing: Owing::default(),
+            field_levels: Map::default(),
+            reading_back: false,
+        }
+    }
+
+    /// Marks the state of the check, to come back to with `rollback`.
+    /// Checkpoints nest: the last one made is the first one closed. Each
+    /// layer names every field of its own in its mark, so one added does
+    /// not compile until it says how it comes back. O(the depth of the
+    /// walk), and what the region's checkpoint costs.
+    pub fn checkpoint(&mut self) -> Checkpoint<'s> {
+        let below = self.below.mark();
+        let Self {
+            below: _,
+            typing_memos,
+            recursion,
+            owing,
+            // Read by the term of a type a rule typed: a term of an
+            // attempt given up is declared nowhere.
+            field_levels: _,
+            // Set and cleared around one reading, which no attempt cuts.
+            reading_back: _,
+        } = self;
+        Checkpoint {
+            below,
+            memos: typing_memos.mark(),
+            recursion: recursion.mark(),
+            owing: owing.mark(),
+        }
+    }
+
+    /// Gives up what was done since a checkpoint, whatever ended it, a
+    /// refusal included: the cells forced and the answers kept since are
+    /// emptied, in O(1) each, every value made since is released and must
+    /// not be used again, the facts about levels kept since are
+    /// forgotten, the open entries made since are given up and those
+    /// given a value since are open again, the binders the writer opened
+    /// since are closed with no term and it stands where it stood, and
+    /// the rest of the check is as it was. The steps spent stay spent.
+    pub fn rollback(&mut self, checkpoint: Checkpoint<'s>) {
+        self.back(checkpoint, false);
+    }
+
+    /// Gives up what was done since a checkpoint as `rollback` does, but
+    /// for the facts about levels kept since, which stay: for a term read
+    /// aside that stands in the block, whose levels are those its reading
+    /// asked (`Check::shown`).
+    pub(crate) fn rollback_keeping_levels(&mut self, checkpoint: Checkpoint<'s>) {
+        self.back(checkpoint, true);
+    }
+
+    fn back(&mut self, checkpoint: Checkpoint<'s>, keep_levels: bool) {
+        let Checkpoint {
+            below,
+            memos,
+            recursion,
+            owing,
+        } = checkpoint;
+        self.typing_memos.back(memos);
+        self.recursion.back(recursion);
+        self.owing.back(owing);
+        self.below.back(below, keep_levels);
+        if self.attempts() == 0 {
+            self.owing.settled();
+        }
+    }
+
+    /// Keeps what was done since a checkpoint.
+    pub fn commit(&mut self, checkpoint: Checkpoint<'s>) {
+        self.below.commit(&checkpoint.below);
+        self.typing_memos.commit();
+        if self.attempts() == 0 {
+            self.owing.settled();
+        }
+    }
+
+    /// Ends the check and gives back the layer of the count.
+    pub(crate) fn finish(self) -> Counting<'s> {
+        self.below
+    }
+}
+
+impl<'s> std::ops::Deref for Typing<'s> {
+    type Target = Counting<'s>;
+
+    fn deref(&self) -> &Counting<'s> {
+        &self.below
+    }
+}
+
+impl<'s> std::ops::DerefMut for Typing<'s> {
+    fn deref_mut(&mut self) -> &mut Counting<'s> {
+        &mut self.below
+    }
+}
+
+impl<'s> Layer<'s> for Typing<'s> {
+    fn work_layer(&mut self) -> &mut Work<'s> {
+        self.below.work_layer()
+    }
+
+    fn walk_stack(&mut self) -> &mut luminus_structures::GrowingStack {
+        self.work_layer().walk_stack()
+    }
+}
+
+impl<'s> crate::conversion::layer::ConvertingLayer<'s> for Typing<'s> {
+    fn converting(&mut self) -> &mut crate::conversion::layer::Converting<'s> {
+        self
+    }
+}

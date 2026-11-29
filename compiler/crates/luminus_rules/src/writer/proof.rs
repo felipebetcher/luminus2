@@ -12,11 +12,12 @@
 
 use luminus_terms::{Binder, BinderLevel, Bound, Class, Default, Kind, Term, Unknown, Variable};
 
-use crate::check::Check;
 use crate::typing::quote::{Escape, Target, quote, quote_abstracting, quote_within};
 use crate::typing::search::Probe;
 use crate::value::{Environment, Local, Value};
+use crate::work::layer::Nesting;
 use crate::work::run::{Refusal, Wrong};
+use crate::writer::layer::Writing;
 
 /// A part of a step of a proof.
 #[derive(Clone, Debug)]
@@ -155,7 +156,7 @@ pub struct ProofStep {
     pub names: Option<Local>,
 }
 
-impl<'s> Check<'s> {
+impl<'s> Writing<'s> {
     /// A new variable of a type, for a binder of a function a proof
     /// writes (`ProofPart::Function`).
     pub fn proof_binder(&mut self, type_: Value) -> Local {
@@ -263,7 +264,7 @@ impl<'s> Check<'s> {
     ///
     /// What reading the declared type refuses.
     pub fn head_type(&mut self, value: Value) -> Result<Option<Value>, Wrong> {
-        let mention = match self.state.force(&self.work, value)? {
+        let mention = match self.evaluating(|machine, work| machine.force(work, value))? {
             Value::Rigid(rigid) => self.state.region()[rigid].mention(),
             Value::Neutral(neutral) => match self.state.region()[neutral].head() {
                 crate::value::Head::Definition(mention) => mention,
@@ -273,7 +274,9 @@ impl<'s> Check<'s> {
             },
             _ => return Ok(None),
         };
-        Ok(Some(self.state.declared_type(&self.work, mention)?))
+        Ok(Some(self.evaluating(|machine, work| {
+            machine.declared_type(work, mention)
+        })?))
     }
 
     /// A new variable that only names a binder a proof writes whose type

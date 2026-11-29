@@ -64,7 +64,6 @@
 //! open around that one. Space: one entry for each walk kept.
 
 use luminus_diagnostics::{Code, Message};
-use luminus_rules::Check;
 use luminus_rules::{Expected, Later, Refusal, Subject, Typed, Value};
 use luminus_syntax::{Children, Expression, Node, Token};
 use luminus_terms::{Read as _, Unknown};
@@ -374,7 +373,7 @@ fn take_up_alone(check: &mut Elaborator<'_>, kept: u32, chosen: Option<Choice>) 
     let there = (walk.placeholder, crate::elaboration::Parts::Kept);
     let resumed = crate::elaboration::where_entry_stands(check, there, |check| {
         let later = &walk.later;
-        Check::resumed(check, later, walk.step, |check, step| {
+        luminus_rules::Typing::resumed(check, later, walk.step, |check, step| {
             // Moves are found where their request stood: the search
             // reads the path to there.
             let stood = matches!(step, Step::Moves(_))
@@ -433,7 +432,7 @@ fn take_up_alone(check: &mut Elaborator<'_>, kept: u32, chosen: Option<Choice>) 
     // learned: a function or a tuple is bound with its type, written
     // there (`luminus_rules`, `fill_unknown`), and its type is fitted to
     // the placeholder's, as the step that waited would have.
-    let filled = Check::in_scope_of(check, walk.placeholder, |check| {
+    let filled = luminus_rules::Typing::in_scope_of(check, walk.placeholder, |check| {
         if check.writer().solution(walk.placeholder).is_some() {
             solved_meanwhile(check, walk.placeholder, typed, at)
         } else {

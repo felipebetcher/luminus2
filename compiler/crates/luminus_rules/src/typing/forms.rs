@@ -80,7 +80,6 @@ use luminus_terms::{
     SequenceStatement, Site, StatementCursor, Target, Term, Variable,
 };
 
-use crate::check::Check;
 use crate::conversion::class::Held;
 use crate::conversion::level::Found;
 use crate::conversion::numbers::Numeric;
@@ -99,6 +98,7 @@ use crate::typing::cells::{CutPart, MendPart, SizedPart};
 use crate::typing::equality::ApPart;
 use crate::typing::equality::CastPart;
 use crate::typing::holds::Holding;
+use crate::typing::layer::Typing;
 use crate::typing::matching::{
     BranchPart, Hypothesis, MatchEnds, Motive, Offer, RestStep, SplitKind, SplitStep, Taking,
 };
@@ -113,6 +113,7 @@ use crate::typing::waiting::Waiting;
 use crate::value::{Environment, Frame, Value};
 use crate::work::builder::Fresh;
 use crate::work::entries::Verdict;
+use crate::work::layer::Nesting;
 use crate::work::run::Rule;
 use crate::work::run::{Refusal, Wrong};
 
@@ -196,14 +197,14 @@ impl Sequence {
     /// Says that the sequence holds what a walk taken up typed in a
     /// statement reserved in it (`Check::settle_reserved`), settled after
     /// the statement it stood in ended.
-    pub fn holds_walk(&mut self, check: &mut Check<'_>, gave: &crate::count::log::WalkGave) {
+    pub fn holds_walk(&mut self, check: &mut Typing<'_>, gave: &crate::count::log::WalkGave) {
         self.hold(check, gave.verdict(), gave.members());
     }
 
     /// Says that the sequence leans on what may be a call that is no
     /// term, not decided yet: it holds more than it may, which only
     /// refuses more.
-    pub fn leans_on(&mut self, check: &mut Check<'_>, leaned: crate::work::entries::Leaned) {
+    pub fn leans_on(&mut self, check: &mut Typing<'_>, leaned: crate::work::entries::Leaned) {
         self.hold(check, crate::work::entries::Verdict::Undecided, &[leaned]);
     }
 
@@ -213,7 +214,7 @@ impl Sequence {
     /// end. O(the members).
     pub(crate) fn hold(
         &mut self,
-        check: &mut Check<'_>,
+        check: &mut Typing<'_>,
         verdict: crate::work::entries::Verdict,
         members: &[crate::work::entries::Leaned],
     ) {
@@ -315,7 +316,7 @@ impl Binding {
     /// # Errors
     ///
     /// `Mismatch`, and the unknown the comparison waits on.
-    pub fn answer<'s>(self, check: &mut Check<'s>, value: Typed) -> Rule<Next<Valued>> {
+    pub fn answer<'s>(self, check: &mut Typing<'s>, value: Typed) -> Rule<Next<Valued>> {
         let valued = Valued {
             binding: self,
             value,
@@ -340,7 +341,7 @@ impl Binding {
     }
 
     /// The position of the name, left.
-    fn left<'s>(&self, check: &mut Check<'s>, type_: Value) {
+    fn left<'s>(&self, check: &mut Typing<'s>, type_: Value) {
         match &self.untyped {
             None => check.leave(),
             Some((subject, counted)) => {
@@ -376,7 +377,7 @@ impl DeclaringBinding {
     ///
     /// `Misplaced`, `NotAType`, and what the class of the type refuses
     /// of the mark.
-    pub fn answer<'s>(self, check: &mut Check<'s>, written: Option<Typed>) -> Rule<Binding> {
+    pub fn answer<'s>(self, check: &mut Typing<'s>, written: Option<Typed>) -> Rule<Binding> {
         let Self { mark, constant, .. } = self;
         let taken = match &written {
             Some(written) => check.take(written),
@@ -448,7 +449,7 @@ impl Valued {
     /// `Misplaced`, and what the class of the type refuses of the mark.
     pub fn bound<'s>(
         self,
-        check: &mut Check<'s>,
+        check: &mut Typing<'s>,
         sequence: &mut Sequence,
         name: Option<Name>,
     ) -> Rule<Value> {
@@ -508,7 +509,7 @@ impl Valued {
 
     /// A refused comparison: the position of the name is left, and the
     /// refusal is the answer.
-    fn refusing<'s>(self, check: &mut Check<'s>, refusal: Refusal) -> Refusal {
+    fn refusing<'s>(self, check: &mut Typing<'s>, refusal: Refusal) -> Refusal {
         let type_ = self
             .binding
             .declared
@@ -521,11 +522,11 @@ impl Valued {
 impl GoesOn for Valued {
     type Step = Self;
 
-    fn go_on<'s>(self, _: &mut Check<'s>) -> Rule<Self> {
+    fn go_on<'s>(self, _: &mut Typing<'s>) -> Rule<Self> {
         Ok(self)
     }
 
-    fn refused<'s>(self, check: &mut Check<'s>, refusal: Refusal) -> Rule<Self> {
+    fn refused<'s>(self, check: &mut Typing<'s>, refusal: Refusal) -> Rule<Self> {
         Err(self.refusing(check, refusal))
     }
 }
@@ -545,7 +546,7 @@ impl ReadingType {
     /// # Errors
     ///
     /// `Misplaced`, `NotAType`, and the unknown its type waits on.
-    pub fn answer<'s>(self, check: &mut Check<'s>, typed: Typed) -> Rule<Value> {
+    pub fn answer<'s>(self, check: &mut Typing<'s>, typed: Typed) -> Rule<Value> {
         let Self { entered: () } = self;
         let taken = check.take(&typed);
         check.leave();
@@ -567,7 +568,7 @@ pub struct SequenceEnds {
 impl<'s> SequenceEnds {
     /// The result, at the type of the sequence: taken, and then what the
     /// statements opened ends, and the node is written.
-    fn ended(self, check: &mut Check<'s>) -> Rule<Typed> {
+    fn ended(self, check: &mut Typing<'s>) -> Rule<Typed> {
         let Self {
             node,
             mut sequence,
@@ -608,7 +609,7 @@ impl<'s> SequenceEnds {
     /// the labels close, whatever the answer of the result; the writer
     /// stands where the sequence does.
     fn closed(
-        check: &mut Check<'s>,
+        check: &mut Typing<'s>,
         node: Fresh,
         sequence: &mut Sequence,
         held: &mut Vec<Holding>,
@@ -617,10 +618,7 @@ impl<'s> SequenceEnds {
         for opened in sequence.opened.drain(..).rev() {
             match opened {
                 Opened::Taking(taking) => held.extend(check.take_ends(taking).map(|held| *held)),
-                Opened::Refined(before) => check
-                    .state
-                    .values()
-                    .restore(before, &mut check.conversion_memos),
+                Opened::Refined(before) => check.refine_to(before),
                 Opened::Label(frame) => {
                     let ended = check.label_frame_ends(frame);
                     closed = closed.and(ended);
@@ -633,7 +631,7 @@ impl<'s> SequenceEnds {
 
     /// A refused comparison of the result: what the statements opened
     /// ends, and the refusal is the answer.
-    fn refusing(mut self, check: &mut Check<'s>, refusal: Refusal) -> Refusal {
+    fn refusing(mut self, check: &mut Typing<'s>, refusal: Refusal) -> Refusal {
         let _ = Self::closed(check, self.node, &mut self.sequence, &mut Vec::new());
         refusal
     }
@@ -642,11 +640,11 @@ impl<'s> SequenceEnds {
 impl GoesOn for SequenceEnds {
     type Step = Typed;
 
-    fn go_on<'s>(self, check: &mut Check<'s>) -> Rule<Typed> {
+    fn go_on<'s>(self, check: &mut Typing<'s>) -> Rule<Typed> {
         self.ended(check)
     }
 
-    fn refused<'s>(self, check: &mut Check<'s>, refusal: Refusal) -> Rule<Typed> {
+    fn refused<'s>(self, check: &mut Typing<'s>, refusal: Refusal) -> Rule<Typed> {
         Err(self.refusing(check, refusal))
     }
 }
@@ -726,7 +724,7 @@ pub(crate) fn refusal<E: From<Refusal>>(wrong: Wrong) -> E {
     Refusal::Wrong(wrong).into()
 }
 
-impl<'s> Check<'s> {
+impl<'s> Typing<'s> {
     /// The fields of the constructor of that number of a type: a field of
     /// a variant in a cell is a field of the constructor its address
     /// names (`language/memory.md`, A variant in a cell). A record has
@@ -904,7 +902,7 @@ impl<'s> Check<'s> {
     ///
     /// `Malformed` where the node read is no sort.
     pub fn sort(&mut self, node: Fresh, class: Option<Class>, lowest: bool) -> Rule<Typed> {
-        let site = match Check::<'s>::existing(node) {
+        let site = match Typing::<'s>::existing(node) {
             Some((term, _)) => match self.work.form(term) {
                 Form::Sort(_, site) => site,
                 _ => return Err(Wrong::Malformed.into()),
@@ -924,7 +922,7 @@ impl<'s> Check<'s> {
     ///
     /// `Undeclared` where the member has no type yet.
     pub fn mention(&mut self, node: Fresh, target: Target) -> Rule<Typed> {
-        let site = match Check::<'s>::existing(node) {
+        let site = match Typing::<'s>::existing(node) {
             Some((term, _)) => match self.work.form(term) {
                 Form::Mention(_, site) => site,
                 _ => return Err(Wrong::Malformed.into()),
@@ -944,7 +942,7 @@ impl<'s> Check<'s> {
         // What may not end the member holds stands where the mention is
         // taken (`holds.rs`).
         let root = self.state.root();
-        let global = self.state.resolve(&self.work, root, target);
+        let global = self.evaluating(|machine, work| machine.resolve(work, root, target));
         let function = matches!(self.weak_head(type_)?, Value::FunctionType(_));
         let holding = self.mention_holds(target, global, function);
         let typed = self.typed(node, type_, holding, |builder| {
@@ -964,9 +962,10 @@ impl<'s> Check<'s> {
         site: Option<Site>,
     ) -> Result<Value, Wrong> {
         let root = self.state.root();
-        let mention = self.state.mention_of(&self.work, root, target, site)?;
+        let mention =
+            self.evaluating(|machine, work| machine.mention_of(work, root, target, site))?;
         let global = mention.global();
-        let type_ = self.state.declared_type(&self.work, mention)?;
+        let type_ = self.evaluating(|machine, work| machine.declared_type(work, mention))?;
         if self.count.erased == 0
             && let Value::FunctionType(closure) = self.weak_head(type_)?
         {
@@ -1108,7 +1107,7 @@ impl<'s> Check<'s> {
             names: self.names(environment, slots),
             expected,
             owes: false,
-            writes: Check::<'s>::existing(node).is_none(),
+            writes: Typing::<'s>::existing(node).is_none(),
             written: Statements::default(),
             opened: Vec::new(),
             depth: self.work.depth(),
@@ -1341,7 +1340,7 @@ impl<'s> Check<'s> {
         // defined as their constructor to the end of the sequence: a
         // path of it then reads what a branch learns of its names
         // (`language/syntax.md`, Refinement).
-        let variable = match self.state.force(&self.work, whole)? {
+        let variable = match self.evaluating(|machine, work| machine.force(work, whole))? {
             Value::Local(local)
                 if self.state.region()[local].value().is_none() && record.telescope.is_some() =>
             {
@@ -1369,7 +1368,8 @@ impl<'s> Check<'s> {
                     named
                 }
                 None => {
-                    let projected = self.state.project(&self.work, whole, field as u32)?;
+                    let projected = self
+                        .evaluating(|machine, work| machine.project(work, whole, field as u32))?;
                     self.give_name(&mut sequence.names, type_, projected)?
                 }
             };
@@ -1395,9 +1395,7 @@ impl<'s> Check<'s> {
                 None => self.state.values().tuple(given),
             };
             let before = self.state.region().refined();
-            self.state
-                .values()
-                .refine(local, built, &mut self.conversion_memos);
+            self.refine_local(local, built);
             sequence.opened.push(Opened::Refined(before));
         }
         Ok(bindings)
@@ -1478,7 +1476,7 @@ impl<'s> Check<'s> {
     ///
     /// At the bound of the check, and for a value no typed term has.
     pub fn field_of(&mut self, value: Value, field: u32) -> Result<Value, Wrong> {
-        Ok(self.state.project(&self.work, value, field)?)
+        Ok(self.evaluating(|machine, work| machine.project(work, value, field))?)
     }
 
     /// The fields of a type, where it is a record.
@@ -1596,11 +1594,13 @@ impl<'s> Check<'s> {
         // A signature's rule is walked, since it binds the parameters.
         if signature.is_none()
             && self.count.erased > 0
-            && self.limits.tuning.shortcuts.types
-            && let Some(kept) = self
-                .conversion_memos
-                .types
-                .get(key, |unknown| self.work.solution(unknown).is_none())
+            && self.limits().tuning.shortcuts.types
+            && let Some(kept) = {
+                let (memos, work) = self.memos_and_writer();
+                memos
+                    .types
+                    .get(key, |unknown| work.solution(unknown).is_none())
+            }
         {
             // Only a part that holds nothing is kept (below).
             let type_ = self.state.values().answer(kept);
@@ -1758,7 +1758,7 @@ impl<'s> Check<'s> {
         let root = self.state.root();
         let known = |check: &mut Self, term: Term| match check.work.form(term) {
             Form::Mention(target, _) => {
-                let global = check.state.resolve(&check.work, root, target);
+                let global = check.evaluating(|machine, work| machine.resolve(work, root, target));
                 check.known_name(global)
             }
             _ => None,
@@ -1933,7 +1933,7 @@ impl<'s> Check<'s> {
     ///
     /// `Malformed` where a run that writes has the local out of scope.
     pub fn variable(&mut self, node: Fresh, local: crate::value::Local) -> Rule<Typed> {
-        let level = match Check::<'s>::existing(node) {
+        let level = match Typing::<'s>::existing(node) {
             Some(_) => None,
             None => Some(self.local_level(local, None).ok_or(Wrong::Malformed)?),
         };
@@ -2895,10 +2895,7 @@ impl<'s> Check<'s> {
                         Opened::Taking(taking) => {
                             let _ = self.take_ends(taking);
                         }
-                        Opened::Refined(before) => self
-                            .state
-                            .values()
-                            .restore(before, &mut self.conversion_memos),
+                        Opened::Refined(before) => self.refine_to(before),
                         // The member is refused whole: the label's body
                         // ends as it is.
                         Opened::Label(frame) => {
@@ -2951,7 +2948,7 @@ fn missing(arm: Arm) -> Wrong {
     }
 }
 
-impl<'s> Check<'s> {
+impl<'s> Typing<'s> {
     /// Says that what was typed since `mark` stands in the sequence and no
     /// longer in the statement in work: the entry of a label, whose calls
     /// give the value of the sequence from there. The sequence holds it

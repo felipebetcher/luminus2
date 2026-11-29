@@ -5,7 +5,7 @@
 //!
 //! Time: O(1) for each step beside what the step computes. Space: none.
 
-use crate::check::Check;
+use crate::conversion::layer::Converting;
 use crate::conversion::telescope::Telescope;
 use crate::value::Arguments;
 use crate::value::ClosureNode;
@@ -18,7 +18,7 @@ use luminus_terms::Class;
 use luminus_terms::Default;
 use luminus_terms::Unknown;
 
-impl<'s> Check<'s> {
+impl<'s> Converting<'s> {
     pub(crate) fn flexible_shape(&self, flexible: Flexible) -> (Unknown, Environment) {
         let node = self.state.region()[flexible];
         (node.unknown(), node.environment())
@@ -31,7 +31,7 @@ impl<'s> Check<'s> {
     ///
     /// At the bound of the check, and for a value no typed term has.
     pub fn force(&mut self, value: Value) -> Result<Value, Wrong> {
-        Ok(self.state.force(&self.work, value)?)
+        Ok(self.evaluating(|machine, work| machine.force(work, value))?)
     }
 
     /// The reading of the head of a goal, a step at a time

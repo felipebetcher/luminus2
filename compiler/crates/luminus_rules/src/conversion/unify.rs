@@ -54,8 +54,8 @@
 
 use luminus_terms::Declaration;
 
-use crate::check::Check;
 use crate::conversion::arithmetic::Cancelled;
+use crate::conversion::layer::Converting;
 use crate::conversion::mentions::{Mentions, Met, Walk};
 use crate::conversion::telescope::Telescope;
 use crate::conversion::undecided::Conversion;
@@ -96,7 +96,7 @@ enum Step {
     Never,
 }
 
-impl<'s> Check<'s> {
+impl<'s> Converting<'s> {
     /// Unifies a list of equations. `defined` is told each variable
     /// defined, with its value. Where the answer is `Never`, or an error,
     /// the refinements in force are those of before.
@@ -110,15 +110,11 @@ impl<'s> Check<'s> {
         match outcome {
             Ok(true) => Ok(Fit::Fits { left: equations }),
             Ok(false) => {
-                self.state
-                    .values()
-                    .restore(before, &mut self.conversion_memos);
+                self.refine_to(before);
                 Ok(Fit::Never)
             }
             Err(refusal) => {
-                self.state
-                    .values()
-                    .restore(before, &mut self.conversion_memos);
+                self.refine_to(before);
                 Err(refusal)
             }
         }
@@ -197,9 +193,7 @@ impl<'s> Check<'s> {
                 let mut walk = Walk::new(&mut sought).through_types_after(local);
                 match self.mentions(&mut walk, value, true)? {
                     Mentions::No => {
-                        self.state
-                            .values()
-                            .refine(local, value, &mut self.conversion_memos);
+                        self.refine_local(local, value);
                         defined(self, local, value);
                         return Ok(Step::Defined);
                     }
@@ -217,15 +211,15 @@ impl<'s> Check<'s> {
             return Ok(step);
         }
         // A list is the constructor it stands for.
-        let left = self.state.constructor_form(&self.work, left)?;
-        let right = self.state.constructor_form(&self.work, right)?;
+        let left = self.evaluating(|machine, work| machine.constructor_form(work, left))?;
+        let right = self.evaluating(|machine, work| machine.constructor_form(work, right))?;
         match (left, right) {
             (Value::Rigid(one), Value::Rigid(other)) => {
                 let (one, other) = (self.state.region()[one], self.state.region()[other]);
                 let constructor =
                     |check: &mut Self, global| match check.state.declaration(&check.work, global) {
                         Some(Declaration::Constructor { .. }) => {
-                            check.state.former_of(&check.work, global)
+                            check.evaluating(|machine, work| machine.former_of(work, global))
                         }
                         _ => None,
                     };
@@ -239,7 +233,8 @@ impl<'s> Check<'s> {
                     return Ok(Step::Never);
                 }
                 let parameters = self.state.parameters(&self.work, former)?;
-                let declared = self.state.declared_type(&self.work, one.mention())?;
+                let declared =
+                    self.evaluating(|machine, work| machine.declared_type(work, one.mention()))?;
                 let telescope = match self.weak_head(declared)? {
                     Value::FunctionType(closure) => Some(self.telescope_of(closure)?),
                     _ => None,

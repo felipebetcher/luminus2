@@ -73,13 +73,14 @@
 
 use luminus_terms::{Declaration, Known, NumberOf, Operation};
 
-use crate::check::Check;
+use crate::conversion::layer::Converting;
 use crate::conversion::numbers::Numeric;
 use crate::conversion::spine::{Spine, Stepped};
 use crate::value::{Elimination, Head, LiteralNode, Value};
+use crate::work::layer::Nesting;
 use crate::work::run::Wrong;
 
-impl<'s> Check<'s> {
+impl<'s> Converting<'s> {
     /// A spine whose lowest node is a call of a declared function whose
     /// result names its value (`spine.rs`): the call computed. A call at
     /// its keys and then at the rest is one call: the runs of arguments
@@ -264,7 +265,8 @@ impl<'s> Check<'s> {
             }
             _ => {}
         }
-        let type_ = self.state.declared_type(&self.work, member.mention())?;
+        let type_ =
+            self.evaluating(|machine, work| machine.declared_type(work, member.mention()))?;
         let Value::FunctionType(closure) = self.weak_head(type_)? else {
             return Ok(None);
         };
@@ -331,7 +333,8 @@ impl<'s> Check<'s> {
         ) {
             return Ok(None);
         }
-        let type_ = self.state.declared_type(&self.work, callee.mention())?;
+        let type_ =
+            self.evaluating(|machine, work| machine.declared_type(work, callee.mention()))?;
         let Value::FunctionType(closure) = self.weak_head(type_)? else {
             return Ok(None);
         };
@@ -368,11 +371,9 @@ impl<'s> Check<'s> {
                     }
                 }
             }
-            let value = self.state.eliminate_value(
-                &self.work,
-                call.value(),
-                Elimination::Project(position),
-            )?;
+            let value = self.evaluating(|machine, work| {
+                machine.eliminate_value(work, call.value(), Elimination::Project(position))
+            })?;
             self.give(&mut fields, value)?;
             position += 1;
         }
@@ -433,7 +434,7 @@ impl<'s> Check<'s> {
         asked: &[Value],
         side: Value,
     ) -> Result<bool, Wrong> {
-        let side = self.state.force(&self.work, side)?;
+        let side = self.evaluating(|machine, work| machine.force(work, side))?;
         let (rigid, arguments) = match side {
             Value::Rigid(rigid) => match self.state.region()[rigid].arguments() {
                 Some(arguments) => (rigid, arguments),
@@ -578,7 +579,8 @@ impl<'s> Check<'s> {
         member: crate::value::RigidNode,
         runs: &[crate::value::Arguments],
     ) -> Result<Option<Value>, Wrong> {
-        let type_ = self.state.declared_type(&self.work, member.mention())?;
+        let type_ =
+            self.evaluating(|machine, work| machine.declared_type(work, member.mention()))?;
         let Value::FunctionType(closure) = self.weak_head(type_)? else {
             return Ok(None);
         };
@@ -640,7 +642,7 @@ impl<'s> Check<'s> {
             _ => self.state.values().allocated(held),
         };
         let arguments = self.state.run_of(&[held, inside]);
-        let some = self.state.constructed(&self.work, of, 1, arguments)?;
+        let some = self.evaluating(|machine, work| machine.constructed(work, of, 1, arguments))?;
         values.push(some);
         let values = self.state.run_of(&values);
         Ok(Some(self.state.values().tuple(values)))
@@ -731,19 +733,24 @@ impl<'s> Check<'s> {
             return Ok(None);
         };
         for (one, other) in [(equal.left, equal.right), (equal.right, equal.left)] {
-            if self.state.force(&self.work, one)? == variable && !self.names_any(other, &[named])? {
+            if self.evaluating(|machine, work| machine.force(work, one))? == variable
+                && !self.names_any(other, &[named])?
+            {
                 return Ok(Some(other));
             }
         }
         let side = |check: &mut Self, value| -> Result<Option<Written>, Wrong> {
-            if let (Some(call), Value::Neutral(field)) =
-                (call, check.state.force(&check.work, value)?)
-                && check.state.region()[field].eliminated() == Some(call)
+            if let (Some(call), Value::Neutral(field)) = (
+                call,
+                check.evaluating(|machine, work| machine.force(work, value))?,
+            ) && check.state.region()[field].eliminated() == Some(call)
             {
                 return Ok(None);
             }
             let head = check.weak_head(value)?;
-            let Some((rigid, _)) = check.state.constructor_of(&check.work, head)? else {
+            let Some((rigid, _)) =
+                check.evaluating(|machine, work| machine.constructor_of(work, head))?
+            else {
                 return Ok(None);
             };
             let given = rigid.arguments().unwrap_or(crate::value::Arguments::NONE);
@@ -769,7 +776,7 @@ impl<'s> Check<'s> {
         }
         let mut named_as = None;
         for (field, value) in written.iter().zip(&values) {
-            if self.state.force(&self.work, *field)? == variable {
+            if self.evaluating(|machine, work| machine.force(work, *field))? == variable {
                 named_as = Some(*value);
             }
         }
@@ -871,9 +878,9 @@ impl<'s> Check<'s> {
             }
             arguments.push(value);
             let arguments = self.state.run_of(&arguments);
-            return Ok(Some(
-                self.state.constructed(&self.work, of, number, arguments)?,
-            ));
+            return Ok(Some(self.evaluating(|machine, work| {
+                machine.constructed(work, of, number, arguments)
+            })?));
         }
         Ok(None)
     }
@@ -1035,7 +1042,7 @@ impl<'s> Check<'s> {
             if self.modulo_of_number(at, variable, bits)? {
                 return Ok(Some(Side::Modulo));
             }
-            let forced = self.state.force(&self.work, at)?;
+            let forced = self.evaluating(|machine, work| machine.force(work, at))?;
             match self.opened_value(forced)? {
                 Some(next) => at = next,
                 None => return Ok(None),
@@ -1052,7 +1059,9 @@ impl<'s> Check<'s> {
         variable: Value,
         bits: u32,
     ) -> Result<bool, Wrong> {
-        let Value::Neutral(neutral) = self.state.force(&self.work, value)? else {
+        let Value::Neutral(neutral) =
+            self.evaluating(|machine, work| machine.force(work, value))?
+        else {
             return Ok(false);
         };
         let node = self.state.region()[neutral];
@@ -1093,7 +1102,9 @@ impl<'s> Check<'s> {
     /// Whether a value is the number of a variable of a fixed integer
     /// type: `natural` or `integer` of it.
     pub(crate) fn reads_number_of(&mut self, value: Value, variable: Value) -> Result<bool, Wrong> {
-        let Value::Neutral(neutral) = self.state.force(&self.work, value)? else {
+        let Value::Neutral(neutral) =
+            self.evaluating(|machine, work| machine.force(work, value))?
+        else {
             return Ok(false);
         };
         let node = self.state.region()[neutral];
@@ -1118,7 +1129,7 @@ impl<'s> Check<'s> {
             .region()
             .value(arguments.start() + arguments.count() - 1)
             .ok_or(Wrong::Malformed)?;
-        Ok(self.state.force(&self.work, read)? == variable)
+        Ok(self.evaluating(|machine, work| machine.force(work, read))? == variable)
     }
 }
 

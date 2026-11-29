@@ -67,12 +67,13 @@ use std::sync::Arc;
 
 use luminus_terms::Stating;
 
-use crate::check::Check;
+use crate::conversion::layer::Converting;
 
 use crate::conversion::undecided::Conversion;
 use crate::value::{
     Arguments, Elimination, Environment, Global, Head, Instance, Mention, Neutral, Value,
 };
+use crate::work::layer::Nesting;
 use crate::work::rules_in_force::{Node, Rule, Symbol};
 use crate::work::run::Wrong;
 
@@ -159,7 +160,7 @@ enum Written {
     Other,
 }
 
-impl<'s> Check<'s> {
+impl<'s> Converting<'s> {
     pub(crate) fn symbol(&self, global: Global) -> Symbol {
         self.state.block_of(global).map_or_else(
             || Symbol::in_work(global.member()),
@@ -194,7 +195,7 @@ impl<'s> Check<'s> {
             Value::Local(_) | Value::Neutral(_) => true,
             Value::Rigid(rigid) => {
                 let global = self.state.region()[rigid].global();
-                self.state.has_no_body(&self.work, global)
+                self.evaluating(|machine, work| machine.has_no_body(work, global))
             }
             _ => false,
         }
@@ -288,7 +289,8 @@ impl<'s> Check<'s> {
         }
         // A number and a list are written with the constructor they
         // stand for.
-        let Ok(value) = self.state.constructor_form(&self.work, value) else {
+        let Ok(value) = self.evaluating(|machine, work| machine.constructor_form(work, value))
+        else {
             return Written::Other;
         };
         match value {
@@ -332,7 +334,11 @@ impl<'s> Check<'s> {
             let words = self.state.region().words(magnitude).to_vec();
             return Ok(Written::Number(negative, words));
         }
-        if self.state.layer(&self.work, value).of().is_none() {
+        if self
+            .evaluating(|machine, work| machine.layer(work, value))
+            .of()
+            .is_none()
+        {
             return Ok(Written::Other);
         }
         let form = self.natural_form(value)?;
@@ -382,7 +388,7 @@ impl<'s> Check<'s> {
             let mut at = start;
             loop {
                 self.state.step()?;
-                at = self.state.force(&self.work, at)?;
+                at = self.evaluating(|machine, work| machine.force(work, at))?;
                 if !node.numbers.is_empty() {
                     match self.closed_number(at)? {
                         Written::Unknown(unknown) => {
@@ -601,8 +607,7 @@ impl<'s> Check<'s> {
             return Ok(Reading::None);
         };
         let left = self
-            .state
-            .evaluate(&self.work, instance, rule.lhs, environment)?;
+            .evaluating(|machine, work| machine.evaluate(work, instance, rule.lhs, environment))?;
         match self.calls_one(call.call, left)? {
             Conversion::Equal => {}
             Conversion::Apart(_) => return Ok(Reading::None),
@@ -613,13 +618,12 @@ impl<'s> Check<'s> {
                 return Ok(Reading::Waits(unknown));
             }
         }
-        let mut value = self
-            .state
-            .evaluate(&self.work, instance, rule.right()?, environment)?;
+        let right = rule.right()?;
+        let mut value =
+            self.evaluating(|machine, work| machine.evaluate(work, instance, right, environment))?;
         for elimination in &call.eliminations {
             value = self
-                .state
-                .eliminate_value(&self.work, value, *elimination)?;
+                .evaluating(|machine, work| machine.eliminate_value(work, value, *elimination))?;
         }
         Ok(Reading::Read(value))
     }
@@ -704,7 +708,7 @@ impl<'s> Check<'s> {
         let mut first = true;
         loop {
             self.state.step()?;
-            at = self.state.force(&self.work, at)?;
+            at = self.evaluating(|machine, work| machine.force(work, at))?;
             let known = match at {
                 Value::Neutral(neutral) => {
                     let node = self.state.region()[neutral];
@@ -713,7 +717,7 @@ impl<'s> Check<'s> {
                             node.of() == Some(asked)
                                 && self.state.region()[asked].elimination().is_some()
                         })
-                        || self.state.waits(&self.work, neutral, true)
+                        || self.evaluating(|machine, work| machine.waits(work, neutral, true))
                 }
                 _ => false,
             };
@@ -731,10 +735,11 @@ impl<'s> Check<'s> {
             let next = match at {
                 Value::Neutral(neutral) => {
                     let node = self.state.region()[neutral];
-                    let through = self
-                        .state
-                        .values()
-                        .kept_through(neutral, |unknown| self.work.solution(unknown).is_none());
+                    let through = self.evaluating(|machine, work| {
+                        machine
+                            .values()
+                            .kept_through(neutral, |unknown| work.solution(unknown).is_none())
+                    });
                     match (node.unfolded(), through) {
                         (Some(unfolded), _) => Some(unfolded),
                         (None, Some(through)) => {
@@ -745,11 +750,9 @@ impl<'s> Check<'s> {
                             let inside = Value::Neutral(of);
                             match self.nested(|check| check.read_until(inside, None, true))? {
                                 OnTheWay::Read(read) => {
-                                    let read = self.state.eliminate_value(
-                                        &self.work,
-                                        read,
-                                        elimination,
-                                    )?;
+                                    let read = self.evaluating(|machine, work| {
+                                        machine.eliminate_value(work, read, elimination)
+                                    })?;
                                     return Ok(OnTheWay::Read(read));
                                 }
                                 OnTheWay::Ended(Some(ended)) => asked = Some(ended),
@@ -760,7 +763,9 @@ impl<'s> Check<'s> {
                         // A step that read a refinement keeps no cell
                         // (`Region::keeps`): it is taken again, so the way
                         // goes on to where the value waits.
-                        (None, None) => self.state.unfolded(&self.work, neutral)?,
+                        (None, None) => {
+                            self.evaluating(|machine, work| machine.unfolded(work, neutral))?
+                        }
                     }
                 }
                 // A value a refinement gave is read as one: what is found
@@ -785,7 +790,7 @@ impl<'s> Check<'s> {
     ///
     /// At the bound of the check.
     pub fn rule_read(&mut self, value: Value) -> Result<Option<Value>, Wrong> {
-        match self.state.force(&self.work, value)? {
+        match self.evaluating(|machine, work| machine.force(work, value))? {
             Value::Neutral(neutral) => self.rule_step_where_stuck(neutral),
             rigid @ Value::Rigid(_) => Ok(match self.rule_step(rigid)? {
                 Reading::Read(read) => Some(read),
@@ -805,8 +810,9 @@ impl<'s> Check<'s> {
             return Ok(None);
         }
         let value = Value::Neutral(neutral);
-        let weak =
-            self.nested(|check| Ok::<_, Wrong>(check.state.weak_head(&check.work, value)?))?;
+        let weak = self.nested(|check| {
+            Ok::<_, Wrong>(check.evaluating(|machine, work| machine.weak_head(work, value))?)
+        })?;
         if !self.is_stuck(weak) {
             return Ok(None);
         }

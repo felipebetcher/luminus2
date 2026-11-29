@@ -28,13 +28,14 @@ use luminus_terms::Read as _;
 use luminus_terms::Unknown;
 use luminus_terms::{Declaration, Form, Inside, Term};
 
-use crate::check::Check;
+use crate::conversion::layer::Converting;
 use crate::value::Mention;
 use crate::value::RigidNode;
 use crate::value::{
     Arguments, ClosureNode, Elimination, Environment, Global, Head, Instance, LiteralNode, Local,
     Value,
 };
+use crate::work::layer::Nesting;
 use crate::work::run::Rule;
 use crate::work::run::Wrong;
 use luminus_structures::Set;
@@ -128,7 +129,7 @@ impl Walk<'_> {
     }
 }
 
-impl<'s> Check<'s> {
+impl<'s> Converting<'s> {
     /// Whether a value names any of `locals`, walking through the value
     /// of a local with one but those of `opaque`: what a term written
     /// with the locals of `opaque` as variables and every other local
@@ -287,7 +288,7 @@ impl<'s> Check<'s> {
         value: Value,
         under_constructors: bool,
     ) -> Result<Mentions, Wrong> {
-        let value = self.state.force(&self.work, value)?;
+        let value = self.evaluating(|machine, work| machine.force(work, value))?;
         if !walk.values.insert((value, under_constructors)) {
             return Ok(Mentions::No);
         }
@@ -320,8 +321,7 @@ impl<'s> Check<'s> {
                 {
                     Some(Declaration::Constructor { .. }) => {
                         let former = check
-                            .state
-                            .former_of(&check.work, rigid.global())
+                            .evaluating(|machine, work| machine.former_of(work, rigid.global()))
                             .ok_or(Wrong::Malformed)?;
                         let parameters = check.state.parameters(&check.work, former)?;
                         (if walk.values_only { parameters } else { 0 }, parameters)
@@ -557,7 +557,8 @@ impl<'s> Check<'s> {
                     continue;
                 }
                 Some(Err(target)) => {
-                    let global = self.state.resolve(&self.work, instance, target);
+                    let global =
+                        self.evaluating(|machine, work| machine.resolve(work, instance, target));
                     if (walk.sought)(Met::Global(global)) {
                         mentions = mentions.and(Mentions::Somewhere);
                     }
@@ -581,11 +582,11 @@ impl<'s> Check<'s> {
     }
 }
 
-impl<'s> Check<'s> {
+impl<'s> Converting<'s> {
     /// A former at new variables for its parameters, and the variables.
     pub(crate) fn at_variables(&mut self, former: Mention) -> Rule<(RigidNode, Vec<Local>)> {
         let parameters = self.state.parameters(&self.work, former.global())?;
-        let declared = self.state.declared_type(&self.work, former)?;
+        let declared = self.evaluating(|machine, work| machine.declared_type(work, former))?;
         let mut variables = Vec::with_capacity(parameters as usize);
         let arguments = match self.weak_head(declared)? {
             Value::FunctionType(closure) => {

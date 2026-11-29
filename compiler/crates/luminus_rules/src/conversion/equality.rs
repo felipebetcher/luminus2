@@ -83,10 +83,12 @@ use luminus_terms::{
     Binder, Block, Declaration, Default, Kind, Known, Read, Stating, Term, TermBuilder,
 };
 
-use crate::check::Check;
+use crate::conversion::layer::Aside;
+use crate::conversion::layer::Converting;
 use crate::conversion::telescope::Telescope;
 use crate::conversion::undecided::Conversion;
 use crate::value::{Arguments, Environment, Global, Head, LiteralNode, RigidNode, RowNode, Value};
+use crate::work::layer::Nesting;
 use crate::work::run::Rule;
 use crate::work::run::{Refusal, Wrong};
 
@@ -123,7 +125,7 @@ pub(crate) struct Equality {
 }
 
 /// The value of a name the rules know, mentioned where an equality is.
-type KnownValue<'a, 's> = dyn Fn(&mut Check<'s>, luminus_terms::Target) -> Answer<Value> + 'a;
+type KnownValue<'a, 's> = dyn Fn(&mut Converting<'s>, luminus_terms::Target) -> Answer<Value> + 'a;
 
 /// What an `Equal` stands for.
 #[derive(Debug)]
@@ -235,7 +237,7 @@ fn both_ways() -> &'static (Arc<Block>, Term) {
     })
 }
 
-impl<'s> Check<'s> {
+impl<'s> Converting<'s> {
     /// What a type that is an `Equal` stands for; none for any other
     /// type, and for an equality that stays as written.
     pub(crate) fn row_of_type(&mut self, type_: Value) -> Answer<Option<Row>> {
@@ -460,9 +462,9 @@ impl<'s> Check<'s> {
         }
         let (block, tuple) = fields_with_no_name(parts.len());
         let instance = self.state.reading_of(block)?;
-        let Value::TupleType(closure) =
-            self.state
-                .evaluate(&self.work, instance, *tuple, Environment::EMPTY)?
+        let Value::TupleType(closure) = self.evaluating(|machine, work| {
+            machine.evaluate(work, instance, *tuple, Environment::EMPTY)
+        })?
         else {
             return Err(Wrong::Malformed);
         };
@@ -494,8 +496,7 @@ impl<'s> Check<'s> {
         let written = |check: &mut Self, side| -> Answer<Option<(u32, Arguments)>> {
             let side = check.weak_head(side)?;
             Ok(check
-                .state
-                .constructor_of(&check.work, side)?
+                .evaluating(|machine, work| machine.constructor_of(work, side))?
                 .map(|(node, number)| (number, node.arguments().unwrap_or(Arguments::NONE))))
         };
         let (left, right) = (
@@ -627,7 +628,7 @@ impl<'s> Check<'s> {
                 .value(arguments.start() + skipped + field)
                 .ok_or(Wrong::Malformed),
             Side::Fields(value, skipped) => {
-                Ok(self.state.project(&self.work, value, skipped + field)?)
+                Ok(self.evaluating(|machine, work| machine.project(work, value, skipped + field))?)
             }
         }
     }
@@ -729,7 +730,7 @@ impl<'s> Check<'s> {
             keys.push(side);
             let arguments = check.values(&keys);
             keys.pop();
-            check.state.applied(&check.work, reads, arguments)
+            check.evaluating(|machine, work| machine.applied(work, reads, arguments))
         };
         let (left, right) = (number(self, equality.left)?, number(self, equality.right)?);
         Ok(Some(Row::Type(self.equal_at(
@@ -785,7 +786,7 @@ impl<'s> Check<'s> {
             },
             _ => return Err(Wrong::Malformed),
         };
-        let mut type_ = self.state.declared_type(&self.work, mention)?;
+        let mut type_ = self.evaluating(|machine, work| machine.declared_type(work, mention))?;
         let view = if given.count() > 0 {
             let Value::FunctionType(closure) = self.weak_head(type_)? else {
                 return Err(Wrong::Malformed);
@@ -796,7 +797,7 @@ impl<'s> Check<'s> {
                 self.give(&mut telescope, argument)?;
             }
             type_ = self.result(&telescope)?;
-            self.state.applied(&self.work, instance, given)?
+            self.evaluating(|machine, work| machine.applied(work, instance, given))?
         } else {
             instance
         };
@@ -814,10 +815,10 @@ impl<'s> Check<'s> {
         ) {
             return Ok(None);
         }
-        let number = self.state.project(&self.work, view, 0)?;
+        let number = self.evaluating(|machine, work| machine.project(work, view, 0))?;
         let of_side = |check: &mut Self, side| {
             let arguments = check.values(&[side]);
-            check.state.applied(&check.work, number, arguments)
+            check.evaluating(|machine, work| machine.applied(work, number, arguments))
         };
         let (left, right) = (
             of_side(self, equality.left)?,
@@ -836,11 +837,11 @@ impl<'s> Check<'s> {
     fn both_ways(&mut self, left: Value, right: Value) -> Answer<Value> {
         let (block, function) = both_ways();
         let instance = self.state.reading_of(block)?;
-        let function = self
-            .state
-            .evaluate(&self.work, instance, *function, Environment::EMPTY)?;
+        let function = self.evaluating(|machine, work| {
+            machine.evaluate(work, instance, *function, Environment::EMPTY)
+        })?;
         let given = self.values(&[left, right]);
-        Ok(self.state.applied(&self.work, function, given)?)
+        Ok(self.evaluating(|machine, work| machine.applied(work, function, given))?)
     }
 
     /// Whether a `type` reaches itself through the types of its fields.
@@ -851,7 +852,8 @@ impl<'s> Check<'s> {
         while let Some(at) = work.pop() {
             self.state.step()?;
             for constructor in self.state.constructor_globals(&self.work, at) {
-                let declared = self.state.type_by_rule(&self.work, constructor)?;
+                let declared =
+                    self.evaluating(|machine, work| machine.type_by_rule(work, constructor))?;
                 let mut met = Vec::new();
                 self.mentioned_globals(declared, &mut met)?;
                 for global in met {
@@ -885,7 +887,7 @@ impl<'s> Check<'s> {
 
     /// Whether the type of a field of a constructor mentions a member.
     fn field_mentions(&mut self, constructor: Global, sought: Global) -> Answer<bool> {
-        let declared = self.state.type_by_rule(&self.work, constructor)?;
+        let declared = self.evaluating(|machine, work| machine.type_by_rule(work, constructor))?;
         let Value::FunctionType(closure) = self.weak_head(declared)? else {
             return Ok(false);
         };
@@ -940,7 +942,8 @@ impl<'s> Check<'s> {
         if self.class_of(type_)? != crate::conversion::class::TypeClass::GHOST {
             return Ok(false);
         }
-        let declared = self.state.declared_type(&self.work, former.mention())?;
+        let declared =
+            self.evaluating(|machine, work| machine.declared_type(work, former.mention()))?;
         let Value::FunctionType(closure) = self.weak_head(declared)? else {
             return Ok(false);
         };
@@ -1000,7 +1003,8 @@ impl<'s> Check<'s> {
         {
             return Ok(true);
         }
-        let type_ = self.state.declared_type(&self.work, former.mention())?;
+        let type_ =
+            self.evaluating(|machine, work| machine.declared_type(work, former.mention()))?;
         let Value::FunctionType(closure) = self.weak_head(type_)? else {
             return Ok(false);
         };

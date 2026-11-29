@@ -13,7 +13,7 @@
 use luminus_structures::natural;
 use luminus_terms::{Declaration, Known};
 
-use crate::check::Check;
+use crate::conversion::layer::Converting;
 use crate::value::{LiteralNode, Value};
 use crate::work::run::Wrong;
 use luminus_values::numbers::Layer;
@@ -30,7 +30,7 @@ pub(crate) struct Cancelled {
     pub(crate) dropped: bool,
 }
 
-impl<'s> Check<'s> {
+impl<'s> Converting<'s> {
     /// Whether a value is a number of the `Natural`: a closed one, or a
     /// closed number more than a value. O(1).
     pub(crate) fn is_natural_literal(&self, value: Value) -> bool {
@@ -121,7 +121,7 @@ impl<'s> Check<'s> {
         loop {
             self.state.step()?;
             let head = self.weak_head(value)?;
-            let layer = self.state.layer(&self.work, head);
+            let layer = self.evaluating(|machine, work| machine.layer(work, head));
             of = of.or(layer.of());
             match (layer.of(), layer.rest()) {
                 // No number: it is what the rest is more than.
@@ -153,7 +153,7 @@ impl<'s> Check<'s> {
         else {
             return None;
         };
-        let former = self.state.former_of(&self.work, node.global())?;
+        let former = self.evaluating(|machine, work| machine.former_of(work, node.global()))?;
         if !matches!(self.known_name(former), Some(Known::Integer { .. })) {
             return None;
         }

@@ -7,7 +7,7 @@
 //! whether a type needs a tag, once for each former. Space: the answer of
 //! each former.
 
-use crate::check::Check;
+use crate::conversion::layer::Converting;
 use crate::conversion::telescope::Telescope;
 use crate::conversion::unify::Equation;
 use crate::conversion::unify::Fit;
@@ -24,7 +24,7 @@ use crate::work::run::refusal;
 use luminus_terms::Class;
 use luminus_terms::Declaration;
 
-impl<'s> Check<'s> {
+impl<'s> Converting<'s> {
     /// The constructor of a `type` that a value of a type is of, where it
     /// is told by the type alone: the one it has where it can be built,
     /// or the one of several that fits by the unification of its indices
@@ -65,9 +65,7 @@ impl<'s> Check<'s> {
             let scrutinee = self.state.values().local(type_);
             let fits =
                 self.fit::<Refusal>(former, constructor, type_, scrutinee, Environment::EMPTY);
-            self.state
-                .values()
-                .restore(before, &mut self.conversion_memos);
+            self.refine_to(before);
             if fits?.is_some() {
                 if alone.is_some() {
                     return Ok(None);
@@ -116,15 +114,11 @@ impl<'s> Check<'s> {
             match self.unify_indices(whole, |_, local, value| defined.push((local, value))) {
                 Ok(Fit::Fits { left: of_value }) => left = of_value,
                 Ok(Fit::Never) => {
-                    self.state
-                        .values()
-                        .restore(before, &mut self.conversion_memos);
+                    self.refine_to(before);
                     return Ok(None);
                 }
                 Err(refusal) => {
-                    self.state
-                        .values()
-                        .restore(before, &mut self.conversion_memos);
+                    self.refine_to(before);
                     return Err(refusal.into());
                 }
             }
@@ -159,7 +153,8 @@ impl<'s> Check<'s> {
         if other.count() != given.count() {
             return Err(Wrong::ConstructorResult);
         }
-        let declared = self.state.declared_type(&self.work, former.mention())?;
+        let declared =
+            self.evaluating(|machine, work| machine.declared_type(work, former.mention()))?;
         let Value::FunctionType(closure) = self.weak_head(declared)? else {
             return Err(Wrong::FormerType);
         };
@@ -203,14 +198,14 @@ impl<'s> Check<'s> {
             return Ok(false);
         }
         let key = (former.source(), former.member());
-        if self.limits.tuning.shortcuts.kept
+        if self.limits().tuning.shortcuts.kept
             && let Some(known) = self.conversion_memos.tags.get(&key)
         {
             return Ok(*known);
         }
         let mention = self.state.by_rule(former)?;
         let parameters = self.state.parameters(&self.work, former)?;
-        let declared = self.state.declared_type(&self.work, mention)?;
+        let declared = self.evaluating(|machine, work| machine.declared_type(work, mention))?;
         let indexed = match self.weak_head(declared)? {
             Value::FunctionType(closure) => {
                 let mut telescope = self.telescope_of(closure)?;
@@ -240,9 +235,7 @@ impl<'s> Check<'s> {
                 let left = node.at(self.state.region()[left].arguments());
                 let equations = self.index_equations(left, other.type_)?;
                 let fit = self.unify_indices(equations, |_, _, _| {})?;
-                self.state
-                    .values()
-                    .restore(before, &mut self.conversion_memos);
+                self.refine_to(before);
                 if let Fit::Fits { .. } = fit {
                     meet = true;
                     break 'pairs;
@@ -266,7 +259,7 @@ impl<'s> Check<'s> {
         if given.count() < parameters {
             return Err(Wrong::FieldCount);
         }
-        let declared = self.state.declared_type(&self.work, constructor)?;
+        let declared = self.evaluating(|machine, work| machine.declared_type(work, constructor))?;
         let telescope = match self.weak_head(declared)? {
             Value::FunctionType(closure) => {
                 let mut telescope = self.telescope_of(closure)?;

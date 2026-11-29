@@ -52,10 +52,11 @@
 //! bound, and one for each field a path names.
 
 use super::{Analysis, At, Entered, Match, Paths, Rule, Using};
-use crate::check::Check;
 use crate::conversion::class::Held;
+use crate::count::layer::Counting;
 use crate::count::log::{Event, Fault, SubjectKind};
 use crate::value::{Local, Origin, Value};
+use crate::work::layer::Nesting;
 use crate::work::run::FaultKind;
 use crate::work::run::Spot;
 use crate::work::run::Wrong;
@@ -292,7 +293,7 @@ impl Uses {
 impl<'s> Analysis<'s> for Uses {
     fn left(
         &mut self,
-        check: &mut Check<'s>,
+        check: &mut Counting<'s>,
         paths: &Paths,
         _events: &[Event],
         entered: Entered,
@@ -315,7 +316,7 @@ impl<'s> Analysis<'s> for Uses {
 
     fn bound(
         &mut self,
-        _check: &mut Check<'s>,
+        _check: &mut Counting<'s>,
         paths: &Paths,
         events: &[Event],
         index: usize,
@@ -342,7 +343,7 @@ impl<'s> Analysis<'s> for Uses {
 
     fn used(
         &mut self,
-        check: &mut Check<'s>,
+        check: &mut Counting<'s>,
         paths: &Paths,
         events: &[Event],
         using: &Using,
@@ -361,7 +362,7 @@ impl<'s> Analysis<'s> for Uses {
             held = check.held(mark, type_, held)?;
         }
         let path: Vec<u32> = using.parts.iter().map(|part| part.0).collect();
-        let fault = |check: &mut Check<'s>, kind, other| {
+        let fault = |check: &mut Counting<'s>, kind, other| {
             check.count.faults.push(Fault {
                 kind,
                 local: Some(local),
@@ -457,14 +458,14 @@ impl<'s> Analysis<'s> for Uses {
     /// slot. O(the tokens squared, and the parts of each).
     fn looked(
         &mut self,
-        check: &mut Check<'s>,
+        check: &mut Counting<'s>,
         paths: &Paths,
         tokens: &[Option<Using>],
         runs: bool,
         place: Spot,
     ) -> Rule<()> {
         let mut nodes: Vec<(u32, Local, Vec<u32>)> = Vec::with_capacity(tokens.len());
-        let fault = |check: &mut Check<'s>, kind, local, path: &[u32], other| {
+        let fault = |check: &mut Counting<'s>, kind, local, path: &[u32], other| {
             check.count.faults.push(Fault {
                 kind,
                 local,
@@ -534,7 +535,7 @@ impl<'s> Analysis<'s> for Uses {
         self.functions.push(self.bound.len());
     }
 
-    fn function_ends(&mut self, check: &mut Check<'s>, paths: &Paths, place: Spot) -> Rule<()> {
+    fn function_ends(&mut self, check: &mut Counting<'s>, paths: &Paths, place: Spot) -> Rule<()> {
         let bound = self.functions.pop().ok_or(Wrong::Malformed)?;
         self.close(check, paths, bound, place)
     }
@@ -550,7 +551,7 @@ impl<'s> Analysis<'s> for Uses {
         });
     }
 
-    fn branch_ends(&mut self, check: &mut Check<'s>, paths: &Paths, place: Spot) -> Rule<()> {
+    fn branch_ends(&mut self, check: &mut Counting<'s>, paths: &Paths, place: Spot) -> Rule<()> {
         self.given_back_ends(check, paths, place)?;
         self.branch_ended(check, paths, place)
     }
@@ -575,7 +576,7 @@ impl<'s> Analysis<'s> for Uses {
 
     fn event(
         &mut self,
-        _check: &mut Check<'s>,
+        _check: &mut Counting<'s>,
         _paths: &Paths,
         events: &[Event],
         index: usize,
@@ -599,7 +600,7 @@ impl Uses {
     /// branch filled on its own.
     fn given_back_ends<'s>(
         &mut self,
-        check: &mut Check<'s>,
+        check: &mut Counting<'s>,
         paths: &Paths,
         place: Spot,
     ) -> Rule<()> {
@@ -636,7 +637,12 @@ impl Uses {
 
     /// The end of a branch: the locals it bound are checked, and the
     /// slots it filled are counted for its `match` and emptied.
-    fn branch_ended<'s>(&mut self, check: &mut Check<'s>, paths: &Paths, place: Spot) -> Rule<()> {
+    fn branch_ended<'s>(
+        &mut self,
+        check: &mut Counting<'s>,
+        paths: &Paths,
+        place: Spot,
+    ) -> Rule<()> {
         let (bound, trail, binders) = {
             let branches = self.branches.last().ok_or(Wrong::Malformed)?;
             (branches.bound, branches.trail, branches.binders)
@@ -716,7 +722,7 @@ impl Uses {
     /// filled, and the fields of each such record).
     fn whole_by_fields<'s>(
         &mut self,
-        check: &mut Check<'s>,
+        check: &mut Counting<'s>,
         paths: &Paths,
         filled: Vec<u32>,
         binders: usize,
@@ -779,7 +785,7 @@ impl Uses {
     /// once was used, unless control never reaches the end.
     fn close<'s>(
         &mut self,
-        check: &mut Check<'s>,
+        check: &mut Counting<'s>,
         paths: &Paths,
         bound: usize,
         end: Spot,
@@ -819,7 +825,7 @@ impl Uses {
     /// value used whole, and the fields of a record used by its fields.
     fn unused<'s>(
         &self,
-        check: &mut Check<'s>,
+        check: &mut Counting<'s>,
         node: u32,
         type_: Value,
         value: Value,
@@ -841,7 +847,8 @@ impl Uses {
             };
             let mark = check.next_binder(telescope)?.mark;
             let field_type = check.parameter(telescope)?;
-            let projected = check.state.project(&check.work, value, field)?;
+            let projected =
+                check.evaluating(|machine, work| machine.project(work, value, field))?;
             check.give(telescope, projected)?;
             let field_held = check.held(mark, field_type, held)?;
             if !field_held.once() {
@@ -861,7 +868,7 @@ impl Uses {
     }
 }
 
-impl<'s> Check<'s> {
+impl<'s> Counting<'s> {
     /// Whether a record has a field used once other than one field.
     fn leaves_a_part(&mut self, whole: Value, read: u32) -> Rule<bool> {
         let Some(mut record) = self.record(whole)? else {

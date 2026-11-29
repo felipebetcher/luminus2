@@ -66,14 +66,15 @@ use luminus_structures::{Integer, natural};
 use luminus_terms::arithmetic::Form;
 use luminus_terms::{Class, Declaration, Kind, Known, Table};
 
-use crate::check::Check;
 use crate::conversion::built::Built;
 use crate::conversion::class::Answer;
+use crate::conversion::layer::Converting;
 use crate::conversion::layout_node::{LayoutField, LayoutNode, ScalarField, ScalarKind, flag};
 use crate::conversion::numbers::Numeric;
 use crate::conversion::reading::{Relation, StandsFor};
 use crate::conversion::telescope::Telescope;
 use crate::value::{Arguments, Elimination, Global, LiteralNode, Rigid, RigidNode, Value};
+use crate::work::layer::Nesting;
 use crate::work::run::{Refusal, Wrong};
 
 /// Where the layout of a type of several constructors keeps its tag.
@@ -296,7 +297,7 @@ impl Niche {
     }
 }
 
-impl<'s> Check<'s> {
+impl<'s> Converting<'s> {
     /// Whether the type of a call of `layout` has a layout: none for any
     /// other value. The checker asks it of the some-type a cell is at
     /// (`language/memory.md`, A local with an address). O(the layout).
@@ -430,16 +431,17 @@ impl<'s> Check<'s> {
     fn layout_at(&mut self, words: Words, type_: Value) -> Result<Value, Wrong> {
         let function = Value::Rigid(self.state.rigid_member(words.call.mention()));
         let arguments = self.state.run_of(&[type_]);
-        Ok(self
-            .state
-            .eliminate_value(&self.work, function, Elimination::Apply(arguments))?)
+        Ok(self.evaluating(|machine, work| {
+            machine.eliminate_value(work, function, Elimination::Apply(arguments))
+        })?)
     }
 
     /// `Layout`, the kind of a scalar, its flag and the `Natural`, read
     /// off the type of `layout` and the fields of `.Scalar`, which
     /// `known.rs` checked.
     pub(crate) fn layout_words(&mut self, call: RigidNode) -> Result<Option<Words>, Wrong> {
-        let declared = self.state.declared_type(&self.work, call.mention())?;
+        let declared =
+            self.evaluating(|machine, work| machine.declared_type(work, call.mention()))?;
         let Value::FunctionType(closure) = self.weak_head(declared)? else {
             return Ok(None);
         };
@@ -531,12 +533,9 @@ impl<'s> Check<'s> {
     ) -> Result<Laid, Wrong> {
         let kind = match kind {
             ScalarKind::Number { signed } => {
-                let signed = self.state.constructed(
-                    &self.work,
-                    words.flag,
-                    flag(signed),
-                    Arguments::NONE,
-                )?;
+                let signed = self.evaluating(|machine, work| {
+                    machine.constructed(work, words.flag, flag(signed), Arguments::NONE)
+                })?;
                 ScalarKind::Number { signed }
             }
             ScalarKind::Byte {} => ScalarKind::Byte {},
@@ -689,9 +688,9 @@ impl<'s> Check<'s> {
         let mention = self.state.region()[lanes].mention();
         let constructors = self.state.constructor_mentions(&self.work, mention).len();
         for number in 0..constructors {
-            let value = self
-                .state
-                .constructed(&self.work, lanes, number, Arguments::NONE)?;
+            let value = self.evaluating(|machine, work| {
+                machine.constructed(work, lanes, number, Arguments::NONE)
+            })?;
             if self.counted(count, value)? == Some(wanted) {
                 return Ok(Some(value));
             }
@@ -733,7 +732,7 @@ impl<'s> Check<'s> {
     ) -> Result<Value, Wrong> {
         let count = self.companion(node.global(), count)?;
         let mention = self.state.unsited(count, node.mention().reading())?;
-        Ok(self.state.member(&self.work, mention)?)
+        Ok(self.evaluating(|machine, work| machine.member(work, mention))?)
     }
 
     /// The type of the member `count` is, a function of the lanes.
@@ -744,7 +743,7 @@ impl<'s> Check<'s> {
         let crate::value::Head::Definition(mention) = self.state.region()[neutral].head() else {
             return Err(Wrong::Malformed);
         };
-        Ok(self.state.declared_type(&self.work, mention)?)
+        Ok(self.evaluating(|machine, work| machine.declared_type(work, mention))?)
     }
 
     /// The count `count` computes of lanes, where it is a closed number.
@@ -771,15 +770,13 @@ impl<'s> Check<'s> {
         let width = self.weak_argument(node, 1)?;
         let lanes = self.weak_argument(node, 2)?;
         let Some(sign) = self
-            .state
-            .constructor_of(&self.work, sign)?
+            .evaluating(|machine, work| machine.constructor_of(work, sign))?
             .and_then(|(_, number)| crate::enumerations::Sign::of_number(number))
         else {
             return Ok(Err(sign));
         };
         let Some(width) = self
-            .state
-            .constructor_of(&self.work, width)?
+            .evaluating(|machine, work| machine.constructor_of(work, width))?
             .and_then(|(_, number)| crate::enumerations::Width::of_number(number))
         else {
             return Ok(Err(width));
@@ -920,7 +917,8 @@ impl<'s> Check<'s> {
                     }
                     (Table::Float, 1) => {
                         let precision = self.weak_head(argument(self, 0)?)?;
-                        let read = self.state.constructor_of(&self.work, precision)?;
+                        let read = self
+                            .evaluating(|machine, work| machine.constructor_of(work, precision))?;
                         let Some(precision) = read.and_then(|(_, number)| {
                             crate::enumerations::Precision::of_number(number)
                         }) else {
@@ -1242,7 +1240,7 @@ impl<'s> Check<'s> {
         values: &mut [Option<Values>],
     ) -> Result<bool, Wrong> {
         let field_of = |check: &mut Self, side: Value| -> Result<_, Wrong> {
-            let side = check.state.force(&check.work, side)?;
+            let side = check.evaluating(|machine, work| machine.force(work, side))?;
             Ok(variables.iter().position(|&variable| variable == side))
         };
         if let Some(relation) = self.relation(fact)? {
@@ -1320,7 +1318,9 @@ impl<'s> Check<'s> {
 
     /// The number of a literal of a fixed integer type at or above zero.
     fn word_number(&mut self, value: Value) -> Result<Option<i128>, Wrong> {
-        let Value::Literal(literal) = self.state.force(&self.work, value)? else {
+        let Value::Literal(literal) =
+            self.evaluating(|machine, work| machine.force(work, value))?
+        else {
             return Ok(None);
         };
         let LiteralNode::Word {
@@ -1339,7 +1339,7 @@ impl<'s> Check<'s> {
     /// its fields read as they are declared.
     fn declared_former(&mut self, global: Global) -> Result<RigidNode, Wrong> {
         let mention = self.state.by_rule(global)?;
-        let declared = self.state.declared_type(&self.work, mention)?;
+        let declared = self.evaluating(|machine, work| machine.declared_type(work, mention))?;
         let arguments = match self.weak_head(declared)? {
             Value::FunctionType(closure) => {
                 let mut telescope = self.telescope_of(closure)?;
@@ -1570,7 +1570,7 @@ fn shaped<K: PartialEq>(shapes: &[&[K]], kind: K) -> Option<(usize, u32)> {
     })
 }
 
-impl<'s> Check<'s> {
+impl<'s> Converting<'s> {
     /// The member `layout` the block states it read (`Stating::Layout`),
     /// as the call of no type; none where it states none.
     ///

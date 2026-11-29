@@ -34,7 +34,6 @@
 //! walks.
 
 use luminus_diagnostics::{Code, Message};
-use luminus_rules::Check;
 use luminus_rules::{Fresh, Local, Value};
 use luminus_syntax::{Node, Token};
 
@@ -120,7 +119,9 @@ fn made<'s>(
     let cell = role(check, node, Role::FrameCell)?;
     let write = role(check, node, Role::Write)?;
     let cell_call = move |check: &mut Elaborator<'s>| {
-        let typed = Check::part_apart(check, |check| Ok::<_, Stop>(check.written_typed(held)?))?;
+        let typed = luminus_rules::Typing::part_apart(check, |check| {
+            Ok::<_, Stop>(check.written_typed(held)?)
+        })?;
         let cell = cell.clone_walked(check)?;
         call_written(
             check,
@@ -131,10 +132,10 @@ fn made<'s>(
     };
     let write_call = move |check: &mut Elaborator<'s>, at: Local, initial: Value| {
         let write = write.clone_walked(check)?;
-        let address = Check::part_apart(check, |check| {
+        let address = luminus_rules::Typing::part_apart(check, |check| {
             Ok::<_, Stop>(check.variable(Fresh::NEW, at)?)
         })?;
-        let given = Check::part_apart(check, |check| {
+        let given = luminus_rules::Typing::part_apart(check, |check| {
             let given = check.written_typed(initial)?;
             if packed {
                 let expected = check.as_type(held)?;
@@ -355,10 +356,10 @@ pub(crate) fn ended_at<'s>(
         let end = role(check, node, Role::EndCell)?;
         let mut walk = move |check: &mut Elaborator<'s>| {
             let end = end.clone_walked(check)?;
-            let address = Check::part_apart(check, |check| {
+            let address = luminus_rules::Typing::part_apart(check, |check| {
                 Ok::<_, Stop>(check.variable(Fresh::NEW, at)?)
             })?;
-            let mark = Check::part_apart(check, |check| {
+            let mark = luminus_rules::Typing::part_apart(check, |check| {
                 Ok::<_, Stop>(check.variable(Fresh::NEW, cell.mark)?)
             })?;
             call_written(

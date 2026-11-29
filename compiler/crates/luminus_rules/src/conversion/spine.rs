@@ -68,8 +68,9 @@
 //! level cost their depth, with a rule in force on the head or none.
 //! Space: the nodes, and an answer for each level marked.
 
-use crate::check::Check;
+use crate::conversion::layer::Converting;
 use crate::value::{Arguments, Elimination, Head, Mention, Neutral, ReadingStart, Since, Value};
+use crate::work::layer::Nesting;
 use crate::work::run::Wrong;
 
 /// The nodes of the spine of a neutral, from the lowest, which holds the
@@ -137,7 +138,7 @@ pub(crate) struct DefinitionCalled {
     pub(crate) arguments: Arguments,
 }
 
-impl<'s> Check<'s> {
+impl<'s> Converting<'s> {
     /// The call of a definition at the bottom of a spine, where there is
     /// one. O(1): it is the node above the lowest.
     pub(crate) fn definition_called(&self, spine: &Spine) -> Option<DefinitionCalled> {
@@ -191,7 +192,9 @@ impl<'s> Check<'s> {
         }
         for &node in &spine.nodes[below.min(spine.nodes.len())..] {
             if let Some(elimination) = self.state.region()[node].elimination() {
-                value = self.state.eliminate_value(&self.work, value, elimination)?;
+                value = self.evaluating(|machine, work| {
+                    machine.eliminate_value(work, value, elimination)
+                })?;
             }
         }
         Ok(value)
@@ -220,7 +223,7 @@ impl<'s> Check<'s> {
     }
 }
 
-impl<'s> Check<'s> {
+impl<'s> Converting<'s> {
     /// Keeps that a neutral is whole, with what was read since `start`
     /// (the top of the module): its caller found no step that opens it
     /// and asked the rules of it. Every level under it is whole with it
@@ -230,14 +233,14 @@ impl<'s> Check<'s> {
         let whole = !matches!(self.state.region()[neutral].head(), Head::Cast(_));
         let mut at = Some(neutral);
         while let Some(here) = at {
-            if here != neutral && self.state.waits(&self.work, here, true) {
+            if here != neutral && self.evaluating(|machine, work| machine.waits(work, here, true)) {
                 break;
             }
-            self.state.keep_waiting(&self.work, here, start, true);
+            self.evaluating(|machine, work| machine.keep_waiting(work, here, start, true));
             at = self.state.region()[here].of().filter(|_| whole);
         }
     }
 }
 
 /// A step of a rule that compares, over a spine.
-type Step<'s> = fn(&mut Check<'s>, &Spine) -> Result<Option<Stepped>, Wrong>;
+type Step<'s> = fn(&mut Converting<'s>, &Spine) -> Result<Option<Stepped>, Wrong>;

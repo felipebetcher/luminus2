@@ -6,8 +6,8 @@
 //! Time: O(1) for each step beside the comparisons it asks. Space: the
 //! parts held.
 
-use crate::check::Check;
 use crate::conversion::telescope::Telescope;
+use crate::typing::layer::Typing;
 use crate::typing::parts::PartAt;
 use crate::typing::parts::PartStep;
 use crate::typing::parts::Parts;
@@ -54,7 +54,7 @@ impl Parts for Cast {
         }
     }
 
-    fn reads<'s>(&self, _check: &mut Check<'s>, _part: &Typed) -> Rule<()> {
+    fn reads<'s>(&self, _check: &mut Typing<'s>, _part: &Typed) -> Rule<()> {
         Ok(())
     }
 
@@ -64,7 +64,7 @@ impl Parts for Cast {
     /// equality, and the unknown a type waits on.
     fn taken<'s>(
         self: Box<Self>,
-        check: &mut Check<'s>,
+        check: &mut Typing<'s>,
         part: Typed,
         (): (),
     ) -> Rule<PartStep<Self>> {
@@ -157,7 +157,7 @@ impl Parts for Ap {
         }
     }
 
-    fn reads<'s>(&self, _check: &mut Check<'s>, _part: &Typed) -> Rule<()> {
+    fn reads<'s>(&self, _check: &mut Typing<'s>, _part: &Typed) -> Rule<()> {
         Ok(())
     }
 
@@ -167,7 +167,7 @@ impl Parts for Ap {
     /// `Mismatch`, and the unknown a type waits on.
     fn taken<'s>(
         self: Box<Self>,
-        check: &mut Check<'s>,
+        check: &mut Typing<'s>,
         part: Typed,
         (): (),
     ) -> Rule<PartStep<Self>> {
@@ -236,7 +236,7 @@ impl Parts for Ap {
                 let applied = check.value(&parts[0])?;
                 let mut at = |value| {
                     let given = check.values(&[value]);
-                    check.state.applied(&check.work, applied, given)
+                    check.evaluating(|machine, work| machine.applied(work, applied, given))
                 };
                 let (at_one, at_other) = (at(one)?, at(other)?);
                 let type_ = check.equal_at(equality.former, sort, at_one, at_other);
@@ -278,7 +278,7 @@ pub enum ApPart {
     Proof,
 }
 
-impl<'s> Check<'s> {
+impl<'s> Typing<'s> {
     /// The rule of a `cast`: `from` and `to` are types, the proof is of
     /// an `Equal` of the two, and the value is of `from`. The cast is of
     /// `to`. The three first stand where nothing is counted, and the

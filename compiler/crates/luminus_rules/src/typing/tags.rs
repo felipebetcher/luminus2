@@ -30,8 +30,8 @@
 
 use luminus_terms::{Primitive, Read};
 
-use crate::check::Check;
 use crate::conversion::layout::TagBytes;
+use crate::typing::layer::Typing;
 use crate::typing::parts::{PartAt, PartStep, Parts};
 use crate::typing::typed::Typed;
 use crate::value::Value;
@@ -39,7 +39,7 @@ use crate::work::builder::Fresh;
 use crate::work::run::Rule;
 use crate::work::run::Wrong;
 
-impl<'s> Check<'s> {
+impl<'s> Typing<'s> {
     /// The rule of the value in a cell read for its tag: it asks the type
     /// it states, the token it looks at, then the value (`Tag`). O(1).
     pub fn tag(&mut self, node: Fresh) -> PartStep<Tag> {
@@ -125,7 +125,7 @@ impl Parts for Tag {
         }
     }
 
-    fn reads<'s>(&self, _check: &mut Check<'s>, _part: &Typed) -> Rule<()> {
+    fn reads<'s>(&self, _check: &mut Typing<'s>, _part: &Typed) -> Rule<()> {
         Ok(())
     }
 
@@ -136,7 +136,7 @@ impl Parts for Tag {
     /// what comparing the value with its content refuses.
     fn taken<'s>(
         mut self: Box<Self>,
-        check: &mut Check<'s>,
+        check: &mut Typing<'s>,
         part: Typed,
         (): (),
     ) -> Rule<PartStep<Self>> {

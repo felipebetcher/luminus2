@@ -42,9 +42,10 @@
 
 use luminus_terms::Unknown;
 
-use crate::check::Check;
+use crate::conversion::layer::Aside;
 use crate::conversion::undecided::Comparison;
 use crate::conversion::undecided::Conversion;
+use crate::typing::layer::Typing;
 use crate::typing::waiting::Compared;
 use crate::typing::waiting::Fitted;
 use crate::value::Value;
@@ -157,15 +158,16 @@ pub struct Unmet {
     pub reason: Wrong,
 }
 
-impl<'s> Check<'s> {
+impl<'s> Typing<'s> {
     /// Owes a comparison, whose pairs left blocked first wait on
     /// `waits_on`. O(1).
     pub(crate) fn owe(&mut self, comparison: Comparison, waits_on: Option<Unknown>) -> Owed {
+        let spot = self.standing;
         let owing = &mut self.owing;
         let index = u32::try_from(owing.rows.len()).unwrap_or(u32::MAX);
         owing.rows.push(Row {
             comparison,
-            spot: self.standing,
+            spot,
             owed: true,
         });
         Owed {
@@ -189,7 +191,7 @@ impl<'s> Check<'s> {
 
     /// Discharges a row: conversion found the comparison equal. O(1).
     pub(crate) fn discharge(&mut self, index: u32) {
-        let attempts = self.attempts;
+        let attempts = self.attempts();
         let owing = &mut self.owing;
         if let Some(row) = owing.rows.get_mut(index as usize)
             && row.owed

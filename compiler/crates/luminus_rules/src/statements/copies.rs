@@ -54,12 +54,12 @@
 
 use luminus_terms::{Class, Declaration, Form, Kind, Kinded, Primitive, SequenceStatement, Term};
 
-use crate::check::Check;
 use crate::conversion::class::Held;
 use crate::conversion::undecided::Conversion;
 use crate::count::log::StuckAt;
 use crate::count::replay::compiled::Copy;
 use crate::count::replay::compiled::Demanded;
+use crate::statements::check::Check;
 use crate::statements::crossing::Prototype;
 use crate::value::{ClosureNode, Environment, Instance, Mention, RigidNode, Value};
 use crate::work::run::CopyStopped;
@@ -343,7 +343,7 @@ impl<'s> Check<'s> {
         let mut declared = self.telescope_of(closure)?;
         // The declared type, given what the body's binders are given: its
         // result at the copy.
-        let stated = self.state.declared_type(&self.work, copy.mention)?;
+        let stated = self.evaluating(|machine, work| machine.declared_type(work, copy.mention))?;
         let Value::FunctionType(stated) = self.weak_head(stated)? else {
             return Err(Wrong::Malformed.into());
         };
@@ -399,7 +399,7 @@ impl<'s> Check<'s> {
         };
         let mut parts = vec![Part2 {
             term: inside,
-            environment: Self::inside(&telescope),
+            environment: crate::conversion::layer::Converting::inside(&telescope),
         }];
         while let Some(part) = parts.pop() {
             if let Some(fails) =
@@ -609,7 +609,7 @@ impl<'s> Check<'s> {
         };
         parts.push(Part2 {
             term: body,
-            environment: Self::inside(&telescope),
+            environment: crate::conversion::layer::Converting::inside(&telescope),
         });
         Ok(None)
     }
@@ -638,14 +638,12 @@ impl<'s> Check<'s> {
             parts.push(at(function));
         }
         let head = self
-            .state
-            .evaluate(&self.work, instance, function, environment)?;
+            .evaluating(|machine, work| machine.evaluate(work, instance, function, environment))?;
         let mut values = Vec::with_capacity(arguments.len());
         for &argument in arguments {
-            values.push(
-                self.state
-                    .argument(&self.work, instance, argument, environment)?,
-            );
+            values.push(self.evaluating(|machine, work| {
+                machine.argument(work, instance, argument, environment)
+            })?);
         }
         let mention = self
             .definition_named(head)?
@@ -657,7 +655,9 @@ impl<'s> Check<'s> {
             Value::Function(closure) => Some(self.telescope_of(closure)?),
             other => {
                 let type_ = match mention {
-                    Some(mention) => Some(self.state.declared_type(&self.work, mention)?),
+                    Some(mention) => {
+                        Some(self.evaluating(|machine, work| machine.declared_type(work, mention))?)
+                    }
                     None => self.type_of_waiting(other)?,
                 };
                 match type_ {
@@ -683,11 +683,9 @@ impl<'s> Check<'s> {
             // A call of a function the checker runs is a constant.
             Some(Kind::Checked) => {
                 let arguments = self.state.run_of(&values);
-                let call = self.state.eliminate_value(
-                    &self.work,
-                    head,
-                    crate::value::Elimination::Apply(arguments),
-                )?;
+                let call = self.evaluating(|machine, work| {
+                    machine.eliminate_value(work, head, crate::value::Elimination::Apply(arguments))
+                })?;
                 return Ok(self.stuck_at(call, None)?.map(CopyFails::Stuck));
             }
             // A call of an erased or a tracked function is no code.
@@ -739,7 +737,7 @@ impl<'s> Check<'s> {
         variadic: Option<u32>,
         crossed: &mut Vec<Crossed>,
     ) -> Result<Option<CopyFails>, Refusal> {
-        let type_ = self.state.declared_type(&self.work, mention)?;
+        let type_ = self.evaluating(|machine, work| machine.declared_type(work, mention))?;
         let Value::FunctionType(closure) = self.weak_head(type_)? else {
             return Ok(None);
         };
@@ -799,8 +797,7 @@ impl<'s> Check<'s> {
             environment,
         });
         let value = self
-            .state
-            .evaluate(&self.work, instance, scrutinee, environment)?;
+            .evaluating(|machine, work| machine.evaluate(work, instance, scrutinee, environment))?;
         let value = self.weak_head(value)?;
         if let Value::Local(local) = value
             && erased.contains(&local)
@@ -808,28 +805,36 @@ impl<'s> Check<'s> {
         {
             return Ok(Some(CopyFails::Erases));
         }
-        if let Some((number, arguments)) = self.state.taken(&self.work, value)? {
+        if let Some((number, arguments)) =
+            self.evaluating(|machine, work| machine.taken(work, value))?
+        {
             let arm = arms
                 .iter()
                 .find(|(arm, _)| *arm == number)
                 .map(|(_, branch)| *branch)
                 .or(default);
             if let Some(branch) = arm {
-                let form = self.state.branch_form(&self.work, instance, branch);
-                let fields = (form.names.len() - form.hypotheses.len()) as u32;
-                let parameters = arguments
-                    .count()
-                    .checked_sub(fields)
-                    .ok_or(Wrong::Malformed)?;
-                let inside = self.state.under_names(
-                    &self.work,
-                    instance,
-                    environment,
-                    arguments.start() + parameters,
-                    form,
-                )?;
+                let (inside, body) = self.evaluating(|machine, work| {
+                    let form = machine.branch_form(work, instance, branch);
+                    let fields = (form.names.len() - form.hypotheses.len()) as u32;
+                    let parameters = arguments
+                        .count()
+                        .checked_sub(fields)
+                        .ok_or(Wrong::Malformed)?;
+                    let body = form.body;
+                    Ok::<_, Wrong>((
+                        machine.under_names(
+                            work,
+                            instance,
+                            environment,
+                            arguments.start() + parameters,
+                            form,
+                        )?,
+                        body,
+                    ))
+                })?;
                 parts.push(Part2 {
-                    term: form.body,
+                    term: body,
                     environment: inside,
                 });
             }
@@ -929,8 +934,12 @@ impl<'s> Check<'s> {
                     constant,
                     value,
                 } => {
-                    let type_ = self.state.evaluate(&self.work, instance, type_, inside)?;
-                    let bound = self.state.argument(&self.work, instance, value, inside)?;
+                    let type_ = self.evaluating(|machine, work| {
+                        machine.evaluate(work, instance, type_, inside)
+                    })?;
+                    let bound = self.evaluating(|machine, work| {
+                        machine.argument(work, instance, value, inside)
+                    })?;
                     if constant {
                         if let Some(stuck) = self.stuck_at(bound, Some(type_))? {
                             return Ok(Some(CopyFails::Stuck(stuck)));
@@ -949,9 +958,12 @@ impl<'s> Check<'s> {
                 }
                 Statement::Open { value, names } => {
                     parts.push(here(value));
-                    let opened = self.state.argument(&self.work, instance, value, inside)?;
+                    let opened = self.evaluating(|machine, work| {
+                        machine.argument(work, instance, value, inside)
+                    })?;
                     for field in 0..names {
-                        let projected = self.state.project(&self.work, opened, field)?;
+                        let projected =
+                            self.evaluating(|machine, work| machine.project(work, opened, field))?;
                         self.state.values().give(start + given + field, projected);
                     }
                     given += names;
@@ -964,10 +976,12 @@ impl<'s> Check<'s> {
                 } => {
                     let (arms, default) = others.next().ok_or(Wrong::Malformed)?;
                     parts.push(here(value));
-                    let taken = self.state.evaluate(&self.work, instance, value, inside)?;
+                    let taken = self.evaluating(|machine, work| {
+                        machine.evaluate(work, instance, value, inside)
+                    })?;
                     let taken = self.weak_head(taken)?;
                     let fields = names - hypotheses;
-                    match self.state.taken(&self.work, taken)? {
+                    match self.evaluating(|machine, work| machine.taken(work, taken))? {
                         Some((number, arguments)) if number == constructor => {
                             let parameters = arguments
                                 .count()
@@ -995,21 +1009,27 @@ impl<'s> Check<'s> {
                                 .map(|(_, branch)| *branch)
                                 .or(*default)
                                 .ok_or(Wrong::Malformed)?;
-                            let form = self.state.branch_form(&self.work, instance, arm);
-                            let fields = (form.names.len() - form.hypotheses.len()) as u32;
-                            let parameters = arguments
-                                .count()
-                                .checked_sub(fields)
-                                .ok_or(Wrong::Malformed)?;
-                            let environment = self.state.under_names(
-                                &self.work,
-                                instance,
-                                inside,
-                                arguments.start() + parameters,
-                                form,
-                            )?;
+                            let (environment, body) = self.evaluating(|machine, work| {
+                                let form = machine.branch_form(work, instance, arm);
+                                let fields = (form.names.len() - form.hypotheses.len()) as u32;
+                                let parameters = arguments
+                                    .count()
+                                    .checked_sub(fields)
+                                    .ok_or(Wrong::Malformed)?;
+                                let body = form.body;
+                                Ok::<_, Wrong>((
+                                    machine.under_names(
+                                        work,
+                                        instance,
+                                        inside,
+                                        arguments.start() + parameters,
+                                        form,
+                                    )?,
+                                    body,
+                                ))
+                            })?;
                             parts.push(Part2 {
-                                term: form.body,
+                                term: body,
                                 environment,
                             });
                             return Ok(None);
@@ -1050,7 +1070,9 @@ impl<'s> Check<'s> {
                     }
                 }
                 Statement::Join { type_, value, rest } => {
-                    let type_ = self.state.evaluate(&self.work, instance, type_, inside)?;
+                    let type_ = self.evaluating(|machine, work| {
+                        machine.evaluate(work, instance, type_, inside)
+                    })?;
                     let join = self.state.values().local(type_);
                     self.state.values().give(start + given, join);
                     given += 1;

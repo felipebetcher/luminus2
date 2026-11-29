@@ -5,7 +5,7 @@
 //! Time: O(1) for each binder beside what evaluating its type costs.
 //! Space: the values given.
 
-use crate::check::Check;
+use crate::conversion::layer::Converting;
 use crate::value::Arguments;
 use crate::value::Closure;
 use crate::value::Environment;
@@ -13,6 +13,7 @@ use crate::value::Frame;
 use crate::value::Global;
 use crate::value::RigidNode;
 use crate::value::Value;
+use crate::work::layer::Nesting;
 use crate::work::run::Refusal;
 use crate::work::run::Rule;
 use crate::work::run::Wrong;
@@ -21,7 +22,7 @@ use luminus_terms::Declaration;
 use luminus_terms::Kind;
 use luminus_terms::Kinded;
 
-impl<'s> Check<'s> {
+impl<'s> Converting<'s> {
     /// Why a value is not what a rule asks: it waits on the unknown at its
     /// head, or it is wrong.
     pub(crate) fn refuse(&self, value: Value, wrong: Wrong) -> Refusal {
@@ -281,9 +282,9 @@ impl<'s> Check<'s> {
         }
         let binder = self.next_binder(telescope)?;
         let instance = self.state.region()[telescope.closure].instance();
-        Ok(self
-            .state
-            .evaluate(&self.work, instance, binder.type_, Self::inside(telescope))?)
+        Ok(self.evaluating(|machine, work| {
+            machine.evaluate(work, instance, binder.type_, Self::inside(telescope))
+        })?)
     }
 
     /// Gives the next binder its value, which a rule found of its type: a
@@ -332,9 +333,9 @@ impl<'s> Check<'s> {
         let (_, _, Some(result)) = self.state.shape(&self.work, node)? else {
             return Err(Wrong::Malformed);
         };
-        let result =
-            self.state
-                .evaluate(&self.work, node.instance(), result, Self::inside(telescope))?;
+        let result = self.evaluating(|machine, work| {
+            machine.evaluate(work, node.instance(), result, Self::inside(telescope))
+        })?;
         match self.row_of(telescope) {
             Some(crate::value::RowNode::Pointwise {
                 former,
@@ -342,8 +343,8 @@ impl<'s> Check<'s> {
                 right,
             }) => {
                 let given = self.given(telescope);
-                let left = self.state.applied(&self.work, left, given)?;
-                let right = self.state.applied(&self.work, right, given)?;
+                let left = self.evaluating(|machine, work| machine.applied(work, left, given))?;
+                let right = self.evaluating(|machine, work| machine.applied(work, right, given))?;
                 Ok(self.equal_at(former, result, left, right))
             }
             _ => Ok(result),

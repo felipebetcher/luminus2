@@ -27,7 +27,7 @@
 //! value, kept in the memo; `constructors_built` reads the fields of one
 //! `type` again, each field's type from the memo. Space: the answers.
 
-use crate::check::Check;
+use crate::conversion::layer::Converting;
 use crate::conversion::walk::{Asked, Kept, Part, Property, Shape};
 use crate::value::{Mention, RigidNode, Value};
 use crate::work::run::Refusal;
@@ -59,11 +59,16 @@ impl<'s> Property<'s> for CanBeBuilt {
         Built::Yes
     }
 
-    fn cycle(&self, _: &mut Check<'s>, _: RigidNode) -> Built {
+    fn cycle(&self, _: &mut Converting<'s>, _: RigidNode) -> Built {
         Built::Never
     }
 
-    fn leaf(&mut self, check: &mut Check<'s>, type_: Value, shape: Shape) -> Rule<Option<Built>> {
+    fn leaf(
+        &mut self,
+        check: &mut Converting<'s>,
+        type_: Value,
+        shape: Shape,
+    ) -> Rule<Option<Built>> {
         Ok(match shape {
             Shape::Unknown(unknown) => return Err(Refusal::Stuck(unknown)),
             Shape::Sort | Shape::Function(_) | Shape::Row | Shape::Declared(..) => Some(Built::Yes),
@@ -125,7 +130,7 @@ impl<'s> Property<'s> for CanBeBuilt {
     }
 }
 
-impl<'s> Check<'s> {
+impl<'s> Converting<'s> {
     /// Whether a value of a type can be built.
     ///
     /// # Errors

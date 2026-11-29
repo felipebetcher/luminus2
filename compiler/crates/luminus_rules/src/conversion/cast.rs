@@ -48,11 +48,12 @@
 
 use luminus_terms::Declaration;
 
-use crate::check::Check;
+use crate::conversion::layer::Converting;
 use crate::conversion::spine::{Spine, Stepped};
 use crate::value::{
     Arguments, Cast, CastNode, Closure, Elimination, Head, Neutral, RigidNode, Value,
 };
+use crate::work::layer::Nesting;
 use crate::work::run::Wrong;
 
 type Answer<T> = Result<T, Wrong>;
@@ -70,7 +71,7 @@ enum Constructed {
 /// Two values to compare.
 type Pair = (Value, Value);
 
-impl<'s> Check<'s> {
+impl<'s> Converting<'s> {
     /// A value of the type `from` seen at the type `to`, where no proof
     /// is kept.
     pub(crate) fn cast_value(&mut self, from: Value, to: Value, value: Value) -> Value {
@@ -187,7 +188,7 @@ impl<'s> Check<'s> {
         let fields = self.state.values().reserve(from.count() as usize);
         for field in 0..from.count() {
             let (source, target) = (self.parameter(&from)?, self.parameter(&to)?);
-            let projected = self.state.project(&self.work, value, field)?;
+            let projected = self.evaluating(|machine, work| machine.project(work, value, field))?;
             let seen = self.cast_value(source, target, projected);
             self.give(&mut from, projected)?;
             self.give(&mut to, seen)?;
@@ -216,37 +217,39 @@ impl<'s> Check<'s> {
             return Ok(None);
         };
         let value = self.weak_head(value)?;
-        let (written, number) = match self.state.constructor_of(&self.work, value)? {
-            Some(found) => found,
-            // A record is read by eta, its constructor at its fields, as
-            // a tuple is: observational type theory takes a record as
-            // negative.
-            // Between two types that convert the cast is its value
-            // (Cast-Reflexivity), which `cast_alone` reads after this.
-            None if self.converts_as_it_stands(from_type, to_type)? => return Ok(None),
-            None => match self.record(from_type)? {
-                Some(record) if let Some(constructor) = record.constructor => {
-                    let (count, fields) = (record.parameters, record.fields());
-                    let given = constructor.arguments().unwrap_or(Arguments::NONE);
-                    let arguments = self.state.values().reserve((count + fields) as usize);
-                    for parameter in 0..count {
-                        let at = self.state.region().value(given.start() + parameter);
-                        self.state
-                            .values()
-                            .give(arguments.start() + parameter, at.ok_or(Wrong::Malformed)?);
+        let (written, number) =
+            match self.evaluating(|machine, work| machine.constructor_of(work, value))? {
+                Some(found) => found,
+                // A record is read by eta, its constructor at its fields, as
+                // a tuple is: observational type theory takes a record as
+                // negative.
+                // Between two types that convert the cast is its value
+                // (Cast-Reflexivity), which `cast_alone` reads after this.
+                None if self.converts_as_it_stands(from_type, to_type)? => return Ok(None),
+                None => match self.record(from_type)? {
+                    Some(record) if let Some(constructor) = record.constructor => {
+                        let (count, fields) = (record.parameters, record.fields());
+                        let given = constructor.arguments().unwrap_or(Arguments::NONE);
+                        let arguments = self.state.values().reserve((count + fields) as usize);
+                        for parameter in 0..count {
+                            let at = self.state.region().value(given.start() + parameter);
+                            self.state
+                                .values()
+                                .give(arguments.start() + parameter, at.ok_or(Wrong::Malformed)?);
+                        }
+                        for field in 0..fields {
+                            let projected = self
+                                .evaluating(|machine, work| machine.project(work, value, field))?;
+                            self.state
+                                .values()
+                                .give(arguments.start() + count + field, projected);
+                        }
+                        let arguments = (count + fields > 0).then_some(arguments);
+                        (RigidNode::new(constructor.mention(), arguments), 0)
                     }
-                    for field in 0..fields {
-                        let projected = self.state.project(&self.work, value, field)?;
-                        self.state
-                            .values()
-                            .give(arguments.start() + count + field, projected);
-                    }
-                    let arguments = (count + fields > 0).then_some(arguments);
-                    (RigidNode::new(constructor.mention(), arguments), 0)
-                }
-                _ => return Ok(None),
-            },
-        };
+                    _ => return Ok(None),
+                },
+            };
         let given = written.arguments().unwrap_or(Arguments::NONE);
         let seen_at = to.arguments().unwrap_or(Arguments::NONE);
         let number = number as usize;
@@ -289,7 +292,9 @@ impl<'s> Check<'s> {
         if seen_at.count() > parameters {
             let gives = match result {
                 Some(result) => result,
-                None => self.state.declared_type(&self.work, written.mention())?,
+                None => {
+                    self.evaluating(|machine, work| machine.declared_type(work, written.mention()))?
+                }
             };
             if !self.converts_as_it_stands(gives, to_type)? {
                 return Ok(
@@ -336,7 +341,7 @@ impl<'s> Check<'s> {
             self.state.values().give(back.start() + position, seen);
         }
         let (source, target) = (self.result(&from)?, self.result(&to)?);
-        let result = self.state.applied(&self.work, node.value(), back)?;
+        let result = self.evaluating(|machine, work| machine.applied(work, node.value(), back))?;
         Ok(Some(self.cast_value(source, target, result)))
     }
 

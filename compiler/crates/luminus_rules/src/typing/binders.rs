@@ -66,13 +66,13 @@
 use luminus_terms::Unknown;
 use luminus_terms::{Binder, Class, Default, Form, Kind, Kinded, Name, Read, Variable};
 
-use crate::check::Check;
 use crate::conversion::class::Held;
 use crate::conversion::level::Found;
 use crate::conversion::telescope::Telescope;
 use crate::count::action::FunctionMark;
 use crate::count::log::{Framed, Obligation};
 use crate::typing::forms::{BinderPart, DefaultPart};
+use crate::typing::layer::Typing;
 use crate::typing::termination::{AwaitedBody, AwaitedSignature};
 use crate::typing::typed::{Expected, Typed};
 use crate::typing::waiting::Compared;
@@ -111,11 +111,11 @@ pub trait Closing: crate::typing::waiting::sealed::Sealed + Sized {
     /// # Errors
     ///
     /// What the rule refuses of the whole.
-    fn closed<'s>(binders: Box<Binders<Self>>, check: &mut Check<'s>) -> Rule<Self::Closed>;
+    fn closed<'s>(binders: Box<Binders<Self>>, check: &mut Typing<'s>) -> Rule<Self::Closed>;
 
     /// A binder bound, for what the rule records of it beyond the
     /// telescope.
-    fn bound<'s>(&self, check: &mut Check<'s>, local: Value);
+    fn bound<'s>(&self, check: &mut Typing<'s>, local: Value);
 }
 
 /// The binders of a function type: what the function type states.
@@ -215,7 +215,7 @@ impl<E> Binders<E> {
 
 impl<'s, E: Closing> Binders<E> {
     /// The next binder, or the step after the last.
-    fn next(self: Box<Self>, check: &mut Check<'s>) -> Rule<BindersStep<E>> {
+    fn next(self: Box<Self>, check: &mut Typing<'s>) -> Rule<BindersStep<E>> {
         if self.position < self.count {
             check.work.stand_in(self.node, self.inside(self.position));
             return Ok(BindersStep::Binder(AskingBinder { binders: self }));
@@ -252,7 +252,7 @@ impl<'s, E: Closing> AskingBinder<E> {
     ///
     /// `Misplaced`, `NotAType`, `KeyOutOfPlace`, and what the class of
     /// the type refuses of the mark.
-    pub fn answer(self, check: &mut Check<'s>, part: BinderPart) -> Rule<AskingDefault<E>> {
+    pub fn answer(self, check: &mut Typing<'s>, part: BinderPart) -> Rule<AskingDefault<E>> {
         let mut binders = self.binders;
         binders.bound = None;
         check.take(&part.type_)?;
@@ -295,7 +295,7 @@ impl<'s, E: Closing> AskingDefault<E> {
     /// # Errors
     ///
     /// `Misplaced`, `Mismatch`, and the unknown the comparison waits on.
-    pub fn answer(self, check: &mut Check<'s>, default: DefaultPart) -> Rule<BindersStep<E>> {
+    pub fn answer(self, check: &mut Typing<'s>, default: DefaultPart) -> Rule<BindersStep<E>> {
         let type_ = check.asked_at(self.type_)?;
         match default {
             DefaultPart::Written => self.finished(check, Default::Written),
@@ -333,7 +333,7 @@ impl<'s, E: Closing> AskingDefault<E> {
     }
 
     /// A default given, at the type of its binder: taken.
-    fn given(mut self, check: &mut Check<'s>, given: Typed) -> Rule<BindersStep<E>> {
+    fn given(mut self, check: &mut Typing<'s>, given: Typed) -> Rule<BindersStep<E>> {
         check.take(&given)?;
         if !self.part.constant {
             let position = self.binders.position;
@@ -347,7 +347,7 @@ impl<'s, E: Closing> AskingDefault<E> {
 
     /// The binder, its default answered: bound, and its binder opened in
     /// the writer, which stays open until the rule closes.
-    fn finished(self, check: &mut Check<'s>, default: Default) -> Rule<BindersStep<E>> {
+    fn finished(self, check: &mut Typing<'s>, default: Default) -> Rule<BindersStep<E>> {
         let Self {
             mut binders,
             part,
@@ -393,7 +393,7 @@ impl<'s, E: Closing> AskingDefault<E> {
 impl<E: Closing> GoesOn for BindersWaits<E> {
     type Step = BindersStep<E>;
 
-    fn go_on<'s>(self, check: &mut Check<'s>) -> Rule<BindersStep<E>> {
+    fn go_on<'s>(self, check: &mut Typing<'s>) -> Rule<BindersStep<E>> {
         self.asking.given(check, self.given)
     }
 }
@@ -405,11 +405,11 @@ impl crate::typing::waiting::sealed::Sealed for OfTupleType {}
 impl Closing for OfFunctionType {
     type Closed = AskingResult;
 
-    fn closed<'s>(binders: Box<Binders<Self>>, _: &mut Check<'s>) -> Rule<AskingResult> {
+    fn closed<'s>(binders: Box<Binders<Self>>, _: &mut Typing<'s>) -> Rule<AskingResult> {
         Ok(AskingResult { binders })
     }
 
-    fn bound<'s>(&self, check: &mut Check<'s>, local: Value) {
+    fn bound<'s>(&self, check: &mut Typing<'s>, local: Value) {
         if self.of_signature {
             check.parameter_of_caller(local);
         }
@@ -419,7 +419,7 @@ impl Closing for OfFunctionType {
 impl Closing for OfTupleType {
     type Closed = Typed;
 
-    fn closed<'s>(binders: Box<Binders<Self>>, check: &mut Check<'s>) -> Rule<Typed> {
+    fn closed<'s>(binders: Box<Binders<Self>>, check: &mut Typing<'s>) -> Rule<Typed> {
         let Binders {
             node,
             environment,
@@ -439,7 +439,7 @@ impl Closing for OfTupleType {
         )
     }
 
-    fn bound<'s>(&self, _: &mut Check<'s>, _: Value) {}
+    fn bound<'s>(&self, _: &mut Typing<'s>, _: Value) {}
 }
 
 impl<'s> AskingResult {
@@ -462,7 +462,7 @@ impl<'s> AskingResult {
     /// # Errors
     ///
     /// `Misplaced`, `NotAType`, and the unknown a class waits on.
-    pub fn answer(self, check: &mut Check<'s>, result: Typed) -> Rule<FunctionTyped> {
+    pub fn answer(self, check: &mut Typing<'s>, result: Typed) -> Rule<FunctionTyped> {
         let Binders {
             node,
             environment,
@@ -535,7 +535,7 @@ impl<'s> AskingResult {
     }
 }
 
-impl<'s> Check<'s> {
+impl<'s> Typing<'s> {
     /// The telescope of `count` binders, its first step: the position of
     /// a type is entered, and the writer stands in each binder's
     /// environment as the binder is asked.
@@ -719,7 +719,7 @@ impl<'s> Function {
 
     /// The next binder, or the body once every binder is entered. A
     /// binder the type writes is entered here, with no step.
-    fn next(mut self: Box<Self>, check: &mut Check<'s>) -> Rule<FunctionStep> {
+    fn next(mut self: Box<Self>, check: &mut Typing<'s>) -> Rule<FunctionStep> {
         while self.position < self.count {
             let of = check.next_binder(&self.telescope)?;
             let asked = check.parameter(&self.telescope)?;
@@ -764,7 +764,12 @@ impl<'s> Function {
     /// A binder, as written or stated: its position is left, it is
     /// checked against the binder of the type, and its variable is
     /// bound, held as its mark and the class of its type say.
-    fn entered_with(&mut self, check: &mut Check<'s>, binder: OfType, written: Binder) -> Rule<()> {
+    fn entered_with(
+        &mut self,
+        check: &mut Typing<'s>,
+        binder: OfType,
+        written: Binder,
+    ) -> Rule<()> {
         check.leave();
         let OfType {
             mark,
@@ -840,7 +845,7 @@ impl<'s> AskingFunctionBinder {
     /// # Errors
     ///
     /// `KeyOutOfPlace`, and what writing the type back refuses.
-    pub fn answer_stated(self, check: &mut Check<'s>, name: Option<Name>) -> Rule<FunctionStep> {
+    pub fn answer_stated(self, check: &mut Typing<'s>, name: Option<Name>) -> Rule<FunctionStep> {
         let Self {
             mut function,
             binder,
@@ -866,7 +871,7 @@ impl<'s> AskingFunctionBinder {
     /// `Misplaced`, `NotAType`.
     pub(crate) fn answer_written(
         self,
-        check: &mut Check<'s>,
+        check: &mut Typing<'s>,
         part: BinderPart,
     ) -> Rule<AskingFunctionDefault> {
         let Self {
@@ -907,7 +912,7 @@ impl<'s> AskingFunctionDefault {
     ///
     /// `Misplaced`, `Mismatch`, `Mark`, and the unknown a comparison
     /// waits on.
-    pub(crate) fn answer(self, check: &mut Check<'s>, default: DefaultPart) -> Rule<FunctionStep> {
+    pub(crate) fn answer(self, check: &mut Typing<'s>, default: DefaultPart) -> Rule<FunctionStep> {
         let found = check.asked_at(self.found)?;
         match default {
             DefaultPart::Written => self.defaulted(check, Default::Written),
@@ -930,7 +935,7 @@ impl<'s> AskingFunctionDefault {
     }
 
     /// A default given, at the type written: taken.
-    fn given(self, check: &mut Check<'s>, given: Typed) -> Rule<FunctionStep> {
+    fn given(self, check: &mut Typing<'s>, given: Typed) -> Rule<FunctionStep> {
         check.take(&given)?;
         let default = Default::Given(check.here(&given));
         self.defaulted(check, default)
@@ -938,7 +943,7 @@ impl<'s> AskingFunctionDefault {
 
     /// The default answered: the type written is compared with the type
     /// of the binder of the type.
-    fn defaulted(self, check: &mut Check<'s>, default: Default) -> Rule<FunctionStep> {
+    fn defaulted(self, check: &mut Typing<'s>, default: Default) -> Rule<FunctionStep> {
         match check.fit_or_waits(self.found.type_(), self.binder.asked)? {
             Compared::Holds => self.fitted(check, default),
             Compared::Waits(blocked, comparison) => {
@@ -952,7 +957,7 @@ impl<'s> AskingFunctionDefault {
 
     /// The type written fits the type's: the binder is entered, of a mark
     /// that is the type's.
-    fn fitted(self, check: &mut Check<'s>, default: Default) -> Rule<FunctionStep> {
+    fn fitted(self, check: &mut Typing<'s>, default: Default) -> Rule<FunctionStep> {
         let Self {
             mut function,
             binder,
@@ -1000,7 +1005,7 @@ impl<'s> AskingBody {
     /// # Errors
     ///
     /// `Mismatch`, and the unknown the comparison waits on.
-    pub fn answer(self, check: &mut Check<'s>, body: Typed) -> Rule<FunctionStep> {
+    pub fn answer(self, check: &mut Typing<'s>, body: Typed) -> Rule<FunctionStep> {
         let result = check.asked_at(self.result)?;
         if body.type_() != result {
             let compared = check.has_type_or_waits(body.type_(), result, |check| {
@@ -1018,7 +1023,7 @@ impl<'s> AskingBody {
 
     /// The body, at the result type: taken, and the function ends and
     /// writes its node, stating what it ran.
-    fn ended(self, check: &mut Check<'s>, body: Typed) -> Rule<FunctionStep> {
+    fn ended(self, check: &mut Typing<'s>, body: Typed) -> Rule<FunctionStep> {
         let Self { function, result } = self;
         let Function {
             node,
@@ -1050,7 +1055,7 @@ impl<'s> AskingBody {
 impl GoesOn for FunctionWaits {
     type Step = FunctionStep;
 
-    fn go_on<'s>(self, check: &mut Check<'s>) -> Rule<FunctionStep> {
+    fn go_on<'s>(self, check: &mut Typing<'s>) -> Rule<FunctionStep> {
         match self {
             Self::Default(asking, given) => asking.given(check, given),
             Self::Written(asking, default) => asking.fitted(check, default),
@@ -1061,7 +1066,7 @@ impl GoesOn for FunctionWaits {
 
 impl crate::typing::waiting::sealed::Sealed for FunctionWaits {}
 
-impl<'s> Check<'s> {
+impl<'s> Typing<'s> {
     /// The rule of a function (the top of this module): its first step.
     /// The type expected is a function type of its kind, `stated` where
     /// it states one, and of `count` binders. `body` is given where the
@@ -1125,7 +1130,8 @@ impl<'s> Check<'s> {
         body: Option<AwaitedBody>,
     ) -> Rule<FunctionStep> {
         let environment = self.work.environment(node);
-        let telescope = self.telescope_or(self.asked_at(expected)?, Wrong::FunctionUnexpected)?;
+        let asked = self.asked_at(expected)?;
+        let telescope = self.telescope_or(asked, Wrong::FunctionUnexpected)?;
         // A function that states a kind is of the kind of its type. One
         // that states none takes it, and where it is not found yet the
         // body is walked as one that runs, the kind is logged as it

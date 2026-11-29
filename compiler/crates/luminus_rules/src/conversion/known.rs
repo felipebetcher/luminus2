@@ -4,7 +4,7 @@
 //!
 //! Time: O(1) expected for each read. Space: none.
 
-use crate::check::Check;
+use crate::conversion::layer::Converting;
 use crate::value::Environment;
 use crate::value::Global;
 use crate::value::Head;
@@ -25,7 +25,7 @@ use luminus_terms::Target;
 use luminus_terms::Term;
 use std::sync::Arc;
 
-impl<'s> Check<'s> {
+impl<'s> Converting<'s> {
     /// The known name a member is stated to be. O(1).
     pub(crate) fn known_name(&self, global: Global) -> Option<Known> {
         self.state.known(&self.work, global)
@@ -106,13 +106,14 @@ impl<'s> Check<'s> {
             },
             _ => return Err(Wrong::Malformed.into()),
         };
-        let type_ = self.state.declared_type(&self.work, mention)?;
+        let type_ = self.evaluating(|machine, work| machine.declared_type(work, mention))?;
         let arguments = node.arguments().unwrap_or(crate::value::Arguments::NONE);
         // The instance of `Splits` is of `Fractional`, over the former's
         // binders but its part (`is_instance`).
         let part = match judgment {
             Judgment::Splits => {
-                let declared = self.state.type_by_rule(&self.work, former)?;
+                let declared =
+                    self.evaluating(|machine, work| machine.type_by_rule(work, former))?;
                 self.part_binder(declared)?
                     .map(|(position, _)| position as usize)
             }
@@ -169,7 +170,7 @@ impl<'s> Check<'s> {
     /// The member a known name names beside itself: `target` is written
     /// in the block of `of`.
     pub(crate) fn companion(&mut self, of: Global, target: Target) -> Result<Global, Wrong> {
-        Ok(self.state.companion(&self.work, of, target)?)
+        Ok(self.evaluating(|machine, work| machine.companion(work, of, target))?)
     }
 
     /// The member the block in work states it read beside its terms in
@@ -291,7 +292,7 @@ impl<'s> Check<'s> {
         };
         let target = self.work.import_at(block, member, site);
         let root = self.state.root();
-        let mention = self.state.mention(&self.work, root, target, site)?;
+        let mention = self.evaluating(|machine, work| machine.mention(work, root, target, site))?;
         Ok(Some(self.applied_to(mention, values)?))
     }
 

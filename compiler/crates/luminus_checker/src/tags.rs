@@ -17,7 +17,6 @@
 
 use luminus_diagnostics::{Code, Message};
 use luminus_diagnostics::{Diagnostic, Value as Named};
-use luminus_rules::Check;
 use luminus_rules::{Fresh, Shape, TagBytes, TagPart, Typed, Value};
 use luminus_syntax::Node;
 use luminus_syntax::Token;
@@ -96,7 +95,7 @@ pub(crate) fn in_cell(
         ));
     }
     // A part of its own, which the rows place where the split takes it.
-    let tag = Check::part_apart(check, |check| {
+    let tag = luminus_rules::Typing::part_apart(check, |check| {
         let step = check.tag(Fresh::NEW);
         crate::parts::driven(check, step, |check, part, _| match part {
             TagPart::Type => Ok(check.written_typed(of)?),

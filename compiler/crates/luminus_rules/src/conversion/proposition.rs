@@ -3,7 +3,7 @@
 //!
 //! Time: O(the indices). Space: the values of the branch taken.
 
-use crate::check::Check;
+use crate::conversion::layer::Converting;
 use crate::conversion::spine::Spine;
 use crate::conversion::spine::Stepped;
 use crate::evaluate::Arm;
@@ -12,7 +12,7 @@ use crate::value::Value;
 use crate::work::run::Wrong;
 use luminus_terms::Declaration;
 
-impl<'s> Check<'s> {
+impl<'s> Converting<'s> {
     /// A `match` that waits on a value of a type of one constructor,
     /// where the value is a proof or the constructor has no field: it is
     /// that constructor's branch once the indices of the type of the
@@ -74,9 +74,9 @@ impl<'s> Check<'s> {
                     if !proof {
                         return Ok(None);
                     }
-                    let field = self
-                        .state
-                        .project(&self.work, scrutinee, fields.len() as u32)?;
+                    let field = self.evaluating(|machine, work| {
+                        machine.project(work, scrutinee, fields.len() as u32)
+                    })?;
                     self.give(&mut telescope, field)?;
                     fields.push(field);
                 }
@@ -88,9 +88,9 @@ impl<'s> Check<'s> {
             return Ok(None);
         }
         let closure = self.state.region()[closure];
-        let branch = self
-            .state
-            .enter_branch(&self.work, closure, Arm::Constructor(0), &fields)?;
+        let branch = self.evaluating(|machine, work| {
+            machine.enter_branch(work, closure, Arm::Constructor(0), &fields)
+        })?;
         Ok(Some(Stepped::kept(spine, waiting, branch)))
     }
 }

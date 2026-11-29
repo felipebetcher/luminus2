@@ -3,11 +3,11 @@
 //!
 //! Time: what the walk costs (`conversion/walk.rs`). Space: its memo.
 
-use crate::check::Check;
+use crate::count::layer::Counting;
 use crate::value::Value;
 use crate::work::run::Rule;
 
-impl<'s> Check<'s> {
+impl<'s> Counting<'s> {
     /// Whether a type holds the mark of a cell in the frame: the property
     /// of the walk of a type (`walk.rs`, `Holds`).
     pub(crate) fn holds_frame(&mut self, type_: Value) -> Rule<bool> {

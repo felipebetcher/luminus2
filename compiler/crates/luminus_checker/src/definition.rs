@@ -1808,7 +1808,7 @@ fn signature(
         Marking::Kind(_, operand) => operand,
         _ => node,
     };
-    Check::definition_body(check, member, |check, _, awaited| {
+    luminus_rules::Typing::definition_body(check, member, |check, _, awaited| {
         let signature = match statement.expression(form) {
             Expression::Function { body: None, .. } => Some((form, awaited)),
             _ => None,
@@ -1875,7 +1875,7 @@ fn body(check: &mut Elaborator<'_>, member: Member, value: Node, first: usize) -
     // with its type declared: the signature first, then the body, whose
     // rule is given the body the member awaits.
     let function = own_function(check.elaboration.statement, value);
-    let body = Check::definition_body(check, member, |check, body, signature| {
+    let body = luminus_rules::Typing::definition_body(check, member, |check, body, signature| {
         body_driven(check, member, |check, expected| match function {
             Some(function) => {
                 let awaited = crate::functions::Awaited {
@@ -1979,26 +1979,27 @@ fn definition_of<'s>(
         };
         // The signature is walked first, as the declared type of the
         // member, and then the body.
-        let written = Check::definition_body(check, reserved, |check, body, signature| {
-            let awaited = crate::functions::Awaited {
-                body: Some(body),
-                signature: Some(signature),
-            };
-            let subject = check.subject();
-            Check::definition_walk(check, |check| {
-                function(
-                    check,
-                    form,
-                    kind,
-                    crate::functions::Before::Declare(&mut declare),
-                    awaited,
-                )
-            })
-            .and_then(|written| {
-                check.defined(&subject, &written.typed)?;
-                finish(check, first).map(|()| written)
-            })
-        })?;
+        let written =
+            luminus_rules::Typing::definition_body(check, reserved, |check, body, signature| {
+                let awaited = crate::functions::Awaited {
+                    body: Some(body),
+                    signature: Some(signature),
+                };
+                let subject = check.subject();
+                luminus_rules::Typing::definition_walk(check, |check| {
+                    function(
+                        check,
+                        form,
+                        kind,
+                        crate::functions::Before::Declare(&mut declare),
+                        awaited,
+                    )
+                })
+                .and_then(|written| {
+                    check.defined(&subject, &written.typed)?;
+                    finish(check, first).map(|()| written)
+                })
+            })?;
         if member.is_none() || written.signature.is_none() {
             return Err(Wrong::Malformed.into());
         }
@@ -2013,8 +2014,8 @@ fn definition_of<'s>(
         return top_level_class(check, type_, false, None, value);
     }
     let subject = check.subject();
-    let walked = Check::definition_body(check, reserved, |check, _, awaited| {
-        let typed = Check::definition_walk(check, |check| infer(check, value))?;
+    let walked = luminus_rules::Typing::definition_body(check, reserved, |check, _, awaited| {
+        let typed = luminus_rules::Typing::definition_walk(check, |check| infer(check, value))?;
         check.defined(&subject, &typed)?;
         finish(check, first)?;
         // The type found is the declared type of the member.

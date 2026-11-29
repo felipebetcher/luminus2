@@ -6,7 +6,6 @@
 //! Time: O(the fields), each walked once.
 
 use luminus_diagnostics::{Code, Message};
-use luminus_rules::Check;
 
 use luminus_rules::{Asked, BinderPart, DefaultPart, Expected, Fresh, Shape, Sign, Typed, Value};
 use luminus_syntax::{Expression, Node};
@@ -141,7 +140,7 @@ pub(crate) fn tuple_of_its_fields<'s>(
         let began = check.began();
         // The field stands in the tuple once its type is made: what its
         // walk uses is counted there.
-        let walked = Check::part_apart(check, |check| infer(check, form.value))?;
+        let walked = luminus_rules::Typing::part_apart(check, |check| infer(check, form.value))?;
         let typed = named(check, form.value, began, walked)?;
         let value = check.value(&typed)?;
         let held = match (bare, check.force(value)?) {

@@ -51,7 +51,8 @@
 use luminus_terms::Unknown;
 use luminus_terms::{BinderLevel, Depth, Read as _, Term};
 
-use crate::check::Check;
+use crate::conversion::layer::Aside;
+use crate::typing::layer::Typing;
 use crate::value::{Environment, Refinement, Value};
 use crate::work::entries::Entry;
 use crate::work::entries::KindWaits;
@@ -106,7 +107,7 @@ impl<'a> Showing<'a> {
     }
 }
 
-impl<'s> Check<'s> {
+impl<'s> Typing<'s> {
     /// Makes the row of an open entry of a type, in the scope whose
     /// environment is given. Only the writer makes an unknown, and each
     /// of its makers makes the row with it. The environment holds a value
@@ -437,7 +438,8 @@ impl<'s> Check<'s> {
     /// `give_part`. O(1).
     fn filled(&mut self, unknown: Unknown, value: Term) {
         self.work.fill(unknown, value);
-        self.entries.note_given(unknown, self.attempts);
+        let attempts = self.attempts();
+        self.entries.note_given(unknown, attempts);
     }
 
     /// Reads a term written back by the driver of a finished term, where nothing is

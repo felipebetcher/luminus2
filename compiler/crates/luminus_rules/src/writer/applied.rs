@@ -33,14 +33,15 @@
 
 use luminus_terms::Target as Import;
 
-use crate::check::Check;
 use crate::conversion::telescope::Telescope;
 use crate::conversion::undecided::{Blocked, Comparison};
 use crate::typing::typed::Expected;
 use crate::typing::waiting::Compared;
 use crate::typing::waiting::Fitted;
 use crate::value::Value;
+use crate::work::layer::Nesting;
 use crate::work::run::{Differ, Refusal, Wrong};
+use crate::writer::layer::Writing;
 
 /// What a value is applied to: a member of a block, mentioned where the
 /// rule is asked; a value, its type read off it; a function whose type is
@@ -62,7 +63,7 @@ pub type ValueTyped = (Value, Value);
 /// pairs and the two types, which its asker goes on from (`Fitted`).
 pub(crate) type Waits = Vec<(Blocked, Comparison)>;
 
-impl<'s> Check<'s> {
+impl<'s> Writing<'s> {
     /// The rule of a call over values: the callee applied to `values`,
     /// each fitted to its binder (`fitted`), and the type of the call.
     /// A member is mentioned at a site of its own where its block has
@@ -119,7 +120,7 @@ impl<'s> Check<'s> {
         }
         let result = self.call_result(function, &telescope)?;
         let arguments = self.values(values);
-        let value = self.state.applied(&self.work, function, arguments)?;
+        let value = self.evaluating(|machine, work| machine.applied(work, function, arguments))?;
         Ok((value, result))
     }
 
@@ -310,7 +311,7 @@ impl<'s> Check<'s> {
     fn member_typed(&mut self, target: Import) -> Result<(Value, Value), Refusal> {
         let site = self.member_site(target)?;
         let root = self.state.root();
-        let member = self.state.mention(&self.work, root, target, site)?;
+        let member = self.evaluating(|machine, work| machine.mention(work, root, target, site))?;
         self.enter_erased();
         let type_ = self.mention_type(target, site);
         self.leave();

@@ -78,7 +78,6 @@
 //! is walked twice. Space: one entry for each call, and the table.
 
 use luminus_diagnostics::{Code, Message, Value as Named};
-use luminus_rules::Check;
 use luminus_rules::{
     BinderPart, Budget, DefaultPart, DefaultShape, Local, Parameter, Passed, Typed, Value,
 };
@@ -489,7 +488,7 @@ fn operand(
     let tried = crate::elaboration::attempt(check, |check| {
         // The operand is read for its value, which the measure writes:
         // its walk stands in no term.
-        let read = Check::aside(check, |check| {
+        let read = luminus_rules::Typing::aside(check, |check| {
             let typed = match type_ {
                 Some(type_) => {
                     let written = check.written_typed(type_)?;
@@ -1785,11 +1784,11 @@ fn walk_fueled<'s>(
     run.of_statement.self_label = label.map(|label| (statement.token_text(label), again.member));
     let names = &again.names;
     let count = again.position + 1;
-    let walked = Check::member_inside(check, again.fueled, |check, awaited, _| {
+    let walked = luminus_rules::Typing::member_inside(check, again.fueled, |check, awaited, _| {
         let expected = check
             .as_expected(&again.typed)
             .map_err(crate::elaboration::Stop::from)?;
-        Check::definition_walk(check, |check| {
+        luminus_rules::Typing::definition_walk(check, |check| {
             crate::functions::function_driven(
                 check,
                 (expected, Some(awaited)),
@@ -1847,7 +1846,7 @@ fn rewritten<'s>(
     let count = again.position;
     let node = again.function;
     let fueled = again.fueled;
-    let body = Check::definition_body(check, again.member, |check, awaited, _| {
+    let body = luminus_rules::Typing::definition_body(check, again.member, |check, awaited, _| {
         crate::definition::body_driven(check, again.member, |check, expected| {
             let depth = check.elaboration.scope.len();
             crate::functions::function_driven(

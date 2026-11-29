@@ -43,9 +43,9 @@
 
 use luminus_terms::{Class, Form, Known, Memory, Operation, Primitive, Read, Term};
 
-use crate::check::Check;
 use crate::count::log::{Given, Obligation};
 use crate::typing::divided::{Divided, Shelled, Whole};
+use crate::typing::layer::Typing;
 use crate::typing::parts::{PartAt, PartStep, Parts};
 use crate::typing::typed::{Expected, Typed};
 use crate::value::{RigidNode, Value};
@@ -84,7 +84,7 @@ pub enum FieldCell {
     Mentions,
 }
 
-impl<'s> Check<'s> {
+impl<'s> Typing<'s> {
     /// The record of the frame of a cell type: the type itself, or the
     /// value of a some-type of one at new variables of its parameters;
     /// none for any other type.
@@ -310,7 +310,9 @@ impl<'s> Check<'s> {
             if self.record_by_constructor(inner, None)?.is_some() {
                 record_type = inner;
                 record_value = match value {
-                    Some(value) => Some(self.state.project(&self.work, value, count - 1)?),
+                    Some(value) => Some(
+                        self.evaluating(|machine, work| machine.project(work, value, count - 1))?,
+                    ),
                     None => None,
                 };
             } else {
@@ -344,7 +346,8 @@ impl<'s> Check<'s> {
             let local = match (record_value, each.get(binders.len())) {
                 (Some(record), _) => {
                     let field = telescope.given() - first;
-                    let projected = self.state.project(&self.work, record, field)?;
+                    let projected =
+                        self.evaluating(|machine, work| machine.project(work, record, field))?;
                     self.give(&mut telescope, projected)?;
                     projected
                 }
@@ -481,7 +484,8 @@ impl<'s> Check<'s> {
     ) -> Result<Value, Wrong> {
         match value {
             Some(value) => {
-                let projected = self.state.project(&self.work, value, telescope.given())?;
+                let projected = self
+                    .evaluating(|machine, work| machine.project(work, value, telescope.given()))?;
                 self.give(telescope, projected)?;
                 Ok(projected)
             }
@@ -635,7 +639,7 @@ impl Parts for FieldAddress {
     ///
     /// `NotAType`, `Mismatch` where the type stated is no `Pointer`, and
     /// what `cell_stands` refuses.
-    fn reads<'s>(&self, check: &mut Check<'s>, type_: &Typed) -> Rule<Value> {
+    fn reads<'s>(&self, check: &mut Typing<'s>, type_: &Typed) -> Rule<Value> {
         check.is_sort(type_.type_())?;
         let pointer = check.value(type_)?;
         let Some(cell) = check.pointed(pointer)? else {
@@ -647,7 +651,7 @@ impl Parts for FieldAddress {
 
     fn taken<'s>(
         self: Box<Self>,
-        check: &mut Check<'s>,
+        check: &mut Typing<'s>,
         type_: Typed,
         pointer: Value,
     ) -> Rule<PartStep<Self>> {
@@ -716,7 +720,7 @@ impl Piece {
     }
 }
 
-impl<'s> Check<'s> {
+impl<'s> Typing<'s> {
     /// The cell type, the address, the content and the part of an
     /// access; none for any other type.
     pub fn access_parts(&mut self, type_: Value) -> Result<Option<[Value; 4]>, Wrong> {
@@ -800,7 +804,9 @@ impl<'s> Check<'s> {
     /// parameters first; none where it is no constructor.
     fn constructor_arguments(&mut self, value: Value) -> Result<Option<Constructed>, Wrong> {
         let value = self.weak_head(value)?;
-        let Some((rigid, number)) = self.state.constructor_of(&self.work, value)? else {
+        let Some((rigid, number)) =
+            self.evaluating(|machine, work| machine.constructor_of(work, value))?
+        else {
             return Ok(None);
         };
         let mut fields = Vec::new();
@@ -834,7 +840,8 @@ impl<'s> Check<'s> {
         let Some(arguments) = rigid.arguments() else {
             return Ok(false);
         };
-        let declared = self.state.type_by_rule(&self.work, rigid.global())?;
+        let declared =
+            self.evaluating(|machine, work| machine.type_by_rule(work, rigid.global()))?;
         let Some((place, _)) = self.part_binder(declared)? else {
             return Ok(false);
         };
@@ -1038,7 +1045,8 @@ impl<'s> Check<'s> {
             return Ok(None);
         };
         let node = self.state.region()[rigid];
-        let declared = self.state.type_by_rule(&self.work, node.global())?;
+        let declared =
+            self.evaluating(|machine, work| machine.type_by_rule(work, node.global()))?;
         let Some((position, _)) = self.part_binder(declared)? else {
             return Ok(None);
         };
@@ -1533,7 +1541,7 @@ impl Parts for Cut {
     ///
     /// `Mismatch` where the part is no access; `Cut` where the pieces
     /// stated are not those; and what `cut_pieces` refuses.
-    fn reads<'s>(&self, check: &mut Check<'s>, part: &Typed) -> Rule<()> {
+    fn reads<'s>(&self, check: &mut Typing<'s>, part: &Typed) -> Rule<()> {
         let Self::Access {
             stated, instance, ..
         } = self
@@ -1556,7 +1564,7 @@ impl Parts for Cut {
     /// `NotAType`.
     fn taken<'s>(
         self: Box<Self>,
-        check: &mut Check<'s>,
+        check: &mut Typing<'s>,
         part: Typed,
         (): (),
     ) -> Rule<PartStep<Self>> {
@@ -1738,7 +1746,7 @@ impl Parts for Mend {
     ///
     /// `Mismatch` where the shell is no shell; `Mend` where the pieces
     /// are not those, or the content changes below the whole.
-    fn reads<'s>(&self, check: &mut Check<'s>, part: &Typed) -> Rule<Option<Mending>> {
+    fn reads<'s>(&self, check: &mut Typing<'s>, part: &Typed) -> Rule<Option<Mending>> {
         match self {
             Self::Type { .. } => Ok(None),
             Self::Shell {
@@ -1764,7 +1772,7 @@ impl Parts for Mend {
     /// `NotAType`, `Mismatch` where the type stated is no access.
     fn taken<'s>(
         self: Box<Self>,
-        check: &mut Check<'s>,
+        check: &mut Typing<'s>,
         part: Typed,
         read: Option<Mending>,
     ) -> Rule<PartStep<Self>> {
@@ -1845,7 +1853,7 @@ impl Parts for Mend {
 
 impl<'s> Mend {
     /// Asks the next piece, or ends the mend once each is taken.
-    fn next_piece(self, check: &mut Check<'s>) -> Rule<PartStep<Self>> {
+    fn next_piece(self, check: &mut Typing<'s>) -> Rule<PartStep<Self>> {
         let Self::Pieces {
             node,
             place,
@@ -1896,7 +1904,7 @@ type Packed = (RigidNode, Value);
 /// A token a shell names: its type, and the token.
 pub type Named = (Value, Value);
 
-impl<'s> Check<'s> {
+impl<'s> Typing<'s> {
     /// The rule of a list: its type is the `List` at a type, and each of
     /// its `count` values has that type, standing where the first field
     /// of the constructor that prepends holds it, each a part asked in
@@ -1925,7 +1933,7 @@ impl<'s> Check<'s> {
             .state
             .constructor_mention(&self.work, rigid.mention(), 1)
             .ok_or(Wrong::Malformed)?;
-        let declared = self.state.declared_type(&self.work, prepend)?;
+        let declared = self.evaluating(|machine, work| machine.declared_type(work, prepend))?;
         let mut telescope = self.telescope(declared)?;
         let of = self
             .state
@@ -2060,7 +2068,7 @@ impl Parts for Items {
         self.items.len()
     }
 
-    fn reads<'s>(&self, _check: &mut Check<'s>, _part: &Typed) -> Rule<()> {
+    fn reads<'s>(&self, _check: &mut Typing<'s>, _part: &Typed) -> Rule<()> {
         Ok(())
     }
 
@@ -2069,7 +2077,7 @@ impl Parts for Items {
     /// `Misplaced`, and what the class of the item refuses.
     fn taken<'s>(
         mut self: Box<Self>,
-        check: &mut Check<'s>,
+        check: &mut Typing<'s>,
         part: Typed,
         (): (),
     ) -> Rule<PartStep<Self>> {
@@ -2087,7 +2095,7 @@ impl Parts for Items {
 impl<'s> Items {
     /// Asks the next item where it stands, or ends the list or the array
     /// once each is taken.
-    fn next_item(mut self: Box<Self>, check: &mut Check<'s>) -> Rule<PartStep<Self>> {
+    fn next_item(mut self: Box<Self>, check: &mut Typing<'s>) -> Rule<PartStep<Self>> {
         if self.items.len() < self.count {
             check.enter_held(self.item, self.mark, Given::built())?;
             check.given_starts(true);
@@ -2204,7 +2212,7 @@ impl Parts for Sized {
         }
     }
 
-    fn reads<'s>(&self, _check: &mut Check<'s>, _part: &Typed) -> Rule<()> {
+    fn reads<'s>(&self, _check: &mut Typing<'s>, _part: &Typed) -> Rule<()> {
         Ok(())
     }
 
@@ -2215,7 +2223,7 @@ impl Parts for Sized {
     /// type waits on.
     fn taken<'s>(
         self: Box<Self>,
-        check: &mut Check<'s>,
+        check: &mut Typing<'s>,
         part: Typed,
         (): (),
     ) -> Rule<PartStep<Self>> {

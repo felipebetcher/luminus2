@@ -36,8 +36,8 @@
 //! the functions beside a standing in work owe.
 
 use super::{Analysis, At, Entered, Paths, Rule};
-use crate::check::Check;
 use crate::conversion::class::Held;
+use crate::count::layer::Counting;
 use crate::count::log::Event;
 use crate::value::Head;
 use crate::value::Mention;
@@ -82,7 +82,7 @@ impl Compiled {
 
     /// Asks what is owed: a layout of a binder's type, or a copy kept for
     /// the end of the block.
-    fn owe<'s>(&mut self, check: &mut Check<'s>, owed: Owed) -> Rule<()> {
+    fn owe<'s>(&mut self, check: &mut Counting<'s>, owed: Owed) -> Rule<()> {
         match owed {
             Owed::Layout {
                 type_,
@@ -102,7 +102,7 @@ impl Compiled {
         Ok(())
     }
 
-    fn layout<'s>(&mut self, check: &mut Check<'s>) -> Result<Option<RigidNode>, Wrong> {
+    fn layout<'s>(&mut self, check: &mut Counting<'s>) -> Result<Option<RigidNode>, Wrong> {
         if let Some(layout) = self.layout {
             return Ok(layout);
         }
@@ -115,7 +115,7 @@ impl Compiled {
 impl<'s> Analysis<'s> for Compiled {
     fn bound(
         &mut self,
-        check: &mut Check<'s>,
+        check: &mut Counting<'s>,
         paths: &Paths,
         _events: &[Event],
         _index: usize,
@@ -150,7 +150,7 @@ impl<'s> Analysis<'s> for Compiled {
 
     fn result_entered(
         &mut self,
-        check: &mut Check<'s>,
+        check: &mut Counting<'s>,
         paths: &Paths,
         type_: Value,
         place: crate::work::run::Spot,
@@ -174,7 +174,7 @@ impl<'s> Analysis<'s> for Compiled {
 
     fn left(
         &mut self,
-        check: &mut Check<'s>,
+        check: &mut Counting<'s>,
         paths: &Paths,
         events: &[Event],
         entered: Entered,
@@ -200,7 +200,7 @@ impl<'s> Analysis<'s> for Compiled {
 
     fn event(
         &mut self,
-        check: &mut Check<'s>,
+        check: &mut Counting<'s>,
         paths: &Paths,
         events: &[Event],
         index: usize,
@@ -237,7 +237,7 @@ impl<'s> Analysis<'s> for Compiled {
     }
 }
 
-impl<'s> Check<'s> {
+impl<'s> Counting<'s> {
     /// The copy a call demands: its callee a definition whose function
     /// runs and has instance binders, and each argument of an instance
     /// binder a value form. None for any other call.
@@ -253,7 +253,7 @@ impl<'s> Check<'s> {
         let mention = match self.definition_named(function)? {
             Some(mention) => mention,
             // A declared function crosses at the values it is given.
-            None => match self.state.force(&self.work, function)? {
+            None => match self.evaluating(|machine, work| machine.force(work, function))? {
                 Value::Rigid(rigid)
                     if self.state.region()[rigid].arguments().is_none()
                         && matches!(
@@ -274,7 +274,7 @@ impl<'s> Check<'s> {
         if !external && self.runs(mention)?.is_none() {
             return Ok(None);
         }
-        let type_ = self.state.declared_type(&self.work, mention)?;
+        let type_ = self.evaluating(|machine, work| machine.declared_type(work, mention))?;
         let Value::FunctionType(closure) = self.weak_head(type_)? else {
             return Ok(None);
         };
@@ -307,16 +307,18 @@ impl<'s> Check<'s> {
     /// The definition a function value names, with no argument given.
     pub(crate) fn definition_named(&mut self, function: Value) -> Result<Option<Mention>, Wrong> {
         // As written: its head opened would be the function it is.
-        Ok(match self.state.force(&self.work, function)? {
-            Value::Neutral(neutral) => {
-                let node = self.state.region()[neutral];
-                match (node.head(), node.elimination()) {
-                    (Head::Definition(mention), None) => Some(mention),
-                    _ => None,
+        Ok(
+            match self.evaluating(|machine, work| machine.force(work, function))? {
+                Value::Neutral(neutral) => {
+                    let node = self.state.region()[neutral];
+                    match (node.head(), node.elimination()) {
+                        (Head::Definition(mention), None) => Some(mention),
+                        _ => None,
+                    }
                 }
-            }
-            _ => None,
-        })
+                _ => None,
+            },
+        )
     }
 
     /// The body of a definition whose value is a function that runs.

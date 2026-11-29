@@ -60,9 +60,9 @@
 
 use luminus_terms::{Form, Read, Term, TermBuilder, Unknown};
 
-use crate::check::Check;
 use crate::count::log::{Logged, Position};
 use crate::typing::holds::Holding;
+use crate::typing::layer::Typing;
 use crate::typing::waiting::Compared;
 use crate::typing::waiting::GoesOn;
 use crate::typing::waiting::Next;
@@ -123,7 +123,7 @@ pub(crate) struct Made {
     /// (`Check::part`): the rule that takes it places them.
     pub(crate) logged: Option<Logged>,
     /// The check it was made in, which alone takes it.
-    pub(crate) check: crate::check::Identity,
+    pub(crate) check: crate::work::layer::Identity,
     /// Whether it is a local that holds the mark of a cell in the frame,
     /// which only `end_cell` and the statement that opens what `cell`
     /// gave take (`Check::take`, LUS4031).
@@ -252,14 +252,14 @@ pub struct CheckedWaits {
 impl CheckedWaits {
     /// The part, at the type asked: true where the comparison held, so
     /// made under the refinement in force there.
-    fn at_type(self, check: &Check<'_>) -> Typed {
+    fn at_type(self, check: &Typing<'_>) -> Typed {
         let Self { found, expected } = self;
         Typed {
             term: found.term,
             type_: expected.type_,
             made: Made {
                 refined: check.refinement(),
-                attempt: check.serials.now(),
+                attempt: check.attempt_now(),
                 ..found.made
             },
             value: found.value,
@@ -271,13 +271,13 @@ impl CheckedWaits {
 impl GoesOn for CheckedWaits {
     type Step = Checked;
 
-    fn go_on<'s>(self, check: &mut Check<'s>) -> Result<Checked, Refusal> {
+    fn go_on<'s>(self, check: &mut Typing<'s>) -> Result<Checked, Refusal> {
         Ok(Ok(self.at_type(check)))
     }
 
     /// Two types found apart once the driver answered: the part given
     /// back, as where they are apart at once.
-    fn refused<'s>(self, _: &mut Check<'s>, refusal: Refusal) -> Result<Checked, Refusal> {
+    fn refused<'s>(self, _: &mut Typing<'s>, refusal: Refusal) -> Result<Checked, Refusal> {
         match refusal {
             refusal if refusal.is_mismatch() => {
                 Ok(Err(Mismatched(self.found, self.expected.type_)))
@@ -314,7 +314,7 @@ impl Expected {
     }
 }
 
-impl<'s> Check<'s> {
+impl<'s> Typing<'s> {
     /// A value a node states: the type of a number or of a list, of a
     /// statement, of a hypothesis, a motive. Where the rule writes its
     /// node it is written back (`Check::write_back`); where it reads one,
@@ -403,7 +403,7 @@ impl<'s> Check<'s> {
 
     /// The type a rule asks a part at, made here.
     pub(crate) fn expected(&self, type_: Value) -> Expected {
-        Expected::made(type_, self.serials.now())
+        Expected::made(type_, self.attempt_now())
     }
 
     /// The type a part is asked at, as a rule takes it from its driver.
@@ -438,10 +438,10 @@ impl<'s> Check<'s> {
                 depth,
                 position: self.position(),
                 logged: None,
-                check: self.identity,
+                check: self.identity(),
                 frame: false,
                 refined: self.refinement(),
-                attempt: self.serials.now(),
+                attempt: self.attempt_now(),
                 binder: self.innermost_binder(),
             },
             value: std::cell::Cell::new(None),
@@ -486,7 +486,7 @@ impl<'s> Check<'s> {
     }
 
     fn take_place_frame(&mut self, part: &Typed, takes_frame: bool) -> Result<(), Wrong> {
-        if part.made.check != self.identity {
+        if part.made.check != self.identity() {
             return Err(Wrong::Misplaced);
         }
         self.alive(part.made.attempt)?;
@@ -543,9 +543,9 @@ impl<'s> Check<'s> {
                 return Ok(value);
             }
         }
-        let value = self
-            .state
-            .argument(&self.work, root, typed.term, typed.made.environment)?;
+        let value = self.evaluating(|machine, work| {
+            machine.argument(work, root, typed.term, typed.made.environment)
+        })?;
         typed.value.set(Some((value, now)));
         Ok(value)
     }
@@ -715,10 +715,10 @@ impl<'s> Check<'s> {
                 depth,
                 position: self.position(),
                 logged: None,
-                check: self.identity,
+                check: self.identity(),
                 frame: false,
                 refined: self.refinement(),
-                attempt: self.serials.now(),
+                attempt: self.attempt_now(),
                 binder: self.innermost_binder(),
             },
             value: std::cell::Cell::new(None),

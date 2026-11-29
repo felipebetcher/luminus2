@@ -42,8 +42,8 @@
 
 use luminus_terms::{Class, Kind};
 
-use crate::check::Check;
 use crate::conversion::class::Held;
+use crate::count::layer::Counting;
 use crate::value::{Elimination, Head, Holding, Local, Origin, Value};
 use crate::work::run::Refusal;
 use crate::work::run::Rule;
@@ -52,7 +52,7 @@ use crate::work::run::Rule;
 /// its type and the mark of its binder, the first read first.
 pub(crate) type Place = (Local, Vec<(u32, Value, Option<Class>)>);
 
-impl Check<'_> {
+impl Counting<'_> {
     /// The positions of the binders at which a call of a function type
     /// on `arguments` takes its tokens, where it is a look: tracked, and
     /// each part of its result that is counted is of the type of one
@@ -170,7 +170,7 @@ impl Check<'_> {
     /// depth of one. None for any other value. O(the fields).
     pub(crate) fn looked_place(&mut self, value: Value) -> Rule<Option<Place>> {
         let mut read = Vec::new();
-        let mut at = self.state.force(&self.work, value)?;
+        let mut at = self.evaluating(|machine, work| machine.force(work, value))?;
         let local = loop {
             match at {
                 Value::Local(local) => break local,

@@ -4,7 +4,7 @@
 //!
 //! Time: O(1) for each entry. Space: one row for each.
 
-use crate::check::Check;
+use crate::count::layer::Counting;
 use crate::work::entries::Entry;
 use crate::work::entries::KindWaits;
 use crate::work::entries::Leaned;
@@ -15,7 +15,7 @@ use crate::work::entries::Verdict;
 use luminus_terms::Kind;
 use luminus_terms::Unknown;
 
-impl<'s> Check<'s> {
+impl<'s> Counting<'s> {
     /// Makes the row of an entry that stands for the kind of a function
     /// type not found yet. O(1).
     pub(crate) fn kind_entry_made(&mut self, unknown: Unknown) {
@@ -52,7 +52,7 @@ impl<'s> Check<'s> {
         if let Some(Entry::Kind { last: row }) = self.entries.rows.get_mut(unknown.number()) {
             *row = last;
         }
-        if self.attempts > 0 {
+        if self.attempts() > 0 {
             self.entries.kinds_found.push((unknown, before));
         }
         self.entries.told.push(unknown);

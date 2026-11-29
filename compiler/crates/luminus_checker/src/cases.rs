@@ -376,7 +376,7 @@ fn bounds(check: &mut Elaborator<'_>, atom: Value) -> Elab<Option<Bounds>> {
     for number in 0..count as u32 {
         let asked = (type_, Value::Local(variable), number, environment);
         let Some(words) =
-            luminus_rules::Check::probing(check, asked, |check, _| match check.weak_head(atom) {
+            luminus_rules::Typing::probing(check, asked, |check, _| match check.weak_head(atom) {
                 Ok(value) => check
                     .closed_natural(value)
                     .map(|words| words.map(|w| (w, value))),
@@ -576,7 +576,7 @@ fn split_variable(
             return Ok(Answer::Fails(Failure::Stopped(Budget::Splits)));
         }
         let asked = (type_, Value::Local(variable), number, environment);
-        let Some(probed) = luminus_rules::Check::probing(check, asked, |check, probe| {
+        let Some(probed) = luminus_rules::Typing::probing(check, asked, |check, probe| {
             let Some(bound) = case_bound(check, probe)? else {
                 return Ok(None);
             };
@@ -760,7 +760,7 @@ fn split_decision(
             return Ok(Some(Answer::Fails(Failure::Stopped(Budget::Splits))));
         }
         let asked = (decision_type, Value::Local(variable), number, environment);
-        let Some(probed) = luminus_rules::Check::probing(check, asked, |check, probe| {
+        let Some(probed) = luminus_rules::Typing::probing(check, asked, |check, probe| {
             let bound = match case_bound(check, probe)? {
                 Some(bound) if bound.fields.len() == 1 && bound.hypotheses.is_empty() => bound,
                 _ => return Ok(None),
@@ -893,7 +893,7 @@ pub(crate) fn inverse(
     for number in 0..count as u32 {
         let asked = (type_, Value::Local(variable), number, environment);
         let Some(head) =
-            luminus_rules::Check::probing(check, asked, |check, _| constructor_head(check, call))?
+            luminus_rules::Typing::probing(check, asked, |check, _| constructor_head(check, call))?
         else {
             continue;
         };

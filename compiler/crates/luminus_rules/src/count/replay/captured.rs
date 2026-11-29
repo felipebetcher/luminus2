@@ -22,13 +22,13 @@
 
 use luminus_terms::Kind;
 
-use crate::check::Check;
 use crate::conversion::judgment::{JudgedFacts, Judgment, Premises};
+use crate::count::layer::Counting;
 use crate::count::log::Capture;
 use crate::work::run::FaultKind;
 use crate::work::run::Rule;
 
-impl<'s> Check<'s> {
+impl<'s> Counting<'s> {
     /// Judges what the lambdas of the member captured, each a fault where
     /// its type is not capturable.
     pub(super) fn judge_captures(&mut self, captures: Vec<Capture>) -> Rule<()> {

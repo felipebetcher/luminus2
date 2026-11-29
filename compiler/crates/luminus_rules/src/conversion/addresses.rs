@@ -5,7 +5,7 @@
 //!
 //! Time: O(the fields of the record read). Space: none.
 
-use crate::check::Check;
+use crate::conversion::layer::Converting;
 use crate::value::RigidNode;
 use crate::value::Value;
 use crate::work::run::Wrong;
@@ -13,7 +13,7 @@ use luminus_terms::Known;
 use luminus_terms::Stating;
 use luminus_values::value::FieldAt;
 
-impl<'s> Check<'s> {
+impl<'s> Converting<'s> {
     /// `pack(T, item)` (`packs`) or `unpack(T, item)` of the former of
     /// `former`, as a value: through the member the block states it read
     /// (`Check::stated_mention`), checked to be stated so. None where it states
@@ -35,11 +35,9 @@ impl<'s> Check<'s> {
             return Ok(None);
         };
         let run = self.state.run_of(&[type_, item]);
-        Ok(Some(self.state.eliminate_value(
-            &self.work,
-            read,
-            crate::value::Elimination::Apply(run),
-        )?))
+        Ok(Some(self.evaluating(|machine, work| {
+            machine.eliminate_value(work, read, crate::value::Elimination::Apply(run))
+        })?))
     }
 
     /// The address a field address is of, and the number of its field;

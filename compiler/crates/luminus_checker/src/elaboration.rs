@@ -112,7 +112,7 @@ impl<C> std::ops::DerefMut for Elaborator<'_, C> {
 /// The checker lends the rules its check around code of its own
 /// (`Driver`): the code is given the check and the elaboration both.
 impl<'s> luminus_rules::Driver<'s> for Elaborator<'s> {
-    fn check(&mut self) -> &mut Check<'s> {
+    fn check(&mut self) -> &mut luminus_rules::Typing<'s> {
         &mut self.check
     }
 }
@@ -126,7 +126,7 @@ impl<'s> Elaborator<'s> {
         &mut self,
         walk: impl FnOnce(&mut Self) -> Result<Typed, E>,
     ) -> Result<Value, E> {
-        let typed = Check::computed(self, walk)?;
+        let typed = luminus_rules::Typing::computed(self, walk)?;
         let value = self.check.value(&typed);
         self.check.given_up(typed);
         Ok(value?)
@@ -389,7 +389,7 @@ pub(crate) fn where_entry_stands<'s, T>(
     walk: impl FnOnce(&mut Elaborator<'s>) -> T,
 ) -> Result<T, Wrong> {
     let standing = standing_of(check, unknown);
-    Check::in_scope_of(check, unknown, |check| {
+    luminus_rules::Typing::in_scope_of(check, unknown, |check| {
         elsewhere(check, Surroundings { standing, parts }, walk)
     })
 }

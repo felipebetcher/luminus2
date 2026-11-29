@@ -43,8 +43,8 @@
 //! keeps of them.
 
 use super::{Analysis, At, Match, Paths, Rule, Using};
-use crate::check::Check;
 use crate::conversion::class::Held;
+use crate::count::layer::Counting;
 use crate::count::log::{Event, Framed};
 use crate::value::Value;
 use crate::work::run::FaultKind;
@@ -124,7 +124,7 @@ impl Region {
 impl<'s> Analysis<'s> for Region {
     fn bound(
         &mut self,
-        check: &mut Check<'s>,
+        check: &mut Counting<'s>,
         paths: &Paths,
         _events: &[Event],
         _index: usize,
@@ -154,7 +154,7 @@ impl<'s> Analysis<'s> for Region {
 
     fn used(
         &mut self,
-        check: &mut Check<'s>,
+        check: &mut Counting<'s>,
         paths: &Paths,
         events: &[Event],
         using: &Using,
@@ -191,7 +191,7 @@ impl<'s> Analysis<'s> for Region {
 
     fn called(
         &mut self,
-        check: &mut Check<'s>,
+        check: &mut Counting<'s>,
         paths: &Paths,
         events: &[Event],
         index: usize,
@@ -255,7 +255,12 @@ impl<'s> Analysis<'s> for Region {
         self.functions.push(around);
     }
 
-    fn function_ends(&mut self, _check: &mut Check<'s>, _paths: &Paths, _place: Spot) -> Rule<()> {
+    fn function_ends(
+        &mut self,
+        _check: &mut Counting<'s>,
+        _paths: &Paths,
+        _place: Spot,
+    ) -> Rule<()> {
         if let Some(around) = self.functions.pop().ok_or(Wrong::Malformed)? {
             self.state = around;
         }
@@ -275,7 +280,7 @@ impl<'s> Analysis<'s> for Region {
         }
     }
 
-    fn branch_ends(&mut self, _check: &mut Check<'s>, paths: &Paths, _place: Spot) -> Rule<()> {
+    fn branch_ends(&mut self, _check: &mut Counting<'s>, paths: &Paths, _place: Spot) -> Rule<()> {
         if paths.never_returns {
             return Ok(());
         }
@@ -296,15 +301,18 @@ impl<'s> Analysis<'s> for Region {
     }
 }
 
-impl<'s> Check<'s> {
+impl<'s> Counting<'s> {
     /// The number of the constructor a value is at its weak head, and its
     /// fields; none where it is no constructor applied.
     fn applied_constructor(&mut self, value: Value) -> Rule<Option<Applied>> {
         let head = self.weak_head(value)?;
-        let Some((rigid, number)) = self.state.constructor_of(&self.work, head)? else {
+        let Some((rigid, number)) =
+            self.evaluating(|machine, work| machine.constructor_of(work, head))?
+        else {
             return Ok(None);
         };
-        let Some(former) = self.state.former_of(&self.work, rigid.global()) else {
+        let Some(former) = self.evaluating(|machine, work| machine.former_of(work, rigid.global()))
+        else {
             return Ok(None);
         };
         let parameters = self.state.parameters(&self.work, former)?;

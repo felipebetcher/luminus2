@@ -92,10 +92,11 @@
 use luminus_terms::Unknown;
 use luminus_terms::{Class, Instruction, Kind, Kinded, Member};
 
-use crate::check::Check;
 use crate::conversion::class::{Answered, Held};
+use crate::conversion::layer::Aside;
 use crate::conversion::telescope::Telescope;
 use crate::count::action::{FunctionMark, Ran, Reason};
+use crate::count::layer::Counting;
 use crate::evaluate::Kinding;
 use crate::value::{Holding, Local, Origin, Value};
 use crate::work::entries::Leaned;
@@ -150,40 +151,13 @@ pub enum StuckAt {
 #[must_use]
 pub struct Subject(pub(crate) Option<u32>, pub(crate) Raised, pub(crate) u32);
 
-/// Whoever drives the rules, which lends them its check around code of
-/// its own. What the check does around a driver's code is a bracket: a
-/// statement in front (`Check::in_front`), a part walked in a record of
-/// its own (`Check::part`, `Check::part_apart`, `Check::computed`), a
-/// question aside (`Check::aside`), the value of a definition
-/// (`Check::definition_walk`), a part given to a name
-/// (`Check::given_to_name`), a walk taken up where it stood
-/// (`Check::resumed`), and a question asked at last or as it was asked
-/// (`undecided.rs`). Each is one function of the rules, given the driver
-/// and its code: it opens the bracket, runs the code with the driver,
-/// and closes the bracket with what the code answered, on every path,
-/// a failure and a `?` included, as Lean's `MetaM` closes
-/// `withNewMCtxDepth` in a `finally`. The code is given the driver
-/// whole, the check with the driver's own state, and the rules take of
-/// what it answers only a `Typed`, which only a rule makes, or nothing.
-/// So a bracket is never left open or closed out of turn by its driver.
-pub trait Driver<'s> {
-    /// The check the driver drives.
-    fn check(&mut self) -> &mut Check<'s>;
-}
-
-impl<'s> Driver<'s> for Check<'s> {
-    fn check(&mut self) -> &mut Check<'s> {
-        self
-    }
-}
-
 /// How many brackets stood open where one opened (`Driver`). Brackets
 /// nest by the scopes of their functions; a checkpoint takes back those
 /// opened since it, as the rest of the count, and a bracket whose
 /// opening an attempt given up inside it took back is closed by nothing
 /// more: the state it would restore is restored.
 #[derive(Debug)]
-pub(crate) struct Opened(u32, crate::check::Identity);
+pub(crate) struct Opened(u32, crate::work::layer::Identity);
 
 /// A record opened for a part walked apart, and where its events begin.
 #[derive(Debug)]
@@ -1573,7 +1547,7 @@ pub(crate) enum Framed {
 /// What a replay refuses, for whoever runs the rules.
 pub type Faults<'s> = Vec<Fault>;
 
-impl<'s> Check<'s> {
+impl<'s> Counting<'s> {
     /// Says where what the driver walks next stands in the source: the
     /// place a use, a binder or the end of a path is blamed at.
     /// A mark written inside a type, or at the head of a result, on
@@ -1599,7 +1573,7 @@ impl<'s> Check<'s> {
     /// opens or a field is read of. A subject no rule takes is nothing.
     pub fn subject(&mut self) -> Subject {
         let raised = self.raised();
-        let attempt = self.serials.now();
+        let attempt = self.attempt_now();
         if self.count.erased > 0 {
             return Subject(None, raised, attempt);
         }
@@ -1614,7 +1588,7 @@ impl<'s> Check<'s> {
         Raised {
             new: self.count.new_values,
             undecided: self.count.undecided.len() as u32,
-            attempt: self.serials.now(),
+            attempt: self.attempt_now(),
         }
     }
 
@@ -1755,7 +1729,7 @@ impl<'s> Check<'s> {
     /// Opens a bracket of a driver (`Driver`). O(1).
     pub(crate) fn bracket_opens(&mut self) -> Opened {
         self.count.brackets += 1;
-        Opened(self.count.brackets - 1, self.identity)
+        Opened(self.count.brackets - 1, self.identity())
     }
 
     /// Closes a bracket: whether it was open still, which it is unless an
@@ -1764,7 +1738,7 @@ impl<'s> Check<'s> {
     /// the place of the one lent, closes nothing, and that check stands
     /// in a bracket from then on (`bracket_open`). O(1).
     pub(crate) fn bracket_closes(&mut self, opened: Opened) -> bool {
-        if opened.1 != self.identity {
+        if opened.1 != self.identity() {
             self.replaced = true;
             return false;
         }
@@ -1886,7 +1860,7 @@ impl<'s> Check<'s> {
     pub fn in_hand_value(&mut self, value: Value, type_: Value) -> Result<bool, Refusal> {
         let mut work: ValuesTyped = vec![(value, type_)];
         while let Some((value, type_)) = work.pop() {
-            let value = self.state.force(&self.work, value)?;
+            let value = self.evaluating(|machine, work| machine.force(work, value))?;
             match value {
                 Value::Local(local) => {
                     if !self.in_hand(local)? {
@@ -1926,7 +1900,9 @@ impl<'s> Check<'s> {
                     // a member with no body, as a `ghost` external, is none
                     // of these: what it gives names no value the program
                     // holds.
-                    let Some((node, _)) = self.state.constructor_of(&self.work, value)? else {
+                    let Some((node, _)) =
+                        self.evaluating(|machine, work| machine.constructor_of(work, value))?
+                    else {
                         let global = self.state.region()[rigid].global();
                         if matches!(
                             self.state.declaration(&self.work, global),
@@ -2362,14 +2338,12 @@ impl<'s> Check<'s> {
     pub(crate) fn bound_constant(&mut self, local: Value) {
         if let Value::Local(local) = local {
             let place = self.count.place;
-            self.state.values().set_origin(
-                local,
-                if self.count.erased > 0 {
-                    Origin::Bound(Holding::Erased)
-                } else {
-                    Origin::Constant
-                },
-            );
+            let origin = if self.count.erased > 0 {
+                Origin::Bound(Holding::Erased)
+            } else {
+                Origin::Constant
+            };
+            self.state.values().set_origin(local, origin);
             self.log(Event::Bind {
                 local,
                 mark: None,
@@ -2399,7 +2373,7 @@ impl<'s> Check<'s> {
         Began(
             self.entry(),
             self.raised(),
-            self.serials.now(),
+            self.attempt_now(),
             BeganBy::Began(number),
         )
     }
@@ -3035,7 +3009,7 @@ impl<'s> Check<'s> {
                 == crate::conversion::class::Answer::No)
                 .then_some(FaultKind::ClassDoesNotBelong),
             Obligation::CalledThrough { value } => {
-                let forced = self.state.force(&self.work, value)?;
+                let forced = self.evaluating(|machine, work| machine.force(work, value))?;
                 if let Some(unknown) = self.state.flexible(forced) {
                     return Err(Refusal::Stuck(unknown));
                 }

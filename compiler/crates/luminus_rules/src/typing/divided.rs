@@ -39,9 +39,9 @@
 //! conversion of the family at its arguments; reading a family is
 //! O(the arguments of its former).
 
-use crate::check::Check;
 use crate::conversion::addresses::AddressStep;
 use crate::typing::cells::{FieldAt, FieldCell};
+use crate::typing::layer::Typing;
 use crate::value::Value;
 use crate::work::run::Rule;
 use crate::work::run::Wrong;
@@ -76,7 +76,7 @@ impl<const N: usize> Family<N> {
     }
 }
 
-impl Check<'_> {
+impl Typing<'_> {
     /// What an instance of the type `instance` tells, where it is
     /// `Divisible(F)` and `F` is a former at its three binders, each at a
     /// place of its own; `Cut` otherwise. O(the arguments of the former).
@@ -128,7 +128,7 @@ impl Check<'_> {
                 .region()
                 .value(arguments.start() + place)
                 .ok_or(Wrong::Malformed)?;
-            let argument = self.state.force(&self.work, argument)?;
+            let argument = self.evaluating(|machine, work| machine.force(work, argument))?;
             let Value::Local(local) = argument else {
                 continue;
             };
@@ -190,7 +190,7 @@ impl Check<'_> {
         }
         let whole: [Value; N] = read.try_into().map_err(|_| Wrong::Malformed)?;
         let run = self.state.run_of(&whole);
-        let applied = self.state.applied(&self.work, family.family, run)?;
+        let applied = self.evaluating(|machine, work| machine.applied(work, family.family, run))?;
         if !self.converts_as_it_stands(applied, token)? {
             return Err(Wrong::Cut.into());
         }
@@ -272,7 +272,7 @@ pub struct DividedPieces {
     pub fields: Vec<(FieldAt, FieldCell)>,
 }
 
-impl Check<'_> {
+impl Typing<'_> {
     /// What the cut of `token` through an instance of the type `instance`
     /// gives (`DividedPieces`), as the rule checks it.
     ///

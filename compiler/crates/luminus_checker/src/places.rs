@@ -68,7 +68,6 @@
 //! O(the fields of each addressing path) for a binder.
 
 use luminus_diagnostics::{Code, Message};
-use luminus_rules::Check;
 use luminus_rules::{Fresh, Local, Standing, Subject, Typed, Value};
 use luminus_syntax::{Node, NodeKind, Pattern, Postfix, Token};
 
@@ -565,7 +564,7 @@ fn element_address(
     }
     pointer(check, node, &array)?;
     let type_ = index_type(check, node, &array)?;
-    let walked = Check::part_apart(check, |check| {
+    let walked = luminus_rules::Typing::part_apart(check, |check| {
         let type_ = check.written_typed(type_)?;
         let expected = check.as_expected(&type_)?;
         crate::expression::check_against(check, index, expected)
@@ -590,7 +589,7 @@ fn element_address(
         return at_cell(check, node, array, index);
     }
     let began = check.began();
-    let typed = Check::computed(check, |check| at_cell(check, node, array, index))?;
+    let typed = luminus_rules::Typing::computed(check, |check| at_cell(check, node, array, index))?;
     Ok(match crate::front::constant(check, node, began, typed)? {
         Ok(name) | Err(name) => name,
     })
@@ -610,7 +609,7 @@ fn at_cell(check: &mut Elaborator<'_>, node: Node, array: Operand, index: Operan
     let at_cell = crate::cells::role(check, node, Role::AtCell)?;
     let natural = crate::cells::role(check, node, Role::NaturalOf)?;
     let at_cell = at_cell.clone_walked(check)?;
-    let number = Check::part_apart(check, |check| {
+    let number = luminus_rules::Typing::part_apart(check, |check| {
         let natural = natural.clone_walked(check)?;
         crate::expression::call_written(check, node, natural, vec![(Some("x"), index)])
     })?;
@@ -706,7 +705,7 @@ pub(crate) fn write_cell(
         let value = match packed {
             false => held_at(check, value, held)?,
             true => {
-                let part = Check::part_apart(check, |check| {
+                let part = luminus_rules::Typing::part_apart(check, |check| {
                     let pack = crate::cells::role(check, value, Role::Pack)?.clone_walked(check)?;
                     let typed = crate::expression::call_written(
                         check,
@@ -732,7 +731,7 @@ pub(crate) fn write_cell(
 
 /// The value written to a cell, walked at the type the cell holds.
 fn held_at(check: &mut Elaborator<'_>, value: Node, held: Value) -> Elab<Operand> {
-    let part = Check::part_apart(check, |check| {
+    let part = luminus_rules::Typing::part_apart(check, |check| {
         let type_ = check.written_typed(held)?;
         let expected = check.as_expected(&type_)?;
         crate::expression::check_against(check, value, expected)

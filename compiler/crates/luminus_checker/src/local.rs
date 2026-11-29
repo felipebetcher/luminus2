@@ -61,7 +61,6 @@
 //! closed over.
 
 use luminus_diagnostics::{Code, Message};
-use luminus_rules::Check;
 use luminus_rules::{Fresh, Local, Subject, Typed, Value};
 use luminus_syntax::{Children, Expression, Node, Token};
 use luminus_terms::Member;
@@ -356,22 +355,23 @@ fn function_member<'s>(
         crate::definition::decide_by_type(check, member, type_);
         Ok(())
     };
-    let written = Check::member_inside(check, member, |check, awaited, declared| {
-        // It is the whole value of a definition, where a function may
-        // have keys.
-        Check::definition_walk(check, |check| {
-            let signature = signature.over_locals(check, prefix, declared)?;
-            crate::functions::function_read(
-                check,
-                node,
-                (
-                    crate::functions::Before::Settled(&mut declare),
-                    Some(awaited),
-                ),
-                signature,
-            )
-        })
-    });
+    let written =
+        luminus_rules::Typing::member_inside(check, member, |check, awaited, declared| {
+            // It is the whole value of a definition, where a function may
+            // have keys.
+            luminus_rules::Typing::definition_walk(check, |check| {
+                let signature = signature.over_locals(check, prefix, declared)?;
+                crate::functions::function_read(
+                    check,
+                    node,
+                    (
+                        crate::functions::Before::Settled(&mut declare),
+                        Some(awaited),
+                    ),
+                    signature,
+                )
+            })
+        });
     match written {
         Ok(written) => {
             if written.signature.is_none() {
@@ -571,7 +571,7 @@ fn over_locals<'s>(
     }
     // The writer stands at the top, under no refinement, as the rules
     // put it (`Check::at_top`).
-    let written = Check::at_top(check, |check| {
+    let written = luminus_rules::Typing::at_top(check, |check| {
         elsewhere(check, top, |check| {
             for label in labels.into_iter().rev() {
                 check.elaboration.context.push(label);
@@ -639,7 +639,8 @@ fn callee_at_locals<'s>(
 ) -> Elab<Typed> {
     let mut operands: Vec<Operand> = Vec::new();
     for &local in closed {
-        let part = Check::part_apart(check, |check| check.variable(Fresh::NEW, local))?;
+        let part =
+            luminus_rules::Typing::part_apart(check, |check| check.variable(Fresh::NEW, local))?;
         operands.push(Operand::Walked { node, part });
     }
     let entries = entries.filter(|entries| entries.into_iter().next().is_some());
@@ -737,7 +738,8 @@ pub(crate) fn member_at<'s>(
         let Value::Local(local) = check.elaboration.scope[level].local else {
             return Err(luminus_rules::Wrong::Malformed.into());
         };
-        let part = Check::part_apart(check, |check| check.variable(Fresh::NEW, local))?;
+        let part =
+            luminus_rules::Typing::part_apart(check, |check| check.variable(Fresh::NEW, local))?;
         operands.push(Operand::Walked { node, part });
     }
     let function = own(check, former)?;
