@@ -176,9 +176,13 @@ checker does not ask yet, and so stays unverified:
   waits on: library.md lists them as roles, and a role the checker does
   not know is LUS1015 (library.md, Roles). Defect: the checker's table of
   roles (`luminus_names`, `role_table.rs`).
-- `main` is given no `Obligations(first, .Nil)` (library.md, `main`), so
-  the `unbounded` loop of `examples/flag.lus` cannot be entered from it.
-  Defect: the checker.
+- `examples/flag.lus`, built: `main` holds its `Mask` and `Obligations`
+  now, and the loop of `wait` carries them. Two refusals stand, neither
+  of the text: `fill = function () { }` of `start` (LUS4018, the content
+  of the invariant built from what the lambda's environment holds), and
+  `state = (at = done.pointer)` of `threads.start` (LUS2002, the halves
+  of the Stake and the Seen cut by a move inside a tuple given as an
+  entry). Not reached in this round.
 - A turn that waits (values.md, How it ends, 3) and a server loop (4) are
   not read: `loops/server.lus`, `serve`, is LUS5005 where the text accepts
   it. Defect: the checker (`walk/loops.rs` and the measure).

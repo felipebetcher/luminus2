@@ -113,8 +113,9 @@ for. This crate shows the command what it calls and no more:
 - `records`: a write to a field of a local with no address, at any
   depth, and the local used whole after it.
 - `refreezing`: a fact thawed frozen again where its statement ends.
-- `root_module`: `main` of the root module of a build, its type and
-  where it may be named.
+- `root_module`: `main` of the root module of a build, its type, where
+  it may be named, and what the first thread holds in it from its first
+  statement and may leave at each exit.
 - `rows`: the rows of a `match` and of a binding by a pattern, written as
   the one level of constructors the core sees, the driver of the
   rule of each split they write (`split_driven`).

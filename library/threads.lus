@@ -18,7 +18,7 @@
 // allocated by `spawn` with malloc and freed by `join` (lang.md section 5).
 
 (Event, Effects) = std.effects;
-(ThreadId, Mask) = std.invariant;
+(ThreadId, Mask, first) = std.invariant;
 (Name) = std.logical;
 
 // ---- Waits -------------------------------------------------------------------
@@ -35,6 +35,7 @@ public LevelBelow = function (a: Level, b: Level) -> proposition Type {
 };
 
 // A signal, by its name, and its level.
+#[role(Signal)]
 public Signal = ghost type { public (name: Name, level: Level) };
 
 // What a thread owes: the finite list of the signals it has to set. Each
@@ -45,6 +46,23 @@ public Signal = ghost type { public (name: Name, level: Level) };
 // thread with nothing owed (syntax.md, May not end).
 #[role(Obligations)]
 public external Obligations: function (thread: ThreadId, owed: List(Signal)) -> tracked Type;
+
+// What the first thread holds where `main` starts (library.md, main): its
+// Mask at .Top, and what it owes, nothing. The checker writes a call of
+// `first_holds` before the first statement of `main`, and of nothing else,
+// and at each exit of `main` it ends with `mask_left` and `obligations_left`
+// what is left of the two: the Mask at .Top, and what the thread owes,
+// whatever it owes, since `exit` may be called owing anything. Any other is
+// left to the count (LUS4001). None of the three is public, and nothing
+// runs.
+#[role(first_holds)]
+external first_holds: tracked function () -> (mask: Mask(first, .Top), obligations: Obligations(first, .Nil));
+
+#[role(mask_left)]
+external mask_left: tracked function (mask: Mask(first, .Top) = _) -> Unit;
+
+#[role(obligations_left)]
+external obligations_left: tracked function (owed: List(Signal) = _, obligations: Obligations(first, owed) = _) -> Unit;
 
 // A wait on a signal of level `level` asks that it is below every level the
 // waiting thread owes.

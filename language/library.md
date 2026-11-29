@@ -120,6 +120,10 @@ file binds that name to. The roles are:
   admits ([Invariants](concurrency.md#invariants));
 - `Obligations`, `Signal`, `Below`, `make_signal`, `set_signal`, `spawn` and
   `join`, and the signals a loop waits on ([Waits](concurrency.md#waits));
+- what the first thread holds where `main` starts, `first_holds`, and what
+  ends at its `}` what may be left of it, `mask_left` and
+  `obligations_left`, with the names their types read: `ThreadId`, `first`,
+  `Bound` and `Mask` ([`main`](#main));
 - `Effects` and `Observable` ([The trace](#the-trace)), `static`
   ([Constants and keys](values.md#constants-and-keys)) and `alloca`
   ([The stack](#the-stack)).
@@ -155,7 +159,8 @@ from its first statement, with no name:
 - `Mask(invariant.first, .Top)` ([Invariants](concurrency.md#invariants));
 - `Obligations(first, .Nil)` of the first thread ([Waits](concurrency.md#waits)).
 
-At its `}` these may be left: any token at an address inside a cell of static
+A `main` whose type is none of the three is given none of them. At its `}`
+these may be left: any token at an address inside a cell of static
 memory, the `Device`s, the `Mask` at `.Top`, and the `Obligations` owing
 anything, as `exit` may be called owing anything. A cell of static memory
 holds there `.Uninitialized` or a content of class `free` (LUS4006); a content

@@ -106,6 +106,9 @@ luminus_checker_state::logs! {
     /// The cells of the locals with an address in scope, by their
     /// address, which their name stands for (`cells.rs`).
     cells: TrailedMap<luminus_rules::Local, crate::cells::Cell>,
+    /// The local of what the first thread holds where `main` starts,
+    /// whose tokens are ended at each exit of `main` (`root_module.rs`).
+    started: TrailedMap<luminus_rules::Local, ()>,
 }
 
 /// What the walk leaves where it is done, which the end of the block

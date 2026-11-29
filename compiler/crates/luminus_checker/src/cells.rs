@@ -228,7 +228,10 @@ fn in_front(
 pub(crate) fn bound_since(check: &Walking<'_>, depth: usize) -> bool {
     check.state.scope()[depth.min(check.state.scope().len())..]
         .iter()
-        .any(|entry| matches!(entry.local, Value::Local(local) if cell_of(check, local).is_some()))
+        .any(|entry| {
+            matches!(entry.local, Value::Local(local)
+            if cell_of(check, local).is_some() || crate::root_module::started(check, local))
+        })
 }
 
 /// Whether a cell ends where a path leaves to `depth` with `value`: one
@@ -352,17 +355,24 @@ pub(crate) fn ended_at<'s>(
         Some(luminus_checker_tokens::in_front::Front::Body(_, _, _, lent)) => *lent,
         _ => false,
     };
-    let ending: Vec<(Local, Cell)> = check.state.scope()[depth..]
+    let ending: Vec<(Local, Option<Cell>)> = check.state.scope()[depth..]
         .iter()
         .rev()
         .filter_map(|entry| match entry.local {
-            Value::Local(local) => cell_of(check, local).map(|cell| (local, cell)),
+            Value::Local(local) if crate::root_module::started(check, local) => Some((local, None)),
+            Value::Local(local) => cell_of(check, local).map(|cell| (local, Some(cell))),
             _ => None,
         })
-        .filter(|(_, cell)| cell.of_statement || !of_statement)
+        .filter(|(_, cell)| cell.is_some_and(|cell| cell.of_statement) || !of_statement)
         .collect();
     let mut ended = Vec::with_capacity(ending.len());
     for (at, cell) in ending {
+        // What the first thread held where `main` started, left at an
+        // exit of `main`.
+        let Some(cell) = cell else {
+            crate::root_module::left(check, node)?;
+            continue;
+        };
         let end = role(check, node, Role::EndCell)?;
         let mut walk = move |check: &mut Walking<'s>| {
             let end = end.clone_walked(check)?;

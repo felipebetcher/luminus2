@@ -106,6 +106,16 @@ roles! {
     List = "List",
     StaticCell = "static",
     Obligations = "Obligations",
+    // What the first thread holds where `main` starts, and what it may
+    // leave at each exit of `main` (`luminus_checker`, `root_module.rs`).
+    ThreadId = "ThreadId": "ghost Type",
+    FirstThread = "first": "ThreadId",
+    Bound = "Bound": "ghost Type",
+    Mask = "Mask": "function (thread: ThreadId, bound: Bound) -> tracked Type",
+    Signal = "Signal": "ghost Type",
+    FirstHolds = "first_holds": "tracked function () -> (mask: Mask(first, .Top), obligations: Obligations(first, .Nil))",
+    MaskLeft = "mask_left": "tracked function (mask: Mask(first, .Top) = _) -> Unit",
+    ObligationsLeft = "obligations_left": "tracked function (owed: List(Signal) = _, obligations: Obligations(first, owed) = _) -> Unit",
     Sign = "Sign",
     Width = "Width",
     FixedInteger = "FixedInteger",

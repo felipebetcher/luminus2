@@ -1,0 +1,22 @@
+//~ BUILD
+// library.md, main: the first thread holds `Mask(first, .Top)` and
+// `Obligations(first, .Nil)` in `main` from its first statement, with no
+// name, and may leave them at its `}` on every path: the `Obligations`
+// owing anything, as `exit` may be called owing anything.
+(Event, Effects) = std.effects;
+(ThreadId, Mask, Bound) = std.invariant;
+(Obligations, make_signal) = std.threads;
+idle = function (thread: ThreadId = _, obligations: Obligations(thread, .Nil) = _) -> (obligations) {
+    (obligations = obligations)
+};
+masked = function (thread: ThreadId = _, mask: Mask(thread, .Top) = _) -> (mask) {
+    (mask = mask)
+};
+main = function (effects: Effects(.Nil)) -> (effects: Effects(_)) { //~ RULE library.md#main
+    idle();
+    masked();
+    one: u64 = 1;
+    .Yes = one == 1 else { .No { (effects = effects) } };
+    signal = make_signal(level = .(first = 1, second = 0));
+    (effects = effects)
+};

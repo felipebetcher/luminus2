@@ -1649,6 +1649,14 @@ fn state_role(
         | Role::Contents
         | Role::ContentAt
         | Role::FrameCell
+        | Role::ThreadId
+        | Role::FirstThread
+        | Role::Bound
+        | Role::Mask
+        | Role::Signal
+        | Role::FirstHolds
+        | Role::MaskLeft
+        | Role::ObligationsLeft
         | Role::Forgettable
         | Role::Sliceable
         | Role::Reinterpretable

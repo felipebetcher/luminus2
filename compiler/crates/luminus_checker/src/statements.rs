@@ -107,7 +107,10 @@ fn block_in<'s>(
     // The binders of the function, lambda or branch whose body the block
     // is that have a cell get it at its head (`places.rs`).
     let owed = crate::places::body_binders(check, node);
-    if items.is_empty() && owed.is_empty() {
+    // What the first thread holds is in scope in the body of `main` from
+    // its first statement (`root_module.rs`).
+    let starts = crate::root_module::starts_here(check, node)?;
+    if items.is_empty() && owed.is_empty() && !starts {
         // What the value leaves out is answered by a hypothesis while the
         // scope of the block stands; the rest waits for the statement
         // around the block.
@@ -130,7 +133,15 @@ fn block_in<'s>(
     writing.ends = crate::writes::ends_at(check, node);
     check.push_frame(Front::Writing(writing));
     let mut walked = Ok(());
-    if !owed.is_empty() {
+    if starts {
+        let begun = check.statement_depth();
+        statement_begins(check, begun, false);
+        let since = Since::begin(check);
+        walked = crate::root_module::holds(check, node)
+            .and_then(|()| settle_statement(check, since))
+            .map_err(|stop| blame(check, stop, at_node(node)));
+    }
+    if !owed.is_empty() && walked.is_ok() {
         let begun = check.statement_depth();
         statement_begins(check, begun, false);
         let since = Since::begin(check);

@@ -1,7 +1,7 @@
 // syntax.md, May not end: the `Obligations` of the thread with nothing
 // owed is carried by an `unbounded` loop wherever it stands, and a call in
 // its body that asks it is given the one the loop carries.
-(ThreadId) = std.invariant;
+(ThreadId, Mask, Bound) = std.invariant;
 (Obligations) = std.threads;
 idle = function (thread: ThreadId = _, obligations: Obligations(thread, .Nil) = _) -> (obligations) {
     (obligations = obligations)
@@ -22,5 +22,17 @@ owes_inside = function (thread: ThreadId = _, obligations: Obligations(thread, .
     loop forever unbounded {
         signal = make_signal(level = .(first = 1, second = 0));
         forever() //~ ERROR LUS4018
+    }
+};
+// A call of the loop that waits on the parts of its head is given what the
+// thread owes on its own path, not on the path that leaves the loop.
+external poll: function () -> u64;
+exits = function (thread: ThreadId = _, bound: Bound = _, mask: Mask(thread, bound) = _, obligations: Obligations(thread, .Nil) = _) -> (mask = _, obligations = _) {
+    loop again unbounded {
+        got = poll();
+        match got == 0 {
+            .Yes { again() }
+            .No { }
+        }
     }
 };

@@ -678,6 +678,8 @@ concurrency.
 | `level_of` | name | the level a spawn gives the signal of the child's end | `waits/logic.v` | | |
 | `make_signal` | move | `wp_make` | `waits/logic.v` | less: the lemma names the flag of the new signal, which the program allocated, and spends its metadata token; the library makes a signal of no flag | |
 | `set_signal` | move | `wp_set` | `waits/logic.v` | less: the lemma carries the atomic store that sets the flag, as one step with the set; the library sets the signal with no store | |
+| `first_holds` | move | | | none: owes that a run of the program starts in `main` with the first thread's `Mask` at `.Top` and its obligations empty, which `no_fair_infinite_run` takes as its start; `main` runs once (LUS2041) | |
+| `mask_left`, `obligations_left` | move | | | none: owes that the run ends at the `}` of `main` with the token held, dropped as `exit` drops what it holds | |
 | `no_mask_of_own`, `no_mask_of_trade`, `no_mask_of_prophecy` | fact |  |  | none: `NoMask` is `True` in the model (`prelude.lus`) |  |
 
 - `Own A γ a` is the `own` of Iris at one camera for every algebra over `M`,

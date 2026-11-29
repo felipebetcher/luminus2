@@ -95,7 +95,7 @@ Back = function (state: Setter) -> Type {
 
 // One store of 1, at .Release. The Turn is of the last write of the flag,
 // which `turn_last` says, and a write of 1 leaves no Turn: 1 is .Final.
-set = function (state: Setter, thread: ThreadId, done: List(Event), effects: Effects(done), root: Mask(thread, .Top), end: Signal, obligations: Obligations(thread, [end]))
+set = function (state: Setter, thread: ThreadId, end: Signal, done: List(Event), effects: Effects(done), root: Mask(thread, .Top), obligations: Obligations(thread, [end]))
     -> (effects: Effects(append(_, done)) = _, root = _, obligations = _, result: Back(state) = _) {
     (at = flag, shared = fact) = state;
     (saw = start_view) = atomic.in_none();
