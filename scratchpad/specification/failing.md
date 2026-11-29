@@ -59,9 +59,6 @@ what the compiler says, and where the defect is judged to be. Run one with
 - `elaboration/nothing_fixes.lus`, `inner`. syntax.md, Tuple types, A
   loop's type: every exit names `k`, bound inside the loop, so LUS2002. The
   compiler accepts.
-- `judgments/capture_by_path.lus`, `by_path`. syntax.md, What no lambda
-  captures: a capture is a path, so `pair.n` captures `n` alone and the
-  lambda is accepted. The compiler takes `pair` whole: LUS4028.
 - `inductive/self_under_a_stuck_match.lus`. syntax.md, Inductive types,
   Positivity and Under a `match` that does not reduce: `Fine`, whose
   scrutinee `pick(n)` holds no type of the cycle and whose branch is

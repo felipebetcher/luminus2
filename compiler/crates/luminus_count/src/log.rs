@@ -1050,6 +1050,10 @@ pub struct Lambda {
 #[derive(Clone, Copy, Debug)]
 pub struct Capture {
     pub local: Local,
+    /// The type of what is captured: the local's, or that of the field
+    /// of it a path names (`language/syntax.md`, What no lambda
+    /// captures: a capture is a path).
+    pub type_: Value,
     pub place: Spot,
     pub environment: crate::value::Environment,
     pub refinement: Option<crate::value::Refinement>,
@@ -2179,14 +2183,33 @@ impl<'s> Counting<'s> {
         if self.count.types.is_some() || local.made_since(lambda.locals) {
             return;
         }
+        let type_ = self.state().region()[local].type_();
         self.count.captures.push(Capture {
             local,
+            type_,
             place: self.count.place,
             environment,
             refinement: self.state().region().refined(),
             kind: lambda.kind,
             result: lambda.result,
         });
+    }
+
+    /// A field read of what the last capture took, `whole` a path of its
+    /// local: the capture is of that field alone, of type `type_`, since
+    /// a capture is a path. O(the projections of `whole`).
+    pub(crate) fn capture_narrowed(&mut self, whole: Value, type_: Value) -> Result<(), Wrong> {
+        if self.count.captures.is_empty() {
+            return Ok(());
+        }
+        let whole = self.evaluating(|machine, work| machine.force(work, whole))?;
+        let local = self.state().region().path_of(whole);
+        if let Some(last) = self.count.captures.last_mut()
+            && local == Some(last.local)
+        {
+            last.type_ = type_;
+        }
+        Ok(())
     }
 
     /// Whether a mention of `local` where the walk stands would capture

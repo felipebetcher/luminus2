@@ -1,0 +1,13 @@
+// syntax.md, What no lambda captures: a capture is a path at any depth, so
+// `outer.inner.n` captures that field alone, and `outer.inner.seen` its
+// `In` (LUS4028), in a lambda nested in another.
+(View, In) = std.atomic;
+keep = function (v: ghost View, seen: In(v)) { };
+apply = function (f: function (x: u64) -> u64, x: u64) -> u64 { f(x) };
+Inner = ghost type (v: View) { (n: u64, seen: In(v)) };
+deep = function (v: ghost View, outer: ghost (inner: Inner(v), k: u64), x: u64) -> u64 { //~ RULE syntax.md#functions/what-no-lambda-captures
+    apply(f = function (y) { apply(f = function (z) { m: ghost u64 = outer.inner.n; z }, x = y) }, x)
+};
+fact = function (v: ghost View, outer: ghost (inner: Inner(v), k: u64), x: u64) -> u64 {
+    apply(f = function (y) { keep(v, seen = outer.inner.seen); y }, x) //~ ERROR LUS4028
+};

@@ -305,6 +305,13 @@ pub trait CountingForRules<'s> {
     fn may_not_end_here(&mut self) {
         CountingForRules::layer_for_rules_mut(self).may_not_end_here()
     }
+    fn capture_narrowed(
+        &mut self,
+        whole: Value,
+        type_: Value,
+    ) -> Result<(), luminus_work::run::Wrong> {
+        CountingForRules::layer_for_rules_mut(self).capture_narrowed(whole, type_)
+    }
     fn static_mentioned(&mut self) {
         CountingForRules::layer_for_rules_mut(self).static_mentioned()
     }

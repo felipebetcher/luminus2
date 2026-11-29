@@ -1146,6 +1146,9 @@ impl<'s> Typing<'s> {
             return Err(Wrong::Fault(luminus_work::run::FaultKind::DataOutOfProof).into());
         }
         self.names_its_value(subject)?;
+        // A capture is a path: what a lambda took of a local is the field
+        // read of it.
+        self.capture_narrowed(whole, type_)?;
         self.take_subject(
             subject,
             SubjectKind::Project {
