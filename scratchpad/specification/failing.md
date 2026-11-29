@@ -77,6 +77,12 @@ what the compiler says, and where the defect is judged to be. Run one with
   rule of a goal there, is proved by the rule, its conditions hypotheses
   in scope. The compiler says LUS2002: the driver of goals reads rules only
   at a head that has a decider.
+- `traits/declared_ahead.lus`. syntax.md, Attributes: `#[instance]`
+  before a forward declaration is the definition's, and counts from the
+  declaration; one written before both is LUS1015. The parser now keeps
+  the attributes of a declaration (`Statement::attributes`), and the
+  checker reads none of them (`walk/definition.rs`, the arm of
+  `StatementForm::Declaration`): `display` finds no instance (LUS2002).
 - An `unbounded` loop entered where no `Obligations(_, .Nil)` answers.
   syntax.md, May not end: LUS4018 at the entry. The compiler asks nothing:
   `loops/may_not_end.lus` (`wait`), `loops/carried.lus` (`forever`),
@@ -100,16 +106,6 @@ what the compiler says, and where the defect is judged to be. Run one with
   (`at`, `access`), and the index is LUS2011. Defect: the checker, which
   does not write the call as a cell, or `memory.lus`, whose declaration
   says otherwise.
-
-## The parser, `luminus_syntax`
-
-- `syntax/messages/found_and_expected.lus`, line 3, `b2: function () ->
-  ();`. syntax.md, Grammar, A result: one entry at least, LUS0001. The
-  parser accepts `-> ()`.
-- `traits/declared_ahead.lus`. syntax.md, Grammar and Attributes: an
-  attribute stands before a forward declaration, and `#[instance]` there
-  counts from the declaration. The parser refuses `#[instance] name: T;`
-  with LUS0001.
 
 ## The library
 

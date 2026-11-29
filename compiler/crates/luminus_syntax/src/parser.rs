@@ -916,9 +916,8 @@ impl Parser {
                     });
                 }
                 TokenKind::Semicolon => {
-                    if flags & flag::ATTRIBUTES != 0 {
-                        self.unexpected(EQUAL);
-                    } else if !top {
+                    // Attributes in a block were said where they stand.
+                    if !top && flags & flag::ATTRIBUTES == 0 {
                         self.misplaced(Misplaced::TopLevelOnly, mark.token);
                     }
                     self.advance();
@@ -1092,6 +1091,17 @@ impl Parser {
                         });
                         return;
                     }
+                }
+                // A result lists one field at least: `()` does not exist.
+                if !after && kind == ListKind::Given && self.at() == closer {
+                    self.push(Frame::List {
+                        kind,
+                        mark,
+                        mode,
+                        after: true,
+                    });
+                    self.fail(BINDER);
+                    return;
                 }
                 if self.at() == closer {
                     self.advance();

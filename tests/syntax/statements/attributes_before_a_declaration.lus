@@ -1,0 +1,7 @@
+// syntax.md, Grammar: attributes stand before a definition, a forward
+// declaration or an `external`, at the top level only.
+#[instance] //~ RULE syntax.md#grammar
+shown: Shown(Fixed);
+#[inline(never)]
+f: function (x: u64) -> u64;
+g = function () { #[instance] h: T; }; //~ ERROR LUS0005

@@ -284,6 +284,20 @@ impl<'tree> Statement<'tree> {
             .map(|list| self.children(list))
     }
 
+    /// The attributes written before a statement of the top level: a
+    /// definition, a forward declaration or an `external`.
+    #[must_use]
+    pub fn attributes(self, node: Node) -> Option<Children<'tree>> {
+        match self.statement(node) {
+            StatementForm::Definition { attributes, .. }
+            | StatementForm::External { attributes, .. } => attributes,
+            StatementForm::Declaration { .. } if self.has(node, flag::ATTRIBUTES) => {
+                self.children(node).next().map(|list| self.children(list))
+            }
+            _ => None,
+        }
+    }
+
     /// The statement a node of a block or of the top level is.
     #[must_use]
     pub fn statement(self, node: Node) -> StatementForm<'tree> {
@@ -291,8 +305,10 @@ impl<'tree> Statement<'tree> {
         let public = self.has(node, flag::PUBLIC);
         let mut head = usize::from(public);
         let kind = self.kind(node);
-        let attributes = if matches!(kind, NodeKind::Definition | NodeKind::External)
-            && self.has(node, flag::ATTRIBUTES)
+        let attributes = if matches!(
+            kind,
+            NodeKind::Definition | NodeKind::Declaration | NodeKind::External
+        ) && self.has(node, flag::ATTRIBUTES)
         {
             let list = children.next();
             head += list.map_or(0, |list| self.token_count(list));
