@@ -906,8 +906,12 @@ addresses and tokens, at the layouts of the target
 - An allocation never fails. Past the limit of the memory the evaluation stops
   ([Limits](errors.md#limits)). A cell ends where the program ends it.
 - An `external` with no equation is stuck there, and so is `address` or
-  `expose` of an address of the checker's memory. Such an address, and its
-  token, stand only in what the checker runs (LUS2035).
+  `expose` of an address of the checker's memory. Such an address, and
+  every token the checker's computation gives, as the checker's `Heap` and
+  the access to a cell of its own, stand only in what the checker runs
+  (LUS2035): in a function that runs, the value of a call of a function
+  the checker runs is judged as a `constant` is. Where code runs, a token
+  so given would be one made from nothing.
 - A cell holds a value until a view at another type reads it. `retype` is the
   same place at the other type. `bytes_of` turns it into `to_bytes` of its
   value ([`Valid`](proofs.md#valid)), the value kept while no byte is

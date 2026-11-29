@@ -864,6 +864,17 @@ impl<'s> Function {
             }
         }
         let result = check.call_result(function, telescope)?;
+        // A call of a function the checker runs, where code runs, stands
+        // as the value form it computes (`language/values.md`, Functions
+        // the checker runs): it is judged as a constant is, so an address
+        // or a token of the checker's memory never reaches the program.
+        if kind == Kind::Checked && check.compiled_here() {
+            let given = check.given(telescope);
+            let value = check.evaluating(|machine, work| machine.applied(work, function, given))?;
+            let entry = check.enter_constant(result, Computes::Always);
+            check.constant_ends(entry, value, result);
+            check.leave();
+        }
         // A call compiled here of a function with instance binders may
         // demand a copy, which the replay reads once its arguments are
         // known.

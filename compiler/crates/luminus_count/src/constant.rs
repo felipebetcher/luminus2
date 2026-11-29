@@ -44,7 +44,9 @@
 //! equation of an external, `computation.rs`), then a constructor gives
 //! its parameters and the fields it holds in the program, a tuple its
 //! fields, a list its items and a former its arguments, since a type
-//! given to a key is compared by them. A float literal is a value form
+//! given to a key is compared by them. A part of class `tracked` is a
+//! token of the checker's computation, and stops it as an address of
+//! the checker's memory does (LUS2035). A float literal is a value form
 //! as it stands (`floats.rs`), and a vector literal, `splat` or `insert`
 //! of `simd.lus` projected to its vector (`Known::VectorLiteral`), where
 //! its arguments in the program are. A field of class `ghost` is dropped
@@ -122,6 +124,15 @@ impl<'s> Counting<'s> {
     fn stuck_in_checker(&mut self, value: Value, type_: Option<Value>) -> Rule<Option<StuckAt>> {
         let mut work = vec![(value, type_)];
         while let Some((value, type_)) = work.pop() {
+            // A token the checker's computation gives is of its memory:
+            // the checker's `Heap`, an access to a cell of its own. It
+            // never reaches the program, where it would be a token made
+            // from nothing.
+            if let Some(type_) = type_
+                && self.held(None, type_, Held::Linear)? == Held::Tracked
+            {
+                return Ok(Some(StuckAt::Allocated));
+            }
             let value = self.weak_head(value)?;
             match value {
                 Value::Sort(..)

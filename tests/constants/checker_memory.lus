@@ -52,3 +52,16 @@ leaked = function () -> constant Option(Pointer(u64)) {
     }
 };
 address = leaked(); //~ ERROR LUS2035
+
+// Nor where a function that runs calls the function the checker runs: its
+// value there is a constant, judged as one.
+inside = function () -> Option(Pointer(u64)) {
+    leaked() //~ ERROR LUS2035
+};
+
+// The checker's `Heap` is a token of its memory: where code runs it would
+// be one made from nothing, as often as it is called.
+heap_of_the_checker = function () -> (state: Heap) {
+    heap = checker_heap(); //~ ERROR LUS2035
+    (state = heap)
+};

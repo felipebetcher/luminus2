@@ -206,7 +206,7 @@ pub(crate) fn text(kind: FaultKind) -> &'static str {
         }
         FaultKind::Stuck => "the checker computes this, and it is stuck at {name}",
         FaultKind::CheckerMemoryEscapes => {
-            "the checker computes this, and it holds an address of the checker's memory, which stands only in what the checker runs: free the cell there and give its value"
+            "the checker computes this, and it holds an address or a token of the checker's memory, which stands only in what the checker runs: end the cell or close the heap there, and give a value"
         }
         FaultKind::ChosenInProgram => {
             "a function type with a key or a `Type` binder has no value in the program: a binder or a result in the program holds none, at any depth; hold it `ghost`, or make it a key"
@@ -338,7 +338,9 @@ fn stuck_at<'s, C: Says<'s>>(
             crate::printer::printed(check, call)
         ),
         Some(luminus_rules::StuckAt::Path(_)) => "a branch on a value of the program".to_owned(),
-        Some(luminus_rules::StuckAt::Allocated) => "an address of the checker's memory".to_owned(),
+        Some(luminus_rules::StuckAt::Allocated) => {
+            "an address or a token of the checker's memory".to_owned()
+        }
         Some(luminus_rules::StuckAt::Unknown) | None => "a value not found".to_owned(),
     }
 }
