@@ -1,0 +1,6 @@
+// A definition declared ahead whose value takes and gives a value used
+// once: the declaration gives its type, and the body is counted against
+// it (syntax.md, Definitions; theory.md, Classes).
+Coin = linear type { (n: u64) };
+kept: function (coin: Coin) -> Coin; //~ RULE syntax.md#definitions
+kept = function (coin: Coin) -> Coin { coin };
