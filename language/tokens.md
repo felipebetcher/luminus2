@@ -77,9 +77,15 @@ it has the request's head and each argument the request fixes is proved the same
 its own: by conversion, then by [Decided equality](proofs.md#decided-equality),
 whatever the type of the argument. The arguments the request leaves **open**,
 a binder the same call leaves out or a `_` of the signature, wholly or in
-part, as `.Prepend(item, _)`, are then found by unifying the request with the
-candidate argument by argument, in order, so an argument whose type names an
-earlier one is unified after it. Then:
+part, as `.Prepend(item, _)` or a tuple type `(left: P, right: Q)` that names
+such binders, are then found by unifying the request with the candidate
+argument by argument, in order, so an argument whose type names an earlier one
+is unified after it. An argument that names such a binder anywhere in it is
+open, never compared: what is bound after the statement begins has no proof
+in front of it. A candidate whose argument has another former, or is no tuple
+type where one is asked, does not answer; one that unification cannot tell
+yet, as a call that waits, answers as well, so the call names the token it
+means. Then:
 
 - exactly one candidate answers, or pieces that together cover what is
   asked, which the checker mends (below);

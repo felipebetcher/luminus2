@@ -1,0 +1,15 @@
+//~ RULE tokens.md#the-search-for-tokens
+// tokens.md, The search: an argument a request leaves open wholly or in
+// part, here a tuple type that names two binders the call leaves out, is
+// found by unifying the request with the candidate. The candidate that is
+// no tuple type does not answer, so one token answers, and the binders are
+// fixed by it.
+external Box: function (T: tracked Type) -> tracked Type;
+external unpair: tracked function (P: tracked Type = _, Q: tracked Type = _, kept: Box((left: P, right: Q)) = _)
+    -> (left: Box(P), right: Box(Q));
+external A: tracked Type;
+external B: tracked Type;
+split = function (other: Box(A), k: Box((left: A, right: B))) -> (other: Box(A) = _, l: Box(A), r: Box(B)) {
+    (left = l, right = r) = unpair();
+    (l = l, r = r)
+};

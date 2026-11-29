@@ -220,8 +220,8 @@ what the compiler says, and where the defect is judged to be. Run one with
 
 Every file of `library/` and `examples/` is a program of the suite
 (`tests/CLAUDE.md`, The library and the examples), named by its folder,
-`library/mutex.lus`; an example is built. Of 49, 26 fail: 114 errors and
-warnings stand in their own files, 29 in 16 examples and 85 in 10 files
+`library/mutex.lus`; an example is built. Of 49, 26 fail: 113 errors and
+warnings stand in their own files, 28 in 16 examples and 85 in 10 files
 of the library. A program also says the errors of a module it reaches:
 the 20 of `logical.lus` at `arc`, `mutex`, `arc_shared`, `mutex_counter`
 and `slots`, and those of `rounding.lus` at `error`. Each error was read
@@ -256,16 +256,6 @@ on its own. A class names the program that shows it alone.
 - **9. `alloca` is not built** (`memory/alloca.lus`, above): `system.lus`
   660, 664, 766, 771, 772, 773, 1366, 1389, 1478, LUS4001 of the access the
   `external` gives, a token the paths do not agree on.
-- **6. A request that waited cannot write its move, LUS2002.**
-  `halves.lus` 81, `slots.lus` 406, `arc.lus` 766, `mutex.lus` 246,
-  `stream.lus` 254, 387: "found only by a move the checker cannot write
-  here".
-  tokens.md, A request that waits: its moves stand in front of its
-  statement, whatever was written after it. No program alone yet.
-  `luminus_checker_tokens` (`cases.rs`, `address.rs`, `facts.rs`,
-  `divided.rs`, each at `no_room`): a request answered after its
-  statement closed finds no statement to write the cut, the case, the
-  cast or the division in front of.
 - **5. A name standing unapplied at a state used once.** `arc_shared.lus`
   79, `flag.lus` 156, `mutex_counter.lus` 93 (LUS2001, `ThreadId`, found
   `Signal`), `halves.lus` 87 (LUS7001) and 93 (LUS2057): a run given to
@@ -315,6 +305,10 @@ on its own. A class names the program that shows it alone.
   `Kept` of a call: it is not made of the tokens the body's result finds.
 - **3. `static` is not built** (`memory/static_cells`, above): `counter.lus`
   20, 29, 33.
+- **3. A `match` with no branch at the end of a branch leaves a token.**
+  `mutex.lus` 497, `arc.lus` 759 (behind LUS2002) and 1090, LUS4001:
+  syntax.md, `match`, a `match` with no branches agrees with any tokens.
+  The small programs written pass; not reduced.
 - **2. A field `Filled` of a field before it.** `stream.lus` 30, 142,
   LUS9003 "Malformed" at the declaration of `Stream` and `Held`.
   `memory/filled_in_a_field.lus`. `luminus_checker`, the declaration of a
@@ -329,10 +323,18 @@ on its own. A class names the program that shows it alone.
   meets in `Natural`.
 - **2. The trace at an exit of a loop** (`loops/trace_at_an_exit.lus`,
   above): `system.lus` 1675, 1713, LUS2001 at `poll()`.
-- **2. A `match` with no branch at the end of a branch leaves a token.**
-  `mutex.lus` 497, `arc.lus` 1090, LUS4001: syntax.md, `match`, a `match`
-  with no branches agrees with any tokens. The small programs written
-  pass; not reduced.
+- **2. The call of a loop taken up after its front closed cannot write
+  its moves, LUS2002.** `stream.lus` 254, 387, at `writes()` and the
+  like: "found only by a move the checker cannot write here". tokens.md,
+  A request that waits: its moves stand in front of its statement. A
+  call of a loop waits until the body is walked (`luminus_checker`,
+  `loops.rs`, `turned`) and is taken up after the front of its statement
+  closed (`steps.rs`, `take_up_alone`), so the search runs with no room
+  for a move: the cast of `content_proved` and the mend of `sliced.rs`
+  refuse, as each of the dozen places at `no_room` would. Owed: one
+  place where the moves of a request answered late are written, a front
+  reserved for the call where it stands, as `waiting.rs` reserves one
+  for a request whose part waits. No program alone yet.
 - **1. A local with an address, of a type not `free`, read by name.**
   `arc_shared.lus` 37 at a read (LUS2001 at the end of the body: its cell
   still holds the handle). memory.md, A local with an address: the read
@@ -357,7 +359,9 @@ on its own. A class names the program that shows it alone.
 **Faults, each its own, not reduced** (LUS9003): "reads what is not
 known yet" at a binding with `else` whose branch is a `match` with no
 branch, `arc.lus` 414, `linked_list.lus` 498, 643 (the message of
-`elaboration/nothing_fixes.lus`); "Malformed", `array_list.lus` 671 (the
+`elaboration/nothing_fixes.lus`), and at `halves.lus` 81, where the proof
+`long: length(items) == n` the call of `sum_of` leaves out reads the
+`items` the token found fixes; "Malformed", `array_list.lus` 671 (the
 mend of `clear`) and `lanes.lus` 260; "an unknown given a value it may
 not hold", `system.lus` 477, 1538; "a value whose argument is not of the
 type of its binder", `array_list.lus` 797, and `stream.lus` 462 at the
@@ -365,8 +369,10 @@ exit of a loop, behind LUS9004; "a certificate that does not
 refute what it reads", `error.lus` 83.
 
 **Not read to one cause.** `arc.lus` 723 (LUS4001, a token used twice
-by the path `arc.block.value`), 906, 939 (LUS4008 at
-`read_under_handle_is_positive`), 1253 (LUS3001,
+by the path `arc.block.value`), 757 and 762 (LUS4001 of `guards` in the
+step of `at_step`), 948 (LUS2001, "a type is expected" at `some: ghost
+{ 0 < natural(guess) }` of a loop), each behind what the search now
+answers, 1253 (LUS3001,
 `count_rule_is_never_held`, which proofs.md, Cases, decides by the cases
 of `phase_of`; a small program with the rule known passes);
 `chain.lus` 162 (LUS2008, a binder that runs with no name in the

@@ -349,20 +349,14 @@ pub(crate) fn found_for_last(
 }
 
 /// Whether a value names, anywhere in it, a variable that stands for a
-/// binder given last of a call in work: what is bound after the
-/// statement of the call begins, which nothing written in front of that
-/// statement may name. O(the calls in work and what they give last,
-/// each a walk of the value).
+/// binder given last of a call in work (`given_last_in`): what is bound
+/// after the statement of the call begins, which nothing written in front
+/// of that statement may name. O(the calls in work and what they give
+/// last, each a walk of the value).
 pub(crate) fn names_given_last(check: &mut Tokens<'_>, value: Value) -> Stopping<bool> {
-    let standing: Vec<Value> = check.given_last_standing().collect();
-    for variable in standing {
-        if let Value::Local(local) = variable
-            && check.names_local(value, local)?
-        {
-            return Ok(true);
-        }
-    }
-    Ok(false)
+    let mut last = Vec::new();
+    given_last_in(check, value, &mut last)?;
+    Ok(!last.is_empty())
 }
 
 /// Whether the call in work gives a binder last.

@@ -285,8 +285,8 @@ pub fn holds_unknown(check: &mut Asking<'_>, value: Value) -> Stopping<bool> {
 /// pattern whose variables are the binders its call gives last and the
 /// unknowns in it. A variable met first matches anything, and met again
 /// what converts with what it matched first; a former or a constructor is
-/// matched argument by argument, and two of them that differ do not
-/// match; a tuple field by field; a part that holds nothing open is
+/// matched argument by argument, and one of them does not match another
+/// head that nothing opens later, nor does a tuple type; a tuple and a tuple type field by field; a part that holds nothing open is
 /// compared by conversion, and two closed values that differ do not
 /// match. Anything else is in doubt: a call that does not reduce met with
 /// another head, or an unknown that a later solution may open.
@@ -345,15 +345,15 @@ pub(crate) fn matched(
         ((Shape::Rigid(one, ones), _), (Shape::Rigid(other, others), _)) => {
             let same = crate::shapes::same_member(&one, &other);
             if !same {
-                return Ok(
-                    if data_member(check, one.block, one.member)
-                        && data_member(check, other.block, other.member)
-                    {
-                        Matched::No
-                    } else {
-                        Matched::Doubt
-                    },
-                );
+                // A former or a constructor asked is never another head,
+                // and neither is a call that nothing opens later.
+                let settled =
+                    data_member(check, other.block, other.member) || !holds_unknown(check, theirs)?;
+                return Ok(if data_member(check, one.block, one.member) && settled {
+                    Matched::No
+                } else {
+                    Matched::Doubt
+                });
             }
             match (ones, others) {
                 (Some(ones), Some(others)) if ones.count() == others.count() => {
@@ -365,8 +365,54 @@ pub(crate) fn matched(
         ((Shape::Tuple(ones), _), (Shape::Tuple(others), _)) if ones.count() == others.count() => {
             matched_all(check, ones, others, bound)
         }
+        ((Shape::TupleType, _), (Shape::TupleType, _)) => {
+            matched_tuple_types(check, asked, theirs, bound)
+        }
+        // A tuple type is never a declared former or a call that nothing
+        // opens later.
+        ((Shape::TupleType, _), (Shape::Rigid(other, _), _))
+            if data_member(check, other.block, other.member) || !holds_unknown(check, theirs)? =>
+        {
+            Ok(Matched::No)
+        }
+        ((Shape::Rigid(one, _), _), (Shape::TupleType, _))
+            if data_member(check, one.block, one.member) =>
+        {
+            Ok(Matched::No)
+        }
         _ => Ok(Matched::Doubt),
     }
+}
+
+/// Two tuple types matched field by field, each field's type under a
+/// variable of its own type for each field before it, so a field whose
+/// type names one before it is in doubt where it is not closed: no where
+/// the counts differ or a field is no, else in doubt where one is. O(the
+/// fields, each matched).
+fn matched_tuple_types(
+    check: &mut Asking<'_>,
+    asked: Value,
+    theirs: Value,
+    bound: &mut Bound,
+) -> Stopping<Matched> {
+    let mut ones = check.open(asked)?;
+    let mut others = check.open(theirs)?;
+    if ones.count() != others.count() {
+        return Ok(Matched::No);
+    }
+    let mut answer = Matched::Yes;
+    while ones.given() < ones.count() {
+        let one = check.parameter(&ones)?;
+        let other = check.parameter(&others)?;
+        match check.nested(|check| matched(check, one, other, bound))? {
+            Matched::No => return Ok(Matched::No),
+            Matched::Doubt => answer = Matched::Doubt,
+            Matched::Yes => {}
+        }
+        check.bind(&mut ones)?;
+        check.bind(&mut others)?;
+    }
+    Ok(answer)
 }
 
 /// The arguments of two calls of one member, or the fields of two tuples,
@@ -505,23 +551,24 @@ pub(crate) fn stands_for_last(check: &Asking<'_>, value: Value) -> bool {
         .any(|standing| standing == value)
 }
 
-/// The binders of the calls in work given last that stand in a value,
-/// through every application: a former, a constructor, and a call that
-/// does not reduce, as `append(d, done)` with `d` given last, which
-/// `is_open` reads too. O(the nodes of the value down to them).
+/// The binders of the calls in work given last that a value names,
+/// anywhere in it: under a call, a constructor, a list seen as an array or
+/// any other form (`Check::names_local`), as `append(d, done)` or
+/// `.Initialized(v)` with `d` or `v` given last. The one reader of what a
+/// value leaves open by a binder given last: `is_open` reads it, and so
+/// does whoever must not write in front of a statement what is bound after
+/// it begins (`luminus_checker_tokens`, `names_given_last`), so an argument
+/// the search compares never names one. O(the binders given last, each a
+/// walk of the value).
 pub fn given_last_in(check: &mut Asking<'_>, value: Value, found: &mut Vec<Local>) -> Stopping<()> {
-    let forced = check.force(value)?;
-    if stands_for_last(check, forced) {
-        if let Value::Local(local) = forced {
+    let standing: Vec<Value> = check.given_last_standing().collect();
+    for variable in standing {
+        if let Value::Local(local) = variable
+            && !found.contains(&local)
+            && check.names_local(value, local)?
+        {
             found.push(local);
         }
-        return Ok(());
-    }
-    let Some((_, arguments)) = check.application(forced)? else {
-        return Ok(());
-    };
-    for argument in arguments {
-        check.nested(|check| given_last_in(check, argument, found))?;
     }
     Ok(())
 }
