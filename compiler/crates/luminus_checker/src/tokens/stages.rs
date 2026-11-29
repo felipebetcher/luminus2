@@ -2,9 +2,10 @@
 //! all of them (`stages`, `staged`): the search for tokens (`token`),
 //! the value of a type of one value, the table of instances, a
 //! hypothesis in scope (`Hypotheses`), the decisions of proofs and the
-//! default, each in its order (`Stage`). What woke is taken up by
-//! `asking/woken.rs`, which runs the stages again for what they kept
-//! waiting (`woken`).
+//! default, each in its order (`Stage`). What woke of this layer is
+//! taken up here (`drain`): the stages run again for what they kept
+//! waiting (`woken`), and a comparison or a kind by `asking/woken.rs`; a
+//! walk is left to the walk (`walk/steps.rs`).
 //!
 //! A stage decides an unknown only in the scope it was made in
 //! (`asking/unify.rs`, `in_own_scope`). A value stage reads what it may fill from the
@@ -18,19 +19,57 @@ use crate::asking::unify::{
     AtLast, Own, Since, answered_by_search, at_an_end, candidates, compare, hole_runs,
     in_own_scope, owed_at_last,
 };
-use crate::asking::woken::drain;
 use crate::report::blame::blame;
 use crate::search::deciders::{Decision, When};
 use crate::state::checker::{Checker, Stop, Stopping};
-use crate::state::unknowns::{Purpose, Waiting, Waits};
+use crate::state::unknowns::{Layer, Purpose, Waiting, Waits};
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_names::names::At;
 use luminus_rules::terms::{Read as _, Unknown};
 use luminus_rules::{Held, Refusal, Value, Wrong};
 use value_open::ValueOpen;
 
+/// Takes up a step of this layer or below that woke: the stages again
+/// for an unknown they kept waiting, or a step of the askers
+/// (`asking/woken.rs`, `taken_up`).
+pub(crate) fn taken_up(check: &mut Checker<'_>, kept: u32) -> Stopping<()> {
+    let Waits::Stages { unknown, ended } = crate::state::checker::step(check, kept).what else {
+        return crate::asking::woken::taken_up(check, kept);
+    };
+    crate::state::checker::unknowns(check).settle(kept);
+    check.nested(|check| woken(check, unknown, ended))
+}
+
+/// Takes up what woke of this layer and below, until nothing is
+/// (`drain_since`).
+pub(crate) fn drain(check: &mut Checker<'_>) -> Stopping<()> {
+    drain_since(check, 0)
+}
+
+/// Takes up what woke of this layer and below since `mark`, and what
+/// that wakes, as `asking/woken.rs` does its own (`drain_since`): a walk
+/// woken is left to the walk. O(the steps taken up) beside what each
+/// costs.
+pub(crate) fn drain_since(check: &mut Checker<'_>, mark: usize) -> Stopping<()> {
+    let woken = check.limits().tuning.woken;
+    if crate::state::checker::unknowns(check).holds_woken(woken) {
+        return Ok(());
+    }
+    while let Some(kept) = crate::state::unknowns::next_ready(check, mark, woken, Layer::Tokens) {
+        taken_up(check, kept)?;
+    }
+    Ok(())
+}
+
+/// A part ends where it meets its type (`tokens/checked.rs`, `checked`):
+/// what its meeting woke of this layer and below since `mark` is taken
+/// up, held or not, as at the end of a statement.
+pub(crate) fn part_ends(check: &mut Checker<'_>, mark: usize) -> Stopping<()> {
+    at_an_end(check, |check| drain_since(check, mark))
+}
+
 /// Runs the stages again for an unknown a stage kept waiting, now that
-/// what it waited on woke (`asking/woken.rs`, `drain_since`).
+/// what it waited on woke (`taken_up`).
 pub(crate) fn woken(check: &mut Checker<'_>, unknown: Unknown, ended: bool) -> Stopping<()> {
     let ending = match ended {
         true => Ending::Taken,

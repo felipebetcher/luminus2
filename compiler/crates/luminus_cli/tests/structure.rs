@@ -1302,7 +1302,7 @@ const DECIDERS: &[Decider] = &[
     // have no type until the moves are written, so each such reading
     // presses the claims on its path first (unit 26c).
     (
-        "crate::tokens::pressed(",
+        "crate::walk::meetings::pressed(",
         "luminus_checker/",
         &[
             (
@@ -1965,6 +1965,11 @@ const CONSTANTS: &[(&str, &[&str], &str)] = &[
         &["SCANNED"],
         "tuning: how many binders a name is looked for among before a map is made; \
          either way finds the same binder",
+    ),
+    (
+        "luminus_checker/src/state/unknowns.rs",
+        &["LAYERS"],
+        "a mark: how many layers take up a step woken",
     ),
     (
         "luminus_checker/src/state/context.rs",

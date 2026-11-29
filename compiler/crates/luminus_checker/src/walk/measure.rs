@@ -1149,7 +1149,7 @@ fn fitted(
 ) -> Stopping<()> {
     let given = made_at(check, maker_type, measure)?;
     match crate::asking::unify::fit(check, given, fuel.fuel_type) {
-        Ok(()) => crate::asking::woken::drain(check),
+        Ok(()) => crate::walk::steps::drain(check),
         Err(refusal) => Err(refusal.into()),
     }
 }
@@ -1472,12 +1472,12 @@ fn solve_call(check: &mut Checker<'_>, call: &Call, value: Value) -> Stopping<()
         return solve(check, call.fuel, value);
     }
     crate::asking::unify::fits_or_waits(check, call.passed, value)?;
-    crate::asking::woken::drain(check)
+    crate::walk::steps::drain(check)
 }
 
 fn solve(check: &mut Checker<'_>, unknown: Unknown, value: Value) -> Stopping<()> {
     match check.solve_to(unknown, value, None)? {
-        Ok(()) => crate::asking::woken::drain(check),
+        Ok(()) => crate::walk::steps::drain(check),
         Err(_) => Err(luminus_rules::Wrong::Malformed.into()),
     }
 }

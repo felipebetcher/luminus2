@@ -206,7 +206,7 @@ pub(crate) use address::{
 pub(crate) use facts::fact;
 pub(crate) use moves::{held_local, memory_value, token_walked, value_operand, written};
 pub(crate) use request::{Bound, Matched, Proved, prove, same_part};
-pub(crate) use waiting::{Moves, moves_written, pressed};
+pub(crate) use waiting::{Moves, moves_written, pressed_once, still_reserved};
 
 /// The head of the former that plays a role of the library.
 pub(crate) fn role_head(check: &mut Checker<'_>, role: Role) -> Option<Head> {

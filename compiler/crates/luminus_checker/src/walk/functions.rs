@@ -443,7 +443,7 @@ fn compared_ahead(check: &mut Checker<'_>, written: Value, expected: Value) -> S
         )
     })?;
     match tried {
-        Tried::Kept(()) => crate::asking::woken::drain(check),
+        Tried::Kept(()) => crate::walk::steps::drain(check),
         Tried::GivenUp(()) => Ok(()),
     }
 }

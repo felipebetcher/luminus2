@@ -204,7 +204,7 @@ pub(crate) fn closes(check: &mut Checker<'_>) -> Stopping<()> {
             crate::asking::unify::fits_or_waits(check, value, solved).map_err(Stop::from)
         }
         None => match check.solve_to(kept, value, None)? {
-            Ok(()) => crate::asking::woken::drain(check),
+            Ok(()) => crate::walk::steps::drain(check),
             Err(_) => Err(luminus_rules::Wrong::Malformed.into()),
         },
     }

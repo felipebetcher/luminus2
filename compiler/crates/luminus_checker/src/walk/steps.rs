@@ -204,16 +204,59 @@ enum Choice {
 }
 
 /// Takes up a walk that chose for itself at an end, and then what that
-/// wakes (`unify::drain`).
+/// wakes (`drain`).
 pub(crate) fn take_up_chosen(check: &mut Checker<'_>, chosen: Chosen) -> Stopping<()> {
     take_up_alone(check, chosen.kept, Some(chosen.choice))?;
-    crate::asking::woken::drain(check)
+    drain(check)
 }
 
-/// Takes up a walk that was woken, and leaves what it woke to whoever
-/// drains: the loop of `unify::drain_since` goes on from it.
-pub(crate) fn take_up_woken(check: &mut Checker<'_>, kept: u32) -> Stopping<()> {
-    take_up_alone(check, kept, None)
+/// Takes up what was woken, of every layer, until nothing is
+/// (`drain_since`).
+pub(crate) fn drain(check: &mut Checker<'_>) -> Stopping<()> {
+    drain_since(check, 0)
+}
+
+/// Takes up what was woken since `mark` (`Unknowns::woken_so_far`), and
+/// what that wakes, of every layer: a walk here, the rest by the layer
+/// below (`tokens/stages.rs`, `taken_up`). Only the walk takes up a walk,
+/// at its own points: where a part is walked (`walk/expression.rs`,
+/// `infer` and `check_against`) and where a statement, a block or a
+/// definition ends. What was woken before `mark` is left to whoever is
+/// taking it up further out. A walk taken up drains all that is woken
+/// once it is done (the mark goes back to the first woken), so from the
+/// first one on, the loop reads from the first woken: one loop, and no
+/// level of the stack for each walk taken up. Where the run holds what is
+/// woken to the end of the statement, nothing is taken up here.
+/// O(the steps taken up) beside what each costs.
+pub(crate) fn drain_since(check: &mut Checker<'_>, mark: usize) -> Stopping<()> {
+    let woken = check.limits().tuning.woken;
+    if crate::state::checker::unknowns(check).holds_woken(woken) {
+        return Ok(());
+    }
+    let mut mark = mark;
+    while let Some(kept) =
+        crate::state::unknowns::next_ready(check, mark, woken, crate::state::unknowns::Layer::Walk)
+    {
+        match crate::state::checker::step(check, kept).what {
+            // A walk taken up may solve what wakes the next, which is
+            // taken up after it, before anything woken earlier.
+            Waits::Walk(_) => {
+                check.nested(|check| take_up_alone(check, kept, None))?;
+                mark = 0;
+            }
+            _ => crate::tokens::stages::taken_up(check, kept)?,
+        }
+    }
+    Ok(())
+}
+
+/// A part walked ends: what its walk woke since `mark` is taken up, held
+/// or not, as at the end of a statement, so whoever reads its value next
+/// reads no part of it still open that could go on. A `match` that read
+/// an operand still open would wait, and one taken up after the loop
+/// around it went on no longer stands in that loop.
+pub(crate) fn part_ends(check: &mut Checker<'_>, mark: usize) -> Stopping<()> {
+    crate::asking::unify::at_an_end(check, |check| drain_since(check, mark))
 }
 
 /// Takes up a walk: its step goes on where it stood, or what it chose at

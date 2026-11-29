@@ -465,18 +465,11 @@ pub(crate) fn claimed_by_type(
     Ok(())
 }
 
-/// The requests that wait on the path to here, answered before what the
-/// path leaves is read where it meets another (`walk/meetings.rs`, `met`;
-/// `walk/loop_heads.rs`, `path`): such a reading takes apart where it stands, and
-/// the rest of its block is read under it, so it presses them by the
-/// last step of unification, as a binding by a pattern presses what its
-/// value's type waits on (`tokens/stages.rs`, `asked_for`). A request that still
-/// waits is LUS2002 for what it waits on, where that was left out: no
-/// later statement fixes it for this path. Time: a round for each
-/// request that waits again once taken up, each the comparisons that
-/// wait on what it waits on.
-pub(crate) fn pressed(check: &mut Checker<'_>) -> Stopping<()> {
-    press(check, true)?;
+/// A request that still holds moves reserved on the path to here, once
+/// the claims are pressed and what that woke is taken up
+/// (`walk/meetings.rs`, `pressed`): LUS2002 for what it waits on, where
+/// that was left out, since no later statement fixes it for this path.
+pub(crate) fn still_reserved(check: &mut Checker<'_>) -> Stopping<()> {
     match holding(check).into_iter().find(|claim| claim.reserved) {
         Some(claim) => Err(crate::asking::unify::cannot_infer(check, claim.on)),
         None => Ok(()),
@@ -487,23 +480,34 @@ pub(crate) fn pressed(check: &mut Checker<'_>) -> Stopping<()> {
 /// their requests wait on asked at last, then the defaults of what they
 /// wait on given, as at the end of its statement, each unknown once; only
 /// those that reserved moves, where `reserved` says so. A claim that
-/// still holds is left as it is.
+/// still holds is left as it is: the moves of a request a default woke
+/// are a walk, which the walk takes up (`walk/meetings.rs`, `pressed`).
 pub(super) fn press(check: &mut Checker<'_>, reserved: bool) -> Stopping<()> {
     let mut asked: Vec<Unknown> = Vec::new();
-    loop {
-        let on: Vec<Unknown> = holding(check)
-            .into_iter()
-            .filter(|claim| claim.reserved || !reserved)
-            .map(|claim| claim.on)
-            .filter(|on| !asked.contains(on))
-            .collect();
-        if on.is_empty() {
-            return Ok(());
-        }
-        crate::tokens::stages::asked_for(check, &on)?;
-        crate::tokens::stages::defaults_for(check, &on)?;
-        asked.extend(on);
+    while pressed_once(check, reserved, &mut asked)? {}
+    Ok(())
+}
+
+/// A round of `press`, over the claims whose unknowns no round before
+/// asked (`asked`): whether there was any.
+pub(crate) fn pressed_once(
+    check: &mut Checker<'_>,
+    reserved: bool,
+    asked: &mut Vec<Unknown>,
+) -> Stopping<bool> {
+    let on: Vec<Unknown> = holding(check)
+        .into_iter()
+        .filter(|claim| claim.reserved || !reserved)
+        .map(|claim| claim.on)
+        .filter(|on| !asked.contains(on))
+        .collect();
+    if on.is_empty() {
+        return Ok(false);
     }
+    crate::tokens::stages::asked_for(check, &on)?;
+    crate::tokens::stages::defaults_for(check, &on)?;
+    asked.extend(on);
+    Ok(true)
 }
 
 /// Keeps a step until `on` is solved. The answer is the term that stands

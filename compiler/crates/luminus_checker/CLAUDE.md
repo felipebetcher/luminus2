@@ -153,8 +153,9 @@ layer, lowest first; a module calls only modules of its folder and of the folder
   `View` the table holds at its former, and the facts the checker makes
   through it: ranges, equations and differences of numbers, and a goal
   `a == b` read as one of numbers.
-- `woken`: what woke, taken up: a comparison or a kind asked again, and
-  a walk or the stages taken up through what the walk lends (`Lent`).
+- `woken`: what woke of this layer, taken up: a comparison or a kind
+  asked again (`taken_up`, `drain_since`); a fit is the comparison
+  alone, and what it woke is taken up by whoever drains next.
 
 ### `search/`: the search for proofs
 
@@ -250,7 +251,8 @@ layer, lowest first; a module calls only modules of its folder and of the folder
   left open, each in its order (`Stage`): the search for tokens, the
   value of a type of one value, the table of instances, a hypothesis,
   the decisions of proofs and the default, and again for an unknown a
-  stage kept waiting once what it waited on woke (`woken`).
+  stage kept waiting once what it waited on woke (`woken`), taken up by
+  the drain of this layer, which leaves a walk to the walk (`drain`).
 - `mod.rs`: the search for tokens: the requests of a call and
   the order they are answered in, what a request is and which
   candidates answer it (`request.rs`), the answer by an address
@@ -364,7 +366,8 @@ layer, lowest first; a module calls only modules of its folder and of the folder
   (`Logs::started`), and a local bound so given a cell made empty.
 - `statements`: a block and its statements, written as one sequence.
 - `steps`: a step of the walk that reads a type not known yet, kept on the
-  unknown it waits on, and what one chooses for itself where its
+  unknown it waits on, the one drain that takes up a walk woken
+  (`drain`, `part_ends`), and what one chooses for itself where its
   statement or its definition ends (`Chosen`), walked by the rule of its
   form, which cannot wait again; and the moves of a request that waits,
   in the statement reserved for them (`Step::Moves`, `keep_moves`).

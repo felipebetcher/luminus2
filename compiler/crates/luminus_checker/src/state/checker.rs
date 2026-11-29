@@ -590,11 +590,6 @@ pub(crate) type CallWritten = for<'s, 'n> fn(
 /// stage builds as the walk builds a block with no value.
 #[derive(Clone, Copy)]
 pub(crate) struct Lent {
-    /// Takes up the walk kept at this serial of the steps that wait.
-    pub(crate) take_up_walk: for<'s> fn(&mut Checker<'s>, u32) -> Stopping<()>,
-    /// Runs the stages again for an unknown, where its statement ended
-    /// or not.
-    pub(crate) stages_again: for<'s> fn(&mut Checker<'s>, Unknown, bool) -> Stopping<()>,
     /// The value of a type with every entry left out, as a block with no
     /// value at the node is (`walk/statements.rs`, `block_value`).
     pub(crate) left_out: for<'s> fn(&mut Checker<'s>, Node, Expected) -> Stopping<Typed>,

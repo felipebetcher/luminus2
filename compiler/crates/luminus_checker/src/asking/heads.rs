@@ -512,9 +512,10 @@ fn any_waits(check: &Checker<'_>) -> bool {
 }
 
 /// Keeps each part of a head that waits that the unknowns `met` reach
-/// (`rested_parts`), and takes up what waits on the unknowns on the way,
-/// held or not: the step cannot wait, so what it rests on is taken up
-/// here, as where a part meets its type. Whether any part was kept.
+/// (`rested_parts`), and takes up the comparisons and kinds that wait on
+/// the unknowns on the way, held or not, so the reading that goes on
+/// reads what they solved; a stage or a walk woken is left to its layer.
+/// Whether any part was kept.
 fn kept_rested(check: &mut Checker<'_>, met: &[Unknown]) -> Stopping<bool> {
     let (parts, through) = rested_parts(check, met)?;
     let mark = crate::state::unknowns::woken_so_far(check);

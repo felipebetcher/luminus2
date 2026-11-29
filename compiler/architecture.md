@@ -295,13 +295,19 @@ proofs), `tokens/` (the search for tokens and the stages that fill what
 a statement left open) and `walk/` (the walk over the source, the top).
 A function calls functions of its folder and of the folders below it,
 and none above (`luminus_cli/tests/structure.rs`,
-`no_folder_of_the_checker_calls_one_above`). What woke is taken up below the walk
-(`asking/woken.rs`): a step that wakes what waits, as a reading where a
-step stands that keeps a part of a loop's head, takes it up there. What
+`no_folder_of_the_checker_calls_one_above`). A step woken is taken up by
+the layer it is a step of, which drains its own and those below and
+never one above (`state/unknowns.rs`, `Layer`): a comparison or a kind
+by the askers (`asking/woken.rs`), the stages by their driver
+(`tokens/stages.rs`), a walk by the walk alone, where a part is walked
+and where a statement, a block or a definition ends (`walk/steps.rs`,
+`drain`). So a reading where a step stands that keeps a part of a loop's
+head takes up the comparisons that woke, and a walk that woke waits for
+the walk, as Lean's `MetaM` processes its postponed constraints and only
+the elaborator's loop resumes a postponed elaboration. What
 a layer below needs of the walk or of the search the walk hands down
-where it makes the checker (`state/checker.rs`, `Lent`): how a walk
-and the stages are taken up, the value of a type with every entry left
-out, a part met at its type, the rule of a call over operands that may
+where it makes the checker (`state/checker.rs`, `Lent`): the value of a
+type with every entry left out, a part met at its type, the rule of a call over operands that may
 be parts of the source, and, as data, the roles the deciders of the
 search answer. So the search for tokens proposes a call and the walk
 writes it, as rustc's `Providers` and Lean's pending synthesis keep

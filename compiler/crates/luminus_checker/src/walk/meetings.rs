@@ -634,6 +634,25 @@ fn ended_since(check: &mut Checker<'_>, reach: Reach) -> Stopping<Reach> {
     Ok(reach)
 }
 
+/// The requests that wait on the path to here, answered before what the
+/// path leaves is read where it meets another (`met`; `walk/loop_heads.rs`,
+/// `path`): such a reading takes apart where it stands, and the rest of
+/// its block is read under it, so it presses them by the last step of
+/// unification, as a binding by a pattern presses what its value's type
+/// waits on (`tokens/stages.rs`, `asked_for`). Each round presses the
+/// claims (`tokens/waiting.rs`, `pressed_once`) and takes up what that
+/// woke, held or not, the moves of a request among it. A request that
+/// still waits is LUS2002 for what it waits on (`still_reserved`).
+/// Time: a round for each request that waits again once taken up, each
+/// the comparisons that wait on what it waits on.
+pub(crate) fn pressed(check: &mut Checker<'_>) -> Stopping<()> {
+    let mut asked = Vec::new();
+    while crate::tokens::pressed_once(check, true, &mut asked)? {
+        crate::asking::unify::at_an_end(check, crate::walk::steps::drain)?;
+    }
+    crate::tokens::still_reserved(check)
+}
+
 /// An end once its value is made and its cells ended: what crosses
 /// answered, then a step that waits for the meeting to be decided.
 /// `reach` is what was asked before the value was walked, and whether
@@ -646,8 +665,8 @@ fn met<'s>(
     expected: Expected,
 ) -> Stopping<Typed> {
     // What the end leaves is read here, so a request on its path that
-    // waits is answered first (`tokens/waiting.rs`, `pressed`).
-    crate::tokens::pressed(check)?;
+    // waits is answered first (`pressed`).
+    crate::walk::meetings::pressed(check)?;
     let reach = ended_since(check, reach)?;
     // An end in a branch no value reaches fixes nothing and is asked
     // nothing: it need not leave what the others leave.
@@ -1482,7 +1501,7 @@ pub(crate) fn decide(check: &mut Checker<'_>, node: Node, meeting: usize) -> Sto
         }
         None => crate::asking::woken::fits(check, decided, result.type_(), at_node(node))?,
     }
-    crate::asking::woken::drain(check)?;
+    crate::walk::steps::drain(check)?;
     Ok(tuple)
 }
 

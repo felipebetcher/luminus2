@@ -22,8 +22,8 @@ use luminus_syntax::Node;
 /// waits (`stands`).
 pub(crate) fn path(check: &mut Checker<'_>, node: Node, head: usize) -> Stopping<usize> {
     // What the path leaves is read here, so a request on it that waits
-    // is answered first (`tokens/waiting.rs`, `pressed`).
-    crate::tokens::pressed(check)?;
+    // is answered first (`walk/meetings.rs`, `pressed`).
+    crate::walk::meetings::pressed(check)?;
     let carried: Vec<(usize, Handed<'_>)> = {
         let head = &check.state.heads[head];
         let mut seen: Vec<usize> = head.parts.iter().map(|part| part.carried).collect();
@@ -138,7 +138,7 @@ pub(crate) fn decide(check: &mut Checker<'_>, head: usize) -> Stopping<()> {
             crate::asking::heads::Change::Decided(at.decided.replace(choices)),
         )
     });
-    crate::asking::woken::part_ends(check, woken)?;
+    crate::walk::steps::part_ends(check, woken)?;
     Ok(())
 }
 

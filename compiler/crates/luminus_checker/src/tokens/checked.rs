@@ -73,7 +73,7 @@ pub(crate) fn checked(
     let woken = crate::state::unknowns::woken_so_far(check);
     let meets = check.state.lent.meets;
     let met = meets(check, node, typed, expected)?;
-    crate::asking::woken::part_ends(check, woken)?;
+    crate::tokens::stages::part_ends(check, woken)?;
     Ok(met)
 }
 

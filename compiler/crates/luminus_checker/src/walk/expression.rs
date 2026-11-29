@@ -129,8 +129,15 @@ pub(crate) fn unknown_expected(check: &mut Checker<'_>, node: Node) -> Stopping<
 /// An expression, typed.
 pub(crate) fn infer<'s>(check: &mut Checker<'s>, node: Node) -> Stopping<Typed> {
     stand_at(check, at_node(node));
-    luminus_rules::Typing::part(check, |check| check.nested(|check| infer_form(check, node)))
-        .map_err(|stop| blame(check, stop, at_node(node)))
+    luminus_rules::Typing::part(check, |check| {
+        check.nested(|check| {
+            let mark = crate::state::unknowns::woken_so_far(check);
+            let typed = infer_form(check, node)?;
+            crate::walk::steps::part_ends(check, mark)?;
+            Ok(typed)
+        })
+    })
+    .map_err(|stop| blame(check, stop, at_node(node)))
 }
 
 /// A `function` a block binds by name, whose signature was read where
@@ -158,7 +165,12 @@ pub(crate) fn check_against<'s>(
 ) -> Stopping<Typed> {
     stand_at(check, at_node(node));
     luminus_rules::Typing::part(check, |check| {
-        check.nested(|check| check_form(check, node, expected))
+        check.nested(|check| {
+            let mark = crate::state::unknowns::woken_so_far(check);
+            let typed = check_form(check, node, expected)?;
+            crate::walk::steps::part_ends(check, mark)?;
+            Ok(typed)
+        })
     })
     .map_err(|stop| blame(check, stop, at_node(node)))
 }

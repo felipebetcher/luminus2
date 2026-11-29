@@ -177,8 +177,6 @@ pub fn check_block<'s>(
             (names, program),
             admissions,
             crate::state::checker::Lent {
-                take_up_walk: crate::walk::steps::take_up_woken,
-                stages_again: crate::tokens::stages::woken,
                 left_out: |check, node, expected| {
                     crate::walk::statements::block_value(check, node, None, Some(expected))
                 },
@@ -2379,7 +2377,7 @@ fn type_labelled(
     let formed = forming
         .ends(&mut check.rules)
         .map_err(|refusal| blame(check, refusal.into(), name))?;
-    crate::asking::woken::drain(check)?;
+    crate::walk::steps::drain(check)?;
     // Where what its class reads is not final, the rules ask it again
     // where the block ends, and the refusal is said at its name.
     let run = &mut check.state;
