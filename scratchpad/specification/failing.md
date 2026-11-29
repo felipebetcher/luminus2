@@ -103,8 +103,9 @@ what the compiler says, and where the defect is judged to be. Run one with
   syntax.md, May not end: LUS4018 at the entry. The compiler asks nothing:
   `loops/may_not_end.lus` (`wait`), `loops/carried.lus` (`forever`),
   `usage/ghost_match_runs.lus` (`never`), `loops/tracked_may_not_end.lus`
-  (`waits`), `termination/record_given_to_a_binder.lus` (`waits`). Defect:
-  the checker; the library cannot answer either (below).
+  (`waits`), `termination/record_given_to_a_binder.lus` (`waits`),
+  `concurrency/waits.lus` (`owing`, after `make_signal`). Defect:
+  the checker (`walk/loops.rs`); the library now declares the token.
 - `memory/device_in_main`. library.md, `main`: the whole `Device` of each
   declared `Pointer` is in scope in `main`, so `read(at = UART0)` finds it.
   The compiler says LUS4018: `main` is given no `Device`.
