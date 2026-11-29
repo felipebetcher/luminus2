@@ -516,15 +516,20 @@ pub(crate) fn end_ends(check: &mut Walking<'_>) -> Stopping<()> {
 }
 
 /// The tuple a part's end gives: the current value of each name written,
-/// the value, named where the path left (`paths.rs`), or written where
+/// the value, named where the path closed (`paths.rs`), or written where
 /// the rule asks it as a block ends with none, then each name carried.
 pub(crate) fn exit<'s>(
     check: &mut Walking<'s>,
     node: Node,
     ends: usize,
-    value: Option<luminus_rules::Local>,
+    closed: crate::paths::Closed,
     expected: Expected,
 ) -> Stopping<Typed> {
+    let value = match closed.given() {
+        crate::paths::Given::Named(local) => Some(local),
+        crate::paths::Given::Nothing => None,
+        crate::paths::Given::Part(_) => return Err(luminus_rules::Wrong::Malformed.into()),
+    };
     let (written, carried) = {
         let ends = &check.frames.get::<Ends>(ends);
         (ends.written.clone(), ends.carried.clone())

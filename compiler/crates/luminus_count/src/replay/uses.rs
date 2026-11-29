@@ -720,8 +720,11 @@ impl Uses {
     /// was used by its fields, every field held once among them: the
     /// local, used whole, in place of those fields (`language/memory.md`,
     /// Records: branches agree path by path). So a branch that uses a
-    /// record whole and one that uses it field by field agree. O(the nodes
-    /// filled, and the fields of each such record).
+    /// record whole and one that uses it field by field agree. A local
+    /// the branch filled whole, as a `match` inside it does where its own
+    /// branches agree so, stands in place of the fields the branch filled
+    /// besides, so the branch is counted at it alone. O(the nodes filled,
+    /// and the fields of each such record).
     fn whole_by_fields<'s>(
         &mut self,
         check: &mut Counting<'s>,
@@ -743,10 +746,23 @@ impl Uses {
                 roots.push(root);
             }
         }
-        if roots.is_empty() {
+        // A local the branch used whole, as a `match` inside it may count
+        // one used by its fields, holds what the branch used of its
+        // fields before or after.
+        let mut whole: Vec<u32> = filled
+            .iter()
+            .copied()
+            .filter(|&node| {
+                let entry = &self.nodes[node as usize];
+                entry.parent.is_none()
+                    && entry.first_child.is_some()
+                    && (entry.binder as usize) < binders
+                    && entry.used.is_some()
+            })
+            .collect();
+        if roots.is_empty() && whole.is_empty() {
             return Ok(filled);
         }
-        let mut whole = Vec::new();
         for root in roots {
             let binder = &paths.binders[self.nodes[root as usize].binder as usize];
             let (local, held) = (binder.local, binder.held);

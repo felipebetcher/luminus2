@@ -1,19 +1,32 @@
 //! A `Frozen` that answers a request that only reads, by `thaw`, and the
-//! access frozen again after the statement.
+//! access frozen again where the path that thawed it closes what it
+//! holds (`luminus_checker`, `paths.rs`, `close`): where its statement
+//! ends, and wherever a path leaves the statement before.
 //!
 //! Time: a thaw is a request at the address or above it and a cut down,
 //! O(the steps between the two addresses); freezing again is one call for
-//! each access thawed since the mark. Space: the addresses thawed since
-//! the mark.
+//! each access thawed. Space: one entry for each access thawed and not
+//! frozen again yet.
 
 use super::*;
 use crate::layer::Tokens;
 
+/// An access a `Frozen` gave by `thaw`, to be frozen again: the address
+/// of the `Frozen`, where it was asked, and the former of the token,
+/// whose instance of `Freezable` freezes it.
+#[derive(Clone, Copy)]
+pub struct Thawed {
+    pub address: Value,
+    pub node: Node,
+    pub former: luminus_names::names::Key,
+}
+
 /// The access a `Frozen` in scope at the address, or above it, gives by
 /// `thaw`, of a part it leaves open, cut down to the address asked
 /// (`cut_down`), so that a `Frozen` of a record answers a read of a
-/// field; the address of the `Frozen` is kept to be frozen again after
-/// the statement (`refrozen`). None where no `Frozen` is at the address
+/// field; the address of the `Frozen` is kept beside the local of the
+/// access thawed, whose place in the scope says which statement and which
+/// block it ends with (`Thawed`). None where no `Frozen` is at the address
 /// or above it.
 pub(crate) fn thawed(
     check: &mut Tokens<'_>,
@@ -108,7 +121,14 @@ pub(crate) fn thawed(
             ("fact", value_operand(check, node, fact)?),
         ];
         let made = moved_through(check, node, &instance, "thaw", operands, 2)?;
-        check.logs.thawed.push((theirs, node, former));
+        check.logs.thawed.insert(
+            made[1],
+            Thawed {
+                address: theirs,
+                node,
+                former,
+            },
+        );
         let held = held_local(check, made[1])?;
         return Ok(Some(cut_down(check, node, held, &steps)?));
     }

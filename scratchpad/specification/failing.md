@@ -198,8 +198,8 @@ what the compiler says, and where the defect is judged to be. Run one with
 
 Every file of `library/` and `examples/` is a program of the suite
 (`tests/CLAUDE.md`, The library and the examples), named by its folder,
-`library/mutex.lus`; an example is built. Of 49, 25 fail: 96 errors and
-warnings stand in their own files, 25 in 15 examples and 71 in 10 files
+`library/mutex.lus`; an example is built. Of 49, 24 fail: 86 errors and
+warnings stand in their own files, 23 in 14 examples and 63 in 10 files
 of the library. A program also says the errors of a module it reaches:
 the 20 of `logical.lus` at `arc`, `mutex`, `arc_shared`, `mutex_counter`
 and `slots`, and those of `rounding.lus` at `error`. Each error was read
@@ -224,16 +224,6 @@ on its own. A class names the program that shows it alone.
   other arguments, which the rule of capture refuses at a type no
   judgment decides; it must take them as `held` of `congruence_with`, or
   be checked as the family of an `ap`, a type position.
-- **7. What the end of a path writes is not written at an exit by
-  `else`.** `files.lus` 37, 38, `system.lus` 664, 771, 836, 838, 1317,
-  LUS4001: a binding with `else`, or a `match` that ends the body, whose
-  branch gives a tuple with a token found, where a string thawed for the
-  call is frozen again after it, or where the cell of a local ends: at 664
-  and 771 the array `alloca` makes, whose access the call before the
-  branch gave back. syntax.md, Blocks, Bindings; tokens.md, `Frozen`;
-  memory.md, A local with an address. `tokens/moves_at_an_exit_by_else.lus`.
-  `luminus_checker` (`refreezing.rs`, and the end of a cell where a jump
-  leaves its scope): the path of the `else` is closed without them.
 - **6. A budget passed, LUS9002.** `rounding.lus` 2478; `system.lus`
   360; `stream.lus` 312, `splits` at the call of a loop, behind LUS9004;
   `floating.lus` 180; `lanes.lus` 124, 278. Each runs out the default
@@ -279,10 +269,6 @@ on its own. A class names the program that shows it alone.
   syntax.md, Functions, A lambda's environment.
   `concurrency/content_found_by_fill.lus`. `luminus_checker_tokens`, the
   `Kept` of a call: it is not made of the tokens the body's result finds.
-- **3. A `match` with no branch at the end of a branch leaves a token.**
-  `mutex.lus` 497, `arc.lus` 759 (behind LUS2002) and 1090, LUS4001:
-  syntax.md, `match`, a `match` with no branches agrees with any tokens.
-  The small programs written pass; not reduced.
 - **2. A field `Filled` of a field before it.** `stream.lus` 30, 142,
   LUS9003 "Malformed" at the declaration of `Stream` and `Held`.
   `memory/filled_in_a_field.lus`. `luminus_checker`, the declaration of a

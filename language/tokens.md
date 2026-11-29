@@ -446,7 +446,11 @@ copied to any number of readers and threads.
 
 A request for an access that the call gives back as it took it is answered,
 where no access answers, by a `Frozen` at that address: `thaw` gives an access
-of a part below 1, cut as any access, and what comes back is frozen again.
+of a part below 1, cut as any access, and what comes back is frozen again
+where the call's statement ends, a call bound in front of its statement being
+a statement of its own ([Blocks](syntax.md#blocks)), and on each path that
+leaves the statement before it ends
+([Where paths meet](syntax.md#where-paths-meet), The end of a path).
 `thaw` asks [`Splits`](proofs.md#splits) of the cell's type. A request that
 changes what it takes is not answered by a `Frozen` (LUS4018). The `Frozen` of
 a string literal and of `.pointer` of a constant is

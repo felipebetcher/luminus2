@@ -1019,7 +1019,8 @@ branch, and the branches agree.
 
 A `match` with no branches agrees with any usage and any tokens: control
 never gets past it. A branch that ends in one is a path like any other up to
-there, and only what it leaves unused at that point is excused. A `match`
+there, and only what it leaves unused at that point is excused, what is left
+of a value that ended the path before it among it (below). A `match`
 whose every branch never returns excuses what all of them leave, and the
 tokens they took are owed to no one.
 
@@ -1033,7 +1034,10 @@ it asks that no token answers is owed to no one, and the values used once,
 tokens and cells of locals in scope there are excused. The end of a path is
 the last expression of a block, of a branch, of a branch after `else`, and an
 exit of a loop ([`loop`](values.md#loop)). Elsewhere such a value is held at
-its class: `exit(status = 1);` drops a value used once (LUS4001).
+its class: `exit(status = 1);` drops a value used once (LUS4001), and a
+record bound by a pattern that holds such a field is LUS4001 where the block
+ends with a field used once left unused. A `match` none of whose branches
+returns, after it, excuses what is left of it, as of any other value.
 
 **A `match` on an address.** `match p { ... }` with `p: Pointer(T)` takes
 apart the value in the cell at `p` where it lies. `T` is a `type` (LUS2013
@@ -1281,9 +1285,18 @@ entry of a loop, each call of its name and each exit are one
   ([The trace](library.md#the-trace)) is found by the same taking off. Nothing
   is inferred across functions.
 
-A local with an address ends at the end of its block
-([A local with an address](memory.md#a-local-with-an-address)). A value used once with nowhere to go is
-LUS4001: an `Allocation` left there is a leak.
+**The end of a path.** A path ends at the `}` of its block, at the end of a
+branch, where a branch after `else` gives the value of the block around it,
+and at a call or a `break` of a loop. Every end does the same, in this order:
+its value is made; then the scope it leaves closes, the last bound first,
+each access a `Frozen` thawed there frozen again
+([The search for tokens](tokens.md#the-search-for-tokens), `Frozen`) and
+the cell of each local with an address bound there ended
+([A local with an address](memory.md#a-local-with-an-address)); then the
+value is given. A path that leaves a statement before the statement ends
+closes what the statement holds as its end would, so what a statement thawed
+is frozen again on every path out of it. A value used once with nowhere to go
+is LUS4001: an `Allocation` left there is a leak.
 
 ## Termination
 

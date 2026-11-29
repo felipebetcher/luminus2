@@ -107,12 +107,16 @@ for. This crate shows the command what it calls and no more:
 - `operators`: an operator and a function of an operation, each the
   operation at the number of its operands, the machine's and the
   float's.
-- `paths`: the one point where a path leaves a block.
+- `paths`: the one end of a path, whatever ends it (`closed`): its
+  value made, then the scope it leaves closed, each access a `Frozen`
+  thawed there frozen again and each cell ended, the last bound first
+  (`close`, which the end of a statement runs too); every giver of the
+  value of a path takes the `Closed` it makes.
 - `places`: a path of the source as one place, a root and its steps,
   read, written and addressed; and which binders have a cell.
 - `records`: a write to a field of a local with no address, at any
   depth, and the local used whole after it.
-- `refreezing`: a fact thawed frozen again where its statement ends.
+- `refreezing`: the call that freezes again an access a fact thawed.
 - `root_module`: `main` of the root module of a build, its type, where
   it may be named, the binders its body is entered under, the access to
   each cell of static memory of the program among them, and what it

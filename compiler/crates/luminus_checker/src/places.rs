@@ -539,21 +539,22 @@ fn element_read(check: &mut Walking<'_>, node: Node, array: Typed, index: Node) 
         Role::MoveOutAt
     };
     let began = check.began();
-    let thawed = check.thawed_count();
+    let depth = check.state.scope().len();
     let call = element_call(check, node, name, array, Operand::Node(index))?;
-    known_read(check, node, (began, thawed), call)
+    known_read(check, node, (began, depth), call)
 }
 
 /// What a read gives, `(got, same, access)`, bound in front from `began`
 /// and opened into names with none written: the access it gives back
 /// comes into scope, and the equation `same` is taken apart, so that the
 /// value read is the content, by conversion (`language/memory.md`,
-/// Access). What a `Frozen` gave the read since `thawed` is frozen again
-/// after it. The one end of every read, of a cell and of an element.
+/// Access). What a `Frozen` gave the read since the scope stood at
+/// `depth` is frozen again after it (`paths.rs`, `frozen_in_front`). The
+/// one end of every read, of a cell and of an element.
 pub(crate) fn known_read(
     check: &mut Walking<'_>,
     node: Node,
-    (began, thawed): (luminus_rules::Began, usize),
+    (began, depth): (luminus_rules::Began, usize),
     read: Typed,
 ) -> Stopping<Typed> {
     let names = opened(check, node, began, read, 3)?;
@@ -561,7 +562,7 @@ pub(crate) fn known_read(
         return Err(luminus_rules::Wrong::Malformed.into());
     };
     luminus_checker_tokens::in_front::taken_apart(check, node, same, 0)?;
-    crate::refreezing::refrozen_in_front(check, thawed)?;
+    crate::paths::frozen_in_front(check, node, depth)?;
     Ok(check.variable(Fresh::NEW, value)?)
 }
 

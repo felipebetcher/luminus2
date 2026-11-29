@@ -29,7 +29,8 @@
 //! of a statement ends after its statement.
 //!
 //! Every way a path leaves a block that bound a cell ends the cell on that
-//! path, after the value of the path is named (`paths.rs`). A write opens
+//! path, after the value of the path is named, where the path closes what
+//! the scope it leaves holds (`paths.rs`, `close`). A write opens
 //! what it gives back, so the access is a local of its own, which a loop
 //! carries as it is.
 //!
@@ -387,21 +388,6 @@ fn in_front(
     }
 }
 
-/// Whether a cell was bound since the scope stood at `depth`.
-pub(crate) fn bound_since(check: &Walking<'_>, depth: usize) -> bool {
-    crate::root_module::leaves_main(check, depth)
-        || check.state.scope()[depth.min(check.state.scope().len())..]
-            .iter()
-            .any(|entry| matches!(entry.local, Value::Local(local) if cell_of(check, local).is_some()))
-}
-
-/// Whether a cell ends where a path leaves to `depth` with `value`: one
-/// was bound since, or the value indexes, and may index a value in no
-/// place, whose cell ends before the value is given.
-pub(crate) fn ending(check: &Walking<'_>, depth: usize, value: Option<Node>) -> bool {
-    bound_since(check, depth) || value.is_some_and(|value| crate::places::indexes(check, value))
-}
-
 /// The cell a local is the address of; none for any other.
 pub(crate) fn cell_of(check: &Walking<'_>, local: Local) -> Option<Cell> {
     check.logs.cells.get(&local).copied()
@@ -470,102 +456,45 @@ pub(crate) fn written<'s>(
     )
 }
 
-/// The ends of the cells bound since the scope stood at `depth`, the
-/// last first, each a statement of the block in work; they are no cells
-/// after it.
-pub(crate) fn ended<'s>(check: &mut Walking<'s>, node: Node, depth: usize) -> Stopping<()> {
-    let ending = ended_at(check, node, depth, false)?;
-    for at in ending {
-        check.logs.cells.remove(&at);
-    }
-    Ok(())
-}
-
-/// The ends of the cells of values in no place bound since the scope
-/// stood at `depth`, where their statement ends; they are no cells after
-/// it.
-pub(crate) fn ended_with_statement<'s>(
-    check: &mut Walking<'s>,
-    node: Node,
-    depth: usize,
-) -> Stopping<()> {
-    for at in ended_at(check, node, depth, true)? {
-        check.logs.cells.remove(&at);
-    }
-    Ok(())
-}
-
-/// The ends of the cells bound since the scope stood at `depth`, the last
-/// first, written where a path leaves their scope by a jump or an end of
-/// a part: they stay cells on the other paths. A cell of a statement
-/// bound while a block with no statement of its own is walked
-/// (`Writing::lent`) is that block's, on its one path: where the block
-/// ends, it is no cell after, and its statement does not end it again.
-/// The answer is the addresses ended. O(the binders since `depth`).
-pub(crate) fn ended_at<'s>(
-    check: &mut Walking<'s>,
-    node: Node,
-    depth: usize,
-    of_statement: bool,
-) -> Stopping<Vec<Local>> {
-    let lent = match check
-        .token_frames()
-        .last::<luminus_checker_tokens::in_front::Front>()
-    {
-        Some(luminus_checker_tokens::in_front::Front::Writing(writing)) => writing.lent,
-        Some(luminus_checker_tokens::in_front::Front::Body(_, _, _, lent)) => *lent,
-        _ => false,
+/// The end of the cell whose address is `at`: `end_cell` at its address
+/// with its mark, a statement of the block in work, its token found by
+/// the search. Where and when a cell ends is the end of a path's
+/// (`paths.rs`, `close`).
+pub(crate) fn end<'s>(check: &mut Walking<'s>, node: Node, at: Local, cell: Cell) -> Stopping<()> {
+    let end = role(check, node, Role::EndCell)?;
+    let mut walk = move |check: &mut Walking<'s>| {
+        let end = end.clone_walked(check)?;
+        let address = luminus_rules::Typing::part_apart(check, |check| {
+            Ok::<_, Stop>(check.variable(Fresh::NEW, at)?)
+        })?;
+        let mark = luminus_rules::Typing::part_apart(check, |check| {
+            Ok::<_, Stop>(check.variable(Fresh::NEW, cell.mark)?)
+        })?;
+        call_written(
+            check,
+            node,
+            end,
+            vec![
+                (
+                    Some("at"),
+                    Operand::Walked {
+                        node,
+                        part: address,
+                    },
+                ),
+                (Some("mark"), Operand::Walked { node, part: mark }),
+            ],
+        )
     };
-    let ending: Vec<(Local, Cell)> = check.state.scope()[depth..]
-        .iter()
-        .rev()
-        .filter_map(|entry| match entry.local {
-            Value::Local(local) => cell_of(check, local).map(|cell| (local, cell)),
-            _ => None,
-        })
-        .filter(|(_, cell)| cell.of_statement || !of_statement)
-        .collect();
-    let mut ended = Vec::with_capacity(ending.len());
-    for (at, cell) in ending {
-        let end = role(check, node, Role::EndCell)?;
-        let mut walk = move |check: &mut Walking<'s>| {
-            let end = end.clone_walked(check)?;
-            let address = luminus_rules::Typing::part_apart(check, |check| {
-                Ok::<_, Stop>(check.variable(Fresh::NEW, at)?)
-            })?;
-            let mark = luminus_rules::Typing::part_apart(check, |check| {
-                Ok::<_, Stop>(check.variable(Fresh::NEW, cell.mark)?)
-            })?;
-            call_written(
-                check,
-                node,
-                end,
-                vec![
-                    (
-                        Some("at"),
-                        Operand::Walked {
-                            node,
-                            part: address,
-                        },
-                    ),
-                    (Some("mark"), Operand::Walked { node, part: mark }),
-                ],
-            )
-        };
-        let since = luminus_checker_asking::unify::Since::begin(check);
-        crate::statements::bind_walked(check, node, &mut walk)?;
-        crate::ends::settle_statement(check, since)?;
-        if lent && cell.of_statement && !of_statement {
-            check.logs.cells.remove(&at);
-        }
-        ended.push(at);
-    }
-    // A path that leaves the body of `main` leaves, after its cells,
-    // what `main` may leave.
-    if !of_statement && crate::root_module::leaves_main(check, depth) {
-        crate::root_module::left(check, node)?;
-    }
-    Ok(ended)
+    let since = luminus_checker_asking::unify::Since::begin(check);
+    crate::statements::bind_walked(check, node, &mut walk)?;
+    crate::ends::settle_statement(check, since)
+}
+
+/// The cell at `at` is ended on every path from here: it is no cell
+/// after.
+pub(crate) fn ended(check: &mut Walking<'_>, at: Local) {
+    check.logs.cells.remove(&at);
 }
 
 /// A write of a cell as a statement, `walk` its call, and the statement
