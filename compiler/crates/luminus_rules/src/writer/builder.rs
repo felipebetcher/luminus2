@@ -541,8 +541,15 @@ impl<'s> crate::rules::check::Check<'s> {
 
     /// Starts a statement of the block: the binders a statement that
     /// failed left open are given up, and the writer stands at the top,
-    /// with no refinement in force. O(the refinements in force).
+    /// with no refinement in force. Inside a bracket, where a rule is in
+    /// work, it gives up nothing, and the check stands in a bracket from
+    /// then on, so it ends no statement and is admitted nowhere
+    /// (`bracket_open`). O(the refinements in force).
     pub fn statement_starts(&mut self) {
+        if self.bracket_open() {
+            self.replaced = true;
+            return;
+        }
         // What a statement that failed left open is given up with it.
         self.count.begun.clear();
         drop(self.work.detach(Depth::OUTERMOST));

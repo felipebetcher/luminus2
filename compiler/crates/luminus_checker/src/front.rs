@@ -389,9 +389,9 @@ pub(crate) fn taken_apart(
     let type_ = check.local_type(proof);
     let environment = check.writer().environment_now();
     let probed = crate::heads::where_it_stands(check, |check| {
-        match check.probe(type_, Value::Local(proof), constructor, environment) {
-            Ok(Some(probe)) => check.unprobe(probe),
-            Ok(None) | Err(Refusal::Wrong(_) | Refusal::Differs(..)) => {}
+        let asked = (type_, Value::Local(proof), constructor, environment);
+        match Check::probing(check, asked, |_, _| ()) {
+            Ok(_) | Err(Refusal::Wrong(_) | Refusal::Differs(..)) => {}
             Err(stuck @ Refusal::Stuck(_)) => return Err(stuck.into()),
         }
         Ok(())

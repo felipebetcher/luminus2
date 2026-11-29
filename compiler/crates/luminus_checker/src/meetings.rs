@@ -2114,11 +2114,13 @@ fn read_back(
     let environment = check.writer().environment_now();
     let mut branches = Vec::with_capacity(count);
     for number in 0..count as u32 {
-        let Some(probe) = check.probe(of, Value::Local(variable), number, environment)? else {
+        let asked = (of, Value::Local(variable), number, environment);
+        let Some(bound) = luminus_rules::Check::probing(check, asked, |check, probe| {
+            crate::cases::case_bound(check, probe)
+        })?
+        else {
             continue;
         };
-        let bound = crate::cases::case_bound(check, &probe);
-        check.unprobe(probe);
         let Some(&(_, value)) = values.iter().find(|(one, _)| *one == number) else {
             return Ok(None);
         };

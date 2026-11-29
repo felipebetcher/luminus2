@@ -1729,35 +1729,39 @@ impl Rows {
                 let environment = check.writer().environment_now();
                 let places = self.places.len();
                 for &number in &own {
-                    let Some(probe) = check.probe(type_, value, number, environment)? else {
+                    let asked = (type_, value, number, environment);
+                    let Some(counted) =
+                        luminus_rules::Check::probing(check, asked, |check, probe| {
+                            let held = Self::held(&rows, &numbers, Arm::Constructor(number));
+                            let signs = match check.fields_at(type_, number)? {
+                                Some(telescope) => {
+                                    let all = check.signature(&telescope)?;
+                                    all[telescope.given() as usize..].to_vec()
+                                }
+                                None => Vec::new(),
+                            };
+                            let counted = self
+                                .split(check, &held, place, &signs, places, |_, _| Ok(true))
+                                .and_then(|split| {
+                                    for field in &probe.fields {
+                                        let Value::Local(local) = field else {
+                                            return Err(Wrong::Malformed.into());
+                                        };
+                                        let type_ = check.local_type(*local);
+                                        self.places.push(Place {
+                                            at: Stands::Level(u32::MAX),
+                                            type_,
+                                            value: *field,
+                                        });
+                                    }
+                                    check.nested(|check| self.reach(check, split, reached))
+                                });
+                            self.places.truncate(places);
+                            counted
+                        })?
+                    else {
                         continue;
                     };
-                    let held = Self::held(&rows, &numbers, Arm::Constructor(number));
-                    let signs = match check.fields_at(type_, number)? {
-                        Some(telescope) => {
-                            let all = check.signature(&telescope)?;
-                            all[telescope.given() as usize..].to_vec()
-                        }
-                        None => Vec::new(),
-                    };
-                    let counted = self
-                        .split(check, &held, place, &signs, places, |_, _| Ok(true))
-                        .and_then(|split| {
-                            for field in &probe.fields {
-                                let Value::Local(local) = field else {
-                                    return Err(Wrong::Malformed.into());
-                                };
-                                let type_ = check.local_type(*local);
-                                self.places.push(Place {
-                                    at: Stands::Level(u32::MAX),
-                                    type_,
-                                    value: *field,
-                                });
-                            }
-                            check.nested(|check| self.reach(check, split, reached))
-                        });
-                    self.places.truncate(places);
-                    check.unprobe(probe);
                     counted?;
                 }
                 if !default {
@@ -1769,8 +1773,8 @@ impl Rows {
                     if own.binary_search(&number).is_ok() {
                         continue;
                     }
-                    if let Some(probe) = check.probe(type_, value, number, environment)? {
-                        check.unprobe(probe);
+                    let asked = (type_, value, number, environment);
+                    if luminus_rules::Check::probing(check, asked, |_, _| ())?.is_some() {
                         let held = Self::held(&rows, &numbers, Arm::Default);
                         return check.nested(|check| self.reach(check, held, reached));
                     }

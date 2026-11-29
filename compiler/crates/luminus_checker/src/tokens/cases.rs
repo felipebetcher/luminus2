@@ -366,18 +366,16 @@ fn under_fitting<T>(
     ask: impl FnOnce(&mut Elaborator<'_>) -> Elab<T>,
 ) -> Elab<Option<T>> {
     let environment = check.writer().environment_now();
-    let Some(probe) = check.probe(
+    let asked = (
         scrutinee.type_,
         Value::Local(scrutinee.variable),
         number,
         environment,
-    )?
-    else {
-        return Ok(None);
-    };
-    let answer = check.nested(ask);
-    check.unprobe(probe);
-    answer.map(Some)
+    );
+    match luminus_rules::Check::probing(check, asked, |check, _| check.nested(ask))? {
+        Some(answer) => answer.map(Some),
+        None => Ok(None),
+    }
 }
 
 /// What `ask` answers under the constructor of that number, which fits.

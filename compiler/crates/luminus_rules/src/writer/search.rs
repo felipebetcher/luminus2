@@ -8,6 +8,7 @@
 //! beside the log of the count.
 
 use crate::rules::check::Check;
+use crate::rules::count::Driver;
 use crate::rules::run::{Refusal, Wrong};
 use crate::rules::unify::Equation;
 use crate::rules::value::{Closure, Environment, Refinement, Value};
@@ -32,15 +33,15 @@ impl<'s> Check<'s> {
     /// of a `match` asks it. Where it fits, the answer holds new
     /// variables for its fields and the equations the branch binds a
     /// hypothesis for, and what the unification defined stays in force,
-    /// so that a split under it is asked under it, until the driver gives
-    /// the probe back (`unprobe`). Nothing is logged and nothing is
+    /// so that a split under it is asked under it, until the asking ends
+    /// (`probing`, `unprobe`). Nothing is logged and nothing is
     /// written: the rows of a `match` count the leaves each row reaches
     /// this way before they are written (`rows.rs`). O(one unification).
     ///
     /// # Errors
     ///
     /// `NotAnInductive`, and the unknown an index waits on.
-    pub fn probe(
+    pub(crate) fn probe(
         &mut self,
         type_: Value,
         value: Value,
@@ -89,8 +90,34 @@ impl<'s> Check<'s> {
         }
     }
 
+    /// Asks a split under a probe, the driver's `inside` (`probe`): what
+    /// the unification defined is in force while `inside` runs, and ends
+    /// after it on every path, so no probe's facts hold past its asking.
+    /// None where the constructor does not fit, and nothing is run.
+    /// O(one unification) beside `inside`.
+    ///
+    /// # Errors
+    ///
+    /// As `probe`, before anything is run.
+    pub fn probing<D: Driver<'s>, T>(
+        driver: &mut D,
+        (type_, value, number, environment): (Value, Value, u32, Environment),
+        inside: impl FnOnce(&mut D, &Probe) -> T,
+    ) -> Result<Option<T>, Refusal> {
+        let check = driver.check();
+        let Some(probe) = check.probe(type_, value, number, environment)? else {
+            return Ok(None);
+        };
+        let opened = check.bracket_opens();
+        let answer = inside(driver, &probe);
+        let check = driver.check();
+        check.bracket_closes(opened);
+        check.unprobe(probe);
+        Ok(Some(answer))
+    }
+
     /// Ends what a probe defined.
-    pub fn unprobe(&mut self, probe: Probe) {
+    pub(crate) fn unprobe(&mut self, probe: Probe) {
         self.state
             .region_mut()
             .restore(probe.before, &mut self.memos);

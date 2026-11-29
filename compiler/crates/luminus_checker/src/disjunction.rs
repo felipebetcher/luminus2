@@ -241,47 +241,47 @@ fn chain(
     let environment = check.writer().environment_now();
     let mut branches = Vec::with_capacity(2);
     for number in 0..2u32 {
-        let Some(probe) =
-            check.probe(*decision_type, Value::Local(variable), number, environment)?
+        let asked = (*decision_type, Value::Local(variable), number, environment);
+        let Some(probed) = luminus_rules::Check::probing(check, asked, |check, probe| {
+            let bound = match crate::cases::case_bound(check, probe)? {
+                Some(bound) if bound.fields.len() == 1 && bound.hypotheses.is_empty() => bound,
+                _ => return Ok(None),
+            };
+            let field = bound.fields[0];
+            let branch = match number {
+                // `.Yes(p)`: the case at `p`.
+                0 => crate::unify::constructor_fields(
+                    check,
+                    type_,
+                    case.number,
+                    &[Value::Local(field)],
+                )
+                .map(|at| {
+                    at.and_then(|at| at.value)
+                        .map(Proof::value)
+                        .ok_or(Answer::NotMine)
+                })
+                .map_err(Into::into),
+                // `.No(n)`: the rest, with `n`.
+                _ => {
+                    let mut more = more.clone();
+                    more.push((Value::Local(field), check.local_type(field)));
+                    check.nested(|check| chain(check, goal, type_, rest, last, more))
+                }
+            };
+            // A failure says the case as the probe refined it.
+            let branch = match branch {
+                Ok(Err(answer)) => Ok(Err(answer.said_here(check))),
+                other => other,
+            };
+            Ok::<_, crate::elaboration::Stop>(Some((bound, branch)))
+        })?
         else {
             continue;
         };
-        let bound = match crate::cases::case_bound(check, &probe) {
-            Ok(Some(bound)) if bound.fields.len() == 1 && bound.hypotheses.is_empty() => bound,
-            Ok(_) => {
-                check.unprobe(probe);
-                return Ok(Err(Answer::NotMine));
-            }
-            Err(stop) => {
-                check.unprobe(probe);
-                return Err(stop);
-            }
+        let Some((bound, branch)) = probed? else {
+            return Ok(Err(Answer::NotMine));
         };
-        let field = bound.fields[0];
-        let branch = match number {
-            // `.Yes(p)`: the case at `p`.
-            0 => {
-                crate::unify::constructor_fields(check, type_, case.number, &[Value::Local(field)])
-                    .map(|at| {
-                        at.and_then(|at| at.value)
-                            .map(Proof::value)
-                            .ok_or(Answer::NotMine)
-                    })
-                    .map_err(Into::into)
-            }
-            // `.No(n)`: the rest, with `n`.
-            _ => {
-                let mut more = more.clone();
-                more.push((Value::Local(field), check.local_type(field)));
-                check.nested(|check| chain(check, goal, type_, rest, last, more))
-            }
-        };
-        // A failure says the case as the probe refined it.
-        let branch = match branch {
-            Ok(Err(answer)) => Ok(Err(answer.said_here(check))),
-            other => other,
-        };
-        check.unprobe(probe);
         match branch? {
             Ok(proof) => branches.push(ProofCase {
                 number,

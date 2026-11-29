@@ -670,7 +670,7 @@ impl<'s> Check<'s> {
             // of a definition whose type is found from it stands where
             // nothing runs. The statements finished are read up to it, and
             // the rest once it is taken or the member is whole.
-            if !whole && matches!(events[index], Event::Nothing) {
+            if !whole && matches!(events[index], Event::Nothing | Event::Holding) {
                 break;
             }
             engine.last = at;
@@ -733,7 +733,7 @@ impl<'s> Check<'s> {
     /// One event of the log, where the engine stands.
     fn replay(&mut self, replay: &mut Replay, events: &[Event], index: usize) -> Rule<()> {
         match events[index] {
-            Event::Nothing => {}
+            Event::Nothing | Event::Holding | Event::HoldsNothing => {}
             Event::EnterHeld { type_, mark, to } => {
                 let at = self.held_position(&replay.paths, type_, mark, to)?;
                 replay.paths.enter(at, index);

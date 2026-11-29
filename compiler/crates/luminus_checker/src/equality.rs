@@ -3553,33 +3553,37 @@ fn refutation_at(
         let environment = check.writer().environment_now();
         let mut branches = Vec::with_capacity(count);
         for number in 0..count as u32 {
-            let Some(probe) = check.probe(weak, value, number, environment)? else {
+            let asked = (weak, value, number, environment);
+            let Some(probed) = luminus_rules::Check::probing(check, asked, |check, probe| {
+                let mut found = None;
+                for &field in &probe.fields {
+                    let Value::Local(local) = field else {
+                        continue;
+                    };
+                    let field_type = check.local_type(local);
+                    if never(check, field_type)? {
+                        found = Some((local, field_type));
+                        break;
+                    }
+                }
+                let bound = crate::cases::case_bound(check, probe);
+                let result = match (found, &bound) {
+                    (Some((local, field_type)), Ok(Some(_))) => refutation(
+                        check,
+                        Value::Local(local),
+                        Part::Value(Value::Local(local)),
+                        field_type,
+                        motive,
+                        path,
+                    ),
+                    _ => Ok(None),
+                };
+                Ok::<_, crate::elaboration::Stop>((result, bound))
+            })?
+            else {
                 continue;
             };
-            let mut found = None;
-            for &field in &probe.fields {
-                let Value::Local(local) = field else {
-                    continue;
-                };
-                let field_type = check.local_type(local);
-                if never(check, field_type)? {
-                    found = Some((local, field_type));
-                    break;
-                }
-            }
-            let bound = crate::cases::case_bound(check, &probe);
-            let result = match (found, &bound) {
-                (Some((local, field_type)), Ok(Some(_))) => refutation(
-                    check,
-                    Value::Local(local),
-                    Part::Value(Value::Local(local)),
-                    field_type,
-                    motive,
-                    path,
-                ),
-                _ => Ok(None),
-            };
-            check.unprobe(probe);
+            let (result, bound) = probed?;
             let (Some(result), Some(bound)) = (result?, bound?) else {
                 return Ok(None);
             };

@@ -110,7 +110,8 @@ pub struct Check<'s> {
     /// check, and no other put in its place.
     pub(crate) identity: Identity,
     /// Whether a bracket closed on this check that opened on another
-    /// (`bracket_closes`): it ends no statement and is admitted nowhere.
+    /// (`bracket_closes`), or a statement was started inside a bracket
+    /// (`statement_starts`): it ends no statement and is admitted nowhere.
     pub(crate) replaced: bool,
 }
 

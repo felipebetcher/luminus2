@@ -791,6 +791,14 @@ pub(crate) enum Event {
     /// A subject no rule took, or none yet while its rule is in work:
     /// the replay of the statements finished stops at it.
     Nothing,
+    /// Where what a part walked later holds was taken before the walk
+    /// gave the part (`holds.rs`, `Pending`): what may not end there is
+    /// said here once it is known, and the replay of the statements
+    /// finished stops here until then.
+    Holding,
+    /// Where what a part walked later holds was taken, and it held
+    /// nothing that may not end there.
+    HoldsNothing,
     /// The position of a part given to a binder of this type and mark.
     EnterHeld {
         type_: Value,

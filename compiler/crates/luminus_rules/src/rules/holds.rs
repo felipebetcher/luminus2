@@ -254,7 +254,7 @@ impl<'s> Check<'s> {
     fn taken_here(&mut self, later: bool) -> TakenAt {
         let ends = self.count.erased > 0 || self.count.tracked > 0;
         let slot = (later && self.count.erased == 0).then(|| {
-            self.count.push(crate::rules::count::Event::Nothing);
+            self.count.push(crate::rules::count::Event::Holding);
             self.count.events.len() as u32 - 1
         });
         TakenAt {
@@ -558,7 +558,11 @@ impl<'s> Check<'s> {
     ) -> Result<(), Wrong> {
         let PendingTaken { pending, at, how } = kept;
         let mut holding = holding;
+        let mut slots = vec![at];
         for step in pending.steps {
+            if let Step::Field(_, taken) | Step::Called(taken) = step {
+                slots.push(taken);
+            }
             holding = match step {
                 Step::Field(field, taken) => self.field_holds_at(holding, field, &taken)?,
                 Step::Called(taken) => self.call_holds_at(holding, &taken)?,
@@ -570,15 +574,25 @@ impl<'s> Check<'s> {
             holding = Self::built_holds([(*field, holding)]);
         }
         match (holding, how) {
-            (Some(holding), Taking::Taken(of)) => self.holding_taken_at(*holding, of, &at),
+            (Some(holding), Taking::Taken(of)) => self.holding_taken_at(*holding, of, &at)?,
             (Some(_), Taking::CalledThrough) => {
                 let place = std::mem::replace(&mut self.count.place, at.place);
                 self.called_through_may_not_end();
                 self.count.place = place;
-                Ok(())
             }
-            (None, _) => Ok(()),
+            (None, _) => {}
         }
+        // A slot where nothing may not end is said nothing, and the
+        // replay reads past it.
+        for taken in slots {
+            if let Some(Some(slot)) = taken.later
+                && let Some(event) = self.count.events.get_mut(slot as usize)
+                && matches!(event, crate::rules::count::Event::Holding)
+            {
+                *event = crate::rules::count::Event::HoldsNothing;
+            }
+        }
+        Ok(())
     }
 
     /// A part given to a binder the type of the callee calls through: it

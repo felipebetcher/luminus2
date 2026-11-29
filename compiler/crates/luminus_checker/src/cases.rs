@@ -374,17 +374,17 @@ fn bounds(check: &mut Elaborator<'_>, atom: Value) -> Elab<Option<Bounds>> {
     let mut least: Option<(Vec<u32>, Value)> = None;
     let mut greatest: Option<(Vec<u32>, Value)> = None;
     for number in 0..count as u32 {
-        let Some(probe) = check.probe(type_, Value::Local(variable), number, environment)? else {
+        let asked = (type_, Value::Local(variable), number, environment);
+        let Some(words) =
+            luminus_rules::Check::probing(check, asked, |check, _| match check.weak_head(atom) {
+                Ok(value) => check
+                    .closed_natural(value)
+                    .map(|words| words.map(|w| (w, value))),
+                Err(wrong) => Err(wrong),
+            })?
+        else {
             continue;
         };
-        let value = check.weak_head(atom);
-        let words = match value {
-            Ok(value) => check
-                .closed_natural(value)
-                .map(|words| words.map(|w| (w, value))),
-            Err(wrong) => Err(wrong),
-        };
-        check.unprobe(probe);
         let Some((words, value)) = words? else {
             return Ok(None);
         };
@@ -575,54 +575,52 @@ fn split_variable(
         if !spent(check, goal)? {
             return Ok(Answer::Fails(Failure::Stopped(Budget::Splits)));
         }
-        let Some(probe) = check.probe(type_, Value::Local(variable), number, environment)? else {
+        let asked = (type_, Value::Local(variable), number, environment);
+        let Some(probed) = luminus_rules::Check::probing(check, asked, |check, probe| {
+            let Some(bound) = case_bound(check, probe)? else {
+                return Ok(None);
+            };
+            let mut hypotheses = base.hypotheses.clone();
+            let mut made = base.made.clone();
+            for &field in &bound.fields {
+                hypotheses.push((Value::Local(field), check.local_type(field)));
+                made.push((field, below.clone()));
+            }
+            for &hypothesis in &bound.hypotheses {
+                hypotheses.push((Value::Local(hypothesis), check.local_type(hypothesis)));
+            }
+            let within = Within {
+                hypotheses,
+                made,
+                taken: base.taken.clone(),
+                bounded: base.bounded,
+                decided: base.decided.clone(),
+            };
+            let answer = check.nested(|check| {
+                let (at_head, decider) = deciders::at_head(check, motive)?;
+                let branch = goal.branch(at_head, within);
+                Ok::<_, crate::elaboration::Stop>(
+                    deciders::proved(check, &branch, decider, when)?.answer,
+                )
+            });
+            let answer = answer.map(|answer| answer.of_branch(check));
+            // A branch that fails says the case it fails in: the variable as
+            // the branch refined it.
+            let case = match &answer {
+                Ok(Answer::Fails(Failure::Refuted(_))) => {
+                    let refined = check.weak_head(Value::Local(variable))?;
+                    Some(crate::printer::printed(check, refined))
+                }
+                _ => None,
+            };
+            Ok::<_, crate::elaboration::Stop>(Some((bound, answer, case)))
+        })?
+        else {
             continue;
         };
-        let bound = match case_bound(check, &probe) {
-            Ok(Some(bound)) => bound,
-            Ok(None) => {
-                check.unprobe(probe);
-                return Ok(Answer::NotMine);
-            }
-            Err(stop) => {
-                check.unprobe(probe);
-                return Err(stop);
-            }
+        let Some((bound, answer, case)) = probed? else {
+            return Ok(Answer::NotMine);
         };
-        let mut hypotheses = base.hypotheses.clone();
-        let mut made = base.made.clone();
-        for &field in &bound.fields {
-            hypotheses.push((Value::Local(field), check.local_type(field)));
-            made.push((field, below.clone()));
-        }
-        for &hypothesis in &bound.hypotheses {
-            hypotheses.push((Value::Local(hypothesis), check.local_type(hypothesis)));
-        }
-        let within = Within {
-            hypotheses,
-            made,
-            taken: base.taken.clone(),
-            bounded: base.bounded,
-            decided: base.decided.clone(),
-        };
-        let answer = check.nested(|check| {
-            let (at_head, decider) = deciders::at_head(check, motive)?;
-            let branch = goal.branch(at_head, within);
-            Ok::<_, crate::elaboration::Stop>(
-                deciders::proved(check, &branch, decider, when)?.answer,
-            )
-        });
-        let answer = answer.map(|answer| answer.of_branch(check));
-        // A branch that fails says the case it fails in: the variable as
-        // the branch refined it.
-        let case = match &answer {
-            Ok(Answer::Fails(Failure::Refuted(_))) => {
-                let refined = check.weak_head(Value::Local(variable))?;
-                Some(crate::printer::printed(check, refined))
-            }
-            _ => None,
-        };
-        check.unprobe(probe);
         match answer? {
             Answer::Proved(proof) => branches.push(ProofCase {
                 number,
@@ -761,43 +759,40 @@ fn split_decision(
         if !spent(check, goal)? {
             return Ok(Some(Answer::Fails(Failure::Stopped(Budget::Splits))));
         }
-        let Some(probe) =
-            check.probe(decision_type, Value::Local(variable), number, environment)?
+        let asked = (decision_type, Value::Local(variable), number, environment);
+        let Some(probed) = luminus_rules::Check::probing(check, asked, |check, probe| {
+            let bound = match case_bound(check, probe)? {
+                Some(bound) if bound.fields.len() == 1 && bound.hypotheses.is_empty() => bound,
+                _ => return Ok(None),
+            };
+            let field = bound.fields[0];
+            let mut hypotheses = base.hypotheses.clone();
+            hypotheses.push((Value::Local(field), check.local_type(field)));
+            let mut decided = base.decided.clone();
+            decided.push(proposition);
+            let within = Within {
+                hypotheses,
+                made: base.made.clone(),
+                taken: base.taken.clone(),
+                bounded: base.bounded,
+                decided,
+            };
+            let answer = check.nested(|check| {
+                let (at_head, decider) = deciders::at_head(check, goal.type_())?;
+                let branch = goal.branch(at_head, within);
+                Ok::<_, crate::elaboration::Stop>(
+                    deciders::proved(check, &branch, decider, when)?.answer,
+                )
+            });
+            let answer = answer.map(|answer| answer.of_branch(check));
+            Ok::<_, crate::elaboration::Stop>(Some((bound, answer)))
+        })?
         else {
             continue;
         };
-        let bound = match case_bound(check, &probe) {
-            Ok(Some(bound)) if bound.fields.len() == 1 && bound.hypotheses.is_empty() => bound,
-            Ok(_) => {
-                check.unprobe(probe);
-                return Ok(None);
-            }
-            Err(stop) => {
-                check.unprobe(probe);
-                return Err(stop);
-            }
+        let Some((bound, answer)) = probed? else {
+            return Ok(None);
         };
-        let field = bound.fields[0];
-        let mut hypotheses = base.hypotheses.clone();
-        hypotheses.push((Value::Local(field), check.local_type(field)));
-        let mut decided = base.decided.clone();
-        decided.push(proposition);
-        let within = Within {
-            hypotheses,
-            made: base.made.clone(),
-            taken: base.taken.clone(),
-            bounded: base.bounded,
-            decided,
-        };
-        let answer = check.nested(|check| {
-            let (at_head, decider) = deciders::at_head(check, goal.type_())?;
-            let branch = goal.branch(at_head, within);
-            Ok::<_, crate::elaboration::Stop>(
-                deciders::proved(check, &branch, decider, when)?.answer,
-            )
-        });
-        let answer = answer.map(|answer| answer.of_branch(check));
-        check.unprobe(probe);
         match answer? {
             Answer::Proved(proof) => branches.push(ProofCase {
                 number,
@@ -896,11 +891,12 @@ pub(crate) fn inverse(
     let environment = check.writer().environment_now();
     let mut heads: Vec<ConstructorHead> = Vec::with_capacity(count);
     for number in 0..count as u32 {
-        let Some(probe) = check.probe(type_, Value::Local(variable), number, environment)? else {
+        let asked = (type_, Value::Local(variable), number, environment);
+        let Some(head) =
+            luminus_rules::Check::probing(check, asked, |check, _| constructor_head(check, call))?
+        else {
             continue;
         };
-        let head = constructor_head(check, call);
-        check.unprobe(probe);
         match head? {
             Some(head) if !heads.contains(&head) => heads.push(head),
             _ => return Ok(None),
