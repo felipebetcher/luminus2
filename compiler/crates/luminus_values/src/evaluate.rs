@@ -308,8 +308,11 @@ enum Pending {
     /// the rules compute on closed numbers (`numbers.rs`), opened: it
     /// is kept in its slot of `opened`, and once the operands the
     /// function reads are there the call is computed, or opened by its
-    /// definition where its equations say nothing of them. `since` is
-    /// where the first operand began to open.
+    /// definition where its equations say nothing of them. `position`
+    /// is its place in the order the operands open in (`opened_at`),
+    /// and where the first, the one the equations take apart, waits,
+    /// the call is opened by its definition at once. `since` is where
+    /// the first operand began to open.
     Operand {
         neutral: Neutral,
         opened: Arguments,
@@ -2039,8 +2042,9 @@ impl<'s> State<'s> {
                 // A number more than a value is opened through the
                 // value too, so an operand is one closed part over what
                 // is no number, however it was written.
-                let written = self.operand(&call, position)?;
-                let slots = Self::operand_at(&call, opened, position);
+                let at = Self::opened_at(&call, position);
+                let written = self.operand(&call, at)?;
+                let slots = Self::operand_at(&call, opened, at);
                 if let Some(under) = self.operand_opened(work, slots, written, value)? {
                     self.pending.push(Pending::Operand {
                         neutral,
@@ -2051,7 +2055,11 @@ impl<'s> State<'s> {
                     self.pending.push(self.opening());
                     return Ok(Control::Return(under));
                 }
-                if position + 1 < Self::operands_read(&call) {
+                // Where the operand the equations take apart waits, the
+                // call waits on it: nothing else of it is opened.
+                if position == 0 && self.waits_on_taken_apart(work, &call, opened) {
+                    self.unfold(work, neutral, 0, false)?
+                } else if position + 1 < Self::operands_read(&call) {
                     self.pending.push(Pending::Operand {
                         neutral,
                         opened,
@@ -2059,7 +2067,7 @@ impl<'s> State<'s> {
                         since,
                     });
                     self.pending.push(self.opening());
-                    Control::Return(self.operand(&call, position + 1)?)
+                    Control::Return(self.operand(&call, Self::opened_at(&call, position + 1))?)
                 } else {
                     match self.operate(work, &call, opened)? {
                         Some(computed) => {
@@ -3042,7 +3050,9 @@ impl<'s> State<'s> {
                 since,
             });
             self.pending.push(self.opening());
-            return Ok(Control::Return(self.operand(&call, 0)?));
+            return Ok(Control::Return(
+                self.operand(&call, Self::opened_at(&call, 0))?,
+            ));
         }
         // A call of a definition that unfolds only on closed arguments
         // opens here where they are closed as they stand; otherwise a rule

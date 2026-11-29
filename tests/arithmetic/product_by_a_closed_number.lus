@@ -1,0 +1,15 @@
+// proofs.md, Decided arithmetic, Terms: a product by a closed number is
+// exact. The sum and the product go down on their first operand, so a
+// call of either whose first operand waits waits on it, whatever the
+// other is: `2^64 * x` opens to `x + (2^64 - 1) * x` and stops there,
+// one step. Opened through its second operand, a unit at a time, it is
+// 2^64 steps.
+bound = function (x: Natural, low: x <= 3) -> 18446744073709551616 * x <= 18446744073709551616 * 3 { _ }; //~ RULE proofs.md#decided-arithmetic/terms
+// A product read under a branch, where its factor became closed, is
+// still one step: the order of `x` and a closed bound peels on `x`.
+under = function (b: Bool, x: Natural, low: x <= 3) -> match b { .Yes { 18446744073709551616 } .No { 2 } } * x <= 18446744073709551616 * 3 {
+    match b {
+        .Yes { _ }
+        .No { _ }
+    }
+};

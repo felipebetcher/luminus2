@@ -183,6 +183,18 @@ pub fn computed_operands(operation: Operation) -> Option<(u32, u32)> {
     })
 }
 
+/// The operand every equation of a function computed in binary takes
+/// apart (the table at the top of the module): the first of a sum, a
+/// product, a half, a power of two, the counts of a division and an
+/// order, the second of a difference and a signed difference. Where it
+/// waits no equation steps. The first of any other call.
+fn taken_apart(computed: Computed) -> u32 {
+    match computed {
+        Computed::Operation(Operation::Difference | Operation::SignedDifference { .. }) => 1,
+        _ => 0,
+    }
+}
+
 /// A call of a function the rules compute, as the machine met it.
 #[derive(Clone, Copy)]
 pub struct Call {
@@ -736,6 +748,45 @@ impl<'s> State<'s> {
     #[inline]
     pub(crate) fn operands_read(call: &Call) -> u32 {
         call.operands
+    }
+
+    /// The operand opened at a place of the order the operands open in:
+    /// first the one every equation of the function takes apart
+    /// (`taken_apart`), then the others in their order.
+    #[inline]
+    pub(crate) fn opened_at(call: &Call, place: u32) -> u32 {
+        let first = taken_apart(call.computed);
+        match place {
+            0 => first,
+            place if place <= first => place - 1,
+            place => place,
+        }
+    }
+
+    /// Whether a call waits on the operand every equation of its function
+    /// takes apart, opened in `opened` where it was opened first: that
+    /// operand is a value that waits, with no closed part, so no equation
+    /// of the table above steps, whatever the other operands are, and
+    /// `operate` gives nothing. The definition then waits on it too, as
+    /// its equations hold of variables, so the call is opened by its
+    /// definition and the other operands are not opened: `sum(x, y)`
+    /// with `x` waiting opens nothing of `y`, and a product by a closed
+    /// `c` of a value that waits costs a step, not `c`. O(1).
+    pub(crate) fn waits_on_taken_apart(
+        &mut self,
+        work: &TermBuilder<'s>,
+        call: &Call,
+        opened: Arguments,
+    ) -> bool {
+        if !matches!(call.computed, Computed::Operation(_)) {
+            return false;
+        }
+        let at = Self::operand_at(call, opened, taken_apart(call.computed));
+        let Some(value) = self.region.value(at.slot) else {
+            return false;
+        };
+        let layer = self.layer(work, value);
+        layer.closed.is_empty() && layer.rest.is_some()
     }
 
     /// The same function called on other numbers.

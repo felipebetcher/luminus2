@@ -174,6 +174,10 @@ listed beside it in its header, but `evaluate.rs` and the reading
   stack, each through every layer of it, so `.Successor` over a number
   is the number, and `operate` gives the answer from the routines of
   `luminus_structures::natural`, or says that the definition goes on.
+  The operand every equation of the function takes apart is opened
+  first, and where it waits the call is opened by its definition and no
+  other operand is (`numbers.rs`, `taken_apart`): a product by a closed
+  `c` of a value that waits is a step, not `c`.
   Each operand has a second slot, what it is more than as the call or
   a constructor held it (`Operands`), and an answer that is the call
   again, an order or a difference with their shared closed part
@@ -190,6 +194,7 @@ listed beside it in its header, but `evaluate.rs` and the reading
   the collection (`each`) and its reading as a constructor in
   `constructor_parts`. A new operation computed in binary is a variant
   of `Operation` (`luminus_terms`), its operands in `computed_operands`,
+  the one its equations take apart in `taken_apart`,
   its equations in `stated_computed` (`luminus_rules`, `known.rs`), its step in
   `operate`, and its role in `state_role` (`luminus_checker`,
   `definition.rs`).
