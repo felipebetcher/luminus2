@@ -966,6 +966,16 @@ definition at the top level ([Definitions](syntax.md#definitions)), each a
 cell of its own. Anywhere else, called or not, it is LUS2029, "stuck at
 `static`". [`main`](library.md#main) says where the access is in scope.
 
+The name so defined is the address of its cell, and does not unfold to the
+call: two definitions are two cells, each an allocation of its own
+([Addresses](memory.md#addresses)), whatever they hold, so no two are equal
+and their accesses are told apart. The checker computes `e` as it computes
+every value the program takes, and judges it by its form alone: a value
+form that holds no address of its memory (LUS2029, LUS2035). Its class asks
+nothing, so `A` may be used once: the cell holds `e` once, and nothing
+copies it. The program writes the cell through its address,
+`mutable counter.dereference = 1;`, by the access to it.
+
 **The top level** follows this section with no variable of the program in
 scope ([Definitions](syntax.md#definitions)).
 

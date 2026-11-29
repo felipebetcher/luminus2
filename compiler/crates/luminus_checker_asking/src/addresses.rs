@@ -65,9 +65,12 @@
 //! their address as written). Whoever reads what is at an address reads
 //! the class, through one reader (`luminus_checker_tokens`, `request.rs`, `of_class`), and
 //! compares each token by `relation` (`luminus_checker_tokens`, `address.rs`, `at_address`):
-//! the root as written is a key and no answer. Where two roots do not convert, decided
-//! equality compares the two addresses whole: the congruence closure
-//! decides the pair and writes the proof the cast reads. The class is a
+//! the root as written is a key and no answer. Where two roots do not
+//! convert, they are apart where the rules read them as two allocations
+//! (`luminus_conversion`, `addresses.rs`, The allocation), whatever their
+//! types; otherwise decided equality compares the two addresses whole:
+//! the congruence closure decides the pair and writes the proof the cast
+//! reads. The class is a
 //! union of roots and not a class of the closure: a token at `a` covers
 //! `at_cell(b, j)` where `at_cell(a, i)` is that address, and no term
 //! equal to `at_cell(b, j)` is at `a`.

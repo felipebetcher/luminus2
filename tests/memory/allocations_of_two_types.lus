@@ -1,0 +1,14 @@
+//~ RULE memory.md#addresses
+//~ RULE tokens.md#the-search-for-tokens/the-address
+// memory.md, Addresses: two cells with a size, of two allocations, are at
+// two addresses, whatever their types. The cell of `word` is of the frame
+// and the bytes of "one" are a constant in read-only data, so the access to
+// the one answers nothing of the other, and `puts` reads the string
+// through its `Frozen` (tokens.md, The address).
+(Effects, puts) = std.effects;
+
+of_another_type = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) {
+    word: u64 = 5;
+    p = word.pointer;
+    puts(text = "one");
+};

@@ -176,6 +176,10 @@ pub(crate) fn places(block: &Block) -> Vec<Option<Place>> {
             Declaration::Former { type_, .. } | Declaration::External { type_, .. } => {
                 work.push((type_, Standing::Irrelevant, false));
             }
+            Declaration::StaticCell { type_, call } => {
+                work.push((type_, Standing::Irrelevant, false));
+                work.push((call, Standing::Irrelevant, false));
+            }
             Declaration::Constructor { type_, former, .. } => {
                 let parameters = match block.declaration(former).map(Declaration::type_) {
                     Some(former) => match block.form(former) {

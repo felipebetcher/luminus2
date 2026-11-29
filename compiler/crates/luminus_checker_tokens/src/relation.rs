@@ -92,9 +92,44 @@ pub(crate) enum Relation {
     Stopped(luminus_rules::Budget),
 }
 
+/// Whether two roots are of two allocations, as the rules read each
+/// (`luminus_conversion`, `addresses.rs`, The allocation): each root, or
+/// a root an equation in scope makes it one with (`addresses.rs`, The
+/// class), as `Equal(back, home)` of `from_exposed` makes `back` the cell
+/// `home` is. O(the roots of the two classes, squared).
+fn of_two_allocations(check: &mut Tokens<'_>, one: Value, other: Value) -> Stopping<bool> {
+    let ones = linked_roots(check, one)?;
+    let others = linked_roots(check, other)?;
+    for &one in &ones {
+        for &other in &others {
+            if check.of_two_allocations(one, other)? {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
+}
+
+/// A root and the roots the links in scope make one with it.
+fn linked_roots(check: &mut Tokens<'_>, root: Value) -> Stopping<Vec<Value>> {
+    let Value::Local(local) = root else {
+        return Ok(vec![root]);
+    };
+    let mut roots = vec![root];
+    for linked in class(check, local)? {
+        if linked != local {
+            roots.push(Value::Local(linked));
+        }
+    }
+    Ok(roots)
+}
+
 /// How the address `held` of a token stands to the address `asked`:
 /// by the roots, by conversion, then step by step from the root, each
-/// pair of steps by `step_relation`. O(the steps).
+/// pair of steps by `step_relation`. Two roots that do not convert are
+/// apart where the rules read them as two allocations
+/// (`luminus_conversion`, `addresses.rs`, The allocation), whatever their
+/// types. O(the steps).
 pub(crate) fn relation(
     check: &mut Tokens<'_>,
     node: Node,
@@ -102,6 +137,9 @@ pub(crate) fn relation(
     held: &Address,
 ) -> Stopping<Relation> {
     if !check.converts_where_it_stands(asked.root, held.root)? {
+        if of_two_allocations(check, asked.root, held.root)? {
+            return Ok(Relation::Apart);
+        }
         return Ok(Relation::Other);
     }
     let common = asked.steps.len().min(held.steps.len());

@@ -60,7 +60,10 @@ only way to make one, and the block a finished one is frozen into.
   value is the level it reaches, which `depth` reads
   (`Declaration::External`).
 - A member is declared ahead of its body (`declare_ahead`): it has a type,
-  and gets its body with `define`. A definition whose body its checker
+  and gets its body with `define`, or is a cell of static memory with
+  `define_static_cell` (`Declaration::StaticCell`): a value of its type,
+  an address, that does not unfold, beside the call of the static cell
+  it was written as, which names what it holds when the program starts. A definition whose body its checker
   rewrote before its cycle closed is given the new one, defined anew on
   the clock (`rewrite_body`).
 - A definition states whether it is an action, with a rank (`Acts`):

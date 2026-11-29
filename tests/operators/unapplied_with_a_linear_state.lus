@@ -1,0 +1,35 @@
+//~ RULE values.md#operators/a-name-standing-unapplied
+// values.md, A name standing unapplied: where a function is expected, a
+// name of a function is the lambda over the binders of the type expected
+// that calls it with every argument. `run_it` is of the type `start` and
+// `spawn` ask, binder for binder, at a state used once.
+
+threads = std.threads;
+(Signal, Obligations) = std.threads;
+(ThreadId, Mask) = std.invariant;
+(Event, Effects) = std.effects;
+
+Coin = linear type { Of(n: u64) };
+Holder = (coin: Coin);
+
+run_it = function (state: Holder, thread: ThreadId, end: Signal, done: List(Event), effects: Effects(done), root: Mask(thread, .Top), obligations: Obligations(thread, [end]))
+    -> (effects: Effects(append(_, done)) = _, root = _, obligations = _, result: u64) {
+    (coin = .Of(n)) = state;
+    (result = n)
+};
+
+// `start` writes defaults on the binders of its `run`.
+started = function (thread: ThreadId = _, done: List(Event) = _, effects: Effects(done) = _, root: Mask(thread, .Top) = _, obligations: Obligations(thread, .Nil) = _)
+    -> (effects: Effects(append(_, done)) = _, root = _, obligations = _) {
+    (running = r) = threads.start(state = (coin = .Of(n = 1)), level = .(first = 1, second = 0), run = run_it);
+    threads.finish(running = r);
+};
+
+// `spawn` writes none.
+spawned = function (thread: ThreadId = _, done: List(Event) = _, effects: Effects(done) = _, obligations: Obligations(thread, .Nil) = _)
+    -> (effects: Effects(append(_, done)) = _, obligations = _) {
+    match threads.spawn(state = (coin = .Of(n = 1)), level = .(first = 1, second = 0), run = run_it).made {
+        .Ok(value = worker) { threads.join(thread = worker); }
+        .Error(reason) { (coin = .Of(n)) = reason; }
+    }
+};

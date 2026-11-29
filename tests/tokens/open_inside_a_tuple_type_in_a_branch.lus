@@ -1,0 +1,24 @@
+//~ RULE tokens.md#the-search-for-tokens
+// tokens.md, The search: in a branch, two tokens whose tuple types the
+// request leaves open both answer, LUS4020, and the call names the one it
+// means; a tuple type of another count does not answer.
+external Box: function (T: tracked Type) -> tracked Type;
+external unpair: tracked function (P: tracked Type = _, Q: tracked Type = _, kept: Box((left: P, right: Q)) = _)
+    -> (left: Box(P), right: Box(Q));
+external A: tracked Type;
+external B: tracked Type;
+both = function (choose: u64, one: Box((left: A, right: B)), other: Box((left: B, right: A)), three: Box((a: A, b: A, c: A)))
+    -> (three: Box((a: A, b: A, c: A)) = _, a: Box(A), b: Box(B), c: Box(B), d: Box(A)) {
+    match choose < 5 {
+        .Yes {
+            (left = a, right = b) = unpair(kept = one);
+            (left = c, right = d) = unpair();
+            (a = a, b = b, c = c, d = d)
+        }
+        .No {
+            (left = a, right = b) = unpair(); //~ ERROR LUS4020
+            (left = c, right = d) = unpair(kept = other);
+            (a = a, b = b, c = c, d = d)
+        }
+    }
+};

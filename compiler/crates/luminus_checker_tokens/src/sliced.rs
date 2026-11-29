@@ -545,6 +545,63 @@ fn as_array<'s>(
     held_local(check, made[0])
 }
 
+/// A token of an array asked `.Uninitialized` whole, whose content is its
+/// cells: gathered (`gather`), the converse of `spread`, where decided
+/// equality proves its cells each `.Uninitialized`, whatever the class of
+/// what the cells may hold; the token and what the comparison waits on,
+/// where it waits.
+/// None where the token is no array of a former with an instance of
+/// `Sliceable`, or its cells are not proved empty: then only forgetting
+/// empties it (`moves.rs`, `forgotten`).
+pub(super) fn gathered_whole(
+    check: &mut Tokens<'_>,
+    node: Node,
+    held: &Held,
+) -> Stopping<Option<super::moves::Taken>> {
+    let Some(array) = array(check, held)? else {
+        return Ok(None);
+    };
+    if array.cells.is_none() {
+        return Ok(None);
+    }
+    let Some(asked) = read(check, held.type_)? else {
+        return Ok(None);
+    };
+    let Some(instance) = instance_of(check, Role::Sliceable, &asked, Applied::Nothing)? else {
+        return Ok(None);
+    };
+    // The token `gather` takes, its cells each `.Uninitialized`, as the
+    // move's type writes it.
+    let given = [array.element, array.count, array.at];
+    let Some(taken) = super::moves::move_binder(check, &instance, "gather", &given)? else {
+        return Ok(None);
+    };
+    let Some(empty) = read(check, taken)? else {
+        return Ok(None);
+    };
+    let Some(position) = empty.roles.content else {
+        return Ok(None);
+    };
+    let has = argument_of(check, held.type_, position)?;
+    let wanted = empty.arguments[position];
+    let held = match same_argument(check, node, empty.types[position], has, wanted, false)? {
+        Same::Converts => held.clone(),
+        Same::Proved(_) => cast_to(check, node, held.clone(), &empty, &[position])?,
+        // The comparison waits on an unknown of the statement: the
+        // request waits with it, as one whose part does.
+        Same::Waits(on) => {
+            return Ok(Some(super::moves::Taken::Waits {
+                held: held.clone(),
+                on,
+            }));
+        }
+        _ => return Ok(None),
+    };
+    Ok(Some(super::moves::Taken::Held(gather(
+        check, node, &instance, &held,
+    )?)))
+}
+
 /// `instance.gather(T, n, at, access)`: an array whose cells are each
 /// `.Uninitialized` as one that is.
 fn gather<'s>(

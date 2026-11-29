@@ -1,0 +1,31 @@
+//~ RULE tokens.md#the-search-for-tokens
+// tokens.md, The search: a type that waits on a `match` is a value that
+// does not reduce, the head of its request, which a candidate answers
+// where its type converts with it. Here the scrutinee is a binder the call
+// leaves out, fixed by another argument before the search runs; the owner
+// is a binder the call leaves out that only the token found fixes; and the
+// token is a field of a record in scope.
+Waits = type { Never, Blocking };
+Owner = type { First, Second };
+Ticket = tracked type (owner: Owner) { Make };
+May = function (waits: Waits, owner: Owner) -> tracked Type {
+    match waits { .Never { Unit } .Blocking { Ticket(owner) } }
+};
+Tag = type (waits: Waits) { Tagged };
+Holder = tracked type (waits: Waits, owner: Owner) { Hold(may: May(waits, owner)) };
+
+external read: function (waits: Waits = _, tag: Tag(waits), owner: Owner = _, may: May(waits, owner) = _)
+    -> (may: May(waits, owner), got: u64);
+
+reads = function (waits: Waits, owner: Owner, tag: Tag(waits), holder: Holder(waits, owner))
+    -> (holder: Holder(waits, owner) = _, got: u64) {
+    (got) = read(tag = tag);
+    (got = got)
+};
+
+// Two tokens of the type in scope: the call names the one it means.
+both = function (waits: Waits, owner: Owner, tag: Tag(waits), one: May(waits, owner), other: May(waits, owner))
+    -> (one: May(waits, owner) = _, other: May(waits, owner) = _, got: u64) {
+    (got) = read(tag = tag); //~ ERROR LUS4020
+    (got = got)
+};

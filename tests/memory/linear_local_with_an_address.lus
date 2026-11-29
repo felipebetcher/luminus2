@@ -1,0 +1,17 @@
+//~ RULE memory.md#a-local-with-an-address
+// memory.md, A local with an address: where it is bound, the cell is made
+// and written, and a read by name reads through the access; at a type that
+// is not `free` the read is `move_out`, which leaves the cell empty for its
+// end. So each `Coin` is used once, by `spend`.
+Coin = linear type { Heads, Tails };
+spend = function (coin: Coin) -> u8 { match coin { .Heads { 1 } .Tails { 2 } } };
+
+local = function () -> u8 {
+    c: Coin = .Heads;
+    p = c.pointer;
+    spend(coin = c)
+};
+parameter = function (c: Coin) -> u8 {
+    p = c.pointer;
+    spend(coin = c)
+};

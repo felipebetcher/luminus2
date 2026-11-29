@@ -29,10 +29,10 @@ Read = function (state: Holder) -> Type {
 read_and_drop = function (
     state: Holder,
     thread: ThreadId,
+    end: Signal,
     done: List(Event),
     effects: Effects(done),
     root: Mask(thread, .Top),
-    end: Signal,
     obligations: Obligations(thread, [end]),
 ) -> (effects: Effects(append(_, done)) = _, root = _, obligations = _, result: Read(state)) {
     (handle) = state;

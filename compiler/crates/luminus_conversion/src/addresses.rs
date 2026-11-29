@@ -3,7 +3,28 @@
 //! array, a `retype`, and the address of a field computed where a rule
 //! that compares opens the call.
 //!
-//! Time: O(the fields of the record read). Space: none.
+//! **The allocation.** An address is an allocation and an offset
+//! (`language/memory.md`, Addresses), and every step stays inside the
+//! allocation it starts from. So what an address is of is read off its
+//! root, below its steps (`Check::allocation`), and two addresses of two
+//! allocations are apart whatever their types (`Check::of_two_allocations`):
+//! the one place that tells two addresses apart by what they are of, as
+//! Rust's and CompCert's memory models tell two blocks apart by their
+//! provenance, before any offset is compared. The rules read two kinds
+//! off a root: a cell of the frame, the address field of the value `cell`
+//! of `memory.lus` gave, whose type holds its mark `Frame(at)`, which no
+//! other value holds (each such value one allocation); and a value in
+//! read-only static data, a call of `text_address` or `constant_address`,
+//! where two constants of equal values may share an address, so two of
+//! them are not told apart by this; and a cell of static memory, the
+//! mention of a member declared one (`Declaration::StaticCell`), whose
+//! name is its address and does not unfold, each member one allocation.
+//! Any other root, a parameter or what a call gave, is of an allocation
+//! the rules do not know.
+//!
+//! Time: O(the fields of the record read); an allocation O(the steps of
+//! the address and the fields of the value its root is a field of).
+//! Space: none.
 
 use crate::layer::Converting;
 use crate::value::RigidNode;
@@ -124,6 +145,179 @@ impl<'s> Converting<'s> {
         }
     }
 
+    /// What an address is of (**The allocation**): its root below its
+    /// steps, read through, as a cell of the frame or a value in
+    /// read-only static data; none for a root of an allocation the rules
+    /// do not know. O(the steps, and the fields of the value the root is
+    /// a field of).
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check.
+    pub fn allocation(&mut self, address: Value) -> Result<Option<Allocation>, Wrong> {
+        let mut at = address;
+        while let Some((of, _)) = self.address_step(at)? {
+            at = of;
+        }
+        let root = self.read_through(at)?;
+        if let Value::Rigid(rigid) = self.weak_head(root)? {
+            let node = self.state().region()[rigid];
+            if self.known_name(node.global()) == Some(Known::StaticAddress) {
+                return Ok(Some(Allocation::ReadOnly));
+            }
+            if node.arguments().is_none_or(|given| given.count() == 0)
+                && matches!(
+                    self.state().declaration(self.work(), node.global()),
+                    Some(luminus_terms::Declaration::StaticCell { .. })
+                )
+            {
+                return Ok(Some(Allocation::Static(node.global())));
+            }
+        }
+        let Value::Local(local) = root else {
+            return Ok(None);
+        };
+        let Some(from) = self.state().region()[local].origin().taken_from() else {
+            return Ok(None);
+        };
+        // The value `cell` gave, a local of its statement: a tuple one of
+        // whose fields is the mark `Frame(at)` of the field the root is.
+        let Value::Local(of) = from else {
+            return Ok(None);
+        };
+        let type_ = self.state().region()[of].type_();
+        let Value::TupleType(closure) = self.weak_head(type_)? else {
+            return Ok(None);
+        };
+        let mut telescope = self.telescope_of(closure)?;
+        for field in 0..telescope.count() {
+            let field_type = self.parameter(&telescope)?;
+            if self.known_head(field_type)? == Some(Known::Frame)
+                && let Value::Rigid(rigid) = self.weak_head(field_type)?
+                && let Some(arguments) = self.state().region()[rigid].arguments()
+                && let Some(marked) = arguments
+                    .count()
+                    .checked_sub(1)
+                    .and_then(|last| self.state().region().value(arguments.start() + last))
+                && self.converts_as_it_stands(marked, root)?
+            {
+                return Ok(Some(Allocation::Frame(of)));
+            }
+            let value = self.evaluating(|machine, work| machine.project(work, from, field))?;
+            self.give(&mut telescope, value)?;
+        }
+        Ok(None)
+    }
+
+    /// Whether two addresses are of two allocations (**The
+    /// allocation**): two cells of the frame that two statements of `cell`
+    /// bound, two cells of static memory of two members, or two of
+    /// different kinds, a cell of the frame, a cell of static memory and a
+    /// value in read-only static data. Such two are apart, whatever their
+    /// types and their steps.
+    /// O(two allocations read).
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check.
+    pub fn of_two_allocations(&mut self, one: Value, other: Value) -> Result<bool, Wrong> {
+        Ok(match (self.allocation(one)?, self.allocation(other)?) {
+            (Some(Allocation::Frame(one)), Some(Allocation::Frame(other))) => one != other,
+            (Some(Allocation::Static(one)), Some(Allocation::Static(other))) => {
+                !self.state().same_global(one, other)
+            }
+            (Some(Allocation::ReadOnly), Some(Allocation::ReadOnly)) | (None, _) | (_, None) => {
+                false
+            }
+            _ => true,
+        })
+    }
+
+    /// Whether a function is the static cell, the declared function that
+    /// plays it (`language/values.md`, `memory.static`), as it stands.
+    /// O(1).
+    pub fn is_the_static_cell(&mut self, function: Value) -> Result<bool, Wrong> {
+        let function = self.evaluating(|machine, work| machine.force(work, function))?;
+        Ok(match function {
+            Value::Rigid(rigid) => {
+                let node = self.state().region()[rigid];
+                node.arguments().is_none()
+                    && self.known_name(node.global()) == Some(Known::StaticCell)
+            }
+            _ => false,
+        })
+    }
+
+    /// The cell of static memory an address names, the mention of a
+    /// member declared one (`Declaration::StaticCell`): the type it holds
+    /// and the content it starts with, the arguments of the call of the
+    /// static cell it was written as. None for any other value.
+    /// O(evaluating the call).
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check.
+    pub fn cell_of_static_memory(
+        &mut self,
+        address: Value,
+    ) -> Result<Option<(Value, Value)>, Wrong> {
+        let Value::Rigid(rigid) = self.weak_head(address)? else {
+            return Ok(None);
+        };
+        let node = self.state().region()[rigid];
+        if node.arguments().is_some_and(|given| given.count() > 0) {
+            return Ok(None);
+        }
+        let global = node.global();
+        let Some(luminus_terms::Declaration::StaticCell { call, .. }) =
+            self.state().declaration(self.work(), global)
+        else {
+            return Ok(None);
+        };
+        // Read where the mention reads the member, as its declared type is.
+        let mention = node.mention();
+        let call = self.evaluating(|machine, work| {
+            machine.evaluate(
+                work,
+                mention.reading(),
+                call,
+                crate::value::Environment::EMPTY,
+            )
+        })?;
+        self.static_called(call)
+    }
+
+    /// The type and the content of a call of the static cell
+    /// (`language/values.md`, `memory.static`), the value forced and not
+    /// taken to its weak head: a call of a declared function is rigid as
+    /// soon as it is made, so no definition is unfolded to read it. None
+    /// for any other value. O(1) beside forcing it.
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check.
+    pub fn static_called(&mut self, value: Value) -> Result<Option<(Value, Value)>, Wrong> {
+        let value = self.evaluating(|machine, work| machine.force(work, value))?;
+        let Value::Rigid(rigid) = value else {
+            return Ok(None);
+        };
+        let node = self.state().region()[rigid];
+        if self.known_name(node.global()) != Some(Known::StaticCell) {
+            return Ok(None);
+        }
+        let Some(arguments) = node.arguments().filter(|given| given.count() == 2) else {
+            return Ok(None);
+        };
+        let region = self.state().region();
+        let (Some(held), Some(content)) = (
+            region.value(arguments.start()),
+            region.value(arguments.start() + 1),
+        ) else {
+            return Err(Wrong::Malformed);
+        };
+        Ok(Some((held, content)))
+    }
+
     /// A call of `at_offset` or of `retype`, read through, with its
     /// arguments; none for any other value. O(the arguments).
     fn address_call(&mut self, at: Value) -> Result<Option<(Known, Vec<Value>)>, Wrong> {
@@ -150,6 +344,19 @@ impl<'s> Converting<'s> {
         }
         Ok(Some((known, values)))
     }
+}
+
+/// What an address is of, read off its root (`Check::allocation`).
+#[derive(Clone, Copy, Debug)]
+pub enum Allocation {
+    /// A cell of the frame: the local of the statement that bound what
+    /// `cell` of `memory.lus` gave, of which the address is a field. Each
+    /// is one allocation.
+    Frame(crate::value::Local),
+    /// A value in read-only static data.
+    ReadOnly,
+    /// A cell of static memory: the member declared one.
+    Static(crate::value::Global),
 }
 
 /// A step of an address (`Check::address_step`).

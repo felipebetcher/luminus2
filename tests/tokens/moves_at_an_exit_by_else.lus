@@ -1,0 +1,31 @@
+//~ RULE syntax.md#blocks/bindings
+//~ RULE tokens.md#the-search-for-tokens/frozen
+//~ RULE memory.md#a-local-with-an-address
+// A binding with `else` leaves early, and its branch is a path of its own:
+// what the checker writes at the end of a path is written there too. A
+// string read through its `Frozen` is thawed for the call and frozen again
+// after it (tokens.md, `Frozen`), and the cell of a local ends where a path
+// leaves its scope (memory.md, A local with an address). Here the branch
+// gives a tuple whose token is found.
+(Text) = std.effects;
+(Pointer, Access) = std.memory;
+
+Key = tracked type { Make };
+
+external make: function (key: Key = _, path: Pointer(Text), bytes: ghost Text = _, read: Access(path, bytes, part = _) = _)
+    -> (key: Key, read, made: Option(u64));
+
+through_a_literal = function (key: Key) -> (key: Key, n: u64) {
+    .Some(value = n) = make(path = "x").made else { .None { (n = 0) } };
+    (n = n)
+};
+
+external fill: function (key: Key = _, at: Pointer(u64), v: ghost u64 = _, access: Access(at, v) = _)
+    -> (key: Key, after: ghost u64, access: Access(at, after), status: u64);
+
+beside_a_cell = function (key: Key) -> (key: Key, result: u64) {
+    left: u64 = 0;
+    (status) = fill(at = left.pointer);
+    .Yes = status == 0 else { .No { (result = 1) } };
+    (result = left)
+};

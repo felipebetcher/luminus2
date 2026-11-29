@@ -757,7 +757,7 @@ impl<'s> Counting<'s> {
                     Computes::WhereFree if self.held(None, type_, Held::Linear)? == Held::Ghost => {
                         At::Unheld
                     }
-                    Computes::Always | Computes::WhereFree => At::Checked,
+                    Computes::Always | Computes::WhereFree | Computes::Content => At::Checked,
                 };
                 if let At::Checked = at {
                     self.computing(&mut replay.paths, index);

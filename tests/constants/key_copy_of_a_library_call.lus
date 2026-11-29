@@ -1,0 +1,15 @@
+//~ RULE values.md#constants-and-keys
+// values.md, Constants and keys: a call is compiled once per value of its
+// keys. `array_list.new` takes the allocator as a key, `memory.malloc` by
+// default, and nothing of its body is a constant that reads a value of
+// the program.
+array_list = std.array_list;
+(Heap) = std.memory;
+
+made = function (state: Heap) -> (state: Heap) {
+    (made = m) = array_list.new(T = u64, capacity = 16);
+    match m {
+        .Some(value) { array_list.deallocate(vector = value); }
+        .None { }
+    }
+};

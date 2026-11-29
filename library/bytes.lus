@@ -2341,7 +2341,17 @@ public frozen_keeps_number = function (
         .Nil { _ }
         .Prepend(head, tail) {
             match i {
-                .Zero { _ }
+                // The closure does not compute: `frozen` is stuck on `head`
+                // until it is taken apart.
+                .Zero {
+                    match head {
+                        .Uninitialized { _ }
+                        .Initialized(byte) {
+                            round = value_number(n = k);
+                            _
+                        }
+                    }
+                }
                 .Successor(i1) { self(tail, function (j) { undefined(i = .Successor(j)) }, i1, k, was) }
             }
         }

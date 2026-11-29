@@ -183,8 +183,22 @@ pub(crate) fn staged(
             Staged::NotMine
         }
         Stage::Token if matches!(open.role, Purpose::Token { .. }) => {
+            // A binder is a request only once its type is a token's
+            // (`language/tokens.md`, Where the search runs): one whose
+            // class is still not known waits for what it is stuck on.
+            let Purpose::Token { mark, .. } = open.role else {
+                return Err(luminus_rules::Wrong::Malformed.into());
+            };
+            let unknown_class = matches!(
+                check.held(mark, open.type_, luminus_rules::Held::Linear),
+                Err(luminus_rules::Refusal::Stuck(_))
+            ) && !luminus_checker_asking::unify::is_fact(check, open.type_)?;
             match check.waits_on(open.type_)? {
                 Some(on) => Staged::Waits(on),
+                None if unknown_class => match check.unknown_held(open.type_)? {
+                    Some(on) if on != open.unknown => Staged::Waits(on),
+                    _ => Staged::NotMine,
+                },
                 None => match token(check, open, ending)? {
                     Staged::NotMine => match check.unknown_held(open.type_)? {
                         Some(on) if on != open.unknown => Staged::Waits(on),
@@ -922,16 +936,18 @@ pub(crate) fn unanswered(check: &mut Tokens<'_>, index: usize) -> Stopping<()> {
     };
     let at = open.at;
     let (owed, code) = match open.role {
+        // A request that waited for the end of its statement and that no
+        // token, as it stands, answers there (`language/tokens.md`, Where
+        // the search runs).
         Purpose::Token { name, .. } => {
-            return Err(check.state.error(
-                Code::NotBuiltYet,
+            return Err(check.state.error_found_by(
+                Code::CannotInfer,
+                "tokens.md#the-search-for-tokens",
                 at,
-                Message::new("the compiler does not search for the token `{name}` yet ({section})")
-                    .with("name", Named::Text(name.unwrap_or_default()))
-                    .with(
-                        "section",
-                        Named::Text("tokens.md#the-search-for-tokens".to_owned()),
-                    ),
+                Message::new(
+                    "no token in scope, as it stands where the statement ends, answers `{name}`: give it by name",
+                )
+                .with("name", Named::Text(name.unwrap_or_default())),
             ));
         }
         Purpose::Binder {

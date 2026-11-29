@@ -1,0 +1,23 @@
+//~ RULE theory.md#classes
+// A `tracked` function runs nothing (values.md, `loop`, Where nothing
+// runs), so a comparison of an erased value there needs no value of it,
+// in its body and in a lambda of that kind.
+Key = tracked type { Make };
+
+decide = tracked function (found: ghost u64, key: Key, never: Not(found == 0)) -> (key: Key, some: 0 < natural(found) = _) {
+    .No = found == 0 else {
+        .Yes(proof = zero) { match never(zero) { } }
+    };
+    (key = key)
+};
+
+Step = tracked type { Over, Last };
+external at_step: tracked function (step: tracked function (n: ghost u64) -> (got: Step)) -> Unit;
+in_a_lambda = tracked function () -> Unit {
+    at_step(step = function (n) {
+        match n == 1 {
+            .Yes { (got = .Over) }
+            .No { (got = .Last) }
+        }
+    })
+};

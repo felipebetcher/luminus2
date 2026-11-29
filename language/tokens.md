@@ -64,17 +64,28 @@ A proposition of a call is answered by a hypothesis in scope
 
 **The search.** The **head** of a request is what its type reduces to at its
 head: a declared former, the former of a `type`, a type variable such as
-`inner: P`, or a projection that does not reduce, such as `A.Owned` of an
-allocator `A` that is a key; two heads are one where they convert. A type
-whose head is a `match` that waits has no head, and no candidate answers it:
-the program names the token. A candidate **answers** a request when it has
-the request's head and each argument the request fixes is proved the same as
+`inner: P`, a projection that does not reduce, such as `A.Owned` of an
+allocator `A` that is a key, or a `match` or a statement that waits on a
+variable; two heads are one where they convert. A request is a type, and one
+that computes to no former is answered as any other. A type that opens to
+such a `match` through a call of a definition, as `May(waits, thread)` whose
+body is a `match` on `waits`, is read at the last such call, whose arguments
+are the request's; a `match` written in the type itself is compared whole,
+and waits where its scrutinee is open. A type that waits on an unknown
+waits for it (Where the search runs). A candidate **answers** a request when
+it has the request's head and each argument the request fixes is proved the same as
 its own: by conversion, then by [Decided equality](proofs.md#decided-equality),
 whatever the type of the argument. The arguments the request leaves **open**,
 a binder the same call leaves out or a `_` of the signature, wholly or in
-part, as `.Prepend(item, _)`, are then found by unifying the request with the
-candidate argument by argument, in order, so an argument whose type names an
-earlier one is unified after it. Then:
+part, as `.Prepend(item, _)` or a tuple type `(left: P, right: Q)` that names
+such binders, are then found by unifying the request with the candidate
+argument by argument, in order, so an argument whose type names an earlier one
+is unified after it. An argument that names such a binder anywhere in it is
+open, never compared: what is bound after the statement begins has no proof
+in front of it. A candidate whose argument has another former, or is no tuple
+type where one is asked, does not answer; one that unification cannot tell
+yet, as a call that waits, answers as well, so the call names the token it
+means. Then:
 
 - exactly one candidate answers, or pieces that together cover what is
   asked, which the checker mends (below);
@@ -94,7 +105,9 @@ with no name ([Blocks](syntax.md#blocks)).
 chooses the candidate. The rest is found from it. An address the request
 leaves open chooses nothing: it is found as any argument left open, from
 the candidates whose other arguments answer, which must stand at one
-address, or it is LUS4020. For each candidate the
+address, or it is LUS4020. A candidate at an address of another allocation
+than the one asked is apart from it, whatever its type
+([Addresses](memory.md#addresses)). For each other candidate the
 checker asks whether its address is the same as the one asked or apart from it
 ([Decided equality](proofs.md#decided-equality)):
 

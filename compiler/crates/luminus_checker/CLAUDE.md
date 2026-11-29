@@ -44,8 +44,8 @@ for. This crate shows the command what it calls and no more:
 - `call`: the entries of a call, a constructor, a tuple, a lambda and a
   pattern read against the binders of the callee.
 - `casts`: a `match` on a proof written as a `cast` along an `ap`.
-- `cells`: a binder with an address, and a value in no place that is
-  indexed, as a cell in the frame.
+- `cells`: a binder with an address, a value in no place that is
+  indexed, and a call of `alloca`, each as a cell in the frame.
 - `constructors`: a constructor applied to its fields, with or without
   its type before the dot, and a record from its fields.
 - `decide`: `decide(P)`, the decision the table gives for the head of
@@ -114,7 +114,8 @@ for. This crate shows the command what it calls and no more:
   depth, and the local used whole after it.
 - `refreezing`: a fact thawed frozen again where its statement ends.
 - `root_module`: `main` of the root module of a build, its type, where
-  it may be named, the binders its body is entered under, and what it
+  it may be named, the binders its body is entered under, the access to
+  each cell of static memory of the program among them, and what it
   leaves at each exit, which the rules take (`Check::left_in_main`).
 - `rows`: the rows of a `match` and of a binding by a pattern, written as
   the one level of constructors the core sees, the driver of the

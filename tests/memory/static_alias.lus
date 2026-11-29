@@ -1,0 +1,9 @@
+// values.md, `memory.static`: the static cell anywhere but as the whole
+// value of a definition at the top level is LUS2029, called or not: a
+// name bound to it in a body is refused where it is bound, whether or not
+// it is called after.
+(static) = std.memory;
+named = function (n: u8) -> u8 {
+    f = static; //~ ERROR LUS2029
+    n
+};

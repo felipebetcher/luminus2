@@ -1,0 +1,35 @@
+// library.md, The stack: the array a call of `alloca` makes in the frame
+// is the cell of a local with an address, whose scope is the rest of its
+// block. Its access ends with it: an address may leave the block, but no
+// access to it does (LUS4018); its end asks the whole access (LUS4019)
+// with a content it can forget (LUS4006), at the `}` of the block and at
+// the end of each turn of a loop body.
+(Pointer, Access, alloca) = std.memory;
+Coin = linear type { (n: u64) };
+external keep_half: function (n: Natural = _, at: Pointer(Array(u8, n)), h: Access(at, .Uninitialized, part = 1/2) = _);
+after_its_block = function (n: u64, big: 0 < n) -> u8 {
+    at = {
+        buffer = alloca(T = u8, count = n);
+        mutable buffer[0] = 1;
+        buffer.pointer
+    };
+    at[0] //~ ERROR LUS4018
+};
+left_full = function (n: u64, big: 0 < n) -> u8 { //~ ERROR LUS4006
+    coins = alloca(T = Coin, count = n);
+    mutable coins[0] = Coin.(n = 1);
+    0
+};
+part_kept = function (n: u64, big: 0 < n) -> u8 { //~ ERROR LUS4019
+    buffer = alloca(T = u8, count = n);
+    keep_half(at = buffer.pointer);
+    0
+};
+after_its_turn = function (n: u64, big: 0 < n) -> u8 {
+    at = loop l {
+        buffer = alloca(T = u8, count = n);
+        mutable buffer[0] = 1;
+        l.break(buffer.pointer)
+    };
+    at[0] //~ ERROR LUS4018
+};

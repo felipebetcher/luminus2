@@ -109,7 +109,9 @@ pub(crate) fn leave<'s>(
                 }
                 false => None,
             };
-            crate::cells::ended_at(check, node, depth, false)?;
+            // The cells end on the path the jump takes, and what their
+            // ends refuse is said at the jump.
+            crate::cells::ended_at(check, value.unwrap_or(node), depth, false)?;
             let Some(expected) = expected else {
                 return Err(luminus_rules::Wrong::Malformed.into());
             };

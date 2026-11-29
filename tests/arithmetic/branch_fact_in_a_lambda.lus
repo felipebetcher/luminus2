@@ -1,0 +1,14 @@
+//~ RULE proofs.md#decided-arithmetic/hypotheses
+// proofs.md, Hypotheses: every erased variable in scope is a hypothesis,
+// a field a pattern binds among them, and a lambda captures a fact
+// (syntax.md, What no lambda captures). So the hole inside the lambda
+// reads `past`, which `meet` contradicts, as it reads a binder.
+inside = function (i: Natural, j: Natural) -> Option((fact: function (meet: j < i) -> Empty)) {
+    match i <= j {
+        .Yes(proof = past) { .Some(value = (fact = function (meet) { absurd() })) }
+        .No { .None }
+    }
+};
+by_binder = function (i: Natural, j: Natural, past: i <= j) -> (fact: function (meet: j < i) -> Empty) {
+    (fact = function (meet) { absurd() })
+};

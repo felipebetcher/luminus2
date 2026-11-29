@@ -227,6 +227,11 @@ roles! {
     // The cell of a local with an address (`language/memory.md`).
     Frame = "Frame",
     FrameCell = "cell": "function (T: linear Type) -> (at: Pointer(T), access: Access(at, .Uninitialized), mark: Frame(at))",
+    // An array in the frame whose length is known when the program runs
+    // (`language/library.md`, The stack): the cell of a local with an
+    // address of an array, made empty, whose element type is chosen where
+    // the program is compiled.
+    Alloca = "alloca": "function (T: linear Type, count: FixedInteger(.Unsigned, .Bits64)) -> (at: Pointer(Array(T, natural(count))), access: Access(at, .Uninitialized), mark: Frame(at))",
     Held = "held",
     EndCell = "end_cell",
     Text = "Text": "free Type",

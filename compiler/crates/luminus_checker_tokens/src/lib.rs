@@ -20,8 +20,12 @@
 //! **A request** is the type of the binder: a head and its arguments
 //! (`Head`, `luminus_checker_asking`, `token_requests.rs`, `headed`). The head is what the type reduces to:
 //! a declared former, or a value that does not reduce, a type variable
-//! `P` or a spine such as `A.Owned` of a key record `A`, the arguments
-//! being those of its last call. The search reads three of them by their
+//! `P`, a spine such as `A.Owned` of a key record `A`, or a `match` that
+//! waits on a variable, the arguments being those of its last call; one
+//! that opens to such a `match` through a call of a definition,
+//! `May(waits, thread)`, is that definition with the call's arguments. A
+//! request that waits on an unknown waits for the end of its statement,
+//! and one no token answers there is LUS2002 (`stages.rs`, `unanswered`). The search reads three of them by their
 //! type in the type of the head, a former's declaration or the type of
 //! the spine, with no list of names: the first of type `Pointer(_)` is
 //! the address, one of type `Part` the part, one of type `Content(_)` the
@@ -345,20 +349,14 @@ pub(crate) fn found_for_last(
 }
 
 /// Whether a value names, anywhere in it, a variable that stands for a
-/// binder given last of a call in work: what is bound after the
-/// statement of the call begins, which nothing written in front of that
-/// statement may name. O(the calls in work and what they give last,
-/// each a walk of the value).
+/// binder given last of a call in work (`given_last_in`): what is bound
+/// after the statement of the call begins, which nothing written in front
+/// of that statement may name. O(the calls in work and what they give
+/// last, each a walk of the value).
 pub(crate) fn names_given_last(check: &mut Tokens<'_>, value: Value) -> Stopping<bool> {
-    let standing: Vec<Value> = check.given_last_standing().collect();
-    for variable in standing {
-        if let Value::Local(local) = variable
-            && check.names_local(value, local)?
-        {
-            return Ok(true);
-        }
-    }
-    Ok(false)
+    let mut last = Vec::new();
+    given_last_in(check, value, &mut last)?;
+    Ok(!last.is_empty())
 }
 
 /// Whether the call in work gives a binder last.
@@ -444,21 +442,22 @@ fn cell_asked_empty(check: &mut Tokens<'_>, type_: Value) -> Stopping<Option<(Va
 
 /// The requests of the call in work, where the search runs: those noted
 /// whose type is held `tracked` or is a fact, or is still not known, in
-/// which case the request waits. One whose type turned out to hold no
-/// token is left to its driver.
-fn requests(check: &mut Tokens<'_>) -> Stopping<Vec<(usize, Value)>> {
+/// which case the request waits, unsearched: a binder is a request only
+/// once its type is a token's (`language/tokens.md`, Where the search
+/// runs). One whose type turned out to hold no token is left to its
+/// driver. Each with whether it waits so.
+fn requests(check: &mut Tokens<'_>) -> Stopping<Vec<(usize, Value, bool)>> {
     let Some(call) = check.frames.last::<CallInWork>() else {
         return Ok(Vec::new());
     };
     let noted = call.asked.clone();
     let mut asked = Vec::with_capacity(noted.len());
     for (position, type_, mark) in noted {
-        let token = matches!(
-            check.held(mark, type_, luminus_rules::Held::Linear),
-            Ok(luminus_rules::Held::Tracked) | Err(luminus_rules::Refusal::Stuck(_))
-        );
-        if token || is_fact(check, type_)? {
-            asked.push((position, type_));
+        match check.held(mark, type_, luminus_rules::Held::Linear) {
+            Ok(luminus_rules::Held::Tracked) => asked.push((position, type_, false)),
+            Err(luminus_rules::Refusal::Stuck(_)) => asked.push((position, type_, true)),
+            _ if is_fact(check, type_)? => asked.push((position, type_, false)),
+            _ => {}
         }
     }
     Ok(asked)
@@ -482,8 +481,15 @@ pub(crate) fn search_call(check: &mut Tokens<'_>, node: Node) -> Stopping<()> {
     if check.frames.last::<CallInWork>().is_none() {
         return Ok(());
     }
-    let asked = requests(check)?;
-    let mut answers: Vec<Option<Answer>> = vec![None; asked.len()];
+    let requested = requests(check)?;
+    let mut answers: Vec<Option<Answer>> = requested
+        .iter()
+        .map(|&(_, _, unknown)| unknown.then_some(Answer::Waits))
+        .collect();
+    let asked: Vec<(usize, Value)> = requested
+        .into_iter()
+        .map(|(position, type_, _)| (position, type_))
+        .collect();
     let mut taken: Vec<Held> = Vec::new();
     // The requests one candidate answers, one at a time.
     while let Some(next) = {
@@ -692,7 +698,14 @@ fn shared(
             };
             let share = match (request.roles.address, request.roles.content) {
                 (Some(_), Some(content)) => {
-                    content_taken(check, node, &request, share, content, (true, false))?
+                    match content_taken(check, node, &request, share, content, (true, false))? {
+                        moves::Taken::Held(held) => held,
+                        // A share is taken where its group stands, and
+                        // waits for nothing: what waits is not empty yet.
+                        moves::Taken::Waits { held, .. } => {
+                            moves::forgotten(check, node, held, true)?
+                        }
+                    }
                 }
                 _ => share,
             };

@@ -1727,6 +1727,7 @@ fn state_role(
         | Role::Contents
         | Role::ContentAt
         | Role::FrameCell
+        | Role::Alloca
         | Role::ThreadId
         | Role::FirstThread
         | Role::Bound

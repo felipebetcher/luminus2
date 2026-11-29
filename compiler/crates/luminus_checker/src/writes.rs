@@ -832,15 +832,22 @@ pub(crate) fn write<'s>(
     let text = statement.token_text(name);
     let steps: Vec<Postfix<'s>> = steps.map(|step| statement.postfix(step)).collect();
     // A write through a path writes the place it names (`places.rs`).
+    // A top-level name that is an address, as a cell of static memory, is
+    // the root of a path that writes the cell there; the name itself is
+    // never written.
     if !steps.is_empty() {
-        let Some((Value::Local(local), _)) = local_of(check, text) else {
-            return Err(no_local(check, name));
+        let (root, taken) = match local_of(check, text) {
+            Some((Value::Local(local), _)) => (crate::places::Root::Local(local), 0),
+            _ => match address_named(check, name, &steps)? {
+                Some((address, taken)) => (crate::places::Root::Value(address), taken),
+                None => return Err(no_local(check, name)),
+            },
         };
         let mut place = crate::places::Place {
-            root: crate::places::Root::Local(local),
+            root,
             steps: Vec::with_capacity(steps.len()),
         };
-        for step in steps {
+        for step in steps.into_iter().skip(taken) {
             let step = crate::places::Step::of(step).ok_or(luminus_rules::Wrong::Malformed)?;
             place.steps.push((step, check.subject()));
         }
@@ -915,6 +922,47 @@ pub(crate) fn telescoped(check: &mut Walking<'_>, type_: Value) -> Stopping<Valu
     }
     let typed = check.written_typed_naming(type_, &naming)?;
     Ok(check.value(&typed)?)
+}
+
+/// The member a name of the top level, or a path through modules, stands
+/// for, where its type is an address: a cell of static memory, or a
+/// declared address. With it, how many of the steps the path took.
+fn address_named<'s>(
+    check: &mut Walking<'s>,
+    name: Token,
+    steps: &[Postfix<'s>],
+) -> Stopping<Option<(luminus_rules::Typed, usize)>> {
+    let fields: Vec<Token> = steps
+        .iter()
+        .map_while(|step| match step {
+            Postfix::Field(field) => Some(*field),
+            _ => None,
+        })
+        .collect();
+    let reached = match luminus_checker_state::resolve::path(check, name, &fields)? {
+        Some((luminus_names::names::Stands::Member(block, member), taken)) => {
+            Some((block, *member, taken))
+        }
+        Some(_) => None,
+        None => {
+            let run = &mut check.below.state;
+            let text = run.statement().token_text(name);
+            luminus_checker_state::resolve::member_named(run, text)
+                .map(|(block, member)| (block, member, 0))
+        }
+    };
+    let Some((block, member, taken)) = reached else {
+        return Ok(None);
+    };
+    if taken == steps.len() {
+        return Ok(None);
+    }
+    let mention = luminus_checker_state::resolve::member(check, block, member)?;
+    if check.pointed(mention.type_())?.is_none() {
+        check.given_up(mention);
+        return Ok(None);
+    }
+    Ok(Some((mention, taken)))
 }
 
 /// A write to a name that is no local: LUS2040 where it names a

@@ -737,8 +737,25 @@ impl<'s> Typing<'s> {
 
     /// The body of a member declared ahead, a term a rule typed; or the
     /// new body of a definition, at its type (`TermBuilder::rewrite_body`).
+    /// A body that is a call of the static cell makes the member a cell
+    /// of static memory (`language/values.md`, `memory.static`): its name
+    /// is its address and does not unfold to the call, so each definition
+    /// is a cell of its own. Only the whole value of a definition at the
+    /// top level is one: the count refuses a mention of the static cell
+    /// anywhere else (`static_mentioned`).
     pub(crate) fn write_defined(&mut self, member: Member, body: &Typed) {
+        // Read only where a mention of the static cell stood at the value
+        // of a definition of the statement.
+        let static_cell = self.static_at_value()
+            && match self.value(body) {
+                Ok(value) => matches!(self.static_called(value), Ok(Some(_))),
+                Err(_) => false,
+            };
         match self.work().builder.declaration(member) {
+            Some(Declaration::Declared { type_ }) if static_cell => self
+                .work_mut()
+                .builder
+                .define_static_cell(member, type_, body.term),
             Some(Declaration::Declared { type_ }) => {
                 self.work_mut().builder.define(member, type_, body.term)
             }

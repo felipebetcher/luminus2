@@ -93,6 +93,19 @@ pub(crate) struct Cycles {
 pub fn bodies_written(check: &mut Checker<'_>, bodies: &[Member], mentions: Vec<Mention>) {
     let (run, writer) = (&mut check.state, &mut check.rules);
     let mut waited_for = false;
+    // A cell of static memory has no body that unfolds, and is in no
+    // cycle.
+    let bodies: Vec<Member> = bodies
+        .iter()
+        .copied()
+        .filter(|&member| {
+            !matches!(
+                writer.writer().declaration(member),
+                Some(Declaration::StaticCell { .. })
+            )
+        })
+        .collect();
+    let bodies = &bodies[..];
     for &member in bodies {
         waited_for |= run.cycles.awaited.remove(&member);
         run.cycles.open.push(member);

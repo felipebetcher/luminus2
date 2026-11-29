@@ -139,15 +139,32 @@ impl<'s> Counting<'s> {
     /// is stuck only at a constant of the definition in work.
     pub(crate) fn stuck_at(&mut self, value: Value, type_: Option<Value>) -> Rule<Option<StuckAt>> {
         // What the checker computes runs with its memory.
-        self.in_checker(|check| check.stuck_in_checker(value, type_))
+        self.in_checker(|check| check.stuck_in_checker(value, type_, true))
     }
 
-    fn stuck_in_checker(&mut self, value: Value, type_: Option<Value>) -> Rule<Option<StuckAt>> {
+    /// What stops a part the checker computes, read by its form alone:
+    /// the content a cell of static memory starts with, which is held
+    /// once and never copied, so its class asks nothing.
+    pub(crate) fn stuck_by_form(
+        &mut self,
+        value: Value,
+        type_: Option<Value>,
+    ) -> Rule<Option<StuckAt>> {
+        self.in_checker(|check| check.stuck_in_checker(value, type_, false))
+    }
+
+    fn stuck_in_checker(
+        &mut self,
+        value: Value,
+        type_: Option<Value>,
+        copied: bool,
+    ) -> Rule<Option<StuckAt>> {
         // A constant is copied wherever it is read: a value used once,
         // a token among them, would be used again at each read. A value
         // whose type is used once by no part holds no token where it
         // holds a part, so the walk below asks only of forms.
-        if let Some(type_) = type_
+        if copied
+            && let Some(type_) = type_
             && matches!(
                 self.held(None, type_, Held::Linear)?,
                 Held::Linear | Held::Tracked

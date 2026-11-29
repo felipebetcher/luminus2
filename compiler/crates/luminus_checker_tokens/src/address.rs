@@ -175,7 +175,12 @@ pub(super) fn by_address(
         Taken::Waits { held, on } => return Ok(Found::Deferred { held, on }),
     };
     Ok(Found::Token(match asked.roles.content {
-        Some(content) => content_taken(check, node, asked, held, content, (moves, meeting))?,
+        Some(content) => {
+            match content_taken(check, node, asked, held, content, (moves, meeting))? {
+                Taken::Held(held) => held,
+                Taken::Waits { held, on } => return Ok(Found::Deferred { held, on }),
+            }
+        }
         None => held,
     }))
 }

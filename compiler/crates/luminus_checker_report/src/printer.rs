@@ -1493,6 +1493,13 @@ pub fn dump_core(
                 Declaration::External { type_, .. } => {
                     out.push_str(&format!("external {name}: {};\n", written(type_)));
                 }
+                Declaration::StaticCell { type_, call } => {
+                    out.push_str(&format!(
+                        "{name}: {} = {};\n",
+                        written(type_),
+                        written(call)
+                    ));
+                }
                 Declaration::Former { type_, .. } => {
                     let constructors: Vec<String> = block
                         .constructors(member)

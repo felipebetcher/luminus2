@@ -8,9 +8,14 @@
 //! **What the body is entered under.** After `Effects(.Nil)`, the binders
 //! the first thread holds where the program starts, in this order: its
 //! `Mask` at `.Top`, `Mask(first, .Top)`; what it owes, `Obligations(first,
-//! .Nil)`; and the whole `Device` of declared values of type `Pointer(T)`,
-//! each once. They are binders of `main`, so nothing makes them: no term
-//! can, and the one function they are given is the one the program runs.
+//! .Nil)`; the whole `Device` of declared values of type `Pointer(T)`,
+//! each once; and the whole `Access` to each cell of static memory,
+//! with the content it starts with (`language/values.md`,
+//! `memory.static`), each once. They are binders of `main`, so nothing
+//! makes them: no term can, and the one function they are given is the
+//! one the program runs. A cell of static memory is read off its address,
+//! the mention of a member declared one (`Declaration::StaticCell`), so
+//! no other address is given an access from nothing.
 //! Each is read by the known name the library states of it
 //! (`Known::Mask`, whose companion `first` is the first thread,
 //! `Known::Obligations`, `Known::Device`), so any library that states
@@ -19,8 +24,12 @@
 //! missing, which gives the body less.
 //!
 //! **What its body may leave** at each exit (`left_in_main`): the `Mask`
-//! at `.Top`, the `Obligations` of the first thread owing anything, and
-//! any `Device`. The rule of a function marks the body of a function of
+//! at `.Top`, the `Obligations` of the first thread owing anything, any
+//! `Device`, and an `Access` at an address inside a cell of static
+//! memory whose content is `.Uninitialized` or of class `free`: the
+//! program ends there, and so does the cell, as a cell ends
+//! (`language/memory.md`, A cell and its content), which a content used
+//! once cannot (`NotForgettable`, LUS4006). The rule of a function marks the body of a function of
 //! this type that is the whole value of a definition (`binders.rs`), and
 //! only there is a token of one of these types taken with nothing
 //! written.
@@ -53,6 +62,7 @@ enum Entered {
     Mask,
     Obligations,
     Devices,
+    Cells,
 }
 
 /// What a binder `main` is entered under names.
@@ -63,6 +73,8 @@ enum Binder {
     Owed,
     /// The declared address of a `Device`.
     Address(Global),
+    /// A cell of static memory.
+    Cell(Global),
 }
 
 impl Typing<'_> {
@@ -101,12 +113,14 @@ impl Typing<'_> {
         let mut stage = Entered::Effects;
         let mut first = None;
         let mut addresses: Vec<Global> = Vec::new();
+        let mut cells: Vec<Global> = Vec::new();
         while telescope.given() < telescope.count() {
             let given = self.parameter(&telescope)?;
             let Some((next, named)) = self.entered_binder(given, first)? else {
                 return Ok(None);
             };
-            if next < stage || (next == stage && next != Entered::Devices) {
+            if next < stage || (next == stage && !matches!(next, Entered::Devices | Entered::Cells))
+            {
                 return Ok(None);
             }
             match named {
@@ -118,6 +132,14 @@ impl Typing<'_> {
                         }
                     }
                     addresses.push(address);
+                }
+                Binder::Cell(cell) => {
+                    for &before in &cells {
+                        if self.state().same_global(before, cell) {
+                            return Ok(None);
+                        }
+                    }
+                    cells.push(cell);
                 }
                 Binder::Owed => {}
             }
@@ -176,8 +198,64 @@ impl Typing<'_> {
                 self.is_whole(type_, *part)?
                     .then_some((Entered::Devices, Binder::Address(address)))
             }
+            (
+                Known::Former {
+                    memory: Some(luminus_terms::Memory::Access),
+                    ..
+                },
+                [_, at, content, part],
+            ) => {
+                let Some((_, starts)) = self.cell_of_static_memory(*at)? else {
+                    return Ok(None);
+                };
+                let Value::Rigid(cell) = self.weak_head(*at)? else {
+                    return Ok(None);
+                };
+                let cell = self.state().region()[cell].global();
+                let started = match self.content_value(*content)? {
+                    Some(Some(value)) => self.converts_as_it_stands(value, starts)?,
+                    _ => false,
+                };
+                (started && self.is_whole(type_, *part)?)
+                    .then_some((Entered::Cells, Binder::Cell(cell)))
+            }
             _ => None,
         })
+    }
+
+    /// Whether a token is an `Access` at an address inside a cell of
+    /// static memory, and then whether `main` may leave it at an exit: its
+    /// content is `.Uninitialized`, or of class `free`, so the cell may
+    /// end there. None for any other token. O(the steps of the address
+    /// and the class of its type).
+    fn in_static_memory(&mut self, type_: Value) -> Rule<Option<bool>> {
+        let Some((
+            Known::Former {
+                memory: Some(luminus_terms::Memory::Access),
+                ..
+            },
+            given,
+        )) = self.known_applied(type_)?
+        else {
+            return Ok(None);
+        };
+        let [of, at, content, _] = given[..] else {
+            return Ok(None);
+        };
+        if !matches!(
+            self.allocation(at)?,
+            Some(luminus_conversion::addresses::Allocation::Static(_))
+        ) {
+            return Ok(None);
+        }
+        if matches!(self.content_value(content)?, Some(None)) {
+            return Ok(Some(true));
+        }
+        match self.forgettable(of) {
+            Ok(()) => Ok(Some(true)),
+            Err(luminus_work::run::Refusal::Wrong(Wrong::NotForgettable)) => Ok(Some(false)),
+            Err(refusal) => Err(refusal),
+        }
     }
 
     /// The declared value a value mentions, where it is a declared value of
@@ -255,15 +333,20 @@ impl Typing<'_> {
     ///
     /// `Malformed` where the function in work is no body of `main`, or the
     /// token is not of a type it may leave: whoever asked proposed what
-    /// no rule allows. `Misplaced` where the token stands elsewhere, and
-    /// the bound of the check.
+    /// no rule allows. `NotForgettable` where it is an access inside a
+    /// cell of static memory that holds a content used once (LUS4006).
+    /// `Misplaced` where the token stands elsewhere, and the bound of the
+    /// check.
     pub fn left_in_main(&mut self, token: Typed) -> Rule<()> {
         let Some(first) = self.main_in_work() else {
             return Err(Wrong::Malformed.into());
         };
         let type_ = token.type_();
-        if !self.may_be_left_in_main(type_, first)? {
-            return Err(Wrong::Malformed.into());
+        match self.in_static_memory(type_)? {
+            Some(true) => {}
+            Some(false) => return Err(Wrong::NotForgettable.into()),
+            None if self.may_be_left_in_main(type_, first)? => {}
+            None => return Err(Wrong::Malformed.into()),
         }
         self.token_begins(type_)?;
         self.take_place(&token)?;

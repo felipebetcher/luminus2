@@ -1,0 +1,11 @@
+(Pointer, Access, static) = std.memory;
+public Pair = type { public (left: u64, right: u64) };
+public counter = static(T = u64, value = 0);
+public pair = static(T = Pair, value = Pair.(left = 1, right = 2));
+public bump = function (
+    value: ghost u64 = _,
+    room: .Successor(value) < power_of_two(64) = _,
+    access: Access(counter, value) = _,
+) -> (now: ghost u64 = _, next: natural(now) == .Successor(value) = _, access: Access(counter, now) = _) {
+    mutable counter.dereference = counter.dereference + 1;
+};

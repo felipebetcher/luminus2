@@ -1,0 +1,21 @@
+//~ RULE memory.md#addresses
+// memory.md, Addresses: two cells with a size, of two allocations, are at
+// two addresses, whatever their types. Two locals with an address are two
+// cells of the frame, and a read of each by name finds the access to its
+// own cell, the other's at another address; so does a string read beside
+// them, in a branch.
+(Effects, puts) = std.effects;
+
+two_cells = function (choose: u64, effects: Effects(.Nil)) -> (effects: Effects(_) = _, wide: u64, narrow: u8) {
+    wide: u64 = 5;
+    narrow: u8 = 2;
+    p = wide.pointer;
+    q = narrow.pointer;
+    match choose < 5 {
+        .Yes {
+            puts(text = "both");
+            (wide = wide, narrow = narrow)
+        }
+        .No { (wide = 0, narrow = narrow) }
+    }
+};

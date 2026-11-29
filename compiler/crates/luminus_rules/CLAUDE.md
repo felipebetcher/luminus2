@@ -890,7 +890,11 @@ The block in work is the check's writer (`Check::work`).
   `layout` (`Layout`), `rep` (`Rep`) and the words of the library it
   gives (`RepWord`), a static address (`StaticAddress`, whose call at
   value forms is one), the static cell (`StaticCell`, whose mention in
-  the body of a function is LUS2029, `static_mentioned`), the
+  the body of a function is LUS2029, `static_mentioned`; as the whole
+  value of a definition at the top level its call makes the member a
+  cell of static memory, `Declaration::StaticCell`, whose name does not
+  unfold and whose content the count judges by its form alone,
+  `Computes::Content`), the
   `Obligations` of a thread (`Obligations`, which an `unbounded` join
   point carries), a range of an array and an address at another
   type (`AtOffset`, `Retype`, each checked of the count of binders the
@@ -1163,8 +1167,9 @@ The block in work is the check's writer (`Check::work`).
   which is the list `[e; n]` is where nothing runs, so an array of one
   item at a key is the array a type writes of it. Its type is the one
   its term states.
-- The cell of a local with an address is the call of `cell` and
-  `end_cell` of `memory.lus`, and its mark is of type `Frame(at)`
+- The cell of a local with an address is the call of `cell`, or of
+  `alloca` for an array whose length is known when the program runs,
+  and of `end_cell` of `memory.lus`, and its mark is of type `Frame(at)`
   (`Known::Frame`, `Known::EndCell`): a part that holds a mark (a
   `Frame`, or a type with one in a field, `Check::holds_frame`) is
   taken only where `end_cell` takes its mark or where a statement opens
@@ -1206,7 +1211,13 @@ The block in work is the check's writer (`Check::work`).
   `retype`, the first bytes of the cell seen at another type
   (`AddressStep::Retype`); the search reads an
   address through it (`luminus_checker_asking`, `addresses.rs`), and a step
-  added is a variant of `AddressStep` there. A
+  added is a variant of `AddressStep` there. `Check::allocation` reads
+  what an address is of off its root below its steps, a cell of the
+  frame, a cell of static memory or a value in read-only static data, and
+  `Check::of_two_allocations` is the one rule that tells two addresses
+  apart by what they are of, whatever their types; the search reads it
+  where two roots do not convert (`luminus_checker_tokens`,
+  `relation.rs`). A
   variant in a cell is the record of the constructor its content states:
   the frame of a cell type is read at a constructor
   (`frame_of_constructor`), the cut of a content at its value's, and the

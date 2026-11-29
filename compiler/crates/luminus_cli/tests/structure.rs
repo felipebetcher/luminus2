@@ -287,6 +287,10 @@ const DECIDERS: &[Decider] = &[
                 "luminus_typing/src/cells.rs method frame_of_record",
                 "a binding of a record type, no spine",
             ),
+            (
+                "luminus_conversion/src/addresses.rs method allocation",
+                "the root of an address below its steps, each read by `address_step`, no spine",
+            ),
         ],
     ),
     (
@@ -643,6 +647,10 @@ const DECIDERS: &[Decider] = &[
             (
                 "luminus_checker_asking/src/unify.rs free result_called",
                 "the member the result of a function type is a call of as it stands, the key of the facts that end in it",
+            ),
+            (
+                "luminus_checker_asking/src/token_requests.rs free called",
+                "the definition a token type that waits on a `match` is a call of as it stands, the key of its request",
             ),
             (
                 "luminus_checker_asking/src/unify.rs free side_of",

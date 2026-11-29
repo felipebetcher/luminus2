@@ -375,8 +375,15 @@ pub enum SubjectKind {
     /// A value given to a binder of a type found from the value.
     Held { type_: Value, mark: Option<Class> },
     /// The value of a definition at the top level whose type was found
-    /// from it, which the checker computes where it is of class `free`.
-    Computed { type_: Value, value: Option<Value> },
+    /// from it, which the checker computes where it is of class `free`;
+    /// or, where `content`, the content a cell of static memory starts
+    /// with, of the type it holds, judged by its form alone
+    /// (`Computes::Content`).
+    Computed {
+        type_: Value,
+        value: Option<Value>,
+        content: bool,
+    },
 }
 
 /// What a rule owes of a class, asked again at the replay where it waits.
@@ -616,6 +623,10 @@ pub enum Computes {
     /// Never: the value of a definition at the top level whose type is
     /// `ghost`, a proof or a function of specification, is erased.
     Never,
+    /// The content a cell of static memory starts with, whatever its
+    /// class (`language/values.md`, `memory.static`): judged by its form
+    /// alone, since the cell holds it once and nothing copies it.
+    Content,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -874,6 +885,14 @@ impl Record {
 #[must_use]
 pub struct Entry(Option<u32>);
 
+impl Entry {
+    /// The event the part entered at, where something is counted there.
+    #[must_use]
+    pub fn event(self) -> Option<u32> {
+        self.0
+    }
+}
+
 /// The events of the walk of a part (`Check::part`): a record of their
 /// own, which the rule that takes the part places (`Check::stands`).
 #[derive(Clone, Copy, Debug)]
@@ -1054,6 +1073,11 @@ pub struct Count {
     /// now (`writes.rs`, `read_back`): such a read logs mentions, and is
     /// no position of the program a call leans on a member at.
     pub read_back: u32,
+    /// Where a mention of the static cell stood at the value of a
+    /// definition, by the number of events logged before it
+    /// (`static_mentioned`): only the value of such a definition is read
+    /// for the cell where it ends (`static_at_value_since`).
+    pub statics_at_value: Vec<u32>,
 }
 
 /// A lambda begun: how many locals the region held where it began, so
@@ -1128,6 +1152,7 @@ pub struct CountMark {
     lambdas: usize,
     lambda: Option<u32>,
     begun: Vec<(u32, u32)>,
+    statics_at_value: usize,
     /// The result of each lambda open, which the rule of one gives
     /// inside an attempt (`lambda_result`).
     results: Vec<(u32, Option<Value>)>,
@@ -1209,6 +1234,7 @@ impl Count {
             types: None,
             read_back: 0,
             captures: Vec::new(),
+            statics_at_value: Vec::new(),
         }
     }
 
@@ -1325,6 +1351,7 @@ impl Count {
     /// Forgets the log: its events and its records. O(1).
     pub fn clear_log(&mut self) {
         self.events.clear();
+        self.statics_at_value.clear();
         self.stamps.clear();
         self.next.clear();
         self.before.clear();
@@ -1411,6 +1438,7 @@ impl Count {
             types,
             captures,
             read_back,
+            statics_at_value,
         } = self;
         let mut results = Vec::new();
         let mut at = *lambda;
@@ -1455,6 +1483,7 @@ impl Count {
             lambdas: lambdas.len(),
             lambda: *lambda,
             begun: begun.clone(),
+            statics_at_value: statics_at_value.len(),
             results,
             types: *types,
             captures: captures.len(),
@@ -1564,12 +1593,14 @@ impl Count {
             lambdas,
             lambda,
             begun,
+            statics_at_value,
             results,
             types,
             // Taken back first, above.
             captures: _,
             read_back,
         } = mark;
+        self.statics_at_value.truncate(statics_at_value);
         self.events.truncate(events);
         self.erased = erased;
         self.place = place;
@@ -2696,6 +2727,24 @@ impl<'s> Counting<'s> {
         entry
     }
 
+    /// The value of a definition that is a cell of static memory: what
+    /// the checker computes is the content it starts with, of the type it
+    /// holds, judged by its form alone (`Computes::Content`). O(1).
+    pub(crate) fn content_ends(&mut self, entry: Entry, content: Value, held: Value) {
+        if let Some(event) = entry.0
+            && let Some(Event::EnterConstant {
+                value,
+                type_,
+                computes,
+                ..
+            }) = self.count.events.get_mut(event as usize)
+        {
+            *value = Some(content);
+            *type_ = held;
+            *computes = Computes::Content;
+        }
+    }
+
     /// What the part of a constant standing computes to, and its type
     /// where it was found from the value.
     pub(crate) fn constant_ends(&mut self, entry: Entry, value: Value, type_: Value) {
@@ -2803,21 +2852,46 @@ impl<'s> Counting<'s> {
     /// a definition at the top level, whatever computes it. This is the
     /// one place it is refused: a value the checker computes that is
     /// stuck at a call of the cell rests on the mention refused here, and
-    /// is not said again (`replay/closed.rs`). O(1).
+    /// is not said again (`replay/closed.rs`). At the value of a
+    /// definition, where it stood is kept, so that the value of that
+    /// definition alone is read for the cell (`definition_computed`).
+    /// O(1).
     pub(crate) fn static_mentioned(&mut self) {
-        if !self.at_value_of_definition() {
+        if self.at_value_of_definition() {
+            let at = self.count.events.len() as u32;
+            self.count.statics_at_value.push(at);
+        } else {
             self.fault(FaultKind::StaticElsewhere, None, None);
         }
     }
 
-    /// The value of a definition at the top level, computed: the static
-    /// cell there is a cell only where it is called. Its name alone, `f
-    /// = static;`, would make cells wherever `f` is called, where no
-    /// mention of the cell is refused, and is refused here. O(1).
-    pub(crate) fn definition_computed(&mut self, value: Value) {
-        if let Ok(value) = self.weak_head(value)
-            && self.static_cell(value) == Some(false)
-        {
+    /// Whether a mention of the static cell stood at the value of a
+    /// definition since the event `start`, the first of that value. O(1).
+    pub(crate) fn static_at_value_since(&self, start: Option<u32>) -> bool {
+        let Some(start) = start else {
+            return false;
+        };
+        self.count
+            .statics_at_value
+            .last()
+            .is_some_and(|&at| at > start)
+    }
+
+    /// Whether a mention of the static cell stood at the value of a
+    /// definition of what the log holds. O(1).
+    pub(crate) fn static_at_value(&self) -> bool {
+        !self.count.statics_at_value.is_empty()
+    }
+
+    /// The value of a definition at the top level, where a mention of
+    /// the static cell stood at it (`stood`): the static cell there is a
+    /// cell only where it is called. Its name alone, `f = static;`, would
+    /// make cells wherever `f` is called, where no mention of the cell is
+    /// refused, and is refused here. The value is read for the call as it
+    /// stands, never computed: a definition that mentions no static cell
+    /// at its value is not read at all. O(1).
+    pub(crate) fn definition_computed(&mut self, value: Value, stood: bool) {
+        if stood && !matches!(self.static_called(value), Ok(Some(_))) {
             self.fault(FaultKind::StaticElsewhere, None, None);
         }
     }

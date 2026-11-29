@@ -1,0 +1,26 @@
+//~ RULE syntax.md#functions/a-lambdas-environment
+// syntax.md, Functions, A lambda's environment: where a call leaves `Kept`
+// out, it is the tuple of the tokens of the scope that the lambda's body
+// uses, and `kept` is found by the search. A `fill` of `create` with an
+// empty body ends in its result with every field found, so it uses
+// `ticket`, the content, as `start` of `flag.lus`, `mutex.lus` and
+// `arc.lus` write it.
+(Name) = std.logical;
+(Invariant, Mask, ThreadId, Stake, create) = std.invariant;
+#[depth(n)]
+external Ticket: function (n: Natural) -> tracked Type;
+#[instance]
+external no_mask_of_ticket: function (n: Natural) -> NoMask(Ticket(n));
+#[instance]
+external objective_of_ticket: function (n: Natural) -> Objective(Ticket(n));
+
+found = tracked function (t: ThreadId, ticket: Ticket(3), mask: Mask(t, .Top))
+    -> (name: Name, handle: Invariant(name, Ticket(3), .Atomic, 4), left: Stake(name, 1), mask: Mask(t, .Top)) {
+    create(
+        P = function (name) { Ticket(3) },
+        Left = function (name) { Stake(name, 1) },
+        kind = .Atomic,
+        level = 4,
+        fill = function () { },
+    )
+};
