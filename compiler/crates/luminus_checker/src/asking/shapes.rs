@@ -1,0 +1,230 @@
+//! The readers that take a value apart by its shape, one for each
+//! question (`language/values.md`, `loop`, The carried type).
+//!
+//! The rules read a value one level deep (`Check::shape`), and an
+//! unknown at the head is one of its answers. A reader that matches the
+//! shapes it wants and sends the rest to an `else` takes an unknown head
+//! for "none": no former, no constructor, no sort. Where the unknown is
+//! a part of a loop's head not decided yet, that answer is wrong once the
+//! head keeps the part, and nothing said so. So the checker asks the
+//! rules' `shape` in these readers and in the walks that read every
+//! shape (unification, meetings, the printer, a value written back), each
+//! listed with why (`luminus_cli/tests/structure.rs`, `DECIDERS`).
+//!
+//! Each reader is told where it reads (`Stands`), a value its caller
+//! must give:
+//!
+//! - **As it stands**: the type an expression is checked against, or a
+//!   reading whose "no" only proves less or leaves a choice to a later
+//!   step. A part read there is left open: the rule's own answer at an
+//!   unknown is "no" (a `T` where a `Content(T)` is expected is no
+//!   content), and a later step does not reopen it.
+//! - **Where the step stands**: a value a step takes apart, or a move
+//!   it chooses by, where the rest of its block is read under the answer.
+//!   Such a step cannot wait (`walk/steps.rs`: a step waits before its rule
+//!   begins, never inside it), so a part of a loop's head the reading
+//!   rests on is kept, as every such step keeps it, and the value is read
+//!   again (`heads::where_it_stands`).
+//!
+//! An unknown that is no part of a head is answered "none" by either:
+//! the step that could wait on it asks before its rule begins
+//! (`Check::waits_on`), and a refusal that leaves a rule's walk is a
+//! fault of the compiler (`report/blame.rs`), not a wait.
+//!
+//! The questions, each with its one reader: the former, constructor or
+//! declared member a value is at its weak head, with its arguments
+//! (`called`), and so the constructors of the `type` it is
+//! (`Elaboration::constructors`), its declaration, and whether two
+//! values are one (`same_member`); the member a value is a call of,
+//! rigid or waiting (`member_called`); whether it is a call of the member
+//! a role names (`library::library_call`, and `roles::plays` of a
+//! member read); the kind of a type (`kind`); the neutral a value is
+//! (`stuck`); and whether it is a literal (`literal`). A reader of a
+//! rule that answers the rules' refusal reads the head as it stands
+//! (`called_as_it_stands`).
+//!
+//! Time: a weak head and one reading of the rules, and where the step
+//! stands one more for each part kept, at most the parts of the heads
+//! that wait. Space: O(1).
+
+use luminus_rules::{Arguments, Check, Mentioned, Neutral, Shape, Value, Wrong};
+
+use crate::report::printer::called_as_it_stands;
+use crate::search::cases::{ConstructorHead, Former};
+use crate::state::elaboration::{Elab, Elaborator};
+use luminus_rules::terms::Read as _;
+
+/// A member called: its block, none for the block in work, the member
+/// and its arguments, none where it is not called.
+pub(crate) type Called<'s> = (
+    Option<&'s std::sync::Arc<luminus_rules::terms::Block>>,
+    luminus_rules::terms::Member,
+    Option<Arguments>,
+);
+
+/// Where a reader reads a value (the top of this module).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Stands {
+    /// As the value stands: a part of a loop's head is left open.
+    AsItStands,
+    /// Where the step stands: a part of a loop's head the reading rests
+    /// on is kept, and the value read again.
+    WhereTheStepStands,
+}
+
+/// The kind of a type at its weak head, as a step that builds or reads a
+/// value of it asks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Kind {
+    Sort,
+    FunctionType,
+    TupleType,
+    /// A former called, a variable, a value that waits, an unknown.
+    Other,
+}
+
+/// `value` read by `reading`, where `stands` says.
+fn read<'s, T>(
+    check: &mut Elaborator<'s>,
+    stands: Stands,
+    value: Value,
+    reading: impl Fn(&mut Check<'s>, Value) -> Result<T, Wrong>,
+) -> Elab<T> {
+    match stands {
+        Stands::AsItStands => Ok(reading(check, value)?),
+        Stands::WhereTheStepStands => {
+            crate::asking::heads::where_it_stands(check, |check| Ok(reading(check, value)?))
+        }
+    }
+}
+
+/// The former, constructor or declared member `value` is at its weak
+/// head, with its arguments once it is called; none for any other value.
+pub(crate) fn called<'s>(
+    check: &mut Elaborator<'s>,
+    stands: Stands,
+    value: Value,
+) -> Elab<Option<(Mentioned<'s>, Option<Arguments>)>> {
+    read(check, stands, value, called_as_it_stands)
+}
+
+/// The member `value` is a call of at its weak head, rigid, or waiting
+/// as a call of a definition with no value yet (`roles::called`):
+/// its block, none for the block in work, the member and its arguments,
+/// none where it is not called. None for any other value.
+pub(crate) fn member_called<'s>(
+    check: &mut Elaborator<'s>,
+    stands: Stands,
+    value: Value,
+) -> Elab<Option<Called<'s>>> {
+    read(check, stands, value, |check, value| {
+        let weak = check.weak_head(value)?;
+        Ok(match check.shape(weak)?.0 {
+            Shape::Rigid(mentioned, arguments) => {
+                Some((mentioned.block, mentioned.member, arguments))
+            }
+            Shape::Neutral(neutral) => crate::state::roles::called(check, neutral)
+                .map(|(block, member, arguments)| (block, member, Some(arguments))),
+            _ => None,
+        })
+    })
+}
+
+/// Whether `value` is a literal at its weak head, a number or a list.
+pub(crate) fn literal(check: &mut Elaborator<'_>, stands: Stands, value: Value) -> Elab<bool> {
+    read(check, stands, value, |check, value| {
+        let weak = check.weak_head(value)?;
+        Ok(matches!(check.shape(weak)?.0, Shape::Literal(_)))
+    })
+}
+
+/// The kind of the type `type_` at its weak head.
+pub(crate) fn kind(check: &mut Elaborator<'_>, stands: Stands, type_: Value) -> Elab<Kind> {
+    read(check, stands, type_, |check, type_| {
+        let weak = check.weak_head(type_)?;
+        Ok(match check.shape(weak)?.0 {
+            Shape::Sort(..) => Kind::Sort,
+            Shape::FunctionType => Kind::FunctionType,
+            Shape::TupleType => Kind::TupleType,
+            _ => Kind::Other,
+        })
+    })
+}
+
+/// The neutral `value` is, forced: a call or an elimination that waits
+/// on a variable, on a member with no body or on another such; none for
+/// any other value. It is read before a step of a rule that compares
+/// opens it (`Check::weak_head`), so a call of an order is read as that
+/// call and not as what its definition says: a reader that wants the weak
+/// head gives it.
+pub(crate) fn stuck(
+    check: &mut Elaborator<'_>,
+    stands: Stands,
+    value: Value,
+) -> Elab<Option<Neutral>> {
+    read(check, stands, value, |check, value| {
+        Ok(match check.shape(value)?.0 {
+            Shape::Neutral(neutral) => Some(neutral),
+            _ => None,
+        })
+    })
+}
+
+/// Whether two mentions name one member of one block.
+pub(crate) fn same_member(one: &Mentioned<'_>, other: &Mentioned<'_>) -> bool {
+    one.member == other.member
+        && match (one.block, other.block) {
+            (Some(one), Some(other)) => std::sync::Arc::ptr_eq(one, other),
+            (None, None) => true,
+            _ => false,
+        }
+}
+
+/// The former at the weak head of a type, by the address of its block
+/// and its place there.
+pub(crate) fn former_of(check: &mut Elaborator<'_>, type_: Value) -> Elab<Option<Former>> {
+    Ok(
+        match crate::asking::shapes::called(
+            check,
+            crate::asking::shapes::Stands::AsItStands,
+            type_,
+        )? {
+            Some((mentioned, _)) => Some((
+                crate::state::elaboration::address(mentioned.block).unwrap_or(0),
+                mentioned.member.index() as u32,
+            )),
+            _ => None,
+        },
+    )
+}
+
+/// The constructor a value is written with at its weak head, a list
+/// literal read as its constructors; none for any other value.
+pub(crate) fn constructor_head(
+    check: &mut Elaborator<'_>,
+    value: Value,
+) -> Elab<Option<ConstructorHead>> {
+    let mut weak = check.weak_head(value)?;
+    if let (Shape::Literal(literal), _) = check.shape(weak)?
+        && let luminus_rules::LiteralShape::List { .. } = check.literal(literal)
+    {
+        weak = check.constructor_written(weak)?;
+    }
+    let Some((mentioned, _)) =
+        crate::asking::shapes::called(check, crate::asking::shapes::Stands::AsItStands, weak)?
+    else {
+        return Ok(None);
+    };
+    let declaration = match mentioned.block {
+        Some(block) => block.declaration(mentioned.member),
+        None => check.writer().declaration(mentioned.member),
+    };
+    let Some(luminus_rules::terms::Declaration::Constructor { former, number, .. }) = declaration
+    else {
+        return Ok(None);
+    };
+    let block = mentioned
+        .block
+        .map_or(0, |block| std::sync::Arc::as_ptr(block) as usize);
+    Ok(Some((block, former, number)))
+}

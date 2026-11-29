@@ -162,7 +162,7 @@ states a rule, which the rules never run, are listed with their reason
 (`luminus_cli/tests/structure.rs`, `HANDED_CODE`).
 
 The checker holds the check and its own state side by side
-(`Elaborator`, `luminus_checker`, `elaboration.rs`), which
+(`Elaborator`, `luminus_checker`, `state/elaboration.rs`), which
 `elaborate` makes, walks the block with, and takes apart once the walk
 is done to freeze the check. A function of the checker is given both; a function
 of the rules is given the check alone, and reaches nothing of the
@@ -282,13 +282,47 @@ it again (`Check::take_owed`). What the checker
 searches, the solution of an unknown, it writes through quote too, and
 the rules check it against the unknown's type as they give it (Unknowns).
 
+## The checker
+
+The checker is one crate whose modules are filed in folders by layer,
+lowest first: `source/` (what a block is read from: the blocks and names
+of a file, what a block asks of what is outside it, the marks, the
+roles and their table), `state/` (the `Elaborator`, its scope, the
+unknowns, the logs and the lookups), `report/` (what it says), `asking/`
+(the readers and askers of the rules), `search/` (the search for
+proofs), `tokens/` (the search for tokens and the stages that fill what
+a statement left open) and `walk/` (the walk over the source, the top).
+A function calls functions of its folder and of the folders below it,
+but for seven calls, each from below to what takes the walk or the
+search up again or to a table above:
+
+- a reading where a step stands takes up what it woke
+  (`asking/heads.rs`, `kept_rested`, calls `tokens/stages.rs`,
+  `part_ends`);
+- a part found where a type is asked meets it by the walk's rule
+  (`tokens/checked.rs`, `checked`, calls `walk/expression.rs`, `met`),
+  which reads an array, a view and a cast;
+- the stages take up the steps that woke (`tokens/stages.rs`,
+  `drain_since`, calls `walk/steps.rs`, `take_up_woken`) and write a
+  token's statement (`token` calls `walk/statements.rs`, `block_value`);
+- a move of the search writes its call (`tokens/moves.rs`,
+  `moved_through`, calls `walk/expression.rs`, `call_written`);
+- two addresses are told apart by a goal the search for tokens proves
+  where it stands (`asking/addresses.rs`, `Numbers::proved`, calls
+  `tokens::prove`);
+- a hypothesis is kept by its head where the head has a decider, read
+  from the table of deciders (`asking/unify.rs`, `answers`, reads
+  `search/deciders.rs`, `played_at`).
+
+The types of the state are read where they are written, in any folder.
+
 ## A call
 
 The rules are shown every argument of a call and search for none. What
 a call of the source leaves out, the checker finds and writes. The
 rule of a call asks its driver each binder, with its type under the
 arguments before it and its default as a value there; the checker's
-driver (`luminus_checker`, `call.rs`, `driven`) answers the entry
+driver (`luminus_checker`, `walk/call.rs`, `driven`) answers the entry
 the source writes, or an unknown for a binder left out. The entries of a call, a constructor, a tuple, a lambda and a
 pattern are read against the binders in one place: by name, a bare name
 as the binder of its name where the callee is counted, and the rest by
@@ -334,7 +368,7 @@ of its one constructor, a variant in a cell that of the one its token
 states), a range, a cell, a view of a cell of a some-type, and a cell
 seen at another type, `retype` (its bytes, a cell over bytes, a narrower
 cell). Each kind of step gives its relation to
-another (`luminus_checker`, `addresses.rs`), its cut and its mend. A
+another (`luminus_checker`, `asking/addresses.rs`), its cut and its mend. A
 field step is cut and mended by a rule, since its pieces
 are the record's fields, a tuple no declaration states for every record:
 an access with its shell, a token of another former that holds its
@@ -536,7 +570,7 @@ open, erased fields of the result, or, over a variable, the `match` of
 the variable over what each end leaves. So the result is an unknown each
 end waits on as a step of the walk, solved when the part is walked, and
 each end then gives its value or its tuple where it stood
-(`luminus_checker`, `meetings.rs`): no branch is walked twice. Which
+(`luminus_checker`, `walk/meetings.rs`): no branch is walked twice. Which
 part a block ends is read from the walk by the block's node, never from
 the type it is checked against (`writes.rs`, `hand_on`). A rule that
 reads the result before its ends are walked, a `cast` or a join point
@@ -545,7 +579,7 @@ crossing.
 
 The head of a loop, where its entry and its calls meet, is the same
 rule over paths the body has not reached yet (`luminus_checker`,
-`heads.rs`). Each argument of the type of a value carried with parts is
+`asking/heads.rs`). Each argument of the type of a value carried with parts is
 an unknown made outside the join point, a function of its written
 variables and of one erased binder that holds a field for each part. The
 body is walked once; each call records the token that answers each value
@@ -564,7 +598,7 @@ are parts, the cut, the mend and the address of a field among them,
 reads each part before it takes it, writing nothing, and where that
 reading meets an unknown the step rests (`PartStep::Rests`): its one
 driver keeps through the door what the reading met and asks again
-(`luminus_checker`, `parts.rs`). A token whose address starts from a
+(`luminus_checker`, `asking/parts.rs`). A token whose address starts from a
 part not decided is kept by the search under no root
 (`addresses::Root::Waiting`) and read only where a search at an address
 compares with it, so an address no step reads stays open to the
@@ -653,7 +687,7 @@ definition whose value is nothing but such a path binds its name to the
 module or to the member itself, at the top level and in a block, so a
 type exported again is the same member and nothing unfolds.
 
-A file that is checked is a `Module` (`luminus_checker`, `names.rs`):
+A file that is checked is a `Module` (`luminus_checker`, `source/names.rs`):
 its names, each with whether it is `public` and what it stands for, the
 constructors of its types, and its rules of computation. It is frozen
 and shared by `Arc`. A file that reaches it copies nothing: a field is
@@ -686,7 +720,7 @@ tokens asking the first before it builds or opens a value.
 
 What a block asks of what is outside it, beside the names it looks up
 in a module and the parts of members the rules read, has one function
-for each question (`luminus_checker`, `outside.rs`): a name of the
+for each question (`luminus_checker`, `source/outside.rs`): a name of the
 file, a path, a root, a role, an instance at a slot the checker asks
 the table, the constructors of a `type` and the symbol of an external.
 The elaboration asks through it.
@@ -727,7 +761,7 @@ not end reaches the bound of a check, which refuses.
 
 A rule with a condition is in a tree of its own on its head, which
 conversion never reads, and no block states one. The two decided
-procedures read it (`luminus_checker`, `conditional.rs`) over the
+procedures read it (`luminus_checker`, `search/conditional.rs`) over the
 nodes of a congruence closure: the tree proposes the values of the
 parameters its left side names, reading at each position it names a
 call every member of the class there (`Check::conditional_matches`
@@ -773,13 +807,13 @@ The checker types a literal by the type expected of it. Where that
 type is an unknown the literal waits, and when its definition ends it
 is of the `Natural`, or of the `Integer` below zero, where nothing
 runs, and LUS2002 where code runs. An operator is a role, by one
-table (`luminus_checker`, `operators.rs`), and the call is written
+table (`luminus_checker`, `walk/operators.rs`), and the call is written
 as any call.
 
 ## Decided holes
 
 A `_` whose type is a goal is decided at the end of its statement by
-one driver (`luminus_checker`, `deciders.rs`): a decider is chosen by
+one driver (`luminus_checker`, `search/deciders.rs`): a decider is chosen by
 the role of the goal's head, read a step at a time, and answers with a
 proof, a failure, not its goal, or the unknown it waits on. The driver
 stands where the hole was made, opens a function type into hypotheses,
@@ -845,7 +879,7 @@ run of constructors of its operands, or by the body of a fraction type
 
 A hole of `Equal` at any type, or one the arithmetic does not refute,
 is decided by the congruence closure of the equations in scope
-(`luminus_checker`, `equality.rs`). The checker reads the goal and
+(`luminus_checker`, `search/equality.rs`). The checker reads the goal and
 the hypotheses into nodes, `luminus_decide` closes them and explains
 what it found (`closure.rs`), and the explanation is written as a term
 of the lemmas of the prelude, one statement for each step, which the
@@ -865,7 +899,7 @@ that one. A binder of a trait left out takes the instance of the table
 `#[instance]` at the slot of the trait and the former at the head of the
 type, or of the body of a family of types, as `Fractional` of a token as a
 function of its part (`Check::family_head`). The table is the checker's (`luminus_checker`,
-`instances.rs`). Each module holds the instances it declares by slot, and
+`asking/instances.rs`). Each module holds the instances it declares by slot, and
 only the module of the trait or of the former may declare one, so a slot
 is read in at most two modules and coherence needs no check across the
 run. An operator is the member the field of the instance of its trait
@@ -887,7 +921,7 @@ count where the argument was filled later (`log.rs`, `CalledThrough`).
 Every member of the library the compiler reads plays a role, which its
 declaration states (`#[role(name)]`, `language/library.md`, Roles). A
 role is a variant of one enum, `Role`, looked up in one place
-(`luminus_checker`, `roles.rs`), which `structure.rs` guards: no name
+(`luminus_checker`, `state/roles.rs`), which `structure.rs` guards: no name
 of a scope is searched, so a file that binds the role's name to
 something else changes no role. The run knows the one declaration of
 each role from the syntax before it checks anything, and loads every
@@ -1006,7 +1040,7 @@ calls through, so a call through one is a term. A binder whose type is
 a sort or a family of types of a function that runs is a key without
 the word. A function a block binds by name that has one is a member of
 its own over the locals it closes over (lambda lifting,
-`luminus_checker`, `local.rs`): its signature is read once where it
+`luminus_checker`, `walk/local.rs`): its signature is read once where it
 is written, the rule says whether it chooses at compile time,
 and the member's declared type is that reading written back with a
 binder before its own for each local (`Check::written_over_locals`).
@@ -1091,10 +1125,10 @@ after those it mentions. It finds the lists of a part one column at a
 time: a parameter of one definition, followed back along the calls, which
 fixes that of every other; the calls that pass a piece are done, and what
 is left is split again, with a rank to tell its parts apart
-(`luminus_checker`, `termination.rs`).
+(`luminus_checker`, `state/termination.rs`).
 
 A part with no lists gets an inferred measure, one order for all of it
-(`luminus_checker`, `measure.rs`). The functions of its definitions are
+(`luminus_checker`, `walk/measure.rs`). The functions of its definitions are
 walked again from their source, in a statement made for the part, each
 as the body of a definition with a fuel, a last binder `fuel:
 Accessible(T, less, m)`; each call leaves the fuel out and is kept where
@@ -1235,7 +1269,7 @@ A lambda whose binder is of a type of class `tracked` not known yet
 waits for the rest of its statement, the search among it, and is walked
 where the statement ends; the stages are then asked again. A binder still
 of such a type there is the lambda's **environment** (`luminus_checker`,
-`environment.rs`; `language/syntax.md`, A lambda's environment): the body
+`walk/environment.rs`; `language/syntax.md`, A lambda's environment): the body
 reads each token of the scope around through it, a name reserved in front
 of the statement where the token is first used whose part is the field
 of the binder, a step that waits on the type. Where the body ends the type

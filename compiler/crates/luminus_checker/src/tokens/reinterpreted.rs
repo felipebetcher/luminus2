@@ -45,8 +45,8 @@
 //! of types and numbers. Space: the pieces.
 
 use super::*;
-use crate::elaboration::{Elab, Elaborator};
-use crate::role_table::Role;
+use crate::source::role_table::Role;
+use crate::state::elaboration::{Elab, Elaborator};
 use luminus_rules::Value;
 
 /// A token read off its type: the cell's type, address, content and
@@ -90,7 +90,8 @@ pub(super) fn cut_by(
     let mut held = held;
     let token = cell(check, &held)?;
     // A cell that is no bytes goes to its bytes first.
-    if crate::library::bytes_count(check, token.of)?.is_none() || is_bytes_of(check, to, token.of)?
+    if crate::asking::library::bytes_count(check, token.of)?.is_none()
+        || is_bytes_of(check, to, token.of)?
     {
         held = to_bytes(check, node, &instance, &held)?;
         if is_bytes_of(check, to, token.of)? {
@@ -99,12 +100,12 @@ pub(super) fn cut_by(
     }
     // Bytes, as many as a cell of `to` or more: the first of them taken.
     let bytes = cell(check, &held)?;
-    let count =
-        crate::library::bytes_count(check, bytes.of)?.ok_or(luminus_rules::Wrong::Malformed)?;
-    let size = crate::valid::size(check, to)?;
+    let count = crate::asking::library::bytes_count(check, bytes.of)?
+        .ok_or(luminus_rules::Wrong::Malformed)?;
+    let size = crate::search::valid::size(check, to)?;
     if !check.converts_as_it_stands(count, size)? {
-        let zero = crate::library::natural_value(check, node, &[])?;
-        let first = crate::addresses::Step::Range {
+        let zero = crate::asking::library::natural_value(check, node, &[])?;
+        let first = crate::asking::addresses::Step::Range {
             from: zero,
             count: size,
         };
@@ -114,9 +115,10 @@ pub(super) fn cut_by(
         };
         // The first bytes, at the address of the narrower bytes, which
         // owes that they are no more than the bytes.
-        let narrower = crate::library::bytes_type(check, size)?;
-        let fits = crate::library::library_value(check, Role::NaturalLessOrEqual, &[size, count])?
-            .ok_or(luminus_rules::Wrong::Malformed)?;
+        let narrower = crate::asking::library::bytes_type(check, size)?;
+        let fits =
+            crate::asking::library::library_value(check, Role::NaturalLessOrEqual, &[size, count])?
+                .ok_or(luminus_rules::Wrong::Malformed)?;
         let fits = proof_of(
             check,
             node,
@@ -127,7 +129,7 @@ pub(super) fn cut_by(
                 "the cell asked is larger than the bytes it is seen over: `{goal}` fails: {why}",
             ),
         )?;
-        let address = crate::library::library_value(
+        let address = crate::asking::library::library_value(
             check,
             Role::Retype,
             &[bytes.of, narrower, bytes.at, fits],
@@ -152,23 +154,23 @@ pub(super) fn mended(
     of: Value,
 ) -> Elab<Option<Held>> {
     let address = asked.arguments[at];
-    let target = crate::addresses::read(check, address)?;
+    let target = crate::asking::addresses::read(check, address)?;
     let (live, _) = at_class(check, asked.key(), address)?;
     let mut found = None;
     for held in live {
         let theirs = argument_of(check, held.type_, at)?;
-        let read = crate::addresses::read(check, theirs)?;
+        let read = crate::asking::addresses::read(check, theirs)?;
         if read.steps.len() != target.steps.len() + 1 {
             continue;
         }
-        let Some(&crate::addresses::Step::Retype(to)) = read.steps.last() else {
+        let Some(&crate::asking::addresses::Step::Retype(to)) = read.steps.last() else {
             continue;
         };
         let mut above = read.clone();
         above.steps.pop();
         if !matches!(
-            crate::addresses::relation(check, node, &target, &above)?,
-            crate::addresses::Relation::Same | crate::addresses::Relation::Equal
+            crate::asking::addresses::relation(check, node, &target, &above)?,
+            crate::asking::addresses::Relation::Same | crate::asking::addresses::Relation::Equal
         ) {
             continue;
         }
@@ -187,9 +189,9 @@ pub(super) fn mended(
     };
     let mut held = held;
     if !is_bytes_of(check, to, of)? {
-        let size = crate::valid::size(check, to)?;
-        let whole = crate::valid::size(check, of)?;
-        if crate::library::bytes_count(check, to)?.is_none() {
+        let size = crate::search::valid::size(check, to)?;
+        let whole = crate::search::valid::size(check, of)?;
+        if crate::asking::library::bytes_count(check, to)?.is_none() {
             held = to_bytes(check, node, &instance, &held)?;
         }
         if !check.converts_as_it_stands(size, whole)? {
@@ -200,14 +202,18 @@ pub(super) fn mended(
     // they hold anything (`language/tokens.md`, Bytes).
     if let Some(content) = super::mend::asked_content(check, asked)?
         && matches!(
-            crate::heads::content_value(check, crate::shapes::Stands::WhereTheStepStands, content)?,
+            crate::asking::heads::content_value(
+                check,
+                crate::asking::shapes::Stands::WhereTheStepStands,
+                content
+            )?,
             Some(None)
         )
     {
         let bytes = cell(check, &held)?;
-        let holds = match crate::heads::content_value(
+        let holds = match crate::asking::heads::content_value(
             check,
-            crate::shapes::Stands::WhereTheStepStands,
+            crate::asking::shapes::Stands::WhereTheStepStands,
             bytes.content,
         )? {
             Some(Some(cells)) => !all_empty(check, cells, bytes.of)?,
@@ -236,14 +242,17 @@ fn narrower_mended(
     (of, size, whole): (Value, Value, Value),
 ) -> Elab<Held> {
     let address = asked.arguments[at];
-    let wider = crate::library::library_value(check, Role::BytesOf, &[of, address])?
+    let wider = crate::asking::library::library_value(check, Role::BytesOf, &[of, address])?
         .ok_or(luminus_rules::Wrong::Malformed)?;
-    let byte = crate::library::library_value(check, Role::Byte, &[])?
+    let byte = crate::asking::library::library_value(check, Role::Byte, &[])?
         .ok_or(luminus_rules::Wrong::Malformed)?;
-    let zero = crate::library::natural_value(check, node, &[])?;
-    let first =
-        crate::library::library_value(check, Role::AtOffset, &[byte, whole, wider, zero, size])?
-            .ok_or(luminus_rules::Wrong::Malformed)?;
+    let zero = crate::asking::library::natural_value(check, node, &[])?;
+    let first = crate::asking::library::library_value(
+        check,
+        Role::AtOffset,
+        &[byte, whole, wider, zero, size],
+    )?
+    .ok_or(luminus_rules::Wrong::Malformed)?;
     let piece = at_address(check, node, bytes, first)?;
     // The request of the wider bytes, at the piece's part: the access to
     // all of them at their address, of no content asked.
@@ -254,18 +263,19 @@ fn narrower_mended(
         return Err(luminus_rules::Wrong::Malformed.into());
     };
     let part = theirs.arguments[part_at];
-    let all = crate::library::bytes_type(check, whole)?;
-    let empty = crate::pieces::content(check, all, None)?;
-    let over = crate::library::library_value(check, Role::Access, &[all, wider, empty, part])?
-        .ok_or(luminus_rules::Wrong::Malformed)?;
+    let all = crate::asking::library::bytes_type(check, whole)?;
+    let empty = crate::tokens::pieces::content(check, all, None)?;
+    let over =
+        crate::asking::library::library_value(check, Role::Access, &[all, wider, empty, part])?
+            .ok_or(luminus_rules::Wrong::Malformed)?;
     let Some(request) = read(check, over)? else {
         return Err(luminus_rules::Wrong::Malformed.into());
     };
     match super::address::mended_below(check, node, &request, position)? {
         Some(mended) => Ok(mended),
         None => {
-            let printed = crate::printer::printed(check, over);
-            Err(super::report::missing(
+            let printed = crate::report::printer::printed(check, over);
+            Err(crate::tokens::errors::missing(
                 check,
                 node,
                 Some((printed, Vec::new(), request.head.clone())),
@@ -285,7 +295,7 @@ fn to_bytes<'s>(
     held: &Held,
 ) -> Elab<Held> {
     let token = cell(check, held)?;
-    let whole = crate::heads::is_whole(check, held.type_, token.part)?;
+    let whole = crate::asking::heads::is_whole(check, held.type_, token.part)?;
     let mut given = vec![
         ("T", value_operand(check, node, token.of)?),
         ("at", value_operand(check, node, token.at)?),
@@ -294,9 +304,9 @@ fn to_bytes<'s>(
         given.push(("content", value_operand(check, node, token.content)?));
         "as_bytes"
     } else {
-        let Some(Some(item)) = crate::heads::content_value(
+        let Some(Some(item)) = crate::asking::heads::content_value(
             check,
-            crate::shapes::Stands::WhereTheStepStands,
+            crate::asking::shapes::Stands::WhereTheStepStands,
             token.content,
         )?
         else {
@@ -327,11 +337,11 @@ fn from_bytes<'s>(
     // which keeps a part either rests on. Bytes `.Uninitialized` whole
     // are first spread into their cells, the form `as_uninitialized`
     // takes them in.
-    let (empty, whole_empty) = crate::heads::where_it_stands(check, |check| {
+    let (empty, whole_empty) = crate::asking::heads::where_it_stands(check, |check| {
         Ok(
-            match crate::heads::content_value(
+            match crate::asking::heads::content_value(
                 check,
-                crate::shapes::Stands::WhereTheStepStands,
+                crate::asking::shapes::Stands::WhereTheStepStands,
                 bytes.content,
             )? {
                 Some(None) => (true, true),
@@ -352,9 +362,9 @@ fn from_bytes<'s>(
     let field = if empty {
         "as_uninitialized"
     } else {
-        let Some(Some(cells)) = crate::heads::content_value(
+        let Some(Some(cells)) = crate::asking::heads::content_value(
             check,
-            crate::shapes::Stands::WhereTheStepStands,
+            crate::asking::shapes::Stands::WhereTheStepStands,
             bytes.content,
         )?
         else {
@@ -387,12 +397,18 @@ fn proof_of(
         Ok::<_, Stop>(match prove(check, node, goal)? {
             Proved::Yes(proof) => Ok(proof),
             Proved::Stopped(spent) => return Err(budget(check, node, spent)),
-            Proved::Waits(on) => return Err(crate::unify::waits_not_yet(check, on, at_node(node))),
+            Proved::Waits(on) => {
+                return Err(crate::asking::unify::waits_not_yet(
+                    check,
+                    on,
+                    at_node(node),
+                ));
+            }
             Proved::No(why) => Err(why),
         })
     })?;
     proved.map_err(|why| {
-        let goal = crate::printer::printed(check, goal);
+        let goal = crate::report::printer::printed(check, goal);
         let message = match why.is_empty() {
             true => Message::new(said),
             false => Message::new(said_why).with("why", Named::Text(why)),
@@ -402,9 +418,9 @@ fn proof_of(
 }
 
 /// The proof that `bytes` are a value of `of`, by the decider of `Valid`
-/// (`valid.rs`): LUS3005 where they are none, with what it found.
+/// (`search/valid.rs`): LUS3005 where they are none, with what it found.
 fn valid_proof(check: &mut Elaborator<'_>, node: Node, of: Value, bytes: Value) -> Elab<Value> {
-    let goal = crate::valid::goal(check, of, bytes)?;
+    let goal = crate::search::valid::goal(check, of, bytes)?;
     proof_of(
         check,
         node,
@@ -420,8 +436,9 @@ fn valid_proof(check: &mut Elaborator<'_>, node: Node, of: Value, bytes: Value) 
 /// Whether the cells of an array of type `of` are `[.Uninitialized; n]`,
 /// by conversion: an empty cell's bytes, and an empty array spread.
 fn all_empty(check: &mut Elaborator<'_>, cells: Value, of: Value) -> Elab<bool> {
-    let array = crate::library::array_type(check, of)?.ok_or(luminus_rules::Wrong::Malformed)?;
-    let empty = crate::library::empty_cells(check, array.held, array.length)?;
+    let array =
+        crate::asking::library::array_type(check, of)?.ok_or(luminus_rules::Wrong::Malformed)?;
+    let empty = crate::asking::library::empty_cells(check, array.held, array.length)?;
     check.converts_as_it_stands(cells, empty)
 }
 
@@ -449,10 +466,10 @@ fn at_address(check: &mut Elaborator<'_>, node: Node, held: Held, address: Value
 /// Whether `bytes` is the type of the bytes of a cell of `of`,
 /// `Array(Byte, size(of))`, its count by conversion.
 fn is_bytes_of(check: &mut Elaborator<'_>, bytes: Value, of: Value) -> Elab<bool> {
-    let Some(count) = crate::library::bytes_count(check, bytes)? else {
+    let Some(count) = crate::asking::library::bytes_count(check, bytes)? else {
         return Ok(false);
     };
-    let size = crate::valid::size(check, of)?;
+    let size = crate::search::valid::size(check, of)?;
     check.converts_as_it_stands(count, size)
 }
 

@@ -338,7 +338,7 @@ The block in work is the check's writer (`Check::work`).
   taken over by a variable, for a proof by cases on a value that is no
   variable, and `occurs_in` whether the value occurs in the type as the
   motive of a `match` abstracts it (`quote_abstracting`, which says
-  whether it wrote the binder). Decided equality writes its explanation so (`luminus_checker`, `equality.rs`); the
+  whether it wrote the binder). Decided equality writes its explanation so (`luminus_checker`, `search/equality.rs`); the
   rules type it as any term and trusts nothing of it. `head_type` is
   the type of the member at the head of a value as its mention reads it,
   and `quote_within` writes a value in the scope of the hole where the
@@ -1196,7 +1196,7 @@ The block in work is the check's writer (`Check::work`).
   a range of one cell to its element, that cell, a view, and any other
   `retype`, the first bytes of the cell seen at another type
   (`AddressStep::Retype`); the search reads an
-  address through it (`luminus_checker`, `addresses.rs`), and a step
+  address through it (`luminus_checker`, `asking/addresses.rs`), and a step
   added is a variant of `AddressStep` there. A
   variant in a cell is the record of the constructor its content states:
   the frame of a cell type is read at a constructor

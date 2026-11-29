@@ -31,8 +31,11 @@ pub(crate) fn thawed(
     let Some(type_) = instance.trait_at(check)? else {
         return Ok(None);
     };
-    let Some((_, Some(families))) =
-        crate::shapes::called(check, crate::shapes::Stands::WhereTheStepStands, type_)?
+    let Some((_, Some(families))) = crate::asking::shapes::called(
+        check,
+        crate::asking::shapes::Stands::WhereTheStepStands,
+        type_,
+    )?
     else {
         return Ok(None);
     };
@@ -41,17 +44,17 @@ pub(crate) fn thawed(
     let Some(Head::Former((block, member))) = token_head(check, fact)? else {
         return Ok(None);
     };
-    let mut facts = crate::unify::facts_here(check, (block, member.index() as u32))?;
-    let asked_address = crate::addresses::read(check, address)?;
+    let mut facts = crate::asking::unify::facts_here(check, (block, member.index() as u32))?;
+    let asked_address = crate::asking::addresses::read(check, address)?;
     // An address in read-only static data has its `Frozen` wherever it
     // is made (`language/values.md`, The address of a constant).
     for (address_of, frozen_of) in [
         (Role::TextAddress, Role::TextFrozen),
         (Role::ConstantAddress, Role::ConstantFrozen),
     ] {
-        if let Some(arguments) = crate::library::library_call(
+        if let Some(arguments) = crate::asking::library::library_call(
             check,
-            crate::shapes::Stands::WhereTheStepStands,
+            crate::asking::shapes::Stands::WhereTheStepStands,
             asked_address.root,
             &[address_of],
         )? && let Some(fact) = memory_value(check, frozen_of, &arguments)?
@@ -70,26 +73,29 @@ pub(crate) fn thawed(
             continue;
         };
         let theirs = frozen.arguments[position];
-        let held_address = crate::addresses::read(check, theirs)?;
-        use crate::addresses::Relation;
-        let steps = match crate::addresses::relation(check, node, &asked_address, &held_address)? {
-            Relation::Same => Vec::new(),
-            Relation::Inside(steps) => steps,
-            Relation::Stopped(spent) => return Err(budget(check, node, spent)),
-            Relation::Other if asked_address.steps.is_empty() && held_address.steps.is_empty() => {
-                match same_argument(check, node, asked.types[at], theirs, address, true)? {
-                    Same::Converts => Vec::new(),
-                    Same::Stopped(spent) => return Err(budget(check, node, spent)),
-                    _ => continue,
+        let held_address = crate::asking::addresses::read(check, theirs)?;
+        use crate::asking::addresses::Relation;
+        let steps =
+            match crate::asking::addresses::relation(check, node, &asked_address, &held_address)? {
+                Relation::Same => Vec::new(),
+                Relation::Inside(steps) => steps,
+                Relation::Stopped(spent) => return Err(budget(check, node, spent)),
+                Relation::Other
+                    if asked_address.steps.is_empty() && held_address.steps.is_empty() =>
+                {
+                    match same_argument(check, node, asked.types[at], theirs, address, true)? {
+                        Same::Converts => Vec::new(),
+                        Same::Stopped(spent) => return Err(budget(check, node, spent)),
+                        _ => continue,
+                    }
                 }
-            }
-            Relation::Equal
-            | Relation::Covers
-            | Relation::Apart
-            | Relation::Overlap
-            | Relation::Doubt(_)
-            | Relation::Other => continue,
-        };
+                Relation::Equal
+                | Relation::Covers
+                | Relation::Apart
+                | Relation::Overlap
+                | Relation::Doubt(_)
+                | Relation::Other => continue,
+            };
         // The cell type is the fact's own, which is the record's where it
         // is at an address above the one asked.
         let Some(of) = pointed(check, &frozen)? else {

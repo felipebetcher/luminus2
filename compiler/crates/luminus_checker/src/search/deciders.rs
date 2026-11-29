@@ -1,0 +1,2074 @@
+//! The deciders of goals (`language/proofs.md`, Decided holes): one
+//! interface every decider answers through, the table that chooses a
+//! decider by the role of a goal's head, and the one driver that asks it.
+//!
+//! **A decider** is a function of a goal to an answer (`Decider`): the
+//! proof, a failure, not a goal of its own, or the unknown its goal waits
+//! on (`Answer`). It solves no unknown, reports no error and keeps no
+//! wait: the driver does each of those once, for every decider.
+//!
+//! **The head.** The goal is read a step at a time (`Check::goal_head`,
+//! the one reader of a goal's head, which `decide`, the table of
+//! instances and the rules' judgments and arithmetic read through): a
+//! function type is opened, its binders new variables that are
+//! hypotheses of its result; a call of a member, or a former, whose role
+//! has a decider in the table is that decider's goal; any other call is
+//! opened one step and read again. So `Filled(x)`, `Solid(T)` and
+//! `Not(P)` find their decider before they compute to what they stand
+//! for. A goal whose head has no decider is the arithmetic's where the
+//! rules' reading reads it (`search/decided.rs`), and otherwise one of one
+//! constructor (`one_constructor`). This is the dispatch of Lean's
+//! automation by the head constant under reducible unfolding. Where the
+//! head's decider does not prove the goal, the rules the library states
+//! of the head (`Gives`, `search/conditional.rs`, `by_rules`) are asked, each
+//! condition a part; a condition neither proved nor refuted is a split
+//! for cases. Lean's `aesop` and Isabelle's introduction rules are such
+//! rules, indexed by the head of the goal.
+//!
+//! **The driver** stands where the hole was made and under the
+//! refinement it was made under (`asking/unify.rs`, `in_own_scope`), then:
+//!
+//! - writes the proof under the binders opened (`Check::solve_proof`),
+//!   where it is checked against the type of the hole;
+//! - sets aside a hypothesis whose proof holds the hole, and decides
+//!   again without it; a hole that may come to stand in a proof it uses,
+//!   as the name of a statement reserved in front of its call, waits
+//!   until that is solved (`danger`);
+//! - where a goal waits on an unknown, or fails where a hypothesis or the
+//!   goal holds an unknown not solved yet, keeps the hypotheses of the
+//!   scope and waits on it, a wait the driver of stages keeps
+//!   (`tokens/stages.rs`, `stages`): it is asked again when
+//!   the unknown is solved, and when the definition ends;
+//! - asks a contradiction in scope where the decider of the head did not
+//!   prove the goal (`language/proofs.md`, Contradiction): after a
+//!   failure, and at the end of the definition after any answer; the
+//!   proof is the `match` with no branch on a proof of `Empty`, written
+//!   at the goal; and where that does not prove it either, cases on what
+//!   the goal waits on (`search/cases.rs`);
+//! - reports a failure at the end of the definition, or at once where
+//!   nothing it read waits.
+//!
+//! **A proof is parts, written once.** The decider, the contradiction and
+//! cases each give a proof as parts and write nothing (`proved`); the
+//! driver writes it at the hole. A branch of a proof by cases and a part
+//! of a goal (`Goal::part`) are goals that hold their hypotheses
+//! (`Within`), asked of `proved` again: their locals are not in the scope
+//! of the hole, so nothing there is a hole of its own. A part of function
+//! type is decided under its binders, each a hypothesis, and its proof is
+//! the function of them over a sequence of its own steps. A decider that
+//! builds a value asks a part through `Goal::named_part`: its proof is a
+//! step named by a local, which the value holds.
+//!
+//! A goal asked quietly, by a search that looks elsewhere where it does
+//! not hold, is written to a hole of its own and answered (`quietly`).
+//!
+//! A goal is an `Expected` (`Check::as_type`), and the values a decider
+//! builds a goal or a proof of are made by the rule of a call
+//! (`Check::applied`), so a goal no rule typed is refused where it is
+//! made, with both types, and is never asked.
+//!
+//! Time: the steps of the head, then the decider's; the contradiction
+//! and cases only where the goal is not proved. Space: the hypotheses and
+//! the proof.
+
+use std::rc::Rc;
+
+use luminus_diagnostics::{Code, Message, Value as Named};
+use luminus_rules::terms::Unknown;
+use luminus_rules::{
+    Budget, DecidedPart, Escape, Expected, GoalHead, HeadShape, Local, Numeric, ProofPart,
+    ProofStep, Refusal, Shape, Value,
+};
+
+use crate::asking::unify::{Fact, Own, in_own_scope};
+use crate::report::blame::blame;
+use crate::source::names::At;
+use crate::source::role_table::Role;
+use crate::state::elaboration::{Elab, Elaborator, Stop, node as at_node};
+use luminus_structures::natural;
+use luminus_syntax::{Node, Token};
+
+/// What a decider answers of a goal.
+pub(crate) enum Answer {
+    /// The proof of the goal, which the driver writes.
+    Proved(Proof),
+    /// The goal does not hold, or nothing is known of it.
+    Fails(Failure),
+    /// The goal is none of this decider's.
+    NotMine,
+    /// The goal reads this unknown, not solved yet.
+    Waits(Unknown),
+}
+
+/// A proof: steps, each a statement of one sequence, and the value of
+/// the sequence (`luminus_rules`, `writer/proof.rs`).
+pub(crate) struct Proof {
+    pub(crate) steps: Vec<ProofStep>,
+    pub(crate) result: ProofPart,
+}
+
+impl Proof {
+    /// A value the rules typed, as the proof.
+    pub(crate) fn value(value: Value) -> Self {
+        Self {
+            steps: Vec::new(),
+            result: ProofPart::Value(value),
+        }
+    }
+
+    /// A decided term: the goal, the hypotheses it names with the types
+    /// it read them at, the words of its certificate, closed over the
+    /// locals it reads.
+    pub(crate) fn decided(
+        goal: Value,
+        (hypotheses, types): (Vec<Value>, Vec<Value>),
+        certificate: Vec<u32>,
+        closed_over: Vec<Local>,
+    ) -> Self {
+        Self {
+            steps: Vec::new(),
+            result: ProofPart::Decided(Box::new(DecidedPart {
+                goal,
+                hypotheses,
+                types,
+                certificate,
+                closed_over,
+            })),
+        }
+    }
+}
+
+impl Proof {
+    /// The proof placed among the steps of another: its steps after
+    /// those there, each mention of a step moved by as many, and its
+    /// value.
+    pub(crate) fn placed(self, steps: &mut Vec<ProofStep>) -> ProofPart {
+        let offset = steps.len();
+        steps_placed(self.steps, steps);
+        let mut result = self.result;
+        moved(&mut result, offset);
+        result
+    }
+}
+
+/// Steps written apart placed after those of a proof: each mention of
+/// one of them moved by where they now begin. O(the steps).
+pub(crate) fn steps_placed(written: Vec<ProofStep>, steps: &mut Vec<ProofStep>) {
+    let offset = steps.len();
+    for mut step in written {
+        moved(&mut step.type_, offset);
+        moved(&mut step.value, offset);
+        steps.push(step);
+    }
+}
+
+/// Moves each mention of a step in a part by `offset`, in place. The
+/// steps of a branch of a proof by cases are its own, and stay. O(the
+/// part), with a stack of its own.
+fn moved(part: &mut ProofPart, offset: usize) {
+    if offset == 0 {
+        return;
+    }
+    let mut work = vec![part];
+    while let Some(part) = work.pop() {
+        match part {
+            ProofPart::Step(place) => *place += offset,
+            ProofPart::Value(_) | ProofPart::Decided(_) => {}
+            ProofPart::Apply(callee, arguments) => {
+                work.push(callee);
+                work.extend(arguments.iter_mut());
+            }
+            ProofPart::Field(of, _) => work.push(of),
+            ProofPart::Function { binders, body } => {
+                work.extend(binders.iter_mut().map(|(_, type_, _)| type_));
+                work.push(body);
+            }
+            ProofPart::FunctionType { binders, result } => {
+                work.extend(binders.iter_mut().map(|(_, type_, _)| type_));
+                work.push(result);
+            }
+            ProofPart::Tuple(fields) => work.extend(fields.iter_mut()),
+            ProofPart::TupleType { binders } => {
+                work.extend(binders.iter_mut().map(|(_, type_, _)| type_));
+            }
+            ProofPart::NoBranch { scrutinee, motive } => {
+                work.push(scrutinee);
+                work.push(motive);
+            }
+            ProofPart::Cast {
+                from,
+                to,
+                proof,
+                value,
+            } => work.extend([&mut **from, &mut **to, &mut **proof, &mut **value]),
+            ProofPart::Cases { motive, over, .. } => {
+                work.push(motive);
+                if let Some(over) = over {
+                    work.extend(over.binders.iter_mut().map(|(_, type_, _)| type_));
+                    work.extend(over.arguments.iter_mut());
+                }
+            }
+            // Its steps are its own, and its value names them.
+            ProofPart::Sequence { .. } => {}
+        }
+    }
+}
+
+/// Why a goal is not proved.
+pub(crate) enum Failure {
+    /// It does not hold, as far as the decider read.
+    Refuted(Refutation),
+    /// The search spent this budget: nothing is known of the goal.
+    Stopped(Budget),
+}
+
+/// That a goal does not hold, as a decider read it: made only here, by
+/// `Failure::refuted` and `refuted_by`, and taken by the driver as
+/// the answer only where nothing it read waits on an unknown not solved
+/// yet (`proved`, `blocked`): a "no" of what is still open is a wait.
+pub(crate) struct Refutation {
+    code: Code,
+    /// The section of `language/` whose rule the decider found broken,
+    /// by its place among the sections of the code: a byte, so that an
+    /// answer stays as small as it was (`place_of`).
+    section: u8,
+    /// What its message is made from (`Said`).
+    said: Said,
+    /// The values the decider read that wait on what it cannot see
+    /// into, as the atoms of a reading: where a proof by cases looks
+    /// first (`search/cases.rs`). Empty where it reports none.
+    read: Vec<Value>,
+    /// The splits the decider names, which cases takes before any
+    /// other (`search/cases.rs`).
+    splits: Vec<Split>,
+}
+
+/// What the message of a refutation is made from. A question asked
+/// quietly fails far more often than a hole is reported, and its asker
+/// reads no message (`quietly`), so a decider keeps the values its
+/// message names and writes none of them. The message is made where the
+/// failure is reported (`reported`), or where a reader asks for it, and
+/// before the walk leaves the place where those values print as the
+/// decider saw them: an attempt given up (`Failure::given_up`), a probe
+/// taken back (`Answer::said_here`). O(1) to keep; making it prints the
+/// values it names.
+pub(crate) enum Said {
+    /// The message made, and the values it fails under as a clause of a
+    /// message shows them, where it has some.
+    Made(Message, String),
+    /// A counterexample of arithmetic (`search/decided.rs`).
+    Counterexample(Box<crate::search::decided::Counterexample>),
+    /// Two terms the equations in scope do not prove equal
+    /// (`search/equality.rs`).
+    NotEqual(crate::search::equality::NotEqual),
+    /// A part of a type of which a judgment does not hold
+    /// (`search/judgment.rs`).
+    Judged(crate::search::judgment::Judged),
+}
+
+impl Said {
+    /// The message, and the values it fails under as a clause.
+    fn made(self, check: &mut Elaborator<'_>) -> (Message, String) {
+        match self {
+            Said::Made(message, values) => (message, values),
+            Said::Counterexample(counterexample) => counterexample.made(check),
+            Said::NotEqual(not_equal) => (not_equal.message(check), String::new()),
+            Said::Judged(judged) => (judged.message(check), String::new()),
+        }
+    }
+}
+
+impl Refutation {
+    /// The values under which it fails, as a clause of a message, and
+    /// nothing of the rest of its message.
+    pub(crate) fn values(&self, check: &mut Elaborator<'_>) -> String {
+        match &self.said {
+            Said::Made(_, values) => values.clone(),
+            Said::Counterexample(counterexample) => counterexample.values(check),
+            Said::NotEqual(_) | Said::Judged(_) => String::new(),
+        }
+    }
+
+    /// Its message made where the walk stands (`Said`).
+    fn made(self, check: &mut Elaborator<'_>) -> Self {
+        let (message, values) = self.said.made(check);
+        Self {
+            said: Said::Made(message, values),
+            ..self
+        }
+    }
+
+    /// This refutation with its message and the values it fails under
+    /// as `said` gives them from its own, made where the walk stands:
+    /// what it read and the splits it named stay.
+    pub(crate) fn said(
+        self,
+        check: &mut Elaborator<'_>,
+        said: impl FnOnce(Message, String) -> (Message, String),
+    ) -> Self {
+        let (message, values) = self.said.made(check);
+        let (message, values) = said(message, values);
+        Self {
+            said: Said::Made(message, values),
+            ..self
+        }
+    }
+
+    /// The failure `as_` says, with what this one read and the splits it
+    /// named: a goal that fails where a part of it did, said as its own.
+    pub(crate) fn restated(self, as_: Failure) -> Failure {
+        match as_ {
+            Failure::Refuted(said) => Failure::Refuted(Self {
+                read: self.read,
+                splits: self.splits,
+                ..said
+            }),
+            stopped @ Failure::Stopped(_) => stopped,
+        }
+    }
+}
+
+/// A failure out of an attempt given up: what it says, made before the
+/// attempt is given up, and nothing it read or named, which may be values
+/// the attempt made.
+pub(crate) enum GivenUp {
+    Refuted {
+        code: Code,
+        section: &'static str,
+        message: Message,
+        values: String,
+    },
+    Stopped(Budget),
+}
+
+impl From<GivenUp> for Failure {
+    fn from(given_up: GivenUp) -> Self {
+        match given_up {
+            GivenUp::Refuted {
+                code,
+                section,
+                message,
+                values,
+            } => Self::Refuted(Refutation {
+                code,
+                section: place_of(code, section),
+                said: Said::Made(message, values),
+                read: Vec::new(),
+                splits: Vec::new(),
+            }),
+            GivenUp::Stopped(budget) => Self::Stopped(budget),
+        }
+    }
+}
+
+/// An answer out of an attempt given up: a proof made in it is gone with
+/// it, and a failure keeps what it says (`GivenUp`).
+pub(crate) enum Unproved {
+    NotMine,
+    Waits(Unknown),
+    Fails(GivenUp),
+}
+
+impl Answer {
+    /// What of the answer leaves an attempt given up (`Unproved`).
+    pub(crate) fn unproved(self, check: &mut Elaborator<'_>) -> Unproved {
+        match self {
+            Answer::Proved(_) | Answer::NotMine => Unproved::NotMine,
+            Answer::Waits(on) => Unproved::Waits(on),
+            Answer::Fails(failure) => Unproved::Fails(failure.given_up(check)),
+        }
+    }
+
+    /// The answer with the message of a refutation made where the walk
+    /// stands: before a probe it was found under is taken back, where
+    /// the values it names print otherwise (`Said`).
+    pub(crate) fn said_here(self, check: &mut Elaborator<'_>) -> Self {
+        match self {
+            Answer::Fails(Failure::Refuted(refutation)) => {
+                Answer::Fails(Failure::Refuted(refutation.made(check)))
+            }
+            other => other,
+        }
+    }
+
+    /// What a branch of a proof by cases answers the split, before the
+    /// probe of its case is taken back (`search/cases.rs`). A branch refuted
+    /// where it read no atom refuted closed numbers: a counterexample
+    /// whatever the search, which the driver says where the head's
+    /// reading only did not prove the goal (`proved_from`), so its
+    /// message is made here. A branch refuted at atoms is a reading
+    /// again, which how a term unfolds may change: the driver says the
+    /// head's failure, and the split answers nothing of its own, so
+    /// nothing of what the branch says is made.
+    pub(crate) fn of_branch(self, check: &mut Elaborator<'_>) -> Self {
+        match self {
+            Answer::Fails(Failure::Refuted(refutation)) if refutation.read.is_empty() => {
+                Answer::Fails(Failure::Refuted(refutation.made(check)))
+            }
+            Answer::Fails(Failure::Refuted(_)) => Answer::NotMine,
+            other => other,
+        }
+    }
+}
+
+impl From<Unproved> for Answer {
+    fn from(unproved: Unproved) -> Self {
+        match unproved {
+            Unproved::NotMine => Answer::NotMine,
+            Unproved::Waits(on) => Answer::Waits(on),
+            Unproved::Fails(given_up) => Answer::Fails(given_up.into()),
+        }
+    }
+}
+
+impl Failure {
+    /// What the failure says, out of an attempt given up (`GivenUp`),
+    /// its message made before the attempt is.
+    pub(crate) fn given_up(self, check: &mut Elaborator<'_>) -> GivenUp {
+        match self {
+            Self::Refuted(Refutation {
+                code,
+                section,
+                said,
+                ..
+            }) => {
+                let (message, values) = said.made(check);
+                GivenUp::Refuted {
+                    code,
+                    section: code.rules()[usize::from(section)],
+                    message,
+                    values,
+                }
+            }
+            Self::Stopped(budget) => GivenUp::Stopped(budget),
+        }
+    }
+
+    /// A refutation whose message is made already.
+    pub(crate) fn refuted(code: Code, section: &'static str, message: Message) -> Self {
+        Self::refuted_by(
+            code,
+            section,
+            Said::Made(message, String::new()),
+            Vec::new(),
+            Vec::new(),
+        )
+    }
+
+    /// A refutation with what its message is made from, the values it
+    /// read that wait, and the splits it names.
+    pub(crate) fn refuted_by(
+        code: Code,
+        section: &'static str,
+        said: Said,
+        read: Vec<Value>,
+        splits: Vec<Split>,
+    ) -> Self {
+        Self::Refuted(Refutation {
+            code,
+            section: place_of(code, section),
+            said,
+            read,
+            splits,
+        })
+    }
+}
+
+/// The place of `section` among the sections of `code`.
+///
+/// # Panics
+///
+/// In a build with debug assertions, where `section` is none of them.
+fn place_of(code: Code, section: &str) -> u8 {
+    let place = code.rules().iter().position(|rule| *rule == section);
+    debug_assert!(
+        place.is_some(),
+        "{section} is no section of the rule of {code}"
+    );
+    place
+        .and_then(|place| u8::try_from(place).ok())
+        .unwrap_or(0)
+}
+
+/// A split a decider names for a proof by cases (`search/cases.rs`), which may
+/// prove where the decider did not.
+#[derive(Clone, Copy)]
+pub(crate) enum Split {
+    /// A variable a call waits on by a `match` whose every case computes
+    /// to another constructor head, the call being equal to a value of
+    /// one of those heads (`language/proofs.md`, Decided equality,
+    /// Inversion): every case but one is refuted by disjointness, so the
+    /// split is taken whatever splits it comes from.
+    Inverted(Local),
+    /// Two numbers that would make two calls one, which the arithmetic
+    /// neither proves equal nor apart (`language/proofs.md`, Two
+    /// procedures): split on the decision of their equation, as theory
+    /// combination splits a disjunction of equalities.
+    Equality {
+        of: Value,
+        left: Value,
+        right: Value,
+    },
+    /// The condition of a rule of computation the decider neither proved
+    /// nor refuted (`search/conditional.rs`), a goal: split on its decision, so
+    /// that the rule, or the rule of the opposite condition, is read in
+    /// each branch.
+    Condition(Value),
+}
+
+/// The hypotheses of a scope a hole that waited kept, each its proof and
+/// its type.
+type Given = Rc<[(Value, Value)]>;
+
+/// A decider: a goal to its answer.
+pub(crate) type Decider = fn(&mut Elaborator<'_>, &Goal<'_>) -> Elab<Answer>;
+
+/// The deciders by the role of the head of their goal.
+const TABLE: &[(Role, Decider)] = &[
+    (Role::Equal, crate::search::equality::equal),
+    (Role::Empty, contradiction),
+    (Role::Objective, crate::search::judgment::judged),
+    (Role::Splits, crate::search::judgment::judged),
+    (Role::Capturable, crate::search::judgment::judged),
+    (Role::NoSize, crate::search::judgment::judged),
+    (Role::Plain, crate::search::judgment::judged),
+    (Role::NoMask, crate::search::judgment::judged),
+    (Role::OneValue, crate::search::judgment::judged),
+    (Role::Full, crate::search::contents::full),
+    (Role::Filled, crate::search::contents::filled_goal),
+    (Role::FilledCells, crate::search::contents::filled_cells),
+    (Role::Valid, crate::search::valid::valid),
+    (Role::Kept, crate::search::valid::kept),
+    (Role::Bounded, crate::search::valid::bounded),
+];
+
+/// Which hypotheses a goal sets aside: none, those whose proof holds the
+/// hole, or those too whose proof may come to hold it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Aside {
+    None,
+    Holds,
+    HoldsOrMay,
+}
+
+/// A goal as a decider sees it: the result where it was a function type,
+/// its binders opened as hypotheses.
+pub(crate) struct Goal<'g> {
+    own: &'g Own,
+    /// A type a rule asked of a value (`Check::as_type`): a goal no rule
+    /// typed is no goal.
+    type_: Expected,
+    /// The binders opened, one run for each function type in turn.
+    parameters: Vec<Vec<luminus_rules::ProofBinder>>,
+    at: At,
+    /// The hypotheses of the scope a hole that waited kept.
+    given: Option<Given>,
+    aside: Aside,
+    /// Where the goal is a branch of a proof by cases: what the branch
+    /// holds (`search/cases.rs`).
+    within: Option<Rc<Within>>,
+}
+
+/// The formers of the splits a variable a split made comes from, each as
+/// the hypotheses are kept by head (`asking/unify.rs`, `head_of`).
+pub(crate) type Ancestry = Rc<[(usize, u32)]>;
+
+/// The decider of a head, with the role it plays.
+pub(crate) type Played = (Role, Decider);
+
+/// What a branch of a proof by cases holds: every hypothesis there, the
+/// variables the splits made, each with the formers of the splits it
+/// comes from, and the values taken over by a variable on the way.
+pub(crate) struct Within {
+    pub(crate) hypotheses: Vec<(Value, Value)>,
+    pub(crate) made: Vec<(Local, Ancestry)>,
+    pub(crate) taken: Vec<Value>,
+    /// Whether the facts of the atoms read are found by cases on this
+    /// path already (`search/cases.rs`, `bounded`).
+    pub(crate) bounded: bool,
+    /// The propositions split on by their decision, on this path
+    /// (`Split::Equality`, `Split::Condition`).
+    pub(crate) decided: Vec<Value>,
+}
+
+impl Goal<'_> {
+    /// A part of the goal, `type_`, decided under its hypotheses and
+    /// `more`: a part of its proof, asked of the driver (`proved`), with
+    /// no hole of its own.
+    pub(crate) fn part(
+        &self,
+        check: &mut Elaborator<'_>,
+        type_: Value,
+        more: &[(Value, Value)],
+    ) -> Elab<Answer> {
+        let bounded = self.within().is_some_and(|within| within.bounded);
+        self.part_bounded(check, type_, more, bounded)
+    }
+
+    /// A part of the goal, as `part`, its proof a step of `steps` that
+    /// names it: the local that names it, which a value the decider
+    /// builds may hold, or what was answered where it is not proved.
+    pub(crate) fn named_part(
+        &self,
+        check: &mut Elaborator<'_>,
+        type_: Value,
+        more: &[(Value, Value)],
+        steps: &mut Vec<ProofStep>,
+    ) -> Elab<Result<Value, Answer>> {
+        match self.part(check, type_, more)? {
+            Answer::Proved(proof) => {
+                let value = proof.placed(steps);
+                let named = check.proof_binder(type_);
+                steps.push(ProofStep {
+                    type_: ProofPart::Value(type_),
+                    value,
+                    names: Some(named),
+                });
+                Ok(Ok(Value::Local(named)))
+            }
+            other => Ok(Err(other)),
+        }
+    }
+
+    /// A part of the goal, as `part`, where `bounded` says the facts of
+    /// its atoms are found by cases already.
+    pub(crate) fn part_bounded(
+        &self,
+        check: &mut Elaborator<'_>,
+        type_: Value,
+        more: &[(Value, Value)],
+        bounded: bool,
+    ) -> Elab<Answer> {
+        let mut hypotheses = self.hypotheses(check)?;
+        hypotheses.extend_from_slice(more);
+        let (made, taken, decided) = match self.within() {
+            Some(within) => (
+                within.made.clone(),
+                within.taken.clone(),
+                within.decided.clone(),
+            ),
+            None => (Vec::new(), Vec::new(), Vec::new()),
+        };
+        let within = Within {
+            hypotheses,
+            made,
+            taken,
+            bounded,
+            decided,
+        };
+        check.nested(|check| {
+            // A part of function type is decided under its binders, each
+            // a hypothesis there (`language/proofs.md`, Under parameters).
+            if crate::asking::shapes::kind(check, crate::asking::shapes::Stands::AsItStands, type_)?
+                == crate::asking::shapes::Kind::FunctionType
+            {
+                let weak = check.weak_head(type_)?;
+                return self.under_binders(check, weak, within);
+            }
+            let (at_head, decider) = at_head(check, type_)?;
+            let part = self.branch(at_head, within);
+            Ok::<_, crate::state::elaboration::Stop>(
+                proved(check, &part, decider, When::Quietly)?.answer,
+            )
+        })
+    }
+
+    /// A part of function type: its binders opened as new variables, each
+    /// a hypothesis, its result a part under them; the proof the function
+    /// of the binders whose body is the result's proof.
+    fn under_binders(
+        &self,
+        check: &mut Elaborator<'_>,
+        type_: Value,
+        mut within: Within,
+    ) -> Elab<Answer> {
+        let mut telescope = check.telescope(type_)?;
+        let signs = check.signature(&telescope)?;
+        let mut binders = Vec::with_capacity(telescope.count() as usize);
+        for position in 0..telescope.count() as usize {
+            let binder = check.parameter(&telescope)?;
+            let local = check.proof_binder(binder);
+            crate::asking::unify::give_fitted(check, &mut telescope, Value::Local(local))?;
+            within.hypotheses.push((Value::Local(local), binder));
+            let mark = signs.get(position).and_then(|sign| sign.mark);
+            binders.push((local, ProofPart::Value(binder), mark));
+        }
+        let result = check.result(&telescope)?;
+        let whole = check.as_type(type_)?;
+        let part = self.branch(whole, within);
+        Ok(match part.part(check, result, &[])? {
+            Answer::Proved(proof) => Answer::Proved(Proof {
+                steps: Vec::new(),
+                result: ProofPart::Function {
+                    binders,
+                    body: Box::new(ProofPart::Sequence {
+                        steps: proof.steps,
+                        result: Box::new(proof.result),
+                    }),
+                },
+            }),
+            other => other,
+        })
+    }
+
+    /// What is to be proved.
+    pub(crate) fn type_(&self) -> Value {
+        self.type_.type_()
+    }
+
+    /// Where the hole stands in the source.
+    pub(crate) fn at(&self) -> At {
+        self.at
+    }
+
+    /// The hole the proof stands in.
+    pub(crate) fn hole(&self) -> Unknown {
+        self.own.unknown()
+    }
+
+    /// What the branch the goal stands in holds, where it is a branch of
+    /// a proof by cases.
+    pub(crate) fn within(&self) -> Option<&Within> {
+        self.within.as_deref()
+    }
+
+    /// The goal of a branch of a proof by cases: `type_` under what
+    /// `within` holds, a part of this goal's proof.
+    pub(crate) fn branch(&self, type_: Expected, within: Within) -> Goal<'_> {
+        Goal {
+            own: self.own,
+            type_,
+            parameters: Vec::new(),
+            at: self.at,
+            given: None,
+            aside: self.aside,
+            within: Some(Rc::new(within)),
+        }
+    }
+
+    /// The binders of a goal of function type, opened, each its variable,
+    /// its type and its mark, outermost first.
+    pub(crate) fn parameters(
+        &self,
+    ) -> impl DoubleEndedIterator<Item = &luminus_rules::ProofBinder> {
+        self.parameters.iter().flatten()
+    }
+
+    /// The hypotheses of the scope, or those a hole that waited kept,
+    /// with none set aside: what a hole that waits keeps.
+    fn scope(&self, check: &mut Elaborator<'_>) -> Elab<Vec<(Value, Value)>> {
+        if let Some(within) = &self.within {
+            return Ok(within.hypotheses.clone());
+        }
+        let mut found = match &self.given {
+            Some(given) => given.to_vec(),
+            None => crate::asking::unify::hypotheses_in_scope(check, self.own)?,
+        };
+        if self.aside != Aside::None {
+            let hole = self.hole();
+            let mut kept = Vec::with_capacity(found.len());
+            for (proof, type_) in found {
+                let set_aside = match danger(check, proof, hole)? {
+                    Danger::Holds => true,
+                    Danger::May(_) => self.aside == Aside::HoldsOrMay,
+                    Danger::None => false,
+                };
+                if !set_aside {
+                    kept.push((proof, type_));
+                }
+            }
+            found = kept;
+        }
+        Ok(found)
+    }
+
+    /// Every hypothesis of the goal, each its proof and its type: those
+    /// of the scope, outermost first, then the binders opened.
+    pub(crate) fn hypotheses(&self, check: &mut Elaborator<'_>) -> Elab<Vec<(Value, Value)>> {
+        let mut found = self.scope(check)?;
+        found.extend(
+            self.parameters()
+                .map(|&(local, type_, _)| (Value::Local(local), type_)),
+        );
+        Ok(found)
+    }
+
+    /// The facts of function type, innermost first (`asking/unify.rs`,
+    /// `function_facts`): those the goal holds where it is a branch or a
+    /// part, else the binders opened, then those of the scope.
+    pub(crate) fn function_facts(&self, check: &mut Elaborator<'_>) -> Elab<Vec<(Value, Value)>> {
+        let mut found = Vec::new();
+        if let Some(within) = &self.within {
+            for &(proof, type_) in within.hypotheses.iter().rev() {
+                if matches!(check.weak_head(type_)?, Value::FunctionType(_)) {
+                    found.push((proof, type_));
+                }
+            }
+            return Ok(found);
+        }
+        for &(local, type_, _) in self.parameters().rev() {
+            if matches!(check.weak_head(type_)?, Value::FunctionType(_)) {
+                found.push((Value::Local(local), type_));
+            }
+        }
+        for fact in crate::asking::unify::function_facts(check, self.own)? {
+            if self.aside != Aside::None
+                && !matches!(danger(check, fact.0, self.hole())?, Danger::None)
+            {
+                continue;
+            }
+            found.push(fact);
+        }
+        Ok(found)
+    }
+
+    /// The facts whose type has the head `head`, or is a function type
+    /// whose result has it, innermost first (`asking/unify.rs`, `facts_of_head`):
+    /// the binders opened, then those of the scope.
+    pub(crate) fn facts_of_head(
+        &self,
+        check: &mut Elaborator<'_>,
+        head: (usize, u32),
+    ) -> Elab<Vec<Fact>> {
+        let mut found = Vec::new();
+        if let Some(within) = &self.within {
+            for &(proof, type_) in within.hypotheses.iter().rev() {
+                if crate::asking::unify::head_of(check, type_)? == Some(head) {
+                    found.push((proof, type_, false));
+                }
+            }
+            return Ok(found);
+        }
+        for &(local, type_, _) in self.parameters().rev() {
+            if crate::asking::unify::head_of(check, type_)? == Some(head) {
+                found.push((Value::Local(local), type_, false));
+            }
+        }
+        for fact in crate::asking::unify::facts_of_head(check, self.own, head)? {
+            if self.aside != Aside::None
+                && !matches!(danger(check, fact.0, self.hole())?, Danger::None)
+            {
+                continue;
+            }
+            found.push(fact);
+        }
+        Ok(found)
+    }
+}
+
+/// The budgets of the question in work, which the driver made where it
+/// asked the outermost goal (`run`) and no one else makes: every goal is
+/// asked inside it, so whoever holds a goal spends them.
+pub(crate) fn budget<'c>(
+    check: &'c mut Elaborator<'_>,
+    _: &Goal<'_>,
+) -> Elab<&'c mut crate::state::elaboration::Searching> {
+    check
+        .elaboration
+        .searching
+        .as_mut()
+        .ok_or_else(|| luminus_rules::Wrong::Malformed.into())
+}
+
+/// When a goal is asked.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum When {
+    /// At the end of a statement, or when what it waited on is solved: a
+    /// goal that reads what is not solved yet waits.
+    Statement,
+    /// At the end of the definition: nothing more will be solved.
+    Last,
+    /// By a search that looks elsewhere where the goal does not hold: no
+    /// error and no wait.
+    Quietly,
+}
+
+/// What the driver did with a hole.
+enum Outcome {
+    Solved,
+    Failed(Failure),
+    /// Open: waiting on that unknown, or with no answer.
+    Open(Option<Unknown>),
+}
+
+/// What the driver did with a hole asked at the end of a statement or of
+/// the definition.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Decision {
+    /// Its proof is written.
+    Solved,
+    /// It waits on that unknown to be asked again: nothing else is to
+    /// answer it meanwhile.
+    Waits(Unknown),
+    /// No decider answered it.
+    Open,
+}
+
+/// The hole of `own` decided where it stands, under the refinement it was
+/// made under, which standing there put in force (`in_own_scope`), of its
+/// type `goal`. A failure is reported where `when` says so. Asked by the
+/// driver of stages alone (`ByStages`).
+pub(crate) fn decide(
+    check: &mut Elaborator<'_>,
+    _: &crate::tokens::stages::ByStages,
+    own: &Own,
+    goal: Value,
+    at: At,
+    when: When,
+) -> Elab<Decision> {
+    let given = check
+        .elaboration
+        .logs
+        .kept_decisions
+        .get(&own.unknown())
+        .map(|kept| kept.hypotheses.clone());
+    let outcome = run(check, own, goal, at, when, given);
+    // What the rules refused on the way is said where the hole stands.
+    let outcome = outcome.map_err(|stop| blame(check, stop, at))?;
+    Ok(match outcome {
+        Outcome::Solved => Decision::Solved,
+        Outcome::Open(Some(on)) if when == When::Statement => Decision::Waits(on),
+        Outcome::Failed(_) | Outcome::Open(_) => Decision::Open,
+    })
+}
+
+/// What a goal asked quietly gave: its proof, `P`, or why there is none,
+/// a refutation as its asker keeps it, `R`. An asker that keeps nothing
+/// of it, `()`, has no message made (`Said`).
+pub(crate) enum Quietly<P = Value, R = ()> {
+    /// Its proof.
+    Proved(P),
+    /// It does not hold, as far as the deciders read.
+    Refuted(R),
+    /// The search spent this budget: nothing is known of the goal.
+    Stopped(Budget),
+    /// What it read waits on that unknown, not solved yet: no answer yet,
+    /// which may be one once it is solved. Whoever asked says what it
+    /// does meanwhile, and never takes it for a failure.
+    Blocked(Unknown),
+    /// No decider answers it.
+    NoAnswer,
+}
+
+/// What a goal asked quietly and not proved gives back out of its
+/// attempt (`quietly`): of a refutation, what its asker keeps.
+pub(crate) enum Unanswered<R> {
+    Refuted(R),
+    Stopped(Budget),
+    Blocked(Unknown),
+    NoAnswer,
+}
+
+/// A hole of the type `goal`, made where the walk stands and decided
+/// quietly there: its proof is written to it, or why it is not. A hole
+/// neither proved nor blocked is given up. One that is blocked is the
+/// caller's: it leaves it to the stages, which decide it once what it
+/// read is solved, as any hole (`tokens/stages.rs`, `stages`), or gives it up.
+/// What deciding did is kept either way: the caller makes the attempt,
+/// and makes what it reads of a refutation while the walk stands here.
+/// It reads the hypotheses where the walk stands, so a decider never asks
+/// it: inside one a question is a part of its goal (`Goal::part`).
+pub(crate) fn hole_quietly(
+    check: &mut Elaborator<'_>,
+    goal: Value,
+    at: At,
+) -> Elab<(Quietly<(), Refutation>, Unknown, luminus_rules::Typed)> {
+    if check.elaboration.searching.is_some() {
+        return Err(luminus_rules::Wrong::Malformed.into());
+    }
+    let expected = check.as_type(goal)?;
+    let (hole, typed) = crate::asking::unify::unknown_at(
+        check,
+        expected,
+        at,
+        crate::state::unknowns::Purpose::Hole { owed: None },
+    )?;
+    let outcome = in_own_scope(check, hole, |check, own| {
+        run(check, own, goal, at, When::Quietly, None)
+    })??;
+    let answer = match outcome {
+        Outcome::Solved => Quietly::Proved(()),
+        Outcome::Failed(Failure::Refuted(refutation)) => Quietly::Refuted(refutation),
+        Outcome::Failed(Failure::Stopped(budget)) => Quietly::Stopped(budget),
+        Outcome::Open(Some(on)) => Quietly::Blocked(on),
+        Outcome::Open(None) => Quietly::NoAnswer,
+    };
+    if matches!(answer, Quietly::Refuted(_) | Quietly::NoAnswer) {
+        check.give_up_entry(hole)?;
+    }
+    Ok((answer, hole, typed))
+}
+
+/// A goal decided quietly where the walk stands, a hole of its own made
+/// there: its proof, or why there is none. `at` is where it is asked, the
+/// place of the hole where none is given; `given` are the hypotheses, or
+/// those of the scope where none are. What deciding did is given up where
+/// it is not proved; of a refutation, what `kept` takes of it leaves, made
+/// before (`Said`).
+pub(crate) fn quietly<R: crate::state::elaboration::Leaves>(
+    check: &mut Elaborator<'_>,
+    goal: Value,
+    at: Option<At>,
+    given: Option<&[(Value, Value)]>,
+    kept: fn(&mut Elaborator<'_>, Refutation) -> R,
+) -> Elab<Quietly<Value, R>> {
+    // A goal with no hypotheses given reads those where the walk stands,
+    // so a decider never asks one: inside one a question is a part of its
+    // goal (`Goal::part`).
+    if given.is_none() && check.elaboration.searching.is_some() {
+        return Err(luminus_rules::Wrong::Malformed.into());
+    }
+    // An unknown the attempt makes is gone once it is given up: what
+    // waits on one waits on nothing that outlives the attempt.
+    let older = crate::state::elaboration::unknowns(check).len();
+    let given: Option<Given> = given.map(Into::into);
+    use crate::state::elaboration::Tried;
+    let tried = crate::state::elaboration::attempt(check, |check| {
+        let made = (|| {
+            let (hole, typed) = check.hole_of(goal)?;
+            let at = at.unwrap_or_else(|| {
+                crate::state::elaboration::unknowns(check)
+                    .entry(hole)
+                    .place
+                    .at
+            });
+            let outcome = in_own_scope(check, hole, |check, own| {
+                run(check, own, goal, at, When::Quietly, given)
+            })??;
+            Ok::<_, crate::state::elaboration::Stop>((outcome, typed))
+        })();
+        Ok(match made {
+            Ok((Outcome::Solved, typed)) => match check.value(&typed) {
+                Ok(value) => Tried::Kept(value),
+                Err(luminus_rules::Wrong::Bound(budget)) => {
+                    return Err(luminus_rules::Wrong::Bound(budget).into());
+                }
+                Err(_) => Tried::GivenUp(Unanswered::NoAnswer),
+            },
+            Ok((Outcome::Failed(Failure::Refuted(refutation)), _)) => {
+                Tried::GivenUp(Unanswered::Refuted(kept(check, refutation)))
+            }
+            Ok((Outcome::Failed(Failure::Stopped(budget)), _)) => {
+                Tried::GivenUp(Unanswered::Stopped(budget))
+            }
+            Ok((Outcome::Open(Some(on)), _)) if on.index() < older => {
+                Tried::GivenUp(Unanswered::Blocked(on))
+            }
+            // A bound passed is no answer: the limit refuses, where the
+            // goal was asked (`language/errors.md`, Limits).
+            Err(
+                stop @ crate::state::elaboration::Stop::Refusal(luminus_rules::Refusal::Wrong(
+                    luminus_rules::Wrong::Bound(_),
+                )),
+            ) => {
+                return Err(stop);
+            }
+            Ok((Outcome::Open(_), _)) | Err(crate::state::elaboration::Stop::Refusal(_)) => {
+                Tried::GivenUp(Unanswered::NoAnswer)
+            }
+            Err(stop) => return Err(stop),
+        })
+    })?;
+    Ok(match tried {
+        Tried::Kept(value) => Quietly::Proved(value),
+        Tried::GivenUp(Unanswered::Refuted(kept)) => Quietly::Refuted(kept),
+        Tried::GivenUp(Unanswered::Stopped(budget)) => Quietly::Stopped(budget),
+        Tried::GivenUp(Unanswered::Blocked(on)) => Quietly::Blocked(on),
+        Tried::GivenUp(Unanswered::NoAnswer) => Quietly::NoAnswer,
+    })
+}
+
+/// A hole only a contradiction in scope decides, decided where the walk
+/// stands: a body left empty where a value is expected
+/// (`language/syntax.md`, A branch that contradicts). Whether it is.
+pub(crate) fn contradicted(
+    check: &mut Elaborator<'_>,
+    hole: Unknown,
+    goal: Value,
+    at: At,
+) -> Elab<bool> {
+    in_own_scope(check, hole, |check, own| {
+        let goal = Goal {
+            own,
+            type_: check.as_type(goal)?,
+            parameters: Vec::new(),
+            at,
+            given: None,
+            aside: Aside::None,
+            within: None,
+        };
+        searching(check, |check| {
+            Ok(match by_contradiction(check, &goal)? {
+                Some(proof) => {
+                    matches!(written(check, &goal, &proof, When::Quietly)?, Written::Done)
+                }
+                None => false,
+            })
+        })
+    })?
+}
+
+/// Asks the goal, writes its proof, and keeps a wait or reports a failure
+/// as `when` says.
+fn run(
+    check: &mut Elaborator<'_>,
+    own: &Own,
+    whole: Value,
+    at: At,
+    when: When,
+    given: Option<Given>,
+) -> Elab<Outcome> {
+    searching(check, |check| {
+        asked_and_written(check, own, whole, at, when, given)
+    })
+}
+
+/// Runs `ask` within the budgets of the question in work, made here
+/// where none is: what a search may spend is one budget for the
+/// outermost goal and every goal asked while it is. The one maker of
+/// the budget (`budget`).
+fn searching<T>(check: &mut Elaborator<'_>, ask: impl FnOnce(&mut Elaborator<'_>) -> T) -> T {
+    let outer = check.elaboration.searching;
+    if outer.is_none() {
+        let limits = check.limits();
+        check.elaboration.searching = Some(crate::state::elaboration::Searching {
+            splits: limits.splits,
+            operations: limits.operations,
+        });
+    }
+    let asked = ask(check);
+    check.elaboration.searching = outer;
+    asked
+}
+
+/// `run`, within the budget of cases it set.
+fn asked_and_written(
+    check: &mut Elaborator<'_>,
+    own: &Own,
+    whole: Value,
+    at: At,
+    when: When,
+    given: Option<Given>,
+) -> Elab<Outcome> {
+    let mut aside = Aside::None;
+    loop {
+        let opened = opened(check, own, whole, at, given.clone(), aside)?;
+        let (goal, decider) = match opened {
+            Opened::Goal(goal, decider) => (goal, decider),
+            Opened::Waits(on) => {
+                if when == When::Last {
+                    // Nothing will solve it: a contradiction in scope may
+                    // still decide the hole.
+                    let goal = Goal {
+                        own,
+                        type_: check.as_type(whole)?,
+                        parameters: Vec::new(),
+                        at,
+                        given: given.clone(),
+                        aside,
+                        within: None,
+                    };
+                    if let Some(proof) = by_contradiction(check, &goal)?
+                        && let Written::Done = written(check, &goal, &proof, when)?
+                    {
+                        return Ok(Outcome::Solved);
+                    }
+                    return Ok(Outcome::Open(None));
+                }
+                return Ok(waits(check, own, when, given.as_deref(), on));
+            }
+        };
+        let Asked { answer, of_head } = proved(check, &goal, decider, when)?;
+        let answer = match answer {
+            Answer::Proved(proof) => match written(check, &goal, &proof, when)? {
+                Written::Done => return Ok(Outcome::Solved),
+                Written::Occurs if aside == Aside::None => {
+                    aside = match when {
+                        When::Statement => Aside::Holds,
+                        When::Last | When::Quietly => Aside::HoldsOrMay,
+                    };
+                    continue;
+                }
+                Written::Occurs | Written::Refused => of_head.unwrap_or(Answer::NotMine),
+                Written::Waits(on) => Answer::Waits(on),
+            },
+            other => other,
+        };
+        return match answer {
+            Answer::Proved(_) | Answer::NotMine => Ok(Outcome::Open(None)),
+            Answer::Waits(on) => {
+                let scope = goal.scope(check)?;
+                Ok(waits(check, own, when, Some(&scope), on))
+            }
+            Answer::Fails(failure) => {
+                if when == When::Quietly {
+                    return Ok(Outcome::Failed(failure));
+                }
+                Err(reported(check, own.unknown(), at, failure))
+            }
+        };
+    }
+}
+
+/// What the driver found of a goal: the answer, and where the proof is
+/// not the decider's of the head, what that decider answered.
+pub(crate) struct Asked {
+    pub(crate) answer: Answer,
+    of_head: Option<Answer>,
+}
+
+/// A goal asked, its proof as parts and nothing written: the decider of
+/// its head; where that does not prove it, a contradiction in scope
+/// (`language/proofs.md`, Contradiction); and then cases (`search/cases.rs`).
+/// A branch of a proof by cases asks its goal here again.
+pub(crate) fn proved(
+    check: &mut Elaborator<'_>,
+    goal: &Goal<'_>,
+    decider: Option<(Role, Decider)>,
+    when: When,
+) -> Elab<Asked> {
+    let start = check.reading_starts();
+    let asked = proved_from(check, goal, decider, when, start)?;
+    Ok(match asked.answer {
+        Answer::Fails(Failure::Refuted(_)) if when != When::Last => {
+            match check.met_unsolved(start, Some(goal.hole())) {
+                Some(on) => Asked {
+                    answer: Answer::Waits(on),
+                    of_head: None,
+                },
+                None => asked,
+            }
+        }
+        _ => asked,
+    })
+}
+
+/// `proved`, its reading begun at `start`: a refutation found where what
+/// was read since waits on an unknown not solved yet is no answer yet, so
+/// it is not split by cases, and `proved` makes it the wait.
+fn proved_from(
+    check: &mut Elaborator<'_>,
+    goal: &Goal<'_>,
+    decider: Option<(Role, Decider)>,
+    when: When,
+    start: luminus_rules::ReadingStart,
+) -> Elab<Asked> {
+    let answer = asked(check, goal, decider)?;
+    // The closure in work asks the arithmetic alone.
+    let further = !check.elaboration.closing
+        && match answer {
+            Answer::Fails(_) => true,
+            Answer::NotMine | Answer::Waits(_) => when == When::Last,
+            Answer::Proved(_) => false,
+        };
+    if !further {
+        return Ok(Asked {
+            answer,
+            of_head: None,
+        });
+    }
+    let empty_goal = matches!(decider, Some((Role::Empty, _)));
+    if !empty_goal && let Some(proof) = by_contradiction(check, goal)? {
+        return Ok(Asked {
+            answer: Answer::Proved(proof),
+            of_head: Some(answer),
+        });
+    }
+    // A failure that read an unknown not solved yet is no answer yet:
+    // the hole waits on it (`proved`), and is asked again once it is
+    // solved. Cases are asked of an answer.
+    if when != When::Last && check.met_unsolved(start, Some(goal.hole())).is_some() {
+        return Ok(Asked {
+            answer,
+            of_head: None,
+        });
+    }
+    let (read, splits) = match &answer {
+        Answer::Fails(Failure::Refuted(Refutation { read, splits, .. })) => {
+            (read.clone(), splits.clone())
+        }
+        _ => (Vec::new(), Vec::new()),
+    };
+    Ok(
+        match crate::search::cases::split(check, goal, when, &read, &splits)? {
+            Some(proved @ Answer::Proved(_)) => Asked {
+                answer: proved,
+                of_head: Some(answer),
+            },
+            Some(stopped @ Answer::Fails(Failure::Stopped(_))) => Asked {
+                answer: stopped,
+                of_head: None,
+            },
+            // A branch not proved fails the goal, in the case it names: a
+            // split answers only a branch refuted at closed numbers
+            // (`Answer::of_branch`), and any other answer it gives is no
+            // answer, where the head's is said.
+            Some(Answer::Fails(Failure::Refuted(branch))) => Asked {
+                answer: Answer::Fails(Failure::Refuted(branch)),
+                of_head: None,
+            },
+            _ => Asked {
+                answer,
+                of_head: None,
+            },
+        },
+    )
+}
+
+/// The goal a type reaches at its head, read a step at a time, and the
+/// decider of that head: for a branch of a proof by cases, whose goal
+/// computes further under what the branch learned. A function type is
+/// no goal there. The goal is asked to be a type (`Check::as_type`).
+pub(crate) fn at_head(
+    check: &mut Elaborator<'_>,
+    type_: Value,
+) -> Elab<(Expected, Option<Played>)> {
+    let (goal, decider) = head_of_goal(check, type_)?;
+    Ok((check.as_type(goal)?, decider))
+}
+
+fn head_of_goal(check: &mut Elaborator<'_>, type_: Value) -> Elab<(Value, Option<Played>)> {
+    let read = check.goal_head(type_, &mut |_, _| Ok::<_, Stop>(None), &mut played_at)?;
+    Ok(match read {
+        GoalHead::Stopped(decider, forced) => (forced, Some(decider)),
+        GoalHead::Waits(_) | GoalHead::Result(_) => (type_, None),
+    })
+}
+
+/// The contradiction asked of a goal: where the hypotheses prove `Empty`,
+/// the `match` with no branch on that proof, at the goal.
+fn by_contradiction(check: &mut Elaborator<'_>, goal: &Goal<'_>) -> Elab<Option<Proof>> {
+    // Asked of a goal of another form, a refutation splits no case: a
+    // proof by cases is the driver's, once (`search/cases.rs`).
+    let Answer::Proved(proof) = refuted(check, goal)? else {
+        return Ok(None);
+    };
+    Ok(Some(Proof {
+        steps: proof.steps,
+        result: ProofPart::NoBranch {
+            scrutinee: Box::new(proof.result),
+            motive: Box::new(ProofPart::Value(goal.type_())),
+        },
+    }))
+}
+
+/// A goal opened: its binders, and the decider of its head.
+enum Opened<'g> {
+    Goal(Goal<'g>, Option<(Role, Decider)>),
+    /// The goal is an unknown not solved yet.
+    Waits(Unknown),
+}
+
+/// Opens a goal: each function type on the way to its head is opened,
+/// its binders new variables, and its head read a step at a time until a
+/// role with a decider is met. Where none is, the goal is the result of
+/// the last function type opened, and no decider is named.
+fn opened<'g>(
+    check: &mut Elaborator<'_>,
+    own: &'g Own,
+    whole: Value,
+    at: At,
+    given: Option<Given>,
+    aside: Aside,
+) -> Elab<Opened<'g>> {
+    let mut parameters = Vec::new();
+    let mut result = whole;
+    let read = check.goal_head(
+        whole,
+        &mut |check, function| {
+            let mut telescope = check.telescope(function)?;
+            let signs = check.signature(&telescope)?;
+            let mut binders = Vec::with_capacity(telescope.count() as usize);
+            for position in 0..telescope.count() as usize {
+                let type_ = check.parameter(&telescope)?;
+                let local = check.proof_binder(type_);
+                crate::asking::unify::give_fitted(check, &mut telescope, Value::Local(local))?;
+                let mark = signs.get(position).and_then(|sign| sign.mark);
+                binders.push((local, type_, mark));
+            }
+            // A function type to a function type is a function to a
+            // function: each its own run of binders.
+            parameters.push(binders);
+            result = check.result(&telescope)?;
+            Ok::<_, Stop>(Some(result))
+        },
+        &mut played_at,
+    )?;
+    let found = match read {
+        GoalHead::Stopped(decider, at_head) => Some((decider, at_head)),
+        GoalHead::Waits(unknown) if unknown != own.unknown() => return Ok(Opened::Waits(unknown)),
+        GoalHead::Waits(_) => None,
+        GoalHead::Result(_) => None,
+    };
+    let (type_, decider) = match found {
+        Some((decider, at_head)) => (at_head, Some(decider)),
+        None => (result, None),
+    };
+    Ok(Opened::Goal(
+        Goal {
+            own,
+            type_: check.as_type(type_)?,
+            parameters,
+            at,
+            given,
+            aside,
+            within: None,
+        },
+        decider,
+    ))
+}
+
+/// The role a member plays and its decider, where the table has one.
+/// O(the table).
+fn played(
+    check: &mut Elaborator<'_>,
+    mentioned: luminus_rules::Mentioned<'_>,
+) -> Option<(Role, Decider)> {
+    let block = mentioned.block?;
+    TABLE.iter().find_map(|&(role, decider)| {
+        let (played, member) = check.elaboration.role(role)?;
+        (member == mentioned.member && std::sync::Arc::ptr_eq(played, block))
+            .then_some((role, decider))
+    })
+}
+
+/// The role and decider of a head a goal is read to: a member, or a call
+/// of a definition, that plays a role with a decider.
+pub(crate) fn played_at(check: &mut Elaborator<'_>, head: Value) -> Elab<Option<(Role, Decider)>> {
+    Ok(match check.shape(head)?.0 {
+        Shape::Rigid(mentioned, _) => played(check, mentioned),
+        Shape::Neutral(neutral) => match check.neutral(neutral).head {
+            HeadShape::Definition(mentioned) => played(check, mentioned),
+            _ => None,
+        },
+        _ => None,
+    })
+}
+
+/// The answer of the decider of the head, or where there is none, of the
+/// arithmetic, then of one constructor, then of a disjunction.
+fn asked(
+    check: &mut Elaborator<'_>,
+    goal: &Goal<'_>,
+    decider: Option<(Role, Decider)>,
+) -> Elab<Answer> {
+    let answer = match decider {
+        Some((_, decider)) => decider(check, goal)?,
+        None => match crate::search::decided::arithmetic(check, goal)? {
+            Answer::NotMine => match one_constructor(check, goal)? {
+                Answer::NotMine => crate::search::disjunction::disjunction(check, goal)?,
+                answer => answer,
+            },
+            answer => answer,
+        },
+    };
+    if !matches!(answer, Answer::Fails(Failure::Refuted(_)) | Answer::NotMine) {
+        return Ok(answer);
+    }
+    // Where the head does not prove the goal, the rules the library
+    // states of it.
+    Ok(match crate::search::conditional::by_rules(check, goal)? {
+        Ok(proof) => Answer::Proved(proof),
+        Err(undecided) if undecided.is_empty() => answer,
+        Err(undecided) => {
+            let splits = undecided.into_iter().map(Split::Condition);
+            match answer {
+                Answer::Fails(Failure::Refuted(mut refutation)) => {
+                    refutation.splits.extend(splits);
+                    Answer::Fails(Failure::Refuted(refutation))
+                }
+                other => other,
+            }
+        }
+    })
+}
+
+/// A hole whose type is a `type` of one constructor, or a tuple type, is
+/// that constructor (`language/proofs.md`, Decided holes, One
+/// constructor): each field a part of the goal (`Goal::named_part`), in
+/// order, its proof a step the value is built over, so a record of goals
+/// is decided field by field, under the binders of a goal of function
+/// type and in a branch of a proof by cases too. Where the constructor
+/// fixes indices that do not convert with the goal's, the equation of the
+/// two types is a part of the goal too, which decided equality proves of
+/// the equations of the indices, and the constructor is cast along it.
+/// What deciding a field did is given up where a field is not proved.
+fn one_constructor(check: &mut Elaborator<'_>, goal: &Goal<'_>) -> Elab<Answer> {
+    let type_ = goal.type_();
+    let former = match crate::asking::shapes::called(
+        check,
+        crate::asking::shapes::Stands::AsItStands,
+        type_,
+    )? {
+        None if crate::asking::shapes::kind(
+            check,
+            crate::asking::shapes::Stands::AsItStands,
+            type_,
+        )? == crate::asking::shapes::Kind::TupleType =>
+        {
+            None
+        }
+        Some((mentioned, arguments)) => {
+            let Some(block) = mentioned.block else {
+                return Ok(Answer::NotMine);
+            };
+            match check
+                .elaboration
+                .constructors(Some(block), mentioned.member)
+            {
+                Some([constructor]) => {
+                    Some((block, mentioned.member, constructor.member, arguments))
+                }
+                _ => return Ok(Answer::NotMine),
+            }
+        }
+        _ => return Ok(Answer::NotMine),
+    };
+    use crate::state::elaboration::Tried;
+    Ok(
+        match crate::state::elaboration::attempt(check, |check| {
+            Ok(match one_constructor_built(check, goal, type_, former)? {
+                Ok(proof) => Tried::Kept(proof),
+                Err(answer) => Tried::GivenUp(answer.unproved(check)),
+            })
+        })? {
+            Tried::Kept(proof) => Answer::Proved(proof),
+            Tried::GivenUp(unproved) => unproved.into(),
+        },
+    )
+}
+
+/// The constructor of a goal of one constructor at its fields, each a part
+/// of the goal, cast to the goal where the indices it fixes differ: the
+/// proof, or what a part answered.
+#[allow(clippy::type_complexity)]
+fn one_constructor_built<'s>(
+    check: &mut Elaborator<'s>,
+    goal: &Goal<'_>,
+    type_: Value,
+    former: Option<(
+        &'s std::sync::Arc<luminus_rules::terms::Block>,
+        luminus_rules::terms::Member,
+        luminus_rules::terms::Member,
+        Option<luminus_rules::Arguments>,
+    )>,
+) -> Elab<Result<Proof, Answer>> {
+    let not_proved = |answer: Answer| match answer {
+        Answer::Proved(_) | Answer::NotMine => Answer::NotMine,
+        other => other,
+    };
+    // Each part's proof is a step, named by a local the value is built
+    // over.
+    let mut steps = Vec::new();
+    let Some((block, former, constructor, arguments)) = former else {
+        // A tuple type: its fields in order.
+        let Some((fields, _)) = crate::report::printer::field_signs(check, type_)? else {
+            return Ok(Err(Answer::NotMine));
+        };
+        let Some(mut telescope) = fields.telescope else {
+            return Ok(Err(Answer::NotMine));
+        };
+        let mut values = Vec::with_capacity(fields.count);
+        for _ in 0..fields.count {
+            let field = check.parameter(&telescope)?;
+            match goal.named_part(check, field, &[], &mut steps)? {
+                Ok(value) => values.push(value),
+                Err(answer) => return Ok(Err(not_proved(answer))),
+            }
+            crate::asking::unify::give_fitted(
+                check,
+                &mut telescope,
+                *values.last().ok_or(luminus_rules::Wrong::Malformed)?,
+            )?;
+        }
+        let tuple = crate::asking::unify::tuple_at(check, type_, &values)?;
+        return Ok(Ok(Proof {
+            steps,
+            result: ProofPart::Value(tuple),
+        }));
+    };
+    // The fields, each at the fields before it.
+    let mut fields = Vec::new();
+    loop {
+        let Some(at) = crate::asking::unify::constructor_fields(check, type_, 0, &fields)? else {
+            return Ok(Err(Answer::NotMine));
+        };
+        let Some(&field) = at.fields.get(fields.len()) else {
+            break;
+        };
+        match goal.named_part(check, field, &[], &mut steps)? {
+            Ok(value) => fields.push(value),
+            Err(answer) => return Ok(Err(not_proved(answer))),
+        }
+    }
+    // The constructor at the parameters of the goal's former and the
+    // fields: its type is the former at the indices it fixes.
+    let target = check.check.import(block, constructor);
+    let (_, declared) =
+        crate::asking::unify::applied(check, luminus_rules::Callee::Member(target), &[])?;
+    let binders = match check.weak_head(declared)? {
+        Value::FunctionType(_) => check.telescope(declared)?.count() as usize,
+        _ => 0,
+    };
+    let Some(parameters) = binders.checked_sub(fields.len()) else {
+        return Ok(Err(Answer::NotMine));
+    };
+    let mut given = Vec::with_capacity(binders);
+    for position in 0..parameters {
+        let Some(arguments) = arguments else {
+            return Ok(Err(Answer::NotMine));
+        };
+        given.push(check.argument_at(arguments, position as u32)?);
+    }
+    given.extend(fields);
+    let (value, built) =
+        crate::asking::unify::applied(check, luminus_rules::Callee::Member(target), &given)?;
+    if check.converts_as_it_stands(built, type_)? {
+        return Ok(Ok(Proof {
+            steps,
+            result: ProofPart::Value(value),
+        }));
+    }
+    // The equation of the type it builds with the goal, at their sort.
+    let former_target = check.check.import(block, former);
+    let mut at_goal = Vec::new();
+    if let Some(arguments) = arguments {
+        for position in 0..arguments.count() {
+            at_goal.push(check.argument_at(arguments, position)?);
+        }
+    }
+    let (_, sort) = crate::asking::unify::applied(
+        check,
+        luminus_rules::Callee::Member(former_target),
+        &at_goal,
+    )?;
+    let Some(equation) =
+        crate::asking::library::library_value(check, Role::Equal, &[sort, built, type_])?
+    else {
+        return Ok(Err(Answer::NotMine));
+    };
+    let proof = match goal.named_part(check, equation, &[], &mut steps)? {
+        Ok(proof) => proof,
+        Err(answer) => return Ok(Err(not_proved(answer))),
+    };
+    Ok(Ok(Proof {
+        steps,
+        result: ProofPart::Cast {
+            from: Box::new(ProofPart::Value(built)),
+            to: Box::new(ProofPart::Value(type_)),
+            proof: Box::new(ProofPart::Value(proof)),
+            value: Box::new(ProofPart::Value(value)),
+        },
+    }))
+}
+
+/// The decider of `Empty`, and of a contradiction in scope at any goal
+/// (`language/proofs.md`, Contradiction): a value in scope of a type no
+/// constructor of which can be built, refuted by the `match` on it; then
+/// the arithmetic, and the closure of the equations and differences in
+/// scope.
+fn contradiction(check: &mut Elaborator<'_>, goal: &Goal<'_>) -> Elab<Answer> {
+    refuted(check, goal)
+}
+
+/// A proof of `Empty` from the hypotheses of a goal, as `contradiction`
+/// says.
+fn refuted(check: &mut Elaborator<'_>, goal: &Goal<'_>) -> Elab<Answer> {
+    let Some(empty) = crate::search::equality::empty_type(check)? else {
+        return Ok(Answer::NotMine);
+    };
+    if let Some(refutation) = crate::search::equality::refuted_by_scope(check, empty)? {
+        return Ok(Answer::Proved(Proof {
+            steps: Vec::new(),
+            result: refutation,
+        }));
+    }
+    let at_empty = Goal {
+        own: goal.own,
+        type_: check.as_type(empty)?,
+        parameters: goal.parameters.clone(),
+        at: goal.at,
+        given: goal.given.clone(),
+        aside: goal.aside,
+        within: goal.within.clone(),
+    };
+    let arithmetic = crate::search::decided::arithmetic(check, &at_empty)?;
+    if matches!(arithmetic, Answer::Proved(_)) || check.elaboration.closing {
+        return Ok(arithmetic);
+    }
+    Ok(first_failure(
+        arithmetic,
+        crate::search::equality::closure(check, &at_empty)?,
+    ))
+}
+
+/// The answer of two deciders asked in turn of one goal, the second where
+/// the first did not prove it: a proof, then a budget spent, then the
+/// failure of the first, which read the goal, then the second's answer.
+/// The splits the second names are kept with the first's failure.
+pub(crate) fn first_failure(first: Answer, second: Answer) -> Answer {
+    match (first, second) {
+        (_, proved @ Answer::Proved(_)) => proved,
+        (_, stopped @ Answer::Fails(Failure::Stopped(_))) => stopped,
+        (
+            Answer::Fails(Failure::Refuted(mut first)),
+            Answer::Fails(Failure::Refuted(Refutation { splits: more, .. })),
+        ) => {
+            first.splits.extend(more);
+            Answer::Fails(Failure::Refuted(first))
+        }
+        (failed @ Answer::Fails(_), _) => failed,
+        (_, second) => second,
+    }
+}
+
+/// What writing a proof did.
+enum Written {
+    Done,
+    /// The proof would hold the hole itself.
+    Occurs,
+    /// It reads this unknown, not solved yet.
+    Waits(Unknown),
+    /// The rules refuse it where the hole stands.
+    Refused,
+}
+
+/// Writes a proof as the solution of the hole, under the binders opened.
+/// A proof that names a value which holds the hole would hold itself, and
+/// one that names a value which may come to hold it waits on what it
+/// holds, where `when` waits. O(the proof).
+fn written(
+    check: &mut Elaborator<'_>,
+    goal: &Goal<'_>,
+    proof: &Proof,
+    when: When,
+) -> Elab<Written> {
+    let hole = goal.hole();
+    let mut values = Vec::new();
+    for step in &proof.steps {
+        mentioned(&step.type_, &mut values);
+        mentioned(&step.value, &mut values);
+    }
+    mentioned(&proof.result, &mut values);
+    for value in values {
+        match danger(check, value, hole)? {
+            Danger::Holds => return Ok(Written::Occurs),
+            Danger::May(on) if when == When::Statement => return Ok(Written::Waits(on)),
+            Danger::May(_) => return Ok(Written::Occurs),
+            Danger::None => {}
+        }
+    }
+    match check.solve_proof(hole, &goal.parameters, &proof.steps, &proof.result) {
+        Ok(Ok(())) => Ok(Written::Done),
+        Ok(Err(Escape::Occurs)) => Ok(Written::Occurs),
+        Ok(Err(Escape::Waits(on))) if on != hole => Ok(Written::Waits(on)),
+        Ok(Err(_)) | Err(Refusal::Stuck(_)) => Ok(Written::Refused),
+        Err(refusal @ (Refusal::Wrong(_) | Refusal::Differs(..))) => {
+            Err(blame(check, refusal.into(), goal.at))
+        }
+    }
+}
+
+/// The values a part of a proof names, as written: a hypothesis, a
+/// member, a type. O(the part).
+fn mentioned(part: &ProofPart, values: &mut Vec<Value>) {
+    let mut work = vec![part];
+    while let Some(part) = work.pop() {
+        match part {
+            ProofPart::Value(value) => values.push(*value),
+            ProofPart::Step(_) => {}
+            ProofPart::Apply(callee, arguments) => {
+                work.push(callee);
+                work.extend(arguments);
+            }
+            ProofPart::Field(of, _) => work.push(of),
+            ProofPart::Function { binders, body } => {
+                work.extend(binders.iter().map(|(_, type_, _)| type_));
+                work.push(body);
+            }
+            ProofPart::FunctionType { binders, result } => {
+                work.extend(binders.iter().map(|(_, type_, _)| type_));
+                work.push(result);
+            }
+            ProofPart::Tuple(fields) => work.extend(fields),
+            ProofPart::TupleType { binders } => {
+                work.extend(binders.iter().map(|(_, type_, _)| type_));
+            }
+            ProofPart::Decided(decided) => {
+                values.extend(&decided.hypotheses);
+                values.extend(&decided.types);
+            }
+            ProofPart::Cast {
+                from,
+                to,
+                proof,
+                value,
+            } => work.extend([&**from, &**to, &**proof, &**value]),
+            ProofPart::NoBranch { scrutinee, motive } => {
+                work.push(scrutinee);
+                work.push(motive);
+            }
+            ProofPart::Sequence { steps, result } => {
+                for step in steps {
+                    work.push(&step.type_);
+                    work.push(&step.value);
+                }
+                work.push(result);
+            }
+            ProofPart::Cases {
+                motive,
+                branches,
+                over,
+                ..
+            } => {
+                work.push(motive);
+                if let Some(over) = over {
+                    values.push(over.value);
+                    work.extend(over.binders.iter().map(|(_, type_, _)| type_));
+                    work.extend(&over.arguments);
+                }
+                for case in branches {
+                    for step in &case.steps {
+                        work.push(&step.type_);
+                        work.push(&step.value);
+                    }
+                    work.push(&case.result);
+                }
+            }
+        }
+    }
+}
+
+/// The hypotheses of the scope a hole that waits keeps, to be decided
+/// again from them where it was made (`asking/unify.rs`, `in_own_scope`).
+#[derive(Clone)]
+pub(crate) struct Kept {
+    hypotheses: Given,
+}
+
+/// A hole that waits on an unknown where `when` waits, keeping the
+/// hypotheses of its scope where it waited first; the driver of stages
+/// keeps the wait (`tokens/stages.rs`, `stages`).
+fn waits(
+    check: &mut Elaborator<'_>,
+    own: &Own,
+    when: When,
+    scope: Option<&[(Value, Value)]>,
+    on: Unknown,
+) -> Outcome {
+    if when == When::Statement
+        && on != own.unknown()
+        && let Some(scope) = scope
+    {
+        check
+            .elaboration
+            .logs
+            .kept_decisions
+            .insert_absent(own.unknown(), || Kept {
+                hypotheses: scope.into(),
+            });
+    }
+    Outcome::Open(Some(on))
+}
+
+/// The error of a failure, where the hole stands. Where the checker
+/// computes the part that owes a goal of arithmetic or of equality, the
+/// part is stuck at the operation that owes it, and that is the one error
+/// (`language/values.md`, Computing): LUS2029 and not the code of the
+/// hole.
+fn reported(
+    check: &mut Elaborator<'_>,
+    hole: Unknown,
+    at: At,
+    failure: Failure,
+) -> crate::state::elaboration::Stop {
+    let (code, section, message) = match failure {
+        Failure::Refuted(Refutation {
+            code,
+            section,
+            said,
+            ..
+        }) => (code, code.rules()[usize::from(section)], said.made(check).0),
+        Failure::Stopped(budget) => (
+            Code::BudgetPassed,
+            "errors.md#limits",
+            crate::state::elaboration::passed("the search for this goal", budget),
+        ),
+    };
+    let entry = crate::state::elaboration::unknowns(check).get(hole);
+    let computed = entry.is_some_and(|entry| entry.computed);
+    // A binder a call leaves out stands where the call is written.
+    let of_call = entry
+        .is_some_and(|entry| matches!(entry.role, crate::state::unknowns::Purpose::Binder { .. }));
+    // What an operation owes is a goal of arithmetic or of equality.
+    let owed = matches!(
+        code,
+        Code::ArithmeticHoleFails
+            | Code::ArithmeticHoleNotDecided
+            | Code::DepthNotBelowLevel
+            | Code::EqualityHoleFails
+    );
+    // A hole a part left to the stages says the part's error.
+    match check.elaboration.logs.hole_fails.get(&hole).cloned() {
+        Some(Failing::Cast(found, expected)) => {
+            return crate::report::printer::mismatch(
+                check,
+                found,
+                expected,
+                "proofs.md#equal-types",
+                at,
+            );
+        }
+        Some(Failing::Literal(type_)) => {
+            if let At::Node(node) = at
+                && let luminus_syntax::Expression::Number(token) =
+                    check.elaboration.statement.expression(node)
+            {
+                return crate::search::deciders::does_not_fit(check, node, token, type_, message);
+            }
+        }
+        Some(Failing::Said(code, section, said)) => {
+            return check.elaboration.error_found_by(code, section, at, said);
+        }
+        None => {}
+    }
+    if computed && owed {
+        let run = &mut check.elaboration;
+        let place = run.place(at);
+        let call = match at {
+            At::Node(node) if of_call => Some(run.statement.node_text(node)),
+            _ => None,
+        };
+        let diagnostic = crate::report::usage::stuck(
+            check,
+            place,
+            "the checker computes this, and it is stuck at {name}: what the operation owes does not hold",
+            crate::report::usage::Stopped::Operation(call),
+        );
+        check.elaboration.logs.diagnostics.push(diagnostic);
+        return crate::state::elaboration::Stop::Reported;
+    }
+    check.elaboration.error_found_by(code, section, at, message)
+}
+
+/// What a hole that a part left to the stages says where its decider
+/// fails: the part's own error, in place of the decider's, since the
+/// part stood for it while the hole waited.
+#[derive(Clone)]
+pub(crate) enum Failing {
+    /// The fit of a literal at the type expected of it, whether or not
+    /// the checker computes it (`walk/literals.rs`, `converted`): LUS2015.
+    Literal(Value),
+    /// The proof of a cast between two types, found and expected
+    /// (`tokens/proof_casts.rs`, `waiting_proof`): LUS2001 of them.
+    Cast(Value, Value),
+    /// What the part says, with the section of its rule (`walk/rows.rs`, the
+    /// proof a `match` on a class of a quotient owes).
+    Said(Code, &'static str, Message),
+}
+
+/// What a proof is to the hole it would stand in.
+enum Danger {
+    /// It holds the hole: the term would hold itself.
+    Holds,
+    /// It holds an unknown not solved yet whose scope goes on from the
+    /// hole's, so that the hole may stand in its solution, as the name of
+    /// a statement reserved in front of the call the hole is an argument
+    /// of: known once that unknown is solved.
+    May(Unknown),
+    None,
+}
+
+/// What a proof is to a hole. O(the proof).
+fn danger(check: &mut Elaborator<'_>, proof: Value, hole: Unknown) -> Elab<Danger> {
+    let held = check.unknowns_held(proof)?;
+    if held.contains(&hole) {
+        return Ok(Danger::Holds);
+    }
+    Ok(
+        match held.iter().find(|&&met| check.scope_within(hole, met)) {
+            Some(&on) => Danger::May(on),
+            None => Danger::None,
+        },
+    )
+}
+
+/// The sign and the words of a number as written.
+pub(crate) fn read(check: &Elaborator<'_>, token: Token) -> (bool, Vec<u32>) {
+    luminus_syntax::number_value(check.elaboration.statement.token_text(token))
+}
+
+/// LUS2015: a literal whose fit failed (`language/values.md`, Literals).
+/// At a type of a closed sign and width the message names the type and
+/// its range; at another it is what the hole read, `failed`.
+pub(crate) fn does_not_fit(
+    check: &mut Elaborator<'_>,
+    node: Node,
+    token: Token,
+    type_: Value,
+    failed: Message,
+) -> Stop {
+    let literal = check.elaboration.statement.token_text(token).to_owned();
+    let closed = match check.numeric(type_) {
+        Ok(Numeric::Fixed {
+            signed: Some(signed),
+            bits: Some(bits),
+        }) => Some((signed, bits)),
+        _ => None,
+    };
+    let Some((signed, bits)) = closed else {
+        let type_ = crate::report::printer::printed(check, type_);
+        let (negative, words) = read(check, token);
+        if !fits_a_word(negative, &words) {
+            return check.elaboration.error(
+                Code::IntegerLiteralDoesNotFit,
+                at_node(node),
+                Message::new(
+                    "`{literal}` is no value of `{type}`: no integer type holds a number of more than 64 bits",
+                )
+                .with("literal", Named::Text(literal))
+                .with("type", Named::Text(type_)),
+            );
+        }
+        let message = failed
+            .with("literal", Named::Text(literal))
+            .with("type", Named::Text(type_))
+            .reworded(
+                "`{literal}` is no value of `{type}`: `{goal}` fails where {values}; the hypotheses read are {hypotheses}",
+            );
+        return check
+            .elaboration
+            .error(Code::IntegerLiteralDoesNotFit, at_node(node), message);
+    };
+    let power = |bits: u32| natural::shifted_left(&[1], u64::from(bits));
+    let below = |number: Vec<u32>| natural::difference(&number, &[1]).unwrap_or_default();
+    let (lowest, highest) = if signed {
+        let half = power(bits.saturating_sub(1));
+        (
+            format!("-{}", natural::to_decimal(&half)),
+            natural::to_decimal(&below(half)),
+        )
+    } else {
+        ("0".to_owned(), natural::to_decimal(&below(power(bits))))
+    };
+    let type_ = crate::report::printer::printed(check, type_);
+    check.elaboration.error(
+        Code::IntegerLiteralDoesNotFit,
+        at_node(node),
+        Message::new("`{literal}` is no value of `{type}`, whose values are {lowest} to {highest}")
+            .with("literal", Named::Text(literal))
+            .with("type", Named::Text(type_))
+            .with("lowest", Named::Text(lowest))
+            .with("highest", Named::Text(highest)),
+    )
+}
+
+/// Whether a number is a value of `u64`, or of `i64` below zero: of
+/// some integer type.
+pub(crate) fn fits_a_word(negative: bool, words: &[u32]) -> bool {
+    if negative {
+        natural::difference(words, &[1]).is_some_and(|below| natural::bits(&below) < 64)
+    } else {
+        natural::bits(words) <= 64
+    }
+}

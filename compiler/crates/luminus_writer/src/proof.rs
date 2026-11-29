@@ -88,7 +88,7 @@ pub enum ProofPart {
 }
 
 /// What a proof by cases on a value that is no variable was searched
-/// under (`luminus_checker`, `cases.rs`, `generalized`): the value the
+/// under (`luminus_checker`, `search/cases.rs`, `generalized`): the value the
 /// variable of the cases stands for, the variable that stands for the
 /// equation of the two, the hypotheses read over the variable, each a
 /// binder with its proof, and `.Reflexivity` of the value. It is written

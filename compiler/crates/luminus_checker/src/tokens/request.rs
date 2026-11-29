@@ -20,7 +20,7 @@
 //! an address, only the candidates the address chose compare the rest.
 
 use super::*;
-use crate::token_requests::{computed, headed, is_open, matching};
+use crate::asking::token_requests::{computed, headed, is_open, matching};
 
 /// A token type read at its weak head: its head, the value of the head
 /// where it is no former, and the arguments of its last call.
@@ -61,20 +61,20 @@ pub(super) fn candidates(
     check: &mut Elaborator<'_>,
     (head, function): (&Head, Option<Value>),
 ) -> Elab<(Vec<Held>, Vec<Spent>)> {
-    let tokens = crate::unify::tokens_here(check, head)?;
+    let tokens = crate::asking::unify::tokens_here(check, head)?;
     let tokens = same_head(check, function, tokens)?;
     sorted(check, tokens)
 }
 
 /// The tokens of a head in scope at the roots of the class of an
-/// address (`addresses.rs`), innermost first by root: those no use on the
+/// address (`asking/addresses.rs`), innermost first by root: those no use on the
 /// path to here spent, and those spent with where.
 pub(super) fn at_class(
     check: &mut Elaborator<'_>,
     (head, function): (&Head, Option<Value>),
     address: Value,
 ) -> Elab<(Vec<Held>, Vec<Spent>)> {
-    let key = crate::addresses::key(check, head, Some(address))?;
+    let key = crate::asking::addresses::key(check, head, Some(address))?;
     let tokens = of_class(check, key)?
         .into_iter()
         .filter(|token| &token.head == head)
@@ -84,25 +84,27 @@ pub(super) fn at_class(
 }
 
 /// The tokens in scope at the roots of the class of a key
-/// (`addresses.rs`, The class), innermost first by root: the one reader
+/// (`asking/addresses.rs`, The class), innermost first by root: the one reader
 /// of the tokens kept by the root of their address, so a name bound in
 /// front to an address, as `index` binds one, is read through its
 /// equation by whoever asks. O(the links of the class and the tokens of
 /// its roots).
 pub(super) fn of_class(
     check: &mut Elaborator<'_>,
-    key: crate::addresses::Root,
-) -> Elab<Vec<crate::unify::Token>> {
-    let roots: Vec<crate::addresses::Root> = match key {
-        crate::addresses::Root::Local(root) => crate::addresses::class(check, root)?
-            .into_iter()
-            .map(crate::addresses::Root::Local)
-            .collect(),
+    key: crate::asking::addresses::Root,
+) -> Elab<Vec<crate::asking::unify::Token>> {
+    let roots: Vec<crate::asking::addresses::Root> = match key {
+        crate::asking::addresses::Root::Local(root) => {
+            crate::asking::addresses::class(check, root)?
+                .into_iter()
+                .map(crate::asking::addresses::Root::Local)
+                .collect()
+        }
         other => vec![other],
     };
     // A token whose address starts from a part of a loop's head may be at
     // any address: `tokens_at` reads it too, and the search compares it.
-    crate::unify::tokens_at(check, &roots)
+    crate::asking::unify::tokens_at(check, &roots)
 }
 
 /// The tokens of one key whose head is the one asked: for a head that is
@@ -111,8 +113,8 @@ pub(super) fn of_class(
 fn same_head(
     check: &mut Elaborator<'_>,
     function: Option<Value>,
-    tokens: Vec<crate::unify::Token>,
-) -> Elab<Vec<crate::unify::Token>> {
+    tokens: Vec<crate::asking::unify::Token>,
+) -> Elab<Vec<crate::asking::unify::Token>> {
     let Some(function) = function else {
         return Ok(tokens);
     };
@@ -132,7 +134,7 @@ fn same_head(
 /// spent, and those spent with where.
 pub(super) fn sorted(
     check: &mut Elaborator<'_>,
-    tokens: Vec<crate::unify::Token>,
+    tokens: Vec<crate::asking::unify::Token>,
 ) -> Elab<(Vec<Held>, Vec<Spent>)> {
     let (mut live, mut spent) = (Vec::new(), Vec::new());
     let mut by_path = Vec::new();
@@ -144,9 +146,9 @@ pub(super) fn sorted(
         }
         // A lambda uses no token of the scope around it: it would capture
         // it (`language/syntax.md`, Lambdas). Its environment reads one
-        // (`environment.rs`).
+        // (`walk/environment.rs`).
         if check.made_outside_lambda(token.local)
-            && !crate::in_front::offers(check, token.local, &token.path)
+            && !crate::tokens::in_front::offers(check, token.local, &token.path)
         {
             continue;
         }
@@ -162,9 +164,9 @@ pub(super) fn sorted(
         }
         // A field of a record a statement opened is the name the
         // statement gave it, used by that name or by the path.
-        if let Some(field) = crate::unify::named_field(check, token.local, &token.path)? {
+        if let Some(field) = crate::asking::unify::named_field(check, token.local, &token.path)? {
             if let Some(place) =
-                crate::tokens::index::spent_through_field(check, token.local, &token.path)
+                crate::state::path_index::spent_through_field(check, token.local, &token.path)
             {
                 by_path.push((field, place));
             }
@@ -172,7 +174,8 @@ pub(super) fn sorted(
         }
         // A record opened into names that its value does not name is
         // read through those names.
-        if !token.path.is_empty() && crate::tokens::index::opened_into_names(check, token.local) {
+        if !token.path.is_empty() && crate::state::path_index::opened_into_names(check, token.local)
+        {
             continue;
         }
         let held = Held {
@@ -180,7 +183,7 @@ pub(super) fn sorted(
             path: token.path,
             type_: token.type_,
         };
-        match crate::unify::spent_whole(check, held.local, &held.path, held.type_)? {
+        match crate::asking::unify::spent_whole(check, held.local, &held.path, held.type_)? {
             Some(place) => spent.push((held, place)),
             None => live.push(held),
         }
@@ -191,7 +194,7 @@ pub(super) fn sorted(
             .iter()
             .position(|held| held.local == field && held.path.is_empty())
         {
-            spent.push((live.remove(at), crate::names::Place::of_spot(place)));
+            spent.push((live.remove(at), crate::source::names::Place::of_spot(place)));
         }
     }
     Ok((live, spent))
@@ -219,7 +222,11 @@ pub(super) fn by_arguments(
     if fitting.is_empty()
         && let Some(not_held) = not_held
     {
-        return Err(crate::log_entries::not_held(check, at_node(node), not_held));
+        return Err(crate::asking::log_entries::not_held(
+            check,
+            at_node(node),
+            not_held,
+        ));
     }
     // Where the address is open, the candidates that answer are the
     // pieces of one token only where they stand at one address: tokens at
@@ -276,7 +283,7 @@ pub(super) fn by_arguments(
 pub(super) struct Fit {
     pub(super) held: Held,
     pub(super) proved: Vec<usize>,
-    pub(super) logged: Vec<(usize, Value, Value, crate::log_entries::Taken)>,
+    pub(super) logged: Vec<(usize, Value, Value, crate::asking::log_entries::Taken)>,
 }
 
 /// A candidate's index at a log, and the start the request asks it to
@@ -309,7 +316,7 @@ pub(super) fn answering(
         // argument open, which a log may answer.
         let logs = match fixed.iter().all(|fixed| *fixed) {
             true => Vec::new(),
-            false => crate::log_entries::logs_of(check, held.type_)?,
+            false => crate::asking::log_entries::logs_of(check, held.type_)?,
         };
         for (position, &argument) in asked.arguments.iter().enumerate() {
             // The part chooses no candidate: a token is taken by part.
@@ -319,8 +326,13 @@ pub(super) fn answering(
             let theirs = argument_of(check, held.type_, position)?;
             if !fixed[position] {
                 if let Some(log) = logs.iter().find(|log| log.position == position) {
-                    use crate::log_entries::Answers;
-                    match crate::log_entries::answers(check, log, (argument, theirs), &mut bound)? {
+                    use crate::asking::log_entries::Answers;
+                    match crate::asking::log_entries::answers(
+                        check,
+                        log,
+                        (argument, theirs),
+                        &mut bound,
+                    )? {
                         Answers::Apart => continue 'candidates,
                         Answers::NotHeld(start) => {
                             held_not = Some((theirs, start));
@@ -411,7 +423,7 @@ pub(super) fn same_argument(
     asked: Value,
     apart: bool,
 ) -> Elab<Same> {
-    crate::heads::where_it_stands(check, |check| {
+    crate::asking::heads::where_it_stands(check, |check| {
         compared_same(check, node, of, theirs, asked, (apart, true))
     })
 }
@@ -436,7 +448,7 @@ fn compared_same(
     // begins, has no proof there: refused here, where it is asked, and
     // not answered as not proved.
     if in_front && super::names_given_last(check, asked)? {
-        return Err(super::report::no_room(check, node));
+        return Err(crate::tokens::errors::no_room(check, node));
     }
     // Two closed values that compute to a form, as two literals, are
     // values: conversion has told them apart, and no hypothesis, nor a
@@ -464,7 +476,7 @@ pub(crate) fn same_part(
 ) -> Elab<bool> {
     match compared_same(check, node, of, one, other, (false, false))? {
         Same::Converts | Same::Proved(_) => Ok(true),
-        // A comparison that waits fails: the part opens (`heads.rs`).
+        // A comparison that waits fails: the part opens (`asking/heads.rs`).
         Same::Apart | Same::Doubt(_) | Same::Waits(_) => Ok(false),
         Same::Stopped(spent) => Err(budget(check, node, spent)),
     }
@@ -479,8 +491,11 @@ fn decided(
     asked: Value,
     apart: bool,
 ) -> Elab<Same> {
-    let Some(goal) =
-        crate::library::equation_goal(check, crate::elaboration::node(node), [of, theirs, asked])?
+    let Some(goal) = crate::asking::library::equation_goal(
+        check,
+        crate::state::elaboration::node(node),
+        [of, theirs, asked],
+    )?
     else {
         return Ok(Same::Doubt(
             "the two are not of one type, and no equation of them can be stated".to_string(),
@@ -496,7 +511,7 @@ fn decided(
     if !apart {
         return Ok(Same::Doubt(why));
     }
-    let Some(not) = crate::library::library_value(check, Role::Not, &[goal])? else {
+    let Some(not) = crate::asking::library::library_value(check, Role::Not, &[goal])? else {
         return Ok(Same::Doubt(why));
     };
     Ok(match prove(check, node, not)? {
@@ -521,12 +536,12 @@ pub(crate) enum Proved {
 /// Decides a goal quietly, from the hypotheses where the search stands:
 /// its proof, or what was found against it.
 pub(crate) fn prove(check: &mut Elaborator<'_>, node: Node, goal: Value) -> Elab<Proved> {
-    use crate::deciders::Quietly;
-    let values = |check: &mut Elaborator<'_>, refutation: crate::deciders::Refutation| {
+    use crate::search::deciders::Quietly;
+    let values = |check: &mut Elaborator<'_>, refutation: crate::search::deciders::Refutation| {
         refutation.values(check)
     };
     Ok(
-        match crate::deciders::quietly(check, goal, Some(at_node(node)), None, values)? {
+        match crate::search::deciders::quietly(check, goal, Some(at_node(node)), None, values)? {
             Quietly::Proved(proof) => Proved::Yes(proof),
             Quietly::Stopped(budget) => Proved::Stopped(budget),
             Quietly::Refuted(values) => Proved::No(values),

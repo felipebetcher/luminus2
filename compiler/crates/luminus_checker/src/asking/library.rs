@@ -1,0 +1,243 @@
+//! A member of the library read and applied by its role: its value
+//! applied to values (`library_value`, `library`, `role_value`), a role
+//! read in scope (`role_in_scope`) and LUS1004 where the run plays none
+//! (`missing`); the types the search writes of them, an array and its
+//! length (`array_type`, `natural_value`, `bytes_count`,
+//! `natural_expected`), an equation (`equation_goal`, `equal_of_role`);
+//! and the call of the member that plays a role, read through bindings,
+//! rigid or waiting (`library_call`).
+//!
+//! Time: one lookup of the role and one application of the rules for
+//! each value.
+
+use crate::source::names::At;
+use crate::source::role_table::Role;
+use crate::state::elaboration::{Elab, Elaborator, Stop, node as at_node};
+use crate::state::roles::{played_call, role_mention};
+use crate::walk::arrays::ArrayType;
+use luminus_diagnostics::{Code, Message, Value as Named};
+use luminus_rules::terms::{Known, Table};
+use luminus_rules::{Expected, Fresh, Refusal, Typed, Value, Wrong};
+use luminus_syntax::Node;
+
+/// A member of the library applied, as a value; none where the run has
+/// no such member before the statement in work.
+pub(crate) fn library_value(
+    check: &mut Elaborator<'_>,
+    name: Role,
+    arguments: &[Value],
+) -> Elab<Option<Value>> {
+    let Some((block, member)) = check.elaboration.role(name) else {
+        return Ok(None);
+    };
+    let target = check.check.import(block, member);
+    Ok(Some(
+        crate::asking::unify::applied(check, luminus_rules::Callee::Member(target), arguments)?.0,
+    ))
+}
+
+/// A name of the library that a form of the language stands for, with
+/// its type: LUS1004, naming the form, where the run has none.
+pub(crate) fn library(
+    check: &mut Elaborator<'_>,
+    node: Node,
+    name: Role,
+    form: &'static str,
+) -> Elab<Typed> {
+    match role_mention(check, name)? {
+        Some(found) => Ok(found),
+        None => Err(missing(check, node, name, form)),
+    }
+}
+
+/// What is said where a form reads a role that no declaration of the run
+/// plays, or none the file sees (LUS1004, `language/library.md`, Roles).
+pub(crate) fn missing(
+    check: &mut Elaborator<'_>,
+    node: Node,
+    name: Role,
+    form: &'static str,
+) -> Stop {
+    check.elaboration.error_found_by(
+        Code::UnknownName,
+        "library.md#roles",
+        at_node(node),
+        Message::new("{form} reads the role `{name}`, which no declaration of this run plays")
+            .with("form", Named::Text(form.to_owned()))
+            .with("name", Named::Text(name.name().to_owned())),
+    )
+}
+
+/// Whether a role is played where the walk stands, writing nothing
+/// (`state/roles.rs`).
+pub(crate) fn role_in_scope(check: &mut Elaborator<'_>, role: Role) -> bool {
+    let run = &mut check.elaboration;
+    run.role_in_work(role).is_some() || run.role(role).is_some()
+}
+
+/// The member that plays a role, as a value: its mention a part walked
+/// for its value alone and given up (`Elaborator::computed_value`). A
+/// mention left to no rule is read where the walk stood, and a member
+/// that is erased, as `Equal`, would be one used where code runs.
+pub(crate) fn role_value(check: &mut Elaborator<'_>, role: Role) -> Elab<Option<Value>> {
+    if !role_in_scope(check, role) {
+        return Ok(None);
+    }
+    let value = check.computed_value(|check| {
+        role_mention(check, role)?.ok_or_else(|| Stop::from(luminus_rules::Wrong::Malformed))
+    })?;
+    Ok(Some(value))
+}
+
+/// The role `Equal` at a type and two sides; LUS1004 where the run does
+/// not play it with `Unit` and `Empty`.
+pub(crate) fn equal_of_role(check: &mut Elaborator<'_>, at: At, sides: [Value; 3]) -> Elab<Value> {
+    let equal = match role_value(check, Role::Equal)? {
+        Some(former) => Some(
+            crate::asking::unify::applied(check, luminus_rules::Callee::Value(former), &sides)?.0,
+        ),
+        None => None,
+    };
+    equal.ok_or_else(|| {
+        check.elaboration.error_found_by(
+            Code::UnknownName,
+            "library.md#roles",
+            at,
+            Message::new(
+                "the checker states an `Equal` here, which reads the roles `Equal`, `Unit` and `Empty`, and this run does not play them all",
+            ),
+        )
+    })
+}
+
+/// The array a type is, or none.
+pub(crate) fn array_type(check: &mut Elaborator<'_>, type_: Value) -> Elab<Option<ArrayType>> {
+    let Some((
+        Known::Former {
+            table: Some(Table::Array),
+            ..
+        },
+        arguments,
+    )) = check.known_applied(type_)?
+    else {
+        return Ok(None);
+    };
+    let [held, length] = arguments[..] else {
+        return Ok(None);
+    };
+    Ok(Some(ArrayType {
+        type_: check.weak_head(type_)?,
+        held,
+        length,
+    }))
+}
+
+/// The count of an `Array(Byte, n)`, raw memory (`language/memory.md`,
+/// Bytes); none for any other type. `Array` and `Byte` are read by the
+/// former each is to the backend's table, which their roles state.
+pub(crate) fn bytes_count(check: &mut Elaborator<'_>, type_: Value) -> Elab<Option<Value>> {
+    let Some(array) = array_type(check, type_)? else {
+        return Ok(None);
+    };
+    Ok(match check.known_applied(array.held)? {
+        Some((
+            Known::Former {
+                table: Some(Table::Byte),
+                ..
+            },
+            _,
+        )) => Some(array.length),
+        _ => None,
+    })
+}
+
+/// The `Natural` asked of a length.
+pub(crate) fn natural_expected(check: &mut Elaborator<'_>, node: Node) -> Elab<Expected> {
+    let natural = crate::asking::library::library(check, node, Role::Natural, "an array")?;
+    Ok(check.as_expected(&natural)?)
+}
+
+/// A closed `Natural` as a value.
+pub(crate) fn natural_value(check: &mut Elaborator<'_>, node: Node, words: &[u32]) -> Elab<Value> {
+    let expected = natural_expected(check, node)?;
+    let words = words.to_vec();
+    let number = luminus_rules::Typing::part_apart(check, move |check| {
+        Ok::<_, Stop>(check.number(Fresh::NEW, expected, false, &words)?)
+    })?;
+    Ok(check.value(&number)?)
+}
+
+/// The goal `Equal(of, one, other)`, where both sides are of the type
+/// `of`: none where the type of a side is another as it stands, levels
+/// aside, as the search reads an equation, or where the goal does not
+/// type (`Check::applied`). An `Equal` is stated only at a type both
+/// sides have; the rules type a proof of one at its goal, so a side of
+/// another type makes a proof it refuses. O(two comparisons).
+pub(crate) fn equation_goal(
+    check: &mut Elaborator<'_>,
+    at: crate::source::names::At,
+    [of, one, other]: [Value; 3],
+) -> Elab<Option<Value>> {
+    for side in [one, other] {
+        if let Some(type_) = check.type_of_value(side)?
+            && !check.converts_levels_aside(type_, of)?
+        {
+            return Ok(None);
+        }
+    }
+    match equal_of_role(check, at, [of, one, other]) {
+        Ok(goal) => Ok(Some(goal)),
+        Err(Stop::Refusal(
+            Refusal::Wrong(Wrong::Unfitted | Wrong::Level) | Refusal::Differs(Wrong::Unfitted, _),
+        )) => Ok(None),
+        Err(stop) => Err(stop),
+    }
+}
+
+/// The arguments of a value that is a call of the member that plays one
+/// of `roles`, read where `stands` says (`asking/shapes.rs`): through its
+/// bindings, as every reader that steps a value is
+/// (`Check::read_through`), where a call of a declared member is rigid
+/// and a call of a definition waits, and both are read. A reader of a
+/// former's role through a definition that names it gives the weak head.
+/// None for any other value. The one reader of whether a value is a call
+/// of a role's member (`luminus_cli/tests/structure.rs`, `DECIDERS`).
+/// O(the bindings on the way and the roles).
+pub(crate) fn library_call(
+    check: &mut Elaborator<'_>,
+    stands: crate::asking::shapes::Stands,
+    value: Value,
+    roles: &[Role],
+) -> Elab<Option<Vec<Value>>> {
+    let read = |check: &mut Elaborator<'_>| {
+        let through = check.read_through(value)?;
+        played_call(check, through, roles)
+    };
+    match stands {
+        crate::asking::shapes::Stands::AsItStands => read(check),
+        crate::asking::shapes::Stands::WhereTheStepStands => {
+            crate::asking::heads::where_it_stands(check, read)
+        }
+    }
+}
+
+/// `Array(Byte, count)`.
+pub(crate) fn bytes_type(check: &mut Elaborator<'_>, count: Value) -> Elab<Value> {
+    let byte = crate::asking::library::library_value(check, Role::Byte, &[])?
+        .ok_or(luminus_rules::Wrong::Malformed)?;
+    crate::asking::library::library_value(check, Role::Array, &[byte, count])?
+        .ok_or_else(|| luminus_rules::Wrong::Malformed.into())
+}
+
+/// `[.Uninitialized; count]`, the cells of an empty array of `element`.
+pub(crate) fn empty_cells(check: &mut Elaborator<'_>, element: Value, count: Value) -> Elab<Value> {
+    let content = crate::asking::library::library_value(check, Role::Content, &[element])?
+        .ok_or(luminus_rules::Wrong::Malformed)?;
+    let Some(empty) =
+        crate::asking::unify::constructor_fields(check, content, 0, &[])?.and_then(|at| at.value)
+    else {
+        return Err(luminus_rules::Wrong::Malformed.into());
+    };
+    crate::asking::library::library_value(check, Role::Replicate, &[content, count, empty])?
+        .ok_or_else(|| luminus_rules::Wrong::Malformed.into())
+}

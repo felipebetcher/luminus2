@@ -85,7 +85,7 @@ pub enum Restricts {
     Deeper,
     /// It escapes: the unknown solved is one whose solution may hold no
     /// unknown made after it, as a part of a loop's head
-    /// (`luminus_checker`, `heads.rs`).
+    /// (`luminus_checker`, `asking/heads.rs`).
     Nothing,
 }
 

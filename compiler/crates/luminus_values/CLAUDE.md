@@ -189,11 +189,11 @@ listed beside it in its header, but `evaluate.rs` and the reading
   of `Operation` (`luminus_terms`), its operands in `computed_operands`,
   its equations in `stated_computed` (`luminus_rules`, `known.rs`), its step in
   `operate`, and its role in `state_role` (`luminus_checker`,
-  `definition.rs`).
+  `walk/definition.rs`).
 - `enumerations.rs` is the types of the library whose constructors no
   shape tells apart and a rule reads by their place: `Sign`, `Width`,
   `Precision`, `Bool`, the `Integer` and `Result`, each an enum of one
   table that numbers and names them, which every rule reads through. The
   role of each type checks the library lists those names in that order
-  (`luminus_checker`, `roles.rs`, `constructor_names`), and the
+  (`luminus_checker`, `state/roles.rs`, `constructor_names`), and the
   structure test that each table is checked there.

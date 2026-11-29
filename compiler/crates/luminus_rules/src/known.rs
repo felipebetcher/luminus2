@@ -225,7 +225,7 @@ impl<'s> Check<'s> {
     /// Whether a member is `Fractional(Token)`: a `type` of one parameter,
     /// a family of tokens over one binder of the known `Part`. What its
     /// fields are, `split` and `join`, its role's type says where it is
-    /// declared (`luminus_checker`, `role_table.rs`). O(1).
+    /// declared (`luminus_checker`, `source/role_table.rs`). O(1).
     fn is_fractional(&mut self, global: Global) -> Rule<bool> {
         let Some((type_, 1)) = self.former_type(global)? else {
             return Ok(false);

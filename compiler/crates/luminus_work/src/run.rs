@@ -373,10 +373,10 @@ pub struct Limits {
     /// The merges the closure of decided equality makes for one goal
     /// (`luminus_decide`, `closure.rs`), and the instances of the rules
     /// with a condition one search of it tries (`luminus_checker`,
-    /// `conditional.rs`).
+    /// `search/conditional.rs`).
     pub merges: u64,
     /// The branches a proof by cases of decided equality makes for one
-    /// goal, at every depth (`luminus_checker`, `equality.rs`).
+    /// goal, at every depth (`luminus_checker`, `search/equality.rs`).
     pub splits: u32,
     /// How the check runs. It is no bound: no answer depends on it.
     pub tuning: Tuning,

@@ -4122,7 +4122,7 @@ impl<'s> Converting<'s> {
     /// again while that is a function; any other value at its weak head.
     /// So a trait at `function (part: Part) { Access(at, content, part =
     /// part) }` is at the former `Access` (`luminus_checker`,
-    /// `instances.rs`, `slot_of`). O(the binders) beside the evaluation.
+    /// `asking/instances.rs`, `slot_of`). O(the binders) beside the evaluation.
     ///
     /// # Errors
     ///

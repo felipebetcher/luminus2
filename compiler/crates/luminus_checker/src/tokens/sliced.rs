@@ -17,7 +17,7 @@
 //! **The mend** (`mended`). The tokens below the address asked, each
 //! inside it, are all taken in order of address, each by its window, its
 //! last step below the steps it shares with the address asked, read as
-//! one step (`addresses.rs`, `read`), the windows chained from the first
+//! one step (`asking/addresses.rs`, `read`), the windows chained from the first
 //! cell asked, a start that converts before one decided arithmetic
 //! proves, and the end asked once no piece is left: so a scope that
 //! contradicts, where every goal is proved, takes the moves any other
@@ -49,7 +49,7 @@
 //! pieces.
 
 use super::*;
-use crate::addresses::Step;
+use crate::asking::addresses::Step;
 
 /// An access to an array read off its type: the element, the count, the
 /// address, the content (none where it is `.Uninitialized`) and the part.
@@ -65,12 +65,12 @@ fn array(check: &mut Elaborator<'_>, held: &Held) -> Elab<Option<Array>> {
     let Some([of, at, content, part]) = check.access_parts(held.type_)? else {
         return Ok(None);
     };
-    let Some(shape) = crate::library::array_type(check, of)? else {
+    let Some(shape) = crate::asking::library::array_type(check, of)? else {
         return Ok(None);
     };
-    let cells = match crate::heads::content_value(
+    let cells = match crate::asking::heads::content_value(
         check,
-        crate::shapes::Stands::WhereTheStepStands,
+        crate::asking::shapes::Stands::WhereTheStepStands,
         content,
     )? {
         Some(cells) => cells,
@@ -103,7 +103,10 @@ pub(super) fn cut_by(
     // A cell is the range of one cell at its index, then that cell.
     let (from, count) = match step {
         Step::Range { from, count } => (from, count),
-        Step::Cell(index) => (index, crate::library::natural_value(check, node, &[1])?),
+        Step::Cell(index) => (
+            index,
+            crate::asking::library::natural_value(check, node, &[1])?,
+        ),
         Step::Field(_) | Step::View(_) | Step::Retype(_) => return Ok(None),
     };
     let mut held = held;
@@ -128,7 +131,7 @@ pub(super) fn cut_by(
 }
 
 fn is_zero(check: &mut Elaborator<'_>, node: Node, number: Value) -> Elab<bool> {
-    let zero = crate::library::natural_value(check, node, &[])?;
+    let zero = crate::asking::library::natural_value(check, node, &[])?;
     check.converts_as_it_stands(number, zero)
 }
 
@@ -250,22 +253,22 @@ fn windows_mended(
     check: &mut Elaborator<'_>,
     node: Node,
     (former, at): (&Head, usize),
-    shared: &crate::addresses::Address,
+    shared: &crate::asking::addresses::Address,
     below: Vec<Held>,
 ) -> Elab<Vec<Held>> {
     let depth = shared.steps.len() + 1;
     let mut pieces = Vec::with_capacity(below.len());
-    let mut windows: Vec<crate::addresses::Address> = Vec::new();
+    let mut windows: Vec<crate::asking::addresses::Address> = Vec::new();
     for held in below {
         let address = argument_of(check, held.type_, at)?;
-        let read = crate::addresses::read(check, address)?;
+        let read = crate::asking::addresses::read(check, address)?;
         if read.steps.len() <= depth
             || !matches!(read.steps[depth - 1], Step::Cell(_) | Step::Range { .. })
         {
             pieces.push(held);
             continue;
         }
-        let window = crate::addresses::Address {
+        let window = crate::asking::addresses::Address {
             root: read.root,
             steps: read.steps[..depth].to_vec(),
             retyped_twice: read.retyped_twice,
@@ -273,8 +276,8 @@ fn windows_mended(
         let mut seen = false;
         for other in &windows {
             if matches!(
-                crate::addresses::relation(check, node, other, &window)?,
-                crate::addresses::Relation::Same
+                crate::asking::addresses::relation(check, node, other, &window)?,
+                crate::asking::addresses::Relation::Same
             ) {
                 seen = true;
                 break;
@@ -294,7 +297,7 @@ fn windows_mended(
 /// The access to the array at the address asked mended from the tokens
 /// below it that tile it, in order of address (`language/memory.md`, At
 /// an index). Each token's window is its last step below the steps it
-/// shares with the address asked, read as one step (`addresses.rs`,
+/// shares with the address asked, read as one step (`asking/addresses.rs`,
 /// `read`); the windows are chained from the first cell asked, each where
 /// the one before ends, by conversion and then decided arithmetic. The
 /// content is the one asked, or the one the pieces were cut from with
@@ -323,7 +326,7 @@ pub(super) fn mended(
     node: Node,
     (asked, content): (&Asked, Option<Value>),
     at: usize,
-    target: &crate::addresses::Address,
+    target: &crate::asking::addresses::Address,
     below: Vec<Held>,
 ) -> Elab<Option<Held>> {
     let Some(part_position) = asked.roles.part else {
@@ -335,7 +338,7 @@ pub(super) fn mended(
     let Some(pointed) = pointed(check, asked)? else {
         return Ok(None);
     };
-    let Some(shape) = crate::library::array_type(check, pointed)? else {
+    let Some(shape) = crate::asking::library::array_type(check, pointed)? else {
         return Ok(None);
     };
     let (element, count) = (shape.held, shape.length);
@@ -347,7 +350,7 @@ pub(super) fn mended(
         Some((&Step::Range { from, .. }, shared)) => (shared.to_vec(), from),
         _ => (target.steps.clone(), zero),
     };
-    let shared = crate::addresses::Address {
+    let shared = crate::asking::addresses::Address {
         root: target.root,
         steps: shared,
         retyped_twice: target.retyped_twice,
@@ -357,18 +360,18 @@ pub(super) fn mended(
     let mut part = None;
     for held in below {
         let address = argument_of(check, held.type_, at)?;
-        let read = crate::addresses::read(check, address)?;
+        let read = crate::asking::addresses::read(check, address)?;
         let Some((&last, steps)) = read.steps.split_last() else {
             continue;
         };
-        let theirs = crate::addresses::Address {
+        let theirs = crate::asking::addresses::Address {
             root: read.root,
             steps: steps.to_vec(),
             retyped_twice: read.retyped_twice,
         };
         if !matches!(
-            crate::addresses::relation(check, node, &shared, &theirs)?,
-            crate::addresses::Relation::Same
+            crate::asking::addresses::relation(check, node, &shared, &theirs)?,
+            crate::asking::addresses::Relation::Same
         ) {
             continue;
         }
@@ -400,7 +403,7 @@ pub(super) fn mended(
     // arithmetic proves there, and the end is asked once none is left. So
     // a scope that contradicts, where every goal is proved, takes the
     // moves a scope that does not would.
-    let end = crate::addresses::sum(check, first, count)?;
+    let end = crate::asking::addresses::sum(check, first, count)?;
     let mut order = Vec::with_capacity(pieces.len());
     let mut position = first;
     while !pieces.is_empty() {
@@ -413,7 +416,7 @@ pub(super) fn mended(
         }
         if next.is_none() {
             for (index, piece) in pieces.iter().enumerate() {
-                if crate::addresses::same_number(check, node, piece.start, position)? {
+                if crate::asking::addresses::same_number(check, node, piece.start, position)? {
                     next = Some(index);
                     break;
                 }
@@ -423,11 +426,11 @@ pub(super) fn mended(
             return Ok(None);
         };
         let mut piece = pieces.swap_remove(next);
-        position = crate::addresses::sum(check, position, piece.count)?;
-        piece.start = crate::addresses::difference(check, node, piece.start, first)?;
+        position = crate::asking::addresses::sum(check, position, piece.count)?;
+        piece.start = crate::asking::addresses::difference(check, node, piece.start, first)?;
         order.push(piece);
     }
-    if !crate::addresses::same_number(check, node, position, end)? {
+    if !crate::asking::addresses::same_number(check, node, position, end)? {
         return Ok(None);
     }
     if order.is_empty() {
@@ -436,15 +439,17 @@ pub(super) fn mended(
     // The content mended; an access asked `.Uninitialized` is mended to
     // its cells each `.Uninitialized`, then gathered.
     let asked_cells = match content {
-        Some(content) => {
-            crate::heads::content_value(check, crate::shapes::Stands::WhereTheStepStands, content)?
-        }
+        Some(content) => crate::asking::heads::content_value(
+            check,
+            crate::asking::shapes::Stands::WhereTheStepStands,
+            content,
+        )?,
         None => None,
     };
     let (content, gathered) = match asked_cells {
         Some(Some(cells)) => (cells, false),
         Some(None) => {
-            let empty = crate::pieces::content(check, element, None)?;
+            let empty = crate::tokens::pieces::content(check, element, None)?;
             (lists.replicate(check, count, empty)?, true)
         }
         None => (content_mended(check, &lists, &order)?, false),
@@ -580,16 +585,16 @@ fn content_mended(check: &mut Elaborator<'_>, lists: &Lists, order: &[Piece]) ->
         contents.push(
             match (
                 piece.cell,
-                crate::heads::content_value(
+                crate::asking::heads::content_value(
                     check,
-                    crate::shapes::Stands::WhereTheStepStands,
+                    crate::asking::shapes::Stands::WhereTheStepStands,
                     content,
                 )?,
             ) {
                 (true, _) => Some(content),
                 (false, Some(Some(cells))) => Some(cells),
                 (false, Some(None)) => {
-                    let empty = crate::pieces::content(check, lists.element, None)?;
+                    let empty = crate::tokens::pieces::content(check, lists.element, None)?;
                     Some(lists.replicate(check, piece.count, empty)?)
                 }
                 (false, None) => None,
@@ -602,16 +607,16 @@ fn content_mended(check: &mut Elaborator<'_>, lists: &Lists, order: &[Piece]) ->
     for content in contents.iter().flatten() {
         let mut at = *content;
         loop {
-            let inner = if let Some(call) = crate::library::library_call(
+            let inner = if let Some(call) = crate::asking::library::library_call(
                 check,
-                crate::shapes::Stands::WhereTheStepStands,
+                crate::asking::shapes::Stands::WhereTheStepStands,
                 at,
                 &[Role::Take, Role::Drop],
             )? {
                 call.get(2).copied()
-            } else if let Some(call) = crate::library::library_call(
+            } else if let Some(call) = crate::asking::library::library_call(
                 check,
-                crate::shapes::Stands::WhereTheStepStands,
+                crate::asking::shapes::Stands::WhereTheStepStands,
                 at,
                 &[Role::ContentAt],
             )? {
@@ -643,7 +648,7 @@ fn content_mended(check: &mut Elaborator<'_>, lists: &Lists, order: &[Piece]) ->
                 true => lists.update(check, mended, piece.start, content)?,
                 false => {
                     let before = lists.take(check, piece.start, mended)?;
-                    let end = crate::addresses::sum(check, piece.start, piece.count)?;
+                    let end = crate::asking::addresses::sum(check, piece.start, piece.count)?;
                     let after = lists.drop(check, end, mended)?;
                     let tail = lists.append(check, content, after)?;
                     lists.append(check, before, tail)?
@@ -732,8 +737,8 @@ struct Lists {
 impl Lists {
     fn new(check: &mut Elaborator<'_>, node: Node, element: Value) -> Elab<Self> {
         let content = library(check, Role::Content, &[element])?;
-        let zero = crate::library::natural_value(check, node, &[])?;
-        let one = crate::library::natural_value(check, node, &[1])?;
+        let zero = crate::asking::library::natural_value(check, node, &[])?;
+        let one = crate::asking::library::natural_value(check, node, &[1])?;
         Ok(Self {
             element,
             content,
@@ -793,7 +798,7 @@ impl Lists {
 }
 
 fn library(check: &mut Elaborator<'_>, role: Role, arguments: &[Value]) -> Elab<Value> {
-    crate::library::library_value(check, role, arguments)?
+    crate::asking::library::library_value(check, role, arguments)?
         .ok_or_else(|| luminus_rules::Wrong::Malformed.into())
 }
 
@@ -817,12 +822,13 @@ pub(super) fn forgotten_at(
         return Ok(None);
     };
     let lists = Lists::new(check, node, array.element)?;
-    let empty = crate::pieces::content(check, array.element, None)?;
+    let empty = crate::tokens::pieces::content(check, array.element, None)?;
     // Where the cell is proved empty, nothing is forgotten.
     let there = lists.content_at(check, cells, index)?;
     let content = library(check, Role::Content, &[array.element])?;
-    let at_node = crate::elaboration::node(node);
-    if let Some(goal) = crate::library::equation_goal(check, at_node, [content, there, empty])?
+    let at_node = crate::state::elaboration::node(node);
+    if let Some(goal) =
+        crate::asking::library::equation_goal(check, at_node, [content, there, empty])?
         && let Proved::Yes(_) = prove(check, node, goal)?
     {
         return Ok(Some(held));
@@ -860,50 +866,50 @@ pub(super) fn inside(
     at: usize,
     held: Held,
 ) -> Elab<Option<Result<Held, String>>> {
-    use crate::addresses::proved_order;
+    use crate::asking::addresses::proved_order;
     let Some(pointed) = pointed(check, asked)? else {
         return Ok(None);
     };
-    let Some(shape) = crate::library::array_type(check, pointed)? else {
+    let Some(shape) = crate::asking::library::array_type(check, pointed)? else {
         return Ok(None);
     };
-    let target = crate::addresses::read(check, asked.arguments[at])?;
-    let zero = crate::library::natural_value(check, node, &[])?;
+    let target = crate::asking::addresses::read(check, asked.arguments[at])?;
+    let zero = crate::asking::library::natural_value(check, node, &[])?;
     let (shared, first) = match target.steps.split_last() {
         Some((&Step::Range { from, .. }, shared)) => (shared.to_vec(), from),
         _ => (target.steps.clone(), zero),
     };
-    let end = crate::addresses::sum(check, first, shape.length)?;
+    let end = crate::asking::addresses::sum(check, first, shape.length)?;
     let theirs = argument_of(check, held.type_, at)?;
-    let read = crate::addresses::read(check, theirs)?;
+    let read = crate::asking::addresses::read(check, theirs)?;
     let Some((&Step::Range { from: start, count }, steps)) = read.steps.split_last() else {
         return Ok(None);
     };
     let (asked_shared, their_shared) = (
-        crate::addresses::Address {
+        crate::asking::addresses::Address {
             root: target.root,
             steps: shared,
             retyped_twice: target.retyped_twice,
         },
-        crate::addresses::Address {
+        crate::asking::addresses::Address {
             root: read.root,
             steps: steps.to_vec(),
             retyped_twice: read.retyped_twice,
         },
     );
     if !matches!(
-        crate::addresses::relation(check, node, &asked_shared, &their_shared)?,
-        crate::addresses::Relation::Same
+        crate::asking::addresses::relation(check, node, &asked_shared, &their_shared)?,
+        crate::asking::addresses::Relation::Same
     ) {
         return Ok(None);
     }
-    let finish = crate::addresses::sum(check, start, count)?;
+    let finish = crate::asking::addresses::sum(check, start, count)?;
     // Where the piece inside starts, and how far into the token.
     let (from, low) = match proved_order(check, node, (first, start), false)? {
         Ok(()) => (zero, start),
         Err(why) => match proved_order(check, node, (start, first), true)? {
             Ok(()) => (
-                crate::addresses::difference(check, node, first, start)?,
+                crate::asking::addresses::difference(check, node, first, start)?,
                 first,
             ),
             Err(_) => return Ok(Some(Err(why))),
@@ -912,12 +918,12 @@ pub(super) fn inside(
     // Where it ends: the token's own end, the cells left past the start
     // as the cut writes them, or the end asked.
     let cells = match proved_order(check, node, (finish, end), false)? {
-        Ok(()) => match crate::addresses::is_zero(check, from)? {
+        Ok(()) => match crate::asking::addresses::is_zero(check, from)? {
             true => count,
             false => library(check, Role::TruncatedDifference, &[count, from])?,
         },
         Err(why) => match proved_order(check, node, (end, finish), true)? {
-            Ok(()) => crate::addresses::difference(check, node, end, low)?,
+            Ok(()) => crate::asking::addresses::difference(check, node, end, low)?,
             Err(_) => return Ok(Some(Err(why))),
         },
     };

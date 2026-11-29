@@ -60,7 +60,7 @@ impl<'s> Converting<'s> {
     /// cell there at another type. None for any other value, which is a
     /// root.
     /// Whoever reads an address by its steps reads it here: the search
-    /// (`luminus_checker`, `addresses.rs`) and the rules of a cell.
+    /// (`luminus_checker`, `asking/addresses.rs`) and the rules of a cell.
     /// O(1) beside reading the value through.
     ///
     /// # Errors

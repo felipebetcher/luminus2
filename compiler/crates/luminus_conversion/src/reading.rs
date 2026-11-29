@@ -794,7 +794,7 @@ impl<'s> Converting<'s> {
     /// alone answers, at the sort of its type, so what a term is to the
     /// arithmetic is said in this module alone. Decided equality shares
     /// such a node with the arithmetic, as it does an atom the arithmetic
-    /// read (`luminus_checker`, `equality.rs`, the shared terms of
+    /// read (`luminus_checker`, `search/equality.rs`, the shared terms of
     /// Nelson and Oppen). No for a value of a type that is no number, and
     /// for one that meets an unknown. O(what the reading reads of it).
     ///

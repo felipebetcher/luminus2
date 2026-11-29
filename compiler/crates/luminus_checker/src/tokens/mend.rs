@@ -21,7 +21,7 @@ pub(super) fn mended_at(
     check: &mut Elaborator<'_>,
     node: Node,
     (asked, former): (Option<Value>, &Head),
-    target: &crate::addresses::Address,
+    target: &crate::asking::addresses::Address,
 ) -> Elab<Option<Held>> {
     let Some(head) = role_head(check, Role::Shell) else {
         return Ok(None);
@@ -32,11 +32,11 @@ pub(super) fn mended_at(
         let Some([of, at, content, part, _, _, family]) = check.shell_parts(held.type_)? else {
             continue;
         };
-        if !crate::addresses::is_at(check, node, at, target)? {
+        if !crate::asking::addresses::is_at(check, node, at, target)? {
             continue;
         }
         // The shell gives back a token of its family, of the former asked.
-        let token = crate::pieces::family_at(check, family, [of, at, content, part])?;
+        let token = crate::tokens::pieces::family_at(check, family, [of, at, content, part])?;
         if token_head(check, token)?.as_ref() == Some(former) {
             shell = Some(held);
             break;
@@ -49,12 +49,12 @@ pub(super) fn mended_at(
     else {
         return Ok(None);
     };
-    let token_type = crate::pieces::family_at(check, family, [of, at, held_content, part])?;
-    let whole = crate::heads::is_whole(check, token_type, part)?;
+    let token_type = crate::tokens::pieces::family_at(check, family, [of, at, held_content, part])?;
+    let whole = crate::asking::heads::is_whole(check, token_type, part)?;
     // The pieces of the cut of what the shell holds, each found.
     // A shell that keeps a constructor was started at it.
-    let kept = crate::heads::kept_constructor(check, kept)?;
-    let old = crate::heads::cut_pieces(check, of, held_content, kept, whole)??;
+    let kept = crate::asking::heads::kept_constructor(check, kept)?;
+    let old = crate::asking::heads::cut_pieces(check, of, held_content, kept, whole)??;
     let named = named_tokens(check, taken)?;
     // Each piece found, by the field it is of (`Piece::field`).
     let mut found: Vec<(u32, Held)> = Vec::with_capacity(old.len());
@@ -71,16 +71,18 @@ pub(super) fn mended_at(
         match *piece {
             luminus_rules::Piece::Cell { field, value, cell } => {
                 let mut below = target.clone();
-                below.steps.push(crate::addresses::Step::Field(field));
+                below
+                    .steps
+                    .push(crate::asking::addresses::Step::Field(field));
                 let Some(held) = piece_at(check, node, &below, (Some(family), former))? else {
                     return Err(missing(check, node, None, None));
                 };
                 let Some([_, _, content, _]) = check.family_parts(family, held.type_)? else {
                     return Err(luminus_rules::Wrong::Malformed.into());
                 };
-                let now = crate::heads::content_value(
+                let now = crate::asking::heads::content_value(
                     check,
-                    crate::shapes::Stands::WhereTheStepStands,
+                    crate::asking::shapes::Stands::WhereTheStepStands,
                     content,
                 )?;
                 all_empty &= matches!(now, Some(None));
@@ -117,7 +119,7 @@ pub(super) fn mended_at(
                 ..
             } => {
                 all_empty = false;
-                let type_ = crate::pieces::token_type(check, type_, scaled, part)?;
+                let type_ = crate::tokens::pieces::token_type(check, type_, scaled, part)?;
                 let token = if single {
                     token_of_type(check, type_)?
                 } else {
@@ -131,7 +133,7 @@ pub(super) fn mended_at(
         }
     }
     // The fields the start of the shell gave a value with no name, each
-    // where that value still stands (`starts.rs`, `Logs::started`).
+    // where that value still stands (`walk/starts.rs`, `Logs::started`).
     let given: Vec<(u32, Local)> = check
         .elaboration
         .logs
@@ -151,16 +153,16 @@ pub(super) fn mended_at(
     let content = match asked {
         Some(content) => content,
         None if same_content => held_content,
-        None if all_empty && whole => crate::pieces::content(check, of, None)?,
+        None if all_empty && whole => crate::tokens::pieces::content(check, of, None)?,
         _ => {
-            let before = crate::heads::content_value(
+            let before = crate::asking::heads::content_value(
                 check,
-                crate::shapes::Stands::WhereTheStepStands,
+                crate::asking::shapes::Stands::WhereTheStepStands,
                 held_content,
             )?
             .flatten();
             // The erased and `tracked` fields the start of the shell
-            // gave, where their values are still in scope (`starts.rs`).
+            // gave, where their values are still in scope (`walk/starts.rs`).
             for &(field, local) in &given {
                 if !changed.iter().any(|(at, _)| *at == field) {
                     changed.push((field, Value::Local(local)));
@@ -168,7 +170,9 @@ pub(super) fn mended_at(
             }
             let record = match emptied_since {
                 true => None,
-                false => crate::pieces::record_of(check, node, of, (before, kept), &changed)?,
+                false => {
+                    crate::tokens::pieces::record_of(check, node, of, (before, kept), &changed)?
+                }
             };
             let Some(record) = record else {
                 return Err(check.elaboration.error_found_by(
@@ -186,9 +190,9 @@ pub(super) fn mended_at(
             // (`language/memory.md`, An index).
             let typed = check.written_typed(record)?;
             let asked = check.as_type(of)?;
-            let cast = crate::checked::checked(check, node, typed, asked)?;
+            let cast = crate::tokens::checked::checked(check, node, typed, asked)?;
             let record = check.value(&cast)?;
-            crate::pieces::content(check, of, Some(record))?
+            crate::tokens::pieces::content(check, of, Some(record))?
         }
     };
     if !check.converts_as_it_stands(content, held_content)? && !whole {
@@ -203,9 +207,9 @@ pub(super) fn mended_at(
     // other (`language/memory.md`, A variant in a cell).
     let constructor = match kept {
         Some(kept) => Some(kept),
-        None => crate::heads::content_constructor(check, of, held_content)?,
+        None => crate::asking::heads::content_constructor(check, of, held_content)?,
     };
-    let asked_constructor = crate::heads::content_constructor(check, of, content)?;
+    let asked_constructor = crate::asking::heads::content_constructor(check, of, content)?;
     if let (Some(cut), Some(asked)) = (constructor, asked_constructor)
         && cut != asked
     {
@@ -214,8 +218,8 @@ pub(super) fn mended_at(
     // Each piece of the new content is answered by its field: the piece
     // found there, a cell asked empty that holds a value of class `free`
     // forgotten first, or, for a `tracked` field the cut gave no piece
-    // for, as at a start, the token the start gave it (`starts.rs`).
-    let mended = crate::pieces::mend(check, node, &shell, content, |check, piece| {
+    // for, as at a start, the token the start gave it (`walk/starts.rs`).
+    let mended = crate::tokens::pieces::mend(check, node, &shell, content, |check, piece| {
         let field = piece.field();
         if let Some(at) = found.iter().position(|&(of, _)| of == field) {
             let (_, held) = found.swap_remove(at);
@@ -246,7 +250,11 @@ pub(super) fn emptied(
         return Err(luminus_rules::Wrong::Malformed.into());
     };
     if matches!(
-        crate::heads::content_value(check, crate::shapes::Stands::WhereTheStepStands, content)?,
+        crate::asking::heads::content_value(
+            check,
+            crate::asking::shapes::Stands::WhereTheStepStands,
+            content
+        )?,
         Some(None)
     ) {
         return Ok(held);
@@ -261,7 +269,7 @@ pub(super) fn emptied(
 pub(super) fn piece_at(
     check: &mut Elaborator<'_>,
     node: Node,
-    target: &crate::addresses::Address,
+    target: &crate::asking::addresses::Address,
     (family, former): (Option<Value>, &Head),
 ) -> Elab<Option<Held>> {
     let (live, _) = at_class(check, (former, None), target.root)?;
@@ -273,7 +281,7 @@ pub(super) fn piece_at(
         let Some([_, at, ..]) = parts else {
             continue;
         };
-        if crate::addresses::is_at(check, node, at, target)? {
+        if crate::asking::addresses::is_at(check, node, at, target)? {
             return Ok(Some(held));
         }
     }
@@ -302,7 +310,7 @@ pub(super) fn named_tokens(check: &mut Elaborator<'_>, taken: Value) -> Elab<Vec
     let mut tokens = Vec::with_capacity(named.len());
     for (_, token) in named {
         tokens.push(match check.read_through(token)? {
-            Value::Local(local) if crate::tokens::index::spent(check, local, &[]).is_none() => {
+            Value::Local(local) if crate::state::path_index::spent(check, local, &[]).is_none() => {
                 Some(held_local(check, local)?)
             }
             _ => None,

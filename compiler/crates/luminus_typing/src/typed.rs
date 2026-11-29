@@ -207,7 +207,7 @@ impl Typed {
 
     /// The term of a walk that waits, which stands for a part: it holds
     /// what may not end as the part does, which the walk taken up gives
-    /// as its solution (`luminus_checker`, `meetings.rs`).
+    /// as its solution (`luminus_checker`, `walk/meetings.rs`).
     pub fn holding_as(mut self, holds: HoldsWhat) -> Self {
         // What it held stays: a holding is joined, never dropped.
         let held = [self.holding.take(), holds.0].into_iter().flatten();

@@ -2,7 +2,7 @@
 //! body of a definition, of a former and of a constructor, and what the
 //! class of its type asks of a declared member (`language/syntax.md`,
 //! Definitions, Inductive types). The checker drives each as it writes
-//! the declaration (`luminus_checker`, `definition.rs`).
+//! the declaration (`luminus_checker`, `walk/definition.rs`).
 //!
 //! Time: the typing of the type or the body each rule is given; for a
 //! constructor, O(its binders) beside what conversion of the types of
