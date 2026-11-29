@@ -63,10 +63,6 @@ what the compiler says, and where the defect is judged to be. Run one with
 - `matching/address_of_no_name.lus`, `called`. syntax.md, A `match` on an
   address: the access states `made(x)`, a call, so no branch can say which
   constructor the cell holds: LUS2013. The compiler accepts.
-- `propositions/classical_module.lus`, `branches`. proofs.md, The classical
-  module, and theory.md, Rules 5: a `match` in code that runs on what
-  `choice` gives, erased, of two constructors, is LUS4003. The compiler
-  accepts: data out of `choice` reaches the program.
 - `elaboration/nothing_fixes.lus`, `inner`. syntax.md, Tuple types, A
   loop's type: every exit names `k`, bound inside the loop, so LUS2002. The
   compiler accepts.
@@ -219,8 +215,7 @@ arrow; the text states the rule in the section before it.
 **The refusal is written, and the compiler does not give it** (each is an
 entry above): library.md#main LUS4006 and library.md#the-stack LUS4006
 (`static` and `alloca` are not built), syntax.md#termination LUS4018 (the
-entry of an `unbounded` loop asks nothing), proofs.md#the-classical-module
-LUS4003, memory.md#floats LUS2029 (`literals/nan_in_a_constant.lus`: the
+entry of an `unbounded` loop asks nothing), memory.md#floats LUS2029 (`literals/nan_in_a_constant.lus`: the
 compiler computes `0.0 / 0.0` in a `constant`; `luminus_values`),
 tokens.md#the-search-for-tokens LUS4022 (`modules/tokens`, `vault_spent`:
 the compiler says LUS4018 where a request would open a value whose
