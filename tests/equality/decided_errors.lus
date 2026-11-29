@@ -24,3 +24,15 @@ not_injective = function (m: Map, l: Map, k: Natural, same: Equal(at(m, k), at(l
 fields = function (a: Map, b: Map, c: Map, same: Equal(Option.Some(value = a), Option.Some(value = b))) -> Equal(a, c) {
     _ //~ ERROR LUS3002
 };
+
+// Two proofs are one, whatever their constructors and fields: the
+// equality of two proofs says nothing of what they hold, and no
+// contradiction.
+Held = proposition type { Holding(n: Natural) };
+held_apart = function (a: Natural, b: Natural, same: Equal(Held.Holding(n = a), Held.Holding(n = b))) -> Equal(a, b) {
+    _ //~ ERROR LUS3002
+};
+Either = proposition type { First, Second };
+told_apart = function (same: Equal(Either.First, Either.Second)) -> Empty {
+    _ //~ ERROR LUS3001
+};

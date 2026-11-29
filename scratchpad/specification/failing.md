@@ -195,6 +195,20 @@ what the compiler says, and where the defect is judged to be. Run one with
   writes of constants of `luminus_checker`). Held in
   `tests/meetings/waits.txt`.
 
+- `equality/decided_errors.lus`, `held_apart` and `told_apart`.
+  proofs.md, Decided equality, Constructors, and theory.md, Equality:
+  `Equal` at a proposition is `Unit`, so the equality of two proofs says
+  nothing of their fields and no contradiction; the holes fail, LUS3002
+  and LUS3001. The search of decided equality takes the constructors of a
+  proposition apart and tells them apart as data's, and proposes a
+  certificate the rules refuse: LUS2008 (the row of the equality has no
+  field to read) and LUS2014 (unification drops an equation of two
+  proofs, so the `match` with no branch owes `.Reflexivity`). Sound, as
+  the rules decide; the codes are wrong. Defect: the checker
+  (`luminus_checker_search/src/equality.rs`, injectivity and disjointness
+  of constructors), which must read first whether the type is a
+  proposition, as `values_of.rs` is read for a quotient.
+
 ## The library, and what stays unverified
 
 The library now says what the text says: `threads.lus` has `Level`,
