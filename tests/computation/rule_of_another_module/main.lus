@@ -1,0 +1,6 @@
+// theory.md, Rules of a goal: a rule of a goal stands in the file of the
+// head of its goal; in another module it is refused (LUS2051).
+(Sorted, merge, merge_sorted) = lib.sorting;
+sorted_merge = function (a: List(u64), b: List(u64), sa: Sorted(a), sb: Sorted(b)) -> Gives(Sorted(merge(a, b))) { //~ ERROR LUS2051
+    merge_sorted(a, b, sa, sb)
+};

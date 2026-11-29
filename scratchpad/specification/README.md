@@ -17,4 +17,4 @@ writes the programs the map lacks.
 ## Open
 
 - `failing.md`: what fails, and where the defect is.
-- `disputes.md`: verdicts of the theory the text does not settle.
+

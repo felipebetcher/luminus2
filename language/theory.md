@@ -856,10 +856,14 @@ too.
 
 **Rules of a goal.** A definition whose type is a function to `Gives(G)` of
 the prelude, `public Gives = function (P: Type) -> Type { P }`, is a lemma
-and a rule of the goal `G`: a goal ([Decided holes](proofs.md#decided-holes))
-that matches `G`, where the decider of its head does not prove it, is proved
-by the lemma. `G` is a member applied to patterns, as `lhs` is, a former
-among them: `Full(content_at(cells, at))`. A binder `G` does not name is a
+and a rule of the goal `G`: a hole ([Decided holes](proofs.md#decided-holes))
+whose type matches `G`, where no decider of its head proves it, is proved by
+the lemma. The head need have no decider: a former a program declares, as
+`external Sorted: function (items: List(u64)) -> proposition Type;`, takes
+rules of a goal in its file as `Full` takes them in the prelude, and a hole
+of it is proved by them alone; the rule is a lemma the rules checked, so
+what it proves holds. `G` is a member applied to patterns, as `lhs` is, a
+former among them: `Full(content_at(cells, at))`. A binder `G` does not name is a
 condition, a goal of class `ghost` or a proposition, decided where the rule
 is read; where it is neither decided nor refuted, the goal is checked under
 each case. Such a rule is read by the driver of goals alone, never by

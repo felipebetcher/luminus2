@@ -72,6 +72,11 @@ what the compiler says, and where the defect is judged to be. Run one with
   instance, and `a + b` at `Fixed` after it is its `sum`. The compiler
   gives LUS9003 ("Malformed") at the instance, and LUS2001 at `after`,
   which an instance that failed should not change (it keeps its slot).
+- `computation/rules_of_a_goal.lus`, `merged`. theory.md, Rules of a goal:
+  a hole of `Sorted(merge(x, y))`, `Sorted` a former of the file with a
+  rule of a goal there, is proved by the rule, its conditions hypotheses
+  in scope. The compiler says LUS2002: the driver of goals reads rules only
+  at a head that has a decider.
 - An `unbounded` loop entered where no `Obligations(_, .Nil)` answers.
   syntax.md, May not end: LUS4018 at the entry. The compiler asks nothing:
   `loops/may_not_end.lus` (`wait`), `loops/carried.lus` (`forever`),
@@ -157,5 +162,5 @@ test prints the list.
 Symbols, Atomics), which need a program that runs; `concurrency.md#waits`
 and its three lead-ins, and `syntax.md#termination/may-not-end`, which
 need the `Obligations` of the library; and
-`theory.md#conversion-and-equality/rules-of-a-goal`, a dispute
-(`disputes.md`).
+`theory.md#conversion-and-equality/rules-of-a-goal`, whose program the
+checker refuses.
