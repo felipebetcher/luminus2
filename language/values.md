@@ -695,7 +695,11 @@ LUS2018.
 
 **One modality.** `constant e` has the type `constant T` when `e` has the type
 `T`, and a value form of `T` fits `constant T` too. A value of `constant T`
-stands wherever a `T` is expected, as its value form. A `T` stands where a
+stands wherever a `T` is expected, as its value form. A constant is copied
+wherever it is read, into every call and every copy, so it is of no type
+used once: a key, a constant or a binder of a function the checker runs
+whose type is known to be used once is LUS2018, and so is a value the
+checker computes at an instance where its type is used once. A `T` stands where a
 `constant T` is expected only where the checker computes it: a term that
 mentions a variable of the program there is LUS2030. `constant` on a term the
 checker already computes, a value form or a term of class `ghost`, changes

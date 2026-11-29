@@ -71,3 +71,19 @@ value_needed = function (x: Flag) -> Flag {
     f(.No);
     x
 };
+
+// A constant is copied wherever it is read: a key of a type used once
+// would give the value to every call, and a token from nothing.
+Tok = linear type { Tok };
+twice_tok = function (k: constant Tok) -> (a: Tok, b: Tok) { (a = k, b = k) }; //~ ERROR LUS2018
+(Heap) = std.memory;
+twice_heap = function (k: constant Heap) -> (a: Heap, b: Heap) { (a = k, b = k) }; //~ ERROR LUS2018
+
+// A key of a type whose class is not known holds no value used once at an
+// instance.
+twice_any = function (T: Type, k: constant T) -> (a: T, b: T) { (a = k, b = k) };
+two_toks = function () -> (a: Tok, b: Tok) { twice_any(T = Tok, k = .Tok) }; //~ ERROR LUS2018
+two_words = function () -> u64 {
+    (a, b) = twice_any(T = u64, k = 3);
+    a
+};

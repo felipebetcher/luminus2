@@ -140,6 +140,13 @@ impl<'s> Counting<'s> {
     }
 
     fn stuck_in_checker(&mut self, value: Value, type_: Option<Value>) -> Rule<Option<StuckAt>> {
+        // A constant is copied wherever it is read: a value used once
+        // would be used again at each read.
+        if let Some(type_) = type_
+            && self.held(None, type_, Held::Linear)? == Held::Linear
+        {
+            return Ok(Some(StuckAt::UsedOnce));
+        }
         let mut work = vec![(value, type_)];
         while let Some((value, type_)) = work.pop() {
             // A token the checker's computation gives is of its memory:

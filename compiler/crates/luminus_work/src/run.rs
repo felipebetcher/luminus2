@@ -738,6 +738,10 @@ pub enum FaultKind {
     /// the program (`language/values.md`, What is chosen at compile
     /// time).
     ChosenInProgram,
+    /// A constant of a type known to be used once: a constant is copied
+    /// wherever it is read, into every call (`language/values.md`,
+    /// Constants and keys).
+    ConstantUsedOnce,
     /// The function of a join point uses a value used once of the scope
     /// around it, which goes in as an argument (`join.rs`).
     JoinCaptured,

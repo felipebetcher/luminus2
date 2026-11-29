@@ -144,6 +144,9 @@ pub enum StuckAt {
     Path(Value),
     /// An address or a token of the checker's memory (LUS2035).
     Allocated,
+    /// A value of a type used once, which a constant would copy wherever
+    /// it is read (LUS2018).
+    UsedOnce,
 }
 
 /// A part a rule is given after its driver walked it. The driver asks for
@@ -417,6 +420,12 @@ pub enum Obligation {
     NotCounted {
         type_: Value,
     },
+    /// A constant, a key or a binder of a function the checker runs, is
+    /// of no type known to be used once: it is copied wherever it is
+    /// read.
+    Copied {
+        type_: Value,
+    },
     /// A binder that writes a default does not run, and where it gives
     /// one is no token.
     Defaulted {
@@ -453,6 +462,7 @@ impl Obligation {
             | Self::NoOpened { type_, .. }
             | Self::InProgram { type_ }
             | Self::NotCounted { type_ }
+            | Self::Copied { type_ }
             | Self::Defaulted { type_, .. }
             | Self::DefaultedField { type_, .. } => Some(type_),
             Self::CalledThrough { .. } => None,
@@ -3230,6 +3240,10 @@ impl<'s> Counting<'s> {
                 .class_of(type_)?
                 .known_used_once()
                 .then_some(FaultKind::CountedInGhostFunction),
+            Obligation::Copied { type_ } => self
+                .class_of(type_)?
+                .known_used_once()
+                .then_some(FaultKind::ConstantUsedOnce),
             Obligation::Defaulted { mark, type_, given } => {
                 match self.held(mark, type_, Held::Linear)? {
                     Held::Free | Held::Linear => Some(FaultKind::DefaultWhereItRuns),

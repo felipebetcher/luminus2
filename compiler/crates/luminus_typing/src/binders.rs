@@ -277,6 +277,10 @@ impl<'s, E: Closing> InAttempt<AskingBinder<E>> {
         if part.constant && (!binders.keys || check.names_any(type_, &binders.running)?) {
             return Err(Wrong::KeyOutOfPlace.into());
         }
+        // A key is copied into every call: its type is used once nowhere.
+        if part.constant {
+            check.oblige(Obligation::Copied { type_ })?;
+        }
         match mark {
             Some(mark) => check.oblige(Obligation::Fits { mark, type_ }),
             None if binders.ghost => check.oblige(Obligation::NotCounted { type_ }),
