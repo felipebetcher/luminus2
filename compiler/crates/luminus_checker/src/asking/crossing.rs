@@ -13,9 +13,10 @@ use luminus_diagnostics::Message;
 use luminus_rules::{CrossingRefused, Place as CrossingPlace, Value};
 use luminus_syntax::{Expression, Node, Token};
 
+use crate::asking::layer::Asking;
 use crate::asking::library::library_value;
 use crate::report::copies::refused_code;
-use crate::state::checker::{Checker, Stopping, node as at_node, token as at_token};
+use crate::state::checker::{Stopping, node as at_node, token as at_token};
 use luminus_names::names::ExternalSymbol;
 use luminus_names::role_table::Role;
 
@@ -23,7 +24,7 @@ use luminus_names::role_table::Role;
 /// crosses to C, says what does not cross, and keeps its symbol: the
 /// string after `=` where one is written, else the name.
 pub(crate) fn declared(
-    check: &mut Checker<'_>,
+    check: &mut Asking<'_>,
     (member, name, symbol): (luminus_rules::terms::Member, Token, Option<Token>),
     node: Node,
     type_: Value,
@@ -33,7 +34,7 @@ pub(crate) fn declared(
         return Ok(());
     };
     let crossing = check.crossing(layout, type_, variadic, None)?;
-    let statement = check.state.statement;
+    let statement = check.state.statement();
     let refusals = crossing
         .as_ref()
         .map(|crossing| crossing.prototype.refusals())
@@ -73,7 +74,7 @@ pub(crate) fn declared(
     };
     let run = &mut check.state;
     let place = run.place(at_token(symbol.unwrap_or(name)));
-    run.logs.symbols.push(ExternalSymbol {
+    run.logs_mut().symbols.push(ExternalSymbol {
         symbol: written,
         prototype: crossing.map(|crossing| crossing.prototype),
         member: Some(member),

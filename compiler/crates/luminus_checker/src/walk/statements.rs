@@ -30,17 +30,18 @@ use luminus_syntax::{Children, Expression, Node, Pattern, StatementForm, Token};
 
 use crate::asking::unify::{Since, unknown_at};
 use crate::report::blame::blame;
-use crate::state::checker::{Checker, Stop, Stopping, node as at_node, token as at_token};
+use crate::state::checker::{Stop, Stopping, node as at_node, token as at_token};
 use crate::state::roles::role_mention;
 use crate::state::unknowns::Purpose;
+use crate::tokens::called::{no_value, refuted_body};
 use crate::tokens::checked::{checked, stand_at};
-use crate::tokens::in_front::{Writing, alone};
-use crate::walk::constructors::{Which, construct, marked_type};
+use crate::tokens::in_front::Front;
+use crate::tokens::in_front::Writing;
+use crate::walk::constructors::marked_type;
 use crate::walk::ends::settle_statement;
 use crate::walk::expression::{check_against, infer, not_built, operand, written_type};
-use crate::walk::front::Front;
+use crate::walk::layer::Walking;
 use crate::walk::paths::{Leaves, leave};
-use crate::walk::tuples::tuple;
 use luminus_names::marks::{Marking, marking};
 use luminus_names::names::Stands;
 use luminus_names::role_table::Role;
@@ -50,7 +51,7 @@ use luminus_names::role_table::Role;
 /// one. O(1) for each statement beside its walk, and no nesting for their
 /// number.
 pub(crate) fn block<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Walking<'s>,
     node: Node,
     items: Children<'s>,
     has_value: bool,
@@ -62,7 +63,7 @@ pub(crate) fn block<'s>(
     // value would (`language/values.md`, `loop`).
     if value.is_none()
         && let Some(&last) = items.last()
-        && let StatementForm::Expression(jump) = check.state.statement.statement(last)
+        && let StatementForm::Expression(jump) = check.state.statement().statement(last)
         && crate::walk::loops::is_jump(check, jump)
     {
         items.pop();
@@ -79,13 +80,13 @@ pub(crate) fn block<'s>(
 /// found, so no class it reads waits. Else it is replayed with a later
 /// statement, or where the definition is whole. O(the sequences open),
 /// beside the replay.
-fn count_finished(check: &mut Checker<'_>) {
+fn count_finished(check: &mut Walking<'_>) {
     if check.limits().tuning.replayed != luminus_rules::Replayed::AtEachStatement {
         return;
     }
     let sequences = check
         .state
-        .context
+        .context()
         .iter::<Front>()
         .filter(|(_, front)| matches!(front, Front::Writing(_) | Front::Closed))
         .count();
@@ -98,7 +99,7 @@ fn count_finished(check: &mut Checker<'_>) {
 /// A block's statements, then its value: where it is an end of a part in
 /// work, what that part's end gives (`walk/paths.rs`, `leave`).
 fn block_in<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Walking<'s>,
     node: Node,
     items: Vec<Node>,
     value: Option<Node>,
@@ -112,31 +113,27 @@ fn block_in<'s>(
         // scope of the block stands; the rest waits for the statement
         // around the block.
         let since = Since::begin(check);
-        let depth = check.state.scope.len();
+        let depth = check.state.scope().len();
         let lent = lend(check, true);
         let written = leave(check, node, value, Leaves::Block(depth), expected);
         lend(check, lent);
         crate::tokens::stages::settle_hypotheses(check, since)?;
         return written;
     }
-    let run = &check.state;
-    let depth = run.scope.len();
+    let run = &check.below.state;
+    let depth = run.scope().len();
     // A name the block binds to a module is bound to the end of the
     // block.
-    let aliases = run.aliases;
+    let aliases = run.aliases();
     // The block is a front: a part of a statement, or of its value, that
     // gives a new value is bound in it.
     let mut writing = Writing::new(check, items.len(), expected);
     writing.ends = crate::walk::writes::ends_at(check, node);
-    check.state.context.push(Front::Writing(writing));
+    check.state.context_mut().push(Front::Writing(writing));
     let mut walked = Ok(());
     if !owed.is_empty() {
         let begun = check.statement_depth();
-        if let Some(Front::Writing(writing)) =
-            check.state.context.last_mut::<crate::walk::front::Front>()
-        {
-            writing.statement = begun;
-        }
+        statement_begins(check, begun, false);
         let since = Since::begin(check);
         walked = crate::walk::places::binder_cells(check, node, &owed)
             .and_then(|()| settle_statement(check, since))
@@ -146,15 +143,11 @@ fn block_in<'s>(
         if walked.is_err() {
             break;
         }
-        let first = check.state.scope.len();
+        let first = check.state.scope().len();
         let begun = check.statement_depth();
-        if let Some(Front::Writing(writing)) =
-            check.state.context.last_mut::<crate::walk::front::Front>()
-        {
-            writing.statement = begun;
-        }
+        statement_begins(check, begun, false);
         let since = Since::begin(check);
-        let thawed = check.state.logs.thawed.len();
+        let thawed = check.below.logs.thawed.len();
         walked = statement(check, item)
             .and_then(|()| settle_statement(check, since))
             .and_then(|()| crate::walk::refreezing::refrozen(check, thawed))
@@ -168,7 +161,11 @@ fn block_in<'s>(
     }
     // A statement that takes a value apart with other branches gave the
     // block the type those branches have.
-    let expected = match check.state.context.last::<crate::walk::front::Front>() {
+    let expected = match check
+        .state
+        .context()
+        .last::<crate::tokens::in_front::Front>()
+    {
         Some(Front::Writing(writing)) => writing.sequence.expected(),
         _ => None,
     };
@@ -180,25 +177,66 @@ fn block_in<'s>(
         crate::tokens::stages::settle_hypotheses(check, since)?;
         Ok(written)
     });
-    check.state.aliases = aliases;
-    let Front::Writing(writing) = check.state.context.pop::<Front>() else {
+    check.state.return_to_aliases(aliases);
+    let Front::Writing(writing) = check.state.context_mut().pop::<Front>()? else {
         return Err(luminus_rules::Wrong::Malformed.into());
     };
     writing.finish(check, depth, walked?)
 }
 
+/// The statement in work of the sequence in work begins at `begun`;
+/// where `unless_lent`, not in a sequence lent to a block with no
+/// statement of its own.
+fn statement_begins(
+    check: &mut Walking<'_>,
+    begun: luminus_rules::StatementDepth,
+    unless_lent: bool,
+) {
+    check.state.context_mut().change_last::<Front, ()>(|front| {
+        let Front::Writing(writing) = front else {
+            return ((), Box::new(|_| {}));
+        };
+        if unless_lent && writing.lent {
+            return ((), Box::new(|_| {}));
+        }
+        let before = std::mem::replace(&mut writing.statement, begun);
+        (
+            (),
+            Box::new(move |front| {
+                if let Front::Writing(writing) = front {
+                    writing.statement = before;
+                }
+            }),
+        )
+    });
+}
+
 /// Says whether the sequence in work is lent to a block with no
 /// statement of its own (`Writing::lent`), and gives what it said before.
-fn lend(check: &mut Checker<'_>, lent: bool) -> bool {
-    match check.state.context.last_mut::<crate::walk::front::Front>() {
-        Some(Front::Writing(writing)) => std::mem::replace(&mut writing.lent, lent),
-        Some(Front::Body(_, _, _, body)) => std::mem::replace(body, lent),
-        _ => false,
-    }
+fn lend(check: &mut Walking<'_>, lent: bool) -> bool {
+    check
+        .state
+        .context_mut()
+        .change_last::<Front, bool>(|front| {
+            let before = match front {
+                Front::Writing(writing) => std::mem::replace(&mut writing.lent, lent),
+                Front::Body(_, _, _, body) => std::mem::replace(body, lent),
+                Front::Closed => return (false, Box::new(|_| {})),
+            };
+            (
+                before,
+                Box::new(move |front| match front {
+                    Front::Writing(writing) => writing.lent = before,
+                    Front::Body(_, _, _, body) => *body = before,
+                    Front::Closed => {}
+                }),
+            )
+        })
+        .unwrap_or(false)
 }
 
 /// The sequence of the block in work, taken to add a statement to it.
-pub(crate) fn writing<'s>(check: &mut Checker<'s>) -> Stopping<Writing<'s>> {
+pub(crate) fn writing<'s>(check: &mut Walking<'s>) -> Stopping<Writing<'s>> {
     crate::tokens::in_front::take(check).ok_or_else(|| luminus_rules::Wrong::Malformed.into())
 }
 
@@ -207,9 +245,9 @@ pub(crate) fn writing<'s>(check: &mut Checker<'s>) -> Stopping<Writing<'s>> {
 /// do, and a block and a `match` hand the type on to what they end in,
 /// which is asked there. Any other is walked first and LUS2027 where it
 /// is no `Unit`.
-pub(crate) fn takes_its_type(check: &Checker<'_>, value: Node) -> bool {
+pub(crate) fn takes_its_type(check: &Walking<'_>, value: Node) -> bool {
     matches!(
-        check.state.statement.expression(value),
+        check.state.statement().expression(value),
         Expression::Constructor { .. }
             | Expression::UnnamedConstructor { .. }
             | Expression::Hole
@@ -230,7 +268,7 @@ pub(crate) fn takes_its_type(check: &Checker<'_>, value: Node) -> bool {
 /// `match`, The motive), and a tuple, which waits for the type expected
 /// of it elsewhere, would wait on what only it fixes.
 pub(crate) fn block_value(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     node: Node,
     value: Option<Node>,
     expected: Option<Expected>,
@@ -238,7 +276,7 @@ pub(crate) fn block_value(
     match (value, expected) {
         (Some(value), Some(expected))
             if matches!(
-                check.state.statement.expression(value),
+                check.state.statement().expression(value),
                 Expression::Tuple { .. }
             ) && check.waits_on(expected.type_())?.is_some() =>
         {
@@ -268,7 +306,7 @@ pub(crate) fn block_value(
             // The body of a lambda with an environment closes it before
             // its end meets the result, which may be of its type
             // (`walk/environment.rs`).
-            if check.state.of_statement.body == Some(node) {
+            if check.of_statement.body == Some(node) {
                 crate::walk::environment::closes(check)?;
             }
             let weak = check.weak_head(expected.type_())?;
@@ -276,18 +314,10 @@ pub(crate) fn block_value(
                 // A body that ends with no value leaves every field of a
                 // result tuple out; in a branch no value reaches, it is
                 // the refutation of the branch.
-                (Shape::TupleType, _) => {
-                    let dead = check.state.unreached > 0;
-                    match dead
-                        .then(|| refuted_body(check, node, expected, true))
-                        .transpose()?
-                    {
-                        Some(Some(typed)) => Ok(typed),
-                        _ => tuple(check, node, std::iter::empty(), expected),
-                    }
-                }
-                (Shape::Rigid(..), _) if alone(check, weak)?.is_some() => {
-                    construct(check, node, expected, Which::Only, None)
+                (Shape::TupleType, _) | (Shape::Rigid(..), _)
+                    if let Some(built) = crate::tokens::called::built(check, node, expected)? =>
+                {
+                    Ok(built)
                 }
                 (Shape::Unknown { .. }, _) => {
                     let typed = unit(check, node)?;
@@ -295,69 +325,16 @@ pub(crate) fn block_value(
                 }
                 // Where the hypotheses in scope contradict, the body is
                 // the refutation.
-                _ => match refuted_body(check, node, expected, check.state.unreached > 0)? {
-                    Some(typed) => Ok(typed),
-                    None => Err(no_value(check, node)),
-                },
+                _ => {
+                    let unreached = check.unreached > 0;
+                    match refuted_body(check, node, expected, unreached)? {
+                        Some(typed) => Ok(typed),
+                        None => Err(no_value(check, node)),
+                    }
+                }
             }
         }
     }
-}
-
-/// A body with no value where the hypotheses in scope contradict
-/// (`language/syntax.md`, A branch that contradicts): the `match` with no
-/// branch on a hole of `Empty` the contradiction decides where it stands
-/// (`search/deciders.rs`), written by the rule of a `match`, so the count reads
-/// that the path ends there and excuses what it leaves, as the walk
-/// of a finished term of the finished term reads it. In a branch for a constructor
-/// unification leaves out, whose hypotheses contradict, the hole may be
-/// decided only at the end of the statement, as the binder of `absurd()`
-/// is: `dead` says the body is in such a branch. None elsewhere.
-pub(crate) fn refuted_body(
-    check: &mut Checker<'_>,
-    node: Node,
-    expected: Expected,
-    dead: bool,
-) -> Stopping<Option<Typed>> {
-    use crate::state::checker::Tried;
-    let Some(empty) = role_mention(check, Role::Empty)? else {
-        return Ok(None);
-    };
-    let tried = crate::state::checker::attempt(check, |check| {
-        let asked = check.as_expected(&empty)?;
-        let (hole, proof) = unknown_at(check, asked, at_node(node), Purpose::Hole { owed: None })?;
-        let empty_type = asked.type_();
-        let decided =
-            crate::search::deciders::contradicted(check, hole, empty_type, at_node(node))?;
-        if !decided && !dead {
-            return Ok(Tried::GivenUp(()));
-        }
-        let subject = check.subject();
-        let asking = check.eliminate(Fresh::NEW, proof, &subject, Vec::new(), false)?;
-        let mut step: luminus_rules::SplitStep<luminus_rules::OfMatch> =
-            asking.answer(check, luminus_rules::Motive::Constant(expected))?;
-        loop {
-            step = match step {
-                luminus_rules::SplitStep::AsksHypothesis(asking) => {
-                    let stated = crate::tokens::motives::stated(check, node, &asking.hypothesis())?;
-                    asking.answer(check, stated)?
-                }
-                luminus_rules::SplitStep::Waits(waiting) => {
-                    crate::asking::unify::answered(check, *waiting)??
-                }
-                luminus_rules::SplitStep::Ends(luminus_rules::MatchEnds::Typed(typed)) => {
-                    return Ok(Tried::Kept(typed));
-                }
-                luminus_rules::SplitStep::AsksBranch(_) | luminus_rules::SplitStep::Ends(_) => {
-                    return Err(luminus_rules::Wrong::Malformed.into());
-                }
-            };
-        }
-    })?;
-    Ok(match tried {
-        Tried::Kept(typed) => Some(typed),
-        Tried::GivenUp(()) => None,
-    })
 }
 
 /// A statement of `Empty` the contradiction in scope decides, bound where
@@ -366,14 +343,14 @@ pub(crate) fn refuted_body(
 /// excused (`language/syntax.md`, A branch that contradicts; the count's
 /// `never_returns`). False, with nothing bound, where the hypotheses in
 /// scope do not contradict. O(one decided goal).
-pub(crate) fn contradiction_bound(check: &mut Checker<'_>, node: Node) -> Stopping<bool> {
+pub(crate) fn contradiction_bound(check: &mut Walking<'_>, node: Node) -> Stopping<bool> {
     use crate::state::checker::Tried;
     let Some(empty) = role_mention(check, Role::Empty)? else {
         return Ok(false);
     };
     let tried = crate::state::checker::attempt(check, |check| {
         let mut decided = false;
-        let mut walk = |check: &mut Checker<'_>| {
+        let mut walk = |check: &mut Walking<'_>| {
             let asked = check.as_expected(&empty)?;
             let (hole, proof) =
                 unknown_at(check, asked, at_node(node), Purpose::Hole { owed: None })?;
@@ -390,19 +367,8 @@ pub(crate) fn contradiction_bound(check: &mut Checker<'_>, node: Node) -> Stoppi
     Ok(matches!(tried, Tried::Kept(())))
 }
 
-/// The error of a block with no value where the type expected has no
-/// value with every entry left out.
-pub(crate) fn no_value(check: &mut Checker<'_>, node: Node) -> Stop {
-    check.state.error_found_by(
-        Code::BlockHasNoValue,
-        "syntax.md#blocks",
-        at_node(node),
-        Message::new(""),
-    )
-}
-
 /// The prelude's `Unit` as a type, typed by the rule of a mention.
-pub(crate) fn unit_typed(check: &mut Checker<'_>, node: Node) -> Stopping<Typed> {
+pub(crate) fn unit_typed(check: &mut Walking<'_>, node: Node) -> Stopping<Typed> {
     match role_mention(check, Role::Unit)? {
         Some(unit) => Ok(unit),
         None => Err(check.state.error_found_by(
@@ -418,10 +384,10 @@ pub(crate) fn unit_typed(check: &mut Checker<'_>, node: Node) -> Stopping<Typed>
 
 /// The value of `Unit` and its type: what a block with no value is where
 /// nothing is expected of it.
-pub(crate) fn unit(check: &mut Checker<'_>, node: Node) -> Stopping<Typed> {
+pub(crate) fn unit(check: &mut Walking<'_>, node: Node) -> Stopping<Typed> {
     let type_ = unit_typed(check, node)?;
     let expected = check.as_expected(&type_)?;
-    construct(check, node, expected, Which::Only, None)
+    crate::tokens::called::constructed(check, node, expected)
 }
 
 /// What a value a block binds by name is: a `type`, a function whose
@@ -435,13 +401,16 @@ enum ByName {
 /// What a value a block binds by name is: a `type` is a member of its
 /// own, and so is a function with a key where code runs, whose signature
 /// is read here, once (`walk/local.rs`).
-fn bound_by_name(check: &mut Checker<'_>, value: Node) -> Stopping<ByName> {
-    let statement = check.state.statement;
+fn bound_by_name(check: &mut Walking<'_>, value: Node) -> Stopping<ByName> {
+    let statement = check.state.statement();
     let form = match marking(statement, value) {
         Marking::Type(_, operand) => operand,
         _ => value,
     };
-    let in_front = check.state.context.any::<crate::walk::front::Front>();
+    let in_front = check
+        .state
+        .context()
+        .any::<crate::tokens::in_front::Front>();
     if matches!(statement.expression(form), Expression::Type { .. }) {
         return Ok(match in_front {
             true => ByName::Type,
@@ -465,12 +434,12 @@ fn bound_by_name(check: &mut Checker<'_>, value: Node) -> Stopping<ByName> {
 /// A value a block binds by name that is not a plain value (`bound_by_name`):
 /// the member of its own, or the function with the signature read.
 fn member_or_function(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     item: Node,
     (name, value): (Token, Node),
     by_name: ByName,
 ) -> Stopping<()> {
-    let statement = check.state.statement;
+    let statement = check.state.statement();
     match by_name {
         ByName::Type => {
             let (class, form) = match marking(statement, value) {
@@ -484,7 +453,7 @@ fn member_or_function(
         }
         ByName::Function(crate::walk::local::Function::InBody(signature)) => {
             let mut signature = Some(signature);
-            let mut walk = |check: &mut Checker<'_>| {
+            let mut walk = |check: &mut Walking<'_>| {
                 let signature = signature.take().ok_or(luminus_rules::Wrong::Malformed)?;
                 crate::walk::expression::infer_function(check, value, signature)
             };
@@ -500,12 +469,12 @@ fn member_or_function(
 /// cell (`walk/places.rs`, `has_cell`) has its name stand for the cell from
 /// here on.
 pub(crate) fn addressed<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Walking<'s>,
     item: Node,
     name: Token,
     binding: Value,
 ) -> Stopping<()> {
-    crate::walk::writes::hiding(check, check.state.statement.token_text(name), binding);
+    crate::walk::writes::hiding(check, check.state.statement().token_text(name), binding);
     let Value::Local(local) = binding else {
         return Ok(());
     };
@@ -515,8 +484,8 @@ pub(crate) fn addressed<'s>(
     crate::walk::cells::bind(check, item, name, local)
 }
 
-pub(crate) fn statement<'s>(check: &mut Checker<'s>, item: Node) -> Stopping<()> {
-    let source = check.state.statement;
+pub(crate) fn statement<'s>(check: &mut Walking<'s>, item: Node) -> Stopping<()> {
+    let source = check.state.statement();
     if module_bound(check, item)? {
         return Ok(());
     }
@@ -550,7 +519,7 @@ pub(crate) fn statement<'s>(check: &mut Checker<'s>, item: Node) -> Stopping<()>
             declared_type: Some(declared_type),
             value,
             ..
-        } if crate::walk::starts::is_start(check.state.statement, value)
+        } if crate::walk::starts::is_start(check.state.statement(), value)
             && crate::walk::starts::binding(check, item, name, declared_type, value)? =>
         {
             Ok(())
@@ -573,7 +542,7 @@ pub(crate) fn statement<'s>(check: &mut Checker<'s>, item: Node) -> Stopping<()>
         // a `break` with one is LUS2027 (`walk/paths.rs`).
         StatementForm::Expression(value)
             if matches!(
-                check.state.statement.expression(value),
+                check.state.statement().expression(value),
                 Expression::Loop { .. }
             ) =>
         {
@@ -689,8 +658,8 @@ pub(crate) fn statement<'s>(check: &mut Checker<'s>, item: Node) -> Stopping<()>
 /// by a pattern on a module: each name is bound, to the end of the
 /// block, to what the path ends in, and the sequence gets no statement,
 /// since a module has no term. Answers whether the statement was one.
-fn module_bound<'s>(check: &mut Checker<'s>, item: Node) -> Stopping<bool> {
-    let source = check.state.statement;
+fn module_bound<'s>(check: &mut Walking<'s>, item: Node) -> Stopping<bool> {
+    let source = check.state.statement();
     let (pattern, value) = match source.statement(item) {
         StatementForm::Definition {
             name,
@@ -712,7 +681,7 @@ fn module_bound<'s>(check: &mut Checker<'s>, item: Node) -> Stopping<bool> {
     let Some(stands) = crate::state::resolve::stands_for(check, value)? else {
         return Ok(false);
     };
-    let run = &mut check.state;
+    let run = &mut check.below.state;
     match (pattern, stands) {
         (Err(name), stands) => run.bind_alias(source.token_text(name), stands),
         (Ok(fields), Stands::Module(module)) => {
@@ -767,17 +736,12 @@ pub(crate) enum Declared {
 /// In a sequence lent to a block with no statement of its own, the value
 /// is a part of the statement in work, and is bound in front of it.
 pub(crate) fn bind_unnamed(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     value: Node,
     type_: Option<Value>,
 ) -> Stopping<Value> {
     let begun = check.statement_depth();
-    if let Some(Front::Writing(writing)) =
-        check.state.context.last_mut::<crate::walk::front::Front>()
-        && !writing.lent
-    {
-        writing.statement = begun;
-    }
+    statement_begins(check, begun, true);
     let declared = type_.map(|type_| Declared::Of(type_, false));
     bind(check, None, declared, value).map(|(_, binding)| binding)
 }
@@ -785,7 +749,7 @@ pub(crate) fn bind_unnamed(
 /// The statement of a write, `mutable name = value;`: a new local of the
 /// name, of the type of the local it hides (`walk/writes.rs`, `write`).
 pub(crate) fn bind_written(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     name: Token,
     (type_, constant): (Value, bool),
     value: Node,
@@ -801,10 +765,10 @@ pub(crate) fn bind_written(
 
 /// What gives the value of a statement the checker writes, in place of
 /// the walk of its node.
-pub(crate) type Walk<'a, 's> = &'a mut dyn FnMut(&mut Checker<'s>) -> Stopping<Typed>;
+pub(crate) type Walk<'a, 's> = &'a mut dyn FnMut(&mut Walking<'s>) -> Stopping<Typed>;
 
 pub(crate) fn bind<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Walking<'s>,
     name: Option<Token>,
     declared: Option<Declared>,
     value: Node,
@@ -816,7 +780,7 @@ pub(crate) fn bind<'s>(
 /// part the checker writes where the source writes another form, as a
 /// write of a cell (`walk/writes.rs`, `write`). `node` is where it is blamed.
 pub(crate) fn bind_walked<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Walking<'s>,
     node: Node,
     walk: Walk<'_, 's>,
 ) -> Stopping<()> {
@@ -825,7 +789,7 @@ pub(crate) fn bind_walked<'s>(
 
 /// As `bind_walked`, and the value of the binding.
 pub(crate) fn bind_walked_value<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Walking<'s>,
     node: Node,
     walk: Walk<'_, 's>,
 ) -> Stopping<Value> {
@@ -836,7 +800,7 @@ pub(crate) fn bind_walked_value<'s>(
 /// tuple into a name for each field, as `names` writes them, a field with
 /// none written given none: the locals.
 pub(crate) fn opened_statement<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Walking<'s>,
     whole: luminus_rules::Local,
     names: &[Option<&'s str>],
 ) -> Stopping<Vec<luminus_rules::Local>> {
@@ -868,7 +832,7 @@ pub(crate) fn opened_statement<'s>(
 }
 
 fn bind_with<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Walking<'s>,
     name: Option<Token>,
     declared: Option<Declared>,
     value: Node,
@@ -886,7 +850,7 @@ fn bind_with<'s>(
     };
     // `name = constant e;` binds a constant as `name: constant T = e;`
     // does.
-    let (constant, value) = match marking(check.state.statement, value) {
+    let (constant, value) = match marking(check.state.statement(), value) {
         Marking::Constant(operand) => (true, operand),
         _ => (constant, value),
     };
@@ -907,10 +871,10 @@ fn bind_with<'s>(
     };
     let binding = declaring.answer(check, written)?;
     settle_statement(check, since)?;
-    let run = &mut check.state;
-    run.statements_made += 1;
-    run.context
-        .push(crate::state::context::OpenStatement(run.statements_made));
+    let run = &mut check.below.state;
+    check.statements_made += 1;
+    run.context_mut()
+        .push(crate::state::context::OpenStatement(check.statements_made));
     // A part that jumps out of itself, with the rest of its sequence
     // after it, is the entry of a label in front of the statement.
     let typed = match binding.expected() {
@@ -923,8 +887,8 @@ fn bind_with<'s>(
     };
     check
         .state
-        .context
-        .pop::<crate::state::context::OpenStatement>();
+        .context_mut()
+        .pop::<crate::state::context::OpenStatement>()?;
     let typed = typed?;
     // The name is blamed where it is written.
     stand_at(check, name.map_or(at_node(value), at_token));
@@ -947,7 +911,7 @@ fn bind_with<'s>(
 /// Gives the block in work a type, which the other branches of a
 /// statement that takes a value apart give: the type expected of the
 /// block, or one left to be found.
-fn block_type(check: &mut Checker<'_>, writing: &mut Writing<'_>) -> Stopping<()> {
+fn block_type(check: &mut Walking<'_>, writing: &mut Writing<'_>) -> Stopping<()> {
     check.sequence_type(&mut writing.sequence)?;
     Ok(())
 }

@@ -63,6 +63,7 @@
 //! an operation is three lookups of the table and, the first time in a
 //! run, one read of the instance's field; whatever the program holds.
 
+use crate::state::operations::Domain;
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_rules::{Expected, Numeric, Standing, Typed, Value};
 use luminus_syntax::{Expression, Node, Operands, TokenKind};
@@ -70,82 +71,16 @@ use luminus_syntax::{Expression, Node, Operands, TokenKind};
 use crate::asking::instances::{beyond_numbers, is_former, key_of, no_instance, role_key};
 use crate::asking::library::library;
 use crate::asking::operands::Operand;
-use crate::search::decisions::{Decides, Field, Held, decision_at, held};
-use crate::state::checker::{Checker, Stop, Stopping, node as at_node};
+use crate::search::decisions::{Decides, Field, decision_at, held};
+use crate::state::checker::{Stop, Stopping, node as at_node};
+use crate::state::layer::Layer;
+use crate::state::operations::{Held, Operation, Relation};
+use crate::state::operations::{Spelling, form};
 use crate::tokens::checked::{checked, field_written};
 use crate::walk::constructors::construct_numbered;
 use crate::walk::expression::{call_written, check_against, not_built, walked};
+use crate::walk::layer::Walking;
 use luminus_names::role_table::Role;
-
-/// What the operands of an operation are: a number of the table. A
-/// number added to the language is one more variant, and each table
-/// below says what it gives there, matched with no catch-all.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Domain {
-    Natural,
-    Integer,
-    /// Two integers of one fixed type.
-    Machine,
-    /// Two parts.
-    Part,
-    /// Two rationals.
-    Rational,
-    /// Two floats of one type.
-    Float,
-}
-
-impl Domain {
-    /// Whether an operator here is an external of the machine, which
-    /// gives a tuple of its result and its equation.
-    fn gives_tuple(self) -> bool {
-        matches!(self, Self::Machine | Self::Float)
-    }
-}
-
-impl Domain {
-    /// The former of the numbers of the domain, the head of their type.
-    pub(crate) fn former(self) -> Role {
-        match self {
-            Self::Natural => Role::Natural,
-            Self::Integer => Role::Integer,
-            Self::Machine => Role::FixedInteger,
-            Self::Part => Role::Part,
-            Self::Rational => Role::Rational,
-            Self::Float => Role::Float,
-        }
-    }
-
-    /// What the field of the instance at the domain's former holds.
-    pub(crate) fn held<'s>(
-        self,
-        check: &mut Checker<'s>,
-        what: Held,
-    ) -> Stopping<
-        Option<(
-            &'s std::sync::Arc<luminus_rules::terms::Block>,
-            luminus_rules::terms::Member,
-        )>,
-    > {
-        let Some(former) = role_key(check, self.former()) else {
-            return Ok(None);
-        };
-        held(check, former, what)
-    }
-
-    /// The domain of a number of a type, where the type is one of the
-    /// table: `numeric` is what the type is to a number.
-    pub(crate) fn of(numeric: Numeric) -> Option<Self> {
-        match numeric {
-            Numeric::Natural => Some(Self::Natural),
-            Numeric::Integer => Some(Self::Integer),
-            Numeric::Fixed { .. } => Some(Self::Machine),
-            Numeric::Part => Some(Self::Part),
-            Numeric::Rational => Some(Self::Rational),
-            Numeric::Float { .. } => Some(Self::Float),
-            Numeric::Other => None,
-        }
-    }
-}
 
 /// How an operation is read where nothing is expected of it.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -159,124 +94,11 @@ pub(crate) enum Read {
     Whole,
 }
 
-/// What a comparison says, once `>` and `>=` have swapped its operands.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub enum Relation {
-    Less,
-    LessOrEqual,
-    Equal,
-    NotEqual,
-}
-
-/// An operation of a trait of the prelude: what an operator stands for,
-/// and what the function of the prelude that reads an instance of the
-/// trait is at a number of the table (`language/tokens.md`, A function
-/// of a trait).
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub enum Operation {
-    Sum,
-    Difference,
-    Product,
-    Quotient,
-    Remainder,
-    Less,
-    LessOrEqual,
-    Minimum,
-    Maximum,
-}
-
-/// The function of the prelude that is each operation over any
-/// instance of its trait. One list, read both ways.
-pub(crate) const FUNCTIONS: [(Operation, Role); 9] = [
-    (Operation::Sum, Role::SumOf),
-    (Operation::Difference, Role::DifferenceOf),
-    (Operation::Product, Role::ProductOf),
-    (Operation::Quotient, Role::QuotientOf),
-    (Operation::Remainder, Role::RemainderOf),
-    (Operation::Less, Role::Less),
-    (Operation::LessOrEqual, Role::LessOrEqual),
-    (Operation::Minimum, Role::Minimum),
-    (Operation::Maximum, Role::Maximum),
-];
-
-impl Operation {
-    /// The operation an operator of arithmetic stands for.
-    fn of_arithmetic(operator: TokenKind) -> Option<Self> {
-        Some(match operator {
-            TokenKind::Plus => Self::Sum,
-            TokenKind::Minus => Self::Difference,
-            TokenKind::Star => Self::Product,
-            TokenKind::Slash => Self::Quotient,
-            TokenKind::Percent => Self::Remainder,
-            _ => return None,
-        })
-    }
-
-    /// Whether it is a comparison, whose value is a proposition.
-    pub(crate) fn relation(self) -> Option<Relation> {
-        match self {
-            Self::Less => Some(Relation::Less),
-            Self::LessOrEqual => Some(Relation::LessOrEqual),
-            Self::Sum
-            | Self::Difference
-            | Self::Product
-            | Self::Quotient
-            | Self::Remainder
-            | Self::Minimum
-            | Self::Maximum => None,
-        }
-    }
-
-    /// The trait of the table whose instance holds it, and the field
-    /// that is the operation: one of arithmetic, whose operator stands
-    /// for it at a type the table gives an instance (`language/tokens.md`,
-    /// Operators). A comparison is the trait's order.
-    fn trait_and_field(self) -> (Role, &'static str) {
-        match self {
-            Self::Sum => (Role::Addition, "sum"),
-            Self::Difference => (Role::Subtraction, "difference"),
-            Self::Product => (Role::Multiplication, "product"),
-            Self::Quotient => (Role::Division, "quotient"),
-            Self::Remainder => (Role::Remainder, "remainder"),
-            Self::Less | Self::LessOrEqual | Self::Minimum | Self::Maximum => {
-                (Role::DecidableOrder, "decide")
-            }
-        }
-    }
-
-    /// The operator written for it, where it has one.
-    pub(crate) fn symbol(self) -> Option<&'static str> {
-        match self {
-            Self::Sum => Some("+"),
-            Self::Difference => Some("-"),
-            Self::Product => Some("*"),
-            Self::Quotient => Some("/"),
-            Self::Remainder => Some("%"),
-            Self::Less => Some("<"),
-            Self::LessOrEqual => Some("<="),
-            Self::Minimum | Self::Maximum => None,
-        }
-    }
-
-    /// The operation a member of the library is the function of, where
-    /// it is one: the member `name` stands for in this file.
-    pub(crate) fn of_member(
-        check: &mut Checker<'_>,
-        block: &std::sync::Arc<luminus_rules::terms::Block>,
-        member: luminus_rules::terms::Member,
-    ) -> Option<Self> {
-        FUNCTIONS.iter().find_map(|(operation, name)| {
-            let (found, its) = check.state.role(*name)?;
-            (std::sync::Arc::ptr_eq(found, block) && its == member).then_some(*operation)
-        })
-    }
-}
-
 /// The member an operation is where its operands are of a type: what
 /// the field of the instance of its trait holds at the head of that type;
 /// none where the table gives the type none.
 pub(crate) fn at_number<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Walking<'s>,
     operation: Operation,
     operand: Value,
 ) -> Stopping<
@@ -296,18 +118,6 @@ pub(crate) fn at_number<'s>(
     held(check, key_of(&former), Held::Operation(operation))
 }
 
-/// A member of a block admitted.
-pub(crate) type Admitted<'s> = (
-    &'s std::sync::Arc<luminus_rules::terms::Block>,
-    luminus_rules::terms::Member,
-);
-
-/// A member of a block, admitted or the block in work (none).
-pub(crate) type MemberOf<'s> = (
-    Option<&'s std::sync::Arc<luminus_rules::terms::Block>>,
-    luminus_rules::terms::Member,
-);
-
 /// What an operation is written as: a role of the library, where no
 /// instance says it (`Equal`, the orders of two floats), or the member a
 /// field of an instance holds.
@@ -325,7 +135,7 @@ enum Callee<'s> {
 
 impl<'s> Callee<'s> {
     /// The callee, mentioned where the operation stands.
-    fn typed(self, check: &mut Checker<'s>, node: Node, form: &'static str) -> Stopping<Typed> {
+    fn typed(self, check: &mut Walking<'s>, node: Node, form: &'static str) -> Stopping<Typed> {
         match self {
             Self::Role(role) => library(check, node, role, form),
             Self::Member(block, member) => crate::state::resolve::member(check, block, member),
@@ -373,7 +183,7 @@ pub(crate) fn number_meet(kinds: impl IntoIterator<Item = Numeric>, below_zero: 
 /// fields of the instances at the former of the operands. Two floats are
 /// what no instance says: IEEE 754's orders and `Same`.
 fn related<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Walking<'s>,
     relation: Relation,
     domain: Option<Domain>,
     proposition: bool,
@@ -397,12 +207,24 @@ fn related<'s>(
             false,
         )),
         (true, Relation::Less) => domain
-            .map(|domain| domain.held(check, Held::Operation(Operation::Less)))
+            .map(|domain| {
+                crate::search::decisions::domain_held(
+                    check,
+                    domain,
+                    Held::Operation(Operation::Less),
+                )
+            })
             .transpose()?
             .flatten()
             .map(|(block, member)| (Callee::Member(block, member), false)),
         (true, Relation::LessOrEqual) => domain
-            .map(|domain| domain.held(check, Held::Operation(Operation::LessOrEqual)))
+            .map(|domain| {
+                crate::search::decisions::domain_held(
+                    check,
+                    domain,
+                    Held::Operation(Operation::LessOrEqual),
+                )
+            })
             .transpose()?
             .flatten()
             .map(|(block, member)| (Callee::Member(block, member), false)),
@@ -421,56 +243,19 @@ fn related<'s>(
     })
 }
 
-/// How an operator is said in an error.
-fn form(operator: TokenKind) -> &'static str {
-    match operator {
-        TokenKind::Plus => "the operator `+`",
-        TokenKind::Minus => "the operator `-`",
-        TokenKind::Star => "the operator `*`",
-        TokenKind::Slash => "the operator `/`",
-        TokenKind::Percent => "the operator `%`",
-        TokenKind::Less | TokenKind::Greater => "the comparison `<`",
-        TokenKind::LessEqual | TokenKind::GreaterEqual => "the comparison `<=`",
-        TokenKind::EqualEqual => "the comparison `==`",
-        _ => "the comparison `!=`",
-    }
-}
-
-/// How an operation is written in the source: by its operator, or by the
-/// function of the prelude that reads an instance of its trait, a
-/// member of the library.
-#[derive(Clone, Copy)]
-pub(crate) enum Spelling<'s> {
-    Operator(TokenKind),
-    Function(
-        &'s std::sync::Arc<luminus_rules::terms::Block>,
-        luminus_rules::terms::Member,
-    ),
-}
-
-impl Spelling<'_> {
-    /// How it is said in an error.
-    pub(crate) fn form(self) -> &'static str {
-        match self {
-            Self::Operator(operator) => form(operator),
-            Self::Function(..) => "the function of an operation",
-        }
-    }
-}
-
 /// Whether a part has no type of its own, a number as written or a
 /// constructor with no type before its dot, and whether it is a number
 /// below zero: it takes the type of the other operand.
 /// Whether a part is a number literal below zero.
-pub(crate) fn below_zero(check: &Checker<'_>, node: Node) -> bool {
+pub(crate) fn below_zero(check: &Walking<'_>, node: Node) -> bool {
     is_literal(check, &Operand::Node(node)) == Some(true)
 }
 
-fn is_literal(check: &Checker<'_>, operand: &Operand) -> Option<bool> {
+fn is_literal(check: &Walking<'_>, operand: &Operand) -> Option<bool> {
     let Operand::Node(node) = operand else {
         return None;
     };
-    let statement = check.state.statement;
+    let statement = check.state.statement();
     match statement.expression(*node) {
         Expression::Number(token) | Expression::Float(token) => {
             Some(statement.token_text(token).starts_with('-'))
@@ -489,9 +274,9 @@ fn is_literal(check: &Checker<'_>, operand: &Operand) -> Option<bool> {
 }
 
 /// Whether a part is an operator of arithmetic.
-fn is_arithmetic(check: &Checker<'_>, node: Node) -> bool {
+fn is_arithmetic(check: &Walking<'_>, node: Node) -> bool {
     matches!(
-        check.state.statement.expression(grouped(check, node)),
+        check.state.statement().expression(grouped(check, node)),
         Expression::Operation { level, .. } if level != luminus_syntax::Level::Comparison
     )
 }
@@ -499,8 +284,8 @@ fn is_arithmetic(check: &Checker<'_>, node: Node) -> bool {
 /// What a block with no statement inside an expression groups: the
 /// block only groups (`language/values.md`, Hoisting), so an operator of
 /// arithmetic inside it counts as its leaves. A loop over the blocks.
-fn grouped(check: &Checker<'_>, mut node: Node) -> Node {
-    let statement = check.state.statement;
+fn grouped(check: &Walking<'_>, mut node: Node) -> Node {
+    let statement = check.state.statement();
     while let Expression::Block {
         mut items,
         has_value: true,
@@ -514,7 +299,7 @@ fn grouped(check: &Checker<'_>, mut node: Node) -> Node {
 
 /// An operand walked, where it has a type of its own. One that takes its
 /// type from where it stands is walked once the operation is known.
-pub(crate) fn typed(check: &mut Checker<'_>, operand: Operand) -> Stopping<Operand> {
+pub(crate) fn typed(check: &mut Walking<'_>, operand: Operand) -> Stopping<Operand> {
     match operand {
         Operand::Node(node) if !takes_its_type(check, node) => walked(check, node),
         other => Ok(other),
@@ -525,8 +310,8 @@ pub(crate) fn typed(check: &mut Checker<'_>, operand: Operand) -> Stopping<Opera
 /// number or a constructor written as it stands, an operator of
 /// arithmetic over such parts, and a block that is only its value, one
 /// of those. A loop over a stack of its own.
-pub(crate) fn takes_its_type(check: &Checker<'_>, node: Node) -> bool {
-    let statement = check.state.statement;
+pub(crate) fn takes_its_type(check: &Walking<'_>, node: Node) -> bool {
+    let statement = check.state.statement();
     let mut work = vec![node];
     while let Some(node) = work.pop() {
         if is_literal(check, &Operand::Node(node)).is_some() {
@@ -553,7 +338,7 @@ pub(crate) fn takes_its_type(check: &Checker<'_>, node: Node) -> bool {
 
 /// What the type of a walked operand is to a number; none for an
 /// operand not walked, and for one whose type is not known yet.
-fn numeric_of(check: &mut Checker<'_>, operand: &Operand) -> Stopping<Option<Numeric>> {
+fn numeric_of(check: &mut Walking<'_>, operand: &Operand) -> Stopping<Option<Numeric>> {
     let Operand::Walked { part, .. } = operand else {
         return Ok(None);
     };
@@ -567,7 +352,7 @@ fn numeric_of(check: &mut Checker<'_>, operand: &Operand) -> Stopping<Option<Num
 /// The operands of one level, read from the left, against the type
 /// expected of the whole: a comparison, or a chain of arithmetic.
 pub(crate) fn operation<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Walking<'s>,
     node: Node,
     operands: Operands<'s>,
     asked: Option<Expected>,
@@ -591,7 +376,7 @@ pub(crate) fn operation<'s>(
         let spelling = Spelling::Operator(operator);
         // An operation that is the left operand of the next is a part of
         // it: its events stand where that call takes it.
-        let walk = |check: &mut Checker<'s>| match Operation::of_arithmetic(operator) {
+        let walk = |check: &mut Walking<'s>| match Operation::of_arithmetic(operator) {
             Some(operation) => {
                 let whole = last && read == Read::Whole;
                 arithmetic(
@@ -649,7 +434,7 @@ pub(crate) fn operation<'s>(
 
 /// An operator of arithmetic on two operands, the left first.
 fn arithmetic<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Walking<'s>,
     node: Node,
     operation: Operation,
     spelling: Spelling<'s>,
@@ -748,7 +533,10 @@ fn arithmetic<'s>(
             ));
         }
     };
-    let name = match (domain.held(check, Held::Operation(operation))?, spelling) {
+    let name = match (
+        crate::search::decisions::domain_held(check, domain, Held::Operation(operation))?,
+        spelling,
+    ) {
         (Some((block, member)), _) => Callee::Member(block, member),
         // The table gives the number no instance of the trait: the
         // function over the instance its call is given.
@@ -775,7 +563,7 @@ fn arithmetic<'s>(
 /// The result of an operator of the machine: the first field of its
 /// call, which is bound in front of its statement where code runs.
 fn machine_result(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     node: Node,
     began: luminus_rules::Began,
     typed: Typed,
@@ -789,7 +577,10 @@ fn machine_result(
         Standing::Constant { .. } => true,
         Standing::Erased => !crate::tokens::in_front::erased_statement_here(check),
         _ => false,
-    } || !check.state.context.any::<crate::walk::front::Front>();
+    } || !check
+        .state
+        .context()
+        .any::<crate::tokens::in_front::Front>();
     let typed = if in_place {
         check.began_unused(began)?;
         typed
@@ -823,8 +614,8 @@ enum Sum {
 
 /// The leaves of an operator of arithmetic, walked. A recursion as deep
 /// as the operators nest, on the stack that grows.
-fn leaves(check: &mut Checker<'_>, node: Node) -> Stopping<Sum> {
-    let statement = check.state.statement;
+fn leaves(check: &mut Walking<'_>, node: Node) -> Stopping<Sum> {
+    let statement = check.state.statement();
     let node = grouped(check, node);
     match statement.expression(node) {
         Expression::Operation { operands, level } if level != luminus_syntax::Level::Comparison => {
@@ -840,7 +631,7 @@ fn leaves(check: &mut Checker<'_>, node: Node) -> Stopping<Sum> {
 
 /// An operator of arithmetic written at the type its comparison meets
 /// in: each leaf read at that type, then each operator from the left.
-fn folded(check: &mut Checker<'_>, sum: Sum, meet: Domain, of: Expected) -> Stopping<Operand> {
+fn folded(check: &mut Walking<'_>, sum: Sum, meet: Domain, of: Expected) -> Stopping<Operand> {
     match sum {
         // A leaf of fractions is one already.
         Sum::Leaf(leaf) if matches!(meet, Domain::Part | Domain::Rational) => Ok(leaf),
@@ -888,7 +679,7 @@ fn folded(check: &mut Checker<'_>, sum: Sum, meet: Domain, of: Expected) -> Stop
 /// beside an `Integer` by `.NonNegative`, a part with no type of its
 /// own against that type, and any other as it is.
 pub(crate) fn met(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     node: Node,
     form: &'static str,
     operand: Operand,
@@ -943,7 +734,7 @@ pub(crate) fn met(
 /// A comparison of two operands: its proposition where a sort is
 /// expected, and the call that decides it anywhere else.
 fn comparison<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Walking<'s>,
     node: Node,
     relation: Relation,
     spelling: Spelling<'s>,
@@ -969,7 +760,7 @@ fn comparison<'s>(
 /// gave is a number's, as a literal's is (`language/values.md`,
 /// Literals).
 pub(crate) fn compared<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Walking<'s>,
     node: Node,
     relation: Relation,
     spelling: Spelling<'s>,
@@ -1234,7 +1025,7 @@ pub(crate) fn compared<'s>(
         vec![(Some("a"), left), (Some("b"), right)]
     };
     let form = spelling.form();
-    let called = |check: &mut Checker<'s>| {
+    let called = |check: &mut Walking<'s>| {
         let function = name.typed(check, node, form)?;
         call_written(check, node, function, given)
     };
@@ -1258,7 +1049,7 @@ pub(crate) fn compared<'s>(
 }
 
 /// Whether an operand is an address (`addresses::is_address_type`).
-fn an_address(check: &mut Checker<'_>, operands: &[Operand; 2]) -> Stopping<bool> {
+fn an_address(check: &mut Walking<'_>, operands: &[Operand; 2]) -> Stopping<bool> {
     for operand in operands {
         let Operand::Walked { part, .. } = operand else {
             continue;
@@ -1277,7 +1068,7 @@ fn an_address(check: &mut Checker<'_>, operands: &[Operand; 2]) -> Stopping<bool
 /// anywhere else `decide_address_equal` and `decide_address_not_equal`
 /// of the module of `Pointer`. No order takes an address.
 fn addresses(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     node: Node,
     relation: Relation,
     spelling: Spelling<'_>,
@@ -1285,7 +1076,7 @@ fn addresses(
     proposition: bool,
 ) -> Stopping<Typed> {
     let form = spelling.form();
-    let named = |check: &mut Checker<'_>, name: Role| match check.state.role(name) {
+    let named = |check: &mut Walking<'_>, name: Role| match check.state.role(name) {
         Some((block, member)) => crate::state::resolve::member(check, block, member),
         None => Err(crate::asking::library::missing(check, node, name, form)),
     };
@@ -1325,7 +1116,7 @@ fn addresses(
     let [left, right]: [Operand; 2] = numbers
         .try_into()
         .map_err(|_| Stop::from(luminus_rules::Wrong::Malformed))?;
-    let equal = move |check: &mut Checker<'_>| {
+    let equal = move |check: &mut Walking<'_>| {
         let function = library(check, node, Role::Equal, form)?;
         call_written(
             check,
@@ -1358,7 +1149,7 @@ fn taken(place: &mut Operand) -> Operand {
 /// `natural` or `integer`, wherever it stands; none for any other pair
 /// of types. A signed word where a `Natural` is expected is LUS2001.
 pub(crate) fn read_as_number(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     node: Node,
     typed: Typed,
     expected: Expected,
@@ -1395,7 +1186,7 @@ pub(crate) fn read_as_number(
 /// other, its instance binder left out, given by its default or filled
 /// at the end of the statement (`asking/unify.rs`, the stage of instances).
 fn function_called<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Walking<'s>,
     node: Node,
     block: &'s std::sync::Arc<luminus_rules::terms::Block>,
     member: luminus_rules::terms::Member,
@@ -1419,14 +1210,14 @@ fn function_called<'s>(
 /// of a trait). None where the call gives anything else, an instance by
 /// name among it: it is then a call as any other.
 pub(crate) fn operation_called<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Walking<'s>,
     node: Node,
     block: &'s std::sync::Arc<luminus_rules::terms::Block>,
     member: luminus_rules::terms::Member,
     entries: luminus_syntax::Children<'s>,
     read: Read,
 ) -> Stopping<Option<Typed>> {
-    let statement = check.state.statement;
+    let statement = check.state.statement();
     let entries: Vec<Node> = entries.collect();
     let [first, second] = entries[..] else {
         return Ok(None);
@@ -1447,7 +1238,7 @@ pub(crate) fn operation_called<'s>(
     let [Some(left), Some(right)] = operands else {
         return Ok(None);
     };
-    let Some(operation) = Operation::of_member(check, block, member) else {
+    let Some(operation) = Operation::of_member(&mut check.state, block, member) else {
         return Ok(None);
     };
     let spelling = Spelling::Function(block, member);
@@ -1460,4 +1251,27 @@ pub(crate) fn operation_called<'s>(
         }
     };
     Ok(Some(typed))
+}
+
+/// Reads the operation each instance at a number of the language holds,
+/// into the memo of the block (`held`) as its check ends, so that the
+/// printer writes an operator for a call of one that a term of another
+/// block holds where it says what the end of the block refused; before,
+/// it writes those the search read. A few lookups, once a block.
+pub(crate) fn read_number_operations(check: &mut crate::search::layer::Searching<'_>) {
+    const DOMAINS: [Domain; 6] = [
+        Domain::Natural,
+        Domain::Integer,
+        Domain::Machine,
+        Domain::Part,
+        Domain::Rational,
+        Domain::Float,
+    ];
+    for domain in DOMAINS {
+        for (_, _, what) in crate::state::operations::HELD {
+            if let Held::Operation(_) = what {
+                let _ = crate::search::decisions::domain_held(check, domain, what);
+            }
+        }
+    }
 }

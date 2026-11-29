@@ -7,6 +7,7 @@
 //! the mark.
 
 use super::*;
+use crate::tokens::layer::Tokens;
 
 /// The access a `Frozen` in scope at the address, or above it, gives by
 /// `thaw`, of a part it leaves open, cut down to the address asked
@@ -15,7 +16,7 @@ use super::*;
 /// the statement (`refrozen`). None where no `Frozen` is at the address
 /// or above it.
 pub(crate) fn thawed(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     node: Node,
     asked: &Asked,
     at: usize,
@@ -109,7 +110,7 @@ pub(crate) fn thawed(
             ("fact", value_operand(check, node, fact)?),
         ];
         let made = moved_through(check, node, &instance, "thaw", operands, 2)?;
-        check.state.logs.thawed.push((theirs, node, former));
+        check.logs.thawed.push((theirs, node, former));
         let held = held_local(check, made[1])?;
         return Ok(Some(cut_down(check, node, held, &steps)?));
     }

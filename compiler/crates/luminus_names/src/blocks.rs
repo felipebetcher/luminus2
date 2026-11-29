@@ -249,7 +249,7 @@ impl<'s> Writes<'s> {
 /// answers for that no local of the statement hides, with what follows the name
 /// where it is the head of an operand. It stops, and answers so, when
 /// `found` does. O(the nodes of the statement), with a stack of its own.
-pub fn walk<'s>(
+pub(crate) fn walk<'s>(
     statement: Statement<'s>,
     followed: &dyn Fn(&str) -> bool,
     found: &mut dyn FnMut(Token, Option<Children<'s>>) -> bool,

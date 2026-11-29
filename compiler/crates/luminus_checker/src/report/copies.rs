@@ -25,7 +25,7 @@ pub(crate) fn said<'s, C: crate::report::printer::Says<'s>>(
     let (stopped, crossed) = match walked {
         Ok(walked) => (walked.stopped.clone(), walked.crossed.clone()),
         Err(wrong) => {
-            let at = check.state.statement.root();
+            let at = check.state.statement().root();
             crate::report::blame::blame(check, (*wrong).into(), crate::state::checker::node(at));
             return;
         }
@@ -37,15 +37,15 @@ pub(crate) fn said<'s, C: crate::report::printer::Says<'s>>(
         let run = &mut check.state;
         let member = Some(crossed.member);
         let symbol = match &crossed.block {
-            None if !run.names.header.library => run
-                .logs
+            None if !run.names().header().library => run
+                .logs()
                 .symbols
                 .iter()
                 .find(|symbol| symbol.member == member)
                 .map(|symbol| symbol.symbol.clone()),
             None => None,
             Some(block) => {
-                luminus_names::outside::symbol(run.names, run.program, block, crossed.member)
+                luminus_names::outside::symbol(run.names(), run.program(), block, crossed.member)
                     .map(<[u8]>::to_vec)
             }
         };
@@ -55,7 +55,7 @@ pub(crate) fn said<'s, C: crate::report::printer::Says<'s>>(
         };
         // A C function crosses at the copy, or the call is refused there.
         let Some(prototype) = crossed.prototype else {
-            run.logs.diagnostics.push(Diagnostic::new(
+            run.logs_mut().diagnostics.push(Diagnostic::new(
                 Code::NoLayout,
                 place,
                 Message::new(
@@ -77,24 +77,26 @@ pub(crate) fn said<'s, C: crate::report::printer::Says<'s>>(
                     "the copy this call makes passes a vector of other than 8 or 16 bytes to a C function"
                 }
             };
-            run.logs.diagnostics.push(Diagnostic::new(
+            run.logs_mut().diagnostics.push(Diagnostic::new(
                 crate::report::copies::refused_code(refused),
                 place,
                 Message::new(text),
             ));
             continue;
         }
-        run.logs.symbols.push(luminus_names::names::ExternalSymbol {
-            symbol,
-            prototype: Some(prototype),
-            member: None,
-            place,
-        });
+        run.logs_mut()
+            .symbols
+            .push(luminus_names::names::ExternalSymbol {
+                symbol,
+                prototype: Some(prototype),
+                member: None,
+                place,
+            });
     }
     for (fails, member, place) in stopped {
         let run = &mut check.state;
         let Some(place) = luminus_names::names::Place::of_spot(place)
-            .or_else(|| member.map(|member| run.places[member.index()]))
+            .or_else(|| member.map(|member| run.places()[member.index()]))
         else {
             continue;
         };
@@ -105,11 +107,11 @@ pub(crate) fn said<'s, C: crate::report::printer::Says<'s>>(
                 "the copy this call makes, at the values of its keys, computes a constant that is stuck there, at {name}",
                 crate::report::usage::Stopped::At(Some(at)),
             );
-            check.state.logs.diagnostics.push(diagnostic);
+            check.state.logs_mut().diagnostics.push(diagnostic);
             continue;
         }
         let (code, section, text) = error_of(fails.stopped());
-        run.logs
+        run.logs_mut()
             .diagnostics
             .push(Diagnostic::new(code, place, Message::new(text)).found_by(section));
     }

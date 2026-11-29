@@ -39,17 +39,30 @@ layer, lowest first; a module calls only modules of its folder and of the folder
 - `context`: the parts in work around the walk (blocks, ends, loops,
   functions that call themselves, fuels, calls, fronts) as one stack of
   frames, each kind found in O(1).
-- `checker`: the rules' check and the checker's own state side by
-  side (`Checker`: `rules` and `state`), with what the walk lends the
-  layers below it (`Lent`), the brackets of the rules the checker runs its code inside,
-  the scope as a tree, and the walk from one scope to another.
+- `checker`: the bottom layer, the rules' check and the checker's own
+  state side by side (`Checker`: `rules` and `state`), the attempt, the
+  scope as a tree, and the walk from one scope to another. The fields
+  of the state are private to this folder: the layers above read them
+  by a method each and change them by one method each, or through the
+  sub-structure that keeps its own invariant (`Context`, `Logs`,
+  `Cycles`).
 - `dependents`: the locals of the scope by the locals their types
   name, entered when first asked for (`Dependents`).
+- `layer`: the layers: each folder a struct that holds the one below
+  and reaches it by dereference, and marks its own fields; the brackets
+  that run code of a layer above, generic over the layer given
+  (`Layer`: an attempt, a level that nests, a value computed).
 - `kept`: what an answer kept across steps of the walk read, the
   deepest refinement its reading read (`Stamp`), and where it still
   holds; nothing kept is read again where the run takes no shortcut.
 - `logs`: what the checker appends over a block, held in one value so
   that an attempt given up drops all of it.
+- `operations`: the operations of numbers the language reads by the
+  traits of the prelude: what a field of an instance holds (`Held`,
+  `HELD`), what an operator stands for (`Operation`, `Relation`), the
+  function of each (`FUNCTIONS`), the numbers an operation is at
+  (`Domain`) and how the source spells it (`Spelling`), data the walk,
+  the search and the printer read.
 - `path_index`: what the path to where the search stands used, read
   from an index of the rules' log of its own.
 - `resolve`: what a name and a path of the source stand for, and the
@@ -116,6 +129,9 @@ layer, lowest first; a module calls only modules of its folder and of the folder
   `cut_pieces`, `divided_pieces`).
 - `instances`: the table of instances: the slot of a declaration, its
   lookup and the stage that solves an unknown at a slot (`from_table`).
+- `layer`: this layer (`Asking`): the heads of the loops, the chain of
+  goals the table of instances gave, the hypotheses of the scope, and
+  the bindings and comparisons that wait for the end of the block.
 - `library`: a member of the library read and applied by its role,
   the types the search writes of them (an array, an equation), and the
   one finder of a call of the member that plays a role
@@ -153,8 +169,9 @@ layer, lowest first; a module calls only modules of its folder and of the folder
   `View` the table holds at its former, and the facts the checker makes
   through it: ranges, equations and differences of numbers, and a goal
   `a == b` read as one of numbers.
-- `woken`: what woke, taken up: a comparison or a kind asked again, and
-  a walk or the stages taken up through what the walk lends (`Lent`).
+- `woken`: what woke of this layer, taken up: a comparison or a kind
+  asked again (`taken_up`, `drain_since`); a fit is the comparison
+  alone, and what it woke is taken up by whoever drains next.
 
 ### `search/`: the search for proofs
 
@@ -213,6 +230,10 @@ layer, lowest first; a module calls only modules of its folder and of the folder
   of a finished term with the facts of the scope as data, and each premise of an
   instance that is no judgment it hands back searched, in its order, as a
   part of the goal (`Goal::named_part`).
+- `layer`: this layer (`Searching`): the budget of the question in
+  work (`QuestionBudget`), the calls whose conditions are decided,
+  whether the closure is asking the arithmetic, and the holes that wait
+  with what decides them again or says their error (`fails_saying`).
 - `token_facts`: what the checker knows of the tokens it holds, the five
   facts of `memory.lus`, each a look the checker writes where a decided
   procedure reads a term an access holds, found by one lookup in the
@@ -223,14 +244,29 @@ layer, lowest first; a module calls only modules of its folder and of the folder
 
 ### `tokens/`: the search for tokens and the stages that fill what a statement left open
 
+- `called`: a call the checker writes over operands (`call_written`),
+  the one driver of the rule of a call whose entries are filled
+  (`fill_and_call`) and of a tuple so (`fill_and_tuple`), which a tuple
+  of the source and the value of a tuple type alike are, an operand of
+  the source walked by whoever writes the call (`WalkEntry`); what a call passes for a binder it leaves out
+  (`left_out`, `answered_last`); and the value of a type with every
+  entry left out (`built`, `constructed`).
 - `checked`: the drivers of a part found where a type is asked: the
-  rule `checked` (`checked`, `by_rule`), where a part stands, and the
+  rule `checked` (`checked`, `by_rule`), the one place where a part
+  meets its type (`met`), by the rule, a list of cells as an array, an
+  address viewed or a cast, where a part stands, and the
   one driver of the rule of a call and of a tuple (`driven`), which
   answers each step.
+- `fuel`: the fuel of a part whose bodies are in work (`Fuel`), and
+  what a call passes for a binder that is a fuel (`at_call`).
 - `in_front`: writing in front of the statement in work: a statement
   bound or reserved in front, a local opened in front into names for its
   fields (`opened_local`), the front a body is, and the names of a
   lambda's environment reserved in front.
+- `layer`: this layer (`Tokens`): the statements reserved in front and
+  the sequences that ended, the accesses thawed, the fuels of the join
+  points, what a statement reserved in front gave, and the uses of a
+  lambda's environment.
 - `motives`: the one reading of the motive of a `match` off the type
   expected, its scrutinee abstracted where it is no variable
   (`motive_read_off`), which the rows and the search for tokens write
@@ -250,7 +286,8 @@ layer, lowest first; a module calls only modules of its folder and of the folder
   left open, each in its order (`Stage`): the search for tokens, the
   value of a type of one value, the table of instances, a hypothesis,
   the decisions of proofs and the default, and again for an unknown a
-  stage kept waiting once what it waited on woke (`woken`).
+  stage kept waiting once what it waited on woke (`woken`), taken up by
+  the drain of this layer, which leaves a walk to the walk (`drain`).
 - `mod.rs`: the search for tokens: the requests of a call and
   the order they are answered in, what a request is and which
   candidates answer it (`request.rs`), the answer by an address
@@ -279,8 +316,7 @@ layer, lowest first; a module calls only modules of its folder and of the folder
 
 ### `walk/`: the walk over the source, the top
 
-- `arrays`: a list written where an array is expected, and a list of
-  cells seen as an array.
+- `arrays`: a list written where an array is expected.
 - `call`: the entries of a call, a constructor, a tuple, a lambda and a
   pattern read against the binders of the callee.
 - `casts`: a `match` on a proof written as a `cast` along an `ap`.
@@ -306,7 +342,8 @@ layer, lowest first; a module calls only modules of its folder and of the folder
   shape (`Kept: tracked Type = _`, `kept: Kept = _`, a function binder
   that takes a `Kept`); no name is read.
 - `expected_types`: a declaration that plays a role checked against the
-  role's expected type (`fits_expected`).
+  role's expected type (`fits_expected`), whose names are roles while
+  the walk reads it (`Reading`, `mention_in_text`).
 - `expression`: the walk over an expression, each form asking the
   rule for it; the forms of a module of their own are walked there.
 - `front`: a part that gives a new value, bound in front of its
@@ -314,6 +351,10 @@ layer, lowest first; a module calls only modules of its folder and of the folder
 - `functions`: a function and a lambda, and the one reading of a
   signature (`Signature`), which serves a function in a body and a
   member of its own alike.
+- `layer`: the top layer (`Walking`): what the walk alone holds, the
+  meetings, the constructors of the block and where they were written,
+  the members blocks bind and what they close over, the shapes of the
+  `type`s nothing binds, its logs and what lives for its statement.
 - `labels`: the code after a part that jumps out of itself, a label
   bound in front of its statement whose entry is the part, with the
   drivers of a label (`label_bound`, `label_ended`).
@@ -354,9 +395,8 @@ layer, lowest first; a module calls only modules of its folder and of the folder
 - `signatures`: the binders of a function type as the source writes
   them, walked by the drivers of `function_drivers`.
 - `some`: some value of a type, which is a tuple type to the rules,
-  told by its shape (`Check::some_type`): where one is formed, packed,
-  gone through and viewed (`viewed`), and the some-type a local's cell is
-  at (`of_cell`).
+  told by its shape (`Check::some_type`): where one is formed, packed
+  and gone through, and the some-type a local's cell is at (`of_cell`).
 - `starts`: a write or a binding that starts a constructor, a value with
   an entry `.Uninitialized` at any depth: the cell cut at the constructor
   with its shell keeping it, each field given written in its cell, an
@@ -364,7 +404,8 @@ layer, lowest first; a module calls only modules of its folder and of the folder
   (`Logs::started`), and a local bound so given a cell made empty.
 - `statements`: a block and its statements, written as one sequence.
 - `steps`: a step of the walk that reads a type not known yet, kept on the
-  unknown it waits on, and what one chooses for itself where its
+  unknown it waits on, the one drain that takes up a walk woken
+  (`drain`, `part_ends`), and what one chooses for itself where its
   statement or its definition ends (`Chosen`), walked by the rule of its
   form, which cannot wait again; and the moves of a request that waits,
   in the statement reserved for them (`Step::Moves`, `keep_moves`).
@@ -373,8 +414,8 @@ layer, lowest first; a module calls only modules of its folder and of the folder
   a catch-all name names the address.
 - `tuples`: a tuple type and a tuple value.
 - `writes`: a write to a local, a part that writes, the ends of a part
-  (`Ends`, `exit`, `hand_on`) and the rebinding of the scope over the
-  binders of a loop (`Rebinding`).
+  (`Ends`, `exit`, `hand_on`), and the scope rebound over the binders of
+  a loop, written by `Rebinding` (`asking/heads.rs`).
 
 ## Across modules
 
@@ -394,9 +435,16 @@ and the closure read the rules with a condition through one matcher
 (`conditional`). A stage
 decides an unknown only in the scope it was made in. An attempt takes no step woken and no
 unknown left open below its mark (`state/unknowns.rs`, `Floor`). An attempt that is given up takes back the
-rules' checkpoint, the unknowns, the logs and where the writer stood
-together (`state/checker.rs`), so a rule a driver dropped between two
-steps leaves nothing open past it. An attempt is a closure (`attempt`, `Tried`): what
+rules' checkpoint, where the writer stood and every field of the
+checker's state an attempt changes, each by its mark: a table changed in
+place by its trail (`luminus_structures`, `Trail`), at the cost of what
+the attempt changed (`state/checker.rs`, `CheckerState::mark`, which
+names each field), a sequence a statement was written in front of by
+its own mark (`tokens/in_front.rs`, `take`; the rules'
+`Sequence::mark`), a member reserved and declared by no rule with its
+place (`give_up`), and a frame pushed before the attempt is refused
+where the attempt would pop it (`Context::pop`), so a rule a driver dropped between two steps leaves
+nothing open past it and nothing the attempt wrote is read after it. An attempt is a closure (`attempt`, `Tried`): what
 it keeps comes out as it is, and of one given up only what is `Leaves`,
 a type that holds no value of the region, so nothing the attempt made is
 read after it is gone.

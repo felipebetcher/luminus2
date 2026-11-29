@@ -828,7 +828,7 @@ const DECIDERS: &[Decider] = &[
         "luminus_checker/",
         &[
             (
-                "luminus_checker/src/state/checker.rs method computed_value",
+                "luminus_checker/src/state/layer.rs free computed_value",
                 "the value of a part the checker computes, the part given up once read",
             ),
             (
@@ -1042,7 +1042,7 @@ const DECIDERS: &[Decider] = &[
                  unknowns the fit solves, some through the unknowns quote made of them",
             ),
             (
-                "luminus_checker/src/walk/some.rs free viewed",
+                "luminus_checker/src/tokens/checked.rs free viewed",
                 "the values of a view found from the type asked before the rule states it, a \
                  fit whose refusal gives the part back to the mismatch it was",
             ),
@@ -1183,9 +1183,13 @@ const DECIDERS: &[Decider] = &[
     // and spent through the goal (`budget`): three readers each answered
     // otherwise where none was made (unit 64).
     (
-        ".searching",
+        ".question_budget",
         "luminus_checker/",
         &[
+            (
+                "luminus_checker/src/search/layer.rs method back_own",
+                "the budget as it stood where an attempt began, which an attempt given up comes back to",
+            ),
             (
                 "luminus_checker/src/search/deciders.rs free searching",
                 "the one maker of the budget of the question in work",
@@ -1271,22 +1275,38 @@ const DECIDERS: &[Decider] = &[
             ),
         ],
     ),
-    // What may leave an attempt given up is said in one list, each type
-    // one that holds no value of the region.
+    // What may leave an attempt given up is said for the state's types
+    // and the rules' in one list, and beside each type of a layer above,
+    // which the state cannot name: each place listed, each type one that
+    // holds no value of the region.
     (
         "Leaves for ",
         "luminus_checker/",
-        &[(
-            "luminus_checker/src/state/checker.rs the module",
-            "the one list of what leaves an attempt given up",
-        )],
+        &[
+            (
+                "luminus_checker/src/state/checker.rs the module",
+                "what leaves an attempt given up of the state and of the rules",
+            ),
+            (
+                "luminus_checker/src/asking/unify.rs the module",
+                "`AtLast`, what a comparison asked at last answered: no value",
+            ),
+            (
+                "luminus_checker/src/search/deciders.rs the module",
+                "`GivenUp` and `Unproved`, which hold no value, and `Unanswered`, whose refutation leaves as what of it may",
+            ),
+            (
+                "luminus_checker/src/walk/measure.rs the module",
+                "`Down` and `Step`, a measure's verdicts: no value",
+            ),
+        ],
     ),
     // What a path leaves is read where it meets another, and the rest of
     // the block is read under it; the names of moves reserved on the path
     // have no type until the moves are written, so each such reading
     // presses the claims on its path first (unit 26c).
     (
-        "crate::tokens::pressed(",
+        "crate::walk::meetings::pressed(",
         "luminus_checker/",
         &[
             (
@@ -1333,16 +1353,10 @@ const DECIDERS: &[Decider] = &[
     (
         "ByStages(())",
         "luminus_checker/",
-        &[
-            (
-                "luminus_checker/src/tokens/stages.rs free staged",
-                "the one maker: a stage asked by the driver of stages",
-            ),
-            (
-                "luminus_checker/src/tokens/stages.rs the module",
-                "the type declared",
-            ),
-        ],
+        &[(
+            "luminus_checker/src/tokens/stages.rs free staged",
+            "the one maker: a stage asked by the driver of stages",
+        )],
     ), // A decided term is read in the block it is written into: the rules
     // and the instances its reading reads are those the block states. So
     // a node is built by the rule that read it, by the writer of a hole
@@ -1522,7 +1536,7 @@ const DECIDERS: &[Decider] = &[
         "luminus_checker/|luminus_names/",
         &[
             (
-                "luminus_checker/src/walk/expression.rs free left_out",
+                "luminus_checker/src/tokens/called.rs free entry_left_out",
                 "the one answer: an entry that leaves its binder out",
             ),
             (
@@ -1609,7 +1623,7 @@ const DECIDERS: &[Decider] = &[
                 "the walk for what a value waits on by a `match`, through every head",
             ),
             (
-                "luminus_checker/src/walk/constructors.rs free constructing",
+                "luminus_checker/src/tokens/called.rs free constructing",
                 "an unknown type expected of a constructor is its own error, LUS2014",
             ),
             (
@@ -1713,12 +1727,16 @@ const DECIDERS: &[Decider] = &[
                 "the one reader of the neutral a value is",
             ),
             (
-                "luminus_checker/src/walk/some.rs free view_at",
+                "luminus_checker/src/tokens/checked.rs free view_at",
                 "waits on an unknown value a view is asked at",
             ),
             (
                 "luminus_checker/src/walk/statements.rs free block_value",
                 "a body with no value at a tuple, a record or an unknown type",
+            ),
+            (
+                "luminus_checker/src/tokens/called.rs free built",
+                "the value of a tuple type or of a `type` of one constructor with every entry left out",
             ),
             (
                 "luminus_checker/src/walk/tags.rs free in_cell",
@@ -1949,6 +1967,11 @@ const CONSTANTS: &[(&str, &[&str], &str)] = &[
         &["SCANNED"],
         "tuning: how many binders a name is looked for among before a map is made; \
          either way finds the same binder",
+    ),
+    (
+        "luminus_checker/src/state/unknowns.rs",
+        &["LAYERS"],
+        "a mark: how many layers take up a step woken",
     ),
     (
         "luminus_checker/src/state/context.rs",
@@ -2355,6 +2378,18 @@ fn no_folder_of_the_checker_calls_one_above() {
 /// search would handle by its name is refused here until it is a line.
 const TOKEN_ROLES: &[(&str, &str)] = &[
     (
+        "EveryNaturalIsAccessible",
+        "the fuel a call of a join point passes from outside its body (`fuel.rs`, `at_call`)",
+    ),
+    (
+        "Contents",
+        "a list of cells seen as the array expected where a part meets its type (`checked.rs`, `cells_where_array`)",
+    ),
+    (
+        "ArrayLength",
+        "the length of the array a list of cells is seen as where a part meets its type (`checked.rs`, `sized`)",
+    ),
+    (
         "Pointer",
         "the address of a field and of a view, which the cut and the mend read (`pieces.rs`)",
     ),
@@ -2499,7 +2534,7 @@ const ROLE_MENTIONS: &[(&str, &str)] = &[
          its callers give a rule: a callee, a type",
     ),
     (
-        "luminus_checker/src/state/roles.rs",
+        "luminus_checker/src/walk/expected_types.rs",
         "a role read where another's expected type is read, a part the rule of the type takes",
     ),
     (
@@ -2509,6 +2544,11 @@ const ROLE_MENTIONS: &[(&str, &str)] = &[
     (
         "luminus_checker/src/tokens/motives.rs",
         "`Empty` as the type of a branch, taken by the rule of the branch",
+    ),
+    (
+        "luminus_checker/src/tokens/called.rs",
+        "`Empty` as the type of the hole a body the contradiction refutes matches on \
+         (`refuted_body`), taken by `as_expected`",
     ),
     (
         "luminus_checker/src/tokens/mod.rs",
@@ -3363,8 +3403,10 @@ fn integer_constants(text: &str) -> Vec<String> {
 }
 
 /// Every table the checker keeps across steps of the walk, the
-/// fields of `CheckerState`, `OfStatement`, `Logs` and its two indices that
-/// are a `Map`, a `Set` or a `Keyed`, each with what it is: an answer read
+/// fields of each layer (`CheckerState`, `Asking`, `Searching`,
+/// `Tokens`, `Walking`), of each `OfStatement`
+/// and `Logs`, and of the two indices that are a `Map`, a `Set` or a
+/// `Keyed`, each with what it is: an answer read
 /// again, with what keeps it where it holds (a `Stamp` of what its reading
 /// read, `luminus_checker`, `state/kept.rs`), or no answer and what it is. A
 /// table added fails here until it says which.
@@ -3386,7 +3428,7 @@ const TABLES: &[(&str, &str)] = &[
         "no answer: the constructors of each `type` of the block",
     ),
     (
-        "luminus_checker/src/state/checker.rs CheckerState fields",
+        "luminus_checker/src/walk/layer.rs Walking fields",
         "no answer: where each constructor of the block was written",
     ),
     (
@@ -3402,11 +3444,15 @@ const TABLES: &[(&str, &str)] = &[
         "no answer: the place of each local in scope",
     ),
     (
-        "luminus_checker/src/state/checker.rs CheckerState premises",
-        "no answer: the chain of goals the table of instances gave, by the unknown of each premise, which a goal that repeats an ancestor reads (`instances.rs`, `from_table`); an unknown is made once in a block, and one an attempt gave up is given up in the table of the rules and never asked again",
+        "luminus_checker/src/tokens/layer.rs Tokens reservations_open",
+        "no answer: the statements reserved in front whose part is not walked yet, by their unknown, each with the serial of its sequence",
     ),
     (
-        "luminus_checker/src/state/checker.rs OfStatement ends_at",
+        "luminus_checker/src/asking/layer.rs Asking premises",
+        "no answer: the chain of goals the table of instances gave, by the unknown of each premise, which a goal that repeats an ancestor reads (`instances.rs`, `from_table`); an attempt given up takes back what it entered",
+    ),
+    (
+        "luminus_checker/src/walk/layer.rs OfStatement ends_at",
         "no answer: the part in work each block, `match` or loop ends, by its node",
     ),
     (
@@ -3414,15 +3460,15 @@ const TABLES: &[(&str, &str)] = &[
         "no answer: the text a local bound with no name was written as",
     ),
     (
-        "luminus_checker/src/state/logs.rs Logs kept_decisions",
+        "luminus_checker/src/search/layer.rs Logs kept_decisions",
         "no answer: the hypotheses of the scope a hole that waits is decided again from, kept when it waited",
     ),
     (
-        "luminus_checker/src/state/logs.rs Logs hole_fails",
+        "luminus_checker/src/search/layer.rs Logs hole_fails",
         "no answer: what a hole a part left to the stages says where it fails",
     ),
     (
-        "luminus_checker/src/state/logs.rs Logs cells",
+        "luminus_checker/src/walk/layer.rs Logs cells",
         "no answer: the cell of each local with an address in scope",
     ),
     (
@@ -3476,12 +3522,17 @@ fn tables_of(name: &str, owner: &str, body: &str) -> Vec<String> {
     let mut field = String::new();
     let mut flush = |field: &mut String| {
         let declared = field.trim();
+        // Past its visibility, `pub`, `pub(crate)` or `pub(in path)`, whose
+        // path holds colons of its own.
+        let declared = match declared.strip_prefix("pub") {
+            Some(rest) if rest.starts_with('(') => {
+                rest.split_once(')').map_or(rest, |(_, declared)| declared)
+            }
+            Some(rest) => rest,
+            None => declared,
+        };
         if let Some((field_name, type_)) = declared.split_once(':') {
-            let field_name = field_name
-                .trim()
-                .trim_start_matches("pub(crate)")
-                .trim_start_matches("pub")
-                .trim();
+            let field_name = field_name.trim();
             if ["Map<", "Set<", "Keyed<"]
                 .iter()
                 .any(|table| type_.contains(table))
@@ -3528,11 +3579,20 @@ fn every_table_of_the_checker_is_listed() {
         for (owner, opening) in [
             ("CheckerState", "pub(crate) struct CheckerState<'s>"),
             ("OfStatement", "pub(crate) struct OfStatement<'s>"),
+            ("Asking", "pub(crate) struct Asking<'s>"),
+            ("Searching", "pub(crate) struct Searching<'s>"),
+            ("Tokens", "pub(crate) struct Tokens<'s>"),
+            ("Walking", "pub(crate) struct Walking<'s>"),
             ("Logs", "logs! "),
             ("Hypotheses", "pub(crate) struct Hypotheses"),
             ("Dependents", "pub(crate) struct Dependents"),
         ] {
             if let Some(body) = body_of(&text, opening) {
+                // The list of `logs!` follows the names of its structs.
+                let body = match owner {
+                    "Logs" => body.split_once(';').map_or(body, |(_, list)| list),
+                    _ => body,
+                };
                 found.extend(tables_of(&name, owner, body));
             }
         }

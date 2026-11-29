@@ -162,18 +162,23 @@ use crate::asking::token_requests::*;
 use crate::asking::token_requests::{Head, given_last_in};
 use crate::asking::token_requests::{address_of, is_open, matching, token_head};
 use crate::asking::unify::is_fact;
-use crate::state::checker::{Checker, Stop, Stopping, node as at_node};
+use crate::state::checker::{Stop, Stopping, node as at_node};
+use crate::state::layer::Layer;
 use crate::state::unknowns::Purpose;
+use crate::tokens::layer::Tokens;
 use luminus_names::role_table::Role;
 
 mod address;
+pub(crate) mod called;
 mod cases;
 pub(crate) mod checked;
 mod divided;
 pub(crate) mod errors;
 mod facts;
 pub(crate) mod frozen;
+pub(crate) mod fuel;
 pub(crate) mod in_front;
+pub(crate) mod layer;
 mod mend;
 pub(crate) mod motives;
 pub(crate) mod moves;
@@ -205,21 +210,13 @@ pub(crate) use address::{
 };
 pub(crate) use facts::fact;
 pub(crate) use moves::{held_local, memory_value, token_walked, value_operand, written};
-pub(crate) use request::{Bound, Matched, Proved, prove, same_part};
-pub(crate) use waiting::{Moves, moves_written, pressed};
+pub(crate) use request::{Proved, prove, same_part};
+pub(crate) use waiting::{Moves, moves_written, pressed_once, still_reserved};
 
 /// The head of the former that plays a role of the library.
-pub(crate) fn role_head(check: &mut Checker<'_>, role: Role) -> Option<Head> {
+pub(crate) fn role_head(check: &mut Tokens<'_>, role: Role) -> Option<Head> {
     let (block, member) = check.state.role(role)?;
     Some(Head::former(Some(block), member))
-}
-
-/// The arguments of a token type the search reads by their type.
-#[derive(Clone, Copy, Default)]
-pub(crate) struct Roles {
-    pub(super) address: Option<usize>,
-    pub(super) part: Option<usize>,
-    pub(super) content: Option<usize>,
 }
 
 /// How a request is asked: whether moves may be written in front of its
@@ -229,48 +226,18 @@ pub(crate) struct Roles {
 /// leaves is compared by `walk/meetings.rs` and the content asked chooses
 /// nothing.
 #[derive(Clone, Copy)]
-pub(super) struct Asking<'t> {
+pub(super) struct HowAsked<'t> {
     pub(super) moves: bool,
     pub(super) given: Option<Local>,
     pub(super) taken: &'t [Held],
     pub(super) meeting: bool,
 }
 
-impl Asking<'_> {
+impl HowAsked<'_> {
     /// Whether a token in hand is a candidate of the request.
     pub(super) fn candidate(&self, held: &Held) -> bool {
         Some(held.local) != self.given && !self.taken.iter().any(|other| same_token(other, held))
     }
-}
-
-/// A token type read by its former.
-pub(crate) struct Asked {
-    pub(super) head: Head,
-    /// The value of a head that is no former, which a candidate's
-    /// converts with (`same_head`).
-    pub(super) function: Option<Value>,
-    pub(super) arguments: Vec<Value>,
-    pub(super) roles: Roles,
-    /// The type of each argument, as the former's binder reads it under
-    /// the arguments before it: the type a comparison of it is decided at.
-    pub(super) types: Vec<Value>,
-}
-
-impl Asked {
-    /// What its candidates are read by: its head, and the value of a head
-    /// that is no former.
-    pub(super) fn key(&self) -> (&Head, Option<Value>) {
-        (&self.head, self.function)
-    }
-}
-
-/// A token in hand: the local and the fields read of it to reach it, and
-/// its type.
-#[derive(Clone)]
-pub(crate) struct Held {
-    pub(crate) local: Local,
-    pub(crate) path: Vec<u32>,
-    pub(crate) type_: Value,
 }
 
 /// A token a use on the path spent, with where.
@@ -334,7 +301,7 @@ pub(crate) enum Answer {
 /// their types read (`luminus_rules`, `Check::given_last`). None where
 /// none is left out.
 pub(crate) fn given_last(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     telescope: &luminus_rules::Telescope,
     left_out: &[bool],
 ) -> Stopping<Vec<bool>> {
@@ -353,10 +320,19 @@ pub(crate) fn given_last(
 
 /// The variable that stands for a binder the call in work gives last,
 /// until the rule asks it again.
-pub(crate) fn stands_for(check: &mut Checker<'_>, position: usize, variable: Value) {
-    if let Some(call) = check.state.context.last_mut::<CallInWork>() {
-        call.standing.push((position, variable));
-    }
+pub(crate) fn stands_for(check: &mut Tokens<'_>, position: usize, variable: Value) {
+    check
+        .state
+        .context_mut()
+        .change_last::<CallInWork, ()>(|call| {
+            call.standing.push((position, variable));
+            (
+                (),
+                Box::new(|call| {
+                    call.standing.pop();
+                }),
+            )
+        });
 }
 
 /// Notes the value the search found for what a variable that stands for
@@ -364,18 +340,33 @@ pub(crate) fn stands_for(check: &mut Checker<'_>, position: usize, variable: Val
 /// is given where it is asked again (`answered_last`). Nothing where the
 /// value stands for no binder given last.
 pub(super) fn found_for_last(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     variable: Value,
     value: Value,
 ) -> Stopping<()> {
     let variable = check.force(variable)?;
-    if let Some(call) = check.state.context.last_mut::<CallInWork>()
-        && call
-            .standing
-            .iter()
-            .any(|(_, standing)| *standing == variable)
+    if check
+        .state
+        .context()
+        .last::<CallInWork>()
+        .is_some_and(|call| {
+            call.standing
+                .iter()
+                .any(|(_, standing)| *standing == variable)
+        })
     {
-        call.entries.push((variable, value));
+        check
+            .state
+            .context_mut()
+            .change_last::<CallInWork, ()>(|call| {
+                call.entries.push((variable, value));
+                (
+                    (),
+                    Box::new(|call| {
+                        call.entries.pop();
+                    }),
+                )
+            });
     }
     Ok(())
 }
@@ -385,10 +376,10 @@ pub(super) fn found_for_last(
 /// statement of the call begins, which nothing written in front of that
 /// statement may name. O(the calls in work and what they give last,
 /// each a walk of the value).
-pub(crate) fn names_given_last(check: &mut Checker<'_>, value: Value) -> Stopping<bool> {
+pub(crate) fn names_given_last(check: &mut Tokens<'_>, value: Value) -> Stopping<bool> {
     let standing: Vec<Value> = check
         .state
-        .context
+        .context()
         .iter::<CallInWork>()
         .flat_map(|(_, call)| call.standing.iter().map(|&(_, variable)| variable))
         .collect();
@@ -403,10 +394,10 @@ pub(crate) fn names_given_last(check: &mut Checker<'_>, value: Value) -> Stoppin
 }
 
 /// Whether the call in work gives a binder last.
-pub(crate) fn goes_last(check: &Checker<'_>, position: usize) -> bool {
+pub(crate) fn goes_last(check: &Tokens<'_>, position: usize) -> bool {
     check
         .state
-        .context
+        .context()
         .last::<CallInWork>()
         .and_then(|call| call.last.get(position))
         .copied()
@@ -418,14 +409,23 @@ pub(crate) fn goes_last(check: &Checker<'_>, position: usize) -> bool {
 /// is not known there, as `inside: P` with `P` fixed by a later argument,
 /// which the search reads once the other arguments are walked.
 pub(crate) fn asked_last(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     position: usize,
     type_: Value,
     mark: Option<luminus_rules::terms::Class>,
 ) {
-    if let Some(call) = check.state.context.last_mut::<CallInWork>() {
-        call.asked.push((position, type_, mark));
-    }
+    check
+        .state
+        .context_mut()
+        .change_last::<CallInWork, ()>(|call| {
+            call.asked.push((position, type_, mark));
+            (
+                (),
+                Box::new(|call| {
+                    call.asked.pop();
+                }),
+            )
+        });
 }
 
 /// Notes a binder the call in work gives last whose type asks a cell
@@ -433,18 +433,27 @@ pub(crate) fn asked_last(
 /// (`language/memory.md`, Forgetting): the search forgets that cell of the
 /// token it finds for `cells` (`search_call`). Any other type notes
 /// nothing. O(1) beside reading the type.
-pub(crate) fn asked_empty(check: &mut Checker<'_>, type_: Value) -> Stopping<()> {
+pub(crate) fn asked_empty(check: &mut Tokens<'_>, type_: Value) -> Stopping<()> {
     let Some(cell) = cell_asked_empty(check, type_)? else {
         return Ok(());
     };
-    if let Some(call) = check.state.context.last_mut::<CallInWork>() {
-        call.emptied.push(cell);
-    }
+    check
+        .state
+        .context_mut()
+        .change_last::<CallInWork, ()>(|call| {
+            call.emptied.push(cell);
+            (
+                (),
+                Box::new(|call| {
+                    call.emptied.pop();
+                }),
+            )
+        });
     Ok(())
 }
 
 /// The content and the index of the cell an equation asks empty.
-fn cell_asked_empty(check: &mut Checker<'_>, type_: Value) -> Stopping<Option<(Value, Value)>> {
+fn cell_asked_empty(check: &mut Tokens<'_>, type_: Value) -> Stopping<Option<(Value, Value)>> {
     let Some([_, left, right]) = check.equal_sides(type_)? else {
         return Ok(None);
     };
@@ -476,8 +485,8 @@ fn cell_asked_empty(check: &mut Checker<'_>, type_: Value) -> Stopping<Option<(V
 /// whose type is held `tracked` or is a fact, or is still not known, in
 /// which case the request waits. One whose type turned out to hold no
 /// token is left to its driver.
-fn requests(check: &mut Checker<'_>) -> Stopping<Vec<(usize, Value)>> {
-    let Some(call) = check.state.context.last::<CallInWork>() else {
+fn requests(check: &mut Tokens<'_>) -> Stopping<Vec<(usize, Value)>> {
+    let Some(call) = check.state.context().last::<CallInWork>() else {
         return Ok(Vec::new());
     };
     let noted = call.asked.clone();
@@ -508,8 +517,8 @@ fn requests(check: &mut Checker<'_>) -> Stopping<Vec<(usize, Value)>> {
 /// found has fixed it. This is the frame inference of Steel, the atoms
 /// with one candidate first and no backtracking (Fromherz et al., ICFP
 /// 2021, 4). O(the requests squared) counts of candidates.
-pub(crate) fn search_call(check: &mut Checker<'_>, node: Node) -> Stopping<()> {
-    if check.state.context.last::<CallInWork>().is_none() {
+pub(crate) fn search_call(check: &mut Tokens<'_>, node: Node) -> Stopping<()> {
+    if check.state.context().last::<CallInWork>().is_none() {
         return Ok(());
     }
     let asked = requests(check)?;
@@ -605,9 +614,13 @@ pub(crate) fn search_call(check: &mut Checker<'_>, node: Node) -> Stopping<()> {
         }
     }
     emptied_first(check, node, &asked, &mut found)?;
-    if let Some(call) = check.state.context.last_mut::<CallInWork>() {
-        call.found = Some(found);
-    }
+    check
+        .state
+        .context_mut()
+        .change_last::<CallInWork, ()>(|call| {
+            let before = call.found.replace(found);
+            ((), Box::new(move |call| call.found = before))
+        });
     Ok(())
 }
 
@@ -618,12 +631,12 @@ pub(crate) fn search_call(check: &mut Checker<'_>, node: Node) -> Stopping<()> {
 /// content with `.Uninitialized` there, as `forget_at` of `memory.lus`
 /// does. O(the cells asked empty times the requests), beside the moves.
 fn emptied_first(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     node: Node,
     asked: &[(usize, Value)],
     found: &mut [(usize, Answer)],
 ) -> Stopping<()> {
-    let emptied = match check.state.context.last::<CallInWork>() {
+    let emptied = match check.state.context().last::<CallInWork>() {
         Some(call) => call.emptied.clone(),
         None => return Ok(()),
     };
@@ -659,7 +672,7 @@ fn emptied_first(
 }
 
 /// Whether a request is at an address and fixes its part.
-fn part_fixed_at_address(check: &mut Checker<'_>, type_: Value) -> Stopping<bool> {
+fn part_fixed_at_address(check: &mut Tokens<'_>, type_: Value) -> Stopping<bool> {
     let Some(asked) = read(check, type_)? else {
         return Ok(false);
     };
@@ -680,7 +693,7 @@ fn part_fixed_at_address(check: &mut Checker<'_>, type_: Value) -> Stopping<bool
 /// off after (`assertions.ml`, `match_coef`). O(the requests squared)
 /// beside the moves.
 fn shared(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     node: Node,
     asked: &[(usize, Value)],
     answers: &mut [Option<Answer>],
@@ -736,7 +749,7 @@ fn shared(
 /// it, with the steps down. None where the address is open, the former
 /// has no part, or only decided equality would place a token there.
 fn source_of(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     node: Node,
     type_: Value,
 ) -> Stopping<Option<(Held, Vec<crate::asking::addresses::Step>)>> {
@@ -768,7 +781,7 @@ fn source_of(
 /// What the search answers a request of a call, with the moves it takes
 /// written in front, no token taken whole by an earlier request of the
 /// call among its candidates.
-fn answered(check: &mut Checker<'_>, node: Node, type_: Value, taken: &[Held]) -> Stopping<Answer> {
+fn answered(check: &mut Tokens<'_>, node: Node, type_: Value, taken: &[Held]) -> Stopping<Answer> {
     Ok(match find_among(check, node, type_, true, taken)? {
         Found::Token(held) => Answer::Held(held),
         Found::Fact(value) => Answer::Fact(value),
@@ -786,7 +799,7 @@ fn answered(check: &mut Checker<'_>, node: Node, type_: Value, taken: &[Held]) -
 /// candidate answers, those taken whole aside. A former with an address
 /// is chosen by its address, which `answered` reads in order.
 fn answered_by_one(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     node: Node,
     type_: Value,
     taken: &[Held],
@@ -809,7 +822,7 @@ fn answered_by_one(
 }
 
 /// Whether a token is taken whole by a request: its former has no part.
-fn taken_whole(check: &mut Checker<'_>, held: &Held) -> Stopping<bool> {
+fn taken_whole(check: &mut Tokens<'_>, held: &Held) -> Stopping<bool> {
     Ok(read(check, held.type_)?.is_some_and(|asked| asked.roles.part.is_none()))
 }
 
@@ -820,7 +833,7 @@ pub(super) fn same_token(one: &Held, other: &Held) -> bool {
 
 /// Whether an argument a request leaves open, a binder of its call given
 /// last, is read by another request of the call, whose token fixes it.
-fn fixed_by_another(check: &mut Checker<'_>, type_: Value, others: &[Value]) -> Stopping<bool> {
+fn fixed_by_another(check: &mut Tokens<'_>, type_: Value, others: &[Value]) -> Stopping<bool> {
     let Some(asked) = read(check, type_)? else {
         return Ok(false);
     };
@@ -840,7 +853,7 @@ fn fixed_by_another(check: &mut Checker<'_>, type_: Value, others: &[Value]) -> 
 
 /// A token split into two halves of its part, through its former's
 /// instance of `Fractional` (`moves.rs`, `split`).
-pub(super) fn halved(check: &mut Checker<'_>, node: Node, held: Held) -> Stopping<(Held, Held)> {
+pub(super) fn halved(check: &mut Tokens<'_>, node: Node, held: Held) -> Stopping<(Held, Held)> {
     let Some(asked) = read(check, held.type_)? else {
         return Err(luminus_rules::Wrong::Malformed.into());
     };
@@ -901,7 +914,7 @@ pub(crate) enum Settled {
 /// Answers a request that waited, at the end of its statement, where it
 /// stands, with no move: what answers it, or none where it still waits.
 pub(crate) fn settled(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     node: Node,
     type_: Value,
 ) -> Stopping<Option<Settled>> {
@@ -921,7 +934,7 @@ pub(crate) fn settled(
 /// takes written in front: none where no token answers, and nothing is
 /// built (`walk/meetings.rs`).
 pub(crate) fn answer(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     node: Node,
     type_: Value,
     given: Option<luminus_rules::Local>,
@@ -935,7 +948,7 @@ pub(crate) fn answer(
             node,
             (type_, &asked),
             at,
-            Asking {
+            HowAsked {
                 moves: true,
                 given,
                 taken: &[],
@@ -968,7 +981,7 @@ pub(crate) fn answer(
 /// The token that answers a request of the type `type_` now, with the
 /// moves it takes written in front of the statement in work; none where
 /// none answers.
-pub(crate) fn found(check: &mut Checker<'_>, node: Node, type_: Value) -> Stopping<Option<Held>> {
+pub(crate) fn found(check: &mut Tokens<'_>, node: Node, type_: Value) -> Stopping<Option<Held>> {
     Ok(match find(check, node, type_, true)? {
         Found::Token(held) => Some(held),
         Found::Deferred { on, .. } | Found::Blocked(on) => {
@@ -987,7 +1000,7 @@ pub(crate) fn found(check: &mut Checker<'_>, node: Node, type_: Value) -> Stoppi
 /// The search: the token that answers a request, with the moves it takes
 /// written in front where `moves` allows them.
 pub(super) fn find(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     node: Node,
     type_: Value,
     moves: bool,
@@ -997,7 +1010,7 @@ pub(super) fn find(
 
 /// The search, with the tokens `taken` aside.
 pub(super) fn find_among(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     node: Node,
     type_: Value,
     moves: bool,
@@ -1033,13 +1046,13 @@ pub(super) fn find_among(
     if let Some((on, _)) = blocking(check, node, &asked)? {
         return Ok(Found::Blocked(on));
     }
-    let answer = |check: &mut Checker<'_>| match asked.roles.address {
+    let answer = |check: &mut Tokens<'_>| match asked.roles.address {
         Some(at) => by_address(
             check,
             node,
             (type_, &asked),
             at,
-            Asking {
+            HowAsked {
                 moves,
                 given: None,
                 taken,
@@ -1106,7 +1119,7 @@ pub(super) fn find_among(
 /// hypotheses contradict). Nothing is bound where no front takes a
 /// statement, or where the contradiction is not decided yet: each later
 /// asker then proves it again. O(one decided goal).
-fn refuted_in_front(check: &mut Checker<'_>, node: Node) -> Stopping<()> {
+fn refuted_in_front(check: &mut Tokens<'_>, node: Node) -> Stopping<()> {
     use crate::state::checker::Tried;
     let Some(statement) = crate::tokens::in_front::statement_began(check) else {
         return Ok(());
@@ -1144,7 +1157,7 @@ fn refuted_in_front(check: &mut Checker<'_>, node: Node) -> Stopping<()> {
 /// what is done: no token answers, one is in doubt, an address is proved
 /// the same by no more than decided equality (`address.rs`), or a token
 /// is at stake at the end of a meeting (`walk/meetings.rs`, `reached`).
-pub(crate) fn contradicts(check: &mut Checker<'_>, node: Node) -> Stopping<bool> {
+pub(crate) fn contradicts(check: &mut Tokens<'_>, node: Node) -> Stopping<bool> {
     luminus_rules::Typing::aside(check, |check| {
         let Some(empty) = crate::asking::library::library_value(check, Role::Empty, &[])? else {
             return Ok::<_, Stop>(false);
@@ -1160,7 +1173,7 @@ pub(crate) fn contradicts(check: &mut Checker<'_>, node: Node) -> Stopping<bool>
 /// none is taken, and nothing after reads it open. An argument whose type
 /// waits on another is left to what fixes that one. O(the arguments of
 /// the request), each one decided goal.
-pub(crate) fn refuted_arguments(check: &mut Checker<'_>, node: Node, type_: Value) -> Stopping<()> {
+pub(crate) fn refuted_arguments(check: &mut Tokens<'_>, node: Node, type_: Value) -> Stopping<()> {
     let Some(asked) = read(check, type_)? else {
         return Ok(());
     };
@@ -1180,7 +1193,7 @@ pub(crate) fn refuted_arguments(check: &mut Checker<'_>, node: Node, type_: Valu
 
 /// Cuts an access in scope whose content holds, in a field at any depth,
 /// a token of the former `head`: whether one was cut.
-pub(super) fn opened_content(check: &mut Checker<'_>, node: Node, head: &Head) -> Stopping<bool> {
+pub(super) fn opened_content(check: &mut Tokens<'_>, node: Node, head: &Head) -> Stopping<bool> {
     let Some(access) = role_head(check, Role::Access) else {
         return Ok(false);
     };
@@ -1240,7 +1253,7 @@ pub(super) fn opened_content(check: &mut Checker<'_>, node: Node, head: &Head) -
 /// (`language/tokens.md`, Opening): whether one was. A value of one
 /// constructor needs none, since its fields are read through it. O(the
 /// tokens live in scope, and the fields of the constructor of each).
-pub(super) fn opened_alone(check: &mut Checker<'_>, node: Node, head: &Head) -> Stopping<bool> {
+pub(super) fn opened_alone(check: &mut Tokens<'_>, node: Node, head: &Head) -> Stopping<bool> {
     for (_, local) in crate::asking::unify::live_tokens(check)?.into_iter().rev() {
         let weak = check.local_type(local);
         let weak = check.weak_head(weak)?;
@@ -1276,7 +1289,7 @@ pub(super) fn opened_alone(check: &mut Checker<'_>, node: Node, head: &Head) -> 
 /// token is opened at any depth one level at a time. O(the fields of the
 /// formers met).
 fn reaches(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     type_: Value,
     head: &Head,
     seen: &mut Vec<Head>,
@@ -1318,7 +1331,7 @@ fn reaches(
 /// Whether a value of a type is built where no token answers: a tuple
 /// type, or a `type` that its indices leave one constructor of that can
 /// be built (`Check::alone`), which the module may write.
-pub(crate) fn buildable(check: &mut Checker<'_>, type_: Value) -> Stopping<bool> {
+pub(crate) fn buildable(check: &mut Tokens<'_>, type_: Value) -> Stopping<bool> {
     if crate::asking::shapes::kind(
         check,
         crate::asking::shapes::Stands::WhereTheStepStands,

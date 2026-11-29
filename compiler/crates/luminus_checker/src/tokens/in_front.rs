@@ -8,14 +8,15 @@
 //!
 //! Time: O(1) for each statement written, beside its type written back.
 
+use crate::asking::layer::ReachesAsking;
 use crate::report::blame::text;
-use crate::state::checker::{Checker, Stop, Stopping, node as at_node, token as at_token};
+use crate::state::checker::{Stop, Stopping, node as at_node, token as at_token};
 use crate::tokens::checked::stand_at;
-use crate::walk::environment::{EnvironmentInWork, Reached};
-use crate::walk::front::{Front, Reservation};
+use crate::tokens::layer::Tokens;
 use crate::walk::steps::Step;
 use luminus_diagnostics::{Code, Message};
 use luminus_rules::terms::Class;
+use luminus_rules::terms::Unknown;
 use luminus_rules::{
     Began, Expected, Fresh, Local, Refusal, RestStep, Sequence, SplitStep, Standing,
     StatementDepth, Typed, Value,
@@ -26,21 +27,22 @@ use luminus_syntax::{Node, Statement, Token};
 /// of it is bound in front, the body is the sequence of those names over
 /// its value. `ends` is the part in work the body ends, where it ends
 /// one.
-pub(crate) fn body<'s>(
-    check: &mut Checker<'s>,
+pub(crate) fn body<'s, L: crate::tokens::layer::ReachesTokens<'s>>(
+    check: &mut L,
     (expected, ends): (Expected, Option<usize>),
-    walk: impl FnOnce(&mut Checker<'s>) -> Stopping<Typed>,
+    walk: impl FnOnce(&mut L) -> Stopping<Typed>,
 ) -> Stopping<Typed> {
-    let run = &mut check.state;
-    let depth = run.scope.len();
-    let begun = check.statement_depth();
-    let run = &mut check.state;
-    run.context.push(Front::Body(expected, begun, ends, false));
+    let run = &mut check.tokens().state;
+    let depth = run.scope().len();
+    let begun = check.tokens().statement_depth();
+    let run = &mut check.tokens().state;
+    run.context_mut()
+        .push(Front::Body(expected, begun, ends, false));
     let walked = walk(check);
-    let front = check.state.context.pop::<Front>();
+    let front = check.tokens().state.context_mut().pop::<Front>()?;
     let typed = walked?;
     match front {
-        Front::Writing(writing) => writing.finish(check, depth, typed),
+        Front::Writing(writing) => writing.finish(check.tokens(), depth, typed),
         _ => Ok(typed),
     }
 }
@@ -48,11 +50,11 @@ pub(crate) fn body<'s>(
 /// Writes a statement in front of the statement in work, which began at
 /// `depth` (`Check::in_front`), by `write`, given `part`. O(1) beside
 /// `write`.
-pub(crate) fn write_in_front<'s, P, T>(
-    check: &mut Checker<'s>,
+pub(crate) fn write_in_front<'s, L: crate::tokens::layer::ReachesTokens<'s>, P, T>(
+    check: &mut L,
     depth: StatementDepth,
     part: P,
-    write: impl FnOnce(&mut Checker<'s>, P) -> T,
+    write: impl FnOnce(&mut L, P) -> T,
 ) -> T {
     luminus_rules::Typing::in_front(check, depth, |check| write(check, part))
 }
@@ -62,8 +64,8 @@ pub(crate) fn write_in_front<'s, P, T>(
 /// Whether a part walked where nothing runs may be bound in front of the
 /// statement in work of the innermost front: one where nothing runs, the
 /// part in no type of it (`Check::erased_in_front_of`).
-pub(crate) fn erased_statement_here(check: &Checker<'_>) -> bool {
-    let depth = match check.state.context.last::<Front>() {
+pub(crate) fn erased_statement_here(check: &Tokens<'_>) -> bool {
+    let depth = match check.state.context().last::<Front>() {
         Some(Front::Writing(writing)) => writing.statement,
         Some(Front::Body(_, begun, _, _)) => *begun,
         Some(Front::Closed) | None => return false,
@@ -71,9 +73,35 @@ pub(crate) fn erased_statement_here(check: &Checker<'_>) -> bool {
     check.erased_in_front_of(depth)
 }
 
-pub(crate) fn take<'s>(check: &mut Checker<'s>) -> Option<Writing<'s>> {
-    let front = check.state.context.last_mut::<Front>()?;
-    match std::mem::replace(front, Front::Closed) {
+/// The sequence in work, taken to write a statement in front, and put
+/// back once it is (`put`). What the rules write into the sequence
+/// meanwhile is the sequence's; an attempt given up takes it back to
+/// where it was taken, by the sequence's mark, and a body that had bound
+/// no name to a body again. O(1).
+pub(crate) fn take<'s>(check: &mut Tokens<'s>) -> Option<Writing<'s>> {
+    let front = check
+        .state
+        .context_mut()
+        .change_last::<Front, Front>(|front| {
+            let taken = std::mem::replace(front, Front::Closed);
+            let back: Box<dyn FnOnce(&mut Front<'s>) + 's> = match &taken {
+                Front::Writing(writing) => {
+                    let (mark, names) = (writing.sequence.mark(), writing.in_statement.len());
+                    Box::new(move |front| {
+                        if let Front::Writing(writing) = front {
+                            writing.sequence.back(mark);
+                            writing.in_statement.truncate(names);
+                        }
+                    })
+                }
+                &Front::Body(expected, begun, ends, lent) => {
+                    Box::new(move |front| *front = Front::Body(expected, begun, ends, lent))
+                }
+                Front::Closed => Box::new(|_| {}),
+            };
+            (taken, back)
+        })?;
+    match front {
         Front::Writing(writing) => Some(writing),
         Front::Body(expected, begun, ends, lent) => {
             let mut writing = Writing::new(check, 1, Some(expected));
@@ -86,10 +114,11 @@ pub(crate) fn take<'s>(check: &mut Checker<'s>) -> Option<Writing<'s>> {
     }
 }
 
-pub(crate) fn put<'s>(check: &mut Checker<'s>, writing: Writing<'s>) {
-    if let Some(front) = check.state.context.last_mut::<Front>() {
+pub(crate) fn put<'s>(check: &mut Tokens<'s>, writing: Writing<'s>) {
+    check.state.context_mut().change_last::<Front, ()>(|front| {
         *front = Front::Writing(writing);
-    }
+        ((), Box::new(|_| {}))
+    });
 }
 
 /// Binds a part in front of the statement in work whatever its verdict,
@@ -97,7 +126,7 @@ pub(crate) fn put<'s>(check: &mut Checker<'s>, writing: Writing<'s>) {
 /// statement then opens by its name. None where no sequence stands to
 /// take the statement.
 pub(crate) fn bound_local(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     node: Node,
     began: Began,
     typed: Typed,
@@ -115,8 +144,8 @@ pub(crate) fn bound_local(
 
 /// Where the statement in work began, in the innermost front that takes
 /// a statement; none where none does.
-pub(crate) fn statement_began(check: &Checker<'_>) -> Option<StatementDepth> {
-    match check.state.context.last::<Front>()? {
+pub(crate) fn statement_began(check: &Tokens<'_>) -> Option<StatementDepth> {
+    match check.state.context().last::<Front>()? {
         Front::Writing(writing) => Some(writing.statement),
         Front::Body(_, begun, _, _) => Some(*begun),
         Front::Closed => None,
@@ -129,7 +158,7 @@ pub(crate) fn statement_began(check: &Checker<'_>) -> Option<StatementDepth> {
 /// where the search for tokens finds it. None where no sequence stands to
 /// take the statement.
 pub(crate) fn opened(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     node: Node,
     began: Began,
     typed: Typed,
@@ -150,7 +179,7 @@ pub(crate) fn opened(
 /// the walk standing at `node` again after: the names, none where no
 /// sequence stands to take the statement.
 pub(crate) fn opened_names(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     node: Node,
     local: luminus_rules::Local,
     count: usize,
@@ -179,7 +208,7 @@ pub(crate) fn opened_names(
 /// statement in front (`erased_statement_here`): there the local may be a
 /// binder of that type, which stands nowhere in front. O(the fields).
 pub(crate) fn opened_local(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     local: luminus_rules::Local,
     count: usize,
 ) -> Stopping<Option<Vec<Value>>> {
@@ -216,7 +245,7 @@ pub(crate) fn opened_local(
 /// where no sequence with a type stands to take the statement, since only
 /// a sequence of a known type holds one. The answer says whether it was.
 pub(crate) fn taken_apart(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     node: Node,
     proof: luminus_rules::Local,
     constructor: u32,
@@ -293,7 +322,7 @@ pub(crate) fn taken_apart(
 /// (`language/values.md`, Hoisting). None where no sequence stands to
 /// take the statement.
 pub(crate) fn bound(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     node: Node,
     began: Began,
     typed: Typed,
@@ -312,14 +341,14 @@ pub(crate) fn bound(
 /// Adds the statement that binds a part to a sequence, by its rule, as a
 /// constant where it is one. The answer is the local of the name.
 pub(crate) fn bind<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Tokens<'s>,
     writing: &mut Writing<'s>,
     (node, began, name): (Node, Began, Option<&'s str>),
     typed: Typed,
     constant: bool,
 ) -> Stopping<luminus_rules::Local> {
     writing.reserve(check, 1);
-    let text = as_written(check.state.statement, node);
+    let text = as_written(check.state.statement(), node);
     let sequence = &mut writing.sequence;
     let binding = write_in_front(check, writing.statement, typed, |check, typed| {
         check.bind_in_front(sequence, (typed, began), Some(&text), constant)
@@ -331,7 +360,7 @@ pub(crate) fn bind<'s>(
     };
     // A message names a part bound with no name as it is written.
     if name.is_none() {
-        check.state.logs.as_written.insert(local, text);
+        check.state.logs_mut().as_written.insert(local, text);
     }
     decided_late(check, binding)?;
     Ok(local)
@@ -340,12 +369,12 @@ pub(crate) fn bind<'s>(
 /// Sets aside the value of a binding whose call leans on members not
 /// decided yet, until the end of the block decides them
 /// (`Check::decide_late`): a rule that needs the value waits for it.
-pub(crate) fn decided_late(check: &mut Checker<'_>, binding: Value) -> Stopping<()> {
+pub(crate) fn decided_late(check: &mut Tokens<'_>, binding: Value) -> Stopping<()> {
     if let Some(late) = check.decide_late(binding)? {
         crate::state::checker::unknowns(check)
             .entry_mut(late.unknown())
             .role = crate::state::unknowns::Purpose::Late;
-        check.state.logs.late.push(late);
+        check.asking().logs.late.push(late);
     }
     Ok(())
 }
@@ -358,7 +387,7 @@ pub(crate) fn decided_late(check: &mut Checker<'_>, binding: Value) -> Stopping<
 /// statement. None where nothing runs or no sequence stands to take the
 /// statement: the part then stays where it is.
 pub(crate) fn reserved(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     (text, node): (String, Option<Node>),
     began: Began,
     placeholder: &Typed,
@@ -374,7 +403,7 @@ pub(crate) fn reserved(
 /// A statement reserved in front, as `reserved`, with its name: the
 /// local it binds, used nowhere yet.
 pub(crate) fn reserved_local(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     (text, node): (String, Option<Node>),
     began: Began,
     placeholder: &Typed,
@@ -398,10 +427,7 @@ pub(crate) fn reserved_local(
     let serial = writing.serial;
     put(check, writing);
     let (binding, reserved) = made?;
-    check
-        .state
-        .reservations_open
-        .push((serial, reserved.unknown()));
+    check.reservations_open.insert(reserved.unknown(), serial);
     check.state.enter(None, binding);
     let Value::Local(local) = binding else {
         return Err(Stop::from(luminus_rules::Wrong::Malformed));
@@ -449,25 +475,25 @@ pub(crate) fn as_written(statement: Statement<'_>, node: Node) -> String {
 /// The environment the walk reads the scope around through: the
 /// innermost, where the innermost lambda open is its own and it is not
 /// closed.
-pub(crate) fn in_force(check: &Checker<'_>) -> Option<usize> {
-    let (at, in_work) = check.state.context.innermost::<EnvironmentInWork>()?;
+pub(crate) fn in_force(check: &Tokens<'_>) -> Option<usize> {
+    let (at, in_work) = check.state.context().innermost::<EnvironmentInWork>()?;
     (in_work.lambdas == check.lambdas_open() && !in_work.closed).then_some(at)
 }
 
 /// Whether the search offers a token of the scope around the innermost
 /// lambda: only through an environment, and not where a name reserved
 /// for it stands in the scope, which the search finds as it is.
-pub(crate) fn offers(check: &Checker<'_>, local: Local, path: &[u32]) -> bool {
+pub(crate) fn offers(check: &Tokens<'_>, local: Local, path: &[u32]) -> bool {
     in_force(check).is_some() && reserved_here(check, local, path).is_none()
 }
 
 /// The name reserved for a token of the scope around that stands where
 /// the walk is.
-pub(crate) fn reserved_here(check: &Checker<'_>, local: Local, path: &[u32]) -> Option<Local> {
+pub(crate) fn reserved_here(check: &Tokens<'_>, local: Local, path: &[u32]) -> Option<Local> {
     let at = in_force(check)?;
-    let first = check.state.context.get::<EnvironmentInWork>(at).first;
-    let scope = &check.state.scope;
-    check.state.logs.environments[first..]
+    let first = check.state.context().get::<EnvironmentInWork>(at).first;
+    let scope = &check.state.scope();
+    check.logs.environments[first..]
         .iter()
         .rev()
         .filter(|reached| reached.local == local && reached.path == path)
@@ -485,7 +511,7 @@ pub(crate) fn reserved_here(check: &Checker<'_>, local: Local, path: &[u32]) -> 
 /// new one. None where no environment is in force, or the local is no
 /// token of the scope around.
 pub(crate) fn through(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     local: Local,
     path: &[u32],
     type_: Value,
@@ -500,13 +526,13 @@ pub(crate) fn through(
         return Ok(Some(check.variable(luminus_rules::Fresh::NEW, name)?));
     }
     let (node, binder, kept, first) = {
-        let in_work = check.state.context.get::<EnvironmentInWork>(at);
+        let in_work = check.state.context().get::<EnvironmentInWork>(at);
         (in_work.node, in_work.binder, in_work.kept, in_work.first)
     };
     // The field of the token: its place among the tokens reached so far,
     // in the order of their first use.
     let mut fields: Vec<(Local, &[u32])> = Vec::new();
-    for reached in &check.state.logs.environments[first..] {
+    for reached in &check.logs.environments[first..] {
         if !fields
             .iter()
             .any(|&(other, other_path)| other == reached.local && other_path == reached.path)
@@ -519,7 +545,7 @@ pub(crate) fn through(
         .position(|&(other, other_path)| other == local && other_path == path)
         .unwrap_or(fields.len()) as u32;
     let text = written_name(check, local, path);
-    let depth = check.state.scope.len();
+    let depth = check.state.scope().len();
     let step = Step::Kept {
         binder,
         field,
@@ -535,13 +561,13 @@ pub(crate) fn through(
     )?;
     // The name reserved stands at the end of the scope, where the walk
     // stands in a sequence.
-    let reserved = (check.state.scope.len() == depth + 1)
-        .then(|| match check.state.scope[depth].local {
+    let reserved = (check.state.scope().len() == depth + 1)
+        .then(|| match check.state.scope()[depth].local {
             Value::Local(name) => Some((name, depth)),
             _ => None,
         })
         .flatten();
-    check.state.logs.environments.push(Reached {
+    check.logs.environments.push(Reached {
         kept,
         local,
         path: path.to_vec(),
@@ -553,7 +579,7 @@ pub(crate) fn through(
 
 /// How a message names a token read through the environment: its name and
 /// the fields read of it.
-pub(crate) fn written_name(check: &Checker<'_>, local: Local, path: &[u32]) -> String {
+pub(crate) fn written_name(check: &Tokens<'_>, local: Local, path: &[u32]) -> String {
     let mut text = check.state.named_local(local).to_owned();
     for field in path {
         text.push('.');
@@ -566,7 +592,7 @@ pub(crate) fn written_name(check: &Checker<'_>, local: Local, path: &[u32]) -> S
 /// one it has, or the one its indices leave that can be built
 /// (`Check::alone`). None where it waits. It reads the indices where it
 /// stands (`heads::where_it_stands`).
-pub(crate) fn alone(check: &mut Checker<'_>, type_: Value) -> Stopping<Option<u32>> {
+pub(crate) fn alone(check: &mut Tokens<'_>, type_: Value) -> Stopping<Option<u32>> {
     match crate::asking::heads::refusing_where_it_stands(check, |check| check.alone(type_))? {
         Ok(alone) => Ok(alone),
         Err(Refusal::Stuck(_)) => Ok(None),
@@ -603,16 +629,15 @@ pub(crate) struct Writing<'s> {
 impl<'s> Writing<'s> {
     /// A sequence of `names` names or more, of the type expected of it
     /// where one is.
-    pub(crate) fn new(check: &mut Checker<'s>, names: usize, expected: Option<Expected>) -> Self {
-        let run = &mut check.state;
-        let serial = run.sequences_ended.len() as u32;
-        run.sequences_ended.push(false);
+    pub(crate) fn new(check: &mut Tokens<'s>, names: usize, expected: Option<Expected>) -> Self {
+        let serial = check.sequences_ended.len() as u32;
+        check.sequences_ended.push(false);
         Self {
             sequence: check.sequence(Fresh::NEW, expected, names.max(1)),
             in_statement: Vec::new(),
             statement: check.statement_depth(),
             serial,
-            depth: check.state.scope.len(),
+            depth: check.state.scope().len(),
             lent: false,
             ends: None,
         }
@@ -620,24 +645,24 @@ impl<'s> Writing<'s> {
 
     /// Makes room for `names` more names: where the frame has none left,
     /// a frame twice as large goes on inside it.
-    pub(crate) fn reserve(&mut self, check: &mut Checker<'s>, names: usize) {
+    pub(crate) fn reserve(&mut self, check: &mut Tokens<'s>, names: usize) {
         check.room(&mut self.sequence, names);
     }
 
     /// A statement that binds a part the walk makes in its value, of a
     /// type found for it, to a name or to none: a place a pattern took.
     /// The answer is the level of its binder.
-    pub(crate) fn bind_place(
+    pub(crate) fn bind_place<L: crate::tokens::layer::ReachesTokens<'s>>(
         &mut self,
-        check: &mut Checker<'s>,
-        value: impl FnOnce(&mut Checker<'s>) -> Stopping<Typed>,
+        check: &mut L,
+        value: impl FnOnce(&mut L) -> Stopping<Typed>,
         type_: Value,
         mark: Option<Class>,
         name: Option<Token>,
     ) -> Stopping<u32> {
-        let written = self.written(check, name)?;
+        let written = self.written(check.tokens(), name)?;
         let binding = self.bound(check, value, type_, mark, written)?;
-        Ok(self.entered(check, written, binding))
+        Ok(self.entered(check.tokens(), written, binding))
     }
 
     /// A statement that binds a value written back to a name of the
@@ -646,7 +671,7 @@ impl<'s> Writing<'s> {
     /// variable is bound to the value.
     pub(crate) fn bind_in_place_of(
         &mut self,
-        check: &mut Checker<'s>,
+        check: &mut Tokens<'s>,
         value: Value,
         type_: Value,
         written: &'s str,
@@ -670,34 +695,34 @@ impl<'s> Writing<'s> {
     /// The statement that binds what `value` makes where the statement
     /// stands, of a type, held as a mark says, and the binding the rule
     /// gives it.
-    fn bound(
+    fn bound<L: crate::tokens::layer::ReachesTokens<'s>>(
         &mut self,
-        check: &mut Checker<'s>,
-        value: impl FnOnce(&mut Checker<'s>) -> Stopping<Typed>,
+        check: &mut L,
+        value: impl FnOnce(&mut L) -> Stopping<Typed>,
         type_: Value,
         mark: Option<Class>,
         written: Option<&'s str>,
     ) -> Stopping<Value> {
-        self.reserve(check, 1);
-        let declaring = check.bind_type(Fresh::NEW, mark, false);
-        let written_type = check.written_typed(type_)?;
-        let binding = declaring.answer(check, Some(written_type))?;
+        self.reserve(check.tokens(), 1);
+        let declaring = check.tokens().bind_type(Fresh::NEW, mark, false);
+        let written_type = check.tokens().written_typed(type_)?;
+        let binding = declaring.answer(check.tokens(), Some(written_type))?;
         let value = value(check)?;
-        let valued = binding.answer(check, value)?;
-        let valued = crate::asking::unify::next(check, valued)?;
-        let name = written.map(|written| check.rules.name(written));
-        Ok(valued.bound(check, &mut self.sequence, name)?)
+        let valued = binding.answer(check.tokens(), value)?;
+        let valued = crate::asking::unify::next(check.tokens(), valued)?;
+        let name = written.map(|written| check.tokens().rules.name(written));
+        Ok(valued.bound(check.tokens(), &mut self.sequence, name)?)
     }
 
     /// The text of a name a pattern binds, refused where the pattern binds
     /// it twice.
     pub(crate) fn written(
         &mut self,
-        check: &mut Checker<'s>,
+        check: &mut Tokens<'s>,
         name: Option<Token>,
     ) -> Stopping<Option<&'s str>> {
         let run = &mut check.state;
-        let written = name.map(|name| run.statement.token_text(name));
+        let written = name.map(|name| run.statement().token_text(name));
         if let (Some(name), Some(written)) = (name, written) {
             if self.in_statement.contains(&written) {
                 return Err(run.error_found_by(
@@ -718,12 +743,12 @@ impl<'s> Writing<'s> {
     /// which it is mentioned.
     pub(crate) fn entered(
         &mut self,
-        check: &mut Checker<'s>,
+        check: &mut Tokens<'s>,
         written: Option<&'s str>,
         binding: Value,
     ) -> u32 {
         let run = &mut check.state;
-        let level = run.scope.len() as u32;
+        let level = run.scope().len() as u32;
         run.enter(written, binding);
         level
     }
@@ -732,7 +757,7 @@ impl<'s> Writing<'s> {
     /// on (`walk/loops.rs`, `Handed`).
     pub(crate) fn entered_standing_for(
         &mut self,
-        check: &mut Checker<'s>,
+        check: &mut Tokens<'s>,
         written: Option<&'s str>,
         binding: Value,
         origin: luminus_rules::Local,
@@ -746,7 +771,7 @@ impl<'s> Writing<'s> {
     /// was at `depth`.
     pub(crate) fn finish(
         self,
-        check: &mut Checker<'s>,
+        check: &mut Tokens<'s>,
         depth: usize,
         result: Typed,
     ) -> Stopping<Typed> {
@@ -756,11 +781,10 @@ impl<'s> Writing<'s> {
         // is a new one: what holds a new value gives one, and what
         // leans on a member not decided yet leans on it too.
         let mut sequence = self.sequence;
-        let run = &mut check.state;
-        run.sequences_ended[self.serial as usize] = true;
+        check.sequences_ended[self.serial as usize] = true;
         let serial = self.serial;
         let mut gave = Vec::new();
-        run.logs.held_late.retain(|(of, walk)| {
+        check.logs.held_late.retain(|(of, walk)| {
             if *of == serial {
                 gave.push(walk.clone());
             }
@@ -768,11 +792,11 @@ impl<'s> Writing<'s> {
         });
         // A statement reserved in it whose part is not walked yet is a
         // call whose verdict is not known: the sequence leans on it.
-        let reserved: Vec<luminus_rules::terms::Unknown> = run
+        let reserved: Vec<luminus_rules::terms::Unknown> = check
             .reservations_open
             .iter()
-            .filter(|(of, _)| *of == serial)
-            .map(|&(_, unknown)| unknown)
+            .filter(|(_, of)| **of == serial)
+            .map(|(&unknown, _)| unknown)
             .collect();
         for walk in &gave {
             sequence.holds_walk(check, walk);
@@ -792,4 +816,50 @@ impl<'s> Writing<'s> {
     pub(crate) fn new_statement(&mut self) {
         self.in_statement.clear();
     }
+}
+
+/// A lambda whose environment is in work: its node, the binder its body
+/// reads the tokens of the scope around through, the unknown that binder
+/// is of, how many lambdas were open in its body, where its reaches
+/// begin in the log, and whether its type is solved.
+pub(crate) struct EnvironmentInWork {
+    pub(crate) node: luminus_syntax::Node,
+    pub(crate) binder: Local,
+    pub(crate) kept: Unknown,
+    pub(crate) lambdas: usize,
+    pub(crate) first: usize,
+    pub(crate) closed: bool,
+}
+
+/// A token of the scope around read through an environment: the
+/// unknown of the environment, the token, its type, and the name
+/// reserved for it with the place of that name in the scope.
+#[derive(Clone)]
+pub(crate) struct Reached {
+    pub(crate) kept: Unknown,
+    pub(crate) local: Local,
+    pub(crate) path: Vec<u32>,
+    pub(crate) type_: Value,
+    pub(crate) reserved: Option<(Local, usize)>,
+}
+
+/// Where a part that gives a new value is bound.
+pub(crate) enum Front<'s> {
+    /// A sequence being written.
+    Writing(Writing<'s>),
+    /// The body of a function or of a branch, which has bound no name
+    /// yet, the type expected of it, where it began, the part in work
+    /// whose end it is (`walk/writes.rs`, `hand_on`), and whether it is lent to
+    /// a block with no statement of its own (`Writing::lent`).
+    Body(Expected, StatementDepth, Option<usize>, bool),
+    /// Nothing is bound here: the sequence is in the hands of the
+    /// statement that is being added to it, or the part is one whose walk
+    /// was taken up late.
+    Closed,
+}
+
+/// A statement reserved in front, and the sequence it was reserved in.
+pub(crate) struct Reservation {
+    pub(crate) reserved: luminus_rules::Reserved,
+    pub(crate) serial: u32,
 }

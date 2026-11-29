@@ -80,7 +80,7 @@ pub(crate) fn resolve<'s>(run: &CheckerState<'s>, written: &'s str, head: bool) 
 /// names are bare in it.
 pub(crate) fn bare<'s>(run: &mut CheckerState<'s>, written: &'s str) -> Option<&'s Stands> {
     let names: &'s Names = run.names;
-    for module in &names.header.bare {
+    for module in &names.header().bare {
         if let (Found::Public, Some(stands)) = module.field(written) {
             return Some(stands);
         }
@@ -399,13 +399,13 @@ pub(crate) fn close_in_scope(run: &CheckerState<'_>, written: &str) -> Vec<Strin
         .map(|(name, _)| *name);
     let file = run
         .names
-        .entries
+        .entries()
         .iter()
         .filter(|(_, named)| named.statement < now)
         .map(|(name, _)| name.as_str());
     let outside = run
         .names
-        .header
+        .header()
         .bare
         .iter()
         .flat_map(|module| module.fields());
@@ -446,12 +446,12 @@ impl<'s> crate::state::checker::CheckerState<'s> {
     ) -> Option<&'s std::sync::Arc<luminus_rules::terms::Block>> {
         let names: &'s luminus_names::names::Names = self.names;
         let program: &'s luminus_names::names::Program = self.program;
-        let names = match names.order.contains_key(&address) {
+        let names = match names.order().contains_key(&address) {
             true => names,
-            false => &program.home(address)?.names,
+            false => program.home(address)?.names(),
         };
-        let place = *names.order.get(&address)?;
-        names.blocks.get(place as usize)
+        let place = *names.order().get(&address)?;
+        names.blocks().get(place as usize)
     }
 
     /// The instance at a slot (`language/tokens.md`, The table of

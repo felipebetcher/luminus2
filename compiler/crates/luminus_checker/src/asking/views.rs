@@ -20,7 +20,8 @@
 use luminus_rules::{Numeric, Value};
 
 use crate::asking::instances::{is_former, key_of};
-use crate::state::checker::{Checker, Stopping};
+use crate::asking::layer::Asking;
+use crate::state::checker::Stopping;
 use luminus_names::role_table::Role;
 
 /// The view of a type: the instance applied, a value of `View(T, N)`,
@@ -38,7 +39,7 @@ pub(crate) struct ViewOf {
 /// declared former applied and the instance's number system is the
 /// `Natural` or the `Integer`. None otherwise, and where the instance
 /// asks for more than the arguments of the former.
-pub(crate) fn view_of(check: &mut Checker<'_>, type_: Value) -> Stopping<Option<ViewOf>> {
+pub(crate) fn view_of(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<ViewOf>> {
     let Some((trait_block, trait_member)) = check.state.role(Role::View) else {
         return Ok(None);
     };
@@ -93,7 +94,7 @@ pub(crate) fn view_of(check: &mut Checker<'_>, type_: Value) -> Stopping<Option<
 /// hypothesis, its proof and its type. None where the run plays no such
 /// role or the values do not fit it.
 pub(crate) fn lemma(
-    check: &mut Checker<'_>,
+    check: &mut Asking<'_>,
     role: Role,
     view: ViewOf,
     values: &[Value],
@@ -116,7 +117,7 @@ pub(crate) fn lemma(
 /// of the value it is called on last: `in_range(x)` at the view of the
 /// type of `x`, the atom read at its weak head, so that `pattern(x)`, met
 /// first, is `natural(x)`. None for any other atom.
-pub(crate) fn range_of(check: &mut Checker<'_>, atom: Value) -> Stopping<Option<(Value, Value)>> {
+pub(crate) fn range_of(check: &mut Asking<'_>, atom: Value) -> Stopping<Option<(Value, Value)>> {
     let weak = check.weak_head(atom)?;
     let Some((_, arguments)) = check.application(weak)? else {
         return Ok(None);

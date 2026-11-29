@@ -8,15 +8,16 @@
 //!
 //! Time: as `tokens/proof_casts.rs`, beside the walk of the branch.
 
-use luminus_rules::{Expected, Step, Typed, Value};
+use luminus_rules::{Expected, Typed, Value};
 use luminus_syntax::{Node, Pattern};
 
-use crate::state::checker::{Checker, Stopping};
+use crate::state::checker::Stopping;
 use crate::tokens::checked::checked;
+use crate::tokens::in_front::Front;
 use crate::tokens::in_front::Writing;
 use crate::tokens::proof_casts::cast_over;
 use crate::walk::expression::check_against;
-use crate::walk::front::Front;
+use crate::walk::layer::Walking;
 
 /// A `match` on a proof of `Equal(a, b)` whose type expected is no
 /// proposition, whose one branch refines a variable `b` to `a`, and where
@@ -29,14 +30,14 @@ use crate::walk::front::Front;
 /// O(the scope) to see that nothing else names the variable, beside the
 /// walk of the branch.
 pub(crate) fn transport<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Walking<'s>,
     node: Node,
     rows: &[(Node, Node)],
     (scrutinee_type, scrutinee_value): (Value, Value),
     asked: Expected,
 ) -> Stopping<Option<Typed>> {
     let expected = asked.type_();
-    let statement = check.state.statement;
+    let statement = check.state.statement();
     let [(pattern, body)] = rows else {
         return Ok(None);
     };
@@ -60,8 +61,8 @@ pub(crate) fn transport<'s>(
     let Some((variable, other)) = sides else {
         return Ok(None);
     };
-    for entry in 0..check.state.scope.len() {
-        let Value::Local(local) = check.state.scope[entry].local else {
+    for entry in 0..check.state.scope().len() {
+        let Value::Local(local) = check.state.scope()[entry].local else {
             continue;
         };
         if local == variable || Value::Local(local) == scrutinee_value {
@@ -97,23 +98,23 @@ pub(crate) fn transport<'s>(
             // The cast is typed with nothing refined, so the branch is
             // walked with the name of the variable bound to the other
             // side: where it names the variable, it names that value.
-            let run = &check.state;
-            let depth = run.scope.len();
+            let run = &check.below.state;
+            let depth = run.scope().len();
             let named = run
-                .scope
+                .scope()
                 .iter()
                 .rev()
                 .find(|entry| entry.local == variable)
-                .and_then(|entry| Some((entry.name?, run.binders[entry.binder as usize].mark)));
+                .and_then(|entry| Some((entry.name?, run.binders()[entry.binder as usize].mark)));
             let Some((name, mark)) = named else {
                 return check_against(check, *body, expected);
             };
             // The binding is held as the variable is.
             let mut writing = Writing::new(check, 1, Some(expected));
             writing.bind_in_place_of(check, other, of, name, mark)?;
-            check.state.context.push(Front::Writing(writing));
+            check.state.context_mut().push(Front::Writing(writing));
             let walked = check_against(check, *body, expected);
-            let Front::Writing(writing) = check.state.context.pop::<Front>() else {
+            let Front::Writing(writing) = check.state.context_mut().pop::<Front>()? else {
                 return Err(luminus_rules::Wrong::Malformed.into());
             };
             writing.finish(check, depth, walked?)
@@ -121,36 +122,3 @@ pub(crate) fn transport<'s>(
     )?;
     checked(check, node, cast, asked).map(Some)
 }
-
-/// A proof that two values are equal and the type it says they are
-/// equal at.
-pub(crate) type Equation = [Value; 2];
-
-/// The proof of a pair: found, or to be decided by the stages, as a hole
-/// where the cast stands, since the deciders read an unknown not solved
-/// yet when they were asked (`Quietly::Blocked`).
-#[derive(Clone, Copy)]
-pub(crate) enum Proof {
-    Found(Value),
-    Waits,
-}
-
-/// A pair of two values that differ, at its path, with the proof that
-/// they are equal and the type they are equal at.
-pub(crate) type Pair = (Vec<Step>, Proof, Value);
-
-/// A step of a cast a search found with its proof: the part at `path`
-/// of the type, of the type `of`, cast to `to` along `proof`, of the
-/// `Equal` of the two in either order.
-#[derive(Clone)]
-pub(crate) struct Along {
-    pub(crate) path: Vec<Step>,
-    pub(crate) of: Value,
-    pub(crate) to: Value,
-    pub(crate) proof: Value,
-}
-
-/// A cast planned by `cast_where_equal`: the type of its sides, the
-/// sides, its family as a type with a variable at the place cast and
-/// that variable, its proof and the type its value has.
-pub(crate) type Cast = (Value, (Value, Value), (Value, Value), Value, Value);

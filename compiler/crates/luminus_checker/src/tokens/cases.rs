@@ -61,6 +61,7 @@
 use luminus_rules::{Arm, BranchPart, Expected, Fresh, MatchEnds, OfMatch, SplitStep, Step, Typed};
 
 use super::*;
+use crate::tokens::layer::Tokens;
 
 /// What the cases give a request.
 pub(super) enum Cased {
@@ -90,7 +91,7 @@ impl Scrutinee {
     /// `search/cases.rs`, `generalized`, reads a hypothesis); as it is where the
     /// scrutinee is that variable, or where it does not occur. O(the
     /// value).
-    fn read(&self, check: &mut Checker<'_>, value: Value) -> Value {
+    fn read(&self, check: &mut Tokens<'_>, value: Value) -> Value {
         if matches!(self.value, Value::Local(variable) if variable == self.variable) {
             return value;
         }
@@ -103,14 +104,14 @@ impl Scrutinee {
 
 /// The request for a token at an address answered under each constructor
 /// of the variable the address or a token's waits on, among the
-/// candidates of the request (`Asking::candidate`).
+/// candidates of the request (`HowAsked::candidate`).
 pub(super) fn under_each_case(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     node: Node,
     type_: Value,
     asked: &Asked,
     at: usize,
-    asking: &Asking<'_>,
+    asking: &HowAsked<'_>,
 ) -> Stopping<Cased> {
     let address = asked.arguments[at];
     let (live, _) = candidates(check, asked.key())?;
@@ -258,7 +259,7 @@ pub(super) fn under_each_case(
 /// asked, the address of each token and the other side of each equation
 /// in scope with one of those as a side. None where there is none.
 fn scrutinee(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     address: Value,
     live: &[Held],
     at: usize,
@@ -313,7 +314,7 @@ fn scrutinee(
 /// variable the probe refined. O(the values met, each the equations with
 /// a side at its head), the values met at most the sides of the
 /// equations in scope and what each computes to.
-fn in_case(check: &mut Checker<'_>, scrutinee: &Scrutinee, value: Value) -> Stopping<Vec<Value>> {
+fn in_case(check: &mut Tokens<'_>, scrutinee: &Scrutinee, value: Value) -> Stopping<Vec<Value>> {
     let mut values = vec![scrutinee.read(check, value)];
     let mut at = 0;
     while at < values.len() {
@@ -342,7 +343,7 @@ fn in_case(check: &mut Checker<'_>, scrutinee: &Scrutinee, value: Value) -> Stop
 
 /// A value and the other side of each equation in scope it is a side
 /// of. O(the equations with a side at its head).
-fn sides(check: &mut Checker<'_>, value: Value) -> Stopping<Vec<Value>> {
+fn sides(check: &mut Tokens<'_>, value: Value) -> Stopping<Vec<Value>> {
     let mut read = vec![value];
     for (_, type_) in crate::asking::unify::equations_of_sides(check, (value, value))? {
         let Some([_, left, right]) = check.equal_sides(type_)? else {
@@ -359,13 +360,13 @@ fn sides(check: &mut Checker<'_>, value: Value) -> Stopping<Vec<Value>> {
 
 /// What `ask` answers with the variable refined to the constructor of
 /// that number, where it fits.
-fn under_fitting<T>(
-    check: &mut Checker<'_>,
+fn under_fitting<'s, L: crate::tokens::layer::ReachesTokens<'s>, T>(
+    check: &mut L,
     scrutinee: &Scrutinee,
     number: u32,
-    ask: impl FnOnce(&mut Checker<'_>) -> Stopping<T>,
+    ask: impl FnOnce(&mut L) -> Stopping<T>,
 ) -> Stopping<Option<T>> {
-    let environment = check.writer().environment_now();
+    let environment = check.tokens().writer().environment_now();
     let asked = (
         scrutinee.type_,
         Value::Local(scrutinee.variable),
@@ -379,11 +380,11 @@ fn under_fitting<T>(
 }
 
 /// What `ask` answers under the constructor of that number, which fits.
-fn under<T>(
-    check: &mut Checker<'_>,
+fn under<'s, L: crate::tokens::layer::ReachesTokens<'s>, T>(
+    check: &mut L,
     scrutinee: &Scrutinee,
     number: u32,
-    ask: impl FnOnce(&mut Checker<'_>) -> Stopping<T>,
+    ask: impl FnOnce(&mut L) -> Stopping<T>,
 ) -> Stopping<T> {
     match under_fitting(check, scrutinee, number, ask)? {
         Some(answer) => Ok(answer),
@@ -395,7 +396,7 @@ fn under<T>(
 /// one value: the value one case computes it to where it is that in
 /// every case, and otherwise the `match` on the variable of each.
 fn one_value(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     node: Node,
     scrutinee: &Scrutinee,
     values: &[Value],
@@ -437,7 +438,7 @@ fn one_value(
 /// first as it stands where all convert with it, else the value one case
 /// computes it to where every case converts with that. Writes nothing.
 fn alike(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     scrutinee: &Scrutinee,
     values: &[Value],
 ) -> Stopping<Option<Value>> {
@@ -476,7 +477,7 @@ fn alike(
 /// a `match` on the variable, opened into one name for each: the first,
 /// which answers the request.
 fn written_in_front(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     node: Node,
     scrutinee: &Scrutinee,
     (live, fields): (&[Held], &[Vec<usize>]),
@@ -552,23 +553,23 @@ fn written_in_front(
 /// constructor that fits, whose body `branch` gives at the type of the
 /// branch, the case by its place among those that fit. The fields and
 /// the hypotheses of a branch are names of the scope while it is walked.
-fn matched(
-    check: &mut Checker<'_>,
+fn matched<'s, L: crate::tokens::layer::ReachesTokens<'s>>(
+    check: &mut L,
     node: Node,
     scrutinee: &Scrutinee,
     motive: Expected,
-    branch: &mut dyn FnMut(&mut Checker<'_>, usize, Expected) -> Stopping<Typed>,
+    branch: &mut dyn FnMut(&mut L, usize, Expected) -> Stopping<Typed>,
 ) -> Stopping<Typed> {
-    let subject = check.subject();
+    let subject = check.tokens().subject();
     let typed = match scrutinee.value {
-        Value::Local(variable) => check.variable(Fresh::NEW, variable)?,
+        Value::Local(variable) => check.tokens().variable(Fresh::NEW, variable)?,
         value => {
-            let of = check.written_typed(scrutinee.type_)?;
-            let of = check.as_expected(&of)?;
-            crate::asking::unify::written_back(check, value, of)?
+            let of = check.tokens().written_typed(scrutinee.type_)?;
+            let of = check.tokens().as_expected(&of)?;
+            crate::asking::unify::written_back(check.tokens(), value, of)?
         }
     };
-    let asking = check.eliminate(
+    let asking = check.tokens().eliminate(
         Fresh::NEW,
         typed,
         &subject,
@@ -579,24 +580,26 @@ fn matched(
     // have: a value that is no variable is read in the type asked as the
     // variable of the rule, so each branch has the type at its
     // constructor, and its hypothesis `Equal(e, .C(fields))` beside.
-    let abstracted = crate::tokens::motives::abstracts(check, scrutinee.value, scrutinee.type_)?;
+    let abstracted =
+        crate::tokens::motives::abstracts(check.tokens(), scrutinee.value, scrutinee.type_)?;
     let motive = crate::tokens::motives::motive_read_off(
-        check,
+        check.tokens(),
         motive,
         scrutinee.value,
         asking.inside(),
         abstracted,
     )?;
-    let mut step: SplitStep<OfMatch> = asking.answer(check, motive)?;
+    let mut step: SplitStep<OfMatch> = asking.answer(check.tokens(), motive)?;
     loop {
         let next = match step {
             SplitStep::AsksHypothesis(asking) => {
-                let stated = crate::tokens::motives::stated(check, node, &asking.hypothesis())?;
-                asking.answer(check, stated)
+                let stated =
+                    crate::tokens::motives::stated(check.tokens(), node, &asking.hypothesis())?;
+                asking.answer(check.tokens(), stated)
             }
             SplitStep::AsksBranch(mut asking) => {
-                let depth = check.state.scope.len();
-                let offer = asking.offer(check)?;
+                let depth = check.tokens().state.scope().len();
+                let offer = asking.offer(check.tokens())?;
                 let Arm::Constructor(number) = offer.arm else {
                     return Err(luminus_rules::Wrong::Malformed.into());
                 };
@@ -609,7 +612,7 @@ fn matched(
                     .copied()
                     .collect();
                 for local in bound {
-                    check.state.enter(None, local);
+                    check.tokens().state.enter(None, local);
                 }
                 let case = scrutinee
                     .numbers
@@ -617,10 +620,10 @@ fn matched(
                     .position(|&fits| fits == number)
                     .ok_or(luminus_rules::Wrong::Malformed)?;
                 let body = check.nested(|check| branch(check, case, expected));
-                check.state.leave(depth);
-                asking.answer(check, BranchPart { names, body: body? })
+                check.tokens().state.leave(depth);
+                asking.answer(check.tokens(), BranchPart { names, body: body? })
             }
-            SplitStep::Waits(waiting) => crate::asking::unify::answered(check, *waiting)?,
+            SplitStep::Waits(waiting) => crate::asking::unify::answered(check.tokens(), *waiting)?,
             SplitStep::Ends(ends) => {
                 return match ends {
                     MatchEnds::Typed(typed) => Ok(typed),

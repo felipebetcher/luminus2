@@ -37,6 +37,16 @@
 //! only by `wait`, and only `wake` takes a list off, for each entry the
 //! rules say it gave a value or a kind (`told`).
 //!
+//! **Who takes a step up.** A step woken is taken up by the layer of the
+//! checker it is a step of (`TakenUpBy`): a comparison or a kind by the
+//! askers (`asking/woken.rs`), the stages by their driver
+//! (`tokens/stages.rs`), a walk by the walk (`walk/steps.rs`). Each
+//! layer drains its own and those below, never one above, as Lean's
+//! `MetaM` processes its postponed constraints and only the elaborator
+//! resumes a postponed elaboration. `ready` is one queue for each layer,
+//! each step numbered by when it woke, so a layer takes its steps in the
+//! order they woke across its queues and skips none of a layer above.
+//!
 //! **Claims.** A request for a token that waits (`tokens/waiting.rs`)
 //! claims the token it will take: the token, the event of the log where
 //! its moves stand, and the unknown its moves fill. A row appended, read
@@ -146,6 +156,31 @@ impl<'s> Waiting<'s> {
     }
 }
 
+/// The layers of the checker that take up a step woken, lowest first.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum TakenUpBy {
+    /// A comparison the rules owe and a kind (`asking/woken.rs`).
+    Asking,
+    /// The stages of an unknown (`tokens/stages.rs`).
+    Tokens,
+    /// A walk (`walk/steps.rs`).
+    Walk,
+}
+
+/// How many layers take up steps.
+const LAYERS: usize = 3;
+
+impl Waits<'_> {
+    /// The layer that takes the step up.
+    fn layer(&self) -> TakenUpBy {
+        match self {
+            Waits::Owed(_) | Waits::Kind(_) | Waits::Done => TakenUpBy::Asking,
+            Waits::Stages { .. } => TakenUpBy::Tokens,
+            Waits::Walk(_) => TakenUpBy::Walk,
+        }
+    }
+}
+
 pub(crate) enum Waits<'s> {
     /// A comparison the rules owe (`luminus_rules`, `owed.rs`), asked
     /// again under the refinement it was asked under
@@ -198,7 +233,7 @@ pub(crate) struct Mark {
 /// fill, open while the claim holds.
 #[derive(Clone)]
 pub(crate) struct Claim {
-    pub(crate) token: Option<crate::tokens::Held>,
+    pub(crate) token: Option<crate::asking::token_requests::Held>,
     pub(crate) type_: Value,
     pub(crate) at: Option<u32>,
     pub(crate) until: Unknown,
@@ -217,7 +252,7 @@ pub(crate) struct Claim {
 /// statement outside, which looks at it again.
 #[derive(Clone, Copy, Default)]
 struct Floor {
-    ready: usize,
+    ready: [usize; LAYERS],
     unsettled: usize,
     unsettled_walks: usize,
 }
@@ -226,8 +261,11 @@ struct Floor {
 pub(crate) struct Unknowns<'s> {
     entries: Vec<Entry>,
     steps: Vec<Waiting<'s>>,
-    /// The steps woken and not taken up yet.
-    ready: Vec<u32>,
+    /// The steps woken and not taken up yet, a queue for each layer that
+    /// takes them up, each with when it woke (`woke`).
+    ready: [Vec<(u32, u32)>; LAYERS],
+    /// How many steps woke in the statement: the number of the next.
+    woke: u32,
     /// The unknowns and the walks that wait which no end of a statement
     /// has looked at yet, in the order they were made: a statement looks
     /// at those made since it began, and takes them off.
@@ -250,7 +288,8 @@ impl<'s> Unknowns<'s> {
         self.unsettled_walks.clear();
         self.claims.clear();
         self.steps.clear();
-        self.ready.clear();
+        self.ready.iter_mut().for_each(Vec::clear);
+        self.woke = 0;
         self.trail.clear();
         self.attempts = 0;
         self.floor = Floor::default();
@@ -324,7 +363,7 @@ impl<'s> Unknowns<'s> {
             self.trail.push(Undo::Woke(unknown, next));
         }
         while let Some(waiting) = next {
-            self.ready.push(waiting);
+            self.ready_push(waiting);
             next = self.steps[waiting as usize].next;
         }
     }
@@ -368,7 +407,7 @@ impl<'s> Unknowns<'s> {
     /// steps and the woken made since its mark.
     pub(crate) fn woken_new(&mut self, step: Waiting<'s>) {
         self.steps.push(step);
-        self.ready.push(self.steps.len() as u32 - 1);
+        self.ready_push(self.steps.len() as u32 - 1);
     }
 
     /// A walk that waits on an unknown, which the end of its statement
@@ -415,30 +454,60 @@ impl<'s> Unknowns<'s> {
         self.steps[step as usize].next
     }
 
-    /// How many steps are woken and not taken up: a mark for
-    /// `next_ready`, of what is woken from here on.
-    fn woken_so_far(&self) -> usize {
-        self.ready.len()
+    /// A step woken, in the queue of the layer that takes it up.
+    fn ready_push(&mut self, step: u32) {
+        let layer = self.steps[step as usize].what.layer() as usize;
+        self.ready[layer].push((self.woke, step));
+        self.woke += 1;
     }
 
-    /// The last step woken, above `mark` and above the floor of the
-    /// innermost attempt.
-    /// The next step woken since `mark` to take up, in the order the run
-    /// says (`Woken`): the last woken first, or, as a test of that order,
-    /// the first, which costs the steps woken after it.
-    fn next_ready(&mut self, mark: usize, woken: Woken) -> Option<u32> {
-        let from = self.floor.ready.max(mark);
-        if self.ready.len() <= from {
-            return None;
+    /// How many steps woke so far: a mark for `next_ready`, of what is
+    /// woken from here on.
+    fn woken_so_far(&self) -> usize {
+        self.woke as usize
+    }
+
+    /// The next step woken since `mark` that `layer` takes up, of its
+    /// own queue or of one below, above the floor of the innermost
+    /// attempt, in the order the run says (`Woken`): the last woken
+    /// first, or, as a test of that order, the first, which costs the
+    /// steps woken after it. O(the layers), and the steps after it where
+    /// the first is taken.
+    fn next_ready(&mut self, mark: usize, woken: Woken, layer: TakenUpBy) -> Option<u32> {
+        let mut best: Option<(usize, usize, u32)> = None;
+        for queue in 0..=layer as usize {
+            let ready = &self.ready[queue];
+            let floor = self.floor.ready[queue];
+            let at = match woken {
+                Woken::LastFirst => ready.len().checked_sub(1).filter(|&at| at >= floor),
+                Woken::FirstFirst | Woken::AtStatementEnd => {
+                    let from =
+                        floor.max(ready.partition_point(|&(woke, _)| (woke as usize) < mark));
+                    (from < ready.len()).then_some(from)
+                }
+            };
+            let Some(at) = at else { continue };
+            let woke = ready[at].0;
+            if (woke as usize) < mark {
+                continue;
+            }
+            let better = match (best, woken) {
+                (None, _) => true,
+                (Some((_, _, other)), Woken::LastFirst) => woke > other,
+                (Some((_, _, other)), _) => woke < other,
+            };
+            if better {
+                best = Some((queue, at, woke));
+            }
         }
-        match woken {
-            Woken::LastFirst => self.ready.pop(),
-            Woken::FirstFirst | Woken::AtStatementEnd => Some(self.ready.remove(from)),
-        }
+        let (queue, at, _) = best?;
+        Some(self.ready[queue].remove(at).1)
     }
 
     fn clear_ready(&mut self) {
-        self.ready.truncate(self.floor.ready);
+        for (ready, &floor) in self.ready.iter_mut().zip(&self.floor.ready) {
+            ready.truncate(floor);
+        }
     }
 
     /// Marks a step that waited as answered, and gives back what it was.
@@ -504,7 +573,7 @@ impl<'s> Unknowns<'s> {
     pub(crate) fn mark(&mut self) -> Mark {
         self.attempts += 1;
         let at = Floor {
-            ready: self.ready.len(),
+            ready: self.ready.each_ref().map(Vec::len),
             unsettled: self.unsettled.len(),
             unsettled_walks: self.unsettled_walks.len(),
         };
@@ -546,7 +615,9 @@ impl<'s> Unknowns<'s> {
         }
         self.steps.truncate(mark.steps);
         self.claims.truncate(mark.claims);
-        self.ready.truncate(mark.at.ready);
+        for (ready, &length) in self.ready.iter_mut().zip(&mark.at.ready) {
+            ready.truncate(length);
+        }
         self.unsettled.truncate(mark.at.unsettled);
         self.unsettled_walks.truncate(mark.at.unsettled_walks);
         self.floor = mark.around;
@@ -584,10 +655,7 @@ pub(crate) fn told(check: &mut Checker<'_>) {
     for made in check.take_owed() {
         let place = match made.entry {
             Some(entry) => crate::state::checker::unknowns(check).entry(entry).place,
-            None => {
-                let run = &check.state;
-                run.place(run.standing_at)
-            }
+            None => crate::state::checker::standing_place(check),
         };
         let step = Waiting::new(Waits::Owed(made.owed), place);
         let unknowns = &mut crate::state::checker::unknowns(check);
@@ -618,9 +686,14 @@ pub(crate) fn woken_so_far(check: &mut Checker<'_>) -> usize {
 
 /// The next step woken since `mark` to take up (`Unknowns::next_ready`),
 /// what the rules gave since woken first.
-pub(crate) fn next_ready(check: &mut Checker<'_>, mark: usize, woken: Woken) -> Option<u32> {
+pub(crate) fn next_ready(
+    check: &mut Checker<'_>,
+    mark: usize,
+    woken: Woken,
+    layer: TakenUpBy,
+) -> Option<u32> {
     told(check);
-    crate::state::checker::unknowns(check).next_ready(mark, woken)
+    crate::state::checker::unknowns(check).next_ready(mark, woken, layer)
 }
 
 /// Drops what is woken above the floor of the innermost attempt, what

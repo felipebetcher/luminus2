@@ -21,15 +21,16 @@ use luminus_rules::{Fresh, Shape, TagBytes, TagPart, Typed, Value};
 use luminus_syntax::Node;
 use luminus_syntax::Token;
 
-use crate::state::checker::{Checker, Stop, Stopping, node as at_node};
-use crate::tokens::Held;
+use crate::asking::token_requests::Held;
+use crate::state::checker::{Stop, Stopping, node as at_node};
+use crate::walk::layer::Walking;
 use luminus_names::names::{At, Place};
 
 /// The scrutinee of a `match` on the address `typed`, of a `Pointer(T)`
 /// with `T` a `type`: the value in the cell read for its tag, and that
 /// value; none where `typed` is no such address.
 pub(crate) fn in_cell(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     node: Node,
     typed: &Typed,
 ) -> Stopping<Option<(Typed, Value)>> {
@@ -113,7 +114,7 @@ pub(crate) fn in_cell(
 /// access there, or else the shell of a cut there; none where neither is
 /// in scope unspent.
 fn token_at(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     node: Node,
     address: Value,
 ) -> Stopping<Option<(Held, Value)>> {
@@ -149,7 +150,7 @@ fn token_at(
 /// is a `type` that nothing binds, the message names the type and where
 /// it is, and there is no edit. O(the names of the file) to find the
 /// statement.
-fn in_niche(check: &mut Checker<'_>, node: Node, of: Value) -> Stopping<Stop> {
+fn in_niche(check: &mut Walking<'_>, node: Node, of: Value) -> Stopping<Stop> {
     let weak = check.weak_head(of)?;
     let (block, member) = match crate::asking::shapes::called(
         check,
@@ -160,24 +161,24 @@ fn in_niche(check: &mut Checker<'_>, node: Node, of: Value) -> Stopping<Stop> {
         None => return Err(luminus_rules::Wrong::Malformed.into()),
     };
     let written = crate::report::printer::printed(check, weak);
-    let run = &check.state;
+    let run = &check.below.state;
     // The statement of the type in this file, and how many constructors
     // it has.
     let here = match &block {
         None => run
-            .own
+            .own()
             .values()
             .find(|own| own.member == Some(member))
             .map(|own| {
                 (
                     own.statement,
-                    run.own_types.get(&member).map_or(0, Vec::len),
+                    run.own_types().get(&member).map_or(0, Vec::len),
                 )
             }),
-        Some(block) if run.names.holds(std::sync::Arc::as_ptr(block) as usize) => {
-            run.names.statement_of(block, member).map(|statement| {
+        Some(block) if run.names().holds(std::sync::Arc::as_ptr(block) as usize) => {
+            run.names().statement_of(block, member).map(|statement| {
                 let count = run
-                    .names
+                    .names()
                     .constructors_of(block, member)
                     .map_or(0, <[_]>::len);
                 (statement, count)
@@ -192,7 +193,7 @@ fn in_niche(check: &mut Checker<'_>, node: Node, of: Value) -> Stopping<Stop> {
     let place = run.place(at_node(node));
     let mut diagnostic = Diagnostic::new(Code::NoAccessHere, place, message).found_by("memory.md");
     if let Some((statement, count)) = here
-        && let Some(&written_in) = run.statements.get(statement as usize)
+        && let Some(&written_in) = check.statements.get(statement as usize)
     {
         let last = count.saturating_sub(1) as u64;
         let width = match last {
@@ -211,6 +212,6 @@ fn in_niche(check: &mut Checker<'_>, node: Node, of: Value) -> Stopping<Stop> {
             format!("#[tag({width})]\n{}", written_in.token_text(first)),
         );
     }
-    check.state.logs.diagnostics.push(diagnostic);
+    check.state.logs_mut().diagnostics.push(diagnostic);
     Ok(Stop::Reported)
 }

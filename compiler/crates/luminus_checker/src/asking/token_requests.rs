@@ -8,9 +8,11 @@
 //! Time: O(the arguments of the head) for each reading, each compared as
 //! it stands.
 
-use crate::state::checker::{Checker, Stopping};
-use crate::tokens::request::{Bound, Headed, Matched, Variable};
-use crate::tokens::{Asked, CallInWork, Roles};
+use crate::asking::layer::Asking;
+use crate::state::checker::Stopping;
+use crate::state::layer::Layer;
+use crate::tokens::CallInWork;
+use luminus_rules::terms::Unknown;
 use luminus_rules::{Local, Shape, Value};
 
 /// Reads the head of a token type (`Head`): a former called, a variable,
@@ -20,7 +22,7 @@ use luminus_rules::{Local, Shape, Value};
 /// waits, which the program names the token of; and a type that may
 /// convert with one of another head (`asking/unify.rs`, `head_of`). O(the
 /// spine).
-pub(crate) fn headed(check: &mut Checker<'_>, type_: Value) -> Stopping<Option<Headed>> {
+pub(crate) fn headed(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<Headed>> {
     use luminus_rules::{EliminationShape, HeadShape};
     if matches!(
         check.known_head(type_)?,
@@ -115,7 +117,7 @@ pub(crate) fn headed(check: &mut Checker<'_>, type_: Value) -> Stopping<Option<H
 /// The roles are read off the type of the head: a former's declared type,
 /// or the type of the value of a spine, `A.Owned`, whose binders say the
 /// same as a former's.
-pub(crate) fn read(check: &mut Checker<'_>, type_: Value) -> Stopping<Option<Asked>> {
+pub(crate) fn read(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<Asked>> {
     let Some(Headed {
         head,
         function,
@@ -185,7 +187,7 @@ pub(crate) fn read(check: &mut Checker<'_>, type_: Value) -> Stopping<Option<Ask
 /// fixes nothing: two proofs of one proposition are one. The binders
 /// given last are those `given_last_in` finds. O(the unknowns held, and
 /// the nodes of the argument down to what stands for a binder).
-pub(crate) fn is_open(check: &mut Checker<'_>, value: Value) -> Stopping<bool> {
+pub(crate) fn is_open(check: &mut Asking<'_>, value: Value) -> Stopping<bool> {
     if holds_unknown(check, value)? {
         return Ok(true);
     }
@@ -196,7 +198,7 @@ pub(crate) fn is_open(check: &mut Checker<'_>, value: Value) -> Stopping<bool> {
 
 /// Whether a value holds an unknown that is no proof: an argument open
 /// otherwise than by a binder its call gives last. O(the unknowns held).
-pub(crate) fn holds_unknown(check: &mut Checker<'_>, value: Value) -> Stopping<bool> {
+pub(crate) fn holds_unknown(check: &mut Asking<'_>, value: Value) -> Stopping<bool> {
     for unknown in check.unknowns_held(value)? {
         let proof = match check.entry_type(unknown) {
             Some(type_) => check.is_proposition(type_)?,
@@ -232,7 +234,7 @@ pub(crate) fn holds_unknown(check: &mut Checker<'_>, value: Value) -> Stopping<b
 /// candidate is read there (`heads::where_it_stands`). O(the nodes of the
 /// argument).
 pub(crate) fn matching(
-    check: &mut Checker<'_>,
+    check: &mut Asking<'_>,
     asked: Value,
     theirs: Value,
     bound: &mut Bound,
@@ -246,7 +248,7 @@ pub(crate) fn matching(
 
 /// `matching`, read as it stands.
 pub(crate) fn matched(
-    check: &mut Checker<'_>,
+    check: &mut Asking<'_>,
     asked: Value,
     theirs: Value,
     bound: &mut Bound,
@@ -303,7 +305,7 @@ pub(crate) fn matched(
 /// The arguments of two calls of one member, or the fields of two tuples,
 /// matched in order: no where one is no, else in doubt where one is.
 pub(crate) fn matched_all(
-    check: &mut Checker<'_>,
+    check: &mut Asking<'_>,
     ones: luminus_rules::Arguments,
     others: luminus_rules::Arguments,
     bound: &mut Bound,
@@ -323,7 +325,7 @@ pub(crate) fn matched_all(
 
 /// Two values a pattern compares, by conversion: two closed values that
 /// compute to a form and differ cannot be one.
-pub(crate) fn compared(check: &mut Checker<'_>, one: Value, other: Value) -> Stopping<Matched> {
+pub(crate) fn compared(check: &mut Asking<'_>, one: Value, other: Value) -> Stopping<Matched> {
     Ok(if check.converts_as_it_stands(one, other)? {
         Matched::Yes
     } else if computed(check, one)? && computed(check, other)? {
@@ -336,7 +338,7 @@ pub(crate) fn compared(check: &mut Checker<'_>, one: Value, other: Value) -> Sto
 /// Whether a member is a former or a constructor: two calls of two such
 /// are never one.
 pub(crate) fn data_member(
-    check: &mut Checker<'_>,
+    check: &mut Asking<'_>,
     block: Option<&std::sync::Arc<luminus_rules::terms::Block>>,
     member: luminus_rules::terms::Member,
 ) -> bool {
@@ -355,7 +357,7 @@ pub(crate) fn data_member(
 }
 
 /// The address of a token type, where its former has one.
-pub(crate) fn address_of(check: &mut Checker<'_>, type_: Value) -> Stopping<Option<Value>> {
+pub(crate) fn address_of(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<Value>> {
     let Some(asked) = read(check, type_)? else {
         return Ok(None);
     };
@@ -363,7 +365,7 @@ pub(crate) fn address_of(check: &mut Checker<'_>, type_: Value) -> Stopping<Opti
 }
 
 /// Whether a value is closed and computes to a form at its head.
-pub(crate) fn computed(check: &mut Checker<'_>, value: Value) -> Stopping<bool> {
+pub(crate) fn computed(check: &mut Asking<'_>, value: Value) -> Stopping<bool> {
     Ok(check.is_closed(value)? && !matches!(check.weak_head(value)?, Value::Neutral(_)))
 }
 
@@ -426,10 +428,10 @@ impl Rooted {
 /// Whether a value is a variable that stands for a binder given last of
 /// a call in work, while its other arguments are walked: what the search
 /// reads there is open. O(the calls in work and what they give last).
-pub(crate) fn stands_for_last(check: &Checker<'_>, value: Value) -> bool {
+pub(crate) fn stands_for_last(check: &Asking<'_>, value: Value) -> bool {
     check
         .state
-        .context
+        .context()
         .iter::<CallInWork>()
         .any(|(_, call)| call.standing.iter().any(|(_, standing)| *standing == value))
 }
@@ -439,7 +441,7 @@ pub(crate) fn stands_for_last(check: &Checker<'_>, value: Value) -> bool {
 /// does not reduce, as `append(d, done)` with `d` given last, which
 /// `is_open` reads too. O(the nodes of the value down to them).
 pub(crate) fn given_last_in(
-    check: &mut Checker<'_>,
+    check: &mut Asking<'_>,
     value: Value,
     found: &mut Vec<Local>,
 ) -> Stopping<()> {
@@ -460,6 +462,76 @@ pub(crate) fn given_last_in(
 }
 
 /// The head of a token type, as the search reads it.
-pub(crate) fn token_head(check: &mut Checker<'_>, type_: Value) -> Stopping<Option<Head>> {
+pub(crate) fn token_head(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<Head>> {
     Ok(headed(check, type_)?.map(|headed| headed.head))
 }
+
+/// The arguments of a token type the search reads by their type.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Roles {
+    pub(crate) address: Option<usize>,
+    pub(crate) part: Option<usize>,
+    pub(crate) content: Option<usize>,
+}
+
+/// A token type read by its former.
+pub(crate) struct Asked {
+    pub(crate) head: Head,
+    /// The value of a head that is no former, which a candidate's
+    /// converts with (`same_head`).
+    pub(crate) function: Option<Value>,
+    pub(crate) arguments: Vec<Value>,
+    pub(crate) roles: Roles,
+    /// The type of each argument, as the former's binder reads it under
+    /// the arguments before it: the type a comparison of it is decided at.
+    pub(crate) types: Vec<Value>,
+}
+
+impl Asked {
+    /// What its candidates are read by: its head, and the value of a head
+    /// that is no former.
+    pub(crate) fn key(&self) -> (&Head, Option<Value>) {
+        (&self.head, self.function)
+    }
+}
+
+/// A token in hand: the local and the fields read of it to reach it, and
+/// its type.
+#[derive(Clone)]
+pub(crate) struct Held {
+    pub(crate) local: Local,
+    pub(crate) path: Vec<u32>,
+    pub(crate) type_: Value,
+}
+
+/// A token type read at its weak head: its head, the value of the head
+/// where it is no former, and the arguments of its last call.
+pub(crate) struct Headed {
+    pub(crate) head: Head,
+    pub(crate) function: Option<Value>,
+    pub(crate) arguments: Option<luminus_rules::Arguments>,
+    pub(crate) forced: Value,
+}
+
+/// How an argument a request leaves open matches a candidate's.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Matched {
+    Yes,
+    /// The two cannot be one: the candidate does not answer.
+    No,
+    /// Outside the pattern, or a comparison that waits: the candidate is
+    /// counted among those that answer, and its equation waits as any
+    /// comparison does.
+    Doubt,
+}
+
+/// A variable of the pattern an open argument is: a binder of its call
+/// given last, or an unknown.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Variable {
+    Last(Local),
+    Unknown(Unknown),
+}
+
+/// What each variable of the pattern met so far was matched with.
+pub(crate) type Bound = Vec<(Variable, Value)>;

@@ -9,15 +9,16 @@ use luminus_rules::{Budget, Value};
 use luminus_syntax::Node;
 
 use crate::asking::token_requests::Head;
+use crate::asking::token_requests::Held;
 use crate::asking::token_requests::token_head;
-use crate::state::checker::{Checker, Stop, node as at_node};
-use crate::tokens::Held;
+use crate::state::checker::{Stop, node as at_node};
+use crate::tokens::layer::Tokens;
 
 /// The error of a request no token answers: LUS4018, naming the request
 /// and the tokens of its former in scope, the candidates the search read,
 /// with where the token at that address went, where a use spent one.
 pub(crate) fn missing(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     node: Node,
     request: Option<(String, Vec<Named>, Head)>,
     went: Option<luminus_names::names::Place>,
@@ -52,14 +53,14 @@ pub(crate) fn missing(
     if let Some(went) = went {
         diagnostic = diagnostic.with_note(went, Message::new("the token went here"));
     }
-    check.state.logs.diagnostics.push(diagnostic);
+    check.state.logs_mut().diagnostics.push(diagnostic);
     Stop::Reported
 }
 
 /// The error of several tokens that answer one request: LUS4020, naming
 /// them.
 pub(crate) fn several<'h>(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     node: Node,
     held: impl Iterator<Item = &'h Held>,
 ) -> Stop {
@@ -73,7 +74,7 @@ pub(crate) fn several<'h>(
 }
 
 /// A token as the program names it: its local and its fields.
-pub(crate) fn named(check: &Checker<'_>, held: &Held) -> String {
+pub(crate) fn named(check: &Tokens<'_>, held: &Held) -> String {
     let mut text = check.state.named_local(held.local).to_owned();
     for field in &held.path {
         text.push_str(&format!(".{field}"));
@@ -82,7 +83,7 @@ pub(crate) fn named(check: &Checker<'_>, held: &Held) -> String {
 }
 
 /// The error of a budget passed while a request was decided.
-pub(crate) fn budget(check: &mut Checker<'_>, node: Node, budget: Budget) -> Stop {
+pub(crate) fn budget(check: &mut Tokens<'_>, node: Node, budget: Budget) -> Stop {
     check.state.error_found_by(
         Code::BudgetPassed,
         "errors.md#limits",
@@ -93,7 +94,7 @@ pub(crate) fn budget(check: &mut Checker<'_>, node: Node, budget: Budget) -> Sto
 
 /// The error of a request whose answer needs a move where none can be
 /// written: it waited past its call.
-pub(crate) fn no_room(check: &mut Checker<'_>, node: Node) -> Stop {
+pub(crate) fn no_room(check: &mut Tokens<'_>, node: Node) -> Stop {
     check.state.error_found_by(
         Code::CannotInfer,
         "tokens.md#the-search-for-tokens",
@@ -107,7 +108,7 @@ pub(crate) fn no_room(check: &mut Checker<'_>, node: Node) -> Stop {
 /// LUS3002 where the content a request fixes is not proved the same as
 /// the one the token its address chose holds.
 pub(crate) fn content_differs(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     node: Node,
     wanted: Value,
     has: Value,
@@ -132,7 +133,7 @@ pub(crate) fn content_differs(
 /// LUS4020 where several facts answer a fact left out and do not convert
 /// with each other: each named by its value.
 pub(crate) fn several_facts(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     node: Node,
     answering: &[(Value, Value, Value)],
 ) -> Stop {
@@ -154,9 +155,9 @@ pub(crate) fn several_facts(
 /// as in an erased function, where a reader may take it for a token
 /// (`language/tokens.md`, Candidates): its name. O(the scope), on the
 /// way to an error.
-fn ghost_held(check: &mut Checker<'_>, head: Head) -> Option<String> {
-    for position in (0..check.state.scope.len()).rev() {
-        let Value::Local(local) = check.state.scope[position].local else {
+fn ghost_held(check: &mut Tokens<'_>, head: Head) -> Option<String> {
+    for position in (0..check.state.scope().len()).rev() {
+        let Value::Local(local) = check.state.scope()[position].local else {
             continue;
         };
         if !matches!(check.held_local(local), Ok(luminus_rules::Held::Ghost)) {

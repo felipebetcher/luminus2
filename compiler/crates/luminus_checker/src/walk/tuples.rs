@@ -15,20 +15,21 @@ use luminus_rules::{
 use luminus_syntax::{Expression, Node};
 
 use crate::asking::function_drivers::of_signature;
-use crate::state::checker::{Checker, Stop, Stopping, escaped, node as at_node};
+use crate::state::checker::{Stop, Stopping, escaped, node as at_node};
 use crate::tokens::checked::checked;
 use crate::walk::call::{Entries, One, argument, read_entries};
-use crate::walk::expression::{builds, infer, left_out_of};
+use crate::walk::expression::{builds, infer};
 use crate::walk::front::named;
+use crate::walk::layer::Walking;
 use crate::walk::signatures::{SourceBinders, as_written};
 
 /// The rule of a tuple type over the binders of the source: the type
 /// typed. Where it is the result of a function, a `_` in the place of an
 /// argument is a field with no name. The scope is left as it was found.
-pub(crate) fn tuple_type(check: &mut Checker<'_>, binders: &[Node]) -> Stopping<Typed> {
-    let run = &mut check.state;
-    let holes = run.of_statement.signature_holes.len();
-    let binders = &if run.of_statement.result_parameters.is_some() {
+pub(crate) fn tuple_type(check: &mut Walking<'_>, binders: &[Node]) -> Stopping<Typed> {
+    let run = &mut check.below.state;
+    let holes = check.of_statement.signature_holes.len();
+    let binders = &if run.of_statement().result_parameters().is_some() {
         of_signature(check, binders)
     } else {
         as_written(binders)
@@ -41,14 +42,14 @@ pub(crate) fn tuple_type(check: &mut Checker<'_>, binders: &[Node]) -> Stopping<
         |check, position, _, asked| source.default(check, position, asked),
         |check, position, local| source.bound(check, position, local),
     );
-    check.state.of_statement.signature_holes.truncate(holes);
+    check.of_statement.signature_holes.truncate(holes);
     typed
 }
 
 /// The rule of a tuple over the entries of the source, against the tuple
 /// type expected.
 pub(crate) fn tuple<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Walking<'s>,
     node: Node,
     entries: impl Iterator<Item = Node>,
     expected: Expected,
@@ -93,19 +94,16 @@ pub(crate) fn tuple<'s>(
         Entries::Values,
         One::Field,
     )?;
-    let count = signs.len();
-    let last = match opened {
-        Some(telescope) => {
-            let left_out = left_out_of(check, &fields);
-            crate::tokens::given_last(check, &telescope, &left_out)?
-        }
-        None => Vec::new(),
-    };
-    let step = check.tuple(Fresh::NEW, expected, count)?;
-    crate::tokens::checked::driven(check, last, step, |check, parameter| {
-        let position = parameter.position;
-        argument(check, node, fields[position], parameter, &signs[position])
-    })
+    crate::tokens::called::fill_and_tuple(
+        check,
+        node,
+        expected,
+        (opened, &signs),
+        &fields,
+        &mut |check, call, entry, parameter, sign| {
+            argument(check, call, Some(entry), parameter, sign)
+        },
+    )
 }
 
 /// A tuple with no type to take: it makes its own from its fields, each
@@ -115,11 +113,11 @@ pub(crate) fn tuple<'s>(
 /// first (`language/syntax.md`, Tuple types). O(the fields and the types
 /// written).
 pub(crate) fn tuple_of_its_fields<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Walking<'s>,
     node: Node,
     entries: impl Iterator<Item = Node>,
 ) -> Stopping<Typed> {
-    let statement = check.state.statement;
+    let statement = check.state.statement();
     let mut fields: Vec<TupleField<'s>> = Vec::new();
     for entry in entries {
         let form = statement.entry(entry);
@@ -181,7 +179,7 @@ pub(crate) enum FieldPart {
 /// says that no walk said yet that a field holds its local: the tuple
 /// says it where the field stands.
 pub(crate) fn tuple_of<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Walking<'s>,
     node: Node,
     mut fields: Vec<TupleField<'s>>,
     uses: bool,
@@ -190,7 +188,7 @@ pub(crate) fn tuple_of<'s>(
     // fields after, by the first that holds it: a program that wants the
     // others equal to it declares the type (`language/syntax.md`, Tuple
     // types).
-    let depth = luminus_rules::terms::Depth::OUTERMOST.deeper(check.state.scope.len() as u32);
+    let depth = luminus_rules::terms::Depth::OUTERMOST.deeper(check.state.scope().len() as u32);
     let mut named = Vec::new();
     // The type of each field of the type written so far; its variable is
     // the entry of the scope its binder made.
@@ -219,11 +217,11 @@ pub(crate) fn tuple_of<'s>(
             types.push(type_value);
             // A field whose value is a local held `ghost` is marked so,
             // where its type does not already say it.
-            let run = &check.state;
+            let run = &check.below.state;
             let held_ghost = fields[position]
                 .held
-                .and_then(|local| run.locals.get(&local))
-                .is_some_and(|binder| run.binders[*binder as usize].mark == Some(Class::Ghost));
+                .and_then(|local| run.locals().get(&local))
+                .is_some_and(|binder| run.binders()[*binder as usize].mark == Some(Class::Ghost));
             let mark = (held_ghost
                 && !matches!(
                     check.held(None, type_value, luminus_rules::Held::Linear),

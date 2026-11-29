@@ -38,23 +38,12 @@ use std::sync::{Arc, OnceLock};
 
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_rules::terms::{Block, Member, Target};
-use luminus_rules::{Asked, EliminationShape, Fresh, HeadShape, Typed, Value, Wrong};
+use luminus_rules::{Asked, EliminationShape, Fresh, HeadShape, Typed, Value};
 use luminus_syntax::{BinderForm, Expression, Node, Statement, StatementForm, SyntaxTree};
 
-use crate::search::equality::Call;
 use crate::state::checker::{Checker, CheckerState, Stop, Stopping, node as at_node};
 use luminus_names::role_table::Role;
 use luminus_structures::Map;
-
-/// The role whose expected type the walk reads, and the member that
-/// plays it, which its own name in the text stands for.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct Reading {
-    pub(crate) role: Role,
-    pub(crate) member: Member,
-    /// A role the text reads that the run does not play.
-    pub(crate) missing: Option<Role>,
-}
 
 /// Every expected type, parsed once in a process: an `external` for each
 /// part, by its role and its constructor.
@@ -255,32 +244,6 @@ pub(crate) fn signatures_agree(
         }))
 }
 
-/// A name of the expected type of a role where no binder of the text
-/// binds it: the member that plays the role it names, which is the member
-/// checked for the role read.
-pub(crate) fn mention_in_text(check: &mut Checker<'_>, written: &str) -> Stopping<Typed> {
-    let reading = check.state.reading_role.expect("a text of a role is read");
-    let role = Role::of_name(written);
-    debug_assert!(
-        role.is_some(),
-        "the expected type of `{}` names `{written}`, which is no role",
-        reading.role.name()
-    );
-    let role = role.ok_or(Wrong::Malformed)?;
-    if role == reading.role {
-        return own(check, reading.member);
-    }
-    match role_mention(check, role)? {
-        Some(mention) => Ok(mention),
-        None => {
-            if let Some(reading) = &mut check.state.reading_role {
-                reading.missing.get_or_insert(role);
-            }
-            Err(Wrong::Malformed.into())
-        }
-    }
-}
-
 impl<'s> CheckerState<'s> {
     /// The block and the member that play a role where the walk stands:
     /// of an earlier block of the file, or of the module of roles that
@@ -294,8 +257,8 @@ impl<'s> CheckerState<'s> {
         let below = program
             .roles
             .declaration(role)
-            .is_some_and(|(module, _)| names.header.below.reaches_roles_of(module));
-        if !names.roles.contains_key(&role) && below && !self.roles_read.contains(&role) {
+            .is_some_and(|(module, _)| names.header().below.reaches_roles_of(module));
+        if !names.roles().contains_key(&role) && below && !self.roles_read.contains(&role) {
             self.roles_read.push(role);
         }
         luminus_names::outside::role(names, program, role)
@@ -332,7 +295,7 @@ impl<'s> CheckerState<'s> {
         self.names.role_of(block, member).or_else(|| {
             self.program
                 .home(Arc::as_ptr(block) as usize)
-                .and_then(|module| module.names.role_of(block, member))
+                .and_then(|module| module.names().role_of(block, member))
         })
     }
 }
@@ -477,3 +440,11 @@ pub(crate) fn called<'s>(
     }
     Some((mentioned.block, mentioned.member, arguments))
 }
+
+/// A call: the block of its member, none for the block in work, the
+/// member and the arguments.
+pub(crate) type Call<'s> = (
+    Option<&'s std::sync::Arc<luminus_rules::terms::Block>>,
+    luminus_rules::terms::Member,
+    luminus_rules::Arguments,
+);

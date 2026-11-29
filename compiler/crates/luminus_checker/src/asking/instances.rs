@@ -23,11 +23,14 @@
 //! Time: O(1) for a slot and a lookup; resolution is one path of goals,
 //! each step bounded by the budget of steps.
 
+use crate::asking::layer::Asking;
 use crate::asking::operands::Operand;
-use crate::search::decisions::{HELD, Held};
-use crate::state::checker::{Checker, Stop, Stopping, node as at_node};
+use crate::state::checker::{Stop, Stopping, node as at_node};
+use crate::state::layer::Layer;
+use crate::state::operations::Domain;
+use crate::state::operations::Spelling;
+use crate::state::operations::{HELD, Held, Operation};
 use crate::state::resolve::{InTable, Instanced};
-use crate::walk::operators::{Domain, Operation, Spelling};
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_names::names::{Key, Slot};
 use luminus_names::role_table::Role;
@@ -69,7 +72,7 @@ pub(crate) fn key_of(mentioned: &luminus_rules::Mentioned<'_>) -> Key {
 
 /// Whether a rigid head is a declared former: a `type`, or an `external`
 /// that gives a sort. A constructor is none.
-pub(crate) fn is_former(check: &Checker<'_>, mentioned: &luminus_rules::Mentioned<'_>) -> bool {
+pub(crate) fn is_former(check: &Asking<'_>, mentioned: &luminus_rules::Mentioned<'_>) -> bool {
     use luminus_rules::terms::Read as _;
     matches!(
         match mentioned.block {
@@ -94,7 +97,7 @@ pub(crate) fn is_former(check: &Checker<'_>, mentioned: &luminus_rules::Mentione
 ///
 /// What reading the type refuses.
 pub(crate) fn slot_of(
-    check: &mut Checker<'_>,
+    check: &mut Asking<'_>,
     type_: Value,
 ) -> Result<Option<Slot>, luminus_rules::Refusal> {
     // A judgment by its former, before a definition of one, as `NoSize`,
@@ -131,7 +134,7 @@ pub(crate) fn slot_of(
 /// applied to a type, whose head a call may fix at any former. A binder
 /// of it that writes `= _` is found there, at a call whose former has an
 /// instance.
-pub(crate) fn of_the_table(check: &mut Checker<'_>, type_: Value) -> bool {
+pub(crate) fn of_the_table(check: &mut Asking<'_>, type_: Value) -> bool {
     matches!(
         crate::report::printer::called_as_it_stands(check, type_),
         Ok(Some((_, Some(arguments)))) if arguments.count() > 0
@@ -153,8 +156,8 @@ pub(crate) fn of_the_table(check: &mut Checker<'_>, type_: Value) -> bool {
 /// Time: three lookups, the binders of the instance, one comparison of
 /// its result type, and one for each ancestor of the goal.
 pub(crate) fn from_table(
-    check: &mut Checker<'_>,
-    _: &crate::tokens::stages::ByStages,
+    check: &mut Asking<'_>,
+    _: &ByStages,
     unknown: Unknown,
     type_: Value,
 ) -> Stopping<bool> {
@@ -181,7 +184,7 @@ pub(crate) fn from_table(
         .place
         .at;
     // The chain of goals above this one.
-    let mut above = check.state.premises.get(&unknown).copied();
+    let mut above = check.premises.get(&unknown).copied();
     while let Some((parent, parent_slot, parent_type)) = above {
         if parent_slot == slot {
             let same = matches!(
@@ -204,7 +207,7 @@ pub(crate) fn from_table(
                 ));
             }
         }
-        above = check.state.premises.get(&parent).copied();
+        above = check.premises.get(&parent).copied();
     }
     let target = match block {
         Some(block) => check.rules.import(block, member),
@@ -216,10 +219,7 @@ pub(crate) fn from_table(
     let tried = crate::state::checker::attempt(check, |check| {
         let (arguments, instance_type, offered) = applied(check, target, at)?;
         for (premise, _, type_of) in &arguments {
-            check
-                .state
-                .premises
-                .insert(*premise, (unknown, slot, *type_of));
+            check.premises.insert(*premise, (unknown, slot, *type_of));
         }
         // A judgment is compared by the type it is of, before a definition
         // of one unfolds.
@@ -262,7 +262,7 @@ pub(crate) type Applied = (Vec<(Unknown, Value, Value)>, Value, Value);
 /// are read under the one mention the application writes, so what fills
 /// a binder is typed at the levels the rules read it at.
 pub(crate) fn applied(
-    check: &mut Checker<'_>,
+    check: &mut Asking<'_>,
     target: luminus_rules::terms::Target,
     at: luminus_names::names::At,
 ) -> Stopping<Applied> {
@@ -317,7 +317,7 @@ pub(crate) fn applied(
 /// naming the form, and LUS2001 where the number has no instance of it,
 /// as a part has no `-`.
 pub(crate) fn no_instance(
-    check: &mut Checker<'_>,
+    check: &mut Asking<'_>,
     node: Node,
     spelling: Spelling<'_>,
     operation: Operation,
@@ -352,7 +352,7 @@ pub(crate) fn no_instance(
 /// the operands as its entries; with no such field, or no instance, the
 /// error has no fix.
 pub(crate) fn beyond_numbers(
-    check: &mut Checker<'_>,
+    check: &mut Asking<'_>,
     node: Node,
     spelling: Spelling<'_>,
     (trait_, field): (Role, Option<&'static str>),
@@ -363,7 +363,7 @@ pub(crate) fn beyond_numbers(
     if let Some(field) = field
         && let Some(written) = instance_written(check, trait_, type_)
     {
-        let statement = check.state.statement;
+        let statement = check.state.statement();
         let texts: Option<Vec<&str>> = operands
             .iter()
             .map(|operand| match operand {
@@ -391,14 +391,14 @@ pub(crate) fn beyond_numbers(
     if let Some(fix) = fix {
         diagnostic = diagnostic.with_edit(place, fix);
     }
-    run.logs.diagnostics.push(diagnostic);
+    run.logs_mut().diagnostics.push(diagnostic);
     Stop::Reported
 }
 
 /// The name the file writes the instance of a trait at the head of a
 /// type by, where the table holds one.
 pub(crate) fn instance_written(
-    check: &mut Checker<'_>,
+    check: &mut Asking<'_>,
     trait_: Role,
     type_: Value,
 ) -> Option<String> {
@@ -408,11 +408,11 @@ pub(crate) fn instance_written(
     let run = &check.state;
     match run.instance((trait_, key_of(&former))) {
         InTable::Declared(Some(block), member) => run
-            .names
+            .names()
             .written(block, member)
             .map(|(_, text)| text.to_owned()),
         InTable::Declared(None, member) => run
-            .own
+            .own()
             .iter()
             .find(|(_, own)| own.member == Some(member))
             .map(|(name, _)| (*name).to_owned()),
@@ -422,9 +422,14 @@ pub(crate) fn instance_written(
 
 /// The key of a role's member: of a block admitted, or of the block in
 /// work.
-pub(crate) fn role_key(check: &mut Checker<'_>, role: Role) -> Option<Key> {
+pub(crate) fn role_key(check: &mut Asking<'_>, role: Role) -> Option<Key> {
     if let Some((block, member)) = check.state.role(role) {
         return Some((std::sync::Arc::as_ptr(block) as usize, member));
     }
     check.state.role_in_work(role).map(|member| (0, member))
 }
+
+/// That a stage is asked by the driver of stages: the table of
+/// instances, a hypothesis and the deciders each take one, and `staged`
+/// is its one maker, so no other place runs a stage of its own.
+pub(crate) struct ByStages(pub(crate) ());

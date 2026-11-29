@@ -36,21 +36,22 @@ use luminus_diagnostics::{Code, Message};
 use luminus_rules::{Typed, Value};
 use luminus_syntax::{Expression, Node, Postfix, Statement, Token};
 
-use crate::state::checker::{Checker, Stopping, node as at_node};
+use crate::state::checker::{Stopping, node as at_node};
+use crate::walk::layer::Walking;
 
 /// The start of a constructor where the value written to the cell at
 /// `at` is a constructor with an entry `.Uninitialized`: true where it
 /// was written so, false where the write is any other.
 pub(crate) fn started(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     item: Node,
     at: &Typed,
     value: Node,
 ) -> Stopping<bool> {
-    let Some((name, entries)) = constructor_entries(check.state.statement, value) else {
+    let Some((name, entries)) = constructor_entries(check.state.statement(), value) else {
         return Ok(false);
     };
-    let statement = check.state.statement;
+    let statement = check.state.statement();
     let mut given = Vec::with_capacity(entries.len());
     let mut empty = false;
     for entry in entries {
@@ -58,10 +59,10 @@ pub(crate) fn started(
         let Some(field) = entry.name else {
             return Ok(false);
         };
-        let uninitialized = is_uninitialized(check.state.statement, entry.value);
+        let uninitialized = is_uninitialized(check.state.statement(), entry.value);
         // A field written a start is started in its own cell
         // (`places::write_cell`).
-        empty |= uninitialized || is_start(check.state.statement, entry.value);
+        empty |= uninitialized || is_start(check.state.statement(), entry.value);
         given.push((field, entry.value, uninitialized));
     }
     if !empty {
@@ -102,7 +103,7 @@ pub(crate) fn started(
         }
     }
     if !given_in_scope.is_empty() {
-        check.state.logs.started.insert(shell, given_in_scope);
+        check.state.logs_mut().started.insert(shell, given_in_scope);
     }
     Ok(true)
 }
@@ -134,7 +135,7 @@ pub fn is_start(statement: Statement<'_>, value: Node) -> bool {
 /// marked, or of a class nothing runs, or where nothing runs; the binding
 /// is then checked as any, which refuses the `.Uninitialized` entry.
 pub(crate) fn binding(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     item: Node,
     name: Token,
     declared_type: Node,
@@ -205,7 +206,7 @@ fn is_uninitialized(statement: Statement<'_>, value: Node) -> bool {
 /// The number of the constructor of the cell type `of` the write names:
 /// by its name, or the one of a record for `.(...)`.
 fn constructor_number(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     of: Value,
     name: Option<Token>,
 ) -> Stopping<Option<u32>> {
@@ -224,7 +225,7 @@ fn constructor_number(
     else {
         return Ok(None);
     };
-    let statement = check.state.statement;
+    let statement = check.state.statement();
     Ok(match name {
         None => (constructors.len() == 1).then_some(0),
         Some(name) => {
@@ -240,11 +241,11 @@ fn constructor_number(
 /// The whole access to the cell at `address`, emptied: LUS4018 where no
 /// access is there, LUS4019 where it is less than the whole.
 fn whole_empty(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     item: Node,
     of: Value,
     address: Value,
-) -> Stopping<crate::tokens::Held> {
+) -> Stopping<crate::asking::token_requests::Held> {
     let empty = crate::tokens::pieces::content(check, of, None)?;
     let Some(part) = crate::tokens::access_part_at(check, item, address)? else {
         return Err(check.state.error_found_by(

@@ -200,6 +200,22 @@ struct SequenceHeld {
     reserved: Vec<Unknown>,
 }
 
+/// Where a sequence stood (`Sequence::mark`): only the sequence makes
+/// one and goes back to it.
+#[derive(Clone, Copy, Debug)]
+pub struct SequenceMark {
+    names: Names,
+    expected: Option<Expected>,
+    owes: bool,
+    statements: usize,
+    bound: usize,
+    opened: usize,
+    /// What it held and how many statements it had reserved; none where
+    /// it held nothing, and the check's count of sequences that hold is
+    /// taken back by the check's own checkpoint.
+    held: Option<(luminus_count::log::HoldsMark, usize)>,
+}
+
 /// What a statement of a sequence leaves open to the end of the sequence.
 #[derive(Debug)]
 pub enum Opened {
@@ -262,6 +278,54 @@ impl Sequence {
             check.sequence_holds(true);
         }
         self.held.get_or_insert_with(Box::default)
+    }
+
+    /// Where the sequence stands, for an attempt of its driver that may
+    /// be given up (`back`). O(1).
+    #[must_use]
+    pub fn mark(&self) -> SequenceMark {
+        SequenceMark {
+            names: self.names,
+            expected: self.expected,
+            owes: self.owes,
+            statements: self.written.statements.len(),
+            bound: self.written.names.len(),
+            opened: self.opened.len(),
+            held: self
+                .held
+                .as_ref()
+                .map(|held| (held.holds.mark(), held.reserved.len())),
+        }
+    }
+
+    /// Takes the sequence back to a mark of its own: the statements
+    /// written since, the names they bound, what they opened and what
+    /// they hold are gone, as the check they were written in is taken
+    /// back by its checkpoint. O(what was added since).
+    pub(crate) fn back(&mut self, mark: SequenceMark) {
+        let SequenceMark {
+            names,
+            expected,
+            owes,
+            statements,
+            bound,
+            opened,
+            held,
+        } = mark;
+        self.names = names;
+        self.expected = expected;
+        self.owes = owes;
+        self.written.statements.truncate(statements);
+        self.written.names.truncate(bound);
+        self.opened.truncate(opened);
+        match (held, &mut self.held) {
+            (Some((holds, reserved)), Some(now)) => {
+                now.holds.back(holds);
+                now.reserved.truncate(reserved);
+            }
+            (None, now) => *now = None,
+            (Some(_), None) => unreachable!("a sequence drops what it holds only where it ends"),
+        }
     }
 
     /// The environment of the names bound so far.

@@ -16,7 +16,8 @@ use luminus_rules::Value;
 use luminus_rules::terms::{Kind, Member, Read};
 use luminus_syntax::{StatementForm, Token};
 
-use crate::state::checker::{Checker, Stopping};
+use crate::state::checker::Stopping;
+use crate::walk::layer::Walking;
 use luminus_names::names::At;
 use luminus_names::role_table::Role;
 
@@ -25,17 +26,17 @@ pub const MAIN: &str = "main";
 
 /// Where the statement just checked_block in a root module defines `main`,
 /// asks its type.
-pub(crate) fn defined(check: &mut Checker<'_>) {
-    let run = &check.state;
-    let statement = run.statement;
+pub(crate) fn defined(check: &mut Walking<'_>) {
+    let run = &check.below.state;
+    let statement = run.statement();
     let name = match statement.statement(statement.root()) {
         StatementForm::Definition { name, .. } | StatementForm::External { name, .. } => name,
         _ => return,
     };
-    if !run.names.header.root_module || statement.token_text(name) != MAIN {
+    if !run.names().header().root_module || statement.token_text(name) != MAIN {
         return;
     }
-    let Some(member) = run.own.get(MAIN).and_then(|own| own.member) else {
+    let Some(member) = run.own().get(MAIN).and_then(|own| own.member) else {
         return;
     };
     let at = crate::state::checker::token(name);
@@ -46,7 +47,7 @@ pub(crate) fn defined(check: &mut Checker<'_>) {
 
 /// Says LUS6005 at `main` where its type is none of the three. The
 /// definition stands: what mentions it is checked as written.
-fn typed(check: &mut Checker<'_>, member: Member, at: At) -> Stopping<()> {
+fn typed(check: &mut Walking<'_>, member: Member, at: At) -> Stopping<()> {
     let type_ = match check.writer().declaration(member) {
         Some(
             luminus_rules::terms::Declaration::Definition { type_, .. }
@@ -71,8 +72,8 @@ fn typed(check: &mut Checker<'_>, member: Member, at: At) -> Stopping<()> {
 }
 
 /// Whether a type is one of the three of `main`.
-fn fits(check: &mut Checker<'_>, type_: Value) -> Stopping<bool> {
-    let run = &mut check.state;
+fn fits(check: &mut Walking<'_>, type_: Value) -> Stopping<bool> {
+    let run = &mut check.below.state;
     let (Some(effects), Some(event), Some(exited), Some(list)) = (
         run.role(Role::Effects),
         run.role(Role::Event),
@@ -130,7 +131,7 @@ fn fits(check: &mut Checker<'_>, type_: Value) -> Stopping<bool> {
 
 /// A member of the library at values.
 fn applied<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Walking<'s>,
     (block, member): (&'s std::sync::Arc<luminus_rules::terms::Block>, Member),
     values: &[Value],
 ) -> Stopping<Value> {
@@ -138,7 +139,7 @@ fn applied<'s>(
     Ok(crate::asking::unify::applied(check, luminus_rules::Callee::Member(target), values)?.0)
 }
 
-fn converts(check: &mut Checker<'_>, left: Value, right: Value) -> Stopping<bool> {
+fn converts(check: &mut Walking<'_>, left: Value, right: Value) -> Stopping<bool> {
     Ok(matches!(
         crate::asking::unify::converted(check, left, right)?,
         luminus_rules::Conversion::Equal
@@ -149,7 +150,7 @@ fn converts(check: &mut Checker<'_>, left: Value, right: Value) -> Stopping<bool
 /// is `Effects` at a log, each field before it a log, `List(Event)`, as
 /// the `_` of a result is an erased field before the one that reads it.
 fn effects_back<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Walking<'s>,
     type_: Value,
     (effects, log): (
         (&'s std::sync::Arc<luminus_rules::terms::Block>, Member),
@@ -178,7 +179,7 @@ fn effects_back<'s>(
 /// The arguments of a type whose head is a member of the library, where
 /// it is that member.
 fn head_arguments<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Walking<'s>,
     type_: Value,
     (block, member): (&'s std::sync::Arc<luminus_rules::terms::Block>, Member),
 ) -> Stopping<Option<Vec<Value>>> {
@@ -206,10 +207,10 @@ fn head_arguments<'s>(
 
 /// Says LUS2041 where a name is the `main` of a root module, a
 /// definition of the file, mentioned in code that runs.
-pub(crate) fn mentioned(check: &mut Checker<'_>, name: Token) {
-    let run = &check.state;
-    let written = run.statement.token_text(name);
-    if !run.names.header.root_module
+pub(crate) fn mentioned(check: &mut Walking<'_>, name: Token) {
+    let run = &check.below.state;
+    let written = run.statement().token_text(name);
+    if !run.names().header().root_module
         || written != MAIN
         || matches!(check.standing(), luminus_rules::Standing::Erased)
     {
@@ -217,7 +218,7 @@ pub(crate) fn mentioned(check: &mut Checker<'_>, name: Token) {
     }
     let of_file = match crate::state::resolve::resolve(run, written, false) {
         crate::state::resolve::Resolved::Own(_) => true,
-        crate::state::resolve::Resolved::Stands(_) => run.names.defines(written),
+        crate::state::resolve::Resolved::Stands(_) => run.names().defines(written),
         _ => false,
     };
     if !of_file {
@@ -234,16 +235,16 @@ pub(crate) fn mentioned(check: &mut Checker<'_>, name: Token) {
 
 /// Says LUS2041 where `self`, or the label of its function, names the
 /// `main` of a root module in code that runs.
-pub(crate) fn named_inside(check: &mut Checker<'_>, member: Member, at: At) {
-    let run = &check.state;
-    let statement = run.statement;
+pub(crate) fn named_inside(check: &mut Walking<'_>, member: Member, at: At) {
+    let run = &check.below.state;
+    let statement = run.statement();
     let defines_main = match statement.statement(statement.root()) {
         StatementForm::Definition { name, .. } => statement.token_text(name) == MAIN,
         _ => false,
     };
-    if !run.names.header.root_module
+    if !run.names().header().root_module
         || !defines_main
-        || run.of_statement.defining != Some(member)
+        || check.of_statement.defining != Some(member)
         || matches!(check.standing(), luminus_rules::Standing::Erased)
     {
         return;

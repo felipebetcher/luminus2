@@ -92,7 +92,7 @@ pub use luminus_typing::equality::CastPart;
 pub use luminus_typing::forms::Statements;
 pub use luminus_typing::forms::{
     BinderPart, Binding, DeclaringBinding, DefaultPart, Fields, ReadingType, Sequence,
-    SequenceEnds, Valued,
+    SequenceEnds, SequenceMark, Valued,
 };
 pub use luminus_typing::holds::{Below, Candidates, HeldWhere, HoldsQuestion};
 pub use luminus_typing::in_attempt::InAttempt;

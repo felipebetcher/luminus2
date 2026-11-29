@@ -73,11 +73,13 @@ use luminus_diagnostics::{Code, Message, Value as Named};
 
 use crate::search::contents;
 use crate::search::deciders::{Answer, Failure, Goal, Proof, Said, Split};
-use crate::state::checker::{Checker, Stopping};
+use crate::search::layer::Searching;
+use crate::state::checker::Stopping;
+use crate::state::layer::Layer;
 use luminus_names::role_table::Role;
 
 /// The decider of `Valid(T, bytes)` (`search/deciders.rs`).
-pub(crate) fn valid(check: &mut Checker<'_>, goal: &Goal<'_>) -> Stopping<Answer> {
+pub(crate) fn valid(check: &mut Searching<'_>, goal: &Goal<'_>) -> Stopping<Answer> {
     let Some((constructor, held, bytes)) = asked(check, goal.type_())? else {
         return Ok(Answer::NotMine);
     };
@@ -102,7 +104,7 @@ pub(crate) fn valid(check: &mut Checker<'_>, goal: &Goal<'_>) -> Stopping<Answer
 
 /// Whether the bytes are `to_bytes(item)` at a type that converts with
 /// `T`, as they stand.
-fn own_bytes(check: &mut Checker<'_>, held: Value, bytes: Value) -> Stopping<bool> {
+fn own_bytes(check: &mut Searching<'_>, held: Value, bytes: Value) -> Stopping<bool> {
     let Some(call) = crate::asking::library::library_call(
         check,
         crate::asking::shapes::Stands::AsItStands,
@@ -191,7 +193,7 @@ type Asked = (Target, Value, Value);
 
 /// The constructor of `Valid`, `T` and the bytes, where the type is
 /// `Valid(T, bytes)`.
-fn asked(check: &mut Checker<'_>, type_: Value) -> Stopping<Option<Asked>> {
+fn asked(check: &mut Searching<'_>, type_: Value) -> Stopping<Option<Asked>> {
     let Some(call) = crate::asking::library::library_call(
         check,
         crate::asking::shapes::Stands::AsItStands,
@@ -209,7 +211,7 @@ fn asked(check: &mut Checker<'_>, type_: Value) -> Stopping<Option<Asked>> {
 }
 
 /// `Valid(T, bytes)` as a former applied, at its weak head.
-fn asked_rigid(check: &mut Checker<'_>, weak: Value) -> Stopping<Option<Asked>> {
+fn asked_rigid(check: &mut Searching<'_>, weak: Value) -> Stopping<Option<Asked>> {
     let Some((block, valid)) = check.state.role(Role::Valid) else {
         return Ok(None);
     };
@@ -232,12 +234,12 @@ fn asked_rigid(check: &mut Checker<'_>, weak: Value) -> Stopping<Option<Asked>> 
 }
 
 /// The first constructor of the `type` a role names, as a target.
-fn only_constructor(check: &mut Checker<'_>, name: Role) -> Stopping<Option<Target>> {
+fn only_constructor(check: &mut Searching<'_>, name: Role) -> Stopping<Option<Target>> {
     Ok(constructor_at(check, name, 0))
 }
 
 /// The constructor at `place` of the `type` a role names, as a target.
-fn constructor_at(check: &mut Checker<'_>, name: Role, place: usize) -> Option<Target> {
+fn constructor_at(check: &mut Searching<'_>, name: Role, place: usize) -> Option<Target> {
     let (block, former) = check.state.role(name)?;
     let member = check
         .state
@@ -250,7 +252,7 @@ fn constructor_at(check: &mut Checker<'_>, name: Role, place: usize) -> Option<T
 /// A proof of `Valid(T, bytes)`: the value read off the bytes, given to
 /// the constructor, each field after it a part.
 fn valid_value(
-    check: &mut Checker<'_>,
+    check: &mut Searching<'_>,
     goal: &Goal<'_>,
     constructor: Target,
     (held, bytes): (Value, Value),
@@ -298,7 +300,7 @@ fn valid_value(
 /// The type of the bytes, `List(Content(Byte))`, as `Valid` declares its
 /// binder: read off its constructor at `T`, not off the value, which a
 /// search may hand over as a call whose type is not on its head.
-fn bytes_type(check: &mut Checker<'_>, constructor: Target, held: Value) -> Stopping<Value> {
+fn bytes_type(check: &mut Searching<'_>, constructor: Target, held: Value) -> Stopping<Value> {
     let (_, declared) =
         crate::asking::unify::applied(check, luminus_rules::Callee::Member(constructor), &[])?;
     let mut telescope = check
@@ -311,7 +313,7 @@ fn bytes_type(check: &mut Checker<'_>, constructor: Target, held: Value) -> Stop
 /// A member called at the values given first and at a proof of each
 /// binder after them, each a part of the goal.
 fn fields_proved(
-    check: &mut Checker<'_>,
+    check: &mut Searching<'_>,
     goal: &Goal<'_>,
     steps: &mut Vec<ProofStep>,
     target: Target,
@@ -363,7 +365,7 @@ fn reason(field: usize) -> &'static str {
 /// `.Alone` where the type is whole and the part is 1, and otherwise
 /// `.Exact` at `from_bytes` of a proof of `Valid` of the bytes, each
 /// field a part. LUS3005 where none holds.
-pub(crate) fn kept(check: &mut Checker<'_>, goal: &Goal<'_>) -> Stopping<Answer> {
+pub(crate) fn kept(check: &mut Searching<'_>, goal: &Goal<'_>) -> Stopping<Answer> {
     let Some(call) = crate::asking::library::library_call(
         check,
         crate::asking::shapes::Stands::AsItStands,
@@ -380,7 +382,7 @@ pub(crate) fn kept(check: &mut Checker<'_>, goal: &Goal<'_>) -> Stopping<Answer>
 }
 
 /// `Kept(T, bytes, part)` as a former applied, at its weak head.
-fn kept_rigid(check: &mut Checker<'_>, goal: &Goal<'_>) -> Stopping<Answer> {
+fn kept_rigid(check: &mut Searching<'_>, goal: &Goal<'_>) -> Stopping<Answer> {
     let Some((block, kept)) = check.state.role(Role::Kept) else {
         return Ok(Answer::NotMine);
     };
@@ -409,7 +411,7 @@ fn kept_rigid(check: &mut Checker<'_>, goal: &Goal<'_>) -> Stopping<Answer> {
 }
 
 fn kept_of(
-    check: &mut Checker<'_>,
+    check: &mut Searching<'_>,
     goal: &Goal<'_>,
     [held, bytes, part]: [Value; 3],
 ) -> Stopping<Answer> {
@@ -464,7 +466,7 @@ fn kept_of(
 /// `.Alone` at the values given first: `whole` a part, and `alone`
 /// where its sides convert; none otherwise.
 fn alone_proved(
-    check: &mut Checker<'_>,
+    check: &mut Searching<'_>,
     goal: &Goal<'_>,
     steps: &mut Vec<ProofStep>,
     constructor: Target,
@@ -504,7 +506,7 @@ fn alone_proved(
 /// The decider of `Bounded(value)` (`search/deciders.rs`): a fact; a value in
 /// hand by `held_bounded`; otherwise the goal it computes to, with the
 /// bound of each value in hand it reads a hypothesis.
-pub(crate) fn bounded(check: &mut Checker<'_>, goal: &Goal<'_>) -> Stopping<Answer> {
+pub(crate) fn bounded(check: &mut Searching<'_>, goal: &Goal<'_>) -> Stopping<Answer> {
     let Some(call) = crate::asking::library::library_call(
         check,
         crate::asking::shapes::Stands::AsItStands,
@@ -559,7 +561,7 @@ pub(crate) fn bounded(check: &mut Checker<'_>, goal: &Goal<'_>) -> Stopping<Answ
 /// (`language/proofs.md`, The bound of an address), with what the part
 /// that was asked read; its wait, or a budget it passed, as it is.
 fn not_bounded(
-    check: &mut Checker<'_>,
+    check: &mut Searching<'_>,
     answer: Answer,
     (type_, value): (Value, Value),
 ) -> Stopping<Answer> {
@@ -586,7 +588,7 @@ fn not_bounded(
 /// `held_bounded` of a value the program has in hand, where `Bounded` of
 /// it at `type_` is `asked`.
 fn held_bounded(
-    check: &mut Checker<'_>,
+    check: &mut Searching<'_>,
     type_: Value,
     value: Value,
     asked: Value,
@@ -607,7 +609,7 @@ fn held_bounded(
 /// value is read once, so a value that shares a part is read in O(its
 /// distinct nodes), in a loop.
 fn in_hand_read(
-    check: &mut Checker<'_>,
+    check: &mut Searching<'_>,
     value: Value,
 ) -> Stopping<Vec<(luminus_rules::Local, Value)>> {
     let mut found: Vec<(luminus_rules::Local, Value)> = Vec::new();
@@ -693,7 +695,7 @@ struct Window {
 
 impl Bytes {
     /// The bytes read in a loop to the first rest that is no constructor.
-    fn of(check: &mut Checker<'_>, bytes: Value) -> Stopping<Self> {
+    fn of(check: &mut Searching<'_>, bytes: Value) -> Stopping<Self> {
         let mut written = Vec::new();
         let mut rest = bytes;
         loop {
@@ -736,7 +738,7 @@ impl Bytes {
 
     /// The list read, of the type `list`: the contents written out
     /// before what follows them.
-    fn as_read(&self, check: &mut Checker<'_>, list: Value) -> Stopping<Option<Value>> {
+    fn as_read(&self, check: &mut Searching<'_>, list: Value) -> Stopping<Option<Value>> {
         let Some(content) = pointed_type(check, list)? else {
             return Ok(None);
         };
@@ -779,7 +781,7 @@ impl Bytes {
 }
 
 /// `values` where the bytes are `contents(numbers(values))`.
-fn numbers_of(check: &mut Checker<'_>, bytes: Value) -> Stopping<Option<Value>> {
+fn numbers_of(check: &mut Searching<'_>, bytes: Value) -> Stopping<Option<Value>> {
     let Some(call) = crate::asking::library::library_call(
         check,
         crate::asking::shapes::Stands::AsItStands,
@@ -808,7 +810,7 @@ fn numbers_of(check: &mut Checker<'_>, bytes: Value) -> Stopping<Option<Value>> 
 }
 
 /// `layout(T)`, as the rules compute it; none where it is stuck.
-fn layout_of(check: &mut Checker<'_>, held: Value) -> Stopping<Option<Value>> {
+fn layout_of(check: &mut Searching<'_>, held: Value) -> Stopping<Option<Value>> {
     let Some(layout) = crate::asking::library::library_value(check, Role::LayoutOf, &[held])?
     else {
         return Ok(None);
@@ -818,7 +820,7 @@ fn layout_of(check: &mut Checker<'_>, held: Value) -> Stopping<Option<Value>> {
 }
 
 /// `size(T)` as a closed number.
-fn closed_size(check: &mut Checker<'_>, held: Value) -> Stopping<Option<u64>> {
+fn closed_size(check: &mut Searching<'_>, held: Value) -> Stopping<Option<u64>> {
     let Some(layout) = layout_of(check, held)? else {
         return Ok(None);
     };
@@ -827,20 +829,20 @@ fn closed_size(check: &mut Checker<'_>, held: Value) -> Stopping<Option<u64>> {
 }
 
 /// `size(T)`, `size_of(layout(T))`, as a value, closed or not.
-pub(crate) fn size(check: &mut Checker<'_>, of: Value) -> Stopping<Value> {
+pub(crate) fn size(check: &mut Searching<'_>, of: Value) -> Stopping<Value> {
     let layout = crate::asking::library::library_value(check, Role::LayoutOf, &[of])?
         .ok_or(luminus_rules::Wrong::Malformed)?;
     size_of(check, layout)
 }
 
 /// `Valid(T, bytes)`, the goal of a move from bytes to a cell.
-pub(crate) fn goal(check: &mut Checker<'_>, of: Value, bytes: Value) -> Stopping<Value> {
+pub(crate) fn goal(check: &mut Searching<'_>, of: Value, bytes: Value) -> Stopping<Value> {
     crate::asking::library::library_value(check, Role::Valid, &[of, bytes])?
         .ok_or_else(|| luminus_rules::Wrong::Malformed.into())
 }
 
 /// `size_of(layout)`.
-fn size_of(check: &mut Checker<'_>, layout: Value) -> Stopping<Value> {
+fn size_of(check: &mut Searching<'_>, layout: Value) -> Stopping<Value> {
     crate::asking::library::library_value(check, Role::SizeOf, &[layout])?
         .ok_or_else(|| luminus_rules::Wrong::Malformed.into())
 }
@@ -848,7 +850,7 @@ fn size_of(check: &mut Checker<'_>, layout: Value) -> Stopping<Value> {
 /// The number a value is, where it is a closed `Natural`, `.Successor`
 /// of one, or an integer of a fixed type, and fits a word. A
 /// `.Successor` is read in a loop.
-fn closed_number(check: &mut Checker<'_>, value: Value) -> Stopping<Option<u64>> {
+fn closed_number(check: &mut Searching<'_>, value: Value) -> Stopping<Option<u64>> {
     let mut above = 0u64;
     let mut value = value;
     loop {
@@ -898,7 +900,7 @@ fn words(number: u64) -> Vec<u32> {
 /// The value a layout reads from the bytes at `start`, of the type
 /// `held`.
 fn value_at(
-    check: &mut Checker<'_>,
+    check: &mut Searching<'_>,
     reading: &mut Reading<'_, '_>,
     layout: Value,
     held: Value,
@@ -908,7 +910,7 @@ fn value_at(
 }
 
 fn value_here(
-    check: &mut Checker<'_>,
+    check: &mut Searching<'_>,
     reading: &mut Reading<'_, '_>,
     layout: Value,
     held: Value,
@@ -1036,7 +1038,7 @@ fn value_here(
 /// `number_at`, by `number_at_reads_as_byte`, each lemma's instance a
 /// hypothesis of the fields, its bound a part.
 fn stretch_scalar(
-    check: &mut Checker<'_>,
+    check: &mut Searching<'_>,
     reading: &mut Reading<'_, '_>,
     kind: ScalarKind<Value>,
     held: Value,
@@ -1134,7 +1136,7 @@ fn stretch_scalar(
 }
 
 /// How many constructors a chain of choices holds. O(the chain).
-fn choices(check: &mut Checker<'_>, chain: Value) -> Stopping<u64> {
+fn choices(check: &mut Searching<'_>, chain: Value) -> Stopping<u64> {
     let mut chain = chain;
     let mut count = 0u64;
     loop {
@@ -1155,7 +1157,7 @@ fn choices(check: &mut Checker<'_>, chain: Value) -> Stopping<u64> {
 /// proved nor decided on the path, the splits on it; where no
 /// constructor is left, not read.
 fn tag_number(
-    check: &mut Checker<'_>,
+    check: &mut Searching<'_>,
     reading: &mut Reading<'_, '_>,
     bytes: &[Value],
     count: u64,
@@ -1199,7 +1201,7 @@ fn tag_number(
 /// have: the first `n == d` the driver proves; else the split on the
 /// first not decided on the path. None left: no constructor.
 fn digit_of_scope(
-    check: &mut Checker<'_>,
+    check: &mut Searching<'_>,
     reading: &mut Reading<'_, '_>,
     n: Value,
     left: &[u64],
@@ -1261,7 +1263,7 @@ fn digit_of_scope(
 /// type of a closed sign and width, so a digit is made at the type of the
 /// byte it is compared with, whoever wrote that type. None where the
 /// number is of no such type or does not fit it.
-fn number_of(check: &mut Checker<'_>, of: Value, number: u64) -> Stopping<Option<Value>> {
+fn number_of(check: &mut Searching<'_>, of: Value, number: u64) -> Stopping<Option<Value>> {
     let written = check.written_typed(of)?;
     let expected = check.as_expected(&written)?;
     let magnitude = words(number);
@@ -1284,7 +1286,7 @@ fn number_of(check: &mut Checker<'_>, of: Value, number: u64) -> Stopping<Option
 
 /// The chain of fields of the record of the constructor `chosen` in a
 /// chain of choices.
-fn chosen_record(check: &mut Checker<'_>, chain: Value, chosen: u64) -> Stopping<Option<Value>> {
+fn chosen_record(check: &mut Searching<'_>, chain: Value, chosen: u64) -> Stopping<Option<Value>> {
     let mut chain = chain;
     let mut at = 0u64;
     let record = loop {
@@ -1305,7 +1307,7 @@ fn chosen_record(check: &mut Checker<'_>, chain: Value, chosen: u64) -> Stopping
 }
 
 /// The closed numbers of full bytes `number(n)`.
-fn closed_bytes(check: &mut Checker<'_>, contents: &[Value]) -> Stopping<Option<Vec<u8>>> {
+fn closed_bytes(check: &mut Searching<'_>, contents: &[Value]) -> Stopping<Option<Vec<u8>>> {
     let mut digits = Vec::with_capacity(contents.len());
     for content in contents {
         let Some(byte) = contents::initialized_value(check, *content)? else {
@@ -1334,7 +1336,7 @@ fn closed_bytes(check: &mut Checker<'_>, contents: &[Value]) -> Stopping<Option<
 /// An integer of the type `held` from its bytes: `from_numbers` of the
 /// numbers written there, then of `take(k, drop(j, values))` of the
 /// stretch.
-fn integer(check: &mut Checker<'_>, held: Value, window: &Window) -> Stopping<Option<Value>> {
+fn integer(check: &mut Searching<'_>, held: Value, window: &Window) -> Stopping<Option<Value>> {
     let Some((_, Some(arguments))) =
         crate::asking::shapes::called(check, crate::asking::shapes::Stands::AsItStands, held)?
     else {
@@ -1401,7 +1403,7 @@ fn integer(check: &mut Checker<'_>, held: Value, window: &Window) -> Stopping<Op
 /// compares opens it, so the closure meets the word, and the rules on it,
 /// through this equation.
 fn word_read(
-    check: &mut Checker<'_>,
+    check: &mut Searching<'_>,
     reading: &mut Reading<'_, '_>,
     (held, value): (Value, Value),
     (start, size): (u64, u64),
@@ -1463,14 +1465,14 @@ fn word_read(
 }
 
 /// A closed `Natural`, of `natural`, the former.
-fn natural(check: &mut Checker<'_>, natural: Value, number: u64) -> Stopping<Value> {
+fn natural(check: &mut Searching<'_>, natural: Value, number: u64) -> Stopping<Value> {
     check
         .natural_of(natural, &words(number))?
         .ok_or_else(|| luminus_rules::Wrong::Malformed.into())
 }
 
 /// A `Byte` from its byte, the content written there.
-fn byte(check: &mut Checker<'_>, window: &Window) -> Stopping<Option<Value>> {
+fn byte(check: &mut Searching<'_>, window: &Window) -> Stopping<Option<Value>> {
     match window.written[..] {
         [content] => contents::initialized_value(check, content),
         _ => Ok(None),
@@ -1479,7 +1481,7 @@ fn byte(check: &mut Checker<'_>, window: &Window) -> Stopping<Option<Value>> {
 
 /// An address of the type `held`, `Pointer(T)`, from the eight pieces of
 /// one address `of`, in order: `address_as(of, T = T)`.
-fn address(check: &mut Checker<'_>, held: Value, window: &Window) -> Stopping<Option<Value>> {
+fn address(check: &mut Searching<'_>, held: Value, window: &Window) -> Stopping<Option<Value>> {
     let mut of = None;
     for (place, content) in window.written.iter().enumerate() {
         let Some(byte) = contents::initialized_value(check, *content)? else {
@@ -1532,7 +1534,7 @@ fn address(check: &mut Checker<'_>, held: Value, window: &Window) -> Stopping<Op
 /// of the element at its place: the list of `.Initialized` of each,
 /// seen as the array by `cells_as_array`, whose length is a part.
 fn array(
-    check: &mut Checker<'_>,
+    check: &mut Searching<'_>,
     reading: &mut Reading<'_, '_>,
     held: Value,
     element: Value,
@@ -1601,7 +1603,7 @@ fn array(
 }
 
 /// `T` of a former of one argument at it, as `Pointer(T)` or `List(T)`.
-fn pointed_type(check: &mut Checker<'_>, held: Value) -> Stopping<Option<Value>> {
+fn pointed_type(check: &mut Searching<'_>, held: Value) -> Stopping<Option<Value>> {
     let Some((_, Some(arguments))) =
         crate::asking::shapes::called(check, crate::asking::shapes::Stands::AsItStands, held)?
     else {
@@ -1614,8 +1616,8 @@ fn pointed_type(check: &mut Checker<'_>, held: Value) -> Stopping<Option<Value>>
 }
 
 /// A member a role names, of the file itself or of its module.
-fn bytes_member(check: &mut Checker<'_>, name: Role) -> Option<Target> {
-    let (run, writer) = (&mut check.state, &mut check.rules);
+fn bytes_member(check: &mut Searching<'_>, name: Role) -> Option<Target> {
+    let (run, writer) = check.below.state_and_rules();
     let (block, member) = run.role(name)?;
     Some(writer.import(block, member))
 }
@@ -1623,7 +1625,7 @@ fn bytes_member(check: &mut Checker<'_>, name: Role) -> Option<Target> {
 /// A list of these values of the type `held`, before `tail` where there
 /// is one.
 fn list_value(
-    check: &mut Checker<'_>,
+    check: &mut Searching<'_>,
     held: Value,
     items: &[Value],
     tail: Option<Value>,
@@ -1653,7 +1655,7 @@ fn list_value(
 
 /// The cells `.Initialized` of each value, a list of `Content(T)`.
 fn initialized_cells(
-    check: &mut Checker<'_>,
+    check: &mut Searching<'_>,
     held: Value,
     items: &[Value],
 ) -> Stopping<Option<Value>> {
@@ -1681,7 +1683,7 @@ fn initialized_cells(
 /// A record read from the bytes, along the links of its layout: the
 /// constructor `chosen` of the type, or its one constructor or tuple.
 fn record(
-    check: &mut Checker<'_>,
+    check: &mut Searching<'_>,
     reading: &mut Reading<'_, '_>,
     held: Value,
     chain: Value,

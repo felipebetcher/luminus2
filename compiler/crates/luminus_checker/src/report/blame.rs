@@ -26,7 +26,7 @@ pub(crate) fn blame<'s, C: crate::report::printer::Says<'s>>(
         // step (`walk/steps.rs`): before the definition ends, one that refused
         // instead is a fault of the compiler, whatever rule it was, and
         // only what is still open at the end cannot be inferred.
-        Refusal::Stuck(_) if !check.state.finishing => {
+        Refusal::Stuck(_) if !check.state.is_finishing() => {
             return check.state.error(
                 Code::CompilerFault,
                 at,
@@ -259,7 +259,7 @@ pub(crate) fn blame<'s, C: crate::report::printer::Says<'s>>(
     {
         check
             .state
-            .logs
+            .logs_mut()
             .diagnostics
             .push(Diagnostic::new(code, place, Message::new(message)).found_by(section));
         return Stop::Reported;

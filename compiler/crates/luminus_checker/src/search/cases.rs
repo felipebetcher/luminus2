@@ -77,7 +77,7 @@
 //! **The budget.** The stage is bounded as a whole: the goal the driver
 //! asks and every goal asked while it is, its branches, its bounds and
 //! the searches of the arithmetic in them, spend one budget
-//! (`state/checker.rs`, `Searching`): `Limits::splits` counts the questions
+//! (`search/layer.rs`, `QuestionBudget`): `Limits::splits` counts the questions
 //! cases ask, and `Limits::operations` the operations of every search.
 //! Passed, the goal is LUS9002. Cases are asked of an answer only: a
 //! failure where the goal or a hypothesis reads an unknown not solved yet
@@ -88,6 +88,8 @@
 //! read); then a probe and the driver's question at each node, the nodes
 //! at most the budget. Space: the proof, one branch for each node.
 
+use crate::asking::shapes::ConstructorHead;
+use crate::asking::shapes::Former;
 use std::rc::Rc;
 
 use luminus_rules::{
@@ -96,13 +98,11 @@ use luminus_rules::{
 
 use crate::asking::shapes::{constructor_head, former_of};
 use crate::search::deciders::{self, Answer, Failure, Goal, Proof, When, Within};
-use crate::state::checker::{Checker, Stopping};
+use crate::search::layer::Searching;
+use crate::state::checker::Stopping;
+use crate::state::layer::Layer;
 use luminus_names::role_table::Role;
 use luminus_structures::Set;
-
-/// The former of a type, as the hypotheses are kept by head
-/// (`asking/unify.rs`, `head_of`).
-pub(crate) type Former = (usize, u32);
 
 /// What a value waits on by a `match`.
 #[derive(Clone, Copy)]
@@ -115,7 +115,7 @@ pub(crate) enum Waited {
 /// proof, the answer of the first branch not proved, or none where
 /// nothing is split.
 pub(crate) fn split(
-    check: &mut Checker<'_>,
+    check: &mut Searching<'_>,
     goal: &Goal<'_>,
     when: When,
     read: &[Value],
@@ -308,7 +308,11 @@ pub(crate) fn split(
 /// is sought again under it. None where no atom has bounds or the goal
 /// is not proved with them. So independent `match`es cost the sum of
 /// their cases, not the product, where their bounds are enough.
-fn by_bounds(check: &mut Checker<'_>, goal: &Goal<'_>, read: &[Value]) -> Stopping<Option<Answer>> {
+fn by_bounds(
+    check: &mut Searching<'_>,
+    goal: &Goal<'_>,
+    read: &[Value],
+) -> Stopping<Option<Answer>> {
     let mut facts = Vec::new();
     for &atom in read {
         let Some((least, greatest)) = bounds(check, atom)? else {
@@ -367,7 +371,7 @@ type Bounds = (Option<Value>, Value);
 /// constructor that fits: each the value in its case, the least none
 /// where it is zero. None for any other atom. O(the constructors), a
 /// probe and a weak head each.
-fn bounds(check: &mut Checker<'_>, atom: Value) -> Stopping<Option<Bounds>> {
+fn bounds(check: &mut Searching<'_>, atom: Value) -> Stopping<Option<Bounds>> {
     let Some((variable, type_, count)) = waited_variable(check, atom)? else {
         return Ok(None);
     };
@@ -420,7 +424,7 @@ fn below(left: &[u32], right: &[u32]) -> bool {
 
 /// One question of the budget of cases of the question in work spent:
 /// whether one was left (`deciders::budget`).
-fn spent(check: &mut Checker<'_>, goal: &Goal<'_>) -> Stopping<bool> {
+fn spent(check: &mut Searching<'_>, goal: &Goal<'_>) -> Stopping<bool> {
     Ok(crate::search::deciders::budget(check, goal)?.split())
 }
 
@@ -428,7 +432,7 @@ fn spent(check: &mut Checker<'_>, goal: &Goal<'_>) -> Stopping<bool> {
 /// head, its type, and how many constructors that type splits into;
 /// none for any other value. What `bounds` and `inverse` probe.
 fn waited_variable(
-    check: &mut Checker<'_>,
+    check: &mut Searching<'_>,
     value: Value,
 ) -> Stopping<Option<(Local, Value, usize)>> {
     let weak = check.weak_head(value)?;
@@ -457,7 +461,7 @@ fn waited_variable(
 /// arguments of a call or a constructor, the fields of a tuple and the
 /// value a neutral eliminates, and not under a binder. O(the values
 /// read).
-pub(crate) fn waited(check: &mut Checker<'_>, roots: &[Value]) -> Stopping<Vec<Waited>> {
+pub(crate) fn waited(check: &mut Searching<'_>, roots: &[Value]) -> Stopping<Vec<Waited>> {
     let mut seen = Set::default();
     let mut found = Vec::new();
     let mut work: Vec<Value> = roots.iter().rev().copied().collect();
@@ -538,7 +542,7 @@ struct Split {
 /// what `base` holds and the fields. The proof is the `match` on the
 /// variable at `motive`.
 fn split_variable(
-    check: &mut Checker<'_>,
+    check: &mut Searching<'_>,
     goal: &Goal<'_>,
     when: When,
     motive: Value,
@@ -644,7 +648,7 @@ fn split_variable(
 /// variable, or a hypothesis is bound and no declaration plays `Equal`.
 /// O(the fields and the hypotheses).
 pub(crate) fn case_bound(
-    check: &mut Checker<'_>,
+    check: &mut Searching<'_>,
     probe: &luminus_rules::Probe,
 ) -> Stopping<Option<CaseBound>> {
     let mut fields = Vec::with_capacity(probe.fields.len());
@@ -680,7 +684,7 @@ pub(crate) struct CaseBound {
 /// one inside another each add theirs, the outermost first. A
 /// refutation with no case as it is.
 fn in_case(
-    check: &mut Checker<'_>,
+    check: &mut Searching<'_>,
     refutation: deciders::Refutation,
     (name, case): (String, Option<String>),
     asked: String,
@@ -725,7 +729,7 @@ fn in_case(
 /// where the proposition was split on already on this path, or has no
 /// decision.
 fn split_decision(
-    check: &mut Checker<'_>,
+    check: &mut Searching<'_>,
     goal: &Goal<'_>,
     when: When,
     base: Within,
@@ -826,10 +830,6 @@ fn split_decision(
     })))
 }
 
-/// A constructor head: the block of its former, its former and its
-/// number.
-pub(crate) type ConstructorHead = (usize, luminus_rules::terms::Member, u32);
-
 /// Whether a call is inverted (`language/proofs.md`, Decided equality,
 /// Inversion): it waits on a `match` on a variable, and in every case
 /// the probe of `match` leaves, it computes to a value written with a
@@ -841,7 +841,7 @@ pub(crate) type ConstructorHead = (usize, luminus_rules::terms::Member, u32);
 /// reads the cases as the rules compute them. O(the constructors, a
 /// probe and a weak head each).
 pub(crate) fn inverse(
-    check: &mut Checker<'_>,
+    check: &mut Searching<'_>,
     call: Value,
 ) -> Stopping<Option<(Local, Vec<ConstructorHead>)>> {
     let Some((variable, type_, count)) = waited_variable(check, call)? else {
@@ -870,7 +870,7 @@ pub(crate) fn inverse(
 /// split. None where nothing reads `e` but `e`, which no split reduces.
 /// O(the hypotheses), and the split.
 fn generalized(
-    check: &mut Checker<'_>,
+    check: &mut Searching<'_>,
     goal: &Goal<'_>,
     when: When,
     base: Within,

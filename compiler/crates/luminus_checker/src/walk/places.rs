@@ -72,7 +72,8 @@ use luminus_rules::{Fresh, Local, Standing, Subject, Typed, Value};
 use luminus_syntax::{Node, NodeKind, Pattern, Postfix, Token};
 
 use crate::asking::operands::Operand;
-use crate::state::checker::{Checker, Stop, Stopping, node as at_node};
+use crate::state::checker::{Stop, Stopping, node as at_node};
+use crate::walk::layer::Walking;
 use luminus_names::role_table::Role;
 
 /// A step of a path, as written.
@@ -150,7 +151,7 @@ enum Data {
 }
 
 /// The value a place holds, where a value is expected.
-pub(crate) fn read(check: &mut Checker<'_>, node: Node, place: Place) -> Stopping<Typed> {
+pub(crate) fn read(check: &mut Walking<'_>, node: Node, place: Place) -> Stopping<Typed> {
     match reach(check, node, place, Use::Read)? {
         At::Value(value) | At::Constant { value, .. } => Ok(value),
         At::Cell(at) => read_cell(check, node, at),
@@ -163,7 +164,7 @@ pub(crate) fn read(check: &mut Checker<'_>, node: Node, place: Place) -> Stoppin
 }
 
 /// `pack` or `unpack` of a value, by the role.
-fn packing(check: &mut Checker<'_>, node: Node, role: Role, value: Typed) -> Stopping<Typed> {
+fn packing(check: &mut Walking<'_>, node: Node, role: Role, value: Typed) -> Stopping<Typed> {
     let function = crate::walk::cells::role(check, node, role)?.clone_walked(check)?;
     let value = check.value(&value)?;
     let item = crate::tokens::value_operand(check, node, value)?;
@@ -171,7 +172,7 @@ fn packing(check: &mut Checker<'_>, node: Node, role: Role, value: Typed) -> Sto
 }
 
 /// The address of a place, `.pointer` (LUS2038 where it is no place).
-pub(crate) fn address(check: &mut Checker<'_>, node: Node, place: Place) -> Stopping<Typed> {
+pub(crate) fn address(check: &mut Walking<'_>, node: Node, place: Place) -> Stopping<Typed> {
     match reach(check, node, place, Use::Address)? {
         At::Cell(at) | At::Packed(at) => Ok(at),
         At::Element(at, index, data) => element_address(check, node, at, index, data),
@@ -183,7 +184,7 @@ pub(crate) fn address(check: &mut Checker<'_>, node: Node, place: Place) -> Stop
 /// `mutable place = value;` of a place with steps: the cell or the
 /// element written, or a field of a local with no cell (`walk/records.rs`).
 pub(crate) fn write(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     item: Node,
     place: Place,
     value: Node,
@@ -206,7 +207,7 @@ pub(crate) fn write(
 /// `Pointer`, so name fields of records the local holds in the program;
 /// none for any other path.
 fn fields_held(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     local: Local,
     steps: &[(Step, Subject)],
 ) -> Stopping<Option<Vec<Token>>> {
@@ -226,7 +227,7 @@ fn fields_held(
 }
 
 /// Walks the steps of a place.
-fn reach(check: &mut Checker<'_>, node: Node, place: Place, used: Use) -> Stopping<At> {
+fn reach(check: &mut Walking<'_>, node: Node, place: Place, used: Use) -> Stopping<At> {
     let erased = matches!(check.standing(), Standing::Erased);
     let mut steps = place.steps.into_iter().peekable();
     let mut at = match place.root {
@@ -274,7 +275,7 @@ fn reach(check: &mut Checker<'_>, node: Node, place: Place, used: Use) -> Stoppi
 
 /// One step of the walk.
 fn taken(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     node: Node,
     mut at: At,
     step: Step,
@@ -439,7 +440,7 @@ fn taken(
 /// An element a further step goes into: the element read whole where the
 /// use is a read and the element is copied, and its cell otherwise.
 fn element(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     node: Node,
     array: Typed,
     index: Node,
@@ -460,7 +461,7 @@ fn element(
 /// constant, then the address of each field down to it, a value form
 /// with its `Frozen` (`language/values.md`, The address of a constant).
 fn constant_cell(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     node: Node,
     name: Node,
     fields: &[Token],
@@ -473,7 +474,7 @@ fn constant_cell(
 }
 
 /// The type an element of the array at an address holds.
-fn element_type(check: &mut Checker<'_>, node: Node, array: &Typed) -> Stopping<Value> {
+fn element_type(check: &mut Walking<'_>, node: Node, array: &Typed) -> Stopping<Value> {
     let Some(held) = check.pointed(array.type_())? else {
         return Err(no_array(check, node));
     };
@@ -485,7 +486,7 @@ fn element_type(check: &mut Checker<'_>, node: Node, array: &Typed) -> Stopping<
 
 /// A read takes apart what it read where it stands, so the content of the
 /// access at its address is read there (`heads::content_value`).
-fn read_where_it_stands(check: &mut Checker<'_>, node: Node, address: &Typed) -> Stopping<()> {
+fn read_where_it_stands(check: &mut Walking<'_>, node: Node, address: &Typed) -> Stopping<()> {
     let address = check.value(address)?;
     if let Some(content) = crate::tokens::held_at(check, node, address)? {
         crate::asking::heads::content_value(
@@ -498,7 +499,7 @@ fn read_where_it_stands(check: &mut Checker<'_>, node: Node, address: &Typed) ->
 }
 
 /// Whether a value of a type is copied: of class `free`.
-fn copied(check: &mut Checker<'_>, type_: Value) -> Stopping<bool> {
+fn copied(check: &mut Walking<'_>, type_: Value) -> Stopping<bool> {
     let class = check.class_of(type_)?;
     Ok(class.in_program == luminus_rules::Answer::Yes
         && class.used_once == luminus_rules::Answer::No)
@@ -508,7 +509,7 @@ fn copied(check: &mut Checker<'_>, type_: Value) -> Stopping<bool> {
 /// what it holds, bound in front, its equation taken apart, so that the
 /// value read is the content (`walk/expression.rs`, `read_at`). A cell of a
 /// some-type is read packed, and the path goes through to its value.
-pub(crate) fn read_cell(check: &mut Checker<'_>, node: Node, at: Typed) -> Stopping<Typed> {
+pub(crate) fn read_cell(check: &mut Walking<'_>, node: Node, at: Typed) -> Stopping<Typed> {
     read_where_it_stands(check, node, &at)?;
     let some = match check.pointed(at.type_())? {
         Some(held) => crate::tokens::pieces::fields(check, held)?,
@@ -527,7 +528,7 @@ pub(crate) fn read_cell(check: &mut Checker<'_>, node: Node, at: Typed) -> Stopp
 
 /// `read_at` or `move_out_at` of an element by the class of what it
 /// holds, bound in front, which gives the element.
-fn element_read(check: &mut Checker<'_>, node: Node, array: Typed, index: Node) -> Stopping<Typed> {
+fn element_read(check: &mut Walking<'_>, node: Node, array: Typed, index: Node) -> Stopping<Typed> {
     read_where_it_stands(check, node, &array)?;
     let held = element_type(check, node, &array)?;
     let name = if copied(check, held)? {
@@ -536,7 +537,7 @@ fn element_read(check: &mut Checker<'_>, node: Node, array: Typed, index: Node) 
         Role::MoveOutAt
     };
     let began = check.began();
-    let thawed = check.state.logs.thawed.len();
+    let thawed = check.below.logs.thawed.len();
     let call = element_call(check, node, name, array, Operand::Node(index))?;
     known_read(check, node, (began, thawed), call)
 }
@@ -548,7 +549,7 @@ fn element_read(check: &mut Checker<'_>, node: Node, array: Typed, index: Node) 
 /// Access). What a `Frozen` gave the read since `thawed` is frozen again
 /// after it. The one end of every read, of a cell and of an element.
 pub(crate) fn known_read(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     node: Node,
     (began, thawed): (luminus_rules::Began, usize),
     read: Typed,
@@ -569,7 +570,7 @@ pub(crate) fn known_read(
 /// constant where code runs (`language/values.md`, The address of a
 /// constant).
 fn element_address(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     node: Node,
     array: Typed,
     index: Node,
@@ -602,7 +603,10 @@ fn element_address(
         return in_front(check, node, began, call, 2);
     }
     let runs = !matches!(check.standing(), Standing::Constant { .. })
-        && check.state.context.any::<crate::walk::front::Front>();
+        && check
+            .state
+            .context()
+            .any::<crate::tokens::in_front::Front>();
     let array = operand(check, node, &array)?;
     if !runs {
         return at_cell(check, node, array, index);
@@ -617,7 +621,7 @@ fn element_address(
 }
 
 /// Whether a walked index is a number the checker knows.
-fn closed(check: &mut Checker<'_>, index: &Operand) -> Stopping<bool> {
+fn closed(check: &mut Walking<'_>, index: &Operand) -> Stopping<bool> {
     let Operand::Walked { part, .. } = index else {
         return Ok(false);
     };
@@ -630,7 +634,7 @@ fn closed(check: &mut Checker<'_>, index: &Operand) -> Stopping<bool> {
 }
 
 /// `at_cell(at, natural(i))`, the address of an element in a type.
-fn at_cell(check: &mut Checker<'_>, node: Node, array: Operand, index: Operand) -> Stopping<Typed> {
+fn at_cell(check: &mut Walking<'_>, node: Node, array: Operand, index: Operand) -> Stopping<Typed> {
     let at_cell = crate::walk::cells::role(check, node, Role::AtCell)?;
     let natural = crate::walk::cells::role(check, node, Role::NaturalOf)?;
     let at_cell = at_cell.clone_walked(check)?;
@@ -651,7 +655,7 @@ fn at_cell(check: &mut Checker<'_>, node: Node, array: Operand, index: Operand) 
 
 /// The type an index is walked at: that of the binder `i` of `index` at
 /// the array, read off its declaration.
-fn index_type(check: &mut Checker<'_>, node: Node, array: &Typed) -> Stopping<Value> {
+fn index_type(check: &mut Walking<'_>, node: Node, array: &Typed) -> Stopping<Value> {
     let index = crate::walk::cells::role(check, node, Role::IndexOf)?.clone_walked(check)?;
     let Some(held) = check.pointed(array.type_())? else {
         return Err(no_array(check, node));
@@ -670,7 +674,7 @@ fn index_type(check: &mut Checker<'_>, node: Node, array: &Typed) -> Stopping<Va
 /// `write_at` of an element, its access found by the search, as a
 /// statement whose access comes back into scope.
 fn element_written(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     item: Node,
     array: Typed,
     index: Node,
@@ -679,7 +683,7 @@ fn element_written(
     pointer(check, item, &array)?;
     // A start is written in the cell of the element, as any cell is
     // started (`walk/starts.rs`).
-    if crate::walk::starts::is_start(check.state.statement, value) {
+    if crate::walk::starts::is_start(check.state.statement(), value) {
         let at = element_address(check, item, array, index, Data::Written)?;
         return write_cell(check, item, at, value, false);
     }
@@ -707,7 +711,7 @@ fn element_written(
 /// a statement whose access comes back into scope; where `packed`, the
 /// value is walked at the field's type and written through `pack`.
 pub(crate) fn write_cell(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     item: Node,
     at: Typed,
     value: Node,
@@ -756,7 +760,7 @@ pub(crate) fn write_cell(
 }
 
 /// The value written to a cell, walked at the type the cell holds.
-fn held_at(check: &mut Checker<'_>, value: Node, held: Value) -> Stopping<Operand> {
+fn held_at(check: &mut Walking<'_>, value: Node, held: Value) -> Stopping<Operand> {
     let part = luminus_rules::Typing::part_apart(check, |check| {
         let type_ = check.written_typed(held)?;
         let expected = check.as_expected(&type_)?;
@@ -768,7 +772,7 @@ fn held_at(check: &mut Checker<'_>, value: Node, held: Value) -> Stopping<Operan
 /// A call of a function of memory over the address of an array and an
 /// index.
 fn element_call(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     node: Node,
     name: Role,
     array: Typed,
@@ -786,13 +790,13 @@ fn element_call(
 }
 
 /// An address as an operand of a call the checker writes.
-fn operand(check: &mut Checker<'_>, node: Node, at: &Typed) -> Stopping<Operand> {
+fn operand(check: &mut Walking<'_>, node: Node, at: &Typed) -> Stopping<Operand> {
     let value = check.value(at)?;
     crate::tokens::value_operand(check, node, value)
 }
 
 /// That a part is an address (`addresses::is_address_type`).
-fn pointer(check: &mut Checker<'_>, node: Node, at: &Typed) -> Stopping<()> {
+fn pointer(check: &mut Walking<'_>, node: Node, at: &Typed) -> Stopping<()> {
     if crate::asking::addresses::is_address_type(check, at.type_())? {
         Ok(())
     } else {
@@ -805,7 +809,7 @@ fn pointer(check: &mut Checker<'_>, node: Node, at: &Typed) -> Stopping<()> {
 /// written: the tokens it gives back come into scope, where the search
 /// finds them. The value is the first name.
 fn in_front(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     node: Node,
     began: luminus_rules::Began,
     call: Typed,
@@ -821,7 +825,7 @@ fn in_front(
 /// A call opened in front of the statement in work into `count` names
 /// (`in_front::opened`); refused where no statement stands to bind it.
 fn opened(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     node: Node,
     began: luminus_rules::Began,
     call: Typed,
@@ -840,7 +844,7 @@ fn opened(
     Ok(bindings)
 }
 
-fn no_place(check: &mut Checker<'_>, node: Node) -> Stop {
+fn no_place(check: &mut Walking<'_>, node: Node) -> Stop {
     check.state.error(
         Code::NotAPlace,
         at_node(node),
@@ -850,7 +854,7 @@ fn no_place(check: &mut Checker<'_>, node: Node) -> Stop {
     )
 }
 
-fn no_cell(check: &mut Checker<'_>, node: Node) -> Stop {
+fn no_cell(check: &mut Walking<'_>, node: Node) -> Stop {
     check.state.error(
         Code::NotAPlace,
         at_node(node),
@@ -858,7 +862,7 @@ fn no_cell(check: &mut Checker<'_>, node: Node) -> Stop {
     )
 }
 
-fn no_pointer(check: &mut Checker<'_>, node: Node) -> Stop {
+fn no_pointer(check: &mut Walking<'_>, node: Node) -> Stop {
     check.state.error_found_by(
         Code::NoSuchField,
         "memory.md",
@@ -869,7 +873,7 @@ fn no_pointer(check: &mut Checker<'_>, node: Node) -> Stop {
     )
 }
 
-fn no_array(check: &mut Checker<'_>, node: Node) -> Stop {
+fn no_array(check: &mut Walking<'_>, node: Node) -> Stop {
     check.state.error_found_by(
         Code::NoSuchField,
         "memory.md",
@@ -878,7 +882,7 @@ fn no_array(check: &mut Checker<'_>, node: Node) -> Stop {
     )
 }
 
-fn index_erased(check: &mut Checker<'_>, node: Node) -> Stop {
+fn index_erased(check: &mut Walking<'_>, node: Node) -> Stop {
     check.state.error_found_by(
         Code::NoSuchField,
         "memory.md",
@@ -889,7 +893,7 @@ fn index_erased(check: &mut Checker<'_>, node: Node) -> Stop {
     )
 }
 
-fn through_address(check: &mut Checker<'_>, node: Node) -> Stop {
+fn through_address(check: &mut Walking<'_>, node: Node) -> Stop {
     check.state.error_found_by(
         Code::NoSuchField,
         "memory.md",
@@ -903,8 +907,8 @@ fn through_address(check: &mut Checker<'_>, node: Node) -> Stop {
 /// Whether a part holds an index step outside the blocks in it: one that
 /// may bind a value in no place to a cell of the statement around it.
 /// O(the nodes of the part outside its blocks).
-pub(crate) fn indexes(check: &Checker<'_>, part: Node) -> bool {
-    let statement = check.state.statement;
+pub(crate) fn indexes(check: &Walking<'_>, part: Node) -> bool {
+    let statement = check.state.statement();
     let mut work = vec![part];
     while let Some(at) = work.pop() {
         match statement.kind(at) {
@@ -919,11 +923,11 @@ pub(crate) fn indexes(check: &Checker<'_>, part: Node) -> bool {
 /// Whether a binder, by the token of its name, has a cell: whether a
 /// path from it in its scope takes an address that is its own. The local
 /// is the binder as it stands where it is bound.
-pub(crate) fn has_cell(check: &mut Checker<'_>, name: Token, local: Local) -> Stopping<bool> {
+pub(crate) fn has_cell(check: &mut Walking<'_>, name: Token, local: Local) -> Stopping<bool> {
     let paths = {
-        let run = &mut check.state;
-        let statement = run.statement;
-        let uses = run
+        let run = &mut check.below.state;
+        let statement = run.statement();
+        let uses = check
             .of_statement
             .uses
             .get_or_insert_with(|| luminus_names::blocks::uses(statement));
@@ -953,7 +957,7 @@ pub(crate) fn has_cell(check: &mut Checker<'_>, name: Token, local: Local) -> St
 /// address of one. O(the fields of the path and of the records it
 /// crosses).
 fn own_address(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     local: Local,
     path: &luminus_names::blocks::Addressing,
 ) -> Stopping<bool> {
@@ -963,7 +967,7 @@ fn own_address(
         if check.pointed(type_)?.is_some() {
             return Ok(false);
         }
-        let written = check.state.statement.token_text(field);
+        let written = check.state.statement().token_text(field);
         let Some((fields, signs)) = crate::report::printer::field_signs(check, type_)? else {
             return Ok(false);
         };
@@ -988,7 +992,7 @@ fn own_address(
 
 /// The cells of the binders a statement's pattern binds, after the
 /// statement: each field it names whose path takes its address.
-pub(crate) fn pattern_cells(check: &mut Checker<'_>, item: Node, pattern: Node) -> Stopping<()> {
+pub(crate) fn pattern_cells(check: &mut Walking<'_>, item: Node, pattern: Node) -> Stopping<()> {
     let names = pattern_names(check, pattern);
     binder_cells(check, item, &names)
 }
@@ -996,8 +1000,8 @@ pub(crate) fn pattern_cells(check: &mut Checker<'_>, item: Node, pattern: Node) 
 /// The cells of the binders of the function, lambda or branch whose body
 /// is the block `block`, at its head. None where the block is no such
 /// body.
-pub(crate) fn body_binders(check: &mut Checker<'_>, block: Node) -> Vec<Token> {
-    let statement = check.state.statement;
+pub(crate) fn body_binders(check: &mut Walking<'_>, block: Node) -> Vec<Token> {
+    let statement = check.state.statement();
     let Some(parent) = crate::walk::loops::parent_of(check, block) else {
         return Vec::new();
     };
@@ -1027,8 +1031,7 @@ pub(crate) fn body_binders(check: &mut Checker<'_>, block: Node) -> Vec<Token> {
         },
         _ => Vec::new(),
     };
-    let run = &mut check.state;
-    let uses = run
+    let uses = check
         .of_statement
         .uses
         .get_or_insert_with(|| luminus_names::blocks::uses(statement));
@@ -1040,10 +1043,10 @@ pub(crate) fn body_binders(check: &mut Checker<'_>, block: Node) -> Vec<Token> {
 
 /// Gives a cell to each binder of `names` that has one, as it stands now
 /// in scope, each a statement of the block in work.
-pub(crate) fn binder_cells(check: &mut Checker<'_>, item: Node, names: &[Token]) -> Stopping<()> {
+pub(crate) fn binder_cells(check: &mut Walking<'_>, item: Node, names: &[Token]) -> Stopping<()> {
     for &name in names {
-        let written = check.state.statement.token_text(name);
-        let Some((Value::Local(local), _)) = crate::walk::writes::local_of(check, written) else {
+        let written = check.state.statement().token_text(name);
+        let Some((Value::Local(local), _)) = crate::asking::heads::local_of(check, written) else {
             continue;
         };
         if crate::walk::cells::cell_of(check, local).is_some() || !has_cell(check, name, local)? {
@@ -1055,8 +1058,8 @@ pub(crate) fn binder_cells(check: &mut Checker<'_>, item: Node, names: &[Token])
 }
 
 /// The names a pattern binds, in order.
-fn pattern_names(check: &Checker<'_>, pattern: Node) -> Vec<Token> {
-    let statement = check.state.statement;
+fn pattern_names(check: &Walking<'_>, pattern: Node) -> Vec<Token> {
+    let statement = check.state.statement();
     let mut names = Vec::new();
     let mut patterns = vec![pattern];
     while let Some(pattern) = patterns.pop() {

@@ -78,16 +78,17 @@ use crate::asking::library::library;
 use crate::asking::operands::Operand;
 use crate::asking::woken::fits;
 use crate::search::deciders::{fits_a_word, read};
-use crate::state::checker::{Checker, Stop, Stopping, node as at_node};
+use crate::state::checker::{Stop, Stopping, node as at_node};
 use crate::tokens::waiting::postpone;
 use crate::walk::constructors::construct_numbered;
 use crate::walk::expression::{call_written, check_against};
+use crate::walk::layer::Walking;
 use crate::walk::steps::Step;
 use luminus_names::role_table::Role;
 
 /// A type of the library as a value.
 fn library_type(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     node: Node,
     name: Role,
     form: &'static str,
@@ -106,7 +107,7 @@ fn library_type(
 /// each copy the sign and the width are closed, and the call computes to
 /// the literal of the type (`luminus_rules`, `equation.rs`).
 fn converted(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     node: Node,
     expected: Expected,
     negative: bool,
@@ -148,7 +149,7 @@ fn converted(
 /// The holes a call made since `first` for the binders `names`: the fit
 /// of a literal at the type `expected` of it, which LUS2015 names
 /// (`search/deciders.rs`, `reported`).
-fn fit_holes(check: &mut Checker<'_>, first: usize, names: &[&str], expected: Expected) {
+fn fit_holes(check: &mut Walking<'_>, first: usize, names: &[&str], expected: Expected) {
     let count = crate::state::checker::unknowns(check).len();
     for index in first..count {
         let entry = crate::state::checker::unknowns(check).at(index).clone();
@@ -158,7 +159,7 @@ fn fit_holes(check: &mut Checker<'_>, first: usize, names: &[&str], expected: Ex
             && names.contains(&name.as_str())
         {
             let unknown = entry.unknown;
-            check.state.logs.hole_fails.insert(
+            check.fails_saying(
                 unknown,
                 crate::search::deciders::Failing::Literal(expected.type_()),
             );
@@ -168,7 +169,7 @@ fn fit_holes(check: &mut Checker<'_>, first: usize, names: &[&str], expected: Ex
 
 /// The word a literal is converted from: `u64`, or `i64` below zero.
 fn word_type(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     node: Node,
     negative: bool,
     form: &'static str,
@@ -194,7 +195,7 @@ fn word_type(
 /// found where none is. `forced` says its definition ends: a number
 /// whose type is still an unknown is decided.
 pub(crate) fn number(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     node: Node,
     token: Token,
     expected: Option<Expected>,
@@ -286,7 +287,7 @@ pub(crate) fn number(
 /// A float literal, `1.5` or `6.02e23`, against the type expected of it;
 /// it waits on that type as a number does.
 pub(crate) fn float(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     node: Node,
     expected: Option<Expected>,
 ) -> Stopping<Typed> {
@@ -315,12 +316,12 @@ pub(crate) fn float(
 /// gives. It stands as `from_bits(precision, bits).x`, a value form, so
 /// the rules read nothing of the decimal.
 fn float_at(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     node: Node,
     expected: Expected,
     double: Option<bool>,
 ) -> Stopping<Typed> {
-    let statement = check.state.statement;
+    let statement = check.state.statement();
     let text: String = statement
         .token_text(statement.first_token(node))
         .chars()
@@ -384,7 +385,7 @@ fn float_at(
 /// A number where a part or a rational is expected (`language/values.md`,
 /// Literals, Parts): the member `fraction` of the module of its type at
 /// the number and `1`, which computes its one spelling.
-fn fraction_of(check: &mut Checker<'_>, node: Node, fraction: Role) -> Stopping<Typed> {
+fn fraction_of(check: &mut Walking<'_>, node: Node, fraction: Role) -> Stopping<Typed> {
     let form = "a number where a part or a rational is expected";
     let function = crate::asking::library::library(check, node, fraction, form)?;
     let natural = library(check, node, Role::Natural, form)?;
@@ -406,7 +407,7 @@ fn fraction_of(check: &mut Checker<'_>, node: Node, fraction: Role) -> Stopping<
 /// A list against the type expected of it: one node, its values walked
 /// in a loop.
 pub(crate) fn list<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Walking<'s>,
     items: Children<'s>,
     expected: Expected,
 ) -> Stopping<Typed> {
@@ -423,7 +424,7 @@ pub(crate) fn list<'s>(
 
 /// `[e; n]`: `replicate(n, e)` of the library.
 pub(crate) fn repeated(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     node: Node,
     item: Node,
     count: Node,
@@ -454,7 +455,7 @@ pub(crate) enum VectorItems {
 /// type expected by `checked`, so a count that differs is LUS2001 there.
 /// None where no vector is expected.
 pub(crate) fn vector(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     node: Node,
     items: VectorItems,
     expected: Expected,
@@ -585,7 +586,7 @@ pub(crate) fn vector(
 }
 
 /// LUS2001: a vector literal of a count no lanes have.
-fn no_lanes(check: &mut Checker<'_>, node: Node, count: &[u32]) -> Stop {
+fn no_lanes(check: &mut Walking<'_>, node: Node, count: &[u32]) -> Stop {
     check.state.error_found_by(
         Code::TypeMismatch,
         "memory.md#vectors",
@@ -602,11 +603,11 @@ fn no_lanes(check: &mut Checker<'_>, node: Node, count: &[u32]) -> Stop {
 /// `Text` itself, where nothing does. The search reads its `Frozen` by its
 /// address (`tokens/`).
 pub(crate) fn string<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Walking<'s>,
     node: Node,
     token: luminus_syntax::Token,
 ) -> Stopping<Typed> {
-    let bytes = luminus_syntax::string_bytes(check.state.statement.token_text(token));
+    let bytes = luminus_syntax::string_bytes(check.state.statement().token_text(token));
     let name = if matches!(check.standing(), luminus_rules::Standing::Erased) {
         Role::TextOf
     } else {
@@ -638,7 +639,7 @@ pub(crate) fn string<'s>(
 /// value, a key, so the address is known when the program is built. The
 /// search reads its `Frozen` by its address (`tokens/`).
 pub(crate) fn constant_address(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     node: Node,
     value: Node,
 ) -> Stopping<Typed> {

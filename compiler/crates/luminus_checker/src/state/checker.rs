@@ -49,9 +49,20 @@
 //! in time and in space whatever the scope, and writing a solution costs
 //! the solution alone (`asking/unify.rs`, `quote.rs`).
 //!
-//! **Giving up.** An attempt marks the rules' checkpoint, the unknowns
-//! (`state/unknowns.rs`) and the logs (`state/logs.rs`), and giving it up takes back
-//! all three.
+//! **Giving up.** An attempt marks the rules' checkpoint and every field
+//! of the layer it is given (`state/layer.rs`), here those of the state
+//! (`CheckerState::mark`, which names each field and how it comes back,
+//! so a field added does not compile until it says): the unknowns
+//! (`state/unknowns.rs`), the logs (`state/logs.rs`), the frames
+//! (`state/context.rs`), each table
+//! changed in place by its trail (`luminus_structures`, `Trail`), each
+//! list that only grows by its length and each value a part sets by what
+//! it was. Giving it up takes all of it back, at the cost of what the
+//! attempt changed. What stays is what no answer reads past the attempt
+//! as made by it: numberings (the binders, the members' places, the
+//! sequences), what was read (the roles), memos of
+//! what is frozen, and indices checked against what they index at every
+//! question (the path index, the dependents).
 //!
 //! **Walking elsewhere.** There is one way to walk elsewhere and come back
 //! (`elsewhere`): it enters the other scope and the parts in work there,
@@ -65,13 +76,13 @@ use std::sync::Arc;
 use luminus_diagnostics::{Code, Diagnostic, Message};
 use luminus_rules::terms::{Block, Class, Member, Unknown};
 use luminus_rules::{
-    Budget, Check, Checkpoint, Environment, Escape, Expected, Local, MadeAs, Refusal, Typed, Value,
-    Wrong,
+    Budget, Check, Checkpoint, Environment, Escape, Local, MadeAs, Refusal, Value, Wrong,
 };
-use luminus_structures::{Map, PersistentMap};
+use luminus_structures::{Map, PersistentMap, Trail, TrailMark, TrailedMap};
 use luminus_syntax::{Node, Statement, Token};
 
 use crate::state::context::Context;
+use crate::state::layer::Layer;
 use crate::state::logs::Logs;
 use crate::state::unknowns::{Purpose, UnknownEntry, Unknowns};
 use luminus_names::names::{At, Constructor, Failure, Module, Names, Place, Program, Stands};
@@ -117,70 +128,35 @@ impl<'s> luminus_rules::Driver<'s> for Checker<'s> {
     }
 }
 
-impl<'s> Checker<'s> {
-    /// The value of a part the checker computes, walked for its value
-    /// alone (`Check::computed`): the part is given up once its value is
-    /// read, so no record of its walk is left for no rule to place,
-    /// wherever it is asked.
-    pub(crate) fn computed_value<E: From<luminus_rules::Wrong>>(
-        &mut self,
-        walk: impl FnOnce(&mut Self) -> Result<Typed, E>,
-    ) -> Result<Value, E> {
-        let typed = luminus_rules::Typing::computed(self, walk)?;
-        let value = self.rules.value(&typed);
-        self.rules.given_up(typed);
-        Ok(value?)
+impl<'s, C> Checker<'s, C> {
+    /// The state and the rules' check, apart.
+    pub(crate) fn state_and_rules(&mut self) -> (&mut CheckerState<'s>, &mut C) {
+        (&mut self.state, &mut self.rules)
+    }
+}
+
+/// The bottom layer: its mark is the state's (`CheckerState::mark`).
+impl<'s> crate::state::layer::Layer<'s> for Checker<'s> {
+    type Mark = Mark<'s>;
+
+    fn mark(&mut self) -> Mark<'s> {
+        self.state.mark()
     }
 
-    /// The head of a goal, read a step at a time (`Check::goal_reading`):
-    /// each value met on the way is shown to `stop`, which says what it is
-    /// where the reading stops there, and a function type it does not
-    /// stop at is given to `open`, which gives its result or leaves it as
-    /// the result. O(the steps to the head and the binders opened).
-    ///
-    /// # Errors
-    ///
-    /// What `open` and `stop` refuse, and the bound of the check.
-    pub(crate) fn goal_head<T, E: From<Wrong>>(
-        &mut self,
-        goal: Value,
-        open: &mut luminus_rules::Opens<'_, Self, E>,
-        stop: &mut luminus_rules::Stops<'_, Self, T, E>,
-    ) -> Result<luminus_rules::GoalHead<T>, E> {
-        use luminus_rules::{GoalHead, GoalRead};
-        let mut reading = self.rules.goal_reading(goal);
-        loop {
-            match self.rules.goal_read(&mut reading)? {
-                GoalRead::Waits(unknown) => return Ok(GoalHead::Waits(unknown)),
-                GoalRead::Result(result) => return Ok(GoalHead::Result(result)),
-                GoalRead::Meets(forced) => {
-                    if let Some(said) = stop(self, forced)? {
-                        return Ok(GoalHead::Stopped(said, forced));
-                    }
-                }
-                GoalRead::FunctionType(function) => match open(self, function)? {
-                    Some(opened) => reading.goes_on(opened),
-                    None => return Ok(GoalHead::Result(reading.result())),
-                },
-            }
-        }
+    fn keep(&mut self, mark: Mark<'s>) {
+        self.state.keep(mark);
     }
 
-    /// One level of a walk that nests once for each level of what it
-    /// reads, run on the stack the walks of the check grow
-    /// (`Check::stack`), so one bound holds over the walk of a finished terms and
-    /// the checker's: `Limits::stack`.
-    ///
-    /// # Errors
-    ///
-    /// `Bound` where the stack may grow no more, and what `inside`
-    /// refuses.
-    pub(crate) fn nested<T, E: From<Wrong>>(
-        &mut self,
-        inside: impl FnOnce(&mut Self) -> Result<T, E>,
-    ) -> Result<T, E> {
-        luminus_structures::deeper(self, |checker| checker.rules.stack(), inside)
-            .unwrap_or_else(|| Err(Wrong::Bound(Budget::Stack).into()))
+    fn back(&mut self, mark: Mark<'s>) {
+        self.state.back(mark);
+    }
+
+    fn growing_stack(&mut self) -> &mut luminus_structures::GrowingStack {
+        self.rules.stack()
+    }
+
+    fn checker(&mut self) -> &mut Checker<'s> {
+        self
     }
 }
 
@@ -195,6 +171,7 @@ pub(crate) fn unknowns<'c, 's, C: luminus_rules::Reads<'s>>(
 ) -> &'c mut Unknowns<'s> {
     for made in check.take_made() {
         let environment = check.writer().environment_now();
+        let standing = standing_place(check);
         let run = &mut check.state;
         let (in_statement, place, computed) = match made.as_ {
             MadeAs::Beside(other) => {
@@ -202,7 +179,7 @@ pub(crate) fn unknowns<'c, 's, C: luminus_rules::Reads<'s>>(
                 (entry.in_statement, entry.place, entry.computed)
             }
             MadeAs::Here | MadeAs::Raised | MadeAs::Kind => {
-                let place = Place::of_spot(made.spot).unwrap_or_else(|| run.place(run.standing_at));
+                let place = Place::of_spot(made.spot).unwrap_or(standing);
                 (run.standing(environment).in_statement(), place, false)
             }
         };
@@ -221,6 +198,14 @@ pub(crate) fn unknowns<'c, 's, C: luminus_rules::Reads<'s>>(
         run.unknowns.push(entry, made.as_ == MadeAs::Here);
     }
     &mut check.state.unknowns
+}
+
+/// Where the walk last said it stands, which the rules keep
+/// (`Check::standing_spot`): the root of the statement in work where it
+/// said nothing yet.
+pub(crate) fn standing_place<'s, C: luminus_rules::Reads<'s>>(check: &Checker<'s, C>) -> Place {
+    Place::of_spot(check.rules.standing_spot())
+        .unwrap_or_else(|| check.state.place(At::Node(check.state.statement.root())))
 }
 
 /// A step that waits or waited, read beside the check: a step holds no
@@ -350,12 +335,13 @@ pub(crate) enum Parts {
 /// answers. It moves what the checker holds of where it stands; it is
 /// run inside the bracket of the rules that moves the writer there
 /// (`Surroundings`). O(the binders between the two scopes).
-pub(crate) fn elsewhere<'s, T>(
-    check: &mut Checker<'s>,
+pub(crate) fn elsewhere<'s, L: Layer<'s>, T>(
+    check: &mut L,
     to: Surroundings,
-    walk: impl FnOnce(&mut Checker<'s>) -> T,
+    walk: impl FnOnce(&mut L) -> T,
 ) -> T {
-    let (run, writer) = (&mut check.state, &check.rules);
+    let checker = check.checker();
+    let (run, writer) = (&mut checker.state, &checker.rules);
     let from = (
         run.standing(writer.writer().environment_now()),
         run.of_statement.result_parameters.take(),
@@ -370,7 +356,7 @@ pub(crate) fn elsewhere<'s, T>(
         Parts::Apart => Some(std::mem::take(&mut run.context)),
     };
     let answer = walk(check);
-    let run = &mut check.state;
+    let run = &mut check.checker().state;
     if let Some(context) = parts {
         run.context = context;
     }
@@ -386,12 +372,12 @@ pub(crate) fn elsewhere<'s, T>(
 /// refinement and the scope of the entry (`Check::in_scope_of`), and
 /// what the checker holds of where it stood (`elsewhere`), the parts in
 /// work as `parts` says.
-pub(crate) fn where_entry_stands<'s, T>(
-    check: &mut Checker<'s>,
+pub(crate) fn where_entry_stands<'s, L: Layer<'s>, T>(
+    check: &mut L,
     (unknown, parts): (Unknown, Parts),
-    walk: impl FnOnce(&mut Checker<'s>) -> T,
+    walk: impl FnOnce(&mut L) -> T,
 ) -> Result<T, Wrong> {
-    let standing = standing_of(check, unknown);
+    let standing = standing_of(check.checker(), unknown);
     luminus_rules::Typing::in_scope_of(check, unknown, |check| {
         elsewhere(check, Surroundings { standing, parts }, walk)
     })
@@ -464,17 +450,49 @@ pub(crate) struct LateComparison {
     pub(crate) place: Place,
 }
 
-pub(crate) struct Attempt<'s> {
+pub(crate) struct Attempt<'s, M> {
     check: Checkpoint<'s>,
+    state: M,
+}
+
+/// A change the state made in place to one of its own tables, as what
+/// undoes it.
+enum Change {
+    /// A `type` of the block in work was declared.
+    Former(Member),
+    /// A constructor of it was.
+    Constructor(Member),
+    /// A binder was marked as hiding a written variable.
+    Hides { binder: u32, before: bool },
+    /// The local entered at `at` came to stand for `origin`
+    /// (`stands_for`), where it hid `hidden_origin`.
+    Origin {
+        binder: u32,
+        at: usize,
+        local: Local,
+        origin: Local,
+        before: Option<Local>,
+        hidden_origin: Option<usize>,
+    },
+}
+
+/// Where the state stood as an attempt began, field by field
+/// (`CheckerState::mark`).
+pub(crate) struct Mark<'s> {
+    aliases: u32,
+    roles_in_work: usize,
+    instances_in_work: usize,
+    instances_failed: usize,
+    own: TrailMark,
+    here: Option<u32>,
+    locals: TrailMark,
     unknowns: crate::state::unknowns::Mark,
     logs: crate::state::logs::Mark,
-    /// How many local members were bound: an attempt given up drops
-    /// those it bound, which only grow.
-    local_members: usize,
-    /// How many `match`es whose ends meet were opened: an attempt given
-    /// up drops those it opened. What it changed of one opened before
-    /// is not taken back.
-    meetings: usize,
+    context: crate::state::context::Mark,
+    result_parameters: Option<usize>,
+    mentions_untyped: Option<(&'s str, Option<Failure>)>,
+    finishing: bool,
+    changes: TrailMark,
 }
 
 /// A name of the block in work.
@@ -501,235 +519,141 @@ pub(crate) struct Written {
 pub(crate) type Held<'s> = (&'s Arc<Block>, Member, bool);
 
 /// The checker's own state over one block (the module's header, Lifetimes).
-/// The rule of a call over the operands the checker gives, each with the
-/// name of the binder it fills where it names one.
-pub(crate) type CallWritten = for<'s, 'n> fn(
-    &mut Checker<'s>,
-    Node,
-    Typed,
-    Vec<(Option<&'n str>, crate::asking::operands::Operand)>,
-) -> Stopping<Typed>;
-
-/// What the layers above lend those below, handed down by the walk
-/// where it makes the checker, so the layers below name nothing above
-/// them: how a step that woke is taken up where it waits above the
-/// layer that takes up what woke (`asking/woken.rs`), and the value a
-/// stage builds as the walk builds a block with no value.
-#[derive(Clone, Copy)]
-pub(crate) struct Lent {
-    /// Takes up the walk kept at this serial of the steps that wait.
-    pub(crate) take_up_walk: for<'s> fn(&mut Checker<'s>, u32) -> Stopping<()>,
-    /// Runs the stages again for an unknown, where its statement ended
-    /// or not.
-    pub(crate) stages_again: for<'s> fn(&mut Checker<'s>, Unknown, bool) -> Stopping<()>,
-    /// The value of a type with every entry left out, as a block with no
-    /// value at the node is (`walk/statements.rs`, `block_value`).
-    pub(crate) left_out: for<'s> fn(&mut Checker<'s>, Node, Expected) -> Stopping<Typed>,
-    /// A part met at the type expected, as the walk meets it: by the
-    /// rule, as an array, a view or a cast (`walk/expression.rs`, `met`).
-    pub(crate) meets: for<'s> fn(&mut Checker<'s>, Node, Typed, Expected) -> Stopping<Typed>,
-    /// The rule of a call over operands the checker gives, which the walk
-    /// writes where an operand is a part of the source
-    /// (`walk/expression.rs`, `call_written`).
-    pub(crate) call_written: CallWritten,
-    /// The roles a decider of the search answers a goal of, data the
-    /// search registers (`search/deciders.rs`, `DECIDED`).
-    pub(crate) decided: &'static [luminus_names::role_table::Role],
-}
-
 pub(crate) struct CheckerState<'s> {
-    /// What the layers above lend those below (`Lent`).
-    pub(crate) lent: Lent,
-    pub(crate) statement: Statement<'s>,
-    pub(crate) statement_index: u32,
-    /// The statements of the file, which a fix may write in front of
-    /// (`walk/tags.rs`, the tag of a type of the file).
-    pub(crate) statements: &'s [Statement<'s>],
-    /// Where the walk last said it stands.
-    pub(crate) standing_at: At,
-    pub(crate) names: &'s Names,
+    /// The roles a decider of the search answers a goal of, which the
+    /// askers read (`asking/unify.rs`, `answers`): data the search
+    /// registers (`search/deciders.rs`, `DECIDED`), given where the
+    /// checker is made.
+    pub(in crate::state) decided: &'static [luminus_names::role_table::Role],
+    pub(in crate::state) statement: Statement<'s>,
+    pub(in crate::state) statement_index: u32,
+    pub(in crate::state) names: &'s Names,
     /// The modules of the run.
-    pub(crate) program: &'s Program,
+    pub(in crate::state) program: &'s Program,
     /// The names bound in the blocks around the walk to a module or to a
     /// field of one, each with how many binders stood outside it: such a
     /// name is no local and has no term. A version is kept for each
     /// state, so a walk that waits comes back to the one it stood under.
     alias_versions: Vec<PersistentMap<&'s str, (&'s Stands, u32)>>,
     /// The version in force.
-    pub(crate) aliases: u32,
+    pub(in crate::state) aliases: u32,
     /// The roles read of other modules, each once.
-    pub(crate) roles_read: Vec<luminus_names::role_table::Role>,
+    pub(in crate::state) roles_read: Vec<luminus_names::role_table::Role>,
     /// The roles the block in work plays, each once a statement declared
     /// it and it stood (`walk/definition.rs`, `state_role`).
-    pub(crate) roles_in_work: Vec<(luminus_names::role_table::Role, Member)>,
+    pub(in crate::state) roles_in_work: Vec<(luminus_names::role_table::Role, Member)>,
     /// The instances the block in work declares, by their slot, each once
     /// its statement declared it (`walk/definition.rs`, `state_instance`).
-    pub(crate) instances_in_work: Vec<(luminus_names::names::Slot, Member)>,
+    pub(in crate::state) instances_in_work: Vec<(luminus_names::names::Slot, Member)>,
     /// The names of the instances of the block in work whose type failed.
-    pub(crate) instances_failed: Vec<(&'s str, u32)>,
+    pub(in crate::state) instances_failed: Vec<(&'s str, u32)>,
     /// What the field of the instance at a former holds, once read
     /// (`search/decisions.rs`, `held`): a memo of the run, which
     /// changes no answer.
-    pub(crate) held:
-        Map<(luminus_names::names::Key, crate::search::decisions::Held), Option<Held<'s>>>,
-    /// Each premise of an instance the table gave, an unknown, with the
-    /// unknown the instance was given to and the slot and the type of
-    /// that one's goal: the chain of goals (`asking/instances.rs`, `from_table`).
-    pub(crate) premises: Map<
-        luminus_rules::terms::Unknown,
-        (
-            luminus_rules::terms::Unknown,
-            luminus_names::names::Slot,
-            Value,
-        ),
-    >,
-    /// The role whose expected type the walk reads, where it reads one
-    /// (`walk/expected_types.rs`, `fits_expected`): its names are roles.
-    pub(crate) reading_role: Option<crate::state::roles::Reading>,
-    pub(crate) own: Map<&'s str, Own>,
-    pub(crate) own_types: Map<Member, Vec<Constructor>>,
-    /// Each `type` that nothing binds and mentions no other member of the
-    /// block, its former and then its constructors, with the block of its
-    /// shape the rules admitted when it had its last constructor: it is
-    /// set apart in that block when the block freezes (`walk/local.rs`,
-    /// `unbound_type`).
-    pub(crate) shapes: Vec<(Vec<Member>, Arc<Block>)>,
+    pub(in crate::state) held:
+        Map<(luminus_names::names::Key, crate::state::operations::Held), Option<Held<'s>>>,
+    pub(in crate::state) own: TrailedMap<&'s str, Own>,
+    /// Read anywhere; written through `declare_former` and
+    /// `declare_constructor` alone.
+    pub(in crate::state) own_types: Map<Member, Vec<Constructor>>,
     /// The rules of the run, which admits the block of each shape as the
     /// `type` that is it is written (`walk/local.rs`, `unbound_type`).
-    pub(crate) admissions: &'s mut luminus_rules::Admissions,
-    /// Where each constructor of the block was written.
-    pub(crate) fields: Map<Member, Written>,
+    pub(in crate::state) admissions: &'s mut luminus_rules::Admissions,
 
-    pub(crate) scope: Vec<ScopeEntry<'s>>,
+    pub(in crate::state) scope: Vec<ScopeEntry<'s>>,
     innermost: Map<&'s str, usize>,
     /// The innermost entry of each origin in scope.
     innermost_of: Map<Local, usize>,
-    pub(crate) binders: Vec<BinderRecord<'s>>,
-    pub(crate) statements_made: u32,
-    pub(crate) locals: Map<Local, u32>,
+    pub(in crate::state) binders: Vec<BinderRecord<'s>>,
+    pub(in crate::state) locals: TrailedMap<Local, u32>,
+    /// What undoes each change the state made in place to its own tables
+    /// while an attempt is open (`Change`).
+    changes: Trail<Change>,
 
     /// Read through `unknowns`, the one door to it.
     unknowns: Unknowns<'s>,
     /// What the block appends as it goes (`state/logs.rs`).
-    pub(crate) logs: Logs,
+    pub(in crate::state) logs: Logs,
     /// The parts in work around the walk (`state/context.rs`).
-    pub(crate) context: Context<'s>,
+    pub(in crate::state) context: Context<'s>,
     /// What lives for the statement in work.
-    pub(crate) of_statement: OfStatement<'s>,
-    /// Whether the closure of decided equality is asking the arithmetic
-    /// of two numbers (`search/equality.rs`): that hole does not ask the closure
-    /// again.
-    pub(crate) closing: bool,
-    /// What the outermost goal the driver asks may still spend, with
-    /// every goal asked while it is: one budget for the whole question
-    /// (`search/deciders.rs`); none where no goal is asked.
-    pub(crate) searching: Option<Searching>,
+    pub(in crate::state) of_statement: OfStatement<'s>,
     /// The definition in work ends (`walk/ends.rs`, `finish`): what is still
-    /// open now is open for good.
-    pub(crate) finishing: bool,
-    /// The calls whose rules' conditions are being decided
-    /// (`search/conditional.rs`): a condition asked again under itself, through
-    /// the hypotheses that read the same call, is not taken up.
-    pub(crate) conditions_asked: Vec<Value>,
+    /// open now is open for good. Set by `finishing` alone.
+    finishing: bool,
 
     /// The cycles of calls of the block (`state/termination.rs`).
-    pub(crate) cycles: crate::state::termination::Cycles,
+    pub(in crate::state) cycles: crate::state::termination::Cycles,
 
-    pub(crate) places: Vec<Place>,
-    /// Where each site was written, for what its levels refuse.
-    /// Which sequences written so far have ended, by their serial
-    /// (`Writing::serial`), and what a statement reserved in front of a
-    /// statement of one gave once its part was walked, for the sequence
-    /// to hold when it ends (`front::settle`).
-    pub(crate) sequences_ended: Vec<bool>,
-    /// The locals the member being written closes over, which its first
-    /// binders stand for, and the members the blocks bound by name
-    /// (`walk/local.rs`).
-    pub(crate) closed: Vec<crate::walk::local::Closed<'s>>,
-    pub(crate) local_members: Vec<crate::walk::local::LocalMember<'s>>,
-    /// The statements reserved in front whose part is not walked yet,
-    /// each with the serial of its sequence and the unknown that names
-    /// it: a sequence that ends before one is settled leans on it.
-    pub(crate) reservations_open: Vec<(u32, Unknown)>,
+    /// Where each member of the block was reserved, by its number.
+    pub(in crate::state) places: Vec<Place>,
     /// The search's index of the log of the count (`state/path_index.rs`).
-    pub(crate) index: crate::state::path_index::Index,
-    /// The `match`es whose ends meet, in work or decided (`walk/meetings.rs`).
-    pub(crate) meetings: Vec<crate::walk::meetings::Meeting<'s>>,
-    /// The heads of the loops, in work or decided (`asking/heads.rs`).
-    pub(crate) heads: Vec<crate::asking::heads::Head<'s>>,
-    /// How many branches around the walk are for a constructor that does
-    /// not fit: an end there is reached by no value (`walk/rows.rs`).
-    pub(crate) unreached: u32,
+    pub(in crate::state) index: crate::state::path_index::Index,
     /// The locals of the scope by the locals their types name
     /// (`walk/loops.rs`, `Dependents`).
-    pub(crate) dependents: crate::state::dependents::Dependents,
+    pub(in crate::state) dependents: crate::state::dependents::Dependents,
 }
 
 /// What lives for the statement in work: `start` makes it anew, so
 /// nothing of it outlives its statement.
 #[derive(Default)]
 pub(crate) struct OfStatement<'s> {
-    /// The part in work each block, `match` or loop ends, by its node
-    /// (`walk/writes.rs`, `hand_on`).
-    pub(crate) ends_at: Map<Node, usize>,
     /// Where the binders of the function type whose result is written
     /// next start in the scope: a bare name of that result names one.
-    pub(crate) result_parameters: Option<usize>,
-    /// Each `_` of the signatures in work that is a binder with no name:
-    /// its node, the level of its binder and its variable.
-    pub(crate) signature_holes: Vec<(Node, u32, Local)>,
+    pub(in crate::state) result_parameters: Option<usize>,
     /// The `n` of `budget(n)` on the statement, which the block states
     /// on what it defines.
-    pub(crate) budget: Option<std::num::NonZeroU64>,
+    pub(in crate::state) budget: Option<std::num::NonZeroU64>,
     /// Whether the statement is written `#[unfolds_only_when_closed]`,
     /// which the block states on the member it defines.
-    pub(crate) only_when_closed: bool,
+    pub(in crate::state) only_when_closed: bool,
     /// The member `self` names, inside the function of a definition.
-    pub(crate) self_value: Option<Member>,
-    /// The function that is the value of a definition whose type is
-    /// stated apart: `self` names the definition inside it, as it does
-    /// in a function whose signature gives the type.
-    pub(crate) self_function: Option<luminus_syntax::Node>,
+    pub(in crate::state) self_value: Option<Member>,
     /// The member `Self` names, inside a `type`.
-    pub(crate) self_type: Option<Member>,
-    /// The label of the function that is the value of the definition in
-    /// work, which names the definition anywhere in its body, inside a
-    /// lambda or a function written there too (`language/syntax.md`,
-    /// Recursion).
-    pub(crate) self_label: Option<(&'s str, Member)>,
-    /// The binders `Self` is applied to first, inside a `type` a block
-    /// binds.
-    pub(crate) self_closed: Option<Vec<crate::walk::signatures::Item>>,
-    /// The binders `self` and the label are applied to first, inside a
-    /// function a block binds that is a member of its own (`walk/local.rs`).
-    pub(crate) self_value_closed: Option<Vec<crate::walk::signatures::Item>>,
+    pub(in crate::state) self_type: Option<Member>,
     /// The name with no type that the definition in work mentions, and
     /// where it failed where that is another block.
-    pub(crate) mentions_untyped: Option<(&'s str, Option<Failure>)>,
-    /// What the statement in work does with its locals (`luminus_names`, `blocks.rs`,
-    /// `uses`), read when first asked.
-    pub(crate) uses: Option<luminus_names::blocks::Uses<'s>>,
-    /// The body of the function in work, while it is walked.
-    pub(crate) body: Option<Node>,
-    /// Where each name is written in the statement in work, by the place
-    /// of its token, read when first asked (`walk/writes.rs`, `read_after`).
-    pub(crate) name_places: Option<crate::walk::writes::NamePlaces<'s>>,
-    /// The member whose body the statement in work gives.
-    pub(crate) defining: Option<Member>,
+    pub(in crate::state) mentions_untyped: Option<(&'s str, Option<Failure>)>,
+}
+
+/// What the layers above read of what lives for the statement in work.
+impl<'s> OfStatement<'s> {
+    pub(crate) fn result_parameters(&self) -> Option<usize> {
+        self.result_parameters
+    }
+
+    pub(crate) fn budget(&self) -> Option<std::num::NonZeroU64> {
+        self.budget
+    }
+
+    pub(crate) fn only_when_closed(&self) -> bool {
+        self.only_when_closed
+    }
+
+    pub(crate) fn self_value(&self) -> Option<Member> {
+        self.self_value
+    }
+
+    pub(crate) fn self_type(&self) -> Option<Member> {
+        self.self_type
+    }
+
+    pub(crate) fn mentions_untyped(&self) -> Option<&(&'s str, Option<Failure>)> {
+        self.mentions_untyped.as_ref()
+    }
 }
 
 impl<'s> CheckerState<'s> {
     pub(crate) fn new(
-        (statements, statement): (&'s [Statement<'s>], Statement<'s>),
+        statement: Statement<'s>,
         (names, program): (&'s Names, &'s Program),
         admissions: &'s mut luminus_rules::Admissions,
-        lent: Lent,
+        decided: &'static [luminus_names::role_table::Role],
     ) -> Self {
         Self {
-            lent,
+            decided,
             admissions,
             program,
-            statements,
             alias_versions: vec![PersistentMap::new()],
             aliases: 0,
             roles_read: Vec::new(),
@@ -737,40 +661,25 @@ impl<'s> CheckerState<'s> {
             instances_in_work: Vec::new(),
             instances_failed: Vec::new(),
             held: Map::default(),
-            premises: Map::default(),
-            reading_role: None,
             statement,
             statement_index: 0,
-            standing_at: At::Node(statement.root()),
             names,
-            own: Map::default(),
+            own: TrailedMap::default(),
             own_types: Map::default(),
-            shapes: Vec::new(),
-            fields: Map::default(),
             scope: Vec::new(),
             innermost: Map::default(),
             innermost_of: Map::default(),
             binders: Vec::new(),
-            statements_made: 0,
-            locals: Map::default(),
+            locals: TrailedMap::default(),
+            changes: Trail::new(),
             unknowns: Unknowns::default(),
             logs: Logs::default(),
             context: Context::default(),
             of_statement: OfStatement::default(),
-            closing: false,
-            searching: None,
             finishing: false,
-            conditions_asked: Vec::new(),
             cycles: crate::state::termination::Cycles::default(),
             places: Vec::new(),
-            sequences_ended: Vec::new(),
-            closed: Vec::new(),
-            local_members: Vec::new(),
-            reservations_open: Vec::new(),
             index: crate::state::path_index::Index::default(),
-            meetings: Vec::new(),
-            heads: Vec::new(),
-            unreached: 0,
             dependents: crate::state::dependents::Dependents::default(),
         }
     }
@@ -792,9 +701,6 @@ impl<'s> CheckerState<'s> {
         self.aliases = 0;
         self.unknowns.start();
         self.finishing = false;
-        self.logs.kept_decisions.clear();
-        self.logs.fueled.clear();
-        self.logs.fuel_makers.clear();
         self.context = Context::default();
         self.of_statement = OfStatement::default();
     }
@@ -950,7 +856,8 @@ impl<'s> CheckerState<'s> {
     /// variable a loop in work writes. O(1).
     pub(crate) fn mark_hiding(&mut self, local: Local) {
         if let Some(&binder) = self.locals.get(&local) {
-            self.binders[binder as usize].hides = true;
+            let before = std::mem::replace(&mut self.binders[binder as usize].hides, true);
+            self.changes.record(|| Change::Hides { binder, before });
         }
     }
 
@@ -974,12 +881,21 @@ impl<'s> CheckerState<'s> {
         if self.scope.get(at).map(|entry| entry.local) != Some(Value::Local(local)) {
             return;
         }
-        match self.scope[at].hidden_origin {
+        let hidden_origin = self.scope[at].hidden_origin;
+        match hidden_origin {
             Some(hidden) => self.innermost_of.insert(local, hidden),
             None => self.innermost_of.remove(&local),
         };
-        self.binders[binder as usize].origin = Some(origin);
+        let before = self.binders[binder as usize].origin.replace(origin);
         self.scope[at].hidden_origin = self.innermost_of.insert(origin, at);
+        self.changes.record(|| Change::Origin {
+            binder,
+            at,
+            local,
+            origin,
+            before,
+            hidden_origin,
+        });
     }
 
     /// The innermost local in scope that stands for an origin, with its
@@ -1147,6 +1063,157 @@ impl<'s> CheckerState<'s> {
         self.aliases = self.alias_versions.len() as u32 - 1;
     }
 
+    /// Declares a `type` of the block in work, with no constructor yet.
+    pub(crate) fn declare_former(&mut self, former: Member) {
+        self.own_types.insert(former, Vec::new());
+        self.changes.record(|| Change::Former(former));
+    }
+
+    /// Declares a constructor of a `type` declared.
+    pub(crate) fn declare_constructor(&mut self, former: Member, constructor: Constructor) {
+        self.own_types
+            .get_mut(&former)
+            .expect("the type is there")
+            .push(constructor);
+        self.changes.record(|| Change::Constructor(former));
+    }
+
+    /// Marks every field as an attempt begins. Each field is named, with
+    /// how it comes back (the module's header, Giving up). O(the fields).
+    fn mark(&mut self) -> Mark<'s> {
+        let Self {
+            // Unchanged inside an attempt: the statement changes only
+            // where one starts, which no attempt spans, and a shape
+            // admitted is one block for each shape, whoever admits it.
+            decided: _,
+            statement: _,
+            statement_index: _,
+            names: _,
+            program: _,
+            admissions: _,
+            // Numberings, which no answer reads as made by the attempt.
+            alias_versions: _,
+            binders: _,
+            // One for each member, taken back where an attempt given up
+            // takes back the members it reserved (`give_up`).
+            places: _,
+            // What was read stays read, for the answer that leaves it.
+            roles_read: _,
+            // Memos of what is frozen, and indices checked against what
+            // they index at every question.
+            held: _,
+            index: _,
+            dependents: _,
+            // Written where the statements of the block end, which no
+            // attempt spans.
+            cycles: _,
+            // Comes back to where it stood (`move_to`), its maps with it.
+            scope,
+            innermost: _,
+            innermost_of: _,
+            aliases,
+            roles_in_work,
+            instances_in_work,
+            instances_failed,
+            own,
+            own_types: _,
+            locals,
+            changes,
+            unknowns,
+            logs,
+            context,
+            of_statement,
+            finishing,
+        } = self;
+        let OfStatement {
+            result_parameters,
+            mentions_untyped,
+            // Set where the statement starts, bracketed on every path
+            // (`elsewhere`, `walk/local.rs`), or read once of the source.
+            budget: _,
+            only_when_closed: _,
+            self_value: _,
+            self_type: _,
+        } = of_statement;
+        Mark {
+            aliases: *aliases,
+            roles_in_work: roles_in_work.len(),
+            instances_in_work: instances_in_work.len(),
+            instances_failed: instances_failed.len(),
+            own: own.mark(),
+            here: scope.last().map(|entry| entry.binder),
+            locals: locals.mark(),
+            unknowns: unknowns.mark(),
+            logs: logs.mark(),
+            context: context.mark(),
+            result_parameters: *result_parameters,
+            mentions_untyped: mentions_untyped.clone(),
+            finishing: *finishing,
+            changes: changes.mark(),
+        }
+    }
+
+    /// Keeps what was changed since the mark.
+    fn keep(&mut self, mark: Mark<'s>) {
+        self.own.commit();
+        self.locals.commit();
+        self.unknowns.keep(mark.unknowns);
+        self.logs.keep(mark.logs);
+        self.context.keep(mark.context);
+        self.changes.commit();
+    }
+
+    /// Takes back what was changed since the mark, each field as `mark`
+    /// says. O(what was changed since).
+    fn back(&mut self, mark: Mark<'s>) {
+        self.unknowns.give_up(mark.unknowns);
+        self.logs.truncate(mark.logs);
+        self.context.back(mark.context);
+        self.own.back(mark.own);
+        // The scope as it stood, before the binders' records come back:
+        // what is left is left by the origins it was entered under.
+        self.move_to(mark.here);
+        let (own_types, binders) = (&mut self.own_types, &mut self.binders);
+        let (scope, innermost_of) = (&mut self.scope, &mut self.innermost_of);
+        self.changes.back(mark.changes, |change| match change {
+            Change::Former(former) => {
+                own_types.remove(&former);
+            }
+            Change::Constructor(former) => {
+                if let Some(constructors) = own_types.get_mut(&former) {
+                    constructors.pop();
+                }
+            }
+            Change::Hides { binder, before } => binders[binder as usize].hides = before,
+            Change::Origin {
+                binder,
+                at,
+                local,
+                origin,
+                before,
+                hidden_origin,
+            } => {
+                binders[binder as usize].origin = before;
+                if let Some(entry) = scope.get_mut(at).filter(|entry| entry.binder == binder) {
+                    match entry.hidden_origin {
+                        Some(hidden) => innermost_of.insert(origin, hidden),
+                        None => innermost_of.remove(&origin),
+                    };
+                    entry.hidden_origin = hidden_origin;
+                    innermost_of.insert(local, at);
+                }
+            }
+        });
+        self.locals.back(mark.locals);
+        self.aliases = mark.aliases;
+        self.roles_in_work.truncate(mark.roles_in_work);
+        self.instances_in_work.truncate(mark.instances_in_work);
+        self.instances_failed.truncate(mark.instances_failed);
+        self.of_statement.result_parameters = mark.result_parameters;
+        self.of_statement.mentions_untyped = mark.mentions_untyped;
+        self.finishing = mark.finishing;
+    }
+
     pub(crate) fn error(&mut self, code: Code, at: At, message: Message) -> Stop {
         let place = self.place(at);
         self.logs
@@ -1172,6 +1239,227 @@ impl<'s> CheckerState<'s> {
     }
 }
 
+/// Runs `end` where the definition in work ends (`walk/ends.rs`,
+/// `finish`): what is still open there is open for good, so a rule that
+/// refuses for an unknown says it cannot be inferred
+/// (`report/blame.rs`), and not past it.
+pub(crate) fn finishing<'s, L: Layer<'s>, T>(check: &mut L, end: impl FnOnce(&mut L) -> T) -> T {
+    check.checker().state.finishing = true;
+    let answer = end(check);
+    check.checker().state.finishing = false;
+    answer
+}
+
+impl CheckerState<'_> {
+    /// Whether the definition in work ends (`finishing`).
+    pub(crate) fn is_finishing(&self) -> bool {
+        self.finishing
+    }
+}
+
+/// What the layers above read of the state, and the sub-structures they
+/// change through the methods that keep each one's invariant: the frames
+/// (`Context`), the logs (`Logs`), the cycles (`Cycles`) and the
+/// admissions of the run.
+impl<'s> CheckerState<'s> {
+    pub(crate) fn statement(&self) -> Statement<'s> {
+        self.statement
+    }
+
+    pub(crate) fn statement_index(&self) -> u32 {
+        self.statement_index
+    }
+
+    pub(crate) fn scope(&self) -> &[ScopeEntry<'s>] {
+        &self.scope
+    }
+
+    pub(crate) fn binders(&self) -> &[BinderRecord<'s>] {
+        &self.binders
+    }
+
+    pub(crate) fn names(&self) -> &'s Names {
+        self.names
+    }
+
+    pub(crate) fn program(&self) -> &'s Program {
+        self.program
+    }
+
+    pub(crate) fn places(&self) -> &[Place] {
+        &self.places
+    }
+
+    pub(crate) fn own_types(&self) -> &Map<Member, Vec<Constructor>> {
+        &self.own_types
+    }
+
+    pub(crate) fn decided(&self) -> &'static [luminus_names::role_table::Role] {
+        self.decided
+    }
+
+    pub(crate) fn held(
+        &self,
+    ) -> &Map<(luminus_names::names::Key, crate::state::operations::Held), Option<Held<'s>>> {
+        &self.held
+    }
+
+    pub(crate) fn locals(&self) -> &TrailedMap<Local, u32> {
+        &self.locals
+    }
+
+    pub(crate) fn own(&self) -> &TrailedMap<&'s str, Own> {
+        &self.own
+    }
+
+    pub(crate) fn aliases(&self) -> u32 {
+        self.aliases
+    }
+
+    pub(crate) fn of_statement(&self) -> &OfStatement<'s> {
+        &self.of_statement
+    }
+
+    pub(crate) fn context(&self) -> &Context<'s> {
+        &self.context
+    }
+
+    pub(crate) fn context_mut(&mut self) -> &mut Context<'s> {
+        &mut self.context
+    }
+
+    pub(crate) fn logs(&self) -> &Logs {
+        &self.logs
+    }
+
+    pub(crate) fn logs_mut(&mut self) -> &mut Logs {
+        &mut self.logs
+    }
+
+    pub(crate) fn cycles(&self) -> &crate::state::termination::Cycles {
+        &self.cycles
+    }
+
+    pub(crate) fn cycles_mut(&mut self) -> &mut crate::state::termination::Cycles {
+        &mut self.cycles
+    }
+
+    pub(crate) fn admissions(&mut self) -> &mut luminus_rules::Admissions {
+        self.admissions
+    }
+}
+
+/// What the walk changes of the state, each through one method: where it
+/// stands in the file, what `self`, `Self` and a bare name of a result
+/// stand for, the names of the block, the members reserved, the roles and
+/// instances the block declares, and the memo of what instances hold.
+impl<'s> CheckerState<'s> {
+    /// Stands in another statement of the file, for what is said there.
+    pub(crate) fn stand_in_statement(&mut self, statement: Statement<'s>, index: u32) {
+        self.statement = statement;
+        self.statement_index = index;
+    }
+
+    /// Reads another text as the statement in work, its place aside; the
+    /// statement before.
+    pub(crate) fn replace_statement(&mut self, statement: Statement<'s>) -> Statement<'s> {
+        std::mem::replace(&mut self.statement, statement)
+    }
+
+    /// What lives for the statement in work, replaced; what it was.
+    pub(crate) fn replace_of_statement(
+        &mut self,
+        of_statement: OfStatement<'s>,
+    ) -> OfStatement<'s> {
+        std::mem::replace(&mut self.of_statement, of_statement)
+    }
+
+    /// The member `self` names from here; the one it named.
+    pub(crate) fn replace_self_value(&mut self, member: Option<Member>) -> Option<Member> {
+        std::mem::replace(&mut self.of_statement.self_value, member)
+    }
+
+    /// The member `Self` names from here; the one it named.
+    pub(crate) fn replace_self_type(&mut self, member: Option<Member>) -> Option<Member> {
+        std::mem::replace(&mut self.of_statement.self_type, member)
+    }
+
+    /// Where the binders of the result written next start; where they
+    /// started.
+    pub(crate) fn replace_result_parameters(&mut self, depth: Option<usize>) -> Option<usize> {
+        std::mem::replace(&mut self.of_statement.result_parameters, depth)
+    }
+
+    /// The names bound to modules come back to a version they stood at.
+    pub(crate) fn return_to_aliases(&mut self, version: u32) {
+        self.aliases = version;
+    }
+
+    /// A name of the block in work.
+    pub(crate) fn name_own(&mut self, name: &'s str, own: Own) {
+        self.own.insert(name, own);
+    }
+
+    /// A member reserved, at the place its errors are reported.
+    pub(crate) fn reserved_at(&mut self, place: Place) {
+        self.places.push(place);
+    }
+
+    /// A role the block in work plays.
+    pub(crate) fn role_declared(&mut self, role: luminus_names::role_table::Role, member: Member) {
+        self.roles_in_work.push((role, member));
+    }
+
+    /// An instance the block in work declares, at its slot.
+    pub(crate) fn instance_declared(&mut self, slot: luminus_names::names::Slot, member: Member) {
+        self.instances_in_work.push((slot, member));
+    }
+
+    /// Whether the block in work declares an instance at a slot.
+    pub(crate) fn declares_instance(&self, slot: luminus_names::names::Slot) -> bool {
+        self.instances_in_work.iter().any(|(at, _)| *at == slot)
+    }
+
+    /// An instance of the block in work whose type failed.
+    pub(crate) fn instance_failed(&mut self, name: &'s str, statement: u32) {
+        self.instances_failed.push((name, statement));
+    }
+
+    /// What the field of the instance at a former holds, kept
+    /// (`search/decisions.rs`, `held`).
+    pub(crate) fn hold(
+        &mut self,
+        key: (luminus_names::names::Key, crate::state::operations::Held),
+        found: Option<Held<'s>>,
+    ) {
+        self.held.insert(key, found);
+    }
+
+    /// What the block leaves where it ends, the state taken apart.
+    pub(crate) fn into_ended(self) -> Ended<'s> {
+        Ended {
+            places: self.places,
+            roles_read: self.roles_read,
+            roles: self.roles_in_work,
+            instances: self.instances_in_work,
+            instances_failed: self.instances_failed,
+            logs: self.logs,
+            own_types: self.own_types,
+        }
+    }
+}
+
+/// What the state leaves where the block ends (`CheckerState::into_ended`).
+pub(crate) struct Ended<'s> {
+    pub(crate) places: Vec<Place>,
+    pub(crate) roles_read: Vec<luminus_names::role_table::Role>,
+    pub(crate) roles: Vec<(luminus_names::role_table::Role, Member)>,
+    pub(crate) instances: Vec<(luminus_names::names::Slot, Member)>,
+    pub(crate) instances_failed: Vec<(&'s str, u32)>,
+    pub(crate) logs: Logs,
+    pub(crate) own_types: Map<Member, Vec<Constructor>>,
+}
+
 /// What an attempt answers: what it keeps, or what leaves it given up.
 pub(crate) enum Tried<T, L> {
     /// What was done is kept, and this is its answer.
@@ -1185,9 +1473,11 @@ pub(crate) enum Tried<T, L> {
 /// when it is given up (unit 28: three deciders answered a failure that
 /// held values of an attempt given up, and the checker crashed). An
 /// `Unknown` may leave: one the attempt made is given up, never released, so
-/// what reads it reads that it is gone. Implemented here alone, each for
-/// a type that holds no value (`structure.rs`, `DECIDERS`), or one that
-/// drops what holds a value as it leaves (`left`): a refusal leaves bare.
+/// what reads it reads that it is gone. Implemented here for the types of
+/// the state and the rules, and beside each type of a layer above, each
+/// for a type that holds no value (`structure.rs`, `DECIDERS`), or one
+/// that drops what holds a value as it leaves (`left`): a refusal leaves
+/// bare.
 pub(crate) trait Leaves: Sized {
     /// What of it leaves an attempt given up.
     #[must_use]
@@ -1205,7 +1495,6 @@ impl Leaves for Unknown {}
 impl Leaves for Message {}
 impl Leaves for Code {}
 impl Leaves for Budget {}
-impl Leaves for crate::search::cases::ConstructorHead {}
 impl Leaves for luminus_names::role_table::Role {}
 impl Leaves for Member {}
 impl Leaves for &Arc<Block> {}
@@ -1225,19 +1514,11 @@ impl<A: Leaves, B: Leaves> Leaves for (A, B) {
         (self.0.left(), self.1.left())
     }
 }
-impl Leaves for crate::search::deciders::GivenUp {}
-impl Leaves for crate::search::deciders::Unproved {}
-impl<R: Leaves> Leaves for crate::search::deciders::Unanswered<R> {
+impl<A: Leaves, B: Leaves, C: Leaves> Leaves for (A, B, C) {
     fn left(self) -> Self {
-        match self {
-            Self::Refuted(refuted) => Self::Refuted(refuted.left()),
-            other => other,
-        }
+        (self.0.left(), self.1.left(), self.2.left())
     }
 }
-impl Leaves for crate::asking::unify::AtLast {}
-impl Leaves for crate::walk::measure::Down {}
-impl Leaves for crate::walk::measure::Step {}
 impl Leaves for Stop {
     fn left(self) -> Self {
         match self {
@@ -1264,9 +1545,9 @@ impl<T: Leaves, E: Leaves> Leaves for Result<T, E> {
 /// it up (`stopped`). The one way the checker tries something it may
 /// take back, but for the places `structure.rs` lists, which hold an
 /// attempt open across a loop.
-pub(crate) fn attempt<'s, T, L: Leaves>(
-    check: &mut Checker<'s>,
-    body: impl FnOnce(&mut Checker<'s>) -> Stopping<Tried<T, L>>,
+pub(crate) fn attempt<'s, Y: Layer<'s>, T, L: Leaves>(
+    check: &mut Y,
+    body: impl FnOnce(&mut Y) -> Stopping<Tried<T, L>>,
 ) -> Stopping<Tried<T, L>> {
     let trial = begin_attempt(check);
     match body(check) {
@@ -1285,30 +1566,22 @@ pub(crate) fn attempt<'s, T, L: Leaves>(
 /// Marks the state of the check, which holds where the writer stands
 /// (`Check::checkpoint`), of the unknowns and of the logs, to come back
 /// to.
-pub(crate) fn begin_attempt<'s>(check: &mut Checker<'s>) -> Attempt<'s> {
+pub(crate) fn begin_attempt<'s, L: Layer<'s>>(check: &mut L) -> Attempt<'s, L::Mark> {
     // What was given before the attempt wakes outside it.
-    crate::state::unknowns::told(check);
-    let checkpoint = check.checkpoint();
-    let run = &mut check.state;
-    let unknowns = run.unknowns.mark();
-    let logs = run.logs.mark();
+    crate::state::unknowns::told(check.checker());
+    let checkpoint = check.checker().checkpoint();
     Attempt {
         check: checkpoint,
-        unknowns,
-        logs,
-        local_members: run.local_members.len(),
-        meetings: run.meetings.len(),
+        state: check.mark(),
     }
 }
 
 /// Keeps what was done since an attempt started.
-pub(crate) fn keep<'s>(check: &mut Checker<'s>, attempt: Attempt<'s>) {
+pub(crate) fn keep<'s, L: Layer<'s>>(check: &mut L, attempt: Attempt<'s, L::Mark>) {
     // What the attempt made is an entry made inside it.
-    unknowns(check);
-    check.commit(attempt.check);
-    let run = &mut check.state;
-    run.unknowns.keep(attempt.unknowns);
-    run.logs.keep(attempt.logs);
+    unknowns(check.checker());
+    check.checker().commit(attempt.check);
+    check.keep(attempt.state);
 }
 
 /// Gives up what was done since an attempt started: the values made, the
@@ -1317,15 +1590,16 @@ pub(crate) fn keep<'s>(check: &mut Checker<'s>, attempt: Attempt<'s>) {
 /// driver that stopped dropped between two steps, leaves nothing open
 /// past the attempt, as a statement that failed leaves nothing past
 /// itself (`CheckerState::start`).
-pub(crate) fn give_up<'s>(check: &mut Checker<'s>, attempt: Attempt<'s>) {
+pub(crate) fn give_up<'s, L: Layer<'s>>(check: &mut L, attempt: Attempt<'s, L::Mark>) {
     // What the attempt made is an entry made inside it, given up with it.
-    unknowns(check);
-    let run = &mut check.state;
-    run.unknowns.give_up(attempt.unknowns);
-    run.logs.truncate(attempt.logs);
-    run.local_members.truncate(attempt.local_members);
-    run.meetings.truncate(attempt.meetings);
+    unknowns(check.checker());
+    check.back(attempt.state);
+    let check = check.checker();
     check.rollback(attempt.check);
+    // A member reserved since and declared by no rule is gone with the
+    // attempt (`TermBuilder::forget_reserved_since`), and its place.
+    let members = check.writer().builder.members_made();
+    check.state.places.truncate(members);
     // What the attempt read stays read, for the answer that leaves it;
     // an unknown it made is gone with it.
     let made = crate::state::checker::unknowns(check).len();
@@ -1335,7 +1609,11 @@ pub(crate) fn give_up<'s>(check: &mut Checker<'s>, attempt: Attempt<'s>) {
 /// Ends an attempt that a stop ended: one that reported its error is
 /// kept, so the report stays with the definition that fails; one a rule
 /// refused, which no place was blamed for yet, is given up. The stop.
-pub(crate) fn stopped<'s>(check: &mut Checker<'s>, attempt: Attempt<'s>, stop: Stop) -> Stop {
+pub(crate) fn stopped<'s, L: Layer<'s>>(
+    check: &mut L,
+    attempt: Attempt<'s, L::Mark>,
+    stop: Stop,
+) -> Stop {
     match stop {
         Stop::Reported => {
             keep(check, attempt);
@@ -1366,25 +1644,6 @@ pub(crate) fn passed(what: &str, budget: Budget) -> Message {
     )
     .with("what", luminus_diagnostics::Value::Text(what.to_owned()))
     .with("budget", luminus_diagnostics::Value::Text(budget.name().to_owned()))
-}
-
-/// The budgets of one question of the driver of deciders, spent by the
-/// goal asked and by every goal asked while it is: the questions proof
-/// by cases asks (`Limits::splits`, `search/cases.rs`) and the operations of
-/// every search of the arithmetic (`Limits::operations`, `search/decided.rs`).
-#[derive(Clone, Copy)]
-pub(crate) struct Searching {
-    pub(crate) splits: u32,
-    pub(crate) operations: u64,
-}
-
-impl Searching {
-    /// One question of cases spent: whether one was left.
-    pub(crate) fn split(&mut self) -> bool {
-        let left = self.splits > 0;
-        self.splits = self.splits.saturating_sub(1);
-        left
-    }
 }
 
 /// The address of a block, as `CheckerState::sees` is told it.

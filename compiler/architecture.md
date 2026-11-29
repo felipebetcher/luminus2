@@ -173,11 +173,11 @@ The checker holds the check and its own state side by side
 `check_block` makes, walks the block with, and takes apart once the walk
 is done to freeze the check. A function of the checker is given both; a function
 of the rules is given the check alone, and reaches nothing of the
-checker by its type. Each bracket the checker runs its code inside
-is a method of `Checker`, which opens it, runs the code and closes it on
-every path; so does a level of its walk that nests, run on the stack
-the check grows (`Work::stack`), so one bound holds over the walks of
-the rules and the checker's.
+checker by its type. Each layer of the checker drives the rules
+(`Driver`), so a bracket of the rules hands its code the layer that
+opened it; a level of the checker's walk that nests runs on the stack
+the check grows (`Layer::nested`, `Work::stack`), so one bound holds
+over the walks of the rules and the checker's.
 
 Evaluation is no rule, and lives below the rules (`luminus_values`):
 the layer of work holds its state as one value (`Work::state`), asks it
@@ -300,28 +300,49 @@ unknowns, the logs and the lookups), `report/` (what it says), `asking/`
 (the readers and askers of the rules), `search/` (the search for
 proofs), `tokens/` (the search for tokens and the stages that fill what
 a statement left open) and `walk/` (the walk over the source, the top).
+Each folder is a layer, a struct that holds the layer below and reaches
+it by dereference, as the rules' layers do (`state/layer.rs`): the
+`Checker` at the bottom, `Asking` of the askers, `Searching` of the
+search for proofs, `Tokens`
+of the search for tokens, and the
+walk's `Walking` at the top; the fields of each are read by its folder
+and the folders above. A function is given its own layer and calls
+those below through the dereference; one below that runs code of a
+layer above, an attempt or a level that nests, is generic over the
+layer given (`Layer`) and hands the code that layer back. Each layer
+marks its own fields, and an attempt marks the layer it is given.
 A function calls functions of its folder and of the folders below it,
 and none above (`luminus_cli/tests/structure.rs`,
-`no_folder_of_the_checker_calls_one_above`). What woke is taken up below the walk
-(`asking/woken.rs`): a step that wakes what waits, as a reading where a
-step stands that keeps a part of a loop's head, takes it up there. What
-a layer below needs of the walk or of the search the walk hands down
-where it makes the checker (`state/checker.rs`, `Lent`): how a walk
-and the stages are taken up, the value of a type with every entry left
-out, a part met at its type, the rule of a call over operands that may
-be parts of the source, and, as data, the roles the deciders of the
-search answer. So the search for tokens proposes a call and the walk
-writes it, as rustc's `Providers` and Lean's pending synthesis keep
-their parts in order. It is a table and not the rules' `Driver`: a
-driver lends the rules the check across the boundary of the rules,
-and a bracket opens and closes around its code; here the lower layers
-of one crate call the walk with the one `Checker` they hold, and
-nothing opens or closes around the call. How two addresses
+`no_folder_of_the_checker_calls_one_above`). A step woken is taken up by
+the layer it is a step of, which drains its own and those below and
+never one above (`state/unknowns.rs`, `TakenUpBy`): a comparison or a kind
+by the askers (`asking/woken.rs`), the stages by their driver
+(`tokens/stages.rs`), a walk by the walk alone, where a part is walked
+and where a statement, a block or a definition ends (`walk/steps.rs`,
+`drain`). So a reading where a step stands that keeps a part of a loop's
+head takes up the comparisons that woke, and a walk that woke waits for
+the walk, as Lean's `MetaM` processes its postponed constraints and only
+the elaborator's loop resumes a postponed elaboration. Nothing below
+the walk calls the walk. A call the checker writes over operands, and
+what a call passes for a binder it leaves out, the fuel, the token
+given last or an unknown, are below it (`tokens/called.rs`,
+`tokens/fuel.rs`): the search for tokens writes its moves through them,
+and the walk its forms, handing its own walk of an operand that is a
+part of the source to the call it writes, as the rules' driver hands a
+rule each part. The value of a type with every entry left out is built
+there too (`built`), for a block with no value and for a type the
+search answers by building it. The roles the deciders of the search
+answer are data the walk gives where it makes the checker
+(`CheckerState::decided`). How two addresses
 stand to each other is the search for tokens' (`tokens/relation.rs`).
 
-A type is still named in a folder below the one that writes it: the
-fields of the state hold types of the walk and of the search, and the
-search for tokens names steps and casts of the walk.
+A type is still named in a folder below the one that writes it, so the
+folders are one crate: the frames of the state (`state/context.rs`)
+hold types of the walk and of the search for tokens, a step that waits
+on an unknown holds a walk (`state/unknowns.rs`, `Waits::Walk`) and a
+claim a token in hand; the askers, the search and the search for tokens
+name types of the layers above them (a token in hand, the casts and the
+steps of the walk, the drivers' binders, the domains of numbers).
 
 ## A call
 

@@ -1,7 +1,7 @@
 //! A map whose changes a checkpoint takes back, through its public
 //! interface.
 
-use luminus_work::trailed::TrailedMap;
+use luminus_structures::TrailedMap;
 
 /// What each key holds, in key order.
 fn held(map: &TrailedMap<u32, u32>, keys: &[u32]) -> Vec<Option<u32>> {

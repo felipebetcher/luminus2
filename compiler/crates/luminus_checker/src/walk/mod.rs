@@ -19,6 +19,7 @@ pub(crate) mod expression;
 pub(crate) mod front;
 pub(crate) mod functions;
 pub(crate) mod labels;
+pub(crate) mod layer;
 pub(crate) mod literals;
 pub(crate) mod local;
 pub(crate) mod logs_declared;

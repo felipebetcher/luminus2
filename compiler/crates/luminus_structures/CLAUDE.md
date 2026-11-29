@@ -12,6 +12,11 @@ uses it. Nothing here knows a term or a rule.
   or asks again about each.
 - `Marks`: which entries of the young end of a table are kept, and where
   each goes when the kept ones slide down; `Table::keep` slides them.
+- `Trail<U>`, `TrailedMap<K, V>` and `TrailedRows<T, C>`: what a
+  checkpoint takes back, the changes made while one is open, each kept
+  with what undoes it, and a map and a list of rows changed in place
+  over such a trail. The one structure of the rules and of the
+  checker for what an attempt changes in place.
 - `PersistentMap<K, V>`: a map that is never changed; adding a key gives
   another map that shares all but one path with the first.
 - `natural`: arithmetic on natural numbers of any size, written as words

@@ -1,5 +1,8 @@
 //! The drivers of a part found where a type is asked: the one driver of
-//! the rule `checked` (`checked`, `by_rule`), where a part stands
+//! the rule `checked` (`checked`, `by_rule`), the one place where a part
+//! meets its type (`met`): by the rule, a list of cells as the array
+//! expected (`cells_where_array`), an address of a cell of a some-type
+//! where one of its value is (`viewed`), or a cast; where a part stands
 //! (`stand_at`), an unknown made to stand for a part (`placeholder_at`,
 //! `unknown_type`), a field written (`field_written`), and the one
 //! driver of the rule of a call and of a tuple (`driven`, `called`,
@@ -9,11 +12,25 @@
 //! Time: O(1) beside the rule and the walk of the part; a call costs its
 //! steps, each answered once.
 
-use crate::state::checker::{Checker, Stopping};
+use crate::asking::library::ArrayType;
+use crate::asking::library::array_type;
+use crate::asking::unify::unknown_at;
+use crate::asking::woken::fits;
+use crate::state::checker::Stop;
+use crate::state::checker::Stopping;
+use crate::state::checker::node as at_node;
 use crate::state::unknowns::Purpose;
 use crate::tokens::in_front::Writing;
-use crate::walk::call::Answer;
+use crate::tokens::layer::Tokens;
+use crate::tokens::pieces::fields;
+use crate::tokens::proof_casts::cast_where_equal;
+use luminus_diagnostics::Code;
+use luminus_diagnostics::Message;
 use luminus_names::names::At;
+use luminus_names::role_table::Role;
+use luminus_rules::Shape;
+use luminus_rules::SizedPart;
+use luminus_rules::terms::Known;
 use luminus_rules::terms::{Class, Unknown};
 use luminus_rules::{CallStep, Expected, Fresh, Parameter, Typed, Value};
 use luminus_syntax::Node;
@@ -21,7 +38,7 @@ use luminus_syntax::Node;
 /// The unknown that stands for a part whose walk waits, at a node: it
 /// holds what the part will hold (`Check::walk_waits`).
 pub(crate) fn placeholder_at(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     expected: Expected,
     at: At,
 ) -> Stopping<(Unknown, Typed)> {
@@ -34,7 +51,7 @@ pub(crate) fn placeholder_at(
 }
 
 /// A type left to be found, at a node: an unknown that is some type.
-pub(crate) fn unknown_type(check: &mut Checker<'_>, at: At) -> Stopping<Typed> {
+pub(crate) fn unknown_type(check: &mut Tokens<'_>, at: At) -> Stopping<Typed> {
     let (unknown, typed) = check.type_hole()?;
     let place = check.state.place(at);
     crate::state::checker::unknowns(check)
@@ -44,45 +61,36 @@ pub(crate) fn unknown_type(check: &mut Checker<'_>, at: At) -> Stopping<Typed> {
 }
 
 /// Says where what is walked next stands, for the count of uses.
-pub(crate) fn stand_at(check: &mut Checker<'_>, at: luminus_names::names::At) {
-    let run = &mut check.state;
-    run.standing_at = at;
-    let place = run.place(at);
+pub(crate) fn stand_at(check: &mut Tokens<'_>, at: luminus_names::names::At) {
+    let place = check.state.place(at);
     check.at(place.spot());
 }
 
-/// A part against the type expected, the one place where the two meet:
-/// the rule fits them; else a list of cells is seen as the array
-/// expected; else, where the two are one function at arguments proved
-/// equal, the part is cast (`walk/casts.rs`); else the mismatch, with where
-/// the comparison says the two differ. The cast is tried only where the
-/// rule refused, so a part that fits pays nothing for it.
+/// A part against the type expected, where the two meet (`met`).
 ///
-/// What the meeting solved wakes the parts that waited on it, and they
-/// are taken up here, before the part is given back: the part ends where
-/// it meets its type, as a statement ends, so whoever reads its value
-/// next reads no part of it still open that could go on (`tokens/stages.rs`,
-/// `part_ends`). A `match` that read an operand still open would wait,
-/// and one taken up after the loop around it went on no longer stands
-/// in that loop. Only what this meeting woke: what was woken before it
-/// is being taken up further out. O(1) where nothing woke.
+/// What the meeting solved wakes the comparisons and the stages that
+/// waited on it, and they are taken up here, before the part is given
+/// back (`tokens/stages.rs`, `part_ends`), so whoever reads its value next
+/// reads what they solved. A walk it woke waits for the walk, which takes
+/// it up where the part it walks ends (`walk/steps.rs`, `part_ends`). Only
+/// what this meeting woke: what was woken before it is being taken up
+/// further out. O(1) where nothing woke.
 pub(crate) fn checked(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     node: Node,
     typed: Typed,
     expected: Expected,
 ) -> Stopping<Typed> {
     let woken = crate::state::unknowns::woken_so_far(check);
-    let meets = check.state.lent.meets;
-    let met = meets(check, node, typed, expected)?;
-    crate::asking::woken::part_ends(check, woken)?;
+    let met = met(check, node, typed, expected)?;
+    crate::tokens::stages::part_ends(check, woken)?;
     Ok(met)
 }
 
 /// The rule of a part found where a type is asked (`Check::checked`),
 /// driven: the part at the type, or given back where the two differ.
 pub(crate) fn by_rule(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     typed: Typed,
     expected: Expected,
 ) -> Stopping<luminus_rules::Checked> {
@@ -93,7 +101,7 @@ pub(crate) fn by_rule(
 /// A sort written at a new site, with its type: the sort one level up,
 /// so that a type written back from it stands at the level it has. A
 /// sort written `lowest` is at the lowest level, and has no site.
-pub(crate) fn sort(check: &mut Checker<'_>, class: Option<Class>, lowest: bool) -> Stopping<Typed> {
+pub(crate) fn sort(check: &mut Tokens<'_>, class: Option<Class>, lowest: bool) -> Stopping<Typed> {
     Ok(check.sort(Fresh::NEW, class, lowest)?)
 }
 
@@ -103,7 +111,7 @@ pub(crate) fn sort(check: &mut Checker<'_>, class: Option<Class>, lowest: bool) 
 /// sequence with its type, which gives its name. `began` is where its
 /// walk began.
 pub(crate) fn with_its_type(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     typed: Typed,
     began: luminus_rules::Began,
 ) -> Stopping<Typed> {
@@ -127,11 +135,11 @@ pub(crate) fn with_its_type(
 /// A part bound to a name, as the block `{ name = part; name }`, which
 /// states the type of the part.
 pub(crate) fn bound_with_type(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     typed: Typed,
     began: luminus_rules::Began,
 ) -> Stopping<Typed> {
-    let depth = check.state.scope.len();
+    let depth = check.state.scope().len();
     let mut writing = Writing::new(check, 1, None);
     let binding = check.bind_in_front(&mut writing.sequence, (typed, began), None, false)?;
     writing.entered(check, None, binding);
@@ -144,7 +152,7 @@ pub(crate) fn bound_with_type(
 
 /// The field of that number of a value the checker wrote, with its
 /// type.
-pub(crate) fn field_written(check: &mut Checker<'_>, typed: Typed, field: u32) -> Stopping<Typed> {
+pub(crate) fn field_written(check: &mut Tokens<'_>, typed: Typed, field: u32) -> Stopping<Typed> {
     let subject = check.subject();
     Ok(check.projection(Fresh::NEW, typed, &subject, field)?)
 }
@@ -159,51 +167,60 @@ pub(crate) fn field_written(check: &mut Checker<'_>, typed: Typed, field: u32) -
 /// (`asking/unify.rs`, `undecided`), and the rule goes on. The call is the call
 /// in work while its arguments are walked (`tokens/`, `CallInWork`).
 /// O(the binders) beside what each argument and each step costs.
-pub(crate) fn driven<'s, A: Into<Answer>>(
-    check: &mut Checker<'s>,
+pub(crate) fn driven<'s, L: crate::tokens::layer::ReachesTokens<'s>, A: Into<Answer>>(
+    check: &mut L,
     last: Vec<bool>,
     step: CallStep,
-    mut argument: impl FnMut(&mut Checker<'s>, Parameter) -> Stopping<A>,
+    mut argument: impl FnMut(&mut L, Parameter) -> Stopping<A>,
 ) -> Stopping<Typed> {
     check
+        .checker()
         .state
-        .context
+        .context_mut()
         .push(crate::tokens::CallInWork::new(last));
     let typed = steps(check, step, &mut argument);
-    check.state.context.pop::<crate::tokens::CallInWork>();
+    check
+        .checker()
+        .state
+        .context_mut()
+        .pop::<crate::tokens::CallInWork>()?;
     typed
 }
 
 /// The rule of a call of `function`, which the walk asked `subject` of,
 /// driven over `count` arguments of which it gives none last.
-pub(crate) fn called<'s, A: Into<Answer>>(
-    check: &mut Checker<'s>,
+pub(crate) fn called<'s, L: crate::tokens::layer::ReachesTokens<'s>, A: Into<Answer>>(
+    check: &mut L,
     function: Typed,
     subject: &luminus_rules::Subject,
     count: usize,
-    argument: impl FnMut(&mut Checker<'s>, Parameter) -> Stopping<A>,
+    argument: impl FnMut(&mut L, Parameter) -> Stopping<A>,
 ) -> Stopping<Typed> {
-    let step = check.call(luminus_rules::Fresh::NEW, function, subject, count)?;
+    let step = check
+        .checker()
+        .call(luminus_rules::Fresh::NEW, function, subject, count)?;
     driven(check, Vec::new(), step, argument)
 }
 
 /// The rule of a tuple of `count` fields at the type expected, driven,
 /// giving none last.
-pub(crate) fn tupled<'s, A: Into<Answer>>(
-    check: &mut Checker<'s>,
+pub(crate) fn tupled<'s, L: crate::tokens::layer::ReachesTokens<'s>, A: Into<Answer>>(
+    check: &mut L,
     expected: Expected,
     count: usize,
-    field: impl FnMut(&mut Checker<'s>, Parameter) -> Stopping<A>,
+    field: impl FnMut(&mut L, Parameter) -> Stopping<A>,
 ) -> Stopping<Typed> {
-    let step = check.tuple(luminus_rules::Fresh::NEW, expected, count)?;
+    let step = check
+        .checker()
+        .tuple(luminus_rules::Fresh::NEW, expected, count)?;
     driven(check, Vec::new(), step, field)
 }
 
 /// The steps of `driven`, each answered until the call is typed.
-pub(crate) fn steps<'s, A: Into<Answer>>(
-    check: &mut Checker<'s>,
+pub(crate) fn steps<'s, L: crate::tokens::layer::ReachesTokens<'s>, A: Into<Answer>>(
+    check: &mut L,
     mut step: CallStep,
-    argument: &mut impl FnMut(&mut Checker<'s>, Parameter) -> Stopping<A>,
+    argument: &mut impl FnMut(&mut L, Parameter) -> Stopping<A>,
 ) -> Stopping<Typed> {
     // Where the search for what is given last is blamed: at the first
     // binder given last.
@@ -211,27 +228,346 @@ pub(crate) fn steps<'s, A: Into<Answer>>(
     loop {
         step = match step {
             CallStep::Asks(asking) => match argument(check, asking.parameter())?.into() {
-                Answer::Given(part) => asking.answer(check, part)?,
+                Answer::Given(part) => asking.answer(check.tokens(), part)?,
                 Answer::Last(node) => {
                     searched_at.get_or_insert(node);
                     let position = asking.parameter().position;
-                    let (next, variable) = asking.answer_last(check)?;
-                    crate::tokens::stands_for(check, position, variable);
+                    let (next, variable) = asking.answer_last(check.tokens())?;
+                    crate::tokens::stands_for(check.tokens(), position, variable);
                     next
                 }
             },
             CallStep::OthersWalked(walked) => {
                 if let Some(node) = searched_at {
-                    crate::tokens::search_call(check, node)?;
+                    crate::tokens::search_call(check.tokens(), node)?;
                 }
-                walked.go_on(check)?
+                walked.go_on(check.tokens())?
             }
             CallStep::AsksAgain(asking) => match argument(check, asking.parameter())?.into() {
-                Answer::Given(part) => asking.answer(check, part)?,
+                Answer::Given(part) => asking.answer(check.tokens(), part)?,
                 Answer::Last(_) => return Err(luminus_rules::Wrong::Malformed.into()),
             },
-            CallStep::Waits(waiting) => crate::asking::unify::went_on(check, *waiting)?,
+            CallStep::Waits(waiting) => crate::asking::unify::went_on(check.tokens(), *waiting)?,
             CallStep::Typed(typed) => return Ok(typed),
         }
+    }
+}
+
+/// The part as the rule, the array or the cast gives it at the type
+/// expected (`checked`).
+pub(crate) fn met(
+    check: &mut Tokens<'_>,
+    node: Node,
+    typed: Typed,
+    expected: Expected,
+) -> Stopping<Typed> {
+    let found = typed.type_();
+    let wanted = expected.type_();
+    let typed = match by_rule(check, typed, expected)? {
+        Ok(checked) => return Ok(checked),
+        Err(luminus_rules::Mismatched(typed, _)) => typed,
+    };
+    let typed = match crate::tokens::checked::cells_where_array(check, node, typed, expected)? {
+        Ok(sized) => return Ok(sized),
+        Err(typed) => typed,
+    };
+    // An address of a cell of a some-type where one of its value is.
+    let typed = match crate::tokens::checked::viewed(check, node, typed, expected)? {
+        Ok(viewed) => return Ok(viewed),
+        Err(typed) => typed,
+    };
+    // Two types that differ: one function at arguments proved equal is
+    // a cast, and any other pair the mismatch.
+    let sorts = (check.weak_head(found)?, check.weak_head(wanted)?);
+    if !matches!(sorts, (Value::Sort(..), Value::Sort(..)))
+        && let Ok(cast) = cast_where_equal(check, node, typed, wanted)?
+    {
+        return Ok(cast);
+    }
+    if let Some(message) = conversion_named(check, found, wanted) {
+        return Err(check.state.error_found_by(
+            Code::TypeMismatch,
+            "values.md#literals",
+            at_node(node),
+            Message::new(message),
+        ));
+    }
+    // The comparison says where the two differ.
+    fits(check, found, wanted, at_node(node))?;
+    Err(crate::report::printer::mismatch(
+        check,
+        found,
+        wanted,
+        "theory.md#conversion-and-equality",
+        at_node(node),
+    ))
+}
+
+/// What is said where a number of the integers stands where a part or a
+/// rational is expected: no number becomes one but by its conversion
+/// (`language/values.md`, Literals, Parts).
+pub(crate) fn conversion_named(
+    check: &mut Tokens<'_>,
+    found: Value,
+    expected: Value,
+) -> Option<&'static str> {
+    let (Ok(found), Ok(expected)) = (check.numeric(found), check.numeric(expected)) else {
+        return None;
+    };
+    match (found, expected) {
+        (luminus_rules::Numeric::Natural, luminus_rules::Numeric::Part) => Some(
+            "a `Natural` is no part: the part of `n` above zero is `part(n)`, as in `part(n) / part(m)`",
+        ),
+        (
+            luminus_rules::Numeric::Natural | luminus_rules::Numeric::Integer,
+            luminus_rules::Numeric::Rational,
+        ) => Some(
+            "a number of the integers is no rational: the rational of `a` is `rational(a)`, as in `rational(a) / rational(b)`",
+        ),
+        _ => None,
+    }
+}
+
+/// A list of cells where an array is expected: the list seen as the
+/// array, its length owed. The part back where the type expected is no
+/// array, or the part no list of its cells.
+///
+/// A `List(T)` of values where cells are expected, a `List(Content(T))`
+/// or an array, is `contents(items)`, the list of its full cells
+/// (`language/memory.md`, Arrays), which decided equality and
+/// unification invert.
+pub(crate) fn cells_where_array(
+    check: &mut Tokens<'_>,
+    node: Node,
+    typed: Typed,
+    asked: Expected,
+) -> Stopping<Result<Typed, Typed>> {
+    let expected = asked.type_();
+    let found = typed.type_();
+    let Some((Known::List, found_arguments)) = check.known_applied(found)? else {
+        return Ok(Err(typed));
+    };
+    let array = array_type(check, expected)?;
+    let of_cells = |check: &mut Tokens<'_>, list: Value| -> Stopping<bool> {
+        let Some((Known::List, arguments)) = check.known_applied(list)? else {
+            return Ok(false);
+        };
+        Ok(match arguments.last() {
+            Some(&element) => matches!(check.known_applied(element)?, Some((Known::Content, _))),
+            None => false,
+        })
+    };
+    let cells_expected = array.is_some() || of_cells(check, expected)?;
+    let typed = match found_arguments.last() {
+        Some(&element)
+            if cells_expected
+                && !matches!(check.known_applied(element)?, Some((Known::Content, _))) =>
+        {
+            contents_of(check, node, typed)?
+        }
+        _ => typed,
+    };
+    let Some(array) = array else {
+        return Ok(
+            match crate::tokens::checked::by_rule(check, typed, asked)? {
+                Ok(checked) => Ok(checked),
+                Err(luminus_rules::Mismatched(typed, _)) => Err(typed),
+            },
+        );
+    };
+    // The rule of `Sized` asks that the array fit the list's type.
+    sized(check, node, typed, array).map(Ok)
+}
+
+/// `contents(items)`: a list of values as the list of their full cells.
+pub(crate) fn contents_of(check: &mut Tokens<'_>, node: Node, items: Typed) -> Stopping<Typed> {
+    let Some((block, member)) = check.state.role(Role::Contents) else {
+        return Err(crate::asking::library::missing(
+            check,
+            node,
+            Role::Contents,
+            "a list of values where a list of cells is expected",
+        ));
+    };
+    let head = crate::state::resolve::member(check, block, member)?;
+    let subject = check.subject();
+    let at = at_node(node);
+    let mut items = Some(items);
+    crate::tokens::checked::called(check, head, &subject, 2, |check, parameter| {
+        match (parameter.position, items.take()) {
+            (1, Some(items)) => Ok::<_, Stop>(items),
+            (_, kept) => {
+                items = kept;
+                let asked = parameter.expected;
+                Ok(unknown_at(check, asked, at, Purpose::Hole { owed: None })?.1)
+            }
+        }
+    })
+}
+
+/// A list of cells, walked, seen as the array `array`: the rules'
+/// `Sized`, its length a hole decided at the end of the statement.
+pub(crate) fn sized(
+    check: &mut Tokens<'_>,
+    node: Node,
+    cells: Typed,
+    array: ArrayType,
+) -> Stopping<Typed> {
+    let Some((block, member)) = check.state.role(Role::ArrayLength) else {
+        return Err(crate::asking::library::missing(
+            check,
+            node,
+            Role::ArrayLength,
+            "a list of cells where an array is expected",
+        ));
+    };
+    let at = at_node(node);
+    let mut cells = Some(cells);
+    let step = check.sized(Fresh::NEW);
+    crate::asking::parts::driven(check, step, |check, part, expected| match part {
+        SizedPart::Type => Ok(check.written_typed(array.type_)?),
+        SizedPart::Statement => crate::state::resolve::member(check, block, member),
+        SizedPart::Cells => Ok(cells.take().ok_or(luminus_rules::Wrong::Malformed)?),
+        SizedPart::Length => {
+            let asked = crate::asking::parts::asked(expected)?;
+            Ok(unknown_at(check, asked, at, Purpose::Hole { owed: None })?.1)
+        }
+    })
+}
+
+/// An address of a cell of a some-type `S` found where an address of
+/// another type is expected: the address viewed at values of the
+/// binders `S` leaves out (`language/memory.md`, Views), each an unknown
+/// the type expected fixes. Where one is not fixed yet, the view waits on
+/// it (`walk/steps.rs`, `Step::View`). An address grants nothing: a request at
+/// the view takes the access to the cell there (`tokens/viewed.rs`). The part given back where the address is
+/// of no some-type, or the type expected is no address, or one of a
+/// some-type, or one of another former than the value's, or where the
+/// two do not unify. O(the binders of `S`).
+pub(crate) fn viewed(
+    check: &mut Tokens<'_>,
+    node: Node,
+    walked: Typed,
+    expected: Expected,
+) -> Stopping<Result<Typed, Typed>> {
+    let (Some(some), Some(wanted)) = (
+        check.pointed(walked.type_())?,
+        check.pointed(expected.type_())?,
+    ) else {
+        return Ok(Err(walked));
+    };
+    let Some(count) = fields(check, some)? else {
+        return Ok(Err(walked));
+    };
+    // Viewed only where the value's former is the one asked.
+    let Some(value) = check.some_value(some)? else {
+        return Ok(Err(walked));
+    };
+    if fields(check, wanted)?.is_some() || !same_former(check, value, wanted)? {
+        return Ok(Err(walked));
+    }
+    // The values, each an unknown of its binder's type, which the type
+    // asked fixes.
+    let mut values: Vec<Value> = Vec::with_capacity(count - 1);
+    for _ in 1..count {
+        let binder = check.view_binder(some, &values)?;
+        let asked = check.as_type(binder)?;
+        let value = luminus_rules::Typing::aside(check, |check| {
+            let (_, typed) = unknown_at(check, asked, at_node(node), Purpose::Made)?;
+            let value = check.value(&typed)?;
+            check.given_up(typed);
+            Ok::<_, Stop>(value)
+        })?;
+        values.push(value);
+    }
+    let value_type = check.view_binder(some, &values)?;
+    if crate::asking::unify::fit(check, value_type, wanted).is_err() {
+        return Ok(Err(walked));
+    }
+    view_at(check, node, walked, expected, values).map(Ok)
+}
+
+/// The view of the address `walked` at `values`, once each is known:
+/// where one is still an unknown, the view waits on it.
+pub(crate) fn view_at(
+    check: &mut Tokens<'_>,
+    node: Node,
+    walked: Typed,
+    expected: Expected,
+    values: Vec<Value>,
+) -> Stopping<Typed> {
+    for &value in &values {
+        let value = check.read_through(value)?;
+        if let (Shape::Unknown { unknown, .. }, _) = check.shape(value)? {
+            let step = crate::walk::steps::Step::View {
+                node,
+                value: walked,
+                expected,
+                values,
+            };
+            return crate::tokens::waiting::postpone(
+                check,
+                step,
+                Some(expected),
+                unknown,
+                at_node(node),
+            );
+        }
+    }
+    let Some(some) = check.pointed(walked.type_())? else {
+        return Err(luminus_rules::Wrong::Malformed.into());
+    };
+    let value_type = check.view_binder(some, &values)?;
+    let pointer = crate::tokens::memory_value(
+        check,
+        luminus_names::role_table::Role::Pointer,
+        &[value_type],
+    )?
+    .ok_or(luminus_rules::Wrong::Malformed)?;
+    let step = check.view(Fresh::NEW, walked, values.len())?;
+    let typed = crate::asking::parts::driven(check, step, |check, part, _| match part {
+        luminus_rules::ViewPart::Value(position) => {
+            let value = *values
+                .get(position)
+                .ok_or(luminus_rules::Wrong::Malformed)?;
+            Ok(check.written_typed(value)?)
+        }
+        luminus_rules::ViewPart::Type => Ok(check.written_typed(pointer)?),
+    })?;
+    checked(check, node, typed, expected)
+}
+
+/// Whether two types are of one former at their weak heads.
+pub(crate) fn same_former(check: &mut Tokens<'_>, one: Value, other: Value) -> Stopping<bool> {
+    Ok(
+        match (
+            crate::asking::shapes::called(
+                check,
+                crate::asking::shapes::Stands::WhereTheStepStands,
+                one,
+            )?,
+            crate::asking::shapes::called(
+                check,
+                crate::asking::shapes::Stands::WhereTheStepStands,
+                other,
+            )?,
+        ) {
+            (Some((one, _)), Some((other, _))) => crate::asking::shapes::same_member(&one, &other),
+            _ => false,
+        },
+    )
+}
+
+/// What the checker answers for a binder the rule of a call asks:
+/// its part, or that it gives it last, with the node the search for it
+/// is blamed at.
+pub(crate) enum Answer {
+    Given(Typed),
+    Last(Node),
+}
+
+impl From<Typed> for Answer {
+    fn from(typed: Typed) -> Self {
+        Self::Given(typed)
     }
 }

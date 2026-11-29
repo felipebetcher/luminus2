@@ -109,7 +109,7 @@ pub fn marking(statement: Statement<'_>, node: Node) -> Marking {
     }
 }
 
-pub fn class_of(mark: Mark) -> Class {
+pub(crate) fn class_of(mark: Mark) -> Class {
     match mark {
         Mark::Free => Class::Free,
         Mark::Linear => Class::Linear,

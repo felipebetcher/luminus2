@@ -45,9 +45,8 @@ use luminus_rules::terms::{
 };
 use luminus_rules::{Arguments, Check, Judged, Reads, Refusal, Shape, Sign, Value, Wrong};
 
-use crate::search::decisions::{HELD, Held};
 use crate::state::checker::{Checker, Stop, Stopping};
-use crate::walk::operators::{Domain, FUNCTIONS};
+use crate::state::operations::{FUNCTIONS, Held};
 use luminus_names::role_table::Role;
 use luminus_structures::Set;
 
@@ -57,30 +56,19 @@ pub(crate) trait Says<'s>: Reads<'s> + Sized {
     /// The names of the fields and the constructors of each binder of
     /// the scope a term reads a field of or takes apart (`local_names`).
     fn local_names(check: &mut Checker<'s, Self>, term: Term) -> Vec<(BinderLevel, LocalNames)>;
-
-    /// Reads the operations of numbers, which a message writes as their
-    /// operators (`walk/operators.rs`, `read_number_operations`).
-    fn read_number_operations(check: &mut Checker<'s, Self>);
 }
 
 impl<'s> Says<'s> for Check<'s> {
     fn local_names(check: &mut Checker<'s, Self>, term: Term) -> Vec<(BinderLevel, LocalNames)> {
         local_names(check, term)
     }
-
-    fn read_number_operations(check: &mut Checker<'s, Self>) {
-        crate::report::printer::read_number_operations(check);
-    }
 }
 
-/// Where a block ended no binder is open, and the operations of numbers
-/// were read as its check ended (`walk/definition.rs`, `check_block`).
+/// Where a block ended no binder is open.
 impl<'s> Says<'s> for Judged<'s> {
     fn local_names(_: &mut Checker<'s, Self>, _: Term) -> Vec<(BinderLevel, LocalNames)> {
         Vec::new()
     }
-
-    fn read_number_operations(_: &mut Checker<'s, Self>) {}
 }
 
 /// How a mention is written where the error stands.
@@ -980,8 +968,8 @@ impl<'r, 's> Spelling<'r, 's> {
     /// The names where the walk stands now. O(the scope).
     fn new<C: Reads<'s>>(check: &'r Checker<'s, C>) -> Self {
         let run = &check.state;
-        let names = run.scope.iter().map(|entry| {
-            let name = run.binders[entry.binder as usize].name;
+        let names = run.scope().iter().map(|entry| {
+            let name = run.binders()[entry.binder as usize].name;
             name.map(str::to_owned)
         });
         Self::named(check, names.collect())
@@ -994,8 +982,8 @@ impl<'r, 's> Spelling<'r, 's> {
         let run = &check.state;
         let depth = check.scope_depth(unknown).unwrap_or(Depth::OUTERMOST);
         let names = depth.binders().map(|level| {
-            let binder = *run.locals.get(&check.scope_local(unknown, level)?)?;
-            run.binders[binder as usize].name.map(str::to_owned)
+            let binder = *run.locals().get(&check.scope_local(unknown, level)?)?;
+            run.binders()[binder as usize].name.map(str::to_owned)
         });
         Self::named(check, names.collect())
     }
@@ -1027,7 +1015,7 @@ impl<'r, 's> Spelling<'r, 's> {
             return Some(symbol);
         }
         let module = self.run.home(Some(block))?;
-        crate::report::printer::operator_of(module.names.role_of(block, member)?)
+        crate::report::printer::operator_of(module.names().role_of(block, member)?)
     }
 
     /// How a member that is no constructor is written where the walk
@@ -1037,7 +1025,7 @@ impl<'r, 's> Spelling<'r, 's> {
         let Some(block) = block else {
             return self
                 .run
-                .own
+                .own()
                 .iter()
                 .filter(|(_, own)| own.member == Some(member))
                 .map(|(name, _)| *name)
@@ -1045,12 +1033,12 @@ impl<'r, 's> Spelling<'r, 's> {
                 .unwrap_or("_")
                 .to_owned();
         };
-        if let Some((_, written)) = self.run.names.written(block, member) {
+        if let Some((_, written)) = self.run.names().written(block, member) {
             return written.to_owned();
         }
         if let Some(module) = self.run.home(Some(block))
             && let Some((luminus_names::names::Reach::Own, name)) =
-                module.names.written(block, member)
+                module.names().written(block, member)
         {
             return format!("{}.{name}", module.name());
         }
@@ -1216,7 +1204,7 @@ fn local_names(check: &mut Checker<'_>, term: Term) -> Vec<(BinderLevel, LocalNa
     }
     let mut found = Vec::new();
     for level in levels {
-        let scope = &check.state.scope;
+        let scope = &check.state.scope();
         let local = crate::state::checker::position_of(scope, level).map(|at| scope[at].local);
         let Some(Value::Local(local)) = local else {
             continue;
@@ -1288,7 +1276,6 @@ pub(crate) fn printed<'s, C: Says<'s>>(check: &mut Checker<'s, C>, value: Value)
         return "_".to_owned();
     };
     let locals = C::local_names(check, term);
-    C::read_number_operations(check);
     let writer = check.writer();
     let mut spelling = Spelling::new(check);
     spelling.locals = locals;
@@ -1367,7 +1354,6 @@ pub(crate) fn mismatch<'s, C: Says<'s>>(
     for term in [found_term, expected_term].into_iter().flatten() {
         locals.extend(C::local_names(check, term));
     }
-    C::read_number_operations(check);
     let writer = check.writer();
     let mut spelling = Spelling::new(check);
     spelling.locals = locals;
@@ -1470,10 +1456,10 @@ pub fn dump_core(
     program: &luminus_names::names::Program,
 ) -> String {
     let mut out = String::new();
-    for block in &module.names.blocks {
+    for block in module.names().blocks() {
         let naming = Dumped {
             block,
-            names: &module.names,
+            names: module.names(),
             program,
         };
         for member in block.members() {
@@ -1556,7 +1542,7 @@ impl Dumped<'_> {
         }
         if let Some(module) = self.program.home(Arc::as_ptr(block) as usize)
             && let Some((luminus_names::names::Reach::Own, name)) =
-                module.names.written(block, member)
+                module.names().written(block, member)
         {
             return format!("{}.{name}", module.name());
         }
@@ -1574,9 +1560,9 @@ impl Dumped<'_> {
         let names = self
             .program
             .home(address)
-            .map_or(self.names, |module| &module.names);
+            .map_or(self.names, |module| module.names());
         names
-            .types
+            .types()
             .get(&(address, former))?
             .iter()
             .find(|known| known.member == constructor)?
@@ -1646,8 +1632,8 @@ impl Naming for Dumped<'_> {
         let names = self
             .program
             .home(address)
-            .map_or(self.names, |module| &module.names);
-        let known = names.types.get(&(address, former))?;
+            .map_or(self.names, |module| module.names());
+        let known = names.types().get(&(address, former))?;
         Some(named_by_number(block.constructors(former), known))
     }
 }
@@ -1677,7 +1663,7 @@ pub(crate) fn operator_of_member(
     block: &std::sync::Arc<luminus_rules::terms::Block>,
     member: luminus_rules::terms::Member,
 ) -> Option<&'static str> {
-    run.held.iter().find_map(|((_, what), found)| {
+    run.held().iter().find_map(|((_, what), found)| {
         let (its, at, tuple) = (*found)?;
         if !std::sync::Arc::ptr_eq(its, block) || at != member || tuple {
             return None;
@@ -1687,28 +1673,6 @@ pub(crate) fn operator_of_member(
         };
         operation.symbol()
     })
-}
-
-/// Reads the operation each instance at a number of the language holds,
-/// into the run's memo (`held`), so that the printer writes an operator
-/// for a call of one that a term of another block holds. A few lookups,
-/// once in a run.
-pub(crate) fn read_number_operations(check: &mut Checker<'_>) {
-    const DOMAINS: [Domain; 6] = [
-        Domain::Natural,
-        Domain::Integer,
-        Domain::Machine,
-        Domain::Part,
-        Domain::Rational,
-        Domain::Float,
-    ];
-    for domain in DOMAINS {
-        for (_, _, what) in HELD {
-            if let Held::Operation(_) = what {
-                let _ = domain.held(check, what);
-            }
-        }
-    }
 }
 
 /// The fields of a record type, and what each writes beside its type;

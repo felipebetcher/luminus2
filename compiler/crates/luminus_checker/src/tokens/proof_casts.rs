@@ -32,12 +32,14 @@
 //! equation (`asking/unify.rs`, `equations_of_sides`), and decided equality only
 //! where the arguments of a pair do not come out.
 
+use crate::asking::heads::Along;
 use crate::asking::library::equation_goal;
 use crate::asking::parts::asked;
 use crate::asking::woken::fits;
-use crate::state::checker::{Checker, Stop, Stopping, Tried, attempt, escaped, node as at_node};
+use crate::state::checker::{Stop, Stopping, Tried, attempt, escaped, node as at_node};
+use crate::state::layer::Layer;
 use crate::tokens::checked::{checked, sort, with_its_type};
-use crate::walk::casts::{Along, Cast, Equation, Pair, Proof};
+use crate::tokens::layer::Tokens;
 use luminus_rules::terms::Kind;
 use luminus_rules::{
     ApPart, BinderPart, CastPart, Conversion, DefaultPart, Expected, Fresh, Step, Typed, Value,
@@ -52,22 +54,22 @@ use luminus_syntax::Node;
 /// sides, and the proof is of their `Equal`, in either order. `value` is
 /// given the type `F(from)` and answers the value cast. The answer is the
 /// cast and the type `F(to)` it is of.
-pub(crate) fn cast_over<'s>(
-    check: &mut Checker<'s>,
+pub(crate) fn cast_over<'s, L: crate::tokens::layer::ReachesTokens<'s>>(
+    check: &mut L,
     of: Value,
     (from_side, to_side): (Value, Value),
     (whole, leaf): (Value, Value),
     proof: Value,
-    value: impl FnOnce(&mut Checker<'s>, Expected) -> Stopping<Typed>,
+    value: impl FnOnce(&mut L, Expected) -> Stopping<Typed>,
 ) -> Stopping<Typed> {
     // The family stands where nothing is counted, three times: made once,
     // in the type the cast is from, and given again in the two others.
     let mut family: Option<Typed> = None;
-    let again = |check: &mut Checker<'s>, family: &Option<Typed>| -> Stopping<Typed> {
+    let again = |check: &mut Tokens<'s>, family: &Option<Typed>| -> Stopping<Typed> {
         let family = family.as_ref().ok_or(luminus_rules::Wrong::Malformed)?;
         Ok(check.again(family)?)
     };
-    let applied = |check: &mut Checker<'s>, function: Typed, side: Value| {
+    let applied = |check: &mut Tokens<'s>, function: Typed, side: Value| {
         let subject = check.subject();
         crate::tokens::checked::called(check, function, &subject, 1, |check, parameter| {
             Ok::<_, Stop>(crate::asking::unify::written_back(
@@ -78,33 +80,33 @@ pub(crate) fn cast_over<'s>(
         })
     };
     let mut value = Some(value);
-    let step = check.cast(Fresh::NEW);
+    let step = check.tokens().cast(Fresh::NEW);
     crate::asking::parts::driven(check, step, |check, part, expected| match part {
         CastPart::From => {
-            let made = family_of(check, of, whole, leaf)?;
-            let function = check.again(&made)?;
+            let made = family_of(check.tokens(), of, whole, leaf)?;
+            let function = check.tokens().again(&made)?;
             family = Some(made);
-            applied(check, function, from_side)
+            applied(check.tokens(), function, from_side)
         }
         CastPart::To => {
-            let function = again(check, &family)?;
-            applied(check, function, to_side)
+            let function = again(check.tokens(), &family)?;
+            applied(check.tokens(), function, to_side)
         }
         CastPart::Proof => {
-            let step = check.ap(Fresh::NEW);
+            let step = check.tokens().ap(Fresh::NEW);
             crate::asking::parts::driven(check, step, |check, part, expected| match part {
-                ApPart::Family => again(check, &family),
+                ApPart::Family => again(check.tokens(), &family),
                 ApPart::Left => Ok(crate::asking::unify::written_back(
-                    check,
+                    check.tokens(),
                     from_side,
                     asked(expected)?,
                 )?),
                 ApPart::Right => Ok(crate::asking::unify::written_back(
-                    check,
+                    check.tokens(),
                     to_side,
                     asked(expected)?,
                 )?),
-                ApPart::Proof => proved(check, proof),
+                ApPart::Proof => proved(check.tokens(), proof),
             })
         }
         CastPart::Value => {
@@ -118,7 +120,7 @@ pub(crate) fn cast_over<'s>(
 /// type `whole` with `leaf` written as that value, typed by the rules of
 /// a function type and of a function, and bound with its type.
 pub(crate) fn family_of(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     of: Value,
     whole: Value,
     leaf: Value,
@@ -164,9 +166,9 @@ pub(crate) fn family_of(
 
 /// A proof in scope, by the rule of a variable where it is one, and
 /// written back and typed by the rules otherwise.
-pub(crate) fn proved(check: &mut Checker<'_>, proof: Value) -> Stopping<Typed> {
+pub(crate) fn proved(check: &mut Tokens<'_>, proof: Value) -> Stopping<Typed> {
     match check.force(proof)? {
-        Value::Local(local) if check.state.locals.contains_key(&local) => {
+        Value::Local(local) if check.state.locals().contains_key(&local) => {
             Ok(check.variable(Fresh::NEW, local)?)
         }
         _ => Ok(check.written_typed(proof)?),
@@ -179,7 +181,7 @@ pub(crate) fn proved(check: &mut Checker<'_>, proof: Value) -> Stopping<Typed> {
 /// equation at `List(Content(T))` proves nothing at `Array(T, n)`.
 /// O(the scope) comparisons.
 pub(crate) fn equation_in_scope(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     (one, other): (Value, Value),
     of: Option<Value>,
 ) -> Stopping<Option<Equation>> {
@@ -213,7 +215,7 @@ pub(crate) fn equation_in_scope(
 /// proof is written again where the cast reads it, where nothing is
 /// counted.
 pub(crate) fn decided_equation(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     node: Node,
     (one, other): (Value, Value),
     of: Option<Value>,
@@ -262,7 +264,7 @@ pub(crate) fn decided_equation(
 /// no argument that differs is read by the type of a later one or of the
 /// result: the family over it would be no type.
 pub(crate) fn differing(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     node: Node,
     (found, expected): (Value, Value),
     of: Option<Value>,
@@ -312,10 +314,7 @@ pub(crate) fn differing(
 
 /// Whether two values are applications of functions that do not
 /// convert, or not both applications.
-pub(crate) fn heads_differ(
-    check: &mut Checker<'_>,
-    (one, other): (Value, Value),
-) -> Stopping<bool> {
+pub(crate) fn heads_differ(check: &mut Tokens<'_>, (one, other): (Value, Value)) -> Stopping<bool> {
     let (Some((function, _)), Some((asked, _))) =
         (check.application(one)?, check.application(other)?)
     else {
@@ -326,7 +325,7 @@ pub(crate) fn heads_differ(
 
 /// Whether a type is a sort, or a function type to one at any depth:
 /// whether its values are types or families of types. O(the binders).
-pub(crate) fn gives_a_sort(check: &mut Checker<'_>, type_: Value) -> Stopping<bool> {
+pub(crate) fn gives_a_sort(check: &mut Tokens<'_>, type_: Value) -> Stopping<bool> {
     let mut at = type_;
     loop {
         match check.weak_head(at)? {
@@ -348,7 +347,7 @@ pub(crate) fn gives_a_sort(check: &mut Checker<'_>, type_: Value) -> Stopping<bo
 /// application, or where an argument that differs is read by the type of
 /// a later one or of the result.
 pub(crate) fn arguments(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     node: Node,
     (found, expected): (Value, Value),
     path: &mut Vec<Step>,
@@ -446,7 +445,7 @@ pub(crate) fn arguments(
 /// and for each pair that differs O(the scope) for its proof, and decided
 /// equality where the arguments of the pair do not prove it.
 pub(crate) fn cast_where_equal(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     node: Node,
     typed: Typed,
     expected: Value,
@@ -513,7 +512,7 @@ pub(crate) fn cast_where_equal(
 /// steps before leave it, with a variable at the step's place. O(the
 /// steps), each the parts on its path.
 pub(crate) fn cast_along(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     node: Node,
     typed: Typed,
     steps: &[Along],
@@ -543,7 +542,7 @@ pub(crate) fn cast_along(
 /// comparison, and the pairs each solved or asked once for each unknown
 /// it waited on).
 pub(crate) fn solved_beside(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     found: Value,
     expected: Value,
 ) -> Stopping<bool> {
@@ -570,7 +569,7 @@ pub(crate) fn solved_beside(
 /// (`tokens/stages.rs`, `stages`). Where it fails, the error is the mismatch the
 /// cast stood for, of the two types whole (`deciders::Failing`).
 pub(crate) fn waiting_proof(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     node: Node,
     of: Value,
     (one, other): (Value, Value),
@@ -586,7 +585,7 @@ pub(crate) fn waiting_proof(
         at_node(node),
         crate::state::unknowns::Purpose::Hole { owed: None },
     )?;
-    check.state.logs.hole_fails.insert(
+    check.fails_saying(
         hole,
         crate::search::deciders::Failing::Cast(types.0, types.1),
     );
@@ -597,7 +596,7 @@ pub(crate) fn waiting_proof(
 /// takes the one before as its value. Nests once for each cast, which
 /// is one for each pair that differs.
 pub(crate) fn casts_over(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     node: Node,
     casts: &[Cast],
     value: Typed,
@@ -611,3 +610,25 @@ pub(crate) fn casts_over(
         checked(check, node, inner, from)
     })
 }
+
+/// A proof that two values are equal and the type it says they are
+/// equal at.
+pub(crate) type Equation = [Value; 2];
+
+/// The proof of a pair: found, or to be decided by the stages, as a hole
+/// where the cast stands, since the deciders read an unknown not solved
+/// yet when they were asked (`Quietly::Blocked`).
+#[derive(Clone, Copy)]
+pub(crate) enum Proof {
+    Found(Value),
+    Waits,
+}
+
+/// A pair of two values that differ, at its path, with the proof that
+/// they are equal and the type they are equal at.
+pub(crate) type Pair = (Vec<Step>, Proof, Value);
+
+/// A cast planned by `cast_where_equal`: the type of its sides, the
+/// sides, its family as a type with a variable at the place cast and
+/// that variable, its proof and the type its value has.
+pub(crate) type Cast = (Value, (Value, Value), (Value, Value), Value, Value);

@@ -7,11 +7,12 @@
 //! Time: for each round, O(the calls times the parts) comparisons, each
 //! in an attempt given up after.
 
+use crate::asking::heads::Handed;
 use crate::asking::heads::{
     Choice, LogStart, Path, answering, applied, grown, keeps, next, number, opens, waits,
 };
-use crate::state::checker::{Checker, Parts, Stop, Stopping, node as at_node};
-use crate::walk::loops::Handed;
+use crate::state::checker::{Parts, Stop, Stopping, node as at_node};
+use crate::walk::layer::Walking;
 use luminus_rules::terms::{Read as _, Unknown};
 use luminus_syntax::Node;
 
@@ -20,18 +21,18 @@ use luminus_syntax::Node;
 /// LUS2001 where an index at a log does not hold the entry's. The answer
 /// is the path's place; where the call stands is told once it
 /// waits (`stands`).
-pub(crate) fn path(check: &mut Checker<'_>, node: Node, head: usize) -> Stopping<usize> {
+pub(crate) fn path(check: &mut Walking<'_>, node: Node, head: usize) -> Stopping<usize> {
     // What the path leaves is read here, so a request on it that waits
-    // is answered first (`tokens/waiting.rs`, `pressed`).
-    crate::tokens::pressed(check)?;
+    // is answered first (`walk/meetings.rs`, `pressed`).
+    crate::walk::meetings::pressed(check)?;
     let carried: Vec<(usize, Handed<'_>)> = {
-        let head = &check.state.heads[head];
+        let head = &check.heads[head];
         let mut seen: Vec<usize> = head.parts.iter().map(|part| part.carried).collect();
         seen.dedup();
         seen.into_iter().map(|at| (at, head.carried[at])).collect()
     };
-    let mut answers: Vec<(usize, Option<crate::tokens::Held>)> = Vec::new();
-    let mut taken: Vec<crate::tokens::Held> = Vec::new();
+    let mut answers: Vec<(usize, Option<crate::asking::token_requests::Held>)> = Vec::new();
+    let mut taken: Vec<crate::asking::token_requests::Held> = Vec::new();
     for (index, handed) in carried {
         let held = answering(check, handed, &taken)?;
         if let Some(held) = &held {
@@ -39,14 +40,14 @@ pub(crate) fn path(check: &mut Checker<'_>, node: Node, head: usize) -> Stopping
         }
         answers.push((index, held));
     }
-    let parts: Vec<(usize, u32, Option<LogStart>)> = check.state.heads[head]
+    let parts: Vec<(usize, u32, Option<LogStart>)> = check.heads[head]
         .parts
         .iter()
         .map(|part| (part.carried, part.argument, part.log))
         .collect();
     let mut values = Vec::with_capacity(parts.len());
     let mut types = Vec::with_capacity(parts.len());
-    let mut casts: Vec<(usize, Vec<crate::walk::casts::Along>)> = Vec::new();
+    let mut casts: Vec<(usize, Vec<crate::asking::heads::Along>)> = Vec::new();
     for (carried, argument, log) in parts {
         let held = answers
             .iter()
@@ -73,7 +74,6 @@ pub(crate) fn path(check: &mut Checker<'_>, node: Node, head: usize) -> Stopping
             (at, _) => at.map(|(value, _)| value),
         });
     }
-    let paths = &mut check.state.heads[head].paths;
     let answers = answers
         .into_iter()
         .filter_map(|(index, held)| {
@@ -86,25 +86,28 @@ pub(crate) fn path(check: &mut Checker<'_>, node: Node, head: usize) -> Stopping
             Some((index, held, steps))
         })
         .collect();
-    paths.push(Path {
+    let path = Path {
         at: None,
         answers,
         values,
         types,
-    });
-    Ok(paths.len() - 1)
+    };
+    Ok(check.heads.change(head, |at| {
+        at.paths.push(path);
+        (at.paths.len() - 1, crate::asking::heads::Change::PathPushed)
+    }))
 }
 
 /// Decides the head once the body is walked, solves its parts, and wakes
 /// the calls that wait on it.
-pub(crate) fn decide(check: &mut Checker<'_>, head: usize) -> Stopping<()> {
+pub(crate) fn decide(check: &mut Walking<'_>, head: usize) -> Stopping<()> {
     if !waits(check, head) {
         return Ok(());
     }
-    let count = check.state.heads[head].parts.len();
+    let count = check.heads[head].parts.len();
     let mut choices: Vec<Choice> = (0..count)
         .map(|part| {
-            let unknown = check.state.heads[head].parts[part].unknown;
+            let unknown = check.heads[head].parts[part].unknown;
             match check.writer().solution(unknown).is_some() {
                 true => Choice::Fixed,
                 false => Choice::Kept,
@@ -130,8 +133,13 @@ pub(crate) fn decide(check: &mut Checker<'_>, head: usize) -> Stopping<()> {
         return Err(luminus_rules::Wrong::Malformed.into());
     }
     opens(check, head)?;
-    check.state.heads[head].decided = Some(choices);
-    crate::asking::woken::part_ends(check, woken)?;
+    check.heads.change(head, |at| {
+        (
+            (),
+            crate::asking::heads::Change::Decided(at.decided.replace(choices)),
+        )
+    });
+    crate::walk::steps::part_ends(check, woken)?;
     Ok(())
 }
 
@@ -141,11 +149,11 @@ pub(crate) fn decide(check: &mut Checker<'_>, head: usize) -> Stopping<()> {
 /// wait keeps what it reads, and the head is decided over the paths
 /// walked so far. A call walked before that gives a part another value
 /// does not fit its join point, LUS2001 at that call.
-pub(crate) fn decided_where_read(check: &mut Checker<'_>, head: usize) -> Stopping<()> {
+pub(crate) fn decided_where_read(check: &mut Walking<'_>, head: usize) -> Stopping<()> {
     if !waits(check, head) {
         return Ok(());
     }
-    let parts: Vec<Unknown> = check.state.heads[head]
+    let parts: Vec<Unknown> = check.heads[head]
         .parts
         .iter()
         .map(|part| part.unknown)
@@ -159,16 +167,16 @@ pub(crate) fn decided_where_read(check: &mut Checker<'_>, head: usize) -> Stoppi
 /// The parts that fail at some call with every part solved to its
 /// candidate, in an attempt given up.
 pub(crate) fn failing(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     head: usize,
     choices: &[Choice],
 ) -> Stopping<Vec<usize>> {
     use crate::state::checker::Tried;
     let tried = crate::state::checker::attempt(check, |check| {
         let mut failing = applied(check, head, choices)?;
-        let paths = check.state.heads[head].paths.len();
+        let paths = check.heads[head].paths.len();
         for path in 0..paths {
-            let Some(at) = check.state.heads[head].paths[path].at else {
+            let Some(at) = check.heads[head].paths[path].at else {
                 continue;
             };
             let failed =
@@ -198,19 +206,19 @@ pub(crate) fn failing(
 
 /// Whether a part's value at a call is what its candidate is there.
 pub(crate) fn holds(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     head: usize,
     (path, part): (usize, usize),
     choice: Choice,
 ) -> Stopping<bool> {
     let (Some(value), Some(there)) = (
-        check.state.heads[head].paths[path].values[part],
-        check.state.heads[head].paths[path].types[part],
+        check.heads[head].paths[path].values[part],
+        check.heads[head].paths[path].types[part],
     ) else {
         return Ok(false);
     };
     let (node, entry, type_) = {
-        let at = &check.state.heads[head];
+        let at = &check.heads[head];
         (at.node, at.parts[part].entry, at.parts[part].type_)
     };
     // Where the type of its place at the call is not the candidate's, an
@@ -224,7 +232,7 @@ pub(crate) fn holds(
     let asked = match choice {
         Choice::Kept => crate::walk::writes::telescoped(check, entry)?,
         Choice::Follows(at) => {
-            let (name, _, view) = check.state.heads[head].parts[part].follows[at];
+            let (name, _, view) = check.heads[head].parts[part].follows[at];
             let current = crate::walk::writes::current(check, name)?;
             let current = check.value(&current)?;
             match view {

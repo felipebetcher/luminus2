@@ -8,7 +8,8 @@
 //! Time: one abstraction of the type expected for each motive, and one
 //! exclusion for each constructor with a branch of its own.
 
-use crate::state::checker::{Checker, Stop, Stopping, Tried, node as at_node};
+use crate::state::checker::{Stop, Stopping, Tried, node as at_node};
+use crate::tokens::layer::Tokens;
 use luminus_diagnostics::{Code, Message};
 use luminus_rules::{
     BinderPart, DefaultPart, Equation, Exclusion, Expected, Hypothesis, Motive, Stated, Typed,
@@ -21,7 +22,7 @@ use luminus_syntax::Node;
 /// Refinement): a scrutinee that is no variable, which no refinement
 /// reaches. One whose type has one value, a proof or a token, is every
 /// value of its type: nothing of the type expected is read as it.
-pub(crate) fn abstracts(check: &mut Checker<'_>, value: Value, type_: Value) -> Stopping<bool> {
+pub(crate) fn abstracts(check: &mut Tokens<'_>, value: Value, type_: Value) -> Stopping<bool> {
     Ok(!matches!(check.weak_head(value)?, Value::Local(_))
         && !check.one_value_type(type_)?
         && matches!(check.one_value(type_), Ok(None)))
@@ -35,7 +36,7 @@ pub(crate) fn abstracts(check: &mut Checker<'_>, value: Value, type_: Value) -> 
 /// on an address that waits (`tokens/cases.rs`) take it so. O(the type
 /// expected), and one typing of the family.
 pub(crate) fn motive_read_off(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     expected: Expected,
     value: Value,
     inside: luminus_rules::Environment,
@@ -60,7 +61,7 @@ pub(crate) fn motive_read_off(
 /// abstracted, where it types: a family under the variable of the rule.
 /// None where it does not, and what typing it did is given up.
 pub(crate) fn family_motive(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     family: luminus_rules::terms::Term,
     inside: luminus_rules::Environment,
 ) -> Stopping<Option<Motive>> {
@@ -77,11 +78,7 @@ pub(crate) fn family_motive(
 }
 
 /// The `Equal` in scope at the type and the two sides of an equation.
-pub(crate) fn equal_of(
-    check: &mut Checker<'_>,
-    node: Node,
-    equation: &Equation,
-) -> Stopping<Value> {
+pub(crate) fn equal_of(check: &mut Tokens<'_>, node: Node, equation: &Equation) -> Stopping<Value> {
     let sides = [equation.left_type, equation.left, equation.right];
     crate::asking::library::equal_of_role(check, at_node(node), sides)
 }
@@ -92,7 +89,7 @@ pub(crate) fn equal_of(
 /// value: the names the branch binds are not open in the builder yet, and
 /// `hypothesis_type` writes it once they are.
 pub(crate) fn stated(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     node: Node,
     hypothesis: &Hypothesis<'_>,
 ) -> Stopping<Option<Value>> {
@@ -120,7 +117,7 @@ pub(crate) fn stated(
 /// parameters of the type of the scrutinee (`language/syntax.md`, The
 /// hypotheses of a branch). O(the fields).
 pub(crate) fn excluded(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     node: Node,
     exclusion: &Exclusion,
 ) -> Stopping<Value> {
@@ -187,7 +184,7 @@ pub(crate) fn excluded(
 /// indices the constructor gives and of its value at `fields`. O(the
 /// indices).
 pub(crate) fn indexed_sides(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     exclusion: &Exclusion,
     family: luminus_rules::Telescope,
     indices: Vec<Value>,
@@ -239,7 +236,7 @@ pub(crate) fn indexed_sides(
 }
 
 /// The known `Empty`, mentioned.
-pub(crate) fn empty(check: &mut Checker<'_>, node: Node) -> Stopping<Typed> {
+pub(crate) fn empty(check: &mut Tokens<'_>, node: Node) -> Stopping<Typed> {
     let empty = crate::state::roles::role_mention(check, luminus_names::role_table::Role::Empty)?;
     empty.ok_or_else(|| {
         check.state.error_found_by(

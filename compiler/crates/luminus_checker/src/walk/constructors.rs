@@ -7,28 +7,27 @@
 //!
 //! Time: O(the fields and the parameters of the type).
 
-use luminus_diagnostics::{Code, Message, Value as Named};
-
-use luminus_rules::terms::{Class, Target};
-use luminus_rules::{Expected, Fresh, Shape, Typed, Value};
-use luminus_syntax::{Children, Node, Token};
+use luminus_rules::terms::Class;
+use luminus_rules::{Expected, Fresh, Typed, Value};
+use luminus_syntax::{Children, Node};
 
 use crate::asking::operands::Operand;
-use crate::report::blame::text;
-use crate::state::checker::{Checker, Stop, Stopping, address, node as at_node};
+use crate::state::checker::{Stop, Stopping, node as at_node};
+use crate::state::layer::Layer;
+use crate::tokens::called::entries_left_out;
+use crate::tokens::called::{Constructing, Which, constructing};
+use crate::tokens::checked::Answer;
 use crate::tokens::checked::{checked, stand_at};
-use crate::tokens::in_front::alone;
-use crate::walk::call::{Answer, Entries, One, argument, read_entries};
-use crate::walk::expression::{builds, call_with, left_out_of};
-use crate::walk::statements::no_value;
+use crate::walk::call::{Entries, One, argument, read_entries};
+use crate::walk::expression::{builds, call_with};
+use crate::walk::layer::Walking;
 use luminus_names::marks::marking;
-use luminus_names::names::Constructor;
 
 /// The type a constructor is asked of, where a former stands before the
 /// dot: the former as applied, or with every parameter left out, each
 /// found as a binder a call leaves out is.
 pub(crate) fn former_applied<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Walking<'s>,
     former: Node,
     typed: Typed,
 ) -> Stopping<Expected> {
@@ -60,7 +59,7 @@ pub(crate) fn former_applied<'s>(
 /// the type are those the type expected gives, and the entries are the
 /// fields.
 pub(crate) fn construct<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Walking<'s>,
     node: Node,
     expected: Expected,
     name: Which,
@@ -68,7 +67,7 @@ pub(crate) fn construct<'s>(
 ) -> Stopping<Typed> {
     // A some-type is the one tuple type a constructor goes through.
     if let Some(count) = crate::tokens::pieces::fields(check, expected.type_())? {
-        return crate::walk::some::through(check, node, expected, count, |check, asked| {
+        return crate::tokens::called::through(check, node, expected, count, |check, asked| {
             check.nested(|check| construct(check, node, asked, name, entries))
         });
     }
@@ -109,7 +108,7 @@ pub(crate) fn construct<'s>(
     let subject = check.subject();
     let count_all = signs.len();
     let mut left_out = vec![parameters.is_none(); count.min(count_all)];
-    left_out.extend(left_out_of(check, &fields));
+    left_out.extend(entries_left_out(check, &fields));
     let last = crate::tokens::given_last(check, &telescope, &left_out)?;
     let step = check.call(Fresh::NEW, head, &subject, count_all)?;
     let built = crate::tokens::checked::driven(check, last, step, |check, parameter| {
@@ -140,11 +139,11 @@ pub(crate) fn construct<'s>(
 /// literal of a `type` whose values are written with a number stands
 /// for, as a negative number at the `Integer`.
 pub(crate) fn construct_numbered(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     node: Node,
     expected: Expected,
     number: u32,
-    field: impl FnOnce(&mut Checker<'_>, Expected) -> Stopping<Typed>,
+    field: impl FnOnce(&mut Walking<'_>, Expected) -> Stopping<Typed>,
 ) -> Stopping<Typed> {
     let Constructing {
         head,
@@ -189,32 +188,11 @@ pub(crate) fn construct_numbered(
     checked(check, node, built, expected)
 }
 
-/// Which constructor of the type expected a value is written with.
-#[derive(Clone, Copy)]
-pub(crate) enum Which {
-    /// The one of that name, or the one with no name.
-    Name(Option<Token>),
-    /// The only one the type has: what a block with no value gives.
-    Only,
-    /// The one of that number: what a literal of the type stands for.
-    Numbered(u32),
-}
-
-/// The constructor a value is written with, found in the type expected.
-struct Constructing {
-    /// The mention of the constructor.
-    head: Typed,
-    /// How many of its binders are parameters of the type.
-    count: usize,
-    /// The arguments of the type expected, which give those parameters.
-    parameters: Option<luminus_rules::Arguments>,
-}
-
 /// A record of a type from its fields, each a part walked apart: the
 /// tuple, or the one constructor of the `type` at the parameters the type
 /// gives, checked in one go (`walk/records.rs`).
 pub(crate) fn record_of(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     node: Node,
     type_: Value,
     parts: Vec<Operand>,
@@ -254,139 +232,8 @@ pub(crate) fn record_of(
     checked(check, node, built, expected)
 }
 
-/// Finds the constructor of a name among those of the type expected. It
-/// stands apart from `construct`, which nests once for each level of a
-/// value written with constructors, so that the frame of that walk holds
-/// none of this.
-#[inline(never)]
-fn constructing(
-    check: &mut Checker<'_>,
-    node: Node,
-    expected: Value,
-    which: Which,
-) -> Stopping<Constructing> {
-    let statement = check.state.statement;
-    let written = match which {
-        Which::Name(name) => name.map(|name| statement.token_text(name)),
-        Which::Only | Which::Numbered(_) => None,
-    };
-    let weak = check.weak_head(expected)?;
-    let (shape, _) = check.shape(weak)?;
-    let (mentioned, parameters) = match shape {
-        Shape::Rigid(mentioned, parameters) => (mentioned, parameters),
-        Shape::Unknown { .. } => {
-            return Err(check.state.error(
-                Code::ConstructorWithoutType,
-                at_node(node),
-                Message::new(""),
-            ));
-        }
-        _ => return Err(unknown_constructor(check, node, written, &[], expected)),
-    };
-    let Some(constructors) = check
-        .state
-        .constructors(mentioned.block, mentioned.member)
-        .map(<[Constructor]>::to_vec)
-    else {
-        // A declared former: no constructor, and no value of every
-        // entry left out.
-        return Err(match which {
-            Which::Only => no_value(check, node),
-            Which::Name(_) | Which::Numbered(_) => {
-                unknown_constructor(check, node, written, &[], expected)
-            }
-        });
-    };
-    let number = match which {
-        Which::Name(_) => constructors
-            .iter()
-            .position(|constructor| constructor.name.as_deref() == written),
-        Which::Only => alone(check, weak)?.map(|number| number as usize),
-        Which::Numbered(number) => {
-            Some(number as usize).filter(|number| *number < constructors.len())
-        }
-    };
-    let Some(number) = number else {
-        return Err(match which {
-            Which::Name(_) | Which::Numbered(_) => {
-                unknown_constructor(check, node, written, &constructors, expected)
-            }
-            Which::Only => no_value(check, node),
-        });
-    };
-    let constructor = &constructors[number];
-    check
-        .state
-        .may_write(address(mentioned.block), constructor, at_node(node))?;
-    // The parameters of the type come from the type expected; its
-    // indices are what the constructor gives.
-    let count = check
-        .fields_at(expected, number as u32)?
-        .map_or(0, |telescope| telescope.given() as usize);
-
-    let target = match mentioned.block {
-        None => Target::Own(constructor.member),
-        Some(block) => check.rules.import(block, constructor.member),
-    };
-    let head = check.mention(Fresh::NEW, target)?;
-    Ok(Constructing {
-        head,
-        count,
-        parameters,
-    })
-}
-
-pub(crate) fn unknown_constructor(
-    check: &mut Checker<'_>,
-    node: Node,
-    written: Option<&str>,
-    constructors: &[Constructor],
-    type_: Value,
-) -> Stop {
-    let type_text = crate::report::printer::printed(check, type_);
-    unknown_constructor_of(check, node, written, constructors, type_text)
-}
-
-/// LUS2024 with the type expected already written.
-pub(crate) fn unknown_constructor_of(
-    check: &mut Checker<'_>,
-    node: Node,
-    written: Option<&str>,
-    constructors: &[Constructor],
-    type_text: String,
-) -> Stop {
-    let known: Vec<Named> = constructors
-        .iter()
-        .map(|constructor| match &constructor.name {
-            Some(name) => text(&format!(".{name}")),
-            None => text(&format!("the constructor of `{type_text}`")),
-        })
-        .collect();
-    let message = match (written, known.is_empty()) {
-        (_, true) => Message::new(
-            "the type expected here, `{type}`, has no constructor to build its value with: \
-             it is no `type` known here, or a `type` of no constructor",
-        ),
-        (Some(_), false) => Message::new(
-            "`{type}` has no constructor `.{name}`; its constructors are {constructors}",
-        ),
-        (None, false) => Message::new(
-            "`{type}` has no constructor with no name; its constructors are {constructors}",
-        ),
-    };
-    check.state.error_found_by(
-        Code::UnknownConstructor,
-        "syntax.md#application",
-        at_node(node),
-        message
-            .with("type", text(&type_text))
-            .with("name", text(written.unwrap_or("")))
-            .with("constructors", Named::List(known)),
-    )
-}
-
 /// The mark, whether it is `constant`, and the type of a type written
 /// at the head of a binder or of a statement (`luminus_names`, `marks.rs`).
-pub(crate) fn marked_type(check: &Checker<'_>, declared_type: Node) -> (Option<Class>, bool, Node) {
-    marking(check.state.statement, declared_type).of_binder(declared_type)
+pub(crate) fn marked_type(check: &Walking<'_>, declared_type: Node) -> (Option<Class>, bool, Node) {
+    marking(check.state.statement(), declared_type).of_binder(declared_type)
 }

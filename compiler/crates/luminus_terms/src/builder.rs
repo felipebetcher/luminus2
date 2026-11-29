@@ -212,6 +212,25 @@ impl<'s> TermBuilder<'s> {
         member
     }
 
+    /// How many members the block has, declared or reserved: a mark for
+    /// `forget_reserved_since`. O(1).
+    #[must_use]
+    pub fn members_made(&self) -> usize {
+        self.store.members.len()
+    }
+
+    /// Forgets the members reserved since `made` (`members_made`) that
+    /// no rule declared, last first, as an attempt that reserved them is
+    /// given up: none is left for the block to freeze without. A member
+    /// declared since stays, with those before it. O(those forgotten).
+    pub fn forget_reserved_since(&mut self, made: usize) {
+        while self.store.members.len() > made
+            && self.store.members.last().is_some_and(Option::is_none)
+        {
+            self.store.members.pop();
+        }
+    }
+
     /// What a mention of a member of another block names.
     pub fn import(&mut self, block: &'s Arc<Block>, member: Member) -> Target {
         let key = (Arc::as_ptr(block) as usize, member);

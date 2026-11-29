@@ -43,41 +43,18 @@
 //! reached so far through the environment); the tuple once, O(the
 //! tokens). Space: one entry of the log for each use.
 
+use crate::tokens::in_front::EnvironmentInWork;
 use luminus_rules::terms::{Class, Read as _, Unknown};
 use luminus_rules::{BinderPart, DefaultPart, Held as Holding, Local, Typed, Value};
 
-use crate::state::checker::{Checker, Stop, Stopping};
+use crate::state::checker::{Stop, Stopping};
 use crate::tokens::in_front::{in_force, through};
-
-/// A lambda whose environment is in work: its node, the binder its body
-/// reads the tokens of the scope around through, the unknown that binder
-/// is of, how many lambdas were open in its body, where its reaches
-/// begin in the log, and whether its type is solved.
-pub(crate) struct EnvironmentInWork {
-    pub(crate) node: luminus_syntax::Node,
-    pub(crate) binder: Local,
-    pub(crate) kept: Unknown,
-    pub(crate) lambdas: usize,
-    pub(crate) first: usize,
-    pub(crate) closed: bool,
-}
-
-/// A token of the scope around read through an environment: the
-/// unknown of the environment, the token, its type, and the name
-/// reserved for it with the place of that name in the scope.
-#[derive(Clone)]
-pub(crate) struct Reached {
-    pub(crate) kept: Unknown,
-    pub(crate) local: Local,
-    pub(crate) path: Vec<u32>,
-    pub(crate) type_: Value,
-    pub(crate) reserved: Option<(Local, usize)>,
-}
+use crate::walk::layer::Walking;
 
 /// The binder of a lambda that is its environment, where the type expected
 /// has one: the first binder whose type is an unknown of a `tracked` sort.
 pub(crate) fn binder(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     telescope: &luminus_rules::Telescope,
 ) -> Stopping<Option<(usize, Unknown)>> {
     let Some((position, unknown)) = check.open_binder(telescope)? else {
@@ -95,14 +72,14 @@ pub(crate) fn binder(
 
 /// Opens the environment of a lambda whose body is walked next.
 pub(crate) fn begins(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     node: luminus_syntax::Node,
     binder: Local,
     kept: Unknown,
 ) {
-    let first = check.state.logs.environments.len();
+    let first = check.below.logs.environments.len();
     let lambdas = check.lambdas_open();
-    check.state.context.push(EnvironmentInWork {
+    check.state.context_mut().push(EnvironmentInWork {
         node,
         binder,
         kept,
@@ -114,15 +91,15 @@ pub(crate) fn begins(
 
 /// Closes the environment of the lambda whose body ended, where its type
 /// is not solved yet.
-pub(crate) fn ends(check: &mut Checker<'_>) -> Stopping<()> {
+pub(crate) fn ends(check: &mut Walking<'_>) -> Stopping<()> {
     let closed = closes(check);
-    check.state.context.pop::<EnvironmentInWork>();
+    check.state.context_mut().pop::<EnvironmentInWork>()?;
     closed
 }
 
 /// A name of the scope around the innermost lambda, read where it is
 /// written: through the environment where it is a token.
-pub(crate) fn named(check: &mut Checker<'_>, local: Local) -> Stopping<Option<Typed>> {
+pub(crate) fn named(check: &mut Walking<'_>, local: Local) -> Stopping<Option<Typed>> {
     if in_force(check).is_none() || !check.made_outside_lambda(local) {
         return Ok(None);
     }
@@ -137,19 +114,26 @@ pub(crate) fn named(check: &mut Checker<'_>, local: Local) -> Stopping<Option<Ty
 /// before the end meets the result: its type is solved to the tuple of
 /// the tokens reached, in the order of their first use, each field found
 /// where it is left out. Nothing where it is closed already.
-pub(crate) fn closes(check: &mut Checker<'_>) -> Stopping<()> {
+pub(crate) fn closes(check: &mut Walking<'_>) -> Stopping<()> {
     let Some(at) = in_force(check) else {
         return Ok(());
     };
     let (kept, first) = {
-        let in_work = check.state.context.get_mut::<EnvironmentInWork>(at);
-        in_work.closed = true;
-        (in_work.kept, in_work.first)
+        check
+            .state
+            .context_mut()
+            .change::<EnvironmentInWork, _>(at, |in_work| {
+                let before = std::mem::replace(&mut in_work.closed, true);
+                (
+                    (in_work.kept, in_work.first),
+                    Box::new(move |in_work| in_work.closed = before),
+                )
+            })
     };
     let mut fields: Vec<(Option<String>, Value)> = Vec::new();
     let mut seen: Vec<(Local, Vec<u32>)> = Vec::new();
-    for at in first..check.state.logs.environments.len() {
-        let reached = check.state.logs.environments[at].clone();
+    for at in first..check.below.logs.environments.len() {
+        let reached = check.below.logs.environments[at].clone();
         if reached.kept != kept
             || seen
                 .iter()
@@ -197,7 +181,7 @@ pub(crate) fn closes(check: &mut Checker<'_>) -> Stopping<()> {
             crate::asking::unify::fits_or_waits(check, value, solved).map_err(Stop::from)
         }
         None => match check.solve_to(kept, value, None)? {
-            Ok(()) => crate::asking::woken::drain(check),
+            Ok(()) => crate::walk::steps::drain(check),
             Err(_) => Err(luminus_rules::Wrong::Malformed.into()),
         },
     }

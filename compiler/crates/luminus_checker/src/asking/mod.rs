@@ -12,6 +12,7 @@ pub(crate) mod crossing;
 pub(crate) mod function_drivers;
 pub(crate) mod heads;
 pub(crate) mod instances;
+pub(crate) mod layer;
 pub(crate) mod library;
 pub(crate) mod log_entries;
 pub(crate) mod operands;

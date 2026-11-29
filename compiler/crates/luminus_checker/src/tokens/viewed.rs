@@ -21,13 +21,14 @@
 
 use super::*;
 use crate::asking::addresses::{Address, Step};
+use crate::tokens::layer::Tokens;
 use luminus_rules::ViewedPart;
 
 /// An access to a cell of a some-type taken at the view `view` of its
 /// address: an empty cell at any values, a full one only at the values
 /// its content packs. None where the access is neither.
 pub(super) fn into_view(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     node: Node,
     held: &Held,
     view: Value,
@@ -66,7 +67,7 @@ pub(super) fn into_view(
 /// token at a view of it, where one is in scope: its content the values
 /// of the view packed with the value, or empty. None where none is.
 pub(super) fn viewed_back(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     node: Node,
     target: &Address,
 ) -> Stopping<Option<Held>> {
@@ -143,7 +144,7 @@ pub(super) fn viewed_back(
 /// The move of a view, `into` it or back, of the token `held`, giving
 /// the access `stated`, written in front of the statement in work.
 fn moved(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     node: Node,
     held: &Held,
     stated: Value,

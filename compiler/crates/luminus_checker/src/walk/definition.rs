@@ -70,11 +70,13 @@ use crate::report::blame::blame;
 use crate::state::checker::{
     Checker, CheckerState, Own, Stop, Stopping, Written, node as at_node, token as at_token,
 };
+use crate::state::layer::Layer;
 use crate::state::resolve::{no_field, stands_for};
 use crate::state::roles::own;
 use crate::walk::ends::finish;
 use crate::walk::expression::{check_against, infer, not_built};
 use crate::walk::functions::function;
+use crate::walk::layer::Walking;
 use crate::walk::signatures::{as_written, binders_to};
 use luminus_names::blocks::BlockSource;
 use luminus_names::marks::{Marking, marking};
@@ -83,7 +85,7 @@ use luminus_names::names::{
     Program, Standing, Stands,
 };
 use luminus_names::role_table::Role;
-use luminus_structures::{Map, Set};
+use luminus_structures::{Map, Set, TrailedMap};
 
 /// The end of a statement of the block: the rules end it with the bodies
 /// it wrote (`Check::statement_ends`), or as failed; what the count of
@@ -91,7 +93,7 @@ use luminus_structures::{Map, Set};
 /// roles it owes are stated. An error said is what keeps the block from
 /// standing (`check_block`).
 pub(crate) fn statement_ends(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     outcome: Stopping<()>,
     diagnostics: usize,
     declared: usize,
@@ -102,7 +104,7 @@ pub(crate) fn statement_ends(
     if outcome.is_ok() {
         crate::walk::root_module::defined(check);
     }
-    let bodies = check.state.logs.bodies.take();
+    let bodies = check.logs.bodies.take();
     let ended = match outcome {
         Ok(()) => check.rules.statement_ends(&bodies).map_err(Stop::from),
         Err(stop) => Err(stop),
@@ -110,24 +112,24 @@ pub(crate) fn statement_ends(
     let ended = match ended {
         Ok(ended) => ended,
         Err(stop) => {
-            check.state.logs.known_owed.clear();
+            check.logs.known_owed.clear();
             let stop = match check.rules.statement_fails() {
                 Ok(()) => stop,
                 Err(wrong) => Stop::from(wrong),
             };
-            let root = check.state.statement.root();
+            let root = check.state.statement().root();
             blame(check, stop, at_node(root));
             debug_assert!(
-                check.state.logs.diagnostics.len() > diagnostics
-                    || check.state.of_statement.mentions_untyped.is_some(),
+                check.state.logs().diagnostics.len() > diagnostics
+                    || check.state.of_statement().mentions_untyped().is_some(),
                 "a statement that fails says why"
             );
             return;
         }
     };
-    let root = check.state.statement.root();
+    let root = check.state.statement().root();
     crate::report::usage::said(check, ended.faults, at_node(root));
-    let cycles = &mut check.state.cycles;
+    let cycles = check.state.cycles_mut();
     for (member, place) in ended.not_ending {
         cycles.not_ending.entry(member).or_default().push(place);
     }
@@ -141,13 +143,13 @@ pub(crate) fn statement_ends(
             Vec::new()
         }
     };
-    check.state.logs.reasons.extend(ended.reasons);
+    check.state.logs_mut().reasons.extend(ended.reasons);
     let written: Vec<Member> = bodies.iter().map(|(member, _)| *member).collect();
     // Each cycle of calls that is whole now is closed.
     crate::state::termination::bodies_written(check, &written, mentions);
     // A definition the rules know is checked by its body, which
     // unfolds once its cycle is closed.
-    for (role, member) in check.state.logs.known_owed.take() {
+    for (role, member) in check.logs.known_owed.take() {
         let _ = state_role(check, Some(role), Some(member));
     }
 }
@@ -170,24 +172,20 @@ pub fn check_block<'s>(
     let first = statements[source.statements[0] as usize];
     // The levels of the block are what its rules ask of them.
     let ranks = luminus_levels::LeastRanks::new(limits.steps);
-    let mut check = Checker {
-        rules: Check::new(region, limits, ranks),
-        state: CheckerState::new(
-            (statements, first),
-            (names, program),
-            admissions,
-            crate::state::checker::Lent {
-                take_up_walk: crate::walk::steps::take_up_woken,
-                stages_again: crate::tokens::stages::woken,
-                left_out: |check, node, expected| {
-                    crate::walk::statements::block_value(check, node, None, Some(expected))
-                },
-                meets: crate::walk::expression::met,
-                call_written: crate::walk::expression::call_written,
-                decided: &crate::search::deciders::DECIDED,
-            },
-        ),
-    };
+    let mut check = Walking::new(
+        crate::tokens::layer::Tokens::new(crate::search::layer::Searching::new(
+            crate::asking::layer::Asking::new(Checker {
+                rules: Check::new(region, limits, ranks),
+                state: CheckerState::new(
+                    first,
+                    (names, program),
+                    admissions,
+                    &crate::search::deciders::DECIDED,
+                ),
+            }),
+        )),
+        statements,
+    );
     // The rules of the lemmas of the blocks of the file before this one,
     // and of the modules below that state one.
     check.rules_in_force(names.rules_in_force(program));
@@ -196,15 +194,15 @@ pub fn check_block<'s>(
     check.rows_in_force(names.rows_in_force(program));
     let mut exports = Vec::new();
     for &index in &source.statements {
-        crate::state::checker::start(&mut check, statements[index as usize], index);
+        check.start(statements[index as usize], index);
         // No reading is open between two top-level statements.
         check.forget_met();
         // Each statement spends within the budgets of the run, and its
         // `budget(n)` raises them from the attribute on.
-        let run = check.state.admissions.limits();
+        let run = check.state.admissions().limits();
         check.within(run);
-        let diagnostics = check.state.logs.diagnostics.len();
-        let declared = check.state.places.len();
+        let diagnostics = check.state.logs().diagnostics.len();
+        let declared = check.state.places().len();
         let outcome = statement(&mut check, &mut exports);
         statement_ends(&mut check, outcome, diagnostics, declared);
         // A definition alone in its cycle with no list is walked again,
@@ -220,31 +218,34 @@ pub fn check_block<'s>(
     crate::state::roles::rows_told(&mut check);
     // A message names a number operation by its operator once read,
     // which reads the roles of the run: read here, as the check ends.
-    crate::report::printer::read_number_operations(&mut check);
-    let Checker {
-        rules: block_check,
-        state,
-    } = check;
+    crate::walk::operators::read_number_operations(&mut check);
+    let (
+        Checker {
+            rules: block_check,
+            state,
+        },
+        mut walked,
+    ) = check.into_parts();
     let mut ended = Checker {
         rules: block_check.block_ends(),
         state,
     };
-    block_end_said(&mut ended, statements);
+    block_end_said(&mut ended, &mut walked, statements);
     // A block that said an error does not stand, whichever stage said it,
     // and one that mentions a name with no type: what mentions it rests
     // on that.
     let said = ended
         .state
-        .logs
+        .logs()
         .diagnostics
         .iter()
         .any(|diagnostic| diagnostic.code.severity() == luminus_diagnostics::Severity::Error);
-    let given_up = said || !ended.state.logs.not_checked.is_empty();
+    let given_up = said || !walked.logs.not_checked.is_empty();
+    let shapes = std::mem::take(&mut walked.shapes);
     let sites_made = luminus_rules::Reads::sites_made(&ended.rules).to_vec();
     // Each `type` that nothing binds, with its constructors, is set apart
     // in a block of its own where it mentions no other member, and is
     // that shape's block of the run (`Check::shape_apart`).
-    let shapes = std::mem::take(&mut ended.state.shapes);
     let Checker {
         rules: judged,
         state,
@@ -252,7 +253,7 @@ pub fn check_block<'s>(
     let mut run = state;
     let (frozen, region) = match given_up {
         true => judged.give_up(&shapes),
-        false => judged.admit(run.admissions, &shapes),
+        false => judged.admit(run.admissions(), &shapes),
     };
     let set_apart: Vec<(Arc<Block>, Vec<Member>)> = frozen
         .as_ref()
@@ -261,18 +262,19 @@ pub fn check_block<'s>(
         .into_iter()
         .map(|at| (Arc::clone(&shapes[at].1), shapes[at].0.clone()))
         .collect();
+    let mut run = run.into_ended();
     // A block of no member is none.
     let frozen = (!run.places.is_empty()).then_some(frozen);
     let roles_read = std::mem::take(&mut run.roles_read);
-    let roles = std::mem::take(&mut run.roles_in_work);
-    let instances = std::mem::take(&mut run.instances_in_work);
+    let roles = std::mem::take(&mut run.roles);
+    let instances = std::mem::take(&mut run.instances);
     let instances_failed = std::mem::take(&mut run.instances_failed)
         .into_iter()
         .map(|(name, statement)| (name.to_owned(), statement))
         .collect();
     // A row of a `match` reached on several paths is walked on each, and
     // says there what it says once.
-    let mut diagnostics = run.logs.diagnostics.into_vec();
+    let mut diagnostics = std::mem::take(&mut run.logs.diagnostics).into_vec();
     let mut said = Set::default();
     diagnostics.retain(|diagnostic| said.insert((diagnostic.code, diagnostic.place)));
     let mut rules = Vec::new();
@@ -321,22 +323,22 @@ pub fn check_block<'s>(
             if whole {
                 // The rules of the lemmas of the block before each, beside
                 // those of the file.
-                let mut in_block = names.rules.clone();
+                let mut in_block = names.rules().clone();
                 for member in block.members() {
                     if !Rule::is_stated(&block, member) {
                         continue;
                     }
-                    let own = names.order.len() as u32;
+                    let own = names.order().len() as u32;
                     // A definition stands above those of the modules
                     // before its own in the order of the modules, then
                     // above those of the blocks before its own.
-                    let header = &names.header;
+                    let header = &names.header();
                     let own_module = (header.height, Arc::<str>::from(header.name.as_str()));
                     let precedence = |of: &Arc<Block>, member: Member| {
                         let address = Arc::as_ptr(of) as usize;
                         let (module, place) = if Arc::ptr_eq(of, &block) {
                             (own_module.clone(), own)
-                        } else if let Some(place) = names.order.get(&address) {
+                        } else if let Some(place) = names.order().get(&address) {
                             (own_module.clone(), *place)
                         } else {
                             let home = program.home(address);
@@ -346,7 +348,7 @@ pub fn check_block<'s>(
                             });
                             (
                                 module,
-                                home.and_then(|module| module.names.order.get(&address))
+                                home.and_then(|module| module.names().order().get(&address))
                                     .copied()
                                     .unwrap_or(0),
                             )
@@ -456,7 +458,7 @@ pub fn check_block<'s>(
         shapes: set_apart.into_iter().map(|(block, _)| block).collect(),
         places: run.places,
         diagnostics,
-        not_checked: run.logs.not_checked.into_vec(),
+        not_checked: walked.logs.not_checked.into_vec(),
         symbols: run
             .logs
             .symbols
@@ -563,7 +565,7 @@ fn no_rule(names: &Names, refused: &RuleRefused, place: Place) -> Diagnostic<Pla
                                    the rules, so reading it might not end"
             .to_owned(),
         RuleRefused::Overlaps(block, member) => {
-            let other = names.entries.iter().find(|(_, named)| {
+            let other = names.entries().iter().find(|(_, named)| {
                 matches!(&named.stands, Stands::Member(of, at) if Arc::ptr_eq(of, block) && at == member)
             });
             let name = other.map_or("itself", |(name, _)| name.as_str());
@@ -628,7 +630,7 @@ pub(crate) fn admission_refused(
         Wrong::Bound(budget) => Diagnostic::new(
             Code::BudgetPassed,
             place,
-            crate::state::checker::passed("the kernel", budget),
+            crate::state::checker::passed("the admission of the block", budget),
         )
         .found_by("errors.md#limits"),
         Wrong::InstanceGrows(at) => Diagnostic::new(
@@ -642,7 +644,7 @@ pub(crate) fn admission_refused(
         reason => Diagnostic::new(
             Code::AdmissionRefuses,
             place,
-            Message::new("the kernel says: {reason}")
+            Message::new("the rules do not admit the block where it ends: {reason}")
                 .with("reason", Named::Text(format!("{reason:?}"))),
         )
         .found_by("README.md#what-is-trusted"),
@@ -653,7 +655,7 @@ pub(crate) fn admission_refused(
 /// where the type takes or gives a value used once, and none where the
 /// type is of an erased function, which runs nothing. Any other member is
 /// decided when the block ends.
-pub(crate) fn decide_by_type(check: &mut Checker<'_>, member: Member, type_: Value) {
+pub(crate) fn decide_by_type(check: &mut Walking<'_>, member: Member, type_: Value) {
     let decided = match check.acts_by_type(type_) {
         Ok(true) => Some(true),
         Ok(false) => match check.telescope(type_) {
@@ -676,10 +678,10 @@ pub(crate) fn decide_by_type(check: &mut Checker<'_>, member: Member, type_: Val
 
 /// A forward declaration with no definition is an error, and its name is
 /// assumed at its type.
-fn undefined(check: &mut Checker<'_>) {
-    let (run, writer) = (&mut check.state, &mut check.rules);
+fn undefined(check: &mut Walking<'_>) {
+    let (run, writer) = check.below.state_and_rules();
     let mut left: Vec<(Member, u32)> = run
-        .own
+        .own()
         .values()
         .filter(|own| !own.defined)
         .filter_map(|own| Some((own.member?, own.statement)))
@@ -687,31 +689,32 @@ fn undefined(check: &mut Checker<'_>) {
     left.sort_unstable();
     for &(member, _) in &left {
         writer.failed(member);
-        run.logs.diagnostics.push(Diagnostic::new(
+        let place = run.places()[member.index()];
+        run.logs_mut().diagnostics.push(Diagnostic::new(
             Code::DeclarationWithoutDefinition,
-            run.places[member.index()],
+            place,
             Message::new(""),
         ));
     }
 }
 
 /// A new member, at the place its errors are reported.
-pub(crate) fn reserve(check: &mut Checker<'_>, at: At) -> Member {
-    let (run, writer) = (&mut check.state, &mut check.rules);
+pub(crate) fn reserve(check: &mut Walking<'_>, at: At) -> Member {
+    let (run, writer) = check.below.state_and_rules();
     let place = run.place(at);
-    run.places.push(place);
+    run.reserved_at(place);
     writer.reserve_member()
 }
 
 /// Refuses a name that the file or the block already defines.
-fn new_name<'s>(check: &mut Checker<'s>, name: Token) -> Stopping<&'s str> {
-    let run = &mut check.state;
-    let written = run.statement.token_text(name);
-    let now = run.statement_index;
-    let earlier = run.own.contains_key(written)
+fn new_name<'s>(check: &mut Walking<'s>, name: Token) -> Stopping<&'s str> {
+    let run = &mut check.below.state;
+    let written = run.statement().token_text(name);
+    let now = run.statement_index();
+    let earlier = run.own().contains_key(written)
         || run
-            .names
-            .entries
+            .names()
+            .entries()
             .get(written)
             .is_some_and(|named| named.statement < now);
     if earlier {
@@ -726,10 +729,10 @@ fn new_name<'s>(check: &mut Checker<'s>, name: Token) -> Stopping<&'s str> {
     Ok(written)
 }
 
-fn statement<'s>(check: &mut Checker<'s>, exports: &mut Vec<Export>) -> Stopping<()> {
+fn statement<'s>(check: &mut Walking<'s>, exports: &mut Vec<Export>) -> Stopping<()> {
     let first = crate::state::checker::unknowns(check).len();
-    let run = &check.state;
-    let (statement, index) = (run.statement, run.statement_index);
+    let run = &check.below.state;
+    let (statement, index) = (run.statement(), run.statement_index());
     let export = |name: &str, public: bool, member: Option<Member>| Export {
         name: name.to_owned(),
         statement: index,
@@ -746,7 +749,7 @@ fn statement<'s>(check: &mut Checker<'s>, exports: &mut Vec<Export>) -> Stopping
             declared_type: None,
             value,
             ..
-        } if !check.state.own.contains_key(statement.token_text(name))
+        } if !check.state.own().contains_key(statement.token_text(name))
             && let Some(stands) = stands_for(check, value)? =>
         {
             // The name is the module, or the field of a module, that the
@@ -782,7 +785,7 @@ fn statement<'s>(check: &mut Checker<'s>, exports: &mut Vec<Export>) -> Stopping
                     None
                 }
             };
-            check.state.own.insert(
+            check.state.name_own(
                 written,
                 Own {
                     statement: index,
@@ -873,7 +876,7 @@ fn statement<'s>(check: &mut Checker<'s>, exports: &mut Vec<Export>) -> Stopping
             let written = statement.token_text(name);
             let ahead = check
                 .state
-                .own
+                .own()
                 .get(written)
                 .copied()
                 .filter(|own| !own.defined);
@@ -890,7 +893,7 @@ fn statement<'s>(check: &mut Checker<'s>, exports: &mut Vec<Export>) -> Stopping
                     // It failed and left no type: its name is bound to
                     // nothing.
                     let written = new_name(check, name)?;
-                    check.state.own.insert(
+                    check.state.name_own(
                         written,
                         Own {
                             statement: index,
@@ -912,12 +915,18 @@ fn statement<'s>(check: &mut Checker<'s>, exports: &mut Vec<Export>) -> Stopping
                 if let Some(export) = exports.iter_mut().find(|export| export.name == written) {
                     export.public |= public;
                 }
-                check
+                let own = *check
                     .state
-                    .own
-                    .get_mut(written)
-                    .expect("the declaration is there")
-                    .defined = true;
+                    .own()
+                    .get(written)
+                    .expect("the declaration is there");
+                check.state.name_own(
+                    written,
+                    Own {
+                        defined: true,
+                        ..own
+                    },
+                );
                 if !is_type {
                     if let Some(written_type) = declared_type
                         && let Err(stop) = declaration_converts(check, member, written_type, first)
@@ -976,7 +985,7 @@ fn statement<'s>(check: &mut Checker<'s>, exports: &mut Vec<Export>) -> Stopping
                     &mut constructors,
                     None,
                 );
-                let member = check.state.of_statement.self_type;
+                let member = check.state.of_statement().self_type();
                 let outcome = outcome.and_then(|()| match (&attributes.log, member) {
                     (Some((node, logs)), Some(member)) => {
                         let type_ = crate::asking::log_entries::former_type(check, member)?;
@@ -990,7 +999,7 @@ fn statement<'s>(check: &mut Checker<'s>, exports: &mut Vec<Export>) -> Stopping
                     _ => Ok(()),
                 });
                 let outcome = outcome.and_then(|()| state_role(check, attributes.role, member));
-                check.state.own.insert(
+                check.state.name_own(
                     written,
                     Own {
                         statement: index,
@@ -1008,14 +1017,14 @@ fn statement<'s>(check: &mut Checker<'s>, exports: &mut Vec<Export>) -> Stopping
                         .map(|_| ())
                 });
             if let (Ok(()), Some(member), Some(role)) = (&outcome, member, attributes.role) {
-                check.state.logs.known_owed.push((role, member));
+                check.logs.known_owed.push((role, member));
             }
             if let (Err(_), Some(member)) = (&outcome, member) {
                 // It keeps its declared type, and is assumed.
                 check.rules.failed(member);
             }
             let outcome = state_instance(check, attributes.instance, name, member, outcome);
-            check.state.own.insert(
+            check.state.name_own(
                 written,
                 Own {
                     statement: index,
@@ -1042,14 +1051,14 @@ fn statement<'s>(check: &mut Checker<'s>, exports: &mut Vec<Export>) -> Stopping
 /// no `public` field binds its name to nothing, so that what mentions it
 /// is not checked.
 fn module_pattern<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Walking<'s>,
     exports: &mut Vec<Export>,
     pattern: Node,
     value: Node,
 ) -> Stopping<()> {
-    let run = &check.state;
-    let (statement, index) = (run.statement, run.statement_index);
-    let no_module = |check: &mut Checker<'s>| {
+    let run = &check.below.state;
+    let (statement, index) = (run.statement(), run.statement_index());
+    let no_module = |check: &mut Walking<'s>| {
         check.state.error_found_by(
             Code::StatementNotAllowedHere,
             "syntax.md#modules-and-visibility",
@@ -1096,13 +1105,13 @@ fn module_pattern<'s>(
                 continue;
             }
         };
-        let run = &mut check.state;
+        let run = &mut check.below.state;
         let stands = match module.field(statement.token_text(field)) {
             (Found::Public, Some(stands)) => stands.clone(),
             (found, _) => {
                 outcome = Err(no_field(run, module, field, found));
                 Stands::Failed(Failure {
-                    module: Arc::from(run.names.header.name.as_str()),
+                    module: Arc::from(run.names().header().name.as_str()),
                     statement: index,
                 })
             }
@@ -1119,18 +1128,18 @@ fn module_pattern<'s>(
 
 /// States the `budget(n)` of the statement on what it declared from
 /// `declared` on and on the member it defined, which the rules read.
-fn state_budget(check: &mut Checker<'_>, declared: usize) {
-    let (run, writer) = (&mut check.state, &mut check.rules);
-    let Some(budget) = run.of_statement.budget else {
+fn state_budget(check: &mut Walking<'_>, declared: usize) {
+    let (run, writer) = check.below.state_and_rules();
+    let Some(budget) = run.of_statement().budget() else {
         return;
     };
     let members: Vec<Member> = writer
         .writer()
         .members()
         .skip(declared)
-        .take(run.places.len() - declared)
+        .take(run.places().len() - declared)
         .collect();
-    for member in members.into_iter().chain(run.of_statement.defining) {
+    for member in members.into_iter().chain(check.of_statement.defining) {
         writer.state_budget(member, budget);
     }
 }
@@ -1192,7 +1201,7 @@ fn fraction_of(name: Role) -> Role {
 ///
 /// Time: the binders of the type, and three lookups.
 fn state_instance(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     attribute: Option<Node>,
     name: luminus_syntax::Token,
     member: Option<Member>,
@@ -1202,13 +1211,13 @@ fn state_instance(
         return outcome;
     };
     let Some(member) = member else {
-        let run = &mut check.state;
-        let written = run.statement.token_text(name);
-        let statement = run.statement_index;
-        run.instances_failed.push((written, statement));
+        let run = &mut check.below.state;
+        let written = run.statement().token_text(name);
+        let statement = run.statement_index();
+        run.instance_failed(written, statement);
         return outcome;
     };
-    let does_not_fit = |check: &mut Checker<'_>, text: &'static str| {
+    let does_not_fit = |check: &mut Walking<'_>, text: &'static str| {
         check.state.error_found_by(
             Code::AttributeDoesNotFit,
             "tokens.md#traits-and-instances",
@@ -1247,7 +1256,7 @@ fn state_instance(
             return Err(wrong.into());
         }
     };
-    let names = check.state.names;
+    let names = check.state.names();
     let own = |address: usize| address == 0 || names.holds(address);
     if !own(slot.0.0) && !own(slot.1.0) {
         return Err(does_not_fit(
@@ -1255,10 +1264,8 @@ fn state_instance(
             "an instance is declared in the module of its trait or in the module of its former",
         ));
     }
-    let run = &check.state;
-    if run.instances_in_work.iter().any(|(at, _)| *at == slot)
-        || names.instances.contains_key(&slot)
-    {
+    let run = &check.below.state;
+    if run.declares_instance(slot) || names.instances().contains_key(&slot) {
         return Err(check.state.error_found_by(
             Code::NameDefinedTwice,
             "tokens.md#traits-and-instances",
@@ -1280,7 +1287,7 @@ fn state_instance(
                 Ok(match address {
                     0 => luminus_rules::terms::Target::Own(member),
                     address => {
-                        let (run, writer) = (&mut check.state, &mut check.rules);
+                        let (run, writer) = check.below.state_and_rules();
                         let Some(block) = run.block_at(address) else {
                             return Err(luminus_rules::Wrong::Malformed.into());
                         };
@@ -1299,18 +1306,18 @@ fn state_instance(
         if check.rules.state_known(member, Some(known)).is_err() {
             return Err(does_not_fit(
                 check,
-                "this instance does not have the shape the kernel reads it by",
+                "this instance does not have the shape the rules read it by",
             ));
         }
     }
-    check.state.instances_in_work.push((slot, member));
+    check.state.instance_declared(slot, member);
     outcome
 }
 
 /// The name the rules know a member to be, of the block in work where
 /// its address is zero.
 fn trait_known(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     address: usize,
     member: Member,
 ) -> Option<luminus_rules::terms::Known> {
@@ -1329,7 +1336,7 @@ fn trait_known(
 /// LUS1004 there. A role with an expected type is checked against it as
 /// well (`walk/expected_types.rs`, `fits_expected`).
 fn state_role(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     role: Option<(Role, Node)>,
     member: Option<Member>,
 ) -> Stopping<()> {
@@ -1339,7 +1346,7 @@ fn state_role(
     // A role the member names beside itself, where the run has it.
     let mut missing = None;
     let mut companion = |name: Role| {
-        let (run, writer) = (&mut check.state, &mut check.rules);
+        let (run, writer) = check.below.state_and_rules();
         let found = run.role(name);
         if found.is_none() {
             missing.get_or_insert(name);
@@ -1750,7 +1757,7 @@ fn state_role(
         known.is_some()
             || name.expected().is_some()
             || crate::state::roles::reads_constructors(name),
-        "the role `{}` has neither a rule of the kernel, an expected type nor constructors read by place",
+        "the role `{}` has neither a rule that reads it, an expected type nor constructors read by place",
         name.name()
     );
     if known.is_some() && check.rules.state_known(member, known).is_err() {
@@ -1767,19 +1774,20 @@ fn state_role(
         let _ = check.rules.state_known(member, None);
         return Err(stop);
     }
-    check.state.roles_in_work.push((name, member));
+    check.state.role_declared(name, member);
     Ok(())
 }
 
 /// Lists a definition that failed for a name with no type as not checked.
-fn untyped(check: &mut Checker<'_>, name: &str, outcome: Stopping<()>) -> Stopping<()> {
+fn untyped(check: &mut Walking<'_>, name: &str, outcome: Stopping<()>) -> Stopping<()> {
     crate::state::roles::rows_told(check);
-    let run = &mut check.state;
-    if let (Err(_), Some((mentions, failure))) = (&outcome, &run.of_statement.mentions_untyped) {
-        run.logs.not_checked.push(NotChecked {
+    let run = &mut check.below.state;
+    if let (Err(_), Some((mentions, failure))) = (&outcome, &run.of_statement().mentions_untyped())
+    {
+        check.logs.not_checked.push(NotChecked {
             name: name.to_owned(),
             mentions: (*mentions).to_owned(),
-            statement: run.statement_index,
+            statement: run.statement_index(),
             failure: failure.clone(),
         });
     }
@@ -1789,8 +1797,8 @@ fn untyped(check: &mut Checker<'_>, name: &str, outcome: Stopping<()>) -> Stoppi
 /// The rule of a type a declaration writes, driven: `walk` walks it where
 /// nothing is counted, and the answer is the type typed.
 pub(crate) fn declared_driven<'s>(
-    check: &mut Checker<'s>,
-    walk: impl FnOnce(&mut Checker<'s>) -> Stopping<Typed>,
+    check: &mut Walking<'s>,
+    walk: impl FnOnce(&mut Walking<'s>) -> Stopping<Typed>,
 ) -> Stopping<Typed> {
     let declaring = check.declared_type();
     let typed = walk(check)?;
@@ -1800,9 +1808,9 @@ pub(crate) fn declared_driven<'s>(
 /// The rule of the body of a definition, driven: `walk` walks it at the
 /// type the member declares.
 pub(crate) fn body_driven<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Walking<'s>,
     member: Member,
-    walk: impl FnOnce(&mut Checker<'s>, luminus_rules::Expected) -> Stopping<Typed>,
+    walk: impl FnOnce(&mut Walking<'s>, luminus_rules::Expected) -> Stopping<Typed>,
 ) -> Stopping<Typed> {
     let defining = check.body_of(member)?;
     let walked = walk(check, defining.expected())?;
@@ -1813,7 +1821,7 @@ pub(crate) fn body_driven<'s>(
 /// is given where it is the declared type of the member in work, a
 /// function type as written, with the function under the mark of `node`.
 fn declared(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     node: Node,
     first: usize,
     signature: Option<(Node, luminus_rules::AwaitedSignature)>,
@@ -1837,12 +1845,12 @@ fn declared(
 /// binders, where it is a function type, are the parameters the calls in
 /// it are read against.
 fn signature(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     member: Member,
     node: Node,
     first: usize,
 ) -> Stopping<(Typed, Value)> {
-    let statement = check.state.statement;
+    let statement = check.state.statement();
     let form = match marking(statement, node) {
         Marking::Kind(_, operand) => operand,
         _ => node,
@@ -1861,7 +1869,7 @@ fn signature(
 /// Definitions): each fits the other, so neither stands at a higher
 /// level.
 fn declaration_converts(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     member: Member,
     written_type: Node,
     first: usize,
@@ -1879,7 +1887,7 @@ fn declaration_converts(
 
 /// The body of a member declared ahead, against its declared type.
 fn define_ahead(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     member: Member,
     value: Node,
     first: usize,
@@ -1893,27 +1901,28 @@ fn define_ahead(
     top_level_class(check, type_, false, None, value)
 }
 
-fn body(check: &mut Checker<'_>, member: Member, value: Node, first: usize) -> Stopping<()> {
-    let (run, writer) = (&mut check.state, &mut check.rules);
-    run.of_statement.self_value = Some(member);
-    run.of_statement.self_function = own_function(run.statement, value);
-    run.of_statement.self_label = run.of_statement.self_function.and_then(|function| {
-        match run.statement.expression(function) {
+fn body(check: &mut Walking<'_>, member: Member, value: Node, first: usize) -> Stopping<()> {
+    let (run, writer) = check.below.state_and_rules();
+    run.replace_self_value(Some(member));
+    check.of_statement.self_function = own_function(run.statement(), value);
+    check.of_statement.self_label = check
+        .of_statement
+        .self_function
+        .and_then(|function| match run.statement().expression(function) {
             Expression::Function {
                 name: Some(label), ..
-            } => Some((run.statement.token_text(label), member)),
+            } => Some((run.statement().token_text(label), member)),
             _ => None,
-        }
-    });
-    run.of_statement.defining = Some(member);
-    if run.of_statement.only_when_closed {
+        });
+    check.of_statement.defining = Some(member);
+    if run.of_statement().only_when_closed() {
         writer.state_only_when_closed(member);
     }
     // The calls of a part walked when the statement ends are of this
     // body too. A function that writes its signature is walked as one
     // with its type declared: the signature first, then the body, whose
     // rule is given the body the member awaits.
-    let function = own_function(check.state.statement, value);
+    let function = own_function(check.state.statement(), value);
     let body = luminus_rules::Typing::definition_body(check, member, |check, body, signature| {
         body_driven(check, member, |check, expected| match function {
             Some(function) => {
@@ -1927,13 +1936,13 @@ fn body(check: &mut Checker<'_>, member: Member, value: Node, first: usize) -> S
         })
         .and_then(|body| finish(check, first).map(|()| body))
     })?;
-    let run = &mut check.state;
+    let run = &mut check.below.state;
     // The rules write the body where the statement ends.
-    run.logs.bodies.push((member, body));
+    check.logs.bodies.push((member, body));
     if let Some(source) =
-        crate::walk::measure::Source::of(run.statement, run.statement_index, value)
+        crate::walk::measure::source_of(run.statement(), run.statement_index(), value)
     {
-        run.cycles.sources.insert(member, source);
+        run.cycles_mut().sources.insert(member, source);
     }
     Ok(())
 }
@@ -1957,7 +1966,7 @@ fn own_function(statement: Statement<'_>, value: Node) -> Option<Node> {
 /// whose binders and result give its type, or a value and the type found
 /// for it. `member` is told the member as soon as it has a type.
 fn definition<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Walking<'s>,
     name: Token,
     declared_type: Option<Node>,
     value: Node,
@@ -1976,14 +1985,14 @@ fn definition<'s>(
 }
 
 fn definition_of<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Walking<'s>,
     reserved: Member,
     declared_type: Option<Node>,
     value: Node,
     first: usize,
     member: &mut Option<Member>,
 ) -> Stopping<luminus_rules::Declared> {
-    let statement = check.state.statement;
+    let statement = check.state.statement();
     if let Some(declared_type) = declared_type {
         let (typed, type_) = signature(check, reserved, declared_type, first)?;
         check.rules.declare(reserved, &typed)?;
@@ -2003,14 +2012,14 @@ fn definition_of<'s>(
     } = statement.expression(form)
     {
         let label = label.map(|label| statement.token_text(label));
-        let mut declare = |check: &mut Checker<'s>, signature: &Typed| {
+        let mut declare = |check: &mut Walking<'s>, signature: &Typed| {
             finish(check, first)?;
-            let (run, writer) = (&mut check.state, &mut check.rules);
+            let (run, writer) = check.below.state_and_rules();
             writer.declare(reserved, signature)?;
-            run.of_statement.self_value = Some(reserved);
-            run.of_statement.self_label = label.map(|label| (label, reserved));
-            run.of_statement.defining = Some(reserved);
-            if run.of_statement.only_when_closed {
+            run.replace_self_value(Some(reserved));
+            check.of_statement.self_label = label.map(|label| (label, reserved));
+            check.of_statement.defining = Some(reserved);
+            if run.of_statement().only_when_closed() {
                 writer.state_only_when_closed(reserved);
             }
             let type_ = check.value(signature)?;
@@ -2044,14 +2053,14 @@ fn definition_of<'s>(
         if member.is_none() || written.signature.is_none() {
             return Err(Wrong::Malformed.into());
         }
-        let run = &mut check.state;
+        let run = &mut check.below.state;
         let type_ = written.typed.type_();
         // The rules write the body where the statement ends.
-        run.logs.bodies.push((reserved, written.typed));
+        check.logs.bodies.push((reserved, written.typed));
         if let Some(source) =
-            crate::walk::measure::Source::of(run.statement, run.statement_index, value)
+            crate::walk::measure::source_of(run.statement(), run.statement_index(), value)
         {
-            run.cycles.sources.insert(reserved, source);
+            run.cycles_mut().sources.insert(reserved, source);
         }
         return top_level_class(check, type_, false, None, value);
     }
@@ -2069,12 +2078,12 @@ fn definition_of<'s>(
         Ok::<_, Stop>((typed, found, signature))
     });
     let (typed, found, signature) = walked?;
-    let (run, writer) = (&mut check.state, &mut check.rules);
+    let (run, writer) = check.below.state_and_rules();
     writer.declare(reserved, &signature)?;
     // The rules write the body where the statement ends.
-    run.logs.bodies.push((reserved, typed));
-    run.of_statement.defining = Some(reserved);
-    if run.of_statement.only_when_closed {
+    check.logs.bodies.push((reserved, typed));
+    check.of_statement.defining = Some(reserved);
+    if run.of_statement().only_when_closed() {
         writer.state_only_when_closed(reserved);
     }
     *member = Some(reserved);
@@ -2084,7 +2093,7 @@ fn definition_of<'s>(
 /// What the class of its type asks of a member of the top level, blamed
 /// at a node.
 fn top_level_class(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     type_: Value,
     external: bool,
     mark: Option<luminus_rules::terms::Class>,
@@ -2100,7 +2109,7 @@ fn top_level_class(
 /// former is `Self` from its parameters on, and stays where a constructor
 /// fails, with the constructors before that one.
 fn type_definition(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     (name, class, node, tag): (
         Token,
         Option<luminus_rules::terms::Class>,
@@ -2124,7 +2133,7 @@ fn type_definition(
     // `tracked`, whose last constructor `W` holds.
     if let Some((width, at)) = tag {
         let bytes = width.bytes();
-        let Some(former) = check.state.of_statement.self_type else {
+        let Some(former) = check.state.of_statement().self_type() else {
             return Ok(());
         };
         let last = constructors.len().saturating_sub(1) as u64;
@@ -2145,9 +2154,9 @@ fn type_definition(
 /// mentions (`walk/local.rs`), before those it writes. The answer is the
 /// former.
 pub(crate) fn type_in_block(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     (name, class, node): (At, Option<luminus_rules::terms::Class>, Node),
-    closed: (&[crate::walk::signatures::Item], bool),
+    closed: (&[crate::asking::function_drivers::Item], bool),
 ) -> Stopping<Member> {
     let first = crate::state::checker::unknowns(check).len();
     let mut constructors = Vec::new();
@@ -2162,8 +2171,8 @@ pub(crate) fn type_in_block(
     )?;
     check
         .state
-        .of_statement
-        .self_type
+        .of_statement()
+        .self_type()
         .ok_or(Wrong::Malformed.into())
 }
 
@@ -2172,18 +2181,18 @@ pub(crate) fn type_in_block(
 /// it: such a `type` belongs to no module, so every module may write its
 /// constructors and none is `public` (LUS0005).
 fn type_over(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     written: (At, Option<luminus_rules::terms::Class>, Node),
     first: usize,
     constructors: &mut Vec<Constructor>,
     ahead: Option<Member>,
-    closed: (&[crate::walk::signatures::Item], bool),
+    closed: (&[crate::asking::function_drivers::Item], bool),
     tag: Option<TagWidth>,
 ) -> Stopping<()> {
-    let labelled = |check: &Checker<'_>| {
+    let labelled = |check: &Walking<'_>| {
         check
             .state
-            .context
+            .context()
             .innermost::<crate::walk::local::TypeLabel<'_>>()
             .map(|(at, _)| at)
     };
@@ -2192,22 +2201,22 @@ fn type_over(
     if labelled(check) != around {
         check
             .state
-            .context
-            .pop::<crate::walk::local::TypeLabel<'_>>();
+            .context_mut()
+            .pop::<crate::walk::local::TypeLabel<'_>>()?;
     }
     outcome
 }
 
 fn type_labelled(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     (name, class, node): (At, Option<luminus_rules::terms::Class>, Node),
     first: usize,
     constructors: &mut Vec<Constructor>,
     ahead: Option<Member>,
-    (closed, unbound): (&[crate::walk::signatures::Item], bool),
+    (closed, unbound): (&[crate::asking::function_drivers::Item], bool),
     tag: Option<TagWidth>,
 ) -> Stopping<()> {
-    let statement = check.state.statement;
+    let statement = check.state.statement();
     let Expression::Type {
         name: label,
         parameters,
@@ -2220,7 +2229,7 @@ fn type_labelled(
     check.declares_types();
     let all: Vec<Node> = parameters.into_iter().flatten().collect();
     let declared: Vec<Node> = declared.collect();
-    let sort = |check: &mut Checker<'_>| Ok(check.sort(Fresh::NEW, class, false)?);
+    let sort = |check: &mut Walking<'_>| Ok(check.sort(Fresh::NEW, class, false)?);
     let mut binders_of = closed.to_vec();
     binders_of.extend(as_written(&all));
     let former_type = if binders_of.is_empty() {
@@ -2248,17 +2257,17 @@ fn type_labelled(
         None => reserve(check, name),
     };
     let forming = check.declare_former(former, &former_type, stated as u32, tag)?;
-    let run = &mut check.state;
-    run.of_statement.self_type = Some(former);
+    let run = &mut check.below.state;
+    run.replace_self_type(Some(former));
     if let Some(label) = label {
         let label = crate::walk::local::TypeLabel {
             name: statement.token_text(label),
             former,
             closed: (!closed.is_empty()).then(|| closed.to_vec()),
         };
-        run.context.push(label);
+        run.context_mut().push(label);
     }
-    run.own_types.insert(former, Vec::new());
+    run.declare_former(former);
 
     // The value parameters and the indices, which a some-type leaves out
     // and reaches by name as it reaches a field.
@@ -2303,8 +2312,8 @@ fn type_labelled(
         let binders: Vec<Node> = parameters.iter().chain(&fields).copied().collect();
         let mut items = closed.to_vec();
         items.extend(as_written(&binders));
-        let depth = check.state.scope.len();
-        let result = |check: &mut Checker<'_>| match form.result {
+        let depth = check.state.scope().len();
+        let result = |check: &mut Walking<'_>| match form.result {
             Some(result) => infer(check, result),
             None if written_stated == all.len() => at_parameters(check, former, depth, stated),
             // The type at the parameters alone is no type: an index is
@@ -2350,20 +2359,17 @@ fn type_labelled(
         }
         let member = reserve(check, at);
         forming.declare_constructor(check, member, &type_)?;
-        let run = &mut check.state;
+        let run = &mut check.below.state;
         let written = Constructor {
             name: form.name.map(|name| statement.token_text(name).to_owned()),
             member,
             public: form.public || unbound,
         };
-        run.own_types
-            .get_mut(&former)
-            .expect("the type is there")
-            .push(written.clone());
-        run.fields.insert(
+        run.declare_constructor(former, written.clone());
+        check.fields.insert(
             member,
             Written {
-                statement: run.statement_index,
+                statement: run.statement_index(),
                 parameters: stated as u32,
                 fields,
                 result: form.result,
@@ -2376,13 +2382,14 @@ fn type_labelled(
     let formed = forming
         .ends(&mut check.rules)
         .map_err(|refusal| blame(check, refusal.into(), name))?;
-    crate::asking::woken::drain(check)?;
+    crate::walk::steps::drain(check)?;
     // Where what its class reads is not final, the rules ask it again
     // where the block ends, and the refusal is said at its name.
-    let run = &mut check.state;
-    run.logs
+    let run = &mut check.below.state;
+    check
+        .logs
         .formers_owed
-        .push((former, run.statement_index, name));
+        .push((former, run.statement_index(), name));
     formed
         .judged(&mut check.rules)
         .map_err(|refusal| blame(check, refusal.into(), name))
@@ -2403,8 +2410,8 @@ fn writes_a_sort(statement: Statement<'_>, declared_type: Node) -> bool {
 /// a constructor refuses the result that finds another value for it. A
 /// constructor that writes no result repeats them all. O(the constructors times the
 /// parameters).
-fn stated_parameters(check: &Checker<'_>, parameters: &[Node], constructors: &[Node]) -> usize {
-    let statement = check.state.statement;
+fn stated_parameters(check: &Walking<'_>, parameters: &[Node], constructors: &[Node]) -> usize {
+    let statement = check.state.statement();
     let name = |binder: Node| match statement.binder(binder) {
         BinderForm::Binder { name, .. } | BinderForm::Given { name, .. } => {
             Some(statement.token_text(name))
@@ -2488,23 +2495,23 @@ fn stated_parameters(check: &Checker<'_>, parameters: &[Node], constructors: &[N
 /// written, and the copies the block demands.
 fn block_end_said<'s>(
     check: &mut Checker<'s, luminus_rules::Judged<'s>>,
+    walked: &mut crate::walk::layer::Walked,
     statements: &'s [Statement<'s>],
 ) {
     let end = check.end().clone();
-    let root = check.state.statement.root();
+    let root = check.state.statement().root();
     crate::report::usage::said(check, end.owed.clone(), at_node(root));
     for (former, refusal) in &end.formers {
-        let written = check
-            .state
+        let written = walked
             .logs
             .formers_owed
             .iter()
             .find(|(owed, _, _)| owed == former)
             .map(|&(_, index, name)| (index, name));
         if let Some((index, name)) = written {
-            let run = &mut check.state;
-            run.statement = statements[index as usize];
-            run.statement_index = index;
+            check
+                .state
+                .stand_in_statement(statements[index as usize], index);
             blame(check, (*refusal).into(), name);
         }
     }
@@ -2513,7 +2520,7 @@ fn block_end_said<'s>(
         // What a field waits on was said where it was written.
         luminus_rules::Refusal::Stuck(_) => {}
         luminus_rules::Refusal::Wrong(wrong) | luminus_rules::Refusal::Differs(wrong, _) => {
-            let at = check.state.statement.root();
+            let at = check.state.statement().root();
             blame(check, (*wrong).into(), at_node(at));
         }
     };
@@ -2524,8 +2531,8 @@ fn block_end_said<'s>(
                 Some(_) => "the type being defined stands here where it is not strictly positive",
                 None => "the type being defined stands in an index",
             };
-            let place = field_place(check, *constructor, *field);
-            check.state.logs.diagnostics.push(Diagnostic::new(
+            let place = field_place(check, &walked.fields, *constructor, *field);
+            check.state.logs_mut().diagnostics.push(Diagnostic::new(
                 Code::NotStrictlyPositive,
                 place,
                 Message::new(message),
@@ -2536,8 +2543,8 @@ fn block_end_said<'s>(
     match &end.of_its_thread {
         Err(refusal) => stuck(check, refusal),
         Ok(Some((constructor, field))) => {
-            let place = field_place(check, *constructor, Some(*field));
-            check.state.logs.diagnostics.push(Diagnostic::new(
+            let place = field_place(check, &walked.fields, *constructor, Some(*field));
+            check.state.logs_mut().diagnostics.push(Diagnostic::new(
                 Code::OfItsThreadStored,
                 place,
                 Message::new(
@@ -2553,18 +2560,15 @@ fn block_end_said<'s>(
     // said an error already, which a statement that failed leaves.
     let said = check
         .state
-        .logs
+        .logs()
         .diagnostics
         .iter()
         .any(|diagnostic| diagnostic.code.severity() == luminus_diagnostics::Severity::Error);
     if let (Err(unmet), false) = (&end.comparisons, said) {
-        let place = Place::of_spot(unmet.spot).unwrap_or_else(|| {
-            let run = &check.state;
-            run.place(run.standing_at)
-        });
+        let place = Place::of_spot(unmet.spot)
+            .unwrap_or_else(|| crate::state::checker::standing_place(check));
         let run = &mut check.state;
-        run.statement = statements[place.statement as usize];
-        run.statement_index = place.statement;
+        run.stand_in_statement(statements[place.statement as usize], place.statement);
         match unmet.reason {
             Wrong::Mismatch => {
                 crate::report::printer::mismatch(
@@ -2584,9 +2588,14 @@ fn block_end_said<'s>(
 
 /// Where a field of a constructor is written, or its result where no
 /// field is named.
-fn field_place<C>(check: &mut Checker<'_, C>, constructor: Member, field: Option<u32>) -> Place {
+fn field_place<C>(
+    check: &mut Checker<'_, C>,
+    fields: &TrailedMap<Member, Written>,
+    constructor: Member,
+    field: Option<u32>,
+) -> Place {
     let run = &mut check.state;
-    let (statement, at) = match run.fields.get(&constructor) {
+    let (statement, at) = match fields.get(&constructor) {
         Some(written) => {
             let node = match field {
                 Some(field) => written
@@ -2597,11 +2606,11 @@ fn field_place<C>(check: &mut Checker<'_, C>, constructor: Member, field: Option
             };
             match node {
                 Some(node) => (written.statement, at_node(node)),
-                None => (written.statement, run.places[constructor.index()].at),
+                None => (written.statement, run.places()[constructor.index()].at),
             }
         }
         None => {
-            let place = run.places[constructor.index()];
+            let place = run.places()[constructor.index()];
             (place.statement, place.at)
         }
     };
@@ -2611,7 +2620,7 @@ fn field_place<C>(check: &mut Checker<'_, C>, constructor: Member, field: Option
 /// The former at the parameters in scope from `depth`: what a constructor
 /// gives where it writes no result.
 fn at_parameters(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     former: Member,
     depth: usize,
     count: usize,
@@ -2623,7 +2632,7 @@ fn at_parameters(
     let subject = check.subject();
     let applied =
         crate::tokens::checked::called(check, head, &subject, count, |check, parameter| {
-            let Value::Local(local) = check.state.scope[depth + parameter.position].local else {
+            let Value::Local(local) = check.state.scope()[depth + parameter.position].local else {
                 return Err(Stop::from(luminus_rules::Wrong::Malformed));
             };
             Ok::<_, Stop>(check.variable(Fresh::NEW, local)?)

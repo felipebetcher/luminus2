@@ -132,7 +132,10 @@ use luminus_rules::{
 };
 
 use crate::search::deciders::{self, Answer, Failure, Proof, Split};
-use crate::state::checker::{Checker, Stopping};
+use crate::search::layer::Searching;
+use crate::state::checker::Stopping;
+use crate::state::layer::Layer;
+use crate::state::roles::Call;
 use crate::state::roles::called;
 use luminus_names::role_table::Role;
 use luminus_structures::{Map, Set};
@@ -254,16 +257,16 @@ pub(crate) struct Reader {
 
 /// The decider of `Equal` (`search/deciders.rs`): the arithmetic where it reads
 /// the goal, then the closure of the equations in scope.
-pub(crate) fn equal(check: &mut Checker<'_>, goal: &deciders::Goal<'_>) -> Stopping<Answer> {
+pub(crate) fn equal(check: &mut Searching<'_>, goal: &deciders::Goal<'_>) -> Stopping<Answer> {
     let arithmetic = crate::search::decided::arithmetic(check, goal)?;
-    if matches!(arithmetic, Answer::Proved(_) | Answer::Waits(_)) || check.state.closing {
+    if matches!(arithmetic, Answer::Proved(_) | Answer::Waits(_)) || check.closing {
         return Ok(arithmetic);
     }
     Ok(deciders::first_failure(arithmetic, closure(check, goal)?))
 }
 
 /// The type `Empty`, where the run has its role.
-pub(crate) fn empty_type(check: &mut Checker<'_>) -> Stopping<Option<Value>> {
+pub(crate) fn empty_type(check: &mut Searching<'_>) -> Stopping<Option<Value>> {
     let Some((block, member)) = check.state.role(Role::Empty) else {
         return Ok(None);
     };
@@ -276,7 +279,7 @@ pub(crate) fn empty_type(check: &mut Checker<'_>) -> Stopping<Option<Value>> {
 /// A goal `Equal(a, b)` or `Empty` decided by the closure of the
 /// equations, the differences and the exclusions of the hypotheses
 /// (LUS3002 where it is not proved); not mine for any other goal.
-pub(crate) fn closure(check: &mut Checker<'_>, goal: &deciders::Goal<'_>) -> Stopping<Answer> {
+pub(crate) fn closure(check: &mut Searching<'_>, goal: &deciders::Goal<'_>) -> Stopping<Answer> {
     let type_ = goal.type_();
     if let Some(on) = check.unknown_held(type_)? {
         return Ok(match on == goal.hole() {
@@ -364,13 +367,13 @@ pub(crate) fn closure(check: &mut Checker<'_>, goal: &deciders::Goal<'_>) -> Sto
 /// the rules are matched modulo them too and no instance is read twice.
 /// What its instances asked is left in `stepping` for the caller.
 pub(crate) fn of_atoms(
-    check: &mut Checker<'_>,
+    check: &mut Searching<'_>,
     goal: &deciders::Goal<'_>,
     (atoms, fractions, calls): ReadAtoms<'_>,
     hypotheses: &[(Value, Value)],
     stepping: &mut crate::search::conditional::Stepping,
 ) -> Stopping<Of> {
-    if (atoms.is_empty() && fractions.is_empty() && calls.is_empty()) || check.state.closing {
+    if (atoms.is_empty() && fractions.is_empty() && calls.is_empty()) || check.closing {
         return Ok(Of::default());
     }
     let mut equations = Vec::new();
@@ -465,7 +468,7 @@ pub(crate) fn of_atoms(
 /// local and its type, and the steps that name them. O(the nodes, and the explanation of each equation
 /// stated).
 pub(crate) fn shared_of_atoms(
-    check: &mut Checker<'_>,
+    check: &mut Searching<'_>,
     reader: &Reader,
     exchange: &mut Exchange,
 ) -> Stopping<Stated> {
@@ -491,7 +494,7 @@ pub(crate) type Of = (Vec<(Value, Value)>, Vec<Split>);
 pub(crate) type ReadAtoms<'a> = (&'a [(Value, bool)], &'a [Value], &'a [Value]);
 
 /// A reader with nothing read.
-pub(crate) fn new_reader(check: &mut Checker<'_>) -> Reader {
+pub(crate) fn new_reader(check: &mut Searching<'_>) -> Reader {
     let quotient = check
         .state
         .role(Role::Quotient)
@@ -581,7 +584,11 @@ impl Reader {
 /// A node of the class of a node that is a closed value: a number, or a
 /// constructor whose fields are closed. O(the class and what its
 /// constructors hold).
-fn closed_in_class(check: &mut Checker<'_>, reader: &Reader, node: Node) -> Stopping<Option<Node>> {
+fn closed_in_class(
+    check: &mut Searching<'_>,
+    reader: &Reader,
+    node: Node,
+) -> Stopping<Option<Node>> {
     for &member in reader.closure.class_of(node) {
         if closed(check, reader, member)? {
             return Ok(Some(member));
@@ -592,7 +599,7 @@ fn closed_in_class(check: &mut Checker<'_>, reader: &Reader, node: Node) -> Stop
 
 /// Whether a node is a closed value: a number written in binary, or a
 /// constructor at closed fields.
-fn closed(check: &mut Checker<'_>, reader: &Reader, node: Node) -> Stopping<bool> {
+fn closed(check: &mut Searching<'_>, reader: &Reader, node: Node) -> Stopping<bool> {
     let mut work = vec![node];
     while let Some(at) = work.pop() {
         match reader.closure.applied(at) {
@@ -626,7 +633,7 @@ fn closed(check: &mut Checker<'_>, reader: &Reader, node: Node) -> Stopping<bool
 /// of the steps written names, which stand after them in that proof, as
 /// a condition does (`deciders::Goal::named_part`).
 fn stated_equal(
-    check: &mut Checker<'_>,
+    check: &mut Searching<'_>,
     reader: &Reader,
     lemmas: &Lemmas,
     (left, right): (Node, Node),
@@ -666,7 +673,7 @@ fn stated_equal(
 /// A hole of a type solved by the steps written, the last at `place`:
 /// its value and its type, or none where the rules refuse the proof.
 fn solved_hole(
-    check: &mut Checker<'_>,
+    check: &mut Searching<'_>,
     type_: Value,
     writing: &Writing,
     place: usize,
@@ -684,7 +691,7 @@ fn solved_hole(
 /// The compared arguments of a call that the closure proves equal to
 /// closed values, each with its position, its node and the closed node.
 fn closed_arguments(
-    check: &mut Checker<'_>,
+    check: &mut Searching<'_>,
     reader: &Reader,
     node: Node,
 ) -> Stopping<Vec<(usize, Node, Node)>> {
@@ -717,7 +724,7 @@ fn closed_arguments(
 /// equation, which conversion reads. None where it computes to nothing
 /// new, or where the rules refuse the proof.
 fn on_values(
-    check: &mut Checker<'_>,
+    check: &mut Searching<'_>,
     reader: &mut Reader,
     lemmas: &Lemmas,
     node: Node,
@@ -816,7 +823,7 @@ fn on_values(
 /// once; whether one was made. O(the calls, each argument's class, and
 /// what a call made computes to).
 fn reduced(
-    check: &mut Checker<'_>,
+    check: &mut Searching<'_>,
     reader: &mut Reader,
     lemmas: &Lemmas,
     exchange: &mut Exchange,
@@ -901,7 +908,7 @@ fn reduced(
 /// `on_values` gives them. Each call with each choice once. O(the
 /// compared arguments, each the calls of its class).
 fn stepped_in_class(
-    check: &mut Checker<'_>,
+    check: &mut Searching<'_>,
     reader: &mut Reader,
     lemmas: &Lemmas,
     exchange: &mut Exchange,
@@ -947,7 +954,7 @@ fn stepped_in_class(
 /// argument at `position` read as `member` (`Check::rule_read`). O(the
 /// arguments, and one walk of the tree of the head's rules).
 fn stepped_there(
-    check: &mut Checker<'_>,
+    check: &mut Searching<'_>,
     reader: &Reader,
     node: Node,
     position: usize,
@@ -974,8 +981,8 @@ fn stepped_there(
 
 /// The lemmas of the library a proof is written with; none where the
 /// library has them not.
-fn lemmas(check: &mut Checker<'_>) -> Stopping<Option<Lemmas>> {
-    let mention = |check: &mut Checker<'_>, name: Role| -> Stopping<Option<(Import, Value)>> {
+fn lemmas(check: &mut Searching<'_>) -> Stopping<Option<Lemmas>> {
+    let mention = |check: &mut Searching<'_>, name: Role| -> Stopping<Option<(Import, Value)>> {
         let Some((block, member)) = check.state.role(name) else {
             return Ok(None);
         };
@@ -1013,7 +1020,7 @@ fn lemmas(check: &mut Checker<'_>) -> Stopping<Option<Lemmas>> {
 }
 
 /// Whether a value is a member of the library, unapplied.
-fn is_member(check: &mut Checker<'_>, value: Value, name: Role) -> Stopping<bool> {
+fn is_member(check: &mut Searching<'_>, value: Value, name: Role) -> Stopping<bool> {
     let Some((block, member)) = check.state.role(name) else {
         return Ok(false);
     };
@@ -1042,7 +1049,7 @@ enum Searched {
 
 /// The closure of the hypotheses and the goal, and the proof it finds.
 fn search(
-    check: &mut Checker<'_>,
+    check: &mut Searching<'_>,
     lemmas: &Lemmas,
     opened: &Opened,
     hypotheses: &[(Value, Value)],
@@ -1280,7 +1287,7 @@ impl Exchange {
     /// Records that the arithmetic reads the equations given to the
     /// closure from the place given on, which are hypotheses: it knows
     /// their sides equal, and is not told them again.
-    fn hypotheses_given(&mut self, check: &mut Checker<'_>, reader: &Reader, from: u32) {
+    fn hypotheses_given(&mut self, check: &mut Searching<'_>, reader: &Reader, from: u32) {
         for place in from..reader.closure.given_count() {
             let (left, right) = reader.closure.given(place);
             if self.is_number(check, reader, left) {
@@ -1289,7 +1296,7 @@ impl Exchange {
         }
     }
 
-    fn is_number(&mut self, check: &mut Checker<'_>, reader: &Reader, node: Node) -> bool {
+    fn is_number(&mut self, check: &mut Searching<'_>, reader: &Reader, node: Node) -> bool {
         if let Some(&number) = self.numbers.get(&node) {
             return number;
         }
@@ -1302,7 +1309,7 @@ impl Exchange {
     /// number, an operation, a quotient. Asked of the reading once.
     fn is_interpreted(
         &mut self,
-        check: &mut Checker<'_>,
+        check: &mut Searching<'_>,
         reader: &Reader,
         node: Node,
     ) -> Stopping<bool> {
@@ -1324,7 +1331,7 @@ impl Exchange {
     /// marks them. O(the nodes), each asked of the reading once.
     fn read_by_the_arithmetic(
         &mut self,
-        check: &mut Checker<'_>,
+        check: &mut Searching<'_>,
         reader: &Reader,
     ) -> Stopping<Vec<bool>> {
         let count = reader.nodes.len();
@@ -1357,7 +1364,7 @@ impl Exchange {
 
 /// Whether a type is a number the arithmetic reads: the `Natural`, the
 /// `Integer`, a fraction type.
-fn is_number_type(check: &mut Checker<'_>, type_: Value) -> bool {
+fn is_number_type(check: &mut Searching<'_>, type_: Value) -> bool {
     matches!(
         check.numeric(type_),
         Ok(Numeric::Natural | Numeric::Integer | Numeric::Part | Numeric::Rational)
@@ -1384,7 +1391,7 @@ fn is_number_type(check: &mut Checker<'_>, type_: Value) -> bool {
 /// stated. It ends where the goal's two sides meet, at a contradiction,
 /// or at the budget of merges.
 fn exchanged(
-    check: &mut Checker<'_>,
+    check: &mut Searching<'_>,
     reader: &mut Reader,
     lemmas: &Lemmas,
     hypotheses: &[(Value, Value)],
@@ -1518,7 +1525,7 @@ fn below_roots(reader: &Reader, roots: &[Node]) -> Vec<bool> {
 /// closure did not make one, under the roots (`below_roots`). O(the calls in a class with a constructor, each inverted
 /// once by `cases::inverse`, and the pairs).
 fn splits_named(
-    check: &mut Checker<'_>,
+    check: &mut Searching<'_>,
     reader: &Reader,
     lemmas: &Lemmas,
     hypotheses: &[(Value, Value)],
@@ -1572,7 +1579,7 @@ fn splits_named(
 /// first of its class. O(the nodes, and the explanation of each equation
 /// stated).
 fn shared(
-    check: &mut Checker<'_>,
+    check: &mut Searching<'_>,
     reader: &Reader,
     lemmas: &Lemmas,
     exchange: &mut Exchange,
@@ -1600,7 +1607,7 @@ fn shared(
 }
 
 /// The proof of a goal whose two sides are one node: `.Reflexivity`.
-fn reflexivity(check: &mut Checker<'_>, lemmas: &Lemmas, opened: &Opened) -> Stopping<Value> {
+fn reflexivity(check: &mut Searching<'_>, lemmas: &Lemmas, opened: &Opened) -> Stopping<Value> {
     let Goal::Equal { of, left, .. } = opened.goal else {
         unreachable!("an equation");
     };
@@ -1624,7 +1631,7 @@ fn reflexivity(check: &mut Checker<'_>, lemmas: &Lemmas, opened: &Opened) -> Sto
 /// those, which says nothing: what is not read here is no node yet.
 /// O(the arguments of the call).
 pub(crate) fn holds_equal(
-    check: &mut Checker<'_>,
+    check: &mut Searching<'_>,
     reader: &Reader,
     node: Node,
     value: Value,
@@ -1668,7 +1675,7 @@ pub(crate) fn holds_equal(
 
 /// Gives the closure a hypothesis that is an equation or a difference.
 pub(crate) fn given(
-    check: &mut Checker<'_>,
+    check: &mut Searching<'_>,
     reader: &mut Reader,
     proof: Value,
     type_: Value,
@@ -1679,7 +1686,7 @@ pub(crate) fn given(
 /// Gives the closure an instance of a rule with a condition, an
 /// equation whose proof names the steps that prove its conditions.
 pub(crate) fn instance_given(
-    check: &mut Checker<'_>,
+    check: &mut Searching<'_>,
     reader: &mut Reader,
     proof: Value,
     type_: Value,
@@ -1690,7 +1697,7 @@ pub(crate) fn instance_given(
 /// Gives the closure a hypothesis, saying whether its proof names a step
 /// of the proof of the goal (`Given::after_steps`).
 fn given_after(
-    check: &mut Checker<'_>,
+    check: &mut Searching<'_>,
     reader: &mut Reader,
     (proof, type_): (Value, Value),
     after_steps: bool,
@@ -1772,7 +1779,7 @@ fn given_after(
 /// .C(fields))) -> Empty` with a field or more: the type of `s`, `s`, and
 /// `.C` at new variables for its fields. With no field it is a
 /// difference, read as one.
-fn exclusion(check: &mut Checker<'_>, type_: Value) -> Stopping<Option<[Value; 3]>> {
+fn exclusion(check: &mut Searching<'_>, type_: Value) -> Stopping<Option<[Value; 3]>> {
     if !matches!(check.weak_head(type_)?, Value::FunctionType(_)) {
         return Ok(None);
     }
@@ -1827,7 +1834,7 @@ fn exclusion(check: &mut Checker<'_>, type_: Value) -> Stopping<Option<[Value; 3
 /// Of an equation of two tuples, the type of the last field and the last
 /// field of each; none where the type has no field.
 fn indexed_last(
-    check: &mut Checker<'_>,
+    check: &mut Searching<'_>,
     [of, left, right]: [Value; 3],
 ) -> Stopping<Option<[Value; 3]>> {
     let Some((fields, _)) = crate::report::printer::field_signs(check, of)? else {
@@ -1852,7 +1859,7 @@ fn indexed_last(
 /// The node of a value of a type, brought to its normal form one level at
 /// a time.
 pub(crate) fn intern<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Searching<'s>,
     reader: &mut Reader,
     value: Value,
     type_: Value,
@@ -1863,7 +1870,7 @@ pub(crate) fn intern<'s>(
 /// The node of a value as it stands, a value of a record not read as its
 /// constructor: what a field of it is the field of.
 fn intern_plain<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Searching<'s>,
     reader: &mut Reader,
     value: Value,
     type_: Value,
@@ -1876,7 +1883,7 @@ fn intern_plain<'s>(
 /// as elsewhere, so that reading is not kept; any other is, inside an
 /// expansion as outside.
 fn intern_level<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Searching<'s>,
     reader: &mut Reader,
     value: Value,
     type_: Value,
@@ -1909,7 +1916,7 @@ fn intern_level<'s>(
 /// the terms it was given. A value is looked at once a reader. O(the
 /// calls written, through the arguments of calls and constructors), in a
 /// loop.
-fn written_calls(check: &mut Checker<'_>, reader: &mut Reader, value: Value) -> Stopping<()> {
+fn written_calls(check: &mut Searching<'_>, reader: &mut Reader, value: Value) -> Stopping<()> {
     let mut work = vec![value];
     while let Some(value) = work.pop() {
         let value = check.read_through(value)?;
@@ -1972,7 +1979,7 @@ fn written_calls(check: &mut Checker<'_>, reader: &mut Reader, value: Value) -> 
 }
 
 fn intern_once<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Searching<'s>,
     reader: &mut Reader,
     value: Value,
     type_: Value,
@@ -2043,7 +2050,7 @@ fn intern_once<'s>(
 /// The node of a call as it stands, its arguments interned: none where
 /// the value is no call the closure reads by its head.
 fn call_node(
-    check: &mut Checker<'_>,
+    check: &mut Searching<'_>,
     reader: &mut Reader,
     forced: Value,
     type_: Value,
@@ -2093,7 +2100,7 @@ fn call_node(
 /// The leaf of a value that is no variable: one with a leaf of its type
 /// it converts with.
 fn other_leaf(
-    check: &mut Checker<'_>,
+    check: &mut Searching<'_>,
     reader: &mut Reader,
     value: Value,
     type_: Value,
@@ -2113,19 +2120,11 @@ fn other_leaf(
     Ok(node)
 }
 
-/// A call: the block of its member, none for the block in work, the
-/// member and the arguments.
-pub(crate) type Call<'s> = (
-    Option<&'s std::sync::Arc<luminus_rules::terms::Block>>,
-    Member,
-    luminus_rules::Arguments,
-);
-
 /// A member with no body at its arguments, as `natural(x)` of an
 /// `external`: a head the closure reads as any call that does not
 /// unfold. None for any other neutral.
 fn without_body<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Searching<'s>,
     neutral: luminus_rules::Neutral,
 ) -> Stopping<Option<Call<'s>>> {
     let shape = check.neutral(neutral);
@@ -2149,7 +2148,7 @@ fn without_body<'s>(
 /// (`Check::read_through`). The rules with a condition are matched at
 /// this value too (`search/conditional.rs`, `steps`): it is the one the closure
 /// interns.
-pub(crate) fn computed(check: &mut Checker<'_>, value: Value) -> Stopping<Value> {
+pub(crate) fn computed(check: &mut Searching<'_>, value: Value) -> Stopping<Value> {
     let mut at = check.read_through(value)?;
     let mut last_call = None;
     let mut operation = None;
@@ -2230,7 +2229,7 @@ pub(crate) fn computed(check: &mut Checker<'_>, value: Value) -> Stopping<Value>
 
 /// Whether a value a step gave is the stuck value it was given, made
 /// again: one head, one elimination of one kind, of one value.
-fn same_stuck(check: &Checker<'_>, before: Value, after: Value) -> bool {
+fn same_stuck(check: &Searching<'_>, before: Value, after: Value) -> bool {
     if before == after {
         return true;
     }
@@ -2270,7 +2269,7 @@ fn same_stuck(check: &Checker<'_>, before: Value, after: Value) -> bool {
 /// value of any other type, of a proposition, or of a record the reading
 /// is already inside, which reaches itself through its fields.
 fn eta<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Searching<'s>,
     reader: &mut Reader,
     value: Value,
     type_: Value,
@@ -2345,7 +2344,7 @@ fn eta<'s>(
 /// The node of a tuple written out: the head of the tuples of its type
 /// at the nodes of its fields. None where its type is no tuple type.
 fn tuple_node<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Searching<'s>,
     reader: &mut Reader,
     value: Value,
     type_: Value,
@@ -2388,7 +2387,7 @@ fn tuple_node<'s>(
 /// writes back where the array is asked. None for any other value, or
 /// where the run has no `equal_contents_give_equal_arrays`.
 fn seen_node<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Searching<'s>,
     reader: &mut Reader,
     value: Value,
     type_: Value,
@@ -2453,7 +2452,7 @@ fn seen_node<'s>(
 /// which takes apart each field whose type reads no other; a field a
 /// later one reads is fixed. One head for types that convert.
 fn tuple_head(
-    check: &mut Checker<'_>,
+    check: &mut Searching<'_>,
     reader: &mut Reader,
     type_: Value,
     count: usize,
@@ -2523,7 +2522,7 @@ fn tuple_head(
 /// takes it). None for a neutral that is no field, or a field of a value
 /// whose type is not found.
 fn field_node<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Searching<'s>,
     reader: &mut Reader,
     neutral: luminus_rules::Neutral,
     value: Value,
@@ -2561,7 +2560,7 @@ fn field_node<'s>(
 /// field's type reads no field before it, so that it does not read the
 /// value. One head for types that convert.
 fn field_head(
-    check: &mut Checker<'_>,
+    check: &mut Searching<'_>,
     reader: &mut Reader,
     field: u32,
     type_: Value,
@@ -2624,7 +2623,7 @@ fn leaf(reader: &mut Reader, value: Value, type_: Value) -> Node {
 /// The head of a member, read off its type once: none where it is no
 /// head the closure reads, whose calls are then leaves.
 fn head_of<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Searching<'s>,
     reader: &mut Reader,
     block: Option<&'s std::sync::Arc<luminus_rules::terms::Block>>,
     member: Member,
@@ -2654,7 +2653,7 @@ fn head_of<'s>(
 }
 
 fn read_head<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Searching<'s>,
     reader: &mut Reader,
     import: Import,
     block: Option<&'s std::sync::Arc<luminus_rules::terms::Block>>,
@@ -2768,7 +2767,7 @@ fn read_head<'s>(
 /// with its position. None where a cast does not compute: a cast holds
 /// its proof as a term, and the node of one that waits would hold none.
 fn arguments_cast(
-    check: &mut Checker<'_>,
+    check: &mut Searching<'_>,
     reader: &mut Reader,
     left: Node,
     right: Node,
@@ -2805,7 +2804,7 @@ fn arguments_cast(
 /// A proof that two numbers are equal, which the arithmetic decides,
 /// quietly, from the hypotheses: none where it does not.
 fn numbers_equal(
-    check: &mut Checker<'_>,
+    check: &mut Searching<'_>,
     reader: &Reader,
     lemmas: &Lemmas,
     hypotheses: &[(Value, Value)],
@@ -2824,9 +2823,9 @@ fn numbers_equal(
     )?
     .0;
     // The arithmetic alone: the closure in work asks it.
-    let closing = std::mem::replace(&mut check.state.closing, true);
+    let closing = std::mem::replace(&mut check.closing, true);
     let decided = crate::search::decided::from_given(check, goal, hypotheses);
-    check.state.closing = closing;
+    check.closing = closing;
     Ok(match decided? {
         deciders::Quietly::Proved(proof) => Some(Given {
             proof,
@@ -2840,7 +2839,7 @@ fn numbers_equal(
 /// Whether the arithmetic decides, quietly, from the hypotheses, that two
 /// numbers differ.
 fn numbers_apart(
-    check: &mut Checker<'_>,
+    check: &mut Searching<'_>,
     reader: &Reader,
     lemmas: &Lemmas,
     hypotheses: &[(Value, Value)],
@@ -2861,9 +2860,9 @@ fn numbers_apart(
     let Some(goal) = crate::asking::library::library_value(check, Role::Not, &[equation])? else {
         return Ok(false);
     };
-    let closing = std::mem::replace(&mut check.state.closing, true);
+    let closing = std::mem::replace(&mut check.closing, true);
     let decided = crate::search::decided::from_given(check, goal, hypotheses);
-    check.state.closing = closing;
+    check.closing = closing;
     Ok(matches!(decided?, deciders::Quietly::Proved(_)))
 }
 
@@ -2888,7 +2887,7 @@ impl Writing {
 /// Writes the steps of an explanation up to `last`, each once, and gives
 /// the place of the last.
 fn written(
-    check: &mut Checker<'_>,
+    check: &mut Searching<'_>,
     reader: &Reader,
     lemmas: &Lemmas,
     writing: &mut Writing,
@@ -2907,7 +2906,7 @@ fn written(
 
 /// The type of an equation of two nodes, at the type of the first.
 fn equation_of(
-    check: &mut Checker<'_>,
+    check: &mut Searching<'_>,
     reader: &Reader,
     lemmas: &Lemmas,
     left: Node,
@@ -2925,7 +2924,7 @@ fn equation_of(
 
 /// Writes one step of an explanation, every step it names written.
 fn written_step(
-    check: &mut Checker<'_>,
+    check: &mut Searching<'_>,
     reader: &Reader,
     lemmas: &Lemmas,
     writing: &mut Writing,
@@ -3017,7 +3016,7 @@ fn written_step(
 /// its two arguments equal: `congruence` over the function of one
 /// argument, in turn for each, joined by `transitivity`.
 fn congruence(
-    check: &mut Checker<'_>,
+    check: &mut Searching<'_>,
     reader: &Reader,
     lemmas: &Lemmas,
     writing: &mut Writing,
@@ -3086,7 +3085,7 @@ fn congruence(
 /// The congruence of two lists seen as arrays of one type, from the
 /// equation of the lists: `equal_contents_give_equal_arrays` at them.
 fn congruence_of_seen(
-    check: &mut Checker<'_>,
+    check: &mut Searching<'_>,
     reader: &Reader,
     lemmas: &Lemmas,
     writing: &mut Writing,
@@ -3120,7 +3119,7 @@ fn congruence_of_seen(
 /// equality of the tuples being the proof of each argument that differs
 /// and the value of `Unit` for each proposition, whose equality it is.
 fn congruence_of_tuple(
-    check: &mut Checker<'_>,
+    check: &mut Searching<'_>,
     reader: &Reader,
     lemmas: &Lemmas,
     writing: &mut Writing,
@@ -3249,7 +3248,7 @@ fn congruence_of_tuple(
 /// equalities of their fields, which is what `Equal` at a tuple type is,
 /// each the proof of fields that differ or `.Reflexivity`.
 fn congruence_of_tuples(
-    check: &mut Checker<'_>,
+    check: &mut Searching<'_>,
     reader: &Reader,
     lemmas: &Lemmas,
     writing: &mut Writing,
@@ -3287,7 +3286,7 @@ fn congruence_of_tuples(
 /// The congruence of a field of two values: `congruence` over the
 /// function that takes the field.
 fn congruence_of_field(
-    check: &mut Checker<'_>,
+    check: &mut Searching<'_>,
     reader: &Reader,
     lemmas: &Lemmas,
     writing: &mut Writing,
@@ -3330,7 +3329,7 @@ fn congruence_of_field(
 /// The head of a call alone, unapplied: for a call of a definition the
 /// mention the call holds, which is no new mention; for a member that
 /// never unfolds, its mention. None for any other value.
-fn head_alone(check: &mut Checker<'_>, call: Value, import: Import) -> Stopping<Option<Value>> {
+fn head_alone(check: &mut Searching<'_>, call: Value, import: Import) -> Stopping<Option<Value>> {
     match check.force(call)? {
         Value::Neutral(neutral) => {
             let shape = check.neutral(neutral);
@@ -3355,7 +3354,7 @@ struct Called {
 /// and the same call at `right`, whose arguments differ at the positions
 /// of `proofs`.
 fn congruence_over(
-    check: &mut Checker<'_>,
+    check: &mut Searching<'_>,
     lemmas: &Lemmas,
     writing: &mut Writing,
     called: &Called,
@@ -3447,7 +3446,7 @@ fn congruence_over(
 /// type, or the evidence passes through a value of several constructors
 /// that is no variable. O(the depth of the evidence, and the constructors
 /// at each level).
-pub(crate) fn refuted_by_scope(check: &mut Checker<'_>, motive: Value) -> Stopping<Option<Part>> {
+pub(crate) fn refuted_by_scope(check: &mut Searching<'_>, motive: Value) -> Stopping<Option<Part>> {
     let Some((value, type_)) = crate::asking::unify::never_built_here(check)? else {
         return Ok(None);
     };
@@ -3464,7 +3463,7 @@ pub(crate) fn refuted_by_scope(check: &mut Checker<'_>, motive: Value) -> Stoppi
 /// The refutation of a value of a type no constructor of which can be
 /// built, written as `part` (`refuted_by_scope`).
 fn refutation(
-    check: &mut Checker<'_>,
+    check: &mut Searching<'_>,
     value: Value,
     part: Part,
     type_: Value,
@@ -3499,7 +3498,7 @@ fn refutation(
 
 /// `refutation` one level down, under the formers met on the way.
 fn refutation_at(
-    check: &mut Checker<'_>,
+    check: &mut Searching<'_>,
     value: Value,
     part: Part,
     type_: Value,
@@ -3507,7 +3506,7 @@ fn refutation_at(
     path: &mut Vec<(usize, Member)>,
 ) -> Stopping<Option<Part>> {
     check.nested(|check| {
-        let never = |check: &mut Checker<'_>, type_| {
+        let never = |check: &mut Searching<'_>, type_| {
             Ok::<_, crate::state::checker::Stop>(matches!(
                 check.built(type_),
                 Ok(luminus_rules::Built::Never)
@@ -3606,7 +3605,7 @@ fn refutation_at(
 
 /// The proof of `Empty` from a contradiction the closure found.
 fn refuted(
-    check: &mut Checker<'_>,
+    check: &mut Searching<'_>,
     reader: &mut Reader,
     lemmas: &Lemmas,
     writing: &mut Writing,
@@ -3669,7 +3668,7 @@ fn refuted(
 /// closure proves its two sides equal, or by `.Reflexivity` where they
 /// convert.
 fn excluded_equality(
-    check: &mut Checker<'_>,
+    check: &mut Searching<'_>,
     reader: &mut Reader,
     lemmas: &Lemmas,
     writing: &mut Writing,
@@ -3724,7 +3723,7 @@ fn excluded_equality(
 /// The step that proves two nodes of one class equal, written with the
 /// steps it needs.
 fn proof_of(
-    check: &mut Checker<'_>,
+    check: &mut Searching<'_>,
     reader: &Reader,
     lemmas: &Lemmas,
     writing: &mut Writing,
@@ -3759,7 +3758,7 @@ fn proof_of(
 /// `function (z, same: Equal(z, t[z])) -> Empty { match same { } }`,
 /// whose `z` is a variable, is applied to `x` and that proof.
 fn cycle_refuted(
-    check: &mut Checker<'_>,
+    check: &mut Searching<'_>,
     reader: &mut Reader,
     lemmas: &Lemmas,
     writing: &mut Writing,
@@ -3975,7 +3974,7 @@ pub(crate) struct NotEqual {
 
 impl NotEqual {
     /// The message, the two sides printed where the walk stands.
-    pub(crate) fn message(&self, check: &mut Checker<'_>) -> Message {
+    pub(crate) fn message(&self, check: &mut Searching<'_>) -> Message {
         let left = crate::report::printer::printed(check, self.left);
         let right = crate::report::printer::printed(check, self.right);
         Message::new(

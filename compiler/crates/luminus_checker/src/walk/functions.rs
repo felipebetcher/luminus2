@@ -35,20 +35,22 @@ use luminus_rules::terms::{Kind, Unknown};
 use luminus_rules::{Asked, AwaitedBody, AwaitedSignature, Expected, Fresh, Refusal, Typed, Value};
 use luminus_syntax::{BinderForm, Children, Expression, Node, Pattern};
 
+use crate::asking::function_drivers::Item;
 use crate::asking::function_drivers::{argument_holes, driven, of_signature};
 use crate::asking::unify::Since;
 use crate::report::blame::text;
-use crate::state::checker::{Checker, Stop, Stopping, node as at_node};
+use crate::state::checker::{Stop, Stopping, node as at_node};
 use crate::tokens::checked::stand_at;
 use crate::walk::call::{Callee, Entries, One, read_entries};
 use crate::walk::ends::settle_statement;
 use crate::walk::expression::written_type;
-use crate::walk::signatures::{Item, binders_to};
+use crate::walk::layer::Walking;
+use crate::walk::signatures::binders_to;
 use crate::walk::statements::{unit_typed, writing};
 use luminus_names::marks::{Marking, marking};
 
 /// What is told the type of a function before its body is read.
-pub(crate) type Declare<'a, 's> = &'a mut dyn FnMut(&mut Checker<'s>, &Typed) -> Stopping<()>;
+pub(crate) type Declare<'a, 's> = &'a mut dyn FnMut(&mut Walking<'s>, &Typed) -> Stopping<()>;
 
 /// What a function written with its signature meets before its body is
 /// read. The signature is the declared type of the function: compared
@@ -111,7 +113,7 @@ impl Signature {
     }
 
     /// Fills what the signature leaves open, as at the end of a statement.
-    pub(crate) fn settle(&mut self, check: &mut Checker<'_>) -> Stopping<()> {
+    pub(crate) fn settle(&mut self, check: &mut Walking<'_>) -> Stopping<()> {
         settle_statement(check, self.since)?;
         self.since = Since::begin(check);
         Ok(())
@@ -126,7 +128,7 @@ impl Signature {
     /// member is written. O(the type written).
     pub(crate) fn over_locals(
         self,
-        check: &mut Checker<'_>,
+        check: &mut Walking<'_>,
         closed: Vec<Item>,
         awaited: AwaitedSignature,
     ) -> Stopping<Self> {
@@ -137,7 +139,7 @@ impl Signature {
             let Item::Closed(index, _) = *item else {
                 return Err(luminus_rules::Wrong::Malformed.into());
             };
-            let local = check.state.closed[index as usize];
+            let local = check.closed[index as usize];
             let (mark, constant) = local.binder();
             binders.push(luminus_rules::ClosedBinder {
                 local: local.local,
@@ -163,14 +165,14 @@ impl Signature {
 /// its binders and its result write, read before the body (`Before`).
 /// `awaited` says what it is of the member in work, where it is its value.
 pub(crate) fn function<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Walking<'s>,
     node: Node,
     kind: Option<Kind>,
     before: Before<'_, 's>,
     awaited: Awaited,
 ) -> Stopping<Written> {
     // With no body it is the function type its signature writes.
-    if let Some(Form { body: None, .. }) = form(check.state.statement, node) {
+    if let Some(Form { body: None, .. }) = form(check.state.statement(), node) {
         let (typed, binders) = signature_walked(check, node, kind, awaited.signature)?;
         let type_ = check.value(&typed)?;
         warn_defaults(check, &binders, type_);
@@ -222,7 +224,7 @@ fn form(statement: luminus_syntax::Statement<'_>, node: Node) -> Option<Form> {
 /// the function is written, as a part whose place the rule of the function
 /// decides: the one reading of a signature (`Signature`).
 pub(crate) fn signature(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     node: Node,
     kind: Option<Kind>,
     awaited: Option<AwaitedSignature>,
@@ -246,12 +248,12 @@ pub(crate) fn signature(
 
 /// The walk of `signature`, with the binders as its rule sees them.
 fn signature_walked(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     node: Node,
     kind: Option<Kind>,
     awaited: Option<AwaitedSignature>,
 ) -> Stopping<(Typed, Vec<Item>)> {
-    let statement = check.state.statement;
+    let statement = check.state.statement();
     let Some(Form {
         binders, result, ..
     }) = form(statement, node)
@@ -317,12 +319,12 @@ fn signature_walked(
 /// A `function` with a body whose signature was read (`signature`), as
 /// `function`.
 pub(crate) fn function_read<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Walking<'s>,
     node: Node,
     (before, awaited): (Before<'_, 's>, Option<AwaitedBody>),
     signature: Signature,
 ) -> Stopping<Written> {
-    let statement = check.state.statement;
+    let statement = check.state.statement();
     let Some(Form {
         label,
         body: Some(body),
@@ -337,10 +339,10 @@ pub(crate) fn function_read<'s>(
         binders,
         since,
     } = signature;
-    let depth = check.state.scope.len();
+    let depth = check.state.scope().len();
     // `self` inside a function written in a body is no name of the
     // definition around it, and names it again once the function ends.
-    let outer_self = check.state.of_statement.self_value;
+    let outer_self = check.state.of_statement().self_value();
     let declare_none = !matches!(before, Before::Declare(_) | Before::Settled(_));
     match before {
         Before::Declare(declare) => declare(check, &signature)?,
@@ -354,14 +356,14 @@ pub(crate) fn function_read<'s>(
         }
         Before::Nothing => settle_statement(check, since)?,
     }
-    if declare_none && check.state.of_statement.self_function != Some(node) {
-        check.state.of_statement.self_value = None;
+    if declare_none && check.of_statement.self_function != Some(node) {
+        check.state.replace_self_value(None);
     }
     // A function written in a body that calls itself, by `self` or by
     // its label, is a function whose body is a join point called with
     // its binders (`walk/loops.rs`, `local_recursion`).
     let recursive = declare_none
-        && check.state.of_statement.self_function != Some(node)
+        && check.of_statement.self_function != Some(node)
         && crate::walk::loops::calls_itself(check, label, Some(body));
     let names: Vec<Option<&'s str>> = binders
         .iter()
@@ -371,7 +373,7 @@ pub(crate) fn function_read<'s>(
                 _ => None,
             },
             Item::Hole(_) => None,
-            Item::Closed(index, _) => Some(check.state.closed[*index as usize].name),
+            Item::Closed(index, _) => Some(check.closed[*index as usize].name),
         })
         .collect();
     // The function is of the kind of the type its signature writes.
@@ -386,17 +388,17 @@ pub(crate) fn function_read<'s>(
             |check, position, local, mark| {
                 // A binder that stands for a local closed over is named
                 // by its level inside the member (`walk/local.rs`).
-                let run = &mut check.state;
                 if let Item::Closed(index, _) = binders[position] {
-                    run.closed[index as usize].level =
-                        Some(crate::state::checker::next_level(&run.scope));
+                    let level = crate::state::checker::next_level(check.state.scope());
+                    check.closed_at(index as usize, level);
                 }
+                let run = &mut check.below.state;
                 run.enter_marked(names[position], local, mark);
                 stand_at(check, at_node(binders[position].node()));
             },
             |check, _, result| {
                 // Its binders are the entries of the scope from `depth` on.
-                let locals: Vec<Value> = check.state.scope[depth..]
+                let locals: Vec<Value> = check.state.scope()[depth..]
                     .iter()
                     .map(|entry| entry.local)
                     .collect();
@@ -418,7 +420,7 @@ pub(crate) fn function_read<'s>(
     });
     check.state.leave(depth);
     if declare_none {
-        check.state.of_statement.self_value = outer_self;
+        check.state.replace_self_value(outer_self);
     }
     Ok(Written {
         typed: function?,
@@ -432,7 +434,7 @@ pub(crate) fn function_read<'s>(
 /// expected type fixes is filled by it and not by a later stage. Where
 /// the two differ nothing is kept: the rule of the function, once its
 /// body is read, says so.
-fn compared_ahead(check: &mut Checker<'_>, written: Value, expected: Value) -> Stopping<()> {
+fn compared_ahead(check: &mut Walking<'_>, written: Value, expected: Value) -> Stopping<()> {
     use crate::state::checker::Tried;
     let tried = crate::state::checker::attempt(check, |check| {
         Ok(
@@ -443,7 +445,7 @@ fn compared_ahead(check: &mut Checker<'_>, written: Value, expected: Value) -> S
         )
     })?;
     match tried {
-        Tried::Kept(()) => crate::asking::woken::drain(check),
+        Tried::Kept(()) => crate::walk::steps::drain(check),
         Tried::GivenUp(()) => Ok(()),
     }
 }
@@ -454,13 +456,13 @@ fn compared_ahead(check: &mut Checker<'_>, written: Value, expected: Value) -> S
 /// does not list is in scope with no name
 /// (`language/syntax.md`, Lambdas).
 pub(crate) fn lambda<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Walking<'s>,
     node: Node,
     (parameters, body): (Children<'s>, Node),
     expected: Expected,
     awaited: Option<AwaitedBody>,
 ) -> Stopping<Typed> {
-    let statement = check.state.statement;
+    let statement = check.state.statement();
     let telescope = check
         .telescope(expected.type_())
         .map_err(|refusal| match refusal {
@@ -502,7 +504,7 @@ pub(crate) fn lambda<'s>(
             Some(_) => None,
         });
     }
-    let depth = check.state.scope.len();
+    let depth = check.state.scope().len();
     // A binder a pattern takes apart: its pattern, where it is more than
     // a name.
     let opened = |position: usize| {
@@ -529,11 +531,11 @@ pub(crate) fn lambda<'s>(
             let opened: Vec<OpenedBinder> = (0..names.len())
                 .filter_map(|position| {
                     opened(position)
-                        .map(|pattern| (pattern, check.state.scope[depth + position].local))
+                        .map(|pattern| (pattern, check.state.scope()[depth + position].local))
                 })
                 .collect();
             if let Some((position, kept)) = environment {
-                let Value::Local(binder) = check.state.scope[depth + position].local else {
+                let Value::Local(binder) = check.state.scope()[depth + position].local else {
                     return Err(luminus_rules::Wrong::Malformed.into());
                 };
                 crate::walk::environment::begins(check, node, binder, kept);
@@ -585,7 +587,7 @@ pub(crate) fn lambda<'s>(
 /// its statement; a binder of any other type not known yet is left to the
 /// lambda's body and the entries after it.
 pub(crate) fn open_binder(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     expected: Expected,
 ) -> Stopping<Option<Unknown>> {
     if !matches!(check.weak_head(expected.type_())?, Value::FunctionType(_)) {
@@ -598,7 +600,7 @@ pub(crate) fn open_binder(
 /// Warns of each binder of a function type that writes `= _` and that
 /// no call can find (LUS2053), with the fix that takes `= _` off: of a
 /// function, and of a constructor, whose fields are its binders.
-pub(crate) fn warn_defaults(check: &mut Checker<'_>, binders: &[Item], type_: Value) {
+pub(crate) fn warn_defaults(check: &mut Walking<'_>, binders: &[Item], type_: Value) {
     let Ok(found_by_no_rule) = check.defaults_no_call_finds(type_) else {
         return;
     };
@@ -612,7 +614,7 @@ pub(crate) fn warn_defaults(check: &mut Checker<'_>, binders: &[Item], type_: Va
             positions.push(position);
         }
     }
-    let statement = check.state.statement;
+    let statement = check.state.statement();
     for position in positions {
         let Some(Item::Binder(binder)) = binders.get(position) else {
             continue;
@@ -629,7 +631,7 @@ pub(crate) fn warn_defaults(check: &mut Checker<'_>, binders: &[Item], type_: Va
         let Some(equals) = hole.index().checked_sub(1) else {
             continue;
         };
-        let run = &mut check.state;
+        let run = &mut check.below.state;
         let place = run.place(at_node(default));
         let equals = run.place(luminus_names::At::Token(luminus_syntax::Token::from_index(
             equals,
@@ -644,7 +646,7 @@ pub(crate) fn warn_defaults(check: &mut Checker<'_>, binders: &[Item], type_: Va
         )
         .with_edit(equals, "")
         .with_edit(place, "");
-        run.logs.diagnostics.push(diagnostic);
+        run.logs_mut().diagnostics.push(diagnostic);
     }
 }
 

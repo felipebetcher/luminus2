@@ -98,14 +98,13 @@
 //! keeps.
 
 use luminus_rules::terms::{Read as _, Unknown};
-use luminus_rules::{AsItStands, Shape, Value};
+use luminus_rules::{AsItStands, Shape, Step, Typed, Value};
 use luminus_syntax::Node;
 
-use crate::state::checker::{Checker, Parts, Stop, Stopping, node as at_node};
-use crate::tokens::Held;
-use crate::walk::loops::Handed;
-use crate::walk::meetings::Most;
-use crate::walk::writes::{Rebinding, WriterLevel};
+use crate::asking::layer::Asking;
+use crate::asking::token_requests::Held;
+use crate::state::checker::{Parts, Stop, Stopping, node as at_node};
+use crate::state::layer::Layer;
 
 /// The head of a loop in work or decided, by its place among
 /// `CheckerState::heads`.
@@ -124,6 +123,37 @@ pub(crate) struct Head<'s> {
     /// For each part, where the decision left it; none before it.
     pub(crate) decided: Option<Vec<Choice>>,
     body: Option<Body>,
+}
+
+/// The heads of the loops of the definition in work, in work or
+/// decided, each changed in place as its calls are walked: an attempt
+/// given up takes back what it changed of one and the ones it opened
+/// (`state/checker.rs`, `Attempt`).
+pub(crate) type Heads<'s> = luminus_structures::TrailedRows<Head<'s>, Change>;
+
+/// What undoes a change to a head in place: what the change overwrote.
+pub(crate) enum Change {
+    /// A call walked: its path is taken off.
+    PathPushed,
+    PathAt {
+        path: usize,
+        before: Option<Unknown>,
+    },
+    Decided(Option<Vec<Choice>>),
+    Body(Option<Body>),
+}
+
+impl luminus_structures::Undo<Head<'_>> for Change {
+    fn undo(self, head: &mut Head<'_>) {
+        match self {
+            Self::PathPushed => {
+                head.paths.pop();
+            }
+            Self::PathAt { path, before } => head.paths[path].at = before,
+            Self::Decided(before) => head.decided = before,
+            Self::Body(before) => head.body = before,
+        }
+    }
 }
 
 /// The written variables a part's value at the entry is, as `Part`
@@ -158,7 +188,7 @@ pub(crate) type LogStart = (crate::asking::log_entries::Log, Value);
 /// reads over its binders (the binders a call gives, the first at
 /// `level`), and the binders each part is a function of, the written
 /// variables and the opened binder.
-struct Body {
+pub(crate) struct Body {
     rebinding: Rebinding,
     level: WriterLevel,
     given: usize,
@@ -182,7 +212,11 @@ pub(crate) struct Path {
 /// value's place, the token, and the casts along a log's laws that make
 /// its type the binder's (`log_entries::taken_off`), none where every step
 /// converts.
-pub(crate) type Answered = (usize, crate::tokens::Held, Vec<crate::walk::casts::Along>);
+pub(crate) type Answered = (
+    usize,
+    crate::asking::token_requests::Held,
+    Vec<crate::asking::heads::Along>,
+);
 
 /// What a part is.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -220,7 +254,7 @@ impl<'s> Head<'s> {
 /// The body of the loop begins: how it reads the scope around, and the
 /// binders each part is a function of.
 pub(crate) fn enters(
-    check: &mut Checker<'_>,
+    check: &mut Asking<'_>,
     head: usize,
     (rebinding, level, given): (Rebinding, WriterLevel, usize),
     binders: &[Value],
@@ -232,30 +266,33 @@ pub(crate) fn enters(
             _ => None,
         })
         .collect();
-    check.state.heads[head].body = Some(Body {
+    let body = Body {
         rebinding,
         level,
         given,
         spine,
-    });
+    };
+    check
+        .heads
+        .change(head, |at| ((), Change::Body(at.body.replace(body))));
 }
 
 /// Whether a head has parts the decision has not decided yet: a call of
 /// its loop then waits.
-pub(crate) fn waits(check: &Checker<'_>, head: usize) -> bool {
-    let at = &check.state.heads[head];
+pub(crate) fn waits(check: &Asking<'_>, head: usize) -> bool {
+    let at = &check.heads[head];
     at.opened.is_some() && at.decided.is_none()
 }
 
 /// The unknown a call of the loop waits on: the type of the opened parts.
-pub(crate) fn waited_on(check: &Checker<'_>, head: usize) -> Option<Unknown> {
-    check.state.heads[head].opened.map(|(_, unknown)| unknown)
+pub(crate) fn waited_on(check: &Asking<'_>, head: usize) -> Option<Unknown> {
+    check.heads[head].opened.map(|(_, unknown)| unknown)
 }
 
 /// What a path's index at a log added to the index at the entry, as it
 /// stands (`log_entries::taken_off`): the head decides the part by it.
 pub(crate) fn grown(
-    check: &mut Checker<'_>,
+    check: &mut Asking<'_>,
     (log, start): (&crate::asking::log_entries::Log, Value),
     index: Value,
     argument: u32,
@@ -271,18 +308,18 @@ pub(crate) fn grown(
 /// The token that answered each value carried with parts on a path, by
 /// the value's place: the call gives it, cast along a log's laws, and
 /// where its type is proved the binder's (`checked::checked`).
-pub(crate) fn answers(check: &Checker<'_>, head: usize, path: usize) -> Vec<Answered> {
-    check.state.heads[head].paths[path].answers.clone()
+pub(crate) fn answers(check: &Asking<'_>, head: usize, path: usize) -> Vec<Answered> {
+    check.heads[head].paths[path].answers.clone()
 }
 
 /// What the entry gives each value carried with a log, as a call does: the
 /// casts that show the index there, `t0`, is `join(t0, unit)`, where that
 /// does not convert (`log_entries::taken_off`).
 pub(crate) fn entry_casts(
-    check: &mut Checker<'_>,
+    check: &mut Asking<'_>,
     head: usize,
-) -> Stopping<Vec<(usize, Vec<crate::walk::casts::Along>)>> {
-    let parts: Vec<(usize, u32, Option<LogStart>)> = check.state.heads[head]
+) -> Stopping<Vec<(usize, Vec<crate::asking::heads::Along>)>> {
+    let parts: Vec<(usize, u32, Option<LogStart>)> = check.heads[head]
         .parts
         .iter()
         .map(|part| (part.carried, part.argument, part.log))
@@ -303,8 +340,11 @@ pub(crate) fn entry_casts(
 
 /// Where a path's call stands: the unknown that stands for it, which
 /// waits on the head.
-pub(crate) fn stands(check: &mut Checker<'_>, head: usize, path: usize, at: Unknown) {
-    check.state.heads[head].paths[path].at = Some(at);
+pub(crate) fn stands(check: &mut Asking<'_>, head: usize, path: usize, at: Unknown) {
+    check.heads.change(head, |head| {
+        let before = head.paths[path].at.replace(at);
+        ((), Change::PathAt { path, before })
+    });
 }
 
 /// The token that answers a value carried at a call, as at an end of a
@@ -313,14 +353,14 @@ pub(crate) fn stands(check: &mut Checker<'_>, head: usize, path: usize, at: Unkn
 /// binder's type. None where none does, or two keep as much: the call
 /// says it when it is taken up.
 pub(crate) fn answering(
-    check: &mut Checker<'_>,
+    check: &mut Asking<'_>,
     handed: Handed<'_>,
-    taken: &[crate::tokens::Held],
-) -> Stopping<Option<crate::tokens::Held>> {
+    taken: &[crate::asking::token_requests::Held],
+) -> Stopping<Option<crate::asking::token_requests::Held>> {
     let local = crate::asking::heads::standing(check, handed)?;
     let type_ = check.local_type(local);
     if crate::state::path_index::spent(check, local, &[]).is_none() {
-        return Ok(Some(crate::tokens::Held {
+        return Ok(Some(crate::asking::token_requests::Held {
             local,
             path: Vec::new(),
             type_,
@@ -340,24 +380,24 @@ pub(crate) fn answering(
 /// for the step to say.
 /// Time: the cost of `read` once, and again for each round that keeps
 /// a part, at most the parts of the heads that wait.
-pub(crate) fn where_it_stands<'s, T>(
-    check: &mut Checker<'s>,
-    mut read: impl FnMut(&mut Checker<'s>) -> Stopping<T>,
+pub(crate) fn where_it_stands<'s, L: crate::asking::layer::ReachesAsking<'s>, T>(
+    check: &mut L,
+    mut read: impl FnMut(&mut L) -> Stopping<T>,
 ) -> Stopping<T> {
     loop {
-        let start = check.reading_starts();
+        let start = check.asking().reading_starts();
         let answer = read(check);
-        if !any_waits(check) {
+        if !any_waits(check.asking()) {
             return answer;
         }
-        let mut rested = check.rested_on(start);
+        let mut rested = check.asking().rested_on(start);
         // A reading that refuses for an unknown rested on it.
         if let Err(Stop::Refusal(luminus_rules::Refusal::Stuck(on))) = &answer
             && !rested.contains(on)
         {
             rested.push(*on);
         }
-        if !kept_rested(check, &rested)? {
+        if !kept_rested(check.asking(), &rested)? {
             return answer;
         }
     }
@@ -367,9 +407,9 @@ pub(crate) fn where_it_stands<'s, T>(
 /// a refusal for an unknown is what the reading rested on, as through the
 /// door, and where it reaches no part to keep it is the answer, as any
 /// other refusal. Time: as `where_it_stands`.
-pub(crate) fn refusing_where_it_stands<'s, T>(
-    check: &mut Checker<'s>,
-    mut read: impl FnMut(&mut Checker<'s>) -> Result<T, luminus_rules::Refusal>,
+pub(crate) fn refusing_where_it_stands<'s, L: crate::asking::layer::ReachesAsking<'s>, T>(
+    check: &mut L,
+    mut read: impl FnMut(&mut L) -> Result<T, luminus_rules::Refusal>,
 ) -> Stopping<Result<T, luminus_rules::Refusal>> {
     let answer = where_it_stands(check, |check| match read(check) {
         Err(luminus_rules::Refusal::Stuck(on)) => {
@@ -388,7 +428,7 @@ pub(crate) fn refusing_where_it_stands<'s, T>(
 /// each part of a head that waits that they reach is kept, as through
 /// `where_it_stands`, and the answer is whether any was, so the rule
 /// reads again. O(what `rested_parts` costs), once a round.
-pub(crate) fn kept_where_read(check: &mut Checker<'_>, met: &[Unknown]) -> Stopping<bool> {
+pub(crate) fn kept_where_read(check: &mut Asking<'_>, met: &[Unknown]) -> Stopping<bool> {
     if !any_waits(check) {
         return Ok(false);
     }
@@ -400,7 +440,7 @@ pub(crate) fn kept_where_read(check: &mut Checker<'_>, met: &[Unknown]) -> Stopp
 /// kept, and compared again. Where it waits on an unknown no part
 /// reaches, the part is not known to be the whole, and is read so. The
 /// one reader of it in the checker (`luminus_cli/tests/structure.rs`).
-pub(crate) fn is_whole(check: &mut Checker<'_>, token: Value, part: Value) -> Stopping<bool> {
+pub(crate) fn is_whole(check: &mut Asking<'_>, token: Value, part: Value) -> Stopping<bool> {
     match where_it_stands(check, |check| Ok(check.is_whole(token, part)?)) {
         Err(Stop::Refusal(luminus_rules::Refusal::Stuck(_))) => Ok(false),
         answer => answer,
@@ -418,16 +458,16 @@ pub(crate) fn is_whole(check: &mut Checker<'_>, token: Value, part: Value) -> St
 /// (`Check::compared_as_it_stands`), so it is the only thing done again.
 /// Time: one comparison, and one more for each round that keeps a part,
 /// at most the parts of the heads that wait.
-fn compared_where_it_stands(
-    check: &mut Checker<'_>,
-    compare: impl Fn(&mut Checker<'_>) -> Result<AsItStands, luminus_rules::Wrong>,
+fn compared_where_it_stands<'s, L: crate::asking::layer::ReachesAsking<'s>>(
+    check: &mut L,
+    compare: impl Fn(&mut L) -> Result<AsItStands, luminus_rules::Wrong>,
 ) -> Stopping<bool> {
     loop {
         match compare(check)? {
             AsItStands::Equal => return Ok(true),
             AsItStands::Apart => return Ok(false),
             AsItStands::Waits(on) => {
-                if !any_waits(check) || !kept_rested(check, &on)? {
+                if !any_waits(check.asking()) || !kept_rested(check.asking(), &on)? {
                     return Ok(false);
                 }
             }
@@ -435,7 +475,7 @@ fn compared_where_it_stands(
     }
 }
 
-impl Checker<'_> {
+impl Asking<'_> {
     /// Whether two values convert as they stand, where the step stands:
     /// the one comparison as they stand of the checker, which keeps a
     /// part of a loop's head the answer would rest on
@@ -465,19 +505,19 @@ impl Checker<'_> {
 }
 
 /// Whether a head waits: its parts are unknowns not decided yet.
-fn any_waits(check: &Checker<'_>) -> bool {
+fn any_waits(check: &Asking<'_>) -> bool {
     check
-        .state
         .heads
         .iter()
         .any(|head| head.opened.is_some() && head.decided.is_none())
 }
 
 /// Keeps each part of a head that waits that the unknowns `met` reach
-/// (`rested_parts`), and takes up what waits on the unknowns on the way,
-/// held or not: the step cannot wait, so what it rests on is taken up
-/// here, as where a part meets its type. Whether any part was kept.
-fn kept_rested(check: &mut Checker<'_>, met: &[Unknown]) -> Stopping<bool> {
+/// (`rested_parts`), and takes up the comparisons and kinds that wait on
+/// the unknowns on the way, held or not, so the reading that goes on
+/// reads what they solved; a stage or a walk woken is left to its layer.
+/// Whether any part was kept.
+fn kept_rested(check: &mut Asking<'_>, met: &[Unknown]) -> Stopping<bool> {
     let (parts, through) = rested_parts(check, met)?;
     let mark = crate::state::unknowns::woken_so_far(check);
     let mut kept = false;
@@ -503,12 +543,8 @@ fn kept_rested(check: &mut Checker<'_>, met: &[Unknown]) -> Stopping<bool> {
 /// waits, reads `c`: only `c`, once it has a value, fixes `x`.
 /// O(the unknowns made since the first head that waits, and the
 /// comparisons that wait on them, times their size).
-fn rested_parts(
-    check: &mut Checker<'_>,
-    met: &[Unknown],
-) -> Stopping<(Vec<Unknown>, Vec<Unknown>)> {
+fn rested_parts(check: &mut Asking<'_>, met: &[Unknown]) -> Stopping<(Vec<Unknown>, Vec<Unknown>)> {
     let parts: Vec<Unknown> = check
-        .state
         .heads
         .iter()
         .filter(|head| head.opened.is_some() && head.decided.is_none())
@@ -552,8 +588,8 @@ fn rested_parts(
 
 /// Whether `local` is the binder of the opened parts of a head, as its
 /// signature or its body holds it.
-pub(crate) fn is_opened_binder(check: &Checker<'_>, local: luminus_rules::Local) -> bool {
-    check.state.heads.iter().any(|head| {
+pub(crate) fn is_opened_binder(check: &Asking<'_>, local: luminus_rules::Local) -> bool {
+    check.heads.iter().any(|head| {
         head.opened.is_some_and(|(binder, _)| binder == local)
             || head
                 .body
@@ -563,8 +599,8 @@ pub(crate) fn is_opened_binder(check: &Checker<'_>, local: luminus_rules::Local)
 }
 
 /// Whether `unknown` is a part of a head that waits.
-pub(crate) fn waiting_part(check: &Checker<'_>, unknown: Unknown) -> bool {
-    check.state.heads.iter().any(|head| {
+pub(crate) fn waiting_part(check: &Asking<'_>, unknown: Unknown) -> bool {
+    check.heads.iter().any(|head| {
         head.opened.is_some()
             && head.decided.is_none()
             && head.parts.iter().any(|part| part.unknown == unknown)
@@ -574,8 +610,8 @@ pub(crate) fn waiting_part(check: &Checker<'_>, unknown: Unknown) -> bool {
 /// A step that cannot wait met `unknown` (`where_it_stands`): where it is
 /// a part of a head that waits, it is kept, and the answer is whether it
 /// was.
-pub(crate) fn keeps(check: &mut Checker<'_>, unknown: Unknown) -> Stopping<bool> {
-    let found = check.state.heads.iter().enumerate().find_map(|(head, at)| {
+pub(crate) fn keeps(check: &mut Asking<'_>, unknown: Unknown) -> Stopping<bool> {
+    let found = check.heads.iter().enumerate().find_map(|(head, at)| {
         let waits = at.opened.is_some() && at.decided.is_none();
         let part = at.parts.iter().position(|part| part.unknown == unknown)?;
         waits.then_some((head, part))
@@ -594,7 +630,7 @@ pub(crate) fn keeps(check: &mut Checker<'_>, unknown: Unknown) -> Stopping<bool>
 /// whose answer decides no part reads it as it stands. The one reader of
 /// a content in the checker (`luminus_cli/tests/structure.rs`).
 pub(crate) fn content_value(
-    check: &mut Checker<'_>,
+    check: &mut Asking<'_>,
     stands: crate::asking::shapes::Stands,
     content: Value,
 ) -> Stopping<Option<Option<Value>>> {
@@ -610,7 +646,7 @@ pub(crate) fn content_value(
 /// (`Check::content_constructor`), read where the step stands
 /// (`where_it_stands`): the one reader of it in the checker.
 pub(crate) fn content_constructor(
-    check: &mut Checker<'_>,
+    check: &mut Asking<'_>,
     of: Value,
     content: Value,
 ) -> Stopping<Option<u32>> {
@@ -619,7 +655,7 @@ pub(crate) fn content_constructor(
 
 /// The constructor a shell keeps (`Check::kept_constructor`), read where
 /// the step stands (`where_it_stands`).
-pub(crate) fn kept_constructor(check: &mut Checker<'_>, kept: Value) -> Stopping<Option<u32>> {
+pub(crate) fn kept_constructor(check: &mut Asking<'_>, kept: Value) -> Stopping<Option<u32>> {
     where_it_stands(check, |check| Ok(check.kept_constructor(kept)?))
 }
 
@@ -627,7 +663,7 @@ pub(crate) fn kept_constructor(check: &mut Checker<'_>, kept: Value) -> Stopping
 /// read where the step stands (`where_it_stands`): the one reader of a
 /// cut in the checker (`luminus_cli/tests/structure.rs`).
 pub(crate) fn cut_pieces(
-    check: &mut Checker<'_>,
+    check: &mut Asking<'_>,
     of: Value,
     content: Value,
     constructor: Option<u32>,
@@ -642,7 +678,7 @@ pub(crate) fn cut_pieces(
 /// `Divisible` (`Check::divided_pieces`), read where the step stands
 /// (`where_it_stands`): the one reader of such a cut in the checker.
 pub(crate) fn divided_pieces(
-    check: &mut Checker<'_>,
+    check: &mut Asking<'_>,
     instance: Value,
     token: Value,
 ) -> Stopping<Result<luminus_rules::DividedPieces, luminus_rules::Refusal>> {
@@ -651,7 +687,7 @@ pub(crate) fn divided_pieces(
 
 /// Every part solved as `choices` say: the parts that could not be.
 pub(crate) fn applied(
-    check: &mut Checker<'_>,
+    check: &mut Asking<'_>,
     head: usize,
     choices: &[Choice],
 ) -> Stopping<Vec<usize>> {
@@ -665,8 +701,8 @@ pub(crate) fn applied(
 }
 
 /// The candidate after `choice` for a part.
-pub(crate) fn next(check: &Checker<'_>, head: usize, part: usize, choice: Choice) -> Choice {
-    let follows = check.state.heads[head].parts[part].follows.len();
+pub(crate) fn next(check: &Asking<'_>, head: usize, part: usize, choice: Choice) -> Choice {
+    let follows = check.heads[head].parts[part].follows.len();
     match choice {
         Choice::Kept if follows > 0 => Choice::Follows(0),
         Choice::Follows(at) if at + 1 < follows => Choice::Follows(at + 1),
@@ -676,7 +712,7 @@ pub(crate) fn next(check: &Checker<'_>, head: usize, part: usize, choice: Choice
 
 /// The number of a value through the view of its type.
 pub(crate) fn number(
-    check: &mut Checker<'_>,
+    check: &mut Asking<'_>,
     view: crate::asking::views::ViewOf,
     value: Value,
 ) -> Stopping<Value> {
@@ -685,11 +721,11 @@ pub(crate) fn number(
 }
 
 /// What the calls wait on solved, once the parts are: they are taken up.
-pub(crate) fn opens(check: &mut Checker<'_>, head: usize) -> Stopping<()> {
-    let Some((binder, gate)) = check.state.heads[head].opened else {
+pub(crate) fn opens(check: &mut Asking<'_>, head: usize) -> Stopping<()> {
+    let Some((binder, gate)) = check.heads[head].opened else {
         return Ok(());
     };
-    let node = check.state.heads[head].node;
+    let node = check.heads[head].node;
     let type_ = check.local_type(binder);
     crate::state::checker::where_entry_stands(check, (gate, Parts::Kept), |check| {
         let typed = check.written_typed(type_)?;
@@ -700,17 +736,17 @@ pub(crate) fn opens(check: &mut Checker<'_>, head: usize) -> Stopping<()> {
 
 /// A part solved to what its choice makes it, a function of the binders
 /// it is applied to, where the body stands: whether it could be.
-fn solve(check: &mut Checker<'_>, head: usize, part: usize, choice: Choice) -> Stopping<bool> {
+fn solve(check: &mut Asking<'_>, head: usize, part: usize, choice: Choice) -> Stopping<bool> {
     if choice == Choice::Fixed {
         return Ok(true);
     }
-    let unknown = check.state.heads[head].parts[part].unknown;
+    let unknown = check.heads[head].parts[part].unknown;
     let Some(value) = value_of(check, head, part, choice)? else {
         return Ok(false);
     };
     let (Some(type_), Some(spine)) = (
         check.entry_type(unknown),
-        check.state.heads[head]
+        check.heads[head]
             .body
             .as_ref()
             .map(|body| body.spine.clone()),
@@ -726,18 +762,16 @@ fn solve(check: &mut Checker<'_>, head: usize, part: usize, choice: Choice) -> S
 /// What a part is where the body stands, as its choice makes it: none
 /// where it cannot be written there.
 fn value_of(
-    check: &mut Checker<'_>,
+    check: &mut Asking<'_>,
     head: usize,
     part: usize,
     choice: Choice,
 ) -> Stopping<Option<Value>> {
-    let entry = check.state.heads[head].parts[part].entry;
-    let Some((rebinding, level, given, opened)) =
-        check.state.heads[head].body.as_ref().map(|body| {
-            let opened = body.spine.last().copied();
-            (body.rebinding.clone(), body.level, body.given, opened)
-        })
-    else {
+    let entry = check.heads[head].parts[part].entry;
+    let Some((rebinding, level, given, opened)) = check.heads[head].body.as_ref().map(|body| {
+        let opened = body.spine.last().copied();
+        (body.rebinding.clone(), body.level, body.given, opened)
+    }) else {
         return Err(luminus_rules::Wrong::Malformed.into());
     };
     let typed = match choice {
@@ -753,7 +787,7 @@ fn value_of(
             Err(stop) => return Err(stop),
         },
         Choice::Follows(at) => {
-            let (_, outside, view) = check.state.heads[head].parts[part].follows[at];
+            let (_, outside, view) = check.heads[head].parts[part].follows[at];
             let binder = rebinding.written(check, outside, level, given)?;
             match view {
                 None => binder,
@@ -784,11 +818,11 @@ fn value_of(
 /// nothing reads and which is of its field's type whatever the call
 /// gives; at the entry, where `path` is none, the entry's.
 pub(crate) fn opened_values(
-    check: &Checker<'_>,
+    check: &Asking<'_>,
     head: usize,
     path: Option<usize>,
 ) -> Vec<Option<Value>> {
-    let at = &check.state.heads[head];
+    let at = &check.heads[head];
     (0..at.parts.len())
         .map(|part| {
             let opens = at
@@ -807,7 +841,7 @@ pub(crate) fn opened_values(
 /// walk stands, none where none does or two keep as much: a loop's head
 /// reads it at a call, and the call says what is wrong when it is made.
 pub(crate) fn keeping_most(
-    check: &mut Checker<'_>,
+    check: &mut Asking<'_>,
     type_: Value,
     answered: &[Held],
 ) -> Stopping<Option<Held>> {
@@ -821,7 +855,7 @@ pub(crate) fn keeping_most(
 /// the value given, whose parts that differ from `type_` with `opened`
 /// open are among those of every other.
 pub(crate) fn most(
-    check: &mut Checker<'_>,
+    check: &mut Asking<'_>,
     (type_, opened): (Value, &[Vec<u32>]),
     (answered, given): (&[Held], Option<luminus_rules::Local>),
 ) -> Stopping<Most> {
@@ -876,7 +910,7 @@ pub(crate) fn covering<T>(candidates: Vec<(T, Vec<Vec<u32>>)>) -> Vec<T> {
 /// where it converts, compared in turn where both are one head called on
 /// arguments, and opened otherwise.
 pub(crate) fn differing(
-    check: &mut Checker<'_>,
+    check: &mut Asking<'_>,
     type_: Value,
     opened: &[Vec<u32>],
     other: Value,
@@ -892,7 +926,7 @@ pub(crate) fn differing(
 }
 
 pub(crate) fn differ(
-    check: &mut Checker<'_>,
+    check: &mut Asking<'_>,
     (mine, theirs): (Value, Value),
     path: Vec<u32>,
     opened: &[Vec<u32>],
@@ -921,7 +955,7 @@ pub(crate) fn differ(
 /// The arguments of a former, a constructor or a declared member called
 /// on them, read before any definition in it is unfolded; none for any
 /// other value.
-pub(crate) fn arguments(check: &mut Checker<'_>, value: Value) -> Stopping<Option<Vec<Value>>> {
+pub(crate) fn arguments(check: &mut Asking<'_>, value: Value) -> Stopping<Option<Vec<Value>>> {
     let (Shape::Rigid(_, Some(arguments)), _) = check.shape(value)? else {
         return Ok(None);
     };
@@ -933,7 +967,7 @@ pub(crate) fn arguments(check: &mut Checker<'_>, value: Value) -> Stopping<Optio
 }
 
 /// Whether two values are one former, constructor or declared member.
-pub(crate) fn same_head(check: &mut Checker<'_>, one: Value, other: Value) -> Stopping<bool> {
+pub(crate) fn same_head(check: &mut Asking<'_>, one: Value, other: Value) -> Stopping<bool> {
     let (Shape::Rigid(left, _), _) = check.shape(one)? else {
         return Ok(false);
     };
@@ -946,7 +980,7 @@ pub(crate) fn same_head(check: &mut Checker<'_>, one: Value, other: Value) -> St
 /// The types of the binders of the head of a value called on `values`,
 /// each under the values before it.
 pub(crate) fn argument_types(
-    check: &mut Checker<'_>,
+    check: &mut Asking<'_>,
     value: Value,
     values: &[Value],
 ) -> Stopping<Vec<Value>> {
@@ -967,17 +1001,167 @@ pub(crate) fn argument_types(
 }
 
 /// The local that stands for one handed on where the walk is.
-pub(crate) fn standing(check: &Checker<'_>, handed: Handed<'_>) -> Stopping<luminus_rules::Local> {
+pub(crate) fn standing(check: &Asking<'_>, handed: Handed<'_>) -> Stopping<luminus_rules::Local> {
     standing_for(check, handed.origin)
 }
 
 /// The local that stands for an origin where the walk is.
 pub(crate) fn standing_for(
-    check: &Checker<'_>,
+    check: &Asking<'_>,
     origin: luminus_rules::Local,
 ) -> Stopping<luminus_rules::Local> {
     match check.state.standing_for(origin) {
         Some((_, local)) => Ok(local),
         None => Err(luminus_rules::Wrong::Malformed.into()),
+    }
+}
+
+/// A step of a cast a search found with its proof: the part at `path`
+/// of the type, of the type `of`, cast to `to` along `proof`, of the
+/// `Equal` of the two in either order.
+#[derive(Clone)]
+pub(crate) struct Along {
+    pub(crate) path: Vec<Step>,
+    pub(crate) of: Value,
+    pub(crate) to: Value,
+    pub(crate) proof: Value,
+}
+
+/// A local a part in work hands on, as a binder of its join point or
+/// its label and as a field of its result: the local it stands for,
+/// which finds what stands for it where the walk is
+/// (`CheckerState::standing_for`), and the name the source reads it by, where one
+/// does. A local with no name, or whose name a later binder hides, is
+/// handed as any other.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct Handed<'s> {
+    pub(crate) origin: luminus_rules::Local,
+    pub(crate) name: Option<&'s str>,
+    /// A token the search may take inside, read by a name or not, which
+    /// a call and an end ask of the search.
+    pub(crate) token: bool,
+    /// The value of the cell at the address `origin`, which a loop
+    /// writes: an erased binder with no name, which the access to the
+    /// cell, handed on after it, holds (`with_cells`).
+    pub(crate) cell: bool,
+}
+
+/// Which token keeps the most of a type.
+pub(crate) enum Most {
+    One(Held),
+    None,
+    Several,
+}
+
+/// The local a name is bound to where the walk stands, and how many
+/// binders stand outside it.
+pub(crate) fn local_of(check: &Asking<'_>, name: &str) -> Option<(Value, usize)> {
+    let run = &check.state;
+    let depth = run.find_depth(name)?;
+    let entry = run.find(name)?;
+    Some((run.binders()[entry.binder as usize].local, depth))
+}
+
+/// The locals that the binders of a join point, or the fields of a
+/// part's result, stand for, in their order: a type of the scope outside
+/// written under those binders names each binder in place of the local
+/// it stands for, as what is read under them does. It is the one writer
+/// of a join point's types, so that none is written over a local its
+/// binder rebinds: the body of a loop reads the binder, and a type over
+/// the local outside would be another type.
+#[derive(Clone)]
+pub(crate) struct Rebinding {
+    locals: Vec<Option<luminus_rules::Local>>,
+}
+
+/// A level of the writer: how many binders its builder had open, where a
+/// binder written next stands. It is the writer's, never the depth of the
+/// scope of the walk, which can stand a binder short of it, where a join
+/// point is bound in the writer and not entered in the scope yet. Only
+/// the writer gives one (`now`), so the one cannot be passed where the
+/// other is asked.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct WriterLevel(luminus_rules::terms::Depth);
+
+impl WriterLevel {
+    /// The level of the binder the writer opens next.
+    pub(crate) fn now(check: &Asking<'_>) -> Self {
+        Self(check.writer().depth())
+    }
+
+    /// The level `binders` binders further in.
+    pub(crate) fn after(self, binders: usize) -> Self {
+        Self(self.0.deeper(binders as u32))
+    }
+
+    /// The binder the writer opens at this level.
+    pub(crate) fn get(self) -> luminus_rules::terms::BinderLevel {
+        self.0.next_binder()
+    }
+}
+
+impl Rebinding {
+    /// The binders stand for these locals, in order, none where a binder
+    /// stands for no local.
+    pub(crate) fn standing_for(locals: Vec<Option<luminus_rules::Local>>) -> Self {
+        Self { locals }
+    }
+
+    /// The locals the names written are bound to where the walk
+    /// stands, then none for the value where `value`, then those that
+    /// stand for what is carried.
+    pub(crate) fn of(
+        check: &Asking<'_>,
+        written: &[&str],
+        value: bool,
+        carried: &[Handed<'_>],
+    ) -> Stopping<Self> {
+        let mut locals: Vec<Option<luminus_rules::Local>> = written
+            .iter()
+            .map(|name| match local_of(check, name) {
+                Some((Value::Local(local), _)) => Some(local),
+                _ => None,
+            })
+            .collect();
+        if value {
+            locals.push(None);
+        }
+        for &handed in carried {
+            locals.push(match handed.cell {
+                true => None,
+                false => Some(standing(check, handed)?),
+            });
+        }
+        Ok(Self { locals })
+    }
+
+    /// A type of the scope outside, written where the first `open`
+    /// binders are open, the first at `level` of the writer.
+    pub(crate) fn written(
+        &self,
+        check: &mut crate::state::checker::Checker<'_>,
+        type_: Value,
+        level: WriterLevel,
+        open: usize,
+    ) -> Stopping<Typed> {
+        let naming: Vec<(luminus_rules::Local, luminus_rules::terms::BinderLevel)> = self.locals
+            [..open.min(self.locals.len())]
+            .iter()
+            .enumerate()
+            .filter_map(|(position, local)| local.map(|local| (local, level.after(position).get())))
+            .collect();
+        Ok(check.written_typed_naming(type_, &naming)?)
+    }
+
+    /// A type of the scope outside as it reads where every binder is
+    /// open, the first at `level` of the writer.
+    pub(crate) fn read(
+        &self,
+        check: &mut Asking<'_>,
+        type_: Value,
+        level: WriterLevel,
+    ) -> Stopping<Value> {
+        let typed = self.written(check, type_, level, self.locals.len())?;
+        Ok(check.value(&typed)?)
     }
 }

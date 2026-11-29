@@ -760,6 +760,8 @@ pub trait Reads<'s> {
     fn level_blamed(&self) -> Option<Site>;
     /// The sites made, each with its spot (`Check::sites_made`).
     fn sites_made(&self) -> &[(Site, Spot)];
+    /// Where the driver said it stands (`Check::standing_spot`).
+    fn standing_spot(&self) -> Spot;
     /// The depth of the scope of an unknown (`Check::scope_depth`).
     fn scope_depth(&self, unknown: Unknown) -> Option<luminus_terms::Depth>;
     /// A local of the scope of an unknown (`Check::scope_local`).
@@ -825,6 +827,10 @@ macro_rules! reads_of {
         fn sites_made(&self) -> &[(Site, Spot)] {
             let $check = self;
             luminus_work::layer::Work::sites_made($shared)
+        }
+        fn standing_spot(&self) -> Spot {
+            let $check = self;
+            luminus_count::layer::Counting::standing_spot($shared)
         }
         fn scope_depth(&self, unknown: Unknown) -> Option<luminus_terms::Depth> {
             let $check = self;

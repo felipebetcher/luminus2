@@ -29,96 +29,20 @@
 //! each head read, and one application for each decision.
 
 use crate::asking::instances::{is_former, key_of, role_key};
-use crate::state::checker::{Checker, Stop, Stopping};
+use crate::search::layer::Searching;
+use crate::state::checker::{Stop, Stopping};
+use crate::state::layer::Layer;
+use crate::state::operations::{HELD, Held, Relation};
 use crate::state::resolve::InTable;
 use crate::state::roles::plays;
-use crate::walk::decide::Head;
-use crate::walk::operators::{Admitted, MemberOf, Operation, Relation};
 use luminus_names::names::{At, Key};
 use luminus_names::role_table::Role;
 use luminus_rules::{EliminationShape, HeadShape, Shape, Value};
 
-/// What a field of an instance holds that the language reads: an
-/// operation, which an operator and the function of the operation are
-/// written as; the decision of a comparison that runs, a field of
-/// `DecidableOrder` or `DecidableEquality`; or the `ghost` decision of an
-/// `Order`, for a type that has no decision that runs
-/// (`language/tokens.md`, Operators).
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub enum Held {
-    Operation(Operation),
-    Decision(Relation),
-    Ghost(Relation),
-}
-
-/// The trait whose field holds each: its role and the name of the field.
-pub(crate) const HELD: [(Role, &str, Held); 16] = [
-    (Role::Addition, "sum", Held::Operation(Operation::Sum)),
-    (
-        Role::Subtraction,
-        "difference",
-        Held::Operation(Operation::Difference),
-    ),
-    (
-        Role::Multiplication,
-        "product",
-        Held::Operation(Operation::Product),
-    ),
-    (
-        Role::Division,
-        "quotient",
-        Held::Operation(Operation::Quotient),
-    ),
-    (
-        Role::Remainder,
-        "remainder",
-        Held::Operation(Operation::Remainder),
-    ),
-    (Role::Order, "Less", Held::Operation(Operation::Less)),
-    (
-        Role::Order,
-        "LessOrEqual",
-        Held::Operation(Operation::LessOrEqual),
-    ),
-    (Role::Order, "decide_less", Held::Ghost(Relation::Less)),
-    (
-        Role::Order,
-        "decide_less_or_equal",
-        Held::Ghost(Relation::LessOrEqual),
-    ),
-    (Role::Order, "decide_equal", Held::Ghost(Relation::Equal)),
-    (Role::DecidableOrder, "less", Held::Decision(Relation::Less)),
-    (
-        Role::DecidableOrder,
-        "less_or_equal",
-        Held::Decision(Relation::LessOrEqual),
-    ),
-    (
-        Role::DecidableOrder,
-        "minimum",
-        Held::Operation(Operation::Minimum),
-    ),
-    (
-        Role::DecidableOrder,
-        "maximum",
-        Held::Operation(Operation::Maximum),
-    ),
-    (
-        Role::DecidableEquality,
-        "decide",
-        Held::Decision(Relation::Equal),
-    ),
-    (
-        Role::DecidableEquality,
-        "differ",
-        Held::Decision(Relation::NotEqual),
-    ),
-];
-
 /// The member at the head of a field of an instance, at its binders as
 /// variables.
 pub(crate) fn field_member<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Searching<'s>,
     target: luminus_rules::terms::Target,
     own: Option<&std::sync::Arc<luminus_rules::terms::Block>>,
     field: &str,
@@ -175,7 +99,7 @@ pub(crate) fn field_member<'s>(
 
 /// The number of the field of that name of a record type.
 pub(crate) fn field_index(
-    check: &mut Checker<'_>,
+    check: &mut Searching<'_>,
     type_: Value,
     field: &str,
 ) -> Stopping<Option<usize>> {
@@ -193,7 +117,7 @@ pub(crate) fn field_index(
 /// own, as a default the trait writes. None where the table gives none
 /// there. O(the binders of the instance and the fields of its trait).
 pub(crate) fn instance_field<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Searching<'s>,
     former: Key,
     held: Held,
 ) -> Stopping<Option<Field<'s>>> {
@@ -257,7 +181,7 @@ pub(crate) enum Decides<'s> {
 /// What a field of the instance at a former decides, by the member it
 /// holds or as the field. None where the table gives no instance there.
 pub(crate) fn decides<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Searching<'s>,
     former: Key,
     held_: Held,
 ) -> Stopping<Option<Decides<'s>>> {
@@ -275,7 +199,7 @@ pub(crate) fn decides<'s>(
 /// function it wrote as a member of its own, and is opened: the member
 /// the instance holds is the first outside it. A loop over the steps.
 pub(crate) fn head_member<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Searching<'s>,
     value: Value,
     own: Option<&std::sync::Arc<luminus_rules::terms::Block>>,
 ) -> Stopping<Option<MemberOf<'s>>> {
@@ -338,7 +262,7 @@ pub(crate) fn head_member<'s>(
 /// field calls no member. Read once in a run (`CheckerState::held`).
 /// O(1) expected past the first read.
 pub(crate) fn held<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Searching<'s>,
     former: Key,
     held: Held,
 ) -> Stopping<
@@ -348,7 +272,7 @@ pub(crate) fn held<'s>(
     )>,
 > {
     if crate::state::kept::reads_kept(check)
-        && let Some(found) = check.state.held.get(&(former, held))
+        && let Some(found) = check.state.held().get(&(former, held))
     {
         return Ok(found.map(|(block, member, _)| (block, member)));
     }
@@ -379,7 +303,7 @@ pub(crate) fn held<'s>(
         }
         InTable::Declared(None, _) | InTable::RestsOn(..) | InTable::Absent => None,
     };
-    check.state.held.insert((former, held), found);
+    check.state.hold((former, held), found);
     Ok(found.map(|(block, member, _)| (block, member)))
 }
 
@@ -387,7 +311,7 @@ pub(crate) fn held<'s>(
 /// operation of the machine does, which is no operator where it is
 /// printed.
 pub(crate) fn gives_tuple<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Searching<'s>,
     block: &'s std::sync::Arc<luminus_rules::terms::Block>,
     member: luminus_rules::terms::Member,
 ) -> Stopping<bool> {
@@ -411,7 +335,7 @@ pub(crate) fn gives_tuple<'s>(
 /// that `HELD` reads. For the printer, which writes an operator in its
 /// place. O(the fields `HELD` names).
 pub(crate) fn held_by<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Searching<'s>,
     block: &'s std::sync::Arc<luminus_rules::terms::Block>,
     member: luminus_rules::terms::Member,
 ) -> Stopping<Option<(Held, Key)>> {
@@ -454,7 +378,7 @@ pub(crate) fn held_by<'s>(
 /// `!=` with no decision of its own is the negation of `==`: the second
 /// says so. None where the former has neither.
 pub(crate) fn decision_at<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Searching<'s>,
     former: Key,
     relation: Relation,
 ) -> Stopping<Option<(Decides<'s>, bool)>> {
@@ -474,7 +398,7 @@ pub(crate) fn decision_at<'s>(
 /// decision of its equality. None for any other head, and where the
 /// decision is the negation of another.
 pub(crate) fn decision_by_head<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Searching<'s>,
     block: &'s std::sync::Arc<luminus_rules::terms::Block>,
     member: luminus_rules::terms::Member,
     arguments: Option<luminus_rules::Arguments>,
@@ -516,7 +440,7 @@ pub(crate) fn decision_by_head<'s>(
 /// its proposition as a key, which an operand of the program is not.
 /// None elsewhere.
 pub(crate) fn negated_equality<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Searching<'s>,
     equal: Value,
 ) -> Stopping<Option<Decides<'s>>> {
     let Some((mentioned, Some(arguments))) =
@@ -545,7 +469,7 @@ pub(crate) fn negated_equality<'s>(
 /// The head of a proposition, read before each step of computing it: a
 /// `Not`, or a head the table decides (`search/decisions.rs`,
 /// `decision_by_head`). A loop over the steps. O(the steps).
-pub(crate) fn head<'s>(check: &mut Checker<'s>, proposition: Value) -> Stopping<Head<'s>> {
+pub(crate) fn head<'s>(check: &mut Searching<'s>, proposition: Value) -> Stopping<Head<'s>> {
     let read = check.goal_head(
         proposition,
         &mut |_, _| Ok::<_, crate::state::checker::Stop>(None),
@@ -559,7 +483,7 @@ pub(crate) fn head<'s>(check: &mut Checker<'s>, proposition: Value) -> Stopping<
 
 /// What a head a proposition is read to says: a `Not`, or a head the table
 /// decides; none for any other, which is opened a step.
-pub(crate) fn at_head<'s>(check: &mut Checker<'s>, value: Value) -> Stopping<Option<Head<'s>>> {
+pub(crate) fn at_head<'s>(check: &mut Searching<'s>, value: Value) -> Stopping<Option<Head<'s>>> {
     let (shape, _) = check.shape(value)?;
     let (head, arguments) = match shape {
         Shape::Rigid(mentioned, arguments) => (
@@ -602,7 +526,7 @@ pub(crate) fn at_head<'s>(check: &mut Checker<'s>, value: Value) -> Stopping<Opt
 /// the head is none the table decides, and at a `Not` but that of `Equal`
 /// at an integer type: `decide_not` is written as a call (`decision`).
 pub(crate) fn decision_value(
-    check: &mut Checker<'_>,
+    check: &mut Searching<'_>,
     _at: At,
     proposition: Value,
 ) -> Stopping<Option<(Value, Value)>> {
@@ -649,7 +573,7 @@ pub(crate) fn decision_value(
 /// What a decision is applied to: the arguments of the head read, and
 /// for `Equal(T, a, b)` the arguments of the former of `T` and then `a`
 /// and `b`. O(the arguments).
-pub(crate) fn decided_at(check: &mut Checker<'_>, read: Value) -> Stopping<Option<Vec<Value>>> {
+pub(crate) fn decided_at(check: &mut Searching<'_>, read: Value) -> Stopping<Option<Vec<Value>>> {
     let (shape, _) = check.shape(read)?;
     let (mentioned, arguments) = match shape {
         Shape::Rigid(mentioned, Some(arguments)) => (mentioned, arguments),
@@ -687,4 +611,39 @@ pub(crate) fn decided_at(check: &mut Checker<'_>, read: Value) -> Stopping<Optio
     };
     keys.extend([a, b]);
     Ok(Some(keys))
+}
+
+/// What the head of a proposition is, read a step at a time.
+pub(crate) enum Head<'s> {
+    /// `Not(Q)`, and `Q`.
+    Not(Value),
+    /// A head the table decides: what decides it, and the proposition as
+    /// read.
+    Decided(crate::search::decisions::Decides<'s>, Value),
+    /// None the table decides, and it computes no further.
+    Undecided,
+}
+
+/// A member of a block admitted.
+pub(crate) type Admitted<'s> = (
+    &'s std::sync::Arc<luminus_rules::terms::Block>,
+    luminus_rules::terms::Member,
+);
+
+/// A member of a block, admitted or the block in work (none).
+pub(crate) type MemberOf<'s> = (
+    Option<&'s std::sync::Arc<luminus_rules::terms::Block>>,
+    luminus_rules::terms::Member,
+);
+
+/// What the field of the instance at the former of a domain holds.
+pub(crate) fn domain_held<'s>(
+    check: &mut Searching<'s>,
+    domain: crate::state::operations::Domain,
+    what: crate::state::operations::Held,
+) -> Stopping<Option<Admitted<'s>>> {
+    let Some(former) = crate::asking::instances::role_key(check, domain.former()) else {
+        return Ok(None);
+    };
+    held(check, former, what)
 }

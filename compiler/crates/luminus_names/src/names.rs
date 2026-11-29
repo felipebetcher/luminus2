@@ -200,7 +200,7 @@ pub type Slot = (Key, Key);
 
 /// What a module holds at a slot: the instance, and the names of its
 /// instances whose type failed.
-pub type InModule<'a> = (Option<&'a (Arc<Block>, Member)>, &'a [(String, Failure)]);
+pub(crate) type InModule<'a> = (Option<&'a (Arc<Block>, Member)>, &'a [(String, Failure)]);
 
 /// What checker a block gives. Its block is read through whether
 /// it stood (`Standing`), which no caller writes: a block that stood is
@@ -257,16 +257,6 @@ impl CheckedBlock {
         matches!(self.standing, Standing::Stands(_))
     }
 
-    /// The rules' admission of the block, where it stood and has a
-    /// member.
-    #[must_use]
-    pub fn admitted(&self) -> Option<&Admitted> {
-        match &self.standing {
-            Standing::Stands(admitted) => admitted.as_ref(),
-            Standing::Failed(_) => None,
-        }
-    }
-
     /// The block, admitted or not: none where no member has a type.
     #[must_use]
     pub fn block(&self) -> Option<&Arc<Block>> {
@@ -295,7 +285,7 @@ pub struct ExternalSymbol {
 
 pub struct Named {
     pub statement: u32,
-    pub public: bool,
+    pub(crate) public: bool,
     pub stands: Stands,
 }
 
@@ -421,7 +411,7 @@ impl Below {
 
     /// The members of each module of roles below by the row a rule asks
     /// them by.
-    pub fn rows(&self) -> &[Arc<StatedRows>] {
+    pub(crate) fn rows(&self) -> &[Arc<StatedRows>] {
         &self.rows
     }
 }
@@ -429,11 +419,11 @@ impl Below {
 /// The names of a file that the blocks checked_block so far give. A lookup
 /// and an addition are O(1) expected.
 pub struct Names {
-    pub header: Header,
-    pub entries: Map<String, Named>,
+    pub(crate) header: Header,
+    pub(crate) entries: Map<String, Named>,
     /// The constructors of each `type`, by the address of its block and
     /// its member.
-    pub types: Map<(usize, Member), Vec<Constructor>>,
+    pub(crate) types: Map<(usize, Member), Vec<Constructor>>,
     /// The rules of computation in force after the blocks added: those
     /// of the lemmas of each block that stands before, in the order
     /// `blocks` gives the blocks of the file. So the rules a block is
@@ -442,9 +432,9 @@ pub struct Names {
     /// names of exactly the blocks before it. A rule is stated in the
     /// file of the head of its left side, so these are every rule on a
     /// head of the file, and no rule on any other.
-    pub rules: Rules,
+    pub(crate) rules: Rules,
     /// The roles the blocks added play, each with its block and member.
-    pub roles: Map<Role, (Arc<Block>, Member)>,
+    pub(crate) roles: Map<Role, (Arc<Block>, Member)>,
     /// The role each member that plays one plays, by the address of its
     /// block: the other way of `roles`, for what prints a member.
     played: Map<(usize, Member), Role>,
@@ -452,22 +442,22 @@ pub struct Names {
     /// (`luminus_rules`, `stated.rs`): each that plays a role a rule
     /// asks by the member it names (`Known::stating`), or that is stated
     /// `Content` or `List`, and each instance the rules read.
-    pub rows: Arc<StatedRows>,
+    pub(crate) rows: Arc<StatedRows>,
     /// The symbol of each declared function of the blocks added, by the
     /// address of its block and its member, for a copy that calls it
     /// (`luminus_checker`, `report/copies.rs`).
-    pub external_symbols: Map<(usize, Member), Vec<u8>>,
+    pub(crate) external_symbols: Map<(usize, Member), Vec<u8>>,
     /// The instances the blocks added declare, by their slot: the table of
     /// instances of the file (`luminus_checker`, `walk/operators.rs`).
-    pub instances: Map<Slot, (Arc<Block>, Member)>,
+    pub(crate) instances: Map<Slot, (Arc<Block>, Member)>,
     /// The instances whose type failed, which have no slot.
-    pub instances_failed: Vec<(String, Failure)>,
+    pub(crate) instances_failed: Vec<(String, Failure)>,
     /// The place of each block added among them, by its address: a
     /// definition is above those of the blocks before its own in the
     /// order of the rules.
-    pub order: Map<usize, u32>,
+    pub(crate) order: Map<usize, u32>,
     /// The blocks added, which keeps each address one block's.
-    pub blocks: Vec<Arc<Block>>,
+    pub(crate) blocks: Vec<Arc<Block>>,
     /// The blocks of the shapes of the `type`s that nothing binds the file
     /// writes, which belong to no module: their constructors are read
     /// through any module below that writes them (`Below`).
@@ -521,6 +511,54 @@ impl Stands {
 }
 
 impl Names {
+    /// The blocks added.
+    #[must_use]
+    pub fn blocks(&self) -> &[Arc<Block>] {
+        &self.blocks
+    }
+
+    /// The names the blocks added give, each with what it names.
+    #[must_use]
+    pub fn entries(&self) -> &Map<String, Named> {
+        &self.entries
+    }
+
+    /// What the file is in its run.
+    #[must_use]
+    pub fn header(&self) -> &Header {
+        &self.header
+    }
+
+    /// The instances the blocks added declare, by their slot.
+    #[must_use]
+    pub fn instances(&self) -> &Map<Slot, (Arc<Block>, Member)> {
+        &self.instances
+    }
+
+    /// The place of each block added among them, by its address.
+    #[must_use]
+    pub fn order(&self) -> &Map<usize, u32> {
+        &self.order
+    }
+
+    /// The roles the blocks added play, each with its block and member.
+    #[must_use]
+    pub fn roles(&self) -> &Map<Role, (Arc<Block>, Member)> {
+        &self.roles
+    }
+
+    /// The rules of computation in force after the blocks added.
+    #[must_use]
+    pub fn rules(&self) -> &Rules {
+        &self.rules
+    }
+
+    /// The constructors of each `type`, by the address of its block and its member.
+    #[must_use]
+    pub fn types(&self) -> &Map<(usize, Member), Vec<Constructor>> {
+        &self.types
+    }
+
     #[must_use]
     pub fn new(header: Header) -> Self {
         Self {
@@ -701,12 +739,6 @@ impl Names {
             .map(Vec::as_slice)
     }
 
-    /// What the file is in its run.
-    #[must_use]
-    pub fn header(&self) -> &Header {
-        &self.header
-    }
-
     /// Whether a block added gives the file a name.
     #[must_use]
     pub fn defines(&self, name: &str) -> bool {
@@ -745,7 +777,7 @@ impl Names {
     }
 
     /// Whether a module below the file states a rule of computation.
-    pub fn rules_below(&self) -> bool {
+    pub(crate) fn rules_below(&self) -> bool {
         self.header.below.rules
     }
 
@@ -769,7 +801,7 @@ impl Names {
 
 /// A file that is checked: its names, frozen.
 pub struct Module {
-    pub names: Names,
+    pub(crate) names: Names,
 }
 
 impl Drop for Module {
@@ -805,6 +837,12 @@ impl Drop for Module {
 }
 
 impl Module {
+    /// The names of the file the module is.
+    #[must_use]
+    pub fn names(&self) -> &Names {
+        &self.names
+    }
+
     /// The name errors print the module by.
     #[must_use]
     pub fn name(&self) -> &str {
@@ -842,12 +880,6 @@ impl Module {
     /// The blocks of the module.
     fn blocks(&self) -> &[Arc<Block>] {
         &self.names.blocks
-    }
-
-    /// The names of the file the module is.
-    #[must_use]
-    pub fn names(&self) -> &Names {
-        &self.names
     }
 }
 
@@ -947,7 +979,7 @@ impl Program {
         self.roots.contains(name)
     }
 
-    pub fn reached(&self, path: &str) -> Option<Reached> {
+    pub(crate) fn reached(&self, path: &str) -> Option<Reached> {
         self.paths.get(path).copied()
     }
 
@@ -974,7 +1006,7 @@ impl Program {
 
     /// The members of the module of each block of another file by the row
     /// a rule asks them by, by the address of the block.
-    pub fn rows(&self) -> &RowsByBlock {
+    pub(crate) fn rows(&self) -> &RowsByBlock {
         &self.rows
     }
 

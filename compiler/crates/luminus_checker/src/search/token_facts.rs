@@ -56,10 +56,11 @@ use luminus_decide::closure::Node;
 use luminus_rules::{Callee, Value};
 use luminus_structures::Set;
 
+use crate::asking::token_requests::Held;
 use crate::asking::unify::Spoken;
 use crate::search::equality::Reader;
-use crate::state::checker::{Checker, Stopping};
-use crate::tokens::Held;
+use crate::search::layer::Searching;
+use crate::state::checker::Stopping;
 use luminus_names::role_table::Role;
 
 /// A fact: its proof and its type.
@@ -115,7 +116,7 @@ impl Facts {
 /// pairs of accesses whose addresses are one class. Each fact new is given to the closure.
 /// Whether one was given.
 pub(crate) fn instances(
-    check: &mut Checker<'_>,
+    check: &mut Searching<'_>,
     reader: &mut Reader,
     facts: &mut Facts,
 ) -> Stopping<bool> {
@@ -163,7 +164,7 @@ pub(crate) fn instances(
 /// Whether a fact of one token is new: its key not tried, and the token
 /// one a look may take.
 fn one_token(
-    check: &mut Checker<'_>,
+    check: &mut Searching<'_>,
     facts: &mut Facts,
     role: Role,
     found: &Found,
@@ -176,7 +177,7 @@ fn one_token(
 }
 
 /// `placed` of an access.
-fn placed(check: &mut Checker<'_>, found: &Found) -> Stopping<Vec<Fact>> {
+fn placed(check: &mut Searching<'_>, found: &Found) -> Stopping<Vec<Fact>> {
     let Some(access) = held(check, &found.token)? else {
         return Ok(Vec::new());
     };
@@ -185,7 +186,7 @@ fn placed(check: &mut Checker<'_>, found: &Found) -> Stopping<Vec<Fact>> {
 
 /// `bounded` of an access, and `below_frozen` with each `Frozen` at its
 /// address.
-fn bounded(check: &mut Checker<'_>, found: &Found) -> Stopping<Vec<Fact>> {
+fn bounded(check: &mut Searching<'_>, found: &Found) -> Stopping<Vec<Fact>> {
     let Some(access) = held(check, &found.token)? else {
         return Ok(Vec::new());
     };
@@ -219,7 +220,7 @@ fn bounded(check: &mut Checker<'_>, found: &Found) -> Stopping<Vec<Fact>> {
 /// `apart` of two accesses of one type of cell, where they are two
 /// tokens held together.
 fn apart(
-    check: &mut Checker<'_>,
+    check: &mut Searching<'_>,
     facts: &mut Facts,
     left: &Found,
     right: &Found,
@@ -245,7 +246,7 @@ fn apart(
 /// `agree` of two accesses at one address, where they are two tokens
 /// held together.
 fn agree(
-    check: &mut Checker<'_>,
+    check: &mut Searching<'_>,
     facts: &mut Facts,
     left: &Found,
     right: &Found,
@@ -272,7 +273,7 @@ fn agree(
 /// the fact was tried, where one place holds the other, or where they are
 /// not in hand together.
 fn two(
-    check: &mut Checker<'_>,
+    check: &mut Searching<'_>,
     facts: &mut Facts,
     role: Role,
     left: &Found,
@@ -303,7 +304,7 @@ fn two(
 /// that is the number of an address, `placed` of an access at it. Each
 /// tried once across the readings of one goal (`facts`).
 pub(crate) fn of_atoms(
-    check: &mut Checker<'_>,
+    check: &mut Searching<'_>,
     reading: &luminus_rules::Reading,
     facts: &mut Facts,
 ) -> Stopping<Vec<Fact>> {
@@ -333,7 +334,7 @@ pub(crate) fn of_atoms(
 /// a term: of a part, `bounded` and `below_frozen`; of a content, `agree`
 /// with each other access at its address.
 fn of_term(
-    check: &mut Checker<'_>,
+    check: &mut Searching<'_>,
     facts: &mut Facts,
     value: Value,
     wanted: Spoken,
@@ -390,7 +391,7 @@ fn of_term(
 /// the arithmetic: through it, three programs of `tests/` broke
 /// (`scratchpad/foundation/unit-35.md`).
 fn at_address(
-    check: &mut Checker<'_>,
+    check: &mut Searching<'_>,
     _node: Option<luminus_syntax::Node>,
     at: Value,
 ) -> Stopping<Vec<Found>> {
@@ -421,7 +422,7 @@ fn at_address(
 /// none where a premise does not compute to a type of one value, or the
 /// call is refused.
 fn fact_of(
-    check: &mut Checker<'_>,
+    check: &mut Searching<'_>,
     role: Role,
     given: &[Value],
     premises: usize,
@@ -472,7 +473,7 @@ fn fact_of(
 }
 
 /// The address an atom is the number of, through its view.
-fn numbered(check: &mut Checker<'_>, atom: Value) -> Stopping<Option<Value>> {
+fn numbered(check: &mut Searching<'_>, atom: Value) -> Stopping<Option<Value>> {
     let weak = check.weak_head(atom)?;
     let Some((_, arguments)) = check.application(weak)? else {
         return Ok(None);
@@ -496,7 +497,7 @@ fn numbered(check: &mut Checker<'_>, atom: Value) -> Stopping<Option<Value>> {
 }
 
 /// The `Frozen` facts in scope at an address.
-fn frozen_at(check: &mut Checker<'_>, at: Value) -> Stopping<Vec<Fact>> {
+fn frozen_at(check: &mut Searching<'_>, at: Value) -> Stopping<Vec<Fact>> {
     let Some((block, member)) = check.state.role(Role::Frozen) else {
         return Ok(Vec::new());
     };
@@ -528,7 +529,7 @@ fn frozen_at(check: &mut Checker<'_>, at: Value) -> Stopping<Vec<Fact>> {
 /// A token as a value, where a look may take it: the local that stands
 /// for its origin, with no value, and no field of a record opened into
 /// names (`unify::read_through_names`), so that one token is one entry.
-fn held(check: &mut Checker<'_>, token: &Held) -> Stopping<Option<Value>> {
+fn held(check: &mut Searching<'_>, token: &Held) -> Stopping<Option<Value>> {
     let origin = check.state.origin_of(token.local);
     let innermost = check
         .state
@@ -553,7 +554,7 @@ fn held(check: &mut Checker<'_>, token: &Held) -> Stopping<Option<Value>> {
 /// Whether two tokens are in hand together, as the rules' look asks
 /// (`replay/uses.rs`, `looked`): no use of either before the later of
 /// their bindings. O(the uses of each).
-fn together(check: &mut Checker<'_>, left: &Held, right: &Held) -> bool {
+fn together(check: &mut Searching<'_>, left: &Held, right: &Held) -> bool {
     let point = [left.local, right.local]
         .into_iter()
         .map(|local| crate::state::path_index::bound_at(check, local).unwrap_or(0))

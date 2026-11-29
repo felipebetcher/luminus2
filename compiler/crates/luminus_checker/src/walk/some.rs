@@ -14,16 +14,18 @@
 //! going through cost the fields of the tuple.
 
 use luminus_rules::terms::Class;
-use luminus_rules::{Asked, BinderPart, DefaultPart, Expected, Fresh, Shape, Typed, Value};
+use luminus_rules::{Asked, BinderPart, DefaultPart, Expected, Fresh, Typed, Value};
 use luminus_syntax::{Children, Expression, Node, Postfix};
 
 use crate::asking::unify::unknown_at;
-use crate::state::checker::{Checker, Stop, Stopping, node as at_node};
+use crate::state::checker::{Stop, Stopping, node as at_node};
 use crate::state::unknowns::Purpose;
+use crate::tokens::called::through;
 use crate::tokens::checked::checked;
 use crate::tokens::pieces::fields;
 use crate::walk::call::{Callee, Entries, One, read_entries};
 use crate::walk::expression::{check_against, infer};
+use crate::walk::layer::Walking;
 
 /// What the walk of a some-type keeps between the steps of its rule.
 struct Forming {
@@ -53,10 +55,10 @@ enum Argument {
 /// of a `type`, bare or applied, that leaves a value parameter out. None
 /// for any other expression, which is then read as it is written.
 pub(crate) fn formed<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Walking<'s>,
     node: Node,
 ) -> Stopping<Option<luminus_rules::Typed>> {
-    let statement = check.state.statement;
+    let statement = check.state.statement();
     let (primary, entries): (Node, Option<Children<'s>>) = match statement.expression(node) {
         Expression::Name(_) => (node, None),
         Expression::Operand {
@@ -77,10 +79,13 @@ pub(crate) fn formed<'s>(
     // said by the walk that reads the expression as written.
     if let Expression::Name(name) = statement.expression(primary) {
         let written = statement.token_text(name);
-        let run = &check.state;
-        let now = run.statement_index;
-        let of_file = run.own.get(written).is_some_and(|own| own.statement < now)
-            || run.names.entries.contains_key(written);
+        let run = &check.below.state;
+        let now = run.statement_index();
+        let of_file = run
+            .own()
+            .get(written)
+            .is_some_and(|own| own.statement < now)
+            || run.names().entries().contains_key(written);
         if run.find(written).is_some() || !of_file {
             return Ok(None);
         }
@@ -154,7 +159,7 @@ pub(crate) fn formed<'s>(
         return Ok(given_up(check, head));
     }
 
-    let depth = check.state.scope.len();
+    let depth = check.state.scope().len();
     let mut forming = Forming {
         head: Some((
             head.standing_anywhere()
@@ -174,7 +179,7 @@ pub(crate) fn formed<'s>(
             // Each field bound since stands for the parameter it was
             // made for: its binder is the entry of the scope it made.
             while forming.fields < position.min(left.len()) {
-                let local = check.state.scope[depth + forming.fields].local;
+                let local = check.state.scope()[depth + forming.fields].local;
                 forming.fields += 1;
                 if let Value::Local(field) = local
                     && crate::asking::unify::give_fitted(check, &mut forming.telescope, local)
@@ -260,7 +265,7 @@ pub(crate) fn formed<'s>(
 
 /// The head of what is no some-type, walked to tell, given up: it is
 /// read again as it is written. None.
-fn given_up(check: &mut Checker<'_>, head: Typed) -> Option<Typed> {
+fn given_up(check: &mut Walking<'_>, head: Typed) -> Option<Typed> {
     check.given_up(head);
     None
 }
@@ -268,7 +273,7 @@ fn given_up(check: &mut Checker<'_>, head: Typed) -> Option<Typed> {
 /// Whether a value of a type found is packed where a type is expected:
 /// the type expected is a some-type, and the type found is a former at
 /// its arguments.
-pub(crate) fn packs(check: &mut Checker<'_>, found: Value, expected: Value) -> Stopping<bool> {
+pub(crate) fn packs(check: &mut Walking<'_>, found: Value, expected: Value) -> Stopping<bool> {
     if fields(check, expected)?.is_none() {
         return Ok(false);
     }
@@ -284,7 +289,7 @@ pub(crate) fn packs(check: &mut Checker<'_>, found: Value, expected: Value) -> S
 /// tuple of the parameters it leaves out, each found from the type of
 /// the value, and the value.
 pub(crate) fn packed(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     node: Node,
     walked: Typed,
     expected: Expected,
@@ -295,151 +300,6 @@ pub(crate) fn packed(
     })
 }
 
-/// The tuple of a some-type whose value `value` writes, given the type
-/// the value has there: each parameter left out is found from it.
-pub(crate) fn through<'s>(
-    check: &mut Checker<'s>,
-    node: Node,
-    expected: Expected,
-    count: usize,
-    value: impl FnOnce(&mut Checker<'s>, Expected) -> Stopping<Typed>,
-) -> Stopping<Typed> {
-    let mut value = Some(value);
-    crate::tokens::checked::tupled(check, expected, count, |check, parameter| {
-        if parameter.position + 1 < count {
-            return Ok::<_, Stop>(
-                unknown_at(check, parameter.expected, at_node(node), Purpose::Made)?.1,
-            );
-        }
-        let value = value.take().ok_or(luminus_rules::Wrong::FieldCount)?;
-        let typed = value(check, parameter.expected)?;
-        checked(check, node, typed, parameter.expected)
-    })
-}
-
-/// An address of a cell of a some-type `S` found where an address of
-/// another type is expected: the address viewed at values of the
-/// binders `S` leaves out (`language/memory.md`, Views), each an unknown
-/// the type expected fixes. Where one is not fixed yet, the view waits on
-/// it (`walk/steps.rs`, `Step::View`). An address grants nothing: a request at
-/// the view takes the access to the cell there (`tokens/viewed.rs`). The part given back where the address is
-/// of no some-type, or the type expected is no address, or one of a
-/// some-type, or one of another former than the value's, or where the
-/// two do not unify. O(the binders of `S`).
-pub(crate) fn viewed(
-    check: &mut Checker<'_>,
-    node: Node,
-    walked: Typed,
-    expected: Expected,
-) -> Stopping<Result<Typed, Typed>> {
-    let (Some(some), Some(wanted)) = (
-        check.pointed(walked.type_())?,
-        check.pointed(expected.type_())?,
-    ) else {
-        return Ok(Err(walked));
-    };
-    let Some(count) = fields(check, some)? else {
-        return Ok(Err(walked));
-    };
-    // Viewed only where the value's former is the one asked.
-    let Some(value) = check.some_value(some)? else {
-        return Ok(Err(walked));
-    };
-    if fields(check, wanted)?.is_some() || !same_former(check, value, wanted)? {
-        return Ok(Err(walked));
-    }
-    // The values, each an unknown of its binder's type, which the type
-    // asked fixes.
-    let mut values: Vec<Value> = Vec::with_capacity(count - 1);
-    for _ in 1..count {
-        let binder = check.view_binder(some, &values)?;
-        let asked = check.as_type(binder)?;
-        let value = luminus_rules::Typing::aside(check, |check| {
-            let (_, typed) = unknown_at(check, asked, at_node(node), Purpose::Made)?;
-            let value = check.value(&typed)?;
-            check.given_up(typed);
-            Ok::<_, Stop>(value)
-        })?;
-        values.push(value);
-    }
-    let value_type = check.view_binder(some, &values)?;
-    if crate::asking::unify::fit(check, value_type, wanted).is_err() {
-        return Ok(Err(walked));
-    }
-    view_at(check, node, walked, expected, values).map(Ok)
-}
-
-/// The view of the address `walked` at `values`, once each is known:
-/// where one is still an unknown, the view waits on it.
-pub(crate) fn view_at(
-    check: &mut Checker<'_>,
-    node: Node,
-    walked: Typed,
-    expected: Expected,
-    values: Vec<Value>,
-) -> Stopping<Typed> {
-    for &value in &values {
-        let value = check.read_through(value)?;
-        if let (Shape::Unknown { unknown, .. }, _) = check.shape(value)? {
-            let step = crate::walk::steps::Step::View {
-                node,
-                value: walked,
-                expected,
-                values,
-            };
-            return crate::tokens::waiting::postpone(
-                check,
-                step,
-                Some(expected),
-                unknown,
-                at_node(node),
-            );
-        }
-    }
-    let Some(some) = check.pointed(walked.type_())? else {
-        return Err(luminus_rules::Wrong::Malformed.into());
-    };
-    let value_type = check.view_binder(some, &values)?;
-    let pointer = crate::tokens::memory_value(
-        check,
-        luminus_names::role_table::Role::Pointer,
-        &[value_type],
-    )?
-    .ok_or(luminus_rules::Wrong::Malformed)?;
-    let step = check.view(Fresh::NEW, walked, values.len())?;
-    let typed = crate::asking::parts::driven(check, step, |check, part, _| match part {
-        luminus_rules::ViewPart::Value(position) => {
-            let value = *values
-                .get(position)
-                .ok_or(luminus_rules::Wrong::Malformed)?;
-            Ok(check.written_typed(value)?)
-        }
-        luminus_rules::ViewPart::Type => Ok(check.written_typed(pointer)?),
-    })?;
-    checked(check, node, typed, expected)
-}
-
-/// Whether two types are of one former at their weak heads.
-fn same_former(check: &mut Checker<'_>, one: Value, other: Value) -> Stopping<bool> {
-    Ok(
-        match (
-            crate::asking::shapes::called(
-                check,
-                crate::asking::shapes::Stands::WhereTheStepStands,
-                one,
-            )?,
-            crate::asking::shapes::called(
-                check,
-                crate::asking::shapes::Stands::WhereTheStepStands,
-                other,
-            )?,
-        ) {
-            (Some((one, _)), Some((other, _))) => crate::asking::shapes::same_member(&one, &other),
-            _ => false,
-        },
-    )
-}
-
 /// The some-type the cell of a local of type `held` is at
 /// (`language/memory.md`, A local with an address): a `type` applied, with
 /// its positional value parameters left out, but each its layout reads,
@@ -447,7 +307,7 @@ fn same_former(check: &mut Checker<'_>, one: Value, other: Value) -> Stopping<bo
 /// The some-type, and the arguments it left out, in order; none where it
 /// leaves none out. O(the parameters) layouts of the type.
 pub(crate) fn of_cell(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     held: Value,
 ) -> Stopping<Option<(Value, Vec<Value>)>> {
     let weak = check.weak_head(held)?;
@@ -516,7 +376,7 @@ pub(crate) fn of_cell(
 /// `left` left out, each an erased field in order, then the value,
 /// written through the rule of a tuple type. O(the parameters).
 fn left_out(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     former: Value,
     telescope: &luminus_rules::Telescope,
     arguments: &[Value],
@@ -531,7 +391,7 @@ fn left_out(
         values: Vec::with_capacity(arguments.len()),
     });
     // The arguments given before `upto`, each at its binder.
-    let given_upto = |check: &mut Checker<'_>, upto: usize| -> Stopping<()> {
+    let given_upto = |check: &mut Walking<'_>, upto: usize| -> Stopping<()> {
         let mut walk = walk.borrow_mut();
         while walk.values.len() < upto {
             let value = arguments[walk.values.len()];

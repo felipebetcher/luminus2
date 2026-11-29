@@ -2,9 +2,10 @@
 //! all of them (`stages`, `staged`): the search for tokens (`token`),
 //! the value of a type of one value, the table of instances, a
 //! hypothesis in scope (`Hypotheses`), the decisions of proofs and the
-//! default, each in its order (`Stage`). What woke is taken up by
-//! `asking/woken.rs`, which runs the stages again for what they kept
-//! waiting (`woken`).
+//! default, each in its order (`Stage`). What woke of this layer is
+//! taken up here (`drain`): the stages run again for what they kept
+//! waiting (`woken`), and a comparison or a kind by `asking/woken.rs`; a
+//! walk is left to the walk (`walk/steps.rs`).
 //!
 //! A stage decides an unknown only in the scope it was made in
 //! (`asking/unify.rs`, `in_own_scope`). A value stage reads what it may fill from the
@@ -14,24 +15,67 @@
 //! Time: the stages of each unknown, each once, beside what each
 //! solution wakes.
 
+use crate::asking::instances::ByStages;
+use crate::asking::layer::ReachesAsking;
 use crate::asking::unify::{
     AtLast, Own, Since, answered_by_search, at_an_end, candidates, compare, hole_runs,
     in_own_scope, owed_at_last,
 };
-use crate::asking::woken::drain;
 use crate::report::blame::blame;
 use crate::search::deciders::{Decision, When};
-use crate::state::checker::{Checker, Stop, Stopping};
-use crate::state::unknowns::{Purpose, Waiting, Waits};
+use crate::state::checker::{Stop, Stopping};
+use crate::state::layer::Layer;
+use crate::state::unknowns::{Purpose, TakenUpBy, Waiting, Waits};
+use crate::tokens::layer::Tokens;
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_names::names::At;
 use luminus_rules::terms::{Read as _, Unknown};
 use luminus_rules::{Held, Refusal, Value, Wrong};
 use value_open::ValueOpen;
 
+/// Takes up a step of this layer or below that woke: the stages again
+/// for an unknown they kept waiting, or a step of the askers
+/// (`asking/woken.rs`, `taken_up`).
+pub(crate) fn taken_up(check: &mut Tokens<'_>, kept: u32) -> Stopping<()> {
+    let Waits::Stages { unknown, ended } = crate::state::checker::step(check, kept).what else {
+        return crate::asking::woken::taken_up(check, kept);
+    };
+    crate::state::checker::unknowns(check).settle(kept);
+    check.nested(|check| woken(check, unknown, ended))
+}
+
+/// Takes up what woke of this layer and below, until nothing is
+/// (`drain_since`).
+pub(crate) fn drain(check: &mut Tokens<'_>) -> Stopping<()> {
+    drain_since(check, 0)
+}
+
+/// Takes up what woke of this layer and below since `mark`, and what
+/// that wakes, as `asking/woken.rs` does its own (`drain_since`): a walk
+/// woken is left to the walk. O(the steps taken up) beside what each
+/// costs.
+pub(crate) fn drain_since(check: &mut Tokens<'_>, mark: usize) -> Stopping<()> {
+    let woken = check.limits().tuning.woken;
+    if crate::state::checker::unknowns(check).holds_woken(woken) {
+        return Ok(());
+    }
+    while let Some(kept) = crate::state::unknowns::next_ready(check, mark, woken, TakenUpBy::Tokens)
+    {
+        taken_up(check, kept)?;
+    }
+    Ok(())
+}
+
+/// A part ends where it meets its type (`tokens/checked.rs`, `checked`):
+/// what its meeting woke of this layer and below since `mark` is taken
+/// up, held or not, as at the end of a statement.
+pub(crate) fn part_ends(check: &mut Tokens<'_>, mark: usize) -> Stopping<()> {
+    at_an_end(check, |check| drain_since(check, mark))
+}
+
 /// Runs the stages again for an unknown a stage kept waiting, now that
-/// what it waited on woke (`asking/woken.rs`, `drain_since`).
-pub(crate) fn woken(check: &mut Checker<'_>, unknown: Unknown, ended: bool) -> Stopping<()> {
+/// what it waited on woke (`taken_up`).
+pub(crate) fn woken(check: &mut Tokens<'_>, unknown: Unknown, ended: bool) -> Stopping<()> {
     let ending = match ended {
         true => Ending::Taken,
         false => Ending::Woken,
@@ -51,7 +95,7 @@ pub(crate) fn woken(check: &mut Checker<'_>, unknown: Unknown, ended: bool) -> S
 /// the list again for it. Where a statement ends, an unknown no stage
 /// answered that the program needs a value of, or a token, is an error.
 /// Time: the stages of each unknown, each once.
-pub(crate) fn stages(check: &mut Checker<'_>, over: Over, ending: Ending) -> Stopping<()> {
+pub(crate) fn stages(check: &mut Tokens<'_>, over: Over, ending: Ending) -> Stopping<()> {
     let mut begin = 0;
     loop {
         let end = over.count(check);
@@ -122,7 +166,7 @@ pub(crate) fn stages(check: &mut Checker<'_>, over: Over, ending: Ending) -> Sto
 
 /// A stage asked of an unknown that is open.
 pub(crate) fn staged(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     stage: Stage,
     open: &Open,
     ending: Ending,
@@ -192,7 +236,7 @@ pub(crate) fn staged(
 /// that waited on its type, as a lambda's environment, is answered by
 /// that part (`walk/environment.rs`), and what is left is said where the
 /// definition ends.
-pub(crate) fn token(check: &mut Checker<'_>, open: &Open, ending: Ending) -> Stopping<Staged> {
+pub(crate) fn token(check: &mut Tokens<'_>, open: &Open, ending: Ending) -> Stopping<Staged> {
     let Purpose::Token { later, .. } = &open.role else {
         return Ok(Staged::NotMine);
     };
@@ -232,9 +276,9 @@ pub(crate) fn token(check: &mut Checker<'_>, open: &Open, ending: Ending) -> Sto
                 return Ok(Staged::NotMine);
             }
             let expected = check.as_type(type_)?;
-            let left_out = check.state.lent.left_out;
             let (built, _) = luminus_rules::Typing::resumed(check, later, (), |check, ()| {
-                left_out(check, node, expected)
+                crate::tokens::called::built(check, node, expected)?
+                    .ok_or_else(|| crate::tokens::called::no_value(check, node))
             })?;
             let fitted = check.fill_unknown(unknown, built?)?;
             crate::asking::unify::fitted_at(check, fitted, at)?;
@@ -304,7 +348,7 @@ pub(crate) fn token(check: &mut Checker<'_>, open: &Open, ending: Ending) -> Sto
 /// it, any proof saying the same (`language/syntax.md`, A proposition
 /// left out). The cost is that of `Hypotheses`.
 pub(crate) fn hypothesis(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     _: &ByStages,
     own: &Own,
     type_: Value,
@@ -337,7 +381,7 @@ pub(crate) fn hypothesis(
 /// choice is a variable in scope, erased, so none changes what runs.
 /// Time: the product of the hypotheses that unify with each, at worst,
 /// each tried by one comparison; one where the first choices answer.
-pub(crate) fn propositions_with_unknowns(check: &mut Checker<'_>, since: usize) -> Stopping<()> {
+pub(crate) fn propositions_with_unknowns(check: &mut Tokens<'_>, since: usize) -> Stopping<()> {
     let mut open = Vec::new();
     let mut next = since;
     while let Some(index) = crate::state::checker::unknowns(check).unsettled_at(next) {
@@ -374,13 +418,13 @@ pub(crate) fn propositions_with_unknowns(check: &mut Checker<'_>, since: usize) 
 /// later one with no answer is given up with what it solved, and the next
 /// is tried. The choices made are a stack of their own, one for each
 /// proposition, so the depth is no nesting.
-pub(crate) fn answer_all<'s>(check: &mut Checker<'s>, open: &[(Unknown, Value)]) -> Stopping<bool> {
+pub(crate) fn answer_all<'s>(check: &mut Tokens<'s>, open: &[(Unknown, Value)]) -> Stopping<bool> {
     // For each proposition answered so far: what may answer it, the next
     // of those to try, and the attempt the one taken was made in.
     struct Choice<'s> {
         found: Vec<(Value, Value)>,
         next: usize,
-        trial: Option<crate::state::checker::Attempt<'s>>,
+        trial: Option<crate::state::checker::Attempt<'s, <Tokens<'s> as Layer<'s>>::Mark>>,
     }
     let mut choices: Vec<Choice<'s>> = Vec::with_capacity(open.len());
     loop {
@@ -444,7 +488,7 @@ pub(crate) fn answer_all<'s>(check: &mut Checker<'s>, open: &[(Unknown, Value)])
 /// `since` (`Ending::Scope`): where a type is written under binders that
 /// close before its statement ends, its hypotheses are found while they
 /// are in scope. The unknowns stay for the end of their statement.
-pub(crate) fn settle_hypotheses(check: &mut Checker<'_>, since: Since) -> Stopping<()> {
+pub(crate) fn settle_hypotheses(check: &mut Tokens<'_>, since: Since) -> Stopping<()> {
     at_an_end(check, |check| {
         drain(check)?;
         stages(check, Over::Unsettled(since.unknowns), Ending::Scope)
@@ -457,7 +501,7 @@ pub(crate) fn settle_hypotheses(check: &mut Checker<'_>, since: Since) -> Stoppi
 /// before the tokens of its statement are searched (`language/syntax.md`,
 /// A proposition left out). One that no stage answers stays for the end
 /// of its statement, which says why.
-pub(crate) fn answered_where_it_stands(check: &mut Checker<'_>, unknown: Unknown) -> Stopping<()> {
+pub(crate) fn answered_where_it_stands(check: &mut Tokens<'_>, unknown: Unknown) -> Stopping<()> {
     at_an_end(check, |check| {
         drain(check)?;
         stages(check, Over::One(unknown.index()), Ending::Stands)
@@ -470,7 +514,7 @@ pub(crate) fn answered_where_it_stands(check: &mut Checker<'_>, unknown: Unknown
 /// definition asks every one, and a difference is refused there
 /// (`blames`); a binding by a pattern asks those its value's type waits
 /// on (`pattern_asks`) and leaves a difference to the end.
-pub(crate) fn ask_at_last(check: &mut Checker<'_>, kept: Vec<usize>, blames: bool) -> Stopping<()> {
+pub(crate) fn ask_at_last(check: &mut Tokens<'_>, kept: Vec<usize>, blames: bool) -> Stopping<()> {
     for kept in kept {
         let waiting = crate::state::checker::step(check, kept as u32);
         let Waits::Owed(owed) = waiting.what else {
@@ -513,7 +557,7 @@ pub(crate) fn ask_at_last(check: &mut Checker<'_>, kept: Vec<usize>, blames: boo
                 // meets them, which is why a comparison is kept.
                 if blames
                     && check
-                        .state
+                        .asking()
                         .logs
                         .late
                         .iter()
@@ -521,8 +565,9 @@ pub(crate) fn ask_at_last(check: &mut Checker<'_>, kept: Vec<usize>, blames: boo
                 {
                     let unknowns = crate::state::checker::unknowns(check);
                     unknowns.settle(kept as u32);
-                    let run = &mut check.state;
-                    run.logs
+                    check
+                        .asking()
+                        .logs
                         .late_comparisons
                         .push(crate::state::checker::LateComparison { owed, place });
                 }
@@ -552,14 +597,14 @@ pub(crate) fn ask_at_last(check: &mut Checker<'_>, kept: Vec<usize>, blames: boo
 /// rows read the type of the value there: what the walk of the value woke
 /// is asked again, and the comparisons that still wait on an unknown the
 /// type holds are asked at last, as the end of the definition asks them.
-pub(crate) fn pattern_asks(check: &mut Checker<'_>, type_: Value) -> Stopping<()> {
+pub(crate) fn pattern_asks(check: &mut Tokens<'_>, type_: Value) -> Stopping<()> {
     at_an_end(check, |check| patterns_asked(check, type_))
 }
 
 /// `pattern_asks`, where held wakes are taken up: the value of a binding
 /// by a pattern ends there, as a statement does, since the rest of its
 /// block reads what it takes apart.
-pub(crate) fn patterns_asked(check: &mut Checker<'_>, type_: Value) -> Stopping<()> {
+pub(crate) fn patterns_asked(check: &mut Tokens<'_>, type_: Value) -> Stopping<()> {
     drain(check)?;
     let unknowns = check.unknowns_held(type_)?;
     comparisons_asked(check, &unknowns)
@@ -569,7 +614,7 @@ pub(crate) fn patterns_asked(check: &mut Checker<'_>, type_: Value) -> Stopping<
 /// where paths meet a request that waits on them (`tokens/waiting.rs`,
 /// `pressed`): the comparisons that still wait on them are asked at last,
 /// as a binding by a pattern asks those its value's type waits on.
-pub(crate) fn asked_for(check: &mut Checker<'_>, unknowns: &[Unknown]) -> Stopping<()> {
+pub(crate) fn asked_for(check: &mut Tokens<'_>, unknowns: &[Unknown]) -> Stopping<()> {
     at_an_end(check, |check| {
         drain(check)?;
         comparisons_asked(check, unknowns)
@@ -578,7 +623,7 @@ pub(crate) fn asked_for(check: &mut Checker<'_>, unknowns: &[Unknown]) -> Stoppi
 
 /// The comparisons that wait on these unknowns, asked at last in the
 /// order they were kept, a difference left to the end of the definition.
-pub(crate) fn comparisons_asked(check: &mut Checker<'_>, unknowns: &[Unknown]) -> Stopping<()> {
+pub(crate) fn comparisons_asked(check: &mut Tokens<'_>, unknowns: &[Unknown]) -> Stopping<()> {
     let mut kept = Vec::new();
     for &unknown in unknowns {
         let unknowns = &crate::state::checker::unknowns(check);
@@ -600,7 +645,7 @@ pub(crate) fn comparisons_asked(check: &mut Checker<'_>, unknowns: &[Unknown]) -
 /// statement ends, defaults and all: a step that reads where it stands
 /// presses them, as at the end of their statement (`tokens/waiting.rs`,
 /// `pressed`). One no stage answers stays open.
-pub(crate) fn defaults_for(check: &mut Checker<'_>, unknowns: &[Unknown]) -> Stopping<()> {
+pub(crate) fn defaults_for(check: &mut Tokens<'_>, unknowns: &[Unknown]) -> Stopping<()> {
     at_an_end(check, |check| {
         for &unknown in unknowns {
             if check.writer().solution(unknown).is_none() && !check.entry_given_up(unknown) {
@@ -756,7 +801,7 @@ pub(crate) struct Open {
 /// class of the unknown's type, not the role it was made with: the role
 /// is fixed where the unknown is made, before its type may be known.
 pub(crate) mod value_open {
-    use super::{Checker, Held, Open, Purpose, Stopping};
+    use super::{Held, Open, Purpose, Stopping, Tokens};
 
     #[derive(Clone, Copy)]
     pub(crate) struct ValueOpen<'a>(&'a Open);
@@ -766,7 +811,7 @@ pub(crate) mod value_open {
         /// class of its type is `tracked`, nor where a request of the
         /// search waits on that class or asks a fact, which the search
         /// answers.
-        pub(super) fn of(check: &mut Checker<'_>, open: &'a Open) -> Stopping<Option<Self>> {
+        pub(super) fn of(check: &mut Tokens<'_>, open: &'a Open) -> Stopping<Option<Self>> {
             let searched = match open.role {
                 Purpose::Token { mark, .. } => {
                     crate::asking::unify::answered_by_search(check, mark, open.type_)?
@@ -793,7 +838,7 @@ impl Open {
     /// The unknown at `index`, where it is open: none where it is solved,
     /// was given up, or is the kind of a function type, which no stage
     /// answers.
-    pub(crate) fn at(check: &mut Checker<'_>, index: usize) -> Stopping<Option<Self>> {
+    pub(crate) fn at(check: &mut Tokens<'_>, index: usize) -> Stopping<Option<Self>> {
         let entry = crate::state::checker::unknowns(check).at(index).clone();
         if check.entry_given_up(entry.unknown)
             || matches!(entry.role, Purpose::Kind)
@@ -822,7 +867,7 @@ pub(crate) enum Over {
 
 impl Over {
     /// How many there are now.
-    pub(crate) fn count(self, check: &mut Checker<'_>) -> usize {
+    pub(crate) fn count(self, check: &mut Tokens<'_>) -> usize {
         let unknowns = crate::state::checker::unknowns(check);
         match self {
             Over::Unsettled(from) => unknowns.unsettled().0.saturating_sub(from),
@@ -832,7 +877,7 @@ impl Over {
     }
 
     /// The index of the `n`th, where it still stands.
-    pub(crate) fn index(self, check: &mut Checker<'_>, n: usize) -> Option<usize> {
+    pub(crate) fn index(self, check: &mut Tokens<'_>, n: usize) -> Option<usize> {
         let unknowns = crate::state::checker::unknowns(check);
         match self {
             Over::Unsettled(from) => unknowns.unsettled_at(from + n),
@@ -842,14 +887,9 @@ impl Over {
     }
 }
 
-/// That a stage is asked by the driver of stages: the table of
-/// instances, a hypothesis and the deciders each take one, and `staged`
-/// is its one maker, so no other place runs a stage of its own.
-pub(crate) struct ByStages(());
-
 /// LUS2021 for a `_` given to a binder whose mark says it runs, whatever
 /// a stage would give it.
-pub(crate) fn held_hole(check: &mut Checker<'_>, index: usize) -> Stopping<()> {
+pub(crate) fn held_hole(check: &mut Tokens<'_>, index: usize) -> Stopping<()> {
     let entry = crate::state::checker::unknowns(check).at(index).clone();
     if let (
         false,
@@ -868,7 +908,7 @@ pub(crate) fn held_hole(check: &mut Checker<'_>, index: usize) -> Stopping<()> {
 
 /// What a statement says of an unknown it made that no stage answered:
 /// a token the search did not find, or a value of the program left out.
-pub(crate) fn unanswered(check: &mut Checker<'_>, index: usize) -> Stopping<()> {
+pub(crate) fn unanswered(check: &mut Tokens<'_>, index: usize) -> Stopping<()> {
     let Some(open) = Open::at(check, index)? else {
         return Ok(());
     };
@@ -909,7 +949,7 @@ pub(crate) fn unanswered(check: &mut Checker<'_>, index: usize) -> Stopping<()> 
 /// The stage of the one value of a type. The type is read under the
 /// refinement the unknown was made under: a branch that learned `a` is
 /// `.Zero` has ended by now, and `a <= b` has one value there alone.
-pub(crate) fn one_value(check: &mut Checker<'_>, open: ValueOpen<'_>) -> Stopping<bool> {
+pub(crate) fn one_value(check: &mut Tokens<'_>, open: ValueOpen<'_>) -> Stopping<bool> {
     let (only, solved) = luminus_rules::Typing::in_scope_of(check, open.unknown, |check| {
         let only = check.one_value(open.type_);
         let solved = match only {
@@ -934,7 +974,7 @@ pub(crate) fn one_value(check: &mut Checker<'_>, open: ValueOpen<'_>) -> Stoppin
 /// in the scope and under the refinement the unknown was made in, before
 /// any hypothesis or decider.
 pub(crate) fn from_table(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     by: &ByStages,
     open: ValueOpen<'_>,
 ) -> Stopping<bool> {
@@ -951,7 +991,7 @@ pub(crate) fn from_table(
 /// comparison as any. Where its value reads an unknown the binder's scope
 /// cannot write yet, it waits on that unknown and is taken up once it is
 /// solved (`language/syntax.md`, Defaults).
-pub(crate) fn default(check: &mut Checker<'_>, open: ValueOpen<'_>) -> Stopping<()> {
+pub(crate) fn default(check: &mut Tokens<'_>, open: ValueOpen<'_>) -> Stopping<()> {
     let (Purpose::Binder {
         default: Some(default),
         ..

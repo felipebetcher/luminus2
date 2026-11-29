@@ -46,38 +46,26 @@
 //! Time: O(1) for each part asked, and for one that is bound its type
 //! written back. Space: one statement for each part bound.
 
+use crate::tokens::in_front::Front;
+use crate::tokens::in_front::Reservation;
 use luminus_diagnostics::{Code, Message};
-use luminus_rules::{Began, Expected, Fresh, Standing, StatementDepth, Typed, Value, Verdict};
+use luminus_rules::{Began, Fresh, Standing, Typed, Value, Verdict};
 use luminus_syntax::Node;
 
-use crate::state::checker::{Checker, Stopping, node as at_node};
+use crate::state::checker::{Stopping, node as at_node};
 use crate::tokens::checked::stand_at;
-use crate::tokens::in_front::{Writing, bind, decided_late, put, take};
-
-/// Where a part that gives a new value is bound.
-pub(crate) enum Front<'s> {
-    /// A sequence being written.
-    Writing(Writing<'s>),
-    /// The body of a function or of a branch, which has bound no name
-    /// yet, the type expected of it, where it began, the part in work
-    /// whose end it is (`walk/writes.rs`, `hand_on`), and whether it is lent to
-    /// a block with no statement of its own (`Writing::lent`).
-    Body(Expected, StatementDepth, Option<usize>, bool),
-    /// Nothing is bound here: the sequence is in the hands of the
-    /// statement that is being added to it, or the part is one whose walk
-    /// was taken up late.
-    Closed,
-}
+use crate::tokens::in_front::{bind, decided_late, put, take};
+use crate::walk::layer::Walking;
 
 /// Walks a part with no front around it: one whose walk is taken up
 /// late.
 pub(crate) fn closed<'s, T>(
-    check: &mut Checker<'s>,
-    walk: impl FnOnce(&mut Checker<'s>) -> T,
-) -> T {
-    check.state.context.push(Front::Closed);
+    check: &mut Walking<'s>,
+    walk: impl FnOnce(&mut Walking<'s>) -> Stopping<T>,
+) -> Stopping<T> {
+    check.state.context_mut().push(Front::Closed);
     let answer = walk(check);
-    check.state.context.pop::<Front>();
+    check.state.context_mut().pop::<Front>()?;
     answer
 }
 
@@ -86,7 +74,7 @@ pub(crate) fn closed<'s, T>(
 /// the name of a statement that binds it in front of the statement in
 /// work.
 pub(crate) fn named(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     node: Node,
     began: Began,
     typed: Typed,
@@ -97,7 +85,7 @@ pub(crate) fn named(
 /// As `named`, and whether the part was bound in front: its name is then
 /// a part of its own, which a rule takes in a subject of its own.
 pub(crate) fn named_in_front(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     node: Node,
     began: Began,
     typed: Typed,
@@ -115,7 +103,7 @@ pub(crate) fn named_in_front(
 /// check its form (`checked::with_its_type`): from where it began
 /// where it was not bound in front, and its name where it was.
 pub(crate) fn named_with_its_type(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     node: Node,
     began: Began,
     typed: Typed,
@@ -130,7 +118,7 @@ pub(crate) fn named_with_its_type(
 /// As `named`: the name of the statement that binds the part in front,
 /// or the part itself with what it began at, which nothing took.
 fn named_or_kept(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     node: Node,
     began: Began,
     typed: Typed,
@@ -140,7 +128,7 @@ fn named_or_kept(
     if verdict == Verdict::Term || matches!(check.standing(), Standing::Erased) {
         return Ok((typed, Some(began)));
     }
-    let top_level = !check.state.context.any::<Front>();
+    let top_level = !check.state.context().any::<Front>();
     let Some(mut writing) = take(check) else {
         if verdict == Verdict::Undecided {
             // It stands where it is: refused where a member it leans on
@@ -182,7 +170,7 @@ fn named_or_kept(
 /// source, which stands for it from there, and answers its local: none
 /// where no sequence stands to take the statement.
 pub(crate) fn bound_named<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Walking<'s>,
     node: Node,
     began: Began,
     typed: Typed,
@@ -204,7 +192,7 @@ pub(crate) fn bound_named<'s>(
 /// its name; the part itself where no sequence stands to take the
 /// statement.
 pub(crate) fn constant(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     node: Node,
     began: Began,
     typed: Typed,
@@ -224,7 +212,7 @@ pub(crate) fn constant(
 /// as a constant entered under `name`, and answers its local: none where
 /// no sequence stands to take the statement.
 pub(crate) fn bound_constant<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Walking<'s>,
     (node, name): (Node, &'s str),
     began: Began,
     typed: Typed,
@@ -238,12 +226,6 @@ pub(crate) fn bound_constant<'s>(
     Ok(Some(bound?))
 }
 
-/// A statement reserved in front, and the sequence it was reserved in.
-pub(crate) struct Reservation {
-    pub(crate) reserved: luminus_rules::Reserved,
-    pub(crate) serial: u32,
-}
-
 /// Decides what a statement reserved in front binds, once its part was
 /// walked, by the verdict of what was typed in it, and keeps that
 /// verdict for whatever leaned on the statement (`Leaned::Reserved`).
@@ -251,7 +233,7 @@ pub(crate) struct Reservation {
 /// ended first, it leaned on the statement there (`Writing::finish`),
 /// and so did each function whose body holds it.
 pub(crate) fn settle(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     reservation: Reservation,
     gave: &luminus_rules::WalkGave,
 ) -> Stopping<()> {
@@ -260,10 +242,13 @@ pub(crate) fn settle(
     let unknown = reservation.reserved.unknown();
     check.settle_reserved(reservation.reserved, gave)?;
     decided_late(check, Value::Local(local))?;
-    let run = &mut check.state;
-    run.reservations_open.retain(|(_, open)| *open != unknown);
-    if !run.sequences_ended[reservation.serial as usize] && verdict != Verdict::Term {
-        run.logs.held_late.push((reservation.serial, gave.clone()));
+    check.reservations_open.remove(&unknown);
+    if !check.sequences_ended[reservation.serial as usize] && verdict != Verdict::Term {
+        check
+            .below
+            .logs
+            .held_late
+            .push((reservation.serial, gave.clone()));
     }
     Ok(())
 }

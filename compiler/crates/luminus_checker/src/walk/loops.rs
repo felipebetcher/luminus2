@@ -6,7 +6,7 @@
 //! written variables, what it carries, and its invariants: it carries the
 //! values used once around it that its body names and each local whose
 //! type names one of those, a hypothesis among them, each found by the
-//! local it stands for and not by its name (`Handed`), and the tokens the
+//! local it stands for and not by its name (`asking/heads.rs`, `Handed`), and the tokens the
 //! search could take inside; its result is the tuple of the written
 //! variables, its value and what it carries, which the statement in front
 //! opens. The entry is a path of the loop: its invariants are found in
@@ -21,8 +21,8 @@
 //!
 //! A join point, a loop and a label are handed the values used once that
 //! their body reads and every local whose type names one handed, with a
-//! name or with none, each found by the local it stands for (`Handed`,
-//! `CheckerState::standing_for`), the dependents by an index of the scope
+//! name or with none, each found by the local it stands for (`asking/heads.rs`,
+//! `Handed`; `CheckerState::standing_for`), the dependents by an index of the scope
 //! (`Dependents`). A loop's exits meet as the ends of a `match` do
 //! (`walk/meetings.rs`): its result is decided once its body is walked, the
 //! result of its join point an unknown under its binders that the meeting
@@ -57,21 +57,26 @@
 //! Time: for a loop, its body once, and O(its binders) at each call.
 //! Space: one entry for each loop in work.
 
+use crate::asking::heads::Handed;
 use luminus_diagnostics::{Code, Message};
 use luminus_rules::{BinderPart, DefaultPart, Expected, Fresh, Held, Standing, Typed, Value};
 use luminus_syntax::{Children, Expression, Node, NodeKind, Postfix, Token};
 
+use crate::asking::function_drivers::Item;
+use crate::asking::heads::Rebinding;
+use crate::asking::heads::WriterLevel;
+use crate::asking::heads::local_of;
 use crate::asking::heads::{standing, standing_for};
 use crate::asking::operands::Operand;
-use crate::state::checker::{Checker, Stop, Stopping, node as at_node};
+use crate::state::checker::{Stop, Stopping, node as at_node};
 use crate::tokens::checked::{stand_at, unknown_type};
 use crate::walk::expression::{call_with, check_against};
 use crate::walk::labels::label;
-use crate::walk::signatures::{Item, SourceBinders};
+use crate::walk::layer::Walking;
+use crate::walk::signatures::SourceBinders;
 use crate::walk::writes::{
-    Ends, Rebinding, WriterLevel, carried_operand, current, end_ends, ends_at, exit, hand_on,
-    handed_out, local_of, mark_of, opened, places_of, read_after, type_of, under_binders,
-    written_by, written_locals,
+    Ends, carried_operand, current, end_ends, ends_at, exit, hand_on, handed_out, mark_of, opened,
+    places_of, read_after, type_of, under_binders, written_by, written_locals,
 };
 
 /// A loop in work.
@@ -105,7 +110,7 @@ impl InWork<'_> {
 }
 
 /// Whether a local is an access to the cell of a local with an address.
-pub(crate) fn of_a_cell(check: &mut Checker<'_>, local: luminus_rules::Local) -> Stopping<bool> {
+pub(crate) fn of_a_cell(check: &mut Walking<'_>, local: luminus_rules::Local) -> Stopping<bool> {
     let type_ = check.local_type(local);
     Ok(match crate::tokens::access_address(check, type_)? {
         Some(address) => matches!(check.force(address)?,
@@ -115,7 +120,7 @@ pub(crate) fn of_a_cell(check: &mut Checker<'_>, local: luminus_rules::Local) ->
 }
 
 /// Whether a local of the scope holds a value used once.
-pub(crate) fn used_once(check: &mut Checker<'_>, local: luminus_rules::Local) -> bool {
+pub(crate) fn used_once(check: &mut Walking<'_>, local: luminus_rules::Local) -> bool {
     let mark = check.state.mark_of_local(local);
     let type_ = check.local_type(local);
     matches!(
@@ -127,7 +132,7 @@ pub(crate) fn used_once(check: &mut Checker<'_>, local: luminus_rules::Local) ->
 /// The value of a local handed on where the walk stands, typed apart,
 /// for a rule that places it.
 pub(crate) fn current_standing<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Walking<'s>,
     origin: luminus_rules::Local,
 ) -> Stopping<Typed> {
     let local = standing_for(check, origin)?;
@@ -138,10 +143,10 @@ pub(crate) fn current_standing<'s>(
 
 /// The node a node of the statement in work stands in; none for its
 /// root. O(1), beside the parents of the statement, read once.
-pub(crate) fn parent_of(check: &mut Checker<'_>, node: Node) -> Option<Node> {
-    let run = &mut check.state;
-    let statement = run.statement;
-    let (_, parents) = run
+pub(crate) fn parent_of(check: &mut Walking<'_>, node: Node) -> Option<Node> {
+    let run = &mut check.below.state;
+    let statement = run.statement();
+    let (_, parents) = check
         .of_statement
         .name_places
         .get_or_insert_with(|| places_of(statement));
@@ -162,15 +167,15 @@ pub(crate) struct Jump<'s> {
 }
 
 /// Whether an expression is a jump.
-pub(crate) fn is_jump(check: &Checker<'_>, node: Node) -> bool {
+pub(crate) fn is_jump(check: &Walking<'_>, node: Node) -> bool {
     jump(check, node).is_some()
 }
 
 /// The jump an expression is, where it is one: a call of a loop in work
 /// whose body holds the expression outside every function written in
 /// it, which a call of the loop would leave (`FunctionBody`).
-pub(crate) fn jump<'s>(check: &Checker<'s>, node: Node) -> Option<Jump<'s>> {
-    let statement = check.state.statement;
+pub(crate) fn jump<'s>(check: &Walking<'s>, node: Node) -> Option<Jump<'s>> {
+    let statement = check.state.statement();
     let Expression::Operand { primary, postfixes } = statement.expression(node) else {
         return None;
     };
@@ -201,11 +206,11 @@ pub(crate) fn jump<'s>(check: &Checker<'s>, node: Node) -> Option<Jump<'s>> {
 /// The loop in work a name names whose body holds the walk outside every
 /// function written in it, which a call of the loop would leave
 /// (`FunctionBody`).
-fn reached(check: &Checker<'_>, name: &str) -> Option<usize> {
+fn reached(check: &Walking<'_>, name: &str) -> Option<usize> {
     let of = loop_named(check, name)?;
     let crossed = check
         .state
-        .context
+        .context()
         .innermost::<FunctionBody>()
         .is_some_and(|(body, _)| body > of);
     (!crossed).then_some(of)
@@ -218,7 +223,7 @@ fn reached(check: &Checker<'_>, name: &str) -> Option<usize> {
 /// variables hold what that run left, and its value is the call's. None
 /// where code runs, or the call is of no loop the walk is in.
 pub(crate) fn comes_back<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Walking<'s>,
     node: Node,
     name: &str,
     postfixes: &[Postfix<'s>],
@@ -232,13 +237,13 @@ pub(crate) fn comes_back<'s>(
     };
     let subject = check.subject();
     let (written, meeting) = {
-        let context = &check.state.context;
+        let context = &check.state.context();
         let ends = context.get::<Ends>(context.get::<InWork>(of).ends);
         (ends.written.clone(), ends.meeting)
     };
     // The call gives the loop's result where it stands: the head and the
     // meeting of the exits are decided here, each over what was walked.
-    let head = check.state.context.get::<InWork>(of).head;
+    let head = check.state.context().get::<InWork>(of).head;
     if let Some(head) = head {
         crate::walk::loop_heads::decided_where_read(check, head)?;
     }
@@ -263,14 +268,14 @@ pub(crate) fn comes_back<'s>(
 }
 
 /// The loop in work a name names, where no local bound since hides it.
-pub(crate) fn loop_named(check: &Checker<'_>, name: &str) -> Option<usize> {
-    let run = &check.state;
+pub(crate) fn loop_named(check: &Walking<'_>, name: &str) -> Option<usize> {
+    let run = &check.below.state;
     let (of, _) = run
-        .context
+        .context()
         .iter::<InWork>()
         .find(|(_, in_work)| in_work.name == name)?;
     match run.find_depth(name) {
-        Some(depth) if depth >= run.context.get::<InWork>(of).depth => None,
+        Some(depth) if depth >= run.context().get::<InWork>(of).depth => None,
         _ => Some(of),
     }
 }
@@ -280,7 +285,7 @@ pub(crate) fn loop_named(check: &Checker<'_>, name: &str) -> Option<usize> {
 /// runs (LUS5002); the name is no value, and `break` is its only field
 /// (LUS2011).
 pub(crate) fn misplaced_name<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Walking<'s>,
     node: Node,
     postfixes: &[Postfix<'s>],
 ) -> Stop {
@@ -299,7 +304,7 @@ pub(crate) fn misplaced_name<'s>(
 
 /// The error of a jump of a loop where it ends no path (LUS5002): a call
 /// in code that runs, which comes back nowhere, or a `break` anywhere.
-pub(crate) fn not_a_jump(check: &mut Checker<'_>, node: Node) -> Stop {
+pub(crate) fn not_a_jump(check: &mut Walking<'_>, node: Node) -> Stop {
     let message = match check.kind_here() == luminus_rules::terms::Kind::Runs {
         false => Message::new(
             "`name.break(...)` is a jump: it stands as the last expression, or the last statement, of a block that ends a path of the loop's body",
@@ -318,11 +323,11 @@ pub(crate) fn not_a_jump(check: &mut Checker<'_>, node: Node) -> Stop {
 
 /// What `name.break(...)` leaves its loop with: the one value, or none.
 pub(crate) fn break_value(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     node: Node,
     jump: Jump<'_>,
 ) -> Stopping<Option<Node>> {
-    let statement = check.state.statement;
+    let statement = check.state.statement();
     let entries: Vec<Node> = jump.entries.collect();
     match entries[..] {
         [] => Ok(None),
@@ -339,25 +344,25 @@ pub(crate) fn break_value(
 /// binders, or the tuple its exit gives, with the value of a `break`
 /// named where the path left (`walk/paths.rs`).
 pub(crate) fn jumped<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Walking<'s>,
     node: Node,
     jump: Jump<'s>,
     ends: usize,
     value: Option<luminus_rules::Local>,
     expected: Expected,
 ) -> Stopping<Typed> {
-    let gives = check.state.context.get::<InWork>(jump.of).ends;
+    let gives = check.state.context().get::<InWork>(jump.of).ends;
     // An end of a label's entry is an end of the part at whose end the
     // label's sequence stands.
     let mut at = ends;
     while at != gives {
-        let Some((_, outer)) = check.state.context.get::<Ends>(at).label else {
+        let Some((_, outer)) = check.state.context().get::<Ends>(at).label else {
             return Err(not_a_jump(check, node));
         };
         at = outer;
     }
     if jump.breaks {
-        return match check.state.context.get::<Ends>(gives).meeting {
+        return match check.state.context().get::<Ends>(gives).meeting {
             Some(meeting) => {
                 crate::walk::meetings::broken(check, node, (gives, meeting), value, expected)
             }
@@ -368,7 +373,7 @@ pub(crate) fn jumped<'s>(
     let node = jump.call;
     // A call of a loop whose head is not decided is a path of the head,
     // and waits for it (`asking/heads.rs`).
-    if let Some(head) = check.state.context.get::<InWork>(jump.of).head
+    if let Some(head) = check.state.context().get::<InWork>(jump.of).head
         && crate::asking::heads::waits(check, head)
         && let Some(on) = crate::asking::heads::waited_on(check, head)
     {
@@ -390,7 +395,7 @@ pub(crate) fn jumped<'s>(
     }
     // A head a call that comes back decided already gives this call its
     // path at once.
-    if let Some(head) = check.state.context.get::<InWork>(jump.of).head {
+    if let Some(head) = check.state.context().get::<InWork>(jump.of).head {
         let path = crate::walk::loop_heads::path(check, node, head)?;
         return turned(check, node, (head, path, Some(jump.entries)), expected);
     }
@@ -402,13 +407,13 @@ pub(crate) fn jumped<'s>(
 /// current values, and its invariants as `entries` writes them, by name,
 /// and found where they are left out.
 fn call_loop<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Walking<'s>,
     node: Node,
     of: usize,
     entries: Option<Children<'s>>,
 ) -> Stopping<Typed> {
     let (join, written, carried) = {
-        let in_work = &check.state.context.get::<InWork>(of);
+        let in_work = &check.state.context().get::<InWork>(of);
         (
             in_work.join,
             in_work.written.clone(),
@@ -432,13 +437,13 @@ fn call_loop<'s>(
 /// and its invariants as `entries` writes them, by name, and found where
 /// they are left out.
 fn call_join<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Walking<'s>,
     node: Node,
     (join, written, carried): (luminus_rules::Local, &[&'s str], &[Handed<'s>]),
     (opened, answered): (Option<Operand>, Vec<crate::asking::heads::Answered>),
     entries: Option<Children<'s>>,
 ) -> Stopping<Typed> {
-    let statement = check.state.statement;
+    let statement = check.state.statement();
     let mut operands = handed_operands(check, node, written, carried, &answered)?;
     if let Some(opened) = opened {
         operands.insert(written.len(), opened);
@@ -464,7 +469,7 @@ fn call_join<'s>(
 /// The operand of the opened parts of a loop's head on a path: the tuple
 /// of their values there, at the entry where `path` is none; left out
 /// where a value is missing, so that the call says what is wrong.
-fn opened_operand(check: &Checker<'_>, node: Node, head: usize, path: Option<usize>) -> Operand {
+fn opened_operand(check: &Walking<'_>, node: Node, head: usize, path: Option<usize>) -> Operand {
     let values: Option<Vec<Value>> = crate::asking::heads::opened_values(check, head, path)
         .into_iter()
         .collect();
@@ -478,7 +483,7 @@ fn opened_operand(check: &Checker<'_>, node: Node, head: usize, path: Option<usi
 /// `Step::Turn`): the call of its join point with the opened parts of
 /// its path.
 pub(crate) fn turned<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Walking<'s>,
     node: Node,
     (head, path, entries): (usize, usize, Option<Children<'s>>),
     expected: Expected,
@@ -490,12 +495,12 @@ pub(crate) fn turned<'s>(
 /// The call of a loop's join point on a path of its decided head: the
 /// opened parts and the tokens that answered there.
 fn call_on_path<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Walking<'s>,
     node: Node,
     (head, path, entries): (usize, usize, Option<Children<'s>>),
 ) -> Stopping<Typed> {
     let (join, written, carried) = {
-        let at = &check.state.heads[head];
+        let at = &check.heads[head];
         (at.join, at.written.clone(), at.carried.clone())
     };
     let opened = opened_operand(check, node, head, Some(path));
@@ -512,13 +517,13 @@ fn call_on_path<'s>(
 /// A `loop` (`language/values.md`, `loop`): its join point bound in front
 /// of the statement, and its call. `expected` is the type of its value.
 pub(crate) fn loop_<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Walking<'s>,
     node: Node,
     (name, invariants, unbounded, body): (Token, Option<Children<'s>>, bool, Node),
     expected: Option<Expected>,
 ) -> Stopping<Typed> {
     let subject = check.subject();
-    let statement = check.state.statement;
+    let statement = check.state.statement();
     let text = statement.token_text(name);
     // The written variables are the locals around it the body writes.
     let written = written_locals(check, node)?;
@@ -529,7 +534,7 @@ pub(crate) fn loop_<'s>(
     let entry = entry_invariants(check, node, &written, &invariants)?;
     // An invariant's name hides the local of that name around the loop.
     let mut bound = written.clone();
-    let statement = check.state.statement;
+    let statement = check.state.statement();
     for item in &invariants {
         if let luminus_syntax::BinderForm::Binder { name, .. } = statement.binder(item.node()) {
             bound.push(statement.token_text(name));
@@ -584,8 +589,8 @@ pub(crate) fn loop_<'s>(
                 (handed.0.clone(), named.clone()),
                 value,
             )?;
-            let depth = check.state.scope.len();
-            let ends = check.state.context.push(Ends {
+            let depth = check.state.scope().len();
+            let ends = check.state.context_mut().push(Ends {
                 result,
                 written: handed.0.clone(),
                 carried: named.clone(),
@@ -618,7 +623,7 @@ pub(crate) fn loop_<'s>(
         Ok((call, tuple))
     });
     if own.is_some() {
-        end_ends(check);
+        end_ends(check)?;
     }
     let (call, tuple) = walked?;
     let Some((value, meeting)) = own else {
@@ -641,7 +646,7 @@ pub(crate) fn loop_<'s>(
 /// The join point of a loop, bound in front of the statement in work.
 /// The answer is the loop in work, popped, with its join point.
 fn join_point<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Walking<'s>,
     node: Node,
     (name, ends): (&'s str, usize),
     (written, carried): (&[&'s str], &[Handed<'s>]),
@@ -676,7 +681,7 @@ fn join_point<'s>(
 
 #[expect(clippy::too_many_arguments, reason = "the parts of a loop")]
 fn join_in<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Walking<'s>,
     writing: &mut crate::tokens::in_front::Writing<'s>,
     node: Node,
     (name, ends): (&'s str, usize),
@@ -688,12 +693,12 @@ fn join_in<'s>(
     // A loop that may end has a fuel, last, whose measure is found once
     // its body is walked (`walk/measure.rs`).
     let fueled = !unbounded && crate::walk::measure::available(check);
-    let result = check.state.context.get::<Ends>(ends).result;
+    let result = check.state.context().get::<Ends>(ends).result;
     // Where its exits meet and what crosses is not decided yet, its result
     // is decided with the meeting, and read under its binders.
     let meeting = check
         .state
-        .context
+        .context()
         .get::<Ends>(ends)
         .meeting
         .filter(|&meeting| !crate::walk::meetings::is_decided(check, meeting));
@@ -724,7 +729,7 @@ fn join_in<'s>(
     let (binding, awaited) = declaring.answer(check, &mut writing.sequence, signature)?;
     // A loop none of whose binders takes a value used once carries no
     // token: nothing crosses its exits.
-    if let Some(meeting) = check.state.context.get::<Ends>(ends).meeting {
+    if let Some(meeting) = check.state.context().get::<Ends>(ends).meeting {
         let join = binding.expected().type_();
         crate::walk::meetings::decided_unless_carried(check, node, meeting, join)?;
     }
@@ -734,8 +739,8 @@ fn join_in<'s>(
         (Some(opened), Value::Local(join)) => {
             let made = (join, written.to_vec(), carried.to_vec());
             let head = crate::asking::heads::Head::new(node, made, Some(opened), head_parts);
-            check.state.heads.push(head);
-            Some(check.state.heads.len() - 1)
+            check.heads.push(head);
+            Some(check.heads.len() - 1)
         }
         _ => None,
     };
@@ -746,7 +751,7 @@ fn join_in<'s>(
         name,
         node,
         join: binding.name(),
-        depth: check.state.scope.len(),
+        depth: check.state.scope().len(),
         ends,
         written: written.to_vec(),
         carried: carried.to_vec(),
@@ -757,8 +762,8 @@ fn join_in<'s>(
     if let (Some(made), Value::Local(join)) = (made, binding.name()) {
         crate::walk::measure::begins(check, join, layout.fuel_at(), made);
     }
-    check.state.context.push(in_work);
-    let inside = check.state.scope.len();
+    check.state.context_mut().push(in_work);
+    let inside = check.state.scope().len();
     let level = WriterLevel::now(check);
     let source = SourceBinders::new(check, invariants);
     let expected = binding.expected();
@@ -801,7 +806,7 @@ fn join_in<'s>(
         |check, _, asked| {
             hand_on(check, body, ends);
             if let Some(head) = head {
-                let binders: Vec<Value> = check.state.scope[inside..=inside + layout.written]
+                let binders: Vec<Value> = check.state.scope()[inside..=inside + layout.written]
                     .iter()
                     .map(|entry| entry.local)
                     .collect();
@@ -819,12 +824,15 @@ fn join_in<'s>(
             })
         },
     );
-    let in_work = check.state.context.pop::<InWork>();
+    let in_work = check.state.context_mut().pop::<InWork>()?;
     let function = match function {
         Ok(function) => function,
         Err(stop) => {
             if fueled {
-                check.state.context.pop::<crate::walk::measure::Fuel>();
+                check
+                    .state
+                    .context_mut()
+                    .pop::<crate::tokens::fuel::Fuel>()?;
             }
             return Err(stop);
         }
@@ -871,7 +879,7 @@ fn join_in<'s>(
 /// its function compared with its type, then the statement ended
 /// (`luminus_rules`, `join.rs`). The answer is the name.
 pub(crate) fn join_ended(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     sequence: &mut luminus_rules::InAttempt<luminus_rules::Sequence>,
     binding: luminus_rules::InAttempt<luminus_rules::JoinBinding>,
     function: Typed,
@@ -962,7 +970,7 @@ impl Parted<'_> {
     /// the entry joined with it, since a log only grows.
     fn argument_of(
         &self,
-        check: &mut Checker<'_>,
+        check: &mut Walking<'_>,
         position: usize,
         part: Value,
     ) -> Stopping<Value> {
@@ -981,7 +989,7 @@ impl Parted<'_> {
 /// cell, and the access that holds it, have none: the value is a written
 /// variable of its own (`with_cells`).
 fn parted<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Walking<'s>,
     kind: luminus_rules::terms::Kind,
     written: &[&'s str],
     carried: &[Handed<'s>],
@@ -1043,7 +1051,7 @@ fn parted<'s>(
 /// of the type `of`, in the order of their bindings: one of that type, or
 /// one whose number through the view of its type it is.
 fn followed<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Walking<'s>,
     written: &[&'s str],
     value: Value,
     of: Value,
@@ -1077,7 +1085,7 @@ fn followed<'s>(
 
 /// The tuple type of the parts of what a loop carries, each erased, at
 /// its type at the entry: the type of its opened binder (`asking/heads.rs`).
-fn opened_tuple(check: &mut Checker<'_>, types: &[Value]) -> Stopping<Value> {
+fn opened_tuple(check: &mut Walking<'_>, types: &[Value]) -> Stopping<Value> {
     let typed = crate::asking::function_drivers::tuple_type_driven(
         check,
         types.len(),
@@ -1105,7 +1113,7 @@ fn opened_tuple(check: &mut Checker<'_>, types: &[Value]) -> Stopping<Value> {
 /// at shifted levels, which nothing can solve another unknown to. The
 /// answer is, for each argument, the unknown and its value.
 fn part_unknowns(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     node: Node,
     written: &[&str],
     (type_, opened): (Value, Value),
@@ -1123,7 +1131,7 @@ fn part_unknowns(
             made.push(None);
             continue;
         }
-        let depth = check.state.scope.len();
+        let depth = check.state.scope().len();
         let level = WriterLevel::now(check);
         let typed = crate::asking::function_drivers::function_type_driven(
             check,
@@ -1151,7 +1159,7 @@ fn part_unknowns(
             // read over these binders: a part applied to them, any other
             // as the entry wrote it.
             |check, _| {
-                let binders: Vec<Value> = check.state.scope[depth..]
+                let binders: Vec<Value> = check.state.scope()[depth..]
                     .iter()
                     .map(|entry| entry.local)
                     .collect();
@@ -1196,12 +1204,12 @@ fn part_unknowns(
 /// where it has them.
 #[allow(clippy::type_complexity)]
 fn signature<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Walking<'s>,
     (kind, node): (luminus_rules::terms::Kind, Node),
     (written, carried): (&[&'s str], &[Handed<'s>]),
     (invariants, entry): (&[Item], Option<&Entry>),
     (result, meeting): (Value, Option<usize>),
-    mut fuel: Option<&mut Option<crate::walk::measure::Made>>,
+    mut fuel: Option<&mut Option<crate::tokens::fuel::Made>>,
 ) -> Stopping<(
     Typed,
     Option<(luminus_rules::Local, luminus_rules::terms::Unknown)>,
@@ -1221,7 +1229,7 @@ fn signature<'s>(
         types.push((type_of(check, name)?, mark_of(check, name)));
     }
     let rebinding = Rebinding::of(check, written, layout.opened, carried)?;
-    let depth = check.state.scope.len();
+    let depth = check.state.scope().len();
     let level = WriterLevel::now(check);
     let mut marks = Vec::with_capacity(carried.len());
     for index in 0..carried.len() {
@@ -1321,7 +1329,7 @@ fn signature<'s>(
                 // A value with parts is its former on each part applied to
                 // the written variables and the opened binder.
                 if let Some(at) = parted.iter().position(|one| one.index == index) {
-                    let binders: Vec<Value> = check.state.scope[depth..=depth + written.len()]
+                    let binders: Vec<Value> = check.state.scope()[depth..=depth + written.len()]
                         .iter()
                         .map(|entry| entry.local)
                         .collect();
@@ -1366,7 +1374,7 @@ fn signature<'s>(
                 })
             }
             Place::Fuel => {
-                let binders: Vec<(Option<&str>, Value)> = check.state.scope[depth..]
+                let binders: Vec<(Option<&str>, Value)> = check.state.scope()[depth..]
                     .iter()
                     .map(|entry| (entry.name, entry.local))
                     .collect();
@@ -1459,7 +1467,7 @@ fn signature<'s>(
 /// same types given its binders (`signature`). Time: the telescope once,
 /// and the call of a tuple.
 fn entry_invariants<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Walking<'s>,
     node: Node,
     written: &[&'s str],
     invariants: &[Item],
@@ -1528,7 +1536,7 @@ fn entry_invariants<'s>(
             if let Some(name) = written.get(position) {
                 let part = current(check, name)?;
                 return crate::tokens::checked::checked(check, node, part, parameter.expected)
-                    .map(crate::walk::call::Answer::from);
+                    .map(crate::tokens::checked::Answer::from);
             }
             crate::walk::call::argument(check, node, None, parameter, &signs[position])
         })
@@ -1559,7 +1567,7 @@ struct Entry {
 /// at the binders that hold them, from `depth` of the scope, and the
 /// invariants before it at theirs, from `invariants`.
 fn invariant_type(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     shape: Value,
     (written, depth): (usize, usize),
     (invariants, at): (usize, usize),
@@ -1569,7 +1577,7 @@ fn invariant_type(
     let given = (0..written).map(|position| depth + position);
     let before = (0..at).map(|position| invariants + position);
     for place in given.chain(before) {
-        let local = check.state.scope[place].local;
+        let local = check.state.scope()[place].local;
         crate::asking::unify::give_fitted(check, &mut telescope, local)?;
     }
     Ok(check.parameter(&telescope)?)
@@ -1577,7 +1585,7 @@ fn invariant_type(
 
 /// An invariant runs nothing: a value that runs is a written variable
 /// (LUS2022).
-fn invariant_erased(check: &mut Checker<'_>, part: &BinderPart, item: Item) -> Stopping<()> {
+fn invariant_erased(check: &mut Walking<'_>, part: &BinderPart, item: Item) -> Stopping<()> {
     let type_ = check.value(&part.type_)?;
     match check.held(part.mark, type_, Held::Linear) {
         Ok(Held::Ghost | Held::Tracked) => Ok(()),
@@ -1599,7 +1607,7 @@ fn invariant_erased(check: &mut Checker<'_>, part: &BinderPart, item: Item) -> S
 /// carried with parts is the token its path recorded where `answered`
 /// has one (`asking/heads.rs`).
 fn handed_operands<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Walking<'s>,
     node: Node,
     written: &[&'s str],
     carried: &[Handed<'s>],
@@ -1630,7 +1638,7 @@ fn handed_operands<'s>(
 /// it carries as they are before it, and its invariants as the entry found
 /// them (`entry_invariants`).
 fn call_loop_at_entry<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Walking<'s>,
     node: Node,
     join: InWork<'s>,
     (written, carried): (&[&'s str], &[Handed<'s>]),
@@ -1650,7 +1658,7 @@ fn call_loop_at_entry<'s>(
             }
             let local = standing(check, handed)?;
             let type_ = check.local_type(local);
-            let held = crate::tokens::Held {
+            let held = crate::asking::token_requests::Held {
                 local,
                 path: Vec::new(),
                 type_,
@@ -1680,7 +1688,7 @@ fn call_loop_at_entry<'s>(
 /// `.Initialized(v)` over an erased binder `v` the loop writes, as a
 /// written variable. O(the cells written times what is carried).
 fn with_cells<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Walking<'s>,
     node: Node,
     mut carried: Vec<Handed<'s>>,
 ) -> Stopping<Vec<Handed<'s>>> {
@@ -1724,7 +1732,7 @@ fn with_cells<'s>(
 /// value of a cell is of the type the cell holds, erased, and the access
 /// after it holds that value.
 pub(crate) fn handed_type<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Walking<'s>,
     carried: &[Handed<'s>],
     index: usize,
     (depth, position): (usize, usize),
@@ -1744,9 +1752,9 @@ pub(crate) fn handed_type<'s>(
         && let Some(cell_of) = crate::walk::cells::cell_of(check, cell.origin)
         && let Some(entry) = position
             .checked_sub(1)
-            .and_then(|at| check.state.scope.get(depth + at))
-        && let Some(holding) =
-            crate::tokens::access_holding(check, type_, cell_of.held, entry.local)?
+            .and_then(|at| check.state.scope().get(depth + at))
+            .map(|entry| entry.local)
+        && let Some(holding) = crate::tokens::access_holding(check, type_, cell_of.held, entry)?
     {
         return Ok((holding, mark));
     }
@@ -1757,11 +1765,11 @@ pub(crate) fn handed_type<'s>(
 /// body names and does not write (`handed_locals`): each as a binder and in its
 /// result.
 pub(crate) fn carried<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Walking<'s>,
     body: Node,
     written: &[&'s str],
 ) -> Stopping<Vec<Handed<'s>>> {
-    let statement = check.state.statement;
+    let statement = check.state.statement();
     let mut named = Vec::new();
     luminus_names::blocks::walk_from(
         statement,
@@ -1778,25 +1786,6 @@ pub(crate) fn carried<'s>(
     handed_locals(check, named, &[], written, true)
 }
 
-/// A local a part in work hands on, as a binder of its join point or
-/// its label and as a field of its result: the local it stands for,
-/// which finds what stands for it where the walk is
-/// (`CheckerState::standing_for`), and the name the source reads it by, where one
-/// does. A local with no name, or whose name a later binder hides, is
-/// handed as any other.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) struct Handed<'s> {
-    pub(crate) origin: luminus_rules::Local,
-    pub(crate) name: Option<&'s str>,
-    /// A token the search may take inside, read by a name or not, which
-    /// a call and an end ask of the search.
-    pub(crate) token: bool,
-    /// The value of the cell at the address `origin`, which a loop
-    /// writes: an erased binder with no name, which the access to the
-    /// cell, handed on after it, holds (`with_cells`).
-    pub(crate) cell: bool,
-}
-
 /// What a join point, a label or a loop is handed of the locals around
 /// it, given the names its body reads but those `bound`, and `also`:
 /// each value used once it reads, since its body reads no value used
@@ -1811,7 +1800,7 @@ pub(crate) struct Handed<'s> {
 /// O(the names read and the dependents of those handed, by
 /// `Dependents`).
 pub(crate) fn handed_locals<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Walking<'s>,
     read: Vec<&'s str>,
     also: &[Handed<'s>],
     bound: &[&'s str],
@@ -1836,8 +1825,8 @@ pub(crate) fn handed_locals<'s>(
         if handed.iter().any(|&(_, _, at)| at == local) {
             continue;
         }
-        let run = &check.state;
-        let name = run.scope[position]
+        let run = &check.below.state;
+        let name = run.scope()[position]
             .name
             .filter(|name| run.find_depth(name) == Some(position) && !bound.contains(name));
         let origin = run.origin_of(local);
@@ -1887,8 +1876,8 @@ pub(crate) fn handed_locals<'s>(
             {
                 continue;
             }
-            let run = &check.state;
-            let name = run.scope[position]
+            let run = &check.below.state;
+            let name = run.scope()[position]
                 .name
                 .filter(|name| run.find_depth(name) == Some(position));
             if name.is_some_and(|name| bound.contains(&name)) {
@@ -1916,13 +1905,13 @@ pub(crate) fn handed_locals<'s>(
 /// statement binds (`handed_locals`). O(the places of the names of the
 /// statement), beside the places read once.
 pub(crate) fn used_once_in_rest<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Walking<'s>,
     node: Node,
     bound: &[&'s str],
 ) -> Stopping<Vec<Handed<'s>>> {
-    let run = &mut check.state;
-    let statement = run.statement;
-    let (places, parents) = run
+    let run = &mut check.below.state;
+    let statement = run.statement();
+    let (places, parents) = check
         .of_statement
         .name_places
         .get_or_insert_with(|| places_of(statement));
@@ -1953,8 +1942,8 @@ pub(crate) fn used_once_in_rest<'s>(
 }
 
 /// Whether the syntax of a part calls a loop in work around it.
-pub(crate) fn calls_a_loop(check: &Checker<'_>, node: Node) -> bool {
-    let statement = check.state.statement;
+pub(crate) fn calls_a_loop(check: &Walking<'_>, node: Node) -> bool {
+    let statement = check.state.statement();
     luminus_names::blocks::walk_from(
         statement,
         node,
@@ -1972,22 +1961,22 @@ pub(crate) struct FunctionBody;
 /// Walks the body of a function or a lambda written in a body, which no
 /// jump crosses.
 pub(crate) fn function_body<'s, T>(
-    check: &mut Checker<'s>,
-    walk: impl FnOnce(&mut Checker<'s>) -> T,
-) -> T {
-    check.state.context.push(FunctionBody);
+    check: &mut Walking<'s>,
+    walk: impl FnOnce(&mut Walking<'s>) -> Stopping<T>,
+) -> Stopping<T> {
+    check.state.context_mut().push(FunctionBody);
     let walked = walk(check);
-    check.state.context.pop::<FunctionBody>();
+    check.state.context_mut().pop::<FunctionBody>()?;
     walked
 }
 
 /// The body of a function against its result: nothing of the function
 /// follows it, so it gives no names it writes, which are the function's
 /// binders or its own.
-pub(crate) fn body<'s>(check: &mut Checker<'s>, body: Node, result: Expected) -> Stopping<Typed> {
-    let outer = check.state.of_statement.body.replace(body);
+pub(crate) fn body<'s>(check: &mut Walking<'s>, body: Node, result: Expected) -> Stopping<Typed> {
+    let outer = check.of_statement.body.replace(body);
     let walked = check_against(check, body, result);
-    check.state.of_statement.body = outer;
+    check.of_statement.body = outer;
     walked
 }
 
@@ -2002,11 +1991,11 @@ pub(crate) struct Recursive<'s> {
 
 /// Whether the body of a function written in a body mentions `self` or
 /// its label: the function calls itself. O(the nodes of the body).
-pub(crate) fn calls_itself(check: &Checker<'_>, label: Option<Token>, body: Option<Node>) -> bool {
+pub(crate) fn calls_itself(check: &Walking<'_>, label: Option<Token>, body: Option<Node>) -> bool {
     let Some(body) = body else {
         return false;
     };
-    let statement = check.state.statement;
+    let statement = check.state.statement();
     let label = label.map(|label| statement.token_text(label));
     luminus_names::blocks::walk_from(
         statement,
@@ -2017,10 +2006,10 @@ pub(crate) fn calls_itself(check: &Checker<'_>, label: Option<Token>, body: Opti
 }
 
 /// The join point `self` names, where it names one.
-pub(crate) fn self_join(check: &Checker<'_>) -> Option<luminus_rules::Local> {
+pub(crate) fn self_join(check: &Walking<'_>) -> Option<luminus_rules::Local> {
     check
         .state
-        .context
+        .context()
         .last::<Recursive>()
         .map(|recursive| recursive.join)
 }
@@ -2031,7 +2020,7 @@ pub(crate) fn self_join(check: &Checker<'_>) -> Option<luminus_rules::Local> {
 /// its call with the function's binders. A call of itself is a call of
 /// the join point, which goes down by a list of its binders (LUS5001).
 pub(crate) fn local_recursion<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Walking<'s>,
     node: Node,
     label: Option<&'s str>,
     (type_, names, parameters): (Value, &[Option<&'s str>], &[Value]),
@@ -2063,7 +2052,7 @@ pub(crate) fn local_recursion<'s>(
 }
 
 fn recursive_join<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Walking<'s>,
     writing: &mut crate::tokens::in_front::Writing<'s>,
     node: Node,
     label: Option<&'s str>,
@@ -2090,14 +2079,17 @@ fn recursive_join<'s>(
         return Err(luminus_rules::Wrong::Malformed.into());
     };
     check.state.enter(None, binding.name());
-    let depth = check.state.scope.len();
+    let depth = check.state.scope().len();
     // The fuel outlives the frame: `measure::ends` reads it after the
     // body.
     let fuel_at = names.len();
     if let Some(made) = made {
         crate::walk::measure::begins(check, join, fuel_at, made);
     }
-    check.state.context.push(Recursive { label, join, depth });
+    check
+        .state
+        .context_mut()
+        .push(Recursive { label, join, depth });
     let expected = binding.expected();
     let function = crate::asking::function_drivers::function_driven(
         check,
@@ -2124,12 +2116,15 @@ fn recursive_join<'s>(
             })
         },
     );
-    check.state.context.pop::<Recursive>();
+    check.state.context_mut().pop::<Recursive>()?;
     let function = match function {
         Ok(function) => function,
         Err(stop) => {
             if fueled {
-                check.state.context.pop::<crate::walk::measure::Fuel>();
+                check
+                    .state
+                    .context_mut()
+                    .pop::<crate::tokens::fuel::Fuel>()?;
             }
             return Err(stop);
         }

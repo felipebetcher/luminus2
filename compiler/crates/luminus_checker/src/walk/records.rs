@@ -21,7 +21,9 @@ use luminus_rules::{Fresh, Local, Typed, Value};
 use luminus_syntax::{Node, Token};
 
 use crate::asking::operands::Operand;
-use crate::state::checker::{Checker, Stopping, node as at_node, token as at_token};
+use crate::state::checker::{Stopping, node as at_node, token as at_token};
+use crate::state::layer::Layer;
+use crate::walk::layer::Walking;
 
 /// A field of a local written since it was bound: the local, the field
 /// by its number, and the local that holds what was written with its
@@ -34,15 +36,16 @@ pub(crate) struct Written {
 }
 
 /// The fields written of a local that still stand in scope.
-fn written_of(check: &Checker<'_>, local: Local) -> Vec<(u32, Local)> {
-    let run = &check.state;
-    run.logs
+fn written_of(check: &Walking<'_>, local: Local) -> Vec<(u32, Local)> {
+    let run = &check.below.state;
+    check
+        .logs
         .written_fields
         .iter()
         .filter(|written| {
             written.of == local
                 && run
-                    .scope
+                    .scope()
                     .get(written.at)
                     .is_some_and(|entry| entry.local == Value::Local(written.held))
         })
@@ -52,7 +55,7 @@ fn written_of(check: &Checker<'_>, local: Local) -> Vec<(u32, Local)> {
 
 /// The local that holds what was written to a field of a local; none
 /// where the field was not written.
-pub(crate) fn field_read(check: &Checker<'_>, local: Local, field: u32) -> Option<Local> {
+pub(crate) fn field_read(check: &Walking<'_>, local: Local, field: u32) -> Option<Local> {
     written_of(check, local)
         .into_iter()
         .rev()
@@ -63,7 +66,7 @@ pub(crate) fn field_read(check: &Checker<'_>, local: Local, field: u32) -> Optio
 /// The number of a field of a local's record by its name; none where its
 /// type has no such field.
 pub(crate) fn field_number(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     local: Local,
     name: Token,
 ) -> Stopping<Option<u32>> {
@@ -71,7 +74,7 @@ pub(crate) fn field_number(
     let Some((_, signs)) = crate::report::printer::field_signs(check, type_)? else {
         return Ok(None);
     };
-    let written = check.state.statement.token_text(name);
+    let written = check.state.statement().token_text(name);
     Ok(signs
         .iter()
         .position(|sign| sign.name.as_deref() == Some(written))
@@ -79,18 +82,18 @@ pub(crate) fn field_number(
 }
 
 /// Whether fields of a local were written since it was bound.
-pub(crate) fn any_written(check: &Checker<'_>, local: Local) -> bool {
+pub(crate) fn any_written(check: &Walking<'_>, local: Local) -> bool {
     !written_of(check, local).is_empty()
 }
 
 /// The number of a field of a record by its name, and the type the field
 /// has under the fields before it as they are now.
-fn field_of(check: &mut Checker<'_>, local: Local, name: Token) -> Stopping<Option<(u32, Value)>> {
+fn field_of(check: &mut Walking<'_>, local: Local, name: Token) -> Stopping<Option<(u32, Value)>> {
     let type_ = check.local_type(local);
     let Some((fields, signs)) = crate::report::printer::field_signs(check, type_)? else {
         return Ok(None);
     };
-    let written = check.state.statement.token_text(name);
+    let written = check.state.statement().token_text(name);
     let Some(number) = signs
         .iter()
         .position(|sign| sign.name.as_deref() == Some(written))
@@ -112,13 +115,14 @@ fn field_of(check: &mut Checker<'_>, local: Local, name: Token) -> Stopping<Opti
 
 /// `mutable v.field = e;` of a local with no address.
 pub(crate) fn field_written(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     item: Node,
     local: Local,
     field: Token,
     value: Node,
 ) -> Stopping<()> {
-    if crate::asking::unify::private_constructor(check, check.local_type(local))? {
+    let type_ = check.local_type(local);
+    if crate::asking::unify::private_constructor(check, type_)? {
         return Err(check.state.error_found_by(
             Code::TokensOpenedOutsideModule,
             "memory.md#the-cut",
@@ -138,8 +142,8 @@ pub(crate) fn field_written(
     let Value::Local(held) = held else {
         return Err(luminus_rules::Wrong::Malformed.into());
     };
-    let at = check.state.scope.len() - 1;
-    check.state.logs.written_fields.push(Written {
+    let at = check.state.scope().len() - 1;
+    check.logs.written_fields.push(Written {
         of: local,
         field: number,
         held,
@@ -154,7 +158,7 @@ pub(crate) fn field_written(
 /// second, built of its fields as they are and the one written, and so
 /// on down. O(the fields of the records the path crosses).
 pub(crate) fn path_written(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     item: Node,
     local: Local,
     fields: &[Token],
@@ -166,7 +170,8 @@ pub(crate) fn path_written(
     if rest.is_empty() {
         return field_written(check, item, local, first, value);
     }
-    if crate::asking::unify::private_constructor(check, check.local_type(local))? {
+    let type_ = check.local_type(local);
+    if crate::asking::unify::private_constructor(check, type_)? {
         return Err(private(check, first));
     }
     let Some((number, type_)) = field_of(check, local, first)? else {
@@ -180,13 +185,13 @@ pub(crate) fn path_written(
     };
     let rest = rest.to_vec();
     let mut walk =
-        |check: &mut Checker<'_>| rebuilt(check, item, (base, &path), type_, &rest, value);
+        |check: &mut Walking<'_>| rebuilt(check, item, (base, &path), type_, &rest, value);
     let held = crate::walk::statements::bind_walked_value(check, item, &mut walk)?;
     let Value::Local(held) = held else {
         return Err(luminus_rules::Wrong::Malformed.into());
     };
-    let at = check.state.scope.len() - 1;
-    check.state.logs.written_fields.push(Written {
+    let at = check.state.scope().len() - 1;
+    check.logs.written_fields.push(Written {
         of: local,
         field: number,
         held,
@@ -199,7 +204,7 @@ pub(crate) fn path_written(
 /// field `fields` names written: the value, or, where more fields
 /// follow, the record it holds rebuilt the same way.
 fn rebuilt(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     node: Node,
     (base, path): (Local, &[u32]),
     type_: Value,
@@ -215,7 +220,7 @@ fn rebuilt(
     let Some((record, signs)) = crate::report::printer::field_signs(check, type_)? else {
         return Err(no_field(check, first));
     };
-    let written = check.state.statement.token_text(first);
+    let written = check.state.statement().token_text(first);
     let Some(position) = signs
         .iter()
         .position(|sign| sign.name.as_deref() == Some(written))
@@ -226,7 +231,7 @@ fn rebuilt(
         return Err(luminus_rules::Wrong::Malformed.into());
     };
     // The record as it is, read along the path where a field is asked.
-    let along = |check: &mut Checker<'_>, field: u32| -> Stopping<Typed> {
+    let along = |check: &mut Walking<'_>, field: u32| -> Stopping<Typed> {
         let mut at = check.variable(Fresh::NEW, base)?;
         for &step in path.iter().chain(std::iter::once(&field)) {
             at = crate::tokens::checked::field_written(check, at, step)?;
@@ -262,7 +267,7 @@ fn rebuilt(
     crate::walk::constructors::record_of(check, node, type_, parts)
 }
 
-fn private(check: &mut Checker<'_>, field: Token) -> crate::state::checker::Stop {
+fn private(check: &mut Walking<'_>, field: Token) -> crate::state::checker::Stop {
     check.state.error_found_by(
         Code::TokensOpenedOutsideModule,
         "memory.md#the-cut",
@@ -271,7 +276,7 @@ fn private(check: &mut Checker<'_>, field: Token) -> crate::state::checker::Stop
     )
 }
 
-fn no_field(check: &mut Checker<'_>, field: Token) -> crate::state::checker::Stop {
+fn no_field(check: &mut Walking<'_>, field: Token) -> crate::state::checker::Stop {
     check.state.error_found_by(
         Code::NoSuchField,
         "memory.md",
@@ -284,7 +289,7 @@ fn no_field(check: &mut Checker<'_>, field: Token) -> crate::state::checker::Sto
 /// over its fields as they are, bound in front of the statement under
 /// its name, which then stands for it. None where no field was written.
 pub(crate) fn whole<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Walking<'s>,
     node: Node,
     name: &'s str,
     local: Local,
@@ -363,7 +368,6 @@ pub(crate) fn whole<'s>(
         ));
     };
     check
-        .state
         .logs
         .written_fields
         .retain(|written| written.of != local);
@@ -373,7 +377,7 @@ pub(crate) fn whole<'s>(
 /// The part a name stands for where it is used whole: the local, or the
 /// record of its fields where some were written.
 pub(crate) fn used_whole<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Walking<'s>,
     node: Node,
     name: &'s str,
     local: Local,
