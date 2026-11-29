@@ -61,3 +61,24 @@ writes the programs the map lacks.
   none in `Equal`, whose structure the first round's three had already
   shown wrong and this round replaced.
 
+  The second round on nothing proves `Empty` alone, where two rules
+  meet. A program counts once, under the ground it attacks.
+
+  | Ground | Tried | Defect | What |
+  |---|---|---|---|
+  | Universes and levels | 9 | 1 | a `type` written in a body given as the `Type` of its own field: the fact `sort <= field` was dropped as trivial, and Russell's paradox stood (9a5e7e6a4); the same skip in the walk of a block's sorts (bc666750b) |
+  | `Equal` and casts | 16 | 0 | text: theory.md made a declared former injective, which with irrelevant levels and `classical.lus` is Hur's argument; the compiler took none apart (7fe846427) |
+  | Propositions | 10 | 1 | a `proposition Type` binder filled by unification with `Natural`: the class was judged in a check asked aside and taken back with it, so `Equal(0, 1)` stood (4092dc623) |
+  | A `match` with no branch | 4 | 0 | |
+  | Inductive types | 19 | 1 | `Self` as `left` of `Equal`: positivity read a parameter of another `type` by its fields alone, not its indices, and `Equal` at two propositions is a pair of functions (f6fdadbea) |
+  | Quotients | 8 | 0 | |
+  | `classical`, `choice`, `external` | 4 | 0 | |
+  | Failed definitions, holes, rules | 3 | 0 | |
+  | The search and its certificates | 2 | 0 | decided equality proposes injectivity and disjointness of the constructors of a proposition; the rules refuse with the wrong codes (listed) |
+
+  Of 75 programs, 3 proved `Empty` and were accepted: one in twenty-five.
+  Each was a rule that skipped what it should ask: a copy of a reading
+  that drifted (positivity), a fact taken for trivial by its ends
+  (levels), and the faults of a check asked aside taken back with it
+  (classes). None in `Equal`'s rows, which the second round rebuilt.
+
