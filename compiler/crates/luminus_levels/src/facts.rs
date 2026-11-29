@@ -696,7 +696,10 @@ impl<'s> Facts<'s> {
         Ok(holds)
     }
 
-    /// Keeps a fact, and asks whether it can stand.
+    /// Keeps a fact, and asks whether it can stand. A fact that says
+    /// only that a level is at most itself or above the lowest holds and
+    /// is kept nowhere; one that puts a level above itself is answered
+    /// no here, so no caller skips a fact as trivial by its ends alone.
     fn keep(
         &mut self,
         ranks: &mut dyn Ranks,
@@ -704,6 +707,12 @@ impl<'s> Facts<'s> {
         steps: u32,
         upper: Option<Node>,
     ) -> Result<bool, Wrong> {
+        if lower == upper {
+            return Ok(steps == 0);
+        }
+        if lower.is_none() && steps == 0 {
+            return Ok(true);
+        }
         let before = self.facts.get(&(lower, upper)).copied();
         if before.is_some_and(|kept| kept >= steps) {
             return Ok(true);
@@ -886,9 +895,6 @@ impl<'s> Facts<'s> {
                 }
                 for (level, more) in levels {
                     let steps = up(more, steps).map_err(|wrong| (wrong, blame))?;
-                    if level == upper || level.is_none() && steps == 0 {
-                        continue;
-                    }
                     match self.keep(ranks, level, steps, upper) {
                         Ok(true) => {}
                         Ok(false) => return Err((Wrong::Level, blame)),

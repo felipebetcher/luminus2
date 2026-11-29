@@ -16,3 +16,22 @@ holds_itself = function (pack: Pack) -> Pack {
     same: (first: Pack, second: Pack) = (first = again, second = wrapped);
     again
 };
+
+// A `type` written in a body stands at the levels of the body, and its sort
+// is the `max` of its fields: given as the `Type` of its own field, it is
+// above itself. Accepted, this is Russell's paradox, and proves `Empty`.
+russell = ghost function () -> Empty { //~ ERROR LUS2006
+    U = type { Sup(A: Type, f: ghost function (a: A) -> Self) };
+    Member = ghost function (x: U, y: U) -> Type {
+        match y { .Sup(A, f) { (a: A, same: Equal(T = U, f(a), x)) } }
+    };
+    Regular = (x: U, outside: Not(Member(x, x)));
+    R: U = .Sup(A = Regular, f = function (r) { r.x });
+    not_in: Not(Member(R, R)) = function (m) {
+        (a, same) = m;
+        flipped: Not(Member(R, R)) = cast(Family = function (z: U) -> Type { Not(Member(z, z)) }, value = a.outside, equal = same);
+        flipped(m)
+    };
+    within: Member(R, R) = (a = (x = R, outside = not_in), same = .Reflexivity);
+    not_in(within)
+};
