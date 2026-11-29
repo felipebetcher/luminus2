@@ -805,25 +805,33 @@ impl<'s> Facts<'s> {
     }
 
     /// The `max` the sort of a `type` is defined as: what is below it,
-    /// through the sorts of the block that are below it.
+    /// through the sorts of the block that are below it. `inside` holds
+    /// the sorts on the way down, each with the steps it stands below the
+    /// first, `depth` for this one: sorts that are each at least the other are one level, and a
+    /// sort met again above itself is a cycle, refused (`Level`), as
+    /// `keep` refuses a level above itself.
     fn defined(
         &mut self,
         sort: Node,
-        inside: &mut Vec<Node>,
+        depth: u32,
+        inside: &mut Vec<(Node, u32)>,
     ) -> Result<Vec<(Option<Node>, u32)>, Wrong> {
         let mut parts: Map<Option<Node>, u32> = Map::default();
-        inside.push(sort);
+        inside.push((sort, depth));
         for (lower, steps) in self.below.get(&sort).cloned().unwrap_or_default() {
             let under = match lower {
                 Some(lower) if self.nodes[lower as usize].definable => {
-                    // Sorts that are each at least the other are one level.
-                    if inside.contains(&lower) {
+                    let below = up(depth, steps)?;
+                    if let Some(&(_, met)) = inside.iter().find(|(node, _)| *node == lower) {
+                        if below > met {
+                            return Err(Wrong::Level);
+                        }
                         continue;
                     }
                     deeper(
                         self,
                         |solver| &mut solver.stack,
-                        |solver| solver.defined(lower, inside),
+                        |solver| solver.defined(lower, below, inside),
                     )
                     .unwrap_or(Err(Wrong::Stack))?
                 }
@@ -863,7 +871,7 @@ impl<'s> Facts<'s> {
         let mut maxes: Map<Node, Vec<(Option<Node>, u32)>> = Map::default();
         for sort in &sorts {
             let blame = Some(self.nodes[*sort as usize].site);
-            let defined = self.defined(*sort, &mut Vec::new());
+            let defined = self.defined(*sort, 0, &mut Vec::new());
             maxes.insert(*sort, defined.map_err(|wrong| (wrong, blame))?);
         }
         for (sort, steps, upper) in self.above.clone() {
