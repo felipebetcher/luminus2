@@ -24,6 +24,11 @@
 //! asked, so the block is admitted only where every comparison the walk
 //! went on past was found equal by conversion itself.
 //!
+//! An entry given a value whose rules asked of classes what waited on
+//! an unknown is owed the same way (`recheck_at_end`): where the block
+//! ends its value is checked again, every unknown known, and one that
+//! does not stand refuses the block.
+//!
 //! Which unknown a row waits on, and when to ask it again, is the
 //! driver's search: it holds a handle (`Owed`) on the list of the unknown
 //! it waits on, and asks the row again when that one is solved
@@ -64,6 +69,10 @@ pub struct Owing {
     /// The rows the rules made for themselves since the driver last took
     /// them (`Check::take_owed`).
     told: Vec<OwedMade>,
+    /// The entries given a value whose rules asked of classes what waited
+    /// on an unknown then, with where the driver stood: each is checked
+    /// again where the block ends (`recheck_at_end`).
+    rechecks: Vec<(Unknown, Spot)>,
 }
 
 /// A comparison owed, with where the driver stood when it was owed.
@@ -79,6 +88,7 @@ pub struct OwingMark {
     rows: usize,
     discharged: usize,
     told: usize,
+    rechecks: usize,
 }
 
 impl Owing {
@@ -87,6 +97,7 @@ impl Owing {
             rows: self.rows.len(),
             discharged: self.discharged.len(),
             told: self.told.len(),
+            rechecks: self.rechecks.len(),
         }
     }
 
@@ -100,6 +111,7 @@ impl Owing {
         }
         self.rows.truncate(mark.rows);
         self.told.truncate(mark.told);
+        self.rechecks.truncate(mark.rechecks);
     }
 
     /// Forgets the discharges once no checkpoint is open: no attempt can
@@ -325,6 +337,44 @@ impl<'s> Typing<'s> {
                 reason,
             });
         }
+        for index in 0..self.owing.rechecks.len() {
+            let (unknown, spot) = self.owing.rechecks[index];
+            let Some(value) = luminus_terms::Read::solution(self.work(), unknown) else {
+                continue;
+            };
+            let luminus_work::entries::Entry::Of {
+                type_,
+                environment,
+                refined,
+            } = self.entries().row(unknown)
+            else {
+                continue;
+            };
+            let reason =
+                match self.refined_as(refined, |check| check.shown(value, environment, type_)) {
+                    Ok(None) => continue,
+                    Ok(Some(_)) | Err(Refusal::Stuck(_)) => {
+                        Wrong::Given(luminus_work::run::Given::Type)
+                    }
+                    Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => wrong,
+                };
+            return Err(Unmet {
+                found: type_,
+                expected: type_,
+                spot,
+                reason,
+            });
+        }
         Ok(())
+    }
+
+    /// Checks the value given to an entry again where the block ends:
+    /// what its rules ask of classes waited on an unknown where it was
+    /// given, and every unknown is known there. The value stands in the
+    /// block, so what it owes is owed, as a comparison left blocked is.
+    /// O(1).
+    pub(crate) fn recheck_at_end(&mut self, unknown: Unknown) {
+        let spot = self.driver_spot();
+        self.owing.rechecks.push((unknown, spot));
     }
 }

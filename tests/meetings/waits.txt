@@ -1,1 +1,9 @@
 constants/checker_function_local.lus declared-ahead given LUS2029 checker: a lifted local function closes its own cycle where its body is given
+traits/instances.lus under-waiting-match shows_pair LUS2034 checker: a key premise the table fills is written as a constant where the statement stands, not where its branch does
+traits/instances.lus under-waiting-match shows_pair LUS4021 checker: a key premise the table fills is written as a constant where the statement stands, not where its branch does
+traits/instances.lus under-default shows_pair LUS2034 checker: a key premise the table fills is written as a constant where the statement stands, not where its branch does
+traits/instances.lus under-default shows_pair LUS4021 checker: a key premise the table fills is written as a constant where the statement stands, not where its branch does
+traits/instances.lus under-or-pattern shows_pair LUS2034 checker: a key premise the table fills is written as a constant where the statement stands, not where its branch does
+traits/instances.lus under-or-pattern shows_pair LUS4021 checker: a key premise the table fills is written as a constant where the statement stands, not where its branch does
+traits/instances.lus binding-with-else shows_pair LUS2034 checker: a key premise the table fills is written as a constant where the statement stands, not where its branch does
+traits/instances.lus binding-with-else shows_pair LUS4021 checker: a key premise the table fills is written as a constant where the statement stands, not where its branch does

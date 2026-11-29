@@ -13,15 +13,11 @@ what the compiler says, and where the defect is judged to be. Run one with
   second LUS2001. The compiler stops at the first error of a definition
   (`luminus_checker/definition.rs`: "a definition that fails gives one error"); usage and
   action errors are already gathered, type errors are not.
-- `traits/errors.lus`, `smallest`. errors.md, What a run reports (the
+- `usage/class_errors.lus`, `l`. errors.md, What a run reports (the
   binders of a call are checked in the order of the declaration, and one
-  whose type reads a binder that failed is not): `T = Natural` fails its
-  sort `free Type`, LUS2019; `decidable_order` reads `T` and is not asked.
-  The compiler says LUS2002 for `decidable_order` and nothing of `T`: the
-  class of a binder found is asked after the instances of later binders.
-  `usage/class_errors.lus`, `l`, is the same: `once(T = Token, value =
-  token)` is LUS2019 at `T`, and the compiler also says LUS4001 of `value`,
-  whose type reads `T`.
+  whose type reads a binder that failed is not): `once(T = Token, value =
+  token)` is LUS2019 at `T`, and the compiler also says LUS4001 of
+  `value`, whose type reads `T`.
 - `modules/tokens`, `vault_spent`. tokens.md, Opening: a value that holds
   tokens is opened for a request only where its constructor is visible;
   elsewhere the request is LUS4022. The compiler says LUS4018
@@ -186,6 +182,18 @@ what the compiler says, and where the defect is judged to be. Run one with
   call: its cycle must close where its body is given, since it names no
   local and no member of the open cycle (`luminus_checker_state`,
   `termination.rs`). Held in `tests/meetings/waits.txt`.
+
+- `traits/instances.lus`, `shows_pair`, under the rewrites
+  `under-waiting-match`, `under-default`, `under-or-pattern` and
+  `binding-with-else`. tokens.md, The table of instances: a premise of an
+  instance that is a key, `inner: constant Shown(T)`, is filled by the
+  table in turn, wherever the call stands. Under a branch the compiler
+  says LUS2034, a constant written on a path it does not decide, and
+  LUS4021: the key premise is written as a constant where the statement
+  stands and not where its branch does. Defect: the checker
+  (`luminus_checker_asking/src/instances.rs`, `from_table`, and the
+  writes of constants of `luminus_checker`). Held in
+  `tests/meetings/waits.txt`.
 
 ## The library, and what stays unverified
 

@@ -32,3 +32,9 @@ owned = function (
     b: ghost Owned(Access(n)),
     any: Any(Owned(Access(n)), a),
 ) -> Any(Owned(Access(n)), b) { any }; //~ ERROR LUS2001
+
+// A binder of a marked sort takes a type of a class the sort holds, written
+// or found by unification: two values of a type taken for a proposition
+// would be one value, and `Empty` would follow.
+same = function (P: proposition Type = _, p: P, q: P) -> Equal(p, q) { .Reflexivity };
+found: Equal(Natural.Zero, Natural.Successor(Natural.Zero)) = same(p = Natural.Zero, q = Natural.Successor(Natural.Zero)); //~ ERROR LUS2019

@@ -380,6 +380,16 @@ pub enum SubjectKind {
 }
 
 /// What a rule owes of a class, asked again at the replay where it waits.
+/// Where what a reading owes of classes stood: the faults logged, the
+/// events and the obligations owed to the end of the block, by their
+/// counts (`Counting::owing_now`).
+#[derive(Clone, Copy, Debug)]
+pub struct Owing {
+    faults: usize,
+    events: usize,
+    owed: usize,
+}
+
 #[derive(Clone, Copy, Debug)]
 pub enum Obligation {
     Fits {
@@ -3212,6 +3222,56 @@ impl<'s> Counting<'s> {
             }
             Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => Err(wrong),
         }
+    }
+
+    /// Where what a reading owes of classes stands now, to judge with
+    /// `owed_since`. O(1).
+    pub(crate) fn owing_now(&self) -> Owing {
+        Owing {
+            faults: self.count.faults.len(),
+            events: self.count.events.len(),
+            owed: self.count.owed.len(),
+        }
+    }
+
+    /// Judges now what a term read aside owed of classes since `mark`,
+    /// before the reading is taken back: the term is given to an open
+    /// entry, so it stands in the block, and what its rules ask holds of
+    /// it as the facts about levels it asked do (`give_entry`). A fault
+    /// logged since refuses, and so does an obligation that judges one
+    /// now, or that reads a `type` lacking constructors, since nothing
+    /// keeps it past the reading. The answer is an unknown one of them
+    /// waits on, where one does: whoever gave the term asks again once
+    /// that is known. O(what was logged since).
+    ///
+    /// # Errors
+    ///
+    /// The fault, and `Given::Type` for an obligation not final.
+    pub(crate) fn owed_since(&mut self, mark: Owing) -> Rule<Option<Unknown>> {
+        if let Some(fault) = self.count.faults.get(mark.faults) {
+            return Err(Wrong::Fault(fault.kind).into());
+        }
+        let waiting = self.count.events.get(mark.events..).unwrap_or_default();
+        let owed = self.count.owed.get(mark.owed..).unwrap_or_default();
+        let obligations: Vec<Obligation> = waiting
+            .iter()
+            .filter_map(|event| match event {
+                Event::Oblige(obligation, _) => Some(*obligation),
+                _ => None,
+            })
+            .chain(owed.iter().map(|(obligation, _)| *obligation))
+            .collect();
+        let mut waits = None;
+        for obligation in obligations {
+            match self.judge_whole(obligation) {
+                Ok(Some(None)) => {}
+                Ok(Some(Some(kind))) => return Err(Wrong::Fault(kind).into()),
+                Ok(None) => return Err(Wrong::Given(luminus_work::run::Given::Type).into()),
+                Err(Refusal::Stuck(unknown)) => waits = waits.or(Some(unknown)),
+                Err(refusal) => return Err(refusal),
+            }
+        }
+        Ok(waits)
     }
 
     /// What an obligation refuses; none where the answer read a `type`

@@ -22,6 +22,13 @@ measured_pair = function (T: free Type, measured: Measured(T)) -> Measured(Pair(
 size_of = ghost function (T: Type = _, measured: Measured(T) = _, item: T) -> Natural { measured.size };
 pair_size = ghost function (p: Pair(Fixed)) -> Natural { size_of(item = p) };
 
+// A premise that is a key: the instance stands where the table fills it.
+#[instance]
+shown_pair = function (T: free Type, inner: constant Shown(T)) -> Shown(Pair(T)) {
+    .(show = function (item) { inner.show(item = item.left) })
+};
+shows_pair = function (p: Pair(Fixed)) -> u32 { display(item = p) };
+
 // An instance the call gives by name is the one that runs.
 zero: Shown(Fixed) = .(show = function (item) { 0 });
 shows_zero = function (f: Fixed) -> u32 { display(shown = zero, item = f) };
