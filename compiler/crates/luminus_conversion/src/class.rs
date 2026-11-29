@@ -870,9 +870,15 @@ impl<'s> Property<'s> for ClassOf {
                     Err(Refusal::Stuck(_)) => false,
                     Err(wrong) => return Err(wrong),
                 };
-                Ok(Some(TypeClass {
-                    proposition,
-                    ..class
+                // A proof is always erased (rule 4 of Rules): a function
+                // type to a proposition is `ghost` whatever its kind, as a
+                // proposition belongs to `ghost Type`.
+                Ok(Some(match proposition {
+                    true => TypeClass {
+                        proposition,
+                        ..TypeClass::GHOST
+                    },
+                    false => class,
                 }))
             }
             // A row type is a function type to an equality.

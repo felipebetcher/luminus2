@@ -575,8 +575,9 @@ pub enum Standing {
     /// nothing says yet how it is held.
     Untyped,
     /// Computed by the checker, of this type: the argument of a key, the
-    /// value of a constant, or that of a definition at the top level.
-    Constant { type_: Value },
+    /// value of a constant, or that of a definition at the top level,
+    /// which is not computed where its type is `ghost` (`computes`).
+    Constant { type_: Value, computes: Computes },
 }
 
 /// Which parts the checker computes of a constant standing.
@@ -585,8 +586,12 @@ pub enum Computes {
     /// Whatever its class: a key, a constant.
     Always,
     /// Where its type is of class `free`: the value of a definition at
-    /// the top level (`language/syntax.md`, Definitions).
+    /// the top level (`language/syntax.md`, Definitions), while its class
+    /// is not known.
     WhereFree,
+    /// Never: the value of a definition at the top level whose type is
+    /// `ghost`, a proof or a function of specification, is erased.
+    Never,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -2310,7 +2315,7 @@ impl<'s> Counting<'s> {
     pub fn computed_here(&self) -> bool {
         for (standing, _) in self.count.flows.iter().rev() {
             match standing {
-                Standing::Constant { .. } => return true,
+                Standing::Constant { computes, .. } => return *computes != Computes::Never,
                 Standing::Result { .. } => return false,
                 Standing::Erased | Standing::Held { .. } | Standing::Untyped => {}
             }
@@ -2595,6 +2600,17 @@ impl<'s> Counting<'s> {
             self.count.erased += 1;
             return Entry(None);
         }
+        // The value of a definition is computed where its type is `free`,
+        // and erased where it is `ghost`; where its class waits, the
+        // replay reads it.
+        let computes = match computes {
+            Computes::WhereFree
+                if matches!(self.held(None, type_, Held::Linear), Ok(Held::Ghost)) =>
+            {
+                Computes::Never
+            }
+            other => other,
+        };
         let entry = Entry(Some(self.count.events.len() as u32));
         let place = self.count.place;
         self.count.push(Event::EnterConstant {
@@ -2603,7 +2619,7 @@ impl<'s> Counting<'s> {
             computes,
             place,
         });
-        self.flow(Standing::Constant { type_ });
+        self.flow(Standing::Constant { type_, computes });
         entry
     }
 

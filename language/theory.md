@@ -456,7 +456,8 @@ The class of a type is found after substitution, on the type as applied:
   the binder `nodes: tracked List(Entry)` is;
 - a function type is `free` when the function runs, since its value is a code
   address, and `ghost` when it is erased or tracked: a lemma, a family or a
-  move of tokens. A function type carries the marks of its binders, and two
+  move of tokens. A function type to a proposition is a proposition (rule 4
+  of [Rules](#rules)), and `ghost` whatever its kind. A function type carries the marks of its binders, and two
   are one binder for binder, mark for mark, of one kind;
 - `Type` is `ghost`;
 - a type variable has the class its sort says: `T: free Type` is `free`
