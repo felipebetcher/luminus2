@@ -143,6 +143,16 @@ what the compiler says, and where the defect is judged to be. Run one with
   does not write the call as a cell, or `memory.lus`, whose declaration
   says otherwise.
 
+- `memory/path_read_not_full.lus`, `by_path`. memory.md, A cell and its
+  content: reading a content that is not full is LUS4005, which a call of
+  `read_at` says (`called`). A path, `x = at[3]`, says LUS2001, "no value
+  of this type is of the constructor the pattern names": the checker binds
+  the read in front and takes its equation `same` apart at once
+  (`luminus_checker/places.rs`, `taken_apart` after `read_at`), and
+  `.Initialized(got) == .Uninitialized` has no `.Reflexivity`, before the
+  hole `full` is decided. The checker must decide the holes the read owes
+  before it takes `same` apart, or say the hole that fails.
+
 - `memory/padding_read.lus`. tokens.md, Bytes, and proofs.md, The bytes of
   a value: the bytes of a `Packed` cell read whole and read back at its
   type are its value again, `v` (accepted); the bytes of a `Padded` cell
