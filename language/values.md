@@ -910,13 +910,14 @@ addresses and tokens, at the layouts of the target
 - An allocation never fails. Past the limit of the memory the evaluation stops
   ([Limits](errors.md#limits)). A cell ends where the program ends it.
 - An `external` with no equation is stuck there, and so is `address` or
-  `expose` of an address of the checker's memory. Such an address, and
-  every token the checker's computation gives, as the checker's `Heap` and
-  the access to a cell of its own, stand only in what the checker runs
-  and in erased positions (LUS2035). The checker's memory ends wherever
-  a value is counted outside its computation: in a function that runs
-  and in a tracked function, whose tokens code takes. There the value of
-  a call of a function the checker runs is judged as a `constant` is. A
+  `expose` of an address of the checker's memory. Such an address stands
+  only in what the checker runs and in erased positions (LUS2035), and
+  so does every token the checker's computation gives, as the checker's
+  `Heap` and the access to a cell of its own: no constant is of a type
+  used once (LUS2018, One modality). The checker's memory ends wherever a
+  value is counted outside its computation: in a function that runs and
+  in a tracked function, whose tokens code takes. There the value of a
+  call of a function the checker runs is judged as a `constant` is. A
   token so given would be one made from nothing.
 - A cell holds a value until a view at another type reads it. `retype` is the
   same place at the other type. `bytes_of` turns it into `to_bytes` of its

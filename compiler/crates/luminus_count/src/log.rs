@@ -142,7 +142,7 @@ pub enum StuckAt {
     /// holds: the constant was written on a path the checker does not
     /// decide (LUS2034).
     Path(Value),
-    /// An address or a token of the checker's memory (LUS2035).
+    /// An address of the checker's memory (LUS2035).
     Allocated,
     /// A value of a type used once, which a constant would copy wherever
     /// it is read (LUS2018).

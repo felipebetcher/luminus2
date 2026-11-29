@@ -18,16 +18,16 @@
 //! replay, where the unknowns the part waited on are solved.
 //!
 //! **One gate.** Every value the checker computes that the program
-//! takes is a constant standing, judged here whole, by one walk: by form,
-//! it is a value form and holds no address of the checker's memory, and
-//! by class, it holds no part of class `tracked`, a token the
-//! computation made. The values the program takes are the argument of a
+//! takes is a constant standing, judged here whole: by class, its type
+//! is used once nowhere, so it holds no token, and by form, it is a
+//! value form and holds no address of the checker's memory. The values the program takes are the argument of a
 //! key at a call that is compiled, a `constant`, the value of a
 //! definition at the top level, and the value of a call of a function the
 //! checker runs wherever the value leaves the checker's memory, which
 //! one predicate says (`log.rs`, `leaves_the_checker`): counted, in code
 //! that runs or in a tracked function, and in no computation of the
-//! checker. So no route takes a value across with less judged. Rust
+//! checker. By class, the value is of no type used once; by form, it
+//! holds no address of the checker's memory. So no route takes a value across with less judged. Rust
 //! holds the same line where a constant's final value is interned: a
 //! pointer into memory the evaluation allocated and did not make part of
 //! the value is refused there, for every constant, promoted value and
@@ -62,9 +62,12 @@
 //! equation of an external, `computation.rs`), then a constructor gives
 //! its parameters and the fields it holds in the program, a tuple its
 //! fields, a list its items and a former its arguments, since a type
-//! given to a key is compared by them. A part of class `tracked` is a
-//! token of the checker's computation, and stops it as an address of
-//! the checker's memory does (LUS2035). A float literal is a value form
+//! given to a key is compared by them. Before the walk, the class: a
+//! value whose type is used once, a token or a value that holds one,
+//! stops it (`UsedOnce`, LUS2018), since a constant is copied wherever
+//! it is read, and a value whose type is used once by no part holds no
+//! token in a part it holds. An address of the checker's memory stops
+//! it by its form (`Allocated`, LUS2035). A float literal is a value form
 //! as it stands (`floats.rs`), and a vector literal, `splat` or `insert`
 //! of `simd.lus` projected to its vector (`Known::VectorLiteral`), where
 //! its arguments in the program are. A field of class `ghost` is dropped
@@ -140,24 +143,20 @@ impl<'s> Counting<'s> {
     }
 
     fn stuck_in_checker(&mut self, value: Value, type_: Option<Value>) -> Rule<Option<StuckAt>> {
-        // A constant is copied wherever it is read: a value used once
-        // would be used again at each read.
+        // A constant is copied wherever it is read: a value used once,
+        // a token among them, would be used again at each read. A value
+        // whose type is used once by no part holds no token where it
+        // holds a part, so the walk below asks only of forms.
         if let Some(type_) = type_
-            && self.held(None, type_, Held::Linear)? == Held::Linear
+            && matches!(
+                self.held(None, type_, Held::Linear)?,
+                Held::Linear | Held::Tracked
+            )
         {
             return Ok(Some(StuckAt::UsedOnce));
         }
         let mut work = vec![(value, type_)];
         while let Some((value, type_)) = work.pop() {
-            // A token the checker's computation gives is of its memory:
-            // the checker's `Heap`, an access to a cell of its own. It
-            // never reaches the program, where it would be a token made
-            // from nothing.
-            if let Some(type_) = type_
-                && self.held(None, type_, Held::Linear)? == Held::Tracked
-            {
-                return Ok(Some(StuckAt::Allocated));
-            }
             let value = self.weak_head(value)?;
             match value {
                 Value::Sort(..)

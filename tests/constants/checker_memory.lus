@@ -60,16 +60,17 @@ inside = function () -> Option(Pointer(u64)) {
 };
 
 // The checker's `Heap` is a token of its memory: where code runs it would
-// be one made from nothing, as often as it is called.
+// be one made from nothing, as often as it is called. A constant is of no
+// type used once.
 heap_of_the_checker = function () -> (state: Heap) {
-    heap = checker_heap(); //~ ERROR LUS2035
+    heap = checker_heap(); //~ ERROR LUS2018
     (state = heap)
 };
 
 // Nor through a tracked function, whose tokens code takes: a `Heap` from
 // nothing, as many as it is called.
 forge = tracked function () -> (state: Heap) {
-    heap = checker_heap(); //~ ERROR LUS2035
+    heap = checker_heap(); //~ ERROR LUS2018
     (state = heap)
 };
 

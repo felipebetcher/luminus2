@@ -87,3 +87,8 @@ two_words = function () -> u64 {
     (a, b) = twice_any(T = u64, k = 3);
     a
 };
+
+// A token built by its own constructor is no constant either: the key
+// would give it to every call.
+Coin = tracked type { Coin };
+two_coins = function () -> (a: Coin, b: Coin) { twice_any(T = Coin, k = .Coin) }; //~ ERROR LUS2018
