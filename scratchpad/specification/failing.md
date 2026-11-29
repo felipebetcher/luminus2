@@ -125,22 +125,6 @@ what the compiler says, and where the defect is judged to be. Run one with
   the attributes of a declaration (`Statement::attributes`), and the
   checker reads none of them (`walk/definition.rs`, the arm of
   `StatementForm::Declaration`): `display` finds no instance (LUS2002).
-- An `unbounded` loop entered where an `Obligations(_, .Nil)` answers.
-  syntax.md, May not end: the loop carries the token, taken at its entry
-  and at each call of its name. The rules refuse a loop whose function
-  type carries none (`luminus_typing`, `join.rs`, `carries_obligations`,
-  LUS4018), and the checker never writes one: `concurrency/waits.lus`,
-  `spins`, is refused where the text accepts it, and so are the
-  `unbounded` loops of `library/system.lus` (`wait_ever`),
-  `library/mutex.lus` and `library/arc.lus`, which no program reaches.
-  Defect: the checker, `luminus_checker`, `loops.rs`, `loop_`: for an
-  `unbounded` loop the carried tokens must hold a request of
-  `Obligations(_, .Nil)` (the known name of the role `Obligations`, at
-  the empty list the rules recognize, `is_empty_list`), answered by the
-  search at the entry as a binder taken is, so
-  the join point's type has that binder and each call of its name passes
-  it again; where the search finds none it writes the type without it
-  and the rule's LUS4018 stands.
 - `memory/device_in_main`. library.md, `main`: the whole `Device` of each
   declared `Pointer` is in scope in `main`, so `read(at = UART0)` finds it.
   The compiler says LUS4018: `main` is given no `Device`.
@@ -263,8 +247,6 @@ cut of an access whose content is a variable).
 
 ## Rules with no accepting program
 
-`rules_have_programs` lists nine: `compilation.md` (its intro, Values,
+`rules_have_programs` lists eight: `compilation.md` (its intro, Values,
 Symbols, Atomics), which need a program that runs; `concurrency.md#waits`
-and its three lead-ins, and `syntax.md#termination/may-not-end`, which
-need the checker to give an `unbounded` loop the `Obligations` of its
-thread.
+and its three lead-ins, which need a turn that waits read.

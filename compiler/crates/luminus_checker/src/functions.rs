@@ -372,7 +372,7 @@ pub(crate) fn function_read<'s>(
                 BinderForm::Binder { name, .. } => Some(statement.token_text(name)),
                 _ => None,
             },
-            Item::Hole(_) => None,
+            Item::Hole(_) | Item::Owed(..) => None,
             Item::Closed(index, _) => Some(check.closed[*index as usize].name),
         })
         .collect();

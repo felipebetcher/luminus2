@@ -1,0 +1,26 @@
+// syntax.md, May not end: the `Obligations` of the thread with nothing
+// owed is carried by an `unbounded` loop wherever it stands, and a call in
+// its body that asks it is given the one the loop carries.
+(ThreadId) = std.invariant;
+(Obligations) = std.threads;
+idle = function (thread: ThreadId = _, obligations: Obligations(thread, .Nil) = _) -> (obligations) {
+    (obligations = obligations)
+};
+in_a_branch = function (go: u64, thread: ThreadId = _, obligations: Obligations(thread, .Nil) = _) -> (obligations) { //~ RULE syntax.md#termination/may-not-end
+    match go == 0 {
+        .Yes { loop forever unbounded { idle(); forever() } }
+        .No { (obligations = obligations) }
+    }
+};
+nested = function (thread: ThreadId = _, obligations: Obligations(thread, .Nil) = _) -> u64 {
+    loop outer unbounded {
+        loop inner unbounded { idle(); inner() }
+    }
+};
+(make_signal) = std.threads;
+owes_inside = function (thread: ThreadId = _, obligations: Obligations(thread, .Nil) = _) -> u64 {
+    loop forever unbounded {
+        signal = make_signal(level = .(first = 1, second = 0));
+        forever() //~ ERROR LUS4018
+    }
+};
