@@ -397,12 +397,9 @@ impl<'s> Check<'s> {
             }
             // A cast, or a proof the checker wrote: a type of the block
             // stands nowhere in it.
-            Head::Cast(_)
-            | Head::Ap(_)
-            | Head::Decided(_)
-            | Head::Member(_)
-            | Head::Join(..)
-            | Head::Unopened(_) => Ok(!self.occurs(reading, whole, false)?),
+            Head::Cast(_) | Head::Ap(_) | Head::Decided(_) | Head::Join(..) | Head::Unopened(_) => {
+                Ok(!self.occurs(reading, whole, false)?)
+            }
             Head::Local(local) => {
                 if self.state().region()[local].value().is_some()
                     && let Some(opened) =
@@ -410,26 +407,47 @@ impl<'s> Check<'s> {
                 {
                     return self.strictly(reading, opened);
                 }
-                let first = chain.iter().position(|(_, elimination)| {
-                    matches!(elimination, Some(Elimination::Match(_)))
-                });
-                let Some(first) = first else {
-                    return Ok(!self.occurs(reading, whole, false)?);
-                };
-                let Some(Elimination::Match(closure)) = chain[first].1 else {
-                    return Err(Wrong::Malformed.into());
-                };
-                let scrutinee = match first {
-                    0 => Value::Local(local),
-                    _ => Value::Neutral(chain[first - 1].0),
-                };
-                let after: Vec<Elimination> = chain[first + 1..]
-                    .iter()
-                    .filter_map(|(_, elimination)| *elimination)
-                    .collect();
-                self.strictly_branches(reading, whole, scrutinee, closure, &after)
+                self.strictly_on_chain(reading, whole, &chain, Some(Value::Local(local)))
+            }
+            // What a declared function gives, which nothing opens: a
+            // `match` on it waits as one on a variable does.
+            Head::Member(rigid) => {
+                self.strictly_on_chain(reading, whole, &chain, Some(Value::Rigid(rigid)))
             }
         }
+    }
+
+    /// A spine that waits, read by its first `match`: its scrutinee is
+    /// what stands below it, `alone` where the `match` is on the head
+    /// itself, and each branch is read on under what stands over it
+    /// (`strictly_branches`). With no `match`, no type of the block
+    /// occurs in it.
+    fn strictly_on_chain(
+        &mut self,
+        reading: &mut Reading,
+        whole: Value,
+        chain: &[(crate::value::Neutral, Option<Elimination>)],
+        alone: Option<Value>,
+    ) -> Rule<bool> {
+        let first = chain
+            .iter()
+            .position(|(_, elimination)| matches!(elimination, Some(Elimination::Match(_))));
+        let scrutinee = match first {
+            Some(0) => alone,
+            Some(first) => Some(Value::Neutral(chain[first - 1].0)),
+            None => None,
+        };
+        let (Some(first), Some(scrutinee)) = (first, scrutinee) else {
+            return Ok(!self.occurs(reading, whole, false)?);
+        };
+        let Some(Elimination::Match(closure)) = chain[first].1 else {
+            return Err(Wrong::Malformed.into());
+        };
+        let after: Vec<Elimination> = chain[first + 1..]
+            .iter()
+            .filter_map(|(_, elimination)| *elimination)
+            .collect();
+        self.strictly_branches(reading, whole, scrutinee, closure, &after)
     }
 
     /// A `match` that waits on `scrutinee`, with the eliminations that

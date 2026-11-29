@@ -59,12 +59,16 @@ what the compiler says, and where the defect is judged to be. Run one with
 - `elaboration/nothing_fixes.lus`, `inner`. syntax.md, Tuple types, A
   loop's type: every exit names `k`, bound inside the loop, so LUS2002. The
   compiler accepts.
-- `inductive/self_under_a_stuck_match.lus`. syntax.md, Inductive types,
-  Positivity and Under a `match` that does not reduce: `Fine`, whose
-  scrutinee `pick(n)` holds no type of the cycle and whose branch is
-  `Pointer(Self)` (`unused`), is accepted; the compiler says LUS5004.
-  `Bad`, whose scrutinee holds `Self`, is LUS5004; the compiler says
-  LUS2019 at the branch `Self`.
+- `inductive/self_under_a_stuck_match.lus`, `Bad`. syntax.md, Inductive
+  types, Under a `match` that does not reduce: `Bad`, whose scrutinee
+  `choose(Self)` holds `Self`, is LUS5004. The compiler says LUS2019 at
+  the branch `Self`: a `match` in a field's type, where no sort is
+  expected, is checked against the class of its first branch (`Unit`),
+  so a branch of another class is refused before positivity is asked.
+  syntax.md, `match` and The class: a `match` that does not reduce has
+  the class its branches share, and counts as `linear` where they
+  differ. Defect: the rules of a `match` whose type is a sort
+  (`luminus_typing`, `matching.rs`), not positivity (`Fine` passes).
 - `operators/unapplied_with_a_proposition.lus`, `summed`. values.md, A name
   standing unapplied: a proposition among the binders that nothing fills is
   LUS2001. The compiler asks `fits` as a hole at the lambda's binders and
