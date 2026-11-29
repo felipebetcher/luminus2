@@ -548,7 +548,8 @@ fn as_array<'s>(
 /// A token of an array asked `.Uninitialized` whole, whose content is its
 /// cells: gathered (`gather`), the converse of `spread`, where decided
 /// equality proves its cells each `.Uninitialized`, whatever the class of
-/// what the cells may hold.
+/// what the cells may hold; the token and what the comparison waits on,
+/// where it waits.
 /// None where the token is no array of a former with an instance of
 /// `Sliceable`, or its cells are not proved empty: then only forgetting
 /// empties it (`moves.rs`, `forgotten`).
@@ -556,7 +557,7 @@ pub(super) fn gathered_whole(
     check: &mut Tokens<'_>,
     node: Node,
     held: &Held,
-) -> Stopping<Option<Held>> {
+) -> Stopping<Option<super::moves::Taken>> {
     let Some(array) = array(check, held)? else {
         return Ok(None);
     };
@@ -586,9 +587,19 @@ pub(super) fn gathered_whole(
     let held = match same_argument(check, node, empty.types[position], has, wanted, false)? {
         Same::Converts => held.clone(),
         Same::Proved(_) => cast_to(check, node, held.clone(), &empty, &[position])?,
+        // The comparison waits on an unknown of the statement: the
+        // request waits with it, as one whose part does.
+        Same::Waits(on) => {
+            return Ok(Some(super::moves::Taken::Waits {
+                held: held.clone(),
+                on,
+            }));
+        }
         _ => return Ok(None),
     };
-    Ok(Some(gather(check, node, &instance, &held)?))
+    Ok(Some(super::moves::Taken::Held(gather(
+        check, node, &instance, &held,
+    )?)))
 }
 
 /// `instance.gather(T, n, at, access)`: an array whose cells are each

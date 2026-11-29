@@ -3151,6 +3151,30 @@ public update_of_update_keeps_the_last = function (
     }
 };
 
+// A cell written twice at one index holds what was written last, and a
+// cell of a list of one content written with that content changes nothing:
+// rules of computation, so an array whose cells were written and emptied
+// again is read empty by conversion, with nothing to prove.
+public update_of_update_at_one_index_computes = function (T: Type = _, c: List(Content(T)), i: Natural, first: Content(T), second: Content(T))
+    -> Computes(update(update(c, i, first), i, second), update(c, i, second)) {
+    update_of_update_at_one_index(c, i, first, second)
+};
+
+public update_of_replicate_with_its_item = function (T: Type = _, n: Natural, value: Content(T), i: Natural)
+    -> Computes(update(replicate(n, value), i, value), replicate(n, value)) {
+    match n {
+        .Zero { .Reflexivity }
+        .Successor(n1) {
+            match i {
+                .Zero { .Reflexivity }
+                .Successor(i1) {
+                    equal_tails_give_equal_appends(front = [value], same = self(n1, value, i1))
+                }
+            }
+        }
+    }
+};
+
 public append_keeps_left_contents = function (
     T: Type = _,
     left: List(Content(T)),

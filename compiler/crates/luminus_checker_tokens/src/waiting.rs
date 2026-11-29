@@ -300,7 +300,12 @@ fn from_token(check: &mut Tokens<'_>, node: Node, type_: Value, held: Held) -> S
     Ok(Answer::Held(
         match (asked.roles.address, asked.roles.content) {
             (Some(_), Some(content)) => {
-                content_taken(check, node, &asked, held, content, (true, false))?
+                match content_taken(check, node, &asked, held, content, (true, false))? {
+                    Taken::Held(held) => held,
+                    Taken::Waits { held, on } => {
+                        return deferred(check, node, type_, Some(held), on);
+                    }
+                }
             }
             _ => held,
         },

@@ -521,7 +521,7 @@ pub(super) fn content_taken(
     mut held: Held,
     position: usize,
     (moves, meeting): (bool, bool),
-) -> Stopping<Held> {
+) -> Stopping<Taken> {
     let wanted = asked.arguments[position];
     let mut has = argument_of(check, held.type_, position)?;
     // An array held empty whole, asked as its cells, `.Initialized` of
@@ -544,7 +544,7 @@ pub(super) fn content_taken(
         has = argument_of(check, held.type_, position)?;
     }
     if is_open(check, wanted)? {
-        return Ok(held);
+        return Ok(Taken::Held(held));
     }
     // A cell of class `free` asked empty is forgotten whatever it holds, so
     // nothing reads what it holds: a part of a loop's head there is not
@@ -561,13 +561,13 @@ pub(super) fn content_taken(
         None => false,
     };
     if free && empty_as_it_stands(check, wanted)? {
-        return match empty_as_it_stands(check, has)? {
-            true => Ok(held),
-            false => forgotten(check, node, held, moves),
-        };
+        return Ok(Taken::Held(match empty_as_it_stands(check, has)? {
+            true => held,
+            false => forgotten(check, node, held, moves)?,
+        }));
     }
     if check.converts_where_it_stands(wanted, has)? || is_empty(check, has)? {
-        return Ok(held);
+        return Ok(Taken::Held(held));
     }
     if is_empty(check, wanted)? {
         // An array whose cells are each empty is gathered, whatever they
@@ -575,7 +575,7 @@ pub(super) fn content_taken(
         if moves && let Some(gathered) = super::sliced::gathered_whole(check, node, &held)? {
             return Ok(gathered);
         }
-        return forgotten(check, node, held, moves);
+        return forgotten(check, node, held, moves).map(Taken::Held);
     }
     // A value the call leaves open inside the content is fixed by the
     // token found, which nothing compares.
@@ -588,9 +588,9 @@ pub(super) fn content_taken(
         _ => false,
     };
     if meeting || open {
-        return Ok(held);
+        return Ok(Taken::Held(held));
     }
-    content_proved(check, node, asked, held, position, has, moves)
+    content_proved(check, node, asked, held, position, has, moves).map(Taken::Held)
 }
 
 /// A token whose cell holds a value, forgotten to `.Uninitialized`

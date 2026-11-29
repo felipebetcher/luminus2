@@ -698,7 +698,14 @@ fn shared(
             };
             let share = match (request.roles.address, request.roles.content) {
                 (Some(_), Some(content)) => {
-                    content_taken(check, node, &request, share, content, (true, false))?
+                    match content_taken(check, node, &request, share, content, (true, false))? {
+                        moves::Taken::Held(held) => held,
+                        // A share is taken where its group stands, and
+                        // waits for nothing: what waits is not empty yet.
+                        moves::Taken::Waits { held, .. } => {
+                            moves::forgotten(check, node, held, true)?
+                        }
+                    }
                 }
                 _ => share,
             };
