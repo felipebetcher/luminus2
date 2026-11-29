@@ -1940,7 +1940,7 @@ fn body(check: &mut Walking<'_>, member: Member, value: Node, first: usize) -> S
     // The rules write the body where the statement ends.
     check.logs.bodies.push((member, body));
     if let Some(source) =
-        crate::walk::measure::Source::of(run.statement(), run.statement_index(), value)
+        crate::walk::measure::source_of(run.statement(), run.statement_index(), value)
     {
         run.cycles_mut().sources.insert(member, source);
     }
@@ -2058,7 +2058,7 @@ fn definition_of<'s>(
         // The rules write the body where the statement ends.
         check.logs.bodies.push((reserved, written.typed));
         if let Some(source) =
-            crate::walk::measure::Source::of(run.statement(), run.statement_index(), value)
+            crate::walk::measure::source_of(run.statement(), run.statement_index(), value)
         {
             run.cycles_mut().sources.insert(reserved, source);
         }

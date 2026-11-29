@@ -1287,15 +1287,31 @@ const DECIDERS: &[Decider] = &[
             ),
         ],
     ),
-    // What may leave an attempt given up is said in one list, each type
-    // one that holds no value of the region.
+    // What may leave an attempt given up is said for the state's types
+    // and the rules' in one list, and beside each type of a layer above,
+    // which the state cannot name: each place listed, each type one that
+    // holds no value of the region.
     (
         "Leaves for ",
         "luminus_checker/",
-        &[(
-            "luminus_checker/src/state/checker.rs the module",
-            "the one list of what leaves an attempt given up",
-        )],
+        &[
+            (
+                "luminus_checker/src/state/checker.rs the module",
+                "what leaves an attempt given up of the state and of the rules",
+            ),
+            (
+                "luminus_checker/src/asking/unify.rs the module",
+                "`AtLast`, what a comparison asked at last answered: no value",
+            ),
+            (
+                "luminus_checker/src/search/deciders.rs the module",
+                "`GivenUp` and `Unproved`, which hold no value, and `Unanswered`, whose refutation leaves as what of it may",
+            ),
+            (
+                "luminus_checker/src/walk/measure.rs the module",
+                "`Down` and `Step`, a measure's verdicts: no value",
+            ),
+        ],
     ),
     // What a path leaves is read where it meets another, and the rest of
     // the block is read under it; the names of moves reserved on the path

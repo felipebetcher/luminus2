@@ -32,90 +32,14 @@ use crate::asking::instances::{is_former, key_of, role_key};
 use crate::search::layer::Searching;
 use crate::state::checker::{Stop, Stopping};
 use crate::state::layer::Layer;
+use crate::state::operations::{HELD, Held, Relation};
 use crate::state::resolve::InTable;
 use crate::state::roles::plays;
 use crate::walk::decide::Head;
-use crate::walk::operators::{Admitted, MemberOf, Operation, Relation};
+use crate::walk::operators::{Admitted, MemberOf};
 use luminus_names::names::{At, Key};
 use luminus_names::role_table::Role;
 use luminus_rules::{EliminationShape, HeadShape, Shape, Value};
-
-/// What a field of an instance holds that the language reads: an
-/// operation, which an operator and the function of the operation are
-/// written as; the decision of a comparison that runs, a field of
-/// `DecidableOrder` or `DecidableEquality`; or the `ghost` decision of an
-/// `Order`, for a type that has no decision that runs
-/// (`language/tokens.md`, Operators).
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub enum Held {
-    Operation(Operation),
-    Decision(Relation),
-    Ghost(Relation),
-}
-
-/// The trait whose field holds each: its role and the name of the field.
-pub(crate) const HELD: [(Role, &str, Held); 16] = [
-    (Role::Addition, "sum", Held::Operation(Operation::Sum)),
-    (
-        Role::Subtraction,
-        "difference",
-        Held::Operation(Operation::Difference),
-    ),
-    (
-        Role::Multiplication,
-        "product",
-        Held::Operation(Operation::Product),
-    ),
-    (
-        Role::Division,
-        "quotient",
-        Held::Operation(Operation::Quotient),
-    ),
-    (
-        Role::Remainder,
-        "remainder",
-        Held::Operation(Operation::Remainder),
-    ),
-    (Role::Order, "Less", Held::Operation(Operation::Less)),
-    (
-        Role::Order,
-        "LessOrEqual",
-        Held::Operation(Operation::LessOrEqual),
-    ),
-    (Role::Order, "decide_less", Held::Ghost(Relation::Less)),
-    (
-        Role::Order,
-        "decide_less_or_equal",
-        Held::Ghost(Relation::LessOrEqual),
-    ),
-    (Role::Order, "decide_equal", Held::Ghost(Relation::Equal)),
-    (Role::DecidableOrder, "less", Held::Decision(Relation::Less)),
-    (
-        Role::DecidableOrder,
-        "less_or_equal",
-        Held::Decision(Relation::LessOrEqual),
-    ),
-    (
-        Role::DecidableOrder,
-        "minimum",
-        Held::Operation(Operation::Minimum),
-    ),
-    (
-        Role::DecidableOrder,
-        "maximum",
-        Held::Operation(Operation::Maximum),
-    ),
-    (
-        Role::DecidableEquality,
-        "decide",
-        Held::Decision(Relation::Equal),
-    ),
-    (
-        Role::DecidableEquality,
-        "differ",
-        Held::Decision(Relation::NotEqual),
-    ),
-];
 
 /// The member at the head of a field of an instance, at its binders as
 /// variables.

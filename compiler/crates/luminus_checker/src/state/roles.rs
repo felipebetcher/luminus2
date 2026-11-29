@@ -41,7 +41,6 @@ use luminus_rules::terms::{Block, Member, Target};
 use luminus_rules::{Asked, EliminationShape, Fresh, HeadShape, Typed, Value};
 use luminus_syntax::{BinderForm, Expression, Node, Statement, StatementForm, SyntaxTree};
 
-use crate::search::equality::Call;
 use crate::state::checker::{Checker, CheckerState, Stop, Stopping, node as at_node};
 use luminus_names::role_table::Role;
 use luminus_structures::Map;
@@ -441,3 +440,11 @@ pub(crate) fn called<'s>(
     }
     Some((mentioned.block, mentioned.member, arguments))
 }
+
+/// A call: the block of its member, none for the block in work, the
+/// member and the arguments.
+pub(crate) type Call<'s> = (
+    Option<&'s std::sync::Arc<luminus_rules::terms::Block>>,
+    luminus_rules::terms::Member,
+    luminus_rules::Arguments,
+);

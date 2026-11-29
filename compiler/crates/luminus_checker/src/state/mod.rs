@@ -11,6 +11,7 @@ pub(crate) mod dependents;
 pub(crate) mod kept;
 pub(crate) mod layer;
 pub(crate) mod logs;
+pub(crate) mod operations;
 pub(crate) mod path_index;
 pub(crate) mod resolve;
 pub(crate) mod roles;

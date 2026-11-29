@@ -343,6 +343,9 @@ pub(crate) enum GivenUp {
     Stopped(Budget),
 }
 
+/// Holds no value of the region: it may leave an attempt given up.
+impl crate::state::checker::Leaves for GivenUp {}
+
 impl From<GivenUp> for Failure {
     fn from(given_up: GivenUp) -> Self {
         match given_up {
@@ -370,6 +373,9 @@ pub(crate) enum Unproved {
     Waits(Unknown),
     Fails(GivenUp),
 }
+
+/// Holds no value of the region: it may leave an attempt given up.
+impl crate::state::checker::Leaves for Unproved {}
 
 impl Answer {
     /// What of the answer leaves an attempt given up (`Unproved`).
@@ -960,6 +966,16 @@ pub(crate) enum Unanswered<R> {
     Stopped(Budget),
     Blocked(Unknown),
     NoAnswer,
+}
+
+/// What is refuted leaves as what of it may (`Leaves::left`).
+impl<R: crate::state::checker::Leaves> crate::state::checker::Leaves for Unanswered<R> {
+    fn left(self) -> Self {
+        match self {
+            Self::Refuted(refuted) => Self::Refuted(refuted.left()),
+            other => other,
+        }
+    }
 }
 
 /// A hole of the type `goal`, made where the walk stands and decided

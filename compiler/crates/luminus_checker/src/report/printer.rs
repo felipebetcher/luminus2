@@ -45,9 +45,8 @@ use luminus_rules::terms::{
 };
 use luminus_rules::{Arguments, Check, Judged, Reads, Refusal, Shape, Sign, Value, Wrong};
 
-use crate::search::decisions::Held;
 use crate::state::checker::{Checker, Stop, Stopping};
-use crate::walk::operators::FUNCTIONS;
+use crate::state::operations::{FUNCTIONS, Held};
 use luminus_names::role_table::Role;
 use luminus_structures::Set;
 

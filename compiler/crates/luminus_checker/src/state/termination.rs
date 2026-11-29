@@ -79,7 +79,7 @@ pub(crate) struct Cycles {
     pub(crate) asked: Map<Member, Vec<HoldsQuestion>>,
     /// The function each definition is, where its statement wrote one
     /// with its body: what a second walk reads (`walk/measure.rs`, `again`).
-    pub(crate) sources: Map<Member, crate::walk::measure::Source>,
+    pub(crate) sources: Map<Member, Source>,
     /// The parts whose calls go down by no list, each owed a second
     /// walk, in the order found.
     pub(crate) again: Vec<Vec<Member>>,
@@ -618,4 +618,14 @@ pub(crate) fn type_names_any(
         }
     }
     false
+}
+
+/// The function a definition is, as its statement wrote it with its
+/// body: the statement and the value of the definition.
+#[derive(Clone, Copy)]
+pub(crate) struct Source {
+    pub(crate) statement: u32,
+    pub(crate) value: luminus_syntax::Node,
+    /// Whether it was walked again already.
+    pub(crate) walked: bool,
 }

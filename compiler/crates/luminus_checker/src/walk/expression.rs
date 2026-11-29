@@ -766,7 +766,8 @@ pub(crate) fn unapplied<'s>(
     // The function the name stands for at the type of the operands.
     let mut callee = (block, member);
     let mut redirected = false;
-    if let Some(operation) = crate::walk::operators::Operation::of_member(check, block, member)
+    if let Some(operation) =
+        crate::state::operations::Operation::of_member(&mut check.state, block, member)
         && !signs.is_empty()
     {
         let first = check.parameter(&telescope)?;

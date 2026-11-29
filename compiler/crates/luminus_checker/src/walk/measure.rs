@@ -83,6 +83,7 @@ use luminus_rules::{BinderPart, Budget, DefaultPart, DefaultShape, Local, Passed
 
 use crate::search::deciders::Quietly;
 use crate::state::checker::Stopping;
+use crate::state::termination::Source;
 use crate::tokens::fuel::{
     Call, Callee, Candidate, Fuel, Made, Measured, library_applied, library_value, measure_of,
     type_argument,
@@ -797,6 +798,9 @@ pub(crate) enum Down {
     Waits(Unknown),
 }
 
+/// Holds no value of the region: it may leave an attempt given up.
+impl crate::state::checker::Leaves for Down {}
+
 /// What a column does at a call where it does not go down.
 enum NotBelow {
     /// It fails, under the values shown.
@@ -918,6 +922,9 @@ pub(crate) enum Step {
     Stays,
     Other,
 }
+
+/// Holds no value of the region: it may leave an attempt given up.
+impl crate::state::checker::Leaves for Step {}
 
 /// An order of columns, the first counting most, by which every call
 /// goes down: at each call one goes down and each before it stays the
@@ -1230,32 +1237,20 @@ fn solve(check: &mut Walking<'_>, unknown: Unknown, value: Value) -> Stopping<()
     }
 }
 
-/// The function a definition is, as its statement wrote it with its
-/// body: the statement and the value of the definition.
-#[derive(Clone, Copy)]
-pub(crate) struct Source {
-    pub(crate) statement: u32,
-    pub(crate) value: luminus_syntax::Node,
-    /// Whether it was walked again already.
-    pub(crate) walked: bool,
-}
-
-impl Source {
-    /// The source of a definition whose value, under its mark, is a
-    /// function written with its binders and its body; none for any
-    /// other value, which is not walked again.
-    pub(crate) fn of(
-        statement: luminus_syntax::Statement<'_>,
-        index: u32,
-        value: luminus_syntax::Node,
-    ) -> Option<Self> {
-        own_function(statement, value)?;
-        Some(Self {
-            statement: index,
-            value,
-            walked: false,
-        })
-    }
+/// The source of a definition whose value, under its mark, is a
+/// function written with its binders and its body; none for any other
+/// value, which is not walked again.
+pub(crate) fn source_of(
+    statement: luminus_syntax::Statement<'_>,
+    index: u32,
+    value: luminus_syntax::Node,
+) -> Option<Source> {
+    own_function(statement, value)?;
+    Some(Source {
+        statement: index,
+        value,
+        walked: false,
+    })
 }
 
 /// Walks again each part owed it (`walks_again`).

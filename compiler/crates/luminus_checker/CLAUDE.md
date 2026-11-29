@@ -57,6 +57,11 @@ layer, lowest first; a module calls only modules of its folder and of the folder
   holds; nothing kept is read again where the run takes no shortcut.
 - `logs`: what the checker appends over a block, held in one value so
   that an attempt given up drops all of it.
+- `operations`: the operations of numbers the language reads by the
+  traits of the prelude: what a field of an instance holds (`Held`,
+  `HELD`), what an operator stands for (`Operation`, `Relation`) and
+  the function of each (`FUNCTIONS`), data the walk, the search and
+  the printer read.
 - `path_index`: what the path to where the search stands used, read
   from an index of the rules' log of its own.
 - `resolve`: what a name and a path of the source stand for, and the

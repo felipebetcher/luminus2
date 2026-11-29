@@ -2151,6 +2151,9 @@ pub(crate) enum AtLast {
     Apart,
 }
 
+/// Holds no value of the region: it may leave an attempt given up.
+impl crate::state::checker::Leaves for AtLast {}
+
 /// Asks a comparison owed at last (`Check::at_last`), where it was asked:
 /// two calls of one definition that wait are compared by their
 /// arguments, and the pairs are gone on from so too. The rules ask it

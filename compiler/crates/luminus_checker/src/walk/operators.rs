@@ -70,9 +70,10 @@ use luminus_syntax::{Expression, Node, Operands, TokenKind};
 use crate::asking::instances::{beyond_numbers, is_former, key_of, no_instance, role_key};
 use crate::asking::library::library;
 use crate::asking::operands::Operand;
-use crate::search::decisions::{Decides, Field, Held, decision_at, held};
+use crate::search::decisions::{Decides, Field, decision_at, held};
 use crate::state::checker::{Stop, Stopping, node as at_node};
 use crate::state::layer::Layer;
+use crate::state::operations::{Held, Operation, Relation};
 use crate::tokens::checked::{checked, field_written};
 use crate::walk::constructors::construct_numbered;
 use crate::walk::expression::{call_written, check_against, not_built, walked};
@@ -159,119 +160,6 @@ pub(crate) enum Read {
     /// By a tuple pattern: an operator of the machine is its result and
     /// its equation, the whole tuple its external gives.
     Whole,
-}
-
-/// What a comparison says, once `>` and `>=` have swapped its operands.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub enum Relation {
-    Less,
-    LessOrEqual,
-    Equal,
-    NotEqual,
-}
-
-/// An operation of a trait of the prelude: what an operator stands for,
-/// and what the function of the prelude that reads an instance of the
-/// trait is at a number of the table (`language/tokens.md`, A function
-/// of a trait).
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub enum Operation {
-    Sum,
-    Difference,
-    Product,
-    Quotient,
-    Remainder,
-    Less,
-    LessOrEqual,
-    Minimum,
-    Maximum,
-}
-
-/// The function of the prelude that is each operation over any
-/// instance of its trait. One list, read both ways.
-pub(crate) const FUNCTIONS: [(Operation, Role); 9] = [
-    (Operation::Sum, Role::SumOf),
-    (Operation::Difference, Role::DifferenceOf),
-    (Operation::Product, Role::ProductOf),
-    (Operation::Quotient, Role::QuotientOf),
-    (Operation::Remainder, Role::RemainderOf),
-    (Operation::Less, Role::Less),
-    (Operation::LessOrEqual, Role::LessOrEqual),
-    (Operation::Minimum, Role::Minimum),
-    (Operation::Maximum, Role::Maximum),
-];
-
-impl Operation {
-    /// The operation an operator of arithmetic stands for.
-    fn of_arithmetic(operator: TokenKind) -> Option<Self> {
-        Some(match operator {
-            TokenKind::Plus => Self::Sum,
-            TokenKind::Minus => Self::Difference,
-            TokenKind::Star => Self::Product,
-            TokenKind::Slash => Self::Quotient,
-            TokenKind::Percent => Self::Remainder,
-            _ => return None,
-        })
-    }
-
-    /// Whether it is a comparison, whose value is a proposition.
-    pub(crate) fn relation(self) -> Option<Relation> {
-        match self {
-            Self::Less => Some(Relation::Less),
-            Self::LessOrEqual => Some(Relation::LessOrEqual),
-            Self::Sum
-            | Self::Difference
-            | Self::Product
-            | Self::Quotient
-            | Self::Remainder
-            | Self::Minimum
-            | Self::Maximum => None,
-        }
-    }
-
-    /// The trait of the table whose instance holds it, and the field
-    /// that is the operation: one of arithmetic, whose operator stands
-    /// for it at a type the table gives an instance (`language/tokens.md`,
-    /// Operators). A comparison is the trait's order.
-    fn trait_and_field(self) -> (Role, &'static str) {
-        match self {
-            Self::Sum => (Role::Addition, "sum"),
-            Self::Difference => (Role::Subtraction, "difference"),
-            Self::Product => (Role::Multiplication, "product"),
-            Self::Quotient => (Role::Division, "quotient"),
-            Self::Remainder => (Role::Remainder, "remainder"),
-            Self::Less | Self::LessOrEqual | Self::Minimum | Self::Maximum => {
-                (Role::DecidableOrder, "decide")
-            }
-        }
-    }
-
-    /// The operator written for it, where it has one.
-    pub(crate) fn symbol(self) -> Option<&'static str> {
-        match self {
-            Self::Sum => Some("+"),
-            Self::Difference => Some("-"),
-            Self::Product => Some("*"),
-            Self::Quotient => Some("/"),
-            Self::Remainder => Some("%"),
-            Self::Less => Some("<"),
-            Self::LessOrEqual => Some("<="),
-            Self::Minimum | Self::Maximum => None,
-        }
-    }
-
-    /// The operation a member of the library is the function of, where
-    /// it is one: the member `name` stands for in this file.
-    pub(crate) fn of_member(
-        check: &mut Walking<'_>,
-        block: &std::sync::Arc<luminus_rules::terms::Block>,
-        member: luminus_rules::terms::Member,
-    ) -> Option<Self> {
-        FUNCTIONS.iter().find_map(|(operation, name)| {
-            let (found, its) = check.state.role(*name)?;
-            (std::sync::Arc::ptr_eq(found, block) && its == member).then_some(*operation)
-        })
-    }
 }
 
 /// The member an operation is where its operands are of a type: what
@@ -1449,7 +1337,7 @@ pub(crate) fn operation_called<'s>(
     let [Some(left), Some(right)] = operands else {
         return Ok(None);
     };
-    let Some(operation) = Operation::of_member(check, block, member) else {
+    let Some(operation) = Operation::of_member(&mut check.state, block, member) else {
         return Ok(None);
     };
     let spelling = Spelling::Function(block, member);
@@ -1479,7 +1367,7 @@ pub(crate) fn read_number_operations(check: &mut crate::search::layer::Searching
         Domain::Float,
     ];
     for domain in DOMAINS {
-        for (_, _, what) in crate::search::decisions::HELD {
+        for (_, _, what) in crate::state::operations::HELD {
             if let Held::Operation(_) = what {
                 let _ = domain.held(check, what);
             }

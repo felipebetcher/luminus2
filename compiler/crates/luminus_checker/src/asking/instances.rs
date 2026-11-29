@@ -25,11 +25,11 @@
 
 use crate::asking::layer::Asking;
 use crate::asking::operands::Operand;
-use crate::search::decisions::{HELD, Held};
 use crate::state::checker::{Stop, Stopping, node as at_node};
 use crate::state::layer::Layer;
+use crate::state::operations::{HELD, Held, Operation};
 use crate::state::resolve::{InTable, Instanced};
-use crate::walk::operators::{Domain, Operation, Spelling};
+use crate::walk::operators::{Domain, Spelling};
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_names::names::{Key, Slot};
 use luminus_names::role_table::Role;

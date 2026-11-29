@@ -551,7 +551,7 @@ pub(crate) struct CheckerState<'s> {
     /// (`search/decisions.rs`, `held`): a memo of the run, which
     /// changes no answer.
     pub(in crate::state) held:
-        Map<(luminus_names::names::Key, crate::search::decisions::Held), Option<Held<'s>>>,
+        Map<(luminus_names::names::Key, crate::state::operations::Held), Option<Held<'s>>>,
     pub(in crate::state) own: TrailedMap<&'s str, Own>,
     /// Read anywhere; written through `declare_former` and
     /// `declare_constructor` alone.
@@ -1300,7 +1300,7 @@ impl<'s> CheckerState<'s> {
 
     pub(crate) fn held(
         &self,
-    ) -> &Map<(luminus_names::names::Key, crate::search::decisions::Held), Option<Held<'s>>> {
+    ) -> &Map<(luminus_names::names::Key, crate::state::operations::Held), Option<Held<'s>>> {
         &self.held
     }
 
@@ -1429,7 +1429,7 @@ impl<'s> CheckerState<'s> {
     /// (`search/decisions.rs`, `held`).
     pub(crate) fn hold(
         &mut self,
-        key: (luminus_names::names::Key, crate::search::decisions::Held),
+        key: (luminus_names::names::Key, crate::state::operations::Held),
         found: Option<Held<'s>>,
     ) {
         self.held.insert(key, found);
@@ -1473,9 +1473,11 @@ pub(crate) enum Tried<T, L> {
 /// when it is given up (unit 28: three deciders answered a failure that
 /// held values of an attempt given up, and the checker crashed). An
 /// `Unknown` may leave: one the attempt made is given up, never released, so
-/// what reads it reads that it is gone. Implemented here alone, each for
-/// a type that holds no value (`structure.rs`, `DECIDERS`), or one that
-/// drops what holds a value as it leaves (`left`): a refusal leaves bare.
+/// what reads it reads that it is gone. Implemented here for the types of
+/// the state and the rules, and beside each type of a layer above, each
+/// for a type that holds no value (`structure.rs`, `DECIDERS`), or one
+/// that drops what holds a value as it leaves (`left`): a refusal leaves
+/// bare.
 pub(crate) trait Leaves: Sized {
     /// What of it leaves an attempt given up.
     #[must_use]
@@ -1493,7 +1495,6 @@ impl Leaves for Unknown {}
 impl Leaves for Message {}
 impl Leaves for Code {}
 impl Leaves for Budget {}
-impl Leaves for crate::search::cases::ConstructorHead {}
 impl Leaves for luminus_names::role_table::Role {}
 impl Leaves for Member {}
 impl Leaves for &Arc<Block> {}
@@ -1513,19 +1514,11 @@ impl<A: Leaves, B: Leaves> Leaves for (A, B) {
         (self.0.left(), self.1.left())
     }
 }
-impl Leaves for crate::search::deciders::GivenUp {}
-impl Leaves for crate::search::deciders::Unproved {}
-impl<R: Leaves> Leaves for crate::search::deciders::Unanswered<R> {
+impl<A: Leaves, B: Leaves, C: Leaves> Leaves for (A, B, C) {
     fn left(self) -> Self {
-        match self {
-            Self::Refuted(refuted) => Self::Refuted(refuted.left()),
-            other => other,
-        }
+        (self.0.left(), self.1.left(), self.2.left())
     }
 }
-impl Leaves for crate::asking::unify::AtLast {}
-impl Leaves for crate::walk::measure::Down {}
-impl Leaves for crate::walk::measure::Step {}
 impl Leaves for Stop {
     fn left(self) -> Self {
         match self {

@@ -135,6 +135,7 @@ use crate::search::deciders::{self, Answer, Failure, Proof, Split};
 use crate::search::layer::Searching;
 use crate::state::checker::Stopping;
 use crate::state::layer::Layer;
+use crate::state::roles::Call;
 use crate::state::roles::called;
 use luminus_names::role_table::Role;
 use luminus_structures::{Map, Set};
@@ -2118,14 +2119,6 @@ fn other_leaf(
     reader.others.push(node);
     Ok(node)
 }
-
-/// A call: the block of its member, none for the block in work, the
-/// member and the arguments.
-pub(crate) type Call<'s> = (
-    Option<&'s std::sync::Arc<luminus_rules::terms::Block>>,
-    Member,
-    luminus_rules::Arguments,
-);
 
 /// A member with no body at its arguments, as `natural(x)` of an
 /// `external`: a head the closure reads as any call that does not
