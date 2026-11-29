@@ -1,0 +1,85 @@
+//! When two values of a `type` are one (`language/theory.md`, Conversion
+//! and equality, Quotients): the one place that says it.
+//!
+//! The values of a `type` are built by its constructors. Of most, two
+//! values are one exactly where one constructor builds them of equal
+//! fields: the constructors are injective and disjoint, as in the free
+//! inductive types of CIC. A quotient is not so: two classes are one
+//! where their values are related, so `.Class` is not injective, and no
+//! rule may read two equal classes as holding equal values.
+//!
+//! Every rule that takes two values of a `type` apart by their
+//! constructors, or tells two apart by them, reads first how its values
+//! are one, here, and holds `ByConstructors` to go on: unification of
+//! indices (`unify.rs`), the row of an `Equal` of two values
+//! (`equality.rs`), eta (`telescope.rs`, `record`), the count of the
+//! values of a type by its constructors (`reading.rs`). `ByConstructors`
+//! has no public maker, so a rule that takes values apart is written
+//! with it in hand. The quotient's role is read here and nowhere else
+//! in the rules (the structure test, `DECIDERS`), so a rule added for a
+//! `type` cannot forget it.
+//!
+//! What the equality of two applications of one former holds follows:
+//! the equality of the types of the fields of each constructor, of the
+//! equations of the indices it holds, and, where the values are one by
+//! a relation, of the two relations (`equality.rs`, Two types of one
+//! shape).
+//!
+//! Time and space: O(1), one lookup of the name the rules know.
+
+use luminus_terms::{Known, Target};
+
+use crate::layer::Converting;
+use crate::value::Global;
+
+/// Evidence that two values of a type are one exactly where one
+/// constructor builds them of equal fields. Only `values_of` makes one.
+#[derive(Clone, Copy, Debug)]
+pub struct ByConstructors {
+    _made_here: (),
+}
+
+/// Two values of a quotient are one where `Equivalent` of their values
+/// holds at its relation: the member that plays `Equivalent`, read
+/// beside the quotient.
+#[derive(Clone, Copy, Debug)]
+pub struct ByRelation {
+    pub equivalent: Target,
+}
+
+/// How two values of a type are one.
+#[derive(Clone, Copy, Debug)]
+pub enum ValuesOf {
+    ByConstructors(ByConstructors),
+    ByRelation(ByRelation),
+}
+
+impl ValuesOf {
+    /// The evidence that values are one by their constructors, where they
+    /// are.
+    #[must_use]
+    pub fn by_constructors(self) -> Option<ByConstructors> {
+        match self {
+            Self::ByConstructors(evidence) => Some(evidence),
+            Self::ByRelation(_) => None,
+        }
+    }
+}
+
+impl ByConstructors {
+    /// A tuple is one with another where its fields are.
+    #[must_use]
+    pub fn of_a_tuple() -> Self {
+        Self { _made_here: () }
+    }
+}
+
+impl<'s> Converting<'s> {
+    /// How two values of the `type` of a former are one. O(1).
+    pub(crate) fn values_of(&self, former: Global) -> ValuesOf {
+        match self.known_name(former) {
+            Some(Known::Quotient { equivalent }) => ValuesOf::ByRelation(ByRelation { equivalent }),
+            _ => ValuesOf::ByConstructors(ByConstructors { _made_here: () }),
+        }
+    }
+}

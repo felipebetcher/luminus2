@@ -2649,7 +2649,7 @@ impl<'s> Converting<'s> {
         if !matches!(
             self.state().declaration(self.work(), node.global()),
             Some(luminus_terms::Declaration::Former { .. })
-        ) || matches!(self.known_name(node.global()), Some(Known::Quotient { .. }))
+        ) || self.values_of(node.global()).by_constructors().is_none()
         {
             return Ok(false);
         }

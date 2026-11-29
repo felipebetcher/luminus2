@@ -42,6 +42,7 @@ pub mod spine;
 pub mod telescope;
 pub mod undecided;
 pub mod unify;
+pub mod values_of;
 pub mod walk;
 pub mod weak_head;
 

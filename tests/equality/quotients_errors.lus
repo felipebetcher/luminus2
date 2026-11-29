@@ -54,10 +54,12 @@ refuted = function () -> Empty {
     match merged { } //~ ERROR LUS2014
 };
 
-// Two quotients of one type by two relations are not one type by their
-// field: classes one at `Total` would be one at `Apart`, and `Empty` would
-// follow.
+// Two quotients of one type by two relations are one type only where the
+// relations join the same values: classes one at `Total` would be one at
+// `Apart`, and `Empty` would follow.
 Apart = function (a: Natural, b: Natural) -> proposition Type { Empty };
 one_type = function (same: Equal(Natural, Natural)) -> Equal(Quotient(Total), Quotient(Apart)) {
-    (same) //~ ERROR LUS2001
+    (same, function (x, y) {
+        (to = function (p) { p }, back = function (q) { Equivalent.Step(related = .()) }) //~ ERROR LUS2001
+    })
 };

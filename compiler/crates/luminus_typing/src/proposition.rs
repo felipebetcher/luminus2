@@ -27,7 +27,7 @@
 use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_conversion::judgment::{Fact, JudgedFacts, Judgment, Premises};
 use luminus_conversion::layer::Aside;
-use luminus_terms::{Declaration, Known, Member, Read, Target};
+use luminus_terms::{Declaration, Member, Read, Target};
 use luminus_work::for_rules::WorkForRules;
 
 use crate::layer::Typing;
@@ -228,9 +228,7 @@ impl<'s> Typing<'s> {
         former: RigidNode,
         scrutinee_type: Value,
     ) -> Rule<Option<Owed>> {
-        if self.is_known(former.global(), |known| {
-            matches!(known, Known::Quotient { .. })
-        }) {
+        if self.values_of(former.global()).by_constructors().is_none() {
             return Ok(Some(Owed::Proof));
         }
         if !self.is_proposition(scrutinee_type)? {

@@ -677,7 +677,7 @@ injective ([Equal types](proofs.md#equal-types)).
 | `Type`: two tuple types, a some-type among them ([Tuple types](syntax.md#tuple-types)) | the equality of each field type, under the earlier fields cast; `Empty` for different lengths |
 | `Type`: two function types of two kinds | `Empty` |
 | `Type`: two different formers, or a former and a function type, neither a proposition | `Empty` |
-| `Type`: two applications of one former, no quotient and with no index | a proposition whose projections give, for each constructor, the equality of the types of its fields |
+| `Type`: two applications of one former | what its constructors hold (**Two applications of one `type`**) |
 
 Each field of these tuples is named by the field it is the equality of, so
 `same.predecessor` of `same: Equal(.Successor(a), .Successor(b))` is
@@ -705,27 +705,52 @@ their arguments.
 The equality of two types of one shape is a tuple with no names: for two
 function types, the equality of the type of each binder and then of the
 results; for two tuple types, of the type of each field; for one `type` at two
-runs of arguments, of the type of each field of each constructor, in order.
-Each is under the binders, or the fields, before it: `function (x: A) ->
-Equal(B(x), B'(cast(A, A', _, x)))`. It is never the equality of the
-arguments: `Equal(List(A), List(B))` gives `Equal(A, B)` because a field is of
-type `A`, and a `type` whose fields do not name a parameter says nothing of
-it. Two applications of a declared former are compared by their arguments
-(**Declared formers**). The
-equality of two applications of a `type` that holds itself holds itself: the
-two are compared one level at a time, and two equalities that are being
-compared are one where they are met again inside what they stand for.
+runs of arguments, what its constructors hold (below). Each is under the
+binders, or the fields, before it: `function (x: A) -> Equal(B(x), B'(cast(A,
+A', _, x)))`. It is never the equality of the arguments: `Equal(List(A),
+List(B))` gives `Equal(A, B)` because a field is of type `A`, and a `type`
+whose fields do not name a parameter says nothing of it. So no former is
+injective in an argument for its own sake. A `type` stands at the level of
+its fields, not of its parameters, so `Phantom = type (T: Type) { Phantom }`
+is at the lowest level whatever `T` is; made injective in `T`, it would map
+the types of every level into the lowest one one to one, which with
+`classical.lus` proves `Empty` (Hur's argument against injective type
+constructors). Two applications of a declared former are compared by their
+arguments (**Declared formers**). The equality of two applications of a
+`type` that holds itself holds itself: the two are compared one level at a
+time, and two equalities that are being compared are one where they are met
+again inside what they stand for.
 
-The types of the fields say what the values of a `type` are only where
-nothing else does. A quotient's relation says which classes are one, and a
-constructor that fixes an index holds the equation of its index
-(**Indexed types**), which no field type states. So the equality of two
-quotient types, or of two applications of a former with an index, has no
-row: it holds where the two convert, and nothing takes it apart. Read by its
-fields alone, `Equal(IsZero(0), IsZero(1))` would hold of `IsZero = type
-(n: Natural) { Yes: Self(0) }` and cast `.Yes` to a type no constructor
-fits, and the classes of two values one relation joins would be one at a
-relation that keeps them apart: either proves `Empty`.
+**Two applications of one `type`.** A value of a `type` is a constructor and
+its fields, and it holds more than they say: a constructor that fixes an index
+holds the equation of its index (**Indexed types**), and the classes of a
+quotient are one by its relation, not by their values. The equality of two
+applications of one former holds all of it, as CIC^obs reads an inductive
+type once Fordism has made each index a parameter and each equation a field
+(Pujet, Leray and Tabareau, TOPLAS 2025, sections 5.1 and 5.2). For each
+constructor, in order:
+
+- for each field, the equality of its two types, under the fields before it
+  cast;
+- where the type has an index, under all the fields, the equality of the two
+  equations of the index: of each index `x` of a type, `Equal(X, x, y)` with
+  `y` the index the constructor gives at the fields, cast to the type `X` of
+  `x`; one equation where there is one index, the tuple of the equations,
+  their conjunction, where there are several. The two are propositions, so
+  their equality is `(to, back)`.
+
+Then, for a quotient, under two values `x` and `y` of the first type's `T`,
+the equality of `Equivalent(r, x, y)` and `Equivalent(r', cast(x), cast(y))`
+at the second: the classes the two relations make one agree along the cast,
+as the equality of two quotient types of CC^obs asks (Pujet and Tabareau,
+POPL 2022). Two relations that join the same values give one type, so their
+least equivalences are compared, not the relations as written.
+
+So `Equal(IsZero(0), IsZero(1))`, with `IsZero = type (n: Natural) { Yes:
+Self(0) }`, holds only where `0 == 0` gives `1 == 0`, and `Equal(Quotient(r),
+Quotient(r'))` only where `r` and `r'` join the same values: read by their
+fields alone, either would cast a value to a type that does not hold it, and
+prove `Empty`.
 
 `.Reflexivity` proves `Equal(a, a)`. Two proofs of one equality are one, which
 the K rule of [`match`](syntax.md#match) rests on. Function and propositional
@@ -739,7 +764,11 @@ are `Equivalent(Related, u, v)`, the least equivalence that holds `Related`.
 Its constructor that joins two steps holds a value no index fixes, so both
 ask `Objective(T)` (rule 4 of [Rules](#rules)). `.Class` is no record: no
 eta, path or index unification reads it, and two equal classes say nothing
-more of their values ([Decided equality](proofs.md#decided-equality)). Only a
+more of their values ([Decided equality](proofs.md#decided-equality)). Of
+every other `type`, two values are one exactly where one constructor builds
+them of equal fields. A rule that takes two values apart by their
+constructors, or tells two apart by them, reads first which of the two a
+`type` is. Only a
 `match` reads the value, and its result is one for related values
 ([`match`](syntax.md#match)).
 
@@ -773,7 +802,8 @@ applications of such a type, on a value written with a constructor, computes
 where the type the constructor gives at the cast fields converts with the
 second type: the constructor then stands there, its fields cast. Otherwise the
 cast waits: it is a constructor under a `cast`, at an index equal to its own
-and not convertible with it, and a `match` on it waits with it. A path on it is
+by the equation the equality it is cast along carries, and not convertible
+with it, and a `match` on it waits with it. A path on it is
 the field cast along it ([Paths](memory.md#paths)): the constructor holds the
 equality of its index, so the cast is the constructor of the fields cast, and
 only a `match` would read the fields at the index the constructor is not at. A closed equality of two indices computes, so
@@ -911,3 +941,15 @@ equation of two values is a rule of computation; any other goal, as
   POPL 2015. Rule 6 of [Rules](#rules).
 - Lattuada et al., *Verus: Verifying Rust Programs using Linear Ghost
   Types*, OOPSLA 2023. `tracked` ([Classes](#classes)).
+- Altenkirch, McBride and Swierstra, *Observational Equality, Now!*, PLPV
+  2007; Pujet and Tabareau, *Observational Equality: Now for Good*, POPL
+  2022, the equality of two quotient types; Pujet, Leray and Tabareau,
+  *Observational Equality Meets CIC*, TOPLAS 2025, sections 5.1 and 5.2: two
+  applications of an inductive type are equal by the types of the
+  arguments of its constructors, not by its parameters, and its indices are
+  parameters with an equation each (Fordism)
+  ([Conversion and equality](#conversion-and-equality)).
+- Hur, *Agda with the excluded middle is inconsistent?*, Agda mailing list,
+  2010: injective type constructors and the excluded middle prove `False`.
+  No former is injective in an argument here, and neither Lean nor Rocq
+  assumes it ([Conversion and equality](#conversion-and-equality)).

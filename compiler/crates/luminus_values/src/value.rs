@@ -938,24 +938,40 @@ pub enum RowNode {
     /// `parameters` binders are given: the type of each field is one of
     /// a run of types found when the row was opened.
     Fields { types: Arguments, parameters: u32 },
-    /// A part of the equality of two types of one shape, as a type: over
-    /// the first `upto` binders of the first type, the `Equal`, at
-    /// `sort`, of the type of its next binder and of the type of the
-    /// next binder of the second type, whose binders before are given
-    /// those of the first, each cast to the type it has there. Past the
-    /// last binder of a function type the two results are compared. The
-    /// two types are function types, tuple types, or one `type` at two
-    /// runs of arguments, whose binders are then the fields of
-    /// `constructor`.
+    /// A part of the equality of two types of one shape, as a type over
+    /// binders of the first type, the second type read with those
+    /// binders each cast to the type it has there (`Part`). The two
+    /// types are function types, tuple types, or one `type` at two runs
+    /// of arguments.
     Over {
         former: RigidNode,
         sort: Value,
         left: Value,
         right: Value,
-        /// The number of the constructor, read at each side's former.
-        constructor: Option<u32>,
-        upto: u32,
+        part: Part,
     },
+}
+
+/// Which part of the equality of two types of one shape a row type is
+/// (`equality.rs`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Part {
+    /// Over the first `upto` binders, the `Equal`, at the sort, of the
+    /// types of the next binder of each type. Past the last binder of a
+    /// function type the two results are compared. The binders are those
+    /// of two function types or two tuple types, or the fields of the
+    /// constructor of that number of a `type`, read at each side's
+    /// former.
+    Binder { constructor: Option<u32>, upto: u32 },
+    /// Over every field of the constructor of that number of a `type`
+    /// with an index, the `Equal` of the two equations of the index the
+    /// constructor holds: the indices of each type against those the
+    /// constructor gives at the fields (Fordism).
+    Index { constructor: u32 },
+    /// Over two values of the first quotient's type, the `Equal` of the
+    /// two equalities of classes: the first relation's at the values,
+    /// the second's at the values cast.
+    Related,
 }
 
 #[derive(Clone, Copy, Debug)]

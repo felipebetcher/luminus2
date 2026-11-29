@@ -26,7 +26,7 @@
 //! | a sort, two function types or two tuple types whose binders hold their values otherwise, both classes known (`Check::marks_apart`) | `Empty` |
 //! | a sort, two function types of one kind and one count | a tuple: for each binder and for the result, the equality of the two types |
 //! | a sort, two tuple types of one length | a tuple: for each field, the equality of the two types |
-//! | a sort, one `type` at two runs of arguments, no quotient and no index | a tuple: for each field of each constructor, the equality of the two types |
+//! | a sort, one `type` at two runs of arguments | a tuple: for each constructor, for each field the equality of the two types, then, with an index, of the two equations of the index; for a quotient, then, of the two equalities of classes |
 //!
 //! A field is equal to a field at the type it has under the fields of
 //! the second side: the field of the first side is cast there, and the
@@ -61,9 +61,19 @@
 //! a function type. This is how CIC^obs compares two dependent products
 //! (Pujet and Tabareau, POPL 2022, figure 4) and two applications of
 //! one inductive type, by the types of the fields of each constructor
-//! and never by the parameters (TOPLAS 2025, section 4.2). A `type`
-//! stands at the level of its fields, so a former made injective in a
-//! parameter through a field stands above that parameter.
+//! and never by the parameters (Pujet, Leray and Tabareau, TOPLAS 2025,
+//! section 5.1). A `type` stands at the level of its fields, so a former
+//! made injective in a parameter through a field stands above that
+//! parameter. Its indices are read as CIC^obs reads them through
+//! Fordism (section 5.2): each a parameter, and each constructor a field
+//! more, the equation of the indices it gives with those of the type, so
+//! the row holds under all the fields the equality of the two equations
+//! (`Part::Index`). A quotient's classes are one by its relation, which
+//! no field holds: its row holds, over two values, the equality of
+//! their two equalities of classes (`Part::Related`), as CC^obs compares
+//! two quotient types. Each part is one `RowNode::Over`, a type over the
+//! binders it is under, which `row_part_binders` gives and
+//! `part_past_its_binders` reads past.
 //!
 //! A `type` that holds itself gives a row that holds the equality it is
 //! the row of. Rows are opened one level at a time, and conversion
@@ -89,7 +99,10 @@ use crate::layer::Aside;
 use crate::layer::Converting;
 use crate::telescope::Telescope;
 use crate::undecided::Conversion;
-use crate::value::{Arguments, Environment, Global, Head, LiteralNode, RigidNode, RowNode, Value};
+use crate::value::{
+    Arguments, Environment, Global, Head, LiteralNode, Part, RigidNode, RowNode, Value,
+};
+use crate::values_of::{ByConstructors, ValuesOf};
 use luminus_work::layer::Nesting;
 use luminus_work::run::Rule;
 use luminus_work::run::{Refusal, Wrong};
@@ -175,6 +188,54 @@ fn fields_with_no_name(count: usize) -> OwnBlock {
         let block = builder
             .freeze()
             .expect("the block of a tuple type is closed and whole");
+        let Some(Declaration::Definition { body, .. }) = block.declaration(member) else {
+            unreachable!("the member was defined");
+        };
+        Box::leak(Box::new((Arc::new(block), body)))
+    });
+    own
+}
+
+/// The tuple type of so many types with no names, `function (A1, ...,
+/// An) -> (A1, ..., An)`: the conjunction of propositions. One block for
+/// each count, made once for the process.
+fn conjunction(count: usize) -> OwnBlock {
+    static MADE: Mutex<Vec<Option<OwnBlock>>> = Mutex::new(Vec::new());
+    let mut made = MADE
+        .lock()
+        .expect("no thread panics while it holds the conjunctions");
+    if made.len() <= count {
+        made.resize(count + 1, None);
+    }
+    let own: OwnBlock = made[count].get_or_insert_with(|| {
+        let mut builder = TermBuilder::new();
+        let nothing = builder.tuple_type(&[]);
+        let unnamed = |type_| Binder {
+            type_,
+            name: None,
+            mark: None,
+            constant: false,
+            default: Default::Written,
+        };
+        let types: Vec<_> = (0..count).map(|_| builder.bind()).collect();
+        let fields: Vec<_> = types
+            .iter()
+            .map(|type_| {
+                let variable = builder.variable(*type_);
+                (builder.bind(), unnamed(variable))
+            })
+            .collect();
+        let tuple = builder.tuple_type(&fields);
+        let binders: Vec<_> = types
+            .iter()
+            .map(|type_| (*type_, unnamed(nothing)))
+            .collect();
+        let function = builder.function(Kind::Erased, &binders, tuple);
+        let member = builder.reserve();
+        builder.define(member, nothing, function);
+        let block = builder
+            .freeze()
+            .expect("the block of a conjunction is closed and whole");
         let Some(Declaration::Definition { body, .. }) = block.declaration(member) else {
             unreachable!("the member was defined");
         };
@@ -306,7 +367,8 @@ impl<'s> Converting<'s> {
                 let count = self.telescope_of(fields)?.count();
                 let sides = [equality.left, equality.right].map(|side| Side::Fields(side, 0));
                 let telescopes = |check: &mut Self| check.telescope_of(fields);
-                self.fields_row(equality.former, telescopes, 0, count, sides)
+                let tuple = ByConstructors::of_a_tuple();
+                self.fields_row(tuple, equality.former, telescopes, 0, count, sides)
                     .map(Some)
             }
             Value::Rigid(rigid) => {
@@ -400,82 +462,53 @@ impl<'s> Converting<'s> {
 
     /// The row of the equality of two types of one head: for each binder
     /// of two function types and for their results, for each field of two
-    /// tuple types, for each field of each constructor of one `type` at
-    /// two runs of arguments, the equality of the two types. None for
-    /// two applications of a declared former, of the quotient or of a
-    /// former with an index, and where a class of two function types is
-    /// not known yet.
+    /// tuple types, the equality of the two types; for one `type` at two
+    /// runs of arguments, what its constructors hold (`row_of_one_former`).
+    /// None for two applications of a declared former, and where a class
+    /// of two function types is not known yet.
     fn row_of_one_shape(&mut self, equality: Equality) -> Answer<Option<Row>> {
         let (left, right) = (
             self.weak_head(equality.left)?,
             self.weak_head(equality.right)?,
         );
-        // Each part: the constructor whose fields it is of, and how many
-        // binders stand before it.
-        let mut parts: Vec<(Option<u32>, u32)> = Vec::new();
-        match (left, right) {
+        let parts: Vec<Part> = match (left, right) {
             (Value::FunctionType(closure), Value::FunctionType(_)) => {
                 let count = self.telescope_of(closure)?.count();
-                parts.extend((0..=count).map(|upto| (None, upto)));
+                (0..=count)
+                    .map(|upto| Part::Binder {
+                        constructor: None,
+                        upto,
+                    })
+                    .collect()
             }
             (Value::TupleType(closure), Value::TupleType(_)) => {
                 let count = self.telescope_of(closure)?.count();
-                parts.extend((0..count).map(|upto| (None, upto)));
+                (0..count)
+                    .map(|upto| Part::Binder {
+                        constructor: None,
+                        upto,
+                    })
+                    .collect()
             }
             (Value::Rigid(rigid), Value::Rigid(_)) => {
                 let node = self.state().region()[rigid];
-                if !matches!(
-                    self.state().declaration(self.work(), node.global()),
-                    Some(Declaration::Former { .. })
-                ) {
-                    return Ok(None);
-                }
-                // Two quotients are not one by the type of their field
-                // alone: their relations say which values are one, and
-                // two classes equal at one relation would be equal at
-                // the other. Nor are two applications of a former with
-                // an index: a constructor holds the equation of its index
-                // too, which no field type says, so `IsZero(0)` would be
-                // `IsZero(1)`. Their equality stays as written.
-                let parameters = self.state().parameters(self.work(), node.global())?;
-                let indexed = node
-                    .arguments()
-                    .is_some_and(|arguments| arguments.count() > parameters);
-                if indexed || matches!(self.known_name(node.global()), Some(Known::Quotient { .. }))
-                {
-                    return Ok(None);
-                }
-                let constructors = self
-                    .state()
-                    .constructor_mentions(self.work(), node.mention());
-                for (number, constructor) in (0..).zip(constructors) {
-                    let Some(fields) = self.fields_of(node, constructor)?.0 else {
-                        continue;
-                    };
-                    let count = fields.count() - fields.given();
-                    parts.extend((0..count).map(|upto| (Some(number), upto)));
+                match self.row_of_one_former(node)? {
+                    Some(parts) => parts,
+                    None => return Ok(None),
                 }
             }
             _ => return Ok(None),
-        }
+        };
         let types = self.state_mut().values().reserve(parts.len());
-        for (position, (constructor, upto)) in parts.iter().enumerate() {
+        for (position, part) in parts.iter().enumerate() {
             let node = RowNode::Over {
                 former: equality.former,
                 sort: equality.of,
                 left,
                 right,
-                constructor: *constructor,
-                upto: *upto,
+                part: *part,
             };
-            let over = self.state_mut().values().row(node);
-            // With no binder before it, the part is the equality itself.
-            let type_ = if *upto == 0 {
-                let telescope = self.over_telescope(over)?;
-                self.result(&telescope)?
-            } else {
-                Value::Over(over)
-            };
+            let type_ = self.part_type(node)?;
             self.state_mut()
                 .values()
                 .give(types.start() + position as u32, type_);
@@ -497,6 +530,368 @@ impl<'s> Converting<'s> {
             self.telescope_with_row(telescope, row),
             0,
         )))
+    }
+
+    /// The parts of the equality of two applications of one `type`, its
+    /// former read as CIC^obs reads an inductive type once Fordism has
+    /// made its indices parameters (Pujet, Leray and Tabareau, TOPLAS
+    /// 2025, sections 5.1 and 5.2): for each constructor, the equality of
+    /// the type of each field under the fields before it, then, where the
+    /// type has an index, of the equation of the indices the constructor
+    /// holds; and where two values are one by a relation (`values_of.rs`),
+    /// of the two relations. None for a former that is no `type`.
+    fn row_of_one_former(&mut self, node: RigidNode) -> Answer<Option<Vec<Part>>> {
+        if !matches!(
+            self.state().declaration(self.work(), node.global()),
+            Some(Declaration::Former { .. })
+        ) {
+            return Ok(None);
+        }
+        let parameters = self.state().parameters(self.work(), node.global())?;
+        let indexed = node
+            .arguments()
+            .is_some_and(|arguments| arguments.count() > parameters);
+        let constructors = self
+            .state()
+            .constructor_mentions(self.work(), node.mention());
+        let mut parts = Vec::new();
+        for (number, constructor) in (0..).zip(constructors) {
+            let fields = self
+                .fields_of(node, constructor)?
+                .0
+                .map_or(0, |fields| fields.count() - fields.given());
+            parts.extend((0..fields).map(|upto| Part::Binder {
+                constructor: Some(number),
+                upto,
+            }));
+            if indexed {
+                parts.push(Part::Index {
+                    constructor: number,
+                });
+            }
+        }
+        if let ValuesOf::ByRelation(_) = self.values_of(node.global()) {
+            parts.push(Part::Related);
+        }
+        Ok(Some(parts))
+    }
+
+    /// The type of a part of the equality of two types of one shape: a
+    /// row type over its binders, or, where it has none, what it is past
+    /// them.
+    fn part_type(&mut self, node: RowNode) -> Answer<Value> {
+        match self.row_part_binders(node)? {
+            Some(telescope) if telescope.given() == telescope.count() => {
+                let given = self.given(&telescope);
+                self.part_past_its_binders(node, Some(given))
+            }
+            Some(_) => Ok(Value::Over(self.state_mut().values().row(node))),
+            None => self.part_past_its_binders(node, None),
+        }
+    }
+
+    /// What a part of the equality of two types of one shape is once its
+    /// binders are given, those of the first type in `given`, none for a
+    /// part with no binder: the `Equal`, at the sort, of the types of the
+    /// next binder of each type, or of their results, or of the two
+    /// equations of an index, or of the two equalities of classes.
+    pub(crate) fn part_past_its_binders(
+        &mut self,
+        node: RowNode,
+        given: Option<Arguments>,
+    ) -> Answer<Value> {
+        let RowNode::Over {
+            former,
+            sort,
+            left,
+            right,
+            part,
+        } = node
+        else {
+            return Err(Wrong::Malformed);
+        };
+        match part {
+            Part::Binder { constructor, .. } => {
+                let (Some(mut one), Some(mut other)) = (
+                    self.side_binders(left, constructor)?,
+                    self.side_binders(right, constructor)?,
+                ) else {
+                    return Err(Wrong::Malformed);
+                };
+                self.give_cast(&mut one, &mut other, given)?;
+                let (of_one, of_other) = if one.given() < one.count() {
+                    (self.parameter(&one)?, self.parameter(&other)?)
+                } else {
+                    (
+                        self.nested(|check| check.result(&one))?,
+                        self.nested(|check| check.result(&other))?,
+                    )
+                };
+                Ok(self.equal_at(former, sort, of_one, of_other))
+            }
+            Part::Index { constructor } => {
+                let (one, other) = match (
+                    self.side_binders(left, Some(constructor))?,
+                    self.side_binders(right, Some(constructor))?,
+                ) {
+                    (Some(mut one), Some(mut other)) => {
+                        self.give_cast(&mut one, &mut other, given)?;
+                        (
+                            self.nested(|check| check.result(&one))?,
+                            self.nested(|check| check.result(&other))?,
+                        )
+                    }
+                    // A constructor with no binder is its result.
+                    _ => (
+                        self.constructor_declared(left, constructor)?,
+                        self.constructor_declared(right, constructor)?,
+                    ),
+                };
+                let one = self.index_equation(former, left, one)?;
+                let other = self.index_equation(former, right, other)?;
+                Ok(self.equal_at(former, sort, one, other))
+            }
+            Part::Related => {
+                let given = given.ok_or(Wrong::Malformed)?;
+                let value = |check: &Self, position| {
+                    check
+                        .state()
+                        .region()
+                        .value(given.start() + position)
+                        .ok_or(Wrong::Malformed)
+                };
+                let (x, y) = (value(self, 3)?, value(self, 4)?);
+                let one = self.classes_one(left, [x, y], None)?;
+                let other = self.classes_one(right, [x, y], Some(left))?;
+                Ok(self.equal_at(former, sort, one, other))
+            }
+        }
+    }
+
+    /// The binders of one of the two types a part is over, anew: those of
+    /// a function type or of a tuple type, or the fields of a constructor
+    /// of a `type` applied, its parameters given. None for a constructor
+    /// with no binder.
+    pub(crate) fn side_binders(
+        &mut self,
+        type_: Value,
+        constructor: Option<u32>,
+    ) -> Answer<Option<Telescope>> {
+        match (self.weak_head(type_)?, constructor) {
+            (Value::FunctionType(closure) | Value::TupleType(closure), None) => {
+                Ok(Some(self.telescope_of(closure)?))
+            }
+            (Value::Rigid(rigid), Some(number)) => {
+                let node = self.state().region()[rigid];
+                let constructor = self
+                    .state()
+                    .constructor_mention(self.work(), node.mention(), number as usize)
+                    .ok_or(Wrong::Malformed)?;
+                Ok(self.fields_of(node, constructor)?.0)
+            }
+            _ => Err(Wrong::Malformed),
+        }
+    }
+
+    /// The binders a part is over, none given past what the side gives
+    /// (the parameters of a constructor): those of the first type up to
+    /// the part, every field of a constructor for its index, and the
+    /// binders of `Equivalent` past the three of the first quotient for
+    /// its relation. None for a constructor with no binder.
+    pub(crate) fn row_part_binders(&mut self, node: RowNode) -> Answer<Option<Telescope>> {
+        let RowNode::Over { left, part, .. } = node else {
+            return Err(Wrong::Malformed);
+        };
+        let telescope = match part {
+            Part::Binder { constructor, upto } => {
+                self.side_binders(left, constructor)?.map(|mut telescope| {
+                    telescope.count = telescope.given() + upto;
+                    telescope
+                })
+            }
+            Part::Index { constructor } => self.side_binders(left, Some(constructor))?,
+            Part::Related => {
+                let Value::Rigid(rigid) = self.weak_head(left)? else {
+                    return Err(Wrong::Malformed);
+                };
+                let node = self.state().region()[rigid];
+                let ValuesOf::ByRelation(related) = self.values_of(node.global()) else {
+                    return Err(Wrong::Malformed);
+                };
+                let equivalent = self.companion(node.global(), related.equivalent)?;
+                let mention = self.mentioned_here(equivalent, node.mention().reading())?;
+                let declared =
+                    self.evaluating(|machine, work| machine.declared_type(work, mention))?;
+                let Value::FunctionType(closure) = self.weak_head(declared)? else {
+                    return Err(Wrong::Malformed);
+                };
+                let mut telescope = self.telescope_of(closure)?;
+                let given = node.arguments().ok_or(Wrong::Malformed)?;
+                for position in 0..3 {
+                    let argument = self.argument_at(given, position)?;
+                    self.give(&mut telescope, argument)?;
+                }
+                Some(telescope)
+            }
+        };
+        Ok(telescope)
+    }
+
+    /// Gives the binders of the first type the values given, and those of
+    /// the second the same values each cast to the type it has there.
+    fn give_cast(
+        &mut self,
+        one: &mut Telescope,
+        other: &mut Telescope,
+        given: Option<Arguments>,
+    ) -> Answer<()> {
+        let Some(values) = given else {
+            return Ok(());
+        };
+        for position in one.given()..values.count() {
+            let value = self.state().region().value(values.start() + position);
+            let value = value.ok_or(Wrong::Malformed)?;
+            let (before, after) = (self.parameter(one)?, self.parameter(other)?);
+            let seen = if self.one_shape_as_written(before, after)? {
+                value
+            } else {
+                self.cast_value(before, after, value)
+            };
+            self.give(one, value)?;
+            self.give(other, seen)?;
+        }
+        Ok(())
+    }
+
+    /// The type a constructor with no binder gives, read at a side's
+    /// former.
+    fn constructor_declared(&mut self, type_: Value, number: u32) -> Answer<Value> {
+        let Value::Rigid(rigid) = self.weak_head(type_)? else {
+            return Err(Wrong::Malformed);
+        };
+        let node = self.state().region()[rigid];
+        let constructor = self
+            .state()
+            .constructor_mention(self.work(), node.mention(), number as usize)
+            .ok_or(Wrong::Malformed)?;
+        Ok(self.evaluating(|machine, work| machine.declared_type(work, constructor))?)
+    }
+
+    /// The equation of the indices a constructor holds (Fordism, TOPLAS
+    /// 2025, section 5.2): of each index of `type_`, `Equal(X, x, y)` with
+    /// the index `y` of the same place in `result`, the type the
+    /// constructor gives, cast to the type `X` of `x` where the two are
+    /// not one as written. One index gives its equation; several give
+    /// the tuple of their equations, each cast under the indices before
+    /// it, which is their conjunction. O(the indices).
+    fn index_equation(&mut self, former: RigidNode, type_: Value, result: Value) -> Answer<Value> {
+        let (Value::Rigid(of_type), Value::Rigid(of_result)) =
+            (self.weak_head(type_)?, self.weak_head(result)?)
+        else {
+            return Err(Wrong::Malformed);
+        };
+        let (of_type, of_result) = (
+            self.state().region()[of_type],
+            self.state().region()[of_result],
+        );
+        let parameters = self.state().parameters(self.work(), of_type.global())?;
+        let (Some(at), Some(given)) = (of_type.arguments(), of_result.arguments()) else {
+            return Err(Wrong::Malformed);
+        };
+        if at.count() != given.count() {
+            return Err(Wrong::Malformed);
+        }
+        let declared =
+            self.evaluating(|machine, work| machine.declared_type(work, of_type.mention()))?;
+        let Value::FunctionType(closure) = self.weak_head(declared)? else {
+            return Err(Wrong::Malformed);
+        };
+        let (mut one, mut other) = (self.telescope_of(closure)?, self.telescope_of(closure)?);
+        let mut equations = Vec::new();
+        for position in 0..at.count() {
+            let (x, y) = (
+                self.argument_at(at, position)?,
+                self.argument_at(given, position)?,
+            );
+            if position >= parameters {
+                let (of_x, of_y) = (self.parameter(&one)?, self.parameter(&other)?);
+                let seen = if self.one_shape_as_written(of_y, of_x)? {
+                    y
+                } else {
+                    self.cast_value(of_y, of_x, y)
+                };
+                equations.push(self.equal_at(former, of_x, x, seen));
+            }
+            self.give(&mut one, x)?;
+            self.give(&mut other, y)?;
+        }
+        match equations[..] {
+            [equation] => Ok(equation),
+            _ => self.conjunction(&equations),
+        }
+    }
+
+    /// `Equivalent(T, Related, objective, x, y)` of a quotient type: the
+    /// equality of the classes of `x` and `y`. Where `cast_from` is the
+    /// other quotient, the two values are of its type, and are cast to
+    /// this one's first.
+    fn classes_one(
+        &mut self,
+        quotient: Value,
+        values: [Value; 2],
+        cast_from: Option<Value>,
+    ) -> Answer<Value> {
+        let Value::Rigid(rigid) = self.weak_head(quotient)? else {
+            return Err(Wrong::Malformed);
+        };
+        let node = self.state().region()[rigid];
+        let ValuesOf::ByRelation(related) = self.values_of(node.global()) else {
+            return Err(Wrong::Malformed);
+        };
+        let given = node.arguments().ok_or(Wrong::Malformed)?;
+        let of = self.argument_at(given, 0)?;
+        let values = match cast_from {
+            Some(from) => {
+                let Value::Rigid(from) = self.weak_head(from)? else {
+                    return Err(Wrong::Malformed);
+                };
+                let from = self.state().region()[from]
+                    .arguments()
+                    .ok_or(Wrong::Malformed)?;
+                let from = self.argument_at(from, 0)?;
+                if self.one_shape_as_written(from, of)? {
+                    values
+                } else {
+                    values.map(|value| self.cast_value(from, of, value))
+                }
+            }
+            None => values,
+        };
+        let arguments = [
+            of,
+            self.argument_at(given, 1)?,
+            self.argument_at(given, 2)?,
+            values[0],
+            values[1],
+        ];
+        let equivalent = self.companion(node.global(), related.equivalent)?;
+        let arguments = self.values(&arguments);
+        let mention = self.mentioned_here(equivalent, node.mention().reading())?;
+        Ok(self
+            .state_mut()
+            .values()
+            .rigid(RigidNode::new(mention, Some(arguments))))
+    }
+
+    /// The tuple type of propositions with no names: their conjunction.
+    fn conjunction(&mut self, parts: &[Value]) -> Answer<Value> {
+        let (block, function) = conjunction(parts.len());
+        let instance = self.state_mut().reading_of(block)?;
+        let function = self.evaluating(|machine, work| {
+            machine.evaluate(work, instance, *function, Environment::EMPTY)
+        })?;
+        let given = self.values(parts);
+        Ok(self.evaluating(|machine, work| machine.applied(work, function, given))?)
     }
 
     /// The row of an equality at a `type`, by how its two sides are
@@ -526,39 +921,26 @@ impl<'s> Converting<'s> {
         let constructors = self
             .state()
             .constructor_mentions(self.work(), type_.mention());
-        // Two classes of a quotient are equal where their values are
-        // equivalent; a class is no record, so nothing else is read of
-        // one.
-        if let Some(Known::Quotient { equivalent }) = self.known_name(type_.global()) {
-            let (Some((_, left)), Some((_, right))) = (left, right) else {
-                return Ok(None);
-            };
-            let equivalent = self.companion(type_.global(), equivalent)?;
-            let given = type_.arguments().unwrap_or(Arguments::NONE);
-            let value = |check: &Self, arguments: Arguments, position| {
-                check
-                    .state()
-                    .region()
-                    .value(arguments.start() + position)
-                    .ok_or(Wrong::Malformed)
-            };
-            let arguments = [
-                value(self, given, 0)?,
-                value(self, given, 1)?,
-                value(self, given, 2)?,
-                value(self, left, parameters)?,
-                value(self, right, parameters)?,
-            ];
-            let arguments = self.values(&arguments);
-            let mention = self
-                .state_mut()
-                .unsited(equivalent, equality.former.mention().reading())?;
-            return Ok(Some(Row::Type(
-                self.state_mut()
-                    .values()
-                    .rigid(RigidNode::new(mention, Some(arguments))),
-            )));
-        }
+        // Two values are one by their constructors, or by a relation.
+        let by_constructors = match self.values_of(type_.global()) {
+            ValuesOf::ByConstructors(evidence) => evidence,
+            ValuesOf::ByRelation(_) => {
+                let (Some((_, left)), Some((_, right))) = (left, right) else {
+                    return Ok(None);
+                };
+                let value = |check: &Self, arguments: Arguments| {
+                    check
+                        .state()
+                        .region()
+                        .value(arguments.start() + parameters)
+                        .ok_or(Wrong::Malformed)
+                };
+                let values = [value(self, left)?, value(self, right)?];
+                let of = self.state_mut().values().rigid(type_);
+                let row = self.classes_one(of, values, None)?;
+                return Ok(Some(Row::Type(row)));
+            }
+        };
         let constructor = match (left, right) {
             (Some((left, _)), Some((right, _))) => {
                 if left != right {
@@ -596,17 +978,26 @@ impl<'s> Converting<'s> {
                 .0
                 .ok_or(Wrong::Malformed)
         };
-        self.fields_row(equality.former, telescopes, parameters, count, sides)
-            .map(Some)
+        self.fields_row(
+            by_constructors,
+            equality.former,
+            telescopes,
+            parameters,
+            count,
+            sides,
+        )
+        .map(Some)
     }
 
     /// The row of the fields of a tuple type or of a constructor: for
     /// each field, the `Equal`, at the type the field has under the
     /// fields of the right side, of the field of the left side cast there
     /// and of the field of the right side. `telescopes` gives the binders
-    /// of the fields anew, the first `parameters` given.
+    /// of the fields anew, the first `parameters` given. Only values one
+    /// by their constructors are so taken apart.
     fn fields_row(
         &mut self,
+        _: ByConstructors,
         former: RigidNode,
         telescopes: impl Fn(&mut Self) -> Answer<Telescope>,
         parameters: u32,

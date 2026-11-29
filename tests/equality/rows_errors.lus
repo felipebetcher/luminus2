@@ -46,7 +46,12 @@ not_empty = function (
 ) -> Empty { same }; //~ ERROR LUS2001
 
 // A constructor that fixes an index holds the equation of its index, which
-// no field type states: two applications of a former with an index have no
-// row, and are not one by the types of their fields.
+// no field type states: two applications of a former with an index are one
+// only where the two equations are, and `0 == 0` does not give `1 == 0`.
 IsZero = type (n: Natural) { Yes: Self(Natural.Zero) };
 by_fields: Equal(IsZero(Natural.Zero), IsZero(Natural.Successor(Natural.Zero))) = _; //~ ERROR LUS3002
+Witnessed = type (n: Natural) { Yes(witness: Unit): Self(Natural.Zero) };
+written: Equal(Witnessed(Natural.Zero), Witnessed(Natural.Successor(Natural.Zero))) = (
+    .Reflexivity,
+    function (witness) { (to = function (p) { p }, back = function (q) { q }) }, //~ ERROR LUS2001
+);

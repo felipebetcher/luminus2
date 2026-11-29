@@ -995,9 +995,7 @@ impl<'s> Typing<'s> {
         let given = former.arguments().map_or(0, |given| given.count());
         // A record is read by its fields. A class of a quotient is no
         // record: a `match` alone reads its value.
-        let quotient = self.is_known(former.global(), |known| {
-            matches!(known, luminus_terms::Known::Quotient { .. })
-        });
+        let quotient = self.values_of(former.global()).by_constructors().is_none();
         if constructors.len() == 1 && given == parameters && !quotient {
             return Err(refusal(Wrong::RecordMatched));
         }
@@ -1071,9 +1069,7 @@ impl<'s> Typing<'s> {
         else {
             return Ok(None);
         };
-        if self.is_known(former.global(), |known| {
-            matches!(known, luminus_terms::Known::Quotient { .. })
-        }) {
+        if self.values_of(former.global()).by_constructors().is_none() {
             return Ok(None);
         }
         let indexed = former.arguments().map_or(0, |given| given.count()) != parameters;

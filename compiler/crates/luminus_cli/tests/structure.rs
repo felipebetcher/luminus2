@@ -221,6 +221,32 @@ type Decider = (
 );
 
 const DECIDERS: &[Decider] = &[
+    // Whether two values of a `type` are one by their constructors or by
+    // a relation is read in one place (`values_of.rs`): unification took
+    // two classes of a quotient apart because each rule that takes
+    // values apart asked it, or forgot to, by hand.
+    (
+        "Known::Quotient",
+        "luminus_",
+        &[
+            (
+                "luminus_conversion/src/values_of.rs method values_of",
+                "the one answer: how two values of a `type` are one",
+            ),
+            (
+                "luminus_checker/src/definition.rs free state_role",
+                "the role a declaration states, written into its block",
+            ),
+            (
+                "luminus_rules/src/known.rs method known_holds",
+                "whether the declaration that states the role has its shape",
+            ),
+            (
+                "luminus_terms/src/bytes.rs method known",
+                "the role read back from the bytes of a block",
+            ),
+        ],
+    ),
     // A step of a rule that compares reads the bottom of a spine through
     // the one walk (`luminus_rules`, `spine.rs`): a step that walked its
     // own saw a call under a `match` as none (units 30 and 43). A walk
