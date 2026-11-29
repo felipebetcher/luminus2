@@ -310,6 +310,9 @@ pub trait CountingForRules<'s> {
     fn static_mentioned(&mut self) {
         CountingForRules::counting_for_rules_mut(self).static_mentioned()
     }
+    fn definition_computed(&mut self, value: Value) {
+        CountingForRules::counting_for_rules_mut(self).definition_computed(value)
+    }
     fn unbounded_owes(&mut self) {
         CountingForRules::counting_for_rules_mut(self).unbounded_owes()
     }

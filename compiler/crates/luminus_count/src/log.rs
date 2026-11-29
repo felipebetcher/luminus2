@@ -2765,13 +2765,24 @@ impl<'s> Counting<'s> {
     }
 
     /// The static cell mentioned here, refused but as the whole value of
-    /// a definition at the top level. In the body of a function nothing
-    /// computes it where it stands, and it is refused here; outside every
-    /// function the checker computes the value of the definition, which
-    /// is the cell where it is the whole value and is stuck at it
-    /// anywhere else, and says so (`constant.rs`). O(1).
+    /// a definition at the top level, whatever computes it. This is the
+    /// one place it is refused: a value the checker computes that is
+    /// stuck at a call of the cell rests on the mention refused here, and
+    /// is not said again (`replay/closed.rs`). O(1).
     pub(crate) fn static_mentioned(&mut self) {
-        if self.count.lambda.is_some() {
+        if !self.at_value_of_definition() {
+            self.fault(FaultKind::StaticElsewhere, None, None);
+        }
+    }
+
+    /// The value of a definition at the top level, computed: the static
+    /// cell there is a cell only where it is called. Its name alone, `f
+    /// = static;`, would make cells wherever `f` is called, where no
+    /// mention of the cell is refused, and is refused here. O(1).
+    pub(crate) fn definition_computed(&mut self, value: Value) {
+        if let Ok(value) = self.weak_head(value)
+            && self.static_cell(value) == Some(false)
+        {
             self.fault(FaultKind::StaticElsewhere, None, None);
         }
     }

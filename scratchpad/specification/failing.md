@@ -149,10 +149,13 @@ what the compiler says, and where the defect is judged to be. Run one with
   anywhere else it is LUS2029; a linear content left at `main`'s `}` is
   LUS4006. The compiler is stuck at `static` at the top level (LUS2029),
   refuses the write as one to a top-level definition (LUS2040). `static`
-  is not built. The rules refuse it in the body of a function
-  (`luminus_count`, `log.rs`, `static_mentioned`), but a binding with no
-  type of a name to it, `f = static;`, is an alias the checker binds
-  with no term (`walk/statements.rs`, `module_bound`), so no mention
+  is not built: the whole value of a definition is computed to the
+  call, stuck, where it must be a cell of its own whose name does not
+  unfold. The rules refuse every other mention once (`luminus_count`,
+  `log.rs`, `static_mentioned`, and `definition_computed` for the name
+  alone as the whole value), but a binding with no type of a name to it,
+  `f = static;`, is an alias the checker binds with no term
+  (`luminus_checker`, `statements.rs`, `module_bound`), so no mention
   reaches the rules: the checker must write such a binding of a member
   as a mention, as May not end counts one.
 - `memory/alloca.lus`. library.md, The stack: a call of `alloca` is the

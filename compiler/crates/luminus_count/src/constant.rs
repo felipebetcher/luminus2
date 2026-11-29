@@ -99,6 +99,18 @@ enum Stops {
 }
 
 impl<'s> Counting<'s> {
+    /// Whether a value is the static cell (`language/values.md`,
+    /// `memory.static`), and then whether it is called: a call makes a
+    /// cell, and the name alone is the function that makes one. O(1).
+    pub(crate) fn static_cell(&self, value: Value) -> Option<bool> {
+        let Value::Rigid(rigid) = value else {
+            return None;
+        };
+        let node = &self.state().region()[rigid];
+        (self.known_name(node.global()) == Some(Known::StaticCell))
+            .then(|| node.arguments().is_some())
+    }
+
     /// What stops a part the checker computes from coming to a value
     /// form, of a type where it is known; none where it does, or where it
     /// is stuck only at a constant of the definition in work.
