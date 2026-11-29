@@ -10,7 +10,7 @@
 // A stream is a handle that is copied, as a Descriptor is, and a token that is
 // the right to use it, as Open(file, waits) is: `Open` is a field, and each
 // instance fixes it. The token says how an operation waits (system.lus), and
-// an operation asks what that mode asks, `May(waits)`, and gives it back. An operation takes the token and gives it back, so the
+// an operation asks what that mode asks of its thread, `May(waits, thread)`, and gives it back. An operation takes the token and gives it back, so the
 // token is found at a call and never written. A stream is not closed through
 // the trait: each kind ends in its own way, a file by `close_descriptor` and
 // an array by `release`, which gives its access back.
@@ -24,6 +24,7 @@
 (Event, Effects) = std.effects;
 (Pointer, Access, Part, slice) = std.memory;
 (Error, Came, Wrote, Descriptor, Waits, May) = std.system;
+(ThreadId) = std.invariant;
 system = std.system;
 
 public Stream = free type (T: free Type) {
@@ -35,7 +36,8 @@ public Stream = free type (T: free Type) {
             stream: T,
             waits: Waits,
             open: Open(stream, waits) = _,
-            may: May(waits) = _,
+            thread: ThreadId = _,
+            may: May(waits, thread) = _,
             n: Natural = _,
             buffer: Pointer(Array(u8, n)),
             before: ghost Array(u8, n) = _,
@@ -61,7 +63,8 @@ public Stream = free type (T: free Type) {
             stream: T,
             waits: Waits,
             open: Open(stream, waits) = _,
-            may: May(waits) = _,
+            thread: ThreadId = _,
+            may: May(waits, thread) = _,
             n: Natural = _,
             buffer: Pointer(Array(u8, n)),
             cells: ghost Array(u8, n) = _,
@@ -77,7 +80,8 @@ public Stream = free type (T: free Type) {
             stream: T,
             waits: Waits,
             open: Open(stream, waits),
-            may: May(waits),
+            thread: ThreadId,
+            may: May(waits, thread),
         ) -> (effects: Effects(append(_, done)), open, may, result: Result(Unit, Error)),
     ),
 };
@@ -95,7 +99,8 @@ flush_descriptor = function (
     stream: Descriptor,
     waits: Waits,
     open: system.Open(stream, waits),
-    may: May(waits),
+    thread: ThreadId,
+    may: May(waits, thread),
 ) -> (effects: Effects(append(_, done)) = _, open = _, may = _, result: Result(Unit, Error)) {
     (result = .Ok(value = .()))
 };
@@ -199,7 +204,8 @@ read_memory = function (
     stream: Memory,
     waits: Waits,
     open: Held(stream, waits),
-    may: May(waits),
+    thread: ThreadId,
+    may: May(waits, thread),
     n: Natural,
     buffer: Pointer(Array(u8, n)),
     before: ghost Array(u8, n),
@@ -262,7 +268,8 @@ write_memory = function (
     stream: Memory,
     waits: Waits,
     open: Held(stream, waits),
-    may: May(waits),
+    thread: ThreadId,
+    may: May(waits, thread),
     n: Natural,
     buffer: Pointer(Array(u8, n)),
     cells: ghost Array(u8, n),
@@ -314,7 +321,8 @@ flush_memory = function (
     stream: Memory,
     waits: Waits,
     open: Held(stream, waits),
-    may: May(waits),
+    thread: ThreadId,
+    may: May(waits, thread),
 ) -> (effects: Effects(append(_, done)) = _, open = _, may = _, result: Result(Unit, Error)) {
     (result = .Ok(value = .()))
 };
@@ -342,7 +350,8 @@ public write_all = function (
     stream: T,
     waits: constant Waits = _,
     open: S.Open(stream, waits) = _,
-    may: May(waits) = _,
+    thread: ThreadId = _,
+    may: May(waits, thread) = _,
     n: Natural = _,
     buffer: Pointer(Array(u8, n)),
     cells: ghost Array(u8, n) = _,
@@ -402,13 +411,14 @@ public copy = function (
     reader: A,
     reader_waits: constant Waits = _,
     reader_open: R.Open(reader, reader_waits) = _,
-    reader_may: May(reader_waits) = _,
+    thread: ThreadId = _,
+    reader_may: May(reader_waits, thread) = _,
     B: free Type = _,
     W: constant Stream(B),
     writer: B,
     writer_waits: constant Waits = _,
     writer_open: W.Open(writer, writer_waits) = _,
-    writer_may: May(writer_waits) = _,
+    writer_may: May(writer_waits, thread) = _,
     n: Natural = _,
     buffer: Pointer(Array(u8, n)),
     before: ghost Array(u8, n) = _,
@@ -433,8 +443,8 @@ public copy = function (
     moved: u64 = 0;
     loop chunks (
         below: natural(moved) <= natural(limit),
-        now: ghost Array(u8, n) = before,
-        filled: Filled(now) = full,
+        now: ghost Array(u8, n) = _,
+        filled: Filled(now) = _,
         access: Access(buffer, now),
     ) {
         .Yes = moved < limit else {
