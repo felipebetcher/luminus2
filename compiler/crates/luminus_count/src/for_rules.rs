@@ -422,6 +422,9 @@ pub trait CountingForRules<'s> {
     fn settle_owed(&mut self) -> Result<Faults<'s>, Wrong> {
         CountingForRules::layer_for_rules_mut(self).settle_owed()
     }
+    fn walk_gave(&self, verdict: Verdict, members: Vec<Leaned>) -> crate::log::WalkGave {
+        CountingForRules::layer_for_rules(self).walk_gave(verdict, members)
+    }
     fn statement_leans(&mut self, spot: Spot) {
         CountingForRules::layer_for_rules_mut(self).statement_leans(spot)
     }

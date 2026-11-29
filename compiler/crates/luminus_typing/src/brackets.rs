@@ -256,21 +256,14 @@ impl<'s> Typing<'s> {
             opened,
         } = resuming;
         if !self.bracket_closes(opened) {
-            let gave = WalkGave {
-                verdict: Verdict::Term,
-                members: Vec::new(),
-                attempt: self.attempt_now(),
-            };
+            let gave = self.walk_gave(Verdict::Term, Vec::new());
             return (answer, gave);
         }
         self.count_resumed(count);
         self.stand_back(aside);
         self.refine_to(refined);
-        let gave = WalkGave {
-            verdict: self.verdict_since(around),
-            members: self.undecided_since(around).to_vec(),
-            attempt: self.attempt_now(),
-        };
+        let members = self.undecided_since(around).to_vec();
+        let gave = self.walk_gave(self.verdict_since(around), members);
         self.bound_since(around);
         (answer, gave)
     }

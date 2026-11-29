@@ -225,13 +225,22 @@ impl Began {
 /// by what the walk typed.
 #[derive(Clone, Debug)]
 pub struct WalkGave {
-    pub verdict: Verdict,
-    pub members: Vec<Leaned>,
+    verdict: Verdict,
+    members: Vec<Leaned>,
     /// The attempt it was made in (`Attempts`).
-    pub attempt: u32,
+    attempt: u32,
 }
 
 impl WalkGave {
+    /// What a walk taken up typed, made in the attempt open now.
+    pub(crate) fn new(verdict: Verdict, members: Vec<Leaned>, attempt: u32) -> Self {
+        Self {
+            verdict,
+            members,
+            attempt,
+        }
+    }
+
     /// Whether it holds a call that is no term.
     #[must_use]
     pub fn verdict(&self) -> Verdict {
@@ -1749,6 +1758,12 @@ impl<'s> Counting<'s> {
         }
         self.bound_since(mark);
         Ok(())
+    }
+
+    /// What a walk taken up typed and did not bind, made in the attempt
+    /// open now. O(1).
+    pub(crate) fn walk_gave(&self, verdict: Verdict, members: Vec<Leaned>) -> WalkGave {
+        WalkGave::new(verdict, members, self.attempt_now())
     }
 
     /// The calls typed in a statement that ends and bound nowhere that

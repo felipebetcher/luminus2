@@ -174,18 +174,30 @@ pub struct Sequence {
     /// opened it: what a statement that took a value apart learned, and
     /// the rest of the sequence a label made its body.
     pub(crate) opened: Vec<Opened>,
-    /// What the calls bound in front of its statements hold: the rules
-    /// join each where they bind it (`bind_in_front`, `held_by_sequence`),
-    /// and the sequence gives it where it ends (`sequence_ends`).
-    /// None where it holds no call that is no term and leans on no member
-    /// not decided yet, as most sequences; one that holds some is counted
-    /// by the check until it ends (`Count::sequences_holding`).
-    holds: Option<Box<luminus_count::log::Holds>>,
+    /// What it gives where it ends (`SequenceHeld`); none where it holds no call
+    /// that is no term, leans on no member not decided yet and has no
+    /// statement reserved, as most sequences. One that holds some is
+    /// counted by the check until it ends (`Count::sequences_holding`).
+    held: Option<Box<SequenceHeld>>,
     /// How many calls were typed and members leaned on, not bound, where
     /// it was opened: a driver's mark moves into it only those since
     /// (`held_by_sequence`). The attempt it was opened in is the one its
     /// `InAttempt` holds.
     opened_at: (u32, u32),
+}
+
+/// What a sequence gives where it ends: what the calls bound in front of
+/// its statements hold, which the rules join where they bind each
+/// (`bind_in_front`, `held_by_sequence`), and each statement reserved in
+/// it (`Check::reserve`), whose part gives its verdict once walked
+/// (`Check::settle_reserved`). The sequence reads that verdict where it
+/// ends, or leans on the statement where its part is not walked yet, so
+/// what a walk taken up typed is held by the rules alone, whoever drops
+/// what the walk answered.
+#[derive(Debug, Default)]
+struct SequenceHeld {
+    holds: luminus_count::log::Holds,
+    reserved: Vec<Unknown>,
 }
 
 /// What a statement of a sequence leaves open to the end of the sequence.
@@ -200,8 +212,8 @@ pub enum Opened {
 
 impl InAttempt<Sequence> {
     /// Says that the sequence holds what a walk taken up typed in a
-    /// statement reserved in it (`Check::settle_reserved`), settled after
-    /// the statement it stood in ended. A sequence of an attempt given up
+    /// statement reserved in it (`Check::settle_reserved`): what it holds
+    /// already where it ends (`SequenceHeld`). A sequence of an attempt given up
     /// holds nothing more: every rule that reads it refuses it.
     pub fn holds_walk(&mut self, check: &mut Typing<'_>, gave: &luminus_count::log::WalkGave) {
         if let Ok(sequence) = self.open(check) {
@@ -234,14 +246,22 @@ impl Sequence {
         if verdict == luminus_work::entries::Verdict::Term {
             return;
         }
-        let holds = match &mut self.holds {
-            Some(holds) => holds,
-            None => {
-                check.sequence_holds(true);
-                self.holds.insert(Box::default())
-            }
-        };
-        holds.join(verdict, members);
+        self.held(check).holds.join(verdict, members);
+    }
+
+    /// Keeps a statement reserved in the sequence (`Check::reserve`),
+    /// whose verdict it reads where it ends (`SequenceHeld`). O(1).
+    pub fn reserves(&mut self, check: &mut Typing<'_>, reserved: Unknown) {
+        self.held(check).reserved.push(reserved);
+    }
+
+    /// What the sequence gives where it ends, made where it first holds
+    /// something, and counted by the check from then on. O(1).
+    fn held(&mut self, check: &mut Typing<'_>) -> &mut SequenceHeld {
+        if self.held.is_none() {
+            check.sequence_holds(true);
+        }
+        self.held.get_or_insert_with(Box::default)
     }
 
     /// The environment of the names bound so far.
@@ -1152,7 +1172,7 @@ impl<'s> Typing<'s> {
             written: Statements::default(),
             opened: Vec::new(),
             depth: self.work().depth(),
-            holds: None,
+            held: None,
             opened_at: {
                 let raised = self.raised();
                 (raised.new, raised.undecided)
@@ -1469,12 +1489,27 @@ impl<'s> Typing<'s> {
         sequence: InAttempt<Sequence>,
         result: Typed,
     ) -> Rule<Next<SequenceEnds>> {
-        let sequence = sequence.taken(self)?;
+        let mut sequence = sequence.taken(self)?;
         // A part bound in front was counted as bound for the statement it
         // stood in; the sequence, as a part of what holds it, gives what
         // those parts hold.
-        if let Some(holds) = &sequence.holds {
-            self.gives(holds);
+        if let Some(held) = sequence.held.take() {
+            let SequenceHeld {
+                mut holds,
+                reserved,
+            } = *held;
+            // A statement reserved holds what its part gave, or leans on
+            // the statement where its part is not walked yet.
+            for unknown in reserved {
+                match self.entries().verdicts.get(&unknown) {
+                    Some((verdict, members)) => holds.join(*verdict, members),
+                    None => holds.join(
+                        Verdict::Undecided,
+                        &[luminus_work::entries::Leaned::Reserved(unknown)],
+                    ),
+                }
+            }
+            self.gives(&holds);
             self.sequence_holds(false);
         }
         let ends = SequenceEnds {

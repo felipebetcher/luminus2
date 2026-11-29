@@ -740,8 +740,10 @@ impl<'s> Writing<'s> {
         });
         let name = name.map(|name| self.work_mut().builder.name(name));
         self.named_in(sequence, name);
-        // The value of the name, until the part decides what it is.
+        // The value of the name, until the part decides what it is, which
+        // the sequence reads where it ends.
         let (value, term) = self.unknown_here(type_)?;
+        sequence.reserves(self, value);
         let environment = self.work().environment_now();
         let read = self.evaluate(term, environment)?;
         self.state_mut().values().set_value(local, Some(read));
