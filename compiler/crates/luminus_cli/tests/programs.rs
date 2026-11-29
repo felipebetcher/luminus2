@@ -229,7 +229,7 @@ fn main() -> ExitCode {
     let mut passed = broken == 0;
     let checked = programs
         .iter()
-        .filter(|(name, _)| !name.starts_with("syntax/"))
+        .filter(|(name, _)| !name.starts_with("syntax/") && !runner::beside(name))
         .count();
     if run.nets.programs {
         let mut count = 0;
@@ -276,7 +276,11 @@ fn read(name: &str, path: &Path, run: &Run, first: &mut First) -> Result<(), Str
     if run.nets.programs {
         first.failed = written(&program, &checked, run.tunings)?;
     }
-    if run.nets.meetings {
+    // The library and the examples are checked by the net of programs
+    // alone: a rewrite checks its whole program again at each place, and
+    // a file of the library is a module that many programs of `tests/`
+    // write for one feature each.
+    if run.nets.meetings && !runner::beside(name) {
         first.met = Some(meetings::Original::read(
             name,
             path,

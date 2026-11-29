@@ -170,6 +170,87 @@ what the compiler says, and where the defect is judged to be. Run one with
   not of the type of its binder": `Array(Byte, 8)` against
   `List(Content(Byte))`).
 
+## The library and the examples, checked whole
+
+Every file of `library/` and `examples/` is a program of the suite
+(`tests/CLAUDE.md`, The library and the examples), named by its folder,
+`library/mutex.lus`; an example is built. Of 49, 31 fail: 127 errors
+stand in their own files, 33 in 20 examples and 94 in 11 files of the
+library. A program also says the errors of a module it reaches: the 20
+of `logical.lus` at `arc`, `mutex`, `arc_shared`, `mutex_counter` and
+`slots`, and those of `rounding.lus` at `error`. Each class below
+names its errors by file and line; "at a read" marks a judgment made
+from the error and its line alone.
+
+**The file says what the text does not allow.**
+
+- `system.lus` 548, 765, 1383, 1469, 1567, LUS2059: an entry with no
+  name where the callee runs (syntax.md, Application); `--fix` writes it.
+- `rounding.lus` 3737, 5057, LUS2024: `.NonNegative` is of `Integer`,
+  written at a `Natural`.
+- `logical.lus` 225, 226, 266 (2), 1239, 1405, 1411, 1417, 1423, 1429,
+  1435, 1441, 1468, 1478, 1489, 1499, 1510, 1521, 1533, 1899, LUS4028:
+  a lambda captures a binder whose type is applied to a type variable,
+  `Law(S)`, which `Capturable(S)` must answer (syntax.md, Functions); the
+  file takes none.
+- `arc_shared.lus` 79 and `mutex_counter.lus` 93, LUS2001 (`ThreadId`,
+  found `Signal`), and `halves.lus` 93 (`List(Event)`, found `Signal`):
+  `threads.start` and `spawn` called with the entries of an older
+  signature, at a read.
+- `system.lus` 1677, 1715, LUS2001: a result `Effects(done)` of a body
+  that does effects, at a read.
+
+**The checker.**
+
+- LUS4008 where a token at an address of a cell of another type stands
+  in scope (the two "are not of one type, and no equation of them can be
+  stated"): `binary_search.lus` 174, `bits.lus` 174, `exposed.lus` 35,
+  `lend.lus` 29, `table.lus` 76, `widths.lus` 92, `words.lus` 32 (each
+  a `puts` beside a local with an address or bytes of one), `arc.lus`
+  906, 939. Two roots of other types are told apart by nothing
+  (`luminus_checker_asking`, `addresses.rs`): one class.
+- LUS9003, faults: `arc.lus` 414, `linked_list.lus` 498, 643 (a read of
+  what is not known yet, item 3's class); `array_list.lus` 671,
+  `stream.lus` 137, `lanes.lus` 260 (`Malformed`); `array_list.lus`
+  797, `table.lus` 38 (an argument not of its binder's type; `table` is
+  `[e; n]` at an array, the class of `[.Uninitialized; n]`);
+  `system.lus` 479, 1540 (an unknown given a value it may not hold);
+  `error.lus` 83 (a certificate that does not refute what it reads).
+- LUS4018 at a lambda of no binder that fills an invariant's content
+  (`flag.lus` 74, `mutex.lus` 161, `arc.lus` 667), and LUS2002, "a move
+  the checker cannot write here" (`flag.lus` 156, `halves.lus` 81,
+  `slots.lus` 406, `arc.lus` 766, `mutex.lus` 246): the two classes of
+  `examples/flag.lus` below.
+- LUS4001, a field of a call opened in a pattern, "used by one branch and
+  not another" or left on a path: `files.lus` 37, 38, `system.lus` 662,
+  666, 838, 840, 1319, 1368, `mutex.lus` 497, `arc.lus` 723, 1090,
+  `linked_list.lus` 420, at a read.
+- LUS4001, an erased value used where a value must exist: `arc.lus` 796,
+  1094, 1103, 1126, at a read.
+- LUS9004, the token `may` is not searched: `system.lus` 520, 1732, 1747.
+- `static` not built (item 7): `counter.lus` 20 (LUS2029), 29 (LUS2040),
+  33 (LUS4018). `main` given no `Device` (item 2): `register.lus` 25.
+  `lock` spins `unbounded` (item 5): `mutex_counter.lus` 61.
+- Not read further: `array_list.lus` 160, 431, 599 (LUS2011 at an index
+  of an array), 484 (LUS4018); `table.lus` 43, `heap.lus` 15 (LUS2029, a
+  constant stuck at a call); `table.lus` 48, 60, `tagged.lus` 41
+  (LUS4005); `linked_list.lus` 236 (LUS4023), 254 (LUS4028), 340, 391
+  (LUS2002), 608 (LUS4020); `stream.lus` 38, 98, 202, 265, 317 (LUS2002
+  `thread`), 103, 109, 322 (LUS2024 at a `Stream` record), 344, 404
+  (LUS2011 `Open`); `system.lus` 437 (LUS2001, `Type` and `ghost Type`);
+  `chain.lus` 162 (LUS2008 of a binder with no name);
+  `arc_shared.lus` 37 (LUS2001 of an `Access`).
+
+**A budget passed, LUS9002.** `rounding.lus` 497, 2368, 2478, 4492, 6143,
+6202, 6261, 6321; `system.lus` 360 (and so `stream.lus`, which reaches
+it); `floating.lus` 180; `lanes.lus` 124, 278. Each runs out the default
+budget, about a minute of checking, so `rounding.lus` alone takes five:
+the count is the finding, its cause not read.
+
+**A proof not found.** `arc.lus` 1253 and `memory.lus` 2330 (LUS3001),
+`bytes.lus` 2344 (LUS3002), `logical.lus` 2158 (LUS2001): the search or
+the file's proof, not read.
+
 ## The library, and what stays unverified
 
 The library now says what the text says: `threads.lus` has `Level`,

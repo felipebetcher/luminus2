@@ -533,7 +533,9 @@ fn blocks_check() {
 #[test]
 fn sections_have_refusals() {
     let language = Language::read();
-    let all = programs(&[]);
+    // The files of the library and the examples are written for no rule.
+    let mut all = programs(&[]);
+    all.retain(|(name, _)| !runner::beside(name));
     let outcomes = in_parallel(&all, available_threads(), |(name, path)| {
         Program::new(name, path).and_then(|program| reported(&program))
     });
