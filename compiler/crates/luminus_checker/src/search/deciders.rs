@@ -82,7 +82,8 @@ use luminus_rules::{
 
 use crate::asking::unify::{Fact, Own, in_own_scope};
 use crate::report::blame::blame;
-use crate::state::checker::{Checker, Stop, Stopping, node as at_node};
+use crate::search::layer::Searching;
+use crate::state::checker::{Stop, Stopping, node as at_node};
 use crate::state::layer::Layer;
 use luminus_names::names::At;
 use luminus_names::role_table::Role;
@@ -269,7 +270,7 @@ pub(crate) enum Said {
 
 impl Said {
     /// The message, and the values it fails under as a clause.
-    fn made(self, check: &mut Checker<'_>) -> (Message, String) {
+    fn made(self, check: &mut Searching<'_>) -> (Message, String) {
         match self {
             Said::Made(message, values) => (message, values),
             Said::Counterexample(counterexample) => counterexample.made(check),
@@ -282,7 +283,7 @@ impl Said {
 impl Refutation {
     /// The values under which it fails, as a clause of a message, and
     /// nothing of the rest of its message.
-    pub(crate) fn values(&self, check: &mut Checker<'_>) -> String {
+    pub(crate) fn values(&self, check: &mut Searching<'_>) -> String {
         match &self.said {
             Said::Made(_, values) => values.clone(),
             Said::Counterexample(counterexample) => counterexample.values(check),
@@ -291,7 +292,7 @@ impl Refutation {
     }
 
     /// Its message made where the walk stands (`Said`).
-    fn made(self, check: &mut Checker<'_>) -> Self {
+    fn made(self, check: &mut Searching<'_>) -> Self {
         let (message, values) = self.said.made(check);
         Self {
             said: Said::Made(message, values),
@@ -304,7 +305,7 @@ impl Refutation {
     /// what it read and the splits it named stay.
     pub(crate) fn said(
         self,
-        check: &mut Checker<'_>,
+        check: &mut Searching<'_>,
         said: impl FnOnce(Message, String) -> (Message, String),
     ) -> Self {
         let (message, values) = self.said.made(check);
@@ -372,7 +373,7 @@ pub(crate) enum Unproved {
 
 impl Answer {
     /// What of the answer leaves an attempt given up (`Unproved`).
-    pub(crate) fn unproved(self, check: &mut Checker<'_>) -> Unproved {
+    pub(crate) fn unproved(self, check: &mut Searching<'_>) -> Unproved {
         match self {
             Answer::Proved(_) | Answer::NotMine => Unproved::NotMine,
             Answer::Waits(on) => Unproved::Waits(on),
@@ -383,7 +384,7 @@ impl Answer {
     /// The answer with the message of a refutation made where the walk
     /// stands: before a probe it was found under is taken back, where
     /// the values it names print otherwise (`Said`).
-    pub(crate) fn said_here(self, check: &mut Checker<'_>) -> Self {
+    pub(crate) fn said_here(self, check: &mut Searching<'_>) -> Self {
         match self {
             Answer::Fails(Failure::Refuted(refutation)) => {
                 Answer::Fails(Failure::Refuted(refutation.made(check)))
@@ -401,7 +402,7 @@ impl Answer {
     /// again, which how a term unfolds may change: the driver says the
     /// head's failure, and the split answers nothing of its own, so
     /// nothing of what the branch says is made.
-    pub(crate) fn of_branch(self, check: &mut Checker<'_>) -> Self {
+    pub(crate) fn of_branch(self, check: &mut Searching<'_>) -> Self {
         match self {
             Answer::Fails(Failure::Refuted(refutation)) if refutation.read.is_empty() => {
                 Answer::Fails(Failure::Refuted(refutation.made(check)))
@@ -425,7 +426,7 @@ impl From<Unproved> for Answer {
 impl Failure {
     /// What the failure says, out of an attempt given up (`GivenUp`),
     /// its message made before the attempt is.
-    pub(crate) fn given_up(self, check: &mut Checker<'_>) -> GivenUp {
+    pub(crate) fn given_up(self, check: &mut Searching<'_>) -> GivenUp {
         match self {
             Self::Refuted(Refutation {
                 code,
@@ -522,7 +523,7 @@ pub(crate) enum Split {
 type Given = Rc<[(Value, Value)]>;
 
 /// A decider: a goal to its answer.
-pub(crate) type Decider = fn(&mut Checker<'_>, &Goal<'_>) -> Stopping<Answer>;
+pub(crate) type Decider = fn(&mut Searching<'_>, &Goal<'_>) -> Stopping<Answer>;
 
 /// The deciders by the role of the head of their goal.
 const TABLE: &[(Role, Decider)] = &[
@@ -598,7 +599,7 @@ impl Goal<'_> {
     /// no hole of its own.
     pub(crate) fn part(
         &self,
-        check: &mut Checker<'_>,
+        check: &mut Searching<'_>,
         type_: Value,
         more: &[(Value, Value)],
     ) -> Stopping<Answer> {
@@ -611,7 +612,7 @@ impl Goal<'_> {
     /// builds may hold, or what was answered where it is not proved.
     pub(crate) fn named_part(
         &self,
-        check: &mut Checker<'_>,
+        check: &mut Searching<'_>,
         type_: Value,
         more: &[(Value, Value)],
         steps: &mut Vec<ProofStep>,
@@ -635,7 +636,7 @@ impl Goal<'_> {
     /// its atoms are found by cases already.
     pub(crate) fn part_bounded(
         &self,
-        check: &mut Checker<'_>,
+        check: &mut Searching<'_>,
         type_: Value,
         more: &[(Value, Value)],
         bounded: bool,
@@ -679,7 +680,7 @@ impl Goal<'_> {
     /// of the binders whose body is the result's proof.
     fn under_binders(
         &self,
-        check: &mut Checker<'_>,
+        check: &mut Searching<'_>,
         type_: Value,
         mut within: Within,
     ) -> Stopping<Answer> {
@@ -757,7 +758,7 @@ impl Goal<'_> {
 
     /// The hypotheses of the scope, or those a hole that waited kept,
     /// with none set aside: what a hole that waits keeps.
-    fn scope(&self, check: &mut Checker<'_>) -> Stopping<Vec<(Value, Value)>> {
+    fn scope(&self, check: &mut Searching<'_>) -> Stopping<Vec<(Value, Value)>> {
         if let Some(within) = &self.within {
             return Ok(within.hypotheses.clone());
         }
@@ -785,7 +786,7 @@ impl Goal<'_> {
 
     /// Every hypothesis of the goal, each its proof and its type: those
     /// of the scope, outermost first, then the binders opened.
-    pub(crate) fn hypotheses(&self, check: &mut Checker<'_>) -> Stopping<Vec<(Value, Value)>> {
+    pub(crate) fn hypotheses(&self, check: &mut Searching<'_>) -> Stopping<Vec<(Value, Value)>> {
         let mut found = self.scope(check)?;
         found.extend(
             self.parameters()
@@ -797,7 +798,10 @@ impl Goal<'_> {
     /// The facts of function type, innermost first (`asking/unify.rs`,
     /// `function_facts`): those the goal holds where it is a branch or a
     /// part, else the binders opened, then those of the scope.
-    pub(crate) fn function_facts(&self, check: &mut Checker<'_>) -> Stopping<Vec<(Value, Value)>> {
+    pub(crate) fn function_facts(
+        &self,
+        check: &mut Searching<'_>,
+    ) -> Stopping<Vec<(Value, Value)>> {
         let mut found = Vec::new();
         if let Some(within) = &self.within {
             for &(proof, type_) in within.hypotheses.iter().rev() {
@@ -828,7 +832,7 @@ impl Goal<'_> {
     /// the binders opened, then those of the scope.
     pub(crate) fn facts_of_head(
         &self,
-        check: &mut Checker<'_>,
+        check: &mut Searching<'_>,
         head: (usize, u32),
     ) -> Stopping<Vec<Fact>> {
         let mut found = Vec::new();
@@ -861,12 +865,11 @@ impl Goal<'_> {
 /// asked the outermost goal (`run`) and no one else makes: every goal is
 /// asked inside it, so whoever holds a goal spends them.
 pub(crate) fn budget<'c>(
-    check: &'c mut Checker<'_>,
+    check: &'c mut Searching<'_>,
     _: &Goal<'_>,
-) -> Stopping<&'c mut crate::state::checker::Searching> {
+) -> Stopping<&'c mut crate::search::layer::QuestionBudget> {
     check
-        .state
-        .searching
+        .question_budget
         .as_mut()
         .ok_or_else(|| luminus_rules::Wrong::Malformed.into())
 }
@@ -910,7 +913,7 @@ pub(crate) enum Decision {
 /// type `goal`. A failure is reported where `when` says so. Asked by the
 /// driver of stages alone (`ByStages`).
 pub(crate) fn decide(
-    check: &mut Checker<'_>,
+    check: &mut Searching<'_>,
     _: &crate::tokens::stages::ByStages,
     own: &Own,
     goal: Value,
@@ -918,7 +921,6 @@ pub(crate) fn decide(
     when: When,
 ) -> Stopping<Decision> {
     let given = check
-        .state
         .logs
         .kept_decisions
         .get(&own.unknown())
@@ -970,11 +972,11 @@ pub(crate) enum Unanswered<R> {
 /// It reads the hypotheses where the walk stands, so a decider never asks
 /// it: inside one a question is a part of its goal (`Goal::part`).
 pub(crate) fn hole_quietly(
-    check: &mut Checker<'_>,
+    check: &mut Searching<'_>,
     goal: Value,
     at: At,
 ) -> Stopping<(Quietly<(), Refutation>, Unknown, luminus_rules::Typed)> {
-    if check.state.searching.is_some() {
+    if check.question_budget.is_some() {
         return Err(luminus_rules::Wrong::Malformed.into());
     }
     let expected = check.as_type(goal)?;
@@ -1007,16 +1009,16 @@ pub(crate) fn hole_quietly(
 /// it is not proved; of a refutation, what `kept` takes of it leaves, made
 /// before (`Said`).
 pub(crate) fn quietly<R: crate::state::checker::Leaves>(
-    check: &mut Checker<'_>,
+    check: &mut Searching<'_>,
     goal: Value,
     at: Option<At>,
     given: Option<&[(Value, Value)]>,
-    kept: fn(&mut Checker<'_>, Refutation) -> R,
+    kept: fn(&mut Searching<'_>, Refutation) -> R,
 ) -> Stopping<Quietly<Value, R>> {
     // A goal with no hypotheses given reads those where the walk stands,
     // so a decider never asks one: inside one a question is a part of its
     // goal (`Goal::part`).
-    if given.is_none() && check.state.searching.is_some() {
+    if given.is_none() && check.question_budget.is_some() {
         return Err(luminus_rules::Wrong::Malformed.into());
     }
     // An unknown the attempt makes is gone once it is given up: what
@@ -1079,7 +1081,7 @@ pub(crate) fn quietly<R: crate::state::checker::Leaves>(
 /// stands: a body left empty where a value is expected
 /// (`language/syntax.md`, A branch that contradicts). Whether it is.
 pub(crate) fn contradicted(
-    check: &mut Checker<'_>,
+    check: &mut Searching<'_>,
     hole: Unknown,
     goal: Value,
     at: At,
@@ -1108,7 +1110,7 @@ pub(crate) fn contradicted(
 /// Asks the goal, writes its proof, and keeps a wait or reports a failure
 /// as `when` says.
 fn run(
-    check: &mut Checker<'_>,
+    check: &mut Searching<'_>,
     own: &Own,
     whole: Value,
     at: At,
@@ -1124,26 +1126,26 @@ fn run(
 /// where none is: what a search may spend is one budget for the
 /// outermost goal and every goal asked while it is. The one maker of
 /// the budget (`budget`).
-fn searching<'s, L: crate::state::layer::Layer<'s>, T>(
+fn searching<'s, L: crate::search::layer::ReachesSearching<'s>, T>(
     check: &mut L,
     ask: impl FnOnce(&mut L) -> T,
 ) -> T {
-    let outer = check.checker().state.searching;
+    let outer = check.searching().question_budget;
     if outer.is_none() {
-        let limits = check.checker().limits();
-        check.checker().state.searching = Some(crate::state::checker::Searching {
+        let limits = check.searching().limits();
+        check.searching().question_budget = Some(crate::search::layer::QuestionBudget {
             splits: limits.splits,
             operations: limits.operations,
         });
     }
     let asked = ask(check);
-    check.checker().state.searching = outer;
+    check.searching().question_budget = outer;
     asked
 }
 
 /// `run`, within the budget of cases it set.
 fn asked_and_written(
-    check: &mut Checker<'_>,
+    check: &mut Searching<'_>,
     own: &Own,
     whole: Value,
     at: At,
@@ -1222,7 +1224,7 @@ pub(crate) struct Asked {
 /// (`language/proofs.md`, Contradiction); and then cases (`search/cases.rs`).
 /// A branch of a proof by cases asks its goal here again.
 pub(crate) fn proved(
-    check: &mut Checker<'_>,
+    check: &mut Searching<'_>,
     goal: &Goal<'_>,
     decider: Option<(Role, Decider)>,
     when: When,
@@ -1247,7 +1249,7 @@ pub(crate) fn proved(
 /// was read since waits on an unknown not solved yet is no answer yet, so
 /// it is not split by cases, and `proved` makes it the wait.
 fn proved_from(
-    check: &mut Checker<'_>,
+    check: &mut Searching<'_>,
     goal: &Goal<'_>,
     decider: Option<(Role, Decider)>,
     when: When,
@@ -1255,7 +1257,7 @@ fn proved_from(
 ) -> Stopping<Asked> {
     let answer = asked(check, goal, decider)?;
     // The closure in work asks the arithmetic alone.
-    let further = !check.state.closing
+    let further = !check.closing
         && match answer {
             Answer::Fails(_) => true,
             Answer::NotMine | Answer::Waits(_) => when == When::Last,
@@ -1320,14 +1322,14 @@ fn proved_from(
 /// computes further under what the branch learned. A function type is
 /// no goal there. The goal is asked to be a type (`Check::as_type`).
 pub(crate) fn at_head(
-    check: &mut Checker<'_>,
+    check: &mut Searching<'_>,
     type_: Value,
 ) -> Stopping<(Expected, Option<Played>)> {
     let (goal, decider) = head_of_goal(check, type_)?;
     Ok((check.as_type(goal)?, decider))
 }
 
-fn head_of_goal(check: &mut Checker<'_>, type_: Value) -> Stopping<(Value, Option<Played>)> {
+fn head_of_goal(check: &mut Searching<'_>, type_: Value) -> Stopping<(Value, Option<Played>)> {
     let read = check.goal_head(type_, &mut |_, _| Ok::<_, Stop>(None), &mut played_at)?;
     Ok(match read {
         GoalHead::Stopped(decider, forced) => (forced, Some(decider)),
@@ -1337,7 +1339,7 @@ fn head_of_goal(check: &mut Checker<'_>, type_: Value) -> Stopping<(Value, Optio
 
 /// The contradiction asked of a goal: where the hypotheses prove `Empty`,
 /// the `match` with no branch on that proof, at the goal.
-fn by_contradiction(check: &mut Checker<'_>, goal: &Goal<'_>) -> Stopping<Option<Proof>> {
+fn by_contradiction(check: &mut Searching<'_>, goal: &Goal<'_>) -> Stopping<Option<Proof>> {
     // Asked of a goal of another form, a refutation splits no case: a
     // proof by cases is the driver's, once (`search/cases.rs`).
     let Answer::Proved(proof) = refuted(check, goal)? else {
@@ -1364,7 +1366,7 @@ enum Opened<'g> {
 /// role with a decider is met. Where none is, the goal is the result of
 /// the last function type opened, and no decider is named.
 fn opened<'g>(
-    check: &mut Checker<'_>,
+    check: &mut Searching<'_>,
     own: &'g Own,
     whole: Value,
     at: At,
@@ -1433,7 +1435,10 @@ pub(crate) const DECIDED: [Role; TABLE.len()] = {
 
 /// The role and decider of a head a goal is read to: a member, or a call
 /// of a definition, that plays a role with a decider.
-pub(crate) fn played_at(check: &mut Checker<'_>, head: Value) -> Stopping<Option<(Role, Decider)>> {
+pub(crate) fn played_at(
+    check: &mut Searching<'_>,
+    head: Value,
+) -> Stopping<Option<(Role, Decider)>> {
     Ok(crate::asking::unify::role_at(check, head, &DECIDED)?
         .and_then(|role| TABLE.iter().find(|(of, _)| *of == role).copied()))
 }
@@ -1441,7 +1446,7 @@ pub(crate) fn played_at(check: &mut Checker<'_>, head: Value) -> Stopping<Option
 /// The answer of the decider of the head, or where there is none, of the
 /// arithmetic, then of one constructor, then of a disjunction.
 fn asked(
-    check: &mut Checker<'_>,
+    check: &mut Searching<'_>,
     goal: &Goal<'_>,
     decider: Option<(Role, Decider)>,
 ) -> Stopping<Answer> {
@@ -1486,7 +1491,7 @@ fn asked(
 /// two types is a part of the goal too, which decided equality proves of
 /// the equations of the indices, and the constructor is cast along it.
 /// What deciding a field did is given up where a field is not proved.
-fn one_constructor(check: &mut Checker<'_>, goal: &Goal<'_>) -> Stopping<Answer> {
+fn one_constructor(check: &mut Searching<'_>, goal: &Goal<'_>) -> Stopping<Answer> {
     let type_ = goal.type_();
     let former = match crate::asking::shapes::called(
         check,
@@ -1533,7 +1538,7 @@ fn one_constructor(check: &mut Checker<'_>, goal: &Goal<'_>) -> Stopping<Answer>
 /// proof, or what a part answered.
 #[allow(clippy::type_complexity)]
 fn one_constructor_built<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Searching<'s>,
     goal: &Goal<'_>,
     type_: Value,
     former: Option<(
@@ -1657,13 +1662,13 @@ fn one_constructor_built<'s>(
 /// constructor of which can be built, refuted by the `match` on it; then
 /// the arithmetic, and the closure of the equations and differences in
 /// scope.
-fn contradiction(check: &mut Checker<'_>, goal: &Goal<'_>) -> Stopping<Answer> {
+fn contradiction(check: &mut Searching<'_>, goal: &Goal<'_>) -> Stopping<Answer> {
     refuted(check, goal)
 }
 
 /// A proof of `Empty` from the hypotheses of a goal, as `contradiction`
 /// says.
-fn refuted(check: &mut Checker<'_>, goal: &Goal<'_>) -> Stopping<Answer> {
+fn refuted(check: &mut Searching<'_>, goal: &Goal<'_>) -> Stopping<Answer> {
     let Some(empty) = crate::search::equality::empty_type(check)? else {
         return Ok(Answer::NotMine);
     };
@@ -1683,7 +1688,7 @@ fn refuted(check: &mut Checker<'_>, goal: &Goal<'_>) -> Stopping<Answer> {
         within: goal.within.clone(),
     };
     let arithmetic = crate::search::decided::arithmetic(check, &at_empty)?;
-    if matches!(arithmetic, Answer::Proved(_)) || check.state.closing {
+    if matches!(arithmetic, Answer::Proved(_)) || check.closing {
         return Ok(arithmetic);
     }
     Ok(first_failure(
@@ -1728,7 +1733,7 @@ enum Written {
 /// one that names a value which may come to hold it waits on what it
 /// holds, where `when` waits. O(the proof).
 fn written(
-    check: &mut Checker<'_>,
+    check: &mut Searching<'_>,
     goal: &Goal<'_>,
     proof: &Proof,
     when: When,
@@ -1840,7 +1845,7 @@ pub(crate) struct Kept {
 /// hypotheses of its scope where it waited first; the driver of stages
 /// keeps the wait (`tokens/stages.rs`, `stages`).
 fn waits(
-    check: &mut Checker<'_>,
+    check: &mut Searching<'_>,
     own: &Own,
     when: When,
     scope: Option<&[(Value, Value)]>,
@@ -1851,7 +1856,6 @@ fn waits(
         && let Some(scope) = scope
     {
         check
-            .state
             .logs
             .kept_decisions
             .insert_absent(own.unknown(), || Kept {
@@ -1867,7 +1871,7 @@ fn waits(
 /// (`language/values.md`, Computing): LUS2029 and not the code of the
 /// hole.
 fn reported(
-    check: &mut Checker<'_>,
+    check: &mut Searching<'_>,
     hole: Unknown,
     at: At,
     failure: Failure,
@@ -1899,7 +1903,7 @@ fn reported(
             | Code::EqualityHoleFails
     );
     // A hole a part left to the stages says the part's error.
-    match check.state.logs.hole_fails.get(&hole).cloned() {
+    match check.logs.hole_fails.get(&hole).cloned() {
         Some(Failing::Cast(found, expected)) => {
             return crate::report::printer::mismatch(
                 check,
@@ -1970,7 +1974,7 @@ enum Danger {
 }
 
 /// What a proof is to a hole. O(the proof).
-fn danger(check: &mut Checker<'_>, proof: Value, hole: Unknown) -> Stopping<Danger> {
+fn danger(check: &mut Searching<'_>, proof: Value, hole: Unknown) -> Stopping<Danger> {
     let held = check.unknowns_held(proof)?;
     if held.contains(&hole) {
         return Ok(Danger::Holds);
@@ -1984,7 +1988,7 @@ fn danger(check: &mut Checker<'_>, proof: Value, hole: Unknown) -> Stopping<Dang
 }
 
 /// The sign and the words of a number as written.
-pub(crate) fn read(check: &Checker<'_>, token: Token) -> (bool, Vec<u32>) {
+pub(crate) fn read(check: &Searching<'_>, token: Token) -> (bool, Vec<u32>) {
     luminus_syntax::number_value(check.state.statement.token_text(token))
 }
 
@@ -1992,7 +1996,7 @@ pub(crate) fn read(check: &Checker<'_>, token: Token) -> (bool, Vec<u32>) {
 /// At a type of a closed sign and width the message names the type and
 /// its range; at another it is what the hole read, `failed`.
 pub(crate) fn does_not_fit(
-    check: &mut Checker<'_>,
+    check: &mut Searching<'_>,
     node: Node,
     token: Token,
     type_: Value,

@@ -21,7 +21,7 @@ use std::hash::Hash;
 
 use luminus_diagnostics::Diagnostic;
 use luminus_rules::Local;
-use luminus_rules::terms::{Member, Unknown};
+use luminus_rules::terms::Member;
 
 use luminus_names::names::Place;
 use luminus_structures::{TrailMark, TrailedMap};
@@ -193,12 +193,6 @@ logs! {
     /// was bound for, which a message names it by (`tokens/in_front.rs`,
     /// `bound_local`).
     as_written: TrailedMap<Local, String>,
-    /// Each decided hole that waits, with the hypotheses of its scope it
-    /// is decided again from (`search/deciders.rs`, `Kept`).
-    kept_decisions: TrailedMap<Unknown, crate::search::deciders::Kept>,
-    /// The holes a part left to the stages that say the part's own error
-    /// where they fail (`search/deciders.rs`, `Failing`).
-    hole_fails: TrailedMap<Unknown, crate::search::deciders::Failing>,
     /// The erased and `tracked` fields a start gave a value, by the shell
     /// of the start:
     /// each field's number and the local with no name that holds its

@@ -217,6 +217,10 @@ layer, lowest first; a module calls only modules of its folder and of the folder
   of a finished term with the facts of the scope as data, and each premise of an
   instance that is no judgment it hands back searched, in its order, as a
   part of the goal (`Goal::named_part`).
+- `layer`: this layer (`Searching`): the budget of the question in
+  work (`QuestionBudget`), the calls whose conditions are decided,
+  whether the closure is asking the arithmetic, and the holes that wait
+  with what decides them again or says their error (`fails_saying`).
 - `token_facts`: what the checker knows of the tokens it holds, the five
   facts of `memory.lus`, each a look the checker writes where a decided
   procedure reads a term an access holds, found by one lookup in the

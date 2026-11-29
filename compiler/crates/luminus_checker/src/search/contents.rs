@@ -45,13 +45,14 @@ use luminus_diagnostics::{Code, Message};
 
 use crate::asking::library::library_value;
 use crate::search::deciders::{Answer, Failure, Goal, Proof};
-use crate::state::checker::{Checker, Stopping};
+use crate::search::layer::Searching;
+use crate::state::checker::Stopping;
 use luminus_names::role_table::Role;
 
 /// The decider of `Full(content)` (`search/deciders.rs`): a content
 /// `.Initialized(v)` is the constructor of `Full` at `v` with `Filled(v)`
 /// a part. Any other content is the rules' (`Gives`).
-pub(crate) fn full(check: &mut Checker<'_>, goal: &Goal<'_>) -> Stopping<Answer> {
+pub(crate) fn full(check: &mut Searching<'_>, goal: &Goal<'_>) -> Stopping<Answer> {
     let Some((full_block, full)) = check.state.role(Role::Full) else {
         return Ok(Answer::NotMine);
     };
@@ -109,7 +110,7 @@ pub(crate) fn full(check: &mut Checker<'_>, goal: &Goal<'_>) -> Stopping<Answer>
 /// The decider of `Filled(value)` (`search/deciders.rs`): a fact, `Solid` of the
 /// type, a type that holds no array, the cells of an array, a value in
 /// hand.
-pub(crate) fn filled_goal(check: &mut Checker<'_>, goal: &Goal<'_>) -> Stopping<Answer> {
+pub(crate) fn filled_goal(check: &mut Searching<'_>, goal: &Goal<'_>) -> Stopping<Answer> {
     let Some(read) = crate::asking::library::library_call(
         check,
         crate::asking::shapes::Stands::AsItStands,
@@ -172,7 +173,7 @@ pub(crate) fn filled_goal(check: &mut Checker<'_>, goal: &Goal<'_>) -> Stopping<
 
 /// The decider of `FilledCells(cells)` (`search/deciders.rs`): a fact, the cells
 /// of an array in hand, a list written out.
-pub(crate) fn filled_cells(check: &mut Checker<'_>, goal: &Goal<'_>) -> Stopping<Answer> {
+pub(crate) fn filled_cells(check: &mut Searching<'_>, goal: &Goal<'_>) -> Stopping<Answer> {
     let Some(read) = crate::asking::library::library_call(
         check,
         crate::asking::shapes::Stands::AsItStands,
@@ -308,7 +309,7 @@ fn not_full() -> Answer {
 /// each binder after them a part of the goal: the lemma applied, or what
 /// the first part not proved answered.
 fn by_lemma(
-    check: &mut Checker<'_>,
+    check: &mut Searching<'_>,
     goal: &Goal<'_>,
     name: Role,
     given: &[Value],
@@ -348,7 +349,7 @@ fn by_lemma(
 /// `type_` is `asked`: compared here, so that the block states the words
 /// of `rep` the rules read to see the two as one.
 fn held_value(
-    check: &mut Checker<'_>,
+    check: &mut Searching<'_>,
     type_: Value,
     value: Value,
     asked: Value,
@@ -364,7 +365,7 @@ fn held_value(
 
 /// The value of a content written `.Initialized(v)`; none for any other.
 pub(crate) fn initialized_value(
-    check: &mut Checker<'_>,
+    check: &mut Searching<'_>,
     content: Value,
 ) -> Stopping<Option<Value>> {
     let Some((content_block, content_member)) = check.state.role(Role::Content) else {
@@ -396,7 +397,7 @@ pub(crate) fn initialized_value(
 }
 
 /// The type of the cells of an `Array(T, n)`; none for any other type.
-fn array_element(check: &mut Checker<'_>, type_: Value) -> Stopping<Option<Value>> {
+fn array_element(check: &mut Searching<'_>, type_: Value) -> Stopping<Option<Value>> {
     let Some((block, array)) = check.state.role(Role::Array) else {
         return Ok(None);
     };
@@ -421,7 +422,7 @@ fn array_element(check: &mut Checker<'_>, type_: Value) -> Stopping<Option<Value
 }
 
 /// `FilledCells(cells)` of a `held`.
-fn goal_at(check: &mut Checker<'_>, held: Value, cells: Value) -> Stopping<Value> {
+fn goal_at(check: &mut Searching<'_>, held: Value, cells: Value) -> Stopping<Value> {
     library_value(check, Role::FilledCells, &[held, cells])?
         .ok_or_else(|| luminus_rules::Wrong::Malformed.into())
 }
@@ -429,7 +430,7 @@ fn goal_at(check: &mut Checker<'_>, held: Value, cells: Value) -> Stopping<Value
 /// A hypothesis of the goal whose type is `asked` as it stands, the
 /// innermost first.
 pub(crate) fn fact(
-    check: &mut Checker<'_>,
+    check: &mut Searching<'_>,
     goal: &Goal<'_>,
     asked: Value,
 ) -> Stopping<Option<Value>> {
@@ -444,7 +445,7 @@ pub(crate) fn fact(
 /// The equations that step each `length` read as an atom, one step each,
 /// skipping the atoms of `done`, which it adds them to.
 pub(crate) fn length_steps(
-    check: &mut Checker<'_>,
+    check: &mut Searching<'_>,
     reading: &Reading,
     done: &mut Vec<Value>,
 ) -> Stopping<Vec<(Value, Value)>> {
@@ -473,7 +474,7 @@ pub(crate) fn length_steps(
 
 /// The equation that steps `length(list)` of a list that is an array,
 /// `array_length`.
-fn length_step(check: &mut Checker<'_>, atom: Value) -> Stopping<Option<(Value, Value)>> {
+fn length_step(check: &mut Searching<'_>, atom: Value) -> Stopping<Option<(Value, Value)>> {
     let Some(length) = crate::asking::library::library_call(
         check,
         crate::asking::shapes::Stands::AsItStands,
@@ -500,7 +501,7 @@ fn length_step(check: &mut Checker<'_>, atom: Value) -> Stopping<Option<(Value, 
 /// and its type. Only a lemma declared before the statement in work: a
 /// lemma's own proof never steps by itself.
 pub(crate) fn lemma(
-    check: &mut Checker<'_>,
+    check: &mut Searching<'_>,
     name: Role,
     arguments: &[Value],
 ) -> Stopping<Option<(Value, Value)>> {
@@ -514,7 +515,7 @@ pub(crate) fn lemma(
 /// `.Reflexivity` as a proof of `Equal(of, one, other)`, two values that
 /// convert, as a hypothesis.
 pub(crate) fn reflexive(
-    check: &mut Checker<'_>,
+    check: &mut Searching<'_>,
     of: Value,
     one: Value,
     other: Value,

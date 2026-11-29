@@ -2350,7 +2350,7 @@ fn respected(
                 "syntax.md#application",
                 owed(),
             );
-            check.state.logs.hole_fails.insert(hole, failing);
+            check.fails_saying(hole, failing);
             return Ok(typed);
         }
         // A budget passed is no answer: the limit refuses.

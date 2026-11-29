@@ -16,6 +16,7 @@ use luminus_rules::terms::{Block, Member};
 use luminus_structures::{Trail, TrailMark, TrailedMap};
 use luminus_syntax::{Node, Statement};
 
+use crate::search::layer::Searching;
 use crate::state::checker::{Checker, Written};
 use crate::state::layer::layer;
 use crate::state::logs::Appended;
@@ -61,7 +62,7 @@ pub(crate) struct Walking<'s> {
     changes: Trail<Change>,
 }
 
-layer!(Walking, below: Tokens, Mark, [Checker]);
+layer!(Walking, below: Tokens, Mark, [Searching, Checker]);
 
 crate::state::logs::logs! {
     Logs, LogsMark;

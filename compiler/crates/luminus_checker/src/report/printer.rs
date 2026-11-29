@@ -45,9 +45,9 @@ use luminus_rules::terms::{
 };
 use luminus_rules::{Arguments, Check, Judged, Reads, Refusal, Shape, Sign, Value, Wrong};
 
-use crate::search::decisions::{HELD, Held};
+use crate::search::decisions::Held;
 use crate::state::checker::{Checker, Stop, Stopping};
-use crate::walk::operators::{Domain, FUNCTIONS};
+use crate::walk::operators::FUNCTIONS;
 use luminus_names::role_table::Role;
 use luminus_structures::Set;
 
@@ -57,30 +57,19 @@ pub(crate) trait Says<'s>: Reads<'s> + Sized {
     /// The names of the fields and the constructors of each binder of
     /// the scope a term reads a field of or takes apart (`local_names`).
     fn local_names(check: &mut Checker<'s, Self>, term: Term) -> Vec<(BinderLevel, LocalNames)>;
-
-    /// Reads the operations of numbers, which a message writes as their
-    /// operators (`walk/operators.rs`, `read_number_operations`).
-    fn read_number_operations(check: &mut Checker<'s, Self>);
 }
 
 impl<'s> Says<'s> for Check<'s> {
     fn local_names(check: &mut Checker<'s, Self>, term: Term) -> Vec<(BinderLevel, LocalNames)> {
         local_names(check, term)
     }
-
-    fn read_number_operations(check: &mut Checker<'s, Self>) {
-        crate::report::printer::read_number_operations(check);
-    }
 }
 
-/// Where a block ended no binder is open, and the operations of numbers
-/// were read as its check ended (`walk/definition.rs`, `check_block`).
+/// Where a block ended no binder is open.
 impl<'s> Says<'s> for Judged<'s> {
     fn local_names(_: &mut Checker<'s, Self>, _: Term) -> Vec<(BinderLevel, LocalNames)> {
         Vec::new()
     }
-
-    fn read_number_operations(_: &mut Checker<'s, Self>) {}
 }
 
 /// How a mention is written where the error stands.
@@ -1288,7 +1277,6 @@ pub(crate) fn printed<'s, C: Says<'s>>(check: &mut Checker<'s, C>, value: Value)
         return "_".to_owned();
     };
     let locals = C::local_names(check, term);
-    C::read_number_operations(check);
     let writer = check.writer();
     let mut spelling = Spelling::new(check);
     spelling.locals = locals;
@@ -1367,7 +1355,6 @@ pub(crate) fn mismatch<'s, C: Says<'s>>(
     for term in [found_term, expected_term].into_iter().flatten() {
         locals.extend(C::local_names(check, term));
     }
-    C::read_number_operations(check);
     let writer = check.writer();
     let mut spelling = Spelling::new(check);
     spelling.locals = locals;
@@ -1687,28 +1674,6 @@ pub(crate) fn operator_of_member(
         };
         operation.symbol()
     })
-}
-
-/// Reads the operation each instance at a number of the language holds,
-/// into the run's memo (`held`), so that the printer writes an operator
-/// for a call of one that a term of another block holds. A few lookups,
-/// once in a run.
-pub(crate) fn read_number_operations(check: &mut Checker<'_>) {
-    const DOMAINS: [Domain; 6] = [
-        Domain::Natural,
-        Domain::Integer,
-        Domain::Machine,
-        Domain::Part,
-        Domain::Rational,
-        Domain::Float,
-    ];
-    for domain in DOMAINS {
-        for (_, _, what) in HELD {
-            if let Held::Operation(_) = what {
-                let _ = domain.held(check, what);
-            }
-        }
-    }
 }
 
 /// The fields of a record type, and what each writes beside its type;

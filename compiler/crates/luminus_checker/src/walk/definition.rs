@@ -173,7 +173,7 @@ pub fn check_block<'s>(
     // The levels of the block are what its rules ask of them.
     let ranks = luminus_levels::LeastRanks::new(limits.steps);
     let mut check = Walking::new(
-        crate::tokens::layer::Tokens::new(Checker {
+        crate::tokens::layer::Tokens::new(crate::search::layer::Searching::new(Checker {
             rules: Check::new(region, limits, ranks),
             state: CheckerState::new(
                 first,
@@ -181,7 +181,7 @@ pub fn check_block<'s>(
                 admissions,
                 &crate::search::deciders::DECIDED,
             ),
-        }),
+        })),
         statements,
     );
     // The rules of the lemmas of the blocks of the file before this one,
@@ -216,7 +216,7 @@ pub fn check_block<'s>(
     crate::state::roles::rows_told(&mut check);
     // A message names a number operation by its operator once read,
     // which reads the roles of the run: read here, as the check ends.
-    crate::report::printer::read_number_operations(&mut check);
+    crate::walk::operators::read_number_operations(&mut check);
     let (
         Checker {
             rules: block_check,

@@ -159,7 +159,7 @@ fn fit_holes(check: &mut Walking<'_>, first: usize, names: &[&str], expected: Ex
             && names.contains(&name.as_str())
         {
             let unknown = entry.unknown;
-            check.state.logs.hole_fails.insert(
+            check.fails_saying(
                 unknown,
                 crate::search::deciders::Failing::Literal(expected.type_()),
             );

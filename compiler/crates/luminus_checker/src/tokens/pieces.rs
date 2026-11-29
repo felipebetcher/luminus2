@@ -454,64 +454,61 @@ fn cut_of<'s>(
 /// which names its field (`Piece::field`): so the order the rules read
 /// is made here alone, and no caller holds a list that must agree with
 /// it by place.
-pub(crate) fn mend<
-    's,
-    L: crate::state::layer::Layer<'s> + crate::state::layer::Reaches<Tokens<'s>>,
->(
+pub(crate) fn mend<'s, L: crate::tokens::layer::ReachesTokens<'s>>(
     check: &mut L,
     node: Node,
     shell: &Held,
     content: Value,
     mut piece_of: impl FnMut(&mut L, luminus_rules::Piece) -> Stopping<Held>,
 ) -> Stopping<Held> {
-    let Some([of, at, held, part, _, kept, family]) = check.checker().shell_parts(shell.type_)?
+    let Some([of, at, held, part, _, kept, family]) = check.tokens().shell_parts(shell.type_)?
     else {
         return Err(luminus_rules::Wrong::Malformed.into());
     };
-    let access = family_at(check.reach(), family, [of, at, content, part])?;
-    let whole = crate::asking::heads::is_whole(check.checker(), access, part)?;
-    let constructor = match crate::asking::heads::kept_constructor(check.checker(), kept)? {
+    let access = family_at(check.tokens(), family, [of, at, content, part])?;
+    let whole = crate::asking::heads::is_whole(check.tokens(), access, part)?;
+    let constructor = match crate::asking::heads::kept_constructor(check.tokens(), kept)? {
         Some(kept) => Some(kept),
-        None => crate::asking::heads::content_constructor(check.checker(), of, held)?,
+        None => crate::asking::heads::content_constructor(check.tokens(), of, held)?,
     };
     let derived =
-        crate::asking::heads::cut_pieces(check.checker(), of, content, constructor, whole)??;
+        crate::asking::heads::cut_pieces(check.tokens(), of, content, constructor, whole)??;
     let mut pieces = Vec::with_capacity(derived.len());
     for piece in derived {
         pieces.push(piece_of(check, piece)?);
     }
-    let Some(statement) = crate::tokens::in_front::statement_began(check.reach()) else {
-        return Err(no_room(check.reach(), node));
+    let Some(statement) = crate::tokens::in_front::statement_began(check.tokens()) else {
+        return Err(no_room(check.tokens(), node));
     };
     let count = pieces.len();
-    let shell = token_walked(check.reach(), shell)?;
+    let shell = token_walked(check.tokens(), shell)?;
     let mut walked = Vec::with_capacity(count);
     for piece in &pieces {
-        walked.push(Some(token_walked(check.reach(), piece)?));
+        walked.push(Some(token_walked(check.tokens(), piece)?));
     }
     let made = crate::tokens::in_front::write_in_front(
         check,
         statement,
         (shell, walked),
         |check, (shell, mut walked)| {
-            let began = check.checker().began();
+            let began = check.tokens().began();
             let mut shell = Some(shell);
-            let step = check.checker().mend(Fresh::NEW, count, false);
+            let step = check.tokens().mend(Fresh::NEW, count, false);
             let mend = crate::asking::parts::driven(check, step, |check, part, _| {
                 let walked = match part {
-                    MendPart::Type => return Ok(check.checker().written_typed(access)?),
+                    MendPart::Type => return Ok(check.tokens().written_typed(access)?),
                     MendPart::Shell => shell.take(),
                     MendPart::Instance => None,
                     MendPart::Piece(position) => walked.get_mut(position).and_then(Option::take),
                 };
                 Ok(walked.ok_or(Wrong::Malformed)?)
             })?;
-            crate::tokens::in_front::opened(check.reach(), node, began, mend, 1)
+            crate::tokens::in_front::opened(check.tokens(), node, began, mend, 1)
         },
     )?;
     match made.as_deref() {
-        Some(&[local]) => held_local(check.reach(), local),
-        _ => Err(no_room(check.reach(), node)),
+        Some(&[local]) => held_local(check.tokens(), local),
+        _ => Err(no_room(check.tokens(), node)),
     }
 }
 

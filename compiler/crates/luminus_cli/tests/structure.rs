@@ -1195,11 +1195,11 @@ const DECIDERS: &[Decider] = &[
     // and spent through the goal (`budget`): three readers each answered
     // otherwise where none was made (unit 64).
     (
-        ".searching",
+        ".question_budget",
         "luminus_checker/",
         &[
             (
-                "luminus_checker/src/state/checker.rs method back",
+                "luminus_checker/src/search/layer.rs method back_own",
                 "the budget as it stood where an attempt began, which an attempt given up comes back to",
             ),
             (
@@ -3405,7 +3405,8 @@ fn integer_constants(text: &str) -> Vec<String> {
 }
 
 /// Every table the checker keeps across steps of the walk, the
-/// fields of each layer (`CheckerState`, `Tokens`, `Walking`), of each `OfStatement`
+/// fields of each layer (`CheckerState`, `Searching`, `Tokens`,
+/// `Walking`), of each `OfStatement`
 /// and `Logs`, and of the two indices that are a `Map`, a `Set` or a
 /// `Keyed`, each with what it is: an answer read
 /// again, with what keeps it where it holds (a `Stamp` of what its reading
@@ -3461,11 +3462,11 @@ const TABLES: &[(&str, &str)] = &[
         "no answer: the text a local bound with no name was written as",
     ),
     (
-        "luminus_checker/src/state/logs.rs Logs kept_decisions",
+        "luminus_checker/src/search/layer.rs Logs kept_decisions",
         "no answer: the hypotheses of the scope a hole that waits is decided again from, kept when it waited",
     ),
     (
-        "luminus_checker/src/state/logs.rs Logs hole_fails",
+        "luminus_checker/src/search/layer.rs Logs hole_fails",
         "no answer: what a hole a part left to the stages says where it fails",
     ),
     (
@@ -3575,6 +3576,7 @@ fn every_table_of_the_checker_is_listed() {
         for (owner, opening) in [
             ("CheckerState", "pub(crate) struct CheckerState<'s>"),
             ("OfStatement", "pub(crate) struct OfStatement<'s>"),
+            ("Searching", "pub(crate) struct Searching<'s>"),
             ("Tokens", "pub(crate) struct Tokens<'s>"),
             ("Walking", "pub(crate) struct Walking<'s>"),
             ("Logs", "logs! "),
@@ -3582,6 +3584,11 @@ fn every_table_of_the_checker_is_listed() {
             ("Dependents", "pub(crate) struct Dependents"),
         ] {
             if let Some(body) = body_of(&text, opening) {
+                // The list of `logs!` follows the names of its structs.
+                let body = match owner {
+                    "Logs" => body.split_once(';').map_or(body, |(_, list)| list),
+                    _ => body,
+                };
                 found.extend(tables_of(&name, owner, body));
             }
         }

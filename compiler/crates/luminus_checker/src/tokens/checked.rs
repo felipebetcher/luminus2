@@ -168,11 +168,7 @@ pub(crate) fn field_written(check: &mut Tokens<'_>, typed: Typed, field: u32) ->
 /// (`asking/unify.rs`, `undecided`), and the rule goes on. The call is the call
 /// in work while its arguments are walked (`tokens/`, `CallInWork`).
 /// O(the binders) beside what each argument and each step costs.
-pub(crate) fn driven<
-    's,
-    L: crate::state::layer::Layer<'s> + crate::state::layer::Reaches<Tokens<'s>>,
-    A: Into<Answer>,
->(
+pub(crate) fn driven<'s, L: crate::tokens::layer::ReachesTokens<'s>, A: Into<Answer>>(
     check: &mut L,
     last: Vec<bool>,
     step: CallStep,
@@ -194,11 +190,7 @@ pub(crate) fn driven<
 
 /// The rule of a call of `function`, which the walk asked `subject` of,
 /// driven over `count` arguments of which it gives none last.
-pub(crate) fn called<
-    's,
-    L: crate::state::layer::Layer<'s> + crate::state::layer::Reaches<Tokens<'s>>,
-    A: Into<Answer>,
->(
+pub(crate) fn called<'s, L: crate::tokens::layer::ReachesTokens<'s>, A: Into<Answer>>(
     check: &mut L,
     function: Typed,
     subject: &luminus_rules::Subject,
@@ -213,11 +205,7 @@ pub(crate) fn called<
 
 /// The rule of a tuple of `count` fields at the type expected, driven,
 /// giving none last.
-pub(crate) fn tupled<
-    's,
-    L: crate::state::layer::Layer<'s> + crate::state::layer::Reaches<Tokens<'s>>,
-    A: Into<Answer>,
->(
+pub(crate) fn tupled<'s, L: crate::tokens::layer::ReachesTokens<'s>, A: Into<Answer>>(
     check: &mut L,
     expected: Expected,
     count: usize,
@@ -230,11 +218,7 @@ pub(crate) fn tupled<
 }
 
 /// The steps of `driven`, each answered until the call is typed.
-pub(crate) fn steps<
-    's,
-    L: crate::state::layer::Layer<'s> + crate::state::layer::Reaches<Tokens<'s>>,
-    A: Into<Answer>,
->(
+pub(crate) fn steps<'s, L: crate::tokens::layer::ReachesTokens<'s>, A: Into<Answer>>(
     check: &mut L,
     mut step: CallStep,
     argument: &mut impl FnMut(&mut L, Parameter) -> Stopping<A>,
@@ -245,26 +229,26 @@ pub(crate) fn steps<
     loop {
         step = match step {
             CallStep::Asks(asking) => match argument(check, asking.parameter())?.into() {
-                Answer::Given(part) => asking.answer(check.checker(), part)?,
+                Answer::Given(part) => asking.answer(check.tokens(), part)?,
                 Answer::Last(node) => {
                     searched_at.get_or_insert(node);
                     let position = asking.parameter().position;
-                    let (next, variable) = asking.answer_last(check.checker())?;
-                    crate::tokens::stands_for(check.reach(), position, variable);
+                    let (next, variable) = asking.answer_last(check.tokens())?;
+                    crate::tokens::stands_for(check.tokens(), position, variable);
                     next
                 }
             },
             CallStep::OthersWalked(walked) => {
                 if let Some(node) = searched_at {
-                    crate::tokens::search_call(check.reach(), node)?;
+                    crate::tokens::search_call(check.tokens(), node)?;
                 }
-                walked.go_on(check.checker())?
+                walked.go_on(check.tokens())?
             }
             CallStep::AsksAgain(asking) => match argument(check, asking.parameter())?.into() {
-                Answer::Given(part) => asking.answer(check.checker(), part)?,
+                Answer::Given(part) => asking.answer(check.tokens(), part)?,
                 Answer::Last(_) => return Err(luminus_rules::Wrong::Malformed.into()),
             },
-            CallStep::Waits(waiting) => crate::asking::unify::went_on(check.checker(), *waiting)?,
+            CallStep::Waits(waiting) => crate::asking::unify::went_on(check.tokens(), *waiting)?,
             CallStep::Typed(typed) => return Ok(typed),
         }
     }

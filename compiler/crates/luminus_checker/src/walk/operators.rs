@@ -120,7 +120,7 @@ impl Domain {
     /// What the field of the instance at the domain's former holds.
     pub(crate) fn held<'s>(
         self,
-        check: &mut crate::state::checker::Checker<'s>,
+        check: &mut crate::search::layer::Searching<'s>,
         what: Held,
     ) -> Stopping<
         Option<(
@@ -1462,4 +1462,27 @@ pub(crate) fn operation_called<'s>(
         }
     };
     Ok(Some(typed))
+}
+
+/// Reads the operation each instance at a number of the language holds,
+/// into the memo of the block (`held`) as its check ends, so that the
+/// printer writes an operator for a call of one that a term of another
+/// block holds where it says what the end of the block refused; before,
+/// it writes those the search read. A few lookups, once a block.
+pub(crate) fn read_number_operations(check: &mut crate::search::layer::Searching<'_>) {
+    const DOMAINS: [Domain; 6] = [
+        Domain::Natural,
+        Domain::Integer,
+        Domain::Machine,
+        Domain::Part,
+        Domain::Rational,
+        Domain::Float,
+    ];
+    for domain in DOMAINS {
+        for (_, _, what) in crate::search::decisions::HELD {
+            if let Held::Operation(_) = what {
+                let _ = domain.held(check, what);
+            }
+        }
+    }
 }

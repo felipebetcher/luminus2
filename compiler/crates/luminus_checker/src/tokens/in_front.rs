@@ -27,24 +27,21 @@ use luminus_syntax::{Node, Statement, Token};
 /// of it is bound in front, the body is the sequence of those names over
 /// its value. `ends` is the part in work the body ends, where it ends
 /// one.
-pub(crate) fn body<
-    's,
-    L: crate::state::layer::Layer<'s> + crate::state::layer::Reaches<Tokens<'s>>,
->(
+pub(crate) fn body<'s, L: crate::tokens::layer::ReachesTokens<'s>>(
     check: &mut L,
     (expected, ends): (Expected, Option<usize>),
     walk: impl FnOnce(&mut L) -> Stopping<Typed>,
 ) -> Stopping<Typed> {
-    let run = &mut check.checker().state;
+    let run = &mut check.tokens().state;
     let depth = run.scope.len();
-    let begun = check.checker().statement_depth();
-    let run = &mut check.checker().state;
+    let begun = check.tokens().statement_depth();
+    let run = &mut check.tokens().state;
     run.context.push(Front::Body(expected, begun, ends, false));
     let walked = walk(check);
-    let front = check.checker().state.context.pop::<Front>()?;
+    let front = check.tokens().state.context.pop::<Front>()?;
     let typed = walked?;
     match front {
-        Front::Writing(writing) => writing.finish(check.reach(), depth, typed),
+        Front::Writing(writing) => writing.finish(check.tokens(), depth, typed),
         _ => Ok(typed),
     }
 }
@@ -52,12 +49,7 @@ pub(crate) fn body<
 /// Writes a statement in front of the statement in work, which began at
 /// `depth` (`Check::in_front`), by `write`, given `part`. O(1) beside
 /// `write`.
-pub(crate) fn write_in_front<
-    's,
-    L: crate::state::layer::Layer<'s> + crate::state::layer::Reaches<Tokens<'s>>,
-    P,
-    T,
->(
+pub(crate) fn write_in_front<'s, L: crate::tokens::layer::ReachesTokens<'s>, P, T>(
     check: &mut L,
     depth: StatementDepth,
     part: P,
@@ -656,9 +648,7 @@ impl<'s> Writing<'s> {
     /// A statement that binds a part the walk makes in its value, of a
     /// type found for it, to a name or to none: a place a pattern took.
     /// The answer is the level of its binder.
-    pub(crate) fn bind_place<
-        L: crate::state::layer::Layer<'s> + crate::state::layer::Reaches<Tokens<'s>>,
-    >(
+    pub(crate) fn bind_place<L: crate::tokens::layer::ReachesTokens<'s>>(
         &mut self,
         check: &mut L,
         value: impl FnOnce(&mut L) -> Stopping<Typed>,
@@ -666,9 +656,9 @@ impl<'s> Writing<'s> {
         mark: Option<Class>,
         name: Option<Token>,
     ) -> Stopping<u32> {
-        let written = self.written(check.reach(), name)?;
+        let written = self.written(check.tokens(), name)?;
         let binding = self.bound(check, value, type_, mark, written)?;
-        Ok(self.entered(check.reach(), written, binding))
+        Ok(self.entered(check.tokens(), written, binding))
     }
 
     /// A statement that binds a value written back to a name of the
@@ -701,7 +691,7 @@ impl<'s> Writing<'s> {
     /// The statement that binds what `value` makes where the statement
     /// stands, of a type, held as a mark says, and the binding the rule
     /// gives it.
-    fn bound<L: crate::state::layer::Layer<'s> + crate::state::layer::Reaches<Tokens<'s>>>(
+    fn bound<L: crate::tokens::layer::ReachesTokens<'s>>(
         &mut self,
         check: &mut L,
         value: impl FnOnce(&mut L) -> Stopping<Typed>,
@@ -709,15 +699,15 @@ impl<'s> Writing<'s> {
         mark: Option<Class>,
         written: Option<&'s str>,
     ) -> Stopping<Value> {
-        self.reserve(check.reach(), 1);
-        let declaring = check.checker().bind_type(Fresh::NEW, mark, false);
-        let written_type = check.checker().written_typed(type_)?;
-        let binding = declaring.answer(check.checker(), Some(written_type))?;
+        self.reserve(check.tokens(), 1);
+        let declaring = check.tokens().bind_type(Fresh::NEW, mark, false);
+        let written_type = check.tokens().written_typed(type_)?;
+        let binding = declaring.answer(check.tokens(), Some(written_type))?;
         let value = value(check)?;
-        let valued = binding.answer(check.checker(), value)?;
-        let valued = crate::asking::unify::next(check.checker(), valued)?;
-        let name = written.map(|written| check.checker().rules.name(written));
-        Ok(valued.bound(check.checker(), &mut self.sequence, name)?)
+        let valued = binding.answer(check.tokens(), value)?;
+        let valued = crate::asking::unify::next(check.tokens(), valued)?;
+        let name = written.map(|written| check.tokens().rules.name(written));
+        Ok(valued.bound(check.tokens(), &mut self.sequence, name)?)
     }
 
     /// The text of a name a pattern binds, refused where the pattern binds

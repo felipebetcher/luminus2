@@ -78,23 +78,20 @@ pub(crate) fn no_entry<L>(_: &mut L, _: Node, _: Node, _: Parameter, _: &Sign) -
 /// default otherwise. A binder none fills is left out, as in a call
 /// of the source. An operand that is a part of the source is walked by
 /// `entry`.
-pub(crate) fn call_written<
-    's,
-    L: crate::state::layer::Layer<'s> + crate::state::layer::Reaches<Tokens<'s>>,
->(
+pub(crate) fn call_written<'s, L: crate::tokens::layer::ReachesTokens<'s>>(
     check: &mut L,
     node: Node,
     function: Typed,
     operands: Vec<(Option<&str>, Operand)>,
     entry: WalkEntry<'_, L>,
 ) -> Stopping<Typed> {
-    let telescope = check.checker().telescope(function.type_())?;
-    let signs = check.checker().signature(&telescope)?;
+    let telescope = check.tokens().telescope(function.type_())?;
+    let signs = check.tokens().signature(&telescope)?;
     // A role's binders are named as its text names them, which the
     // declaration fits by place (`walk/expected_types.rs`, `fits_expected`); any other
     // function's as it declares them.
-    let callee = check.checker().value(&function)?;
-    let texts = match check.checker().member_alone(callee)? {
+    let callee = check.tokens().value(&function)?;
+    let texts = match check.tokens().member_alone(callee)? {
         Some(mentioned) => check
             .checker()
             .state
@@ -126,18 +123,15 @@ pub(crate) fn call_written<
     if by_position.next().is_some() {
         return Err(Stop::from(luminus_rules::Wrong::ArgumentCount));
     }
-    stand_at(check.reach(), at_node(node));
-    let subject = check.checker().subject();
+    stand_at(check.tokens(), at_node(node));
+    let subject = check.tokens().subject();
     fill_and_call(check, node, function, subject, signs, filled, entry)
 }
 
 /// The rule of a call whose entries are filled: each binder its operand,
 /// or what a call that leaves it out gets. An operand that is a part of
 /// the source is walked by `entry`.
-pub(crate) fn fill_and_call<
-    's,
-    L: crate::state::layer::Layer<'s> + crate::state::layer::Reaches<Tokens<'s>>,
->(
+pub(crate) fn fill_and_call<'s, L: crate::tokens::layer::ReachesTokens<'s>>(
     check: &mut L,
     node: Node,
     function: Typed,
@@ -147,17 +141,17 @@ pub(crate) fn fill_and_call<
     entry: WalkEntry<'_, L>,
 ) -> Stopping<Typed> {
     let count = signs.len();
-    let callee = check.checker().value(&function)?;
-    let telescope = check.checker().telescope(function.type_())?;
+    let callee = check.tokens().value(&function)?;
+    let telescope = check.tokens().telescope(function.type_())?;
     let left_out: Vec<bool> = filled
         .iter()
         .map(|operand| match operand {
             None | Some(Operand::LeftOut(_)) => true,
-            Some(Operand::Node(entry)) => entry_left_out(check.reach(), Some(*entry)),
+            Some(Operand::Node(entry)) => entry_left_out(check.tokens(), Some(*entry)),
             Some(Operand::Walked { .. } | Operand::Value { .. } | Operand::Values { .. }) => false,
         })
         .collect();
-    let last = crate::tokens::given_last(check.reach(), &telescope, &left_out)?;
+    let last = crate::tokens::given_last(check.tokens(), &telescope, &left_out)?;
     let step = check
         .checker()
         .call(Fresh::NEW, function, &subject, count)?;
@@ -166,9 +160,9 @@ pub(crate) fn fill_and_call<
         // The fuel of a loop that reads a binder given last is given last
         // too.
         if filled[position].is_none()
-            && (parameter.last || !crate::tokens::goes_last(check.reach(), position))
+            && (parameter.last || !crate::tokens::goes_last(check.tokens(), position))
             && let Some(fuel) =
-                crate::tokens::fuel::at_call(check.reach(), callee, &parameter, at_node(node))
+                crate::tokens::fuel::at_call(check.tokens(), callee, &parameter, at_node(node))
         {
             return fuel.map(Answer::from);
         }
@@ -180,10 +174,7 @@ pub(crate) fn fill_and_call<
 /// What a binder of a call or a field of a tuple the checker writes is
 /// given: its operand, walked by `entry` where it is a part of the
 /// source, or what stands for it where it is left out.
-pub(crate) fn operand_answer<
-    's,
-    L: crate::state::layer::Layer<'s> + crate::state::layer::Reaches<Tokens<'s>>,
->(
+pub(crate) fn operand_answer<'s, L: crate::tokens::layer::ReachesTokens<'s>>(
     check: &mut L,
     node: Node,
     operand: Option<Operand>,
@@ -194,29 +185,29 @@ pub(crate) fn operand_answer<
     match operand {
         Some(Operand::Node(given)) => entry(check, node, given, parameter, sign),
         Some(Operand::Walked { node: at, part }) => {
-            stand_at(check.reach(), at_node(at));
-            checked(check.reach(), at, part, parameter.expected).map(Answer::from)
+            stand_at(check.tokens(), at_node(at));
+            checked(check.tokens(), at, part, parameter.expected).map(Answer::from)
         }
         Some(Operand::Value { node: at, value }) => {
-            stand_at(check.reach(), at_node(at));
+            stand_at(check.tokens(), at_node(at));
             let type_ = parameter.expected.type_();
             let part = luminus_rules::Typing::part_apart(check, |check| {
-                Ok::<_, Stop>(check.checker().written_operand(value, Some(type_))?)
+                Ok::<_, Stop>(check.tokens().written_operand(value, Some(type_))?)
             })?;
-            checked(check.reach(), at, part, parameter.expected).map(Answer::from)
+            checked(check.tokens(), at, part, parameter.expected).map(Answer::from)
         }
         Some(Operand::Values { node: at, values }) => {
-            stand_at(check.reach(), at_node(at));
+            stand_at(check.tokens(), at_node(at));
             let count = values.len();
             crate::tokens::checked::tupled(check, parameter.expected, count, |check, field| {
                 let part = values[field.position];
                 let part =
-                    crate::asking::unify::written_back(check.checker(), part, field.expected)?;
-                checked(check.reach(), at, part, field.expected).map(Answer::from)
+                    crate::asking::unify::written_back(check.tokens(), part, field.expected)?;
+                checked(check.tokens(), at, part, field.expected).map(Answer::from)
             })
             .map(Answer::from)
         }
-        None | Some(Operand::LeftOut(_)) => left_out(check.reach(), node, parameter, sign),
+        None | Some(Operand::LeftOut(_)) => left_out(check.tokens(), node, parameter, sign),
     }
 }
 
@@ -562,10 +553,7 @@ pub(crate) fn unknown_constructor_of(
 
 /// The tuple of a some-type whose value `value` writes, given the type
 /// the value has there: each parameter left out is found from it.
-pub(crate) fn through<
-    's,
-    L: crate::state::layer::Layer<'s> + crate::state::layer::Reaches<Tokens<'s>>,
->(
+pub(crate) fn through<'s, L: crate::tokens::layer::ReachesTokens<'s>>(
     check: &mut L,
     node: Node,
     expected: Expected,
@@ -577,7 +565,7 @@ pub(crate) fn through<
         if parameter.position + 1 < count {
             return Ok::<_, Stop>(
                 unknown_at(
-                    check.checker(),
+                    check.tokens(),
                     parameter.expected,
                     at_node(node),
                     Purpose::Made,
@@ -587,7 +575,7 @@ pub(crate) fn through<
         }
         let value = value.take().ok_or(luminus_rules::Wrong::FieldCount)?;
         let typed = value(check, parameter.expected)?;
-        checked(check.reach(), node, typed, parameter.expected)
+        checked(check.tokens(), node, typed, parameter.expected)
     })
 }
 

@@ -539,7 +539,7 @@ pub(crate) enum Proved {
 pub(crate) fn prove(check: &mut Tokens<'_>, node: Node, goal: Value) -> Stopping<Proved> {
     use crate::search::deciders::Quietly;
     let values =
-        |check: &mut crate::state::checker::Checker<'_>,
+        |check: &mut crate::search::layer::Searching<'_>,
          refutation: crate::search::deciders::Refutation| { refutation.values(check) };
     Ok(
         match crate::search::deciders::quietly(check, goal, Some(at_node(node)), None, values)? {

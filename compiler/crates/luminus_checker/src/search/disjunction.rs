@@ -34,7 +34,8 @@ use luminus_diagnostics::{Code, Message};
 use luminus_rules::{Local, ProofCase, ProofPart, ProofStep, Value};
 
 use crate::search::deciders::{Answer, Failure, Goal, Proof};
-use crate::state::checker::{Checker, Stopping};
+use crate::search::layer::Searching;
+use crate::state::checker::Stopping;
 use crate::state::layer::Layer;
 
 /// A case of the disjunction: its number, and its fields, each a new
@@ -48,7 +49,7 @@ struct Case {
 type Decision = (Value, Value);
 
 /// The decider of a disjunction.
-pub(crate) fn disjunction(check: &mut Checker<'_>, goal: &Goal<'_>) -> Stopping<Answer> {
+pub(crate) fn disjunction(check: &mut Searching<'_>, goal: &Goal<'_>) -> Stopping<Answer> {
     let type_ = goal.type_();
     let Some(cases) = cases(check, type_)? else {
         return Ok(Answer::NotMine);
@@ -112,7 +113,7 @@ fn neither() -> Answer {
 /// constructors or more, each with fields and each field a proposition
 /// or a disjunction. None for
 /// any other goal.
-fn cases(check: &mut Checker<'_>, type_: Value) -> Stopping<Option<Vec<Case>>> {
+fn cases(check: &mut Searching<'_>, type_: Value) -> Stopping<Option<Vec<Case>>> {
     // A goal is erased: a type of which a value runs is data.
     if check.class_of(type_)?.in_program != luminus_rules::Answer::No {
         return Ok(None);
@@ -163,7 +164,7 @@ fn cases(check: &mut Checker<'_>, type_: Value) -> Stopping<Option<Vec<Case>>> {
 /// The constructor of a case at its fields, each a part of the goal
 /// under the hypotheses and `more`: the proof, or what a field answered.
 fn fields_proved(
-    check: &mut Checker<'_>,
+    check: &mut Searching<'_>,
     goal: &Goal<'_>,
     type_: Value,
     case: &Case,
@@ -226,7 +227,7 @@ fn fields_proved(
 /// `.Yes` that case, its `.No` the rest with the refutation among the
 /// hypotheses, and the last case where none is left.
 fn chain(
-    check: &mut Checker<'_>,
+    check: &mut Searching<'_>,
     goal: &Goal<'_>,
     type_: Value,
     decided: &[(&Case, Decision)],

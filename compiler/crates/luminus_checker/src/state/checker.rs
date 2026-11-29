@@ -493,10 +493,7 @@ pub(crate) struct Mark<'s> {
     context: crate::state::context::Mark,
     result_parameters: Option<usize>,
     mentions_untyped: Option<(&'s str, Option<Failure>)>,
-    closing: bool,
-    searching: Option<Searching>,
     finishing: bool,
-    conditions_asked: usize,
     heads: TrailMark,
     unreached: u32,
     changes: TrailMark,
@@ -599,21 +596,9 @@ pub(crate) struct CheckerState<'s> {
     pub(crate) context: Context<'s>,
     /// What lives for the statement in work.
     pub(crate) of_statement: OfStatement<'s>,
-    /// Whether the closure of decided equality is asking the arithmetic
-    /// of two numbers (`search/equality.rs`): that hole does not ask the closure
-    /// again.
-    pub(crate) closing: bool,
-    /// What the outermost goal the driver asks may still spend, with
-    /// every goal asked while it is: one budget for the whole question
-    /// (`search/deciders.rs`); none where no goal is asked.
-    pub(crate) searching: Option<Searching>,
     /// The definition in work ends (`walk/ends.rs`, `finish`): what is still
     /// open now is open for good.
     pub(crate) finishing: bool,
-    /// The calls whose rules' conditions are being decided
-    /// (`search/conditional.rs`): a condition asked again under itself, through
-    /// the hypotheses that read the same call, is not taken up.
-    pub(crate) conditions_asked: Vec<Value>,
 
     /// The cycles of calls of the block (`state/termination.rs`).
     pub(crate) cycles: crate::state::termination::Cycles,
@@ -689,10 +674,7 @@ impl<'s> CheckerState<'s> {
             logs: Logs::default(),
             context: Context::default(),
             of_statement: OfStatement::default(),
-            closing: false,
-            searching: None,
             finishing: false,
-            conditions_asked: Vec::new(),
             cycles: crate::state::termination::Cycles::default(),
             places: Vec::new(),
             index: crate::state::path_index::Index::default(),
@@ -719,7 +701,6 @@ impl<'s> CheckerState<'s> {
         self.aliases = 0;
         self.unknowns.start();
         self.finishing = false;
-        self.logs.kept_decisions.clear();
         self.context = Context::default();
         self.of_statement = OfStatement::default();
     }
@@ -1144,10 +1125,7 @@ impl<'s> CheckerState<'s> {
             logs,
             context,
             of_statement,
-            closing,
-            searching,
             finishing,
-            conditions_asked,
             heads,
             unreached,
         } = self;
@@ -1176,10 +1154,7 @@ impl<'s> CheckerState<'s> {
             context: context.mark(),
             result_parameters: *result_parameters,
             mentions_untyped: mentions_untyped.clone(),
-            closing: *closing,
-            searching: *searching,
             finishing: *finishing,
-            conditions_asked: conditions_asked.len(),
             heads: heads.mark(),
             unreached: *unreached,
             changes: changes.mark(),
@@ -1249,10 +1224,7 @@ impl<'s> CheckerState<'s> {
         self.reading_role = mark.reading_role;
         self.of_statement.result_parameters = mark.result_parameters;
         self.of_statement.mentions_untyped = mark.mentions_untyped;
-        self.closing = mark.closing;
-        self.searching = mark.searching;
         self.finishing = mark.finishing;
-        self.conditions_asked.truncate(mark.conditions_asked);
         self.unreached = mark.unreached;
     }
 
@@ -1472,25 +1444,6 @@ pub(crate) fn passed(what: &str, budget: Budget) -> Message {
     )
     .with("what", luminus_diagnostics::Value::Text(what.to_owned()))
     .with("budget", luminus_diagnostics::Value::Text(budget.name().to_owned()))
-}
-
-/// The budgets of one question of the driver of deciders, spent by the
-/// goal asked and by every goal asked while it is: the questions proof
-/// by cases asks (`Limits::splits`, `search/cases.rs`) and the operations of
-/// every search of the arithmetic (`Limits::operations`, `search/decided.rs`).
-#[derive(Clone, Copy)]
-pub(crate) struct Searching {
-    pub(crate) splits: u32,
-    pub(crate) operations: u64,
-}
-
-impl Searching {
-    /// One question of cases spent: whether one was left.
-    pub(crate) fn split(&mut self) -> bool {
-        let left = self.splits > 0;
-        self.splits = self.splits.saturating_sub(1);
-        left
-    }
 }
 
 /// The address of a block, as `CheckerState::sees` is told it.

@@ -14,15 +14,16 @@ use luminus_rules::{Local, Value};
 use luminus_structures::{TrailMark, TrailedMap};
 use luminus_syntax::Statement;
 
+use crate::search::layer::Searching;
 use crate::state::checker::Checker;
-use crate::state::layer::layer;
+use crate::state::layer::{Layer, Reaches, layer};
 use crate::state::logs::Appended;
 
 /// The search for tokens and the stages at work over one block.
 pub(crate) struct Tokens<'s> {
     /// The layer below, which this layer reaches by dereference, and by
     /// this field where a borrow of it stands beside one of its own.
-    pub(in crate::tokens) below: Checker<'s>,
+    pub(in crate::tokens) below: Searching<'s>,
     /// Which sequences written so far have ended, by their serial
     /// (`Writing::serial`): a statement reserved in front of a statement
     /// of one that ended is settled with it (`walk/front.rs`, `settle`).
@@ -35,7 +36,19 @@ pub(crate) struct Tokens<'s> {
     pub(crate) logs: Logs,
 }
 
-layer!(Tokens, below: Checker, Mark, []);
+layer!(Tokens, below: Searching, Mark, [Checker]);
+
+/// A layer at or above the search for tokens, which code of this layer
+/// is handed where it runs code of a layer above.
+pub(crate) trait ReachesTokens<'s>: Layer<'s> {
+    fn tokens(&mut self) -> &mut Tokens<'s>;
+}
+
+impl<'s, L: Layer<'s> + Reaches<Tokens<'s>>> ReachesTokens<'s> for L {
+    fn tokens(&mut self) -> &mut Tokens<'s> {
+        self.reach()
+    }
+}
 
 crate::state::logs::logs! {
     Logs, LogsMark;
@@ -67,7 +80,7 @@ pub(crate) struct Mark {
 }
 
 impl<'s> Tokens<'s> {
-    pub(crate) fn new(below: Checker<'s>) -> Self {
+    pub(crate) fn new(below: Searching<'s>) -> Self {
         Self {
             below,
             sequences_ended: Vec::new(),
@@ -78,14 +91,14 @@ impl<'s> Tokens<'s> {
 
     /// The layer below, where the walk is done.
     pub(crate) fn into_below(self) -> Checker<'s> {
-        self.below
+        self.below.into_below()
     }
 
     /// Starts a statement with nothing in scope and nothing waiting
     /// (`state/checker.rs`, `start`): no join point of the one before
     /// has a fuel.
     pub(crate) fn start(&mut self, statement: Statement<'s>, index: u32) {
-        crate::state::checker::start(&mut self.below, statement, index);
+        self.below.start(statement, index);
         self.logs.fueled.clear();
         self.logs.fuel_makers.clear();
     }

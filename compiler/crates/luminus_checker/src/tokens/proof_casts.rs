@@ -54,10 +54,7 @@ use luminus_syntax::Node;
 /// sides, and the proof is of their `Equal`, in either order. `value` is
 /// given the type `F(from)` and answers the value cast. The answer is the
 /// cast and the type `F(to)` it is of.
-pub(crate) fn cast_over<
-    's,
-    L: crate::state::layer::Layer<'s> + crate::state::layer::Reaches<Tokens<'s>>,
->(
+pub(crate) fn cast_over<'s, L: crate::tokens::layer::ReachesTokens<'s>>(
     check: &mut L,
     of: Value,
     (from_side, to_side): (Value, Value),
@@ -83,33 +80,33 @@ pub(crate) fn cast_over<
         })
     };
     let mut value = Some(value);
-    let step = check.checker().cast(Fresh::NEW);
+    let step = check.tokens().cast(Fresh::NEW);
     crate::asking::parts::driven(check, step, |check, part, expected| match part {
         CastPart::From => {
-            let made = family_of(check.reach(), of, whole, leaf)?;
-            let function = check.checker().again(&made)?;
+            let made = family_of(check.tokens(), of, whole, leaf)?;
+            let function = check.tokens().again(&made)?;
             family = Some(made);
-            applied(check.reach(), function, from_side)
+            applied(check.tokens(), function, from_side)
         }
         CastPart::To => {
-            let function = again(check.reach(), &family)?;
-            applied(check.reach(), function, to_side)
+            let function = again(check.tokens(), &family)?;
+            applied(check.tokens(), function, to_side)
         }
         CastPart::Proof => {
-            let step = check.checker().ap(Fresh::NEW);
+            let step = check.tokens().ap(Fresh::NEW);
             crate::asking::parts::driven(check, step, |check, part, expected| match part {
-                ApPart::Family => again(check.reach(), &family),
+                ApPart::Family => again(check.tokens(), &family),
                 ApPart::Left => Ok(crate::asking::unify::written_back(
-                    check.checker(),
+                    check.tokens(),
                     from_side,
                     asked(expected)?,
                 )?),
                 ApPart::Right => Ok(crate::asking::unify::written_back(
-                    check.checker(),
+                    check.tokens(),
                     to_side,
                     asked(expected)?,
                 )?),
-                ApPart::Proof => proved(check.reach(), proof),
+                ApPart::Proof => proved(check.tokens(), proof),
             })
         }
         CastPart::Value => {
@@ -588,7 +585,7 @@ pub(crate) fn waiting_proof(
         at_node(node),
         crate::state::unknowns::Purpose::Hole { owed: None },
     )?;
-    check.state.logs.hole_fails.insert(
+    check.fails_saying(
         hole,
         crate::search::deciders::Failing::Cast(types.0, types.1),
     );

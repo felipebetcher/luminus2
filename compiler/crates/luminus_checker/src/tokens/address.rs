@@ -648,27 +648,24 @@ pub(super) fn cast_fit(
 /// statement in work with no name: the local bound. The part and its
 /// cast stand as the value of that name, held as its type holds it,
 /// whatever position the statement in work stands in.
-pub(super) fn cast_in_front<
-    's,
-    L: crate::state::layer::Layer<'s> + crate::state::layer::Reaches<Tokens<'s>>,
->(
+pub(super) fn cast_in_front<'s, L: crate::tokens::layer::ReachesTokens<'s>>(
     check: &mut L,
     node: Node,
     walk: &(dyn Fn(&mut L) -> Stopping<Typed> + Sync),
     expected: Value,
 ) -> Stopping<Local> {
-    let Some(statement) = crate::tokens::in_front::statement_began(check.reach()) else {
-        return Err(no_room(check.reach(), node));
+    let Some(statement) = crate::tokens::in_front::statement_began(check.tokens()) else {
+        return Err(no_room(check.tokens(), node));
     };
     let made = crate::tokens::in_front::write_in_front(check, statement, (), |check, ()| {
-        let began = check.checker().began();
+        let began = check.tokens().began();
         // Walked apart, as the value of the name, which stands where the
         // statement in front takes it.
         let cast = luminus_rules::Typing::part_apart(check, |check| {
             luminus_rules::Typing::given_to_name(check, expected, |check| {
                 let part = walk(check)?;
                 match crate::tokens::proof_casts::cast_where_equal(
-                    check.reach(),
+                    check.tokens(),
                     node,
                     part,
                     expected,
@@ -680,11 +677,11 @@ pub(super) fn cast_in_front<
             .map_err(Stop::from)
             .and_then(|cast| cast)
         })?;
-        crate::tokens::in_front::opened(check.reach(), node, began, cast, 1)
+        crate::tokens::in_front::opened(check.tokens(), node, began, cast, 1)
     })?;
     match made.as_deref() {
         Some(&[local]) => Ok(local),
-        _ => Err(no_room(check.reach(), node)),
+        _ => Err(no_room(check.tokens(), node)),
     }
 }
 
