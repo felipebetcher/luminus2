@@ -198,8 +198,8 @@ an address: used as a value where code runs, either is LUS4002.
    ([Instances](compilation.md#instances)).
 4. **Proofs are values of propositions.** A proposition is a
    `proposition type`, a call of a former declared `-> proposition Type`,
-   `Equal`, a function type to a proposition, or a tuple of propositions. A
-   proof is always erased.
+   `Equal`, a function type to a proposition that does not run, or a tuple
+   of propositions. A proof is always erased.
 
    Which constructor proved a proposition is no data. A `match` on a proof of a
    proposition of several constructors gives a proof, or refutes with no
@@ -456,9 +456,12 @@ The class of a type is found after substitution, on the type as applied:
   the binder `nodes: tracked List(Entry)` is;
 - a function type is `free` when the function runs, since its value is a code
   address, and `ghost` when it is erased or tracked: a lemma, a family or a
-  move of tokens. A function type to a proposition is a proposition (rule 4
-  of [Rules](#rules)), and `ghost` whatever its kind. A function type carries the marks of its binders, and two
-  are one binder for binder, mark for mark, of one kind;
+  move of tokens. A function type to a proposition that does not run is a
+  proposition (rule 4 of [Rules](#rules)). One that runs takes a value used
+  once and uses it by what it runs, as closing a file and proving it closed
+  does, so it is code, `free`, whatever its result. A function type carries
+  the marks of its binders, and two are one binder for binder, mark for
+  mark, of one kind;
 - `Type` is `ghost`;
 - a type variable has the class its sort says: `T: free Type` is `free`
   and `T: ghost Type` `ghost`; `T: linear Type` counts as `linear`, `T:

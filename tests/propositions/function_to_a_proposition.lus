@@ -1,0 +1,50 @@
+// theory.md, Rules 4 and The class: a function type to a proposition is a
+// proposition where the function runs nothing, and `ghost`. One that runs
+// takes a value used once and uses it by what it runs, so it is code,
+// `free`, whatever its result.
+
+Token = linear type { Made };
+spend = function (token: Token) -> Unit { match token { .Made { Unit.() } } };
+
+// It runs: the token is spent by what it runs, and a proof comes back.
+close = function (token: Token) -> 1 == 1 { //~ RULE theory.md#the-class
+    spend(token = token);
+    .Reflexivity
+};
+
+// Given as a value to a binder of its type, which is counted, and called
+// where code runs.
+with = function (f: function (token: Token) -> 1 == 1, token: Token) -> Unit {
+    proof = f(token = token);
+    Unit.()
+};
+used = function (token: Token) -> Unit { with(f = close, token = token) };
+
+// Stored in a record, whose class it makes `free`, and called through it.
+Closer = type { (close: function (token: Token) -> 1 == 1) };
+stored = function (token: Token) -> Unit {
+    closer: Closer = .(close = close);
+    proof = closer.close(token = token);
+    Unit.()
+};
+
+// A lambda given for it runs, so it holds its binders at their classes:
+// one that drops the token does not use it.
+dropped = function (token: Token) -> Unit {
+    with(f = function (token: Token) -> 1 == 1 { .Reflexivity }, token = token) //~ ERROR LUS4001
+};
+kept = function (token: Token) -> Unit {
+    closer: Closer = .(close = function (token: Token) -> 1 == 1 { .Reflexivity }); //~ ERROR LUS4001
+    proof = closer.close(token = token);
+    Unit.()
+};
+
+// Erased, it is a proof: held `ghost` and not counted, given twice and
+// stored in a record that is `ghost` with it.
+grows: function (a: Natural) -> a <= a + 1 = _;
+Lemma = type { (grows: function (a: Natural) -> a <= a + 1) };
+twice = function (first: function (a: Natural) -> a <= a + 1, again: function (a: Natural) -> a <= a + 1, n: u64) -> u64 { n };
+both = function (n: u64) -> u64 {
+    lemma: ghost Lemma = .(grows = grows);
+    twice(first = lemma.grows, again = lemma.grows, n = n)
+};

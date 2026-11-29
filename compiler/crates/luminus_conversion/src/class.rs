@@ -11,7 +11,14 @@
 //! substitution, on the value of the type.
 //!
 //! - A sort is `ghost`. A function type is `free` where the function runs
-//!   and `ghost` otherwise.
+//!   and `ghost` otherwise, and a proposition where it runs nothing and
+//!   its result is one. One that runs is code whatever its result, since
+//!   it runs only where a binder is of a type known to be used once: a
+//!   value of `function (token: Token) -> P` uses the token by what it
+//!   runs, as closing a file and proving it closed does. Read as a proof,
+//!   held `ghost`, its value would have no address where it is called,
+//!   and a lambda given for it would hold its binders `ghost` and drop
+//!   the token (`propositions/function_to_a_proposition.lus`).
 //! - A tuple type and a `type` that states no class join their fields,
 //!   each as its mark holds it: the whole is in the program where a field
 //!   is and used once where a field is. A `type` that is used once and
@@ -858,8 +865,15 @@ impl<'s> Property<'s> for ClassOf {
             Shape::Sort => Ok(Some(TypeClass::GHOST)),
             Shape::Function(closure) => {
                 let node = check.state().region()[closure];
-                let class = kind_class(check.kind_of_class(node)?);
-                // A function type to a proposition is a proposition.
+                let kind = check.kind_of_class(node)?;
+                // A function that runs is code, of class `free`, whatever
+                // its result: its value is an address, and a value used
+                // once it takes is used by what it runs. Only one that
+                // runs nothing can be a proof (rule 4 of Rules).
+                if kind == Kind::Runs {
+                    return Ok(Some(TypeClass::FREE));
+                }
+                // A function type to a proposition is then a proposition.
                 let mut telescope = check.telescope_of(closure)?;
                 while telescope.given() < telescope.count() {
                     check.bind(&mut telescope)?;
@@ -870,15 +884,9 @@ impl<'s> Property<'s> for ClassOf {
                     Err(Refusal::Stuck(_)) => false,
                     Err(wrong) => return Err(wrong),
                 };
-                // A proof is always erased (rule 4 of Rules): a function
-                // type to a proposition is `ghost` whatever its kind, as a
-                // proposition belongs to `ghost Type`.
-                Ok(Some(match proposition {
-                    true => TypeClass {
-                        proposition,
-                        ..TypeClass::GHOST
-                    },
-                    false => class,
+                Ok(Some(TypeClass {
+                    proposition,
+                    ..kind_class(kind)
                 }))
             }
             // A row type is a function type to an equality.
