@@ -156,6 +156,31 @@ impl<'s> Converting<'s> {
         }
     }
 
+    /// Ties a sort a rule writes at a site of its own to the level found
+    /// it stands for: the site is defined as the `max` of the parts of
+    /// `found`, and of what its place asks at most it (`Keeping::defined`),
+    /// so the term written stands at least as high as the value, and what
+    /// its place asks above it is asked of each level of the value. A
+    /// part with no name is read under a mention
+    /// that writes no site, of a block with no level, whose every sort is
+    /// the lowest level (`luminus_terms`, `Levels::has_levels`), or of a
+    /// block that did not stand, which the block in work is admitted
+    /// nowhere past: it is the lowest level. O(the parts).
+    pub(crate) fn sort_written(&mut self, site: Site, found: Found) {
+        if !self.keeps_facts() {
+            return;
+        }
+        let mut parts = Vec::new();
+        for (part, steps) in self.state().region().parts(found) {
+            let sites = part.and_then(|level| self.level_sites(level));
+            self.path_named(sites.as_deref().unwrap_or(&[]));
+            parts.push((sites, steps));
+        }
+        if let Some(kept) = self.kept() {
+            kept.defined(site, &parts);
+        }
+    }
+
     /// Whether the block in work mentions a block that states no level:
     /// one that did not stand. What is read through it has no level to
     /// compare, and the block in work rests on it and is admitted

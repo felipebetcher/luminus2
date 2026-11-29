@@ -259,6 +259,20 @@ impl<'s> Keeping<'s> {
             .close(|site| sites.get(site.index()).copied().flatten().is_some());
     }
 
+    /// Defines a sort of the block in work, a path of one site, as the
+    /// `max` of `parts`, each a level or the lowest some steps up, and of
+    /// what is asked at most it later, as the sort of a `type` is of its
+    /// fields: what it is at most is kept of each part when the table is
+    /// written. So a sort written for a level that is a `max` is at least
+    /// that `max`, and what is asked above it is asked of each part.
+    /// O(the parts).
+    pub fn defined(&mut self, sort: Site, parts: &[(Option<Vec<Site>>, u32)]) {
+        self.facts.definable(&[sort]);
+        for (part, steps) in parts {
+            self.facts.field(part.as_deref(), *steps, &[sort]);
+        }
+    }
+
     /// Where the facts stand now, to come back to with `back`. O(1).
     #[must_use]
     pub fn mark(&self) -> Mark {

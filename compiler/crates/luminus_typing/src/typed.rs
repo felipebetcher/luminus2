@@ -64,7 +64,6 @@
 //! fifty bytes, held on the stack of the walk; taking a part is O(the
 //! refinements in force), and raising it O(1).
 
-use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_count::for_rules::CountingForRules;
 use luminus_terms::{Form, Read, Term, TermBuilder, Unknown};
 use luminus_work::for_rules::WorkForRules;
@@ -394,35 +393,7 @@ impl<'s> Typing<'s> {
         type_: Value,
         naming: &[(crate::value::Local, luminus_terms::BinderLevel)],
     ) -> Result<Term, Refusal> {
-        let term = self.stated_value(value, type_, naming)?;
-        self.levels_of_written(term, naming);
-        Ok(term)
-    }
-
-    /// Reads a term a rule wrote back for the facts about levels its
-    /// typing asks, where the check keeps them: the rule computed the
-    /// value and typed no term, and the mentions quote wrote are read at
-    /// sites of their own, whose levels are what the typing of the term
-    /// asks of them. Read aside: what the reading made and logged is
-    /// taken back, and the facts stay. A term whose reading waits or is
-    /// refused keeps none. O(the term).
-    fn levels_of_written(
-        &mut self,
-        term: Term,
-        naming: &[(crate::value::Local, luminus_terms::BinderLevel)],
-    ) {
-        if !self.keeps_facts() {
-            return;
-        }
-        let Ok(environment) = self.environment_naming(naming) else {
-            return;
-        };
-        let trial = self.checkpoint();
-        let read = self.read_at(term, environment, crate::entries::ReadAs::Inferred, false);
-        match read {
-            Ok(_) => self.rollback_keeping_levels(trial),
-            Err(_) => self.rollback(trial),
-        }
+        self.stated_value(value, type_, naming)
     }
 
     /// The node of a term the driver of a finished term reads.

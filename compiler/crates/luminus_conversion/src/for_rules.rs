@@ -400,6 +400,9 @@ pub trait ConvertingForRules<'s> {
     fn sort_definable(&mut self, level: Level) {
         ConvertingForRules::layer_for_rules_mut(self).sort_definable(level)
     }
+    fn sort_written(&mut self, site: Site, found: Found) {
+        ConvertingForRules::layer_for_rules_mut(self).sort_written(site, found)
+    }
     #[must_use]
     fn one_level(&self, found: Found) -> Option<Level> {
         ConvertingForRules::layer_for_rules(self).one_level(found)

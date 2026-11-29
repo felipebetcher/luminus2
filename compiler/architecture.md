@@ -1218,6 +1218,16 @@ construction. The check writes a site on each sort and on each mention
 of a block that has a level. A fact that closes a cycle is LUS2006 at
 the place its site was written.
 
+A value a rule writes back (quote) is written at the levels it stands
+at: a mention at the site or the path of its reading, a sort at one
+level at that level. So the term asks of its levels what was asked of
+the value, and is not typed again for them. A sort at a `max`, or steps
+above a level, is written at a site of its own defined as the `max` of
+those levels and of what its place asks below it, as the sort of a
+`type` is (`luminus_levels`, `Keeping::defined`): it stands at least as
+high as the value, and what is asked above it is asked of each level of
+the value.
+
 A `type` that nothing binds is set apart in a block of its own (A
 block). Its block states what the facts kept so far give its sites, and
 from then on the check reads its sort as that block states it: what is
